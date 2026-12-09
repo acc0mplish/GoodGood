@@ -14,6 +14,20 @@
     "discharging": "방전 중 {value}",
     "average": "평균 {value}%"
   },
+  "export": {
+    "copy": "기록 복사",
+    "copied": "기록",
+    "time": "시각",
+    "cpu": "CPU 평균(%)",
+    "cpuPeak": "CPU 최대(%)",
+    "gpu": "GPU(%)",
+    "memUsed": "메모리 사용(바이트)",
+    "memTotal": "메모리 전체(바이트)",
+    "disk": "디스크(바이트/초)",
+    "net": "네트워크(바이트/초)",
+    "battery": "배터리(%)",
+    "batteryRate": "배터리 전력(mW)"
+  },
   "exited": "{name} (PID {pid}) 프로세스가 종료되었습니다.",
   "copied": {
     "name": "이름"

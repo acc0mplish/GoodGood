@@ -24,6 +24,20 @@
     "discharging": "Разрядка {value}",
     "average": "Среднее {value}%"
   },
+  "export": {
+    "copy": "Копировать журнал",
+    "copied": "журнал",
+    "time": "Время",
+    "cpu": "CPU, среднее (%)",
+    "cpuPeak": "CPU, максимум (%)",
+    "gpu": "GPU (%)",
+    "memUsed": "Память занято (байт)",
+    "memTotal": "Память всего (байт)",
+    "disk": "Диск (байт/с)",
+    "net": "Сеть (байт/с)",
+    "battery": "Батарея (%)",
+    "batteryRate": "Мощность батареи (mW)"
+  },
   "exited": "Процесс {name} (PID {pid}) завершился.",
   "copied": {
     "name": "имя"

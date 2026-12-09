@@ -22,6 +22,20 @@
     "discharging": "Descargando {value}",
     "average": "Media {value}%"
   },
+  "export": {
+    "copy": "Copiar historial",
+    "copied": "historial",
+    "time": "Hora",
+    "cpu": "CPU media (%)",
+    "cpuPeak": "CPU máxima (%)",
+    "gpu": "GPU (%)",
+    "memUsed": "Memoria usada (bytes)",
+    "memTotal": "Memoria total (bytes)",
+    "disk": "Disco (bytes/s)",
+    "net": "Red (bytes/s)",
+    "battery": "Batería (%)",
+    "batteryRate": "Potencia de la batería (mW)"
+  },
   "exited": "{name} (PID {pid}) ha finalizado.",
   "copied": {
     "name": "nombre"

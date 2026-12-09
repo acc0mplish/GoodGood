@@ -20,6 +20,20 @@
     "discharging": "Discharging {value}",
     "average": "Average {value}%"
   },
+  "export": {
+    "copy": "Copy history",
+    "copied": "history",
+    "time": "Time",
+    "cpu": "CPU average (%)",
+    "cpuPeak": "CPU peak (%)",
+    "gpu": "GPU (%)",
+    "memUsed": "Memory used (bytes)",
+    "memTotal": "Memory total (bytes)",
+    "disk": "Disk (bytes/s)",
+    "net": "Network (bytes/s)",
+    "battery": "Battery (%)",
+    "batteryRate": "Battery power (mW)"
+  },
   "exited": "{name} (PID {pid}) has exited.",
   "copied": {
     "name": "name"

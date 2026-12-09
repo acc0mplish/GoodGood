@@ -22,6 +22,20 @@
     "discharging": "Décharge {value}",
     "average": "Moyenne {value}%"
   },
+  "export": {
+    "copy": "Copier l’historique",
+    "copied": "historique",
+    "time": "Heure",
+    "cpu": "CPU moyen (%)",
+    "cpuPeak": "CPU max (%)",
+    "gpu": "GPU (%)",
+    "memUsed": "Mémoire utilisée (octets)",
+    "memTotal": "Mémoire totale (octets)",
+    "disk": "Disque (octets/s)",
+    "net": "Réseau (octets/s)",
+    "battery": "Batterie (%)",
+    "batteryRate": "Puissance de la batterie (mW)"
+  },
   "exited": "{name} (PID {pid}) s’est arrêté.",
   "copied": {
     "name": "nom"

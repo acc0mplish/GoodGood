@@ -954,6 +954,16 @@ impl Desktop {
                 .disabled(!self.list_copyable()),
             );
         }
+        if self.page == "history" {
+            items.push(
+                MenuItem::new(
+                    label("history.export.copy"),
+                    Action::Preference("copyHistory".into(), json!(null)),
+                )
+                .icon("CopyIcon")
+                .disabled(self.history_text().is_none()),
+            );
+        }
         if self.page == "services" {
             items.push(
                 MenuItem::new(

@@ -394,6 +394,46 @@ impl Desktop {
             - 10.)
             .max(120.)
     }
+    /// The shown window's series as tab-separated text, one line per chart
+    /// bucket: raw figures, so a spreadsheet can total or plot them. Figures a
+    /// bucket has no reading for stay empty.
+    pub(in crate::frontend) fn history_text(&self) -> Option<String> {
+        let records = values(self.data.get("historySeries")?);
+        if records.is_empty() {
+            return None;
+        }
+        let columns = [
+            ("time", "ts"),
+            ("cpu", "cpu"),
+            ("cpuPeak", "cpuPeak"),
+            ("gpu", "gpu"),
+            ("memUsed", "memUsed"),
+            ("memTotal", "memTotal"),
+            ("disk", "disk"),
+            ("net", "net"),
+            ("battery", "battery"),
+            ("batteryRate", "batteryRate"),
+        ];
+        let mut out = columns
+            .iter()
+            .map(|(name, _)| label(&format!("history.export.{name}")))
+            .collect::<Vec<_>>()
+            .join("\t");
+        for record in records {
+            out.push('\n');
+            let cells = columns.iter().map(|(name, key)| {
+                let value = &record[*key];
+                match (*name, value.as_f64()) {
+                    ("time", Some(ts)) => date_time(ts),
+                    (_, Some(number)) if number.fract() == 0. => format!("{number:.0}"),
+                    (_, Some(number)) => format!("{number:.1}"),
+                    _ => String::new(),
+                }
+            });
+            out.push_str(&cells.collect::<Vec<_>>().join("\t"));
+        }
+        Some(out)
+    }
     /// Queries the newest window of the range and the processes of the shown moment (the
     /// picked one, else the present). The window follows the present, every 10 s to 5 min,
     /// whether or not a moment is picked; a new range starts from its newest window at

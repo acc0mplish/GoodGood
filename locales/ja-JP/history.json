@@ -18,6 +18,20 @@
     "discharging": "放電中 {value}",
     "average": "平均 {value}%"
   },
+  "export": {
+    "copy": "履歴をコピー",
+    "copied": "履歴",
+    "time": "時刻",
+    "cpu": "CPU 平均 (%)",
+    "cpuPeak": "CPU 最大 (%)",
+    "gpu": "GPU (%)",
+    "memUsed": "メモリ使用量 (バイト)",
+    "memTotal": "メモリ合計 (バイト)",
+    "disk": "ディスク (バイト/秒)",
+    "net": "ネットワーク (バイト/秒)",
+    "battery": "バッテリ (%)",
+    "batteryRate": "バッテリ電力 (mW)"
+  },
   "exited": "{name}（PID {pid}） は終了しました。",
   "copied": {
     "name": "名前"

@@ -20,6 +20,20 @@
     "discharging": "Entladen {value}",
     "average": "Mittel {value}%"
   },
+  "export": {
+    "copy": "Verlauf kopieren",
+    "copied": "Verlauf",
+    "time": "Zeit",
+    "cpu": "CPU-Durchschnitt (%)",
+    "cpuPeak": "CPU-Spitze (%)",
+    "gpu": "GPU (%)",
+    "memUsed": "Speicher belegt (Bytes)",
+    "memTotal": "Speicher gesamt (Bytes)",
+    "disk": "Datenträger (Bytes/s)",
+    "net": "Netzwerk (Bytes/s)",
+    "battery": "Akku (%)",
+    "batteryRate": "Akkuleistung (mW)"
+  },
   "exited": "{name} (PID {pid}) wurde beendet.",
   "copied": {
     "name": "Name"

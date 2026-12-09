@@ -5,6 +5,26 @@
 //! query with no qualifier is returned untouched, so existing searches behave as
 //! they did.
 
+/// A number with an optional unit: `50`, `50%`, `1.5g`, `500mb`. `k`, `m`, `g` and `t`
+/// (each with an optional `b` or `ib`) scale by 1024, so sizes read as the
+/// interface shows them.
+pub(super) fn number(value: &str) -> Option<f64> {
+    let value = value.trim().trim_end_matches('%');
+    let digits = value
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(value.len());
+    let (figure, unit) = value.split_at(digits);
+    let scale = match unit.trim_end_matches("ib").trim_end_matches('b') {
+        "" => 1.,
+        "k" => 1024.,
+        "m" => 1024. * 1024.,
+        "g" => 1024. * 1024. * 1024.,
+        "t" => 1024f64.powi(4),
+        _ => return None,
+    };
+    figure.parse::<f64>().ok().map(|figure| figure * scale)
+}
+
 /// How a qualifier compares its value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Op {
@@ -139,15 +159,15 @@ impl Query {
                     self.qualifiers
                         .iter()
                         .filter(|other| other.key == q.key)
-                        .all(|other| match other.value.parse::<f64>() {
-                            Ok(value) => match other.op {
+                        .all(|other| match number(&other.value) {
+                            Some(value) => match other.op {
                                 Op::Has | Op::Eq => (n - value).abs() < f64::EPSILON,
                                 Op::Gt => *n > value,
                                 Op::Ge => *n >= value,
                                 Op::Lt => *n < value,
                                 Op::Le => *n <= value,
                             },
-                            Err(_) => false,
+                            None => false,
                         })
                 });
             }
@@ -169,7 +189,7 @@ impl Query {
 
 #[cfg(test)]
 mod tests {
-    use super::{Op, parse};
+    use super::{Op, number, parse};
 
     const KEYS: [&str; 3] = ["state", "port", "cpu"];
 
@@ -244,5 +264,21 @@ mod tests {
         let korean = parse("상태:종료 대기 state:종료 대기", &KEYS);
         assert_eq!(korean.qualifiers.len(), 1);
         assert_eq!(korean.text, "상태:종료 대기 대기");
+    }
+
+    #[test]
+    fn numbers_read_units_and_percent_signs() {
+        assert_eq!(number("50"), Some(50.));
+        assert_eq!(number("50%"), Some(50.));
+        assert_eq!(number("1.5"), Some(1.5));
+        assert_eq!(number("2k"), Some(2048.));
+        assert_eq!(
+            number("500MB".to_lowercase().as_str()),
+            Some(500. * 1048576.)
+        );
+        assert_eq!(number("1gib"), Some(1073741824.));
+        for bad in ["", "abc", "5x", "m", "1..2m", "-3"] {
+            assert_eq!(number(bad), None, "{bad}");
+        }
     }
 }

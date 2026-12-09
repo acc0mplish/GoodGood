@@ -182,6 +182,54 @@ pub fn process_metric(process: &Value, key: &str) -> Option<f64> {
             .map(|value| f64::from(u8::from(value)))
     })
 }
+/// The condition keys the process search understands.
+const PROCESS_QUALIFIERS: &[&str] = &[
+    "pid",
+    "ppid",
+    "threads",
+    "handles",
+    "cpu",
+    "mem",
+    "gpu",
+    "name",
+    "path",
+    "company",
+    "cmd",
+    "elevated",
+    "suspended",
+    "arch",
+];
+
+/// A process's text values for a condition key, lowercase.
+fn qualifier_texts(p: &Value, key: &str) -> Vec<String> {
+    let lower = |key: &str| vec![text(p, key).to_lowercase()];
+    let yes_no = |key: &str| {
+        if boolean(p, key) {
+            vec!["yes".into(), "true".into(), "on".into()]
+        } else {
+            vec!["no".into(), "false".into(), "off".into()]
+        }
+    };
+    match key {
+        "name" => lower("name"),
+        "path" => lower("path"),
+        "company" => lower("company"),
+        "cmd" => lower("commandLine"),
+        "arch" => lower("architecture"),
+        "elevated" | "suspended" => yes_no(key),
+        _ => vec![],
+    }
+}
+
+/// A process's numeric values for a condition key; none when unread.
+fn qualifier_numbers(p: &Value, key: &str) -> Vec<f64> {
+    match key {
+        "pid" | "ppid" | "threads" | "handles" | "cpu" | "mem" | "gpu" => {
+            process_metric(p, key).into_iter().collect()
+        }
+        _ => vec![],
+    }
+}
 pub fn shared_host(name: &str) -> bool {
     matches!(
         name.to_ascii_lowercase().as_str(),
@@ -855,23 +903,31 @@ fn group_rows(
         Some(group) => scoped_key(&key, &group.id),
         None => key,
     };
-    let query = options.query.trim().to_lowercase();
+    // Field conditions (`cpu>50 mem>500m`) narrow the rows; the rest is the plain search.
+    let parsed = super::query::parse(options.query, PROCESS_QUALIFIERS);
+    let query = parsed.text.clone();
+    let filtering = !query.is_empty() || !parsed.qualifiers.is_empty();
     let numeric = !query.is_empty() && query.bytes().all(|b| b.is_ascii_digit());
     let matches = |p: &Value| {
         let contains = |value: &str| value.to_lowercase().contains(&query);
-        query.is_empty()
-            || (numeric && p["pid"].to_string().starts_with(&query))
-            || contains(text(p, "name"))
-            || contains(text(p, "description"))
-            || contains(text(p, "company"))
-            || contains(text(p, "path"))
-            || contains(text(&p["webView"], "hostName"))
-            || contains(text(&p["webView"], "hostDescription"))
-            || web_role(p).is_some_and(|role| contains(&role))
-            || p["pid"]
-                .as_u64()
-                .and_then(|pid| options.hosted.get(&pid))
-                .is_some_and(|names| names.iter().any(|name| contains(name)))
+        (parsed.qualifiers.is_empty()
+            || parsed.passes(
+                |key| qualifier_texts(p, key),
+                |key| qualifier_numbers(p, key),
+            ))
+            && (query.is_empty()
+                || (numeric && p["pid"].to_string().starts_with(&query))
+                || contains(text(p, "name"))
+                || contains(text(p, "description"))
+                || contains(text(p, "company"))
+                || contains(text(p, "path"))
+                || contains(text(&p["webView"], "hostName"))
+                || contains(text(&p["webView"], "hostDescription"))
+                || web_role(p).is_some_and(|role| contains(&role))
+                || p["pid"]
+                    .as_u64()
+                    .and_then(|pid| options.hosted.get(&pid))
+                    .is_some_and(|names| names.iter().any(|name| contains(name))))
     };
     let compare = |a: &Row, b: &Row| compare_rows(a, b, options.sort, options.descending);
     let named_process = |p: &Value, depth: usize| {
@@ -918,9 +974,11 @@ fn group_rows(
                         String::new()
                     };
                 // A search that names the app shows all of it; otherwise only the matches.
-                let shown = if !query.is_empty()
-                    && !label.to_lowercase().contains(&query)
-                    && !name.to_lowercase().contains(&query)
+                // A condition on a field always narrows the members.
+                let shown = if filtering
+                    && (!parsed.qualifiers.is_empty()
+                        || (!label.to_lowercase().contains(&query)
+                            && !name.to_lowercase().contains(&query)))
                 {
                     let shown: Vec<Value> = members
                         .iter()
@@ -964,7 +1022,7 @@ fn group_rows(
             return tree_rows(
                 processes,
                 options,
-                &query,
+                filtering,
                 &matches,
                 &named_process,
                 user.is_some(),
@@ -1019,8 +1077,7 @@ fn group_rows(
             heading.gpu = Some(gpu_usage::aggregate(grouped.iter().map(Row::gpu_usage)));
             heading.raw["entryCount"] = json!(grouped.len());
             heading.expandable = true;
-            heading.expanded =
-                options.open || !options.sections.contains(section) || !query.is_empty();
+            heading.expanded = options.open || !options.sections.contains(section) || filtering;
             let expanded = heading.expanded;
             out.push(heading);
             if expanded {
@@ -1062,7 +1119,7 @@ pub fn tree_parents(processes: &[Value]) -> HashSet<String> {
 fn tree_rows(
     processes: &[&Value],
     options: &ProcessOptions<'_>,
-    query: &str,
+    searching: bool,
     matches: &impl Fn(&Value) -> bool,
     named: &impl Fn(&Value, usize) -> Row,
     totals: bool,
@@ -1086,7 +1143,6 @@ fn tree_rows(
             None => roots.push(p),
         }
     }
-    let searching = !query.is_empty();
     let mut visible = HashSet::new();
     if searching {
         for process in processes
@@ -1857,6 +1913,47 @@ mod tests {
                 open: false,
             },
         )
+    }
+    #[test]
+    fn field_conditions_narrow_the_list_tree_and_app_views() {
+        let processes = vec![
+            json!({"pid":1,"ppid":0,"createTime":1,"name":"a.exe","path":"C:/a/a.exe","company":"Contoso",
+                "cpu":80.0,"privateWs":2_147_483_648u64,"threads":9,"elevated":true,"architecture":"x64"}),
+            json!({"pid":2,"ppid":1,"createTime":2,"name":"b.exe","path":"C:/b/b.exe",
+                "cpu":10.0,"privateWs":1_048_576u64,"elevated":false}),
+            json!({"pid":3,"ppid":1,"createTime":3,"name":"b.exe","path":"C:/b/b.exe",
+                "cpu":60.0,"privateWs":4096u64}),
+        ];
+        let found = |mode: &str, query: &str| {
+            pids(&rows_of(
+                &processes,
+                mode,
+                query,
+                "pid",
+                false,
+                &HashMap::new(),
+            ))
+        };
+        assert_eq!(found("list", ""), [1, 2, 3]);
+        assert_eq!(found("list", "cpu>50"), [1, 3]);
+        assert_eq!(found("list", "mem>1g"), [1]);
+        assert_eq!(found("list", "cpu>50 mem<1m"), [3]);
+        assert_eq!(found("list", "mem>=1mb mem<2g"), [2]);
+        assert_eq!(found("list", "elevated:yes"), [1]);
+        assert_eq!(found("list", "elevated:no"), [2, 3]);
+        assert_eq!(found("list", "pid>=2 name:b"), [2, 3]);
+        assert_eq!(found("list", "company:contoso arch:x64 threads>8"), [1]);
+        assert_eq!(found("list", "path:a/a"), [1]);
+        // A condition and plain text together, and plain text alone as before.
+        assert_eq!(found("list", "cpu>50 b.exe"), [3]);
+        assert_eq!(found("list", "b.exe"), [2, 3]);
+        assert!(found("list", "nonsense:1").is_empty());
+        // The tree keeps the parent of a match; apps group the two b.exe.
+        assert_eq!(found("tree", "cpu>50"), [1, 3]);
+        assert_eq!(found("apps", "cpu>90"), Vec::<u64>::new());
+        let apps = rows_of(&processes, "apps", "cpu>50", "pid", false, &HashMap::new());
+        // a.exe, the b.exe group (opened while searching) and its one match.
+        assert_eq!(apps.iter().filter(|row| row.section.is_none()).count(), 3);
     }
     fn pids(rows: &[Row]) -> Vec<u64> {
         rows.iter()

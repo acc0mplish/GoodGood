@@ -1,5 +1,5 @@
-//! The hundred dots: a 10 × 10 lattice whose bigger dots draw an A. They
-//! appear in a wave until the A stands and lights up, then
+//! The hundred dots: a 10 × 10 lattice whose bigger dots draw a GG. They
+//! appear in a wave until the GG stands and lights up, then
 //! turn into a dot-matrix chart of the last ten CPU samples: a column per
 //! sample, lit up to its load, every dot of one size.
 //!
@@ -14,7 +14,7 @@
 //! them in place (`hundred`).
 use super::*;
 
-/// The intro, in milliseconds from when the dots appear: the A stands,
+/// The intro, in milliseconds from when the dots appear: the GG stands,
 /// lights up, then turns into the chart.
 const FORMED: f32 = 560.;
 const LIT: (f32, f32) = (440., 720.);
@@ -22,7 +22,7 @@ const TURN: f32 = 860.;
 const TURNED: f32 = 1560.;
 /// The dots' size on the about page.
 const ABOUT_SIZE: f32 = 72.;
-/// The radii, of the pitch: the A's dots, the rest of the lattice and every
+/// The radii, of the pitch: the GG's dots, the rest of the lattice and every
 /// dot of the chart.
 const BIG: f32 = 0.43;
 const SMALL: f32 = 0.17;
@@ -30,15 +30,27 @@ const EVEN: f32 = 0.34;
 /// The opacity of an unlit dot.
 const FAINT: f32 = 0.12;
 
-/// Whether the dot in `row`, `column` of the lattice belongs to the A: two
-/// legs leaning in, a pair at the apex and the bar.
-fn in_a(column: usize, row: usize) -> bool {
-    let centre = 4.5 - 0.5 * row as f32;
-    let leg = |at: f32| (1. - (at - centre).abs() * 1.15).clamp(0., 1.);
-    let x = column as f32;
-    (row == 0 && (column == 4 || column == 5))
-        || (row == 6 && (2..=7).contains(&column))
-        || leg(x).max(leg(9. - x)) > 0.5
+/// The letters, one line per row from the top, `X` for a dot of the GG. Each G
+/// is four dots wide, the second one a copy of the first, and two empty
+/// columns stand between them.
+const GG: [&str; 10] = [
+    "..........",
+    ".XX....XX.",
+    "X..X..X..X",
+    "X.....X...",
+    "X.XX..X.XX",
+    "X..X..X..X",
+    "X..X..X..X",
+    "X..X..X..X",
+    ".XX....XX.",
+    "..........",
+];
+
+/// Whether the dot in `row`, `column` of the lattice belongs to the GG.
+fn in_gg(column: usize, row: usize) -> bool {
+    GG.get(row)
+        .and_then(|line| line.as_bytes().get(column))
+        .is_some_and(|&dot| dot == b'X')
 }
 
 /// The chart's columns, oldest (0) to newest (9), from `loads` (percent,
@@ -83,12 +95,12 @@ fn high(load: Option<f32>) -> bool {
 struct Frame {
     /// Milliseconds since the dots appeared.
     elapsed: f32,
-    /// The chart; None before the first known sample, when the A stays.
+    /// The chart; None before the first known sample, when the GG stays.
     columns: Option<[Option<f32>; 10]>,
     accent: Hsla,
     amber: Hsla,
     ink: Hsla,
-    /// The A's opacity before it lights up.
+    /// The GG's opacity before it lights up.
     resting: f32,
 }
 
@@ -172,9 +184,9 @@ impl Frame {
                 if grown <= 0. {
                     continue;
                 }
-                // The A: its dots big and tinted, lighting up once it stands;
+                // The GG: its dots big and tinted, lighting up once it stands;
                 // the rest small and faint.
-                let (radius, alpha, tinted) = if in_a(column, row) {
+                let (radius, alpha, tinted) = if in_gg(column, row) {
                     (BIG, self.resting + (1. - self.resting) * lit, 1.)
                 } else {
                     (SMALL, FAINT, 0.)
@@ -351,18 +363,34 @@ impl Render for HundredLayer {
 
 #[cfg(test)]
 mod tests {
-    use super::{FAINT, columns, high, in_a, light};
+    use super::{FAINT, GG, columns, high, in_gg, light};
 
     #[test]
-    fn the_hundred_dots_draw_an_a() {
-        // The apex pair, both legs and the bar, mirrored left to right.
-        assert!(in_a(4, 0) && in_a(5, 0) && in_a(0, 9) && in_a(9, 9) && in_a(3, 6));
-        assert!(!in_a(0, 0) && !in_a(5, 9));
+    fn the_hundred_dots_draw_two_gs() {
+        // Ten lines of ten dots.
+        assert!(GG.iter().all(|line| line.len() == 10));
+        // The gap of two empty columns between the Gs, in every row.
         for row in 0..10 {
-            for column in 0..10 {
-                assert_eq!(in_a(column, row), in_a(9 - column, row), "{column},{row}");
+            assert!(!in_gg(4, row) && !in_gg(5, row), "gap at row {row}");
+        }
+        // The second G is the first one moved right, not mirrored.
+        for row in 0..10 {
+            for column in 0..4 {
+                assert_eq!(in_gg(column, row), in_gg(column + 6, row), "{column},{row}");
             }
         }
+        // The stem, the bar leaning into the G and its top terminal.
+        assert!(in_gg(0, 2) && in_gg(0, 7) && !in_gg(0, 0) && !in_gg(0, 9));
+        assert!(in_gg(2, 4) && in_gg(3, 4) && in_gg(3, 7) && !in_gg(3, 3));
+        assert!(in_gg(3, 2) && !in_gg(2, 2) && in_gg(6, 2) && in_gg(9, 7));
+        // Sixteen dots a G.
+        let lit: usize = GG
+            .iter()
+            .map(|line| line.bytes().filter(|&dot| dot == b'X').count())
+            .sum();
+        assert_eq!(lit, 32);
+        // Off the lattice nothing is lit.
+        assert!(!in_gg(10, 0) && !in_gg(0, 10));
     }
 
     #[test]

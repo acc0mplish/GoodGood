@@ -725,7 +725,7 @@ impl Desktop {
                 } else {
                     (72., 8., 4.)
                 };
-                // The hundred dots form the A, then chart the recent CPU loads.
+                // The hundred dots form the GG, then chart the recent CPU loads.
                 let hundred = hundred::hundred("onboarding-hundred", mark, self, window, cx);
                 body = body
                     .child(

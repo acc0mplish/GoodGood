@@ -203,19 +203,35 @@ const PROCESS_QUALIFIERS: &[&str] = &[
 /// A process's text values for a condition key, lowercase.
 fn qualifier_texts(p: &Value, key: &str) -> Vec<String> {
     let lower = |key: &str| vec![text(p, key).to_lowercase()];
-    let yes_no = |key: &str| {
-        if boolean(p, key) {
-            vec!["yes".into(), "true".into(), "on".into()]
-        } else {
-            vec!["no".into(), "false".into(), "off".into()]
-        }
+    // A fact that could not be read (`null`) is left out, as the table shows it empty.
+    let yes_no = |key: &str| match p[key].as_bool() {
+        Some(true) => vec![
+            "yes".into(),
+            "true".into(),
+            "on".into(),
+            super::theme::label("processes.columns.yes").to_lowercase(),
+        ],
+        Some(false) => vec![
+            "no".into(),
+            "false".into(),
+            "off".into(),
+            super::theme::label("processes.columns.no").to_lowercase(),
+        ],
+        None => vec![],
     };
     match key {
         "name" => lower("name"),
         "path" => lower("path"),
         "company" => lower("company"),
         "cmd" => lower("commandLine"),
-        "arch" => lower("architecture"),
+        "arch" => {
+            let arch = text(p, "architecture");
+            // The column's own wording too (`64비트 (x64)`).
+            vec![
+                arch.to_lowercase(),
+                columns::shown("architecture", arch).to_lowercase(),
+            ]
+        }
         "elevated" | "suspended" => yes_no(key),
         _ => vec![],
     }
@@ -1011,9 +1027,11 @@ fn group_rows(
                 row.expandable = true;
                 row.expanded = options.open
                     || options.expanded.contains(&row.key)
-                    || shown
-                        .as_ref()
-                        .is_some_and(|items| items.len() < row.members.len());
+                    // A figure that keeps changing must not open and close the group
+                    // from one sample to the next: a condition opens it whenever it applies.
+                    || shown.as_ref().is_some_and(|items| {
+                        !parsed.qualifiers.is_empty() || items.len() < row.members.len()
+                    });
                 row.visible_members = shown;
                 top.push(row);
             }
@@ -1940,7 +1958,10 @@ mod tests {
         assert_eq!(found("list", "cpu>50 mem<1m"), [3]);
         assert_eq!(found("list", "mem>=1mb mem<2g"), [2]);
         assert_eq!(found("list", "elevated:yes"), [1]);
-        assert_eq!(found("list", "elevated:no"), [2, 3]);
+        // pid 3's `elevated` was never read: neither yes nor no.
+        assert_eq!(found("list", "elevated:no"), [2]);
+        assert_eq!(found("list", "MEM>1G"), [1]);
+        assert_eq!(found("list", "2"), [2]);
         assert_eq!(found("list", "pid>=2 name:b"), [2, 3]);
         assert_eq!(found("list", "company:contoso arch:x64 threads>8"), [1]);
         assert_eq!(found("list", "path:a/a"), [1]);
@@ -1952,6 +1973,9 @@ mod tests {
         assert_eq!(found("tree", "cpu>50"), [1, 3]);
         assert_eq!(found("apps", "cpu>90"), Vec::<u64>::new());
         let apps = rows_of(&processes, "apps", "cpu>50", "pid", false, &HashMap::new());
+        // A condition keeps the group open even when every member passes.
+        let all = rows_of(&processes, "apps", "cpu>5", "pid", false, &HashMap::new());
+        assert!(all.iter().any(|row| row.expanded && row.members.len() == 2));
         // a.exe, the b.exe group (opened while searching) and its one match.
         assert_eq!(apps.iter().filter(|row| row.section.is_none()).count(), 3);
     }

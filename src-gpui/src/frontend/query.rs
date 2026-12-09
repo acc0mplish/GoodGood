@@ -9,12 +9,24 @@
 /// (each with an optional `b` or `ib`) scale by 1024, so sizes read as the
 /// interface shows them.
 pub(super) fn number(value: &str) -> Option<f64> {
-    let value = value.trim().trim_end_matches('%');
+    let value = value.trim();
+    let value = value.strip_suffix('%').unwrap_or(value);
+    // A plain figure, in any form Rust reads (`5`, `+5`, `1e3`, `.5`).
+    if let Ok(figure) = value.parse::<f64>()
+        && figure.is_finite()
+    {
+        return Some(figure);
+    }
     let digits = value
         .find(|c: char| !(c.is_ascii_digit() || c == '.'))
         .unwrap_or(value.len());
     let (figure, unit) = value.split_at(digits);
-    let scale = match unit.trim_end_matches("ib").trim_end_matches('b') {
+    // One `b` or `ib` may follow the scale letter.
+    let unit = unit
+        .strip_suffix("ib")
+        .or_else(|| unit.strip_suffix('b'))
+        .unwrap_or(unit);
+    let scale = match unit {
         "" => 1.,
         "k" => 1024.,
         "m" => 1024. * 1024.,
@@ -277,7 +289,14 @@ mod tests {
             Some(500. * 1048576.)
         );
         assert_eq!(number("1gib"), Some(1073741824.));
-        for bad in ["", "abc", "5x", "m", "1..2m", "-3"] {
+        assert_eq!(number("+5"), Some(5.));
+        assert_eq!(number("1e3"), Some(1000.));
+        assert_eq!(number(".5"), Some(0.5));
+        assert_eq!(number("3kb"), Some(3072.));
+        assert_eq!(number("3mib"), Some(3. * 1048576.));
+        for bad in [
+            "", "abc", "5x", "m", "1..2m", "5bb", "5ib b", "5kibib", "5kbib", "5ibb",
+        ] {
             assert_eq!(number(bad), None, "{bad}");
         }
     }

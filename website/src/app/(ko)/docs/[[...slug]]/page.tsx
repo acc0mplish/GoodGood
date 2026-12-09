@@ -158,7 +158,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       description,
       url: origin + pathOf(page),
       images: previewImage("ko"),
-      locale: "zh_CN",
+      locale: "ko_KR",
       ...(!home && page.data.updated && { modifiedTime: page.data.updated }),
     },
     twitter: { card: "summary_large_image", images: [previewImage("ko").url] },

@@ -482,6 +482,46 @@ pub fn set_affinity(pid: u32, create_time: i64, target: AffinityMask) -> Result<
     unsafe { SetProcessAffinityMask(handle.0, mask) }.map_err(affinity_error)
 }
 
+/// The processors a process instance may run on now, and all it could be
+/// given: what `set_affinity` compares a rule's set against.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AffinityRead {
+    pub current: AffinityMask,
+    /// Processors of that group the process may be pinned to.
+    pub allowed: u64,
+}
+
+/// Reads a process instance's processor set without changing anything, and
+/// with the same group rule `set_affinity` applies: a process that spans
+/// several processor groups answers `Unsupported`. A refused open is an
+/// ordinary answer here and is not logged.
+pub fn read_affinity(pid: u32, create_time: i64) -> Result<AffinityRead, ActionError> {
+    let handle = open_instance_quiet(pid, create_time, PROCESS_ACCESS_RIGHTS(0))?;
+    let groups = processor_groups();
+    let mut group = 0u16;
+    if groups > 1 {
+        let mut count = groups;
+        let mut list = vec![0u16; usize::from(groups)];
+        unsafe { GetProcessGroupAffinity(handle.0, &mut count, list.as_mut_ptr()) }
+            .ok()
+            .map_err(affinity_error)?;
+        match (count, list.first()) {
+            (1, Some(&only)) => group = only,
+            _ => return Err(ActionError::Unsupported),
+        }
+    }
+    let (mut process, mut system) = (0usize, 0usize);
+    unsafe { GetProcessAffinityMask(handle.0, &mut process, &mut system) }
+        .map_err(affinity_error)?;
+    Ok(AffinityRead {
+        current: AffinityMask {
+            group,
+            mask: process as u64,
+        },
+        allowed: system as u64,
+    })
+}
+
 /// Windows answers `ERROR_INVALID_PARAMETER` to a mask it refuses, which the
 /// generic conversion reports as a vanished process (`NotFound`). It stays a
 /// failure here so rule statistics show it.

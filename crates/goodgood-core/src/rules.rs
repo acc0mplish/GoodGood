@@ -6,6 +6,9 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+pub mod events;
+pub mod preview;
+
 use crate::actions::{self, ActionError, AffinityMask, Priority};
 use crate::hardware::{CorePreset, CpuInfo, cpu_info};
 use crate::power::{self, KeepAwake, PowerState};
@@ -148,6 +151,56 @@ pub struct RuleEngine {
     stats: HashMap<String, RuleStats>,
     /// Check every process on the next call, not just new ones.
     recheck: bool,
+    /// Keep one `RuleOutcome` per process the rules acted on (or could not
+    /// act on). Off unless a host drains them, so nothing accumulates.
+    record_outcomes: bool,
+    outcomes: Vec<RuleOutcome>,
+}
+
+/// The rule a process name selects and what applying it would pin the process
+/// to. The same answer drives the live engine and the preview, so the preview
+/// cannot disagree with what the engine does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Matched {
+    /// Index into `RuleEngine::rules`.
+    index: usize,
+    /// The rule's processor set on this machine (None when it has none).
+    affinity: Option<AffinityMask>,
+    /// The rule asks for processors this machine cannot give.
+    unsupported: bool,
+}
+
+/// Which parts of a rule an attempt covered.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Attempted {
+    pub priority: bool,
+    pub efficiency: bool,
+    pub affinity: bool,
+}
+
+/// How one check of a process ended; mirrors what `RuleStats` counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutcomeKind {
+    Applied,
+    Denied,
+    Unsupported,
+    Failed,
+}
+
+/// One process a rule acted on in a call of `apply_with`. Holds names the
+/// settings file already has and the process number, nothing else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuleOutcome {
+    pub rule_id: String,
+    pub rule_name: String,
+    pub pid: u32,
+    pub created: i64,
+    pub kind: OutcomeKind,
+    pub attempted: Attempted,
+    /// The executor ran (or tried to run) the rule on this process, as
+    /// opposed to the engine noting that the processor set is unsupported.
+    pub executed: bool,
 }
 
 impl RuleEngine {
@@ -179,6 +232,50 @@ impl RuleEngine {
         });
         self.rules = rules;
         self.recheck = true;
+    }
+
+    /// A rule engine that already knows the machine's processors, so planning
+    /// reads nothing from the system. The preview builds one from the CPU of
+    /// the latest snapshot.
+    pub fn with_cpu(cpu: CpuInfo) -> Self {
+        Self {
+            cpu: Some(cpu),
+            ..Self::default()
+        }
+    }
+
+    /// The rules the engine was given, in order.
+    pub fn rules(&self) -> &[ProcessRule] {
+        &self.rules
+    }
+
+    /// Records an outcome for every process the rules act on, to be taken
+    /// with `drain_outcomes`.
+    pub fn record_outcomes(&mut self, on: bool) {
+        self.record_outcomes = on;
+        if !on {
+            self.outcomes.clear();
+        }
+    }
+
+    pub fn drain_outcomes(&mut self) -> Vec<RuleOutcome> {
+        std::mem::take(&mut self.outcomes)
+    }
+
+    /// The active rule for an executable name (already lowercase) and its
+    /// processor set. This is the calculation of "what to change"; it reads and
+    /// changes nothing.
+    fn match_process(&self, lower_name: &str) -> Option<Matched> {
+        let &index = self.by_name.get(lower_name)?;
+        let (affinity, unsupported) = match self.plans[index] {
+            Plan::Ready(affinity) => (affinity, false),
+            Plan::Unsupported => (None, true),
+        };
+        Some(Matched {
+            index,
+            affinity,
+            unsupported,
+        })
     }
 
     /// Applies the rules to processes that started since the last call (to all
@@ -216,38 +313,69 @@ impl RuleEngine {
             if !self.recheck && self.seen.contains(&key) {
                 continue;
             }
-            name.clear();
-            if process_name.is_ascii() {
-                name.push_str(process_name);
-                name.make_ascii_lowercase();
-            } else {
-                // Match the full-string mapping used for stored rules, including
-                // context-sensitive letters such as Greek final sigma.
-                name = process_name.to_lowercase();
-            }
-            let Some(&i) = self.by_name.get(&name) else {
+            lowercase_into(&mut name, process_name);
+            let Some(matched) = self.match_process(&name) else {
                 continue;
             };
-            let rule = &self.rules[i];
-            let (affinity, unsupported) = match self.plans[i] {
-                Plan::Ready(affinity) => (affinity, false),
-                Plan::Unsupported => (None, true),
+            let rule = &self.rules[matched.index];
+            let mut attempted = Attempted {
+                priority: rule.priority.is_some(),
+                efficiency: rule.efficiency.is_some(),
+                affinity: matched.affinity.is_some(),
             };
-            if unsupported {
+            if matched.unsupported {
                 self.stats.entry(rule.id.clone()).or_default().unsupported += 1;
+                if self.record_outcomes {
+                    self.outcomes.push(RuleOutcome {
+                        rule_id: rule.id.clone(),
+                        rule_name: rule.name.clone(),
+                        pid,
+                        created,
+                        kind: OutcomeKind::Unsupported,
+                        attempted: Attempted {
+                            affinity: true,
+                            ..Attempted::default()
+                        },
+                        executed: false,
+                    });
+                }
                 // Priority and efficiency mode still apply.
                 if !rule.has_non_affinity_action() {
                     continue;
                 }
+                attempted.affinity = false;
             }
-            let result = execute(rule, affinity, pid, created);
+            let result = execute(rule, matched.affinity, pid, created);
             let stats = self.stats.entry(rule.id.clone()).or_default();
-            match result {
-                Ok(()) => stats.applied += 1,
-                Err(ActionError::AccessDenied) => stats.denied += 1,
-                Err(ActionError::Unsupported) => stats.unsupported += 1,
-                Err(ActionError::NotFound) => {}
-                Err(_) => stats.failed += 1,
+            let kind = match result {
+                Ok(()) => {
+                    stats.applied += 1;
+                    Some(OutcomeKind::Applied)
+                }
+                Err(ActionError::AccessDenied) => {
+                    stats.denied += 1;
+                    Some(OutcomeKind::Denied)
+                }
+                Err(ActionError::Unsupported) => {
+                    stats.unsupported += 1;
+                    Some(OutcomeKind::Unsupported)
+                }
+                Err(ActionError::NotFound) => None,
+                Err(_) => {
+                    stats.failed += 1;
+                    Some(OutcomeKind::Failed)
+                }
+            };
+            if let (true, Some(kind)) = (self.record_outcomes, kind) {
+                self.outcomes.push(RuleOutcome {
+                    rule_id: rule.id.clone(),
+                    rule_name: rule.name.clone(),
+                    pid,
+                    created,
+                    kind,
+                    attempted,
+                    executed: true,
+                });
             }
         }
         self.seen = seen;
@@ -264,6 +392,43 @@ impl RuleEngine {
         self.stats.clear();
         self.recheck = true;
     }
+}
+
+/// `name` lowercased the way stored rule names are, reusing `buffer`.
+fn lowercase_into(buffer: &mut String, name: &str) {
+    buffer.clear();
+    if name.is_ascii() {
+        buffer.push_str(name);
+        buffer.make_ascii_lowercase();
+    } else {
+        // Match the full-string mapping used for stored rules, including
+        // context-sensitive letters such as Greek final sigma.
+        *buffer = name.to_lowercase();
+    }
+}
+
+/// The enabled rules with a power action whose program is among `names`,
+/// matched the way the rest of the rules match: names are compared in
+/// lowercase and the rule's name is trimmed.
+pub fn matching_power_rules<N: AsRef<str>>(
+    rules: &[ProcessRule],
+    names: impl IntoIterator<Item = N>,
+) -> Vec<&ProcessRule> {
+    let candidates: Vec<&ProcessRule> = rules
+        .iter()
+        .filter(|r| r.enabled && r.has_power_action())
+        .collect();
+    if candidates.is_empty() {
+        return Vec::new();
+    }
+    let running: HashSet<String> = names
+        .into_iter()
+        .map(|n| n.as_ref().to_lowercase())
+        .collect();
+    candidates
+        .into_iter()
+        .filter(|r| running.contains(&r.name.trim().to_lowercase()))
+        .collect()
 }
 
 /// Works out every rule's processor set. A rule whose processors are missing on
@@ -744,5 +909,121 @@ mod tests {
         let back: ProcessRule = serde_json::from_str(&text).unwrap();
         assert_eq!(back, power_rule);
         assert!(back.has_power_action());
+    }
+    #[test]
+    fn outcomes_are_recorded_only_when_a_host_asks_and_follow_the_stats() {
+        use super::{Attempted, OutcomeKind};
+        use crate::actions::ActionError;
+        let rules = vec![ProcessRule {
+            priority: Some(Priority::Idle),
+            ..rule("r", "r.exe", None, false)
+        }];
+        let run = |record: bool| {
+            let mut engine = RuleEngine::default();
+            engine.record_outcomes(record);
+            engine.set_rules(rules.clone());
+            engine.apply_with(
+                [
+                    (1, 1, "r.exe"),
+                    (2, 2, "R.EXE"),
+                    (3, 3, "R.exe"),
+                    (4, 4, "r.exe"),
+                    (5, 5, "r.exe"),
+                ],
+                |_, _, pid, _| match pid {
+                    1 => Ok(()),
+                    2 => Err(ActionError::AccessDenied),
+                    3 => Err(ActionError::Os("boom".into())),
+                    4 => Err(ActionError::NotFound),
+                    _ => Err(ActionError::Unsupported),
+                },
+            );
+            engine
+        };
+        let mut quiet = run(false);
+        assert!(quiet.drain_outcomes().is_empty());
+        let mut engine = run(true);
+        let outcomes = engine.drain_outcomes();
+        // The exited process is not an event, as it is not a statistic.
+        let seen: Vec<_> = outcomes.iter().map(|o| (o.pid, o.kind)).collect();
+        assert_eq!(
+            seen,
+            [
+                (1, OutcomeKind::Applied),
+                (2, OutcomeKind::Denied),
+                (3, OutcomeKind::Failed),
+                (5, OutcomeKind::Unsupported),
+            ]
+        );
+        assert!(
+            outcomes
+                .iter()
+                .all(|o| o.executed && o.rule_name == "r.exe")
+        );
+        assert_eq!(
+            outcomes[0].attempted,
+            Attempted {
+                priority: true,
+                ..Default::default()
+            }
+        );
+        let stats = engine.stats()["r"];
+        assert_eq!(
+            (stats.applied, stats.denied, stats.failed, stats.unsupported),
+            (1, 1, 1, 1)
+        );
+        // Taking them leaves none behind, and a quiet engine counts the same.
+        assert!(engine.drain_outcomes().is_empty());
+        assert_eq!(quiet.stats()["r"].applied, 1);
+    }
+
+    #[test]
+    fn an_unsupported_processor_set_is_noted_apart_from_the_rest_of_the_rule() {
+        use super::OutcomeKind;
+        let mut engine = RuleEngine {
+            cpu: Some(uniform_cpu()),
+            ..Default::default()
+        };
+        engine.record_outcomes(true);
+        let pin_only = rule("pin", "pin.exe", processors(0, &[0, 9]), false);
+        let both = ProcessRule {
+            priority: Some(Priority::Idle),
+            ..rule("both", "both.exe", processors(0, &[0, 9]), false)
+        };
+        engine.set_rules(vec![pin_only, both]);
+        engine.apply_with([(1, 1, "pin.exe"), (2, 2, "both.exe")], |_, _, _, _| Ok(()));
+        let seen: Vec<_> = engine
+            .drain_outcomes()
+            .into_iter()
+            .map(|o| (o.rule_id, o.kind, o.executed, o.attempted.affinity))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("pin".to_string(), OutcomeKind::Unsupported, false, true),
+                ("both".to_string(), OutcomeKind::Unsupported, false, true),
+                ("both".to_string(), OutcomeKind::Applied, true, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn power_rules_match_running_names_the_way_the_other_rules_do() {
+        let mut disabled = rule("off", "game.exe", None, false);
+        disabled.enabled = false;
+        disabled.keep_awake = Some(KeepAwake::System);
+        let power = ProcessRule {
+            keep_awake: Some(KeepAwake::Display),
+            ..rule("on", " Game.EXE ", None, false)
+        };
+        let plain = rule("plain", "game.exe", None, false);
+        let rules = vec![disabled, power, plain];
+        let found = super::matching_power_rules(&rules, ["GAME.exe", "other.exe"]);
+        assert_eq!(
+            found.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+            ["on"]
+        );
+        assert!(super::matching_power_rules(&rules, ["other.exe"]).is_empty());
+        assert!(super::matching_power_rules(&[], ["game.exe"]).is_empty());
     }
 }

@@ -199,7 +199,7 @@ impl RuleRunner {
                             let enabled = power_rule_ids(&rules);
                             let mut arbiter =
                                 power.arbiter.lock().unwrap_or_else(|e| e.into_inner());
-                            arbiter.retire(power.backend.as_ref(), &enabled);
+                            arbiter.retire(power.backend.as_ref(), &enabled, Instant::now());
                         }
                     }
                     if rules.iter().any(|r| r.enabled && r.has_instance_action()) {

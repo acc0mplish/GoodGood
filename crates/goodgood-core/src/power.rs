@@ -38,6 +38,11 @@ const UNSEEN_ROUNDS: u32 = 2;
 const UNSEEN_GRACE: Duration = Duration::from_secs(3);
 /// Upper bound for the plan enumeration, so a misbehaving driver cannot loop forever.
 const MAX_PLANS: u32 = 1024;
+/// Delay before a refused plan switch is tried again. It doubles with each
+/// refusal of the same plan, up to `REFUSAL_CAP`, so a policy that keeps
+/// refusing costs a marker write now and then, not one per sample.
+const REFUSAL_DELAY: Duration = Duration::from_secs(5);
+const REFUSAL_CAP: Duration = Duration::from_secs(600);
 
 /// A power plan GUID.
 pub type PlanId = GUID;
@@ -245,6 +250,14 @@ struct Episode {
     user_changed: bool,
 }
 
+/// A plan switch that Windows refused or failed, and when it may be tried again.
+#[derive(Debug, Clone, Copy)]
+struct Refusal {
+    plan: PlanId,
+    refusals: u32,
+    retry_at: Instant,
+}
+
 /// Marker body. Holds GUIDs only; the plan name is never written.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -264,6 +277,7 @@ pub struct PowerArbiter {
     tracked: Vec<Tracked>,
     episode: Option<Episode>,
     keep: Option<KeepAwake>,
+    refusal: Option<Refusal>,
     /// Startup recovery could not read the marker's state; no new switch starts.
     blocked: bool,
     released: bool,
@@ -290,6 +304,7 @@ impl PowerArbiter {
             tracked: Vec::new(),
             episode: None,
             keep: None,
+            refusal: None,
             blocked: false,
             released: false,
             failures: 0,
@@ -344,16 +359,16 @@ impl PowerArbiter {
         self.tracked.retain(|t| {
             t.missed < UNSEEN_ROUNDS || now.saturating_duration_since(t.last_seen) < UNSEEN_GRACE
         });
-        self.settle(backend);
+        self.settle(backend, now);
     }
 
     /// Drops rules that are no longer enabled at once, without the unseen grace.
-    pub fn retire(&mut self, backend: &dyn PowerBackend, enabled: &HashSet<String>) {
+    pub fn retire(&mut self, backend: &dyn PowerBackend, enabled: &HashSet<String>, now: Instant) {
         if self.released {
             return;
         }
         self.tracked.retain(|t| enabled.contains(&t.id));
-        self.settle(backend);
+        self.settle(backend, now);
     }
 
     /// Whether `id` is currently matched by a running program.
@@ -393,7 +408,12 @@ impl PowerArbiter {
         }
     }
 
-    fn settle(&mut self, backend: &dyn PowerBackend) {
+    /// The plan of the most recent rule that names one.
+    fn winning_plan(&self) -> Option<PlanId> {
+        self.tracked.iter().rev().find_map(|t| t.plan)
+    }
+
+    fn settle(&mut self, backend: &dyn PowerBackend, now: Instant) {
         let want_keep = self.tracked.iter().filter_map(|t| t.keep).max();
         if want_keep != self.keep {
             match backend.set_keep_awake(want_keep) {
@@ -401,11 +421,11 @@ impl PowerArbiter {
                 Err(code) => self.fail("power.keep_awake_failed", code),
             }
         }
-        let want_plan = self.tracked.iter().rev().find_map(|t| t.plan);
-        self.apply_plan(backend, want_plan);
+        let want_plan = self.winning_plan();
+        self.apply_plan(backend, want_plan, now);
     }
 
-    fn apply_plan(&mut self, backend: &dyn PowerBackend, want: Option<PlanId>) {
+    fn apply_plan(&mut self, backend: &dyn PowerBackend, want: Option<PlanId>, now: Instant) {
         if self.episode.is_none() {
             if want.is_none() || self.blocked {
                 return;
@@ -449,20 +469,29 @@ impl PowerArbiter {
             return;
         }
         match want {
-            Some(plan) if plan != episode.applied => self.switch(backend, episode, plan),
+            Some(plan) if plan != episode.applied => self.switch(backend, episode, plan, now),
             Some(_) => {}
             None => self.restore(backend, episode),
         }
     }
 
-    fn switch(&mut self, backend: &dyn PowerBackend, episode: Episode, plan: PlanId) {
+    fn switch(&mut self, backend: &dyn PowerBackend, episode: Episode, plan: PlanId, now: Instant) {
+        // A plan refused recently is not tried again until its delay has passed.
+        if let Some(refusal) = self.refusal
+            && refusal.plan == plan
+            && now < refusal.retry_at
+        {
+            return;
+        }
         match backend.plans() {
             Ok(list) if list.contains(&plan) => {}
             Ok(_) => {
+                self.refuse(plan, now);
                 self.fail("power.plan_missing", 0);
                 return;
             }
             Err(code) => {
+                self.refuse(plan, now);
                 self.fail("power.read_failed", code);
                 return;
             }
@@ -470,11 +499,13 @@ impl PowerArbiter {
         // The marker must name the plan before the switch; no marker, no switch.
         if let Err(error) = write_marker(&self.marker, episode.baseline, plan) {
             diagnostics::file_failure("power.marker_unwritable", &self.marker, &error);
+            self.refuse(plan, now);
             self.failures = self.failures.saturating_add(1);
             return;
         }
         match backend.set_active(plan) {
             Ok(()) => {
+                self.refusal = None;
                 self.episode = Some(Episode {
                     applied: plan,
                     ..episode
@@ -485,9 +516,26 @@ impl PowerArbiter {
                 if let Err(error) = write_marker(&self.marker, episode.baseline, episode.applied) {
                     diagnostics::file_failure("power.marker_unwritable", &self.marker, &error);
                 }
+                self.refuse(plan, now);
                 self.fail("power.switch_failed", code);
             }
         }
+    }
+
+    /// Records a refused switch to `plan` and when it may be tried again.
+    fn refuse(&mut self, plan: PlanId, now: Instant) {
+        let refusals = match self.refusal {
+            Some(previous) if previous.plan == plan => previous.refusals.saturating_add(1),
+            _ => 1,
+        };
+        // 5 s, 10 s, 20 s, ... capped; the shift stays well inside u32.
+        let shift = (refusals - 1).min(10);
+        let delay = (REFUSAL_DELAY * (1u32 << shift)).min(REFUSAL_CAP);
+        self.refusal = Some(Refusal {
+            plan,
+            refusals,
+            retry_at: now + delay,
+        });
     }
 
     fn restore(&mut self, backend: &dyn PowerBackend, episode: Episode) {
@@ -963,7 +1011,7 @@ mod tests {
         let mut arbiter = PowerArbiter::new(marker_path(&dir));
         arbiter.observe(&fake, Instant::now(), &[want("a", Some(x), None)]);
         assert_eq!(fake.state().active, x);
-        arbiter.retire(&fake, &HashSet::new());
+        arbiter.retire(&fake, &HashSet::new(), Instant::now());
         assert_eq!(fake.state().active, base);
     }
 
@@ -1149,6 +1197,37 @@ mod tests {
         assert!(fake.state().set_calls.is_empty());
         assert_eq!(fake.state().active, base);
         assert!(path.is_dir(), "the unreadable marker is left alone");
+    }
+
+    #[test]
+    fn a_refused_switch_is_retried_with_a_growing_delay() {
+        let (base, x) = (plan(1), plan(2));
+        let dir = scratch("refusal-backoff");
+        let fake = Fake::with(base, &[base, x]);
+        fake.state().fail_set = true;
+        let mut arbiter = PowerArbiter::new(marker_path(&dir));
+        let t0 = Instant::now();
+        // One sample a second for ten minutes while the policy refuses every switch.
+        for second in 0..600 {
+            arbiter.observe(
+                &fake,
+                t0 + Duration::from_secs(second),
+                &[want("a", Some(x), None)],
+            );
+        }
+        // Each attempt writes the marker twice; attempts are spaced 5, 10, 20... s.
+        let attempts = fake.state().set_calls.len();
+        assert!(attempts <= 10, "{attempts} switch attempts in 600 rounds");
+        assert!(attempts >= 2, "the switch is still retried: {attempts}");
+        assert_eq!(fake.state().active, base);
+        // When the policy lifts, the switch goes through at the next allowed time.
+        fake.state().fail_set = false;
+        arbiter.observe(
+            &fake,
+            t0 + Duration::from_secs(700),
+            &[want("a", Some(x), None)],
+        );
+        assert_eq!(fake.state().active, x);
     }
 
     #[test]

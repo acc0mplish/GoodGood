@@ -92,5 +92,91 @@
   "handles": "Handles",
   "noAccess": "Dieser Prozess konnte nicht geöffnet werden, um seine Befehlszeile und seinen Benutzernamen zu lesen. Führen Sie GoodGood als Administrator aus, um sie anzuzeigen.",
   "product": "Produkt",
-  "version": "Version"
+  "version": "Version",
+  "inspect": {
+    "open": "Prozess untersuchen",
+    "title": "{name} untersuchen",
+    "pid": "PID {pid}",
+    "search": "In der Liste suchen",
+    "refresh": "Aktualisieren",
+    "copy": "Liste kopieren",
+    "copied": "Untersuchungsliste",
+    "loading": "Wird gelesen …",
+    "empty": "Es gibt nichts anzuzeigen.",
+    "noMatch": "Kein Eintrag entspricht der Suche.",
+    "readAt": "Gelesen: {time}",
+    "liveHint": "Die Thread-Liste wird alle 2 Sekunden neu gelesen.",
+    "failed": "Lesen fehlgeschlagen. {error}",
+    "tab": {
+      "threads": "Threads",
+      "handles": "Handles",
+      "modules": "Module",
+      "memory": "Speicher"
+    },
+    "access": {
+      "denied": "Mit den aktuellen Berechtigungen lässt sich dieser Prozess nicht öffnen, daher konnte sein Inhalt nicht gelesen werden. Er läuft möglicherweise als Administrator oder gehört einem anderen Benutzer.",
+      "protected": "Dies ist ein geschützter Prozess, sein Inhalt kann nicht gelesen werden.",
+      "exited": "Der Prozess wurde beendet, oder die PID wird jetzt von einem anderen Prozess verwendet.",
+      "unsupported": "Diese Windows-Version kann ihn nicht lesen."
+    },
+    "partial": "Beim Lesen wurde eine Grenze erreicht oder der Prozess wurde beendet, daher ist die Liste unvollständig.",
+    "omitted": "Ausgelassen: {count}",
+    "summary": {
+      "total": "Gesamt: {count}",
+      "shown": "{shown} von {total} angezeigt",
+      "types": "Nach Typ: {list}",
+      "part": "{kind} {size}"
+    },
+    "column": {
+      "tid": "Thread-ID",
+      "name": "Name",
+      "state": "Status",
+      "priority": "Priorität",
+      "cpuTime": "CPU-Zeit",
+      "share": "CPU",
+      "switches": "Kontextwechsel",
+      "started": "Gestartet",
+      "start": "Startadresse",
+      "handle": "Handle",
+      "type": "Typ",
+      "access": "Zugriff",
+      "rights": "Rechte",
+      "base": "Adresse",
+      "size": "Größe",
+      "description": "Beschreibung",
+      "version": "Version",
+      "path": "Pfad",
+      "committed": "Committed",
+      "protect": "Schutz",
+      "regions": "Regionen"
+    },
+    "state": {
+      "initialized": "Initialisiert",
+      "ready": "Bereit",
+      "running": "Wird ausgeführt",
+      "standby": "Standby",
+      "terminated": "Beendet",
+      "waiting": "Wartend",
+      "transition": "Übergang",
+      "other": "Sonstige"
+    },
+    "wait": {
+      "executive": "Kernel",
+      "memory": "Speicher",
+      "sleep": "Ruhezustand",
+      "suspended": "Angehalten",
+      "userRequest": "Benutzeranforderung",
+      "queue": "Warteschlange",
+      "lpc": "LPC",
+      "lock": "Sperre",
+      "scheduler": "Scheduler",
+      "addressWait": "Adresswartevorgang",
+      "other": "Sonstige"
+    },
+    "kind": {
+      "image": "Abbild",
+      "mapped": "Zugeordnet",
+      "private": "Privat"
+    }
+  }
 }

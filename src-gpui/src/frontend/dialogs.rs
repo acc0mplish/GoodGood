@@ -1,5 +1,6 @@
 use super::*;
 mod file_lock;
+pub(super) mod inspect;
 mod process_actions;
 use gpui_kit::base::ElementExt;
 use gpui_kit::component::WindowExt;
@@ -476,6 +477,11 @@ impl Desktop {
             ),
             "task" => (label("tasks.title"), label("tasks.description"), None),
             "filelock" => (label("fileLock.title"), label("fileLock.intro"), None),
+            "inspect" => (
+                tr!("details.inspect.title", name = name),
+                String::new(),
+                None,
+            ),
             "columns" => (label("processes.columns.choose"), String::new(), None),
             "visibility" => (label("processes.visibility.edit"), String::new(), None),
             "note" => (label("common.marks.note"), name.clone(), None),
@@ -581,6 +587,7 @@ impl Desktop {
                     // Stale results never survive a reopening.
                     self.data.remove("lockers");
                 }
+                "inspect" => self.inspect_prepare(&args, window, cx),
                 _ => {}
             }
         }
@@ -636,6 +643,9 @@ impl Desktop {
         }
         if kind == "filelock" && !paths.is_empty() {
             self.search_lockers(paths, window, cx);
+        }
+        if kind == "inspect" {
+            self.inspect_start(window, cx);
         }
         let _ = id;
         if let Some(input) = self.forms.get("value").filter(|_| !stacking) {
@@ -801,8 +811,11 @@ impl Desktop {
                 cx,
             );
         }
-        if matches!(closed.kind.as_str(), "task" | "columns") {
+        if matches!(closed.kind.as_str(), "task" | "columns" | "inspect") {
             self.ui.input_subscriptions.clear();
+        }
+        if closed.kind == "inspect" {
+            self.inspect_closed();
         }
         if !self
             .modal
@@ -1216,6 +1229,17 @@ impl Desktop {
                 let dialog = self.surface(dialog, id, 620., 16., window, cx);
                 self.filelock_dialog(dialog, &modal, window, cx)
             }
+            "inspect" => {
+                let dialog = self.surface(
+                    dialog,
+                    id,
+                    inspect::DIALOG_WIDTH,
+                    inspect::DIALOG_EDGE,
+                    window,
+                    cx,
+                );
+                self.inspect_dialog(dialog, &modal, window, cx)
+            }
             "update" | "whatsnew" => {
                 let dialog = self.surface(dialog, id, 620., 32., window, cx);
                 self.update_dialog(dialog, &modal, window, cx)
@@ -1358,7 +1382,7 @@ impl Desktop {
             "onboarding" => self.onboarding_next(window, cx),
             "license" | "notices" | "shortcuts" | "whatsnew" => self.close_overlay(window, cx),
             "ruleAffinity" => self.apply_rule_affinity(window, cx),
-            "filelock" | "update" => {}
+            "filelock" | "update" | "inspect" => {}
             _ => self.act(Action::Confirm, window, cx),
         }
     }
@@ -1435,7 +1459,7 @@ impl Desktop {
                 ),
                 cx,
             ),
-            "filelock" => return,
+            "filelock" | "inspect" => return,
             _ => {}
         }
         self.close_overlay(window, cx);

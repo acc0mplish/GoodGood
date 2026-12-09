@@ -100,6 +100,11 @@ pub(in crate::frontend) struct UiState {
     /// The rule box's program list (`program_picker`).
     pub program_picker: program_picker::ProgramPicker,
     pub select: Option<OpenSelect>,
+    /// The process inspection dialog's process and tabs, while it is open.
+    pub inspect: Option<super::dialogs::inspect::State>,
+    /// Counts the dialog's openings, so that a late reply or timer of an
+    /// earlier one is dropped.
+    pub inspect_generation: u64,
     /// The drop-down list that just closed, fading out (`.menu.leaving`).
     pub select_leaving: Option<(OpenSelect, Instant)>,
     pub anchors: Rc<RefCell<HashMap<SharedString, Bounds<Pixels>>>>,

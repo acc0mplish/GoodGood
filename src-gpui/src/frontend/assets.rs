@@ -66,6 +66,7 @@ product_icons! {
     "ShieldIcon" => Shield,
     "MotionIcon" | "SparkleIcon" => Sparkles,
     "InfoIcon" => Info,
+    "InspectIcon" => Microscope,
     "TipIcon" => Lightbulb,
     "CopyIcon" => Copy,
     "EyeIcon" => Eye,

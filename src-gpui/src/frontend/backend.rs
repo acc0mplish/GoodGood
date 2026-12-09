@@ -126,6 +126,12 @@ impl Desktop {
             self.load_history(window, cx);
             return;
         }
+        // The rows of an inspection are built off the UI thread from the reply
+        // and kept by the dialog; the reply is not kept with the other data.
+        if pending.command == "inspect_process" {
+            self.inspect_arrived(&pending.args, result, cx);
+            return;
+        }
         match result {
             Ok(value) if pending.command == "list_connections" => {
                 // The rows are built off the UI thread from the shared list

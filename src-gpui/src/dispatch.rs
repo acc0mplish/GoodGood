@@ -79,6 +79,12 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             argument::<Option<String>>(&args, "path")?,
         ))
         .expect("serializable command response")),
+        "inspect_process" => Ok(serde_json::to_value(crate::commands::inspect_process(
+            argument::<u32>(&args, "pid")?,
+            argument::<i64>(&args, "createTime")?,
+            argument::<String>(&args, "kind")?,
+        ))
+        .expect("serializable command response")),
         "disk_details" => crate::commands::disk_details(
             host.state(),
             argument::<u32>(&args, "index")?,

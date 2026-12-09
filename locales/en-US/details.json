@@ -92,5 +92,91 @@
   "handles": "Handles",
   "noAccess": "Couldn't open this process to read its command line and user name. Run GoodGood as administrator to view them.",
   "product": "Product",
-  "version": "Version"
+  "version": "Version",
+  "inspect": {
+    "open": "Inspect process",
+    "title": "Inspect {name}",
+    "pid": "PID {pid}",
+    "search": "Search the list",
+    "refresh": "Refresh",
+    "copy": "Copy list",
+    "copied": "Inspection list",
+    "loading": "Reading…",
+    "empty": "Nothing to show.",
+    "noMatch": "Nothing matches the search.",
+    "readAt": "Read at {time}",
+    "liveHint": "The thread list is read again every 2 seconds.",
+    "failed": "Couldn't read it. {error}",
+    "tab": {
+      "threads": "Threads",
+      "handles": "Handles",
+      "modules": "Modules",
+      "memory": "Memory"
+    },
+    "access": {
+      "denied": "The current permissions cannot open this process, so its contents could not be read. It may run as administrator or belong to another user.",
+      "protected": "This is a protected process, so its contents cannot be read.",
+      "exited": "The process has exited, or another process now uses the same PID.",
+      "unsupported": "This version of Windows cannot read it."
+    },
+    "partial": "A limit was reached while reading or the process exited, so the list is incomplete.",
+    "omitted": "Omitted: {count}",
+    "summary": {
+      "total": "Total: {count}",
+      "shown": "Showing {shown} of {total}",
+      "types": "By type: {list}",
+      "part": "{kind} {size}"
+    },
+    "column": {
+      "tid": "Thread ID",
+      "name": "Name",
+      "state": "State",
+      "priority": "Priority",
+      "cpuTime": "CPU time",
+      "share": "CPU",
+      "switches": "Context switches",
+      "started": "Started",
+      "start": "Start address",
+      "handle": "Handle",
+      "type": "Type",
+      "access": "Access",
+      "rights": "Rights",
+      "base": "Address",
+      "size": "Size",
+      "description": "Description",
+      "version": "Version",
+      "path": "Path",
+      "committed": "Committed",
+      "protect": "Protection",
+      "regions": "Regions"
+    },
+    "state": {
+      "initialized": "Initialized",
+      "ready": "Ready",
+      "running": "Running",
+      "standby": "Standby",
+      "terminated": "Terminated",
+      "waiting": "Waiting",
+      "transition": "Transition",
+      "other": "Other"
+    },
+    "wait": {
+      "executive": "Kernel",
+      "memory": "Memory",
+      "sleep": "Sleep",
+      "suspended": "Suspended",
+      "userRequest": "User request",
+      "queue": "Queue",
+      "lpc": "LPC",
+      "lock": "Lock",
+      "scheduler": "Scheduler",
+      "addressWait": "Address wait",
+      "other": "Other"
+    },
+    "kind": {
+      "image": "Image",
+      "mapped": "Mapped",
+      "private": "Private"
+    }
+  }
 }

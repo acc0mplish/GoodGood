@@ -95,5 +95,91 @@
   "handles": "Identificadores",
   "noAccess": "No se pudo abrir este proceso para leer su línea de comandos y la información del usuario. Ejecute GoodGood como administrador para consultarlas.",
   "product": "Producto",
-  "version": "Versión"
+  "version": "Versión",
+  "inspect": {
+    "open": "Inspeccionar proceso",
+    "title": "Inspeccionar {name}",
+    "pid": "PID {pid}",
+    "search": "Buscar en la lista",
+    "refresh": "Actualizar",
+    "copy": "Copiar lista",
+    "copied": "Lista de inspección",
+    "loading": "Leyendo…",
+    "empty": "No hay nada que mostrar.",
+    "noMatch": "Ningún elemento coincide con la búsqueda.",
+    "readAt": "Leído el {time}",
+    "liveHint": "La lista de subprocesos se vuelve a leer cada 2 segundos.",
+    "failed": "No se pudo leer. {error}",
+    "tab": {
+      "threads": "Subprocesos",
+      "handles": "Identificadores",
+      "modules": "Módulos",
+      "memory": "Memoria"
+    },
+    "access": {
+      "denied": "Los permisos actuales no permiten abrir este proceso, así que no se pudo leer su contenido. Puede ejecutarse como administrador o pertenecer a otro usuario.",
+      "protected": "Es un proceso protegido, por lo que no se puede leer su contenido.",
+      "exited": "El proceso ha finalizado o otro proceso usa ahora el mismo PID.",
+      "unsupported": "Esta versión de Windows no puede leerlo."
+    },
+    "partial": "Se alcanzó un límite durante la lectura o el proceso finalizó, por lo que la lista está incompleta.",
+    "omitted": "Omitidos: {count}",
+    "summary": {
+      "total": "Total: {count}",
+      "shown": "Mostrando {shown} de {total}",
+      "types": "Por tipo: {list}",
+      "part": "{kind} {size}"
+    },
+    "column": {
+      "tid": "ID de subproceso",
+      "name": "Nombre",
+      "state": "Estado",
+      "priority": "Prioridad",
+      "cpuTime": "Tiempo de CPU",
+      "share": "CPU",
+      "switches": "Cambios de contexto",
+      "started": "Iniciado",
+      "start": "Dirección de inicio",
+      "handle": "Identificador",
+      "type": "Tipo",
+      "access": "Acceso",
+      "rights": "Derechos",
+      "base": "Dirección",
+      "size": "Tamaño",
+      "description": "Descripción",
+      "version": "Versión",
+      "path": "Ruta",
+      "committed": "Confirmada",
+      "protect": "Protección",
+      "regions": "Regiones"
+    },
+    "state": {
+      "initialized": "Inicializado",
+      "ready": "Listo",
+      "running": "En ejecución",
+      "standby": "En reserva",
+      "terminated": "Finalizado",
+      "waiting": "Esperando",
+      "transition": "En transición",
+      "other": "Otro"
+    },
+    "wait": {
+      "executive": "Núcleo",
+      "memory": "Memoria",
+      "sleep": "Reposo",
+      "suspended": "Suspendido",
+      "userRequest": "Solicitud del usuario",
+      "queue": "Cola",
+      "lpc": "LPC",
+      "lock": "Bloqueo",
+      "scheduler": "Planificador",
+      "addressWait": "Espera de dirección",
+      "other": "Otro"
+    },
+    "kind": {
+      "image": "Imagen",
+      "mapped": "Asignada",
+      "private": "Privada"
+    }
+  }
 }

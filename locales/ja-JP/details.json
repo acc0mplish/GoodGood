@@ -89,5 +89,91 @@
   "handles": "ハンドル",
   "noAccess": "このプロセスのコマンド ラインとユーザー情報を読み取るためにプロセスを開けませんでした。確認するには GoodGood を管理者として実行してください。",
   "product": "製品",
-  "version": "バージョン"
+  "version": "バージョン",
+  "inspect": {
+    "open": "プロセスを検査",
+    "title": "{name} を検査",
+    "pid": "PID {pid}",
+    "search": "一覧内を検索",
+    "refresh": "更新",
+    "copy": "一覧をコピー",
+    "copied": "検査一覧",
+    "loading": "読み取り中…",
+    "empty": "表示する項目がありません。",
+    "noMatch": "検索に一致する項目がありません。",
+    "readAt": "読み取り時刻：{time}",
+    "liveHint": "スレッド一覧は 2 秒ごとに読み直します。",
+    "failed": "読み取れませんでした：{error}",
+    "tab": {
+      "threads": "スレッド",
+      "handles": "ハンドル",
+      "modules": "モジュール",
+      "memory": "メモリ"
+    },
+    "access": {
+      "denied": "現在の権限ではこのプロセスを開けないため、内容を読み取れませんでした。管理者として実行中か、別のユーザーのプロセスの可能性があります。",
+      "protected": "保護されたプロセスのため、内容を読み取れません。",
+      "exited": "プロセスが終了したか、同じ PID を別のプロセスが使用しています。",
+      "unsupported": "このバージョンの Windows では読み取れません。"
+    },
+    "partial": "読み取り中に制限に達したか、プロセスが終了したため、一覧は一部のみです。",
+    "omitted": "省略した項目：{count}",
+    "summary": {
+      "total": "合計：{count}",
+      "shown": "{total} 件中 {shown} 件を表示",
+      "types": "種類別：{list}",
+      "part": "{kind} {size}"
+    },
+    "column": {
+      "tid": "スレッド ID",
+      "name": "名前",
+      "state": "状態",
+      "priority": "優先度",
+      "cpuTime": "CPU 時間",
+      "share": "CPU",
+      "switches": "コンテキスト スイッチ",
+      "started": "起動時刻",
+      "start": "開始アドレス",
+      "handle": "ハンドル",
+      "type": "種類",
+      "access": "アクセス",
+      "rights": "権限",
+      "base": "アドレス",
+      "size": "サイズ",
+      "description": "説明",
+      "version": "バージョン",
+      "path": "パス",
+      "committed": "コミット済み",
+      "protect": "保護",
+      "regions": "領域"
+    },
+    "state": {
+      "initialized": "初期化",
+      "ready": "準備完了",
+      "running": "実行中",
+      "standby": "スタンバイ",
+      "terminated": "終了",
+      "waiting": "待機中",
+      "transition": "遷移中",
+      "other": "その他"
+    },
+    "wait": {
+      "executive": "カーネル",
+      "memory": "メモリ",
+      "sleep": "スリープ",
+      "suspended": "中断",
+      "userRequest": "ユーザー要求",
+      "queue": "キュー",
+      "lpc": "LPC",
+      "lock": "ロック",
+      "scheduler": "スケジューラ",
+      "addressWait": "アドレス待機",
+      "other": "その他"
+    },
+    "kind": {
+      "image": "イメージ",
+      "mapped": "マップ",
+      "private": "プライベート"
+    }
+  }
 }

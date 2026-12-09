@@ -13,6 +13,7 @@ use goodgood_core::filelock::{self, LockReport};
 use goodgood_core::hardware::disk_details::guard::{Begin, Guard};
 use goodgood_core::hardware::disk_details::{DiskDetails, DiskQuery, DiskQueryState};
 use goodgood_core::history::{self, HistoryMoment, HistoryPoint, HistoryUsage};
+use goodgood_core::inspect::{self, InspectReply};
 use goodgood_core::installed_apps::{self, FolderApps, InstalledApps};
 use goodgood_core::rules::{ProcessRule, RuleStats};
 use goodgood_core::services::{ServiceAction, ServiceInfo, StartType};
@@ -165,6 +166,14 @@ pub fn set_paused(state: State<'_, AppState>, paused: bool) {
 
 pub fn process_details(pid: u32, path: Option<String>) -> ProcessDetails {
     details::query(pid, path.as_deref())
+}
+
+/// One tab (`threads`, `handles`, `modules` or `memory`) of the process
+/// inspection dialog, read now. It runs on a request thread and with GoodGood's
+/// own rights: what cannot be opened comes back as an access state, never as an
+/// error. The core opens the process for query only and does not touch it.
+pub fn inspect_process(pid: u32, create_time: i64, kind: String) -> InspectReply {
+    inspect::inspect(pid, create_time, &kind)
 }
 
 /// Reads one disk behind the crash guard. `manual` is true only for a read the

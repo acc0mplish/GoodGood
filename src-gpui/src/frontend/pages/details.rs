@@ -1190,6 +1190,14 @@ impl Desktop {
                         move |this, _, window, cx| this.preference("watchProcess",target.clone(),window,cx)
                     }))
             ));
+            actions = actions.child(div().px(px(16.)).pt(px(8.)).child(
+                self.btn_small("details-inspect", label("details.inspect.open"), Some("InspectIcon"), widgets::Tone::Plain)
+                    .w_full()
+                    .on_click(cx.listener({
+                        let target = json!({"pid":process["pid"],"createTime":process["createTime"],"name":process["name"]});
+                        move |this, _, window, cx| this.act(Action::Dialog("inspect".into(), target.clone()), window, cx)
+                    }))
+            ));
         }
         actions.child(row).into_any_element()
     }

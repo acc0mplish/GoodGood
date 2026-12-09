@@ -1350,6 +1350,24 @@ impl Desktop {
             )
         });
         items.push(MenuItem::separator());
+        // One process whose start time is known: inspected by PID and start
+        // time, so that a PID reused later is never read as it.
+        if !group && number(&row.raw, "createTime") > 0. {
+            items.push(
+                MenuItem::new(
+                    label("details.inspect.open"),
+                    Action::Dialog(
+                        "inspect".into(),
+                        json!({
+                            "pid": row.raw["pid"],
+                            "createTime": row.raw["createTime"],
+                            "name": row.raw["name"],
+                        }),
+                    ),
+                )
+                .icon("InspectIcon"),
+            );
+        }
         items.push(
             MenuItem::new(
                 label("processes.menu.details"),

@@ -397,6 +397,10 @@ impl Desktop {
                 }
                 return;
             }
+            "inspectTab" | "inspectSort" => {
+                self.inspect_preference(key, &value, window, cx);
+                return;
+            }
             "columnsCategory" => {
                 self.column_category(value.as_str().unwrap_or("all"), window, cx);
                 return;

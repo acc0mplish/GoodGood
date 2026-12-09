@@ -283,7 +283,7 @@
     }
   },
   "rules": {
-    "title": "Définir automatiquement la priorité ou le mode d’efficacité au démarrage d’un programme",
+    "title": "Définir la priorité, le mode d’efficacité ou l’affinité processeur au démarrage d’un programme",
     "desc": "Les règles enregistrées s’appliquent immédiatement aux processus en cours d’exécution.",
     "placeholder": "Nom du programme, par ex. chrome.exe",
     "add": "Ajouter",
@@ -300,17 +300,57 @@
       "on": "Mode d’efficacité activé",
       "off": "Mode d’efficacité désactivé"
     },
+    "affinity": {
+      "label": "Affinité processeur pour {name}",
+      "keep": "Conserver l’affinité processeur",
+      "performance": "Cœurs P uniquement",
+      "efficiency": "Cœurs E uniquement",
+      "custom": "Choisir les processeurs…",
+      "selected": {
+        "one": "Personnalisée : {count} processeur",
+        "many": "Personnalisée : {count} processeurs",
+        "other": "Personnalisée : {count} processeurs"
+      }
+    },
+    "reserve": {
+      "label": "Réservation de cœurs pour {name}",
+      "off": "Ne pas réserver",
+      "on": "Réserver : exclure de l’affinité des autres règles"
+    },
+    "overlap": {
+      "one": "{count} processeur figure aussi dans une autre règle réservée. Les processeurs communs sont exclus des deux règles.",
+      "many": "{count} processeurs figurent aussi dans une autre règle réservée. Les processeurs communs sont exclus des deux règles.",
+      "other": "{count} processeurs figurent aussi dans une autre règle réservée. Les processeurs communs sont exclus des deux règles."
+    },
+    "dialog": {
+      "title": "Choisir les processeurs pour {name}",
+      "desc": "Les processus ne s’exécutent que sur les processeurs logiques choisis. Vous ne pouvez choisir qu’un seul groupe de processeurs à la fois.",
+      "group": "Groupe de processeurs {group}",
+      "selected": {
+        "one": "{count} processeur sélectionné",
+        "many": "{count} processeurs sélectionnés",
+        "other": "{count} processeurs sélectionnés"
+      },
+      "empty": "Choisissez au moins un processeur.",
+      "none": "Ce CPU ne propose aucun processeur sélectionnable.",
+      "apply": "Appliquer"
+    },
     "toggle": "Activer la règle pour {name}",
     "delete": "Supprimer la règle",
     "deleteLabel": "Supprimer la règle pour {name}",
     "summary": {
-      "noAction": "Choisissez la priorité ou le mode d’efficacité à appliquer.",
+      "noAction": "Choisissez une priorité, un mode d’efficacité ou une affinité processeur à appliquer.",
       "disabled": "Désactivé.",
       "notSeen": "Le programme n’a pas encore été détecté.",
       "applied": {
         "one": "Appliqué à {count} processus",
         "many": "Appliqué à {count} processus",
         "other": "Appliqué à {count} processus"
+      },
+      "unsupported": {
+        "one": "Non pris en charge pour {count} processus",
+        "many": "Non pris en charge pour {count} processus",
+        "other": "Non pris en charge pour {count} processus"
       },
       "denied": {
         "one": "Accès refusé pour {count} processus. Activez le service privilégié",

@@ -45,7 +45,8 @@
     "refused": "{name} ne peut pas être terminé.",
     "serviceOutdated": "Impossible de terminer {name} : accès refusé. La version du service privilégié est incompatible. Mettez le service à jour et réessayez.",
     "generic": "Impossible de terminer {name} : {error}",
-    "criticalityUnknown": "Impossible de vérifier si {name} est un processus système critique. L’arrêt a été bloqué."
+    "criticalityUnknown": "Impossible de vérifier si {name} est un processus système critique. L’arrêt a été bloqué.",
+    "unsupported": "{name} n’est pas pris en charge sur ce CPU : les processeurs choisis n’existent pas ou s’étendent sur plusieurs groupes de processeurs."
   },
   "priority": {
     "confirmTitle": "Définir la priorité de {name} sur Temps réel ?",

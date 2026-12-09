@@ -25,7 +25,8 @@
     "refused": "{name} 작업은 끝낼 수 없습니다.",
     "serviceOutdated": "{name} 작업을 끝내지 못했습니다: 액세스가 거부되었습니다. 권한 있는 서비스 버전이 호환되지 않습니다. 서비스를 업데이트한 후 다시 시도하세요.",
     "generic": "{name} 작업을 끝내지 못했습니다: {error}",
-    "criticalityUnknown": "{name} 프로세스가 중요한 시스템 프로세스인지 확인하지 못했습니다. 종료가 차단되었습니다."
+    "criticalityUnknown": "{name} 프로세스가 중요한 시스템 프로세스인지 확인하지 못했습니다. 종료가 차단되었습니다.",
+    "unsupported": "{name} 작업을 이 CPU에서 지원하지 않습니다. 지정한 프로세서가 없거나 여러 프로세서 그룹에 걸쳐 있습니다."
   },
   "priority": {
     "confirmTitle": "{name}의 우선 순위를 실시간으로 설정할까요?",

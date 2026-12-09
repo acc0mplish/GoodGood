@@ -40,7 +40,8 @@
     "refused": "{name} can't be ended.",
     "serviceOutdated": "Couldn't end {name}: access denied. The privileged service version is incompatible; update the service and try again.",
     "generic": "Couldn't end {name}: {error}",
-    "criticalityUnknown": "Could not check whether {name} is a critical system process. Termination was blocked."
+    "criticalityUnknown": "Could not check whether {name} is a critical system process. Termination was blocked.",
+    "unsupported": "{name} isn't supported on this CPU: the chosen processors don't exist or span several processor groups."
   },
   "priority": {
     "confirmTitle": "Set {name} to Realtime priority?",

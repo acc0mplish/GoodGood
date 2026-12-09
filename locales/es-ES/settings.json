@@ -283,7 +283,7 @@
     }
   },
   "rules": {
-    "title": "Establecer automáticamente la prioridad o el modo de eficiencia al iniciar un programa",
+    "title": "Definir prioridad, modo de eficiencia o afinidad de procesador al iniciar un programa",
     "desc": "Las reglas guardadas se aplican al instante a los procesos en ejecución.",
     "placeholder": "Nombre del programa, p. ej., chrome.exe",
     "add": "Añadir",
@@ -300,17 +300,57 @@
       "on": "Modo de eficiencia activado",
       "off": "Modo de eficiencia desactivado"
     },
+    "affinity": {
+      "label": "Afinidad de procesador de {name}",
+      "keep": "Mantener la afinidad de procesador",
+      "performance": "Solo núcleos P",
+      "efficiency": "Solo núcleos E",
+      "custom": "Elegir procesadores…",
+      "selected": {
+        "one": "Personalizada: {count} procesador",
+        "many": "Personalizada: {count} procesadores",
+        "other": "Personalizada: {count} procesadores"
+      }
+    },
+    "reserve": {
+      "label": "Reserva de núcleos de {name}",
+      "off": "No reservar",
+      "on": "Reservar: excluir de la afinidad de otras reglas"
+    },
+    "overlap": {
+      "one": "{count} procesador también está en otra regla reservada. Los procesadores compartidos se excluyen de ambas reglas.",
+      "many": "{count} procesadores también están en otra regla reservada. Los procesadores compartidos se excluyen de ambas reglas.",
+      "other": "{count} procesadores también están en otra regla reservada. Los procesadores compartidos se excluyen de ambas reglas."
+    },
+    "dialog": {
+      "title": "Elegir procesadores de {name}",
+      "desc": "Los procesos solo se ejecutan en los procesadores lógicos elegidos. Solo puede elegir procesadores de un grupo de procesadores a la vez.",
+      "group": "Grupo de procesadores {group}",
+      "selected": {
+        "one": "{count} procesador seleccionado",
+        "many": "{count} procesadores seleccionados",
+        "other": "{count} procesadores seleccionados"
+      },
+      "empty": "Elija al menos un procesador.",
+      "none": "Este CPU no tiene procesadores que se puedan elegir.",
+      "apply": "Aplicar"
+    },
     "toggle": "Habilitar la regla de {name}",
     "delete": "Eliminar regla",
     "deleteLabel": "Eliminar la regla para {name}",
     "summary": {
-      "noAction": "Elija la prioridad o el modo de eficiencia que se aplicará.",
+      "noAction": "Elija una prioridad, un modo de eficiencia o una afinidad de procesador para aplicar.",
       "disabled": "Deshabilitado.",
       "notSeen": "El programa aún no ha sido detectado.",
       "applied": {
         "one": "Aplicado a {count} proceso",
         "many": "Aplicado a {count} procesos",
         "other": "Aplicado a {count} procesos"
+      },
+      "unsupported": {
+        "one": "No compatible con {count} proceso",
+        "many": "No compatible con {count} procesos",
+        "other": "No compatible con {count} procesos"
       },
       "denied": {
         "one": "Acceso denegado a {count} proceso. Active el servicio privilegiado",

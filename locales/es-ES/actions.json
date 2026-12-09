@@ -45,7 +45,8 @@
     "refused": "{name} no se puede finalizar.",
     "serviceOutdated": "No se pudo finalizar {name}: acceso denegado. La versión del servicio privilegiado es incompatible. Actualice el servicio y vuelva a intentarlo.",
     "generic": "No se pudo finalizar {name}: {error}",
-    "criticalityUnknown": "No se pudo comprobar si {name} es un proceso crítico del sistema. Se bloqueó la finalización."
+    "criticalityUnknown": "No se pudo comprobar si {name} es un proceso crítico del sistema. Se bloqueó la finalización.",
+    "unsupported": "{name} no es compatible con este CPU: los procesadores elegidos no existen o abarcan varios grupos de procesadores."
   },
   "priority": {
     "confirmTitle": "¿Establecer la prioridad de {name} en Tiempo real?",

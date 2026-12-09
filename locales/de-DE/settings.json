@@ -283,7 +283,7 @@
     }
   },
   "rules": {
-    "title": "Priorität oder Effizienzmodus beim Programmstart automatisch festlegen",
+    "title": "Priorität, Effizienzmodus oder Prozessoraffinität beim Programmstart festlegen",
     "desc": "Gespeicherte Regeln gelten sofort für laufende Prozesse.",
     "placeholder": "Programmname, z. B. chrome.exe",
     "add": "Hinzufügen",
@@ -300,16 +300,52 @@
       "on": "Effizienzmodus eingeschaltet",
       "off": "Effizienzmodus aus"
     },
+    "affinity": {
+      "label": "Prozessoraffinität für {name}",
+      "keep": "Prozessoraffinität beibehalten",
+      "performance": "Nur P-Kerne",
+      "efficiency": "Nur E-Kerne",
+      "custom": "Prozessoren auswählen…",
+      "selected": {
+        "one": "Benutzerdefiniert: {count} Prozessor",
+        "other": "Benutzerdefiniert: {count} Prozessoren"
+      }
+    },
+    "reserve": {
+      "label": "Kernreservierung für {name}",
+      "off": "Nicht reservieren",
+      "on": "Reservieren: aus der Affinität anderer Regeln ausschließen"
+    },
+    "overlap": {
+      "one": "{count} Prozessor ist auch in einer anderen reservierten Regel enthalten. Gemeinsame Prozessoren werden aus beiden Regeln ausgeschlossen.",
+      "other": "{count} Prozessoren sind auch in einer anderen reservierten Regel enthalten. Gemeinsame Prozessoren werden aus beiden Regeln ausgeschlossen."
+    },
+    "dialog": {
+      "title": "Prozessoren für {name} auswählen",
+      "desc": "Prozesse laufen nur auf den ausgewählten logischen Prozessoren. Es kann jeweils nur eine Prozessorgruppe gewählt werden.",
+      "group": "Prozessorgruppe {group}",
+      "selected": {
+        "one": "{count} Prozessor ausgewählt",
+        "other": "{count} Prozessoren ausgewählt"
+      },
+      "empty": "Wählen Sie mindestens einen Prozessor aus.",
+      "none": "Auf dieser CPU gibt es keine Prozessoren, die sich auswählen lassen.",
+      "apply": "Übernehmen"
+    },
     "toggle": "Regel für {name} aktivieren",
     "delete": "Regel löschen",
     "deleteLabel": "Regel für {name} löschen",
     "summary": {
-      "noAction": "Wählen Sie die anzuwendende Priorität oder den Effizienzmodus.",
+      "noAction": "Wählen Sie die anzuwendende Priorität, den Effizienzmodus oder die Prozessoraffinität.",
       "disabled": "Deaktiviert.",
       "notSeen": "Das Programm wurde noch nicht erkannt.",
       "applied": {
         "one": "Auf {count} Prozess angewendet",
         "other": "Auf {count} Prozesse angewendet"
+      },
+      "unsupported": {
+        "one": "Für {count} Prozess nicht unterstützt",
+        "other": "Für {count} Prozesse nicht unterstützt"
       },
       "denied": {
         "one": "Zugriff auf {count} Prozess verweigert. Den privilegierten Dienst aktivieren",

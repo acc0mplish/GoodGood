@@ -23,11 +23,13 @@ const STILL: &str = "<g class=\"still\">";
 const SHAPE: &str = " d=\"";
 /// The loop of the source in seconds; its keyframes are spaced evenly over it.
 const LOOP: f32 = 3.2;
-/// Frames per second of the intro.
-const FPS: f32 = 30.;
+/// Frames per second of the loop. The logo is drawn again at every frame of
+/// the display; this is how often what it shows changes, so on a 165 Hz
+/// display one frame lasts about 2.75 display frames rather than 5.5.
+const FPS: f32 = 60.;
 /// The frames of the loop: one for each `1 / FPS` of `LOOP`, so the frame
 /// after the last is the first again.
-pub(super) const FRAMES: usize = 96;
+pub(super) const FRAMES: usize = 192;
 
 /// The source split around its three shapes.
 struct Wave {
@@ -493,10 +495,12 @@ mod tests {
     #[test]
     fn the_loop_frame_follows_the_elapsed_time_and_wraps() {
         assert_eq!(loop_frame(Duration::ZERO), 0);
-        assert_eq!(loop_frame(Duration::from_millis(34)), 1);
+        // Halfway into the second frame, whenever the frame is.
+        let second = Duration::from_secs_f32(1.5 / FPS);
+        assert_eq!(loop_frame(second), 1);
         assert_eq!(loop_frame(Duration::from_millis(3199)), FRAMES - 1);
         assert_eq!(loop_frame(Duration::from_secs_f32(LOOP)), 0);
-        let second_loop = Duration::from_secs_f32(LOOP * 5.) + Duration::from_millis(40);
+        let second_loop = Duration::from_secs_f32(LOOP * 5.) + second;
         assert_eq!(loop_frame(second_loop), 1);
         assert_eq!(loop_frame(Duration::from_secs(3600)), 0);
     }

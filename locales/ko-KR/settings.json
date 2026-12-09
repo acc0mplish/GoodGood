@@ -417,7 +417,7 @@
         "unknown": "확인할 수 없음"
       },
       "power": {
-        "plan": "전원 계획 {plan}",
+        "plan": "전원 계획: {plan}",
         "keepAwake": "절전 방지: {kind}",
         "running": "프로그램이 실행되는 동안 적용할 전원 설정: {details}"
       }

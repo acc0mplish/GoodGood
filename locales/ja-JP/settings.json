@@ -423,7 +423,7 @@
         "unknown": "判定できません"
       },
       "power": {
-        "plan": "電源プラン {plan}",
+        "plan": "電源プラン: {plan}",
         "keepAwake": "スリープ防止: {kind}",
         "running": "プログラムの実行中に適用する電源設定: {details}"
       }

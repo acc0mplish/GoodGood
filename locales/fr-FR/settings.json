@@ -449,7 +449,7 @@
         "unknown": "Indéterminé"
       },
       "power": {
-        "plan": "Plan d’alimentation {plan}",
+        "plan": "Plan d’alimentation: {plan}",
         "keepAwake": "Veille : {kind}",
         "running": "Paramètres d’alimentation appliqués pendant l’exécution du programme : {details}"
       }

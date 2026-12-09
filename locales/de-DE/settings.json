@@ -441,7 +441,7 @@
         "unknown": "Nicht feststellbar"
       },
       "power": {
-        "plan": "Energieplan {plan}",
+        "plan": "Energieplan: {plan}",
         "keepAwake": "Wachhalten: {kind}",
         "running": "Energieeinstellungen, solange das Programm läuft: {details}"
       }

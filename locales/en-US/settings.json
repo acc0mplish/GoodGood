@@ -441,7 +441,7 @@
         "unknown": "Can’t tell"
       },
       "power": {
-        "plan": "Power plan {plan}",
+        "plan": "Power plan: {plan}",
         "keepAwake": "Keep awake: {kind}",
         "running": "Power settings applied while the program runs: {details}"
       }

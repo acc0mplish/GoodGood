@@ -449,7 +449,7 @@
         "unknown": "No se puede determinar"
       },
       "power": {
-        "plan": "Plan de energía {plan}",
+        "plan": "Plan de energía: {plan}",
         "keepAwake": "Evitar suspensión: {kind}",
         "running": "Ajustes de energía mientras se ejecuta el programa: {details}"
       }

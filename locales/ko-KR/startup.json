@@ -15,7 +15,7 @@
     "command": "명령",
     "publisher": "게시자"
   },
-  "search": "이름, 게시자 또는 명령 검색",
+  "search": "이름, 게시자 또는 명령 검색 (status:off)",
   "column": {
     "publisher": "게시자",
     "location": "위치"

@@ -21,7 +21,7 @@
     "running": "En ejecución",
     "stopped": "Detenido"
   },
-  "search": "Buscar nombre, descripción o PID",
+  "search": "Buscar nombre, descripción o PID (state:running)",
   "control": {
     "start": "Iniciar servicio",
     "stop": "Detener servicio",

@@ -198,6 +198,7 @@ const PROCESS_QUALIFIERS: &[&str] = &[
     "elevated",
     "suspended",
     "arch",
+    "type",
 ];
 
 /// A process's text values for a condition key, lowercase.
@@ -233,6 +234,18 @@ fn qualifier_texts(p: &Value, key: &str) -> Vec<String> {
             ]
         }
         "elevated" | "suspended" => yes_no(key),
+        // The category the name sort files it under.
+        "type" => {
+            let kind = if boolean(p, "appWindow") {
+                "app"
+            } else if boolean(p, "windowsProcess") {
+                "windows"
+            } else {
+                "background"
+            };
+            let named = super::theme::label(&format!("processes.section.{kind}"));
+            vec![kind.into(), named.to_lowercase()]
+        }
         _ => vec![],
     }
 }
@@ -1965,6 +1978,13 @@ mod tests {
         assert_eq!(found("list", "pid>=2 name:b"), [2, 3]);
         assert_eq!(found("list", "company:contoso arch:x64 threads>8"), [1]);
         assert_eq!(found("list", "path:a/a"), [1]);
+        assert_eq!(found("list", "-cpu>50"), [2]);
+        assert_eq!(found("list", "-name:a.exe cpu>50"), [3]);
+        assert_eq!(found("list", "pid:1,3"), [1, 3]);
+        // None of these has a window or is a Windows component: all background.
+        assert_eq!(found("list", "type:background"), [1, 2, 3]);
+        assert_eq!(found("list", "type:app,windows"), Vec::<u64>::new());
+        assert_eq!(found("list", "name:a.exe,b.exe -pid:2"), [1, 3]);
         // A condition and plain text together, and plain text alone as before.
         assert_eq!(found("list", "cpu>50 b.exe"), [3]);
         assert_eq!(found("list", "b.exe"), [2, 3]);

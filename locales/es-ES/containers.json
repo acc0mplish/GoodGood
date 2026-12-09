@@ -21,7 +21,7 @@
     "unknown": "Desconocido"
   },
   "memoryShare": "{percent}% del límite de memoria",
-  "search": "Nombre, imagen o ID",
+  "search": "Nombre, imagen o ID (state:running)",
   "loading": "Leyendo contenedores…",
   "none": "No hay contenedores",
   "noMatch": "Ningún contenedor coincide con “{query}”",

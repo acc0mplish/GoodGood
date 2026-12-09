@@ -15,7 +15,7 @@
     "command": "command",
     "publisher": "publisher"
   },
-  "search": "Search name, publisher or command",
+  "search": "Search name, publisher or command (status:off)",
   "column": {
     "publisher": "Publisher",
     "location": "Location"

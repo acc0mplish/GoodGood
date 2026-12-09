@@ -21,7 +21,7 @@
     "unknown": "不明"
   },
   "memoryShare": "メモリ制限の {percent}%",
-  "search": "名前、イメージ、または ID",
+  "search": "名前、イメージ、または ID (state:running)",
   "loading": "コンテナーを読み取り中…",
   "none": "コンテナーがありません",
   "noMatch": "「{query}」に一致するコンテナーはありません",

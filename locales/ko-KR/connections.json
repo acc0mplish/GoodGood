@@ -43,7 +43,7 @@
     "pair": "연결",
     "process": "프로세스 이름"
   },
-  "search": "포트, 주소 또는 프로세스(예: 8080)",
+  "search": "포트, 주소 또는 프로세스(예: 8080, state:listen)",
   "column": {
     "process": "프로세스",
     "protocol": "프로토콜",

@@ -71,7 +71,7 @@
     "next": "Cliquez pour « {mode} » ; clic droit pour choisir"
   },
   "search": {
-    "processes": "Rechercher un nom, PID, un chemin ou un service",
+    "processes": "Rechercher un nom, PID, un chemin ou un service (cpu>50)",
     "clear": "Effacer la recherche"
   },
   "viewMode": {

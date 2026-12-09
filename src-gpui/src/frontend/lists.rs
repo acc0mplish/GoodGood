@@ -71,8 +71,8 @@ fn qualifier_keys(page: &str) -> &'static [&'static str] {
         "network" => &[
             "proto", "state", "port", "pid", "remote", "local", "process",
         ],
-        "services" => &["state", "start", "pid", "name"],
-        "startup" => &["publisher", "status", "command"],
+        "services" => &["state", "start", "pid", "name", "desc"],
+        "startup" => &["publisher", "status", "command", "name", "location"],
         "containers" => &["state", "image", "name", "id"],
         _ => &[],
     }
@@ -120,9 +120,18 @@ fn qualifier_texts(page: &str, key: &str, raw: &Value, owner: Option<&Owner>) ->
                 text(raw, "startType")
             ))),
         ],
+        ("services", "desc") => vec![lower(text(raw, "description"))],
         ("services", "name") => vec![lower(text(raw, "name")), lower(text(raw, "displayName"))],
         ("startup", "publisher") => vec![lower(text(raw, "publisher"))],
         ("startup", "command") => vec![lower(text(raw, "command"))],
+        ("startup", "name") => vec![lower(text(raw, "name")), lower(text(raw, "entry"))],
+        ("startup", "location") => vec![
+            lower(text(raw, "location")),
+            lower(&label(&format!(
+                "startup.location.{}",
+                text(raw, "location")
+            ))),
+        ],
         ("startup", "status") => {
             if boolean(raw, "enabled") {
                 vec!["on".into(), "enabled".into()]
@@ -973,6 +982,13 @@ mod tests {
         ];
         assert_eq!(found("startup", &startup, "status:off"), 1);
         assert_eq!(found("startup", &startup, "publisher:contoso status:on"), 1);
+        assert_eq!(found("startup", &startup, "name:y"), 1);
+        assert_eq!(found("startup", &startup, "-publisher:contoso"), 1);
+        assert_eq!(found("services", &services, "-state:running"), 1);
+        assert_eq!(found("services", &services, "state:running,stopped"), 2);
+        assert_eq!(found("services", &services, "desc:print"), 0);
+        assert_eq!(rows("state:listen,established").len(), 3);
+        assert_eq!(rows("-state:listen proto:tcp").len(), 2);
         assert_eq!(
             found("containers", &containers(), "image:postgres state:exited"),
             1

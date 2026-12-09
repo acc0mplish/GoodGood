@@ -21,7 +21,7 @@
     "unknown": "Unbekannt"
   },
   "memoryShare": "{percent} % des Speicherlimits",
-  "search": "Name, Image oder ID",
+  "search": "Name, Image oder ID (state:running)",
   "loading": "Container werden gelesen …",
   "none": "Keine Container vorhanden",
   "noMatch": "Keine Container stimmen mit „{query}“ überein",

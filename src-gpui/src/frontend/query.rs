@@ -51,6 +51,8 @@ pub(super) enum Op {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Qualifier {
+    /// `-key:value` or `!key:value`: the rows the condition does not match.
+    pub negate: bool,
     pub key: String,
     pub op: Op,
     /// Lowercase, without the quotes that held it together.
@@ -120,6 +122,10 @@ pub(super) fn parse(raw: &str, known: &[&str]) -> Query {
             .find_map(|(at, _)| operator(&word, at).map(|found| (at, found)));
         let qualifier = split.and_then(|(at, (op, len))| {
             let key = word[..at].to_lowercase();
+            let (negate, key) = match key.strip_prefix(['-', '!']) {
+                Some(key) => (true, key.to_owned()),
+                None => (false, key),
+            };
             let mut value = word[at + len..].trim().to_lowercase();
             // `pid:>100` reads as `pid>100`.
             let mut op = op;
@@ -131,6 +137,7 @@ pub(super) fn parse(raw: &str, known: &[&str]) -> Query {
                 value = value[skip..].trim().to_owned();
             }
             (known.contains(&key.as_str()) && !value.is_empty()).then_some(Qualifier {
+                negate,
                 key,
                 op,
                 value,
@@ -164,39 +171,63 @@ impl Query {
     ) -> bool {
         self.qualifiers.iter().all(|q| {
             let numeric = numbers(&q.key);
-            if !numeric.is_empty() {
+            let found = if numeric.is_empty() {
+                text_holds(q, &texts(&q.key))
+            } else if q.negate {
+                numeric.iter().any(|n| number_holds(q, *n))
+            } else {
                 // One value of the field must meet every condition on that key, so
                 // `port>=1024 port<2000` is a range, not two separate checks.
-                return numeric.iter().any(|n| {
+                numeric.iter().any(|n| {
                     self.qualifiers
                         .iter()
-                        .filter(|other| other.key == q.key)
-                        .all(|other| match number(&other.value) {
-                            Some(value) => match other.op {
-                                Op::Has | Op::Eq => (n - value).abs() < f64::EPSILON,
-                                Op::Gt => *n > value,
-                                Op::Ge => *n >= value,
-                                Op::Lt => *n < value,
-                                Op::Le => *n <= value,
-                            },
-                            None => false,
-                        })
-                });
-            }
-            // Spaces are ignored on both sides: `"time wait"` finds `timeWait`.
-            let squeeze = |text: &str| text.split_whitespace().collect::<String>();
-            let value = squeeze(&q.value);
-            texts(&q.key).iter().any(|text| {
-                let text = squeeze(text);
-                match q.op {
-                    Op::Eq => text == value,
-                    // Ordering a text field has no meaning: it never matches.
-                    Op::Gt | Op::Ge | Op::Lt | Op::Le => false,
-                    Op::Has => text.contains(&value),
-                }
-            })
+                        .filter(|other| other.key == q.key && !other.negate)
+                        .all(|other| number_holds(other, *n))
+                })
+            };
+            found != q.negate
         })
     }
+}
+
+/// The alternatives of a value: `listen,established` is either.
+fn alternatives(value: &str) -> impl Iterator<Item = &str> {
+    value
+        .split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+}
+
+fn number_holds(q: &Qualifier, n: f64) -> bool {
+    let holds = |value: &str| match number(value) {
+        Some(value) => match q.op {
+            Op::Has | Op::Eq => (n - value).abs() < f64::EPSILON,
+            Op::Gt => n > value,
+            Op::Ge => n >= value,
+            Op::Lt => n < value,
+            Op::Le => n <= value,
+        },
+        None => false,
+    };
+    match q.op {
+        Op::Has | Op::Eq => alternatives(&q.value).any(holds),
+        _ => holds(&q.value),
+    }
+}
+
+fn text_holds(q: &Qualifier, values: &[String]) -> bool {
+    // Spaces are ignored on both sides: `"time wait"` finds `timeWait`.
+    let squeeze = |text: &str| text.split_whitespace().collect::<String>();
+    let wanted: Vec<String> = alternatives(&q.value).map(squeeze).collect();
+    values.iter().any(|text| {
+        let text = squeeze(text);
+        match q.op {
+            Op::Eq => wanted.iter().any(|value| text == *value),
+            // Ordering a text field has no meaning: it never matches.
+            Op::Gt | Op::Ge | Op::Lt | Op::Le => false,
+            Op::Has => wanted.iter().any(|value| text.contains(value.as_str())),
+        }
+    })
 }
 
 #[cfg(test)]
@@ -299,5 +330,38 @@ mod tests {
         ] {
             assert_eq!(number(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn a_leading_minus_or_bang_negates_and_commas_offer_alternatives() {
+        let query = parse("-state:listen !port:80 state:a,b", &KEYS);
+        assert_eq!(query.qualifiers.len(), 3);
+        assert!(query.qualifiers[0].negate && query.qualifiers[1].negate);
+        assert!(!query.qualifiers[2].negate);
+        // A minus before an unknown key is ordinary text, and `-5` stays one.
+        assert!(parse("-nope:1 -5", &KEYS).qualifiers.is_empty());
+
+        let texts = |_: &str| vec!["established".to_owned()];
+        let none = |_: &str| Vec::<f64>::new();
+        assert!(parse("state:listen,establ", &KEYS).passes(texts, none));
+        assert!(!parse("state:listen,closed", &KEYS).passes(texts, none));
+        assert!(!parse("-state:establ", &KEYS).passes(texts, none));
+        assert!(parse("-state:listen", &KEYS).passes(texts, none));
+        let ports = |key: &str| {
+            if key == "port" {
+                vec![80., 443.]
+            } else {
+                vec![]
+            }
+        };
+        assert!(parse("port:80,8080", &KEYS).passes(none_text, ports));
+        assert!(!parse("-port:443", &KEYS).passes(none_text, ports));
+        assert!(parse("-port:22,23", &KEYS).passes(none_text, ports));
+        // A negated range excludes a row with any value in it.
+        assert!(!parse("-port>=400", &KEYS).passes(none_text, ports));
+    }
+
+    fn none_text(_: &str) -> Vec<String> {
+        Vec::new()
     }
 }

@@ -83,13 +83,13 @@ GoodGood이 실행되는 동안 5초마다 프레임 하나를 기록합니다. 
 
 | 페이지 | 키 |
 |---|---|
-| 프로세스 | `pid`, `ppid`, `threads`, `handles`, `cpu`(%), `mem`(전용 작업 집합), `gpu`(%), `name`, `path`, `company`, `cmd`(명령줄), `elevated`와 `suspended`(`yes` 또는 `no`), `arch`(`x64` 등) |
+| 프로세스 | `pid`, `ppid`, `threads`, `handles`, `cpu`(%), `mem`(전용 작업 집합), `gpu`(%), `name`, `path`, `company`, `cmd`(명령줄), `elevated`와 `suspended`(`yes` 또는 `no`), `arch`(`x64` 등), `type`(`app`, `background`, `windows`: 이름순 정렬의 세 범주) |
 | 연결 | `proto`(`tcp`는 IPv4와 IPv6 모두, `tcp6` 또는 `tcpv6`는 IPv6만), `state`, `port`(로컬 또는 원격 포트와 정확히 일치), `pid`, `local`, `remote`, `process` |
-| 서비스 | `state`(`running`, `stopped`, `startPending`, `paused` 등), `start`(`auto`는 지연된 자동 시작도 포함하고 `autoDelayed`, `manual`, `disabled`, `boot`, `system`도 쓸 수 있음), `pid`, `name`(이름 또는 표시 이름) |
-| 시작 프로그램 | `publisher`, `status`(`on`, `off`), `command` |
+| 서비스 | `desc`(설명), `state`(`running`, `stopped`, `startPending`, `paused` 등), `start`(`auto`는 지연된 자동 시작도 포함하고 `autoDelayed`, `manual`, `disabled`, `boot`, `system`도 쓸 수 있음), `pid`, `name`(이름 또는 표시 이름) |
+| 시작 프로그램 | `name`(이름 또는 항목 이름), `publisher`, `status`(`on`, `off`), `command`, `location`(실행 키, 시작 폴더, 앱 패키지) |
 | 컨테이너 | `state`, `image`, `name`, `id` |
 
-숫자 값에는 `k`, `m`, `g`, `t`(뒤에 `b` 또는 `ib`를 붙여도 됨) 단위를 붙일 수 있고 1024배로 읽으며(`mem>500m`, `mem<1.5gb`), `%`는 무시합니다. 앱 보기에서 조건을 걸면 조건에 맞는 프로세스만 그룹 안에 남고, 트리 보기에서는 맞는 프로세스의 상위 프로세스가 루트까지 함께 보입니다. 수치 조건은 새로 나타난 프로세스가 첫 수치를 읽기 전까지 맞지 않고, 읽지 못한 값(`elevated`가 빈칸인 프로세스 등)은 `yes`와 `no` 어느 쪽에도 맞지 않습니다. `cmd`는 명령줄을 읽은 프로세스에만 적용되며, 아직 읽지 못한 값은 비교에서 제외됩니다. `port`와 `pid`는 숫자 필드라서 `port:80`은 8080을 찾지 않으며, `pid>=100`처럼 `>`, `>=`, `<`, `<=`, `=`로 비교할 수 있습니다. 같은 키의 조건을 여러 개 쓰면(`port>=1024 port<2000`) 한 값이 모두 만족해야 합니다. 글자 필드는 포함 여부만 비교하고 `=`는 값 전체가 같을 때만 맞습니다. UDP 행은 상태가 없어 `state` 조건에 맞지 않고, 소유 프로세스가 없는 행은 `process` 조건에 맞지 않습니다.
+숫자 값에는 `k`, `m`, `g`, `t`(뒤에 `b` 또는 `ib`를 붙여도 됨) 단위를 붙일 수 있고 1024배로 읽으며(`mem>500m`, `mem<1.5gb`), `%`는 무시합니다. 앱 보기에서 조건을 걸면 조건에 맞는 프로세스만 그룹 안에 남고, 트리 보기에서는 맞는 프로세스의 상위 프로세스가 루트까지 함께 보입니다. 수치 조건은 새로 나타난 프로세스가 첫 수치를 읽기 전까지 맞지 않고, 읽지 못한 값(`elevated`가 빈칸인 프로세스 등)은 `yes`와 `no` 어느 쪽에도 맞지 않습니다. `cmd`는 명령줄을 읽은 프로세스에만 적용되며, 아직 읽지 못한 값은 비교에서 제외됩니다. `port`와 `pid`는 숫자 필드라서 `port:80`은 8080을 찾지 않으며, `pid>=100`처럼 `>`, `>=`, `<`, `<=`, `=`로 비교할 수 있습니다. 조건 앞에 `-` 또는 `!`를 붙이면(`-state:listen`) 그 조건에 맞지 않는 행만 남기고, 값을 쉼표로 이으면(`state:listen,established`) 그중 하나에 맞는 행을 찾습니다. 같은 키의 조건을 여러 개 쓰면(`port>=1024 port<2000`) 한 값이 모두 만족해야 합니다. 글자 필드는 포함 여부만 비교하고 `=`는 값 전체가 같을 때만 맞습니다. UDP 행은 상태가 없어 `state` 조건에 맞지 않고, 소유 프로세스가 없는 행은 `process` 조건에 맞지 않습니다.
 
 ## 컨테이너
 

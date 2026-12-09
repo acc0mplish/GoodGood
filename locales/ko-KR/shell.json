@@ -71,7 +71,7 @@
     "next": "클릭하면 “{mode}”로 전환하고, 마우스 오른쪽 단추로 클릭하면 선택합니다"
   },
   "search": {
-    "processes": "이름, PID, 경로 또는 서비스 검색",
+    "processes": "이름, PID, 경로 또는 서비스 검색 (cpu>50)",
     "clear": "검색 지우기"
   },
   "viewMode": {

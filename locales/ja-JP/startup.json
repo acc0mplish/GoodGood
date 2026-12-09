@@ -15,7 +15,7 @@
     "command": "コマンド",
     "publisher": "発行元"
   },
-  "search": "名前、発行者、またはコマンドを検索します",
+  "search": "名前、発行者、またはコマンドを検索します (status:off)",
   "column": {
     "publisher": "発行元",
     "location": "場所"

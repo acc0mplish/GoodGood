@@ -65,6 +65,85 @@ pub(super) struct ListSpec {
     pub visibility: Option<visibility::Rules>,
 }
 
+/// The qualifier keys a list page's search understands.
+fn qualifier_keys(page: &str) -> &'static [&'static str] {
+    match page {
+        "network" => &[
+            "proto", "state", "port", "pid", "remote", "local", "process",
+        ],
+        "services" => &["state", "start", "pid", "name"],
+        "startup" => &["publisher", "status", "command"],
+        "containers" => &["state", "image", "name", "id"],
+        _ => &[],
+    }
+}
+
+/// A row's text values for a qualifier key, lowercase.
+fn qualifier_texts(page: &str, key: &str, raw: &Value, owner: Option<&Owner>) -> Vec<String> {
+    let lower = |value: &str| value.to_lowercase();
+    match (page, key) {
+        // `tcp` is both stacks, `tcp6` only IPv6.
+        ("network", "proto") => {
+            let protocol = text(raw, "protocol");
+            let mut found = vec![lower(protocol)];
+            if boolean(raw, "ipv6") {
+                found.push(lower(&format!("{protocol}6")));
+            }
+            found
+        }
+        ("network", "state") => {
+            let state = text(raw, "state");
+            if state.is_empty() {
+                vec![]
+            } else {
+                vec![
+                    lower(state),
+                    lower(&label(&format!("connections.state.{state}"))),
+                ]
+            }
+        }
+        ("network", "remote") => vec![lower(text(raw, "remoteAddress"))],
+        ("network", "local") => vec![lower(text(raw, "localAddress"))],
+        ("network", "process") => owner
+            .map(|p| vec![lower(&p.name), lower(&p.description)])
+            .unwrap_or_default(),
+        ("services", "state") => vec![lower(text(raw, "state"))],
+        ("services", "start") => vec![lower(text(raw, "startType"))],
+        ("services", "name") => vec![lower(text(raw, "name")), lower(text(raw, "displayName"))],
+        ("startup", "publisher") => vec![lower(text(raw, "publisher"))],
+        ("startup", "command") => vec![lower(text(raw, "command"))],
+        ("startup", "status") => {
+            if boolean(raw, "enabled") {
+                vec!["on".into(), "enabled".into()]
+            } else {
+                vec!["off".into(), "disabled".into()]
+            }
+        }
+        ("containers", "state") => vec![
+            lower(text(raw, "state")),
+            lower(&label(&format!("containers.state.{}", text(raw, "state")))),
+        ],
+        ("containers", "image") => vec![lower(text(raw, "image"))],
+        ("containers", "name") => vec![lower(text(raw, "name"))],
+        ("containers", "id") => vec![lower(text(raw, "id")), lower(text(raw, "fullId"))],
+        _ => vec![],
+    }
+}
+
+/// A row's numeric values for a qualifier key.
+fn qualifier_numbers(page: &str, key: &str, raw: &Value) -> Vec<f64> {
+    let numbers = |keys: &[&str]| {
+        keys.iter()
+            .filter_map(|key| raw[*key].as_f64())
+            .collect::<Vec<_>>()
+    };
+    match (page, key) {
+        ("network", "port") => numbers(&["localPort", "remotePort"]),
+        ("network" | "services", "pid") => numbers(&["pid"]),
+        _ => vec![],
+    }
+}
+
 /// How a row compares in the chosen order, computed once per row.
 enum Order {
     Key(SortKey),
@@ -105,7 +184,9 @@ fn state_rank(state: &str) -> u8 {
 pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> Vec<Row> {
     let page = spec.page.as_str();
     let network = page == "network";
-    let query = spec.query.trim().to_lowercase();
+    // Field qualifiers (`state:listen`) narrow the rows; what is left is the plain search.
+    let parsed = query::parse(&spec.query, qualifier_keys(page));
+    let query = parsed.text.clone();
     let marks = &spec.marks;
     // Listening sockets by owner and port: a connection on such a port is local.
     let listening: HashSet<(Option<u64>, Option<u64>)> = if network {
@@ -212,6 +293,14 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
             let mark = mark_key.as_ref().map(|key| &marks[key]);
             let note = mark.and_then(|m| m["note"].as_str()).map(str::to_owned);
             let pinned = mark.is_some_and(|m| boolean(m, "pinned"));
+            if !parsed.qualifiers.is_empty()
+                && !parsed.passes(
+                    |key| qualifier_texts(page, key, raw, owner(raw)),
+                    |key| qualifier_numbers(page, key, raw),
+                )
+            {
+                return None;
+            }
             if !query.is_empty() {
                 let found_note = note.as_deref().is_some_and(contains);
                 let found = match page {
@@ -832,5 +921,49 @@ mod tests {
             [(8080, false)]
         );
         assert!(shown(&[("protocol", "udp"), ("state", "listen")]).is_empty());
+    }
+
+    #[test]
+    fn field_qualifiers_narrow_every_list_page_and_plain_text_still_searches() {
+        let owners = owners(&processes(), &connections());
+        let spec = |page: &str, query: &str| ListSpec {
+            page: page.into(),
+            ..spec("name", false, query, Value::Null)
+        };
+        // Connections: the port is exact, the owner and the state are substrings.
+        let rows = |query: &str| list_rows(&spec("network", query), &connections(), &owners);
+        assert_eq!(rows("port:80").len(), 1);
+        assert_eq!(rows("port:8080").len(), 2);
+        assert!(rows("port:8").is_empty());
+        assert_eq!(rows("state:established process:server").len(), 1);
+        assert_eq!(rows("proto:udp").len(), 1);
+        assert_eq!(rows("pid>=20").len(), rows("pid>=20 browser").len());
+        // An unknown key searches as text, as before.
+        assert!(rows("nonsense:1").is_empty());
+        // Services, startup items and containers.
+        let services = vec![
+            json!({"name":"Spooler","displayName":"Print Spooler","state":"running","startType":"auto","pid":7}),
+            json!({"name":"Fax","displayName":"Fax","state":"stopped","startType":"manual","pid":0}),
+        ];
+        let found = |page: &str, source: &[Value], query: &str| {
+            list_rows(&spec(page, query), source, &HashMap::new()).len()
+        };
+        assert_eq!(found("services", &services, "state:running"), 1);
+        assert_eq!(found("services", &services, "start:manual pid:0"), 1);
+        assert_eq!(found("services", &services, "start:auto fax"), 0);
+        let startup = vec![
+            json!({"id":"a|x","name":"X","entry":"x","publisher":"Contoso","command":"x.exe","enabled":true}),
+            json!({"id":"b|y","name":"Y","entry":"y","publisher":"Fabrikam","command":"y.exe","enabled":false}),
+        ];
+        assert_eq!(found("startup", &startup, "status:off"), 1);
+        assert_eq!(found("startup", &startup, "publisher:contoso status:on"), 1);
+        assert_eq!(
+            found("containers", &containers(), "image:postgres state:exited"),
+            1
+        );
+        assert_eq!(
+            found("containers", &containers(), "name:web state:exited"),
+            0
+        );
     }
 }

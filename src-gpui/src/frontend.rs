@@ -23,6 +23,7 @@ mod pages;
 mod plain;
 mod portable;
 mod prefs;
+mod query;
 mod process_icons;
 mod program_picker;
 mod recorder;

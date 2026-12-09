@@ -193,6 +193,16 @@ fn digits(value: u64) -> String {
     crate::regional::digits(&value.to_string())
 }
 
+/// A plan's name among the plans that were read, when it is one of them and
+/// its name is not blank.
+fn named_plan<'a>(plans: &'a [Value], guid: &str) -> Option<&'a str> {
+    plans
+        .iter()
+        .find(|plan| text(plan, "guid") == guid)
+        .map(|plan| text(plan, "name"))
+        .filter(|name| !name.is_empty())
+}
+
 /// Runs of consecutive numbers as `(first, last)`.
 fn ranges(numbers: &[u8]) -> Vec<(u8, u8)> {
     let mut sorted = numbers.to_vec();
@@ -802,12 +812,16 @@ impl Desktop {
     }
 
     /// The name of a power plan the rule asks for, as the rule cards give it.
+    /// The plans are read once the rules are first shown: a preview opened
+    /// before that read answers, or after it failed, names none of them.
     fn plan_name(&self, guid: &str) -> String {
-        values(&self.data["powerSchemes"]["plans"])
-            .iter()
-            .find(|plan| text(plan, "guid") == guid)
-            .map(|plan| text(plan, "name").to_owned())
-            .filter(|name| !name.is_empty())
+        let schemes = self
+            .data
+            .get("powerSchemes")
+            .cloned()
+            .unwrap_or(Value::Null);
+        named_plan(values(&schemes["plans"]), guid)
+            .map(str::to_owned)
             .unwrap_or_else(|| label("settings.rules.power.unknown"))
     }
 
@@ -1340,11 +1354,25 @@ impl Desktop {
 mod tests {
     use super::{
         CELL_GAP, Col, EVENT_COLUMNS, MAX_LIST_HEIGHT, MIN_LIST_HEIGHT, PREVIEW_COLUMNS, Width,
-        layout, list_height, list_width, merge_events, order_events, ranges,
+        layout, list_height, list_width, merge_events, named_plan, order_events, ranges,
     };
     use goodgood_core::rules::events::{EventKind, EventsView, RING_CAPACITY, RuleEvent};
     use goodgood_core::rules::preview::RulePreview;
     use serde_json::json;
+
+    #[test]
+    fn a_plan_the_rules_have_not_listed_stays_unnamed() {
+        // Before the plans were read, and after a failed read, there are none.
+        let guid = "381b4222-f694-41f0-9685-ff5bb260df2e";
+        assert_eq!(named_plan(&[], guid), None);
+        let plans = [
+            json!({"guid": guid, "name": "Plan A"}),
+            json!({"guid": "other", "name": ""}),
+        ];
+        assert_eq!(named_plan(&plans, guid), Some("Plan A"));
+        assert_eq!(named_plan(&plans, "other"), None);
+        assert_eq!(named_plan(&plans, "absent"), None);
+    }
 
     fn widths(columns: &[Col], available: f32) -> Vec<(usize, f32)> {
         layout(columns, available)

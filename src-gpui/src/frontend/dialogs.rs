@@ -490,6 +490,11 @@ impl Desktop {
                 None,
             ),
             "shortcuts" => (label("settings.shortcuts.title"), String::new(), None),
+            "ruleAffinity" => (
+                tr!("settings.rules.dialog.title", name = name),
+                String::new(),
+                None,
+            ),
             "onboarding" => (
                 label("settings.about.onboarding.title"),
                 String::new(),
@@ -1186,6 +1191,10 @@ impl Desktop {
                 let dialog = self.surface(dialog, id, 780., 24., window, cx);
                 self.shortcuts_dialog(dialog, id, cx)
             }
+            "ruleAffinity" => {
+                let dialog = self.surface(dialog, id, 560., 24., window, cx);
+                self.rule_affinity_dialog(dialog, &modal, cx)
+            }
             "columns" => {
                 let dialog = self
                     .surface(dialog, id, 900., 16., window, cx)
@@ -1347,6 +1356,7 @@ impl Desktop {
             "note" => self.confirm_dialog(window, cx),
             "onboarding" => self.onboarding_next(window, cx),
             "license" | "notices" | "shortcuts" | "whatsnew" => self.close_overlay(window, cx),
+            "ruleAffinity" => self.apply_rule_affinity(window, cx),
             "filelock" | "update" => {}
             _ => self.act(Action::Confirm, window, cx),
         }
@@ -1380,6 +1390,10 @@ impl Desktop {
             }
             "columns" => {
                 self.apply_process_columns(window, cx);
+                return;
+            }
+            "ruleAffinity" => {
+                self.apply_rule_affinity(window, cx);
                 return;
             }
             "restartExplorer" => {

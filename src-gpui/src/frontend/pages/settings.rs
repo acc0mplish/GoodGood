@@ -8,6 +8,8 @@ use crate::frontend::widgets::{
 };
 use gpui_kit::base::ElementExt;
 
+mod rule_affinity;
+
 pub(super) const SECTIONS: [&str; 8] = [
     "language",
     "startup",
@@ -2673,7 +2675,10 @@ impl Desktop {
             false,
         ));
         let stats = self.data.get("ruleStats").cloned().unwrap_or(Value::Null);
-        for rule in values(&settings["rules"]).to_vec() {
+        let rules = values(&settings["rules"]).to_vec();
+        let cpu = rule_affinity::cpu_of(&self.snapshot);
+        let shared = rule_affinity::shared_counts(&rules, &cpu);
+        for rule in rules {
             let id = text(&rule, "id").to_owned();
             let name = text(&rule, "name").to_owned();
             let enabled = boolean(&rule, "enabled");
@@ -2687,20 +2692,33 @@ impl Desktop {
                     .find(|s| text(s, "id") == id || text(s, "name") == name)
                     .cloned()
             });
-            let summary = if rule["priority"].is_null() && rule["efficiency"].is_null() {
+            let has_action = !rule["priority"].is_null()
+                || !rule["efficiency"].is_null()
+                || !rule["affinity"].is_null();
+            let summary = if !has_action {
                 label("settings.rules.summary.noAction")
             } else if !enabled {
                 label("settings.rules.summary.disabled")
             } else {
                 let count = |key: &str| stat.as_ref().and_then(|s| s[key].as_u64()).unwrap_or(0);
-                let (applied, denied, failed) =
-                    (count("applied"), count("denied"), count("failed"));
-                if applied + denied + failed == 0 {
+                let (applied, unsupported, denied, failed) = (
+                    count("applied"),
+                    count("unsupported"),
+                    count("denied"),
+                    count("failed"),
+                );
+                if applied + unsupported + denied + failed == 0 {
                     label("settings.rules.summary.notSeen")
                 } else {
                     let mut parts = vec![];
                     if applied > 0 {
                         parts.push(tr!("settings.rules.summary.applied", count = applied));
+                    }
+                    if unsupported > 0 {
+                        parts.push(tr!(
+                            "settings.rules.summary.unsupported",
+                            count = unsupported
+                        ));
                     }
                     if denied > 0 {
                         parts.push(tr!("settings.rules.summary.denied", count = denied));
@@ -2779,6 +2797,47 @@ impl Desktop {
                     cx,
                 )
             };
+            let affinity = {
+                let id = id.clone();
+                let name = name.clone();
+                let rule_affinity = rule["affinity"].clone();
+                let (options, current) = rule_affinity::affinity_options(&rule_affinity, &cpu);
+                let labels = options
+                    .iter()
+                    .map(|choice| rule_affinity::affinity_label(*choice, &rule_affinity))
+                    .collect();
+                self.select(
+                    format!("rule-affinity-{id}"),
+                    tr!("settings.rules.affinity.label", name = name),
+                    labels,
+                    current,
+                    false,
+                    move |this, index, window, cx| {
+                        this.choose_affinity(&id, &name, &rule_affinity, options[index], window, cx)
+                    },
+                    cx,
+                )
+            };
+            let reserve = if rule["affinity"].is_object() {
+                let id = id.clone();
+                let on = boolean(&rule, "reserve");
+                Some(self.select(
+                    format!("rule-reserve-{id}"),
+                    tr!("settings.rules.reserve.label", name = name),
+                    vec![
+                        label("settings.rules.reserve.off"),
+                        label("settings.rules.reserve.on"),
+                    ],
+                    Some(usize::from(on)),
+                    false,
+                    move |this, index, window, cx| {
+                        this.update_rule(&id, json!({"reserve": index == 1}), window, cx)
+                    },
+                    cx,
+                ))
+            } else {
+                None
+            };
             let toggle = {
                 let id = id.clone();
                 self.toggle(
@@ -2821,13 +2880,19 @@ impl Desktop {
                 .focus_rule
                 .as_ref()
                 .is_some_and(|(rule, _)| *rule == id);
+            let overlap = shared
+                .get(&id)
+                .map(|count| tr!("settings.rules.overlap", count = *count));
+            let mut controls = vec![priority, efficiency, affinity];
+            controls.extend(reserve);
+            controls.extend([toggle, delete]);
             let card = self.setting(
                 &format!("rule-{id}"),
                 self.process_icon(process.as_ref(), 20., cx),
                 div().font_weight(theme::LABEL_WEIGHT).child(name.clone()),
                 Some(summary.into_any_element()),
-                None,
-                vec![priority, efficiency, toggle, delete],
+                overlap,
+                controls,
                 false,
             );
             cards.push(if focused {

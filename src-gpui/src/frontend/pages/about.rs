@@ -271,6 +271,13 @@ impl Desktop {
                     Tone::Plain,
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
+                    // Reviewing the guide brings back the overview tips that
+                    // folding dismissed.
+                    this.act(
+                        Action::Preference("overviewTipsExpanded".into(), json!(true)),
+                        window,
+                        cx,
+                    );
                     this.open_dialog("onboarding", json!({"step":0}), window, cx)
                 }))
                 .into_any_element(),

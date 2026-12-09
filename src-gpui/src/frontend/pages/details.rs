@@ -1526,8 +1526,9 @@ impl Desktop {
                 )
                 .child(div().flex_1().min_w_0().child(content))
         };
-        // The tips fold under their own heading, which stays as one line;
-        // the choice is kept like the hardware list's.
+        // Folding the tips dismisses them: the box leaves with its heading and
+        // stays gone across restarts. Reopening the start guide in the
+        // settings brings it back.
         let expanded = self.prefs.get("overviewTipsExpanded", true);
         let toggle = SharedString::from("overview-tips");
         let heading = Button::new(toggle.clone())
@@ -1541,11 +1542,7 @@ impl Desktop {
             .rounded(px(5.))
             .hover(move |style| style.bg(p.hover))
             .active(move |style| style.bg(p.press))
-            .accessibility_label(label(if expanded {
-                "details.overview.tipsCollapse"
-            } else {
-                "details.overview.tipsExpand"
-            }))
+            .accessibility_label(label("details.overview.tipsCollapse"))
             .child(
                 div()
                     .w(px(14.))
@@ -1560,16 +1557,11 @@ impl Desktop {
                     .font_weight(theme::LABEL_WEIGHT)
                     .child(label("details.overview.tips")),
             )
-            .child(self.moving_icon(
-                &toggle,
-                if expanded { "ChevronUp" } else { "ChevronDown" },
-                Some(p.muted),
-                Some(px(14.)),
-            ))
+            .child(self.moving_icon(&toggle, "ChevronUp", Some(p.muted), Some(px(14.))))
             .child(self.icon_probe(&toggle))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.act(
-                    Action::Preference("overviewTipsExpanded".into(), json!(!expanded)),
+                    Action::Preference("overviewTipsExpanded".into(), json!(false)),
                     window,
                     cx,
                 )
@@ -1587,22 +1579,24 @@ impl Desktop {
             .text_size(theme::font(TIP_SIZE))
             .line_height(relative(TIP_LINE_HEIGHT))
             .child(heading)
-            .when(expanded, |tips| {
-                tips.child(
-                    div()
-                        .px(px(12.))
-                        .pb(px(10.))
-                        .flex()
-                        .flex_col()
-                        .gap(px(6.))
-                        .child(tip(
-                            "PointerIcon",
-                            label("details.overview.selectTip").into_any_element(),
-                        ))
-                        .child(tip("PanelIcon", self.overview_close_tip())),
-                )
-            });
-        let mut body = div().flex().flex_col().child(head).child(tips);
+            .child(
+                div()
+                    .px(px(12.))
+                    .pb(px(10.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(tip(
+                        "PointerIcon",
+                        label("details.overview.selectTip").into_any_element(),
+                    ))
+                    .child(tip("PanelIcon", self.overview_close_tip())),
+            );
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .child(head)
+            .when(expanded, |body| body.child(tips));
         if visible {
             let ink = p.ink;
             let mut list = div().mt(px(16.)).flex().flex_col().gap(px(4.));

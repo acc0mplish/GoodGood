@@ -4236,6 +4236,10 @@ impl Desktop {
                     label("settings.data.history.cleared"),
                     2500,
                 );
+                // The cleared window must not stay on the history page, or be copied.
+                for key in ["historySeries", "historyQuery", "historyWindow"] {
+                    self.data.remove(key);
+                }
                 self.data.remove("historyUsage");
                 self.request("history_usage", json!({}), Some("historyUsage"), window, cx);
             }

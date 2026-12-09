@@ -395,44 +395,12 @@ impl Desktop {
             .max(120.)
     }
     /// The shown window's series as tab-separated text, one line per chart
-    /// bucket: raw figures, so a spreadsheet can total or plot them. Figures a
-    /// bucket has no reading for stay empty.
+    /// bucket. Percentages follow the system's decimal separator like the time
+    /// column does; byte and power figures are whole numbers without grouping,
+    /// so a spreadsheet can total or plot them. A figure a bucket has no reading
+    /// for stays empty.
     pub(in crate::frontend) fn history_text(&self) -> Option<String> {
-        let records = values(self.data.get("historySeries")?);
-        if records.is_empty() {
-            return None;
-        }
-        let columns = [
-            ("time", "ts"),
-            ("cpu", "cpu"),
-            ("cpuPeak", "cpuPeak"),
-            ("gpu", "gpu"),
-            ("memUsed", "memUsed"),
-            ("memTotal", "memTotal"),
-            ("disk", "disk"),
-            ("net", "net"),
-            ("battery", "battery"),
-            ("batteryRate", "batteryRate"),
-        ];
-        let mut out = columns
-            .iter()
-            .map(|(name, _)| label(&format!("history.export.{name}")))
-            .collect::<Vec<_>>()
-            .join("\t");
-        for record in records {
-            out.push('\n');
-            let cells = columns.iter().map(|(name, key)| {
-                let value = &record[*key];
-                match (*name, value.as_f64()) {
-                    ("time", Some(ts)) => date_time(ts),
-                    (_, Some(number)) if number.fract() == 0. => format!("{number:.0}"),
-                    (_, Some(number)) => format!("{number:.1}"),
-                    _ => String::new(),
-                }
-            });
-            out.push_str(&cells.collect::<Vec<_>>().join("\t"));
-        }
-        Some(out)
+        history_table(values(self.data.get("historySeries")?))
     }
     /// Queries the newest window of the range and the processes of the shown moment (the
     /// picked one, else the present). The window follows the present, every 10 s to 5 min,
@@ -1520,11 +1488,51 @@ impl Desktop {
     }
 }
 
+/// The export's columns: the header label key and the record's field.
+const EXPORT: [(&str, &str); 10] = [
+    ("time", "ts"),
+    ("cpu", "cpu"),
+    ("cpuPeak", "cpuPeak"),
+    ("gpu", "gpu"),
+    ("memUsed", "memUsed"),
+    ("memTotal", "memTotal"),
+    ("disk", "disk"),
+    ("net", "net"),
+    ("battery", "battery"),
+    ("batteryRate", "batteryRate"),
+];
+
+fn history_table(records: &[Value]) -> Option<String> {
+    if records.is_empty() {
+        return None;
+    }
+    let mut out = EXPORT
+        .iter()
+        .map(|(name, _)| label(&format!("history.export.{name}")))
+        .collect::<Vec<_>>()
+        .join("\t");
+    for record in records {
+        out.push('\n');
+        let cells = EXPORT
+            .iter()
+            .map(|(name, key)| match (*name, record[*key].as_f64()) {
+                ("time", Some(ts)) => date_time(ts),
+                ("cpu" | "cpuPeak" | "gpu" | "battery", Some(percent)) => {
+                    crate::regional::decimal(percent, 1)
+                }
+                (_, Some(number)) => format!("{number:.0}"),
+                _ => String::new(),
+            });
+        out.push_str(&cells.collect::<Vec<_>>().join("\t"));
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        DAY, HOUR, MINUTE, bucket_of, frame_at, joins, kept, plan_load, point_at, recorded_target,
-        refresh_every, selected_frame, selected_point, span_of, stepped,
+        DAY, EXPORT, HOUR, MINUTE, bucket_of, frame_at, history_table, joins, kept, plan_load,
+        point_at, recorded_target, refresh_every, selected_frame, selected_point, span_of, stepped,
     };
     use serde_json::{Value, json};
 
@@ -1771,5 +1779,28 @@ mod tests {
         // A slower background cadence stays joined.
         let slow = [0., 30_000., 60_000., 600_000., 630_000.];
         assert_eq!(joins(&slow, 7_200.), vec![true, true, false, true]);
+    }
+
+    #[test]
+    fn history_table_keeps_one_cell_per_column_and_blanks_missing_readings() {
+        assert!(history_table(&[]).is_none());
+        let records = vec![
+            json!({"ts": 1_700_000_000_000i64, "cpu": 12.34, "cpuPeak": 80., "gpu": 0.,
+                "memUsed": 8_589_934_592u64, "memTotal": 17_179_869_184u64,
+                "disk": 1024, "net": 0, "battery": null, "batteryRate": null}),
+            json!({"ts": 1_700_000_005_000i64, "cpu": null}),
+        ];
+        let table = history_table(&records).unwrap();
+        let lines = table.lines().collect::<Vec<_>>();
+        assert_eq!(lines.len(), 3);
+        for line in &lines {
+            assert_eq!(line.split('\t').count(), EXPORT.len());
+        }
+        let first = lines[1].split('\t').collect::<Vec<_>>();
+        // Bytes are whole numbers with no grouping; missing readings are empty.
+        assert_eq!(first[4], "8589934592");
+        assert_eq!(first[8], "");
+        assert_eq!(first[9], "");
+        assert!(lines[2].split('\t').skip(1).all(str::is_empty));
     }
 }

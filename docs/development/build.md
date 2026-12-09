@@ -2,7 +2,7 @@
 
 Windows 빌드는 `stable-x86_64-pc-windows-msvc`를 사용하며 저장소 디렉터리의 rustup override로 선택합니다. 릴리스 구성은 LTO를 켜고 VC 런타임을 정적으로 링크하며 시스템의 Universal CRT를 사용합니다. `build-support/windows-runtime.rs`가 애플리케이션, 서비스와 테스트의 런타임을 구성합니다.
 
-GPUI는 표준 권한, PerMonitorV2 DPI 인식과 Common Controls를 선언하는 Windows manifest를 애플리케이션에 제공합니다. 애플리케이션 빌드 스크립트는 아이콘과 버전 리소스를 넣습니다. 크기별 아이콘은 `node scripts/icons.mjs`로 생성하며 16, 20, 24, 32 px는 `resources/icons/logo-<크기>.svg`의 정수 픽셀 원본을, 나머지 크기는 `resources/logo.svg`를 사용합니다. 인터페이스의 표시는 장치 픽셀 크기에 따라 같은 출처를 고르며 40 px 미만은 해당 크기를 넘지 않는 가장 큰 픽셀 원본을 가운데 맞추어 쓰고 40 px부터는 벡터 표시를 사용합니다.
+GPUI는 표준 권한, PerMonitorV2 DPI 인식과 Common Controls를 선언하는 Windows manifest를 애플리케이션에 제공합니다. 애플리케이션 빌드 스크립트는 아이콘과 버전 리소스를 넣습니다. 앱 아이콘 `resources/icons/icon.ico`는 `node scripts/icons.mjs`가 크기별 PNG 프레임 `resources/icons/logo-<크기>.png`(16–64 px와 256 px)를 조립해 만들며 래스터화하지 않습니다. 작업 표시줄 아이콘 `resources/icons/taskbar.ico`는 빌드 스크립트가 리소스 2번으로 넣고 메인 창에 `WM_SETICON`으로 지정합니다. 인터페이스 로고는 같은 프레임을 쓰며, 장치 픽셀 64 미만은 그 크기를 넘지 않는 가장 큰 프레임을 가운데 맞추어 그리고, 64 px은 64 px 프레임을, 65 px 이상은 256 px 프레임을 장치 픽셀 크기로 줄여 그립니다.
 
 `scripts/build.mjs`는 먼저 작업 관리자 시작 프로그램과 복구 프로그램을 빌드한 뒤 `goodgood.exe`에 넣습니다. 서명 파이프라인은 `--skip-helpers`로 이미 서명한 보조 프로그램을 재사용합니다. `scripts/bundle.mjs`가 NSIS를 호출하며 설치 패키지는 `target/release/bundle/nsis`에 출력됩니다.
 

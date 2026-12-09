@@ -786,7 +786,8 @@ mod tests {
         let (mut now, mut ignored) = (0usize, 0usize);
         unsafe { super::GetProcessAffinityMask(handle.0, &mut now, &mut ignored) }.unwrap();
         assert_eq!(now as u64, first);
-        // A processor the system does not have is a failure, not a vanished process.
+        // A processor the system does not have is refused before the call, as a
+        // failure rather than a vanished process.
         let outside = (!system).trailing_zeros();
         if outside < 64 {
             let refused = super::set_affinity(
@@ -824,6 +825,23 @@ mod tests {
             ),
             Err(super::ActionError::NotFound)
         ));
+    }
+
+    #[test]
+    fn a_mask_the_call_refuses_is_a_failure_and_a_denial_stays_a_denial() {
+        use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER};
+        // The refusal branch of the native call, fed the error code directly: the
+        // pre-check in `set_affinity` answers real out-of-system masks before the call.
+        let refused = super::affinity_error(windows::core::Error::from(
+            ERROR_INVALID_PARAMETER.to_hresult(),
+        ));
+        assert!(matches!(refused, super::ActionError::Os(_)), "{refused:?}");
+        let denied =
+            super::affinity_error(windows::core::Error::from(ERROR_ACCESS_DENIED.to_hresult()));
+        assert!(
+            matches!(denied, super::ActionError::AccessDenied),
+            "{denied:?}"
+        );
     }
 
     #[test]

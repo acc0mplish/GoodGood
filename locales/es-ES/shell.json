@@ -53,6 +53,8 @@
   "resume": "Reanudar actualizaciones",
   "more": {
     "label": "Más acciones",
+    "copyList": "Copiar lista",
+    "listCopied": "lista",
     "runTask": "Ejecutar nueva tarea…",
     "fileLock": "Buscar procesos usando un archivo…",
     "fileLockDetail": "O soltar archivos"

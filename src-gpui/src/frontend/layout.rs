@@ -939,6 +939,15 @@ impl Desktop {
             .icon("LockIcon")
             .detail(label("shell.more.fileLockDetail")),
         ];
+        if let Some(text) = self.list_text() {
+            items.push(
+                MenuItem::new(
+                    label("shell.more.copyList"),
+                    Action::Copy(text, "shell.more.listCopied"),
+                )
+                .icon("CopyIcon"),
+            );
+        }
         if self.page == "services" {
             items.push(
                 MenuItem::new(

@@ -2500,6 +2500,41 @@ impl Desktop {
         }
         self.rebuild_rows(false, cx);
     }
+    /// The current page's list as tab-separated text, headers first: the
+    /// shown rows with the page's columns as the table prints them. Section
+    /// headings are left out; a column that holds nothing for a row stays empty.
+    pub(in crate::frontend) fn list_text(&self) -> Option<String> {
+        if !matches!(
+            self.page.as_str(),
+            "processes" | "services" | "startup" | "network" | "containers"
+        ) {
+            return None;
+        }
+        let sources = columns::Sources::of(&self.snapshot);
+        let fields = if self.page == "processes" {
+            process_fields(&columns::Preferences::load(&self.prefs), sources)
+        } else {
+            fields(&self.page, sources, f32::MAX)
+        };
+        let bits = self.prefs.get::<String>("netUnit", "bytes".into()) == "bits";
+        let clean = |text: String| text.replace(['\t', '\r', '\n'], " ");
+        let mut out = fields
+            .iter()
+            .map(|field| clean(field.label.clone()))
+            .collect::<Vec<_>>()
+            .join("\t");
+        for row in self.rows.iter().filter(|row| row.section.is_none()) {
+            out.push('\n');
+            out.push_str(
+                &fields
+                    .iter()
+                    .map(|field| clean(display_cell(row, field, bits)))
+                    .collect::<Vec<_>>()
+                    .join("\t"),
+            );
+        }
+        Some(out)
+    }
     pub(in crate::frontend) fn marks(&self) -> Value {
         self.marks_of(&self.page)
     }

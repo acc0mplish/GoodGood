@@ -53,6 +53,8 @@
   "resume": "Aktualisierung fortsetzen",
   "more": {
     "label": "Weitere Aktionen",
+    "copyList": "Liste kopieren",
+    "listCopied": "Liste",
     "runTask": "Neue Aufgabe ausführen…",
     "fileLock": "Prozesse suchen, die eine Datei verwenden…",
     "fileLockDetail": "Auch per Ablegen"

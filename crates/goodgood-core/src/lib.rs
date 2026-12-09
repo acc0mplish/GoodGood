@@ -32,6 +32,7 @@ mod pdh;
 pub mod power;
 pub mod privilege;
 pub mod process;
+pub mod query;
 pub mod rules;
 pub mod services;
 pub mod sessions;

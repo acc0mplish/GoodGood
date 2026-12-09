@@ -8,6 +8,8 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::query;
+
 // ---------------------------------------------------------------- threads
 
 /// A thread's scheduler state (`KTHREAD_STATE`).
@@ -624,6 +626,17 @@ fn optional_holds(text: &Option<String>, needle_lower: &str) -> bool {
         .is_some_and(|text| holds(text, needle_lower))
 }
 
+/// The lowercase text of an optional value, for a field condition.
+fn lower(text: &Option<String>) -> Vec<String> {
+    text.iter().map(|text| text.to_lowercase()).collect()
+}
+
+/// The condition keys each list's search understands.
+const THREAD_KEYS: &[&str] = &["tid", "name", "state", "module", "switches", "priority"];
+const HANDLE_KEYS: &[&str] = &["type", "handle"];
+const MODULE_KEYS: &[&str] = &["name", "path", "desc", "version", "size"];
+const MEMORY_KEYS: &[&str] = &["kind", "protect", "path", "size", "committed", "regions"];
+
 /// The positions of the rows to show, in order: those that `keep` and then
 /// sorted by `compare`, reversed when `descending`. Equal rows keep the order
 /// they came in.
@@ -687,18 +700,40 @@ pub fn order_threads(
     descending: bool,
     shares: &HashMap<u32, f32>,
 ) -> Vec<u32> {
-    let needle = query.trim().to_lowercase();
+    let parsed = query::parse(query, THREAD_KEYS);
+    let needle = parsed.text.clone();
     order(
         rows,
         |row| {
-            needle.is_empty()
+            parsed.passes(
+                |key| match key {
+                    "name" => lower(&row.name),
+                    "module" => lower(&row.start_module),
+                    "state" => {
+                        let mut found = vec![format!("{:?}", row.state).to_lowercase()];
+                        found.extend(
+                            row.wait_reason
+                                .and_then(wait_reason_name)
+                                .map(str::to_lowercase),
+                        );
+                        found
+                    }
+                    _ => Vec::new(),
+                },
+                |key| match key {
+                    "tid" => vec![f64::from(row.tid)],
+                    "switches" => vec![f64::from(row.context_switches)],
+                    "priority" => vec![f64::from(row.priority)],
+                    _ => Vec::new(),
+                },
+            ) && (needle.is_empty()
                 || row.tid.to_string().contains(&needle)
                 || optional_holds(&row.name, &needle)
                 || optional_holds(&row.start_module, &needle)
                 || row
                     .wait_reason
                     .and_then(wait_reason_name)
-                    .is_some_and(|name| holds(name, &needle))
+                    .is_some_and(|name| holds(name, &needle)))
         },
         |a, b| match column {
             ThreadColumn::Tid => a.tid.cmp(&b.tid),
@@ -733,13 +768,23 @@ pub fn order_handles(
     column: HandleColumn,
     descending: bool,
 ) -> Vec<u32> {
-    let needle = query.trim().to_lowercase();
+    let parsed = query::parse(query, HANDLE_KEYS);
+    let needle = parsed.text.clone();
     order(
         rows,
         |row| {
-            needle.is_empty()
+            parsed.passes(
+                |key| match key {
+                    "type" => vec![row.type_name.to_lowercase()],
+                    _ => Vec::new(),
+                },
+                |key| match key {
+                    "handle" => vec![row.handle as f64],
+                    _ => Vec::new(),
+                },
+            ) && (needle.is_empty()
                 || holds(&row.type_name, &needle)
-                || format!("{:x}", row.handle).contains(needle.trim_start_matches("0x"))
+                || format!("{:x}", row.handle).contains(needle.trim_start_matches("0x")))
         },
         |a, b| match column {
             HandleColumn::Handle => a.handle.cmp(&b.handle),
@@ -768,14 +813,27 @@ pub fn order_modules(
     column: ModuleColumn,
     descending: bool,
 ) -> Vec<u32> {
-    let needle = query.trim().to_lowercase();
+    let parsed = query::parse(query, MODULE_KEYS);
+    let needle = parsed.text.clone();
     order(
         rows,
         |row| {
-            needle.is_empty()
+            parsed.passes(
+                |key| match key {
+                    "name" => lower(&row.name),
+                    "path" => lower(&row.path),
+                    "desc" => lower(&row.description),
+                    "version" => lower(&row.version),
+                    _ => Vec::new(),
+                },
+                |key| match key {
+                    "size" => vec![row.size as f64],
+                    _ => Vec::new(),
+                },
+            ) && (needle.is_empty()
                 || optional_holds(&row.name, &needle)
                 || optional_holds(&row.path, &needle)
-                || optional_holds(&row.description, &needle)
+                || optional_holds(&row.description, &needle))
         },
         |a, b| match column {
             ModuleColumn::Name => compare_optional_text(&a.name, &b.name),
@@ -806,14 +864,28 @@ pub fn order_allocations(
     column: MemoryColumn,
     descending: bool,
 ) -> Vec<u32> {
-    let needle = query.trim().to_lowercase();
+    let parsed = query::parse(query, MEMORY_KEYS);
+    let needle = parsed.text.clone();
     order(
         rows,
         |row| {
-            needle.is_empty()
+            parsed.passes(
+                |key| match key {
+                    "kind" => vec![row.kind.key().to_owned()],
+                    "protect" => vec![protect_text(row.protect).to_lowercase()],
+                    "path" => lower(&row.path),
+                    _ => Vec::new(),
+                },
+                |key| match key {
+                    "size" => vec![row.size as f64],
+                    "committed" => vec![row.committed as f64],
+                    "regions" => vec![f64::from(row.regions)],
+                    _ => Vec::new(),
+                },
+            ) && (needle.is_empty()
                 || optional_holds(&row.path, &needle)
                 || row.kind.key().contains(&needle)
-                || protect_text(row.protect).to_lowercase().contains(&needle)
+                || protect_text(row.protect).to_lowercase().contains(&needle))
         },
         |a, b| match column {
             MemoryColumn::Base => a.base.cmp(&b.base),
@@ -1315,5 +1387,89 @@ mod tests {
             order_allocations(&rows, "private", MemoryColumn::Base, false),
             [0]
         );
+    }
+
+    #[test]
+    fn inspect_lists_take_field_conditions_and_keep_plain_search() {
+        // Threads.
+        let mut main = thread(11, 0);
+        main.name = Some("CrBrowserMain".into());
+        main.context_switches = 500;
+        main.state = ThreadState::Running;
+        main.wait_reason = None;
+        let mut worker = thread(22, 0);
+        worker.start_module = Some("chrome.dll".into());
+        worker.context_switches = 5;
+        let rows = [main, worker, thread(333, 0)];
+        let none = HashMap::new();
+        let threads = |query: &str| order_threads(&rows, query, ThreadColumn::Tid, false, &none);
+        assert_eq!(threads("state:running"), [0]);
+        assert_eq!(threads("state:waiting"), [1, 2]);
+        assert_eq!(threads("switches>100"), [0]);
+        assert_eq!(threads("tid>=22 -module:chrome"), [2]);
+        assert_eq!(threads("module:chrome,nothing"), [1]);
+        assert_eq!(threads("name:browser switches>1"), [0]);
+        // Plain search is unchanged, also for a word that merely has a colon.
+        assert_eq!(threads("333"), [2]);
+        assert!(threads("state:").is_empty());
+
+        // Handles.
+        let handle = |handle: u64, name: &str| HandleRow {
+            handle,
+            type_name: name.into(),
+            granted_access: 0,
+            attributes: 0,
+        };
+        let handles = [
+            handle(0x44, "Key"),
+            handle(0x8, "Event"),
+            handle(0x1a0, "File"),
+        ];
+        let found = |query: &str| order_handles(&handles, query, HandleColumn::Handle, false);
+        assert_eq!(found("type:file"), [2]);
+        assert_eq!(found("-type:file"), [1, 0]);
+        assert_eq!(found("handle>=68"), [0, 2]);
+        assert_eq!(found("type:key,event handle<10"), [1]);
+
+        // Modules.
+        let module = |name: &str, size: u64, path: &str| ModuleRow {
+            base: 0,
+            size,
+            path: Some(path.into()),
+            name: Some(name.into()),
+            description: Some("Runtime".into()),
+            version: Some("1.2.3".into()),
+        };
+        let modules = [
+            module("a.dll", 4096, "C:\\Windows\\a.dll"),
+            module("b.dll", 3 << 20, "C:\\Apps\\b.dll"),
+        ];
+        let found = |query: &str| order_modules(&modules, query, ModuleColumn::Name, false);
+        assert_eq!(found("size>1m"), [1]);
+        assert_eq!(found("path:windows"), [0]);
+        assert_eq!(found("desc:runtime version:1.2 -name:a"), [1]);
+        assert_eq!(found("a.dll"), [0]);
+
+        // Memory.
+        let allocation = |kind: MemoryKind, size: u64, protect: u32| Allocation {
+            base: 0,
+            size,
+            committed: size / 2,
+            reserved: size - size / 2,
+            kind,
+            protect,
+            mixed: false,
+            regions: 1,
+            path: None,
+        };
+        let allocations = [
+            allocation(MemoryKind::Image, 8192, 0x20),
+            allocation(MemoryKind::Private, 5 << 20, 0x04),
+        ];
+        let found = |query: &str| order_allocations(&allocations, query, MemoryColumn::Base, false);
+        assert_eq!(found("kind:private"), [1]);
+        assert_eq!(found("size>1m committed<10m"), [1]);
+        assert_eq!(found("-kind:private"), [0]);
+        assert_eq!(found("regions=1"), [0, 1]);
     }
 }

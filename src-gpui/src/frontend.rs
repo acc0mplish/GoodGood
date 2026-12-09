@@ -23,7 +23,7 @@ mod pages;
 mod plain;
 mod portable;
 mod prefs;
-mod query;
+use goodgood_core::query;
 mod process_icons;
 mod program_picker;
 mod recorder;

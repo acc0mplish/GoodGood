@@ -8,7 +8,7 @@
 /// A number with an optional unit: `50`, `50%`, `1.5g`, `500mb`. `k`, `m`, `g` and `t`
 /// (each with an optional `b` or `ib`) scale by 1024, so sizes read as the
 /// interface shows them.
-pub(super) fn number(value: &str) -> Option<f64> {
+pub fn number(value: &str) -> Option<f64> {
     let value = value.trim();
     let value = value.strip_suffix('%').unwrap_or(value);
     // A plain figure, in any form Rust reads (`5`, `+5`, `1e3`, `.5`).
@@ -39,7 +39,7 @@ pub(super) fn number(value: &str) -> Option<f64> {
 
 /// How a qualifier compares its value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Op {
+pub enum Op {
     /// `key:value`: the field contains the value (a number field must equal it).
     Has,
     Eq,
@@ -50,7 +50,7 @@ pub(super) enum Op {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Qualifier {
+pub struct Qualifier {
     /// `-key:value` or `!key:value`: the rows the condition does not match.
     pub negate: bool,
     /// The value was quoted: a comma in it is a comma, not another choice.
@@ -62,7 +62,7 @@ pub(super) struct Qualifier {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct Query {
+pub struct Query {
     /// What is left for the plain search, trimmed and lowercase.
     pub text: String,
     pub qualifiers: Vec<Qualifier>,
@@ -118,7 +118,7 @@ fn operator(word: &str, at: usize) -> Option<(Op, usize)> {
     .map(|(symbol, op)| (op, symbol.len()))
 }
 
-pub(super) fn parse(raw: &str, known: &[&str]) -> Query {
+pub fn parse(raw: &str, known: &[&str]) -> Query {
     let plain = raw.trim().to_lowercase();
     let mut qualifiers = Vec::new();
     let mut rest = Vec::new();

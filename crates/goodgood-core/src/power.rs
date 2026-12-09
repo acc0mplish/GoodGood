@@ -264,8 +264,23 @@ pub struct PowerArbiter {
     tracked: Vec<Tracked>,
     episode: Option<Episode>,
     keep: Option<KeepAwake>,
+    /// Startup recovery could not read the marker's state; no new switch starts.
+    blocked: bool,
     released: bool,
     failures: u32,
+}
+
+/// What startup recovery left of a marker from an earlier run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Recovery {
+    /// No marker remains: none existed, or it was resolved.
+    Clear,
+    /// The switch is not undone yet. `applied` is still the active plan and
+    /// `baseline` is the plan to return to; the arbiter continues that stretch.
+    Pending { baseline: PlanId, applied: PlanId },
+    /// The marker exists but cannot be read, so its baseline is unknown. No
+    /// switch starts until the next start, when recovery runs again.
+    Unknown,
 }
 
 impl PowerArbiter {
@@ -275,8 +290,26 @@ impl PowerArbiter {
             tracked: Vec::new(),
             episode: None,
             keep: None,
+            blocked: false,
             released: false,
             failures: 0,
+        }
+    }
+
+    /// Takes over what startup recovery left, before the first round. A
+    /// pending switch becomes the current stretch, so its baseline is restored
+    /// instead of the plan active at this start.
+    pub fn resume(&mut self, recovery: Recovery) {
+        match recovery {
+            Recovery::Clear => {}
+            Recovery::Pending { baseline, applied } => {
+                self.episode = Some(Episode {
+                    baseline,
+                    applied,
+                    user_changed: false,
+                });
+            }
+            Recovery::Unknown => self.blocked = true,
         }
     }
 
@@ -374,7 +407,7 @@ impl PowerArbiter {
 
     fn apply_plan(&mut self, backend: &dyn PowerBackend, want: Option<PlanId>) {
         if self.episode.is_none() {
-            if want.is_none() {
+            if want.is_none() || self.blocked {
                 return;
             }
             match backend.active() {
@@ -518,55 +551,63 @@ pub fn plan_list() -> PlanList {
     PlanList { plans, active }
 }
 
-/// Startup recovery: undoes a switch that a previous run never restored.
-/// Runs before any rule and regardless of rules, outside `--test` runs.
-pub fn recover(marker: &Path, backend: &dyn PowerBackend) {
+/// Startup recovery: undoes a switch that a previous run never restored, and
+/// reports what is left for [`PowerArbiter::resume`]. Runs before any rule and
+/// regardless of rules, outside `--test` runs.
+pub fn recover(marker: &Path, backend: &dyn PowerBackend) -> Recovery {
     let bytes = match fs::read(marker) {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Recovery::Clear,
         Err(error) => {
             // Unknown state: leave both the plan and the marker alone.
             diagnostics::file_failure("power.marker_unreadable", marker, &error);
-            return;
+            return Recovery::Unknown;
         }
     };
     let Some((baseline, applied)) = parse_marker(&bytes) else {
         // Without a readable baseline nothing can be restored safely.
         diagnostics::warn("power.marker_corrupt", "marker discarded");
         remove_marker_file(marker);
-        return;
+        return Recovery::Clear;
     };
+    let pending = Recovery::Pending { baseline, applied };
     let current = match backend.active() {
         Ok(current) => current,
         Err(code) => {
             diagnostics::warn("power.read_failed", diagnostics::code(code));
-            return;
+            return pending;
         }
     };
     if current != applied {
         // Changed since the crash: that choice is the user's. Keep it.
         remove_marker_file(marker);
-        return;
+        return Recovery::Clear;
     }
     match backend.plans() {
         Ok(list) if list.contains(&baseline) => {}
         Ok(_) => {
             diagnostics::warn("power.plan_missing", "baseline plan no longer exists");
             remove_marker_file(marker);
-            return;
+            return Recovery::Clear;
         }
         Err(code) => {
             diagnostics::warn("power.read_failed", diagnostics::code(code));
-            return;
+            return pending;
         }
     }
     if current == baseline {
         remove_marker_file(marker);
-        return;
+        return Recovery::Clear;
     }
     match backend.set_active(baseline) {
-        Ok(()) => remove_marker_file(marker),
-        Err(code) => diagnostics::warn("power.restore_failed", diagnostics::code(code)),
+        Ok(()) => {
+            remove_marker_file(marker);
+            Recovery::Clear
+        }
+        Err(code) => {
+            diagnostics::warn("power.restore_failed", diagnostics::code(code));
+            pending
+        }
     }
 }
 
@@ -1039,6 +1080,75 @@ mod tests {
         recover(&path, &fake);
         assert!(fake.state().set_calls.is_empty());
         assert!(path.exists());
+    }
+
+    #[test]
+    fn a_failed_recovery_keeps_the_baseline_for_the_next_switch() {
+        let (base, x, z) = (plan(1), plan(2), plan(4));
+        let dir = scratch("recover-resume");
+        write_marker(&marker_path(&dir), base, x).unwrap();
+        // Restoring the baseline fails at this start; the machine stays on x.
+        let fake = Fake::with(x, &[base, x, z]);
+        fake.state().fail_set = true;
+        let recovery = recover(&marker_path(&dir), &fake);
+        assert_eq!(
+            recovery,
+            Recovery::Pending {
+                baseline: base,
+                applied: x
+            }
+        );
+        assert!(marker_path(&dir).exists());
+        let mut arbiter = PowerArbiter::new(marker_path(&dir));
+        arbiter.resume(recovery);
+        fake.state().fail_set = false;
+        // A rule wants z: the switch keeps the old baseline in the marker, not x.
+        let t0 = Instant::now();
+        arbiter.observe(&fake, t0, &[want("a", Some(z), None)]);
+        assert_eq!(fake.state().active, z);
+        let (marked, applied) = parse_marker(&fs::read(marker_path(&dir)).unwrap()).unwrap();
+        assert_eq!((marked, applied), (base, z));
+        // The rule ends: the original baseline comes back, not x.
+        arbiter.observe(&fake, t0 + Duration::from_secs(9), &[]);
+        arbiter.observe(&fake, t0 + Duration::from_secs(9), &[]);
+        assert_eq!(fake.state().active, base);
+        assert!(!marker_path(&dir).exists());
+    }
+
+    #[test]
+    fn a_failed_recovery_restores_the_baseline_when_the_session_ends() {
+        let (base, x) = (plan(1), plan(2));
+        let dir = scratch("recover-quit");
+        write_marker(&marker_path(&dir), base, x).unwrap();
+        // The plan list cannot be read at this start, so recovery leaves the marker.
+        let fake = Fake::with(x, &[base, x]);
+        fake.state().fail_plans = true;
+        let recovery = recover(&marker_path(&dir), &fake);
+        assert!(matches!(recovery, Recovery::Pending { .. }));
+        let mut arbiter = PowerArbiter::new(marker_path(&dir));
+        arbiter.resume(recovery);
+        fake.state().fail_plans = false;
+        arbiter.release(&fake);
+        assert_eq!(fake.state().active, base);
+        assert!(!marker_path(&dir).exists());
+    }
+
+    #[test]
+    fn an_unreadable_marker_blocks_new_switches_until_the_next_start() {
+        let (base, x) = (plan(1), plan(2));
+        let dir = scratch("recover-blocked");
+        let path = marker_path(&dir);
+        // A directory at the marker path cannot be read as a file.
+        fs::create_dir_all(&path).unwrap();
+        let fake = Fake::with(base, &[base, x]);
+        let recovery = recover(&path, &fake);
+        assert_eq!(recovery, Recovery::Unknown);
+        let mut arbiter = PowerArbiter::new(path.clone());
+        arbiter.resume(recovery);
+        arbiter.observe(&fake, Instant::now(), &[want("a", Some(x), None)]);
+        assert!(fake.state().set_calls.is_empty());
+        assert_eq!(fake.state().active, base);
+        assert!(path.is_dir(), "the unreadable marker is left alone");
     }
 
     #[test]

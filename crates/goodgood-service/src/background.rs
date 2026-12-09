@@ -274,9 +274,11 @@ impl RuleRunner {
     }
 
     fn attach_power(&self, marker: PathBuf, backend: Box<dyn PowerBackend + Send + Sync>) {
-        power::recover(&marker, backend.as_ref());
+        let recovery = power::recover(&marker, backend.as_ref());
+        let mut arbiter = PowerArbiter::new(marker);
+        arbiter.resume(recovery);
         let shared = Arc::new(PowerShared {
-            arbiter: Mutex::new(PowerArbiter::new(marker)),
+            arbiter: Mutex::new(arbiter),
             backend,
         });
         self.shared.0.lock().unwrap().power = Some(shared);

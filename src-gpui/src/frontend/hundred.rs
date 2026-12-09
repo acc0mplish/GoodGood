@@ -1,5 +1,5 @@
-//! The hundred dots: a 10 × 10 lattice whose bigger dots draw the A of
-//! the logo. They appear in a wave until the A stands and lights up, then
+//! The hundred dots: a 10 × 10 lattice whose bigger dots draw an A. They
+//! appear in a wave until the A stands and lights up, then
 //! turn into a dot-matrix chart of the last ten CPU samples: a column per
 //! sample, lit up to its load, every dot of one size.
 //!

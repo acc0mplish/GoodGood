@@ -1,6 +1,7 @@
 //! Shared native controls and short, reduced-motion-aware transitions.
 use super::*;
 use gpui_kit::base::ElementExt;
+use gpui_kit::gpui::{Image, ImageFormat};
 
 /// Shared button faces: plain, accent, danger and ghost.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -330,11 +331,10 @@ pub(in crate::frontend) fn service_connected(status: &Value) -> bool {
 }
 
 /// The colour without its transparency (surfaces drawn without blur).
-/// The app's mark, `size` across. `img` would rasterize the SVG at twice its
-/// own size and sample that texture down without mipmaps, breaking its edges
-/// into steps; this draws a raster made for the window's scale, on whole
-/// device pixels, from the source made for that size (`logo_source`), as the
-/// app's icons do (`scripts/icons.mjs`).
+/// The app's mark, `size` across. `img` would sample the picture down without
+/// mipmaps when it is drawn smaller than its own size, breaking its edges into
+/// steps; this draws a master made for that size (`logo_source`) on whole
+/// device pixels, as the app's icons do (`scripts/icons.mjs`).
 pub(in crate::frontend) fn logo(size: f32) -> impl IntoElement {
     thread_local! {
         static RASTERS: RefCell<HashMap<i32, Arc<RenderImage>>> = RefCell::default();
@@ -344,18 +344,15 @@ pub(in crate::frontend) fn logo(size: f32) -> impl IntoElement {
         move |bounds, _, window, cx| {
             let scale = window.scale_factor();
             let pixels = (f32::from(bounds.size.width) * scale).round().max(1.) as i32;
-            let (source, drawn) = logo_source(pixels);
+            let (master, source, drawn) = logo_source(pixels);
             let image = RASTERS.with(|rasters| {
-                if let Some(image) = rasters.borrow().get(&drawn) {
+                if let Some(image) = rasters.borrow().get(&master) {
                     return Some(image.clone());
                 }
-                let renderer = cx.svg_renderer();
-                let svg = renderer.parse_svg(source).ok()?;
-                let side = DevicePixels(drawn);
-                let image = renderer
-                    .render_parsed(&svg, SvgSize::ExactSize(gpui_kit::size(side, side)))
+                let image = Image::from_bytes(ImageFormat::Png, source.to_vec())
+                    .to_image_data(cx.svg_renderer())
                     .ok()?;
-                rasters.borrow_mut().insert(drawn, image.clone());
+                rasters.borrow_mut().insert(master, image.clone());
                 Some(image)
             });
             let Some(image) = image else {
@@ -378,32 +375,72 @@ pub(in crate::frontend) fn logo(size: f32) -> impl IntoElement {
     .flex_shrink_0()
 }
 
-/// The pixel masters of the logo, by size (`scripts/icons.mjs`).
-const LOGO_MASTERS: [(i32, &[u8]); 9] = [
-    (16, include_bytes!("../../../resources/icons/logo-16.svg")),
-    (20, include_bytes!("../../../resources/icons/logo-20.svg")),
-    (24, include_bytes!("../../../resources/icons/logo-24.svg")),
-    (30, include_bytes!("../../../resources/icons/logo-30.svg")),
-    (32, include_bytes!("../../../resources/icons/logo-32.svg")),
-    (36, include_bytes!("../../../resources/icons/logo-36.svg")),
-    (40, include_bytes!("../../../resources/icons/logo-40.svg")),
-    (42, include_bytes!("../../../resources/icons/logo-42.svg")),
-    (48, include_bytes!("../../../resources/icons/logo-48.svg")),
+/// The pixel masters of the logo, by size: the frames of the app icon
+/// (`scripts/icons.mjs`). Up to 64 px each one is drawn at its own size.
+const LOGO_MASTERS: [(i32, &[u8]); 10] = [
+    (16, include_bytes!("../../../resources/icons/logo-16.png")),
+    (20, include_bytes!("../../../resources/icons/logo-20.png")),
+    (24, include_bytes!("../../../resources/icons/logo-24.png")),
+    (30, include_bytes!("../../../resources/icons/logo-30.png")),
+    (32, include_bytes!("../../../resources/icons/logo-32.png")),
+    (36, include_bytes!("../../../resources/icons/logo-36.png")),
+    (40, include_bytes!("../../../resources/icons/logo-40.png")),
+    (42, include_bytes!("../../../resources/icons/logo-42.png")),
+    (48, include_bytes!("../../../resources/icons/logo-48.png")),
+    (64, include_bytes!("../../../resources/icons/logo-64.png")),
 ];
 
-/// The logo for a raster `pixels` across, and the size to draw it: below
-/// 64 px the largest pixel master that fits (scaled, its dots would blur),
-/// centred in the rest; from 64 px the vector logo at full size.
-fn logo_source(pixels: i32) -> (&'static [u8], i32) {
-    if pixels >= 64 {
-        return (include_bytes!("../../../resources/logo.svg"), pixels);
+/// The master drawn scaled for logos above 64 px. Logos reach at most 80 device
+/// pixels here (40 px at 200 %), so the 256 px frame is the nearest master.
+const LOGO_LARGE: &[u8] = include_bytes!("../../../resources/icons/logo-256.png");
+
+/// The master for a logo `pixels` across: its size, its bytes, and the size to
+/// draw it at. Below 64 px the largest pixel master that fits, centred in the
+/// rest; from 64 px the logo fills the box (exact at 64 px, scaled above).
+fn logo_source(pixels: i32) -> (i32, &'static [u8], i32) {
+    if pixels > 64 {
+        return (256, LOGO_LARGE, pixels);
     }
     let (size, source) = LOGO_MASTERS
         .iter()
         .rev()
         .find(|(size, _)| *size <= pixels)
         .unwrap_or(&LOGO_MASTERS[0]);
-    (source, *size)
+    (*size, source, *size)
+}
+
+#[cfg(test)]
+mod logo_tests {
+    use super::{LOGO_LARGE, LOGO_MASTERS, logo_source};
+
+    /// The width and height a PNG declares in its IHDR chunk.
+    fn png_size(bytes: &[u8]) -> (u32, u32) {
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+        let at = |i: usize| u32::from_be_bytes(bytes[i..i + 4].try_into().unwrap());
+        (at(16), at(20))
+    }
+
+    #[test]
+    fn logo_masters_are_pngs_of_their_size() {
+        for (size, bytes) in LOGO_MASTERS.iter().copied().chain([(256, LOGO_LARGE)]) {
+            assert_eq!(png_size(bytes), (size as u32, size as u32));
+        }
+    }
+
+    #[test]
+    fn logo_draws_whole_pixel_masters_and_scales_only_above_64() {
+        let drawn = |pixels| {
+            let (master, _, drawn) = logo_source(pixels);
+            (master, drawn)
+        };
+        assert_eq!(drawn(16), (16, 16));
+        assert_eq!(drawn(28), (24, 24));
+        assert_eq!(drawn(40), (40, 40));
+        assert_eq!(drawn(60), (48, 48));
+        assert_eq!(drawn(64), (64, 64));
+        assert_eq!(drawn(80), (256, 80));
+        assert_eq!(drawn(300), (256, 300));
+    }
 }
 
 pub(in crate::frontend) fn solid(color: Hsla) -> Hsla {

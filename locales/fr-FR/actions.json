@@ -156,6 +156,7 @@
   "copyWhat": {
     "path": "chemin",
     "name": "nom",
-    "version": "numéro de version"
+    "version": "numéro de version",
+    "commandLine": "ligne de commande"
   }
 }

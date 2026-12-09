@@ -19,6 +19,7 @@
   "command": "Befehl",
   "copyName": "Namen kopieren",
   "copyPath": "Pfad kopieren",
+  "copyCommandLine": "Befehlszeile kopieren",
   "openFileLocation": "Dateipfad öffnen",
   "goToProcess": "Zum Prozess wechseln",
   "endProcess": "Task beenden",

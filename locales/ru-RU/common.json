@@ -19,6 +19,7 @@
   "command": "Команда",
   "copyName": "Копировать имя",
   "copyPath": "Копировать путь",
+  "copyCommandLine": "Копировать командную строку",
   "openFileLocation": "Открыть папку с файлом",
   "goToProcess": "Перейти к процессу",
   "endProcess": "Снять задачу",

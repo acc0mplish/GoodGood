@@ -19,6 +19,7 @@
   "command": "명령",
   "copyName": "이름 복사",
   "copyPath": "경로 복사",
+  "copyCommandLine": "명령줄 복사",
   "openFileLocation": "파일 위치 열기",
   "goToProcess": "프로세스로 이동",
   "endProcess": "작업 끝내기",

@@ -104,6 +104,7 @@
   "copyWhat": {
     "path": "경로",
     "name": "이름",
-    "version": "버전 번호"
+    "version": "버전 번호",
+    "commandLine": "명령줄"
   }
 }

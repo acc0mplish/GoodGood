@@ -143,6 +143,7 @@
   "copyWhat": {
     "path": "path",
     "name": "name",
-    "version": "version number"
+    "version": "version number",
+    "commandLine": "command line"
   }
 }

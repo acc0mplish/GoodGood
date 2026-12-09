@@ -19,6 +19,7 @@
   "command": "Command",
   "copyName": "Copy name",
   "copyPath": "Copy path",
+  "copyCommandLine": "Copy command line",
   "openFileLocation": "Open file location",
   "goToProcess": "Go to process",
   "endProcess": "End task",

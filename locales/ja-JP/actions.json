@@ -130,6 +130,7 @@
   "copyWhat": {
     "path": "パス",
     "name": "名前",
-    "version": "バージョン番号"
+    "version": "バージョン番号",
+    "commandLine": "コマンド ライン"
   }
 }

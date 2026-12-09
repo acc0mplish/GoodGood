@@ -1340,17 +1340,27 @@ impl Desktop {
             .icon("CopyIcon")
             .disabled(path.is_none()),
         );
-        items.push(if group {
-            MenuItem::new(
-                label("common.copyName"),
-                Action::Copy(text(&row.raw, "name").into(), "actions.copyWhat.name"),
-            )
-        } else {
-            MenuItem::new(
+        items.push(MenuItem::new(
+            label("common.copyName"),
+            Action::Copy(text(&row.raw, "name").into(), "actions.copyWhat.name"),
+        ));
+        if !group {
+            items.push(MenuItem::new(
                 label("processes.menu.copyPid"),
                 Action::Copy(row.raw["pid"].to_string(), "processes.menu.copyPidWhat"),
-            )
-        });
+            ));
+            // The command line is read lazily and may be unreadable (protected
+            // or elevated processes), so the item only appears once it is known.
+            if let Some(line) = row.raw["commandLine"].as_str().filter(|l| !l.is_empty()) {
+                items.push(
+                    MenuItem::new(
+                        label("common.copyCommandLine"),
+                        Action::Copy(line.into(), "actions.copyWhat.commandLine"),
+                    )
+                    .icon("CopyIcon"),
+                );
+            }
+        }
         items.push(MenuItem::separator());
         // One process whose start time is known: inspected by PID and start
         // time, so that a PID reused later is never read as it.

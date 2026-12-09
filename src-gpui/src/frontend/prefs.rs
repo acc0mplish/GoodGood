@@ -212,6 +212,36 @@ mod tests {
         std::fs::remove_file(file).unwrap();
     }
 
+    #[test]
+    fn the_containers_page_is_off_unless_a_stored_true_says_otherwise() {
+        use crate::frontend::CONTAINERS_PREFERENCE as KEY;
+        let file = path("containers-page");
+        // Nothing stored, then every kind of value a hand-edited or damaged
+        // file may hold: only a real `true` turns the page on.
+        for (stored, expected) in [
+            (None, false),
+            (Some("true"), true),
+            (Some("false"), false),
+            (Some("\"true\""), false),
+            (Some("1"), false),
+            (Some("null"), false),
+            (Some("{}"), false),
+            (Some("[true]"), false),
+        ] {
+            let body = match stored {
+                Some(value) => format!(r#"{{"values":{{"{KEY}":{value}}}}}"#),
+                None => r#"{"values":{}}"#.to_owned(),
+            };
+            std::fs::write(&file, body).unwrap();
+            let prefs = Prefs::load(file.clone());
+            assert_eq!(prefs.get(KEY, false), expected, "{stored:?}");
+        }
+        // A file that is not JSON at all leaves the default.
+        std::fs::write(&file, b"{ not json").unwrap();
+        assert!(!Prefs::load(file.clone()).get(KEY, false));
+        std::fs::remove_file(file).unwrap();
+    }
+
     fn path(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
             "goodgood-native-prefs-{}-{name}.json",

@@ -1293,6 +1293,26 @@ impl Desktop {
                     vec![hold],
                     false,
                 ));
+                // Off until turned on: nothing is asked of Docker before.
+                let containers = self.toggle(
+                    "containersPage",
+                    label("settings.containers.title"),
+                    self.containers_enabled(),
+                    false,
+                    |this, on, window, cx| {
+                        this.preference("containersPage", json!(on), window, cx);
+                    },
+                    window,
+                    cx,
+                );
+                cards.push(self.setting_text(
+                    "containersPage",
+                    "ContainerIcon",
+                    "settings.containers.title",
+                    "settings.containers.desc",
+                    vec![containers],
+                    false,
+                ));
             }
             "startup" => {
                 let autostart = self.setting_toggle(
@@ -4568,28 +4588,34 @@ impl Desktop {
             }
             rows = rows.child(row);
         }
-        let pages = div()
-            .flex()
-            .flex_wrap()
-            .gap_y(px(8.))
-            .children(PAGES.iter().enumerate().map(|(index, (page, glyph))| {
-                div()
-                    .w(relative(0.25))
-                    .pr(px(14.))
-                    .flex()
-                    .items_center()
-                    .gap(px(7.))
-                    .min_w_0()
-                    .child(icon(glyph, p.muted).size(px(15.)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(label(&format!("shell.page.{page}"))),
-                    )
-                    .child(self.shortcut_keys(&format!("Ctrl+{}", index + 1)))
-            }));
+        let pages =
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_y(px(8.))
+                .children(SHORTCUT_PAGES.iter().enumerate().map(|(index, page)| {
+                    // Every shortcut page is one of the pages (a test).
+                    let glyph = PAGES
+                        .iter()
+                        .find(|(name, _)| name == page)
+                        .map_or(PAGES[0].1, |(_, glyph)| glyph);
+                    div()
+                        .w(relative(0.25))
+                        .pr(px(14.))
+                        .flex()
+                        .items_center()
+                        .gap(px(7.))
+                        .min_w_0()
+                        .child(icon(glyph, p.muted).size(px(15.)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(label(&format!("shell.page.{page}"))),
+                        )
+                        .child(self.shortcut_keys(&format!("Ctrl+{}", index + 1)))
+                }));
         type Group<'a> = (&'a str, &'a str, &'a str, &'a [(&'a str, &'a str)]);
         let groups: [Group; 2] = [
             (
@@ -4639,7 +4665,7 @@ impl Desktop {
                             .font_weight(theme::LABEL_WEIGHT)
                             .child(label("settings.shortcuts.navigation")),
                     )
-                    .child(self.shortcut_keys(&format!("Ctrl+1–{}", PAGES.len()))),
+                    .child(self.shortcut_keys(&format!("Ctrl+1–{}", SHORTCUT_PAGES.len()))),
             )
             .child(div().mb(px(20.)).child(pages));
         for (key, glyph, title, items) in groups {

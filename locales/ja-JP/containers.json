@@ -1,0 +1,52 @@
+{
+  "column": {
+    "cpu": "CPU",
+    "memory": "メモリ",
+    "netRx": "ネットワーク受信",
+    "netTx": "ネットワーク送信",
+    "blkRead": "ブロック読み取り",
+    "blkWrite": "ブロック書き込み",
+    "pids": "プロセス数",
+    "image": "イメージ",
+    "created": "作成日時"
+  },
+  "state": {
+    "created": "作成済み",
+    "running": "実行中",
+    "paused": "一時停止中",
+    "restarting": "再起動中",
+    "removing": "削除中",
+    "exited": "終了",
+    "dead": "異常終了",
+    "unknown": "不明"
+  },
+  "memoryShare": "メモリ制限の {percent}%",
+  "search": "名前、イメージ、または ID",
+  "loading": "コンテナーを読み取り中…",
+  "none": "コンテナーがありません",
+  "noMatch": "「{query}」に一致するコンテナーはありません",
+  "summary": "実行中 {running} · 合計 {total}",
+  "note": "3 秒ごとに更新されます。読み取り専用で、コンテナーは操作しません。",
+  "stale": "エンジンが応答しなかったため、最後に読み取った一覧を表示しています。",
+  "partial": "一部の使用量は以前の測定値です。",
+  "truncated": "{total} 個のコンテナーのうち {shown} 個を表示しています。",
+  "status": {
+    "ready": "Docker エンジンに接続しました。",
+    "notFound": "Windows 側の Docker エンジンが見つかりません。WSL 内で動作するエンジンには対応していません。",
+    "accessDenied": "Docker エンジンがこのアカウントのアクセスを拒否しました。アカウントにエンジンの使用権限があるかどうかを確認してください。",
+    "timeout": "Docker エンジンが時間内に応答しませんでした。次回の更新で再試行します。",
+    "unsupportedEndpoint": "DOCKER_HOST が未対応の接続を指しています。対応しているのは Windows の名前付きパイプのみです。",
+    "unsupportedVersion": "Docker エンジンの API バージョンが対応範囲外です。",
+    "error": "Docker エンジンから一覧を読み取れませんでした。"
+  },
+  "menu": {
+    "copyName": "名前をコピー",
+    "copyId": "ID をコピー",
+    "copyImage": "イメージ名をコピー"
+  },
+  "copied": {
+    "name": "名前",
+    "id": "コンテナー ID",
+    "image": "イメージ名"
+  }
+}

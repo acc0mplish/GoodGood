@@ -1,0 +1,52 @@
+{
+  "column": {
+    "cpu": "CPU",
+    "memory": "Mémoire",
+    "netRx": "Réseau entrant",
+    "netTx": "Réseau sortant",
+    "blkRead": "Lecture de blocs",
+    "blkWrite": "Écriture de blocs",
+    "pids": "Processus",
+    "image": "Image",
+    "created": "Créé"
+  },
+  "state": {
+    "created": "Créé",
+    "running": "En cours",
+    "paused": "En pause",
+    "restarting": "Redémarrage",
+    "removing": "Suppression",
+    "exited": "Arrêté",
+    "dead": "Défaillant",
+    "unknown": "Inconnu"
+  },
+  "memoryShare": "{percent} % de la limite de mémoire",
+  "search": "Nom, image ou ID",
+  "loading": "Lecture des conteneurs…",
+  "none": "Aucun conteneur",
+  "noMatch": "Aucun conteneur ne correspond à « {query} »",
+  "summary": "{running} en cours · {total} au total",
+  "note": "Mise à jour toutes les 3 secondes. Lecture seule : GoodGood ne contrôle pas les conteneurs.",
+  "stale": "Le moteur n’a pas répondu ; la dernière liste lue est affichée.",
+  "partial": "Certaines valeurs d’utilisation proviennent d’une lecture précédente.",
+  "truncated": "{shown} conteneurs sur {total} affichés.",
+  "status": {
+    "ready": "Connecté au moteur Docker.",
+    "notFound": "Aucun moteur Docker n’a été trouvé côté Windows. Les moteurs exécutés dans WSL ne sont pas pris en charge.",
+    "accessDenied": "Le moteur Docker a refusé ce compte. Il faut vérifier que le compte est autorisé à utiliser le moteur.",
+    "timeout": "Le moteur Docker n’a pas répondu à temps. Une nouvelle tentative aura lieu à la prochaine mise à jour.",
+    "unsupportedEndpoint": "DOCKER_HOST désigne une connexion non prise en charge. Seuls les canaux nommés Windows le sont.",
+    "unsupportedVersion": "La version de l’API du moteur Docker est hors de la plage prise en charge.",
+    "error": "La liste n’a pas pu être lue depuis le moteur Docker."
+  },
+  "menu": {
+    "copyName": "Copier le nom",
+    "copyId": "Copier l’ID",
+    "copyImage": "Copier le nom de l’image"
+  },
+  "copied": {
+    "name": "nom",
+    "id": "ID du conteneur",
+    "image": "nom de l’image"
+  }
+}

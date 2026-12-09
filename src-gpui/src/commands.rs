@@ -9,6 +9,7 @@ use goodgood_core::actions::{
 };
 use goodgood_core::connections::{self, Connection};
 use goodgood_core::details::{self, ProcessDetails};
+use goodgood_core::docker::{ContainerView, Shared as DockerState};
 use goodgood_core::filelock::{self, LockReport};
 use goodgood_core::hardware::disk_details::guard::{Begin, Guard};
 use goodgood_core::hardware::disk_details::{DiskDetails, DiskQuery, DiskQueryState};
@@ -851,6 +852,13 @@ pub fn preview_rules(
 /// The events of the rules after `since` (0 for all that are kept).
 pub fn rule_events(state: State<'_, AppState>, since: u64) -> EventsView {
     state.rules.events(since)
+}
+
+/// The containers of a local Docker engine, read-only, one round of the
+/// containers page's poll. The interface asks only while that page is open
+/// and the window is shown; nothing is opened or polled otherwise.
+pub fn list_containers(state: State<'_, DockerState>) -> ContainerView {
+    state.read()
 }
 
 /// Power plans for the rule editor. Not in the interface-thread list in

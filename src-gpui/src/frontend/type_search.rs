@@ -346,6 +346,7 @@ mod tests {
             "services",
             "startup",
             "network",
+            "containers",
             "history",
             "settings",
         ] {

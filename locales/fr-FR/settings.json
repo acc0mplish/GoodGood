@@ -36,6 +36,10 @@
     "title": "Suspendre le tri au survol",
     "desc": "Pointeur sur la liste : les lignes gardent leur place et les valeurs s’actualisent."
   },
+  "containers": {
+    "title": "Afficher la page Conteneurs",
+    "desc": "Active une page qui liste les conteneurs Docker en lecture seule. GoodGood ne se connecte au moteur que lorsque la page est ouverte et ne contrôle jamais un conteneur. Les noms et les images ne quittent pas cet ordinateur."
+  },
   "language": {
     "title": "Langue d’affichage",
     "desc": "S’applique immédiatement. « Comme Windows » suit la langue d’affichage de Windows.",

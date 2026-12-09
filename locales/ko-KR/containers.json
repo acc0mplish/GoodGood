@@ -1,0 +1,52 @@
+{
+  "column": {
+    "cpu": "CPU",
+    "memory": "메모리",
+    "netRx": "네트워크 수신",
+    "netTx": "네트워크 송신",
+    "blkRead": "블록 읽기",
+    "blkWrite": "블록 쓰기",
+    "pids": "프로세스 수",
+    "image": "이미지",
+    "created": "생성 시각"
+  },
+  "state": {
+    "created": "생성됨",
+    "running": "실행 중",
+    "paused": "일시 중지됨",
+    "restarting": "다시 시작 중",
+    "removing": "제거 중",
+    "exited": "종료됨",
+    "dead": "비정상 종료",
+    "unknown": "알 수 없음"
+  },
+  "memoryShare": "메모리 한도의 {percent}%",
+  "search": "이름, 이미지 또는 ID",
+  "loading": "컨테이너를 읽는 중…",
+  "none": "컨테이너가 없습니다",
+  "noMatch": "“{query}”와 일치하는 컨테이너가 없습니다",
+  "summary": "실행 중 {running} · 전체 {total}",
+  "note": "3초마다 업데이트됩니다. 읽기 전용이며 컨테이너를 제어하지 않습니다.",
+  "stale": "엔진이 응답하지 않아 마지막으로 읽은 목록을 표시합니다.",
+  "partial": "일부 사용량은 이전 측정값입니다.",
+  "truncated": "컨테이너 {total}개 중 {shown}개만 표시합니다.",
+  "status": {
+    "ready": "Docker 엔진에 연결되었습니다.",
+    "notFound": "Windows 쪽 Docker 엔진을 찾지 못했습니다. WSL 안에서 실행되는 엔진은 지원하지 않습니다.",
+    "accessDenied": "Docker 엔진이 현재 계정의 접근을 거부했습니다. 계정에 엔진 사용 권한이 있는지 확인해야 합니다.",
+    "timeout": "Docker 엔진이 제때 응답하지 않았습니다. 다음 업데이트에서 다시 시도합니다.",
+    "unsupportedEndpoint": "DOCKER_HOST가 지원하지 않는 연결을 가리킵니다. Windows 명명된 파이프만 지원합니다.",
+    "unsupportedVersion": "Docker 엔진의 API 버전이 지원하는 범위에 없습니다.",
+    "error": "Docker 엔진에서 목록을 읽지 못했습니다."
+  },
+  "menu": {
+    "copyName": "이름 복사",
+    "copyId": "ID 복사",
+    "copyImage": "이미지 이름 복사"
+  },
+  "copied": {
+    "name": "이름",
+    "id": "컨테이너 ID",
+    "image": "이미지 이름"
+  }
+}

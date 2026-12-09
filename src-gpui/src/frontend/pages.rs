@@ -165,9 +165,10 @@ impl Desktop {
             "components" => self.components_view(window, cx),
             "settings" => self.settings_view(window, cx),
             "about" => self.about_view(window, cx),
-            "services" | "startup" | "network" => {
+            "services" | "startup" | "network" | "containers" => {
                 let table = self.table_view(window, cx);
                 let footer = match self.page.as_str() {
+                    "containers" => self.containers_footer(),
                     "services" => {
                         let items = self.data.get("services").map(values).unwrap_or_default();
                         let running = items
@@ -334,6 +335,10 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         match key {
+            "containersPage" => {
+                self.set_containers_page(value.as_bool().unwrap_or(false), window, cx);
+                return;
+            }
             "hideSystem.processes" | "hideSystem.network" => {
                 self.prefs.set(key, value.as_bool().unwrap_or(false));
                 self.rebuild_rows(false, cx);

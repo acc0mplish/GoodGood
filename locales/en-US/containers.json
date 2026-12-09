@@ -1,0 +1,52 @@
+{
+  "column": {
+    "cpu": "CPU",
+    "memory": "Memory",
+    "netRx": "Network in",
+    "netTx": "Network out",
+    "blkRead": "Block read",
+    "blkWrite": "Block write",
+    "pids": "Processes",
+    "image": "Image",
+    "created": "Created"
+  },
+  "state": {
+    "created": "Created",
+    "running": "Running",
+    "paused": "Paused",
+    "restarting": "Restarting",
+    "removing": "Removing",
+    "exited": "Exited",
+    "dead": "Dead",
+    "unknown": "Unknown"
+  },
+  "memoryShare": "{percent}% of the memory limit",
+  "search": "Name, image or ID",
+  "loading": "Reading containers…",
+  "none": "There are no containers",
+  "noMatch": "No containers match “{query}”",
+  "summary": "{running} running · {total} total",
+  "note": "Updates every 3 seconds. Read-only: GoodGood does not control containers.",
+  "stale": "The engine did not answer, so the last list read is shown.",
+  "partial": "Some usage figures are from an earlier reading.",
+  "truncated": "Showing {shown} of {total} containers.",
+  "status": {
+    "ready": "Connected to the Docker engine.",
+    "notFound": "No Docker engine was found on the Windows side. Engines running inside WSL are not supported.",
+    "accessDenied": "The Docker engine refused this account. Check that the account is allowed to use the engine.",
+    "timeout": "The Docker engine did not answer in time. It will be tried again at the next update.",
+    "unsupportedEndpoint": "DOCKER_HOST points to a connection that is not supported. Only Windows named pipes are.",
+    "unsupportedVersion": "The Docker engine's API version is outside the supported range.",
+    "error": "The list could not be read from the Docker engine."
+  },
+  "menu": {
+    "copyName": "Copy name",
+    "copyId": "Copy ID",
+    "copyImage": "Copy image name"
+  },
+  "copied": {
+    "name": "name",
+    "id": "container ID",
+    "image": "image name"
+  }
+}

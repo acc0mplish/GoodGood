@@ -5,6 +5,7 @@ mod backend;
 mod charts;
 mod collation;
 mod columns;
+mod containers;
 mod diagnostic_summary;
 mod dialogs;
 mod flip;
@@ -63,23 +64,58 @@ use theme::{Palette, icon, label};
 /// Minutes hidden before the window gives its memory back; 0 for never.
 const RELEASE_HIDDEN_MINUTES: [u64; 4] = [0, 1, 10, 30];
 const DEFAULT_RELEASE_HIDDEN_MINUTES: u64 = 10;
-const PAGES: [(&str, &str); 9] = [
+const PAGES: [(&str, &str); 10] = [
     ("processes", "ProcessesIcon"),
     ("performance", "PulseIcon"),
     ("services", "ServicesIcon"),
     ("startup", "PowerIcon"),
     ("network", "GlobeIcon"),
+    ("containers", "ContainerIcon"),
     ("history", "HistoryIcon"),
     ("components", "ComponentsIcon"),
     ("settings", "SettingsIcon"),
     ("about", "InfoIcon"),
 ];
+/// The pages Ctrl+1 to Ctrl+9 open, in that order. They are listed on their
+/// own, not taken from `PAGES`, so that a page added to the navigation
+/// (Containers, which has no shortcut) never moves one of them.
+const SHORTCUT_PAGES: [&str; 9] = [
+    "processes",
+    "performance",
+    "services",
+    "startup",
+    "network",
+    "history",
+    "components",
+    "settings",
+    "about",
+];
+/// The preference that shows the Containers page; off until turned on.
+const CONTAINERS_PREFERENCE: &str = "containers.page";
 /// The pages a start can open on (the `startPage` preference): all but
-/// Components, Settings and About.
+/// Components, Settings, About and the optional Containers page.
 fn start_pages() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
     PAGES
         .iter()
-        .filter(|(page, _)| !matches!(*page, "components" | "settings" | "about"))
+        .filter(|(page, _)| !matches!(*page, "components" | "settings" | "about" | "containers"))
+}
+/// The page to open: Containers is not one while it is turned off (a saved
+/// page, or one given on the command line, may name it).
+fn reachable_page(page: String, containers: bool) -> String {
+    if page == "containers" && !containers {
+        PAGES[0].0.into()
+    } else {
+        page
+    }
+}
+/// The pages the navigation lists: all, with Containers only when it is turned
+/// on.
+fn navigation_pages(containers: bool) -> Vec<(&'static str, &'static str)> {
+    PAGES
+        .iter()
+        .copied()
+        .filter(|(page, _)| containers || *page != "containers")
+        .collect()
 }
 /// The page a start opens on: the saved `startPage` when it names one of
 /// `start_pages`, the process page otherwise.
@@ -477,13 +513,16 @@ impl Desktop {
             // A start opens the chosen page, wherever the last run ended; an
             // update's relaunch returns to the page it left (`page`, kept
             // as pages change). Later tray restores follow `trayPage`.
-            page: if !options.page.is_empty() {
-                options.page.clone()
-            } else if boolean(&info, "updated") {
-                prefs.get("page", PAGES[0].0.into())
-            } else {
-                start_page(&prefs.get("startPage", Value::Null)).into()
-            },
+            page: reachable_page(
+                if !options.page.is_empty() {
+                    options.page.clone()
+                } else if boolean(&info, "updated") {
+                    prefs.get("page", PAGES[0].0.into())
+                } else {
+                    start_page(&prefs.get("startPage", Value::Null)).into()
+                },
+                prefs.get(CONTAINERS_PREFERENCE, false),
+            ),
             page_epoch: 0,
             page_direction: 0.,
             page_switched: Instant::now(),
@@ -915,7 +954,10 @@ impl Render for DesktopRoot {
 
 #[cfg(test)]
 mod tests {
-    use super::{DetailsMode, PAGES, start_page, start_pages, tray_page};
+    use super::{
+        DetailsMode, PAGES, SHORTCUT_PAGES, navigation_pages, reachable_page, start_page,
+        start_pages, tray_page,
+    };
     use serde_json::{Value, json};
 
     #[test]
@@ -963,6 +1005,59 @@ mod tests {
         ] {
             assert_eq!(start_page(&saved), "processes", "{saved}");
         }
+    }
+
+    #[test]
+    fn control_digits_keep_their_pages_whatever_the_navigation_lists() {
+        // Ctrl+1 to Ctrl+9 name pages, not positions in the navigation: the
+        // optional Containers page between Connections and History must not
+        // shift History, Components, Settings or About.
+        assert_eq!(
+            SHORTCUT_PAGES,
+            [
+                "processes",
+                "performance",
+                "services",
+                "startup",
+                "network",
+                "history",
+                "components",
+                "settings",
+                "about"
+            ]
+        );
+        for page in SHORTCUT_PAGES {
+            assert!(PAGES.iter().any(|(name, _)| *name == page), "{page}");
+        }
+        // Every page but Containers has a shortcut.
+        for (page, _) in PAGES {
+            assert_eq!(
+                SHORTCUT_PAGES.contains(&page),
+                page != "containers",
+                "{page}"
+            );
+        }
+    }
+
+    #[test]
+    fn containers_is_a_page_only_while_it_is_turned_on() {
+        let off = navigation_pages(false);
+        assert!(off.iter().all(|(page, _)| *page != "containers"));
+        assert_eq!(off.len(), PAGES.len() - 1);
+        let on = navigation_pages(true);
+        assert_eq!(on.len(), PAGES.len());
+        // After Connections, before History.
+        let at = on
+            .iter()
+            .position(|(page, _)| *page == "containers")
+            .unwrap();
+        assert_eq!((on[at - 1].0, on[at + 1].0), ("network", "history"));
+        // Neither a saved page nor a start can land on it while it is off.
+        assert_eq!(reachable_page("containers".into(), false), "processes");
+        assert_eq!(reachable_page("containers".into(), true), "containers");
+        assert_eq!(reachable_page("history".into(), false), "history");
+        // It is not a page a start can open on.
+        assert!(start_pages().all(|(page, _)| *page != "containers"));
     }
 
     #[test]

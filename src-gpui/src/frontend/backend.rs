@@ -126,6 +126,13 @@ impl Desktop {
             self.load_history(window, cx);
             return;
         }
+        // A read that was in flight when the page was left or turned off is
+        // dropped: the names in it are not kept.
+        if pending.command == "list_containers"
+            && (self.page != "containers" || !self.containers_enabled())
+        {
+            return;
+        }
         // The rows of an inspection are built off the UI thread from the reply
         // and kept by the dialog; the reply is not kept with the other data.
         if pending.command == "inspect_process" {
@@ -159,6 +166,7 @@ impl Desktop {
                         | "list_services"
                         | "list_startup"
                         | "list_connections"
+                        | "list_containers"
                         | "history_usage"
                         | "task_manager_status"
                         | "privileged_service_status"
@@ -482,7 +490,7 @@ impl Desktop {
     ) {
         let status_only = matches!(
             self.page.as_str(),
-            "services" | "startup" | "network" | "components" | "about"
+            "services" | "startup" | "network" | "containers" | "components" | "about"
         ) || (self.page == "settings"
             && values(&self.data["settings"]["rules"]).is_empty());
         let visible = self.host.get_window("main").is_some_and(|window| {
@@ -601,11 +609,19 @@ impl Desktop {
                     .is_some_and(|first| *first != 0 && self.sequence.saturating_sub(*first) < 3)
             })
     }
+    /// Whether the Containers page is turned on (`containers.page`, off until
+    /// then; a stored value of another type reads as off).
+    pub(in crate::frontend) fn containers_enabled(&self) -> bool {
+        self.prefs.get(CONTAINERS_PREFERENCE, false)
+    }
     /// How often the visible page re-reads its list.
     pub(in crate::frontend) fn poll_interval(&self) -> Duration {
         Duration::from_millis(match self.page.as_str() {
             "services" | "processes" => 3000,
             "startup" => 10000,
+            // The engine is asked for every container's statistics each
+            // round: slower than the lists that cost one read.
+            "containers" => 3000,
             _ => 2000,
         })
     }
@@ -686,6 +702,12 @@ impl Desktop {
                 window,
                 cx,
             ),
+            // Only a page that is turned on and shown asks the engine; a page
+            // left, or a window hidden, makes no call (`poll_page` runs only
+            // while the window is visible).
+            "containers" if self.containers_enabled() => {
+                self.request("list_containers", json!({}), Some("containers"), window, cx)
+            }
             "settings" => self.poll_settings(window, cx),
             "about" => self.poll_about(window, cx),
             "history" => self.load_history(window, cx),
@@ -698,6 +720,7 @@ impl Desktop {
             "services" => "services.search",
             "startup" => "startup.search",
             "network" => "connections.search",
+            "containers" => "containers.search",
             _ => "shell.search.processes",
         }
     }
@@ -804,7 +827,9 @@ impl Desktop {
                 self.rebuild_rows(false, cx);
             }
             Action::Page(page) => {
-                if !PAGES.iter().any(|p| p.0 == page) {
+                if !PAGES.iter().any(|p| p.0 == page)
+                    || (page == "containers" && !self.containers_enabled())
+                {
                     return;
                 }
                 if self.page != page {
@@ -818,6 +843,11 @@ impl Desktop {
                 self.sorts
                     .insert(self.page.clone(), (self.sort.clone(), self.descending));
                 self.queries.insert(self.page.clone(), self.query.clone());
+                // Names read from the engine are not kept once the page is
+                // left; the page reads them again when it is shown.
+                if self.page == "containers" && page != "containers" {
+                    self.data.remove("containers");
+                }
                 self.page = page;
                 let saved = self.sorts.get(&self.page).cloned().unwrap_or_else(|| {
                     if self.page == "processes" {
@@ -1042,9 +1072,9 @@ impl Desktop {
         if m.control && !m.alt && !m.shift && !m.platform {
             if let Ok(index) = key.parse::<usize>()
                 && index > 0
-                && index <= PAGES.len()
+                && index <= SHORTCUT_PAGES.len()
             {
-                self.act(Action::Page(PAGES[index - 1].0.into()), window, cx);
+                self.act(Action::Page(SHORTCUT_PAGES[index - 1].into()), window, cx);
                 cx.stop_propagation();
                 return;
             }
@@ -1078,7 +1108,7 @@ impl Desktop {
         }
         let list_page = matches!(
             self.page.as_str(),
-            "processes" | "services" | "startup" | "network"
+            "processes" | "services" | "startup" | "network" | "containers"
         );
         let selected = self
             .selected

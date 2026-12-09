@@ -36,6 +36,10 @@
     "title": "Pause sorting while hovering",
     "desc": "While the pointer is over the list, rows keep their place and readings update."
   },
+  "containers": {
+    "title": "Show the Containers page",
+    "desc": "Turns on a page that lists Docker containers, read-only. GoodGood connects to the engine only while the page is open and never controls a container. Names and images do not leave this computer."
+  },
   "language": {
     "title": "Display language",
     "desc": "Applies at once. “Same as Windows” follows the Windows display language.",

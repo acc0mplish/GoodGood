@@ -277,6 +277,8 @@ pub fn run() -> anyhow::Result<()> {
     host.manage(settings);
     host.manage(hotkey::HotkeyState::default());
     host.manage(Latest::default());
+    // Opens no pipe by itself: the containers page asks for each round.
+    host.manage(goodgood_core::docker::Shared::default());
     let history = local_data.join("history");
     if !options.test {
         goodgood_core::history::prune_expired(&history);

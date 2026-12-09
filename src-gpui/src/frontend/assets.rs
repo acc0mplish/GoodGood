@@ -28,6 +28,7 @@ product_icons! {
     "ProcessesIcon" => LayoutList,
     "PulseIcon" => Activity,
     "ServicesIcon" => Puzzle,
+    "ContainerIcon" => Container,
     "PowerIcon" => Power,
     "DownloadIcon" | "UpdateIcon" => Download,
     "GlobeIcon" | "LanguageIcon" => Globe,

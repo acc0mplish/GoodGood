@@ -1,0 +1,52 @@
+{
+  "column": {
+    "cpu": "CPU",
+    "memory": "Arbeitsspeicher",
+    "netRx": "Netzwerk ein",
+    "netTx": "Netzwerk aus",
+    "blkRead": "Block lesen",
+    "blkWrite": "Block schreiben",
+    "pids": "Prozesse",
+    "image": "Image",
+    "created": "Erstellt"
+  },
+  "state": {
+    "created": "Erstellt",
+    "running": "Wird ausgeführt",
+    "paused": "Angehalten",
+    "restarting": "Startet neu",
+    "removing": "Wird entfernt",
+    "exited": "Beendet",
+    "dead": "Abgebrochen",
+    "unknown": "Unbekannt"
+  },
+  "memoryShare": "{percent} % des Speicherlimits",
+  "search": "Name, Image oder ID",
+  "loading": "Container werden gelesen …",
+  "none": "Keine Container vorhanden",
+  "noMatch": "Keine Container stimmen mit „{query}“ überein",
+  "summary": "{running} aktiv · {total} gesamt",
+  "note": "Wird alle 3 Sekunden aktualisiert. Schreibgeschützt: GoodGood steuert keine Container.",
+  "stale": "Die Engine hat nicht geantwortet, daher wird die zuletzt gelesene Liste angezeigt.",
+  "partial": "Einige Nutzungswerte stammen aus einer früheren Messung.",
+  "truncated": "{shown} von {total} Containern werden angezeigt.",
+  "status": {
+    "ready": "Mit der Docker-Engine verbunden.",
+    "notFound": "Auf der Windows-Seite wurde keine Docker-Engine gefunden. Engines, die in WSL laufen, werden nicht unterstützt.",
+    "accessDenied": "Die Docker-Engine hat dieses Konto abgewiesen. Es muss geprüft werden, ob das Konto die Engine verwenden darf.",
+    "timeout": "Die Docker-Engine hat nicht rechtzeitig geantwortet. Bei der nächsten Aktualisierung wird es erneut versucht.",
+    "unsupportedEndpoint": "DOCKER_HOST verweist auf eine nicht unterstützte Verbindung. Unterstützt werden nur benannte Windows-Pipes.",
+    "unsupportedVersion": "Die API-Version der Docker-Engine liegt außerhalb des unterstützten Bereichs.",
+    "error": "Die Liste konnte nicht von der Docker-Engine gelesen werden."
+  },
+  "menu": {
+    "copyName": "Namen kopieren",
+    "copyId": "ID kopieren",
+    "copyImage": "Image-Namen kopieren"
+  },
+  "copied": {
+    "name": "Name",
+    "id": "Container-ID",
+    "image": "Image-Name"
+  }
+}

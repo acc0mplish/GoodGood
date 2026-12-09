@@ -42,6 +42,10 @@ enum CellKind {
     Timestamp,
     ProcessBoolean,
     AddressSpace,
+    /// A container's state: a dot and its label.
+    ContainerState,
+    /// A container's figure or date, by column (`container_cell`).
+    Container,
 }
 /// A CSS grid track from the tables: a fixed width or `minmax(min, fr)`.
 #[derive(Clone, Copy, PartialEq)]
@@ -169,6 +173,44 @@ fn fields(page: &str, sources: columns::Sources, _available: f32) -> Vec<Field> 
             ),
             ("state", "common.status", ConnectionState, Fixed(96.)),
         ],
+        // In the order they matter when the table is wider than the window
+        // (it scrolls sideways, as the other lists do, from a minimum width
+        // of about 1200): what a container is, then how it is doing, then the
+        // figures that change least often. The name and image columns are
+        // flexible and cut a long text with an ellipsis; the figures are fixed.
+        "containers" => vec![
+            ("name", "common.name", Name, Flex(160., 1.3)),
+            ("image", "containers.column.image", Dim, Flex(140., 1.)),
+            ("state", "common.status", ContainerState, Fixed(108.)),
+            ("cpu", "containers.column.cpu", Container, Fixed(72.)),
+            (
+                "memUsage",
+                "containers.column.memory",
+                Container,
+                Fixed(140.),
+            ),
+            ("netRx", "containers.column.netRx", Container, Fixed(96.)),
+            ("netTx", "containers.column.netTx", Container, Fixed(96.)),
+            (
+                "blkRead",
+                "containers.column.blkRead",
+                Container,
+                Fixed(96.),
+            ),
+            (
+                "blkWrite",
+                "containers.column.blkWrite",
+                Container,
+                Fixed(96.),
+            ),
+            ("pids", "containers.column.pids", Container, Fixed(64.)),
+            (
+                "created",
+                "containers.column.created",
+                Container,
+                Fixed(150.),
+            ),
+        ],
         _ => return process_fields(&columns::Preferences::default(), sources),
     };
     definitions
@@ -181,7 +223,7 @@ fn fields(page: &str, sources: columns::Sources, _available: f32) -> Vec<Field> 
             end: matches!(
                 kind,
                 Count | Pid | ServicePid | Port | PortDim | Percent | Memory | Rate
-            ),
+            ) || (kind == Container && key != "created"),
         })
         .collect()
 }
@@ -258,10 +300,49 @@ pub(in crate::frontend) fn base_priority_hint(process: &Value) -> Option<String>
     })
 }
 
+/// The text of a container list's figure or date. Rates follow the interface's
+/// network unit; a figure the engine did not give reads as missing.
+fn container_cell(raw: &Value, key: &str, bits: bool) -> String {
+    let missing = || label("format.missing");
+    let number = |key: &str| raw[key].as_f64().filter(|value| value.is_finite());
+    match key {
+        "cpu" => number("cpu")
+            .map(|value| format!("{}%", theme::cpu(value)))
+            .unwrap_or_else(missing),
+        "memUsage" => match (number("memUsage"), number("memLimit")) {
+            (Some(usage), Some(limit)) => {
+                format!("{} / {}", theme::memory(usage), theme::memory(limit))
+            }
+            (Some(usage), None) => theme::memory(usage),
+            _ => missing(),
+        },
+        "netRx" | "netTx" => number(key)
+            .map(|value| {
+                if value < 1. {
+                    "0".into()
+                } else {
+                    theme::network(value, bits)
+                }
+            })
+            .unwrap_or_else(missing),
+        "blkRead" | "blkWrite" => number(key)
+            .map(|value| theme::bytes(value, true))
+            .unwrap_or_else(missing),
+        "pids" => number("pids").map(theme::count).unwrap_or_else(missing),
+        "created" => number("created")
+            .filter(|seconds| *seconds > 0.)
+            .map(|seconds| pages::date_time(seconds * 1000.))
+            .unwrap_or_else(missing),
+        _ => String::new(),
+    }
+}
+
 fn cell(row: &Row, field: &Field) -> String {
     let raw = &row.raw;
     let missing = || label("format.missing");
     match field.kind {
+        CellKind::Container => container_cell(raw, field.key, false),
+        CellKind::ContainerState => label(&format!("containers.state.{}", text(raw, "state"))),
         CellKind::Name => row.title.clone(),
         CellKind::ProcessText => row
             .column_text(field.key)
@@ -382,7 +463,9 @@ fn cell(row: &Row, field: &Field) -> String {
 }
 
 fn display_cell(row: &Row, field: &Field, bits: bool) -> String {
-    if field.kind == CellKind::NetworkRate {
+    if field.kind == CellKind::Container {
+        container_cell(&row.raw, field.key, bits)
+    } else if field.kind == CellKind::NetworkRate {
         row.metric(field.key)
             .map(|value| {
                 if value < 1. {
@@ -656,6 +739,20 @@ fn cell_labels(kind: CellKind) -> (&'static str, &'static [&'static str], f32) {
                 "lastAck",
                 "timeWait",
                 "closed",
+            ],
+            14.,
+        ),
+        CellKind::ContainerState => (
+            "containers.state",
+            &[
+                "created",
+                "running",
+                "paused",
+                "restarting",
+                "removing",
+                "exited",
+                "dead",
+                "unknown",
             ],
             14.,
         ),
@@ -1845,6 +1942,8 @@ impl Desktop {
             } else {
                 let source = match page.as_str() {
                     "services" | "startup" => self.data.get(&page).map(values),
+                    // The rows of the engine's last read.
+                    "containers" => self.data.get(&page).map(|read| values(&read["containers"])),
                     _ => None,
                 };
                 lists::list_rows(&spec, source.unwrap_or_default(), &HashMap::new())
@@ -2661,6 +2760,7 @@ impl Desktop {
                 (label("startup.loading"), None)
             }
             "startup" => (label("startup.noMatch"), None),
+            "containers" => self.containers_empty(),
             "network" if self.connections.as_deref().is_none_or(Value::is_null) => {
                 (label("connections.loading"), None)
             }
@@ -2716,6 +2816,22 @@ fn sort_columns(page: &str) -> Option<SortColumns> {
                 ("publisher", "publisher"),
                 ("enabled", "state"),
                 ("location", "location"),
+            ],
+        ),
+        "containers" => (
+            "containers",
+            &[
+                ("name", "name"),
+                ("state", "state"),
+                ("cpu", "cpu"),
+                ("memUsage", "memory"),
+                ("netRx", "netRx"),
+                ("netTx", "netTx"),
+                ("blkRead", "blkRead"),
+                ("blkWrite", "blkWrite"),
+                ("pids", "pids"),
+                ("image", "image"),
+                ("created", "created"),
             ],
         ),
         "network" => (
@@ -2880,6 +2996,8 @@ pub(super) fn descending_first(page: &str, key: &str) -> bool {
         "services" => key == "pid",
         "startup" => key == "enabled",
         "network" => matches!(key, "pid" | "localPort" | "remotePort"),
+        // Figures start with the largest, the newest container first.
+        "containers" => !matches!(key, "name" | "state" | "image"),
         _ => false,
     }
 }
@@ -2888,8 +3006,10 @@ pub(super) fn descending_first(page: &str, key: &str) -> bool {
 mod tests {
     // Named imports keep the glob-imported GPUI `test` macro out of scope.
     use super::{
-        Value, json, prefs, restore_sort, saved_filters, sort_columns, sort_preference, sortable,
+        CellKind, Track, Value, container_cell, fields, json, prefs, restore_sort, saved_filters,
+        sort_columns, sort_preference, sortable,
     };
+    use crate::frontend::columns::Sources;
 
     #[test]
     fn saved_orders_keep_persistent_column_ids() {
@@ -2906,7 +3026,7 @@ mod tests {
             restore_sort("startup", &json!({"id":"state","desc":true})),
             Some(("enabled".into(), true))
         );
-        for page in ["services", "startup", "network", "history"] {
+        for page in ["services", "startup", "network", "containers", "history"] {
             let (table, columns) = sort_columns(page).unwrap();
             for (field, _) in columns {
                 let (key, value) = sort_preference(page, field, true).unwrap();
@@ -2918,6 +3038,76 @@ mod tests {
             sort_preference("processes", "cpu", true),
             Some(("sort".into(), json!({"key":"cpu","desc":true})))
         );
+    }
+
+    #[test]
+    fn container_columns_keep_their_priority_and_a_bounded_minimum_width() {
+        let columns = fields("containers", Sources::ALL, f32::MAX);
+        let keys: Vec<_> = columns.iter().map(|field| field.key).collect();
+        // What it is first, then how it is doing, the least urgent figures last.
+        assert_eq!(
+            keys,
+            [
+                "name", "image", "state", "cpu", "memUsage", "netRx", "netTx", "blkRead",
+                "blkWrite", "pids", "created"
+            ]
+        );
+        // The names and the images give way with an ellipsis: they are the
+        // only flexible columns, and each keeps a readable minimum.
+        for field in &columns {
+            match field.track {
+                Track::Flex(minimum, _) => {
+                    assert!(matches!(field.key, "name" | "image"), "{}", field.key);
+                    assert!(minimum >= 140., "{}", field.key);
+                }
+                Track::Fixed(width) => assert!(width >= 64., "{}", field.key),
+            }
+        }
+        // Wider than the window's minimum, as the other lists are, so it
+        // scrolls sideways; but not without bound.
+        let minimum: f32 = columns
+            .iter()
+            .map(|field| match field.track {
+                Track::Flex(minimum, _) => minimum,
+                Track::Fixed(width) => width,
+            })
+            .sum();
+        assert!((900.0..=1250.0).contains(&minimum), "{minimum}");
+        // Figures align to the end, the date to the start.
+        for field in columns.iter().filter(|f| f.kind == CellKind::Container) {
+            assert_eq!(field.end, field.key != "created", "{}", field.key);
+        }
+    }
+
+    #[test]
+    fn container_figures_read_as_text_and_missing_ones_as_missing() {
+        let row = json!({
+            "cpu": 12.34, "memUsage": 3.0 * 1048576., "memLimit": 2.0 * 1073741824.,
+            "netRx": 0.2, "netTx": 2048., "blkRead": 0., "blkWrite": 5.0 * 1048576.,
+            "pids": 7, "created": 0
+        });
+        let missing = crate::frontend::theme::label("format.missing");
+        assert_eq!(container_cell(&row, "cpu", false), "12%");
+        assert!(container_cell(&row, "memUsage", false).contains(" / "));
+        // An idle rate is a bare 0, as on the other lists.
+        assert_eq!(container_cell(&row, "netRx", false), "0");
+        assert!(!container_cell(&row, "netTx", true).is_empty());
+        assert_eq!(container_cell(&row, "pids", false), "7");
+        // A zero date is not a date.
+        assert_eq!(container_cell(&row, "created", false), missing);
+        // A stopped container gives no figures; none of them reads as a number.
+        let stopped = json!({"state": "exited", "created": 1_700_000_000});
+        for key in [
+            "cpu", "memUsage", "netRx", "netTx", "blkRead", "blkWrite", "pids",
+        ] {
+            assert_eq!(container_cell(&stopped, key, false), missing, "{key}");
+        }
+        assert_ne!(container_cell(&stopped, "created", false), missing);
+        // A value of the wrong type is missing too, not a panic.
+        let odd = json!({"cpu": "fast", "memUsage": null, "pids": {"a": 1}});
+        for key in ["cpu", "memUsage", "pids"] {
+            assert_eq!(container_cell(&odd, key, false), missing, "{key}");
+        }
     }
 
     #[test]

@@ -162,6 +162,11 @@ impl Desktop {
             .position(|page| page.0 == self.page)
             .unwrap_or(0);
         let names = PAGES.map(|(page, _)| label(&format!("shell.page.{page}")));
+        // The entries drawn: Containers only while it is turned on. Indexes
+        // stay those of `PAGES` (the regions and the selection mark use them).
+        let containers = self.containers_enabled();
+        let listed = navigation_pages(containers);
+        let shown = |page: &str| containers || page != "containers";
         // On a user-narrowed rail, give the translated labels room before
         // spending the remaining width on the two insets and the icon gap.
         let spacing = if !top && self.nav_expanded {
@@ -228,14 +233,22 @@ impl Desktop {
             let name = &names[index];
             let chosen = index == selected;
             let control = SharedString::from(format!("page-nav-{page}"));
-            let title = tr!("shell.pageTitle", page = name.clone(), key = index + 1);
+            // A page without a shortcut (Containers) has a plain title.
+            let title = match SHORTCUT_PAGES.iter().position(|name| *name == page) {
+                Some(key) => tr!("shell.pageTitle", page = name.clone(), key = key + 1),
+                None => name.clone(),
+            };
+            let position = listed
+                .iter()
+                .position(|(name, _)| *name == page)
+                .unwrap_or(0);
             let has_dot = page == "settings" && update_waiting;
             let dot =
                 move || has_dot.then(|| div().absolute().size(px(6.)).rounded_full().bg(p.accent));
             gpui_kit::base::Tab::new(("page", index))
                 .selected(chosen)
                 .line_height(theme::line_height())
-                .set_position(index + 1, PAGES.len())
+                .set_position(position + 1, listed.len())
                 .accessibility_label(name.clone())
                 .relative()
                 .flex()
@@ -332,6 +345,7 @@ impl Desktop {
                     PAGES
                         .iter()
                         .enumerate()
+                        .filter(|(_, (page, _))| shown(page))
                         .map(|(index, (page, glyph))| entry(index, page, glyph)),
                 )
                 .when_some(marker, |tabs, marker_x| {
@@ -371,6 +385,9 @@ impl Desktop {
                 owner.clone(),
             ));
         for (index, (page, glyph)) in PAGES.iter().enumerate() {
+            if !shown(page) {
+                continue;
+            }
             // Components, Settings and About sit apart at the end.
             if *page == "components" {
                 items = items.child(div().flex_1());
@@ -1023,7 +1040,7 @@ impl Desktop {
     pub(in crate::frontend) fn has_search(&self) -> bool {
         matches!(
             self.page.as_str(),
-            "processes" | "services" | "startup" | "network"
+            "processes" | "services" | "startup" | "network" | "containers"
         )
     }
     /// Pages with controls of their own in the page bar (`.page-controls`).

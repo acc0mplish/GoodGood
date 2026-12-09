@@ -294,6 +294,10 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             argument::<u64>(&args, "since")?,
         ))
         .expect("serializable command response")),
+        "list_containers" => Ok(serde_json::to_value(crate::commands::list_containers(
+            host.state(),
+        ))
+        .expect("serializable command response")),
         "power_schemes" => Ok(serde_json::to_value(crate::commands::power_schemes())
             .expect("serializable command response")),
         "history_range" => Ok(

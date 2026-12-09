@@ -1136,9 +1136,11 @@ impl Desktop {
                 ]
             }
             "network" => self.connection_menu(row),
+            "containers" => self.container_menu(row),
             _ => vec![],
         };
-        if self.page != "processes" {
+        // A container has nothing to pin or note on.
+        if !matches!(self.page.as_str(), "processes" | "containers") {
             items.extend(self.mark_menu(row));
         }
         items

@@ -139,7 +139,17 @@ impl CellSpec {
             | CellKind::Enabled
             | CellKind::ServiceState
             | CellKind::ConnectionState
+            | CellKind::ContainerState
             | CellKind::Protocol => return spec,
+            // A figure the engine did not give (a stopped container has none)
+            // is dimmed.
+            CellKind::Container => {
+                spec.truncate = true;
+                spec.hint_area = HintArea::Text;
+                if row.raw[field.key].is_null() {
+                    spec.color = Some(p.faint);
+                }
+            }
             CellKind::Mono | CellKind::MonoDim | CellKind::Port | CellKind::PortDim => {
                 spec.font_family = Some(style.key.mono_font.clone());
                 spec.font_size = style.key.small_font;
@@ -318,6 +328,7 @@ impl NativeTable {
             CellKind::Enabled
                 | CellKind::ServiceState
                 | CellKind::ConnectionState
+                | CellKind::ContainerState
                 | CellKind::Protocol
         );
         if column > 0 && (row.section.is_some() || !marked) {
@@ -405,6 +416,21 @@ impl NativeTable {
                         faint
                     }))
                     .child(value);
+            }
+            CellKind::ContainerState => {
+                let state = text(&row.raw, "state");
+                element = element
+                    .gap(px(7.))
+                    .child(dot(match state {
+                        "running" => p.network,
+                        "paused" | "restarting" | "removing" => p.io,
+                        _ => faint,
+                    }))
+                    .child(value);
+                // The engine's own words (`Up 5 minutes`) on the cell.
+                if let Some(hint) = hint {
+                    element = self.hinted(element, row, field.key, hint);
+                }
             }
             CellKind::ConnectionState => {
                 let state = text(&row.raw, "state");
@@ -605,6 +631,23 @@ impl NativeTable {
                 let app = owner.read(cx);
                 Some(text(app.process(pid)?, "name").to_owned()).filter(|name| !name.is_empty())
             }
+            // What the engine says of the state, the share of the memory
+            // limit, and an image name cut short in its column.
+            ("containers", "state") => {
+                Some(text(raw, "statusText").to_owned()).filter(|hint| !hint.is_empty())
+            }
+            ("containers", "memUsage") => {
+                let (usage, limit) = (raw["memUsage"].as_f64()?, raw["memLimit"].as_f64()?);
+                (limit > 0.).then(|| {
+                    tr!(
+                        "containers.memoryShare",
+                        percent = theme::cpu(usage / limit * 100.)
+                    )
+                })
+            }
+            ("containers", "image") => {
+                Some(text(raw, "image").to_owned()).filter(|hint| !hint.is_empty())
+            }
             ("services", "description") | ("startup", "command") => {
                 Some(text(raw, field.key).to_owned()).filter(|hint| !hint.is_empty())
             }
@@ -628,6 +671,11 @@ impl NativeTable {
                 raw["path"].as_str().unwrap_or(text(raw, "name"))
             ),
             "services" => row.title.clone(),
+            "containers" => [text(raw, "name"), text(raw, "id")]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n"),
             "startup" => [text(raw, "name"), text(raw, "entry")]
                 .into_iter()
                 .filter(|part| !part.is_empty())
@@ -817,7 +865,15 @@ impl NativeTable {
                 element.child(plain().w(px(14.)).flex_shrink_0())
             };
         }
-        if self.page != "services" {
+        if self.page == "containers" {
+            element = element.child(
+                plain()
+                    .relative()
+                    .size_4()
+                    .flex_shrink_0()
+                    .child(icon("ContainerIcon", p.glyph)),
+            );
+        } else if self.page != "services" {
             let image = facts
                 .icon_id
                 .and_then(|id| self.owner.upgrade()?.read(cx).process_image(id));

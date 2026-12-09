@@ -12,6 +12,7 @@ pub fn register() {
                     "common",
                     "components",
                     "connections",
+                    "containers",
                     "details",
                     "fileLock",
                     "format",

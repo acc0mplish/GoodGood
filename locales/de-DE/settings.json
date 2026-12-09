@@ -36,6 +36,10 @@
     "title": "Sortierung beim Daraufzeigen anhalten",
     "desc": "Bleibt der Zeiger über der Liste, behalten Zeilen ihren Platz und Werte werden aktualisiert."
   },
+  "containers": {
+    "title": "Seite „Container“ anzeigen",
+    "desc": "Schaltet eine Seite ein, die Docker-Container schreibgeschützt auflistet. GoodGood verbindet sich nur mit der Engine, solange die Seite geöffnet ist, und steuert nie einen Container. Namen und Images verlassen diesen Computer nicht."
+  },
   "language": {
     "title": "Anzeigesprache",
     "desc": "Gilt sofort. „Wie Windows“ übernimmt die Windows-Anzeigesprache.",

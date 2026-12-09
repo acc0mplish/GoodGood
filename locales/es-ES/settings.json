@@ -36,6 +36,10 @@
     "title": "Pausar la ordenación al señalar",
     "desc": "Con el puntero sobre la lista, las filas conservan su posición y los valores se actualizan."
   },
+  "containers": {
+    "title": "Mostrar la página Contenedores",
+    "desc": "Activa una página que muestra los contenedores de Docker en modo de solo lectura. GoodGood se conecta al motor solo mientras la página está abierta y nunca controla un contenedor. Los nombres y las imágenes no salen de este equipo."
+  },
   "language": {
     "title": "Idioma de la interfaz",
     "desc": "Se aplica al instante. «Igual que Windows» sigue el idioma de visualización de Windows.",

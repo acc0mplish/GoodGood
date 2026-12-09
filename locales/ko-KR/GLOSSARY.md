@@ -19,6 +19,9 @@
 | Automatic / Automatic (Delayed Start) / Manual / Disabled    | 자동 / 자동(지연된 시작) / 수동 / 사용 안 함        |
 | Startup                                                      | 시작 프로그램                                       |
 | Connections                                                  | 연결                                                |
+| Containers (Docker)                                          | 컨테이너                                            |
+| Container image                                              | 이미지                                              |
+| Docker engine                                                | Docker 엔진                                         |
 | History                                                      | 기록                                                |
 | What's using the file                                        | 파일을 사용하는 항목                                |
 | Threads                                                      | 스레드                                              |

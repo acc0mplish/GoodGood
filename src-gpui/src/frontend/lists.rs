@@ -1,4 +1,4 @@
-//! Rows of the service, startup and connection lists.
+//! Rows of the service, startup, connection and container lists.
 //!
 //! A list is built from its source (the page's last read) and what the page
 //! shows it with (`ListSpec`), all owned: the connection list, thousands of
@@ -86,7 +86,21 @@ impl Order {
     }
 }
 
-/// The rows of a service, startup or connection list, in the page's order with
+/// Where a container state sorts: running first.
+fn state_rank(state: &str) -> u8 {
+    match state {
+        "running" => 0,
+        "restarting" => 1,
+        "paused" => 2,
+        "created" => 3,
+        "removing" => 4,
+        "exited" => 5,
+        "dead" => 6,
+        _ => 7,
+    }
+}
+
+/// The rows of a service, startup, connection or container list, in the page's order with
 /// pinned rows first, as the tables show them.
 pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> Vec<Row> {
     let page = spec.page.as_str();
@@ -148,6 +162,12 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
                     let key = text(raw, "id").to_owned();
                     (key.clone(), text(raw, "name").to_owned(), Some(key))
                 }
+                // A container is its full identifier; the name is the title.
+                "containers" => (
+                    text(raw, "fullId").to_owned(),
+                    text(raw, "name").to_owned(),
+                    None,
+                ),
                 "network" => {
                     let key = format!(
                         "{}|{}|{}|{}|{}|{}|{}",
@@ -202,6 +222,12 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
                             || contains(text(raw, "description"))
                             || found_note
                     }
+                    "containers" => {
+                        contains(text(raw, "name"))
+                            || contains(text(raw, "image"))
+                            || contains(text(raw, "id"))
+                            || contains(&label(&format!("containers.state.{}", text(raw, "state"))))
+                    }
                     "startup" => {
                         contains(text(raw, "name"))
                             || contains(text(raw, "entry"))
@@ -253,6 +279,10 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
                 ))
             } else if key == spec.first {
                 Order::Key(collation::key(&row.title))
+            } else if page == "containers" && key == "state" {
+                // Running containers first, then in the order a container's
+                // life goes.
+                Order::Number(f64::from(state_rank(text(&row.raw, "state"))))
             } else if key == "protocol" {
                 Order::Protocol(
                     collation::key(text(&row.raw, key)),
@@ -544,6 +574,7 @@ mod tests {
     // Not the glob: the frontend's imports bring GPUI's own `test` attribute.
     use super::{ListSpec, Row, list_rows, owners};
     use serde_json::{Value, json};
+    use std::collections::HashMap;
 
     fn spec(sort: &str, descending: bool, query: &str, marks: Value) -> ListSpec {
         ListSpec {
@@ -582,6 +613,93 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    fn container_spec(sort: &str, descending: bool, query: &str) -> ListSpec {
+        ListSpec {
+            page: "containers".into(),
+            ..spec(sort, descending, query, Value::Null)
+        }
+    }
+    fn containers() -> Vec<Value> {
+        vec![
+            json!({"fullId":"aaa111","id":"aaa","name":"web","image":"nginx:1","state":"running","cpu":5.0,"created":300}),
+            json!({"fullId":"bbb222","id":"bbb","name":"db","image":"postgres:16","state":"exited","cpu":null,"created":100}),
+            json!({"fullId":"ccc333","id":"ccc","name":"Cache","image":"redis","state":"paused","cpu":0.5,"created":200}),
+        ]
+    }
+    fn names(rows: &[Row]) -> Vec<&str> {
+        rows.iter().map(|row| row.title.as_str()).collect()
+    }
+
+    #[test]
+    fn containers_are_keyed_by_their_full_identifier_and_found_by_name_image_or_id() {
+        let source = containers();
+        let all = list_rows(&container_spec("name", false, ""), &source, &HashMap::new());
+        assert_eq!(names(&all), ["Cache", "db", "web"]);
+        assert_eq!(
+            all.iter().map(|row| row.key.as_str()).collect::<Vec<_>>(),
+            ["ccc333", "bbb222", "aaa111"]
+        );
+        // Nothing to pin or note on.
+        assert!(all.iter().all(|row| row.mark_key.is_none() && !row.pinned));
+        let found = |query: &str| {
+            let rows = list_rows(
+                &container_spec("name", false, query),
+                &source,
+                &HashMap::new(),
+            );
+            rows.iter().map(|row| row.title.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(found("WEB"), ["web"]);
+        assert_eq!(found("postgres"), ["db"]);
+        assert_eq!(found("ccc"), ["Cache"]);
+        // The state's word in the interface's language, not the engine's.
+        assert_eq!(
+            found(&crate::frontend::theme::label("containers.state.paused")),
+            ["Cache"]
+        );
+        assert!(found("nothing like it").is_empty());
+    }
+
+    #[test]
+    fn containers_sort_running_first_and_figures_by_value() {
+        let source = containers();
+        let order = |sort: &str, descending: bool| {
+            let rows = list_rows(
+                &container_spec(sort, descending, ""),
+                &source,
+                &HashMap::new(),
+            );
+            names(&rows)
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(order("state", false), ["web", "Cache", "db"]);
+        assert_eq!(order("state", true), ["db", "Cache", "web"]);
+        // A container without a figure (stopped) sorts as the least.
+        assert_eq!(order("cpu", true), ["web", "Cache", "db"]);
+        assert_eq!(order("cpu", false), ["db", "Cache", "web"]);
+        assert_eq!(order("created", true), ["web", "Cache", "db"]);
+    }
+
+    #[test]
+    fn a_container_list_of_many_rows_keeps_every_row_and_long_names_whole() {
+        let long = "n".repeat(255);
+        let source: Vec<Value> = (0..600)
+            .map(|i| json!({"fullId":format!("{i:064}"),"id":format!("{i:012}"),"name":if i == 7 { long.clone() } else { format!("c{i}") },"image":"img","state":"running","cpu":i as f64}))
+            .collect();
+        let rows = list_rows(&container_spec("cpu", true, ""), &source, &HashMap::new());
+        assert_eq!(rows.len(), 600);
+        assert_eq!(rows[0].raw["cpu"], 599.0);
+        // The text is cut by the table when it is drawn (an ellipsis), not here.
+        assert_eq!(
+            rows.iter()
+                .find(|r| r.key.ends_with('7') && r.title.len() > 200)
+                .map(|r| r.title.len()),
+            Some(255)
+        );
     }
 
     #[test]

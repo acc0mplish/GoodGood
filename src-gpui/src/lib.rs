@@ -231,6 +231,12 @@ pub fn run() -> anyhow::Result<()> {
         // power rules. Test instances never touch the machine's power plan.
         rules.enable_power(local_data.join(goodgood_core::power::MARKER_FILE));
         let _ = POWER_RULES.set(rules.clone());
+        // Rule events are kept in a file only while history recording is on.
+        // Test instances run no rules and never create the file.
+        rules.enable_events(
+            local_data.join(goodgood_core::rules::events::FILE_NAME),
+            settings.get().history,
+        );
     }
     let sampler = if options.fixture.is_some() {
         log::info!(target: "goodgood_startup", "phase=host.sampler; fixture=true; native_collection=false");

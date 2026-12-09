@@ -15,7 +15,9 @@ use goodgood_core::hardware::disk_details::{DiskDetails, DiskQuery, DiskQuerySta
 use goodgood_core::history::{self, HistoryMoment, HistoryPoint, HistoryUsage};
 use goodgood_core::inspect::{self, InspectReply};
 use goodgood_core::installed_apps::{self, FolderApps, InstalledApps};
-use goodgood_core::rules::{ProcessRule, RuleStats};
+use goodgood_core::rules::events::EventsView;
+use goodgood_core::rules::preview::{self, CurrentProcess, RulePreview};
+use goodgood_core::rules::{ProcessRule, RuleEngine, RuleStats};
 use goodgood_core::services::{ServiceAction, ServiceInfo, StartType};
 use goodgood_core::startup::{self, StartupItem};
 use goodgood_core::tr;
@@ -29,7 +31,7 @@ use crate::settings::{
     TaskbarPlace, TaskbarStyle, Theme, TrayIcon, TrayMenu, UpdateChannel, UpdateRoute,
 };
 use crate::updater::{self, UpdateStatus};
-use crate::{AppState, HistoryDir, shell};
+use crate::{AppState, HistoryDir, Latest, shell};
 
 pub(crate) mod autostart;
 
@@ -796,6 +798,61 @@ pub fn rule_stats(state: State<'_, AppState>) -> HashMap<String, RuleStats> {
     state.rules.stats()
 }
 
+/// What the rules would do to the programs running now, without doing it:
+/// the preview asks the engine the live rules use and reads only the
+/// processor sets of the matched programs. `rule_id` names the rule to list
+/// (empty lists them all), and that rule is previewed as if it were enabled,
+/// so a rule can be looked at before it is switched on. It runs on a request
+/// thread when the user asks, never from the sampler.
+pub fn preview_rules(
+    state: State<'_, AppState>,
+    latest: State<'_, Latest>,
+    rules: Vec<ProcessRule>,
+    rule_id: String,
+) -> RulePreview {
+    let mut rules = rules;
+    let Some(snapshot) = latest.0.read().unwrap().clone() else {
+        return RulePreview::default();
+    };
+    if let Some(rule) = rules.iter_mut().find(|r| r.id == rule_id) {
+        rule.enabled = true;
+    }
+    let mut engine = RuleEngine::with_cpu((*snapshot.hardware.cpu).clone());
+    engine.set_rules(rules);
+    let own = std::process::id();
+    let context = preview::Context {
+        self_elevated: state.elevated,
+        // An elevated GoodGood runs the rules itself and never asks the service.
+        service_available: !state.elevated && state.rules.service_available(),
+        own_session: snapshot
+            .processes
+            .iter()
+            .find(|p| p.pid == own)
+            .map(|p| p.session_id),
+        limits: preview::Limits::default(),
+    };
+    preview::preview(
+        &engine,
+        snapshot.processes.iter().map(|p| CurrentProcess {
+            pid: p.pid,
+            create_time: p.create_time,
+            name: &p.name,
+            base_priority: p.base_priority,
+            efficiency: p.efficiency,
+            elevated: p.facts.elevated,
+            session_id: p.session_id,
+        }),
+        &context,
+        (!rule_id.is_empty()).then_some(rule_id.as_str()),
+        actions::read_affinity,
+    )
+}
+
+/// The events of the rules after `since` (0 for all that are kept).
+pub fn rule_events(state: State<'_, AppState>, since: u64) -> EventsView {
+    state.rules.events(since)
+}
+
 /// Power plans for the rule editor. Not in the interface-thread list in
 /// `frontend/backend.rs`, so it runs on its own thread.
 pub fn power_schemes() -> goodgood_core::power::PlanList {
@@ -869,6 +926,8 @@ pub fn set_history_enabled(
     state
         .sampler
         .send(Control::SetHistoryDir(enabled.then(|| dir.0.clone())));
+    // The rule events file follows the same setting.
+    state.rules.set_events_persist(enabled);
     Ok(settings_view(&app))
 }
 
@@ -913,6 +972,8 @@ pub fn set_kernel_sensors(
 
 /// Deletes all recorded history.
 pub fn clear_history(state: State<'_, AppState>, dir: State<'_, HistoryDir>) -> Result<(), String> {
+    // The recorded rule events are part of the history.
+    let events = state.rules.clear_events();
     let (tx, rx) = std::sync::mpsc::channel();
     state.sampler.send(Control::ClearHistory(dir.0.clone(), tx));
     match rx.recv_timeout(Duration::from_secs(10)) {
@@ -924,7 +985,8 @@ pub fn clear_history(state: State<'_, AppState>, dir: State<'_, HistoryDir>) -> 
             goodgood_core::diagnostics::warn("history clear", format!("sampler_reply={error:?}"));
             Err(tr!("host.samplerStalled"))
         }
-    }
+    }?;
+    events.map_err(|e| e.to_string())
 }
 
 pub fn quit(app: crate::native_runtime::Host) {

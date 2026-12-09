@@ -282,6 +282,18 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             serde_json::to_value(crate::commands::rule_stats(host.state()))
                 .expect("serializable command response"),
         ),
+        "preview_rules" => Ok(serde_json::to_value(crate::commands::preview_rules(
+            host.state(),
+            host.state(),
+            argument::<Vec<ProcessRule>>(&args, "rules")?,
+            argument::<String>(&args, "ruleId")?,
+        ))
+        .expect("serializable command response")),
+        "rule_events" => Ok(serde_json::to_value(crate::commands::rule_events(
+            host.state(),
+            argument::<u64>(&args, "since")?,
+        ))
+        .expect("serializable command response")),
         "power_schemes" => Ok(serde_json::to_value(crate::commands::power_schemes())
             .expect("serializable command response")),
         "history_range" => Ok(

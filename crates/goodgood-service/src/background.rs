@@ -11,6 +11,9 @@ use goodgood_core::Snapshot;
 use goodgood_core::actions::{ActionError, AffinityMask};
 use goodgood_core::power::{self, PowerArbiter, PowerBackend, PowerState, Wanted};
 use goodgood_core::process::ProcessRow;
+use goodgood_core::rules::events::{
+    EventRing, EventStore, EventsView, Route, RuleEvent, events_from_outcomes, power_transitions,
+};
 use goodgood_core::rules::{self, ProcessRule, RuleEngine, RuleStats};
 
 use crate::{NetworkFrame, Operation, Reply};
@@ -26,6 +29,10 @@ trait Executor: Send + 'static {
         pid: u32,
         created: i64,
     ) -> Result<(), ActionError>;
+    /// Where the last `apply` ran. Executors that only run here need not say.
+    fn last_route(&self) -> Route {
+        Route::Local
+    }
 }
 
 struct ServiceExecutor {
@@ -46,11 +53,25 @@ impl Executor for ServiceExecutor {
         };
         if matches!(self.route, Ok(Some(pid)) if self.outdated == Some(pid)) {
             self.route = Ok(None);
+        } else if matches!(self.route, Ok(None)) {
+            // The outdated service is gone (stopped or replaced), so rules no
+            // longer run here on its account.
+            self.outdated = None;
         }
         match self.route {
             Ok(None) => 0,
             Err(_) => 1,
             Ok(Some(pid)) => u64::from(pid) + 2,
+        }
+    }
+
+    fn last_route(&self) -> Route {
+        match (&self.route, self.outdated) {
+            // A service that could not be looked up or reached was the way
+            // the rule was meant to take.
+            (Ok(Some(_)) | Err(_), _) => Route::Service,
+            (Ok(None), Some(_)) if !self.elevated => Route::LocalFallback,
+            (Ok(None), _) => Route::Local,
         }
     }
 
@@ -128,6 +149,10 @@ struct RuleControl {
     /// State of each rule whose program is running and that has a power request.
     power_states: HashMap<String, PowerState>,
     power: Option<Arc<PowerShared>>,
+    /// What the rules did lately, newest last.
+    events: EventRing,
+    /// The file that keeps them while recording is on.
+    events_store: Option<Arc<Mutex<EventStore>>>,
     stop: bool,
 }
 
@@ -162,13 +187,19 @@ impl RuleRunner {
             .name("goodgood-rules".into())
             .spawn(move || {
                 let mut engine = RuleEngine::default();
+                engine.record_outcomes(true);
                 let mut targets = Vec::new();
                 let mut names = None;
                 let mut version = u64::MAX;
                 let mut previous_executor = None;
-                let mut power_states = HashMap::new();
+                let mut power_states: HashMap<String, PowerState> = HashMap::new();
+                // What the events last said about each power request, and the
+                // executable names of the rules to name a request after a rule
+                // that was edited or removed since.
+                let mut reported_power: HashMap<String, PowerState> = HashMap::new();
+                let mut rule_names: HashMap<String, String> = HashMap::new();
                 loop {
-                    let (rules, current, power, fresh) = {
+                    let (rules, current, power, fresh, store) = {
                         let mut control = state.0.lock().unwrap();
                         while !control.stop
                             && control.pending.is_none()
@@ -189,17 +220,34 @@ impl RuleRunner {
                             control.version,
                             control.power.clone(),
                             fresh,
+                            control.events_store.clone(),
                         )
                     };
                     if current != version {
                         engine.set_rules((*rules).clone());
                         engine.reset_executor();
                         version = current;
+                        rule_names.retain(|id, _| reported_power.contains_key(id));
+                        rule_names.extend(rules.iter().map(|r| (r.id.clone(), r.name.clone())));
                         if let Some(power) = &power {
                             let enabled = power_rule_ids(&rules);
-                            let mut arbiter =
-                                power.arbiter.lock().unwrap_or_else(|e| e.into_inner());
-                            arbiter.retire(power.backend.as_ref(), &enabled, Instant::now());
+                            let power_events;
+                            {
+                                let mut arbiter =
+                                    power.arbiter.lock().unwrap_or_else(|e| e.into_inner());
+                                arbiter.retire(power.backend.as_ref(), &enabled, Instant::now());
+                                // A rule that was disabled or deleted gave its
+                                // request up just now.
+                                let next = power_state_map(&arbiter, &rules);
+                                power_events = power_transitions(
+                                    &reported_power,
+                                    &next,
+                                    |id| rule_names.get(id).cloned(),
+                                    now_ms(),
+                                );
+                                reported_power = next;
+                            }
+                            record_events(&state, store.as_ref(), power_events);
                         }
                     }
                     if rules.iter().any(|r| r.enabled && r.has_instance_action()) {
@@ -209,6 +257,7 @@ impl RuleRunner {
                             previous_executor = Some(identity);
                         }
                     }
+                    let mut routes: HashMap<(u32, i64), Route> = HashMap::new();
                     engine.apply_with(
                         targets.iter().map(|p| (p.pid, p.created, p.name.as_ref())),
                         |rule, affinity, pid, created| {
@@ -219,21 +268,35 @@ impl RuleRunner {
                             if stale {
                                 return Err(ActionError::NotFound);
                             }
-                            executor.apply(rule, affinity, pid, created)
+                            let result = executor.apply(rule, affinity, pid, created);
+                            routes.insert((pid, created), executor.last_route());
+                            result
                         },
                     );
+                    let outcomes = engine.drain_outcomes();
+                    if !outcomes.is_empty() {
+                        let events = events_from_outcomes(&outcomes, &routes, now_ms());
+                        record_events(&state, store.as_ref(), events);
+                    }
                     // Power follows the sample that just arrived; the arbiter lock
                     // is taken after the service calls above, never during them.
+                    let mut power_events = Vec::new();
                     if let (Some(power), true, Some(names)) = (&power, fresh, &names) {
                         let wanted = power_wanted(&rules, names);
                         let mut arbiter = power.arbiter.lock().unwrap_or_else(|e| e.into_inner());
                         arbiter.observe(power.backend.as_ref(), Instant::now(), &wanted);
-                        power_states = rules
-                            .iter()
-                            .filter(|r| r.has_power_action())
-                            .filter_map(|r| arbiter.state_of(&r.id).map(|s| (r.id.clone(), s)))
-                            .collect();
+                        let next = power_state_map(&arbiter, &rules);
+                        power_events = power_transitions(
+                            &reported_power,
+                            &next,
+                            |id| rule_names.get(id).cloned(),
+                            now_ms(),
+                        );
+                        reported_power = next.clone();
+                        power_states = next;
                     }
+                    // Events are kept after the arbiter lock is let go.
+                    record_events(&state, store.as_ref(), power_events);
                     let mut control = state.0.lock().unwrap();
                     if control.version == current {
                         control.stats = engine.stats();
@@ -255,6 +318,56 @@ impl RuleRunner {
         control.stats.clear();
         control.power_states.clear();
         self.shared.1.notify_one();
+    }
+
+    /// Starts keeping rule events in a file at `path` too (`persist`), and
+    /// loads the ones an earlier run left. Call once at startup, outside test
+    /// runs; without it events stay in memory.
+    pub fn enable_events(&self, path: PathBuf, persist: bool) {
+        // The file is read before any lock is taken.
+        let (store, earlier) = EventStore::open(path, persist, now_ms());
+        let mut control = self.shared.0.lock().unwrap();
+        control.events.load(earlier);
+        control.events_store = Some(Arc::new(Mutex::new(store)));
+    }
+
+    /// Turns the events file on or off with the history setting; what it
+    /// already holds stays until it expires or is cleared.
+    pub fn set_events_persist(&self, persist: bool) {
+        let store = self.shared.0.lock().unwrap().events_store.clone();
+        if let Some(store) = store {
+            store
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .set_persist(persist);
+        }
+    }
+
+    /// The events after `since` (0 for all kept).
+    pub fn events(&self, since: u64) -> EventsView {
+        self.shared.0.lock().unwrap().events.since(since)
+    }
+
+    /// Forgets the events in memory and deletes the file.
+    pub fn clear_events(&self) -> std::io::Result<()> {
+        let store = {
+            let mut control = self.shared.0.lock().unwrap();
+            control.events.clear();
+            control.events_store.clone()
+        };
+        let Some(store) = store else {
+            return Ok(());
+        };
+        let mut store = store.lock().unwrap_or_else(|e| e.into_inner());
+        store.clear().inspect_err(|error| {
+            goodgood_core::diagnostics::file_failure("rule events clear", store.path(), error);
+        })
+    }
+
+    /// Whether the privileged service is running for this user. The rules
+    /// preview uses it to say which programs only the service could change.
+    pub fn service_available(&self) -> bool {
+        crate::install::running_pid().is_ok_and(|pid| pid.is_some())
     }
 
     pub fn stats(&self) -> HashMap<String, RuleStats> {
@@ -337,6 +450,41 @@ impl RuleRunner {
     }
 }
 
+/// The state of the power request of each rule whose program is running.
+fn power_state_map(arbiter: &PowerArbiter, rules: &[ProcessRule]) -> HashMap<String, PowerState> {
+    rules
+        .iter()
+        .filter(|r| r.has_power_action())
+        .filter_map(|r| arbiter.state_of(&r.id).map(|s| (r.id.clone(), s)))
+        .collect()
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+/// Keeps events in memory, then in the file while recording is on. The file
+/// is written with no other lock held.
+fn record_events(
+    shared: &RuleShared,
+    store: Option<&Arc<Mutex<EventStore>>>,
+    events: Vec<RuleEvent>,
+) {
+    if events.is_empty() {
+        return;
+    }
+    let kept = shared.0.lock().unwrap().events.push(events);
+    let Some(store) = store else {
+        return;
+    };
+    let mut store = store.lock().unwrap_or_else(|e| e.into_inner());
+    if let Err(error) = store.append(&kept, now_ms()) {
+        goodgood_core::diagnostics::file_failure("rule events write", store.path(), &error);
+    }
+}
+
 /// Ids of the enabled rules that have a power action.
 fn power_rule_ids(rules: &[ProcessRule]) -> HashSet<String> {
     rules
@@ -348,17 +496,8 @@ fn power_rule_ids(rules: &[ProcessRule]) -> HashSet<String> {
 
 /// The enabled power rules whose program is among `names` this round.
 fn power_wanted(rules: &[ProcessRule], names: &[Arc<str>]) -> Vec<Wanted> {
-    let candidates: Vec<&ProcessRule> = rules
-        .iter()
-        .filter(|r| r.enabled && r.has_power_action())
-        .collect();
-    if candidates.is_empty() {
-        return Vec::new();
-    }
-    let running: HashSet<String> = names.iter().map(|n| n.to_lowercase()).collect();
-    candidates
+    rules::matching_power_rules(rules, names.iter().map(|n| n.as_ref()))
         .into_iter()
-        .filter(|r| running.contains(&r.name.trim().to_lowercase()))
         .map(|r| Wanted {
             id: r.id.clone(),
             plan: r.power_plan.as_deref().and_then(power::parse_guid),
@@ -1155,5 +1294,326 @@ mod power_tests {
         }
         drop(runner);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod event_tests {
+    use super::*;
+    use goodgood_core::actions::Priority;
+    use goodgood_core::power::PlanId;
+    use goodgood_core::rules::events::{EventKind, FILE_NAME};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const PLAN_X: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
+
+    struct Dir(PathBuf);
+    impl Dir {
+        fn new() -> Self {
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let dir = std::env::temp_dir().join(format!(
+                "goodgood-service-events-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+        fn file(&self) -> PathBuf {
+            self.0.join(FILE_NAME)
+        }
+    }
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Answers every rule with `result` and says it ran on `route`.
+    struct Scripted {
+        route: Route,
+        result: fn(u32) -> Result<(), ActionError>,
+    }
+    impl Executor for Scripted {
+        fn refresh(&mut self) -> u64 {
+            1
+        }
+        fn apply(
+            &mut self,
+            _rule: &ProcessRule,
+            _affinity: Option<AffinityMask>,
+            pid: u32,
+            _created: i64,
+        ) -> Result<(), ActionError> {
+            (self.result)(pid)
+        }
+        fn last_route(&self) -> Route {
+            self.route
+        }
+    }
+
+    fn priority_rule(id: &str, name: &str) -> ProcessRule {
+        ProcessRule {
+            id: id.into(),
+            name: name.into(),
+            enabled: true,
+            priority: Some(Priority::Idle),
+            ..Default::default()
+        }
+    }
+
+    fn target(pid: u32, name: &str) -> Target {
+        Target {
+            pid,
+            created: 10,
+            name: name.into(),
+        }
+    }
+
+    fn wait_for(mut condition: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !condition() {
+            assert!(Instant::now() < deadline, "worker did not finish");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    fn outcome_of(pid: u32) -> Result<(), ActionError> {
+        match pid {
+            1 => Ok(()),
+            2 => Err(ActionError::AccessDenied),
+            3 => Err(ActionError::Os(
+                "a message with C:\\secret\\path.txt".into(),
+            )),
+            _ => Err(ActionError::NotFound),
+        }
+    }
+
+    #[test]
+    fn what_a_rule_did_becomes_events_with_the_route_it_took() {
+        for route in [Route::Local, Route::Service, Route::LocalFallback] {
+            let runner = RuleRunner::with_executor(Scripted {
+                route,
+                result: outcome_of,
+            });
+            runner.set_rules(vec![priority_rule("r", "Example.exe")]);
+            runner.submit_targets(vec![
+                target(1, "example.exe"),
+                target(2, "EXAMPLE.EXE"),
+                target(3, "example.exe"),
+                // Exited: no event, like no statistic.
+                target(4, "example.exe"),
+                target(5, "other.exe"),
+            ]);
+            wait_for(|| runner.events(0).events.len() >= 3);
+            std::thread::sleep(Duration::from_millis(30));
+            let view = runner.events(0);
+            let seen: Vec<_> = view
+                .events
+                .iter()
+                .map(|e| (e.pid, e.kind, e.route, e.rule_name.as_str()))
+                .collect();
+            assert_eq!(
+                seen,
+                [
+                    (Some(1), EventKind::Applied, Some(route), "Example.exe"),
+                    (Some(2), EventKind::Denied, Some(route), "Example.exe"),
+                    (Some(3), EventKind::Failed, Some(route), "Example.exe"),
+                ]
+            );
+            // Nothing of the operating system's message is kept.
+            let text = serde_json::to_string(&view.events).unwrap();
+            assert!(!text.contains("secret") && !text.contains("message"));
+            assert_eq!(view.latest_seq, 3);
+            assert_eq!(runner.events(2).events.len(), 1);
+        }
+    }
+
+    #[test]
+    fn the_events_file_follows_the_recording_setting_and_clearing() {
+        let dir = Dir::new();
+        let runner = RuleRunner::with_executor(Scripted {
+            route: Route::Local,
+            result: |_| Ok(()),
+        });
+        runner.enable_events(dir.file(), true);
+        runner.set_rules(vec![priority_rule("r", "example.exe")]);
+        runner.submit_targets(vec![target(1, "example.exe")]);
+        wait_for(|| dir.file().exists());
+        wait_for(|| std::fs::read_to_string(dir.file()).is_ok_and(|t| t.lines().count() == 1));
+        // Recording off: events still show in the list, but are not written.
+        runner.set_events_persist(false);
+        runner.submit_targets(vec![target(1, "example.exe"), target(2, "example.exe")]);
+        wait_for(|| runner.events(0).events.len() == 2);
+        assert_eq!(
+            std::fs::read_to_string(dir.file()).unwrap().lines().count(),
+            1
+        );
+        // Recording on again writes the next ones.
+        runner.set_events_persist(true);
+        runner.submit_targets(vec![
+            target(1, "example.exe"),
+            target(2, "example.exe"),
+            target(3, "example.exe"),
+        ]);
+        wait_for(|| runner.events(0).events.len() == 3);
+        wait_for(|| std::fs::read_to_string(dir.file()).is_ok_and(|t| t.lines().count() == 2));
+        // Clearing forgets the list and deletes the file.
+        runner.clear_events().unwrap();
+        assert!(runner.events(0).events.is_empty());
+        assert!(!dir.file().exists());
+        runner.clear_events().unwrap();
+    }
+
+    #[test]
+    fn an_earlier_run_is_listed_and_without_a_file_events_stay_in_memory() {
+        let dir = Dir::new();
+        {
+            let runner = RuleRunner::with_executor(Scripted {
+                route: Route::Local,
+                result: |_| Ok(()),
+            });
+            runner.enable_events(dir.file(), true);
+            runner.set_rules(vec![priority_rule("r", "example.exe")]);
+            runner.submit_targets(vec![target(1, "example.exe")]);
+            wait_for(|| dir.file().exists());
+            wait_for(|| runner.events(0).events.len() == 1);
+            // Let the write finish before the runner is dropped.
+            wait_for(|| std::fs::read_to_string(dir.file()).is_ok_and(|t| t.lines().count() == 1));
+        }
+        let later = RuleRunner::with_executor(Scripted {
+            route: Route::Local,
+            result: |_| Ok(()),
+        });
+        later.enable_events(dir.file(), false);
+        assert_eq!(later.events(0).events.len(), 1);
+        // A runner without a file (a test instance) never creates one.
+        let memory = RuleRunner::with_executor(Scripted {
+            route: Route::Local,
+            result: |_| Ok(()),
+        });
+        memory.set_rules(vec![priority_rule("r", "example.exe")]);
+        memory.submit_targets(vec![target(1, "example.exe")]);
+        wait_for(|| memory.events(0).events.len() == 1);
+        assert!(memory.clear_events().is_ok());
+    }
+
+    #[test]
+    fn a_service_executor_names_the_route_it_took() {
+        let executor = |route, outdated, elevated| ServiceExecutor {
+            elevated,
+            pipe: "unused",
+            route,
+            outdated,
+        };
+        assert_eq!(
+            executor(Ok(Some(5)), None, false).last_route(),
+            Route::Service
+        );
+        assert_eq!(executor(Ok(None), None, false).last_route(), Route::Local);
+        assert_eq!(executor(Ok(None), None, true).last_route(), Route::Local);
+        assert_eq!(
+            executor(Ok(None), Some(5), false).last_route(),
+            Route::LocalFallback
+        );
+        assert_eq!(
+            executor(Err("x".into()), None, false).last_route(),
+            Route::Service
+        );
+    }
+
+    struct FakePower {
+        active: Arc<Mutex<PlanId>>,
+        plans: Vec<PlanId>,
+    }
+    impl PowerBackend for FakePower {
+        fn active(&self) -> Result<PlanId, u32> {
+            Ok(*self.active.lock().unwrap())
+        }
+        fn set_active(&self, plan: PlanId) -> Result<(), u32> {
+            *self.active.lock().unwrap() = plan;
+            Ok(())
+        }
+        fn plans(&self) -> Result<Vec<PlanId>, u32> {
+            Ok(self.plans.clone())
+        }
+        fn set_keep_awake(&self, _keep: Option<power::KeepAwake>) -> Result<(), u32> {
+            Ok(())
+        }
+    }
+
+    fn plan(n: u32) -> PlanId {
+        PlanId {
+            data1: n,
+            data2: 0,
+            data3: 0,
+            data4: [0; 8],
+        }
+    }
+
+    fn row(name: &str, pid: u32) -> ProcessRow {
+        let mut row = super::tests::process(pid, 10);
+        row.name = name.into();
+        row
+    }
+
+    #[test]
+    fn a_power_request_starts_and_is_given_up_with_its_rule() {
+        let dir = Dir::new();
+        let active = Arc::new(Mutex::new(plan(1)));
+        let runner = RuleRunner::with_executor(Scripted {
+            route: Route::Local,
+            result: |_| Ok(()),
+        });
+        runner.attach_power(
+            dir.0.join(power::MARKER_FILE),
+            Box::new(FakePower {
+                active: active.clone(),
+                plans: vec![plan(1), power::parse_guid(PLAN_X).unwrap()],
+            }),
+        );
+        let power_rule = ProcessRule {
+            id: "p".into(),
+            name: "Game.exe".into(),
+            enabled: true,
+            power_plan: Some(PLAN_X.into()),
+            ..Default::default()
+        };
+        runner.set_rules(vec![power_rule]);
+        runner.observe(&[row("game.exe", 2)]);
+        wait_for(|| {
+            runner
+                .events(0)
+                .events
+                .iter()
+                .any(|e| e.kind == EventKind::PowerApplied)
+        });
+        let first = runner.events(0).events;
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].rule_name, "Game.exe");
+        assert_eq!((first[0].pid, first[0].route), (None, None));
+        // The same state in the next sample says nothing new.
+        runner.observe(&[row("game.exe", 2)]);
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(runner.events(0).events.len(), 1);
+        // Disabling the rule gives the plan back, and says so.
+        runner.set_rules(vec![ProcessRule {
+            enabled: false,
+            id: "p".into(),
+            name: "Game.exe".into(),
+            power_plan: Some(PLAN_X.into()),
+            ..Default::default()
+        }]);
+        wait_for(|| {
+            runner
+                .events(0)
+                .events
+                .iter()
+                .any(|e| e.kind == EventKind::PowerReleased)
+        });
+        assert_eq!(*active.lock().unwrap(), plan(1));
+        let kinds: Vec<_> = runner.events(0).events.iter().map(|e| e.kind).collect();
+        assert_eq!(kinds, [EventKind::PowerApplied, EventKind::PowerReleased]);
     }
 }

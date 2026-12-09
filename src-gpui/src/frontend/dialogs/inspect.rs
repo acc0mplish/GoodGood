@@ -18,7 +18,7 @@ use goodgood_core::inspect::{Access, Body, InspectKind, InspectReply};
 use std::ops::Range;
 
 /// The dialog's width, and how far it keeps from the window's edges.
-pub(super) const DIALOG_WIDTH: f32 = 960.;
+pub(super) const DIALOG_WIDTH: f32 = 1120.;
 pub(super) const DIALOG_EDGE: f32 = 16.;
 /// How often the thread tab is read again while it is shown.
 const REFRESH: Duration = Duration::from_secs(2);
@@ -164,8 +164,10 @@ static THREAD_COLUMNS: [Column; 9] = [
     ),
     column(
         "details.inspect.column.switches",
-        Width::Fixed(110.),
-        70.,
+        // Its heading is a sentence, and right-aligned numbers read best under
+        // a heading that is whole.
+        Width::Fixed(140.),
+        125.,
         true,
         false,
         4,
@@ -173,8 +175,9 @@ static THREAD_COLUMNS: [Column; 9] = [
     ),
     column(
         "details.inspect.column.started",
-        Width::Fixed(150.),
-        110.,
+        // A date and a time in the regional format, not to be cut.
+        Width::Fixed(185.),
+        185.,
         false,
         false,
         5,
@@ -749,11 +752,16 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         self.ui.inspect_generation += 1;
-        self.ui.inspect = Some(State::new(
+        let mut state = State::new(
             number(args, "pid") as u32,
             number(args, "createTime") as i64,
             self.ui.inspect_generation,
-        ));
+        );
+        // A test may open the dialog on a tab other than the first.
+        if let Some(tab) = args["tab"].as_str().and_then(InspectKind::parse) {
+            state.tab = tab;
+        }
+        self.ui.inspect = Some(state);
         self.form("inspectSearch", "", window, cx);
         if let Some(input) = self.forms.get("inspectSearch").cloned() {
             self.ui.input_subscriptions.push(cx.subscribe_in(
@@ -769,16 +777,21 @@ impl Desktop {
         }
     }
 
-    /// Reads the first tab and starts the timer that keeps the thread tab
-    /// current. Called once the dialog is shown.
+    /// Reads the tab the dialog opens on and starts the timer that keeps the
+    /// thread tab current. Called once the dialog is shown.
     pub(super) fn inspect_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(generation) = self.ui.inspect.as_ref().map(|state| state.generation) else {
+        let Some((generation, tab)) = self
+            .ui
+            .inspect
+            .as_ref()
+            .map(|state| (state.generation, state.tab))
+        else {
             return;
         };
         if let Some(input) = self.forms.get("inspectSearch") {
             input.update(cx, |state, cx| state.focus(window, cx));
         }
-        self.inspect_read(InspectKind::Threads, window, cx);
+        self.inspect_read(tab, window, cx);
         cx.spawn_in(window, async move |this, cx| {
             loop {
                 smol::Timer::after(REFRESH).await;
@@ -1561,8 +1574,8 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::{
-        Column, DIALOG_WIDTH, MAX_LIST_HEIGHT, MIN_LIST_HEIGHT, TABS, THREAD_COLUMNS, Width,
-        columns, layout, list_height, list_width, order_rows, tab_index,
+        Column, DIALOG_EDGE, DIALOG_WIDTH, MAX_LIST_HEIGHT, MIN_LIST_HEIGHT, TABS, THREAD_COLUMNS,
+        Width, columns, layout, list_height, list_width, order_rows, tab_index,
     };
     use goodgood_core::inspect::{Access, Body, InspectKind, InspectReply};
     use std::collections::HashMap;
@@ -1654,6 +1667,25 @@ mod tests {
         let name = shown.iter().find(|(at, _)| *at == 1).unwrap().1;
         let start = shown.iter().find(|(at, _)| *at == 8).unwrap().1;
         assert!(((start - 120.) / (name - 90.) - 2.).abs() < 0.001);
+    }
+
+    #[test]
+    fn the_thread_tab_shows_the_start_time_whole_at_the_dialogs_own_width() {
+        // In a window wide enough for the dialog's own width, no column of
+        // the thread tab goes, the dates are not cut and the heading that is
+        // a sentence is whole.
+        let room = list_width(DIALOG_WIDTH + 2. * DIALOG_EDGE);
+        let shown = widths(&THREAD_COLUMNS, room);
+        assert_eq!(shown.len(), THREAD_COLUMNS.len());
+        let by = |at: usize| {
+            shown
+                .iter()
+                .find(|(kept, _)| *kept == at)
+                .map(|(_, width)| *width)
+                .unwrap()
+        };
+        assert!(by(7) >= 185., "{}", by(7));
+        assert!(by(6) >= 130., "{}", by(6));
     }
 
     #[test]

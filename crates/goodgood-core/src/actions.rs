@@ -87,27 +87,50 @@ fn open_instance(
     create_time: i64,
     access: PROCESS_ACCESS_RIGHTS,
 ) -> Result<OwnedHandle, ActionError> {
+    open_instance_with(pid, create_time, access, true)
+}
+
+/// `open_instance` for read-only inspection, where a refused open is an
+/// ordinary answer (protected and elevated processes) and is not logged.
+pub(crate) fn open_instance_quiet(
+    pid: u32,
+    create_time: i64,
+    access: PROCESS_ACCESS_RIGHTS,
+) -> Result<OwnedHandle, ActionError> {
+    open_instance_with(pid, create_time, access, false)
+}
+
+fn open_instance_with(
+    pid: u32,
+    create_time: i64,
+    access: PROCESS_ACCESS_RIGHTS,
+    log: bool,
+) -> Result<OwnedHandle, ActionError> {
     // Negative creation times represent identities still being resolved.
     if create_time < 0 {
         return Err(ActionError::NotFound);
     }
     let handle = unsafe { OpenProcess(access | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
         .inspect_err(|error| {
-            crate::diagnostics::warn(
-                "process action OpenProcess",
-                format!(
-                    "{}; pid={pid}; access=0x{:08x}",
-                    crate::diagnostics::code(error.code().0 as u32),
-                    (access | PROCESS_QUERY_LIMITED_INFORMATION).0
-                ),
-            )
+            if log {
+                crate::diagnostics::warn(
+                    "process action OpenProcess",
+                    format!(
+                        "{}; pid={pid}; access=0x{:08x}",
+                        crate::diagnostics::code(error.code().0 as u32),
+                        (access | PROCESS_QUERY_LIMITED_INFORMATION).0
+                    ),
+                )
+            }
         })?;
     let handle = OwnedHandle(handle);
     if create_time != 0 {
         let (mut created, mut exited, mut kernel, mut user) = Default::default();
         unsafe { GetProcessTimes(handle.0, &mut created, &mut exited, &mut kernel, &mut user) }
             .inspect_err(|error| {
-                crate::diagnostics::windows_failure("process action GetProcessTimes", error)
+                if log {
+                    crate::diagnostics::windows_failure("process action GetProcessTimes", error)
+                }
             })?;
         let created: FILETIME = created;
         if ticks_to_unix_ms(filetime_ticks(created)) != create_time {

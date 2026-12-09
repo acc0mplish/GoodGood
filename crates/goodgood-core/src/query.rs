@@ -157,6 +157,8 @@ pub fn parse(raw: &str, known: &[&str]) -> Query {
             if op == Op::Has
                 && !literal
                 && let Some((low, high)) = value.split_once("..")
+                // `1...5` is not a range from 1 to .5.
+                && !high.starts_with('.')
                 && number(low).is_some()
                 && number(high).is_some()
             {
@@ -261,7 +263,7 @@ fn number_holds(q: &Qualifier, n: f64) -> bool {
     };
     if q.op == Op::Range {
         return q.value.split_once("..").is_some_and(|(low, high)| {
-            matches!((number(low), number(high)), (Some(low), Some(high)) if n >= low && n <= high)
+            matches!((number(low), number(high)), (Some(a), Some(b)) if n >= a.min(b) && n <= a.max(b))
         });
     }
     match q.op {
@@ -456,6 +458,25 @@ mod tests {
         // Not figures on both sides: ordinary text of the field.
         let path = |_: &str| vec!["a..b".to_owned()];
         assert!(parse("path:a..b", &["path"]).passes(path, |_| Vec::new()));
+        // Either order, and a third dot is no range.
+        assert!(parse("cpu:50..10", &KEYS_NUM).passes(none, cpu(30.)));
+        assert!(parse("cpu:1...5", &KEYS_NUM).qualifiers[0].op != Op::Range);
+        assert!(parse("cpu:\"10..50\"", &KEYS_NUM).qualifiers[0].op != Op::Range);
+        assert!(parse("cpu:-10..5", &KEYS_NUM).passes(none, cpu(-3.)));
+        assert!(parse("cpu:1.5..2.5", &KEYS_NUM).passes(none, cpu(2.)));
+        // Together with another condition on the same field.
+        let both = parse("cpu:10..50 -cpu:20..30", &KEYS_NUM);
+        assert!(both.passes(none, cpu(15.)));
+        assert!(!both.passes(none, cpu(25.)));
+        assert!(both.passes(none, cpu(40.)));
+        assert!(!parse("cpu:10..50 cpu>20", &KEYS_NUM).passes(none, cpu(15.)));
+        let alias = parse("-memory>1", &["mem"]);
+        assert_eq!(
+            (alias.qualifiers[0].negate, alias.qualifiers[0].key.as_str()),
+            (true, "mem")
+        );
+        assert_eq!(number("0X1F"), None);
+        assert!(parse("PID:0X1F4", &["pid"]).passes(none, cpu(500.)));
         // Hex.
         assert_eq!(number("0x1f4"), Some(500.));
         assert!(parse("pid:0x1f4", &["pid"]).passes(none, cpu(500.)));

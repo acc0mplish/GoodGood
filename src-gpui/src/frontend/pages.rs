@@ -585,6 +585,12 @@ impl Desktop {
                 self.rebuild_rows(false, cx);
                 return;
             }
+            "copyList" => {
+                if let Some(text) = self.list_text() {
+                    self.act(Action::Copy(text, "shell.more.listCopied"), window, cx);
+                }
+                return;
+            }
             "revealProcess" => {
                 let found = values(&self.snapshot["processes"])
                     .iter()

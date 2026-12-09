@@ -2500,14 +2500,18 @@ impl Desktop {
         }
         self.rebuild_rows(false, cx);
     }
+    /// Whether the page's list can be copied: a list page with a data row.
+    pub(in crate::frontend) fn list_copyable(&self) -> bool {
+        matches!(
+            self.page.as_str(),
+            "processes" | "services" | "startup" | "network" | "containers"
+        ) && self.rows.iter().any(|row| row.section.is_none())
+    }
     /// The current page's list as tab-separated text, headers first: the
     /// shown rows with the page's columns as the table prints them. Section
     /// headings are left out; a column that holds nothing for a row stays empty.
     pub(in crate::frontend) fn list_text(&self) -> Option<String> {
-        if !matches!(
-            self.page.as_str(),
-            "processes" | "services" | "startup" | "network" | "containers"
-        ) {
+        if !self.list_copyable() {
             return None;
         }
         let sources = columns::Sources::of(&self.snapshot);
@@ -2517,7 +2521,16 @@ impl Desktop {
             fields(&self.page, sources, f32::MAX)
         };
         let bits = self.prefs.get::<String>("netUnit", "bytes".into()) == "bits";
-        let clean = |text: String| text.replace(['\t', '\r', '\n'], " ");
+        // A value a spreadsheet would read as a formula gets a leading quote.
+        let clean = |text: String| {
+            let text = text.replace(['\t', '\r', '\n'], " ");
+            let risky = match text.chars().next() {
+                Some('=' | '+' | '@') => true,
+                Some('-') => text.chars().nth(1).is_some_and(char::is_alphabetic),
+                _ => false,
+            };
+            if risky { format!("'{text}") } else { text }
+        };
         let mut out = fields
             .iter()
             .map(|field| clean(field.label.clone()))
@@ -2528,7 +2541,16 @@ impl Desktop {
             out.push_str(
                 &fields
                     .iter()
-                    .map(|field| clean(display_cell(row, field, bits)))
+                    .enumerate()
+                    .map(|(at, field)| {
+                        let cell = clean(display_cell(row, field, bits));
+                        // The first column keeps the tree's and groups' nesting.
+                        if at == 0 && row.depth > 0 {
+                            format!("{}{cell}", "  ".repeat(row.depth))
+                        } else {
+                            cell
+                        }
+                    })
                     .collect::<Vec<_>>()
                     .join("\t"),
             );

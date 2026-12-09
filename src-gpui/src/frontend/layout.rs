@@ -939,13 +939,19 @@ impl Desktop {
             .icon("LockIcon")
             .detail(label("shell.more.fileLockDetail")),
         ];
-        if let Some(text) = self.list_text() {
+        // Built when chosen, not when the menu opens: a long list costs a
+        // frame, and the copy then holds the rows as they are at the click.
+        if matches!(
+            self.page.as_str(),
+            "processes" | "services" | "startup" | "network" | "containers"
+        ) {
             items.push(
                 MenuItem::new(
                     label("shell.more.copyList"),
-                    Action::Copy(text, "shell.more.listCopied"),
+                    Action::Preference("copyList".into(), json!(null)),
                 )
-                .icon("CopyIcon"),
+                .icon("CopyIcon")
+                .disabled(!self.list_copyable()),
             );
         }
         if self.page == "services" {

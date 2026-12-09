@@ -243,7 +243,9 @@ fn qualifier_texts(p: &Value, key: &str) -> Vec<String> {
             } else {
                 "background"
             };
-            let named = super::theme::label(&format!("processes.section.{kind}"));
+            // The section's heading ("Apps"): its key is the plural.
+            let section = if kind == "app" { "apps" } else { kind };
+            let named = super::theme::label(&format!("processes.section.{section}"));
             vec![kind.into(), named.to_lowercase()]
         }
         _ => vec![],
@@ -1984,6 +1986,27 @@ mod tests {
         // None of these has a window or is a Windows component: all background.
         assert_eq!(found("list", "type:background"), [1, 2, 3]);
         assert_eq!(found("list", "type:app,windows"), Vec::<u64>::new());
+        let typed = vec![
+            json!({"pid":1,"createTime":1,"name":"a.exe","appWindow":true}),
+            json!({"pid":2,"createTime":2,"name":"b.exe","windowsProcess":true}),
+            json!({"pid":3,"createTime":3,"name":"c.exe"}),
+        ];
+        let kind = |query: &str| {
+            pids(&rows_of(
+                &typed,
+                "list",
+                query,
+                "pid",
+                false,
+                &HashMap::new(),
+            ))
+        };
+        assert_eq!(kind("type:app"), [1]);
+        assert_eq!(kind("type:windows"), [2]);
+        assert_eq!(kind("type:background"), [3]);
+        assert_eq!(kind("-type:app"), [2, 3]);
+        // No label key leaks into the values: a stray word finds nothing.
+        assert!(kind("type:section").is_empty());
         assert_eq!(found("list", "name:a.exe,b.exe -pid:2"), [1, 3]);
         // A condition and plain text together, and plain text alone as before.
         assert_eq!(found("list", "cpu>50 b.exe"), [3]);

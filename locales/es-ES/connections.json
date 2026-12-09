@@ -43,7 +43,7 @@
     "pair": "conexión",
     "process": "nombre del proceso"
   },
-  "search": "Puerto, dirección o proceso, p. ej., 8080 (state:listen)",
+  "search": "Puerto, dirección o proceso, p. ej., 8080",
   "column": {
     "process": "Proceso",
     "protocol": "Protocolo",

@@ -71,7 +71,7 @@
     "next": "Click for “{mode}”; right-click to choose"
   },
   "search": {
-    "processes": "Search name, PID, path or service (cpu>50)",
+    "processes": "Search name, PID, path or service",
     "clear": "Clear search"
   },
   "viewMode": {

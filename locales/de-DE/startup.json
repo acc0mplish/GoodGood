@@ -15,7 +15,7 @@
     "command": "Befehl",
     "publisher": "Herausgeber"
   },
-  "search": "Nach Name, Herausgeber oder Befehl suchen (status:off)",
+  "search": "Nach Name, Herausgeber oder Befehl suchen",
   "column": {
     "publisher": "Herausgeber",
     "location": "Speicherort"

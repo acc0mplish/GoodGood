@@ -15,7 +15,7 @@
     "command": "commande",
     "publisher": "éditeur"
   },
-  "search": "Rechercher un nom, un éditeur ou une commande (status:off)",
+  "search": "Rechercher un nom, un éditeur ou une commande",
   "column": {
     "publisher": "Éditeur",
     "location": "Emplacement"

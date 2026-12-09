@@ -93,7 +93,7 @@
     "navigation": "Switch pages",
     "pauseTitle": "Pause while held",
     "searchTitle": "Search processes",
-    "search": "Go to process search. The / key also works when not typing.",
+    "search": "Go to process search. The / key also works when not typing. The search box also takes field conditions such as cpu>50 or state:listen.",
     "runTask": "Start a program or open a file or folder from any page. Not while typing.",
     "pause": "Pauses updates while held and resumes when released.",
     "end": "End the selected process or app group, with confirmation.",

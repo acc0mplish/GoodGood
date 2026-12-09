@@ -21,7 +21,7 @@
     "running": "실행 중",
     "stopped": "중지됨"
   },
-  "search": "이름, 설명 또는 PID 검색 (state:running)",
+  "search": "이름, 설명 또는 PID 검색",
   "control": {
     "start": "서비스 시작",
     "stop": "서비스 중지",

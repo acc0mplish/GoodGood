@@ -93,7 +93,7 @@
     "navigation": "Seiten wechseln",
     "pauseTitle": "Anhalten, solange gedrückt",
     "searchTitle": "Prozesse suchen",
-    "search": "Zur Prozesssuche. Die /-Taste funktioniert auch außerhalb der Eingabe.",
+    "search": "Zur Prozesssuche. Die /-Taste funktioniert auch außerhalb der Eingabe. Das Suchfeld versteht auch Feldbedingungen wie cpu>50 oder state:listen.",
     "runTask": "Starten Sie auf jeder Seite ein Programm oder öffnen Sie eine Datei oder einen Ordner. Nicht während der Texteingabe.",
     "pause": "Pausiert Aktualisierungen beim Gedrückthalten und setzt beim Loslassen fort.",
     "end": "Beenden Sie den ausgewählten Prozess oder die ausgewählte App-Gruppe mit Bestätigung.",

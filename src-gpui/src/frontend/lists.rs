@@ -986,7 +986,19 @@ mod tests {
         assert_eq!(found("startup", &startup, "-publisher:contoso"), 1);
         assert_eq!(found("services", &services, "-state:running"), 1);
         assert_eq!(found("services", &services, "state:running,stopped"), 2);
-        assert_eq!(found("services", &services, "desc:print"), 0);
+        let described = vec![
+            json!({"name":"Spooler","displayName":"Print Spooler","description":"Loads files to memory for later printing","state":"running","startType":"auto","pid":7}),
+        ];
+        assert_eq!(found("services", &described, "desc:printing"), 1);
+        assert_eq!(found("services", &described, "desc:\"later printing\""), 1);
+        assert_eq!(found("services", &described, "-desc:printing"), 0);
+        let located = vec![
+            json!({"id":"a|x","name":"X","entry":"x","publisher":"","command":"x.exe","enabled":true,"location":"hkcuRun"}),
+            json!({"id":"b|y","name":"Y","entry":"y","publisher":"","command":"y.exe","enabled":true,"location":"userFolder"}),
+        ];
+        assert_eq!(found("startup", &located, "location:hkcurun"), 1);
+        assert_eq!(found("startup", &located, "location:hkcurun,userfolder"), 2);
+        assert_eq!(found("startup", &located, "-location:userfolder"), 1);
         assert_eq!(rows("state:listen,established").len(), 3);
         assert_eq!(rows("-state:listen proto:tcp").len(), 2);
         assert_eq!(

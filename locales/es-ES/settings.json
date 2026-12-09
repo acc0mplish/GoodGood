@@ -93,7 +93,7 @@
     "navigation": "Cambiar de página",
     "pauseTitle": "Pausar mientras se mantiene pulsado",
     "searchTitle": "Buscar procesos",
-    "search": "Va a la búsqueda de procesos. La tecla / también funciona sin escribir.",
+    "search": "Va a la búsqueda de procesos. La tecla / también funciona sin escribir. El cuadro de búsqueda admite también condiciones por campo, como cpu>50 o state:listen.",
     "runTask": "Inicie un programa o abra un archivo o una carpeta desde cualquier página. No funciona mientras escribe.",
     "pause": "Pausa las actualizaciones mientras se mantiene y se reanuda al soltar.",
     "end": "Finaliza el proceso o grupo de aplicaciones seleccionado, con confirmación.",

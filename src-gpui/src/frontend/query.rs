@@ -53,6 +53,8 @@ pub(super) enum Op {
 pub(super) struct Qualifier {
     /// `-key:value` or `!key:value`: the rows the condition does not match.
     pub negate: bool,
+    /// The value was quoted: a comma in it is a comma, not another choice.
+    pub literal: bool,
     pub key: String,
     pub op: Op,
     /// Lowercase, without the quotes that held it together.
@@ -66,22 +68,26 @@ pub(super) struct Query {
     pub qualifiers: Vec<Qualifier>,
 }
 
-/// Words split on spaces; a double quote holds spaces inside one word.
-fn words(raw: &str) -> Vec<String> {
+/// Words split on spaces; a double quote holds spaces inside one word. Each
+/// comes with whether it had a quote: its commas are then part of the value.
+fn words(raw: &str) -> Vec<(String, bool)> {
     let mut out = Vec::new();
     let mut word = String::new();
     let mut quoted = false;
+    let mut had_quote = false;
     let mut started = false;
     for c in raw.chars() {
         match c {
             '"' => {
                 quoted = !quoted;
+                had_quote = true;
                 started = true;
             }
             c if c.is_whitespace() && !quoted => {
                 if started {
-                    out.push(std::mem::take(&mut word));
+                    out.push((std::mem::take(&mut word), had_quote));
                     started = false;
+                    had_quote = false;
                 }
             }
             c => {
@@ -91,7 +97,7 @@ fn words(raw: &str) -> Vec<String> {
         }
     }
     if started {
-        out.push(word);
+        out.push((word, had_quote));
     }
     out
 }
@@ -116,7 +122,7 @@ pub(super) fn parse(raw: &str, known: &[&str]) -> Query {
     let plain = raw.trim().to_lowercase();
     let mut qualifiers = Vec::new();
     let mut rest = Vec::new();
-    for word in words(raw) {
+    for (word, literal) in words(raw) {
         let split = word
             .char_indices()
             .find_map(|(at, _)| operator(&word, at).map(|found| (at, found)));
@@ -136,8 +142,12 @@ pub(super) fn parse(raw: &str, known: &[&str]) -> Query {
                 op = inner;
                 value = value[skip..].trim().to_owned();
             }
-            (known.contains(&key.as_str()) && !value.is_empty()).then_some(Qualifier {
+            // A value of only commas (`state:,`) names nothing: plain text.
+            let named =
+                !matches!(op, Op::Has | Op::Eq) || alternatives(&value, literal).next().is_some();
+            (known.contains(&key.as_str()) && !value.is_empty() && named).then_some(Qualifier {
                 negate,
+                literal,
                 key,
                 op,
                 value,
@@ -191,11 +201,17 @@ impl Query {
 }
 
 /// The alternatives of a value: `listen,established` is either.
-fn alternatives(value: &str) -> impl Iterator<Item = &str> {
-    value
-        .split(',')
-        .map(str::trim)
-        .filter(|part| !part.is_empty())
+fn alternatives(value: &str, literal: bool) -> Box<dyn Iterator<Item = &str> + '_> {
+    if literal {
+        Box::new(std::iter::once(value.trim()).filter(|part| !part.is_empty()))
+    } else {
+        Box::new(
+            value
+                .split(',')
+                .map(str::trim)
+                .filter(|part| !part.is_empty()),
+        )
+    }
 }
 
 fn number_holds(q: &Qualifier, n: f64) -> bool {
@@ -210,7 +226,7 @@ fn number_holds(q: &Qualifier, n: f64) -> bool {
         None => false,
     };
     match q.op {
-        Op::Has | Op::Eq => alternatives(&q.value).any(holds),
+        Op::Has | Op::Eq => alternatives(&q.value, q.literal).any(holds),
         _ => holds(&q.value),
     }
 }
@@ -218,7 +234,7 @@ fn number_holds(q: &Qualifier, n: f64) -> bool {
 fn text_holds(q: &Qualifier, values: &[String]) -> bool {
     // Spaces are ignored on both sides: `"time wait"` finds `timeWait`.
     let squeeze = |text: &str| text.split_whitespace().collect::<String>();
-    let wanted: Vec<String> = alternatives(&q.value).map(squeeze).collect();
+    let wanted: Vec<String> = alternatives(&q.value, q.literal).map(squeeze).collect();
     values.iter().any(|text| {
         let text = squeeze(text);
         match q.op {
@@ -363,5 +379,25 @@ mod tests {
 
     fn none_text(_: &str) -> Vec<String> {
         Vec::new()
+    }
+
+    #[test]
+    fn quoted_values_keep_their_commas_and_empty_alternatives_are_plain_text() {
+        let texts = |_: &str| vec!["contoso, inc.".to_owned()];
+        let none = |_: &str| Vec::<f64>::new();
+        // Quoted: one value with a comma. Unquoted: two choices.
+        assert!(parse("state:\"contoso, inc.\"", &KEYS).passes(texts, none));
+        assert!(!parse("state:\"inc.,zzz\"", &KEYS).passes(texts, none));
+        assert!(parse("state:zzz,inc.", &KEYS).passes(texts, none));
+        // Nothing to name: ordinary text, so it does not negate to "everything".
+        for plain in ["state:,", "-state:,", "state:,,"] {
+            let query = parse(plain, &KEYS);
+            assert!(query.qualifiers.is_empty(), "{plain}");
+        }
+        // Double prefixes are not conditions, and `=` takes alternatives.
+        assert!(parse("--state:x", &KEYS).qualifiers.is_empty());
+        let established = |_: &str| vec!["established".to_owned()];
+        assert!(parse("state=established,closed", &KEYS).passes(established, none));
+        assert!(!parse("state=establ", &KEYS).passes(established, none));
     }
 }

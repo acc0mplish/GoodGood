@@ -93,7 +93,7 @@
     "navigation": "Changer de page",
     "pauseTitle": "Suspendre pendant l’appui",
     "searchTitle": "Rechercher des processus",
-    "search": "Va à la recherche de processus. La touche / fonctionne aussi hors saisie.",
+    "search": "Va à la recherche de processus. La touche / fonctionne aussi hors saisie. La zone de recherche accepte aussi des conditions par champ, comme cpu>50 ou state:listen.",
     "runTask": "Lancez un programme ou ouvrez un fichier ou un dossier depuis n’importe quelle page. Inactif pendant la saisie.",
     "pause": "Suspend les mises à jour tant que la touche est tenue, reprend au relâchement.",
     "end": "Terminez le processus ou le groupe d’applications sélectionné, avec confirmation.",

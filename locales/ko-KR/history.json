@@ -26,7 +26,13 @@
     "disk": "디스크(바이트/초)",
     "net": "네트워크(바이트/초)",
     "battery": "배터리(%)",
-    "batteryRate": "배터리 전력(mW)"
+    "batteryRate": "배터리 전력(mW)",
+    "process": "프로세스",
+    "pid": "PID",
+    "processMemory": "전용 작업 집합(바이트)",
+    "io": "I/O(바이트/초)",
+    "copyMoment": "시점 복사",
+    "copiedMoment": "시점의 프로세스"
   },
   "exited": "{name} (PID {pid}) 프로세스가 종료되었습니다.",
   "copied": {

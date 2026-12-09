@@ -34,7 +34,13 @@
     "disk": "Disque (octets/s)",
     "net": "Réseau (octets/s)",
     "battery": "Batterie (%)",
-    "batteryRate": "Puissance de la batterie (mW)"
+    "batteryRate": "Puissance de la batterie (mW)",
+    "process": "Processus",
+    "pid": "PID",
+    "processMemory": "Jeu de travail privé (octets)",
+    "io": "I/O (octets/s)",
+    "copyMoment": "Copier l’instant",
+    "copiedMoment": "processus de l’instant"
   },
   "exited": "{name} (PID {pid}) s’est arrêté.",
   "copied": {

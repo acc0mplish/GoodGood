@@ -32,7 +32,13 @@
     "disk": "Datenträger (Bytes/s)",
     "net": "Netzwerk (Bytes/s)",
     "battery": "Akku (%)",
-    "batteryRate": "Akkuleistung (mW)"
+    "batteryRate": "Akkuleistung (mW)",
+    "process": "Prozess",
+    "pid": "PID",
+    "processMemory": "Privater Arbeitssatz (Bytes)",
+    "io": "I/O (Bytes/s)",
+    "copyMoment": "Zeitpunkt kopieren",
+    "copiedMoment": "Prozesse des Zeitpunkts"
   },
   "exited": "{name} (PID {pid}) wurde beendet.",
   "copied": {

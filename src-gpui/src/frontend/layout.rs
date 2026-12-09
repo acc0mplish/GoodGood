@@ -967,6 +967,18 @@ impl Desktop {
                         .is_none_or(|series| values(series).is_empty()),
                 ),
             );
+            items.push(
+                MenuItem::new(
+                    label("history.export.copyMoment"),
+                    Action::Preference("copyMoment".into(), json!(null)),
+                )
+                .icon("CopyIcon")
+                .disabled(
+                    self.data
+                        .get("historyMoment")
+                        .is_none_or(|moment| values(&moment["processes"]).is_empty()),
+                ),
+            );
         }
         if self.page == "services" {
             items.push(

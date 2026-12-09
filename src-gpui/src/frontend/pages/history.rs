@@ -402,6 +402,11 @@ impl Desktop {
     pub(in crate::frontend) fn history_text(&self) -> Option<String> {
         history_table(values(self.data.get("historySeries")?))
     }
+    /// The processes of the shown moment as tab-separated text: raw figures like
+    /// the series export, one line per process, led by the frame's time.
+    pub(in crate::frontend) fn moment_text(&self) -> Option<String> {
+        moment_table(self.data.get("historyMoment")?)
+    }
     /// Queries the newest window of the range and the processes of the shown moment (the
     /// picked one, else the present). The window follows the present, every 10 s to 5 min,
     /// whether or not a moment is picked; a new range starts from its newest window at
@@ -1502,6 +1507,52 @@ const EXPORT: [(&str, &str); 10] = [
     ("batteryRate", "batteryRate"),
 ];
 
+/// The moment export's columns: header label key and the process's field.
+const MOMENT: [(&str, &str); 6] = [
+    ("process", "name"),
+    ("pid", "pid"),
+    ("cpu", "cpu"),
+    ("processMemory", "mem"),
+    ("io", "io"),
+    ("net", "net"),
+];
+
+fn moment_table(moment: &Value) -> Option<String> {
+    let processes = values(&moment["processes"]);
+    if processes.is_empty() {
+        return None;
+    }
+    let time = moment["system"]["ts"]
+        .as_f64()
+        .map(date_time)
+        .unwrap_or_default();
+    let mut out = std::iter::once(label("history.export.time"))
+        .chain(
+            MOMENT
+                .iter()
+                .map(|(name, _)| label(&format!("history.export.{name}"))),
+        )
+        .collect::<Vec<_>>()
+        .join("\t");
+    for process in processes {
+        out.push('\n');
+        out.push_str(&time);
+        for (name, key) in MOMENT {
+            out.push('\t');
+            let value = &process[key];
+            match (name, value.as_f64()) {
+                ("process", _) => out.push_str(&super::super::tables::spreadsheet_cell(
+                    value.as_str().unwrap_or_default().to_owned(),
+                )),
+                ("cpu", Some(percent)) => out.push_str(&crate::regional::decimal(percent, 1)),
+                (_, Some(number)) => out.push_str(&format!("{number:.0}")),
+                _ => {}
+            }
+        }
+    }
+    Some(out)
+}
+
 fn history_table(records: &[Value]) -> Option<String> {
     if records.is_empty() {
         return None;
@@ -1534,6 +1585,7 @@ mod tests {
         DAY, EXPORT, HOUR, MINUTE, bucket_of, frame_at, history_table, joins, kept, plan_load,
         point_at, recorded_target, refresh_every, selected_frame, selected_point, span_of, stepped,
     };
+    use super::{MOMENT, moment_table};
     use serde_json::{Value, json};
 
     const NOW: i64 = 1_800_000_000_000;
@@ -1802,5 +1854,29 @@ mod tests {
         assert_eq!(first[8], "");
         assert_eq!(first[9], "");
         assert!(lines[2].split('\t').skip(1).all(str::is_empty));
+    }
+
+    #[test]
+    fn moment_table_has_one_line_per_process_with_the_frame_time_first() {
+        assert!(moment_table(&json!({"processes": []})).is_none());
+        let moment = json!({
+            "system": {"ts": 1_700_000_000_000i64},
+            "processes": [
+                {"name": "=evil.exe", "pid": 7, "cpu": 3.0, "mem": 1024, "io": 0, "net": null},
+                {"name": "a\tb.exe", "pid": 8, "cpu": 0.5, "mem": 2048, "io": 5, "net": 9},
+            ],
+        });
+        let table = moment_table(&moment).unwrap();
+        let lines = table.lines().collect::<Vec<_>>();
+        assert_eq!(lines.len(), 3);
+        for line in &lines {
+            assert_eq!(line.split('\t').count(), MOMENT.len() + 1);
+        }
+        let first = lines[1].split('\t').collect::<Vec<_>>();
+        assert_eq!(first[1], "'=evil.exe");
+        assert_eq!(first[2], "7");
+        assert_eq!(first[6], "");
+        // A tab in a name cannot add a column.
+        assert_eq!(lines[2].split('\t').nth(1), Some("a b.exe"));
     }
 }

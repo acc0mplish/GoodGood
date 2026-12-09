@@ -585,6 +585,16 @@ impl Desktop {
                 self.rebuild_rows(false, cx);
                 return;
             }
+            "copyMoment" => {
+                if let Some(text) = self.moment_text() {
+                    self.act(
+                        Action::Copy(text, "history.export.copiedMoment"),
+                        window,
+                        cx,
+                    );
+                }
+                return;
+            }
             "copyHistory" => {
                 if let Some(text) = self.history_text() {
                     self.act(Action::Copy(text, "history.export.copied"), window, cx);

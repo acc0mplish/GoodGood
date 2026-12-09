@@ -34,7 +34,13 @@
     "disk": "Disco (bytes/s)",
     "net": "Red (bytes/s)",
     "battery": "Batería (%)",
-    "batteryRate": "Potencia de la batería (mW)"
+    "batteryRate": "Potencia de la batería (mW)",
+    "process": "Proceso",
+    "pid": "PID",
+    "processMemory": "Conjunto de trabajo privado (bytes)",
+    "io": "I/O (bytes/s)",
+    "copyMoment": "Copiar instante",
+    "copiedMoment": "procesos del instante"
   },
   "exited": "{name} (PID {pid}) ha finalizado.",
   "copied": {

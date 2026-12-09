@@ -36,7 +36,13 @@
     "disk": "Диск (байт/с)",
     "net": "Сеть (байт/с)",
     "battery": "Батарея (%)",
-    "batteryRate": "Мощность батареи (mW)"
+    "batteryRate": "Мощность батареи (mW)",
+    "process": "Процесс",
+    "pid": "PID",
+    "processMemory": "Закрытый рабочий набор (байт)",
+    "io": "I/O (байт/с)",
+    "copyMoment": "Копировать момент",
+    "copiedMoment": "процессы момента"
   },
   "exited": "Процесс {name} (PID {pid}) завершился.",
   "copied": {

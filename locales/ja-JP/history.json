@@ -30,7 +30,13 @@
     "disk": "ディスク (バイト/秒)",
     "net": "ネットワーク (バイト/秒)",
     "battery": "バッテリー (%)",
-    "batteryRate": "バッテリー電力 (mW)"
+    "batteryRate": "バッテリー電力 (mW)",
+    "process": "プロセス",
+    "pid": "PID",
+    "processMemory": "プライベート ワーキング セット (バイト)",
+    "io": "I/O (バイト/秒)",
+    "copyMoment": "時点をコピー",
+    "copiedMoment": "時点のプロセス"
   },
   "exited": "{name}（PID {pid}） は終了しました。",
   "copied": {

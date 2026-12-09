@@ -32,7 +32,13 @@
     "disk": "Disk (bytes/s)",
     "net": "Network (bytes/s)",
     "battery": "Battery (%)",
-    "batteryRate": "Battery power (mW)"
+    "batteryRate": "Battery power (mW)",
+    "process": "Process",
+    "pid": "PID",
+    "processMemory": "Private working set (bytes)",
+    "io": "I/O (bytes/s)",
+    "copyMoment": "Copy moment",
+    "copiedMoment": "moment processes"
   },
   "exited": "{name} (PID {pid}) has exited.",
   "copied": {

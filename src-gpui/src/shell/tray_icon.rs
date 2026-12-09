@@ -382,27 +382,41 @@ const HUNDREDS: [Hundred; 4] = [
     },
 ];
 
-/// Whether the dot in `row`, `column` belongs to the A the dots draw.
-fn in_a(side: usize, column: usize, row: usize) -> bool {
-    if side == 5 {
-        return match row {
-            0 => column == 2,
-            1 => column == 1 || column == 3,
-            2 => (1..=3).contains(&column),
-            _ => column == 0 || column == 4,
-        };
-    }
-    // The 10 × 10 lattice: two legs leaning in, a pair at the apex, a bar.
-    let (x, y) = (column as f32, row as f32);
-    let centre = 4.5 - 0.5 * y;
-    let leg = |at: f32| (1. - (at - centre).abs() * 1.15).clamp(0., 1.);
-    (row == 0 && (column == 4 || column == 5))
-        || (row == 6 && (2..=7).contains(&column))
-        || leg(x).max(leg(9. - x)) > 0.5
+/// The mark on a five-dot side: one G. Two G's do not read on five columns,
+/// so the mark keeps to the one letter that does. Its top right dot stays
+/// unlit by the mark, so the badge, which takes that dot, leaves the mark whole.
+const MARK_FIVE: [&str; 5] = [".###.", "#....", "#.###", "#...#", ".###."];
+
+/// The mark on the ten-dot lattice: the two G's, four columns each with two
+/// empty columns between them.
+const MARK_TEN: [&str; 10] = [
+    "..........",
+    ".##....##.",
+    "#..#..#..#",
+    "#.....#...",
+    "#.##..#.##",
+    "#..#..#..#",
+    "#..#..#..#",
+    "#..#..#..#",
+    ".##....##.",
+    "..........",
+];
+
+/// Whether the dot in `row`, `column` belongs to the mark the dots draw.
+/// Anything outside the side is not part of it.
+fn in_mark(side: usize, column: usize, row: usize) -> bool {
+    let marks: &[&str] = match side {
+        5 => &MARK_FIVE,
+        10 => &MARK_TEN,
+        _ => return false,
+    };
+    marks
+        .get(row)
+        .is_some_and(|line| line.as_bytes().get(column) == Some(&b'#'))
 }
 
 /// The hundred dots: lit from the bottom row up, left to right, as far as
-/// the load; the rest in the taskbar's ink, the A stronger.
+/// the load; the rest in the taskbar's ink, the mark stronger.
 fn hundred(canvas: &mut Canvas, spec: &Spec, colors: &Colors) {
     let sizes = HUNDREDS.map(|h| h.size);
     let (index, place) = Place::fit(&sizes, canvas.size);
@@ -429,7 +443,7 @@ fn hundred(canvas: &mut Canvas, spec: &Spec, colors: &Colors) {
             let rank = (h.side - 1 - row) * h.side + column;
             let (paint, alpha) = match color {
                 Some(color) if rank < lit => (color, 1.),
-                _ if in_a(h.side, column, row) => (colors.ink, 0.42),
+                _ if in_mark(h.side, column, row) => (colors.ink, 0.42),
                 _ => (colors.ink, 0.2),
             };
             canvas.fill(paint, alpha, |x, y, _| rounded(x, y, rect, corner));
@@ -512,7 +526,10 @@ pub(crate) fn render(spec: Spec, size: u32, text: &Text) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::{HIGH, Look, RECENT, Rect, Spec, WINDOWS, bar_rect, hex, render};
+    use super::{
+        HIGH, HUNDREDS, Look, MARK_FIVE, MARK_TEN, RECENT, Rect, Spec, WINDOWS, bar_rect, hex,
+        in_mark, render,
+    };
 
     fn none(_: &str, _: Rect, _: f32) -> Option<Vec<u8>> {
         None
@@ -668,10 +685,77 @@ mod tests {
         // At 32 px the full hundred: one dot per percent.
         let full = render(spec(Look::Share, Some(37), false), 32, &none);
         assert_eq!(dots(&full, rgb(0x4cc2ff)), 37);
-        // Before the first sample only the A and its ground show, nothing lit.
+        // Before the first sample only the mark and its ground show, nothing lit.
         let before = render(spec(Look::Share, None, false), size, &none);
         assert_eq!(dots(&before, rgb(0x4cc2ff)), 0);
         assert!(before.chunks(4).any(|p| p[3] > 0));
+    }
+
+    /// The mark's dots in a side's grid, as (column, row) pairs.
+    fn marked(side: usize) -> Vec<(usize, usize)> {
+        (0..side)
+            .flat_map(|row| (0..side).map(move |column| (column, row)))
+            .filter(|&(column, row)| in_mark(side, column, row))
+            .collect()
+    }
+
+    #[test]
+    fn the_mark_is_a_pattern_at_every_grid_size() {
+        for hundred in &HUNDREDS {
+            let side = hundred.side;
+            let rows: &[&str] = if side == 5 { &MARK_FIVE } else { &MARK_TEN };
+            assert_eq!(rows.len(), side, "{}px", hundred.size);
+            assert!(
+                rows.iter().all(|line| line.len() == side),
+                "{}px",
+                hundred.size
+            );
+            let dots = marked(side);
+            let total = side * side;
+            // Neither empty nor a block: the ground shows between the strokes.
+            assert!(
+                dots.len() * 5 > total && dots.len() * 3 < total * 2,
+                "{}px: {} of {total}",
+                hundred.size,
+                dots.len()
+            );
+            // It reaches both edges of the grid rather than sitting in a corner.
+            assert!(
+                dots.iter().any(|&(column, _)| column == 0)
+                    && dots.iter().any(|&(column, _)| column == side - 1),
+                "{}px",
+                hundred.size
+            );
+        }
+    }
+
+    #[test]
+    fn the_two_letters_at_32_px_stay_apart() {
+        let dots = marked(10);
+        let left = dots.iter().any(|&(column, _)| column < 4);
+        let right = dots.iter().any(|&(column, _)| column >= 6);
+        let gap = dots.iter().all(|&(column, _)| !(4..6).contains(&column));
+        assert!(left && right && gap);
+    }
+
+    #[test]
+    fn dots_outside_a_grid_are_not_part_of_the_mark() {
+        for side in [5, 10] {
+            assert!(!in_mark(side, side, 0));
+            assert!(!in_mark(side, 0, side));
+        }
+        assert!(!in_mark(7, 0, 0));
+    }
+
+    #[test]
+    fn the_mark_is_drawn_stronger_than_the_ground() {
+        // At 16 px the dot at column c, row r starts at 1 + 3c, 1 + 3r. Before
+        // the first sample the mark is 42 % ink and the ground 20 %.
+        let size = 16;
+        let rgba = render(spec(Look::Share, None, false), size, &none);
+        // Column 0, row 1 is in the mark; column 0, row 0 is not.
+        assert_eq!(pixel(&rgba, size, 1, 4)[3], 107);
+        assert_eq!(pixel(&rgba, size, 1, 1)[3], 51);
     }
 
     #[test]

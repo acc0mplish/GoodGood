@@ -1508,10 +1508,11 @@ const EXPORT: [(&str, &str); 10] = [
 ];
 
 /// The moment export's columns: header label key and the process's field.
-const MOMENT: [(&str, &str); 6] = [
+const MOMENT: [(&str, &str); 7] = [
     ("process", "name"),
     ("pid", "pid"),
     ("cpu", "cpu"),
+    ("gpu", "gpu"),
     ("processMemory", "mem"),
     ("io", "io"),
     ("net", "net"),
@@ -1544,7 +1545,9 @@ fn moment_table(moment: &Value) -> Option<String> {
                 ("process", _) => out.push_str(&super::super::tables::spreadsheet_cell(
                     value.as_str().unwrap_or_default().to_owned(),
                 )),
-                ("cpu", Some(percent)) => out.push_str(&crate::regional::decimal(percent, 1)),
+                ("cpu" | "gpu", Some(percent)) => {
+                    out.push_str(&crate::regional::decimal(percent, 1))
+                }
                 (_, Some(number)) => out.push_str(&format!("{number:.0}")),
                 _ => {}
             }
@@ -1873,9 +1876,13 @@ mod tests {
             assert_eq!(line.split('\t').count(), MOMENT.len() + 1);
         }
         let first = lines[1].split('\t').collect::<Vec<_>>();
+        // The frame's time leads every line, and a frame without one leaves it empty.
+        assert!(!first[0].is_empty());
         assert_eq!(first[1], "'=evil.exe");
         assert_eq!(first[2], "7");
-        assert_eq!(first[6], "");
+        assert_eq!(first[7], "");
+        let untimed = moment_table(&json!({"processes": [{"name": "x", "pid": 1}]})).unwrap();
+        assert_eq!(untimed.lines().nth(1).unwrap().split('\t').next(), Some(""));
         // A tab in a name cannot add a column.
         assert_eq!(lines[2].split('\t').nth(1), Some("a b.exe"));
     }

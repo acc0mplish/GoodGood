@@ -1201,6 +1201,7 @@ impl Desktop {
         if list_page
             && key == "c"
             && m.control
+            && !m.platform
             && !m.alt
             && !m.shift
             && let Some(text) = self.selected_row_text()

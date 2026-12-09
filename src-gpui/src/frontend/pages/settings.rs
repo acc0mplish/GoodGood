@@ -3007,14 +3007,15 @@ impl Desktop {
             let mut controls = vec![priority, efficiency, affinity];
             controls.extend(reserve);
             controls.extend([power, keep_awake, toggle, delete]);
-            let card = self.setting(
+            // A rule has up to eight controls: they wrap under the name
+            // instead of squeezing it to a character's width.
+            let card = self.setting_wrapping(
                 &format!("rule-{id}"),
                 self.process_icon(process.as_ref(), 20., cx),
                 div().font_weight(theme::LABEL_WEIGHT).child(name.clone()),
                 Some(summary.into_any_element()),
                 overlap,
                 controls,
-                false,
             );
             cards.push(if focused {
                 div()

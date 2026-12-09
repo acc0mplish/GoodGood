@@ -14,6 +14,7 @@ mod cpu;
 pub mod details;
 pub mod diagnostics;
 pub mod disk_process;
+pub mod docker;
 pub mod filelock;
 pub mod gpu_process;
 pub mod handles;

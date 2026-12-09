@@ -3068,12 +3068,20 @@ pub(super) fn descending_first(page: &str, key: &str) -> bool {
 
 /// One cell of copied tab-separated text: tabs and line breaks become spaces so
 /// the cell stays in its place, and a value a spreadsheet would read as a
-/// formula (a leading `=`, `+`, `@`, or `-` before a letter) gets a leading quote.
+/// formula (a leading `=`, `+`, `@`, or `-` other than on a plain figure) gets a
+/// leading quote.
 pub(in crate::frontend) fn spreadsheet_cell(text: String) -> String {
     let text = text.replace(['\t', '\r', '\n'], " ");
     let risky = match text.chars().next() {
         Some('=' | '+' | '@') => true,
-        Some('-') => text.chars().nth(1).is_some_and(char::is_alphabetic),
+        // A leading minus is safe only on a plain figure such as `-12` or `-1.5%`.
+        Some('-') => {
+            let rest = &text[1..];
+            !(rest.starts_with(|c: char| c.is_ascii_digit())
+                && rest
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '.' | ',' | '%' | ' ' | '/')))
+        }
         _ => false,
     };
     if risky { format!("'{text}") } else { text }
@@ -3244,7 +3252,13 @@ mod tests {
             );
         }
         // Negative figures and ordinary text are left alone.
-        for plain in ["-12", "-", "12", "name", ""] {
+        for formula in ["-1+1", "--x", "-1+HYPERLINK(\"u\")", "- cmd"] {
+            assert_eq!(
+                super::spreadsheet_cell(formula.into()),
+                format!("'{formula}")
+            );
+        }
+        for plain in ["-12", "-1.5%", "-3 MB/s", "12", "name", ""] {
             assert_eq!(super::spreadsheet_cell(plain.into()), plain);
         }
     }

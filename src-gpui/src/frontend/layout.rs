@@ -961,7 +961,11 @@ impl Desktop {
                     Action::Preference("copyHistory".into(), json!(null)),
                 )
                 .icon("CopyIcon")
-                .disabled(self.history_text().is_none()),
+                .disabled(
+                    self.data
+                        .get("historySeries")
+                        .is_none_or(|series| values(series).is_empty()),
+                ),
             );
         }
         if self.page == "services" {

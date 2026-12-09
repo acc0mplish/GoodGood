@@ -786,6 +786,12 @@ pub fn rule_stats(state: State<'_, AppState>) -> HashMap<String, RuleStats> {
     state.rules.stats()
 }
 
+/// Power plans for the rule editor. Not in the interface-thread list in
+/// `frontend/backend.rs`, so it runs on its own thread.
+pub fn power_schemes() -> goodgood_core::power::PlanList {
+    goodgood_core::power::plan_list()
+}
+
 // ---- History --------------------------------------------------------------------
 
 /// Unix ms of the first and last recorded frame.

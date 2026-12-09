@@ -52,6 +52,16 @@ pub(crate) fn stop_network_session() {
         goodgood_core::net_process::stop_session(session);
     }
 }
+/// The rules runner that owns the power arbiter. Set once at startup outside test runs.
+static POWER_RULES: OnceLock<Arc<RuleRunner>> = OnceLock::new();
+/// Restores the power plan GoodGood switched. Called on every exit path,
+/// including the updater's `process::exit`, which skips `RunEvent::Exit`.
+/// Safe to call more than once and does not wait for the rules worker.
+pub(crate) fn release_power_rules() {
+    if let Some(rules) = POWER_RULES.get() {
+        rules.release_power();
+    }
+}
 pub struct HistoryDir(pub PathBuf);
 pub struct AppState {
     sampler: Sampler,
@@ -214,6 +224,12 @@ pub fn run() -> anyhow::Result<()> {
     host.manage(goodgood_core::hardware::disk_details::guard::Guard::open(
         local_data.join(goodgood_core::hardware::disk_details::guard::MARKER_FILE),
     ));
+    if !options.test {
+        // Recovers a plan switch an earlier run never restored, then arms the
+        // power rules. Test instances never touch the machine's power plan.
+        rules.enable_power(local_data.join(goodgood_core::power::MARKER_FILE));
+        let _ = POWER_RULES.set(rules.clone());
+    }
     let sampler = if options.fixture.is_some() {
         log::info!(target: "goodgood_startup", "phase=host.sampler; fixture=true; native_collection=false");
         Sampler::inactive()
@@ -319,6 +335,7 @@ pub fn run() -> anyhow::Result<()> {
     });
     shell::shutdown(&host);
     instance::shutdown(&host);
+    release_power_rules();
     stop_network_session();
     output
 }

@@ -1106,4 +1106,62 @@ mod tests {
         assert!(again.rules[0].reserve);
         std::fs::remove_dir_all(directory).unwrap();
     }
+
+    #[test]
+    fn a_bad_power_field_empties_only_that_field() {
+        let directory = scratch();
+        let path = directory.join("settings.json");
+        std::fs::write(
+            &path,
+            r#"{"onboarding": 3, "rules": [
+                {"id":"a","name":"a.exe","enabled":true,"priority":null,"efficiency":null,
+                 "powerPlan":5,"keepAwake":"turbo"},
+                {"id":"b","name":"b.exe","enabled":true,"priority":"high","efficiency":null,
+                 "powerPlan":"8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c","keepAwake":"display"}
+            ]}"#,
+        )
+        .unwrap();
+        let loaded = SettingsStore::load(path.clone()).get();
+        assert_eq!(loaded.onboarding, 3);
+        assert_eq!(loaded.rules.len(), 2);
+        assert_eq!(loaded.rules[0].power_plan, None);
+        assert_eq!(loaded.rules[0].keep_awake, None);
+        assert_eq!(
+            loaded.rules[1].power_plan.as_deref(),
+            Some("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c")
+        );
+        assert_eq!(
+            loaded.rules[1].keep_awake,
+            Some(goodgood_core::power::KeepAwake::Display)
+        );
+        assert!(path.exists());
+        assert!(!directory.join("settings.json.bad").exists());
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn power_rules_survive_a_save_and_a_reload() {
+        let directory = scratch();
+        let path = directory.join("settings.json");
+        let store = SettingsStore::load(path.clone());
+        store
+            .update(|s| {
+                s.rules = vec![goodgood_core::rules::ProcessRule {
+                    id: "p".into(),
+                    name: "game.exe".into(),
+                    enabled: true,
+                    power_plan: Some("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c".into()),
+                    keep_awake: Some(goodgood_core::power::KeepAwake::System),
+                    ..Default::default()
+                }];
+            })
+            .unwrap();
+        let again = SettingsStore::load(path).get();
+        assert_eq!(again.rules, store.get().rules);
+        assert_eq!(
+            again.rules[0].keep_awake,
+            Some(goodgood_core::power::KeepAwake::System)
+        );
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 }

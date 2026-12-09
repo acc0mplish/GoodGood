@@ -1,13 +1,15 @@
 //! Host-side workers. Sampling only hands off small process identities and
 //! reads completed network frames; it never waits for a service round trip.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use goodgood_core::Snapshot;
 use goodgood_core::actions::{ActionError, AffinityMask};
+use goodgood_core::power::{self, PowerArbiter, PowerBackend, Wanted};
 use goodgood_core::process::ProcessRow;
 use goodgood_core::rules::{self, ProcessRule, RuleEngine, RuleStats};
 
@@ -109,13 +111,31 @@ struct Target {
     name: Arc<str>,
 }
 
+/// One sample as handed to the worker. `names` is present only while a power
+/// arbiter is attached and a power rule exists; it holds every process name,
+/// including instances whose identity is not known yet.
+struct Round {
+    targets: Vec<Target>,
+    names: Option<Vec<Arc<str>>>,
+}
+
 #[derive(Default)]
 struct RuleControl {
     rules: Arc<Vec<ProcessRule>>,
     version: u64,
-    pending: Option<Vec<Target>>,
+    pending: Option<Round>,
     stats: HashMap<String, RuleStats>,
+    /// Rules whose power plan or keep-awake request is in effect now.
+    power_active: HashSet<String>,
+    power: Option<Arc<PowerShared>>,
     stop: bool,
+}
+
+/// The power arbiter and the backend it drives. The rules worker and the
+/// shutdown path share it; neither holds this lock across a service call.
+pub struct PowerShared {
+    arbiter: Mutex<PowerArbiter>,
+    backend: Box<dyn PowerBackend + Send + Sync>,
 }
 
 type RuleShared = Arc<(Mutex<RuleControl>, Condvar)>;
@@ -143,10 +163,12 @@ impl RuleRunner {
             .spawn(move || {
                 let mut engine = RuleEngine::default();
                 let mut targets = Vec::new();
+                let mut names = None;
                 let mut version = u64::MAX;
                 let mut previous_executor = None;
+                let mut power_active = HashSet::new();
                 loop {
-                    let (rules, current) = {
+                    let (rules, current, power, fresh) = {
                         let mut control = state.0.lock().unwrap();
                         while !control.stop
                             && control.pending.is_none()
@@ -157,15 +179,28 @@ impl RuleRunner {
                         if control.stop {
                             return;
                         }
-                        if let Some(pending) = control.pending.take() {
-                            targets = pending;
+                        let fresh = control.pending.is_some();
+                        if let Some(round) = control.pending.take() {
+                            targets = round.targets;
+                            names = round.names;
                         }
-                        (control.rules.clone(), control.version)
+                        (
+                            control.rules.clone(),
+                            control.version,
+                            control.power.clone(),
+                            fresh,
+                        )
                     };
                     if current != version {
                         engine.set_rules((*rules).clone());
                         engine.reset_executor();
                         version = current;
+                        if let Some(power) = &power {
+                            let enabled = power_rule_ids(&rules);
+                            let mut arbiter =
+                                power.arbiter.lock().unwrap_or_else(|e| e.into_inner());
+                            arbiter.retire(power.backend.as_ref(), &enabled);
+                        }
                     }
                     if rules.iter().any(|r| r.enabled && r.has_instance_action()) {
                         let identity = executor.refresh();
@@ -187,9 +222,22 @@ impl RuleRunner {
                             executor.apply(rule, affinity, pid, created)
                         },
                     );
+                    // Power follows the sample that just arrived; the arbiter lock
+                    // is taken after the service calls above, never during them.
+                    if let (Some(power), true, Some(names)) = (&power, fresh, &names) {
+                        let wanted = power_wanted(&rules, names);
+                        let mut arbiter = power.arbiter.lock().unwrap_or_else(|e| e.into_inner());
+                        arbiter.observe(power.backend.as_ref(), Instant::now(), &wanted);
+                        power_active = rules
+                            .iter()
+                            .filter(|r| r.has_power_action() && arbiter.is_active(&r.id))
+                            .map(|r| r.id.clone())
+                            .collect();
+                    }
                     let mut control = state.0.lock().unwrap();
                     if control.version == current {
                         control.stats = engine.stats();
+                        control.power_active = power_active.clone();
                     }
                 }
             })
@@ -205,33 +253,114 @@ impl RuleRunner {
         control.rules = Arc::new(rules);
         control.version += 1;
         control.stats.clear();
+        control.power_active.clear();
         self.shared.1.notify_one();
     }
 
     pub fn stats(&self) -> HashMap<String, RuleStats> {
-        self.shared.0.lock().unwrap().stats.clone()
+        let control = self.shared.0.lock().unwrap();
+        let mut stats = control.stats.clone();
+        for id in &control.power_active {
+            stats.entry(id.clone()).or_default().power_active = true;
+        }
+        stats
+    }
+
+    /// Attaches the power arbiter for the machine's active plan. Recovers a
+    /// switch left behind by an earlier run first. Call once at startup,
+    /// outside test runs.
+    pub fn enable_power(&self, marker: PathBuf) {
+        self.attach_power(marker, Box::new(power::Windows));
+    }
+
+    fn attach_power(&self, marker: PathBuf, backend: Box<dyn PowerBackend + Send + Sync>) {
+        power::recover(&marker, backend.as_ref());
+        let shared = Arc::new(PowerShared {
+            arbiter: Mutex::new(PowerArbiter::new(marker)),
+            backend,
+        });
+        self.shared.0.lock().unwrap().power = Some(shared);
+    }
+
+    /// Restores the plan GoodGood switched and stops managing. Safe to call
+    /// more than once. Does not wait for the rules worker, which may be inside
+    /// a service call, so it returns as soon as the arbiter is free.
+    pub fn release_power(&self) {
+        let power = self.shared.0.lock().unwrap().power.clone();
+        if let Some(power) = power {
+            let mut arbiter = power.arbiter.lock().unwrap_or_else(|e| e.into_inner());
+            arbiter.release(power.backend.as_ref());
+        }
     }
 
     pub fn observe(&self, processes: &[ProcessRow]) {
-        self.submit(
-            processes
-                .iter()
-                .filter(|p| p.create_time > 0)
-                .map(|p| Target {
-                    pid: p.pid,
-                    created: p.create_time,
-                    name: p.name.clone(),
-                })
-                .collect(),
-        );
+        // Names are gathered only when a power rule can use them, so a machine
+        // without power rules pays nothing here.
+        let wants_names = {
+            let control = self.shared.0.lock().unwrap();
+            control.power.is_some()
+                && control
+                    .rules
+                    .iter()
+                    .any(|r| r.enabled && r.has_power_action())
+        };
+        let names = wants_names.then(|| processes.iter().map(|p| p.name.clone()).collect());
+        let targets = processes
+            .iter()
+            .filter(|p| p.create_time > 0)
+            .map(|p| Target {
+                pid: p.pid,
+                created: p.create_time,
+                name: p.name.clone(),
+            })
+            .collect();
+        self.submit(Round { targets, names });
     }
 
-    fn submit(&self, targets: Vec<Target>) {
+    fn submit(&self, round: Round) {
         let mut control = self.shared.0.lock().unwrap();
         // A slow service cannot accumulate a queue of obsolete samples.
-        control.pending = Some(targets);
+        control.pending = Some(round);
         self.shared.1.notify_one();
     }
+
+    #[cfg(test)]
+    fn submit_targets(&self, targets: Vec<Target>) {
+        self.submit(Round {
+            targets,
+            names: None,
+        });
+    }
+}
+
+/// Ids of the enabled rules that have a power action.
+fn power_rule_ids(rules: &[ProcessRule]) -> HashSet<String> {
+    rules
+        .iter()
+        .filter(|r| r.enabled && r.has_power_action())
+        .map(|r| r.id.clone())
+        .collect()
+}
+
+/// The enabled power rules whose program is among `names` this round.
+fn power_wanted(rules: &[ProcessRule], names: &[Arc<str>]) -> Vec<Wanted> {
+    let candidates: Vec<&ProcessRule> = rules
+        .iter()
+        .filter(|r| r.enabled && r.has_power_action())
+        .collect();
+    if candidates.is_empty() {
+        return Vec::new();
+    }
+    let running: HashSet<String> = names.iter().map(|n| n.to_lowercase()).collect();
+    candidates
+        .into_iter()
+        .filter(|r| running.contains(&r.name.trim().to_lowercase()))
+        .map(|r| Wanted {
+            id: r.id.clone(),
+            plan: r.power_plan.as_deref().and_then(power::parse_guid),
+            keep: r.keep_awake,
+        })
+        .collect()
 }
 
 impl Drop for RuleRunner {
@@ -558,7 +687,7 @@ mod tests {
             gate: Some(gate),
         }));
         runner.set_rules(vec![rule("old")]);
-        runner.submit(vec![target(101), target(102)]);
+        runner.submit_targets(vec![target(101), target(102)]);
         assert_eq!(
             calls.recv_timeout(Duration::from_secs(5)).unwrap(),
             ("old".into(), 101)
@@ -567,8 +696,8 @@ mod tests {
         let setter = {
             let runner = runner.clone();
             std::thread::spawn(move || {
-                runner.submit(vec![target(203)]);
-                runner.submit(vec![target(204)]);
+                runner.submit_targets(vec![target(203)]);
+                runner.submit_targets(vec![target(204)]);
                 runner.set_rules(vec![rule("new")]);
                 assert!(runner.stats().is_empty());
                 done.send(()).unwrap();
@@ -597,14 +726,14 @@ mod tests {
             gate: None,
         });
         runner.set_rules(vec![rule("one")]);
-        runner.submit(vec![target(101)]);
+        runner.submit_targets(vec![target(101)]);
         calls.recv_timeout(Duration::from_secs(5)).unwrap();
         wait_for(|| runner.stats().get("one").is_some_and(|s| s.denied == 1));
-        runner.submit(vec![target(101)]);
+        runner.submit_targets(vec![target(101)]);
         // A backend change rechecks the same live instance, replacing the old
         // permission-denied count instead of counting it twice.
         backend.store(2, Ordering::Relaxed);
-        runner.submit(vec![target(101)]);
+        runner.submit_targets(vec![target(101)]);
         calls.recv_timeout(Duration::from_secs(5)).unwrap();
         wait_for(|| {
             runner
@@ -612,11 +741,11 @@ mod tests {
                 .get("one")
                 .is_some_and(|s| s.applied == 1 && s.denied == 0)
         });
-        runner.submit(vec![target(101)]);
+        runner.submit_targets(vec![target(101)]);
         assert!(calls.recv_timeout(Duration::from_millis(50)).is_err());
     }
 
-    fn process(pid: u32, created: i64) -> ProcessRow {
+    pub(super) fn process(pid: u32, created: i64) -> ProcessRow {
         ProcessRow {
             listed_by_roster: false,
             counters_pending: false,
@@ -852,5 +981,175 @@ mod tests {
         client.enrich(&mut s, Duration::from_secs(5));
         assert!(!s.process_network);
         drop(guard);
+    }
+}
+
+#[cfg(test)]
+mod power_tests {
+    use super::*;
+    use goodgood_core::power::PlanId;
+    use goodgood_core::rules::ProcessRule;
+    use std::sync::Condvar;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    const PLAN_X: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
+
+    fn plan(n: u32) -> PlanId {
+        PlanId {
+            data1: n,
+            data2: 0,
+            data3: 0,
+            data4: [0; 8],
+        }
+    }
+
+    fn power_rule(id: &str, name: &str) -> ProcessRule {
+        ProcessRule {
+            id: id.into(),
+            name: name.into(),
+            enabled: true,
+            power_plan: Some(PLAN_X.into()),
+            keep_awake: Some(power::KeepAwake::System),
+            ..Default::default()
+        }
+    }
+
+    /// Plan switches go to this fake; the test reads `active` directly.
+    struct FakePower {
+        active: Arc<Mutex<PlanId>>,
+        plans: Vec<PlanId>,
+    }
+
+    impl PowerBackend for FakePower {
+        fn active(&self) -> Result<PlanId, u32> {
+            Ok(*self.active.lock().unwrap())
+        }
+        fn set_active(&self, plan: PlanId) -> Result<(), u32> {
+            *self.active.lock().unwrap() = plan;
+            Ok(())
+        }
+        fn plans(&self) -> Result<Vec<PlanId>, u32> {
+            Ok(self.plans.clone())
+        }
+        fn set_keep_awake(&self, _keep: Option<power::KeepAwake>) -> Result<(), u32> {
+            Ok(())
+        }
+    }
+
+    /// Holds the worker inside a service call until the test opens the gate.
+    struct Blocking {
+        entered: Arc<AtomicBool>,
+        gate: Arc<(Mutex<bool>, Condvar)>,
+    }
+
+    impl Executor for Blocking {
+        fn refresh(&mut self) -> u64 {
+            1
+        }
+        fn apply(
+            &mut self,
+            _rule: &ProcessRule,
+            _affinity: Option<AffinityMask>,
+            _pid: u32,
+            _created: i64,
+        ) -> Result<(), ActionError> {
+            self.entered.store(true, Ordering::SeqCst);
+            let (lock, cvar) = &*self.gate;
+            let mut open = lock.lock().unwrap();
+            while !*open {
+                open = cvar.wait(open).unwrap();
+            }
+            Ok(())
+        }
+    }
+
+    fn process(name: &str, pid: u32, created: i64) -> ProcessRow {
+        let mut row = super::tests::process(pid, created);
+        row.name = name.into();
+        row
+    }
+
+    #[test]
+    fn power_rules_match_running_names_case_insensitively() {
+        let mut disabled = power_rule("off", "game.exe");
+        disabled.enabled = false;
+        let mut priority_only = power_rule("prio", "game.exe");
+        priority_only.power_plan = None;
+        priority_only.keep_awake = None;
+        let rules = vec![power_rule("p", "Game.EXE"), disabled, priority_only];
+        let names: Vec<Arc<str>> = vec!["GAME.exe".into(), "other.exe".into()];
+        let wanted = power_wanted(&rules, &names);
+        assert_eq!(wanted.len(), 1);
+        assert_eq!(wanted[0].id, "p");
+        assert_eq!(wanted[0].plan, power::parse_guid(PLAN_X));
+        assert_eq!(wanted[0].keep, Some(power::KeepAwake::System));
+    }
+
+    #[test]
+    fn release_power_returns_while_the_worker_waits_on_a_service_call() {
+        let active = Arc::new(Mutex::new(plan(1)));
+        let entered = Arc::new(AtomicBool::new(false));
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let dir =
+            std::env::temp_dir().join(format!("goodgood-service-power-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let marker = dir.join(power::MARKER_FILE);
+
+        let runner = RuleRunner::with_executor(Blocking {
+            entered: entered.clone(),
+            gate: gate.clone(),
+        });
+        runner.attach_power(
+            marker.clone(),
+            Box::new(FakePower {
+                active: active.clone(),
+                plans: vec![plan(1), power::parse_guid(PLAN_X).unwrap()],
+            }),
+        );
+
+        // Round 1: the power rule alone switches the plan.
+        runner.set_rules(vec![power_rule("p", "game.exe")]);
+        runner.observe(&[process("game.exe", 2, 6)]);
+        let end = Instant::now() + Duration::from_secs(5);
+        while *active.lock().unwrap() != power::parse_guid(PLAN_X).unwrap() && Instant::now() < end
+        {
+            runner.observe(&[process("game.exe", 2, 6)]);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(*active.lock().unwrap(), power::parse_guid(PLAN_X).unwrap());
+
+        // Round 2: a priority rule sends the worker into a call that never returns yet.
+        let priority = ProcessRule {
+            id: "prio".into(),
+            name: "blocker.exe".into(),
+            enabled: true,
+            priority: Some(goodgood_core::actions::Priority::Idle),
+            ..Default::default()
+        };
+        runner.set_rules(vec![power_rule("p", "game.exe"), priority]);
+        runner.observe(&[process("blocker.exe", 1, 5), process("game.exe", 2, 6)]);
+        let end = Instant::now() + Duration::from_secs(5);
+        while !entered.load(Ordering::SeqCst) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(
+            entered.load(Ordering::SeqCst),
+            "worker should be inside the service call"
+        );
+
+        let started = Instant::now();
+        runner.release_power();
+        let took = started.elapsed();
+        assert!(took < Duration::from_secs(1), "release took {took:?}");
+        assert_eq!(*active.lock().unwrap(), plan(1), "baseline is back");
+        assert!(!marker.exists());
+
+        {
+            let (lock, cvar) = &*gate;
+            *lock.lock().unwrap() = true;
+            cvar.notify_all();
+        }
+        drop(runner);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1253,6 +1253,7 @@ fn launch(app: &Host, ready: &Ready) -> Failure {
     drop(file);
     // std::process::exit skips RunEvent::Exit.
     crate::window_state::flush();
+    crate::release_power_rules();
     crate::stop_network_session();
     crate::frontend::flush_preferences();
     log::logger().flush();

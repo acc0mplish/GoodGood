@@ -2521,16 +2521,7 @@ impl Desktop {
             fields(&self.page, sources, f32::MAX)
         };
         let bits = self.prefs.get::<String>("netUnit", "bytes".into()) == "bits";
-        // A value a spreadsheet would read as a formula gets a leading quote.
-        let clean = |text: String| {
-            let text = text.replace(['\t', '\r', '\n'], " ");
-            let risky = match text.chars().next() {
-                Some('=' | '+' | '@') => true,
-                Some('-') => text.chars().nth(1).is_some_and(char::is_alphabetic),
-                _ => false,
-            };
-            if risky { format!("'{text}") } else { text }
-        };
+        let clean = spreadsheet_cell;
         let mut out = fields
             .iter()
             .map(|field| clean(field.label.clone()))
@@ -3075,6 +3066,19 @@ pub(super) fn descending_first(page: &str, key: &str) -> bool {
     }
 }
 
+/// One cell of copied tab-separated text: tabs and line breaks become spaces so
+/// the cell stays in its place, and a value a spreadsheet would read as a
+/// formula (a leading `=`, `+`, `@`, or `-` before a letter) gets a leading quote.
+pub(in crate::frontend) fn spreadsheet_cell(text: String) -> String {
+    let text = text.replace(['\t', '\r', '\n'], " ");
+    let risky = match text.chars().next() {
+        Some('=' | '+' | '@') => true,
+        Some('-') => text.chars().nth(1).is_some_and(char::is_alphabetic),
+        _ => false,
+    };
+    if risky { format!("'{text}") } else { text }
+}
+
 #[cfg(test)]
 mod tests {
     // Named imports keep the glob-imported GPUI `test` macro out of scope.
@@ -3228,5 +3232,20 @@ mod tests {
             Some("tcp6")
         );
         assert!(!filters.contains_key("connections.filter"));
+    }
+
+    #[test]
+    fn spreadsheet_cells_stay_on_one_line_and_never_start_a_formula() {
+        assert_eq!(super::spreadsheet_cell("a\tb\r\nc".into()), "a b  c");
+        for formula in ["=1+1", "+cmd", "@SUM(A1)", "-cmd"] {
+            assert_eq!(
+                super::spreadsheet_cell(formula.into()),
+                format!("'{formula}")
+            );
+        }
+        // Negative figures and ordinary text are left alone.
+        for plain in ["-12", "-", "12", "name", ""] {
+            assert_eq!(super::spreadsheet_cell(plain.into()), plain);
+        }
     }
 }

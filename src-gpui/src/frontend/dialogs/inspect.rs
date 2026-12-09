@@ -651,8 +651,13 @@ fn list_text(reply: &InspectReply, order: &[u32], shares: &HashMap<u32, f32>) ->
             &columns
                 .iter()
                 .map(|column| {
-                    cell(&reply.body, at as usize, column, shares, is_rights(column))
-                        .replace(['\t', '\r', '\n'], " ")
+                    crate::frontend::tables::spreadsheet_cell(cell(
+                        &reply.body,
+                        at as usize,
+                        column,
+                        shares,
+                        is_rights(column),
+                    ))
                 })
                 .collect::<Vec<_>>()
                 .join("\t"),

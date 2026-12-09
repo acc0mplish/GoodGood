@@ -4640,6 +4640,7 @@ impl Desktop {
                     ("PageUp / PageDown", "settings.shortcuts.page"),
                     ("Home / End", "settings.shortcuts.ends"),
                     ("← / →", "settings.shortcuts.expand"),
+                    ("Ctrl+C", "settings.shortcuts.copyRow"),
                     ("Enter", "settings.shortcuts.details"),
                     ("Delete", "settings.shortcuts.endTable"),
                     ("Shift+Delete", "settings.shortcuts.endDirect"),

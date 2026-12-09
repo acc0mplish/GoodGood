@@ -55,6 +55,7 @@
     "label": "More actions",
     "copyList": "Copy list",
     "listCopied": "list",
+    "rowCopied": "row",
     "runTask": "Run new task…",
     "fileLock": "Find processes using a file…",
     "fileLockDetail": "Or drop files"

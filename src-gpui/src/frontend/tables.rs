@@ -2507,13 +2507,9 @@ impl Desktop {
             "processes" | "services" | "startup" | "network" | "containers"
         ) && self.rows.iter().any(|row| row.section.is_none())
     }
-    /// The current page's list as tab-separated text, headers first: the
-    /// shown rows with the page's columns as the table prints them. Section
-    /// headings are left out; a column that holds nothing for a row stays empty.
-    pub(in crate::frontend) fn list_text(&self) -> Option<String> {
-        if !self.list_copyable() {
-            return None;
-        }
+    /// The current list page's columns as the table shows them, and whether
+    /// network rates read in bits.
+    fn copy_fields(&self) -> (Vec<Field>, bool) {
         let sources = columns::Sources::of(&self.snapshot);
         let fields = if self.page == "processes" {
             process_fields(&columns::Preferences::load(&self.prefs), sources)
@@ -2521,32 +2517,42 @@ impl Desktop {
             fields(&self.page, sources, f32::MAX)
         };
         let bits = self.prefs.get::<String>("netUnit", "bytes".into()) == "bits";
-        let clean = spreadsheet_cell;
-        let mut out = fields
-            .iter()
-            .map(|field| clean(field.label.clone()))
-            .collect::<Vec<_>>()
-            .join("\t");
-        for row in self.rows.iter().filter(|row| row.section.is_none()) {
-            out.push('\n');
-            out.push_str(
-                &fields
-                    .iter()
-                    .enumerate()
-                    .map(|(at, field)| {
-                        let cell = clean(display_cell(row, field, bits));
-                        // The first column keeps the tree's and groups' nesting.
-                        if at == 0 && row.depth > 0 {
-                            format!("{}{cell}", "  ".repeat(row.depth))
-                        } else {
-                            cell
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\t"),
-            );
+        (fields, bits)
+    }
+    /// The current page's list as tab-separated text, headers first: the
+    /// shown rows with the page's columns as the table prints them. Section
+    /// headings are left out; a column that holds nothing for a row stays empty.
+    pub(in crate::frontend) fn list_text(&self) -> Option<String> {
+        if !self.list_copyable() {
+            return None;
         }
-        Some(out)
+        let (fields, bits) = self.copy_fields();
+        let header = fields.iter().map(|field| field.label.clone());
+        let rows = self
+            .rows
+            .iter()
+            .filter(|row| row.section.is_none())
+            .map(|row| row_line(row, &fields, bits, true));
+        Some(
+            std::iter::once(header.map(spreadsheet_cell).collect::<Vec<_>>().join("\t"))
+                .chain(rows)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+    }
+    /// The selected row of the current list page as one tab-separated line
+    /// (no header), for Ctrl+C. A heading row has nothing to copy.
+    pub(in crate::frontend) fn selected_row_text(&self) -> Option<String> {
+        if !self.list_copyable() {
+            return None;
+        }
+        let key = self.selected.get(&self.page)?;
+        let row = self
+            .rows
+            .iter()
+            .find(|row| &row.key == key && row.section.is_none())?;
+        let (fields, bits) = self.copy_fields();
+        Some(row_line(row, &fields, bits, false))
     }
     pub(in crate::frontend) fn marks(&self) -> Value {
         self.marks_of(&self.page)
@@ -3064,6 +3070,24 @@ pub(super) fn descending_first(page: &str, key: &str) -> bool {
         "containers" => !matches!(key, "name" | "state" | "image"),
         _ => false,
     }
+}
+
+/// One row of copied text: the cells the table shows for `fields`, the first
+/// indented by the row's nesting when `indent` is set.
+fn row_line(row: &Row, fields: &[Field], bits: bool, indent: bool) -> String {
+    fields
+        .iter()
+        .enumerate()
+        .map(|(at, field)| {
+            let cell = spreadsheet_cell(display_cell(row, field, bits));
+            if indent && at == 0 && row.depth > 0 {
+                format!("{}{cell}", "  ".repeat(row.depth))
+            } else {
+                cell
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\t")
 }
 
 /// One cell of copied tab-separated text: tabs and line breaks become spaces so

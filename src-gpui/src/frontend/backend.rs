@@ -1197,6 +1197,18 @@ impl Desktop {
             }
             return;
         }
+        // Ctrl+C: the selected row, as a line of tab-separated cells.
+        if list_page
+            && key == "c"
+            && m.control
+            && !m.alt
+            && !m.shift
+            && let Some(text) = self.selected_row_text()
+        {
+            self.act(Action::Copy(text, "shell.more.rowCopied"), window, cx);
+            cx.stop_propagation();
+            return;
+        }
         if matches!(key, "enter" | "space")
             && let Some(index) = selected
         {

@@ -105,6 +105,7 @@
     "ends": "Seleccione el primer/último elemento",
     "expand": "Procesos: contraer/expandir un grupo o categoría, o seleccionar un padre/hijo",
     "details": "Procesos: abrir detalles",
+    "copyRow": "Copiar la fila seleccionada como una línea de celdas separadas por tabulaciones",
     "endTable": "Procesos: finalizar la selección, con confirmación",
     "endDirect": "Procesos: finalizar la selección sin confirmación",
     "clear": "Borrar selección; borre primero la búsqueda de procesos si hay alguna activa.",

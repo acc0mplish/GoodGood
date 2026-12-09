@@ -55,6 +55,7 @@
     "label": "Más acciones",
     "copyList": "Copiar lista",
     "listCopied": "lista",
+    "rowCopied": "fila",
     "runTask": "Ejecutar nueva tarea…",
     "fileLock": "Buscar procesos usando un archivo…",
     "fileLockDetail": "O soltar archivos"

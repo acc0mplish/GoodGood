@@ -105,6 +105,7 @@
     "ends": "Select the first / last item",
     "expand": "Processes: collapse / expand a group or category, or select a parent / child",
     "details": "Processes: open details",
+    "copyRow": "Copy the selected row as one line of tab-separated cells",
     "endTable": "Processes: end the selection, with confirmation",
     "endDirect": "Processes: end the selection without confirmation",
     "clear": "Clear selection; clear the process search first if one is active.",

@@ -55,6 +55,7 @@
     "label": "Weitere Aktionen",
     "copyList": "Liste kopieren",
     "listCopied": "Liste",
+    "rowCopied": "Zeile",
     "runTask": "Neue Aufgabe ausführen…",
     "fileLock": "Prozesse suchen, die eine Datei verwenden…",
     "fileLockDetail": "Auch per Ablegen"

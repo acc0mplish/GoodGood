@@ -55,6 +55,7 @@
     "label": "その他の操作",
     "copyList": "一覧をコピー",
     "listCopied": "一覧",
+    "rowCopied": "行",
     "runTask": "新しいタスクの実行…",
     "fileLock": "ファイルを使用しているプロセスを検索…",
     "fileLockDetail": "ドロップも可"

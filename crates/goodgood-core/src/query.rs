@@ -8,7 +8,7 @@
 /// A number with an optional unit: `50`, `50%`, `1.5g`, `500mb`. `k`, `m`, `g` and `t`
 /// (each with an optional `b` or `ib`) scale by 1024, so sizes read as the
 /// interface shows them.
-pub fn number(value: &str) -> Option<f64> {
+pub(crate) fn number(value: &str) -> Option<f64> {
     let value = value.trim();
     let value = value.strip_suffix('%').unwrap_or(value);
     // A plain figure, in any form Rust reads (`5`, `+5`, `1e3`, `.5`).
@@ -118,6 +118,9 @@ fn operator(word: &str, at: usize) -> Option<(Op, usize)> {
     .map(|(symbol, op)| (op, symbol.len()))
 }
 
+/// Splits a search box string into its field conditions and the remaining text.
+///
+/// A word is a condition only when its key is in `known`; the rest stays text.
 pub fn parse(raw: &str, known: &[&str]) -> Query {
     let plain = raw.trim().to_lowercase();
     let mut qualifiers = Vec::new();
@@ -238,7 +241,7 @@ fn text_holds(q: &Qualifier, values: &[String]) -> bool {
     values.iter().any(|text| {
         let text = squeeze(text);
         match q.op {
-            Op::Eq => wanted.iter().any(|value| text == *value),
+            Op::Eq => wanted.contains(&text),
             // Ordering a text field has no meaning: it never matches.
             Op::Gt | Op::Ge | Op::Lt | Op::Le => false,
             Op::Has => wanted.iter().any(|value| text.contains(value.as_str())),

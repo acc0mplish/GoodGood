@@ -88,8 +88,8 @@ GoodGood이 실행되는 동안 5초마다 프레임 하나를 기록합니다. 
 | 서비스 | `desc`(설명), `state`(`running`, `stopped`, `startPending`, `paused` 등), `start`(`auto`는 지연된 자동 시작도 포함하고 `autoDelayed`, `manual`, `disabled`, `boot`, `system`도 쓸 수 있음), `pid`, `name`(이름 또는 표시 이름) |
 | 시작 프로그램 | `name`(이름 또는 항목 이름), `publisher`, `status`(`on`, `off`), `command`, `location`(화면 이름 “레지스트리”, “시작 프로그램 폴더”, “앱 패키지”의 일부 또는 내부 값 `hkcuRun`, `hklmRun`, `userFolder`, `commonFolder`, `package`) |
 | 컨테이너 | `state`, `image`, `name`, `id` |
-| 검사: 스레드 | `tid`, `name`, `state`(`running`, `waiting` 등 영문 상태 이름이나 대기 사유), `module`, `switches`, `priority` |
-| 검사: 핸들 | `type`, `handle`(10진수) |
+| 검사: 스레드 | `tid`, `name`, `state`(`running`, `waiting` 등 영문 상태 이름이나 대기 범주 `sleep`, `lock`, `userRequest` 등), `module`, `switches`, `priority` |
+| 검사: 핸들 | `type`, `handle`(화면과 같은 16진수, `1a0`과 `0x1a0` 모두 가능) |
 | 검사: 모듈 | `name`, `path`, `desc`, `version`, `size` |
 | 검사: 메모리 맵 | `kind`(`image`, `mapped`, `private`), `protect`, `path`, `size`, `committed`, `regions` |
 

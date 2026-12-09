@@ -631,6 +631,20 @@ fn lower(text: &Option<String>) -> Vec<String> {
     text.iter().map(|text| text.to_lowercase()).collect()
 }
 
+/// The lowercase name of a thread state, as the search conditions spell it.
+fn state_key(state: ThreadState) -> &'static str {
+    match state {
+        ThreadState::Initialized => "initialized",
+        ThreadState::Ready => "ready",
+        ThreadState::Running => "running",
+        ThreadState::Standby => "standby",
+        ThreadState::Terminated => "terminated",
+        ThreadState::Waiting => "waiting",
+        ThreadState::Transition => "transition",
+        ThreadState::Other => "other",
+    }
+}
+
 /// The condition keys each list's search understands.
 const THREAD_KEYS: &[&str] = &["tid", "name", "state", "module", "switches", "priority"];
 const HANDLE_KEYS: &[&str] = &["type", "handle"];
@@ -710,11 +724,11 @@ pub fn order_threads(
                     "name" => lower(&row.name),
                     "module" => lower(&row.start_module),
                     "state" => {
-                        let mut found = vec![format!("{:?}", row.state).to_lowercase()];
+                        // The scheduler state, and for a waiting thread the kind of wait.
+                        let mut found = vec![state_key(row.state).to_owned()];
                         found.extend(
                             row.wait_reason
-                                .and_then(wait_reason_name)
-                                .map(str::to_lowercase),
+                                .map(|reason| wait_kind(reason).key().to_lowercase()),
                         );
                         found
                     }
@@ -776,12 +790,11 @@ pub fn order_handles(
             parsed.passes(
                 |key| match key {
                     "type" => vec![row.type_name.to_lowercase()],
+                    // Shown in hex: `1a0` and `0x1a0` both name it.
+                    "handle" => vec![format!("{:x}", row.handle), format!("0x{:x}", row.handle)],
                     _ => Vec::new(),
                 },
-                |key| match key {
-                    "handle" => vec![row.handle as f64],
-                    _ => Vec::new(),
-                },
+                |_| Vec::new(),
             ) && (needle.is_empty()
                 || holds(&row.type_name, &needle)
                 || format!("{:x}", row.handle).contains(needle.trim_start_matches("0x")))
@@ -1409,6 +1422,8 @@ mod tests {
         assert_eq!(threads("tid>=22 -module:chrome"), [2]);
         assert_eq!(threads("module:chrome,nothing"), [1]);
         assert_eq!(threads("name:browser switches>1"), [0]);
+        assert_eq!(threads("state:userrequest"), [1, 2]);
+        assert!(threads("state:terminated").is_empty());
         // Plain search is unchanged, also for a word that merely has a colon.
         assert_eq!(threads("333"), [2]);
         assert!(threads("state:").is_empty());
@@ -1428,8 +1443,10 @@ mod tests {
         let found = |query: &str| order_handles(&handles, query, HandleColumn::Handle, false);
         assert_eq!(found("type:file"), [2]);
         assert_eq!(found("-type:file"), [1, 0]);
-        assert_eq!(found("handle>=68"), [0, 2]);
-        assert_eq!(found("type:key,event handle<10"), [1]);
+        assert_eq!(found("handle:44"), [0]);
+        assert_eq!(found("handle=0x1a0"), [2]);
+        assert_eq!(found("type:file 1a0"), [2]);
+        assert_eq!(found("type:key,event handle:8"), [1]);
 
         // Modules.
         let module = |name: &str, size: u64, path: &str| ModuleRow {

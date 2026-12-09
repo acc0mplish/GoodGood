@@ -149,7 +149,7 @@ Die ausführliche Dokumentation ist auf Koreanisch verfasst. Die [Online-Dokumen
 | Dokument | Inhalt |
 |---|---|
 | [Benutzeranleitung](docs/guide/README.md) | Oberfläche und Bedienung, Infobereich und Tastenkombinationen, Einstellungen, Hardwaredaten und deren Grenzen |
-| [Funktionsübersicht](docs/guide/features.md) | Prozesse und Aufgabensteuerung, Leistung und Hardware, Verlauf, Dienste und Autostart-Apps, Verbindungen und Ports, verwendete Dateien, Infobereich und Monitore, Anordnung, Berechtigungen |
+| [Funktionsübersicht](docs/guide/features.md) | Prozesse und Aufgabensteuerung, Leistung und Hardware, Verlauf, Dienste und Autostart-Apps, Verbindungen und Ports, Container, verwendete Dateien, Infobereich und Monitore, Anordnung, Berechtigungen |
 | [Entwicklungsanleitung](docs/development/README.md) | Umgebung und Befehle, Builds und Caches, Leistungsreferenzen und Messverfahren |
 | [Architektur](docs/architecture/README.md) | Systemschichten, Datenfluss, Technologien und Modulaufgaben |
 | [Design](docs/design/README.md) | Gestaltungsprinzipien, Diagrammanimationen, Fenster und Materialien |

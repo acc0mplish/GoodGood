@@ -133,7 +133,7 @@ The documentation is in Korean; [online documentation](https://goodgoodtask.com/
 | Document | Overview |
 |---|---|
 | [User guide](docs/guide/README.md) | Interface and operations, background tray and shortcuts, settings, hardware data sources and limitations |
-| [Feature guide](docs/guide/features.md) | Processes and task control, performance and hardware, history, services and startup apps, connections and ports, files in use, tray and monitors, layout, permissions |
+| [Feature guide](docs/guide/features.md) | Processes and task control, performance and hardware, history, services and startup apps, connections and ports, containers, files in use, tray and monitors, layout, permissions |
 | [Development guide](docs/development/README.md) | Environment and commands, builds and caches, performance baselines and measurement |
 | [Architecture](docs/architecture/README.md) | System layers and data flow, tech stack, module responsibilities |
 | [Design](docs/design/README.md) | Design principles, chart animation, window appearance and materials |

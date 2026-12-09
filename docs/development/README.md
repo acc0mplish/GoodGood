@@ -51,6 +51,7 @@ cargo run -p goodgood-core --example disk_details --release -- 0 # 디스크 0�
 cargo run -p goodgood-service --example network_cadence --release -- 500 # 기존 서비스의 0.5초 네트워크 속도 대조
 cargo run -p goodgood-service --example sensor_cadence -- 60 # 기존 개발 서비스의 센서 상태, 판독값과 샘플링 지연
 cargo run -p goodgood-core --example m3 --release         # 서비스, 시작 프로그램, 연결과 파일 사용 프로세스 1회 쿼리
+cargo run -p goodgood-core --example docker --release     # Docker 엔진 상태, 컨테이너 수, 읽기 소요 시간(이름은 `--names [개수]`, 파이프는 `--pipe <이름>`)
 cargo run -p goodgood-core --example lockers -- C:\Windows\System32\ntdll.dll   # 지정한 파일을 사용하는 프로세스
 cargo run -p goodgood-core --example inspect --release -- --self --check   # 프로세스 검사: 자기 프로세스를 독립 기준(NtGetNextThread, GetProcessHandleCount, EnumProcessModulesEx)과 대조
 cargo run -p goodgood-core --example gpu_processes --release   # 프로세스별 GPU 사용률과 수집 소요 시간

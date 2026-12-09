@@ -149,7 +149,7 @@ La documentation détaillée est en coréen. La [documentation en ligne](https:/
 | Document | Contenu |
 |---|---|
 | [Guide d’utilisation](docs/guide/README.md) | Interface et opérations, zone de notification et raccourcis, paramètres, sources et limites des données matérielles |
-| [Guide des fonctions](docs/guide/features.md) | Processus et contrôle des tâches, performances et matériel, historique, services et applications au démarrage, connexions et ports, fichiers utilisés, zone de notification et moniteurs, disposition, autorisations |
+| [Guide des fonctions](docs/guide/features.md) | Processus et contrôle des tâches, performances et matériel, historique, services et applications au démarrage, connexions et ports, conteneurs, fichiers utilisés, zone de notification et moniteurs, disposition, autorisations |
 | [Guide de développement](docs/development/README.md) | Environnement et commandes, compilation et caches, références et mesures de performances |
 | [Architecture](docs/architecture/README.md) | Couches du système, flux de données, technologies et responsabilités des modules |
 | [Conception](docs/design/README.md) | Principes de conception, animations des graphiques, apparence et matériaux des fenêtres |

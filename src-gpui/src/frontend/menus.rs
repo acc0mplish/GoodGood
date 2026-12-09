@@ -1477,11 +1477,14 @@ impl Desktop {
             )
             .icon("CopyIcon"),
             MenuItem::new(
-                label("processes.menu.copyPid"),
-                Action::Copy(pid.to_string(), "processes.menu.copyPidWhat"),
+                label("services.menu.copyDisplayName"),
+                Action::Copy(
+                    text(raw, "displayName").into(),
+                    "services.copied.displayName",
+                ),
             )
             .icon("CopyIcon")
-            .disabled(pid == 0),
+            .disabled(text(raw, "displayName").is_empty()),
             MenuItem::new(
                 label("services.menu.copyDescription"),
                 Action::Copy(
@@ -1491,15 +1494,6 @@ impl Desktop {
             )
             .icon("CopyIcon")
             .disabled(text(raw, "description").is_empty()),
-            MenuItem::new(
-                label("services.menu.copyDisplayName"),
-                Action::Copy(
-                    text(raw, "displayName").into(),
-                    "services.copied.displayName",
-                ),
-            )
-            .icon("CopyIcon")
-            .disabled(text(raw, "displayName").is_empty()),
             MenuItem::new(
                 label("services.menu.copyCommand"),
                 Action::Copy(command.into(), "services.copied.command"),

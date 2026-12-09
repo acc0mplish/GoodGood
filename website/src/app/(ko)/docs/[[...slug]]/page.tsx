@@ -161,5 +161,6 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       locale: "zh_CN",
       ...(!home && page.data.updated && { modifiedTime: page.data.updated }),
     },
+    twitter: { card: "summary_large_image", images: [previewImage("ko").url] },
   };
 }

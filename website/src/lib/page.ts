@@ -14,11 +14,15 @@ export interface PageInfo {
   noindex?: boolean;
 }
 
-// The link preview: the process page of the documented build.
-export const previewImage = (lang: Language) => ({
-  url: origin + "/assets/preview-" + notesLanguage(lang) + "-dark.png",
-  alt: localize(lang, lang === "ko" ? "프로세스 목록을 보여 주는 GoodGood 창" : "The GoodGood window showing the process list"),
-});
+// The link preview. Korean pages link the release card (Korean only, so no other language gets it);
+// the other pages keep the process page of the documented build.
+export const previewImage = (lang: Language) =>
+  lang === "ko"
+    ? { url: origin + "/assets/goodgood-release-card-ko.png", alt: "GoodGood 소개 카드: 앱 아이콘과 ‘프로세스와 시스템 성능을 한눈에’ 문구" }
+    : {
+        url: origin + "/assets/preview-" + notesLanguage(lang) + "-dark.png",
+        alt: localize(lang, "The GoodGood window showing the process list"),
+      };
 
 // Head tags of the site's own pages: canonical and language alternates,
 // Open Graph. The root layouts add the icon, site name and Twitter card.
@@ -52,6 +56,8 @@ export function pageMetadata({
       images: previewImage(lang),
       locale: languageInfo(lang).tag.replace("-", "_"),
     },
+    // The root layout's Twitter card is replaced here, so the preview image repeats.
+    twitter: { card: "summary_large_image", images: [previewImage(lang).url] },
   };
 }
 

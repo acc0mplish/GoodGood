@@ -476,9 +476,10 @@ export async function prepareContent(release, { worktree = !process.env.GOODGOOD
       ),
     };
   }
-  // The app icon (the replica, the schema image), its 64 px copy for small places (the card's size), and the animated mark of the site's header.
+  // The app icon (the replica, the schema image), its 64 px copy for small places (the card's size), the Korean link preview card, and the animated mark of the site's header.
   await putIfChanged(assetsDir, "goodgood-app.png", await readFile(join(root, "resources/icons/logo-256.png")));
   await putIfChanged(assetsDir, "goodgood-app-64.png", await readFile(join(root, "resources/icons/logo-64.png")));
+  await putIfChanged(assetsDir, "goodgood-release-card-ko.png", await readFile(join(root, "resources/web/goodgood-release-card-ko.png")));
   await putIfChanged(assetsDir, "goodgood-gg-wave.svg", await readFile(join(root, "resources/web/goodgood-gg-wave.svg")));
   // Supporters' avatars for the thanks cards on the home page (scripts/supporters.mjs).
   const avatars = join(websiteRoot, "src/data/supporters");

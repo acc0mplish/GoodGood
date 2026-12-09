@@ -1051,4 +1051,59 @@ mod tests {
         }
         std::fs::remove_dir_all(directory).unwrap();
     }
+
+    #[test]
+    fn a_bad_processor_field_empties_only_that_field() {
+        let directory = scratch();
+        let path = directory.join("settings.json");
+        std::fs::write(
+            &path,
+            r#"{"onboarding": 2, "rules": [
+                {"id":"a","name":"a.exe","enabled":true,"priority":"idle","efficiency":null,
+                 "affinity":{"kind":"turbo"},"reserve":"yes"},
+                {"id":"b","name":"b.exe","enabled":true,"priority":null,"efficiency":true}
+            ]}"#,
+        )
+        .unwrap();
+        let loaded = SettingsStore::load(path.clone()).get();
+        assert_eq!(loaded.onboarding, 2);
+        assert_eq!(loaded.rules.len(), 2);
+        assert_eq!(
+            loaded.rules[0].priority,
+            Some(goodgood_core::actions::Priority::Idle)
+        );
+        assert_eq!(loaded.rules[0].affinity, None);
+        assert!(!loaded.rules[0].reserve);
+        assert_eq!(loaded.rules[1].efficiency, Some(true));
+        assert!(path.exists());
+        assert!(!directory.join("settings.json.bad").exists());
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn processor_rules_survive_a_save_and_a_reload() {
+        let directory = scratch();
+        let path = directory.join("settings.json");
+        let store = SettingsStore::load(path.clone());
+        store
+            .update(|s| {
+                s.rules = vec![goodgood_core::rules::ProcessRule {
+                    id: "c".into(),
+                    name: "c.exe".into(),
+                    enabled: true,
+                    affinity: Some(goodgood_core::rules::AffinityRule::Processors {
+                        group: 0,
+                        processors: vec![1, 3],
+                    }),
+                    reserve: true,
+                    ..Default::default()
+                }];
+            })
+            .unwrap();
+        let again = SettingsStore::load(path).get();
+        assert_eq!(again.rules.len(), 1);
+        assert_eq!(again.rules[0].affinity, store.get().rules[0].affinity);
+        assert!(again.rules[0].reserve);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 }

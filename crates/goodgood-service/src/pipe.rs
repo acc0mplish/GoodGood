@@ -1057,7 +1057,8 @@ pub(crate) mod tests {
                     pid,
                     create_time: time + 1,
                     priority: Some(goodgood_core::actions::Priority::AboveNormal),
-                    efficiency: Some(true)
+                    efficiency: Some(true),
+                    affinity: None,
                 })
                 .unwrap(),
             Reply::Error(goodgood_core::actions::ActionError::NotFound)
@@ -1069,7 +1070,8 @@ pub(crate) mod tests {
                     pid,
                     create_time: time,
                     priority: Some(goodgood_core::actions::Priority::AboveNormal),
-                    efficiency: Some(true)
+                    efficiency: Some(true),
+                    affinity: None,
                 })
                 .unwrap(),
             Reply::Done

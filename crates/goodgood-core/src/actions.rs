@@ -420,6 +420,11 @@ pub struct AffinityMask {
     pub mask: u64,
 }
 
+/// How many processor groups the machine has (one per 64 logical processors).
+pub fn processor_groups() -> u16 {
+    unsafe { GetActiveProcessorGroupCount() }
+}
+
 /// Pins a process instance to processors of one processor group. On a machine
 /// with several groups a mask is read against the process's primary group, so
 /// the process must run only in the rule's group; any other case is
@@ -430,7 +435,7 @@ pub fn set_affinity(pid: u32, create_time: i64, target: AffinityMask) -> Result<
         .filter(|mask| *mask != 0)
         .ok_or(ActionError::Refused)?;
     let handle = open_instance(pid, create_time, PROCESS_SET_INFORMATION)?;
-    let groups = unsafe { GetActiveProcessorGroupCount() };
+    let groups = processor_groups();
     if groups > 1 {
         let mut count = groups;
         let mut list = vec![0u16; usize::from(groups)];
@@ -801,7 +806,7 @@ mod tests {
             super::set_affinity(pid, created, AffinityMask { group: 0, mask: 0 }),
             Err(super::ActionError::Refused)
         ));
-        if unsafe { super::GetActiveProcessorGroupCount() } == 1 {
+        if super::processor_groups() == 1 {
             assert!(matches!(
                 super::set_affinity(pid, created, AffinityMask { group: 1, mask: 1 }),
                 Err(super::ActionError::Unsupported)

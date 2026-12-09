@@ -1,4 +1,6 @@
-use goodgood_core::actions::{self, ActionError, IoPriority, MemoryPriority, Priority};
+use goodgood_core::actions::{
+    self, ActionError, AffinityMask, IoPriority, MemoryPriority, Priority,
+};
 use goodgood_core::connections;
 use goodgood_core::rules::{self, ProcessRule};
 use goodgood_core::services::{ServiceAction, ServiceCatalog, StartType};
@@ -68,6 +70,8 @@ pub enum Operation {
         create_time: i64,
         priority: Option<Priority>,
         efficiency: Option<bool>,
+        /// Already resolved by the host to one processor group.
+        affinity: Option<AffinityMask>,
     },
     Terminate {
         pid: u32,
@@ -214,6 +218,16 @@ impl Operation {
             | Self::DiskSnapshot {}
             | Self::RestoreTaskManager => {}
         }
+        // A mask must name processors of a group that exists; the host checks
+        // the processors themselves against the process.
+        if let Self::ApplyRule {
+            affinity: Some(affinity),
+            ..
+        } = self
+            && (affinity.mask == 0 || affinity.group >= actions::processor_groups())
+        {
+            return Err(ActionError::Refused);
+        }
         Ok(())
     }
 }
@@ -254,6 +268,7 @@ pub fn execute(operation: Operation, context: &Context, client_pid: u32) -> Repl
             create_time,
             priority,
             efficiency,
+            affinity,
         } => rules::apply_rule(
             &ProcessRule {
                 id: String::new(),
@@ -263,7 +278,7 @@ pub fn execute(operation: Operation, context: &Context, client_pid: u32) -> Repl
                 efficiency,
                 ..Default::default()
             },
-            None,
+            affinity,
             pid,
             create_time,
         ),
@@ -652,6 +667,56 @@ mod tests {
         assert!(
             serde_json::from_str::<Operation>(
                 r#"{"op":"terminate","pid":5,"create_time":1,"force":true}"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn apply_rule_carries_a_processor_set_and_refuses_an_empty_one() {
+        let apply = |affinity| Operation::ApplyRule {
+            pid: 1234,
+            create_time: 1,
+            priority: None,
+            efficiency: None,
+            affinity,
+        };
+        assert!(apply(None).validate().is_ok());
+        assert!(
+            apply(Some(AffinityMask {
+                group: 0,
+                mask: 0b101
+            }))
+            .validate()
+            .is_ok()
+        );
+        assert!(matches!(
+            apply(Some(AffinityMask { group: 0, mask: 0 })).validate(),
+            Err(ActionError::Refused)
+        ));
+        // A group this machine does not have.
+        assert!(matches!(
+            apply(Some(AffinityMask {
+                group: u16::MAX,
+                mask: 1
+            }))
+            .validate(),
+            Err(ActionError::Refused)
+        ));
+        let wire = serde_json::to_string(&apply(Some(AffinityMask { group: 0, mask: 5 }))).unwrap();
+        assert!(
+            wire.contains(r#""affinity":{"group":0,"mask":5}"#),
+            "{wire}"
+        );
+        // A request from protocol 12 has no processor set and still parses.
+        let old: Operation = serde_json::from_str(
+            r#"{"op":"applyRule","pid":1234,"create_time":1,"priority":null,"efficiency":null}"#,
+        )
+        .unwrap();
+        assert!(matches!(old, Operation::ApplyRule { affinity: None, .. }));
+        assert!(
+            serde_json::from_str::<Operation>(
+                r#"{"op":"applyRule","pid":1234,"create_time":1,"priority":null,"efficiency":null,"tree":true}"#
             )
             .is_err()
         );

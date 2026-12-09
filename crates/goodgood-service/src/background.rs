@@ -63,8 +63,7 @@ impl Executor for ServiceExecutor {
             .route
             .as_ref()
             .map_err(|e| ActionError::Os(e.clone()))?;
-        // Until the protocol carries processor sets, such rules run here.
-        let Some(server) = server.filter(|_| affinity.is_none()) else {
+        let Some(server) = *server else {
             return rules::apply_rule(rule, affinity, pid, created);
         };
         let reply = match crate::pipe::request_with_timeout(
@@ -75,6 +74,7 @@ impl Executor for ServiceExecutor {
                 create_time: created,
                 priority: rule.priority,
                 efficiency: rule.efficiency,
+                affinity,
             },
             TIMEOUT,
         ) {
@@ -487,6 +487,37 @@ mod tests {
         assert_eq!(executor.route, Ok(None));
         assert_eq!(executor.outdated, Some(service));
         executor.apply(&rule, None, service, 0).unwrap();
+    }
+
+    #[test]
+    fn processor_sets_run_here_once_the_service_proves_outdated() {
+        let name = crate::pipe::tests::name();
+        // Drops the ApplyRule that carries the set, then answers the Ping.
+        let server = crate::pipe::tests::dropping_server(&name, crate::PROTOCOL - 1, 2);
+        let mut executor = ServiceExecutor {
+            elevated: false,
+            pipe: Box::leak(name.into_boxed_str()),
+            route: Ok(Some(std::process::id())),
+            outdated: None,
+        };
+        let rule = ProcessRule {
+            priority: None,
+            affinity: Some(goodgood_core::rules::AffinityRule::Processors {
+                group: 0,
+                processors: vec![0],
+            }),
+            ..rule("pinned")
+        };
+        // No such process: the local attempt fails, which shows it ran here.
+        let missing = AffinityMask { group: 0, mask: 1 };
+        assert!(
+            executor
+                .apply(&rule, Some(missing), u32::MAX - 1, 0)
+                .is_err()
+        );
+        assert_eq!(server.join().unwrap(), ["ApplyRule", "Ping"]);
+        assert_eq!(executor.outdated, Some(std::process::id()));
+        assert_eq!(executor.route, Ok(None));
     }
 
     struct FakeExecutor {

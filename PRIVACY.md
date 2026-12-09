@@ -4,7 +4,7 @@
 
 ## 한국어
 
-GoodGood은 프로세스, 하드웨어, 네트워크 연결과 리소스 사용량 데이터를 이 PC에서 처리하며, 설정과 최근 7일의 기록, 진단 로그는 이 PC에 보관합니다. GoodGood에는 사용 행태 추적, 광고 추적, 자동 오류 보고가 없으며 프로세스 목록, 명령줄, 계정 이름, 파일 내용이나 기록을 자동으로 업로드하지 않습니다.
+GoodGood은 프로세스, 하드웨어, 네트워크 연결과 리소스 사용량 데이터를 이 PC에서 처리하며, 설정과 최근 7일의 기록(프로그램 이름과 결과 종류만 담은 규칙 이벤트 포함), 진단 로그는 이 PC에 보관합니다. GoodGood에는 사용 행태 추적, 광고 추적, 자동 오류 보고가 없으며 프로세스 목록, 명령줄, 계정 이름, 파일 내용이나 기록을 자동으로 업로드하지 않습니다.
 
 ### 네트워크 기능과 제어 방법
 
@@ -25,7 +25,7 @@ GoodGood은 프로세스, 하드웨어, 네트워크 연결과 리소스 사용�
 
 ## English
 
-GoodGood processes information about processes, hardware, network connections, and resource usage locally. Settings, the last 7 days of history, and diagnostic logs stay on the device. GoodGood includes no usage telemetry, advertising trackers, or automatic crash reporting, and does not automatically upload process lists, command lines, account names, file contents, or history.
+GoodGood processes information about processes, hardware, network connections, and resource usage locally. Settings, the last 7 days of history (including rule events, which hold only program names and result kinds), and diagnostic logs stay on the device. GoodGood includes no usage telemetry, advertising trackers, or automatic crash reporting, and does not automatically upload process lists, command lines, account names, file contents, or history.
 
 ### Network features and controls
 

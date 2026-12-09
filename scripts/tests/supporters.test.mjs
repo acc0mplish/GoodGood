@@ -94,3 +94,11 @@ test("an avatar's colours come from its coloured pixels, not its white or grey g
   const grey = extractPalette(pixels([[[120, 120, 120], 500], [[30, 30, 30], 200]]));
   assert.ok(grey.every((hex) => hex === grey[0] && hex.slice(1, 3) === hex.slice(3, 5)));
 });
+
+test("the card's mark is the app icon as a 64 px PNG, the size the card shows it at", () => {
+  // The PNG signature, then IHDR's width and height (big-endian at 16 and 20).
+  const png = readFileSync("resources/logo-64.png");
+  assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  assert.equal(png.readUInt32BE(16), 64);
+  assert.equal(png.readUInt32BE(20), 64);
+});

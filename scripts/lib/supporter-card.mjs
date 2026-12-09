@@ -166,8 +166,7 @@ export function fitSignature(script, text, max, size = SCRIPT_SIZE, min = 34) {
 
 /**
  * One card. `image` is the avatar as a data: URL, `grain` a data: URL of a
- * 72 px grain tile, `logo` the inner markup of resources/logo.svg with its
- * ids made unique, `measure(text, cssFont)` the text width in pixels, and
+ * 72 px grain tile, `logo` the mark's inner markup (a data: image), `measure(text, cssFont)` the text width in pixels, and
  * `script` draws the nickname in the script font (see fitSignature).
  */
 export function supporterCard({ name, image, palette, grain, logo, lang, theme, measure, script, animate = true }) {

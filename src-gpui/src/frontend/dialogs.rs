@@ -1264,14 +1264,12 @@ impl Desktop {
                 self.inspect_dialog(dialog, &modal, window, cx)
             }
             "rulePreview" | "ruleEvents" => {
-                let dialog = self.surface(
-                    dialog,
-                    id,
-                    rule_events::DIALOG_WIDTH,
-                    rule_events::DIALOG_EDGE,
-                    window,
-                    cx,
-                );
+                let width = if modal.kind == "rulePreview" {
+                    rule_events::DIALOG_WIDTH
+                } else {
+                    rule_events::EVENTS_WIDTH
+                };
+                let dialog = self.surface(dialog, id, width, rule_events::DIALOG_EDGE, window, cx);
                 if modal.kind == "rulePreview" {
                     self.rule_preview_dialog(dialog, &modal, window, cx)
                 } else {

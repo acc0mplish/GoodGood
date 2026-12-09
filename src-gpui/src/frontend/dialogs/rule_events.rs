@@ -14,6 +14,8 @@ use std::ops::Range;
 
 /// Both dialogs share this width and distance from the window's edges.
 pub(super) const DIALOG_WIDTH: f32 = 880.;
+/// The events dialog's: six columns, two of them sentences.
+pub(super) const EVENTS_WIDTH: f32 = 1100.;
 pub(super) const DIALOG_EDGE: f32 = 16.;
 /// How often the events are asked for again while the dialog is open.
 const REFRESH: Duration = Duration::from_secs(2);
@@ -102,7 +104,7 @@ static EVENT_COLUMNS: [Col; 6] = [
     ),
     col(
         "settings.rules.events.columns.process",
-        Width::Fixed(110.),
+        Width::Fixed(90.),
         70.,
         1,
     ),
@@ -112,15 +114,18 @@ static EVENT_COLUMNS: [Col; 6] = [
         120.,
         0,
     ),
+    // What was set and how it was applied are the columns read for an
+    // answer: they take the room the others leave, not a width of their own
+    // that a long sentence outgrows.
     col(
         "settings.rules.events.columns.actions",
-        Width::Fixed(190.),
+        Width::Flex(7.),
         100.,
         3,
     ),
     col(
         "settings.rules.events.columns.route",
-        Width::Fixed(150.),
+        Width::Flex(4.),
         90.,
         2,
     ),
@@ -177,7 +182,12 @@ fn layout(columns: &[Col], available: f32) -> Vec<(usize, f32)> {
 
 /// The room the cells of a list have in a window `viewport` px wide.
 fn list_width(viewport: f32) -> f32 {
-    let dialog = DIALOG_WIDTH.min(viewport - 2. * DIALOG_EDGE);
+    list_width_for(viewport, DIALOG_WIDTH)
+}
+
+/// The same for a dialog `dialog` px wide.
+fn list_width_for(viewport: f32, dialog: f32) -> f32 {
+    let dialog = dialog.min(viewport - 2. * DIALOG_EDGE);
     (dialog - CHROME_WIDTH - 2. * ROW_PAD).max(0.)
 }
 
@@ -1122,7 +1132,7 @@ impl Desktop {
         let id = modal.id;
         let viewport = window.viewport_size();
         let (room, high) = (
-            list_width(f32::from(viewport.width)),
+            list_width_for(f32::from(viewport.width), EVENTS_WIDTH),
             f32::from(viewport.height),
         );
         let recording = boolean(&self.data["settings"], "history");
@@ -1353,8 +1363,9 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::{
-        CELL_GAP, Col, EVENT_COLUMNS, MAX_LIST_HEIGHT, MIN_LIST_HEIGHT, PREVIEW_COLUMNS, Width,
-        layout, list_height, list_width, merge_events, named_plan, order_events, ranges,
+        CELL_GAP, Col, DIALOG_EDGE, DIALOG_WIDTH, EVENT_COLUMNS, EVENTS_WIDTH, MAX_LIST_HEIGHT,
+        MIN_LIST_HEIGHT, PREVIEW_COLUMNS, Width, layout, list_height, list_width, list_width_for,
+        merge_events, named_plan, order_events, ranges,
     };
     use goodgood_core::rules::events::{EventKind, EventsView, RING_CAPACITY, RuleEvent};
     use goodgood_core::rules::preview::RulePreview;
@@ -1421,6 +1432,29 @@ mod tests {
         assert_eq!(kept, [0, 1, 2, 3]);
         for room in [380., 460.] {
             assert!(total(&widths(&EVENT_COLUMNS, room)) <= room + 0.01);
+        }
+    }
+
+    #[test]
+    fn the_events_dialog_leaves_room_for_what_was_set_and_how() {
+        // In a window wide enough for the events dialog's own width, the two
+        // columns of sentences are not left at their least widths.
+        let room = list_width_for(EVENTS_WIDTH + 2. * DIALOG_EDGE, EVENTS_WIDTH);
+        assert!(room > list_width(DIALOG_WIDTH + 2. * DIALOG_EDGE));
+        let by = |at: usize| {
+            widths(&EVENT_COLUMNS, room)
+                .into_iter()
+                .find(|(shown, _)| *shown == at)
+                .map(|(_, width)| width)
+                .unwrap()
+        };
+        assert!(by(4) >= 230., "{}", by(4));
+        assert!(by(5) >= 165., "{}", by(5));
+        // In a narrower window every column keeps at least its least width.
+        for room in [500., 700., 900.] {
+            for (at, width) in widths(&EVENT_COLUMNS, room) {
+                assert!(width >= EVENT_COLUMNS[at].min, "{room}: {at} {width}");
+            }
         }
     }
 

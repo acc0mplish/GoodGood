@@ -1,0 +1,1145 @@
+//! Per-application power plan and keep-awake control.
+//!
+//! [`PowerArbiter`] is a state machine: the rules thread hands it the rules
+//! whose programs are running, and it decides when the machine-wide active
+//! power plan changes, through a [`PowerBackend`]. Only [`Windows`] touches the
+//! system. Every switch writes a marker first (baseline and applied plan), so a
+//! plan left behind by a crash or a forced stop is restored by the next start
+//! through [`recover`]. Keep-awake is per thread and needs no marker: Windows
+//! releases it when the thread or the process ends.
+//!
+//! Only plan GUIDs and Win32 codes are logged or written; plan names are
+//! user-editable text and never leave the enumeration.
+
+use std::collections::HashSet;
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use windows::Win32::Foundation::{
+    ERROR_INVALID_DATA, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, GetLastError, HLOCAL, LocalFree,
+};
+use windows::Win32::System::Power::{
+    ACCESS_SCHEME, ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, EXECUTION_STATE,
+    PowerEnumerate, PowerGetActiveScheme, PowerReadFriendlyName, PowerSetActiveScheme,
+    SetThreadExecutionState,
+};
+use windows::core::GUID;
+
+use crate::diagnostics;
+
+/// File name callers should use for the marker (inside the application's local data).
+pub const MARKER_FILE: &str = "power-rules-guard.json";
+const MARKER_VERSION: u32 = 1;
+/// A matching program must be unseen for this long, in this many rounds, before its plan ends.
+const UNSEEN_ROUNDS: u32 = 2;
+const UNSEEN_GRACE: Duration = Duration::from_secs(3);
+/// Upper bound for the plan enumeration, so a misbehaving driver cannot loop forever.
+const MAX_PLANS: u32 = 1024;
+
+/// A power plan GUID.
+pub type PlanId = GUID;
+
+/// What a rule asks Windows to keep awake while its program runs. `Display`
+/// includes `System`, so the derived order puts the stronger request last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum KeepAwake {
+    /// Prevents idle sleep.
+    System,
+    /// Prevents idle sleep and turning the display off.
+    Display,
+}
+
+/// The Windows calls the arbiter needs. Tests substitute a fake; production uses [`Windows`].
+pub trait PowerBackend {
+    /// The machine-wide active plan.
+    fn active(&self) -> Result<PlanId, u32>;
+    /// Make `plan` the machine-wide active plan.
+    fn set_active(&self, plan: PlanId) -> Result<(), u32>;
+    /// Every plan the user can select.
+    fn plans(&self) -> Result<Vec<PlanId>, u32>;
+    /// Keep the calling thread's machine awake; `None` releases the request.
+    /// Must be called on the thread that owns the request.
+    fn set_keep_awake(&self, keep: Option<KeepAwake>) -> Result<(), u32>;
+}
+
+/// The real backend: documented power and execution-state calls only.
+#[derive(Debug, Clone, Copy)]
+pub struct Windows;
+
+impl PowerBackend for Windows {
+    fn active(&self) -> Result<PlanId, u32> {
+        let mut out: *mut GUID = std::ptr::null_mut();
+        // SAFETY: on success Windows allocates one GUID and returns its pointer
+        // through `out`; it is read once and released with LocalFree below.
+        let status = unsafe { PowerGetActiveScheme(None, &mut out) };
+        if status.0 != 0 {
+            return Err(status.0);
+        }
+        if out.is_null() {
+            return Err(ERROR_INVALID_DATA.0);
+        }
+        let plan = unsafe { *out };
+        unsafe { LocalFree(Some(HLOCAL(out.cast()))) };
+        Ok(plan)
+    }
+
+    fn set_active(&self, plan: PlanId) -> Result<(), u32> {
+        let pointer: *const GUID = &plan;
+        // SAFETY: `pointer` refers to a live GUID for the duration of the call.
+        let status = unsafe { PowerSetActiveScheme(None, Some(pointer)) };
+        if status.0 == 0 { Ok(()) } else { Err(status.0) }
+    }
+
+    fn plans(&self) -> Result<Vec<PlanId>, u32> {
+        let mut plans = Vec::new();
+        for index in 0..MAX_PLANS {
+            let mut plan = PlanId::default();
+            let mut size = std::mem::size_of::<PlanId>() as u32;
+            // SAFETY: the buffer is one GUID and `size` names its length.
+            let status = unsafe {
+                PowerEnumerate(
+                    None,
+                    None,
+                    None,
+                    ACCESS_SCHEME,
+                    index,
+                    Some((&mut plan as *mut PlanId).cast()),
+                    &mut size,
+                )
+            };
+            if status == ERROR_NO_MORE_ITEMS {
+                return Ok(plans);
+            }
+            if status.0 != 0 {
+                return Err(status.0);
+            }
+            plans.push(plan);
+        }
+        Err(ERROR_MORE_DATA.0)
+    }
+
+    fn set_keep_awake(&self, keep: Option<KeepAwake>) -> Result<(), u32> {
+        let mut flags = ES_CONTINUOUS.0;
+        if keep.is_some() {
+            flags |= ES_SYSTEM_REQUIRED.0;
+        }
+        if keep == Some(KeepAwake::Display) {
+            flags |= ES_DISPLAY_REQUIRED.0;
+        }
+        // SAFETY: no pointers; the call only updates this thread's state.
+        let previous = unsafe { SetThreadExecutionState(EXECUTION_STATE(flags)) };
+        if previous.0 == 0 {
+            // SAFETY: reads the calling thread's last error code.
+            return Err(unsafe { GetLastError() }.0);
+        }
+        Ok(())
+    }
+}
+
+/// The friendly name Windows shows for `plan`. This is OS text, not a GoodGood
+/// string, and it is for display only.
+pub fn plan_name(plan: &PlanId) -> Result<String, u32> {
+    let pointer: *const GUID = plan;
+    let mut size = 0u32;
+    // SAFETY: a null buffer asks only for the required size.
+    let status = unsafe { PowerReadFriendlyName(None, Some(pointer), None, None, None, &mut size) };
+    if status.0 != 0 && status.0 != ERROR_MORE_DATA.0 {
+        return Err(status.0);
+    }
+    if size == 0 {
+        return Ok(String::new());
+    }
+    let mut buffer = vec![0u16; (size as usize).div_ceil(2)];
+    // SAFETY: `buffer` holds `size` bytes, and `size` is updated to the bytes written.
+    let status = unsafe {
+        PowerReadFriendlyName(
+            None,
+            Some(pointer),
+            None,
+            None,
+            Some(buffer.as_mut_ptr().cast()),
+            &mut size,
+        )
+    };
+    if status.0 != 0 {
+        return Err(status.0);
+    }
+    let units = (size as usize / 2).min(buffer.len());
+    let end = buffer[..units]
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(units);
+    Ok(String::from_utf16_lossy(&buffer[..end]))
+}
+
+/// Canonical lowercase text form, `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`.
+pub fn format_guid(guid: &PlanId) -> String {
+    let d = guid.data4;
+    format!(
+        "{:08x}-{:04x}-{:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        guid.data1, guid.data2, guid.data3, d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]
+    )
+}
+
+/// Parses the canonical form written by [`format_guid`] (either case). Anything else is `None`.
+pub fn parse_guid(text: &str) -> Option<PlanId> {
+    let bytes = text.as_bytes();
+    if bytes.len() != 36 {
+        return None;
+    }
+    for (i, &b) in bytes.iter().enumerate() {
+        let dash = matches!(i, 8 | 13 | 18 | 23);
+        if dash != (b == b'-') {
+            return None;
+        }
+        if !dash && !b.is_ascii_hexdigit() {
+            return None;
+        }
+    }
+    let hex = |range: std::ops::Range<usize>| u64::from_str_radix(&text[range], 16).ok();
+    let data1 = u32::try_from(hex(0..8)?).ok()?;
+    let data2 = u16::try_from(hex(9..13)?).ok()?;
+    let data3 = u16::try_from(hex(14..18)?).ok()?;
+    let mut data4 = [0u8; 8];
+    data4[0] = hex(19..21)? as u8;
+    data4[1] = hex(21..23)? as u8;
+    for (i, slot) in data4.iter_mut().enumerate().skip(2) {
+        let start = 24 + (i - 2) * 2;
+        *slot = hex(start..start + 2)? as u8;
+    }
+    Some(GUID {
+        data1,
+        data2,
+        data3,
+        data4,
+    })
+}
+
+/// One rule whose program is running this round.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wanted {
+    pub id: String,
+    pub plan: Option<PlanId>,
+    pub keep: Option<KeepAwake>,
+}
+
+#[derive(Debug, Clone)]
+struct Tracked {
+    id: String,
+    plan: Option<PlanId>,
+    keep: Option<KeepAwake>,
+    last_seen: Instant,
+    missed: u32,
+}
+
+/// One managed stretch: from the first plan switch until the baseline is back.
+#[derive(Debug, Clone, Copy)]
+struct Episode {
+    baseline: PlanId,
+    applied: PlanId,
+    /// The plan changed outside GoodGood; the user's choice stands until the episode ends.
+    user_changed: bool,
+}
+
+/// Marker body. Holds GUIDs only; the plan name is never written.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Marker {
+    version: u32,
+    baseline: String,
+    applied: String,
+    pid: u32,
+    written_at_ms: u64,
+}
+
+/// State machine for power rules. Keep it behind one lock; never hold the lock across a service RPC.
+#[derive(Debug)]
+pub struct PowerArbiter {
+    marker: PathBuf,
+    /// Oldest first. The last entry that names a plan wins (most recent start).
+    tracked: Vec<Tracked>,
+    episode: Option<Episode>,
+    keep: Option<KeepAwake>,
+    released: bool,
+    failures: u32,
+}
+
+impl PowerArbiter {
+    pub fn new(marker: PathBuf) -> Self {
+        Self {
+            marker,
+            tracked: Vec::new(),
+            episode: None,
+            keep: None,
+            released: false,
+            failures: 0,
+        }
+    }
+
+    /// One round: `wanted` lists the enabled rules whose programs are running.
+    pub fn observe(&mut self, backend: &dyn PowerBackend, now: Instant, wanted: &[Wanted]) {
+        if self.released {
+            return;
+        }
+        for tracked in &mut self.tracked {
+            match wanted.iter().find(|w| w.id == tracked.id) {
+                Some(w) => {
+                    tracked.plan = w.plan;
+                    tracked.keep = w.keep;
+                    tracked.last_seen = now;
+                    tracked.missed = 0;
+                }
+                None => tracked.missed = tracked.missed.saturating_add(1),
+            }
+        }
+        for w in wanted {
+            if !self.tracked.iter().any(|t| t.id == w.id) {
+                self.tracked.push(Tracked {
+                    id: w.id.clone(),
+                    plan: w.plan,
+                    keep: w.keep,
+                    last_seen: now,
+                    missed: 0,
+                });
+            }
+        }
+        // A program that blinks out for one sample keeps its plan (sampling gaps).
+        self.tracked.retain(|t| {
+            t.missed < UNSEEN_ROUNDS || now.saturating_duration_since(t.last_seen) < UNSEEN_GRACE
+        });
+        self.settle(backend);
+    }
+
+    /// Drops rules that are no longer enabled at once, without the unseen grace.
+    pub fn retire(&mut self, backend: &dyn PowerBackend, enabled: &HashSet<String>) {
+        if self.released {
+            return;
+        }
+        self.tracked.retain(|t| enabled.contains(&t.id));
+        self.settle(backend);
+    }
+
+    /// Whether `id` is currently matched by a running program.
+    pub fn is_active(&self, id: &str) -> bool {
+        self.tracked.iter().any(|t| t.id == id)
+    }
+
+    /// Failed attempts since start (saturating).
+    pub fn failures(&self) -> u32 {
+        self.failures
+    }
+
+    /// Restores the baseline plan and stops managing. Idempotent. Does not
+    /// wait for the observing thread, so it can run during shutdown.
+    pub fn release(&mut self, backend: &dyn PowerBackend) {
+        if self.released {
+            return;
+        }
+        self.released = true;
+        self.tracked.clear();
+        let Some(episode) = self.episode.take() else {
+            return;
+        };
+        if episode.user_changed {
+            self.remove_marker();
+            return;
+        }
+        match backend.active() {
+            Ok(current) if current == episode.applied => {
+                self.restore(backend, episode);
+            }
+            Ok(_) => self.remove_marker(),
+            Err(code) => {
+                self.fail("power.read_failed", code);
+                self.episode = Some(episode);
+            }
+        }
+    }
+
+    fn settle(&mut self, backend: &dyn PowerBackend) {
+        let want_keep = self.tracked.iter().filter_map(|t| t.keep).max();
+        if want_keep != self.keep {
+            match backend.set_keep_awake(want_keep) {
+                Ok(()) => self.keep = want_keep,
+                Err(code) => self.fail("power.keep_awake_failed", code),
+            }
+        }
+        let want_plan = self.tracked.iter().rev().find_map(|t| t.plan);
+        self.apply_plan(backend, want_plan);
+    }
+
+    fn apply_plan(&mut self, backend: &dyn PowerBackend, want: Option<PlanId>) {
+        if self.episode.is_none() {
+            if want.is_none() {
+                return;
+            }
+            match backend.active() {
+                Ok(baseline) => {
+                    self.episode = Some(Episode {
+                        baseline,
+                        applied: baseline,
+                        user_changed: false,
+                    });
+                }
+                Err(code) => {
+                    self.fail("power.read_failed", code);
+                    return;
+                }
+            }
+        }
+        let Some(mut episode) = self.episode else {
+            return;
+        };
+        if episode.user_changed {
+            if want.is_none() {
+                self.episode = None;
+            }
+            return;
+        }
+        let current = match backend.active() {
+            Ok(current) => current,
+            Err(code) => {
+                self.fail("power.read_failed", code);
+                return;
+            }
+        };
+        if current != episode.applied {
+            // The user (or another program) chose a plan: keep it, stop managing.
+            diagnostics::warn("power.user_changed", "plan changed outside GoodGood");
+            self.remove_marker();
+            episode.user_changed = true;
+            self.episode = if want.is_none() { None } else { Some(episode) };
+            return;
+        }
+        match want {
+            Some(plan) if plan != episode.applied => self.switch(backend, episode, plan),
+            Some(_) => {}
+            None => self.restore(backend, episode),
+        }
+    }
+
+    fn switch(&mut self, backend: &dyn PowerBackend, episode: Episode, plan: PlanId) {
+        match backend.plans() {
+            Ok(list) if list.contains(&plan) => {}
+            Ok(_) => {
+                self.fail("power.plan_missing", 0);
+                return;
+            }
+            Err(code) => {
+                self.fail("power.read_failed", code);
+                return;
+            }
+        }
+        // The marker must name the plan before the switch; no marker, no switch.
+        if let Err(error) = write_marker(&self.marker, episode.baseline, plan) {
+            diagnostics::file_failure("power.marker_unwritable", &self.marker, &error);
+            self.failures = self.failures.saturating_add(1);
+            return;
+        }
+        match backend.set_active(plan) {
+            Ok(()) => {
+                self.episode = Some(Episode {
+                    applied: plan,
+                    ..episode
+                });
+            }
+            Err(code) => {
+                // Put the marker back to the plan that is really active.
+                if let Err(error) = write_marker(&self.marker, episode.baseline, episode.applied) {
+                    diagnostics::file_failure("power.marker_unwritable", &self.marker, &error);
+                }
+                self.fail("power.switch_failed", code);
+            }
+        }
+    }
+
+    fn restore(&mut self, backend: &dyn PowerBackend, episode: Episode) {
+        if episode.applied != episode.baseline
+            && let Err(code) = backend.set_active(episode.baseline)
+        {
+            // The marker stays so the next round or the next start retries.
+            self.fail("power.restore_failed", code);
+            self.episode = Some(episode);
+            return;
+        }
+        self.remove_marker();
+        self.episode = None;
+    }
+
+    fn remove_marker(&mut self) {
+        remove_marker_file(&self.marker);
+    }
+
+    fn fail(&mut self, event: &'static str, code: u32) {
+        self.failures = self.failures.saturating_add(1);
+        diagnostics::warn(event, diagnostics::code(code));
+    }
+}
+
+/// One selectable plan as the rule editor shows it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanEntry {
+    pub guid: String,
+    /// Windows' own name for the plan; empty when Windows does not give one.
+    pub name: String,
+}
+
+/// Every selectable plan and the active one, for the rule editor.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanList {
+    pub plans: Vec<PlanEntry>,
+    /// GUID of the active plan, when it can be read.
+    pub active: Option<String>,
+}
+
+/// Lists the plans with their names. A failed enumeration gives an empty list
+/// and logs only the Win32 code, never a name.
+pub fn plan_list() -> PlanList {
+    let active = Windows.active().ok().map(|guid| format_guid(&guid));
+    let plans = match Windows.plans() {
+        Ok(plans) => plans
+            .iter()
+            .map(|plan| PlanEntry {
+                guid: format_guid(plan),
+                name: plan_name(plan).unwrap_or_default(),
+            })
+            .collect(),
+        Err(code) => {
+            diagnostics::warn("power.list_failed", diagnostics::code(code));
+            Vec::new()
+        }
+    };
+    PlanList { plans, active }
+}
+
+/// Startup recovery: undoes a switch that a previous run never restored.
+/// Runs before any rule and regardless of rules, outside `--test` runs.
+pub fn recover(marker: &Path, backend: &dyn PowerBackend) {
+    let bytes = match fs::read(marker) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+        Err(error) => {
+            // Unknown state: leave both the plan and the marker alone.
+            diagnostics::file_failure("power.marker_unreadable", marker, &error);
+            return;
+        }
+    };
+    let Some((baseline, applied)) = parse_marker(&bytes) else {
+        // Without a readable baseline nothing can be restored safely.
+        diagnostics::warn("power.marker_corrupt", "marker discarded");
+        remove_marker_file(marker);
+        return;
+    };
+    let current = match backend.active() {
+        Ok(current) => current,
+        Err(code) => {
+            diagnostics::warn("power.read_failed", diagnostics::code(code));
+            return;
+        }
+    };
+    if current != applied {
+        // Changed since the crash: that choice is the user's. Keep it.
+        remove_marker_file(marker);
+        return;
+    }
+    match backend.plans() {
+        Ok(list) if list.contains(&baseline) => {}
+        Ok(_) => {
+            diagnostics::warn("power.plan_missing", "baseline plan no longer exists");
+            remove_marker_file(marker);
+            return;
+        }
+        Err(code) => {
+            diagnostics::warn("power.read_failed", diagnostics::code(code));
+            return;
+        }
+    }
+    if current == baseline {
+        remove_marker_file(marker);
+        return;
+    }
+    match backend.set_active(baseline) {
+        Ok(()) => remove_marker_file(marker),
+        Err(code) => diagnostics::warn("power.restore_failed", diagnostics::code(code)),
+    }
+}
+
+fn parse_marker(bytes: &[u8]) -> Option<(PlanId, PlanId)> {
+    let marker: Marker = serde_json::from_slice(bytes).ok()?;
+    if marker.version != MARKER_VERSION {
+        return None;
+    }
+    Some((parse_guid(&marker.baseline)?, parse_guid(&marker.applied)?))
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Writes the marker atomically (temporary file, flush, rename).
+fn write_marker(path: &Path, baseline: PlanId, applied: PlanId) -> std::io::Result<()> {
+    let body = Marker {
+        version: MARKER_VERSION,
+        baseline: format_guid(&baseline),
+        applied: format_guid(&applied),
+        pid: std::process::id(),
+        written_at_ms: now_ms(),
+    };
+    let bytes = serde_json::to_vec(&body).map_err(std::io::Error::other)?;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let temp = path.with_extension("json.tmp");
+    let result = File::create(&temp)
+        .and_then(|mut file| {
+            file.write_all(&bytes)?;
+            file.sync_all()
+        })
+        .and_then(|()| fs::rename(&temp, path));
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
+
+fn remove_marker_file(path: &Path) {
+    match fs::remove_file(path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => diagnostics::file_failure("power.marker_remove_failed", path, &error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[derive(Default)]
+    struct State {
+        active: PlanId,
+        plans: Vec<PlanId>,
+        keep: Option<KeepAwake>,
+        set_calls: Vec<PlanId>,
+        keep_calls: u32,
+        fail_set: bool,
+        fail_active: bool,
+        fail_plans: bool,
+    }
+
+    #[derive(Default)]
+    struct Fake(RefCell<State>);
+
+    impl Fake {
+        fn with(active: PlanId, plans: &[PlanId]) -> Self {
+            Self(RefCell::new(State {
+                active,
+                plans: plans.to_vec(),
+                ..State::default()
+            }))
+        }
+        fn state(&self) -> std::cell::RefMut<'_, State> {
+            self.0.borrow_mut()
+        }
+    }
+
+    impl PowerBackend for Fake {
+        fn active(&self) -> Result<PlanId, u32> {
+            let state = self.state();
+            if state.fail_active {
+                Err(5)
+            } else {
+                Ok(state.active)
+            }
+        }
+        fn set_active(&self, plan: PlanId) -> Result<(), u32> {
+            let mut state = self.state();
+            state.set_calls.push(plan);
+            if state.fail_set {
+                return Err(5);
+            }
+            state.active = plan;
+            Ok(())
+        }
+        fn plans(&self) -> Result<Vec<PlanId>, u32> {
+            let state = self.state();
+            if state.fail_plans {
+                Err(5)
+            } else {
+                Ok(state.plans.clone())
+            }
+        }
+        fn set_keep_awake(&self, keep: Option<KeepAwake>) -> Result<(), u32> {
+            let mut state = self.state();
+            state.keep_calls += 1;
+            state.keep = keep;
+            Ok(())
+        }
+    }
+
+    struct Scratch(PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    /// Each test passes a unique label, so parallel tests never share a directory.
+    fn scratch(label: &str) -> Scratch {
+        let root =
+            std::env::temp_dir().join(format!("goodgood-power-{label}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        Scratch(root)
+    }
+
+    fn plan(n: u32) -> PlanId {
+        GUID {
+            data1: n,
+            data2: 0,
+            data3: 0,
+            data4: [0; 8],
+        }
+    }
+    fn want(id: &str, plan: Option<PlanId>, keep: Option<KeepAwake>) -> Wanted {
+        Wanted {
+            id: id.to_string(),
+            plan,
+            keep,
+        }
+    }
+    fn marker_path(dir: &Scratch) -> PathBuf {
+        dir.0.join(MARKER_FILE)
+    }
+
+    #[test]
+    fn guid_text_round_trips_and_rejects_bad_text() {
+        let guid = GUID {
+            data1: 0x381b4222,
+            data2: 0xf694,
+            data3: 0x41f0,
+            data4: [0x96, 0x85, 0xff, 0x5b, 0xb2, 0x60, 0xdf, 0x2e],
+        };
+        let text = format_guid(&guid);
+        assert_eq!(text, "381b4222-f694-41f0-9685-ff5bb260df2e");
+        assert_eq!(parse_guid(&text), Some(guid));
+        assert_eq!(parse_guid(&text.to_uppercase()), Some(guid));
+        assert_eq!(parse_guid("381b4222f694-41f0-9685-ff5bb260df2e"), None);
+        assert_eq!(parse_guid("381b4222-f694-41f0-9685-ff5bb260df2g"), None);
+        assert_eq!(parse_guid(""), None);
+        assert_eq!(parse_guid(&format!("{text}0")), None);
+    }
+
+    #[test]
+    fn keep_awake_orders_display_above_system() {
+        let keeps = [Some(KeepAwake::System), Some(KeepAwake::Display), None];
+        assert_eq!(
+            keeps.iter().filter_map(|k| *k).max(),
+            Some(KeepAwake::Display)
+        );
+    }
+
+    #[test]
+    fn stacked_rules_follow_the_most_recent_start() {
+        let (base, x, y) = (plan(1), plan(2), plan(3));
+        let dir = scratch("lifo");
+        let fake = Fake::with(base, &[base, x, y]);
+        let mut arbiter = PowerArbiter::new(marker_path(&dir));
+        let t0 = Instant::now();
+        arbiter.observe(&fake, t0, &[want("a", Some(x), None)]);
+        assert_eq!(fake.state().active, x);
+        arbiter.observe(
+            &fake,
+            t0,
+            &[want("a", Some(x), None), want("b", Some(y), None)],
+        );
+        assert_eq!(fake.state().active, y);
+        // b ends (seen only once more than the grace allows): a's plan returns.
+        arbiter.observe(
+            &fake,
+            t0 + Duration::from_secs(5),
+            &[want("a", Some(x), None)],
+        );
+        arbiter.observe(
+            &fake,
+            t0 + Duration::from_secs(6),
+            &[want("a", Some(x), None)],
+        );
+        assert_eq!(fake.state().active, x);
+        arbiter.observe(&fake, t0 + Duration::from_secs(7), &[]);
+        arbiter.observe(&fake, t0 + Duration::from_secs(9), &[]);
+        assert_eq!(fake.state().active, base);
+        assert!(!marker_path(&dir).exists());
+    }
+
+    #[test]
+    fn one_missed_sample_or_a_short_gap_keeps_the_plan() {
+        let (base, x) = (plan(1), plan(2));
+        let dir = scratch("gap");
+        let fake = Fake::with(base, &[base, x]);
+        let mut arbiter = PowerArbiter::new(marker_path(&dir));
+        let t0 = Instant::now();
+        arbiter.observe(&fake, t0, &[want("a", Some(x), None)]);
+        arbiter.observe(&fake, t0 + Duration::from_secs(1), &[]);
+        arbiter.observe(&fake, t0 + Duration::from_secs(2), &[]);
+        assert_eq!(fake.state().active, x, "two rounds but under 3 s");
+        arbiter.observe(
+            &fake,
+            t0 + Duration::from_secs(3),
+            &[want("a", Some(x), None)],
+        );
+        arbiter.observe(&fake, t0 + Duration::from_secs(4), &[]);
+        assert_eq!(fake.state().active, x, "seen again resets the count");
+        arbiter.observe(&fake, t0 + Duration::from_secs(5), &[]);
+        arbiter.observe(&fake, t0 + Duration::from_secs(9), &[]);
+        assert_eq!(fake.state().active, base);
+    }
+
+    #[test]
+    fn user_choice_is_kept_and_not_restored() {
+        let (base, x, z) = (plan(1), plan(2), plan(4));
+        let dir = scratch("user");
+        let fake = Fake::with(base, &[base, x, z]);
+        let mut arbiter = PowerArbiter::new(marker_path(&dir));
+        let t0 = Instant::now();
+        arbiter.observe(&fake, t0, &[want("a", Some(x), None)]);
+        fake.state().active = z; // the user picks another plan
+        arbiter.observe(
+            &fake,
+            t0 + Duration::from_secs(1),
+            &[want("a", Some(x), None)],
+        );
+        assert!(!marker_path(&dir).exists());
+        let calls = fake.state().set_calls.len();
+        arbiter.observe(
+            &fake,
+            t0 + Duration::from_secs(2),
+            &[want("a", Some(x), None)],
+        );
+        assert_eq!(
+            fake.state().set_calls.len(),
+            calls,
+            "no switch after a user change"
+        );
+        arbiter.observe(&fake, t0 + Duration::from_secs(9), &[]);
+        arbiter.observe(&fake, t0 + Duration::from_secs(9), &[]);
+        assert_eq!(fake.state().active, z, "the episode ends without a restore");
+        assert_eq!(fake.state().set_calls.len(), calls);
+    }
+
+    #[test]
+    fn unwritable_marker_blocks_the_switch() {
+        let (base, x) = (plan(1), plan(2));
+        let dir = scratch("unwritable");
+        // A regular file where the marker's parent directory should be.
+        let blocker = dir.0.join("blocker");
+        fs::write(&blocker, b"x").unwrap();
+        let fake = Fake::with(base, &[base, x]);
+        let mut arbiter = PowerArbiter::new(blocker.join(MARKER_FILE));
+        arbiter.observe(&fake, Instant::now(), &[want("a", Some(x), None)]);
+        assert!(fake.state().set_calls.is_empty());
+        assert_eq!(fake.state().active, base);
+        assert!(arbiter.failures() >= 1);
+    }
+
+    #[test]
+    fn failed_switch_keeps_the_previous_plan_in_the_marker() {
+        let (base, x) = (plan(1), plan(2));
+        let dir = scratch("switchfail");
+        let fake = Fake::with(base, &[base, x]);
+        fake.state().fail_set = true;
+        let mut arbiter = PowerArbiter::new(marker_path(&dir));
+        arbiter.observe(&fake, Instant::now(), &[want("a", Some(x), None)]);
+        assert_eq!(fake.state().active, base);
+        let (_, applied) = parse_marker(&fs::read(marker_path(&dir)).unwrap()).unwrap();
+        assert_eq!(applied, base);
+    }
+
+    #[test]
+    fn plan_missing_from_the_list_is_not_switched() {
+        let (base, x) = (plan(1), plan(2));
+        let dir = scratch("missing");
+        let fake = Fake::with(base, &[base]);
+        let mut arbiter = PowerArbiter::new(marker_path(&dir));
+        arbiter.observe(&fake, Instant::now(), &[want("a", Some(x), None)]);
+        assert!(fake.state().set_calls.is_empty());
+    }
+
+    #[test]
+    fn keep_awake_is_the_strongest_active_request() {
+        let (base, x) = (plan(1), plan(2));
+        let dir = scratch("keep");
+        let fake = Fake::with(base, &[base, x]);
+        let mut arbiter = PowerArbiter::new(marker_path(&dir));
+        let t0 = Instant::now();
+        arbiter.observe(
+            &fake,
+            t0,
+            &[
+                want("a", None, Some(KeepAwake::System)),
+                want("b", None, Some(KeepAwake::Display)),
+            ],
+        );
+        assert_eq!(fake.state().keep, Some(KeepAwake::Display));
+        // b drops after the same grace as a plan: two unseen rounds, 3 s or more.
+        arbiter.observe(
+            &fake,
+            t0 + Duration::from_secs(9),
+            &[want("a", None, Some(KeepAwake::System))],
+        );
+        arbiter.observe(
+            &fake,
+            t0 + Duration::from_secs(9),
+            &[want("a", None, Some(KeepAwake::System))],
+        );
+        assert_eq!(fake.state().keep, Some(KeepAwake::System));
+        let calls = fake.state().keep_calls;
+        arbiter.observe(&fake, t0, &[want("a", None, Some(KeepAwake::System))]);
+        assert_eq!(
+            fake.state().keep_calls,
+            calls,
+            "unchanged request is not re-sent"
+        );
+        assert!(
+            fake.state().set_calls.is_empty(),
+            "keep-awake alone never changes the plan"
+        );
+    }
+
+    #[test]
+    fn retiring_a_disabled_rule_restores_at_once() {
+        let (base, x) = (plan(1), plan(2));
+        let dir = scratch("retire");
+        let fake = Fake::with(base, &[base, x]);
+        let mut arbiter = PowerArbiter::new(marker_path(&dir));
+        arbiter.observe(&fake, Instant::now(), &[want("a", Some(x), None)]);
+        assert_eq!(fake.state().active, x);
+        arbiter.retire(&fake, &HashSet::new());
+        assert_eq!(fake.state().active, base);
+    }
+
+    #[test]
+    fn release_restores_once_and_stops_managing() {
+        let (base, x) = (plan(1), plan(2));
+        let dir = scratch("release");
+        let fake = Fake::with(base, &[base, x]);
+        let mut arbiter = PowerArbiter::new(marker_path(&dir));
+        arbiter.observe(&fake, Instant::now(), &[want("a", Some(x), None)]);
+        arbiter.release(&fake);
+        assert_eq!(fake.state().active, base);
+        assert!(!marker_path(&dir).exists());
+        let calls = fake.state().set_calls.len();
+        arbiter.release(&fake);
+        arbiter.observe(&fake, Instant::now(), &[want("a", Some(x), None)]);
+        assert_eq!(fake.state().set_calls.len(), calls);
+    }
+
+    #[test]
+    fn failed_restore_keeps_the_marker_for_a_retry() {
+        let (base, x) = (plan(1), plan(2));
+        let dir = scratch("restorefail");
+        let fake = Fake::with(base, &[base, x]);
+        let mut arbiter = PowerArbiter::new(marker_path(&dir));
+        let t0 = Instant::now();
+        arbiter.observe(&fake, t0, &[want("a", Some(x), None)]);
+        fake.state().fail_set = true;
+        arbiter.observe(&fake, t0 + Duration::from_secs(9), &[]);
+        arbiter.observe(&fake, t0 + Duration::from_secs(9), &[]);
+        assert_eq!(fake.state().active, x);
+        assert!(marker_path(&dir).exists());
+        fake.state().fail_set = false;
+        arbiter.observe(&fake, t0 + Duration::from_secs(10), &[]);
+        assert_eq!(fake.state().active, base);
+        assert!(!marker_path(&dir).exists());
+    }
+
+    #[test]
+    fn recovery_does_nothing_without_a_marker() {
+        let dir = scratch("recover-none");
+        let fake = Fake::with(plan(2), &[plan(1), plan(2)]);
+        recover(&marker_path(&dir), &fake);
+        assert_eq!(fake.state().active, plan(2));
+        assert!(fake.state().set_calls.is_empty());
+        assert!(!marker_path(&dir).exists());
+    }
+
+    #[test]
+    fn recovery_restores_when_the_applied_plan_is_still_active() {
+        let (base, x) = (plan(1), plan(2));
+        let dir = scratch("recover-restore");
+        write_marker(&marker_path(&dir), base, x).unwrap();
+        let fake = Fake::with(x, &[base, x]);
+        recover(&marker_path(&dir), &fake);
+        assert_eq!(fake.state().active, base);
+        assert!(!marker_path(&dir).exists());
+    }
+
+    #[test]
+    fn recovery_leaves_a_plan_the_user_changed() {
+        let (base, x, z) = (plan(1), plan(2), plan(4));
+        let dir = scratch("recover-user");
+        write_marker(&marker_path(&dir), base, x).unwrap();
+        let fake = Fake::with(z, &[base, x, z]);
+        recover(&marker_path(&dir), &fake);
+        assert_eq!(fake.state().active, z);
+        assert!(!marker_path(&dir).exists());
+    }
+
+    #[test]
+    fn recovery_leaves_the_plan_alone_when_baseline_is_gone() {
+        let (base, x) = (plan(1), plan(2));
+        let dir = scratch("recover-gone");
+        write_marker(&marker_path(&dir), base, x).unwrap();
+        let fake = Fake::with(x, &[x]);
+        recover(&marker_path(&dir), &fake);
+        assert_eq!(fake.state().active, x);
+        assert!(fake.state().set_calls.is_empty());
+        assert!(!marker_path(&dir).exists());
+    }
+
+    #[test]
+    fn recovery_discards_a_corrupt_marker_without_touching_the_plan() {
+        let (base, x) = (plan(1), plan(2));
+        let dir = scratch("recover-corrupt");
+        fs::write(marker_path(&dir), b"{\"version\":1,\"baseline\":\"nope\"").unwrap();
+        let fake = Fake::with(x, &[base, x]);
+        recover(&marker_path(&dir), &fake);
+        assert_eq!(fake.state().active, x);
+        assert!(fake.state().set_calls.is_empty());
+        assert!(!marker_path(&dir).exists());
+    }
+
+    #[test]
+    fn recovery_keeps_the_marker_when_the_state_cannot_be_read() {
+        let (base, x) = (plan(1), plan(2));
+        let dir = scratch("recover-unknown");
+        write_marker(&marker_path(&dir), base, x).unwrap();
+        let fake = Fake::with(x, &[base, x]);
+        fake.state().fail_active = true;
+        recover(&marker_path(&dir), &fake);
+        assert!(fake.state().set_calls.is_empty());
+        assert!(marker_path(&dir).exists());
+    }
+
+    #[test]
+    fn recovery_keeps_the_marker_when_the_marker_is_unreadable() {
+        let dir = scratch("recover-unreadable");
+        // A directory at the marker path cannot be read as a file.
+        let path = marker_path(&dir);
+        fs::create_dir_all(&path).unwrap();
+        let fake = Fake::with(plan(1), &[plan(1)]);
+        recover(&path, &fake);
+        assert!(fake.state().set_calls.is_empty());
+        assert!(path.exists());
+    }
+
+    #[test]
+    fn marker_holds_guids_only() {
+        let dir = scratch("marker-body");
+        write_marker(&marker_path(&dir), plan(1), plan(2)).unwrap();
+        let text = fs::read_to_string(marker_path(&dir)).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let keys: HashSet<&str> = value
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            keys,
+            HashSet::from(["version", "baseline", "applied", "pid", "writtenAtMs"])
+        );
+    }
+
+    /// Changes the real active plan for a moment; run by hand only.
+    /// It switches to a temporary copy of the active plan, restores the original and deletes the copy.
+    #[test]
+    #[ignore = "changes the machine's active power plan briefly; run by hand only"]
+    fn real_switch_to_a_temporary_copy() {
+        use windows::Win32::System::Power::PowerDeleteScheme;
+        use windows::Win32::System::Power::PowerDuplicateScheme;
+
+        struct Restore {
+            original: PlanId,
+            copy: Option<PlanId>,
+        }
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                let status = Windows.set_active(self.original);
+                eprintln!(
+                    "restore original={} status={status:?}",
+                    format_guid(&self.original)
+                );
+                if let Some(copy) = self.copy {
+                    let status = unsafe { PowerDeleteScheme(None, &copy) };
+                    eprintln!("delete copy status={}", status.0);
+                }
+                if Windows.active().ok() != Some(self.original) {
+                    eprintln!(
+                        "RESTORE FAILED: run powercfg /setactive {} (and powercfg /delete {})",
+                        format_guid(&self.original),
+                        self.copy.map(|c| format_guid(&c)).unwrap_or_default()
+                    );
+                }
+            }
+        }
+
+        let original = Windows.active().expect("active plan");
+        eprintln!("start active={}", format_guid(&original));
+        let before = Windows.plans().expect("plans");
+        eprintln!("plans before={}", before.len());
+
+        let mut copy_out: *mut GUID = std::ptr::null_mut();
+        let status = unsafe { PowerDuplicateScheme(None, &original, &mut copy_out) };
+        eprintln!("duplicate status={}", status.0);
+        assert_eq!(
+            status.0, 0,
+            "duplicating a plan needs no elevation on this machine"
+        );
+        let copy = unsafe { *copy_out };
+        unsafe { LocalFree(Some(HLOCAL(copy_out.cast()))) };
+        let mut guard = Restore {
+            original,
+            copy: Some(copy),
+        };
+
+        let switched = Windows.set_active(copy);
+        eprintln!("switch to copy={:?}", switched);
+        assert!(switched.is_ok());
+        assert_eq!(Windows.active().ok(), Some(copy));
+        let back = Windows.set_active(original);
+        eprintln!("switch back={:?}", back);
+        assert!(back.is_ok());
+        assert_eq!(Windows.active().ok(), Some(original));
+        guard.copy = None;
+        let status = unsafe { PowerDeleteScheme(None, &copy) };
+        eprintln!("delete copy status={}", status.0);
+        drop(guard);
+        let after = Windows.plans().expect("plans after");
+        eprintln!(
+            "plans after={} active_same={}",
+            after.len(),
+            Windows.active().ok() == Some(original)
+        );
+    }
+
+    /// Sets this thread's keep-awake request briefly and releases it.
+    #[test]
+    #[ignore = "briefly sets this test thread's execution state; run by hand only"]
+    fn real_keep_awake_round_trip() {
+        let previous = Windows.set_keep_awake(Some(KeepAwake::System));
+        eprintln!("set system={previous:?}");
+        assert!(previous.is_ok());
+        let released = Windows.set_keep_awake(None);
+        eprintln!("release={released:?}");
+        assert!(released.is_ok());
+    }
+}

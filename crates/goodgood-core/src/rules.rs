@@ -8,6 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::actions::{self, ActionError, AffinityMask, Priority};
 use crate::hardware::{CorePreset, CpuInfo, cpu_info};
+use crate::power::{self, KeepAwake};
 use crate::process::ProcessRow;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -27,6 +28,13 @@ pub struct ProcessRule {
     /// in the same processor group.
     #[serde(default, deserialize_with = "lenient_reserve")]
     pub reserve: bool,
+    /// Power plan (canonical GUID text) the machine switches to while the
+    /// program runs. Read as none when the text is not a GUID.
+    #[serde(default, deserialize_with = "lenient_power_plan")]
+    pub power_plan: Option<String>,
+    /// Keep-awake request while the program runs. Read as none when unknown.
+    #[serde(default, deserialize_with = "lenient_keep_awake")]
+    pub keep_awake: Option<KeepAwake>,
 }
 
 /// Which processors a rule pins its programs to.
@@ -66,6 +74,20 @@ fn lenient_reserve<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
         .unwrap_or(false))
 }
 
+/// Keeps only a GUID that parses, in the canonical form the marker uses.
+fn lenient_power_plan<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(value
+        .as_str()
+        .and_then(power::parse_guid)
+        .map(|guid| power::format_guid(&guid)))
+}
+
+fn lenient_keep_awake<'de, D: Deserializer<'de>>(d: D) -> Result<Option<KeepAwake>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value::<KeepAwake>(value).ok())
+}
+
 impl ProcessRule {
     /// Whether applying the rule changes a process at all.
     pub fn has_instance_action(&self) -> bool {
@@ -74,6 +96,12 @@ impl ProcessRule {
 
     fn has_non_affinity_action(&self) -> bool {
         self.priority.is_some() || self.efficiency.is_some()
+    }
+
+    /// Whether the rule switches the power plan or asks to keep the machine awake
+    /// for as long as its program runs.
+    pub fn has_power_action(&self) -> bool {
+        self.power_plan.is_some() || self.keep_awake.is_some()
     }
 }
 
@@ -89,6 +117,9 @@ pub struct RuleStats {
     pub unsupported: u32,
     /// Transport or other unexpected errors; never silently replayed.
     pub failed: u32,
+    /// Whether a running program currently holds this rule's power plan or
+    /// keep-awake request. Set by the power arbiter, not by `apply`.
+    pub power_active: bool,
 }
 
 /// A rule's processor set on this machine, worked out when the rules change.
@@ -310,6 +341,7 @@ mod tests {
     use super::{AffinityRule, ProcessRule, RuleEngine};
     use crate::actions::Priority;
     use crate::hardware::{CorePreset, CpuInfo, CpuThread};
+    use crate::power::KeepAwake;
 
     /// A hybrid CPU in one group: processors 0..4 are performance cores, 4..6
     /// efficiency cores, 6..8 LP E-cores.
@@ -598,5 +630,52 @@ mod tests {
         assert!(!rule.reserve);
         assert_eq!(rule.priority, Some(Priority::High));
         assert_eq!(rule.efficiency, Some(true));
+    }
+
+    #[test]
+    fn unreadable_power_fields_load_as_none_and_keep_the_rule() {
+        let rules: Vec<ProcessRule> = serde_json::from_str(
+            r#"[
+                {"id":"a","name":"a.exe","enabled":true,"priority":null,"efficiency":null,
+                 "powerPlan":5,"keepAwake":"turbo"},
+                {"id":"b","name":"b.exe","enabled":true,"priority":null,"efficiency":null,
+                 "powerPlan":"not-a-guid","keepAwake":"display"},
+                {"id":"c","name":"c.exe","enabled":true,"priority":"idle","efficiency":null,
+                 "powerPlan":"8C5E7FDA-E8BF-4A96-9A85-A6E23A8C635C","keepAwake":"system"}
+            ]"#,
+        )
+        .unwrap();
+        assert_eq!(rules[0].power_plan, None);
+        assert_eq!(rules[0].keep_awake, None);
+        assert!(!rules[0].has_power_action());
+        assert_eq!(rules[1].power_plan, None);
+        assert_eq!(rules[1].keep_awake, Some(KeepAwake::Display));
+        assert!(rules[1].has_power_action());
+        assert!(!rules[1].has_instance_action());
+        assert_eq!(
+            rules[2].power_plan.as_deref(),
+            Some("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c")
+        );
+        assert_eq!(rules[2].keep_awake, Some(KeepAwake::System));
+        assert_eq!(rules[2].priority, Some(Priority::Idle));
+    }
+
+    #[test]
+    fn power_fields_round_trip_and_old_rules_read_without_them() {
+        let rule: ProcessRule = serde_json::from_str(
+            r#"{"id":"a","name":"a.exe","enabled":true,"priority":"high","efficiency":true}"#,
+        )
+        .unwrap();
+        assert_eq!(rule.power_plan, None);
+        assert_eq!(rule.keep_awake, None);
+        let power_rule = ProcessRule {
+            power_plan: Some("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c".into()),
+            keep_awake: Some(KeepAwake::Display),
+            ..rule.clone()
+        };
+        let text = serde_json::to_string(&power_rule).unwrap();
+        let back: ProcessRule = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, power_rule);
+        assert!(back.has_power_action());
     }
 }

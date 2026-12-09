@@ -97,6 +97,8 @@ pub(in crate::frontend) struct UiState {
     pub star: star::State,
     /// Since when a portable copy's one notice has been free to come in.
     pub portable_ready: Option<Instant>,
+    /// The rule box's program list (`program_picker`).
+    pub program_picker: program_picker::ProgramPicker,
     pub select: Option<OpenSelect>,
     /// The drop-down list that just closed, fading out (`.menu.leaving`).
     pub select_leaving: Option<(OpenSelect, Instant)>,

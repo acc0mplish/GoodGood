@@ -289,6 +289,21 @@
     "add": "Add",
     "exists": "A rule for {name} already exists.",
     "error": "Couldn't save the rules: {error}",
+    "picker": {
+      "list": "App list",
+      "browseFile": "Browse file",
+      "browseFolder": "Browse folder",
+      "listName": "Installed and running programs",
+      "loading": "Reading installed programs…",
+      "empty": "No matching programs. You can type the name instead.",
+      "failed": "Couldn't read the installed programs. Type the name, or browse for the program.",
+      "more": "Many programs match, so only some are shown. Type more to narrow the list.",
+      "running": "Running",
+      "folderHeading": "Programs in the {folder} folder",
+      "folderEmpty": "No programs were found in the chosen folder.",
+      "folderTruncated": "Many programs were found, so only some are shown.",
+      "notProgram": "That file isn't a program. Choose an .exe file or a shortcut to a program."
+    },
     "priority": {
       "label": "Priority for {name}",
       "keep": "Keep priority",

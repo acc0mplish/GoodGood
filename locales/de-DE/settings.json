@@ -289,6 +289,21 @@
     "add": "Hinzufügen",
     "exists": "Eine Regel für {name} existiert bereits.",
     "error": "Die Regeln konnten nicht gespeichert werden: {error}",
+    "picker": {
+      "list": "App-Liste",
+      "browseFile": "Datei suchen",
+      "browseFolder": "Ordner suchen",
+      "listName": "Installierte und laufende Programme",
+      "loading": "Installierte Programme werden gelesen…",
+      "empty": "Keine passenden Programme. Sie können den Namen auch direkt eingeben.",
+      "failed": "Die installierten Programme konnten nicht gelesen werden. Geben Sie den Namen ein oder suchen Sie das Programm.",
+      "more": "Viele Programme passen, es wird nur ein Teil angezeigt. Geben Sie mehr ein, um die Liste einzugrenzen.",
+      "running": "Läuft",
+      "folderHeading": "Programme im Ordner {folder}",
+      "folderEmpty": "Im gewählten Ordner wurden keine Programme gefunden.",
+      "folderTruncated": "Es wurden viele Programme gefunden, es wird nur ein Teil angezeigt.",
+      "notProgram": "Diese Datei ist kein Programm. Wählen Sie eine .exe-Datei oder eine Verknüpfung zu einem Programm."
+    },
     "priority": {
       "label": "Priorität für {name}",
       "keep": "Priorität beibehalten",

@@ -45,6 +45,9 @@
     "pickFolder": "Sélectionnez un dossier à vérifier",
     "pickFile": "Sélectionnez un fichier à vérifier",
     "pickTask": "Choisissez une application ou un fichier à exécuter",
+    "pickProgram": "Choisissez un programme pour la règle",
+    "pickProgramFolder": "Choisissez un dossier contenant des programmes",
+    "programFilter": "Programmes et raccourcis",
     "invalidInterval": "Cet intervalle d’actualisation n’est pas pris en charge",
     "autostartNotInstalled": "Cette fenêtre a été ouverte par le remplacement du Gestionnaire des tâches, mais aucune installation d’GoodGood n’a été trouvée. Le lancement à l’ouverture de session ne peut pas être activé ici. Quittez GoodGood, lancez-le directement, puis activez cette option."
   },

@@ -289,6 +289,21 @@
     "add": "Ajouter",
     "exists": "Une règle pour {name} existe déjà.",
     "error": "Impossible d’enregistrer les règles : {error}",
+    "picker": {
+      "list": "Liste des applications",
+      "browseFile": "Parcourir un fichier",
+      "browseFolder": "Parcourir un dossier",
+      "listName": "Programmes installés et en cours d’exécution",
+      "loading": "Lecture des programmes installés…",
+      "empty": "Aucun programme correspondant. Vous pouvez aussi saisir le nom.",
+      "failed": "Impossible de lire les programmes installés. Saisissez le nom ou parcourez les fichiers.",
+      "more": "De nombreux programmes correspondent ; seuls certains sont affichés. Saisissez davantage de texte pour affiner la liste.",
+      "running": "En cours",
+      "folderHeading": "Programmes du dossier {folder}",
+      "folderEmpty": "Aucun programme n’a été trouvé dans le dossier choisi.",
+      "folderTruncated": "De nombreux programmes ont été trouvés ; seuls certains sont affichés.",
+      "notProgram": "Ce fichier n’est pas un programme. Choisissez un fichier .exe ou un raccourci vers un programme."
+    },
     "priority": {
       "label": "Priorité pour {name}",
       "keep": "Conserver la priorité",

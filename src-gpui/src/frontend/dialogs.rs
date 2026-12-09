@@ -340,6 +340,7 @@ impl Desktop {
     ) {
         self.close_menu(window, cx);
         self.close_select();
+        self.close_program_picker();
         if kind == "columns" {
             args = json!({"draft":columns::Preferences::load(&self.prefs),"category":"all","query":""});
             // The order list is laid out anew: nothing glides in from last time.
@@ -1657,6 +1658,8 @@ impl Desktop {
                     _ => {}
                 }
             }
+            "list_installed_apps" => self.installed_apps_read(value, cx),
+            "browse_program" => self.program_browsed(value, window, cx),
             "run_task" => {
                 self.ui.busy.remove("task");
                 self.close_overlay(window, cx);
@@ -1724,6 +1727,11 @@ impl Desktop {
             }
             "pick_path" => {
                 self.ui.busy.remove("pick");
+                self.notify_toast(ToastKind::Error, message);
+            }
+            "list_installed_apps" => self.installed_apps_failed(cx),
+            "browse_program" => {
+                self.program_browse_failed();
                 self.notify_toast(ToastKind::Error, message);
             }
             "find_lockers" => {
@@ -2161,6 +2169,7 @@ impl Desktop {
         let mut elements = vec![];
         elements.extend(self.menu_overlay(window, cx));
         elements.extend(self.select_overlay(window, cx));
+        elements.extend(self.program_overlay(window, cx));
         elements.extend(self.toast_layer(window, cx));
         elements
     }

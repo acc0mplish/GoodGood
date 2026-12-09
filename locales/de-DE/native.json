@@ -44,6 +44,9 @@
     "pickFolder": "Wählen Sie einen zu überprüfenden Ordner aus",
     "pickFile": "Wählen Sie eine zu überprüfende Datei aus",
     "pickTask": "Wählen Sie eine App oder Datei zum Ausführen aus",
+    "pickProgram": "Programm für die Regel auswählen",
+    "pickProgramFolder": "Ordner mit Programmen auswählen",
+    "programFilter": "Programme und Verknüpfungen",
     "invalidInterval": "Dieses Aktualisierungsintervall wird nicht unterstützt",
     "autostartNotInstalled": "Dieses Fenster wurde durch den Task-Manager-Ersatz geöffnet und es wurde kein installiertes GoodGood gefunden, daher kann „Starten bei der Anmeldung“ hier nicht aktiviert werden. Beenden Sie GoodGood, führen Sie es direkt aus und schalten Sie es dann ein."
   },

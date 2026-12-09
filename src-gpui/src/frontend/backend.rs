@@ -793,6 +793,7 @@ impl Desktop {
                     return;
                 }
                 if self.page != page {
+                    self.close_program_picker();
                     self.page_epoch = self.page_epoch.wrapping_add(1);
                     let index = |name: &str| PAGES.iter().position(|p| p.0 == name).unwrap_or(0);
                     self.page_direction = (index(&page) as f32 - index(&self.page) as f32).signum();

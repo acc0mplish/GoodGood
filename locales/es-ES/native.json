@@ -45,6 +45,9 @@
     "pickFolder": "Seleccione una carpeta para verificar",
     "pickFile": "Seleccione un archivo para verificar",
     "pickTask": "Elija una aplicación o archivo para ejecutar",
+    "pickProgram": "Elija un programa para la regla",
+    "pickProgramFolder": "Elija una carpeta que contenga programas",
+    "programFilter": "Programas y accesos directos",
     "invalidInterval": "Este intervalo de actualización no es compatible",
     "autostartNotInstalled": "Esta ventana se ha abierto mediante la sustitución del Administrador de tareas y no se ha encontrado una instalación de GoodGood. No se puede activar aquí el inicio automático al iniciar sesión. Cierre GoodGood, ejecútelo directamente y vuelva a activar esta opción."
   },

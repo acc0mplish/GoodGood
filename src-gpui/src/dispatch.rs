@@ -425,6 +425,13 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             argument::<Option<bool>>(&args, "task")?,
         ))
         .expect("serializable command response")),
+        "list_installed_apps" => Ok(serde_json::to_value(crate::commands::list_installed_apps())
+            .expect("serializable command response")),
+        "browse_program" => Ok(serde_json::to_value(crate::commands::browse_program(
+            host.clone(),
+            argument::<bool>(&args, "folder")?,
+        ))
+        .expect("serializable command response")),
         _ => Err(serde_json::json!(goodgood_core::tr!("app.invalidRequest"))),
     }
 }

@@ -13,6 +13,7 @@ use goodgood_core::filelock::{self, LockReport};
 use goodgood_core::hardware::disk_details::guard::{Begin, Guard};
 use goodgood_core::hardware::disk_details::{DiskDetails, DiskQuery, DiskQueryState};
 use goodgood_core::history::{self, HistoryMoment, HistoryPoint, HistoryUsage};
+use goodgood_core::installed_apps::{self, FolderApps, InstalledApps};
 use goodgood_core::rules::{ProcessRule, RuleStats};
 use goodgood_core::services::{ServiceAction, ServiceInfo, StartType};
 use goodgood_core::startup::{self, StartupItem};
@@ -1197,6 +1198,46 @@ pub fn pick_path(
         dialog.pick_file()
     };
     picked.map(|p| p.to_string_lossy().into_owned())
+}
+
+// ---- Programs for rules -----------------------------------------------------------
+
+/// The installed programs a rule can name (`installed_apps`). Reads the
+/// registry, shortcuts and install folders: not for the interface thread.
+pub fn list_installed_apps() -> InstalledApps {
+    installed_apps::list_installed()
+}
+
+/// What a browse button of the rule box found.
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ProgramPick {
+    /// A program file, or a shortcut to one, and its file name.
+    File { exe: String },
+    /// A file that is not a program (a shortcut to a document, say).
+    NotProgram,
+    /// The programs inside a folder.
+    Folder(FolderApps),
+}
+
+/// A file or folder picker for the rule box. None when it is cancelled. Only
+/// the file name or the programs found leave this function: the chosen path
+/// is neither kept nor logged.
+pub fn browse_program(_app: crate::native_runtime::Host, folder: bool) -> Option<ProgramPick> {
+    if folder {
+        let picked = rfd::FileDialog::new()
+            .set_title(tr!("host.pickProgramFolder"))
+            .pick_folder()?;
+        return Some(ProgramPick::Folder(installed_apps::list_in_folder(&picked)));
+    }
+    let picked = rfd::FileDialog::new()
+        .set_title(tr!("host.pickProgram"))
+        .add_filter(tr!("host.programFilter"), &["exe", "lnk"])
+        .pick_file()?;
+    Some(match installed_apps::executable_of_file(&picked) {
+        Some(exe) => ProgramPick::File { exe },
+        None => ProgramPick::NotProgram,
+    })
 }
 
 #[cfg(test)]

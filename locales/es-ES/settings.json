@@ -289,6 +289,21 @@
     "add": "Añadir",
     "exists": "Ya existe una regla para {name}.",
     "error": "No se pudieron guardar las reglas: {error}",
+    "picker": {
+      "list": "Lista de aplicaciones",
+      "browseFile": "Examinar archivo",
+      "browseFolder": "Examinar carpeta",
+      "listName": "Programas instalados y en ejecución",
+      "loading": "Leyendo los programas instalados…",
+      "empty": "No hay programas coincidentes. También puede escribir el nombre.",
+      "failed": "No se pudieron leer los programas instalados. Escriba el nombre o examine el programa.",
+      "more": "Hay muchas coincidencias y solo se muestran algunas. Escriba más para acotar la lista.",
+      "running": "En ejecución",
+      "folderHeading": "Programas de la carpeta {folder}",
+      "folderEmpty": "No se encontraron programas en la carpeta elegida.",
+      "folderTruncated": "Se encontraron muchos programas y solo se muestran algunos.",
+      "notProgram": "Ese archivo no es un programa. Elija un archivo .exe o un acceso directo a un programa."
+    },
     "priority": {
       "label": "Prioridad para {name}",
       "keep": "Mantener prioridad",

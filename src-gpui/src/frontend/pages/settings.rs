@@ -239,6 +239,35 @@ impl Desktop {
         controls: Vec<AnyElement>,
         two_col: bool,
     ) -> AnyElement {
+        self.setting_with(id, glyph, title, desc, error, controls, two_col, false)
+    }
+
+    /// A full-width card whose controls go on a line of their own, and wrap,
+    /// when they do not fit beside the text: the rule box and its buttons.
+    pub(in crate::frontend) fn setting_wrapping(
+        &self,
+        id: &str,
+        glyph: AnyElement,
+        title: impl IntoElement,
+        desc: Option<AnyElement>,
+        error: Option<String>,
+        controls: Vec<AnyElement>,
+    ) -> AnyElement {
+        self.setting_with(id, glyph, title, desc, error, controls, false, true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn setting_with(
+        &self,
+        id: &str,
+        glyph: AnyElement,
+        title: impl IntoElement,
+        desc: Option<AnyElement>,
+        error: Option<String>,
+        controls: Vec<AnyElement>,
+        two_col: bool,
+        wrap: bool,
+    ) -> AnyElement {
         let p = self.palette;
         let tint = self.located_tint(id);
         let (border, fill) = self.located_colors(tint);
@@ -249,6 +278,7 @@ impl Desktop {
             .flex()
             .items_center()
             .gap(px(16.))
+            .when(wrap, |d| d.flex_wrap().gap_y(px(10.)))
             .min_h(px(68.))
             .px(px(16.))
             .py(px(12.))
@@ -270,6 +300,7 @@ impl Desktop {
                 div()
                     .flex_1()
                     .min_w_0()
+                    .when(wrap, |d| d.min_w(px(220.)))
                     .flex()
                     .flex_col()
                     .child(div().child(title))
@@ -295,10 +326,11 @@ impl Desktop {
             .when(!controls.is_empty(), |d| {
                 d.child(
                     div()
-                        .flex_shrink_0()
+                        .when(!wrap, |d| d.flex_shrink_0())
                         .flex()
                         .items_center()
                         .gap(px(8.))
+                        .when(wrap, |d| d.flex_wrap().min_w_0())
                         .children(controls),
                 )
             })
@@ -2562,6 +2594,9 @@ impl Desktop {
             move |this, _, event, window, cx| match event {
                 InputEvent::Change => {
                     this.ui.errors.remove(&error_key);
+                    if error_key == "ruleDraft" {
+                        this.rule_draft_changed(window, cx);
+                    }
                     cx.notify();
                 }
                 InputEvent::PressEnter { .. } => submit(this, window, cx),
@@ -2570,6 +2605,14 @@ impl Desktop {
         ));
         self.ui.inputs.insert(key.into(), input.clone());
         input
+    }
+
+    /// Enter in the rule box takes the entry the program list is on, if any;
+    /// otherwise it adds the rule.
+    fn rule_enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.pick_active_program(window, cx) {
+            self.add_rule(window, cx);
+        }
     }
 
     fn add_rule(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2642,38 +2685,26 @@ impl Desktop {
         let input = self.inline_input(
             "ruleDraft",
             "",
-            |this, window, cx| this.add_rule(window, cx),
+            |this, window, cx| this.rule_enter(window, cx),
             window,
             cx,
         );
         let draft = input.read(cx).value().trim().to_owned();
-        let add = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .child(div().w(px(220.)).child(self.text_field(
-                &input,
-                widgets::input(&input),
-                Field::Boxed,
-                label("settings.rules.placeholder").into(),
-                true,
-                window,
-                cx,
-            )))
-            .child(
-                self.btn("rule-add", label("settings.rules.add"), None, Tone::Plain)
-                    .inert(draft.is_empty())
-                    .on_click(cx.listener(|this, _, window, cx| this.add_rule(window, cx))),
-            )
-            .into_any_element();
-        cards.push(self.setting(
+        // The box, the buttons for the program list and for browsing, then add.
+        let mut controls = self.program_controls(&input, window, cx);
+        controls.push(
+            self.btn("rule-add", label("settings.rules.add"), None, Tone::Plain)
+                .inert(draft.is_empty())
+                .on_click(cx.listener(|this, _, window, cx| this.add_rule(window, cx)))
+                .into_any_element(),
+        );
+        cards.push(self.setting_wrapping(
             "rules",
             self.glyph("BoltIcon"),
             label("settings.rules.title"),
             Some(label("settings.rules.desc").into_any_element()),
             self.ui.errors.get("ruleDraft").cloned(),
-            vec![add],
-            false,
+            controls,
         ));
         let stats = self.data.get("ruleStats").cloned().unwrap_or(Value::Null);
         let power_schemes = self

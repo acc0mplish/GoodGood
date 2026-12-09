@@ -23,6 +23,7 @@ mod plain;
 mod portable;
 mod prefs;
 mod process_icons;
+mod program_picker;
 mod recorder;
 mod regions;
 mod release_notes;

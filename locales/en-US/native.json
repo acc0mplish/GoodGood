@@ -44,6 +44,9 @@
     "pickFolder": "Select a folder to check",
     "pickFile": "Select a file to check",
     "pickTask": "Choose an app or file to run",
+    "pickProgram": "Choose a program for the rule",
+    "pickProgramFolder": "Choose a folder that contains programs",
+    "programFilter": "Programs and shortcuts",
     "invalidInterval": "This refresh interval isn't supported",
     "autostartNotInstalled": "This window was opened by the Task Manager replacement and no installed GoodGood was found, so starting at sign-in can't be turned on here. Quit GoodGood, run it directly, then turn this on."
   },

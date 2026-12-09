@@ -8,10 +8,12 @@
     "package": "App package (current user)"
   },
   "menu": {
-    "copyCommand": "Copy command"
+    "copyCommand": "Copy command",
+    "copyPublisher": "Copy publisher"
   },
   "copied": {
-    "command": "command"
+    "command": "command",
+    "publisher": "publisher"
   },
   "search": "Search name, publisher or command",
   "column": {

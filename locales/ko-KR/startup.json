@@ -8,10 +8,12 @@
     "package": "앱 패키지(현재 사용자)"
   },
   "menu": {
-    "copyCommand": "명령 복사"
+    "copyCommand": "명령 복사",
+    "copyPublisher": "게시자 복사"
   },
   "copied": {
-    "command": "명령"
+    "command": "명령",
+    "publisher": "게시자"
   },
   "search": "이름, 게시자 또는 명령 검색",
   "column": {

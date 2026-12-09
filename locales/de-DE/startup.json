@@ -8,10 +8,12 @@
     "package": "App-Paket (aktueller Benutzer)"
   },
   "menu": {
-    "copyCommand": "Befehl kopieren"
+    "copyCommand": "Befehl kopieren",
+    "copyPublisher": "Herausgeber kopieren"
   },
   "copied": {
-    "command": "Befehl"
+    "command": "Befehl",
+    "publisher": "Herausgeber"
   },
   "search": "Nach Name, Herausgeber oder Befehl suchen",
   "column": {

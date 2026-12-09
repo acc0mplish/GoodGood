@@ -8,10 +8,12 @@
     "package": "アプリパッケージ（現在のユーザー）"
   },
   "menu": {
-    "copyCommand": "コマンドをコピー"
+    "copyCommand": "コマンドをコピー",
+    "copyPublisher": "発行元をコピー"
   },
   "copied": {
-    "command": "コマンド"
+    "command": "コマンド",
+    "publisher": "発行元"
   },
   "search": "名前、発行者、またはコマンドを検索します",
   "column": {

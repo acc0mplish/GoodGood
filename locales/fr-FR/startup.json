@@ -8,10 +8,12 @@
     "package": "Package d’application (utilisateur actuel)"
   },
   "menu": {
-    "copyCommand": "Copier la commande"
+    "copyCommand": "Copier la commande",
+    "copyPublisher": "Copier l’éditeur"
   },
   "copied": {
-    "command": "commande"
+    "command": "commande",
+    "publisher": "éditeur"
   },
   "search": "Rechercher un nom, un éditeur ou une commande",
   "column": {

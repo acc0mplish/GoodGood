@@ -1139,6 +1139,12 @@ impl Desktop {
                     .icon("CopyIcon")
                     .disabled(path.is_none()),
                     MenuItem::new(
+                        label("startup.menu.copyPublisher"),
+                        Action::Copy(text(raw, "publisher").into(), "startup.copied.publisher"),
+                    )
+                    .icon("CopyIcon")
+                    .disabled(text(raw, "publisher").is_empty()),
+                    MenuItem::new(
                         label("startup.menu.copyCommand"),
                         Action::Copy(text(raw, "command").into(), "startup.copied.command"),
                     )

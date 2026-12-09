@@ -44,6 +44,7 @@ const siteSources = new Set([
   "PRIVACY.md",
   "resources/icons/logo-256.png",
   "resources/icons/logo-64.png",
+  "resources/web/goodgood-gg-wave.svg",
   "website/public-settings.json",
   "docs/images/screenshot-ko-dark.png",
   "docs/images/screenshot-en-dark.png",

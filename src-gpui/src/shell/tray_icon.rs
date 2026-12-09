@@ -1,6 +1,6 @@
-//! The live tray icon, drawn at the size the shell asks for: the app's window
-//! mark with its columns lit by the recent CPU loads, a hundred dots lit by
-//! the current load, or the load as a figure.
+//! The live tray icon, drawn at the size the shell asks for: the GG mark with
+//! its columns lit by the recent CPU loads, a hundred dots lit by the current
+//! load, or the load as a figure.
 //!
 //! The marks are laid out on whole pixels for 16, 20, 24 and 32 px (the
 //! taskbar at 100–200 % scaling); other sizes take the layout that fills them
@@ -8,14 +8,19 @@
 //! figure comes from the system's text renderer (the `text` callback), which
 //! returns its coverage.
 
-/// How many recent loads a live icon keeps: the widest layout's columns.
+/// How many recent loads a live icon keeps. The trend shows the newest
+/// `SHOWN` of them.
 pub(crate) const RECENT: usize = 6;
+
+/// The trend's columns: one per recent load, the newest on the right.
+const SHOWN: usize = 5;
 
 /// What the icon shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Look {
-    /// The window mark: a column of dots per recent sample, lit up to its
-    /// load, the newest on the right.
+    /// The GG mark with a column of lit dots per recent sample, lit up to its
+    /// load, the newest on the right; the mark's dots show where no column
+    /// is lit.
     Load,
     /// A hundred dots (twenty-five below 32 px) lit as far as the load.
     Share,
@@ -213,136 +218,13 @@ impl Place {
     }
 }
 
-/// The window mark at one size, in whole pixels.
-struct Window {
-    size: u32,
-    /// The tile: left, top, side, corner radius.
-    tile: [f32; 4],
-    dot: f32,
-    pitch: f32,
-    columns: usize,
-    rows: usize,
-    /// The first dot's top left corner.
-    origin: (f32, f32),
-    /// The window controls: side, top, first left edge, step.
-    controls: [f32; 4],
-    /// The update badge in the title area: centre and radius.
-    badge: [f32; 3],
-}
-
-const WINDOWS: [Window; 4] = [
-    Window {
-        size: 16,
-        tile: [1., 1., 14., 3.5],
-        dot: 2.,
-        pitch: 3.,
-        columns: 4,
-        rows: 3,
-        origin: (3., 6.),
-        controls: [1., 3., 3., 2.],
-        badge: [12., 3., 2.5],
-    },
-    Window {
-        size: 20,
-        tile: [1., 1., 18., 4.5],
-        dot: 2.,
-        pitch: 3.,
-        columns: 5,
-        rows: 3,
-        origin: (3., 9.),
-        controls: [2., 4., 3., 3.],
-        badge: [15., 5., 3.],
-    },
-    Window {
-        size: 24,
-        tile: [2., 2., 20., 5.5],
-        dot: 2.,
-        pitch: 3.,
-        columns: 5,
-        rows: 4,
-        origin: (5., 8.),
-        controls: [2., 4., 5., 3.],
-        badge: [18., 6., 3.5],
-    },
-    Window {
-        size: 32,
-        tile: [2., 2., 28., 7.],
-        dot: 2.,
-        pitch: 4.,
-        columns: 6,
-        rows: 5,
-        origin: (5., 9.),
-        controls: [2., 5., 5., 3.],
-        badge: [24., 8., 4.5],
-    },
-];
-
 /// How many of `rows` dots a load lights: at least one once sampled.
 fn lit(load: u8, rows: usize) -> usize {
     ((f32::from(load.min(100)) / 100. * rows as f32).round() as usize).clamp(1, rows)
 }
 
-/// The window mark as a glyph in the taskbar's ink: lit dots and window
-/// controls cut out of the tile, the newest column filled with the data
-/// colour.
-fn window(canvas: &mut Canvas, spec: &Spec, colors: &Colors) {
-    let sizes = WINDOWS.map(|w| w.size);
-    let (index, place) = Place::fit(&sizes, canvas.size);
-    let w = &WINDOWS[index];
-    let [left, top, side, radius] = w.tile;
-    let tile = place.rect(left, top, side, side);
-    canvas.fill(colors.ink, 1., |x, y, _| {
-        rounded(x, y, tile, radius * place.scale)
-    });
-    let corner = w.dot * place.scale / 4.;
-    let dot = |column: usize, row: usize| {
-        place.rect(
-            w.origin.0 + column as f32 * w.pitch,
-            w.origin.1 + row as f32 * w.pitch,
-            w.dot,
-            w.dot,
-        )
-    };
-    let shown = &spec.recent[RECENT - w.columns..];
-    let mut newest = Vec::new();
-    for (column, load) in shown.iter().enumerate() {
-        let Some(load) = *load else {
-            continue;
-        };
-        for row in w.rows - lit(load, w.rows)..w.rows {
-            let rect = dot(column, row);
-            canvas.erase(|x, y| rounded(x, y, rect, corner));
-            if column == w.columns - 1 {
-                newest.push(rect);
-            }
-        }
-    }
-    let [control, control_top, control_left, step] = w.controls;
-    for n in 0..3 {
-        let rect = place.rect(
-            control_left + n as f32 * step,
-            control_top,
-            control,
-            control,
-        );
-        canvas.erase(|x, y| rounded(x, y, rect, control * place.scale / 4.));
-    }
-    if let Some(load) = spec.recent[RECENT - 1] {
-        let color = tint(load, colors);
-        for rect in newest {
-            canvas.fill(color, 1., |x, y, _| rounded(x, y, rect, corner));
-        }
-    }
-    if spec.badge {
-        let [cx, cy, r] = w.badge;
-        let (cx, cy, r) = (place.at(cx), place.at(cy), r * place.scale);
-        canvas.erase(|x, y| disc(x, y, cx, cy, r + 1.5));
-        canvas.fill(colors.accent, 1., |x, y, _| disc(x, y, cx, cy, r));
-    }
-}
-
-/// The hundred dots at one size: a side of five (each dot 4 %) up to 24 px,
-/// the full ten at 32.
+/// The dot lattice at one size, shared by the Share and Load looks: a side
+/// of five (each dot 4 %) up to 24 px, the full ten at 32.
 struct Hundred {
     size: u32,
     side: usize,
@@ -450,11 +332,56 @@ fn hundred(canvas: &mut Canvas, spec: &Spec, colors: &Colors) {
         }
     }
     if spec.badge {
-        let centre = h.origin + (h.side - 1) as f32 * h.pitch + h.dot / 2.;
-        let (cx, cy) = (place.at(centre), place.at(h.origin + h.dot / 2.));
-        let r = (h.dot * 0.9 + 0.6) * place.scale;
-        canvas.fill(colors.accent, 1., |x, y, _| disc(x, y, cx, cy, r));
+        badge(canvas, h, place, colors, (h.dot * 0.9 + 0.6) * place.scale);
     }
+}
+
+/// The trend: the newest `SHOWN` loads, one column of the lattice each (two
+/// at 32 px), lit from the bottom as far as the load. Where no column is lit,
+/// the mark's dots show in the taskbar's ink, so the GG reads at rest.
+fn trend(canvas: &mut Canvas, spec: &Spec, colors: &Colors) {
+    let sizes = HUNDREDS.map(|h| h.size);
+    let (index, place) = Place::fit(&sizes, canvas.size);
+    let h = &HUNDREDS[index];
+    let per = h.side / SHOWN;
+    let shown = &spec.recent[RECENT - SHOWN..];
+    for row in 0..h.side {
+        for column in 0..h.side {
+            // The badge takes the top right dot's place.
+            if spec.badge && row == 0 && column == h.side - 1 {
+                continue;
+            }
+            let rect = place.rect(
+                h.origin + column as f32 * h.pitch,
+                h.origin + row as f32 * h.pitch,
+                h.dot,
+                h.dot,
+            );
+            let up = h.side - 1 - row;
+            let paint = match shown[column / per] {
+                Some(load) if up < lit(load, h.side) => Some(tint(load, colors)),
+                _ if in_mark(h.side, column, row) => Some(colors.ink),
+                _ => None,
+            };
+            if let Some(paint) = paint {
+                canvas.fill(paint, 1., |x, y, _| {
+                    rounded(x, y, rect, h.dot * place.scale / 4.)
+                });
+            }
+        }
+    }
+    if spec.badge {
+        // Inside the dot's place: the columns leave a one-pixel gap, and a
+        // larger disc would tint the neighbouring dots.
+        badge(canvas, h, place, colors, h.dot * 0.8 * place.scale);
+    }
+}
+
+/// The update badge: an accent disc of radius `r` on the top right dot's place.
+fn badge(canvas: &mut Canvas, h: &Hundred, place: Place, colors: &Colors, r: f32) {
+    let centre = h.origin + (h.side - 1) as f32 * h.pitch + h.dot / 2.;
+    let (cx, cy) = (place.at(centre), place.at(h.origin + h.dot / 2.));
+    canvas.fill(colors.accent, 1., |x, y, _| disc(x, y, cx, cy, r));
 }
 
 /// The bar's place: whole pixels along the bottom, one pixel from the edges.
@@ -495,7 +422,7 @@ pub(crate) fn render(spec: Spec, size: u32, text: &Text) -> Vec<u8> {
     match (spec.look, spec.load) {
         (Look::Share, _) => hundred(&mut canvas, &spec, &colors),
         // Before the first sample the figure has nothing to show: the mark does.
-        (Look::Load, _) | (Look::Number, None) => window(&mut canvas, &spec, &colors),
+        (Look::Load, _) | (Look::Number, None) => trend(&mut canvas, &spec, &colors),
         (Look::Number, Some(load)) => {
             let load = load.min(100);
             let digits = load.to_string();
@@ -527,8 +454,7 @@ pub(crate) fn render(spec: Spec, size: u32, text: &Text) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::{
-        HIGH, HUNDREDS, Look, MARK_FIVE, MARK_TEN, RECENT, Rect, Spec, WINDOWS, bar_rect, hex,
-        in_mark, render,
+        HUNDREDS, Look, MARK_FIVE, MARK_TEN, RECENT, Rect, Spec, bar_rect, hex, in_mark, render,
     };
 
     fn none(_: &str, _: Rect, _: f32) -> Option<Vec<u8>> {
@@ -565,112 +491,139 @@ mod tests {
     #[test]
     fn every_size_the_shell_asks_for_is_filled() {
         for size in [16, 20, 24, 28, 32, 40, 48] {
-            for (look, least) in [(Look::Load, 3.), (Look::Share, 16.)] {
-                let rgba = render(spec(look, Some(40), false), size, &none);
-                assert_eq!(rgba.len(), (size * size * 4) as usize);
-                let ink = rgba.chunks(4).map(|p| f32::from(p[3]) / 255.).sum::<f32>();
-                assert!(ink > (size * size) as f32 / least, "{look:?} {size}: {ink}");
+            let rgba = render(spec(Look::Share, Some(40), false), size, &none);
+            assert_eq!(rgba.len(), (size * size * 4) as usize);
+            let ink = rgba.chunks(4).map(|p| f32::from(p[3]) / 255.).sum::<f32>();
+            assert!(ink > (size * size) as f32 / 16., "Share {size}: {ink}");
+            // The trend at rest: the mark's 13 dots (32 at 32 px) and the
+            // bottom dots, each at least 2 × 2 fully inked pixels.
+            let rgba = render(spec(Look::Load, Some(0), false), size, &none);
+            let inked = rgba.chunks(4).filter(|p| p[3] == 255).count();
+            assert!(inked >= 13 * 4, "Load {size}: {inked}");
+        }
+    }
+
+    #[test]
+    fn the_lattice_is_centred_at_every_size() {
+        // Whole-pixel layout: at full load the lattice fills the icon with the
+        // same margin on both sides, to a pixel.
+        for size in [16, 20, 24, 28, 32, 40, 48] {
+            let rgba = render(spec(Look::Load, Some(100), false), size, &none);
+            let (mut min_x, mut max_x, mut min_y, mut max_y) = (size, 0, size, 0);
+            for y in 0..size {
+                for x in 0..size {
+                    if pixel(&rgba, size, x, y)[3] > 0 {
+                        min_x = min_x.min(x);
+                        max_x = max_x.max(x);
+                        min_y = min_y.min(y);
+                        max_y = max_y.max(y);
+                    }
+                }
+            }
+            let (left, right) = (min_x, size - 1 - max_x);
+            let (top, bottom) = (min_y, size - 1 - max_y);
+            assert!(left.abs_diff(right) <= 1, "{size} px: {left} / {right}");
+            assert!(top.abs_diff(bottom) <= 1, "{size} px: {top} / {bottom}");
+        }
+    }
+
+    #[test]
+    fn the_columns_light_from_the_bottom_by_load() {
+        // 16 px: columns of one dot each, centres at 2 + 3 × column, row.
+        // The oldest recent load is not shown; the five newest are.
+        let mut s = spec(Look::Load, Some(40), false);
+        s.recent = [Some(100), Some(40), Some(0), Some(80), Some(100), Some(20)];
+        let rgba = render(s, 16, &none);
+        let at = |column: u32, row: u32| pixel(&rgba, 16, 2 + 3 * column, 2 + 3 * row);
+        let accent = rgb(0x4cc2ff);
+        let amber = rgb(0xf4b446);
+        // Lit counts: 40 % → 2, idle → 1, 80 % → 4 (amber), 100 % → 5 (amber), 20 % → 1.
+        for (column, lit, colour) in [
+            (0, 2, accent),
+            (1, 1, accent),
+            (2, 4, amber),
+            (3, 5, amber),
+            (4, 1, accent),
+        ] {
+            for row in 0..5u32 {
+                let up = 4 - row;
+                let p = at(column, row);
+                if up < lit {
+                    assert_eq!(p[..3], colour, "column {column} row {row}");
+                    assert_eq!(p[3], 255, "column {column} row {row}");
+                } else {
+                    assert_ne!(p[..3], colour, "column {column} row {row} is not lit");
+                }
             }
         }
     }
 
     #[test]
-    fn sizes_between_the_layouts_keep_whole_pixels() {
-        // 28 px: the 24 px layout, centred. 40 px: the 20 px one doubled.
-        // 48 px: the 24 px one doubled. The bottom left dot (lit at 60 %) is
-        // cut out on whole pixels, with the tile right up to its edges.
-        for (size, left, top, side) in [(28, 7, 19, 2), (40, 6, 30, 4), (48, 10, 34, 4)] {
-            let rgba = render(spec(Look::Load, Some(60), false), size, &none);
-            let y = top + side / 2 - 1;
-            assert_eq!(pixel(&rgba, size, left, y)[3], 0, "size {size}");
-            assert_eq!(pixel(&rgba, size, left - 1, y)[3], 255, "size {size}");
-            assert_eq!(pixel(&rgba, size, left + side, y)[3], 255, "size {size}");
+    fn at_32_px_each_sample_spans_two_columns() {
+        // Five samples over ten columns: columns 0 and 1 share the first load.
+        let mut s = spec(Look::Load, None, false);
+        s.recent = [None, Some(40), None, None, None, None];
+        let rgba = render(s, 32, &none);
+        let accent = rgb(0x4cc2ff);
+        for column in [0u32, 1] {
+            // Four dots lit from the bottom: rows 6 to 9 (centres at 2 + 3 × row).
+            let lit = |row: u32| pixel(&rgba, 32, 2 + 3 * column, 2 + 3 * row)[..3] == accent;
+            assert!((6..10).all(lit), "column {column}");
+            assert!(!lit(5), "column {column}");
         }
     }
 
     #[test]
-    fn the_newest_column_follows_the_load_and_turns_amber_when_high() {
-        let size = 32;
-        let w = &WINDOWS[3];
-        let column = w.origin.0 + (w.columns - 1) as f32 * w.pitch;
-        let lit_rows = |rgba: &[u8], color: [u8; 3]| {
-            (0..w.rows)
-                .filter(|row| {
-                    let y = w.origin.1 + *row as f32 * w.pitch;
-                    pixel(rgba, size, column as u32, y as u32)[..3] == color
-                        && pixel(rgba, size, column as u32, y as u32)[3] == 255
-                })
-                .count()
-        };
-        let half = render(spec(Look::Load, Some(50), false), size, &none);
-        assert_eq!(lit_rows(&half, rgb(0x4cc2ff)), 3);
-        // Even an idle sample lights one dot.
-        let idle = render(spec(Look::Load, Some(0), false), size, &none);
-        assert_eq!(lit_rows(&idle, rgb(0x4cc2ff)), 1);
-        let high = render(spec(Look::Load, Some(HIGH), false), size, &none);
-        assert_eq!(lit_rows(&high, rgb(0xf4b446)), 4);
-        assert_eq!(count(&high, rgb(0x4cc2ff)), 0);
-    }
-
-    #[test]
-    fn older_samples_are_cut_out_of_the_glyph() {
-        let size = 16;
-        let w = &WINDOWS[0];
-        let mut s = spec(Look::Load, Some(100), true);
-        s.recent = [None, None, Some(100), Some(10), Some(70), Some(100)];
-        let rgba = render(s, size, &none);
-        let at = |column: usize, row: usize| {
-            let x = w.origin.0 + column as f32 * w.pitch;
-            let y = w.origin.1 + row as f32 * w.pitch;
-            pixel(&rgba, size, x as u32, y as u32)
-        };
-        // The first shown column is full: three holes down to the tile.
-        assert!((0..3).all(|row| at(0, row)[3] == 0));
-        // A light load cuts out only the bottom dot.
-        assert_eq!(at(1, 2)[3], 0);
-        assert_eq!(at(1, 1), [0x1a, 0x1a, 0x1a, 255]);
-    }
-
-    #[test]
-    fn the_glyph_follows_the_taskbar() {
-        let size = 32;
-        // The title area, right of the window controls.
+    fn the_mark_shows_in_the_taskbar_ink_where_no_column_is_lit() {
+        // At 16 px the mark's dot at column 0, row 1 is in the G; column 1, row 1
+        // is not. Before the first sample the mark stands alone.
         for (light, ink) in [(true, rgb(0x1a1a1a)), (false, rgb(0xffffff))] {
-            let p = pixel(
-                &render(spec(Look::Load, None, light), size, &none),
-                size,
-                16,
-                5,
+            let rgba = render(spec(Look::Load, None, light), 16, &none);
+            assert_eq!(
+                pixel(&rgba, 16, 2, 5),
+                [ink[0], ink[1], ink[2], 255],
+                "light={light}"
             );
-            assert_eq!(p, [ink[0], ink[1], ink[2], 255], "light={light}");
+            assert_eq!(pixel(&rgba, 16, 5, 5)[3], 0, "light={light}");
+            // An idle sample lights only the bottom dot of its column; the mark
+            // still shows above it.
+            let idle = render(spec(Look::Load, Some(0), light), 16, &none);
+            assert_eq!(pixel(&idle, 16, 2, 5), [ink[0], ink[1], ink[2], 255]);
+            let accent = if light { 0x0067c0 } else { 0x4cc2ff };
+            assert_eq!(pixel(&idle, 16, 2, 14)[..3], rgb(accent), "light={light}");
         }
     }
 
     #[test]
-    fn the_badge_sits_in_the_title_area() {
-        let size = 32;
-        let with = |badge| {
-            render(
-                Spec {
-                    badge,
-                    ..spec(Look::Load, Some(30), true)
-                },
-                size,
-                &none,
-            )
+    fn the_badge_takes_only_the_top_right_dot() {
+        // All samples at full load: the lattice is lit, the badge sits on the
+        // top right dot's place and leaves its neighbours alone.
+        let full = |badge| Spec {
+            badge,
+            ..spec(Look::Load, Some(100), false)
         };
-        let badged = with(true);
-        let [cx, cy, r] = WINDOWS[3].badge;
-        // The dot in the accent, a clear ring around it.
-        let dot = pixel(&badged, size, cx as u32, cy as u32);
-        assert_eq!(dot, [0x00, 0x67, 0xc0, 255]);
-        let ring = pixel(&badged, size, (cx - r - 1.) as u32, cy as u32);
-        assert!(ring[3] < 40, "{ring:?}");
-        // Without the badge the tile is there.
-        assert_eq!(
-            pixel(&with(false), size, (cx - r - 1.) as u32, cy as u32)[3],
-            255
-        );
+        let plain = render(full(false), 16, &none);
+        assert_eq!(pixel(&plain, 16, 14, 2)[..3], rgb(0xf4b446));
+        let badged = render(full(true), 16, &none);
+        assert_eq!(pixel(&badged, 16, 14, 2), [0x4c, 0xc2, 0xff, 255]);
+        assert_eq!(pixel(&badged, 16, 11, 2)[..3], rgb(0xf4b446));
+        assert_eq!(pixel(&badged, 16, 14, 5)[..3], rgb(0xf4b446));
+    }
+
+    #[test]
+    fn the_badge_corner_is_never_part_of_the_mark() {
+        for side in [5, 10] {
+            assert!(!in_mark(side, side - 1, 0), "side {side}");
+        }
+    }
+
+    #[test]
+    fn the_dots_are_apart_and_inside_the_icon() {
+        for h in &HUNDREDS {
+            assert!(h.pitch - h.dot >= 1., "{}px: dots touch", h.size);
+            let last = h.origin + (h.side - 1) as f32 * h.pitch + h.dot;
+            assert!(last <= h.size as f32, "{}px: {last}", h.size);
+        }
     }
 
     #[test]

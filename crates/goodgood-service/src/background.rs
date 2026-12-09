@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use goodgood_core::Snapshot;
 use goodgood_core::actions::{ActionError, AffinityMask};
-use goodgood_core::power::{self, PowerArbiter, PowerBackend, Wanted};
+use goodgood_core::power::{self, PowerArbiter, PowerBackend, PowerState, Wanted};
 use goodgood_core::process::ProcessRow;
 use goodgood_core::rules::{self, ProcessRule, RuleEngine, RuleStats};
 
@@ -125,8 +125,8 @@ struct RuleControl {
     version: u64,
     pending: Option<Round>,
     stats: HashMap<String, RuleStats>,
-    /// Rules whose power plan or keep-awake request is in effect now.
-    power_active: HashSet<String>,
+    /// State of each rule whose program is running and that has a power request.
+    power_states: HashMap<String, PowerState>,
     power: Option<Arc<PowerShared>>,
     stop: bool,
 }
@@ -166,7 +166,7 @@ impl RuleRunner {
                 let mut names = None;
                 let mut version = u64::MAX;
                 let mut previous_executor = None;
-                let mut power_active = HashSet::new();
+                let mut power_states = HashMap::new();
                 loop {
                     let (rules, current, power, fresh) = {
                         let mut control = state.0.lock().unwrap();
@@ -228,16 +228,16 @@ impl RuleRunner {
                         let wanted = power_wanted(&rules, names);
                         let mut arbiter = power.arbiter.lock().unwrap_or_else(|e| e.into_inner());
                         arbiter.observe(power.backend.as_ref(), Instant::now(), &wanted);
-                        power_active = rules
+                        power_states = rules
                             .iter()
-                            .filter(|r| r.has_power_action() && arbiter.is_active(&r.id))
-                            .map(|r| r.id.clone())
+                            .filter(|r| r.has_power_action())
+                            .filter_map(|r| arbiter.state_of(&r.id).map(|s| (r.id.clone(), s)))
                             .collect();
                     }
                     let mut control = state.0.lock().unwrap();
                     if control.version == current {
                         control.stats = engine.stats();
-                        control.power_active = power_active.clone();
+                        control.power_states = power_states.clone();
                     }
                 }
             })
@@ -253,15 +253,17 @@ impl RuleRunner {
         control.rules = Arc::new(rules);
         control.version += 1;
         control.stats.clear();
-        control.power_active.clear();
+        control.power_states.clear();
         self.shared.1.notify_one();
     }
 
     pub fn stats(&self) -> HashMap<String, RuleStats> {
         let control = self.shared.0.lock().unwrap();
         let mut stats = control.stats.clone();
-        for id in &control.power_active {
-            stats.entry(id.clone()).or_default().power_active = true;
+        for (id, state) in &control.power_states {
+            let entry = stats.entry(id.clone()).or_default();
+            entry.power_active = true;
+            entry.power_state = Some(*state);
         }
         stats
     }

@@ -258,6 +258,23 @@ struct Refusal {
     retry_at: Instant,
 }
 
+/// What a power rule's request is doing, for the rules page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PowerState {
+    /// Its plan is the machine's active plan.
+    Applied,
+    /// It asks only for keep-awake, and that request is in effect.
+    KeepAwakeOnly,
+    /// Its plan should be active but is not, or its keep-awake request failed.
+    Failed,
+    /// The user chose another plan while GoodGood managed the stretch, so
+    /// GoodGood stopped managing it and did not restore the baseline.
+    UserChanged,
+    /// Another running rule's plan is the one in effect.
+    Superseded,
+}
+
 /// Marker body. Holds GUIDs only; the plan name is never written.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -277,6 +294,8 @@ pub struct PowerArbiter {
     tracked: Vec<Tracked>,
     episode: Option<Episode>,
     keep: Option<KeepAwake>,
+    /// The keep-awake call failed and has not succeeded since.
+    keep_failed: bool,
     refusal: Option<Refusal>,
     /// Startup recovery could not read the marker's state; no new switch starts.
     blocked: bool,
@@ -304,6 +323,7 @@ impl PowerArbiter {
             tracked: Vec::new(),
             episode: None,
             keep: None,
+            keep_failed: false,
             refusal: None,
             blocked: false,
             released: false,
@@ -376,6 +396,29 @@ impl PowerArbiter {
         self.tracked.iter().any(|t| t.id == id)
     }
 
+    /// What the power request of `id` is doing now; None when no running
+    /// program matches the rule.
+    pub fn state_of(&self, id: &str) -> Option<PowerState> {
+        let tracked = self.tracked.iter().find(|t| t.id == id)?;
+        let Some(plan) = tracked.plan else {
+            return Some(if self.keep_failed {
+                PowerState::Failed
+            } else {
+                PowerState::KeepAwakeOnly
+            });
+        };
+        if self.episode.is_some_and(|e| e.user_changed) {
+            return Some(PowerState::UserChanged);
+        }
+        Some(match self.winning_plan() {
+            Some(winner) if winner == plan => match self.episode {
+                Some(episode) if episode.applied == plan => PowerState::Applied,
+                _ => PowerState::Failed,
+            },
+            _ => PowerState::Superseded,
+        })
+    }
+
     /// Failed attempts since start (saturating).
     pub fn failures(&self) -> u32 {
         self.failures
@@ -417,8 +460,14 @@ impl PowerArbiter {
         let want_keep = self.tracked.iter().filter_map(|t| t.keep).max();
         if want_keep != self.keep {
             match backend.set_keep_awake(want_keep) {
-                Ok(()) => self.keep = want_keep,
-                Err(code) => self.fail("power.keep_awake_failed", code),
+                Ok(()) => {
+                    self.keep = want_keep;
+                    self.keep_failed = false;
+                }
+                Err(code) => {
+                    self.keep_failed = true;
+                    self.fail("power.keep_awake_failed", code);
+                }
             }
         }
         let want_plan = self.winning_plan();
@@ -723,6 +772,7 @@ mod tests {
         fail_set: bool,
         fail_active: bool,
         fail_plans: bool,
+        fail_keep: bool,
     }
 
     #[derive(Default)]
@@ -770,6 +820,9 @@ mod tests {
         fn set_keep_awake(&self, keep: Option<KeepAwake>) -> Result<(), u32> {
             let mut state = self.state();
             state.keep_calls += 1;
+            if state.fail_keep {
+                return Err(5);
+            }
             state.keep = keep;
             Ok(())
         }
@@ -1228,6 +1281,75 @@ mod tests {
             &[want("a", Some(x), None)],
         );
         assert_eq!(fake.state().active, x);
+    }
+
+    #[test]
+    fn a_refused_switch_shows_as_failed_until_it_succeeds() {
+        let (base, x) = (plan(1), plan(2));
+        let dir = scratch("state-failed");
+        let fake = Fake::with(base, &[base, x]);
+        fake.state().fail_set = true;
+        let mut arbiter = PowerArbiter::new(marker_path(&dir));
+        let t0 = Instant::now();
+        arbiter.observe(&fake, t0, &[want("a", Some(x), None)]);
+        assert_eq!(arbiter.state_of("a"), Some(PowerState::Failed));
+        fake.state().fail_set = false;
+        arbiter.observe(
+            &fake,
+            t0 + Duration::from_secs(60),
+            &[want("a", Some(x), None)],
+        );
+        assert_eq!(arbiter.state_of("a"), Some(PowerState::Applied));
+    }
+
+    #[test]
+    fn a_failed_keep_awake_call_shows_as_failed_until_it_succeeds() {
+        let dir = scratch("state-keep");
+        let fake = Fake::with(plan(1), &[plan(1)]);
+        fake.state().fail_keep = true;
+        let mut arbiter = PowerArbiter::new(marker_path(&dir));
+        let t0 = Instant::now();
+        arbiter.observe(&fake, t0, &[want("k", None, Some(KeepAwake::System))]);
+        assert_eq!(arbiter.state_of("k"), Some(PowerState::Failed));
+        fake.state().fail_keep = false;
+        arbiter.observe(&fake, t0, &[want("k", None, Some(KeepAwake::System))]);
+        assert_eq!(arbiter.state_of("k"), Some(PowerState::KeepAwakeOnly));
+    }
+
+    #[test]
+    fn rule_states_follow_the_plan_in_effect_and_the_user() {
+        let (base, x, z) = (plan(1), plan(2), plan(4));
+        let dir = scratch("states");
+        let fake = Fake::with(base, &[base, x, z]);
+        let mut arbiter = PowerArbiter::new(marker_path(&dir));
+        let t0 = Instant::now();
+        arbiter.observe(
+            &fake,
+            t0,
+            &[
+                want("a", Some(x), Some(KeepAwake::System)),
+                want("k", None, Some(KeepAwake::Display)),
+            ],
+        );
+        assert_eq!(arbiter.state_of("a"), Some(PowerState::Applied));
+        assert_eq!(arbiter.state_of("k"), Some(PowerState::KeepAwakeOnly));
+        assert_eq!(arbiter.state_of("missing"), None);
+        // A later rule's plan takes over; the earlier rule is superseded.
+        arbiter.observe(
+            &fake,
+            t0 + Duration::from_secs(1),
+            &[want("a", Some(x), None), want("b", Some(z), None)],
+        );
+        assert_eq!(arbiter.state_of("a"), Some(PowerState::Superseded));
+        assert_eq!(arbiter.state_of("b"), Some(PowerState::Applied));
+        // The user picks another plan: management stops and says so.
+        fake.state().active = base;
+        arbiter.observe(
+            &fake,
+            t0 + Duration::from_secs(2),
+            &[want("a", Some(x), None), want("b", Some(z), None)],
+        );
+        assert_eq!(arbiter.state_of("b"), Some(PowerState::UserChanged));
     }
 
     #[test]

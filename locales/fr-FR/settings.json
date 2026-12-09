@@ -321,6 +321,10 @@
       "label": "Plan d’alimentation de {name}",
       "keep": "Conserver le plan d’alimentation",
       "active": "Plan d’alimentation appliqué",
+      "keepAwake": "Veille bloquée",
+      "failed": "Impossible d’appliquer le réglage d’alimentation",
+      "userChanged": "Arrêté : l’utilisateur a changé le plan d’alimentation",
+      "superseded": "Le plan d’alimentation d’une autre règle est prioritaire",
       "unknown": "Plan d’alimentation inconnu"
     },
     "keepAwake": {

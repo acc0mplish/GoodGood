@@ -320,6 +320,10 @@
       "label": "Energieplan für {name}",
       "keep": "Energieplan beibehalten",
       "active": "Energieplan aktiv",
+      "keepAwake": "Ruhezustand verhindert",
+      "failed": "Die Energieeinstellung konnte nicht angewendet werden",
+      "userChanged": "Beendet: Der Energieplan wurde vom Benutzer geändert",
+      "superseded": "Der Energieplan einer anderen Regel hat Vorrang",
       "unknown": "Unbekannter Energieplan"
     },
     "keepAwake": {

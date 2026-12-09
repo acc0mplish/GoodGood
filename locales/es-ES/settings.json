@@ -321,6 +321,10 @@
       "label": "Plan de energía de {name}",
       "keep": "Mantener plan de energía",
       "active": "Plan de energía aplicado",
+      "keepAwake": "Evitando la suspensión",
+      "failed": "No se pudo aplicar la configuración de energía",
+      "userChanged": "Detenido: el usuario cambió el plan de energía",
+      "superseded": "Tiene prioridad el plan de energía de otra regla",
       "unknown": "Plan de energía desconocido"
     },
     "keepAwake": {

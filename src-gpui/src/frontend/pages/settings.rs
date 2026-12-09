@@ -2715,15 +2715,24 @@ impl Desktop {
                     count("denied"),
                     count("failed"),
                 );
-                let power_active = stat
-                    .as_ref()
-                    .is_some_and(|s| s["powerActive"].as_bool() == Some(true));
-                if applied + unsupported + denied + failed == 0 && !power_active {
+                // What the power request is doing; the core reports one state per
+                // rule while its program runs, and nothing else.
+                let power_note =
+                    stat.as_ref()
+                        .and_then(|s| s["powerState"].as_str())
+                        .map(|state| match state {
+                            "applied" => label("settings.rules.power.active"),
+                            "keepAwakeOnly" => label("settings.rules.power.keepAwake"),
+                            "userChanged" => label("settings.rules.power.userChanged"),
+                            "superseded" => label("settings.rules.power.superseded"),
+                            _ => label("settings.rules.power.failed"),
+                        });
+                if applied + unsupported + denied + failed == 0 && power_note.is_none() {
                     label("settings.rules.summary.notSeen")
                 } else {
                     let mut parts = vec![];
-                    if power_active {
-                        parts.push(label("settings.rules.power.active"));
+                    if let Some(note) = power_note {
+                        parts.push(note);
                     }
                     if applied > 0 {
                         parts.push(tr!("settings.rules.summary.applied", count = applied));

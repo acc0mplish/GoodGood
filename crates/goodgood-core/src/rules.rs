@@ -8,7 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::actions::{self, ActionError, AffinityMask, Priority};
 use crate::hardware::{CorePreset, CpuInfo, cpu_info};
-use crate::power::{self, KeepAwake};
+use crate::power::{self, KeepAwake, PowerState};
 use crate::process::ProcessRow;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -120,6 +120,9 @@ pub struct RuleStats {
     /// Whether a running program currently holds this rule's power plan or
     /// keep-awake request. Set by the power arbiter, not by `apply`.
     pub power_active: bool,
+    /// What that power request is doing: applied, failed, or stopped by the
+    /// user. Set by the power arbiter together with `power_active`.
+    pub power_state: Option<PowerState>,
 }
 
 /// A rule's processor set on this machine, worked out when the rules change.

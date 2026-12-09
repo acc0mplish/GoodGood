@@ -317,6 +317,10 @@
       "label": "{name}의 전원 계획",
       "keep": "전원 계획 유지",
       "active": "전원 계획 적용 중",
+      "keepAwake": "절전 방지 중",
+      "failed": "전원 설정을 적용하지 못했습니다",
+      "userChanged": "사용자가 전원 계획을 바꿔 관리를 멈췄습니다",
+      "superseded": "다른 규칙의 전원 계획이 우선합니다",
       "unknown": "알 수 없는 전원 계획"
     },
     "keepAwake": {

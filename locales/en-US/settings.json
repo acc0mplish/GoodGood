@@ -320,6 +320,10 @@
       "label": "Power plan for {name}",
       "keep": "Keep power plan",
       "active": "Power plan active",
+      "keepAwake": "Keeping awake",
+      "failed": "Couldn't apply the power setting",
+      "userChanged": "Stopped: the user changed the power plan",
+      "superseded": "Another rule's power plan takes precedence",
       "unknown": "Unknown power plan"
     },
     "keepAwake": {

@@ -1,6 +1,7 @@
 import { ViewTransition } from "react";
 import { localized, repo, site, text, type Language } from "@/lib/site";
 import { compact } from "@/components/home/OpenSource";
+import { BrandMark } from "./BrandMark";
 import { DownloadButton } from "./DownloadButton";
 import { LanguageSwitch } from "./LanguageSwitch";
 import { localize } from "@/lib/site-i18n";
@@ -30,7 +31,7 @@ export function Header({ lang, path, alternate = true, wide = false }: Props) {
     <MastFrame wide={wide}>
       <div className="mast-inner">
         <SiteLink lang={lang} className="brand" href={localized(lang)}>
-          <img src="/assets/goodgood-gg-wave.svg" width="22" height="22" alt="" />
+          <BrandMark />
           GoodGood
         </SiteLink>
         <nav className="mast-nav" aria-label={localize(lang, en ? "Main" : "주요 탐색")}>

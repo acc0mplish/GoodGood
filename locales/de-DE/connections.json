@@ -33,11 +33,15 @@
     "end": "{name} beenden",
     "close": "Diese Verbindung schließen",
     "copyLocal": "Lokale Adresse kopieren",
-    "copyRemote": "Remote-Adresse kopieren"
+    "copyRemote": "Remote-Adresse kopieren",
+    "copyPair": "Verbindung kopieren",
+    "copyProcess": "Prozessnamen kopieren"
   },
   "copied": {
     "local": "lokale Adresse",
-    "remote": "Remote-Adresse"
+    "remote": "Remote-Adresse",
+    "pair": "Verbindung",
+    "process": "Prozessname"
   },
   "search": "Port, Adresse oder Prozess, z. B. 8080",
   "column": {

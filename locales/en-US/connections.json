@@ -33,11 +33,15 @@
     "end": "End {name}",
     "close": "Close this connection",
     "copyLocal": "Copy local address",
-    "copyRemote": "Copy remote address"
+    "copyRemote": "Copy remote address",
+    "copyPair": "Copy connection",
+    "copyProcess": "Copy process name"
   },
   "copied": {
     "local": "local address",
-    "remote": "remote address"
+    "remote": "remote address",
+    "pair": "connection",
+    "process": "process name"
   },
   "search": "Port, address or process, e.g. 8080",
   "column": {

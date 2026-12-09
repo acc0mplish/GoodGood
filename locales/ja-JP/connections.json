@@ -33,11 +33,15 @@
     "end": "{name} を終了",
     "close": "この接続を閉じる",
     "copyLocal": "ローカルアドレスをコピー",
-    "copyRemote": "リモートアドレスをコピー"
+    "copyRemote": "リモートアドレスをコピー",
+    "copyPair": "接続をコピー",
+    "copyProcess": "プロセス名をコピー"
   },
   "copied": {
     "local": "ローカルアドレス",
-    "remote": "リモートアドレス"
+    "remote": "リモートアドレス",
+    "pair": "接続",
+    "process": "プロセス名"
   },
   "search": "ポート、アドレス、プロセス（例：8080）",
   "column": {

@@ -33,11 +33,15 @@
     "end": "Finalizar {name}",
     "close": "Cerrar esta conexión",
     "copyLocal": "Copiar dirección local",
-    "copyRemote": "Copiar dirección remota"
+    "copyRemote": "Copiar dirección remota",
+    "copyPair": "Copiar conexión",
+    "copyProcess": "Copiar nombre del proceso"
   },
   "copied": {
     "local": "dirección local",
-    "remote": "dirección remota"
+    "remote": "dirección remota",
+    "pair": "conexión",
+    "process": "nombre del proceso"
   },
   "search": "Puerto, dirección o proceso, p. ej., 8080",
   "column": {

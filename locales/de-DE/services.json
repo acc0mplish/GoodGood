@@ -30,10 +30,14 @@
   },
   "menu": {
     "startType": "Starttyp: {type}",
-    "copyName": "Dienstnamen kopieren"
+    "copyName": "Dienstnamen kopieren",
+    "copyDisplayName": "Anzeigenamen kopieren",
+    "copyCommand": "Befehlszeile kopieren"
   },
   "copied": {
-    "name": "Dienstname"
+    "name": "Dienstname",
+    "displayName": "Anzeigename des Dienstes",
+    "command": "Befehlszeile des Dienstes"
   },
   "column": {
     "display": "Dienst",

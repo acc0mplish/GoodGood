@@ -30,10 +30,14 @@
   },
   "menu": {
     "startType": "시작 유형: {type}",
-    "copyName": "서비스 이름 복사"
+    "copyName": "서비스 이름 복사",
+    "copyDisplayName": "표시 이름 복사",
+    "copyCommand": "실행 명령줄 복사"
   },
   "copied": {
-    "name": "서비스 이름"
+    "name": "서비스 이름",
+    "displayName": "서비스 표시 이름",
+    "command": "서비스 실행 명령줄"
   },
   "column": {
     "display": "서비스",

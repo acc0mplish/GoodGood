@@ -30,10 +30,14 @@
   },
   "menu": {
     "startType": "Tipo de inicio: {type}",
-    "copyName": "Copiar nombre del servicio"
+    "copyName": "Copiar nombre del servicio",
+    "copyDisplayName": "Copiar nombre para mostrar",
+    "copyCommand": "Copiar línea de comandos"
   },
   "copied": {
-    "name": "nombre del servicio"
+    "name": "nombre del servicio",
+    "displayName": "nombre para mostrar del servicio",
+    "command": "línea de comandos del servicio"
   },
   "column": {
     "display": "Servicio",

@@ -33,11 +33,15 @@
     "end": "{name} 작업 끝내기",
     "close": "이 연결 닫기",
     "copyLocal": "로컬 주소 복사",
-    "copyRemote": "원격 주소 복사"
+    "copyRemote": "원격 주소 복사",
+    "copyPair": "연결 복사",
+    "copyProcess": "프로세스 이름 복사"
   },
   "copied": {
     "local": "로컬 주소",
-    "remote": "원격 주소"
+    "remote": "원격 주소",
+    "pair": "연결",
+    "process": "프로세스 이름"
   },
   "search": "포트, 주소 또는 프로세스(예: 8080)",
   "column": {

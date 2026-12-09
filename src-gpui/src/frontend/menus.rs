@@ -1461,6 +1461,21 @@ impl Desktop {
                 Action::Copy(name.into(), "services.copied.name"),
             )
             .icon("CopyIcon"),
+            MenuItem::new(
+                label("services.menu.copyDisplayName"),
+                Action::Copy(
+                    text(raw, "displayName").into(),
+                    "services.copied.displayName",
+                ),
+            )
+            .icon("CopyIcon")
+            .disabled(text(raw, "displayName").is_empty()),
+            MenuItem::new(
+                label("services.menu.copyCommand"),
+                Action::Copy(command.into(), "services.copied.command"),
+            )
+            .icon("CopyIcon")
+            .disabled(command.is_empty()),
             MenuItem::separator(),
         ]);
         items
@@ -1524,6 +1539,32 @@ impl Desktop {
                 ),
             )
             .disabled(remote.is_none()),
+            MenuItem::new(
+                label("connections.menu.copyPair"),
+                Action::Copy(
+                    match remote {
+                        Some(r) => format!(
+                            "{} {} -> {}",
+                            text(raw, "protocol").to_uppercase(),
+                            endpoint(text(raw, "localAddress"), &raw["localPort"]),
+                            endpoint(r, &raw["remotePort"]),
+                        ),
+                        None => format!(
+                            "{} {}",
+                            text(raw, "protocol").to_uppercase(),
+                            endpoint(text(raw, "localAddress"), &raw["localPort"]),
+                        ),
+                    },
+                    "connections.copied.pair",
+                ),
+            )
+            .icon("CopyIcon"),
+            MenuItem::new(
+                label("connections.menu.copyProcess"),
+                Action::Copy(name.clone(), "connections.copied.process"),
+            )
+            .icon("CopyIcon")
+            .disabled(process.is_none()),
             MenuItem::separator(),
         ]
     }

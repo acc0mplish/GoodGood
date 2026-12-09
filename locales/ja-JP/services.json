@@ -30,10 +30,14 @@
   },
   "menu": {
     "startType": "スタートアップの種類：{type}",
-    "copyName": "サービス名をコピー"
+    "copyName": "サービス名をコピー",
+    "copyDisplayName": "表示名をコピー",
+    "copyCommand": "コマンド ラインをコピー"
   },
   "copied": {
-    "name": "サービス名"
+    "name": "サービス名",
+    "displayName": "サービスの表示名",
+    "command": "サービスのコマンド ライン"
   },
   "column": {
     "display": "サービス",

@@ -1502,7 +1502,7 @@ export function About({
     <div className="a-page a-about a-scroll">
       <div className="a-about-inner">
         <div className="a-about-hero">
-          <img className="a-about-logo" src="/assets/goodgood.svg" width="64" height="64" alt="" />
+          <img className="a-about-logo" src="/assets/goodgood-app.png" width="64" height="64" alt="" />
           <div className="a-about-text">
             <div className="a-about-name">
               <strong>GoodGood</strong>
@@ -1520,7 +1520,7 @@ export function About({
         <div className="a-about-links">
           <LinkCard
             href="https://goodgoodtask.com/"
-            mark={<img className="a-link-mark" src="/assets/goodgood.svg" width="40" height="40" alt="" />}
+            mark={<img className="a-link-mark" src="/assets/goodgood-app.png" width="40" height="40" alt="" />}
             title="GoodGood 웹사이트"
             address="goodgoodtask.com"
             pages={[

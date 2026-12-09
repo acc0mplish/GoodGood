@@ -44,7 +44,7 @@ export function Supporters({ lang }: { lang: Language }) {
           </span>
           <div className="thanks-text">
             <span className="thanks-chip">
-              <img src="/assets/goodgood.svg" alt="" width={15} height={15} />
+              <img src="/assets/goodgood-app-64.png" alt="" width={15} height={15} />
               <b>GoodGood</b>
               <i aria-hidden="true" />
               {tier}

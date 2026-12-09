@@ -43,7 +43,7 @@ export function Footer({ lang = "ko" }: { lang?: Language }) {
     <footer className="site-wrap site-footer">
       <div className="footer-brand">
         <SiteLink lang={lang} className="brand" href={localized(lang)}>
-          <img src="/assets/goodgood.svg" width="22" height="22" alt="" />
+          <img src="/assets/goodgood-web.png" width="22" height="22" alt="" />
           GoodGood
         </SiteLink>
         <p>

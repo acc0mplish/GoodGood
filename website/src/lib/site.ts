@@ -166,7 +166,7 @@ export function softwareSchema(lang: Language, features?: string[]) {
     name: "GoodGood",
     url: origin + localized(lang),
     description: about[lang].description,
-    image: origin + "/assets/goodgood.svg",
+    image: origin + "/assets/goodgood-app.png",
     screenshot: origin + "/assets/preview-" + notesLanguage(lang) + "-dark.png",
     applicationCategory: "UtilitiesApplication",
     operatingSystem: site.translations[lang].operatingSystem,

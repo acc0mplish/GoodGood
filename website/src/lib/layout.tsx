@@ -7,7 +7,7 @@ import { clientMessagesFor } from "./site-i18n";
 
 export const metadata: Metadata = {
   metadataBase: new URL(origin),
-  icons: { icon: { url: "/assets/goodgood.svg", type: "image/svg+xml" } },
+  icons: { icon: { url: "/assets/goodgood-app-64.png", type: "image/png" } },
   openGraph: { type: "website", siteName: "GoodGood" },
   twitter: { card: "summary_large_image" },
 };

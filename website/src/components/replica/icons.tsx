@@ -173,7 +173,7 @@ const art: Partial<Record<Glyph, string>> = {
 
 export function ProcessIcon({ glyph, size = 16 }: { glyph: Glyph; size?: number }) {
   if (glyph === "goodgood")
-    return <img src="/assets/goodgood.svg" width={size} height={size} alt="" className="pico" draggable={false} />;
+    return <img src="/assets/goodgood-app-64.png" width={size} height={size} alt="" className="pico" draggable={false} />;
   const drawn = art[glyph];
   if (drawn)
     return (

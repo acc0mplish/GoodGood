@@ -30,7 +30,7 @@ export function Header({ lang, path, alternate = true, wide = false }: Props) {
     <MastFrame wide={wide}>
       <div className="mast-inner">
         <SiteLink lang={lang} className="brand" href={localized(lang)}>
-          <img src="/assets/goodgood.svg" width="22" height="22" alt="" />
+          <img src="/assets/goodgood-web.png" width="22" height="22" alt="" />
           GoodGood
         </SiteLink>
         <nav className="mast-nav" aria-label={localize(lang, en ? "Main" : "주요 탐색")}>

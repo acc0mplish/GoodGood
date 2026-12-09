@@ -46,7 +46,7 @@ export default function AccentPicker() {
           <div className={"accent-row a-tr" + (selected ? " is-selected" : "")} key={String(exe)}>
             <span className="a-td a-td-name">
               {selected ? (
-                <img className="pico" src="/assets/goodgood.svg" width="16" height="16" alt="" />
+                <img className="pico" src="/assets/goodgood-app-64.png" width="16" height="16" alt="" />
               ) : (
                 <span className="pico accent-glyph" />
               )}

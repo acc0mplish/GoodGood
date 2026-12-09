@@ -42,7 +42,9 @@ const localPath = (path) => relative(repoRoot, resolve(path)).replaceAll("\\", "
 const siteSources = new Set([
   ...languages.map(language => language.readme),
   "PRIVACY.md",
-  "resources/logo.svg",
+  "resources/logo.png",
+  "resources/logo-64.png",
+  "resources/logo-web.png",
   "website/public-settings.json",
   "docs/images/screenshot-ko-dark.png",
   "docs/images/screenshot-en-dark.png",

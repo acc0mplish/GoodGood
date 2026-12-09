@@ -58,10 +58,12 @@ impl Desktop {
             Some(label("shell.search.clear")),
         )
     }
-    /// The summary and the note under the table.
+    /// The summary and the note under the table. The middle of an empty table
+    /// says what the engine is doing, so with no rows the footer leaves it to
+    /// that one sentence.
     pub(in crate::frontend) fn containers_footer(&self) -> Option<(String, String)> {
         let Some(read) = self.container_read() else {
-            return Some((label("containers.loading"), label("containers.note")));
+            return Some((String::new(), label("containers.note")));
         };
         let rows = values(&read["containers"]);
         let status = text(&read["engine"], "status");
@@ -73,12 +75,13 @@ impl Desktop {
         let summary = if status == "ready" || !rows.is_empty() {
             tr!("containers.summary", running = running, total = total)
         } else {
-            label(status_key(status))
+            String::new()
         };
-        // The most important thing the page has to say about its rows.
+        // The most important thing the page has to say about its rows: with
+        // rows of an engine that fails now, why they may be out of date.
         let note = if boolean(read, "truncated") {
             tr!("containers.truncated", shown = rows.len(), total = total)
-        } else if status != "ready" {
+        } else if status != "ready" && !rows.is_empty() {
             label(status_key(status))
         } else if boolean(read, "stale") {
             label("containers.stale")

@@ -32,12 +32,14 @@
     "startType": "Tipo de inicio: {type}",
     "copyName": "Copiar nombre del servicio",
     "copyDisplayName": "Copiar nombre para mostrar",
-    "copyCommand": "Copiar línea de comandos"
+    "copyCommand": "Copiar línea de comandos",
+    "copyDescription": "Copiar descripción"
   },
   "copied": {
     "name": "nombre del servicio",
     "displayName": "nombre para mostrar del servicio",
-    "command": "línea de comandos del servicio"
+    "command": "línea de comandos del servicio",
+    "description": "descripción del servicio"
   },
   "column": {
     "display": "Servicio",

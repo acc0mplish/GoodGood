@@ -32,12 +32,14 @@
     "startType": "Type de démarrage : {type}",
     "copyName": "Copier le nom du service",
     "copyDisplayName": "Copier le nom d’affichage",
-    "copyCommand": "Copier la ligne de commande"
+    "copyCommand": "Copier la ligne de commande",
+    "copyDescription": "Copier la description"
   },
   "copied": {
     "name": "nom du service",
     "displayName": "nom d’affichage du service",
-    "command": "ligne de commande du service"
+    "command": "ligne de commande du service",
+    "description": "description du service"
   },
   "column": {
     "display": "Service",

@@ -1127,6 +1127,18 @@ impl Desktop {
                     .icon("FolderIcon")
                     .disabled(!boolean(raw, "exists") || path.is_none()),
                     MenuItem::new(
+                        label("common.copyName"),
+                        Action::Copy(text(raw, "name").into(), "actions.copyWhat.name"),
+                    )
+                    .icon("CopyIcon")
+                    .disabled(text(raw, "name").is_empty()),
+                    MenuItem::new(
+                        label("common.copyPath"),
+                        Action::Copy(path.unwrap_or_default().into(), "actions.copyWhat.path"),
+                    )
+                    .icon("CopyIcon")
+                    .disabled(path.is_none()),
+                    MenuItem::new(
                         label("startup.menu.copyCommand"),
                         Action::Copy(text(raw, "command").into(), "startup.copied.command"),
                     )
@@ -1465,6 +1477,21 @@ impl Desktop {
             )
             .icon("CopyIcon"),
             MenuItem::new(
+                label("processes.menu.copyPid"),
+                Action::Copy(pid.to_string(), "processes.menu.copyPidWhat"),
+            )
+            .icon("CopyIcon")
+            .disabled(pid == 0),
+            MenuItem::new(
+                label("services.menu.copyDescription"),
+                Action::Copy(
+                    text(raw, "description").into(),
+                    "services.copied.description",
+                ),
+            )
+            .icon("CopyIcon")
+            .disabled(text(raw, "description").is_empty()),
+            MenuItem::new(
                 label("services.menu.copyDisplayName"),
                 Action::Copy(
                     text(raw, "displayName").into(),
@@ -1562,6 +1589,12 @@ impl Desktop {
                 ),
             )
             .icon("CopyIcon"),
+            MenuItem::new(
+                label("processes.menu.copyPid"),
+                Action::Copy(pid.to_string(), "processes.menu.copyPidWhat"),
+            )
+            .icon("CopyIcon")
+            .disabled(pid == 0),
             MenuItem::new(
                 label("connections.menu.copyProcess"),
                 Action::Copy(name.clone(), "connections.copied.process"),

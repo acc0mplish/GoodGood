@@ -32,12 +32,14 @@
     "startType": "Startup type: {type}",
     "copyName": "Copy service name",
     "copyDisplayName": "Copy display name",
-    "copyCommand": "Copy command line"
+    "copyCommand": "Copy command line",
+    "copyDescription": "Copy description"
   },
   "copied": {
     "name": "service name",
     "displayName": "service display name",
-    "command": "service command line"
+    "command": "service command line",
+    "description": "service description"
   },
   "column": {
     "display": "Service",

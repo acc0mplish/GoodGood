@@ -101,6 +101,7 @@ GoodGood은 Windows 작업 관리자입니다. Rust 수집 계층 `goodgood-core
 
 - 프로젝트는 MSVC 툴체인으로 빌드합니다. 개발 머신의 기본 툴체인은 GNU이고 저장소 디렉터리에 `rustup override`(`stable-x86_64-pc-windows-msvc`)가 설정되어 있습니다. 사용자의 전역 기본 툴체인을 바꾸지 않고 이 override도 지우지 않습니다.
 - 보조 스크립트는 node로 씁니다. 저장소는 Python이나 .NET에 의존하지 않습니다.
+- WSL의 node로는 `scripts/ui-shots.mjs`가 그대로는 동작하지 않습니다. 프로브에 넘기는 경로가 Linux 경로가 되고 `APPDATA`가 없기 때문입니다. WSL에서 화면을 확인하려면 프로브를 `cargo build -p goodgood-window-probe --features capture`로 만든 뒤(개발 프로파일로도 캡처됩니다) 같은 흐름을 직접 구동합니다. 프로브에 넘기는 경로는 `wslpath -w`로 바꾸고, 테스트 식별자의 `%APPDATA%`와 `%LOCALAPPDATA%` 디렉터리를 직접 만들어 `settings.json`을 쓴 뒤 끝나면 지웁니다. 포그라운드 감시는 프로브가 하며 `focusViolation` 이벤트와 종료 코드로 드러납니다.
 - Windows PowerShell 5.1에서는 네이티브 프로그램에 넘기는 인수의 큰따옴표가 벗겨집니다(JS를 파일로 쓴 뒤 경로를 넘깁니다). BOM이 없는 .ps1은 ANSI로 읽히므로 한국어가 들어간 .ps1은 UTF-8 with BOM으로 저장합니다.
 - Git Bash에서 `node -e "…"`, `sed`로 백틱이나 `$`가 들어간 텍스트를 쓰면 셸이 이를 명령 치환과 변수로 처리해 기록한 Rust 주석과 문서를 조용히 망칩니다. 긴 heredoc도 도구 계층에서 잘릴 수 있습니다. 여러 줄이거나 이런 문자가 들어간 변경은 파일 도구로 스크립트 파일을 먼저 만들어 실행하거나 편집 도구를 직접 씁니다. `python -`는 표준 입력을 계속 기다리므로 실행하지 않습니다.
 - Git Bash는 `/`로 시작하는 인수를 경로로 바꿔 씁니다. NSIS의 `/S`, `/D=…`가 그래서 동작하지 않고 설치 프로그램이 화면을 띄웁니다. 이런 Windows 프로그램을 실행할 때는 PowerShell의 `Start-Process`를 쓰거나 `MSYS_NO_PATHCONV=1`을 설정합니다. GitHub Actions의 Windows 러너에서도 마찬가지이므로 그런 단계는 `shell: pwsh`로 씁니다.

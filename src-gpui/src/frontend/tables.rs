@@ -175,7 +175,7 @@ fn fields(page: &str, sources: columns::Sources, _available: f32) -> Vec<Field> 
         ],
         // In the order they matter when the table is wider than the window
         // (it scrolls sideways, as the other lists do, from a minimum width
-        // of about 1200): what a container is, then how it is doing, then the
+        // of about 1250; the created column widens for the regional format): what a container is, then how it is doing, then the
         // figures that change least often. The name and image columns are
         // flexible and cut a long text with an ellipsis; the figures are fixed.
         "containers" => vec![
@@ -759,11 +759,22 @@ fn cell_labels(kind: CellKind) -> (&'static str, &'static [&'static str], f32) {
         _ => ("", &[], 0.),
     }
 }
+
+/// Texts a fixed column's cells hold besides their labels, so the column is
+/// sized for them as it is for those: the Containers page's created time,
+/// which the regional formatter spells.
+fn cell_samples(page: &str, key: &str) -> Vec<String> {
+    match (page, key) {
+        ("containers", "created") => pages::date_time_samples(),
+        _ => Vec::new(),
+    }
+}
+
 impl NativeTable {
     /// The service, startup and connection tables size their fixed columns for
     /// Korean and English; a longer header or state label in the current
-    /// language widens its column instead of being cut off. Measured once per
-    /// language and text size.
+    /// language, or a longer formatted date, widens its column instead of
+    /// being cut off. Measured once per language and text size.
     fn fit_fixed(&mut self, page: &str, fields: &mut [Field], cx: &App) {
         let system = gpui_kit::gpui::WindowTextSystem::new(cx.text_system().clone());
         let width = |text: &str, size: f32| {
@@ -785,9 +796,14 @@ impl NativeTable {
                 .or_insert_with(|| {
                     // The header leaves room for the sort arrow, as `AutoWidths` does.
                     let (prefix, keys, beside) = cell_labels(field.kind);
+                    let content = cell_samples(page, field.key)
+                        .iter()
+                        .map(|text| width(text, 13.))
+                        .fold(0., f32::max);
                     keys.iter()
                         .map(|key| width(&label(&format!("{prefix}.{key}")), 13.) + beside)
                         .fold(width(&field.label, 12.) + 20., f32::max)
+                        .max(content)
                         + CELL_PADDING * 2.
                 });
             field.track = Track::Fixed(designed.max(fitted));

@@ -8,7 +8,7 @@ mod process_watch;
 mod settings;
 mod vitals;
 use super::*;
-pub(super) use details::{cpu_time, date_time};
+pub(super) use details::{cpu_time, date_time, date_time_samples};
 use gpui_kit::component::ActiveTheme;
 impl Desktop {
     pub(in crate::frontend) fn page_content(

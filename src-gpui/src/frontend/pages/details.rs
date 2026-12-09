@@ -2074,6 +2074,30 @@ pub(in crate::frontend) fn date_time(unix_ms: f64) -> String {
     crate::regional::date_time(value)
 }
 
+/// Date-times as wide as the widest a cell shows: the twenty-eighth of every
+/// month (a month is not short in every regional format) at the hours a
+/// 12-hour clock spells longest. A column sized for these does not cut the
+/// formatter's output.
+pub(in crate::frontend) fn date_time_samples() -> Vec<String> {
+    let now = time::OffsetDateTime::now_utc();
+    let offset = time::UtcOffset::local_offset_at(now).unwrap_or(time::UtcOffset::UTC);
+    // The twenty-eighth of each month as a day of the year.
+    [28, 59, 87, 118, 148, 179, 209, 240, 270, 301, 331, 362]
+        .into_iter()
+        .flat_map(|day| [0, 11, 12, 23].map(move |hour| (day, hour)))
+        .filter_map(|(day, hour)| {
+            let date = time::Date::from_ordinal_date(now.year(), day).ok()?;
+            let late = time::Duration::hours(hour.into())
+                + time::Duration::minutes(58)
+                + time::Duration::seconds(58);
+            let stamp = time::PrimitiveDateTime::new(date, time::Time::MIDNIGHT)
+                .assume_offset(offset)
+                + late;
+            Some(date_time(stamp.unix_timestamp() as f64 * 1000.))
+        })
+        .collect()
+}
+
 /// Capacity in binary units, the way Windows reports drive sizes.
 fn capacity(bytes: f64) -> String {
     if bytes >= 1024. * GB {
@@ -2162,5 +2186,19 @@ mod tests {
             "SSD (NVMe)"
         );
         assert_eq!(joined(["a".into(), String::new(), "b".into()]), "a · b");
+    }
+}
+
+#[cfg(test)]
+mod date_time_samples_tests {
+    use super::date_time_samples;
+
+    #[test]
+    fn the_samples_cover_every_month_and_the_longest_hours() {
+        // No locale is set here: whatever the formatter answers, the set has
+        // a sample for each month and hour it is drawn from, none blank.
+        let samples = date_time_samples();
+        assert_eq!(samples.len(), 48);
+        assert!(samples.iter().all(|sample| !sample.is_empty()));
     }
 }

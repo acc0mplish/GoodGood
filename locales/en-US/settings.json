@@ -283,7 +283,7 @@
     }
   },
   "rules": {
-    "title": "Set priority, efficiency mode or processor affinity when a program starts",
+    "title": "Set priority, efficiency mode, processor affinity, power plan or keep-awake for programs while they run",
     "desc": "Saved rules apply to running processes at once.",
     "placeholder": "Program name, e.g. chrome.exe",
     "add": "Add",
@@ -316,6 +316,18 @@
       "off": "Don't reserve",
       "on": "Reserve: exclude from other rules' affinity"
     },
+    "power": {
+      "label": "Power plan for {name}",
+      "keep": "Keep power plan",
+      "active": "Power plan active",
+      "unknown": "Unknown power plan"
+    },
+    "keepAwake": {
+      "label": "Keep-awake for {name}",
+      "off": "Do not keep awake",
+      "system": "Keep system awake",
+      "display": "Keep display and system awake"
+    },
     "overlap": {
       "one": "{count} processor is also in another reserved rule. Shared processors are excluded from both rules.",
       "other": "{count} processors are also in another reserved rule. Shared processors are excluded from both rules."
@@ -336,7 +348,7 @@
     "delete": "Delete rule",
     "deleteLabel": "Delete the rule for {name}",
     "summary": {
-      "noAction": "Choose a priority, efficiency mode or processor affinity to apply.",
+      "noAction": "Choose a priority, efficiency mode, processor affinity, power plan or keep-awake to apply.",
       "disabled": "Disabled.",
       "notSeen": "The program hasn't been detected yet.",
       "applied": {

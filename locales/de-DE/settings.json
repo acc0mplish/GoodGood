@@ -283,7 +283,7 @@
     }
   },
   "rules": {
-    "title": "Priorität, Effizienzmodus oder Prozessoraffinität beim Programmstart festlegen",
+    "title": "Priorität, Effizienzmodus, Prozessoraffinität, Energieplan oder Wachhalten während der Ausführung von Programmen festlegen",
     "desc": "Gespeicherte Regeln gelten sofort für laufende Prozesse.",
     "placeholder": "Programmname, z. B. chrome.exe",
     "add": "Hinzufügen",
@@ -316,6 +316,18 @@
       "off": "Nicht reservieren",
       "on": "Reservieren: aus der Affinität anderer Regeln ausschließen"
     },
+    "power": {
+      "label": "Energieplan für {name}",
+      "keep": "Energieplan beibehalten",
+      "active": "Energieplan aktiv",
+      "unknown": "Unbekannter Energieplan"
+    },
+    "keepAwake": {
+      "label": "Wachhalten für {name}",
+      "off": "Nicht wachhalten",
+      "system": "System wachhalten",
+      "display": "Bildschirm und System wachhalten"
+    },
     "overlap": {
       "one": "{count} Prozessor ist auch in einer anderen reservierten Regel enthalten. Gemeinsame Prozessoren werden aus beiden Regeln ausgeschlossen.",
       "other": "{count} Prozessoren sind auch in einer anderen reservierten Regel enthalten. Gemeinsame Prozessoren werden aus beiden Regeln ausgeschlossen."
@@ -336,7 +348,7 @@
     "delete": "Regel löschen",
     "deleteLabel": "Regel für {name} löschen",
     "summary": {
-      "noAction": "Wählen Sie die anzuwendende Priorität, den Effizienzmodus oder die Prozessoraffinität.",
+      "noAction": "Wählen Sie die anzuwendende Priorität, den Effizienzmodus, die Prozessoraffinität, den Energieplan oder das Wachhalten.",
       "disabled": "Deaktiviert.",
       "notSeen": "Das Programm wurde noch nicht erkannt.",
       "applied": {

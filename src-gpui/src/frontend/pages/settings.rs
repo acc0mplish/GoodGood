@@ -766,6 +766,7 @@ impl Desktop {
                 cx,
             );
             self.request("update_status", json!({}), Some("updates"), window, cx);
+            self.request("power_schemes", json!({}), Some("powerSchemes"), window, cx);
         }
         self.request("rule_stats", json!({}), Some("ruleStats"), window, cx);
     }
@@ -2675,6 +2676,11 @@ impl Desktop {
             false,
         ));
         let stats = self.data.get("ruleStats").cloned().unwrap_or(Value::Null);
+        let power_schemes = self
+            .data
+            .get("powerSchemes")
+            .cloned()
+            .unwrap_or(Value::Null);
         let rules = values(&settings["rules"]).to_vec();
         let cpu = rule_affinity::cpu_of(&self.snapshot);
         let shared = rule_affinity::shared_counts(&rules, &cpu);
@@ -2694,7 +2700,9 @@ impl Desktop {
             });
             let has_action = !rule["priority"].is_null()
                 || !rule["efficiency"].is_null()
-                || !rule["affinity"].is_null();
+                || !rule["affinity"].is_null()
+                || !rule["powerPlan"].is_null()
+                || !rule["keepAwake"].is_null();
             let summary = if !has_action {
                 label("settings.rules.summary.noAction")
             } else if !enabled {
@@ -2707,10 +2715,16 @@ impl Desktop {
                     count("denied"),
                     count("failed"),
                 );
-                if applied + unsupported + denied + failed == 0 {
+                let power_active = stat
+                    .as_ref()
+                    .is_some_and(|s| s["powerActive"].as_bool() == Some(true));
+                if applied + unsupported + denied + failed == 0 && !power_active {
                     label("settings.rules.summary.notSeen")
                 } else {
                     let mut parts = vec![];
+                    if power_active {
+                        parts.push(label("settings.rules.power.active"));
+                    }
                     if applied > 0 {
                         parts.push(tr!("settings.rules.summary.applied", count = applied));
                     }
@@ -2883,9 +2897,76 @@ impl Desktop {
             let overlap = shared
                 .get(&id)
                 .map(|count| tr!("settings.rules.overlap", count = *count));
+            // Power plan: keep, every listed plan, and the saved plan when
+            // Windows no longer lists it, shown as unknown.
+            let power = {
+                let id = id.clone();
+                let saved = rule["powerPlan"].as_str().map(str::to_owned);
+                let listed = values(&power_schemes["plans"]).to_vec();
+                let mut choices: Vec<Option<String>> = vec![None];
+                choices.extend(
+                    listed
+                        .iter()
+                        .map(|plan| Some(text(plan, "guid").to_owned())),
+                );
+                if let Some(saved) = &saved
+                    && !choices.contains(&Some(saved.clone()))
+                {
+                    choices.push(Some(saved.clone()));
+                }
+                let options = choices
+                    .iter()
+                    .map(|choice| match choice {
+                        None => label("settings.rules.power.keep"),
+                        Some(guid) => listed
+                            .iter()
+                            .find(|plan| text(plan, "guid") == guid)
+                            .map(|plan| text(plan, "name").to_owned())
+                            .filter(|plan_name| !plan_name.is_empty())
+                            .unwrap_or_else(|| label("settings.rules.power.unknown")),
+                    })
+                    .collect();
+                let current = choices.iter().position(|choice| *choice == saved);
+                let picks = choices.clone();
+                self.select(
+                    format!("rule-power-{id}"),
+                    tr!("settings.rules.power.label", name = name),
+                    options,
+                    current,
+                    false,
+                    move |this, index, window, cx| {
+                        this.update_rule(&id, json!({"powerPlan": picks[index]}), window, cx)
+                    },
+                    cx,
+                )
+            };
+            let keep_awake = {
+                let id = id.clone();
+                let current = match rule["keepAwake"].as_str() {
+                    Some("system") => 1,
+                    Some("display") => 2,
+                    _ => 0,
+                };
+                self.select(
+                    format!("rule-keep-awake-{id}"),
+                    tr!("settings.rules.keepAwake.label", name = name),
+                    vec![
+                        label("settings.rules.keepAwake.off"),
+                        label("settings.rules.keepAwake.system"),
+                        label("settings.rules.keepAwake.display"),
+                    ],
+                    Some(current),
+                    false,
+                    move |this, index, window, cx| {
+                        let value = [None, Some("system"), Some("display")][index];
+                        this.update_rule(&id, json!({"keepAwake": value}), window, cx)
+                    },
+                    cx,
+                )
+            };
             let mut controls = vec![priority, efficiency, affinity];
             controls.extend(reserve);
-            controls.extend([toggle, delete]);
+            controls.extend([power, keep_awake, toggle, delete]);
             let card = self.setting(
                 &format!("rule-{id}"),
                 self.process_icon(process.as_ref(), 20., cx),

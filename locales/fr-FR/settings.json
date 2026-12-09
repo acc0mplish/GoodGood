@@ -283,7 +283,7 @@
     }
   },
   "rules": {
-    "title": "Définir la priorité, le mode d’efficacité ou l’affinité processeur au démarrage d’un programme",
+    "title": "Définir la priorité, le mode d’efficacité, l’affinité processeur, le plan d’alimentation ou la veille pendant l’exécution des programmes",
     "desc": "Les règles enregistrées s’appliquent immédiatement aux processus en cours d’exécution.",
     "placeholder": "Nom du programme, par ex. chrome.exe",
     "add": "Ajouter",
@@ -317,6 +317,18 @@
       "off": "Ne pas réserver",
       "on": "Réserver : exclure de l’affinité des autres règles"
     },
+    "power": {
+      "label": "Plan d’alimentation de {name}",
+      "keep": "Conserver le plan d’alimentation",
+      "active": "Plan d’alimentation appliqué",
+      "unknown": "Plan d’alimentation inconnu"
+    },
+    "keepAwake": {
+      "label": "Maintien en veille de {name}",
+      "off": "Ne pas maintenir en veille",
+      "system": "Maintenir le système éveillé",
+      "display": "Maintenir l’écran et le système éveillés"
+    },
     "overlap": {
       "one": "{count} processeur figure aussi dans une autre règle réservée. Les processeurs communs sont exclus des deux règles.",
       "many": "{count} processeurs figurent aussi dans une autre règle réservée. Les processeurs communs sont exclus des deux règles.",
@@ -339,7 +351,7 @@
     "delete": "Supprimer la règle",
     "deleteLabel": "Supprimer la règle pour {name}",
     "summary": {
-      "noAction": "Choisissez une priorité, un mode d’efficacité ou une affinité processeur à appliquer.",
+      "noAction": "Choisissez une priorité, un mode d’efficacité, une affinité processeur, un plan d’alimentation ou une option de veille à appliquer.",
       "disabled": "Désactivé.",
       "notSeen": "Le programme n’a pas encore été détecté.",
       "applied": {

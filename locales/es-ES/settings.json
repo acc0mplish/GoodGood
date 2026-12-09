@@ -283,7 +283,7 @@
     }
   },
   "rules": {
-    "title": "Definir prioridad, modo de eficiencia o afinidad de procesador al iniciar un programa",
+    "title": "Definir prioridad, modo de eficiencia, afinidad de procesador, plan de energía o evitar suspensión mientras se ejecutan los programas",
     "desc": "Las reglas guardadas se aplican al instante a los procesos en ejecución.",
     "placeholder": "Nombre del programa, p. ej., chrome.exe",
     "add": "Añadir",
@@ -317,6 +317,18 @@
       "off": "No reservar",
       "on": "Reservar: excluir de la afinidad de otras reglas"
     },
+    "power": {
+      "label": "Plan de energía de {name}",
+      "keep": "Mantener plan de energía",
+      "active": "Plan de energía aplicado",
+      "unknown": "Plan de energía desconocido"
+    },
+    "keepAwake": {
+      "label": "Evitar suspensión de {name}",
+      "off": "No evitar suspensión",
+      "system": "Evitar suspensión del sistema",
+      "display": "Evitar suspensión de pantalla y sistema"
+    },
     "overlap": {
       "one": "{count} procesador también está en otra regla reservada. Los procesadores compartidos se excluyen de ambas reglas.",
       "many": "{count} procesadores también están en otra regla reservada. Los procesadores compartidos se excluyen de ambas reglas.",
@@ -339,7 +351,7 @@
     "delete": "Eliminar regla",
     "deleteLabel": "Eliminar la regla para {name}",
     "summary": {
-      "noAction": "Elija una prioridad, un modo de eficiencia o una afinidad de procesador para aplicar.",
+      "noAction": "Elija una prioridad, un modo de eficiencia, una afinidad de procesador, un plan de energía o evitar suspensión para aplicar.",
       "disabled": "Deshabilitado.",
       "notSeen": "El programa aún no ha sido detectado.",
       "applied": {

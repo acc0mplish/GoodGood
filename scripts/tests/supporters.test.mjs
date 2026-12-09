@@ -97,7 +97,7 @@ test("an avatar's colours come from its coloured pixels, not its white or grey g
 
 test("the card's mark is the app icon as a 64 px PNG, the size the card shows it at", () => {
   // The PNG signature, then IHDR's width and height (big-endian at 16 and 20).
-  const png = readFileSync("resources/logo-64.png");
+  const png = readFileSync("resources/icons/logo-64.png");
   assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   assert.equal(png.readUInt32BE(16), 64);
   assert.equal(png.readUInt32BE(20), 64);

@@ -58,7 +58,7 @@ function grain(size = 72, strength = 30) {
 
 // The mark: the app icon as a 64 px PNG inside the card, shown at 15 px. A
 // data: URL, so GitHub's SVG policy holds (no file is loaded from elsewhere).
-const logo = `<image x="0" y="0" width="1024" height="1024" href="data:image/png;base64,${(await readFile(join(root, "resources/logo-64.png"))).toString("base64")}"/>`;
+const logo = `<image x="0" y="0" width="1024" height="1024" href="data:image/png;base64,${(await readFile(join(root, "resources/icons/logo-64.png"))).toString("base64")}"/>`;
 
 const { Browser } = await import(pathToFileURL(join(root, "website/scripts/browser.mjs")).href);
 const browser = await Browser.launch();

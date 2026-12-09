@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="resources/logo.png" width="112" height="112" alt="GoodGood 로고">
+<img src="resources/icons/logo-256.png" width="112" height="112" alt="GoodGood 로고">
 
 # GoodGood
 

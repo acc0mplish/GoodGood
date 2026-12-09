@@ -477,9 +477,8 @@ export async function prepareContent(release, { worktree = !process.env.GOODGOOD
     };
   }
   // The app icon (the replica, the schema image), its 64 px copy for small places (the card's size), and the site mark for its chrome.
-  await putIfChanged(assetsDir, "goodgood-app.png", await readFile(join(root, "resources/logo.png")));
-  await putIfChanged(assetsDir, "goodgood-app-64.png", await readFile(join(root, "resources/logo-64.png")));
-  await putIfChanged(assetsDir, "goodgood-web.png", await readFile(join(root, "resources/logo-web.png")));
+  await putIfChanged(assetsDir, "goodgood-app.png", await readFile(join(root, "resources/icons/logo-256.png")));
+  await putIfChanged(assetsDir, "goodgood-app-64.png", await readFile(join(root, "resources/icons/logo-64.png")));
   // Supporters' avatars for the thanks cards on the home page (scripts/supporters.mjs).
   const avatars = join(websiteRoot, "src/data/supporters");
   for (const file of await readdir(avatars)) await putIfChanged(assetsDir, "supporters/" + file, await readFile(join(avatars, file)));

@@ -16,7 +16,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       nav={{
         title: (
           <>
-            <img src="/assets/goodgood-web.png" width={22} height={22} alt="" />
+            <img src="/assets/goodgood-app-64.png" width={22} height={22} alt="" />
             GoodGood 문서
           </>
         ),

@@ -857,6 +857,9 @@ pub fn run(host: Host, options: Options) -> anyhow::Result<()> {
             .expect("create native window");
             cx.on_app_quit(move |_| {
                 owner.exit(0);
+                // Windows session end (log off, shutdown, Restart Manager) runs these
+                // handlers and then ends the process without returning to `run`.
+                crate::release_power_rules();
                 crate::window_state::flush();
                 // Preferences are written in the background: finish before exit.
                 prefs::flush(Duration::from_secs(2));

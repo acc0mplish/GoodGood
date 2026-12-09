@@ -54,9 +54,11 @@ pub(crate) fn stop_network_session() {
 }
 /// The rules runner that owns the power arbiter. Set once at startup outside test runs.
 static POWER_RULES: OnceLock<Arc<RuleRunner>> = OnceLock::new();
-/// Restores the power plan GoodGood switched. Called on every exit path,
-/// including the updater's `process::exit`, which skips `RunEvent::Exit`.
-/// Safe to call more than once and does not wait for the rules worker.
+/// Restores the power plan GoodGood switched. Called from the app quit handler
+/// (which also runs on Windows session end, where GPUI then calls
+/// `process::exit` without returning here), from the updater's `process::exit`,
+/// and at the end of `run`. Safe to call more than once and does not wait for
+/// the rules worker.
 pub(crate) fn release_power_rules() {
     if let Some(rules) = POWER_RULES.get() {
         rules.release_power();

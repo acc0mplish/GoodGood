@@ -37,6 +37,7 @@ mod tray;
 mod type_search;
 mod users;
 mod visibility;
+mod wave;
 mod welcome;
 mod widgets;
 use crate::{AppState, Options, native_runtime::Host};

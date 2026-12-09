@@ -17,6 +17,12 @@ pub(crate) fn number(value: &str) -> Option<f64> {
     {
         return Some(figure);
     }
+    // A hexadecimal figure, as the inspector shows ids and addresses.
+    if let Some(hex) = value.strip_prefix("0x") {
+        return u64::from_str_radix(hex, 16)
+            .ok()
+            .map(|figure| figure as f64);
+    }
     let digits = value
         .find(|c: char| !(c.is_ascii_digit() || c == '.'))
         .unwrap_or(value.len());
@@ -47,6 +53,8 @@ pub enum Op {
     Ge,
     Lt,
     Le,
+    /// `key:10..50`: from the first figure to the second, both included.
+    Range,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -145,6 +153,28 @@ pub fn parse(raw: &str, known: &[&str]) -> Query {
                 op = inner;
                 value = value[skip..].trim().to_owned();
             }
+            // `cpu:10..50` is one range, so a negated one leaves out all of it.
+            if op == Op::Has
+                && !literal
+                && let Some((low, high)) = value.split_once("..")
+                && number(low).is_some()
+                && number(high).is_some()
+            {
+                op = Op::Range;
+            }
+            // Longer names for the same field: `memory` is `mem`.
+            let alias = match key.as_str() {
+                "memory" => "mem",
+                "command" => "cmd",
+                "description" => "desc",
+                _ => "",
+            };
+            let key =
+                if !alias.is_empty() && !known.contains(&key.as_str()) && known.contains(&alias) {
+                    alias.to_owned()
+                } else {
+                    key
+                };
             // A value of only commas (`state:,`) names nothing: plain text.
             let named =
                 !matches!(op, Op::Has | Op::Eq) || alternatives(&value, literal).next().is_some();
@@ -225,9 +255,15 @@ fn number_holds(q: &Qualifier, n: f64) -> bool {
             Op::Ge => n >= value,
             Op::Lt => n < value,
             Op::Le => n <= value,
+            Op::Range => false,
         },
         None => false,
     };
+    if q.op == Op::Range {
+        return q.value.split_once("..").is_some_and(|(low, high)| {
+            matches!((number(low), number(high)), (Some(low), Some(high)) if n >= low && n <= high)
+        });
+    }
     match q.op {
         Op::Has | Op::Eq => alternatives(&q.value, q.literal).any(holds),
         _ => holds(&q.value),
@@ -244,7 +280,7 @@ fn text_holds(q: &Qualifier, values: &[String]) -> bool {
             Op::Eq => wanted.contains(&text),
             // Ordering a text field has no meaning: it never matches.
             Op::Gt | Op::Ge | Op::Lt | Op::Le => false,
-            Op::Has => wanted.iter().any(|value| text.contains(value.as_str())),
+            Op::Has | Op::Range => wanted.iter().any(|value| text.contains(value.as_str())),
         }
     })
 }
@@ -253,6 +289,7 @@ fn text_holds(q: &Qualifier, values: &[String]) -> bool {
 mod tests {
     use super::{Op, number, parse};
 
+    const KEYS_NUM: [&str; 1] = ["cpu"];
     const KEYS: [&str; 3] = ["state", "port", "cpu"];
 
     #[test]
@@ -402,5 +439,34 @@ mod tests {
         let established = |_: &str| vec!["established".to_owned()];
         assert!(parse("state=established,closed", &KEYS).passes(established, none));
         assert!(!parse("state=establ", &KEYS).passes(established, none));
+    }
+
+    #[test]
+    fn ranges_hex_figures_and_long_key_names() {
+        let none = |_: &str| Vec::<String>::new();
+        let cpu = |n: f64| move |_: &str| vec![n];
+        assert!(parse("cpu:10..50", &KEYS_NUM).passes(none, cpu(10.)));
+        assert!(parse("cpu:10..50", &KEYS_NUM).passes(none, cpu(50.)));
+        assert!(!parse("cpu:10..50", &KEYS_NUM).passes(none, cpu(50.5)));
+        // A negated range leaves out the whole range, not each bound apart.
+        assert!(!parse("-cpu:10..50", &KEYS_NUM).passes(none, cpu(30.)));
+        assert!(parse("-cpu:10..50", &KEYS_NUM).passes(none, cpu(60.)));
+        assert!(parse("-cpu:10..50", &KEYS_NUM).passes(none, cpu(5.)));
+        assert!(parse("mem:1m..2m", &["mem"]).passes(none, cpu(1.5 * 1048576.)));
+        // Not figures on both sides: ordinary text of the field.
+        let path = |_: &str| vec!["a..b".to_owned()];
+        assert!(parse("path:a..b", &["path"]).passes(path, |_| Vec::new()));
+        // Hex.
+        assert_eq!(number("0x1f4"), Some(500.));
+        assert!(parse("pid:0x1f4", &["pid"]).passes(none, cpu(500.)));
+        assert_eq!(number("0xzz"), None);
+        // Long names resolve only when the page lacks the long one itself.
+        assert_eq!(parse("memory>1", &["mem"]).qualifiers[0].key, "mem");
+        assert_eq!(parse("command:x", &["cmd"]).qualifiers[0].key, "cmd");
+        assert_eq!(
+            parse("command:x", &["command"]).qualifiers[0].key,
+            "command"
+        );
+        assert!(parse("description:x", &["name"]).qualifiers.is_empty());
     }
 }

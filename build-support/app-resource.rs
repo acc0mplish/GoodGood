@@ -16,13 +16,20 @@ pub fn configure(version: &str, build: u16) {
         version.split(['-', '+']).next().unwrap().replace('.', ",")
     );
     let quote = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+    // Resource 1 is the application icon (executable, shell, installer). Resource 2
+    // is the taskbar icon the main window sets with WM_SETICON (`shell::apply_window_icons`).
     let icon = root
         .join("resources/icons/icon.ico")
         .canonicalize()
         .unwrap();
+    let taskbar = root
+        .join("resources/icons/taskbar.ico")
+        .canonicalize()
+        .unwrap();
     let resource = format!(
-        "#pragma code_page(65001)\n#include <windows.h>\n1 ICON \"{}\"\n1 VERSIONINFO\nFILEVERSION {}\nPRODUCTVERSION {}\nFILEOS VOS_NT_WINDOWS32\nFILETYPE VFT_APP\nBEGIN\n BLOCK \"StringFileInfo\"\n BEGIN\n BLOCK \"040904B0\"\n BEGIN\n VALUE \"ProductName\", \"{}\\0\"\n VALUE \"FileDescription\", \"{}\\0\"\n VALUE \"FileVersion\", \"{}\\0\"\n VALUE \"ProductVersion\", \"{}\\0\"\n VALUE \"CompanyName\", \"{}\\0\"\n VALUE \"LegalCopyright\", \"{}\\0\"\n END\n END\n BLOCK \"VarFileInfo\"\n BEGIN\n VALUE \"Translation\", 0x409, 1200\n END\nEND\n",
+        "#pragma code_page(65001)\n#include <windows.h>\n1 ICON \"{}\"\n2 ICON \"{}\"\n1 VERSIONINFO\nFILEVERSION {}\nPRODUCTVERSION {}\nFILEOS VOS_NT_WINDOWS32\nFILETYPE VFT_APP\nBEGIN\n BLOCK \"StringFileInfo\"\n BEGIN\n BLOCK \"040904B0\"\n BEGIN\n VALUE \"ProductName\", \"{}\\0\"\n VALUE \"FileDescription\", \"{}\\0\"\n VALUE \"FileVersion\", \"{}\\0\"\n VALUE \"ProductVersion\", \"{}\\0\"\n VALUE \"CompanyName\", \"{}\\0\"\n VALUE \"LegalCopyright\", \"{}\\0\"\n END\n END\n BLOCK \"VarFileInfo\"\n BEGIN\n VALUE \"Translation\", 0x409, 1200\n END\nEND\n",
         quote(&icon.display().to_string()),
+        quote(&taskbar.display().to_string()),
         numeric,
         numeric,
         quote(metadata["productName"].as_str().unwrap()),
@@ -34,7 +41,7 @@ pub fn configure(version: &str, build: u16) {
     );
     let file = out.join("app.rc");
     fs::write(&file, resource).unwrap();
-    for path in [manifest, icon] {
+    for path in [manifest, icon, taskbar] {
         println!("cargo:rerun-if-changed={}", path.display());
     }
     embed_resource::compile_for(file, ["goodgood"], embed_resource::NONE)

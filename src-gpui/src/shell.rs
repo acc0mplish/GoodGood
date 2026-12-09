@@ -579,6 +579,40 @@ pub fn follow_visibility(window: &NativeWindow) {
     HAS_SHOWN.store(state == WindowState::Shown, Ordering::Relaxed);
 }
 
+/// Sets the main window's taskbar icon (resource 2, `taskbar.ico`) in place of
+/// the application icon its window class carries. `WM_SETICON` neither activates
+/// the window nor changes its order, and the icons belong to the window they are
+/// set on, so a window made again gets them from its own attachment.
+pub fn apply_window_icons(hwnd: HWND) {
+    use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
+    unsafe {
+        let Ok(module) = GetModuleHandleW(None) else {
+            return;
+        };
+        let dpi = GetDpiForWindow(hwnd).max(96);
+        for (kind, metric) in [(ICON_BIG, SM_CXICON), (ICON_SMALL, SM_CXSMICON)] {
+            let size = GetSystemMetricsForDpi(metric, dpi);
+            // LR_SHARED keeps the icon in the system cache, so nothing destroys it here.
+            let Ok(icon) = LoadImageW(
+                Some(module.into()),
+                PCWSTR(2usize as _),
+                IMAGE_ICON,
+                size,
+                size,
+                LR_SHARED,
+            ) else {
+                continue;
+            };
+            SendMessageW(
+                hwnd,
+                WM_SETICON,
+                Some(WPARAM(kind as usize)),
+                Some(LPARAM(icon.0 as isize)),
+            );
+        }
+    }
+}
+
 pub fn supports_mica() -> bool {
     static SUPPORTED: OnceLock<bool> = OnceLock::new();
     *SUPPORTED.get_or_init(detect_mica)

@@ -88,7 +88,16 @@ pub(super) fn parse(raw: &str, known: &[&str]) -> Query {
             .find_map(|(at, _)| operator(&word, at).map(|found| (at, found)));
         let qualifier = split.and_then(|(at, (op, len))| {
             let key = word[..at].to_lowercase();
-            let value = word[at + len..].trim().to_lowercase();
+            let mut value = word[at + len..].trim().to_lowercase();
+            // `pid:>100` reads as `pid>100`.
+            let mut op = op;
+            if op == Op::Has
+                && let Some((inner, skip)) =
+                    operator(&value, 0).filter(|(inner, _)| *inner != Op::Has)
+            {
+                op = inner;
+                value = value[skip..].trim().to_owned();
+            }
             (known.contains(&key.as_str()) && !value.is_empty()).then_some(Qualifier {
                 key,
                 op,
@@ -124,22 +133,35 @@ impl Query {
         self.qualifiers.iter().all(|q| {
             let numeric = numbers(&q.key);
             if !numeric.is_empty() {
-                return match q.value.parse::<f64>() {
-                    Ok(value) => numeric.iter().any(|n| match q.op {
-                        Op::Has | Op::Eq => (n - value).abs() < f64::EPSILON,
-                        Op::Gt => *n > value,
-                        Op::Ge => *n >= value,
-                        Op::Lt => *n < value,
-                        Op::Le => *n <= value,
-                    }),
-                    Err(_) => false,
-                };
+                // One value of the field must meet every condition on that key, so
+                // `port>=1024 port<2000` is a range, not two separate checks.
+                return numeric.iter().any(|n| {
+                    self.qualifiers
+                        .iter()
+                        .filter(|other| other.key == q.key)
+                        .all(|other| match other.value.parse::<f64>() {
+                            Ok(value) => match other.op {
+                                Op::Has | Op::Eq => (n - value).abs() < f64::EPSILON,
+                                Op::Gt => *n > value,
+                                Op::Ge => *n >= value,
+                                Op::Lt => *n < value,
+                                Op::Le => *n <= value,
+                            },
+                            Err(_) => false,
+                        })
+                });
             }
-            texts(&q.key).iter().any(|text| match q.op {
-                Op::Eq => *text == q.value,
-                // Ordering a text field has no meaning: it never matches.
-                Op::Gt | Op::Ge | Op::Lt | Op::Le => false,
-                Op::Has => text.contains(&q.value),
+            // Spaces are ignored on both sides: `"time wait"` finds `timeWait`.
+            let squeeze = |text: &str| text.split_whitespace().collect::<String>();
+            let value = squeeze(&q.value);
+            texts(&q.key).iter().any(|text| {
+                let text = squeeze(text);
+                match q.op {
+                    Op::Eq => text == value,
+                    // Ordering a text field has no meaning: it never matches.
+                    Op::Gt | Op::Ge | Op::Lt | Op::Le => false,
+                    Op::Has => text.contains(&value),
+                }
             })
         })
     }
@@ -201,5 +223,26 @@ mod tests {
         // Equality on a number is exact: 80 is not 8080.
         assert!(!parse("port:80", &KEYS).passes(|_| vec![], |_| vec![8080.]));
         assert!(parse("port:80", &KEYS).passes(|_| vec![], |_| vec![80.]));
+    }
+
+    #[test]
+    fn several_conditions_on_one_numeric_key_must_hold_for_the_same_value() {
+        let range = parse("port>=1024 port<2000", &KEYS);
+        // Local 50000 and remote 443: neither is in the range.
+        assert!(!range.passes(|_| vec![], |_| vec![50000., 443.]));
+        assert!(range.passes(|_| vec![], |_| vec![50000., 1500.]));
+    }
+
+    #[test]
+    fn a_comparison_after_the_colon_and_spaced_values_are_understood() {
+        let query = parse("port:>100 state:\"time wait\"", &KEYS);
+        assert_eq!(query.qualifiers[0].op, Op::Gt);
+        assert_eq!(query.qualifiers[0].value, "100");
+        let texts = |_: &str| vec!["timewait".to_owned()];
+        assert!(query.passes(texts, |key| if key == "port" { vec![200.] } else { vec![] }));
+        // Non-ASCII text parses without cutting a character.
+        let korean = parse("상태:종료 대기 state:종료 대기", &KEYS);
+        assert_eq!(korean.qualifiers.len(), 1);
+        assert_eq!(korean.text, "상태:종료 대기 대기");
     }
 }

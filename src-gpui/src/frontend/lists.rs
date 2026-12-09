@@ -88,6 +88,8 @@ fn qualifier_texts(page: &str, key: &str, raw: &Value, owner: Option<&Owner>) ->
             let mut found = vec![lower(protocol)];
             if boolean(raw, "ipv6") {
                 found.push(lower(&format!("{protocol}6")));
+                // The column's own spelling.
+                found.push(lower(&format!("{protocol}v6")));
             }
             found
         }
@@ -107,8 +109,17 @@ fn qualifier_texts(page: &str, key: &str, raw: &Value, owner: Option<&Owner>) ->
         ("network", "process") => owner
             .map(|p| vec![lower(&p.name), lower(&p.description)])
             .unwrap_or_default(),
-        ("services", "state") => vec![lower(text(raw, "state"))],
-        ("services", "start") => vec![lower(text(raw, "startType"))],
+        ("services", "state") => vec![
+            lower(text(raw, "state")),
+            lower(&label(&format!("services.state.{}", text(raw, "state")))),
+        ],
+        ("services", "start") => vec![
+            lower(text(raw, "startType")),
+            lower(&label(&format!(
+                "services.startType.{}",
+                text(raw, "startType")
+            ))),
+        ],
         ("services", "name") => vec![lower(text(raw, "name")), lower(text(raw, "displayName"))],
         ("startup", "publisher") => vec![lower(text(raw, "publisher"))],
         ("startup", "command") => vec![lower(text(raw, "command"))],
@@ -937,7 +948,12 @@ mod tests {
         assert!(rows("port:8").is_empty());
         assert_eq!(rows("state:established process:server").len(), 1);
         assert_eq!(rows("proto:udp").len(), 1);
-        assert_eq!(rows("pid>=20").len(), rows("pid>=20 browser").len());
+        assert_eq!(rows("pid>=20").len(), 1);
+        assert_eq!(rows("pid>=20 browser").len(), 1);
+        assert_eq!(rows("pid>=20 server").len(), 0);
+        assert_eq!(rows("port>=8000 port<9000").len(), 2);
+        // 50000 and 443: neither port of the row is in the range.
+        assert_eq!(rows("port>=1024 port<2000").len(), 0);
         // An unknown key searches as text, as before.
         assert!(rows("nonsense:1").is_empty());
         // Services, startup items and containers.

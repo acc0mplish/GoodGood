@@ -388,6 +388,114 @@
       },
       "separator": ". ",
       "sentence": "{parts}."
+    },
+    "preview": {
+      "open": "Vorschau",
+      "label": "Vorschau der Regel für {name}",
+      "title": "Regelvorschau für {name}",
+      "desc": "Berechnet, was diese Regel bei den jetzt laufenden Programmen bewirken würde. Es wird nichts geändert.",
+      "estimate": "Dies sind Schätzungen. Das Ergebnis kann je nach Prozesszustand und Berechtigungen bei der tatsächlichen Anwendung abweichen.",
+      "refresh": "Neu berechnen",
+      "loading": "Wird berechnet …",
+      "failed": "Die Vorschau konnte nicht berechnet werden: {error}",
+      "empty": "Kein laufendes Programm entspricht dem Namen dieser Regel.",
+      "noAction": "Diese Regel legt nichts pro Prozess fest (Priorität, Effizienzmodus oder Prozessoraffinität) und ändert deshalb keinen Prozess.",
+      "shadowed": "Eine frühere Regel für denselben Programmnamen hat Vorrang, daher wird diese Regel nicht angewendet.",
+      "shadowedEmpty": "Eine frühere Regel hat Vorrang, daher gibt es für diese Regel keine Prozesse anzuzeigen.",
+      "truncated": "{shown} von {total} Prozessen werden angezeigt.",
+      "summary": {
+        "one": "{count} laufender Prozess passt",
+        "other": "{count} laufende Prozesse passen"
+      },
+      "note": {
+        "affinityUnsupported": "Die gewählten Prozessoren sind auf diesem PC nicht vorhanden oder alle von einer anderen Regel reserviert, daher wird die Prozessoraffinität nicht angewendet."
+      },
+      "columns": {
+        "process": "Prozess",
+        "result": "Erwartetes Ergebnis",
+        "changes": "Änderungen"
+      },
+      "group": "Gruppe {group}: {processors}",
+      "on": "Ein",
+      "off": "Aus",
+      "separator": " · ",
+      "change": {
+        "priority": "Priorität {from} → {to}",
+        "efficiency": "Effizienzmodus {from} → {to}",
+        "affinity": "Prozessoraffinität {from} → {to}",
+        "unknownClass": "unbekannt",
+        "affinityUnsupported": "Prozessoraffinität nicht unterstützt",
+        "none": "Keine Änderung"
+      },
+      "verdict": {
+        "willChange": "Wird geändert",
+        "alreadySet": "Bereits festgelegt",
+        "viaService": "Durch den privilegierten Dienst geändert",
+        "likelyDenied": "Zugriff voraussichtlich verweigert",
+        "likelyFailed": "Voraussichtlich fehlgeschlagen",
+        "unsupported": "Nicht unterstützt",
+        "unknown": "Nicht feststellbar"
+      },
+      "power": {
+        "plan": "Energieplan {plan}",
+        "keepAwake": "Wachhalten: {kind}",
+        "running": "Energieeinstellungen, solange das Programm läuft: {details}"
+      }
+    },
+    "events": {
+      "open": "Regelereignisse",
+      "title": "Regelereignisse",
+      "desc": "Was die Regeln mit Prozessen getan haben, neueste zuerst. Gespeichert werden nur der Programmname und die Ergebnisart; Pfade, Befehlszeilen und Benutzernamen werden nie aufgezeichnet.",
+      "search": "Nach Regelname oder PID suchen",
+      "loading": "Ereignisse werden gelesen …",
+      "failed": "Die Ereignisse konnten nicht gelesen werden: {error}",
+      "empty": "Noch keine Ereignisse. Sie erscheinen hier, sobald eine Regel auf einen Prozess angewendet wird.",
+      "noMatch": "Kein Ereignis entspricht der Suche.",
+      "more": {
+        "one": "und {count} weiterer Prozess",
+        "other": "und {count} weitere Prozesse"
+      },
+      "summary": {
+        "total": {
+          "one": "{count} Ereignis",
+          "other": "{count} Ereignisse"
+        },
+        "shown": "{shown} von {total} Ereignissen"
+      },
+      "recording": {
+        "on": "Der Verlauf ist eingeschaltet, daher werden Ereignisse bis zu 7 Tage und 1 MiB auf diesem PC gespeichert.",
+        "off": "Der Verlauf ist ausgeschaltet, daher werden Ereignisse nicht in einer Datei gespeichert und gehen beim Beenden von GoodGood verloren. Er lässt sich unter „Daten und Verlauf“ in den Einstellungen einschalten."
+      },
+      "columns": {
+        "time": "Zeit",
+        "rule": "Regel",
+        "process": "Prozess",
+        "result": "Ergebnis",
+        "actions": "Einstellungen",
+        "route": "Verarbeitet durch"
+      },
+      "action": {
+        "priority": "Priorität",
+        "efficiency": "Effizienzmodus",
+        "affinity": "Prozessoraffinität",
+        "separator": ", "
+      },
+      "kind": {
+        "applied": "Angewendet",
+        "denied": "Zugriff verweigert",
+        "unsupported": "Nicht unterstützt",
+        "failed": "Fehlgeschlagen",
+        "powerApplied": "Energieeinstellungen angewendet",
+        "powerReleased": "Energieeinstellungen freigegeben",
+        "powerUserChanged": "Energieplan vom Benutzer geändert; Verwaltung beendet",
+        "powerFailed": "Energieeinstellungen fehlgeschlagen",
+        "powerSuperseded": "Von anderer Regel verdrängt"
+      },
+      "route": {
+        "local": "GoodGood selbst",
+        "service": "Privilegierter Dienst",
+        "localFallback": "GoodGood, Dienst nicht verfügbar"
+      }
     }
   },
   "update": {

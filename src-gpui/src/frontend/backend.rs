@@ -132,6 +132,15 @@ impl Desktop {
             self.inspect_arrived(&pending.args, result, cx);
             return;
         }
+        // The preview and the events belong to their dialogs, not to the data.
+        if pending.command == "preview_rules" {
+            self.rule_preview_arrived(&pending.args, result, cx);
+            return;
+        }
+        if pending.command == "rule_events" {
+            self.rule_events_arrived(&pending.args, result, cx);
+            return;
+        }
         match result {
             Ok(value) if pending.command == "list_connections" => {
                 // The rows are built off the UI thread from the shared list

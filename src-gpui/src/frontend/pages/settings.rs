@@ -2698,6 +2698,18 @@ impl Desktop {
                 .on_click(cx.listener(|this, _, window, cx| this.add_rule(window, cx)))
                 .into_any_element(),
         );
+        controls.push(
+            self.btn(
+                "rule-events",
+                label("settings.rules.events.open"),
+                Some("HistoryIcon"),
+                Tone::Plain,
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.open_dialog("ruleEvents", json!({}), window, cx)
+            }))
+            .into_any_element(),
+        );
         cards.push(self.setting_wrapping(
             "rules",
             self.glyph("BoltIcon"),
@@ -3004,9 +3016,24 @@ impl Desktop {
                     cx,
                 )
             };
+            let preview = {
+                let (id, name) = (id.clone(), name.clone());
+                self.btn_small(
+                    format!("rule-preview-{id}"),
+                    label("settings.rules.preview.open"),
+                    Some("EyeIcon"),
+                    Tone::Plain,
+                )
+                .accessibility_label(tr!("settings.rules.preview.label", name = name))
+                .inert(!has_action)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_dialog("rulePreview", json!({"id": id, "name": name}), window, cx)
+                }))
+                .into_any_element()
+            };
             let mut controls = vec![priority, efficiency, affinity];
             controls.extend(reserve);
-            controls.extend([power, keep_awake, toggle, delete]);
+            controls.extend([power, keep_awake, preview, toggle, delete]);
             // A rule has up to eight controls: they wrap under the name
             // instead of squeezing it to a character's width.
             let card = self.setting_wrapping(

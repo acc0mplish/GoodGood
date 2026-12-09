@@ -395,6 +395,117 @@
       },
       "separator": ". ",
       "sentence": "{parts}."
+    },
+    "preview": {
+      "open": "Vista previa",
+      "label": "Vista previa de la regla de {name}",
+      "title": "Vista previa de la regla de {name}",
+      "desc": "Calcula qué haría esta regla con los programas que se están ejecutando ahora. No se cambia nada.",
+      "estimate": "Son estimaciones. El resultado puede variar según el estado y los permisos del proceso al aplicar la regla.",
+      "refresh": "Volver a calcular",
+      "loading": "Calculando…",
+      "failed": "No se pudo calcular la vista previa: {error}",
+      "empty": "Ningún programa en ejecución coincide con el nombre de esta regla.",
+      "noAction": "Esta regla no define nada por proceso (prioridad, modo de eficiencia o afinidad de procesador), así que no cambia ningún proceso.",
+      "shadowed": "Una regla anterior para el mismo nombre de programa tiene prioridad, por lo que esta regla no se aplica.",
+      "shadowedEmpty": "Una regla anterior tiene prioridad, así que no hay procesos que mostrar para esta regla.",
+      "truncated": "Se muestran {shown} de {total} procesos.",
+      "summary": {
+        "one": "{count} proceso en ejecución coincide",
+        "many": "{count} procesos en ejecución coinciden",
+        "other": "{count} procesos en ejecución coinciden"
+      },
+      "note": {
+        "affinityUnsupported": "Los procesadores elegidos no existen en este equipo o están todos reservados por otra regla, así que no se aplica la afinidad de procesador."
+      },
+      "columns": {
+        "process": "Proceso",
+        "result": "Resultado previsto",
+        "changes": "Cambios"
+      },
+      "group": "Grupo {group}: {processors}",
+      "on": "Activado",
+      "off": "Desactivado",
+      "separator": " · ",
+      "change": {
+        "priority": "Prioridad {from} → {to}",
+        "efficiency": "Modo de eficiencia {from} → {to}",
+        "affinity": "Afinidad de procesador {from} → {to}",
+        "unknownClass": "desconocida",
+        "affinityUnsupported": "Afinidad de procesador no compatible",
+        "none": "Sin cambios"
+      },
+      "verdict": {
+        "willChange": "Se cambiará",
+        "alreadySet": "Ya establecido",
+        "viaService": "Lo cambia el servicio privilegiado",
+        "likelyDenied": "Es probable que se deniegue el acceso",
+        "likelyFailed": "Es probable que falle",
+        "unsupported": "No compatible",
+        "unknown": "No se puede determinar"
+      },
+      "power": {
+        "plan": "Plan de energía {plan}",
+        "keepAwake": "Evitar suspensión: {kind}",
+        "running": "Ajustes de energía mientras se ejecuta el programa: {details}"
+      }
+    },
+    "events": {
+      "open": "Eventos de reglas",
+      "title": "Eventos de reglas",
+      "desc": "Lo que hicieron las reglas con los procesos, de más reciente a más antiguo. Solo se conservan el nombre del programa y el tipo de resultado; nunca se registran rutas, líneas de comandos ni nombres de usuario.",
+      "search": "Buscar por nombre de regla o PID",
+      "loading": "Leyendo eventos…",
+      "failed": "No se pudieron leer los eventos: {error}",
+      "empty": "Aún no hay eventos. Aparecerán aquí cuando una regla se aplique a un proceso.",
+      "noMatch": "Ningún evento coincide con la búsqueda.",
+      "more": {
+        "one": "y {count} proceso más",
+        "many": "y {count} procesos más",
+        "other": "y {count} procesos más"
+      },
+      "summary": {
+        "total": {
+          "one": "{count} evento",
+          "many": "{count} eventos",
+          "other": "{count} eventos"
+        },
+        "shown": "{shown} de {total} eventos"
+      },
+      "recording": {
+        "on": "El historial está activado, por lo que los eventos se conservan en este equipo hasta 7 días y 1 MiB.",
+        "off": "El historial está desactivado, así que los eventos no se guardan en un archivo y desaparecen al cerrar GoodGood. Puede activarse en Datos e historial, en Configuración."
+      },
+      "columns": {
+        "time": "Hora",
+        "rule": "Regla",
+        "process": "Proceso",
+        "result": "Resultado",
+        "actions": "Ajustes",
+        "route": "Gestionado por"
+      },
+      "action": {
+        "priority": "Prioridad",
+        "efficiency": "Modo de eficiencia",
+        "affinity": "Afinidad de procesador",
+        "separator": ", "
+      },
+      "kind": {
+        "applied": "Aplicado",
+        "denied": "Acceso denegado",
+        "unsupported": "No compatible",
+        "failed": "Error",
+        "powerApplied": "Ajustes de energía aplicados",
+        "powerReleased": "Ajustes de energía liberados",
+        "powerUserChanged": "El usuario cambió el plan de energía; se detuvo la administración",
+        "powerFailed": "Error en los ajustes de energía",
+        "powerSuperseded": "Otra regla tiene prioridad"
+      },
+      "route": {
+        "local": "GoodGood directamente",
+        "service": "Servicio privilegiado",
+        "localFallback": "GoodGood, servicio no disponible"
+      }
     }
   },
   "update": {

@@ -373,6 +373,105 @@
       },
       "separator": "。",
       "sentence": "{parts}。"
+    },
+    "preview": {
+      "open": "プレビュー",
+      "label": "{name} のルールをプレビュー",
+      "title": "{name} のルールのプレビュー",
+      "desc": "この規則を実行中のプロセスに適用した場合の結果を計算します。プロセスは変更されません。",
+      "estimate": "推定の結果です。実際に適用するときのプロセスの状態やアクセス許可によって異なる場合があります。",
+      "refresh": "再計算",
+      "loading": "計算しています…",
+      "failed": "プレビューを計算できませんでした: {error}",
+      "empty": "この規則の名前に一致する実行中のプロセスはありません。",
+      "noAction": "この規則にはプロセスごとに設定する項目（優先度、効率モード、プロセッサ アフィニティ）がないため、プロセスを変更しません。",
+      "shadowed": "同じプログラム名の前の規則が優先されるため、この規則は適用されません。",
+      "shadowedEmpty": "前の規則が優先されるため、この規則で表示するプロセスはありません。",
+      "truncated": "{total} 件のプロセスのうち {shown} 件のみ表示しています。",
+      "summary": "一致する実行中のプロセス: {count} 件",
+      "note": {
+        "affinityUnsupported": "選択したプロセッサがこの PC にないか、すべて別の規則で予約されているため、プロセッサ アフィニティは適用されません。"
+      },
+      "columns": {
+        "process": "プロセス",
+        "result": "予想される結果",
+        "changes": "変更内容"
+      },
+      "group": "グループ {group}: {processors}",
+      "on": "オン",
+      "off": "オフ",
+      "separator": " · ",
+      "change": {
+        "priority": "優先度 {from} → {to}",
+        "efficiency": "効率モード {from} → {to}",
+        "affinity": "プロセッサ アフィニティ {from} → {to}",
+        "unknownClass": "不明",
+        "affinityUnsupported": "プロセッサ アフィニティは非対応",
+        "none": "変更なし"
+      },
+      "verdict": {
+        "willChange": "変更される予定",
+        "alreadySet": "設定済み",
+        "viaService": "特権サービスが変更",
+        "likelyDenied": "アクセス拒否の見込み",
+        "likelyFailed": "失敗する見込み",
+        "unsupported": "非対応",
+        "unknown": "判定できません"
+      },
+      "power": {
+        "plan": "電源プラン {plan}",
+        "keepAwake": "スリープ防止: {kind}",
+        "running": "プログラムの実行中に適用する電源設定: {details}"
+      }
+    },
+    "events": {
+      "open": "規則のイベント",
+      "title": "規則のイベント",
+      "desc": "規則がプロセスに対して行った処理を新しい順に表示します。保存するのはプログラム名と結果の種類のみで、パス、コマンド ライン、ユーザー名は記録しません。",
+      "search": "規則名または PID で検索",
+      "loading": "イベントを読み取っています…",
+      "failed": "イベントを読み取れませんでした: {error}",
+      "empty": "イベントはまだありません。規則がプロセスに適用されるとここに表示されます。",
+      "noMatch": "検索に一致するイベントはありません。",
+      "more": "他 {count} 件のプロセス",
+      "summary": {
+        "total": "{count} 件のイベント",
+        "shown": "{total} 件中 {shown} 件のイベント"
+      },
+      "recording": {
+        "on": "履歴の保存がオンのため、イベントはこの PC に最大 7 日間、1 MiB まで保存されます。",
+        "off": "履歴の保存がオフのため、イベントはファイルに保存されず、GoodGood を終了すると失われます。設定の「データと履歴」でオンにできます。"
+      },
+      "columns": {
+        "time": "日時",
+        "rule": "規則",
+        "process": "プロセス",
+        "result": "結果",
+        "actions": "設定項目",
+        "route": "処理方法"
+      },
+      "action": {
+        "priority": "優先度",
+        "efficiency": "効率モード",
+        "affinity": "プロセッサ アフィニティ",
+        "separator": "、"
+      },
+      "kind": {
+        "applied": "適用済み",
+        "denied": "アクセス拒否",
+        "unsupported": "非対応",
+        "failed": "失敗",
+        "powerApplied": "電源設定を適用",
+        "powerReleased": "電源設定を解除",
+        "powerUserChanged": "ユーザーが電源プランを変更したため管理を停止",
+        "powerFailed": "電源設定の適用に失敗",
+        "powerSuperseded": "別の規則が優先"
+      },
+      "route": {
+        "local": "GoodGood が直接処理",
+        "service": "特権サービス",
+        "localFallback": "サービスの代わりに直接処理"
+      }
     }
   },
   "update": {

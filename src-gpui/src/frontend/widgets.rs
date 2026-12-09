@@ -105,6 +105,12 @@ pub(in crate::frontend) struct UiState {
     /// Counts the dialog's openings, so that a late reply or timer of an
     /// earlier one is dropped.
     pub inspect_generation: u64,
+    /// The rule preview and rule events dialogs' replies, while they are
+    /// open, and their openings' counts (as for `inspect`).
+    pub rule_preview: Option<super::dialogs::rule_events::PreviewState>,
+    pub rule_preview_generation: u64,
+    pub rule_events: Option<super::dialogs::rule_events::EventsState>,
+    pub rule_events_generation: u64,
     /// The drop-down list that just closed, fading out (`.menu.leaving`).
     pub select_leaving: Option<(OpenSelect, Instant)>,
     pub anchors: Rc<RefCell<HashMap<SharedString, Bounds<Pixels>>>>,

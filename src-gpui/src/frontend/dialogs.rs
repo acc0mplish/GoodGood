@@ -2,6 +2,7 @@ use super::*;
 mod file_lock;
 pub(super) mod inspect;
 mod process_actions;
+pub(super) mod rule_events;
 use gpui_kit::base::ElementExt;
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::dialog::{Dialog, DialogEntrance};
@@ -482,6 +483,12 @@ impl Desktop {
                 String::new(),
                 None,
             ),
+            "rulePreview" => (
+                tr!("settings.rules.preview.title", name = name),
+                String::new(),
+                None,
+            ),
+            "ruleEvents" => (label("settings.rules.events.title"), String::new(), None),
             "columns" => (label("processes.columns.choose"), String::new(), None),
             "visibility" => (label("processes.visibility.edit"), String::new(), None),
             "note" => (label("common.marks.note"), name.clone(), None),
@@ -588,6 +595,8 @@ impl Desktop {
                     self.data.remove("lockers");
                 }
                 "inspect" => self.inspect_prepare(&args, window, cx),
+                "rulePreview" => self.rule_preview_prepare(&args),
+                "ruleEvents" => self.rule_events_prepare(window, cx),
                 _ => {}
             }
         }
@@ -646,6 +655,12 @@ impl Desktop {
         }
         if kind == "inspect" {
             self.inspect_start(window, cx);
+        }
+        if kind == "rulePreview" {
+            self.rule_preview_read(window, cx);
+        }
+        if kind == "ruleEvents" {
+            self.rule_events_start(window, cx);
         }
         let _ = id;
         if let Some(input) = self.forms.get("value").filter(|_| !stacking) {
@@ -811,8 +826,16 @@ impl Desktop {
                 cx,
             );
         }
-        if matches!(closed.kind.as_str(), "task" | "columns" | "inspect") {
+        if matches!(
+            closed.kind.as_str(),
+            "task" | "columns" | "inspect" | "ruleEvents"
+        ) {
             self.ui.input_subscriptions.clear();
+        }
+        match closed.kind.as_str() {
+            "rulePreview" => self.rule_preview_closed(),
+            "ruleEvents" => self.rule_events_closed(),
+            _ => {}
         }
         if closed.kind == "inspect" {
             self.inspect_closed();
@@ -1240,6 +1263,21 @@ impl Desktop {
                 );
                 self.inspect_dialog(dialog, &modal, window, cx)
             }
+            "rulePreview" | "ruleEvents" => {
+                let dialog = self.surface(
+                    dialog,
+                    id,
+                    rule_events::DIALOG_WIDTH,
+                    rule_events::DIALOG_EDGE,
+                    window,
+                    cx,
+                );
+                if modal.kind == "rulePreview" {
+                    self.rule_preview_dialog(dialog, &modal, window, cx)
+                } else {
+                    self.rule_events_dialog(dialog, &modal, window, cx)
+                }
+            }
             "update" | "whatsnew" => {
                 let dialog = self.surface(dialog, id, 620., 32., window, cx);
                 self.update_dialog(dialog, &modal, window, cx)
@@ -1382,7 +1420,7 @@ impl Desktop {
             "onboarding" => self.onboarding_next(window, cx),
             "license" | "notices" | "shortcuts" | "whatsnew" => self.close_overlay(window, cx),
             "ruleAffinity" => self.apply_rule_affinity(window, cx),
-            "filelock" | "update" | "inspect" => {}
+            "filelock" | "update" | "inspect" | "rulePreview" | "ruleEvents" => {}
             _ => self.act(Action::Confirm, window, cx),
         }
     }
@@ -1459,7 +1497,7 @@ impl Desktop {
                 ),
                 cx,
             ),
-            "filelock" | "inspect" => return,
+            "filelock" | "inspect" | "rulePreview" | "ruleEvents" => return,
             _ => {}
         }
         self.close_overlay(window, cx);

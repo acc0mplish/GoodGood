@@ -395,6 +395,117 @@
       },
       "separator": ". ",
       "sentence": "{parts}."
+    },
+    "preview": {
+      "open": "Aperçu",
+      "label": "Aperçu de la règle pour {name}",
+      "title": "Aperçu de la règle pour {name}",
+      "desc": "Calcule ce que cette règle ferait aux programmes en cours d’exécution. Rien n’est modifié.",
+      "estimate": "Ces résultats sont des estimations. Ils peuvent différer selon l’état du processus et les autorisations lors de l’application réelle.",
+      "refresh": "Recalculer",
+      "loading": "Calcul en cours…",
+      "failed": "Impossible de calculer l’aperçu : {error}",
+      "empty": "Aucun programme en cours d’exécution ne correspond au nom de cette règle.",
+      "noAction": "Cette règle ne définit rien par processus (priorité, mode d’efficacité ou affinité processeur) : elle ne modifie aucun processus.",
+      "shadowed": "Une règle antérieure portant sur le même nom de programme est prioritaire : cette règle n’est pas appliquée.",
+      "shadowedEmpty": "Une règle antérieure est prioritaire : il n’y a aucun processus à afficher pour cette règle.",
+      "truncated": "{shown} processus affichés sur {total}.",
+      "summary": {
+        "one": "{count} processus en cours correspond",
+        "many": "{count} processus en cours correspondent",
+        "other": "{count} processus en cours correspondent"
+      },
+      "note": {
+        "affinityUnsupported": "Les processeurs choisis n’existent pas sur ce PC ou sont tous réservés par une autre règle : l’affinité processeur n’est pas appliquée."
+      },
+      "columns": {
+        "process": "Processus",
+        "result": "Résultat attendu",
+        "changes": "Modifications"
+      },
+      "group": "Groupe {group} : {processors}",
+      "on": "Activé",
+      "off": "Désactivé",
+      "separator": " · ",
+      "change": {
+        "priority": "Priorité {from} → {to}",
+        "efficiency": "Mode d’efficacité {from} → {to}",
+        "affinity": "Affinité processeur {from} → {to}",
+        "unknownClass": "inconnue",
+        "affinityUnsupported": "Affinité processeur non prise en charge",
+        "none": "Aucune modification"
+      },
+      "verdict": {
+        "willChange": "Sera modifié",
+        "alreadySet": "Déjà défini",
+        "viaService": "Modifié par le service privilégié",
+        "likelyDenied": "Accès probablement refusé",
+        "likelyFailed": "Échec probable",
+        "unsupported": "Non pris en charge",
+        "unknown": "Indéterminé"
+      },
+      "power": {
+        "plan": "Plan d’alimentation {plan}",
+        "keepAwake": "Veille : {kind}",
+        "running": "Paramètres d’alimentation appliqués pendant l’exécution du programme : {details}"
+      }
+    },
+    "events": {
+      "open": "Événements des règles",
+      "title": "Événements des règles",
+      "desc": "Ce que les règles ont fait aux processus, du plus récent au plus ancien. Seuls le nom du programme et le type de résultat sont conservés ; les chemins, lignes de commande et noms d’utilisateur ne sont jamais enregistrés.",
+      "search": "Rechercher par nom de règle ou PID",
+      "loading": "Lecture des événements…",
+      "failed": "Impossible de lire les événements : {error}",
+      "empty": "Aucun événement pour l’instant. Ils apparaîtront ici dès qu’une règle sera appliquée à un processus.",
+      "noMatch": "Aucun événement ne correspond à la recherche.",
+      "more": {
+        "one": "et {count} autre processus",
+        "many": "et {count} autres processus",
+        "other": "et {count} autres processus"
+      },
+      "summary": {
+        "total": {
+          "one": "{count} événement",
+          "many": "{count} événements",
+          "other": "{count} événements"
+        },
+        "shown": "{shown} événements sur {total}"
+      },
+      "recording": {
+        "on": "L’historique est activé : les événements sont conservés sur ce PC pendant 7 jours et 1 MiB au plus.",
+        "off": "L’historique est désactivé : les événements ne sont pas enregistrés dans un fichier et disparaissent à la fermeture de GoodGood. Il peut être activé dans Données et historique, dans les paramètres."
+      },
+      "columns": {
+        "time": "Heure",
+        "rule": "Règle",
+        "process": "Processus",
+        "result": "Résultat",
+        "actions": "Paramètres",
+        "route": "Traité par"
+      },
+      "action": {
+        "priority": "Priorité",
+        "efficiency": "Mode d’efficacité",
+        "affinity": "Affinité processeur",
+        "separator": ", "
+      },
+      "kind": {
+        "applied": "Appliqué",
+        "denied": "Accès refusé",
+        "unsupported": "Non pris en charge",
+        "failed": "Échec",
+        "powerApplied": "Paramètres d’alimentation appliqués",
+        "powerReleased": "Paramètres d’alimentation libérés",
+        "powerUserChanged": "Plan d’alimentation modifié par l’utilisateur ; gestion arrêtée",
+        "powerFailed": "Échec des paramètres d’alimentation",
+        "powerSuperseded": "Remplacé par une autre règle"
+      },
+      "route": {
+        "local": "GoodGood directement",
+        "service": "Service privilégié",
+        "localFallback": "GoodGood, service indisponible"
+      }
     }
   },
   "update": {

@@ -388,6 +388,114 @@
       },
       "separator": ". ",
       "sentence": "{parts}."
+    },
+    "preview": {
+      "open": "Preview",
+      "label": "Preview the rule for {name}",
+      "title": "Rule preview for {name}",
+      "desc": "Works out what this rule would do to the programs running now. Nothing is changed.",
+      "estimate": "These are estimates. The result can differ with the process state and permissions when the rule is really applied.",
+      "refresh": "Recalculate",
+      "loading": "Calculating…",
+      "failed": "Couldn’t calculate the preview: {error}",
+      "empty": "No running program matches this rule’s name.",
+      "noAction": "This rule sets nothing per process (priority, efficiency mode or processor affinity), so it changes no process.",
+      "shadowed": "An earlier rule for the same program name takes precedence, so this rule is not applied.",
+      "shadowedEmpty": "An earlier rule takes precedence, so there are no processes to show for this rule.",
+      "truncated": "Showing {shown} of {total} processes.",
+      "summary": {
+        "one": "{count} running process matches",
+        "other": "{count} running processes match"
+      },
+      "note": {
+        "affinityUnsupported": "The chosen processors don’t exist on this PC or are all reserved by another rule, so the processor affinity is not applied."
+      },
+      "columns": {
+        "process": "Process",
+        "result": "Expected result",
+        "changes": "Changes"
+      },
+      "group": "Group {group}: {processors}",
+      "on": "On",
+      "off": "Off",
+      "separator": " · ",
+      "change": {
+        "priority": "Priority {from} → {to}",
+        "efficiency": "Efficiency mode {from} → {to}",
+        "affinity": "Processor affinity {from} → {to}",
+        "unknownClass": "unknown",
+        "affinityUnsupported": "Processor affinity not supported",
+        "none": "No change"
+      },
+      "verdict": {
+        "willChange": "Will change",
+        "alreadySet": "Already set",
+        "viaService": "Changed by the privileged service",
+        "likelyDenied": "Access likely denied",
+        "likelyFailed": "Likely to fail",
+        "unsupported": "Not supported",
+        "unknown": "Can’t tell"
+      },
+      "power": {
+        "plan": "Power plan {plan}",
+        "keepAwake": "Keep awake: {kind}",
+        "running": "Power settings applied while the program runs: {details}"
+      }
+    },
+    "events": {
+      "open": "Rule events",
+      "title": "Rule events",
+      "desc": "What the rules did to processes, newest first. Only the program name and the kind of result are kept; paths, command lines and user names are never recorded.",
+      "search": "Search by rule name or PID",
+      "loading": "Reading events…",
+      "failed": "Couldn’t read the events: {error}",
+      "empty": "No events yet. They appear here once a rule is applied to a process.",
+      "noMatch": "No events match the search.",
+      "more": {
+        "one": "and {count} more process",
+        "other": "and {count} more processes"
+      },
+      "summary": {
+        "total": {
+          "one": "{count} event",
+          "other": "{count} events"
+        },
+        "shown": "{shown} of {total} events"
+      },
+      "recording": {
+        "on": "History is on, so events are kept on this PC for up to 7 days and 1 MiB.",
+        "off": "History is off, so events are not saved to a file and disappear when GoodGood exits. It can be turned on under Data and history in Settings."
+      },
+      "columns": {
+        "time": "Time",
+        "rule": "Rule",
+        "process": "Process",
+        "result": "Result",
+        "actions": "Settings",
+        "route": "Handled by"
+      },
+      "action": {
+        "priority": "Priority",
+        "efficiency": "Efficiency mode",
+        "affinity": "Processor affinity",
+        "separator": ", "
+      },
+      "kind": {
+        "applied": "Applied",
+        "denied": "Access denied",
+        "unsupported": "Not supported",
+        "failed": "Failed",
+        "powerApplied": "Power settings applied",
+        "powerReleased": "Power settings released",
+        "powerUserChanged": "Power plan changed by the user; management stopped",
+        "powerFailed": "Power settings failed",
+        "powerSuperseded": "Superseded by another rule"
+      },
+      "route": {
+        "local": "GoodGood itself",
+        "service": "Privileged service",
+        "localFallback": "GoodGood, service unavailable"
+      }
     }
   },
   "update": {

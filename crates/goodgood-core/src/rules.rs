@@ -1,15 +1,16 @@
-//! Rules that give programs a priority or efficiency mode as they start: the
-//! engine checks every new process instance against the rules once, and every
-//! running one again whenever the rules change.
+//! Rules that give programs a priority, efficiency mode or processor set as
+//! they start: the engine checks every new process instance against the rules
+//! once, and every running one again whenever the rules change.
 
 use std::collections::{HashMap, HashSet};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::actions::{self, ActionError, Priority};
+use crate::actions::{self, ActionError, AffinityMask, Priority};
+use crate::hardware::{CorePreset, CpuInfo, cpu_info};
 use crate::process::ProcessRow;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessRule {
     pub id: String,
@@ -19,6 +20,61 @@ pub struct ProcessRule {
     pub priority: Option<Priority>,
     /// `Some(true)` turns efficiency mode on, `Some(false)` off.
     pub efficiency: Option<bool>,
+    /// Processors the program's processes are pinned to.
+    #[serde(default, deserialize_with = "lenient_affinity")]
+    pub affinity: Option<AffinityRule>,
+    /// The processors of `affinity` are kept away from every other rule's set
+    /// in the same processor group.
+    #[serde(default, deserialize_with = "lenient_reserve")]
+    pub reserve: bool,
+}
+
+/// Which processors a rule pins its programs to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum AffinityRule {
+    /// Processors of one group, by their numbers within that group.
+    Processors { group: u16, processors: Vec<u8> },
+    /// Every processor of one kind on a hybrid CPU.
+    Cores { preset: CorePreset },
+}
+
+impl AffinityRule {
+    /// Whether the rule names processors a group can have (64 at most).
+    fn is_valid(&self) -> bool {
+        match self {
+            Self::Processors { processors, .. } => {
+                !processors.is_empty() && processors.iter().all(|p| *p < 64)
+            }
+            Self::Cores { .. } => true,
+        }
+    }
+}
+
+/// A rule's processor set is read as none when a hand edit or a newer version
+/// wrote it badly, so one field never resets the whole settings file.
+fn lenient_affinity<'de, D: Deserializer<'de>>(d: D) -> Result<Option<AffinityRule>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value::<AffinityRule>(value)
+        .ok()
+        .filter(AffinityRule::is_valid))
+}
+
+fn lenient_reserve<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(serde_json::Value::deserialize(d)?
+        .as_bool()
+        .unwrap_or(false))
+}
+
+impl ProcessRule {
+    /// Whether applying the rule changes a process at all.
+    pub fn has_instance_action(&self) -> bool {
+        self.has_non_affinity_action() || self.affinity.is_some()
+    }
+
+    fn has_non_affinity_action(&self) -> bool {
+        self.priority.is_some() || self.efficiency.is_some()
+    }
 }
 
 /// What a rule has done since GoodGood started (or since it was last edited).
@@ -28,13 +84,29 @@ pub struct RuleStats {
     pub applied: u32,
     /// Processes it could not change without administrator rights.
     pub denied: u32,
+    /// Processes whose processor set this machine cannot give (several
+    /// processor groups, or no such processors on this CPU). Nothing changed.
+    pub unsupported: u32,
     /// Transport or other unexpected errors; never silently replayed.
     pub failed: u32,
+}
+
+/// A rule's processor set on this machine, worked out when the rules change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Plan {
+    /// Pinned to this set, or to none when the rule has no affinity.
+    Ready(Option<AffinityMask>),
+    /// The rule asks for processors this machine cannot give.
+    Unsupported,
 }
 
 #[derive(Default)]
 pub struct RuleEngine {
     rules: Vec<ProcessRule>,
+    /// Plan of each rule, parallel to `rules`.
+    plans: Vec<Plan>,
+    /// Read once, when a rule first asks for a core preset.
+    cpu: Option<CpuInfo>,
     /// Active rule (index into `rules`) by lowercase executable name.
     by_name: HashMap<String, usize>,
     /// Process instances already checked.
@@ -48,13 +120,14 @@ impl RuleEngine {
     pub fn set_rules(&mut self, rules: Vec<ProcessRule>) {
         self.by_name.clear();
         for (i, r) in rules.iter().enumerate() {
-            if r.enabled && (r.priority.is_some() || r.efficiency.is_some()) {
+            if r.enabled && r.has_instance_action() {
                 // The first rule for a name wins.
                 self.by_name
                     .entry(r.name.trim().to_lowercase())
                     .or_insert(i);
             }
         }
+        self.plans = plan_affinities(&rules, &mut self.cpu);
         // An edited rule starts counting again.
         let old: HashMap<&str, &ProcessRule> =
             self.rules.iter().map(|r| (r.id.as_str(), r)).collect();
@@ -62,10 +135,11 @@ impl RuleEngine {
             rules.iter().any(|r| {
                 &r.id == id
                     && old.get(id.as_str()).is_some_and(|o| {
-                        o.name == r.name
-                            && o.enabled == r.enabled
-                            && o.priority == r.priority
-                            && o.efficiency == r.efficiency
+                        // Every field but the id: a field added later counts too.
+                        ProcessRule {
+                            id: r.id.clone(),
+                            ..(*o).clone()
+                        } == *r
                     })
             })
         });
@@ -86,10 +160,12 @@ impl RuleEngine {
 
     /// The host can execute matched rules outside the sampling thread and
     /// route them through a privileged service without changing matching.
+    /// `execute` receives the rule's processor set on this machine (None when
+    /// it has none).
     pub fn apply_with<'a>(
         &mut self,
         processes: impl IntoIterator<Item = (u32, i64, &'a str)>,
-        mut execute: impl FnMut(&ProcessRule, u32, i64) -> Result<(), ActionError>,
+        mut execute: impl FnMut(&ProcessRule, Option<AffinityMask>, u32, i64) -> Result<(), ActionError>,
     ) {
         if self.by_name.is_empty() {
             // Nothing to do; adding a rule rechecks everything anyway.
@@ -119,11 +195,23 @@ impl RuleEngine {
                 continue;
             };
             let rule = &self.rules[i];
-            let result = execute(rule, pid, created);
+            let (affinity, unsupported) = match self.plans[i] {
+                Plan::Ready(affinity) => (affinity, false),
+                Plan::Unsupported => (None, true),
+            };
+            if unsupported {
+                self.stats.entry(rule.id.clone()).or_default().unsupported += 1;
+                // Priority and efficiency mode still apply.
+                if !rule.has_non_affinity_action() {
+                    continue;
+                }
+            }
+            let result = execute(rule, affinity, pid, created);
             let stats = self.stats.entry(rule.id.clone()).or_default();
             match result {
                 Ok(()) => stats.applied += 1,
                 Err(ActionError::AccessDenied) => stats.denied += 1,
+                Err(ActionError::Unsupported) => stats.unsupported += 1,
                 Err(ActionError::NotFound) => {}
                 Err(_) => stats.failed += 1,
             }
@@ -144,7 +232,65 @@ impl RuleEngine {
     }
 }
 
-pub fn apply_rule(rule: &ProcessRule, pid: u32, create_time: i64) -> Result<(), ActionError> {
+/// Works out every rule's processor set. A rule whose processors are missing on
+/// this machine is `Unsupported`; processors that another enabled rule
+/// reserves are taken out of the sets of the other rules in the same group.
+fn plan_affinities(rules: &[ProcessRule], cpu: &mut Option<CpuInfo>) -> Vec<Plan> {
+    let own: Vec<Option<AffinityMask>> = rules
+        .iter()
+        .map(|rule| match (rule.enabled, &rule.affinity) {
+            (true, Some(AffinityRule::Processors { group, processors })) => {
+                processors_mask(*group, processors)
+            }
+            (true, Some(AffinityRule::Cores { preset })) => {
+                cpu.get_or_insert_with(cpu_info).preset_mask(*preset)
+            }
+            _ => None,
+        })
+        .collect();
+    rules
+        .iter()
+        .enumerate()
+        .map(|(i, rule)| {
+            let Some(mine) = own[i] else {
+                return if rule.enabled && rule.affinity.is_some() {
+                    Plan::Unsupported
+                } else {
+                    Plan::Ready(None)
+                };
+            };
+            let reserved = rules
+                .iter()
+                .enumerate()
+                .filter(|&(j, other)| j != i && other.enabled && other.reserve)
+                .filter_map(|(j, _)| own[j])
+                .filter(|set| set.group == mine.group)
+                .fold(0u64, |taken, set| taken | set.mask);
+            match mine.mask & !reserved {
+                0 => Plan::Unsupported,
+                mask => Plan::Ready(Some(AffinityMask {
+                    group: mine.group,
+                    mask,
+                })),
+            }
+        })
+        .collect()
+}
+
+fn processors_mask(group: u16, processors: &[u8]) -> Option<AffinityMask> {
+    if processors.is_empty() || processors.iter().any(|p| *p >= 64) {
+        return None;
+    }
+    let mask = processors.iter().fold(0u64, |mask, p| mask | 1u64 << *p);
+    Some(AffinityMask { group, mask })
+}
+
+pub fn apply_rule(
+    rule: &ProcessRule,
+    affinity: Option<AffinityMask>,
+    pid: u32,
+    create_time: i64,
+) -> Result<(), ActionError> {
     // Efficiency mode first: turning it on also lowers the priority, which an
     // explicit priority in the same rule then overrides.
     if let Some(on) = rule.efficiency {
@@ -153,12 +299,53 @@ pub fn apply_rule(rule: &ProcessRule, pid: u32, create_time: i64) -> Result<(), 
     if let Some(priority) = rule.priority {
         actions::set_priority(pid, create_time, priority)?;
     }
+    if let Some(mask) = affinity {
+        actions::set_affinity(pid, create_time, mask)?;
+    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ProcessRule, RuleEngine};
+    use super::{AffinityRule, ProcessRule, RuleEngine};
+    use crate::actions::Priority;
+    use crate::hardware::{CorePreset, CpuInfo, CpuThread};
+
+    /// A hybrid CPU in one group: processors 0..4 are performance cores, 4..6
+    /// efficiency cores, 6..8 LP E-cores.
+    fn hybrid() -> CpuInfo {
+        let threads = (0u8..8)
+            .map(|processor| CpuThread {
+                group: 0,
+                processor,
+                core: u32::from(processor),
+                efficient: processor >= 4,
+                low_power: processor >= 6,
+            })
+            .collect();
+        CpuInfo {
+            threads,
+            ..Default::default()
+        }
+    }
+
+    fn rule(id: &str, name: &str, affinity: Option<AffinityRule>, reserve: bool) -> ProcessRule {
+        ProcessRule {
+            id: id.into(),
+            name: name.into(),
+            enabled: true,
+            affinity,
+            reserve,
+            ..Default::default()
+        }
+    }
+
+    fn processors(group: u16, list: &[u8]) -> Option<AffinityRule> {
+        Some(AffinityRule::Processors {
+            group,
+            processors: list.to_vec(),
+        })
+    }
 
     #[test]
     fn unicode_case_variants_match_stored_rules_once_per_process() {
@@ -173,14 +360,14 @@ mod tests {
                 id: "rule".into(),
                 name: saved.into(),
                 enabled: true,
-                priority: None,
                 efficiency: Some(true),
+                ..Default::default()
             }]);
             let mut applied = Vec::new();
             for _ in 0..2 {
                 engine.apply_with(
                     [(1, 1, saved), (2, 2, running), (3, 3, "unrelated.exe")],
-                    |_, pid, _| {
+                    |_, _, pid, _| {
                         applied.push(pid);
                         Ok(())
                     },
@@ -189,5 +376,227 @@ mod tests {
             assert_eq!(applied, [1, 2], "{saved} / {running}");
             assert_eq!(engine.stats()["rule"].applied, 2);
         }
+    }
+
+    #[test]
+    fn rules_with_only_processors_count_as_instance_actions() {
+        let mut engine = RuleEngine {
+            cpu: Some(hybrid()),
+            ..Default::default()
+        };
+        engine.set_rules(vec![rule(
+            "pin",
+            "pin.exe",
+            Some(AffinityRule::Cores {
+                preset: CorePreset::Performance,
+            }),
+            false,
+        )]);
+        let mut seen = Vec::new();
+        engine.apply_with([(7, 7, "PIN.EXE")], |_, affinity, pid, _| {
+            seen.push((affinity, pid));
+            Ok(())
+        });
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].0.map(|m| m.mask), Some(0b1111));
+        assert_eq!(engine.stats()["pin"].applied, 1);
+    }
+
+    #[test]
+    fn a_preset_is_the_cpu_kind_and_missing_kinds_are_unsupported() {
+        let cpu = hybrid();
+        assert_eq!(
+            cpu.preset_mask(CorePreset::Performance).map(|m| m.mask),
+            Some(0b1111)
+        );
+        // LP E-cores are left out of the efficiency preset...
+        assert_eq!(
+            cpu.preset_mask(CorePreset::Efficiency).map(|m| m.mask),
+            Some(0b0011_0000)
+        );
+        // ...unless there are no other efficiency cores.
+        let lp_only = CpuInfo {
+            threads: (0u8..2)
+                .map(|processor| CpuThread {
+                    group: 0,
+                    processor,
+                    efficient: true,
+                    low_power: true,
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        assert_eq!(
+            lp_only.preset_mask(CorePreset::Efficiency).map(|m| m.mask),
+            Some(0b11)
+        );
+        // A CPU without efficiency cores has no kinds to ask for.
+        let uniform = CpuInfo {
+            threads: (0u8..4)
+                .map(|processor| CpuThread {
+                    group: 0,
+                    processor,
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        assert_eq!(uniform.preset_mask(CorePreset::Performance), None);
+        assert_eq!(uniform.preset_mask(CorePreset::Efficiency), None);
+    }
+
+    #[test]
+    fn a_preset_spanning_processor_groups_is_unsupported() {
+        let cpu = CpuInfo {
+            threads: vec![
+                CpuThread {
+                    group: 0,
+                    processor: 0,
+                    ..Default::default()
+                },
+                CpuThread {
+                    group: 1,
+                    processor: 0,
+                    ..Default::default()
+                },
+                CpuThread {
+                    group: 1,
+                    processor: 1,
+                    efficient: true,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(cpu.preset_mask(CorePreset::Performance), None);
+    }
+
+    #[test]
+    fn reserved_processors_leave_the_other_rules_sets() {
+        let mut engine = RuleEngine {
+            cpu: Some(hybrid()),
+            ..Default::default()
+        };
+        engine.set_rules(vec![
+            rule("game", "game.exe", processors(0, &[0, 1]), true),
+            rule("tool", "tool.exe", processors(0, &[0, 1, 2]), false),
+            // Entirely reserved elsewhere: unsupported, not an empty mask.
+            rule("lost", "lost.exe", processors(0, &[1]), false),
+            // A different group is never affected by group 0's reservation.
+            rule("other", "other.exe", processors(1, &[0, 1]), false),
+        ]);
+        let mut calls = Vec::new();
+        engine.apply_with(
+            [
+                (1, 1, "game.exe"),
+                (2, 2, "tool.exe"),
+                (3, 3, "lost.exe"),
+                (4, 4, "other.exe"),
+            ],
+            |rule, affinity, _, _| {
+                calls.push((rule.id.clone(), affinity.map(|m| (m.group, m.mask))));
+                Ok(())
+            },
+        );
+        assert!(calls.contains(&("game".into(), Some((0, 0b11)))));
+        assert!(calls.contains(&("tool".into(), Some((0, 0b100)))));
+        assert!(calls.contains(&("other".into(), Some((1, 0b11)))));
+        assert!(!calls.iter().any(|(id, _)| id == "lost"));
+        let stats = engine.stats();
+        assert_eq!(stats["lost"].unsupported, 1);
+        assert_eq!(stats["tool"].applied, 1);
+    }
+
+    #[test]
+    fn unsupported_rules_still_apply_their_priority_and_count_it() {
+        let mut engine = RuleEngine {
+            cpu: Some(uniform_cpu()),
+            ..Default::default()
+        };
+        engine.set_rules(vec![ProcessRule {
+            priority: Some(Priority::Idle),
+            ..rule(
+                "both",
+                "both.exe",
+                Some(AffinityRule::Cores {
+                    preset: CorePreset::Efficiency,
+                }),
+                false,
+            )
+        }]);
+        let mut calls = Vec::new();
+        engine.apply_with([(5, 5, "both.exe")], |_, affinity, _, _| {
+            calls.push(affinity);
+            Ok(())
+        });
+        assert_eq!(calls, [None]);
+        let stats = engine.stats()["both"];
+        assert_eq!((stats.applied, stats.unsupported), (1, 1));
+    }
+
+    fn uniform_cpu() -> CpuInfo {
+        CpuInfo {
+            threads: vec![CpuThread::default()],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_disabled_rule_reserves_nothing() {
+        let mut off = rule("off", "off.exe", processors(0, &[0]), true);
+        off.enabled = false;
+        let mut engine = RuleEngine::default();
+        engine.set_rules(vec![
+            off,
+            rule("tool", "tool.exe", processors(0, &[0]), false),
+        ]);
+        let mut calls = Vec::new();
+        engine.apply_with([(9, 9, "tool.exe")], |_, affinity, _, _| {
+            calls.push(affinity.map(|m| m.mask));
+            Ok(())
+        });
+        assert_eq!(calls, [Some(0b1)]);
+    }
+
+    #[test]
+    fn an_unreadable_affinity_field_loads_as_none_and_keeps_the_rule() {
+        let rules: Vec<ProcessRule> = serde_json::from_str(
+            r#"[
+                {"id":"a","name":"a.exe","enabled":true,"priority":"idle","efficiency":null,
+                 "affinity":{"kind":"x"},"reserve":"yes"},
+                {"id":"b","name":"b.exe","enabled":true,"priority":null,"efficiency":null,
+                 "affinity":{"kind":"processors","group":0,"processors":[]}},
+                {"id":"c","name":"c.exe","enabled":true,"priority":null,"efficiency":null,
+                 "affinity":{"kind":"processors","group":0,"processors":[64]}},
+                {"id":"d","name":"d.exe","enabled":true,"priority":null,"efficiency":null,
+                 "affinity":{"kind":"cores","preset":"performance"},"reserve":true}
+            ]"#,
+        )
+        .unwrap();
+        assert_eq!(rules[0].affinity, None);
+        assert!(!rules[0].reserve);
+        assert_eq!(rules[0].priority, Some(Priority::Idle));
+        assert_eq!(rules[1].affinity, None);
+        assert_eq!(rules[2].affinity, None);
+        assert_eq!(
+            rules[3].affinity,
+            Some(AffinityRule::Cores {
+                preset: CorePreset::Performance
+            })
+        );
+        assert!(rules[3].reserve);
+    }
+
+    #[test]
+    fn a_rule_without_the_new_fields_loads_unchanged() {
+        let rule: ProcessRule = serde_json::from_str(
+            r#"{"id":"a","name":"a.exe","enabled":true,"priority":"high","efficiency":true}"#,
+        )
+        .unwrap();
+        assert_eq!(rule.affinity, None);
+        assert!(!rule.reserve);
+        assert_eq!(rule.priority, Some(Priority::High));
+        assert_eq!(rule.efficiency, Some(true));
     }
 }

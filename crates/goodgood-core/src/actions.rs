@@ -9,15 +9,16 @@ use windows::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, FILETIME, STATUS_ACCESS_DENIED,
 };
 use windows::Win32::System::Threading::{
-    ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcessId,
-    GetPriorityClass, GetProcessInformation, GetProcessTimes, HIGH_PRIORITY_CLASS,
-    IDLE_PRIORITY_CLASS, IsProcessCritical, MEMORY_PRIORITY, MEMORY_PRIORITY_INFORMATION,
-    NORMAL_PRIORITY_CLASS, OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_CREATION_FLAGS,
+    ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS, GetActiveProcessorGroupCount,
+    GetCurrentProcessId, GetPriorityClass, GetProcessAffinityMask, GetProcessGroupAffinity,
+    GetProcessInformation, GetProcessTimes, HIGH_PRIORITY_CLASS, IDLE_PRIORITY_CLASS,
+    IsProcessCritical, MEMORY_PRIORITY, MEMORY_PRIORITY_INFORMATION, NORMAL_PRIORITY_CLASS,
+    OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_CREATION_FLAGS,
     PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
     PROCESS_POWER_THROTTLING_STATE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION,
     PROCESS_SUSPEND_RESUME, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, ProcessMemoryPriority,
-    ProcessPowerThrottling, REALTIME_PRIORITY_CLASS, SetPriorityClass, SetProcessInformation,
-    TerminateProcess, WaitForSingleObject,
+    ProcessPowerThrottling, REALTIME_PRIORITY_CLASS, SetPriorityClass, SetProcessAffinityMask,
+    SetProcessInformation, TerminateProcess, WaitForSingleObject,
 };
 
 use crate::process::list_lineage;
@@ -44,6 +45,10 @@ pub enum ActionError {
     /// (another tool suspended the process more than once, so it needs
     /// another resume), or the thread states could not be read.
     StillSuspended,
+    /// The process runs in a processor group other than the one the rule
+    /// names, or the rule's processors do not exist on this CPU. Rules count
+    /// it apart from failures; nothing is changed.
+    Unsupported,
     Os(String),
 }
 
@@ -69,6 +74,7 @@ impl ActionError {
             Self::Refused => "operation refused by policy".into(),
             Self::ServiceOutdated => "privileged service protocol incompatible".into(),
             Self::StillSuspended => "threads remain suspended or unreadable after resume".into(),
+            Self::Unsupported => "processor set not supported for this process".into(),
             Self::Os(message) => crate::diagnostics::failure(message),
         }
     }
@@ -407,6 +413,58 @@ pub fn set_efficiency_mode(pid: u32, create_time: i64, on: bool) -> Result<(), A
     Ok(())
 }
 
+/// Processors of one processor group: bit `n` of `mask` is processor `n`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AffinityMask {
+    pub group: u16,
+    pub mask: u64,
+}
+
+/// Pins a process instance to processors of one processor group. On a machine
+/// with several groups a mask is read against the process's primary group, so
+/// the process must run only in the rule's group; any other case is
+/// `Unsupported` and nothing changes.
+pub fn set_affinity(pid: u32, create_time: i64, target: AffinityMask) -> Result<(), ActionError> {
+    let mask = usize::try_from(target.mask)
+        .ok()
+        .filter(|mask| *mask != 0)
+        .ok_or(ActionError::Refused)?;
+    let handle = open_instance(pid, create_time, PROCESS_SET_INFORMATION)?;
+    let groups = unsafe { GetActiveProcessorGroupCount() };
+    if groups > 1 {
+        let mut count = groups;
+        let mut list = vec![0u16; usize::from(groups)];
+        unsafe { GetProcessGroupAffinity(handle.0, &mut count, list.as_mut_ptr()) }
+            .ok()
+            .map_err(affinity_error)?;
+        if count != 1 || list.first() != Some(&target.group) {
+            return Err(ActionError::Unsupported);
+        }
+    } else if target.group != 0 {
+        return Err(ActionError::Unsupported);
+    }
+    let (mut process, mut system) = (0usize, 0usize);
+    unsafe { GetProcessAffinityMask(handle.0, &mut process, &mut system) }
+        .map_err(affinity_error)?;
+    if mask & !system != 0 {
+        return Err(ActionError::Os(
+            "affinity mask outside the processors the process may use".into(),
+        ));
+    }
+    unsafe { SetProcessAffinityMask(handle.0, mask) }.map_err(affinity_error)
+}
+
+/// Windows answers `ERROR_INVALID_PARAMETER` to a mask it refuses, which the
+/// generic conversion reports as a vanished process (`NotFound`). It stays a
+/// failure here so rule statistics show it.
+fn affinity_error(error: windows::core::Error) -> ActionError {
+    if error.code() == ERROR_INVALID_PARAMETER.to_hresult() {
+        ActionError::Os(error.to_string())
+    } else {
+        error.into()
+    }
+}
+
 /// How long a suspend or resume waits for the live thread states to show it:
 /// the native calls return before every thread has stopped or started again,
 /// and the refresh that follows an action would read the old state.
@@ -688,6 +746,82 @@ mod tests {
     }
 
     #[test]
+    fn affinity_is_set_on_the_instance_and_refusals_are_not_taken_for_exits() {
+        use super::AffinityMask;
+        use std::os::windows::process::CommandExt;
+        let child = KillOnDrop(
+            std::process::Command::new("ping")
+                .args(["-n", "30", "127.0.0.1"])
+                .stdout(std::process::Stdio::null())
+                .creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0)
+                .spawn()
+                .unwrap(),
+        );
+        let pid = child.0.id();
+        let created = crate::process::list_lineage()
+            .into_iter()
+            .find(|&(p, ..)| p == pid)
+            .unwrap()
+            .2;
+        let handle =
+            super::open_instance(pid, created, super::PROCESS_QUERY_LIMITED_INFORMATION).unwrap();
+        let (mut process, mut system) = (0usize, 0usize);
+        unsafe { super::GetProcessAffinityMask(handle.0, &mut process, &mut system) }.unwrap();
+        // The lowest processor the system offers keeps the child on one core.
+        let first = 1u64 << system.trailing_zeros();
+        super::set_affinity(
+            pid,
+            created,
+            AffinityMask {
+                group: 0,
+                mask: first,
+            },
+        )
+        .unwrap();
+        let (mut now, mut ignored) = (0usize, 0usize);
+        unsafe { super::GetProcessAffinityMask(handle.0, &mut now, &mut ignored) }.unwrap();
+        assert_eq!(now as u64, first);
+        // A processor the system does not have is a failure, not a vanished process.
+        let outside = (!system).trailing_zeros();
+        if outside < 64 {
+            let refused = super::set_affinity(
+                pid,
+                created,
+                AffinityMask {
+                    group: 0,
+                    mask: 1u64 << outside,
+                },
+            );
+            assert!(
+                matches!(refused, Err(super::ActionError::Os(_))),
+                "{refused:?}"
+            );
+        }
+        assert!(matches!(
+            super::set_affinity(pid, created, AffinityMask { group: 0, mask: 0 }),
+            Err(super::ActionError::Refused)
+        ));
+        if unsafe { super::GetActiveProcessorGroupCount() } == 1 {
+            assert!(matches!(
+                super::set_affinity(pid, created, AffinityMask { group: 1, mask: 1 }),
+                Err(super::ActionError::Unsupported)
+            ));
+        }
+        // Another instance under the same PID is never touched.
+        assert!(matches!(
+            super::set_affinity(
+                pid,
+                created + 1,
+                AffinityMask {
+                    group: 0,
+                    mask: first
+                }
+            ),
+            Err(super::ActionError::NotFound)
+        ));
+    }
+
+    #[test]
     fn a_resume_undoes_one_suspend_and_keeps_the_programs_own() {
         use std::os::windows::process::CommandExt;
         let child = KillOnDrop(
@@ -958,6 +1092,7 @@ mod tests {
             r#"{"kind":"criticalityUnknown"}"#
         );
         assert_eq!(json(ActionError::Refused), r#"{"kind":"refused"}"#);
+        assert_eq!(json(ActionError::Unsupported), r#"{"kind":"unsupported"}"#);
         assert_eq!(
             json(ActionError::ServiceOutdated),
             r#"{"kind":"serviceOutdated"}"#

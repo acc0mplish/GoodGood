@@ -7,7 +7,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use goodgood_core::Snapshot;
-use goodgood_core::actions::ActionError;
+use goodgood_core::actions::{ActionError, AffinityMask};
 use goodgood_core::process::ProcessRow;
 use goodgood_core::rules::{self, ProcessRule, RuleEngine, RuleStats};
 
@@ -17,7 +17,13 @@ const TIMEOUT: Duration = Duration::from_secs(2);
 
 trait Executor: Send + 'static {
     fn refresh(&mut self) -> u64;
-    fn apply(&mut self, rule: &ProcessRule, pid: u32, created: i64) -> Result<(), ActionError>;
+    fn apply(
+        &mut self,
+        rule: &ProcessRule,
+        affinity: Option<AffinityMask>,
+        pid: u32,
+        created: i64,
+    ) -> Result<(), ActionError>;
 }
 
 struct ServiceExecutor {
@@ -46,13 +52,20 @@ impl Executor for ServiceExecutor {
         }
     }
 
-    fn apply(&mut self, rule: &ProcessRule, pid: u32, created: i64) -> Result<(), ActionError> {
+    fn apply(
+        &mut self,
+        rule: &ProcessRule,
+        affinity: Option<AffinityMask>,
+        pid: u32,
+        created: i64,
+    ) -> Result<(), ActionError> {
         let server = self
             .route
             .as_ref()
             .map_err(|e| ActionError::Os(e.clone()))?;
-        let Some(server) = *server else {
-            return rules::apply_rule(rule, pid, created);
+        // Until the protocol carries processor sets, such rules run here.
+        let Some(server) = server.filter(|_| affinity.is_none()) else {
+            return rules::apply_rule(rule, affinity, pid, created);
         };
         let reply = match crate::pipe::request_with_timeout(
             self.pipe,
@@ -71,7 +84,7 @@ impl Executor for ServiceExecutor {
             Err(crate::util::INCOMPATIBLE) => {
                 self.outdated = Some(server);
                 self.route = Ok(None);
-                return rules::apply_rule(rule, pid, created);
+                return rules::apply_rule(rule, affinity, pid, created);
             }
             Err(e) => {
                 let message = crate::util::message(e);
@@ -154,10 +167,7 @@ impl RuleRunner {
                         engine.reset_executor();
                         version = current;
                     }
-                    if rules
-                        .iter()
-                        .any(|r| r.enabled && (r.priority.is_some() || r.efficiency.is_some()))
-                    {
+                    if rules.iter().any(|r| r.enabled && r.has_instance_action()) {
                         let identity = executor.refresh();
                         if previous_executor != Some(identity) {
                             engine.reset_executor();
@@ -166,7 +176,7 @@ impl RuleRunner {
                     }
                     engine.apply_with(
                         targets.iter().map(|p| (p.pid, p.created, p.name.as_ref())),
-                        |rule, pid, created| {
+                        |rule, affinity, pid, created| {
                             let stale = {
                                 let control = state.0.lock().unwrap();
                                 control.stop || control.version != current
@@ -174,7 +184,7 @@ impl RuleRunner {
                             if stale {
                                 return Err(ActionError::NotFound);
                             }
-                            executor.apply(rule, pid, created)
+                            executor.apply(rule, affinity, pid, created)
                         },
                     );
                     let mut control = state.0.lock().unwrap();
@@ -434,6 +444,7 @@ mod tests {
             enabled: true,
             priority: Some(Priority::Idle),
             efficiency: None,
+            ..Default::default()
         }
     }
 
@@ -471,11 +482,11 @@ mod tests {
             priority: None,
             ..rule("noop")
         };
-        executor.apply(&rule, service, 0).unwrap();
+        executor.apply(&rule, None, service, 0).unwrap();
         assert_eq!(server.join().unwrap(), ["ApplyRule", "Ping"]);
         assert_eq!(executor.route, Ok(None));
         assert_eq!(executor.outdated, Some(service));
-        executor.apply(&rule, service, 0).unwrap();
+        executor.apply(&rule, None, service, 0).unwrap();
     }
 
     struct FakeExecutor {
@@ -487,7 +498,13 @@ mod tests {
         fn refresh(&mut self) -> u64 {
             self.backend.load(Ordering::Relaxed)
         }
-        fn apply(&mut self, rule: &ProcessRule, pid: u32, _: i64) -> Result<(), ActionError> {
+        fn apply(
+            &mut self,
+            rule: &ProcessRule,
+            _: Option<AffinityMask>,
+            pid: u32,
+            _: i64,
+        ) -> Result<(), ActionError> {
             self.calls.send((rule.id.clone(), pid)).unwrap();
             if let Some(gate) = self.gate.take() {
                 gate.recv_timeout(Duration::from_secs(5)).unwrap();

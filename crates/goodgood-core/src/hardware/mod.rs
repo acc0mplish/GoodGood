@@ -26,7 +26,7 @@ use serde::Serialize;
 
 pub use battery::{BatteryInfo, BatteryStats};
 pub use cpu::cpu_info;
-pub use cpu::{CpuInfo, CpuThread};
+pub use cpu::{CorePreset, CpuInfo, CpuThread};
 pub use disk::{DiskInfo, DiskStats};
 pub(crate) use gpu::pretty_engine;
 pub use gpu::{DirectXInfo, GpuInfo, GpuStats, GpuUtilSource};

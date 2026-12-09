@@ -1,6 +1,6 @@
 //! Processor identity and topology (clock speeds are in sensors.rs).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use windows::Win32::System::SystemInformation::{
     GROUP_AFFINITY, GetLogicalProcessorInformationEx, RelationAll, RelationCache,
     RelationProcessorCore, RelationProcessorPackage, SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX,
@@ -12,6 +12,7 @@ use windows::Win32::System::Threading::{
 use windows::core::{PCWSTR, w};
 
 use super::registry::reg_string;
+use crate::actions::AffinityMask;
 use crate::util::AlignedBuf;
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -96,11 +97,52 @@ fn core_kinds(intel: bool, classes: &[u8], l3: &[bool]) -> Vec<CoreKind> {
         .collect()
 }
 
+/// A kind of logical processor a rule can ask for by name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CorePreset {
+    /// Every performance-class logical processor.
+    Performance,
+    /// Efficiency-class logical processors; LP E-cores when the CPU has them.
+    Efficiency,
+}
+
 impl CpuInfo {
     pub fn thread_index(&self, group: u16, processor: u8) -> Option<usize> {
         self.threads
             .binary_search_by_key(&(group, processor), |t| (t.group, t.processor))
             .ok()
+    }
+
+    /// The processors of a preset as one processor-group mask. None on a CPU
+    /// without efficiency cores, when the preset is empty, or when it spans
+    /// more than one processor group.
+    pub fn preset_mask(&self, preset: CorePreset) -> Option<AffinityMask> {
+        if !self.threads.iter().any(|t| t.efficient) {
+            return None;
+        }
+        let gather = |chosen: &dyn Fn(&CpuThread) -> bool| {
+            let mut group = None;
+            let mut mask = 0u64;
+            for t in self.threads.iter().filter(|t| chosen(t)) {
+                if t.processor >= 64 || *group.get_or_insert(t.group) != t.group {
+                    return None;
+                }
+                mask |= 1u64 << t.processor;
+            }
+            Some(AffinityMask {
+                group: group?,
+                mask,
+            })
+        };
+        match preset {
+            CorePreset::Performance => gather(&|t| !t.efficient),
+            // Only when an LP E-core exists does the preset leave them out.
+            CorePreset::Efficiency if self.threads.iter().any(|t| t.efficient && !t.low_power) => {
+                gather(&|t| t.efficient && !t.low_power)
+            }
+            CorePreset::Efficiency => gather(&|t| t.efficient),
+        }
     }
 }
 

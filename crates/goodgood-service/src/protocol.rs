@@ -218,8 +218,9 @@ impl Operation {
             | Self::DiskSnapshot {}
             | Self::RestoreTaskManager => {}
         }
-        // A mask must name processors of a group that exists; the host checks
-        // the processors themselves against the process.
+        // A mask must name processors of a group that exists. The host plans
+        // the processors against this machine's topology before it asks, and
+        // `set_affinity` checks them against the process.
         if let Self::ApplyRule {
             affinity: Some(affinity),
             ..

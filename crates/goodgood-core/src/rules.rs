@@ -271,7 +271,7 @@ fn plan_affinities(rules: &[ProcessRule], cpu: &mut Option<CpuInfo>) -> Vec<Plan
         .iter()
         .map(|rule| match (rule.enabled, &rule.affinity) {
             (true, Some(AffinityRule::Processors { group, processors })) => {
-                processors_mask(*group, processors)
+                processors_mask(cpu.get_or_insert_with(cpu_info), *group, processors)
             }
             (true, Some(AffinityRule::Cores { preset })) => {
                 cpu.get_or_insert_with(cpu_info).preset_mask(*preset)
@@ -308,8 +308,18 @@ fn plan_affinities(rules: &[ProcessRule], cpu: &mut Option<CpuInfo>) -> Vec<Plan
         .collect()
 }
 
-fn processors_mask(group: u16, processors: &[u8]) -> Option<AffinityMask> {
+/// The mask of processors of one group, or None when one of them is not on
+/// this machine. A machine whose topology could not be read cannot prove a
+/// processor missing, so the mask is kept and the system decides.
+fn processors_mask(cpu: &CpuInfo, group: u16, processors: &[u8]) -> Option<AffinityMask> {
     if processors.is_empty() || processors.iter().any(|p| *p >= 64) {
+        return None;
+    }
+    if !cpu.threads.is_empty()
+        && processors
+            .iter()
+            .any(|p| cpu.thread_index(group, *p).is_none())
+    {
         return None;
     }
     let mask = processors.iter().fold(0u64, |mask, p| mask | 1u64 << *p);
@@ -504,10 +514,64 @@ mod tests {
         assert_eq!(cpu.preset_mask(CorePreset::Performance), None);
     }
 
+    /// `hybrid()` plus two processors in group 1.
+    fn two_groups() -> CpuInfo {
+        let mut cpu = hybrid();
+        cpu.threads.extend((0u8..2).map(|processor| CpuThread {
+            group: 1,
+            processor,
+            ..Default::default()
+        }));
+        cpu
+    }
+
+    #[test]
+    fn processors_missing_from_the_machine_are_unsupported_not_failed() {
+        let mut engine = RuleEngine {
+            cpu: Some(two_groups()),
+            ..Default::default()
+        };
+        engine.set_rules(vec![
+            // Processor 9 does not exist in group 0.
+            rule("gone", "gone.exe", processors(0, &[0, 9]), false),
+            // Group 3 does not exist.
+            rule("group", "group.exe", processors(3, &[0]), false),
+            rule("here", "here.exe", processors(0, &[0, 1]), false),
+        ]);
+        let mut calls = Vec::new();
+        engine.apply_with(
+            [(1, 1, "gone.exe"), (2, 2, "group.exe"), (3, 3, "here.exe")],
+            |rule, affinity, _, _| {
+                calls.push((rule.id.clone(), affinity.map(|m| (m.group, m.mask))));
+                Ok(())
+            },
+        );
+        assert_eq!(calls, [("here".to_string(), Some((0u16, 0b11u64)))]);
+        let stats = engine.stats();
+        assert_eq!((stats["gone"].unsupported, stats["gone"].failed), (1, 0));
+        assert_eq!((stats["group"].unsupported, stats["group"].failed), (1, 0));
+        assert_eq!(stats["here"].applied, 1);
+    }
+
+    #[test]
+    fn an_unreadable_topology_keeps_the_requested_processors() {
+        let mut engine = RuleEngine {
+            cpu: Some(CpuInfo::default()),
+            ..Default::default()
+        };
+        engine.set_rules(vec![rule("any", "any.exe", processors(0, &[0, 9]), false)]);
+        let mut calls = Vec::new();
+        engine.apply_with([(1, 1, "any.exe")], |_, affinity, _, _| {
+            calls.push(affinity.map(|m| (m.group, m.mask)));
+            Ok(())
+        });
+        assert_eq!(calls, [Some((0u16, 0b10_0000_0001u64))]);
+    }
+
     #[test]
     fn reserved_processors_leave_the_other_rules_sets() {
         let mut engine = RuleEngine {
-            cpu: Some(hybrid()),
+            cpu: Some(two_groups()),
             ..Default::default()
         };
         engine.set_rules(vec![

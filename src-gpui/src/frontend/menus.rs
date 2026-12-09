@@ -1350,16 +1350,19 @@ impl Desktop {
                 Action::Copy(row.raw["pid"].to_string(), "processes.menu.copyPidWhat"),
             ));
             // The command line is read lazily and may be unreadable (protected
-            // or elevated processes), so the item only appears once it is known.
-            if let Some(line) = row.raw["commandLine"].as_str().filter(|l| !l.is_empty()) {
-                items.push(
-                    MenuItem::new(
-                        label("common.copyCommandLine"),
-                        Action::Copy(line.into(), "actions.copyWhat.commandLine"),
-                    )
-                    .icon("CopyIcon"),
-                );
-            }
+            // or elevated processes), so the item stays disabled until it is known.
+            let line = row.raw["commandLine"].as_str().filter(|l| !l.is_empty());
+            items.push(
+                MenuItem::new(
+                    label("common.copyCommandLine"),
+                    Action::Copy(
+                        line.unwrap_or_default().into(),
+                        "actions.copyWhat.commandLine",
+                    ),
+                )
+                .icon("CopyIcon")
+                .disabled(line.is_none()),
+            );
         }
         items.push(MenuItem::separator());
         // One process whose start time is known: inspected by PID and start

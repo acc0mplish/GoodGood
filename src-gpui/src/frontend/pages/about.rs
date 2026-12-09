@@ -147,7 +147,7 @@ impl Desktop {
             .border_color(p.stroke)
             .rounded(px(8.))
             .bg(p.layer)
-            // The hundred dots: drawn by their own layer (`hundred`).
+            // The GG logo: drawn by its own layer (`hundred`).
             .child(hundred::placeholder(
                 self.hundred_place.clone(),
                 self.page_epoch,

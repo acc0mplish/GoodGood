@@ -725,7 +725,7 @@ impl Desktop {
                 } else {
                     (72., 8., 4.)
                 };
-                // The hundred dots form the GG, then chart the recent CPU loads.
+                // The GG logo's wave plays in a loop.
                 let hundred = hundred::hundred("onboarding-hundred", mark, self, window, cx);
                 body = body
                     .child(

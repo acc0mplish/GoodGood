@@ -1,10 +1,12 @@
-//! The GG logo's wave, drawn ahead of time for the intro of the hundred dots.
+//! The GG logo's wave, drawn ahead of time for the about page and the
+//! onboarding's first step, which play it in a loop.
 //!
 //! `resources/web/goodgood-gg-wave.svg` animates the GG with SMIL, which the
 //! native renderer does not play. Its keyframes are read once; each frame of
 //! the loop is interpolated, written as a still SVG and rasterized on the
-//! background executor when an opening begins. The intro then shows the frame
-//! of its elapsed time and gives the frames back when it ends.
+//! background executor when an opening begins. The logo then shows the frame
+//! of its elapsed time, wrapping at the end of the loop, and gives the frames
+//! back when it is left.
 use super::*;
 use std::{
     cell::RefCell,
@@ -23,12 +25,9 @@ const SHAPE: &str = " d=\"";
 const LOOP: f32 = 3.2;
 /// Frames per second of the intro.
 const FPS: f32 = 30.;
-/// The intro in milliseconds: the logo plays alone until `LOGO_END`, then
-/// fades into the chart until `FADE_END`.
-pub(super) const LOGO_END: f32 = 1200.;
-pub(super) const FADE_END: f32 = 1800.;
-/// The frames of the intro: one for each `1 / FPS` of it.
-pub(super) const FRAMES: usize = 54;
+/// The frames of the loop: one for each `1 / FPS` of `LOOP`, so the frame
+/// after the last is the first again.
+pub(super) const FRAMES: usize = 96;
 
 /// The source split around its three shapes.
 struct Wave {
@@ -178,64 +177,45 @@ fn parsed() -> Option<&'static Wave> {
     WAVE.get_or_init(|| parse(SOURCE)).as_ref()
 }
 
-/// The frames of the intro, `pixels` across, rasterized here (on the
-/// background executor). None when the source or any frame does not render.
-fn render_frames(source: Arc<dyn AssetSource>, pixels: u32) -> Option<Vec<Arc<RenderImage>>> {
+/// The first `count` frames of the loop, `pixels` across, rasterized here (on
+/// the background executor). `first` receives the first frame as soon as it
+/// renders. None when the source or a frame does not render.
+fn render_frames(
+    source: Arc<dyn AssetSource>,
+    pixels: u32,
+    count: usize,
+    mut first: impl FnMut(Arc<RenderImage>),
+) -> Option<Vec<Arc<RenderImage>>> {
     let wave = parsed()?;
     let renderer = SvgRenderer::new(source);
     let side = DevicePixels(i32::try_from(pixels).ok()?);
-    (0..FRAMES)
-        .map(|index| {
-            let svg = wave.svg(index as f32 / FPS);
-            let parsed = renderer.parse_svg(svg.as_bytes()).ok()?;
-            renderer
-                .render_parsed(&parsed, SvgSize::ExactSize(size(side, side)))
-                .ok()
-        })
-        .collect()
-}
-
-/// The frame shown `elapsed` ms into the intro.
-fn frame_index(elapsed: f32) -> usize {
-    ((elapsed.max(0.) * FPS / 1000.) as usize).min(FRAMES - 1)
-}
-
-/// The logo's and the chart's opacity `elapsed` ms into the intro.
-fn fade(elapsed: f32) -> (f32, f32) {
-    let t = ((elapsed - LOGO_END) / (FADE_END - LOGO_END)).clamp(0., 1.);
-    let eased = theme::ease_out(t);
-    (1. - eased, eased)
-}
-
-/// What the intro does at one moment.
-#[derive(Debug, PartialEq)]
-enum Step {
-    /// Frames still rendering inside the logo's time: the room stays empty.
-    Wait,
-    /// The logo's time passed without frames, or they failed: the chart alone.
-    Skip,
-    /// The frame and the opacities of the logo and the chart.
-    Play { index: usize, logo: f32, chart: f32 },
-    /// The intro is over.
-    End,
-}
-
-/// What the intro does `elapsed` ms in, given whether the frames are still
-/// rendering (None), rendered (`Some(true)`) or failed (`Some(false)`).
-fn step(elapsed: f32, rendered: Option<bool>) -> Step {
-    match rendered {
-        None if elapsed < LOGO_END => Step::Wait,
-        None | Some(false) => Step::Skip,
-        Some(true) if elapsed < FADE_END => {
-            let (logo, chart) = fade(elapsed);
-            Step::Play {
-                index: frame_index(elapsed),
-                logo,
-                chart,
-            }
+    let mut frames = Vec::with_capacity(count);
+    for index in 0..count {
+        let svg = wave.svg(index as f32 / FPS);
+        let parsed = renderer.parse_svg(svg.as_bytes()).ok()?;
+        let frame = renderer
+            .render_parsed(&parsed, SvgSize::ExactSize(size(side, side)))
+            .ok()?;
+        if index == 0 {
+            first(frame.clone());
         }
-        Some(true) => Step::End,
+        frames.push(frame);
     }
+    Some(frames)
+}
+
+/// The loop's frame `elapsed` into it. The loop starts again every `LOOP`
+/// seconds, so the last frame is followed by the first.
+fn loop_frame(elapsed: Duration) -> usize {
+    let frames = elapsed.as_secs_f64() * f64::from(FPS);
+    (frames as u64 % FRAMES as u64) as usize
+}
+
+/// Whether the logo moves: motion is on and every frame of the loop is
+/// rendered. While the frames render, or under reduced motion (only the
+/// first frame), the logo stays still.
+fn moves(full: bool, rendered: usize) -> bool {
+    full && rendered == FRAMES
 }
 
 thread_local! {
@@ -244,142 +224,174 @@ thread_local! {
     static ORPHANS: RefCell<Vec<Arc<RenderImage>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The intro of one opening: its frames while they render and play.
+/// The logo of one opening: the loop while its frames render and play.
 #[derive(Default)]
 pub(super) struct Logo {
-    shown: Option<Instant>,
+    /// The size the frames were begun at, in device pixels.
+    pixels: u32,
+    /// Whether the frames were begun with motion on.
+    full: bool,
     state: State,
 }
 
 #[derive(Default)]
 enum State {
-    /// The intro has not begun.
+    /// Not begun.
     #[default]
     Idle,
-    /// Rendering on the background; the slot takes the frames, or none when
-    /// the render failed.
-    Rendering(Arc<Mutex<Option<Vec<Arc<RenderImage>>>>>),
-    /// Playing; the frames are given back when the intro ends.
-    Playing(Vec<Arc<RenderImage>>),
-    /// The chart alone: skipped, ended or without animation.
-    Chart,
+    /// Rendering on the background; `first` shows meanwhile.
+    Rendering(Arc<Mutex<Progress>>),
+    /// The loop, played from `since`; its frames are given back when the logo ends.
+    Looping {
+        frames: Vec<Arc<RenderImage>>,
+        since: Instant,
+    },
+    /// One frame, still: under reduced motion, or when the loop did not render.
+    Still(Arc<RenderImage>),
+    /// Nothing to show: not even the first frame rendered.
+    Blank,
+}
+
+/// What the background render has produced so far.
+#[derive(Default)]
+struct Progress {
+    /// The first frame, as soon as it renders.
+    first: Option<Arc<RenderImage>>,
+    /// The frames, once the render is over; empty when it failed.
+    done: Option<Vec<Arc<RenderImage>>>,
 }
 
 impl Drop for Logo {
     fn drop(&mut self) {
-        if let State::Playing(frames) = std::mem::take(&mut self.state) {
-            ORPHANS.with_borrow_mut(|orphans| orphans.extend(frames));
-        }
+        let images = self.take_images();
+        ORPHANS.with_borrow_mut(|orphans| orphans.extend(images));
     }
 }
 
-/// What the intro shows at one moment.
+/// What the logo shows at one moment.
 pub(super) struct Plan {
-    /// The frame and its opacity, while the logo shows.
-    pub(super) logo: Option<(Arc<RenderImage>, f32)>,
-    /// The chart's opacity.
-    pub(super) chart: f32,
-    /// Whether the intro needs the next frame.
+    /// The frame to paint, when there is one.
+    pub(super) frame: Option<Arc<RenderImage>>,
+    /// Whether the logo needs the next frame.
     pub(super) moving: bool,
 }
 
-impl Plan {
-    fn chart() -> Self {
-        Self {
-            logo: None,
-            chart: 1.,
-            moving: false,
-        }
+/// The state once the render is over: the loop when it moves, else the first
+/// frame, else nothing.
+fn settled(full: bool, frames: Vec<Arc<RenderImage>>, first: Option<Arc<RenderImage>>) -> State {
+    if moves(full, frames.len()) {
+        return State::Looping {
+            frames,
+            since: Instant::now(),
+        };
     }
-
-    fn waiting() -> Self {
-        Self {
-            logo: None,
-            chart: 0.,
-            moving: true,
-        }
+    match first.or_else(|| frames.into_iter().next()) {
+        Some(frame) => State::Still(frame),
+        None => State::Blank,
     }
 }
 
 impl Logo {
-    /// Whether the intro has begun.
+    /// Whether the logo has begun.
     pub(super) fn started(&self) -> bool {
         !matches!(self.state, State::Idle)
     }
 
-    /// Begins the intro now, `pixels` across. The frames render on the
-    /// background; with reduced animations the intro is the chart alone.
+    /// Begins the logo now, `pixels` across. The frames render on the
+    /// background; with reduced animations only the first one renders.
     pub(super) fn begin(&mut self, pixels: u32, cx: &App) {
-        self.shown = Some(Instant::now());
-        if cx.reduce_motion() {
-            self.state = State::Chart;
-            return;
-        }
-        let slot = Arc::new(Mutex::new(None));
-        let target = slot.clone();
+        let full = !cx.reduce_motion();
+        self.pixels = pixels;
+        self.full = full;
+        let progress = Arc::new(Mutex::new(Progress::default()));
+        let target = progress.clone();
         let source = cx.asset_source().clone();
+        let count = if full { FRAMES } else { 1 };
         cx.background_executor()
             .spawn(async move {
-                let frames = render_frames(source, pixels).unwrap_or_else(|| {
+                let first_target = target.clone();
+                let frames = render_frames(source, pixels, count, move |first| {
+                    if let Ok(mut progress) = first_target.lock() {
+                        progress.first = Some(first);
+                    }
+                })
+                .unwrap_or_else(|| {
                     goodgood_core::diagnostics::warn("goodgood logo frames", "render failed");
                     Vec::new()
                 });
-                if let Ok(mut slot) = target.lock() {
-                    *slot = Some(frames);
+                if let Ok(mut progress) = target.lock() {
+                    progress.done = Some(frames);
                 }
             })
             .detach();
-        self.state = State::Rendering(slot);
+        self.state = State::Rendering(progress);
     }
 
-    /// The intro's frame and opacities at this moment.
-    pub(super) fn plan(&mut self, window: &mut Window) -> Plan {
+    /// The frame to show at this moment and whether the logo keeps moving.
+    /// `pixels` is the size the logo should have now: a change of it or of
+    /// the motion setting begins the logo again.
+    pub(super) fn plan(&mut self, pixels: u32, window: &mut Window, cx: &App) -> Plan {
         release_orphans(window);
-        if let State::Rendering(slot) = &self.state {
-            let rendered = slot.lock().ok().and_then(|mut slot| slot.take());
-            if let Some(frames) = rendered {
-                self.state = if frames.is_empty() {
-                    State::Chart
-                } else {
-                    State::Playing(frames)
-                };
+        if self.started() && (self.pixels != pixels || self.full == cx.reduce_motion()) {
+            self.end(window);
+            self.begin(pixels, cx);
+        }
+        if let State::Rendering(progress) = &self.state {
+            let done = progress.lock().ok().and_then(|mut progress| {
+                progress
+                    .done
+                    .take()
+                    .map(|frames| (frames, progress.first.clone()))
+            });
+            if let Some((frames, first)) = done {
+                self.state = settled(self.full, frames, first);
             }
         }
-        let elapsed = self
-            .shown
-            .map_or(0., |shown| shown.elapsed().as_secs_f32() * 1000.);
-        let rendered = match &self.state {
-            State::Chart => return Plan::chart(),
-            State::Playing(_) => Some(true),
-            State::Idle | State::Rendering(_) => None,
-        };
-        match step(elapsed, rendered) {
-            Step::Wait => Plan::waiting(),
-            Step::Skip => {
-                self.state = State::Chart;
-                Plan::chart()
-            }
-            Step::Play { index, logo, chart } => match &self.state {
-                State::Playing(frames) => Plan {
-                    logo: frames.get(index).map(|frame| (frame.clone(), logo)),
-                    chart,
-                    moving: true,
-                },
-                _ => Plan::waiting(),
+        match &self.state {
+            State::Idle | State::Blank => Plan {
+                frame: None,
+                moving: false,
             },
-            Step::End => {
-                self.end(window);
-                Plan::chart()
-            }
+            State::Rendering(progress) => Plan {
+                frame: progress
+                    .lock()
+                    .ok()
+                    .and_then(|progress| progress.first.clone()),
+                moving: true,
+            },
+            State::Looping { frames, since } => Plan {
+                frame: frames.get(loop_frame(since.elapsed())).cloned(),
+                moving: true,
+            },
+            State::Still(frame) => Plan {
+                frame: Some(frame.clone()),
+                moving: false,
+            },
         }
     }
 
-    /// Ends the intro and gives its frames back to the window.
-    pub(super) fn end(&mut self, window: &mut Window) {
-        if let State::Playing(frames) = std::mem::replace(&mut self.state, State::Chart) {
-            for frame in frames {
-                let _ = window.drop_image(frame);
+    /// Takes the images the logo holds, leaving it idle.
+    fn take_images(&mut self) -> Vec<Arc<RenderImage>> {
+        match std::mem::take(&mut self.state) {
+            State::Idle | State::Blank => Vec::new(),
+            State::Rendering(progress) => {
+                let progress = progress
+                    .lock()
+                    .map(|mut progress| std::mem::take(&mut *progress))
+                    .unwrap_or_default();
+                progress
+                    .done
+                    .unwrap_or_else(|| progress.first.into_iter().collect())
             }
+            State::Looping { frames, .. } => frames,
+            State::Still(frame) => vec![frame],
+        }
+    }
+
+    /// Ends the logo and gives its images back to the window.
+    pub(super) fn end(&mut self, window: &mut Window) {
+        for image in self.take_images() {
+            let _ = window.drop_image(image);
         }
     }
 }
@@ -409,9 +421,12 @@ pub(super) fn paint_logo(bounds: Bounds<Pixels>, window: &mut Window, image: Arc
 
 #[cfg(test)]
 mod tests {
-    use super::{FADE_END, FPS, FRAMES, LOGO_END, LOOP, Step, fade, frame_index, parsed, step};
+    use super::{FPS, FRAMES, LOOP, loop_frame, moves, parsed};
     use gpui_kit::AssetSource;
-    use std::{sync::Arc, time::Instant};
+    use std::{
+        sync::Arc,
+        time::{Duration, Instant},
+    };
 
     /// The keyframes of each shape: 33 of them, one structure each.
     #[test]
@@ -474,42 +489,33 @@ mod tests {
         assert!(svg.ends_with("</svg>"));
     }
 
+    /// The loop's frame follows the elapsed time and wraps at each `LOOP`.
     #[test]
-    fn the_frame_follows_the_elapsed_time() {
-        assert_eq!(frame_index(0.), 0);
-        assert_eq!(frame_index(-5.), 0);
-        assert_eq!(frame_index(1000. / FPS * 5. + 1.), 5);
-        assert_eq!(frame_index(FADE_END), FRAMES - 1);
+    fn the_loop_frame_follows_the_elapsed_time_and_wraps() {
+        assert_eq!(loop_frame(Duration::ZERO), 0);
+        assert_eq!(loop_frame(Duration::from_millis(34)), 1);
+        assert_eq!(loop_frame(Duration::from_millis(3199)), FRAMES - 1);
+        assert_eq!(loop_frame(Duration::from_secs_f32(LOOP)), 0);
+        let second_loop = Duration::from_secs_f32(LOOP * 5.) + Duration::from_millis(40);
+        assert_eq!(loop_frame(second_loop), 1);
+        assert_eq!(loop_frame(Duration::from_secs(3600)), 0);
     }
 
+    /// The frames cover exactly one loop, so the last one leads back to the
+    /// first without a jump, as the keyframes do.
     #[test]
-    fn the_logo_fades_into_the_chart() {
-        let close =
-            |(a, b): (f32, f32), (c, d): (f32, f32)| (a - c).abs() < 1e-4 && (b - d).abs() < 1e-4;
-        assert!(close(fade(0.), (1., 0.)));
-        assert!(close(fade(LOGO_END), (1., 0.)));
-        assert!(close(fade(FADE_END), (0., 1.)));
-        let (logo, chart) = fade((LOGO_END + FADE_END) / 2.);
-        assert!(logo > 0. && logo < 1. && chart > 0. && chart < 1.);
-        assert!(fade(1400.).1 < fade(1600.).1);
+    fn the_frames_cover_one_loop() {
+        assert!((FRAMES as f32 / FPS - LOOP).abs() < 1e-4);
     }
 
-    /// A logo whose frames are not ready when its time ends is skipped for
-    /// the chart; ready frames play and then end.
+    /// The logo moves only with motion on and every frame rendered: a logo
+    /// still rendering or under reduced motion stays still.
     #[test]
-    fn a_logo_without_frames_at_its_end_is_skipped() {
-        assert_eq!(step(0., None), Step::Wait);
-        assert_eq!(step(LOGO_END - 1., None), Step::Wait);
-        assert_eq!(step(LOGO_END, None), Step::Skip);
-        assert_eq!(step(0., Some(false)), Step::Skip);
-        assert_eq!(step(FADE_END, Some(true)), Step::End);
-        match step(0., Some(true)) {
-            Step::Play { index, logo, chart } => {
-                assert_eq!(index, 0);
-                assert!((logo - 1.).abs() < 1e-4 && chart.abs() < 1e-4);
-            }
-            other => panic!("expected a frame, got {other:?}"),
-        }
+    fn the_logo_moves_only_when_every_frame_is_rendered() {
+        assert!(moves(true, FRAMES));
+        assert!(!moves(true, 0));
+        assert!(!moves(true, 1));
+        assert!(!moves(false, FRAMES));
     }
 
     /// Timing of the frames on this machine; prints only, asserts nothing.
@@ -524,7 +530,7 @@ mod tests {
             ("144 px at 200 %", 144),
         ] {
             let started = Instant::now();
-            let frames = super::render_frames(source.clone(), pixels);
+            let frames = super::render_frames(source.clone(), pixels, FRAMES, |_| {});
             let elapsed = started.elapsed();
             println!(
                 "{label}: frames={} total_ms={:.1} per_frame_ms={:.2} bytes={}",

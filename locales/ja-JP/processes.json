@@ -303,6 +303,7 @@
     "copyPid": "PIDをコピー",
     "showConnections": "接続を表示",
     "showServices": "サービスを表示",
+    "showTree": "このプロセスと子プロセスのみ表示",
     "copyPidWhat": "PID",
     "details": "詳細"
   },

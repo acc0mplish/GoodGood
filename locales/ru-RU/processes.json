@@ -315,6 +315,7 @@
     "copyPid": "Копировать PID",
     "showConnections": "Показать подключения",
     "showServices": "Показать службы",
+    "showTree": "Показать этот процесс и его дочерние",
     "copyPidWhat": "PID",
     "details": "Сведения"
   },

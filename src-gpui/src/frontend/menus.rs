@@ -1408,6 +1408,13 @@ impl Desktop {
         ) {
             items.push(
                 MenuItem::new(
+                    label("processes.menu.showTree"),
+                    Action::Show("processes".into(), format!("under:{list}")),
+                )
+                .icon("TreeIcon"),
+            );
+            items.push(
+                MenuItem::new(
                     label("processes.menu.showConnections"),
                     Action::Show("network".into(), format!("pid:{list}")),
                 )

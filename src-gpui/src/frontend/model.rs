@@ -182,6 +182,65 @@ pub fn process_metric(process: &Value, key: &str) -> Option<f64> {
             .map(|value| f64::from(u8::from(value)))
     })
 }
+thread_local! {
+    /// Each PID's parent and creation time while `process_rows` builds a list
+    /// that searches with `under:`; empty otherwise.
+    static PARENTS: std::cell::RefCell<HashMap<u64, (u64, f64)>> = Default::default();
+}
+
+/// Holds the parent table for one `process_rows` call, then clears it.
+struct ParentScope;
+
+impl ParentScope {
+    fn set(processes: &[Value]) -> Self {
+        PARENTS.with(|parents| {
+            *parents.borrow_mut() = processes
+                .iter()
+                .filter_map(|p| {
+                    Some((
+                        p["pid"].as_u64()?,
+                        (p["ppid"].as_u64()?, number(p, "createTime")),
+                    ))
+                })
+                .collect();
+        });
+        ParentScope
+    }
+}
+
+impl Drop for ParentScope {
+    fn drop(&mut self) {
+        PARENTS.with(|parents| parents.borrow_mut().clear());
+    }
+}
+
+/// The PIDs of a process and of its ancestors, nearest first. A parent counts
+/// only if it started no later than the child, so a PID the system reused for
+/// an unrelated process does not join the chain; a loop or a missing parent
+/// ends it, and so does a depth no real tree reaches.
+fn ancestry(p: &Value, parents: &HashMap<u64, (u64, f64)>) -> Vec<f64> {
+    let Some(pid) = p["pid"].as_u64() else {
+        return Vec::new();
+    };
+    let mut chain = vec![pid];
+    let mut current = (pid, number(p, "createTime"));
+    for _ in 0..64 {
+        let Some(&(parent, _)) = parents.get(&current.0) else {
+            break;
+        };
+        let Some(&(_, started)) = parents.get(&parent) else {
+            break;
+        };
+        // An unread start time (<= 0) cannot disprove the link.
+        if chain.contains(&parent) || (started > 0. && current.1 > 0. && started > current.1) {
+            break;
+        }
+        chain.push(parent);
+        current = (parent, started);
+    }
+    chain.into_iter().map(|pid| pid as f64).collect()
+}
+
 /// The condition keys the process search understands.
 const PROCESS_QUALIFIERS: &[&str] = &[
     "pid",
@@ -205,6 +264,7 @@ const PROCESS_QUALIFIERS: &[&str] = &[
     "twrite",
     "net",
     "session",
+    "under",
 ];
 
 /// A process's text values for a condition key, lowercase.
@@ -270,6 +330,8 @@ fn qualifier_numbers(p: &Value, key: &str) -> Vec<f64> {
         "tread" => process_metric(p, "ioReadTotal").into_iter().collect(),
         "twrite" => process_metric(p, "ioWriteTotal").into_iter().collect(),
         "session" => process_metric(p, "sessionId").into_iter().collect(),
+        // The process and every ancestor of it: `under:1234` keeps what 1234 started.
+        "under" => PARENTS.with(|parents| ancestry(p, &parents.borrow())),
         // Sent plus received; unread only when neither is known.
         "net" => {
             let sent = process_metric(p, "netSent");
@@ -791,6 +853,11 @@ pub fn summarize_services(names: &[String]) -> String {
 /// The Name column prefers the application/file description in every view.
 /// Expanded app members retain their executable identities below the app row.
 pub fn process_rows(processes: &[Value], options: ProcessOptions<'_>) -> Vec<Row> {
+    let _parents = options
+        .query
+        .to_lowercase()
+        .contains("under")
+        .then(|| ParentScope::set(processes));
     let mut rows = match options.users {
         Some(users) => user_rows(processes, users, &options),
         None => group_rows(&processes.iter().collect::<Vec<_>>(), &options, None).rows,
@@ -3286,5 +3353,47 @@ mod tests {
                 "processes.section.{section}"
             );
         }
+    }
+
+    #[test]
+    fn under_keeps_a_process_and_everything_it_started() {
+        let proc = |pid: u64, ppid: u64, started: u64| json!({"pid":pid,"ppid":ppid,"createTime":started,"name":"p.exe"});
+        let processes = vec![
+            proc(1, 0, 10),
+            proc(2, 1, 20),
+            proc(3, 2, 30),
+            proc(4, 1, 40),
+            // Started before the "parent" 3 did: that PID was reused, so no link.
+            proc(5, 3, 5),
+            // Its own parent, and two that name each other.
+            proc(6, 6, 50),
+            proc(7, 8, 60),
+            proc(8, 7, 70),
+        ];
+        let found = |query: &str| {
+            pids(&rows_of(
+                &processes,
+                "list",
+                query,
+                "pid",
+                false,
+                &HashMap::new(),
+            ))
+        };
+        assert_eq!(found("under:2"), [2, 3]);
+        assert_eq!(found("under:1"), [1, 2, 3, 4]);
+        assert_eq!(found("under:1,4"), [1, 2, 3, 4]);
+        assert_eq!(found("under:3"), [3]);
+        assert_eq!(found("-under:1"), [5, 6, 7, 8]);
+        assert_eq!(found("under:6"), [6]);
+        assert_eq!(found("under:7"), [7, 8]);
+        // With a plain word, and in the tree where parents show above matches.
+        assert_eq!(found("under:2 p.exe"), [2, 3]);
+        assert!(found("under:99").is_empty());
+        let tree = rows_of(&processes, "tree", "under:2", "pid", false, &HashMap::new());
+        assert_eq!(pids(&tree), [1, 2, 3]);
+        // A search without it builds no parent table, and nothing is left over.
+        assert_eq!(found("").len(), 8);
+        super::PARENTS.with(|parents| assert!(parents.borrow().is_empty()));
     }
 }

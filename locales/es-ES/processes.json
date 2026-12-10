@@ -311,6 +311,7 @@
     "copyPid": "Copiar PID",
     "showConnections": "Ver conexiones",
     "showServices": "Ver servicios",
+    "showTree": "Ver este proceso y sus hijos",
     "copyPidWhat": "PID",
     "details": "Detalles"
   },

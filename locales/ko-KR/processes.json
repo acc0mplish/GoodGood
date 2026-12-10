@@ -295,6 +295,7 @@
     "copyPid": "PID 복사",
     "showConnections": "연결 보기",
     "showServices": "서비스 보기",
+    "showTree": "이 프로세스와 하위 프로세스만 보기",
     "copyPidWhat": "PID",
     "details": "자세히"
   },

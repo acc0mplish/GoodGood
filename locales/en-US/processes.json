@@ -305,6 +305,8 @@
     "resume": "Resume process",
     "addRule": "Add rule",
     "copyPid": "Copy PID",
+    "showConnections": "Show connections",
+    "showServices": "Show services",
     "copyPidWhat": "PID",
     "details": "Details"
   },

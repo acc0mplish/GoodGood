@@ -293,6 +293,8 @@
     "resume": "프로세스 다시 시작",
     "addRule": "규칙 추가",
     "copyPid": "PID 복사",
+    "showConnections": "연결 보기",
+    "showServices": "서비스 보기",
     "copyPidWhat": "PID",
     "details": "자세히"
   },

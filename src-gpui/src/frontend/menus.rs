@@ -1401,6 +1401,27 @@ impl Desktop {
                 .icon("InspectIcon"),
             );
         }
+        // Other pages, narrowed to this process (or to every process of a group).
+        if let Some((list, hosts_services)) =
+            related_pids(&row.members, values(&self.data["services"]))
+        {
+            items.push(
+                MenuItem::new(
+                    label("processes.menu.showConnections"),
+                    Action::Show("network".into(), format!("pid:{list}")),
+                )
+                .icon("NetworkIcon"),
+            );
+            if hosts_services {
+                items.push(
+                    MenuItem::new(
+                        label("processes.menu.showServices"),
+                        Action::Show("services".into(), format!("pid:{list}")),
+                    )
+                    .icon("ServicesIcon"),
+                );
+            }
+        }
         items.push(
             MenuItem::new(
                 label("processes.menu.details"),
@@ -1552,6 +1573,12 @@ impl Desktop {
             .disabled(!closable),
             MenuItem::separator(),
             MenuItem::new(
+                label("connections.menu.onlyProcess"),
+                Action::Show("network".into(), format!("pid:{pid}")),
+            )
+            .icon("SearchIcon")
+            .disabled(pid == 0),
+            MenuItem::new(
                 label("connections.menu.copyLocal"),
                 Action::Copy(
                     endpoint(text(raw, "localAddress"), &raw["localPort"]),
@@ -1658,14 +1685,54 @@ fn shared_text<'a>(members: &'a [Value], key: &str) -> Option<&'a str> {
         .then_some(first)
 }
 
+/// The `pid:` condition value for a row's processes (`1,2,3`) and whether any
+/// of the loaded services runs in one of them; `None` when the row has no PID.
+fn related_pids(members: &[Value], services: &[Value]) -> Option<(String, bool)> {
+    let pids: Vec<u64> = members
+        .iter()
+        .filter_map(|member| member["pid"].as_u64())
+        .collect();
+    if pids.is_empty() {
+        return None;
+    }
+    let hosts = services.iter().any(|service| {
+        service["pid"]
+            .as_u64()
+            .is_some_and(|pid| pids.contains(&pid))
+    });
+    let list = pids
+        .iter()
+        .map(u64::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+    Some((list, hosts))
+}
+
 #[cfg(test)]
 mod tests {
     // Named imports keep the glob-imported GPUI `test` macro out of scope.
-    use super::{Action, MenuItem, menu_origin, submenu_origin, tidy};
+    use super::{Action, MenuItem, menu_origin, related_pids, submenu_origin, tidy};
     use gpui_kit::{point, px, size};
+    use serde_json::json;
 
     fn item(label: &str) -> MenuItem {
         MenuItem::new(label, Action::CloseOverlay)
+    }
+
+    #[test]
+    fn related_pages_are_narrowed_to_the_rows_processes() {
+        let members = [json!({"pid":10}), json!({"pid":20}), json!({"name":"x"})];
+        let services = [json!({"pid":0}), json!({"pid":20}), json!({"name":"y"})];
+        assert_eq!(
+            related_pids(&members, &services),
+            Some(("10,20".to_owned(), true))
+        );
+        assert_eq!(
+            related_pids(&members[..1], &services),
+            Some(("10".to_owned(), false))
+        );
+        assert_eq!(related_pids(&[], &services), None);
+        assert_eq!(related_pids(&[json!({"name":"x"})], &services), None);
     }
 
     #[test]

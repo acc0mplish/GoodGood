@@ -35,7 +35,8 @@
     "copyLocal": "로컬 주소 복사",
     "copyRemote": "원격 주소 복사",
     "copyPair": "연결 복사",
-    "copyProcess": "프로세스 이름 복사"
+    "copyProcess": "프로세스 이름 복사",
+    "onlyProcess": "이 프로세스의 연결만 보기"
   },
   "copied": {
     "local": "로컬 주소",

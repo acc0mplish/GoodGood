@@ -35,7 +35,8 @@
     "copyLocal": "ローカルアドレスをコピー",
     "copyRemote": "リモートアドレスをコピー",
     "copyPair": "接続をコピー",
-    "copyProcess": "プロセス名をコピー"
+    "copyProcess": "プロセス名をコピー",
+    "onlyProcess": "このプロセスの接続のみ表示"
   },
   "copied": {
     "local": "ローカルアドレス",

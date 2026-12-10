@@ -138,6 +138,8 @@ fn tray_page(mode: &str, saved: &Value, restored: &Value) -> Option<&'static str
 enum Action {
     Sort(String),
     Page(String),
+    /// Open a page with this search text: `Show(page, query)`.
+    Show(String, String),
     View(String),
     Select(String),
     Fold(String),

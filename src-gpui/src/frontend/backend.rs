@@ -826,6 +826,19 @@ impl Desktop {
                 }
                 self.rebuild_rows(false, cx);
             }
+            Action::Show(page, query) => {
+                if self.page == page {
+                    self.query = query.clone();
+                    self.search
+                        .update(cx, |s, cx| s.set_value(query, window, cx));
+                    self.rebuild_rows(false, cx);
+                    cx.notify();
+                } else {
+                    // The page reads its search text back when it is shown.
+                    self.queries.insert(page.clone(), query);
+                    self.act(Action::Page(page), window, cx);
+                }
+            }
             Action::Page(page) => {
                 if !PAGES.iter().any(|p| p.0 == page)
                     || (page == "containers" && !self.containers_enabled())

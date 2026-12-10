@@ -35,7 +35,8 @@
     "copyLocal": "Lokale Adresse kopieren",
     "copyRemote": "Remote-Adresse kopieren",
     "copyPair": "Verbindung kopieren",
-    "copyProcess": "Prozessnamen kopieren"
+    "copyProcess": "Prozessnamen kopieren",
+    "onlyProcess": "Nur Verbindungen dieses Prozesses anzeigen"
   },
   "copied": {
     "local": "lokale Adresse",

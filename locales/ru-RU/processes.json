@@ -313,6 +313,8 @@
     "resume": "Возобновить процесс",
     "addRule": "Добавить правило",
     "copyPid": "Копировать PID",
+    "showConnections": "Показать подключения",
+    "showServices": "Показать службы",
     "copyPidWhat": "PID",
     "details": "Сведения"
   },

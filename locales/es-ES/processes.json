@@ -309,6 +309,8 @@
     "resume": "Reanudar proceso",
     "addRule": "Añadir regla",
     "copyPid": "Copiar PID",
+    "showConnections": "Ver conexiones",
+    "showServices": "Ver servicios",
     "copyPidWhat": "PID",
     "details": "Detalles"
   },

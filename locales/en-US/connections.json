@@ -35,7 +35,8 @@
     "copyLocal": "Copy local address",
     "copyRemote": "Copy remote address",
     "copyPair": "Copy connection",
-    "copyProcess": "Copy process name"
+    "copyProcess": "Copy process name",
+    "onlyProcess": "Show only this process's connections"
   },
   "copied": {
     "local": "local address",

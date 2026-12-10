@@ -305,6 +305,8 @@
     "resume": "Prozess fortsetzen",
     "addRule": "Regel hinzufügen",
     "copyPid": "PID kopieren",
+    "showConnections": "Verbindungen anzeigen",
+    "showServices": "Dienste anzeigen",
     "copyPidWhat": "PID",
     "details": "Details"
   },

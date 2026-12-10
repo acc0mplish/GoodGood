@@ -74,6 +74,19 @@ pub struct Query {
     /// What is left for the plain search, trimmed and lowercase.
     pub text: String,
     pub qualifiers: Vec<Qualifier>,
+    /// How the conditions join when the query uses `or` or parentheses; `None`
+    /// means every condition must hold.
+    pub expr: Option<Node>,
+}
+
+/// A condition expression: `a or (b and c)`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Node {
+    /// The condition at this index of `Query::qualifiers`.
+    Cond(usize),
+    Not(Box<Node>),
+    And(Vec<Node>),
+    Or(Vec<Node>),
 }
 
 /// Words split on spaces; a double quote holds spaces inside one word. Each
@@ -126,69 +139,75 @@ fn operator(word: &str, at: usize) -> Option<(Op, usize)> {
     .map(|(symbol, op)| (op, symbol.len()))
 }
 
+/// The condition a word makes, when its key is one the page knows.
+fn qualifier_of(word: &str, literal: bool, known: &[&str]) -> Option<Qualifier> {
+    let split = word
+        .char_indices()
+        .find_map(|(at, _)| operator(word, at).map(|found| (at, found)));
+    split.and_then(|(at, (op, len))| {
+        let key = word[..at].to_lowercase();
+        let (negate, key) = match key.strip_prefix(['-', '!']) {
+            Some(key) => (true, key.to_owned()),
+            None => (false, key),
+        };
+        let mut value = word[at + len..].trim().to_lowercase();
+        // `pid:>100` reads as `pid>100`.
+        let mut op = op;
+        if op == Op::Has
+            && let Some((inner, skip)) = operator(&value, 0).filter(|(inner, _)| *inner != Op::Has)
+        {
+            op = inner;
+            value = value[skip..].trim().to_owned();
+        }
+        // `cpu:10..50` is one range, so a negated one leaves out all of it.
+        if op == Op::Has
+            && !literal
+            && let Some((low, high)) = value.split_once("..")
+            // `1...5` is not a range from 1 to .5.
+            && !high.starts_with('.')
+            && number(low).is_some()
+            && number(high).is_some()
+        {
+            op = Op::Range;
+        }
+        // Longer names for the same field: `memory` is `mem`.
+        let alias = match key.as_str() {
+            "memory" => "mem",
+            "command" => "cmd",
+            "description" => "desc",
+            _ => "",
+        };
+        let key = if !alias.is_empty() && !known.contains(&key.as_str()) && known.contains(&alias) {
+            alias.to_owned()
+        } else {
+            key
+        };
+        // A value of only commas (`state:,`) names nothing: plain text.
+        let named =
+            !matches!(op, Op::Has | Op::Eq) || alternatives(&value, literal).next().is_some();
+        (known.contains(&key.as_str()) && !value.is_empty() && named).then_some(Qualifier {
+            negate,
+            literal,
+            key,
+            op,
+            value,
+        })
+    })
+}
+
 /// Splits a search box string into its field conditions and the remaining text.
 ///
 /// A word is a condition only when its key is in `known`; the rest stays text.
 pub fn parse(raw: &str, known: &[&str]) -> Query {
     let plain = raw.trim().to_lowercase();
+    let all = words(raw);
+    if let Some(grouped) = grouped(&all, known) {
+        return grouped;
+    }
     let mut qualifiers = Vec::new();
     let mut rest = Vec::new();
-    for (word, literal) in words(raw) {
-        let split = word
-            .char_indices()
-            .find_map(|(at, _)| operator(&word, at).map(|found| (at, found)));
-        let qualifier = split.and_then(|(at, (op, len))| {
-            let key = word[..at].to_lowercase();
-            let (negate, key) = match key.strip_prefix(['-', '!']) {
-                Some(key) => (true, key.to_owned()),
-                None => (false, key),
-            };
-            let mut value = word[at + len..].trim().to_lowercase();
-            // `pid:>100` reads as `pid>100`.
-            let mut op = op;
-            if op == Op::Has
-                && let Some((inner, skip)) =
-                    operator(&value, 0).filter(|(inner, _)| *inner != Op::Has)
-            {
-                op = inner;
-                value = value[skip..].trim().to_owned();
-            }
-            // `cpu:10..50` is one range, so a negated one leaves out all of it.
-            if op == Op::Has
-                && !literal
-                && let Some((low, high)) = value.split_once("..")
-                // `1...5` is not a range from 1 to .5.
-                && !high.starts_with('.')
-                && number(low).is_some()
-                && number(high).is_some()
-            {
-                op = Op::Range;
-            }
-            // Longer names for the same field: `memory` is `mem`.
-            let alias = match key.as_str() {
-                "memory" => "mem",
-                "command" => "cmd",
-                "description" => "desc",
-                _ => "",
-            };
-            let key =
-                if !alias.is_empty() && !known.contains(&key.as_str()) && known.contains(&alias) {
-                    alias.to_owned()
-                } else {
-                    key
-                };
-            // A value of only commas (`state:,`) names nothing: plain text.
-            let named =
-                !matches!(op, Op::Has | Op::Eq) || alternatives(&value, literal).next().is_some();
-            (known.contains(&key.as_str()) && !value.is_empty() && named).then_some(Qualifier {
-                negate,
-                literal,
-                key,
-                op,
-                value,
-            })
-        });
-        match qualifier {
+    for (word, literal) in all {
+        match qualifier_of(&word, literal, known) {
             Some(qualifier) => qualifiers.push(qualifier),
             None => rest.push(word),
         }
@@ -197,11 +216,194 @@ pub fn parse(raw: &str, known: &[&str]) -> Query {
         return Query {
             text: plain,
             qualifiers,
+            expr: None,
         };
     }
     Query {
         text: rest.join(" ").to_lowercase(),
         qualifiers,
+        expr: None,
+    }
+}
+
+#[derive(Debug)]
+enum Token {
+    Cond(usize),
+    Plain(String),
+    Open,
+    NotOpen,
+    Close,
+    Or,
+    And,
+}
+
+/// The query read as an expression, when it uses `or`, `and` or parentheses
+/// and reads cleanly: operators sit between conditions and the parentheses
+/// balance. Anything else is `None`, so the words keep their plain meaning.
+fn grouped(all: &[(String, bool)], known: &[&str]) -> Option<Query> {
+    let mut qualifiers: Vec<Qualifier> = Vec::new();
+    let mut tokens: Vec<Token> = Vec::new();
+    let mut structured = false;
+    for (word, literal) in all {
+        if !*literal {
+            match word.to_lowercase().as_str() {
+                "or" | "||" => {
+                    tokens.push(Token::Or);
+                    structured = true;
+                    continue;
+                }
+                "and" | "&&" => {
+                    tokens.push(Token::And);
+                    structured = true;
+                    continue;
+                }
+                "(" => {
+                    tokens.push(Token::Open);
+                    structured = true;
+                    continue;
+                }
+                "-(" | "!(" => {
+                    tokens.push(Token::NotOpen);
+                    structured = true;
+                    continue;
+                }
+                ")" => {
+                    tokens.push(Token::Close);
+                    structured = true;
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        let mut core = word.as_str();
+        let mut opens = Vec::new();
+        let mut closes = 0;
+        if !*literal {
+            // Opening parentheses count only in front of a condition.
+            loop {
+                let (token, rest) = if let Some(rest) = core.strip_prefix('(') {
+                    (Token::Open, rest)
+                } else if let Some(rest) =
+                    core.strip_prefix("-(").or_else(|| core.strip_prefix("!("))
+                {
+                    (Token::NotOpen, rest)
+                } else {
+                    break;
+                };
+                let follows =
+                    rest.starts_with(['(', '-', '!']) || qualifier_of(rest, false, known).is_some();
+                if rest.is_empty() || !follows {
+                    break;
+                }
+                opens.push(token);
+                core = rest;
+            }
+            // Closing ones only when the word has more of them than it opens.
+            let mut spare = core.matches(')').count() as isize - core.matches('(').count() as isize;
+            let mut trimmed = core;
+            while spare > 0 && trimmed.ends_with(')') {
+                trimmed = &trimmed[..trimmed.len() - 1];
+                spare -= 1;
+                closes += 1;
+            }
+            if closes > 0 && qualifier_of(trimmed, false, known).is_some() {
+                core = trimmed;
+            } else {
+                closes = 0;
+            }
+        }
+        structured |= !opens.is_empty() || closes > 0;
+        tokens.extend(opens);
+        match qualifier_of(core, *literal, known) {
+            Some(qualifier) => {
+                qualifiers.push(qualifier);
+                tokens.push(Token::Cond(qualifiers.len() - 1));
+            }
+            None => tokens.push(Token::Plain(word.clone())),
+        }
+        tokens.extend((0..closes).map(|_| Token::Close));
+    }
+    if !structured || qualifiers.is_empty() {
+        return None;
+    }
+    // An operator needs a condition or a group on both sides.
+    for (at, token) in tokens.iter().enumerate() {
+        if matches!(token, Token::Or | Token::And) {
+            let before = at
+                .checked_sub(1)
+                .is_some_and(|i| matches!(tokens[i], Token::Cond(_) | Token::Close));
+            let after = tokens
+                .get(at + 1)
+                .is_some_and(|t| matches!(t, Token::Cond(_) | Token::Open | Token::NotOpen));
+            if !before || !after {
+                return None;
+            }
+        }
+    }
+    let mut at = 0;
+    let node = parse_or(&tokens, &mut at)?;
+    if at != tokens.len() {
+        return None;
+    }
+    let text = tokens
+        .iter()
+        .filter_map(|t| match t {
+            Token::Plain(word) => Some(word.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    Some(Query {
+        text,
+        qualifiers,
+        expr: Some(node),
+    })
+}
+
+fn parse_or(tokens: &[Token], at: &mut usize) -> Option<Node> {
+    let mut nodes = vec![parse_and(tokens, at)?];
+    while matches!(tokens.get(*at), Some(Token::Or)) {
+        *at += 1;
+        nodes.push(parse_and(tokens, at)?);
+    }
+    Some(if nodes.len() == 1 {
+        nodes.remove(0)
+    } else {
+        Node::Or(nodes)
+    })
+}
+
+fn parse_and(tokens: &[Token], at: &mut usize) -> Option<Node> {
+    let mut nodes = Vec::new();
+    loop {
+        match tokens.get(*at) {
+            Some(Token::Cond(index)) => {
+                nodes.push(Node::Cond(*index));
+                *at += 1;
+            }
+            Some(token @ (Token::Open | Token::NotOpen)) => {
+                let negate = matches!(token, Token::NotOpen);
+                *at += 1;
+                let inner = parse_or(tokens, at)?;
+                if !matches!(tokens.get(*at), Some(Token::Close)) {
+                    return None;
+                }
+                *at += 1;
+                nodes.push(if negate {
+                    Node::Not(Box::new(inner))
+                } else {
+                    inner
+                });
+            }
+            Some(Token::And) | Some(Token::Plain(_)) => *at += 1,
+            _ => break,
+        }
+    }
+    match nodes.len() {
+        0 => None,
+        1 => Some(nodes.remove(0)),
+        _ => Some(Node::And(nodes)),
     }
 }
 
@@ -214,24 +416,54 @@ impl Query {
         texts: impl Fn(&str) -> Vec<String>,
         numbers: impl Fn(&str) -> Vec<f64>,
     ) -> bool {
-        self.qualifiers.iter().all(|q| {
-            let numeric = numbers(&q.key);
-            let found = if numeric.is_empty() {
-                text_holds(q, &texts(&q.key))
-            } else if q.negate {
-                numeric.iter().any(|n| number_holds(q, *n))
-            } else {
-                // One value of the field must meet every condition on that key, so
-                // `port>=1024 port<2000` is a range, not two separate checks.
-                numeric.iter().any(|n| {
-                    self.qualifiers
-                        .iter()
-                        .filter(|other| other.key == q.key && !other.negate)
-                        .all(|other| number_holds(other, *n))
-                })
-            };
-            found != q.negate
-        })
+        match &self.expr {
+            Some(node) => self.eval(node, &texts, &numbers),
+            None => self
+                .qualifiers
+                .iter()
+                .all(|q| self.holds(q, &texts, &numbers, false)),
+        }
+    }
+
+    fn eval(
+        &self,
+        node: &Node,
+        texts: &impl Fn(&str) -> Vec<String>,
+        numbers: &impl Fn(&str) -> Vec<f64>,
+    ) -> bool {
+        match node {
+            Node::Cond(index) => self.holds(&self.qualifiers[*index], texts, numbers, true),
+            Node::Not(inner) => !self.eval(inner, texts, numbers),
+            Node::And(all) => all.iter().all(|n| self.eval(n, texts, numbers)),
+            Node::Or(any) => any.iter().any(|n| self.eval(n, texts, numbers)),
+        }
+    }
+
+    /// One condition. In an expression each stands alone; in a plain list of
+    /// them, conditions on one number field must hold for the same value.
+    fn holds(
+        &self,
+        q: &Qualifier,
+        texts: &impl Fn(&str) -> Vec<String>,
+        numbers: &impl Fn(&str) -> Vec<f64>,
+        alone: bool,
+    ) -> bool {
+        let numeric = numbers(&q.key);
+        let found = if numeric.is_empty() {
+            text_holds(q, &texts(&q.key))
+        } else if q.negate || alone {
+            numeric.iter().any(|n| number_holds(q, *n))
+        } else {
+            // One value of the field must meet every condition on that key, so
+            // `port>=1024 port<2000` is a range, not two separate checks.
+            numeric.iter().any(|n| {
+                self.qualifiers
+                    .iter()
+                    .filter(|other| other.key == q.key && !other.negate)
+                    .all(|other| number_holds(other, *n))
+            })
+        };
+        found != q.negate
     }
 }
 
@@ -489,5 +721,75 @@ mod tests {
             "command"
         );
         assert!(parse("description:x", &["name"]).qualifiers.is_empty());
+    }
+
+    #[test]
+    fn or_and_groups_join_conditions_and_odd_input_stays_plain() {
+        let keys = ["state", "port", "cpu"];
+        let eval = |query: &str, state: &str, port: f64| {
+            let state = state.to_owned();
+            parse(query, &keys).passes(
+                move |k| {
+                    if k == "state" {
+                        vec![state.clone()]
+                    } else {
+                        Vec::new()
+                    }
+                },
+                move |k| if k == "port" { vec![port] } else { Vec::new() },
+            )
+        };
+        assert!(eval("state:listen or port:80", "closed", 80.));
+        assert!(eval("state:listen || port:80", "listen", 1.));
+        assert!(!eval("state:listen or port:80", "closed", 1.));
+        assert!(eval("state:listen and port:80", "listen", 80.));
+        assert!(!eval("state:listen && port:80", "listen", 1.));
+        // Groups, nested, and negated groups.
+        assert!(eval(
+            "(state:listen or state:closed) port>50",
+            "closed",
+            80.
+        ));
+        assert!(!eval(
+            "(state:listen or state:closed) port>50",
+            "closed",
+            5.
+        ));
+        assert!(eval(
+            "( state:listen or port:80 ) state:listen",
+            "listen",
+            1.
+        ));
+        assert!(!eval("-(state:listen or port:80)", "listen", 1.));
+        assert!(eval("!(state:listen or port:80)", "closed", 1.));
+        assert!(eval(
+            "state:x or (port>10 and (port<20 or port:99))",
+            "a",
+            99.
+        ));
+        // Alone each side is its own condition: no shared-range rule across `or`.
+        assert!(eval("port<10 or port>100", "a", 200.));
+        // Plain text stays plain and is left for the caller.
+        let q = parse("chrome state:listen or port:80", &keys);
+        assert_eq!(q.text, "chrome");
+        // Anything that does not read as an expression is ordinary words.
+        for odd in [
+            "or state:listen",
+            "state:listen or",
+            "state:listen or chrome",
+            "(state:listen",
+            "state:listen)",
+            "foo (x86) state:listen",
+            "state:listen or or port:80",
+        ] {
+            let q = parse(odd, &keys);
+            assert!(q.expr.is_none(), "{odd}");
+        }
+        // A value with its own parentheses is not a group.
+        let q = parse("state:foo(1)", &keys);
+        assert!(q.expr.is_none());
+        assert_eq!(q.qualifiers[0].value, "foo(1)");
+        // No conditions: the query is returned untouched.
+        assert_eq!(parse("a or (b)", &keys).text, "a or (b)");
     }
 }

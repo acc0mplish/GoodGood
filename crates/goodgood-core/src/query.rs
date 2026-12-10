@@ -65,6 +65,9 @@ pub struct Qualifier {
     pub literal: bool,
     pub key: String,
     pub op: Op,
+    /// The figures of `value` read once: each choice of `a,b`, both ends of a
+    /// range, or the one figure a comparison uses. Empty for a text value.
+    pub figures: Vec<f64>,
     /// Lowercase, without the quotes that held it together.
     pub value: String,
 }
@@ -193,11 +196,20 @@ fn qualifier_of(word: &str, literal: bool, known: &[&str]) -> Option<Qualifier> 
         // A value of only commas (`state:,`) names nothing: plain text.
         let named =
             !matches!(op, Op::Has | Op::Eq) || alternatives(&value, literal).next().is_some();
+        let figures: Vec<f64> = match op {
+            Op::Has | Op::Eq => alternatives(&value, literal).filter_map(number).collect(),
+            Op::Range => value
+                .split_once("..")
+                .map(|(low, high)| [low, high].into_iter().filter_map(number).collect())
+                .unwrap_or_default(),
+            _ => number(&value).into_iter().collect(),
+        };
         (known.contains(&key.as_str()) && !value.is_empty() && named).then_some(Qualifier {
             negate,
             literal,
             key,
             op,
+            figures,
             value,
         })
     })
@@ -533,25 +545,17 @@ fn alternatives(value: &str, literal: bool) -> Box<dyn Iterator<Item = &str> + '
 }
 
 fn number_holds(q: &Qualifier, n: f64) -> bool {
-    let holds = |value: &str| match number(value) {
-        Some(value) => match q.op {
-            Op::Has | Op::Eq => (n - value).abs() < f64::EPSILON,
-            Op::Gt => n > value,
-            Op::Ge => n >= value,
-            Op::Lt => n < value,
-            Op::Le => n <= value,
-            Op::Range => false,
-        },
-        None => false,
-    };
-    if q.op == Op::Range {
-        return q.value.split_once("..").is_some_and(|(low, high)| {
-            matches!((number(low), number(high)), (Some(a), Some(b)) if n >= a.min(b) && n <= a.max(b))
-        });
-    }
+    let first = q.figures.first().copied();
     match q.op {
-        Op::Has | Op::Eq => alternatives(&q.value, q.literal).any(holds),
-        _ => holds(&q.value),
+        Op::Has | Op::Eq => q.figures.iter().any(|v| (n - v).abs() < f64::EPSILON),
+        Op::Gt => first.is_some_and(|v| n > v),
+        Op::Ge => first.is_some_and(|v| n >= v),
+        Op::Lt => first.is_some_and(|v| n < v),
+        Op::Le => first.is_some_and(|v| n <= v),
+        Op::Range => match q.figures[..] {
+            [a, b] => n >= a.min(b) && n <= a.max(b),
+            _ => false,
+        },
     }
 }
 
@@ -896,5 +900,18 @@ mod tests {
         assert!(q.expr.is_none() && q.text == "( )");
         assert!(parse("state:a and and state:b", &keys).expr.is_none());
         assert!(parse("-(-(state:a))", &keys).expr.is_some());
+    }
+
+    #[test]
+    fn a_list_of_pids_matches_any_of_them_and_figures_are_read_once() {
+        let none = |_: &str| Vec::<String>::new();
+        let pid = |n: f64| move |_: &str| vec![n];
+        let q = parse("pid:10,20,30", &["pid"]);
+        assert_eq!(q.qualifiers[0].figures, [10., 20., 30.]);
+        assert!(q.passes(none, pid(20.)));
+        assert!(!q.passes(none, pid(25.)));
+        assert!(!parse("-pid:10,20", &["pid"]).passes(none, pid(20.)));
+        assert_eq!(parse("pid:5..9", &["pid"]).qualifiers[0].figures, [5., 9.]);
+        assert!(parse("pid:abc", &["pid"]).qualifiers[0].figures.is_empty());
     }
 }

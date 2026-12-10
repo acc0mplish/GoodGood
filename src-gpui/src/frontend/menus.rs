@@ -1402,9 +1402,10 @@ impl Desktop {
             );
         }
         // Other pages, narrowed to this process (or to every process of a group).
-        if let Some((list, hosts_services)) =
-            related_pids(&row.members, values(&self.data["services"]))
-        {
+        if let Some((list, hosts_services)) = related_pids(
+            &row.members,
+            self.data.get("services").map(values).unwrap_or_default(),
+        ) {
             items.push(
                 MenuItem::new(
                     label("processes.menu.showConnections"),

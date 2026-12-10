@@ -833,7 +833,9 @@ impl Desktop {
                         .update(cx, |s, cx| s.set_value(query, window, cx));
                     self.rebuild_rows(false, cx);
                     cx.notify();
-                } else {
+                } else if PAGES.iter().any(|p| p.0 == page)
+                    && (page != "containers" || self.containers_enabled())
+                {
                     // The page reads its search text back when it is shown.
                     self.queries.insert(page.clone(), query);
                     self.act(Action::Page(page), window, cx);

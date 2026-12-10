@@ -89,36 +89,44 @@ pub enum Node {
     Or(Vec<Node>),
 }
 
+/// A word of the query: its text, whether it was quoted, and its trailing `)`.
+type Word = (String, bool, usize);
+
 /// Words split on spaces; a double quote holds spaces inside one word. Each
-/// comes with whether it had a quote: its commas are then part of the value.
-fn words(raw: &str) -> Vec<(String, bool)> {
+/// comes with whether it had a quote (its commas are then part of the value)
+/// and how many `)` end it outside any quote.
+fn words(raw: &str) -> Vec<Word> {
     let mut out = Vec::new();
     let mut word = String::new();
     let mut quoted = false;
     let mut had_quote = false;
+    let mut tail = 0;
     let mut started = false;
     for c in raw.chars() {
         match c {
             '"' => {
                 quoted = !quoted;
                 had_quote = true;
+                tail = 0;
                 started = true;
             }
             c if c.is_whitespace() && !quoted => {
                 if started {
-                    out.push((std::mem::take(&mut word), had_quote));
+                    out.push((std::mem::take(&mut word), had_quote, tail));
                     started = false;
                     had_quote = false;
+                    tail = 0;
                 }
             }
             c => {
                 word.push(c);
+                tail = if c == ')' && !quoted { tail + 1 } else { 0 };
                 started = true;
             }
         }
     }
     if started {
-        out.push((word, had_quote));
+        out.push((word, had_quote, tail));
     }
     out
 }
@@ -206,7 +214,7 @@ pub fn parse(raw: &str, known: &[&str]) -> Query {
     }
     let mut qualifiers = Vec::new();
     let mut rest = Vec::new();
-    for (word, literal) in all {
+    for (word, literal, _) in all {
         match qualifier_of(&word, literal, known) {
             Some(qualifier) => qualifiers.push(qualifier),
             None => rest.push(word),
@@ -240,11 +248,11 @@ enum Token {
 /// The query read as an expression, when it uses `or`, `and` or parentheses
 /// and reads cleanly: operators sit between conditions and the parentheses
 /// balance. Anything else is `None`, so the words keep their plain meaning.
-fn grouped(all: &[(String, bool)], known: &[&str]) -> Option<Query> {
+fn grouped(all: &[Word], known: &[&str]) -> Option<Query> {
     let mut qualifiers: Vec<Qualifier> = Vec::new();
     let mut tokens: Vec<Token> = Vec::new();
     let mut structured = false;
-    for (word, literal) in all {
+    for (word, literal, tail) in all {
         if !*literal {
             match word.to_lowercase().as_str() {
                 "or" | "||" => {
@@ -278,7 +286,7 @@ fn grouped(all: &[(String, bool)], known: &[&str]) -> Option<Query> {
         let mut core = word.as_str();
         let mut opens = Vec::new();
         let mut closes = 0;
-        if !*literal {
+        {
             // Opening parentheses count only in front of a condition.
             loop {
                 let (token, rest) = if let Some(rest) = core.strip_prefix('(') {
@@ -290,8 +298,8 @@ fn grouped(all: &[(String, bool)], known: &[&str]) -> Option<Query> {
                 } else {
                     break;
                 };
-                let follows =
-                    rest.starts_with(['(', '-', '!']) || qualifier_of(rest, false, known).is_some();
+                let follows = rest.starts_with(['(', '-', '!'])
+                    || qualifier_of(rest, *literal, known).is_some();
                 if rest.is_empty() || !follows {
                     break;
                 }
@@ -301,15 +309,24 @@ fn grouped(all: &[(String, bool)], known: &[&str]) -> Option<Query> {
             // Closing ones only when the word has more of them than it opens.
             let mut spare = core.matches(')').count() as isize - core.matches('(').count() as isize;
             let mut trimmed = core;
-            while spare > 0 && trimmed.ends_with(')') {
+            // After a quoted value only the parentheses outside the quotes count.
+            let mut room = if *literal { *tail } else { usize::MAX };
+            while room > 0 && spare > 0 && trimmed.ends_with(')') {
+                room -= 1;
                 trimmed = &trimmed[..trimmed.len() - 1];
                 spare -= 1;
                 closes += 1;
             }
-            if closes > 0 && qualifier_of(trimmed, false, known).is_some() {
+            if closes > 0 && qualifier_of(trimmed, *literal, known).is_some() {
                 core = trimmed;
             } else {
                 closes = 0;
+            }
+            // Parentheses that end up in front of no condition are just text.
+            if qualifier_of(core, *literal, known).is_none() {
+                opens.clear();
+                closes = 0;
+                core = word.as_str();
             }
         }
         structured |= !opens.is_empty() || closes > 0;
@@ -341,7 +358,7 @@ fn grouped(all: &[(String, bool)], known: &[&str]) -> Option<Query> {
         }
     }
     let mut at = 0;
-    let node = parse_or(&tokens, &mut at)?;
+    let node = parse_or(&tokens, &mut at, 0)?;
     if at != tokens.len() {
         return None;
     }
@@ -361,11 +378,18 @@ fn grouped(all: &[(String, bool)], known: &[&str]) -> Option<Query> {
     })
 }
 
-fn parse_or(tokens: &[Token], at: &mut usize) -> Option<Node> {
-    let mut nodes = vec![parse_and(tokens, at)?];
+/// How deeply parentheses may nest: the search box takes any text, so a long run
+/// of them must not exhaust the stack.
+const MAX_DEPTH: usize = 32;
+
+fn parse_or(tokens: &[Token], at: &mut usize, depth: usize) -> Option<Node> {
+    if depth > MAX_DEPTH {
+        return None;
+    }
+    let mut nodes = vec![parse_and(tokens, at, depth)?];
     while matches!(tokens.get(*at), Some(Token::Or)) {
         *at += 1;
-        nodes.push(parse_and(tokens, at)?);
+        nodes.push(parse_and(tokens, at, depth)?);
     }
     Some(if nodes.len() == 1 {
         nodes.remove(0)
@@ -374,7 +398,7 @@ fn parse_or(tokens: &[Token], at: &mut usize) -> Option<Node> {
     })
 }
 
-fn parse_and(tokens: &[Token], at: &mut usize) -> Option<Node> {
+fn parse_and(tokens: &[Token], at: &mut usize, depth: usize) -> Option<Node> {
     let mut nodes = Vec::new();
     loop {
         match tokens.get(*at) {
@@ -385,7 +409,7 @@ fn parse_and(tokens: &[Token], at: &mut usize) -> Option<Node> {
             Some(token @ (Token::Open | Token::NotOpen)) => {
                 let negate = matches!(token, Token::NotOpen);
                 *at += 1;
-                let inner = parse_or(tokens, at)?;
+                let inner = parse_or(tokens, at, depth + 1)?;
                 if !matches!(tokens.get(*at), Some(Token::Close)) {
                     return None;
                 }
@@ -434,7 +458,34 @@ impl Query {
         match node {
             Node::Cond(index) => self.holds(&self.qualifiers[*index], texts, numbers, true),
             Node::Not(inner) => !self.eval(inner, texts, numbers),
-            Node::And(all) => all.iter().all(|n| self.eval(n, texts, numbers)),
+            Node::And(all) => {
+                // As in a plain list, conditions on one number field joined by
+                // `and` must hold for the same value of it.
+                let cond = |n: &Node| match n {
+                    Node::Cond(index) if !self.qualifiers[*index].negate => {
+                        Some(&self.qualifiers[*index])
+                    }
+                    _ => None,
+                };
+                let ranged = |n: &Node| cond(n).is_some_and(|q| !numbers(&q.key).is_empty());
+                for n in all.iter().filter(|n| ranged(n)) {
+                    let q = cond(n).unwrap();
+                    let same: Vec<&Qualifier> = all
+                        .iter()
+                        .filter_map(cond)
+                        .filter(|other| other.key == q.key)
+                        .collect();
+                    if !numbers(&q.key)
+                        .iter()
+                        .any(|v| same.iter().all(|other| number_holds(other, *v)))
+                    {
+                        return false;
+                    }
+                }
+                all.iter()
+                    .filter(|n| !ranged(n))
+                    .all(|n| self.eval(n, texts, numbers))
+            }
             Node::Or(any) => any.iter().any(|n| self.eval(n, texts, numbers)),
         }
     }
@@ -791,5 +842,59 @@ mod tests {
         assert_eq!(q.qualifiers[0].value, "foo(1)");
         // No conditions: the query is returned untouched.
         assert_eq!(parse("a or (b)", &keys).text, "a or (b)");
+    }
+
+    #[test]
+    fn expression_edge_cases_keep_their_meaning() {
+        let keys = ["state", "port"];
+        let two = |query: &str, local: f64, remote: f64| {
+            parse(query, &keys).passes(
+                |_| Vec::new(),
+                move |k| {
+                    if k == "port" {
+                        vec![local, remote]
+                    } else {
+                        Vec::new()
+                    }
+                },
+            )
+        };
+        // `and` shares the range rule: one value must meet both bounds.
+        assert!(!two("port>=1024 and port<2000", 3000., 80.));
+        assert!(two("port>=1024 and port<2000", 1500., 80.));
+        assert!(!two("(port>=1024 port<2000)", 3000., 80.));
+        assert!(two("port<10 or port>2500", 3000., 80.));
+        // A long run of parentheses falls back to text instead of recursing.
+        let deep = format!("{}state:a{}", "(".repeat(5000), ")".repeat(5000));
+        assert!(parse(&deep, &keys).expr.is_none());
+        let ok = format!("{}state:a{}", "(".repeat(30), ")".repeat(30));
+        assert!(parse(&ok, &keys).expr.is_some());
+        // A quoted value in front of a group still reads as a group.
+        let named = |query: &str| {
+            parse(query, &keys).passes(
+                |k| {
+                    if k == "state" {
+                        vec!["time wait".to_owned()]
+                    } else {
+                        Vec::new()
+                    }
+                },
+                |_| Vec::new(),
+            )
+        };
+        assert!(!named("(state:\"time wait\" or port:80) port:1"));
+        assert!(named("(state:\"time wait\" or state:zzz)"));
+        assert!(named("state:zzz or (state:\"time wait\")"));
+        assert!(!named("state:zzz or (state:\"nope\")"));
+        // Parentheses before no condition stay text, and the group is not read.
+        let q = parse("(-v state:a) or state:b", &keys);
+        assert!(q.expr.is_none() && q.text.contains("(-v"));
+        // Fallback keeps conditions and text apart.
+        let q = parse("state:a or chrome", &keys);
+        assert_eq!((q.qualifiers.len(), q.text.as_str()), (1, "or chrome"));
+        let q = parse("( ) state:a", &keys);
+        assert!(q.expr.is_none() && q.text == "( )");
+        assert!(parse("state:a and and state:b", &keys).expr.is_none());
+        assert!(parse("-(-(state:a))", &keys).expr.is_some());
     }
 }

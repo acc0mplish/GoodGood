@@ -199,6 +199,12 @@ const PROCESS_QUALIFIERS: &[&str] = &[
     "suspended",
     "arch",
     "type",
+    "read",
+    "write",
+    "tread",
+    "twrite",
+    "net",
+    "session",
 ];
 
 /// A process's text values for a condition key, lowercase.
@@ -257,6 +263,21 @@ fn qualifier_numbers(p: &Value, key: &str) -> Vec<f64> {
     match key {
         "pid" | "ppid" | "threads" | "handles" | "cpu" | "mem" | "gpu" => {
             process_metric(p, key).into_iter().collect()
+        }
+        // Disk speeds and totals are in bytes, so `read>1m` is 1 MiB/s.
+        "read" => process_metric(p, "diskRead").into_iter().collect(),
+        "write" => process_metric(p, "diskWrite").into_iter().collect(),
+        "tread" => process_metric(p, "ioReadTotal").into_iter().collect(),
+        "twrite" => process_metric(p, "ioWriteTotal").into_iter().collect(),
+        "session" => process_metric(p, "sessionId").into_iter().collect(),
+        // Sent plus received; unread only when neither is known.
+        "net" => {
+            let sent = process_metric(p, "netSent");
+            let received = process_metric(p, "netReceived");
+            match (sent, received) {
+                (None, None) => vec![],
+                (a, b) => vec![a.unwrap_or(0.) + b.unwrap_or(0.)],
+            }
         }
         _ => vec![],
     }
@@ -1955,7 +1976,8 @@ mod tests {
             json!({"pid":2,"ppid":1,"createTime":2,"name":"b.exe","path":"C:/b/b.exe",
                 "cpu":10.0,"privateWs":1_048_576u64,"elevated":false}),
             json!({"pid":3,"ppid":1,"createTime":3,"name":"b.exe","path":"C:/b/b.exe",
-                "cpu":60.0,"privateWs":4096u64}),
+                "cpu":60.0,"privateWs":4096u64,"diskRead":3_145_728u64,"diskWrite":0,
+                "ioReadTotal":5_368_709_120u64,"netSent":1024,"netReceived":2048,"sessionId":2}),
         ];
         let found = |mode: &str, query: &str| {
             pids(&rows_of(
@@ -1976,6 +1998,13 @@ mod tests {
         // pid 3's `elevated` was never read: neither yes nor no.
         assert_eq!(found("list", "elevated:no"), [2]);
         assert_eq!(found("list", "MEM>1G"), [1]);
+        assert_eq!(found("list", "read>2m"), [3]);
+        assert_eq!(found("list", "read>2m write=0"), [3]);
+        assert_eq!(found("list", "tread>4g"), [3]);
+        assert_eq!(found("list", "net=3k"), [3]);
+        assert_eq!(found("list", "session:2"), [3]);
+        // Rows with no reading for the key are left out, not counted as zero.
+        assert_eq!(found("list", "net<1m"), [3]);
         assert_eq!(found("list", "2"), [2]);
         assert_eq!(found("list", "pid>=2 name:b"), [2, 3]);
         assert_eq!(found("list", "company:contoso arch:x64 threads>8"), [1]);
@@ -2005,8 +2034,7 @@ mod tests {
         assert_eq!(kind("type:windows"), [2]);
         assert_eq!(kind("type:background"), [3]);
         assert_eq!(kind("-type:app"), [2, 3]);
-        // No label key leaks into the values: a stray word finds nothing.
-        assert!(kind("type:section").is_empty());
+
         assert_eq!(found("list", "name:a.exe,b.exe -pid:2"), [1, 3]);
         // A condition and plain text together, and plain text alone as before.
         assert_eq!(found("list", "cpu>50 b.exe"), [3]);

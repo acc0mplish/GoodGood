@@ -85,7 +85,7 @@ GoodGood이 실행되는 동안 5초마다 프레임 하나를 기록합니다. 
 
 | 페이지 | 키 |
 |---|---|
-| 프로세스 | `pid`, `ppid`, `threads`, `handles`, `cpu`(%), `mem`(전용 작업 집합), `gpu`(%), `name`, `path`, `company`, `cmd`(명령줄), `elevated`와 `suspended`(`yes` 또는 `no`), `arch`(`x64` 등), `type`(`app`, `background`, `windows`: 이름순 정렬의 세 범주와 같은 분류를 프로세스 하나씩 판정하므로, 앱 보기에서 창이 있는 프로세스가 섞인 그룹에 `type:background`를 걸면 나머지 도우미 프로세스가 “앱” 아래에 남을 수 있음) |
+| 프로세스 | `pid`, `ppid`, `threads`, `handles`, `cpu`(%), `mem`(전용 작업 집합), `gpu`(%), `name`, `path`, `company`, `cmd`(명령줄), `elevated`와 `suspended`(`yes` 또는 `no`), `read`와 `write`(디스크 읽기·쓰기 속도, 바이트 단위라 `read>1m`은 1 MiB/s), `tread`와 `twrite`(누적 읽기·쓰기량), `net`(네트워크 송수신 합계 속도), `session`(세션 번호), `arch`(`x64` 등), `type`(`app`, `background`, `windows`: 이름순 정렬의 세 범주와 같은 분류를 프로세스 하나씩 판정하므로, 앱 보기에서 창이 있는 프로세스가 섞인 그룹에 `type:background`를 걸면 나머지 도우미 프로세스가 “앱” 아래에 남을 수 있음) |
 | 연결 | `proto`(`tcp`는 IPv4와 IPv6 모두, `tcp6` 또는 `tcpv6`는 IPv6만), `state`, `port`(로컬 또는 원격 포트와 정확히 일치), `pid`, `local`, `remote`, `process` |
 | 서비스 | `desc`(설명), `state`(`running`, `stopped`, `startPending`, `paused` 등), `start`(`auto`는 지연된 자동 시작도 포함하고 `autoDelayed`, `manual`, `disabled`, `boot`, `system`도 쓸 수 있음), `pid`, `name`(이름 또는 표시 이름) |
 | 시작 프로그램 | `name`(이름 또는 항목 이름), `publisher`, `status`(`on`, `off`), `command`, `location`(화면 이름 “레지스트리”, “시작 프로그램 폴더”, “앱 패키지”의 일부 또는 내부 값 `hkcuRun`, `hklmRun`, `userFolder`, `commonFolder`, `package`) |

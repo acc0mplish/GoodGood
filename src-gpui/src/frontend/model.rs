@@ -1977,7 +1977,7 @@ mod tests {
                 "cpu":10.0,"privateWs":1_048_576u64,"elevated":false}),
             json!({"pid":3,"ppid":1,"createTime":3,"name":"b.exe","path":"C:/b/b.exe",
                 "cpu":60.0,"privateWs":4096u64,"diskRead":3_145_728u64,"diskWrite":0,
-                "ioReadTotal":5_368_709_120u64,"netSent":1024,"netReceived":2048,"sessionId":2}),
+                "ioReadTotal":5_368_709_120u64,"ioWriteTotal":0,"netSent":1024,"netReceived":2048,"sessionId":2}),
         ];
         let found = |mode: &str, query: &str| {
             pids(&rows_of(
@@ -2003,8 +2003,30 @@ mod tests {
         assert_eq!(found("list", "tread>4g"), [3]);
         assert_eq!(found("list", "net=3k"), [3]);
         assert_eq!(found("list", "session:2"), [3]);
-        // Rows with no reading for the key are left out, not counted as zero.
+        assert_eq!(found("list", "twrite=0"), [3]);
         assert_eq!(found("list", "net<1m"), [3]);
+        // Readings that are not there: an unread identity has no network
+        // figure, and a pending row has no counters, only its identity.
+        let unread = vec![
+            json!({"pid":4,"ppid":1,"createTime":-1,"name":"c.exe","netSent":0,"netReceived":0}),
+            json!({"pid":5,"ppid":1,"createTime":5,"name":"d.exe","countersPending":true,
+                "sessionId":0,"diskRead":0}),
+        ];
+        let none_read = |query: &str| {
+            pids(&rows_of(
+                &unread,
+                "list",
+                query,
+                "pid",
+                false,
+                &HashMap::new(),
+            ))
+        };
+        assert!(none_read("net=0").is_empty());
+        assert!(none_read("session:0").is_empty());
+        assert!(none_read("read=0").is_empty());
+        // Unread values are not "no match" for a negated condition.
+        assert_eq!(none_read("-read>1m"), [4, 5]);
         assert_eq!(found("list", "2"), [2]);
         assert_eq!(found("list", "pid>=2 name:b"), [2, 3]);
         assert_eq!(found("list", "company:contoso arch:x64 threads>8"), [1]);
@@ -3249,5 +3271,20 @@ mod tests {
             (Some((10, "aboveNormal")), Some((13, "high")))
         );
         assert_eq!(priority_neighbours(2), (None, Some((4, "idle"))));
+    }
+
+    #[test]
+    fn the_process_type_condition_names_headings_that_exist() {
+        // `type:` reads the section headings by key; a missing key would put
+        // the key text itself into the values. Checked in the file, since the
+        // wording a test sees depends on which locale is loaded.
+        let file: Value =
+            serde_json::from_str(include_str!("../../../locales/ko-KR/processes.json")).unwrap();
+        for section in ["apps", "background", "windows"] {
+            assert!(
+                file["section"][section].is_string(),
+                "processes.section.{section}"
+            );
+        }
     }
 }

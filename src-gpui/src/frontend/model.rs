@@ -2114,6 +2114,15 @@ mod tests {
                 "virtualSize":4_294_967_296u64,"peakWorkingSet":3_145_728u64,
                 "gpuDedicated":1_048_576u64,"gpuShared":2_097_152u64}),
             json!({"pid":2,"createTime":2,"name":"b.exe","workingSet":100,"gpuDedicated":null}),
+            // Read, small, and zero: a reading of zero is a reading.
+            json!({"pid":3,"createTime":3,"name":"c.exe","workingSet":50,"virtualSize":4096,
+                "peakWorkingSet":100,"gpuDedicated":0,"gpuShared":0}),
+            // One of the two GPU counters read: it is the sum of what is there.
+            json!({"pid":4,"createTime":4,"name":"d.exe","workingSet":60,"gpuDedicated":2_097_152u64}),
+            // Counters pending: no memory figures yet, but GPU readings stand.
+            json!({"pid":5,"createTime":5,"name":"e.exe","countersPending":true,
+                "workingSet":0,"virtualSize":0,"peakWorkingSet":0,"gpuDedicated":1_048_576u64,
+                "gpuShared":0}),
         ];
         let sized = |query: &str| {
             pids(&rows_of(
@@ -2126,14 +2135,18 @@ mod tests {
             ))
         };
         assert_eq!(sized("ws>1m"), [1]);
-        assert_eq!(sized("ws<1m"), [2]);
+        assert_eq!(sized("ws<1m"), [2, 3, 4]);
+        assert_eq!(sized("ws=0"), Vec::<u64>::new());
         assert_eq!(sized("virt>2g"), [1]);
+        assert_eq!(sized("virt<2g"), [3]);
         assert_eq!(sized("peak>=3m"), [1]);
+        assert_eq!(sized("peak<1m"), [3]);
         assert_eq!(sized("gmem=3m"), [1]);
-        assert_eq!(sized("gmem>0"), [1]);
-        // Unread GPU memory is not zero: it matches neither `=0` nor `>0`.
-        assert!(sized("gmem=0").is_empty());
-        assert_eq!(sized("-gmem>0"), [2]);
+        assert_eq!(sized("gmem>0"), [1, 4, 5]);
+        assert_eq!(sized("gmem=2m"), [4]);
+        // A reading of zero matches `=0`; unread GPU memory does not.
+        assert_eq!(sized("gmem=0"), [3]);
+        assert_eq!(sized("-gmem>0"), [2, 3]);
         let none_read = |query: &str| {
             pids(&rows_of(
                 &unread,

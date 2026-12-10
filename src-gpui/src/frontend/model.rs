@@ -270,6 +270,10 @@ const PROCESS_QUALIFIERS: &[&str] = &[
     "net",
     "session",
     "under",
+    "ws",
+    "virt",
+    "peak",
+    "gmem",
 ];
 
 /// A process's text values for a condition key, lowercase.
@@ -335,6 +339,20 @@ fn qualifier_numbers(p: &Value, key: &str) -> Vec<f64> {
         "tread" => process_metric(p, "ioReadTotal").into_iter().collect(),
         "twrite" => process_metric(p, "ioWriteTotal").into_iter().collect(),
         "session" => process_metric(p, "sessionId").into_iter().collect(),
+        // Memory in bytes: the working set, address space and peak working set.
+        "ws" => process_metric(p, "workingSet").into_iter().collect(),
+        "virt" => process_metric(p, "virtualSize").into_iter().collect(),
+        "peak" => process_metric(p, "peakWorkingSet").into_iter().collect(),
+        // Dedicated plus shared GPU memory; unread only when neither is known.
+        "gmem" => {
+            match (
+                process_metric(p, "gpuDedicated"),
+                process_metric(p, "gpuShared"),
+            ) {
+                (None, None) => vec![],
+                (a, b) => vec![a.unwrap_or(0.) + b.unwrap_or(0.)],
+            }
+        }
         // The process and every ancestor of it: `under:1234` keeps what 1234 started.
         "under" => PARENTS.with(|parents| ancestry(p, &parents.borrow())),
         // Sent plus received; unread only when neither is known.
@@ -2090,6 +2108,32 @@ mod tests {
             json!({"pid":5,"ppid":1,"createTime":5,"name":"d.exe","countersPending":true,
                 "sessionId":0,"diskRead":0}),
         ];
+        // Memory in bytes, and GPU memory as dedicated plus shared.
+        let memory = vec![
+            json!({"pid":1,"createTime":1,"name":"a.exe","workingSet":2_097_152u64,
+                "virtualSize":4_294_967_296u64,"peakWorkingSet":3_145_728u64,
+                "gpuDedicated":1_048_576u64,"gpuShared":2_097_152u64}),
+            json!({"pid":2,"createTime":2,"name":"b.exe","workingSet":100,"gpuDedicated":null}),
+        ];
+        let sized = |query: &str| {
+            pids(&rows_of(
+                &memory,
+                "list",
+                query,
+                "pid",
+                false,
+                &HashMap::new(),
+            ))
+        };
+        assert_eq!(sized("ws>1m"), [1]);
+        assert_eq!(sized("ws<1m"), [2]);
+        assert_eq!(sized("virt>2g"), [1]);
+        assert_eq!(sized("peak>=3m"), [1]);
+        assert_eq!(sized("gmem=3m"), [1]);
+        assert_eq!(sized("gmem>0"), [1]);
+        // Unread GPU memory is not zero: it matches neither `=0` nor `>0`.
+        assert!(sized("gmem=0").is_empty());
+        assert_eq!(sized("-gmem>0"), [2]);
         let none_read = |query: &str| {
             pids(&rows_of(
                 &unread,

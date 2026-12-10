@@ -307,7 +307,7 @@
     "copyPid": "Copy PID",
     "showConnections": "Show connections",
     "showServices": "Show services",
-    "showTree": "Show this process and its children",
+    "showTree": "Show only this process and its descendants",
     "copyPidWhat": "PID",
     "details": "Details"
   },

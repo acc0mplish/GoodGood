@@ -183,9 +183,10 @@ pub fn process_metric(process: &Value, key: &str) -> Option<f64> {
     })
 }
 thread_local! {
-    /// Each PID's parent and creation time while `process_rows` builds a list
-    /// that searches with `under:`; empty otherwise.
-    static PARENTS: std::cell::RefCell<HashMap<u64, (u64, f64)>> = Default::default();
+    /// What the parent test needs of each process (PID, parent, start and
+    /// sequence), while `process_rows` builds a list that searches with
+    /// `under:`; empty otherwise.
+    static PARENTS: std::cell::RefCell<HashMap<u64, Value>> = Default::default();
 }
 
 /// Holds the parent table for one `process_rows` call, then clears it.
@@ -199,7 +200,12 @@ impl ParentScope {
                 .filter_map(|p| {
                     Some((
                         p["pid"].as_u64()?,
-                        (p["ppid"].as_u64()?, number(p, "createTime")),
+                        json!({
+                            "pid": p["pid"],
+                            "ppid": p["ppid"],
+                            "createTime": p["createTime"],
+                            "sequenceNumber": p["sequenceNumber"],
+                        }),
                     ))
                 })
                 .collect();
@@ -214,29 +220,28 @@ impl Drop for ParentScope {
     }
 }
 
-/// The PIDs of a process and of its ancestors, nearest first. A parent counts
-/// only if it started no later than the child, so a PID the system reused for
-/// an unrelated process does not join the chain; a loop or a missing parent
-/// ends it, and so does a depth no real tree reaches.
-fn ancestry(p: &Value, parents: &HashMap<u64, (u64, f64)>) -> Vec<f64> {
+/// The PIDs of a process and of its ancestors, nearest first, linked by the
+/// rule the process tree uses (`parent_by`), so `under:` and the tree view
+/// agree. A loop or a missing parent ends the chain, and so does a depth no
+/// real tree reaches.
+fn ancestry(p: &Value, parents: &HashMap<u64, Value>) -> Vec<f64> {
     let Some(pid) = p["pid"].as_u64() else {
         return Vec::new();
     };
     let mut chain = vec![pid];
-    let mut current = (pid, number(p, "createTime"));
+    let mut current = p;
     for _ in 0..64 {
-        let Some(&(parent, _)) = parents.get(&current.0) else {
+        let Some(parent) = parent_by(current, |id| parents.get(&id)) else {
             break;
         };
-        let Some(&(_, started)) = parents.get(&parent) else {
+        let Some(id) = parent["pid"].as_u64() else {
             break;
         };
-        // An unread start time (<= 0) cannot disprove the link.
-        if chain.contains(&parent) || (started > 0. && current.1 > 0. && started > current.1) {
+        if chain.contains(&id) {
             break;
         }
-        chain.push(parent);
-        current = (parent, started);
+        chain.push(id);
+        current = parent;
     }
     chain.into_iter().map(|pid| pid as f64).collect()
 }
@@ -1215,10 +1220,16 @@ fn group_rows(
     }
 }
 fn parent_of<'a>(process: &Value, by_pid: &HashMap<u64, &'a Value>) -> Option<&'a Value> {
+    parent_by(process, |pid| by_pid.get(&pid).copied())
+}
+
+/// The process that started `process`, found by `find`: its `ppid` unless that
+/// is 0, the process itself, or a PID that was reused after `process` started.
+fn parent_by<'a>(process: &Value, find: impl Fn(u64) -> Option<&'a Value>) -> Option<&'a Value> {
     process["ppid"]
         .as_u64()
         .filter(|ppid| *ppid != 0)
-        .and_then(|ppid| by_pid.get(&ppid).copied())
+        .and_then(find)
         .filter(|parent| parent["pid"] != process["pid"] && parent_predates(parent, process))
 }
 
@@ -3387,6 +3398,26 @@ mod tests {
         assert_eq!(found("-under:1"), [5, 6, 7, 8]);
         assert_eq!(found("under:6"), [6]);
         assert_eq!(found("under:7"), [7, 8]);
+        // The tree's own rule: a row still being read has no start time, so it
+        // has no parent; the sequence number decides when both have one.
+        let pending = vec![
+            json!({"pid":10,"ppid":0,"createTime":10,"sequenceNumber":1,"name":"p.exe"}),
+            json!({"pid":11,"ppid":10,"createTime":-1,"name":"p.exe","countersPending":true}),
+            json!({"pid":12,"ppid":10,"createTime":99,"sequenceNumber":2,"name":"p.exe"}),
+            json!({"pid":13,"ppid":10,"createTime":1,"sequenceNumber":0,"name":"p.exe"}),
+        ];
+        let seq = |query: &str| {
+            pids(&rows_of(
+                &pending,
+                "list",
+                query,
+                "pid",
+                false,
+                &HashMap::new(),
+            ))
+        };
+        assert_eq!(seq("under:10"), [10, 12]);
+        assert_eq!(seq("under:0"), Vec::<u64>::new());
         // With a plain word, and in the tree where parents show above matches.
         assert_eq!(found("under:2 p.exe"), [2, 3]);
         assert!(found("under:99").is_empty());

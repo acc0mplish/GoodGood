@@ -23,7 +23,7 @@
 - [웹사이트와 릴리스 미러](development/website.md): 정적 사이트 빌드, 버전 파일, 업데이트 매니페스트와 도메인 메일
 - [Windows 코드 서명](development/signing.md): SignPath 테스트 구성, 서명 순서와 산출물 검증
 - [다국어](development/i18n.md): 문구 디렉터리, 인터페이스와 Rust에서의 사용법, 검사, 언어 추가, 용어집
-- KISA Windows 취약점 점검: [구현 계획](development/kisa-audit-plan.md), [기준 대조와 조치 방법](development/kisa-remediation-methods.md), [화면](development/kisa-audit-ui.md), [조치 명령](development/kisa-remediation-cli.md)
+- KISA Windows 취약점 점검: [구현 계획](development/kisa-audit-plan.md), [기준 대조와 조치 방법](development/kisa-remediation-methods.md), [화면](development/kisa-audit-ui.md), [조치 명령](development/kisa-remediation-cli.md), [Windows 화면 증적](development/kisa-evidence-screens.md)
 - [의존성과 보안 유지 관리](development/security.md): 도구 체인 버전, 취약점 검사, 네이티브 인터페이스 경계와 업스트림 수정 경계
 
 ## 아키텍처

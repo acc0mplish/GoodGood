@@ -441,7 +441,10 @@ impl ReleaseSource {
         let file = file_name(version).ok_or_else(|| tr!("updater.invalidVersion"))?;
         // The installer comes from the release the manifest names: a manifest
         // that points at another release is not one this version vouches for.
-        if !original.path().contains(&format!("/releases/download/v{version}/")) {
+        if !original
+            .path()
+            .contains(&format!("/releases/download/v{version}/"))
+        {
             return Err(tr!("updater.invalidVersion"));
         }
         self.via_github(&format!("{REPO}/releases/download/v{version}/{file}"))

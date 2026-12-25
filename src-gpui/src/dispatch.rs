@@ -450,22 +450,22 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             serde_json::to_value(crate::commands::clear_traffic(host.state()))
                 .expect("serializable command response"),
         ),
-        "install_traffic_ca" => crate::commands::install_traffic_ca(host.state())
+        "export_traffic_har" => crate::commands::export_traffic_har(host.state())
             .map(|value| serde_json::to_value(value).expect("serializable command response"))
             .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
-        "export_traffic_har" => crate::commands::export_traffic_har(host.state())
-            .map(serde_json::Value::Bool)
-            .map_err(serde_json::Value::String),
         "save_traffic_body" => crate::commands::save_traffic_body(
             host.state(),
             argument::<u64>(&args, "id")?,
             argument::<String>(&args, "side")?,
         )
-        .map(serde_json::Value::Bool)
-        .map_err(serde_json::Value::String),
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "open_traffic_browser" => crate::commands::open_traffic_browser(host.state())
-            .map(|()| serde_json::Value::Null)
-            .map_err(serde_json::Value::String),
+            .map(|value| serde_json::to_value(value).expect("serializable command response"))
+            .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "install_traffic_ca" => crate::commands::install_traffic_ca(host.state())
+            .map(|value| serde_json::to_value(value).expect("serializable command response"))
+            .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "close_connection" => crate::commands::close_connection(
             host.state(),
             argument::<String>(&args, "localAddress")?,

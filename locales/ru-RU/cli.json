@@ -1,0 +1,25 @@
+{
+  "usage": "Использование: goodgood --cli [--json] [--locale язык] команда [параметры]\n\nКоманды:\n  system                         Сводка системы (CPU, память, выделенная память, процессы, потоки, дескрипторы, время работы)\n  processes, ps                  Список процессов\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       Список служб\n      --state running|stopped|all  --filter TEXT\n  service имя start|stop|restart\n  service имя start-type auto|autoDelayed|manual|disabled\n  connections, netstat           Соединения TCP/UDP\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        Список автозагрузки\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     Завершить процесс\n  version                        Версия\n\nОбщие параметры:\n  --json                         Выводить результаты в формате JSON\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  Язык вывода",
+  "version": "GoodGood {version}",
+  "unknownCommand": "Неизвестная команда: {command}",
+  "unknownOption": "Неизвестный параметр: {option}",
+  "missingValue": "Для параметра {option} требуется значение.",
+  "invalidValue": "Недопустимое значение параметра {option}: {value}",
+  "noItems": "Подходящих элементов нет.",
+  "processNotFound": "Процесс с PID {pid} не найден.",
+  "killed": "Процесс с PID {pid} завершён.",
+  "killedTree": "Завершено процессов в дереве: {terminated}; не удалось: {failed}.",
+  "serviceDone": "Операция для службы {name} выполнена.",
+  "startupDone": "Для элемента автозагрузки {id} установлено состояние «{state}».",
+  "accessDenied": "Доступ запрещён. Запустите от имени администратора или используйте привилегированную службу.",
+  "serviceOutdated": "Версия привилегированной службы несовместима. Обновите службу.",
+  "system": {
+    "cpu": "CPU: {value}%",
+    "memory": "Память: {used} / {total}",
+    "commit": "Выделено: {used} / {total}",
+    "processes": "Процессы: {count}",
+    "threads": "Потоки: {count}",
+    "handles": "Дескрипторы: {count}",
+    "uptime": "Время работы: {value}"
+  }
+}

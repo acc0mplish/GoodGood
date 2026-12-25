@@ -5,8 +5,16 @@ use gpui_kit::base::SelectableText;
 use std::hash::{Hash, Hasher};
 
 impl Desktop {
-    /// Whether the process page shows its details pane now.
+    /// Whether the current page shows its details pane now.
     pub(in crate::frontend) fn details_shown(&self) -> bool {
+        if self.page == "network" {
+            return self.network_view == "connections"
+                && self.details_mode != DetailsMode::Closed
+                && self
+                    .selected
+                    .get("network")
+                    .is_some_and(|key| !key.is_empty());
+        }
         match self.details_mode {
             DetailsMode::Open => true,
             DetailsMode::Closed => false,
@@ -275,6 +283,9 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if self.page == "network" {
+            return self.connection_details_view(window, cx);
+        }
         let p = self.palette;
         let key = self.selected.get("processes").cloned().unwrap_or_default();
         let picked = self.details_pick(&key);
@@ -349,6 +360,367 @@ impl Desktop {
             .child(self.details_splitter(window, cx));
         // Its entrance is drawn around the region (`details_pane`).
         panel.into_any_element()
+    }
+
+    /// The selected socket on the connections page: its endpoints, how it
+    /// came to exist and the process that owns it.
+    fn connection_details_view(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let key = self.selected.get("network").cloned().unwrap_or_default();
+        let raw = self
+            .rows
+            .iter()
+            .find(|row| row.section.is_none() && row.key == key)
+            .map(|row| row.raw.clone())
+            .or_else(|| {
+                self.connections
+                    .as_deref()
+                    .map(values)
+                    .unwrap_or_default()
+                    .iter()
+                    .find(|connection| crate::frontend::lists::connection_key(connection) == key)
+                    .cloned()
+            });
+        let close = self.details_icon_button(
+            "deselect-connection",
+            "DismissIcon",
+            label("details.deselect"),
+            Action::Select(String::new()),
+            px(14.),
+            cx,
+        );
+        let Some(raw) = raw else {
+            let body = div()
+                .flex()
+                .flex_col()
+                .p(px(16.))
+                .child(
+                    self.details_head(
+                        icon("NetworkIcon", p.glyph)
+                            .size(px(32.))
+                            .into_any_element(),
+                        label("connections.details.connection"),
+                        Some(
+                            div()
+                                .mt(px(2.))
+                                .text_color(p.muted)
+                                .child(label("connections.details.gone")),
+                        ),
+                        close.into_any_element(),
+                        cx,
+                    ),
+                )
+                .child(
+                    div()
+                        .mt(px(16.))
+                        .text_color(p.muted)
+                        .child(label("connections.details.hint")),
+                );
+            return self.connection_details_panel(body, None, window, cx);
+        };
+        let pid = raw["pid"].as_u64().unwrap_or(0);
+        let process = values(&self.snapshot["processes"])
+            .iter()
+            .find(|process| process["pid"].as_u64() == Some(pid))
+            .cloned();
+        let title = match &process {
+            Some(process) => model::title(process),
+            None if pid == 0 => label("connections.unowned"),
+            None => label("connections.exited"),
+        };
+        let subtitle = match &process {
+            Some(process) => format!("{} · PID {pid}", text(process, "name")),
+            None => format!("PID {pid}"),
+        };
+        let glyph = match &process {
+            Some(process) => self.details_process_icon(process, window, cx),
+            None => icon("NetworkIcon", p.glyph)
+                .size(px(32.))
+                .into_any_element(),
+        };
+        let head = self.details_head(
+            glyph,
+            title,
+            Some(div().mt(px(2.)).text_color(p.muted).child(subtitle)),
+            close.into_any_element(),
+            cx,
+        );
+        let v6 = boolean(&raw, "ipv6");
+        let endpoint = |address: &str, port: &Value| match port.as_u64() {
+            Some(port) if v6 => format!("[{address}]:{port}"),
+            Some(port) => format!("{address}:{port}"),
+            None => address.to_owned(),
+        };
+        let local = endpoint(text(&raw, "localAddress"), &raw["localPort"]);
+        let remote = raw["remoteAddress"]
+            .as_str()
+            .filter(|address| !address.is_empty())
+            .map(|address| endpoint(address, &raw["remotePort"]));
+        let protocol = match (text(&raw, "protocol"), v6) {
+            ("tcp", false) => label("connections.protocolFilter.tcp"),
+            ("tcp", true) => label("connections.protocolFilter.tcp6"),
+            ("udp", false) => label("connections.protocolFilter.udp"),
+            _ => label("connections.protocolFilter.udp6"),
+        };
+        let missing = || label("format.missing");
+        let missing_element = || missing().into_any_element();
+        let localized = |kind: &str| {
+            let value = text(&raw, kind);
+            if value.is_empty() {
+                missing()
+            } else {
+                label(&format!("connections.{kind}.{value}"))
+            }
+        };
+        let mut connection_facts = vec![
+            (
+                label("connections.column.localAddress"),
+                selectable("connection-local", &local),
+            ),
+            (
+                label("connections.column.remoteAddress"),
+                remote
+                    .as_deref()
+                    .map(|remote| selectable("connection-remote", remote))
+                    .unwrap_or_else(missing_element),
+            ),
+            (
+                label("connections.column.protocol"),
+                div().child(protocol).into_any_element(),
+            ),
+            (
+                label("common.status"),
+                raw["state"]
+                    .as_str()
+                    .filter(|state| !state.is_empty())
+                    .map(|state| label(&format!("connections.state.{state}")))
+                    .unwrap_or_else(missing)
+                    .into_any_element(),
+            ),
+            (
+                label("connections.column.direction"),
+                div().child(localized("direction")).into_any_element(),
+            ),
+            (
+                label("connections.column.scope"),
+                div().child(localized("scope")).into_any_element(),
+            ),
+        ];
+        if let Some(service) = raw["service"]
+            .as_str()
+            .filter(|service| !service.is_empty())
+        {
+            connection_facts.push((
+                label("connections.column.service"),
+                div().child(service.to_owned()).into_any_element(),
+            ));
+        }
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .child(head)
+            .child(self.details_section_title(label("connections.details.connection")))
+            .child(self.details_facts(connection_facts));
+        let mono = theme::mono_font(cx);
+        if let Some(process) = &process {
+            let mut facts = vec![
+                (
+                    label("common.name"),
+                    selectable("connection-process-name", text(process, "name")),
+                ),
+                (
+                    label("processes.column.pid.label"),
+                    selectable("connection-process-pid", pid),
+                ),
+            ];
+            if !text(process, "description").is_empty() {
+                facts.push((
+                    label("processes.column.description.label"),
+                    div()
+                        .child(text(process, "description").to_owned())
+                        .into_any_element(),
+                ));
+            }
+            if let Some(session) = process["sessionId"].as_u64() {
+                facts.push((
+                    label("details.session"),
+                    selectable("connection-process-session", session),
+                ));
+            }
+            body = body
+                .child(self.details_section_title(label("connections.details.process")))
+                .child(self.details_facts(facts));
+            if let Some(path) = process["path"].as_str().filter(|path| !path.is_empty()) {
+                body = body.child(div().mt(px(10.)).child(self.details_path_row(
+                    "connection-path",
+                    path,
+                    &mono,
+                    cx,
+                )));
+            }
+        }
+        let pair = match &remote {
+            Some(remote) => format!(
+                "{} {local} -> {remote}",
+                text(&raw, "protocol").to_uppercase()
+            ),
+            None => format!("{} {local}", text(&raw, "protocol").to_uppercase()),
+        };
+        let actions = self.connection_details_actions(&raw, process.as_ref(), &pair, cx);
+        self.connection_details_panel(body, Some(actions), window, cx)
+    }
+
+    fn connection_details_panel(
+        &self,
+        body: impl IntoElement,
+        actions: Option<AnyElement>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = self.palette;
+        let scroll = window
+            .use_keyed_state("connection-details-scroll", cx, |_, _| ScrollHandle::new())
+            .read(cx)
+            .clone();
+        div()
+            .id("connection-details")
+            .hover_fills_in_place()
+            .relative()
+            .w(px(self.details_display_width(window)))
+            .h_full()
+            .flex()
+            .flex_col()
+            .border_l_1()
+            .border_color(p.stroke)
+            .line_height(relative(1.4))
+            .aria_label(label("shell.details.label"))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .id("connection-details-scroll")
+                            .track_scroll(&scroll)
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .pt(px(14.))
+                            .pb(px(16.))
+                            .pl(px(16.))
+                            .pr(px(16. + scrollbar::SIZE))
+                            .child(body)
+                            .child(scrollbar::scrollbar(
+                                "connection-details-scrollbar",
+                                &scroll,
+                                p.dark,
+                            )),
+                    )
+                    .children(actions),
+            )
+            .child(self.details_splitter(window, cx))
+            .into_any_element()
+    }
+
+    fn connection_details_actions(
+        &self,
+        raw: &Value,
+        process: Option<&Value>,
+        pair: &str,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let p = self.palette;
+        let danger = p.danger;
+        let on_danger = cx.theme().danger_foreground;
+        let control_hover = design_color("control-hover", cx);
+        let pid = raw["pid"].as_u64().unwrap_or(0);
+        let closable = text(raw, "protocol") == "tcp"
+            && !boolean(raw, "ipv6")
+            && text(raw, "state") == "established";
+        let button =
+            |id: &'static str, name: String, action: Action, danger_tone: bool, disabled: bool| {
+                let button =
+                    Button::new(id)
+                        .disabled(disabled)
+                        .line_height(theme::line_height())
+                        .flex_1()
+                        .min_w_0()
+                        .h(px(32.))
+                        .px(px(12.))
+                        .rounded(px(4.))
+                        .border_1()
+                        .accessibility_label(name.clone())
+                        .child(div().truncate().child(name))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.act(action.clone(), window, cx)
+                        }))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+                if danger_tone {
+                    button
+                        .border_color(danger.opacity(0.))
+                        .bg(danger)
+                        .text_color(on_danger)
+                        .hover(move |style| {
+                            style.bg(Hsla {
+                                l: (danger.l * 1.08).min(1.),
+                                ..danger
+                            })
+                        })
+                } else {
+                    button
+                        .border_color(p.stroke)
+                        .bg(p.control)
+                        .text_color(p.ink)
+                        .hover(move |style| style.bg(control_hover))
+                }
+            };
+        let row = div().flex().gap(px(8.)).child(button(
+            "connection-copy",
+            label("connections.menu.copyPair"),
+            Action::Copy(pair.to_owned(), "connections.copied.pair"),
+            false,
+            false,
+        ));
+        let row = row.child(button(
+            "connection-close",
+            label("connections.menu.close"),
+            Action::Invoke("close_connection".into(), raw.clone()),
+            false,
+            !closable,
+        ));
+        let mut actions = div()
+            .flex_shrink_0()
+            .px(px(16.))
+            .py(px(12.))
+            .border_t_1()
+            .border_color(p.stroke)
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(row);
+        if let Some(process) = process {
+            let name = text(process, "name").to_owned();
+            let mut process_row = div().flex().gap(px(8.)).child(button(
+                "connection-go-to-process",
+                label("common.goToProcess"),
+                Action::Preference("revealProcess".into(), raw.clone()),
+                false,
+                false,
+            ));
+            if pid > 4 {
+                process_row = process_row.child(button(
+                    "connection-end",
+                    label("common.endProcess"),
+                    Action::Dialog("end".into(), json!({"members":[process],"name":name})),
+                    true,
+                    false,
+                ));
+            }
+            actions = actions.child(process_row);
+        }
+        actions.into_any_element()
     }
 
     /// The handle on the pane's left edge: drag it, use the arrow keys, Home or

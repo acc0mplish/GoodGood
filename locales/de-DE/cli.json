@@ -1,0 +1,25 @@
+{
+  "usage": "Aufruf: goodgood --cli [--json] [--locale Sprache] Befehl [Optionen]\n\nBefehle:\n  system                         Systemübersicht (CPU, Speicher, Zusicherung, Prozesse, Threads, Handles, Laufzeit)\n  processes, ps                  Prozessliste\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       Dienstliste\n      --state running|stopped|all  --filter TEXT\n  service Name start|stop|restart\n  service Name start-type auto|autoDelayed|manual|disabled\n  connections, netstat           TCP/UDP-Verbindungen\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        Autostartliste\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     Prozess beenden\n  version                        Version\n\nGlobale Optionen:\n  --json                         Ergebnisse als JSON ausgeben\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  Ausgabesprache",
+  "version": "GoodGood {version}",
+  "unknownCommand": "Unbekannter Befehl: {command}",
+  "unknownOption": "Unbekannte Option: {option}",
+  "missingValue": "Die Option {option} erfordert einen Wert.",
+  "invalidValue": "Ungültiger Wert für {option}: {value}",
+  "noItems": "Keine passenden Elemente.",
+  "processNotFound": "PID {pid} wurde nicht gefunden.",
+  "killed": "PID {pid} wurde beendet.",
+  "killedTree": "{terminated} Prozesse in der Struktur beendet; {failed} fehlgeschlagen.",
+  "serviceDone": "Der Dienstvorgang für {name} wurde abgeschlossen.",
+  "startupDone": "Autostarteintrag {id} wurde auf {state} gesetzt.",
+  "accessDenied": "Zugriff verweigert. Als Administrator ausführen oder den privilegierten Dienst verwenden.",
+  "serviceOutdated": "Die Version des privilegierten Diensts ist nicht kompatibel. Aktualisieren Sie den Dienst.",
+  "system": {
+    "cpu": "CPU: {value}%",
+    "memory": "Speicher: {used} / {total}",
+    "commit": "Zusicherung: {used} / {total}",
+    "processes": "Prozesse: {count}",
+    "threads": "Threads: {count}",
+    "handles": "Handles: {count}",
+    "uptime": "Laufzeit: {value}"
+  }
+}

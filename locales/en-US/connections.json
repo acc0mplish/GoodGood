@@ -8,6 +8,28 @@
     },
     "established": {
       "label": "Established"
+    },
+    "syn": {
+      "label": "Connecting"
+    },
+    "closing": {
+      "label": "Closing"
+    },
+    "timeWait": {
+      "label": "Time wait"
+    },
+    "closed": {
+      "label": "Closed"
+    }
+  },
+  "directionFilter": {
+    "all": {
+      "label": "All"
+    }
+  },
+  "scopeFilter": {
+    "all": {
+      "label": "All"
     }
   },
   "protocolFilter": {
@@ -15,6 +37,19 @@
     "tcp6": "TCPv6",
     "udp": "UDP",
     "udp6": "UDPv6"
+  },
+  "direction": {
+    "listen": "Listening",
+    "inbound": "Incoming",
+    "outbound": "Outgoing",
+    "loopback": "Local",
+    "bound": "Bound"
+  },
+  "scope": {
+    "any": "Any",
+    "loopback": "Local",
+    "private": "Private network",
+    "public": "Internet"
   },
   "state": {
     "listen": "Listening",
@@ -38,20 +73,145 @@
     "copyProcess": "Copy process name",
     "onlyProcess": "Show only this process's connections"
   },
+  "details": {
+    "connection": "Connection",
+    "process": "Process",
+    "hint": "Select a connection to see its endpoints and process",
+    "gone": "This connection no longer exists"
+  },
   "copied": {
     "local": "local address",
     "remote": "remote address",
     "pair": "connection",
-    "process": "process name"
+    "process": "process name",
+    "address": "proxy address",
+    "url": "URL",
+    "headers": "headers",
+    "body": "body",
+    "curl": "curl command",
+    "cookies": "cookies",
+    "query": "query parameters",
+    "frames": "WebSocket frames"
   },
-  "search": "Port, address or process, e.g. 8080",
+  "view": {
+    "connections": "Connections",
+    "traffic": "Traffic"
+  },
+  "traffic": {
+    "running": "Running",
+    "stopped": "Stopped",
+    "port": "Port",
+    "start": "Start proxy",
+    "stop": "Stop proxy",
+    "installCa": "Install CA certificate",
+    "clear": "Clear history",
+    "allMethods": "All",
+    "filterError": "Error",
+    "viewList": "List",
+    "viewTree": "Waterfall tree",
+    "groupCount": "{count} requests",
+    "copyAddress": "Copy address",
+    "copyUrl": "Copy URL",
+    "caTrusted": "CA certificate trusted",
+    "caInstallHint": "CA certificate not installed",
+    "caUnavailable": "Could not create the CA certificate",
+    "caPath": "CA certificate: {path}",
+    "count": "{count} of {total}",
+    "search": "Method, address or status (e.g. status:4xx method:post)",
+    "startHint": "Start opens the proxy on {address}. Set the HTTP proxy of a browser or app to this address.",
+    "empty": "No traffic captured yet. Set the HTTP proxy of a browser or app to {address}.",
+    "noMatch": "No matching traffic",
+    "selectHint": "Select a request in the list to see its headers and body",
+    "loading": "Reading traffic…",
+    "guide": {
+      "open": "Connect guide",
+      "title": "Connect a browser or app to the proxy",
+      "intro": "GoodGood does not change system proxy settings. Only requests sent through this proxy appear in the list.",
+      "step1Title": "Start the proxy",
+      "step1": "Start the proxy from the page bar and note the address {address}.",
+      "step2Title": "Connect a browser or app",
+      "step2": "Open Chrome through the proxy or set the HTTP proxy of the browser or app to {address}.",
+      "openChrome": "Open Chrome through the proxy",
+      "step3Title": "Trust the HTTPS certificate",
+      "step3": "To read HTTPS, install the CA certificate and restart the browser. For Firefox, import the CA certificate or enable security.enterprise_roots.enabled.",
+      "installed": "CA certificate installed"
+    },
+    "column": {
+      "time": "Time",
+      "method": "Method",
+      "url": "URL",
+      "type": "Type",
+      "status": "Status",
+      "size": "Size",
+      "duration": "Duration",
+      "waterfall": "Waterfall"
+    },
+    "request": "Request",
+    "response": "Response",
+    "frames": "WebSocket frames: {count}",
+    "binary": "Binary body is not shown",
+    "noBody": "No body",
+    "truncated": "Only the beginning of the body is shown",
+    "tab": {
+      "request": "Request",
+      "response": "Response",
+      "frames": "WebSocket {count}"
+    },
+    "copyCurl": "Copy as curl",
+    "download": "Download",
+    "downloaded": "File saved",
+    "exportHar": "Export HAR",
+    "harSaved": "Traffic saved to the HAR file",
+    "decoded": "Decoded: {encoding}",
+    "decodeFailed": "Could not decode the compressed body. Download the original to inspect it.",
+    "resizeDetail": "Resize traffic details",
+    "waiting": "Waiting for response",
+    "query": "Query parameters",
+    "cookies": "Cookies",
+    "requestHeaders": "Request headers",
+    "responseHeaders": "Response headers",
+    "requestBody": "Request body",
+    "responseBody": "Response body",
+    "responseInfo": "Response details",
+    "protocol": "Protocol",
+    "contentType": "Content type",
+    "elapsed": "Time",
+    "bodyRaw": "Show raw",
+    "bodyPretty": "Format JSON",
+    "noHeaders": "No headers",
+    "error": {
+      "portUnavailable": "That port is already in use",
+      "caUnavailable": "Could not read the local CA certificate",
+      "rootsUnavailable": "Could not read the system trust roots",
+      "storeUnavailable": "Could not open the current user's certificate store",
+      "installFailed": "Could not install the CA certificate",
+      "runtimeUnavailable": "Could not start the proxy",
+      "invalidPort": "Invalid port number",
+      "proxyStopped": "The proxy is stopped. Start the proxy first.",
+      "browserUnavailable": "Chrome was not found. Set the browser's HTTP proxy directly.",
+      "tlsUnavailable": "Could not create an HTTPS certificate",
+      "tlsTimeout": "TLS connection timed out",
+      "tlsHandshakeFailed": "TLS connection failed. Install the CA certificate and restart the browser.",
+      "failed": "Could not complete the request",
+      "noTraffic": "There is no traffic to export",
+      "harWriteFailed": "Could not save the HAR file",
+      "bodyTooLarge": "The body is too large to save",
+      "bodyIncomplete": "The response has not finished yet",
+      "bodyDecodeFailed": "Could not decode the body to save the file",
+      "bodyWriteFailed": "Could not save the file"
+    }
+  },
+  "search": "Port, address, process or service, e.g. 8080 or https",
   "column": {
     "process": "Process",
     "protocol": "Protocol",
+    "direction": "Direction",
+    "scope": "Scope",
     "localAddress": "Local address",
     "localPort": "Local port",
     "remoteAddress": "Remote address",
-    "remotePort": "Remote port"
+    "remotePort": "Remote port",
+    "service": "Service"
   },
   "exited": "Exited",
   "unowned": "No owning process",

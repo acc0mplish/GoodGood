@@ -69,7 +69,16 @@ pub(super) struct ListSpec {
 fn qualifier_keys(page: &str) -> &'static [&'static str] {
     match page {
         "network" => &[
-            "proto", "state", "port", "pid", "remote", "local", "process",
+            "proto",
+            "state",
+            "port",
+            "pid",
+            "remote",
+            "local",
+            "process",
+            "direction",
+            "scope",
+            "service",
         ],
         "services" => &["state", "start", "pid", "name", "desc"],
         "startup" => &["publisher", "status", "command", "name", "location"],
@@ -109,6 +118,16 @@ fn qualifier_texts(page: &str, key: &str, raw: &Value, owner: Option<&Owner>) ->
         ("network", "process") => owner
             .map(|p| vec![lower(&p.name), lower(&p.description)])
             .unwrap_or_default(),
+        ("network", "direction") => connection_label_texts("direction", raw),
+        ("network", "scope") => connection_label_texts("scope", raw),
+        ("network", "service") => {
+            let service = text(raw, "service");
+            if service.is_empty() {
+                Vec::new()
+            } else {
+                vec![lower(service)]
+            }
+        }
         ("services", "state") => vec![
             lower(text(raw, "state")),
             lower(&label(&format!("services.state.{}", text(raw, "state")))),
@@ -147,6 +166,44 @@ fn qualifier_texts(page: &str, key: &str, raw: &Value, owner: Option<&Owner>) ->
         ("containers", "name") => vec![lower(text(raw, "name"))],
         ("containers", "id") => vec![lower(text(raw, "id")), lower(text(raw, "fullId"))],
         _ => vec![],
+    }
+}
+
+/// The stable key of a connection row.
+pub(super) fn connection_key(raw: &Value) -> String {
+    format!(
+        "{}|{}|{}|{}|{}|{}|{}",
+        text(raw, "protocol"),
+        boolean(raw, "ipv6"),
+        raw["pid"],
+        text(raw, "localAddress"),
+        raw["localPort"],
+        text(raw, "remoteAddress"),
+        raw["remotePort"]
+    )
+}
+
+/// A derived network label and its localized spelling, for search and sorting.
+fn connection_label_texts(kind: &str, raw: &Value) -> Vec<String> {
+    let value = text(raw, kind);
+    if value.is_empty() {
+        return Vec::new();
+    }
+    vec![
+        value.to_lowercase(),
+        label(&format!("connections.{kind}.{value}")).to_lowercase(),
+    ]
+}
+
+/// A state column choice covers one TCP state or a group of them.
+fn connection_state_matches(state: &str, choice: &str) -> bool {
+    match choice {
+        "syn" => matches!(state, "synSent" | "synReceived"),
+        "closing" => matches!(
+            state,
+            "finWait1" | "finWait2" | "closeWait" | "closing" | "lastAck"
+        ),
+        _ => state == choice,
     }
 }
 
@@ -246,6 +303,7 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
                         .map_or((choice.as_str(), false), |protocol| (protocol, true));
                     text(raw, "protocol") == protocol && boolean(raw, "ipv6") == ipv6
                 }
+                "state" if network => connection_state_matches(text(raw, "state"), choice),
                 column => text(raw, column) == choice,
             })
         })
@@ -270,16 +328,7 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
                     None,
                 ),
                 "network" => {
-                    let key = format!(
-                        "{}|{}|{}|{}|{}|{}|{}",
-                        text(raw, "protocol"),
-                        boolean(raw, "ipv6"),
-                        raw["pid"],
-                        text(raw, "localAddress"),
-                        raw["localPort"],
-                        text(raw, "remoteAddress"),
-                        raw["remotePort"]
-                    );
+                    let key = connection_key(raw);
                     let process = owner(raw);
                     let title = match process {
                         Some(p) if p.description.is_empty() => p.name.clone(),
@@ -354,6 +403,13 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
                             contains(&title)
                                 || text(raw, "localAddress").contains(&query)
                                 || text(raw, "remoteAddress").contains(&query)
+                                || contains(text(raw, "service"))
+                                || connection_label_texts("direction", raw)
+                                    .iter()
+                                    .any(|value| contains(value))
+                                || connection_label_texts("scope", raw)
+                                    .iter()
+                                    .any(|value| contains(value))
                                 || owner(raw)
                                     .is_some_and(|p| contains(&p.name) || contains(&p.description))
                                 || found_note
@@ -397,6 +453,14 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
                     collation::key(text(&row.raw, key)),
                     boolean(&row.raw, "ipv6"),
                 )
+            } else if network && matches!(key, "direction" | "scope") {
+                let value = text(&row.raw, key);
+                let shown = if value.is_empty() {
+                    String::new()
+                } else {
+                    label(&format!("connections.{key}.{value}"))
+                };
+                Order::Key(collation::key(&shown))
             } else {
                 match &row.raw[key] {
                     Value::Bool(value) => Order::Bool(*value),
@@ -700,10 +764,10 @@ mod tests {
     }
     fn connections() -> Vec<Value> {
         vec![
-            json!({"protocol":"tcp","ipv6":false,"localAddress":"0.0.0.0","localPort":8080,"remoteAddress":null,"remotePort":null,"state":"listen","pid":10}),
-            json!({"protocol":"tcp","ipv6":false,"localAddress":"10.0.0.2","localPort":50000,"remoteAddress":"1.1.1.1","remotePort":443,"state":"established","pid":20}),
-            json!({"protocol":"udp","ipv6":false,"localAddress":"0.0.0.0","localPort":80,"remoteAddress":null,"remotePort":null,"state":null,"pid":10}),
-            json!({"protocol":"tcp","ipv6":false,"localAddress":"10.0.0.2","localPort":8080,"remoteAddress":"10.0.0.3","remotePort":51000,"state":"established","pid":10}),
+            json!({"protocol":"tcp","ipv6":false,"localAddress":"0.0.0.0","localPort":8080,"remoteAddress":null,"remotePort":null,"state":"listen","pid":10,"direction":"listen","scope":"any","service":"HTTP-alt"}),
+            json!({"protocol":"tcp","ipv6":false,"localAddress":"10.0.0.2","localPort":50000,"remoteAddress":"1.1.1.1","remotePort":443,"state":"established","pid":20,"direction":"outbound","scope":"public","service":"HTTPS"}),
+            json!({"protocol":"udp","ipv6":false,"localAddress":"0.0.0.0","localPort":80,"remoteAddress":null,"remotePort":null,"state":null,"pid":10,"direction":"bound","scope":"any","service":null}),
+            json!({"protocol":"tcp","ipv6":false,"localAddress":"10.0.0.2","localPort":8080,"remoteAddress":"10.0.0.3","remotePort":51000,"state":"established","pid":10,"direction":"inbound","scope":"private","service":"HTTP-alt"}),
         ]
     }
     fn processes() -> Vec<Value> {
@@ -957,6 +1021,11 @@ mod tests {
         assert!(rows("port:8").is_empty());
         assert_eq!(rows("state:established process:server").len(), 1);
         assert_eq!(rows("proto:udp").len(), 1);
+        assert_eq!(rows("direction:inbound").len(), 1);
+        assert_eq!(rows("scope:private").len(), 1);
+        assert_eq!(rows("service:https").len(), 1);
+        assert_eq!(rows("https").len(), 1);
+        assert_eq!(rows("outbound").len(), 1);
         assert_eq!(rows("pid>=20").len(), 1);
         assert_eq!(rows("pid>=20 browser").len(), 1);
         assert_eq!(rows("pid>=20 server").len(), 0);
@@ -1001,6 +1070,47 @@ mod tests {
         assert_eq!(found("startup", &located, "-location:userfolder"), 1);
         assert_eq!(rows("state:listen,established").len(), 3);
         assert_eq!(rows("-state:listen proto:tcp").len(), 2);
+        let filtered = |choice: &str| {
+            let spec = ListSpec {
+                page: "network".into(),
+                first: "name",
+                query: String::new(),
+                filters: vec![("state", choice.into())],
+                sort: "localPort".into(),
+                descending: false,
+                marks: Value::Null,
+                locale: goodgood_core::i18n::locale(),
+                visibility: None,
+            };
+            list_rows(
+                &spec,
+                &[
+                    json!({"protocol":"tcp","ipv6":false,"localAddress":"10.0.0.2","localPort":1,"remoteAddress":"10.0.0.3","remotePort":2,"state":"synSent","pid":1,"direction":"outbound","scope":"private"}),
+                    json!({"protocol":"tcp","ipv6":false,"localAddress":"10.0.0.2","localPort":2,"remoteAddress":"10.0.0.3","remotePort":2,"state":"finWait1","pid":1,"direction":"outbound","scope":"private"}),
+                    json!({"protocol":"tcp","ipv6":false,"localAddress":"10.0.0.2","localPort":3,"remoteAddress":"10.0.0.3","remotePort":2,"state":"closeWait","pid":1,"direction":"outbound","scope":"private"}),
+                    json!({"protocol":"tcp","ipv6":false,"localAddress":"10.0.0.2","localPort":4,"remoteAddress":"10.0.0.3","remotePort":2,"state":"timeWait","pid":1,"direction":"outbound","scope":"private"}),
+                    json!({"protocol":"tcp","ipv6":false,"localAddress":"10.0.0.2","localPort":5,"remoteAddress":"10.0.0.3","remotePort":2,"state":"closed","pid":1,"direction":"outbound","scope":"private"}),
+                ],
+                &owners,
+            )
+            .len()
+        };
+        assert_eq!(filtered("syn"), 1);
+        assert_eq!(filtered("closing"), 2);
+        assert_eq!(filtered("timeWait"), 1);
+        assert_eq!(filtered("closed"), 1);
+        let direction = ListSpec {
+            page: "network".into(),
+            first: "name",
+            query: String::new(),
+            filters: vec![("direction", "inbound".into()), ("scope", "private".into())],
+            sort: "localPort".into(),
+            descending: false,
+            marks: Value::Null,
+            locale: goodgood_core::i18n::locale(),
+            visibility: None,
+        };
+        assert_eq!(list_rows(&direction, &connections(), &owners).len(), 1);
         assert_eq!(
             found("containers", &containers(), "image:postgres state:exited"),
             1

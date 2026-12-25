@@ -1,0 +1,25 @@
+{
+  "usage": "使用法: goodgood --cli [--json] [--locale 言語] コマンド [オプション]\n\nコマンド:\n  system                         システム概要(CPU、メモリ、コミット、プロセス、スレッド、ハンドル、稼働時間)\n  processes, ps                  プロセス一覧\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       サービス一覧\n      --state running|stopped|all  --filter TEXT\n  service 名前 start|stop|restart\n  service 名前 start-type auto|autoDelayed|manual|disabled\n  connections, netstat           TCP/UDP 接続\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        スタートアップ一覧\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     プロセスを終了\n  version                        バージョン\n\nグローバル オプション:\n  --json                         結果を JSON で出力\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  出力言語",
+  "version": "GoodGood {version}",
+  "unknownCommand": "不明なコマンド: {command}",
+  "unknownOption": "不明なオプション: {option}",
+  "missingValue": "{option} オプションには値が必要です。",
+  "invalidValue": "{option} の値が正しくありません: {value}",
+  "noItems": "一致する項目がありません。",
+  "processNotFound": "PID {pid} のプロセスが見つかりませんでした。",
+  "killed": "PID {pid} のプロセスを終了しました。",
+  "killedTree": "プロセス ツリーで {terminated} 個を終了し、{failed} 個を終了できませんでした。",
+  "serviceDone": "サービス {name} の操作を完了しました。",
+  "startupDone": "スタートアップ項目 {id} を {state} に設定しました。",
+  "accessDenied": "アクセスが拒否されました。管理者として実行するか、権限のあるサービスを使用してください。",
+  "serviceOutdated": "権限のあるサービスのバージョンが互換性ありません。サービスを更新してください。",
+  "system": {
+    "cpu": "CPU: {value}%",
+    "memory": "メモリ: {used} / {total}",
+    "commit": "コミット: {used} / {total}",
+    "processes": "プロセス: {count}",
+    "threads": "スレッド: {count}",
+    "handles": "ハンドル: {count}",
+    "uptime": "稼働時間: {value}"
+  }
+}

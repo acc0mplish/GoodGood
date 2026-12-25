@@ -8,6 +8,28 @@
     },
     "established": {
       "label": "確立済み"
+    },
+    "syn": {
+      "label": "接続中"
+    },
+    "closing": {
+      "label": "切断中"
+    },
+    "timeWait": {
+      "label": "タイムアウト待ち"
+    },
+    "closed": {
+      "label": "切断済み"
+    }
+  },
+  "directionFilter": {
+    "all": {
+      "label": "すべて"
+    }
+  },
+  "scopeFilter": {
+    "all": {
+      "label": "すべて"
     }
   },
   "protocolFilter": {
@@ -15,6 +37,19 @@
     "tcp6": "TCPv6",
     "udp": "UDP",
     "udp6": "UDPv6"
+  },
+  "direction": {
+    "listen": "待ち受け中",
+    "inbound": "受信",
+    "outbound": "送信",
+    "loopback": "ローカル",
+    "bound": "バインド"
+  },
+  "scope": {
+    "any": "全体",
+    "loopback": "ローカル",
+    "private": "プライベート",
+    "public": "インターネット"
   },
   "state": {
     "listen": "待ち受け中",
@@ -38,20 +73,145 @@
     "copyProcess": "プロセス名をコピー",
     "onlyProcess": "このプロセスの接続のみ表示"
   },
+  "details": {
+    "connection": "接続",
+    "process": "プロセス",
+    "hint": "接続を選択すると、アドレスとプロセス情報を表示します",
+    "gone": "この接続はもう存在しません"
+  },
   "copied": {
     "local": "ローカルアドレス",
     "remote": "リモートアドレス",
     "pair": "接続",
-    "process": "プロセス名"
+    "process": "プロセス名",
+    "address": "プロキシのアドレス",
+    "url": "URL",
+    "headers": "ヘッダー",
+    "body": "本文",
+    "curl": "curl コマンド",
+    "cookies": "Cookie",
+    "query": "クエリ パラメーター",
+    "frames": "WebSocket フレーム"
   },
-  "search": "ポート、アドレス、プロセス（例：8080）",
+  "view": {
+    "connections": "接続",
+    "traffic": "トラフィック"
+  },
+  "traffic": {
+    "running": "実行中",
+    "stopped": "停止中",
+    "port": "ポート",
+    "start": "プロキシを開始",
+    "stop": "プロキシを停止",
+    "installCa": "CA 証明書をインストール",
+    "clear": "履歴を消去",
+    "allMethods": "すべて",
+    "filterError": "エラー",
+    "viewList": "リスト",
+    "viewTree": "ウォーターフォールツリー",
+    "groupCount": "{count} 件",
+    "copyAddress": "アドレスをコピー",
+    "copyUrl": "URL をコピー",
+    "caTrusted": "CA 証明書は信頼済み",
+    "caInstallHint": "CA 証明書のインストールが必要",
+    "caUnavailable": "CA 証明書を作成できませんでした",
+    "caPath": "CA 証明書：{path}",
+    "count": "{total} 件中 {count} 件",
+    "search": "メソッド、アドレス、状態（例：status:4xx method:post）",
+    "startHint": "開始すると {address} でプロキシを開きます。ブラウザーまたはアプリの HTTP プロキシをこのアドレスに設定します。",
+    "empty": "まだトラフィックを記録していません。ブラウザーまたはアプリの HTTP プロキシを {address} に設定します。",
+    "noMatch": "一致するトラフィックがありません",
+    "selectHint": "一覧で要求を選択するとヘッダーと本文を表示します",
+    "loading": "トラフィックを読み取り中…",
+    "guide": {
+      "open": "接続ガイド",
+      "title": "ブラウザーまたはアプリをプロキシーに接続します",
+      "intro": "GoodGood はシステムのプロキシー設定を変更しません。このプロキシーを通るリクエストだけが一覧に表示されます。",
+      "step1Title": "プロキシーを開始",
+      "step1": "ページバーからプロキシーを開始し、アドレス {address} を確認します。",
+      "step2Title": "ブラウザーまたはアプリを接続",
+      "step2": "プロキシー経由で Chrome を開くか、ブラウザーやアプリの HTTP プロキシーを {address} に設定します。",
+      "openChrome": "プロキシー経由で Chrome を開く",
+      "step3Title": "HTTPS 証明書を信頼",
+      "step3": "HTTPS を表示するには、CA 証明書をインストールしてブラウザーを再起動します。Firefox では CA 証明書をインポートするか、security.enterprise_roots.enabled を有効にします。",
+      "installed": "CA 証明書インストール済み"
+    },
+    "column": {
+      "time": "時刻",
+      "method": "メソッド",
+      "url": "URL",
+      "type": "種類",
+      "status": "状態",
+      "size": "サイズ",
+      "duration": "所要",
+      "waterfall": "ウォーターフォール"
+    },
+    "request": "要求",
+    "response": "応答",
+    "frames": "WebSocket フレーム {count} 件",
+    "binary": "バイナリ本文は表示しません",
+    "noBody": "本文なし",
+    "truncated": "本文の先頭のみ表示します",
+    "tab": {
+      "request": "要求",
+      "response": "応答",
+      "frames": "WebSocket {count}"
+    },
+    "copyCurl": "curl としてコピー",
+    "download": "ダウンロード",
+    "downloaded": "ファイルを保存しました",
+    "exportHar": "HAR として書き出す",
+    "harSaved": "トラフィックを HAR ファイルに保存しました",
+    "decoded": "解凍済み: {encoding}",
+    "decodeFailed": "圧縮された本文を展開できませんでした。元のファイルをダウンロードして確認してください。",
+    "resizeDetail": "トラフィック詳細の幅を調整",
+    "waiting": "応答を待っています",
+    "query": "クエリ パラメーター",
+    "cookies": "Cookie",
+    "requestHeaders": "要求ヘッダー",
+    "responseHeaders": "応答ヘッダー",
+    "requestBody": "要求本文",
+    "responseBody": "応答本文",
+    "responseInfo": "応答の詳細",
+    "protocol": "プロトコル",
+    "contentType": "コンテンツ タイプ",
+    "elapsed": "所要時間",
+    "bodyRaw": "生テキストを表示",
+    "bodyPretty": "JSON を整形",
+    "noHeaders": "ヘッダーなし",
+    "error": {
+      "portUnavailable": "このポートは既に使用中です",
+      "caUnavailable": "ローカル CA 証明書を読み取れませんでした",
+      "rootsUnavailable": "システムの信頼ルートを読み取れませんでした",
+      "storeUnavailable": "現在のユーザーの証明書ストアを開けませんでした",
+      "installFailed": "CA 証明書をインストールできませんでした",
+      "runtimeUnavailable": "プロキシを開始できませんでした",
+      "invalidPort": "ポート番号が正しくありません",
+      "proxyStopped": "プロキシーが停止しています。先にプロキシーを開始してください。",
+      "browserUnavailable": "Chrome が見つかりません。ブラウザーの HTTP プロキシーを直接設定してください。",
+      "tlsUnavailable": "HTTPS 証明書を作成できませんでした",
+      "tlsTimeout": "TLS 接続がタイムアウトしました",
+      "tlsHandshakeFailed": "TLS 接続に失敗しました。CA 証明書をインストールし、ブラウザーを再起動してください",
+      "failed": "要求を完了できませんでした",
+      "noTraffic": "書き出すトラフィックがありません",
+      "harWriteFailed": "HAR ファイルを保存できませんでした",
+      "bodyTooLarge": "本文が大きすぎて保存できません",
+      "bodyIncomplete": "応答がまだ完了していません",
+      "bodyDecodeFailed": "本文を展開できないためファイルを保存できませんでした",
+      "bodyWriteFailed": "ファイルを保存できませんでした"
+    }
+  },
+  "search": "ポート、アドレス、プロセス、サービス（例：8080、https）",
   "column": {
     "process": "プロセス",
     "protocol": "プロトコル",
+    "direction": "方向",
+    "scope": "範囲",
     "localAddress": "ローカル アドレス",
     "localPort": "ローカル ポート",
     "remoteAddress": "リモート アドレス",
-    "remotePort": "リモート ポート"
+    "remotePort": "リモート ポート",
+    "service": "サービス"
   },
   "exited": "終了済み",
   "unowned": "所有プロセスなし",

@@ -102,6 +102,7 @@ GoodGood이 일상 작업에 도움이 된다면 GitHub에서 별표를 남겨 �
 
 - **운영 체제**: Windows 10 버전 22H2(빌드 19045) 이상, Windows 11 포함(x64 전용)
 - **그래픽**: DirectX 11을 지원하는 그래픽 장치와 드라이버
+- **서버 코어 / GPU 없는 서버**: GUI 대신 `goodgood.exe --cli`로 시스템 요약, 프로세스, 서비스, 연결, 시작 프로그램을 조회하고 제어합니다. 자세한 내용은 [서버 코어와 CLI](docs/guide/cli.md)를 참고합니다.
 
 검증된 Windows 버전, 기능 차이와 권한 요구 사항은 [호환 범위](docs/guide/hardware-data.md#시스템-호환-범위)를 참고하십시오.
 
@@ -184,6 +185,7 @@ GoodGood은 다음 오픈 소스 프로젝트를 기반으로 만들어졌으며
 | [serde](https://serde.rs/), [reqwest](https://github.com/seanmonstar/reqwest) 등 Rust 크레이트 | 직렬화, 네트워크와 기반 기능 |
 | [PawnIO](https://pawnio.eu/), [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) | 선택적 커널 센서를 뒷받침하는 서명된 드라이버와 수집 모듈 |
 | [ZenStates-Core](https://github.com/irusanov/ZenStates-Core), [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), [GNR-SMU](https://github.com/Kyworn/gnr-smu) | AMD SMU 표 등 CPU 레지스터 배치 참고 자료 |
+| [Librium](https://github.com/Daloshka/Librium) | 명시적 프록시 연결 안내와 트래픽 보기 구성 참고 |
 | [Intel IGCL](https://github.com/intel/drivers.gpu.control-library), [AMD ADL](https://github.com/GPUOpen-LibrariesAndSDKs/display-library) | GPU 원격 측정 인터페이스 |
 
 모든 타사 구성 요소와 라이선스 고지는 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)에 정리되어 있습니다.

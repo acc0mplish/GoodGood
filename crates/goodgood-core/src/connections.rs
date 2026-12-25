@@ -1,6 +1,7 @@
 //! TCP and UDP endpoints with their owning process (what `netstat -ano` shows).
 
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::collections::HashSet;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use serde::Serialize;
 use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, NO_ERROR};
@@ -30,6 +31,12 @@ pub struct Connection {
     /// `finWait2` | `closeWait` | `closing` | `lastAck` | `timeWait` | `closed`
     pub state: Option<&'static str>,
     pub pid: u32,
+    /// `listen` | `inbound` | `outbound` | `loopback` | `bound`
+    pub direction: &'static str,
+    /// `any` | `loopback` | `private` | `public`
+    pub scope: &'static str,
+    /// A well-known service at the endpoint's port, when one is known.
+    pub service: Option<&'static str>,
 }
 
 pub fn list() -> Vec<Connection> {
@@ -38,7 +45,144 @@ pub fn list() -> Vec<Connection> {
     tcp6(&mut out);
     udp4(&mut out);
     udp6(&mut out);
+    classify(&mut out);
     out
+}
+
+/// Fills the derived fields once every table has been read: an accepted
+/// connection is told apart from an outgoing one by the process's listeners.
+fn classify(out: &mut [Connection]) {
+    let listening: HashSet<(u32, u16)> = out
+        .iter()
+        .filter(|connection| connection.protocol == "tcp" && connection.state == Some("listen"))
+        .map(|connection| (connection.pid, connection.local_port))
+        .collect();
+    for connection in out {
+        let direction = if connection.protocol == "udp" {
+            "bound"
+        } else if connection.state == Some("listen") {
+            "listen"
+        } else if listening.contains(&(connection.pid, connection.local_port)) {
+            "inbound"
+        } else if connection
+            .remote_address
+            .as_deref()
+            .is_some_and(|address| address_scope(address) == "loopback")
+        {
+            "loopback"
+        } else {
+            "outbound"
+        };
+        let address = if matches!(direction, "listen" | "bound") {
+            connection.local_address.as_str()
+        } else {
+            connection
+                .remote_address
+                .as_deref()
+                .unwrap_or(connection.local_address.as_str())
+        };
+        let port = if matches!(direction, "listen" | "inbound" | "bound") {
+            connection.local_port
+        } else {
+            connection.remote_port.unwrap_or(connection.local_port)
+        };
+        connection.direction = direction;
+        connection.scope = address_scope(address);
+        connection.service = service_name(connection.protocol, port);
+    }
+}
+
+fn address_scope(address: &str) -> &'static str {
+    let Ok(address) = address.parse::<IpAddr>() else {
+        return "public";
+    };
+    let address = match address {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
+        other => other,
+    };
+    if address.is_unspecified() {
+        "any"
+    } else if address.is_loopback() {
+        "loopback"
+    } else if is_private(address) {
+        "private"
+    } else {
+        "public"
+    }
+}
+
+fn is_private(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(v4) => {
+            let octets = v4.octets();
+            v4.is_private()
+                || v4.is_link_local()
+                // Carrier-grade NAT, 100.64.0.0/10.
+                || (octets[0] == 100 && octets[1] & 0xc0 == 64)
+        }
+        IpAddr::V6(v6) => {
+            let first = v6.segments()[0];
+            // Unique local (fc00::/7) and link-local (fe80::/10).
+            first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80
+        }
+    }
+}
+
+/// Names of common services, enough to make the endpoint list readable
+/// without a reverse lookup on every sample.
+fn service_name(protocol: &str, port: u16) -> Option<&'static str> {
+    match (protocol, port) {
+        ("tcp", 20) => Some("FTP-Data"),
+        ("tcp", 21) => Some("FTP"),
+        ("tcp", 22) => Some("SSH"),
+        ("tcp", 23) => Some("Telnet"),
+        ("tcp", 25 | 587) => Some("SMTP"),
+        ("tcp", 53) => Some("DNS"),
+        ("tcp", 80) => Some("HTTP"),
+        ("tcp", 110) => Some("POP3"),
+        ("tcp", 135) => Some("RPC"),
+        ("tcp", 139) => Some("NetBIOS"),
+        ("tcp", 143) => Some("IMAP"),
+        ("tcp", 389) => Some("LDAP"),
+        ("tcp", 443 | 8443) => Some("HTTPS"),
+        ("tcp", 445) => Some("SMB"),
+        ("tcp", 465) => Some("SMTPS"),
+        ("tcp", 636) => Some("LDAPS"),
+        ("tcp", 853) => Some("DNS-over-TLS"),
+        ("tcp", 993) => Some("IMAPS"),
+        ("tcp", 995) => Some("POP3S"),
+        ("tcp", 1080) => Some("SOCKS"),
+        ("tcp", 1194) => Some("OpenVPN"),
+        ("tcp", 1433) => Some("MSSQL"),
+        ("tcp", 1521) => Some("Oracle"),
+        ("tcp", 1723) => Some("PPTP"),
+        ("tcp", 2049) => Some("NFS"),
+        ("tcp", 3128) => Some("HTTP-Proxy"),
+        ("tcp", 3306) => Some("MySQL"),
+        ("tcp", 3389) => Some("RDP"),
+        ("tcp", 5222) => Some("XMPP"),
+        ("tcp", 5432) => Some("PostgreSQL"),
+        ("tcp", 5672) => Some("AMQP"),
+        ("tcp", 5985 | 5986) => Some("WinRM"),
+        ("tcp", 6379) => Some("Redis"),
+        ("tcp", 8080) => Some("HTTP-alt"),
+        ("tcp", 27017) => Some("MongoDB"),
+        ("udp", 53) => Some("DNS"),
+        ("udp", 67 | 68) => Some("DHCP"),
+        ("udp", 69) => Some("TFTP"),
+        ("udp", 123) => Some("NTP"),
+        ("udp", 137 | 138) => Some("NetBIOS"),
+        ("udp", 161 | 162) => Some("SNMP"),
+        ("udp", 443) => Some("HTTP/3"),
+        ("udp", 500 | 4500) => Some("IKE"),
+        ("udp", 1194) => Some("OpenVPN"),
+        ("udp", 1900) => Some("SSDP"),
+        ("udp", 3478) => Some("STUN"),
+        ("udp", 51820) => Some("WireGuard"),
+        ("udp", 5353) => Some("mDNS"),
+        ("udp", 5355) => Some("LLMNR"),
+        _ => None,
+    }
 }
 
 /// Ports are stored in network byte order in the low 16 bits.
@@ -104,6 +248,9 @@ fn tcp4(out: &mut Vec<Connection>) {
             remote_port: (!listening).then(|| port(r.dwRemotePort)),
             state: Some(tcp_state(r.dwState)),
             pid: r.dwOwningPid,
+            direction: "",
+            scope: "",
+            service: None,
         });
     }
 }
@@ -132,6 +279,9 @@ fn tcp6(out: &mut Vec<Connection>) {
             remote_port: (!listening).then(|| port(r.dwRemotePort)),
             state: Some(tcp_state(r.dwState)),
             pid: r.dwOwningPid,
+            direction: "",
+            scope: "",
+            service: None,
         });
     }
 }
@@ -152,6 +302,9 @@ fn udp4(out: &mut Vec<Connection>) {
             remote_port: None,
             state: None,
             pid: r.dwOwningPid,
+            direction: "",
+            scope: "",
+            service: None,
         });
     }
 }
@@ -172,6 +325,9 @@ fn udp6(out: &mut Vec<Connection>) {
             remote_port: None,
             state: None,
             pid: r.dwOwningPid,
+            direction: "",
+            scope: "",
+            service: None,
         });
     }
 }
@@ -202,5 +358,86 @@ pub fn close_tcp(
         // 317 is what SetTcpEntry returns without elevation.
         5 | 317 => Err(ActionError::AccessDenied),
         code => Err(windows::core::Error::from(windows::core::HRESULT::from_win32(code)).into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Connection, classify, service_name};
+
+    fn connection(
+        protocol: &'static str,
+        ipv6: bool,
+        local: &str,
+        local_port: u16,
+        remote: Option<(&str, u16)>,
+        state: Option<&'static str>,
+        pid: u32,
+    ) -> Connection {
+        Connection {
+            protocol,
+            ipv6,
+            local_address: local.to_owned(),
+            local_port,
+            remote_address: remote.map(|(address, _)| address.to_owned()),
+            remote_port: remote.map(|(_, port)| port),
+            state,
+            pid,
+            direction: "",
+            scope: "",
+            service: None,
+        }
+    }
+
+    #[test]
+    fn connections_are_classified_by_listener_direction_scope_and_service() {
+        let mut rows = vec![
+            connection("tcp", false, "0.0.0.0", 80, None, Some("listen"), 10),
+            connection(
+                "tcp",
+                false,
+                "10.0.0.2",
+                50000,
+                Some(("1.1.1.1", 443)),
+                Some("established"),
+                20,
+            ),
+            connection(
+                "tcp",
+                false,
+                "10.0.0.2",
+                80,
+                Some(("10.0.0.3", 51000)),
+                Some("established"),
+                10,
+            ),
+            connection(
+                "tcp",
+                false,
+                "127.0.0.1",
+                50001,
+                Some(("127.0.0.1", 8080)),
+                Some("established"),
+                20,
+            ),
+            connection("udp", false, "0.0.0.0", 53, None, None, 30),
+            connection("tcp", true, "::", 443, None, Some("listen"), 40),
+        ];
+        classify(&mut rows);
+        assert_eq!(
+            rows.iter()
+                .map(|row| (row.direction, row.scope, row.service))
+                .collect::<Vec<_>>(),
+            [
+                ("listen", "any", Some("HTTP")),
+                ("outbound", "public", Some("HTTPS")),
+                ("inbound", "private", Some("HTTP")),
+                ("loopback", "loopback", Some("HTTP-alt")),
+                ("bound", "any", Some("DNS")),
+                ("listen", "any", Some("HTTPS")),
+            ]
+        );
+        assert_eq!(service_name("udp", 443), Some("HTTP/3"));
+        assert_eq!(service_name("tcp", 12345), None);
     }
 }

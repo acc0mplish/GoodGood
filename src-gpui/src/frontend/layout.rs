@@ -849,7 +849,77 @@ impl Desktop {
                     .child(self.details_button(cx))
             }
             "services" => row.child(self.service_actions(cx)),
-            "network" => row.child(self.visibility_controls(cx)),
+            "network" => {
+                let view = self.segments(
+                    "network-view",
+                    vec![
+                        (
+                            label("connections.view.connections"),
+                            None,
+                            Action::NetworkView("connections".into()),
+                            self.network_view == "connections",
+                        ),
+                        (
+                            label("connections.view.traffic"),
+                            None,
+                            Action::NetworkView("traffic".into()),
+                            self.network_view == "traffic",
+                        ),
+                    ],
+                    cx,
+                );
+                let row = row.child(view);
+                if self.network_view == "traffic" {
+                    let running = boolean(&self.traffic_status, "running");
+                    row.child(self.tool_button(
+                        "traffic-toggle",
+                        label(if running {
+                            "connections.traffic.stop"
+                        } else {
+                            "connections.traffic.start"
+                        }),
+                        Some(if running { "StopIcon" } else { "PlayIcon" }),
+                        Action::Traffic("toggle".into(), Value::Null),
+                        running,
+                        cx,
+                    ))
+                    .child(self.tool_button(
+                        "traffic-ca",
+                        label("connections.traffic.installCa"),
+                        Some("ShieldIcon"),
+                        Action::Traffic("ca".into(), Value::Null),
+                        boolean(&self.traffic_status, "caTrusted"),
+                        cx,
+                    ))
+                    .child(self.tool_button(
+                        "traffic-clear",
+                        label("connections.traffic.clear"),
+                        Some("TrashIcon"),
+                        Action::Traffic("clear".into(), Value::Null),
+                        false,
+                        cx,
+                    ))
+                    .child(self.tool_button(
+                        "traffic-export",
+                        label("connections.traffic.exportHar"),
+                        Some("DownloadIcon"),
+                        Action::Traffic("exportHar".into(), Value::Null),
+                        false,
+                        cx,
+                    ))
+                    .child(self.tool_button(
+                        "traffic-guide",
+                        label("connections.traffic.guide.open"),
+                        Some("InfoIcon"),
+                        Action::Traffic("guide".into(), Value::Null),
+                        self.traffic_guide,
+                        cx,
+                    ))
+                } else {
+                    row.child(self.visibility_controls(cx))
+                        .child(self.details_button(cx))
+                }
+            }
             _ => row.child(self.page_controls(compact, window, cx)),
         };
         Some(row.into_any_element())
@@ -1685,6 +1755,9 @@ impl Desktop {
         if let Some((kind, _, _)) = self.drag.take() {
             if kind == "details" {
                 self.prefs.set("detailsWidth", self.details_width);
+            } else if kind == "traffic-detail" {
+                self.prefs
+                    .set("trafficDetailWidth", self.traffic_detail_width);
             } else if kind == "perf-sidebar" {
                 self.prefs.set("perfSideWidth", self.perf_sidebar_width);
             } else if kind == "nav" {
@@ -1711,6 +1784,11 @@ impl Desktop {
                     *start - f32::from(event.position.x - origin.x),
                     window,
                 );
+                cx.notify();
+            } else if kind == "traffic-detail" {
+                let scale = if self.traffic_wide(window) { 2. } else { 1. };
+                let delta = f32::from(event.position.x - origin.x) / scale;
+                self.traffic_detail_width = self.clamp_traffic_detail_width(*start - delta, window);
                 cx.notify();
             } else if kind == "perf-sidebar" {
                 self.perf_sidebar_width =

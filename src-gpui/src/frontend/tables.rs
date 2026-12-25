@@ -31,6 +31,8 @@ enum CellKind {
     Name,
     Protocol,
     ConnectionState,
+    ConnectionDirection,
+    ConnectionScope,
     ServiceState,
     StartType,
     Enabled,
@@ -148,6 +150,18 @@ fn fields(page: &str, sources: columns::Sources, _available: f32) -> Vec<Field> 
                 Fixed(104.),
             ),
             (
+                "direction",
+                "connections.column.direction",
+                ConnectionDirection,
+                Fixed(112.),
+            ),
+            (
+                "scope",
+                "connections.column.scope",
+                ConnectionScope,
+                Fixed(96.),
+            ),
+            (
                 "localAddress",
                 "connections.column.localAddress",
                 Mono,
@@ -171,6 +185,7 @@ fn fields(page: &str, sources: columns::Sources, _available: f32) -> Vec<Field> 
                 PortDim,
                 Fixed(88.),
             ),
+            ("service", "connections.column.service", Dim, Fixed(96.)),
             ("state", "common.status", ConnectionState, Fixed(96.)),
         ],
         // In the order they matter when the table is wider than the window
@@ -459,6 +474,22 @@ fn cell(row: &Row, field: &Field) -> String {
                 label(&format!("connections.state.{state}"))
             }
         }
+        CellKind::ConnectionDirection => {
+            let direction = text(raw, "direction");
+            if direction.is_empty() {
+                String::new()
+            } else {
+                label(&format!("connections.direction.{direction}"))
+            }
+        }
+        CellKind::ConnectionScope => {
+            let scope = text(raw, "scope");
+            if scope.is_empty() {
+                String::new()
+            } else {
+                label(&format!("connections.scope.{scope}"))
+            }
+        }
     }
 }
 
@@ -741,6 +772,16 @@ fn cell_labels(kind: CellKind) -> (&'static str, &'static [&'static str], f32) {
                 "closed",
             ],
             14.,
+        ),
+        CellKind::ConnectionDirection => (
+            "connections.direction",
+            &["listen", "inbound", "outbound", "loopback", "bound"],
+            0.,
+        ),
+        CellKind::ConnectionScope => (
+            "connections.scope",
+            &["any", "loopback", "private", "public"],
+            0.,
         ),
         CellKind::ContainerState => (
             "containers.state",
@@ -1923,6 +1964,11 @@ impl Desktop {
         prepared: Option<Vec<Row>>,
         cx: &mut Context<Self>,
     ) {
+        if self.page == "network" && self.network_view == "traffic" {
+            // The captured traffic has its own list on the connections page.
+            cx.notify();
+            return;
+        }
         let started = Instant::now();
         let mut rows = if let Some(rows) = prepared {
             rows
@@ -2910,10 +2956,13 @@ fn sort_columns(page: &str) -> Option<SortColumns> {
                 ("name", "process"),
                 ("pid", "pid"),
                 ("protocol", "proto"),
+                ("direction", "direction"),
+                ("scope", "scope"),
                 ("localAddress", "local"),
                 ("localPort", "lport"),
                 ("remoteAddress", "remote"),
                 ("remotePort", "rport"),
+                ("service", "service"),
                 ("state", "state"),
             ],
         ),
@@ -3012,12 +3061,39 @@ const CONNECTION_FILTERS: &[ColumnFilter] = &[
         ],
     },
     ColumnFilter {
+        column: "direction",
+        preference: "connections.directionFilter",
+        choices: &[
+            ("all", "connections.filter.all.label"),
+            ("listen", "connections.direction.listen"),
+            ("inbound", "connections.direction.inbound"),
+            ("outbound", "connections.direction.outbound"),
+            ("loopback", "connections.direction.loopback"),
+            ("bound", "connections.direction.bound"),
+        ],
+    },
+    ColumnFilter {
+        column: "scope",
+        preference: "connections.scopeFilter",
+        choices: &[
+            ("all", "connections.filter.all.label"),
+            ("any", "connections.scope.any"),
+            ("loopback", "connections.scope.loopback"),
+            ("private", "connections.scope.private"),
+            ("public", "connections.scope.public"),
+        ],
+    },
+    ColumnFilter {
         column: "state",
         preference: "connections.filter",
         choices: &[
             ("all", "connections.filter.all.label"),
             ("listen", "connections.filter.listen.label"),
             ("established", "connections.filter.established.label"),
+            ("syn", "connections.filter.syn.label"),
+            ("closing", "connections.filter.closing.label"),
+            ("timeWait", "connections.filter.timeWait.label"),
+            ("closed", "connections.filter.closed.label"),
         ],
     },
 ];

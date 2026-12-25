@@ -1,0 +1,25 @@
+{
+  "usage": "Uso: goodgood --cli [--json] [--locale idioma] comando [opciones]\n\nComandos:\n  system                         Resumen del sistema (CPU, memoria, confirmación, procesos, subprocesos, identificadores, tiempo activo)\n  processes, ps                  Lista de procesos\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       Lista de servicios\n      --state running|stopped|all  --filter TEXT\n  service nombre start|stop|restart\n  service nombre start-type auto|autoDelayed|manual|disabled\n  connections, netstat           Conexiones TCP/UDP\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        Lista de inicio\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     Finalizar un proceso\n  version                        Versión\n\nOpciones globales:\n  --json                         Mostrar los resultados como JSON\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  Idioma de salida",
+  "version": "GoodGood {version}",
+  "unknownCommand": "Comando desconocido: {command}",
+  "unknownOption": "Opción desconocida: {option}",
+  "missingValue": "La opción {option} requiere un valor.",
+  "invalidValue": "Valor no válido para {option}: {value}",
+  "noItems": "No hay elementos coincidentes.",
+  "processNotFound": "PID {pid}: no se encontró el proceso.",
+  "killed": "Se finalizó el proceso con PID {pid}.",
+  "killedTree": "Se finalizaron {terminated} procesos del árbol; {failed} fallaron.",
+  "serviceDone": "Se completó la operación del servicio {name}.",
+  "startupDone": "Se estableció el elemento de inicio {id} en {state}.",
+  "accessDenied": "Acceso denegado. Ejecute como administrador o utilice el servicio privilegiado.",
+  "serviceOutdated": "La versión del servicio privilegiado no es compatible. Actualice el servicio.",
+  "system": {
+    "cpu": "CPU: {value}%",
+    "memory": "Memoria: {used} / {total}",
+    "commit": "Confirmación: {used} / {total}",
+    "processes": "Procesos: {count}",
+    "threads": "Subprocesos: {count}",
+    "handles": "Identificadores: {count}",
+    "uptime": "Tiempo activo: {value}"
+  }
+}

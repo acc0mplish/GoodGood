@@ -155,6 +155,10 @@ enum Action {
     Dialog(String, Value),
     Popup(Vec<MenuItem>),
     Preference(String, Value),
+    /// Switches the connections page between sockets and captured traffic.
+    NetworkView(String),
+    /// Captured traffic controls: start or stop, clear, CA, selection, copy.
+    Traffic(String, Value),
     /// Text to copy and the locale key naming it in the confirmation.
     Copy(String, &'static str),
     CloseOverlay,
@@ -389,8 +393,42 @@ struct Desktop {
     owners_sequence: Option<(u64, u64)>,
     /// The network page's rows as last built, shown or not.
     connection_rows: Option<lists::ConnectionRows>,
-    /// The latest connection build; a build that is no longer the latest is dropped.
     connection_build: u64,
+    /// The connections page shows captured traffic instead of the socket list.
+    network_view: String,
+    /// The capture proxy's state as last read.
+    traffic_status: Value,
+    /// Captured exchanges, newest first, as last read.
+    traffic_rows: Arc<Vec<Value>>,
+    /// The history revision `traffic_rows` was read at.
+    traffic_revision: u64,
+    traffic_selected: Option<u64>,
+    traffic_detail: Option<Value>,
+    traffic_detail_id: Option<u64>,
+    traffic_detail_loading: bool,
+    /// A start, stop, clear or CA install is in flight.
+    traffic_busy: bool,
+    traffic_error: Option<String>,
+    /// The connect guidance above the traffic list is shown.
+    traffic_guide: bool,
+    /// Width of the exchange details pane (`trafficDetailWidth`).
+    traffic_detail_width: f32,
+    /// The detail tab shown for the selected exchange.
+    traffic_tab: String,
+    /// JSON bodies are shown indented.
+    traffic_pretty: bool,
+    /// Empty for every method, otherwise the selected method filter.
+    traffic_method: String,
+    /// Empty for every status class, otherwise `2xx`, `3xx`, `4xx`, `5xx` or `err`.
+    traffic_status_class: String,
+    /// Requests are grouped by domain with a waterfall bar when true.
+    traffic_grouped: bool,
+    /// Domain groups hidden from the tree.
+    traffic_collapsed: HashSet<String>,
+    traffic_scroll: UniformListScrollHandle,
+    traffic_detail_scroll: ScrollHandle,
+    traffic_request_scroll: ScrollHandle,
+    traffic_response_scroll: ScrollHandle,
     /// What the build in progress, if any, is built from.
     connection_building: Option<lists::ConnectionInputs>,
     /// A desktop render (and connection rows) waiting for the end of a
@@ -584,6 +622,28 @@ impl Desktop {
             connection_rows: None,
             connection_build: 0,
             connection_building: None,
+            network_view: prefs.get::<String>("networkView", "connections".into()),
+            traffic_status: Value::Null,
+            traffic_rows: Arc::new(Vec::new()),
+            traffic_revision: 0,
+            traffic_selected: None,
+            traffic_detail: None,
+            traffic_detail_id: None,
+            traffic_detail_loading: false,
+            traffic_busy: false,
+            traffic_error: None,
+            traffic_guide: prefs.get("trafficGuide", true),
+            traffic_detail_width: prefs.get("trafficDetailWidth", 400.0),
+            traffic_tab: "request".into(),
+            traffic_pretty: true,
+            traffic_method: String::new(),
+            traffic_status_class: String::new(),
+            traffic_grouped: prefs.get("trafficGrouped", true),
+            traffic_collapsed: HashSet::new(),
+            traffic_scroll: UniformListScrollHandle::new(),
+            traffic_detail_scroll: ScrollHandle::new(),
+            traffic_request_scroll: ScrollHandle::new(),
+            traffic_response_scroll: ScrollHandle::new(),
             entrance_queued: false,
             pending: HashMap::new(),
             next_request: 0,
@@ -659,6 +719,19 @@ impl Desktop {
                 this.composition_settled(window, cx)
             }));
         this.watch_menu_window(window, cx);
+        let port = this
+            .prefs
+            .get::<u64>(
+                "trafficPort",
+                u64::from(goodgood_app::traffic::DEFAULT_PORT),
+            )
+            .clamp(1, 65_535);
+        let port_input = cx.new(|cx| {
+            let mut state = InputState::new(window, cx);
+            state.set_value(port.to_string(), window, cx);
+            state
+        });
+        this.forms.insert("trafficPort".into(), port_input);
         if let Some(path) = &options.fixture {
             match std::fs::read(path)
                 .ok()

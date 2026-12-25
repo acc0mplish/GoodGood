@@ -1227,6 +1227,292 @@ pub fn list_connections() -> Vec<Connection> {
     connections::list()
 }
 
+// ---- Captured traffic ------------------------------------------------------------
+
+fn traffic_status(
+    state: &AppState,
+    mut status: goodgood_app::traffic::Status,
+) -> goodgood_app::traffic::Status {
+    status.ca_trusted = traffic_ca_trusted(state);
+    status
+}
+
+fn traffic_ca_trusted(state: &AppState) -> bool {
+    let Some(der) = state.traffic.certificate_der() else {
+        return false;
+    };
+    certificate_installed(&der)
+}
+
+#[cfg(windows)]
+fn certificate_store() -> Option<windows::Win32::Security::Cryptography::HCERTSTORE> {
+    use windows::Win32::Security::Cryptography::{
+        CERT_OPEN_STORE_FLAGS, CERT_QUERY_ENCODING_TYPE, CERT_STORE_OPEN_EXISTING_FLAG,
+        CERT_STORE_PROV_SYSTEM_W, CERT_SYSTEM_STORE_CURRENT_USER, CertOpenStore,
+        PKCS_7_ASN_ENCODING, X509_ASN_ENCODING,
+    };
+    let mut name = "Root".encode_utf16().collect::<Vec<_>>();
+    name.push(0);
+    let encoding = CERT_QUERY_ENCODING_TYPE(X509_ASN_ENCODING.0 | PKCS_7_ASN_ENCODING.0);
+    let flags =
+        CERT_OPEN_STORE_FLAGS(CERT_STORE_OPEN_EXISTING_FLAG.0 | CERT_SYSTEM_STORE_CURRENT_USER);
+    unsafe {
+        CertOpenStore(
+            CERT_STORE_PROV_SYSTEM_W,
+            encoding,
+            None,
+            flags,
+            Some(name.as_ptr().cast()),
+        )
+        .ok()
+    }
+}
+
+#[cfg(windows)]
+fn certificate_installed(der: &[u8]) -> bool {
+    use windows::Win32::Security::Cryptography::{
+        CERT_CONTEXT, CertCloseStore, CertEnumCertificatesInStore,
+    };
+    let Some(store) = certificate_store() else {
+        return false;
+    };
+    let mut found = false;
+    let mut current: *mut CERT_CONTEXT = std::ptr::null_mut();
+    loop {
+        current = unsafe {
+            CertEnumCertificatesInStore(store, (!current.is_null()).then_some(current as *const _))
+        };
+        if current.is_null() {
+            break;
+        }
+        let context = unsafe { &*current };
+        let length = context.cbCertEncoded as usize;
+        if length == der.len() {
+            let encoded = unsafe { std::slice::from_raw_parts(context.pbCertEncoded, length) };
+            if encoded == der {
+                found = true;
+                break;
+            }
+        }
+    }
+    if !current.is_null() {
+        let _ = unsafe {
+            windows::Win32::Security::Cryptography::CertFreeCertificateContext(Some(
+                current as *const _,
+            ))
+        };
+    }
+    let _ = unsafe { CertCloseStore(Some(store), 0) };
+    found
+}
+
+#[cfg(not(windows))]
+fn certificate_installed(_: &[u8]) -> bool {
+    false
+}
+
+/// The traffic history as of `revision`: the rows come only when it changed.
+pub fn traffic_snapshot(
+    state: State<'_, AppState>,
+    revision: u64,
+) -> goodgood_app::traffic::Snapshot {
+    let mut snapshot = state.traffic.snapshot(revision);
+    snapshot.status = traffic_status(&state, snapshot.status);
+    snapshot
+}
+
+pub fn traffic_detail(
+    state: State<'_, AppState>,
+    id: u64,
+) -> Option<goodgood_app::traffic::Detail> {
+    state.traffic.detail(id)
+}
+
+pub fn start_traffic(
+    state: State<'_, AppState>,
+    port: u16,
+) -> Result<goodgood_app::traffic::Status, String> {
+    state
+        .traffic
+        .start(port)
+        .map(|status| traffic_status(&state, status))
+        .map_err(str::to_owned)
+}
+
+pub fn stop_traffic(state: State<'_, AppState>) -> goodgood_app::traffic::Status {
+    let status = state.traffic.stop();
+    traffic_status(&state, status)
+}
+
+pub fn clear_traffic(state: State<'_, AppState>) -> goodgood_app::traffic::Status {
+    let status = state.traffic.clear();
+    traffic_status(&state, status)
+}
+
+/// Writes the captured traffic as a HAR 1.2 document chosen with the native
+/// save dialog. Returns `Ok(false)` when the dialog was cancelled.
+pub fn export_traffic_har(state: State<'_, AppState>) -> Result<bool, String> {
+    let har = state.traffic.har();
+    let count = har["log"]["entries"].as_array().map_or(0, Vec::len);
+    if count == 0 {
+        return Err("noTraffic".into());
+    }
+    let Some(path) = rfd::FileDialog::new()
+        .set_title(tr!("host.exportHar"))
+        .add_filter(tr!("host.harFilter"), &["har"])
+        .set_file_name("goodgood-traffic.har")
+        .save_file()
+    else {
+        return Ok(false);
+    };
+    let bytes = serde_json::to_vec_pretty(&har).map_err(|_| "harWriteFailed".to_owned())?;
+    std::fs::write(&path, bytes).map_err(|_| "harWriteFailed".to_owned())?;
+    log::info!("traffic HAR exported; entries={count}");
+    Ok(true)
+}
+
+/// Writes a captured request or response body, decoded from its content
+/// encoding, to a file chosen with the native save dialog. Returns `Ok(false)`
+/// when the dialog was cancelled.
+pub fn save_traffic_body(
+    state: State<'_, AppState>,
+    id: u64,
+    side: String,
+) -> Result<bool, String> {
+    let file = state.traffic.body_file(id, &side).map_err(str::to_owned)?;
+    let Some(path) = rfd::FileDialog::new()
+        .set_title(tr!("host.saveTrafficBody"))
+        .set_file_name(&file.filename)
+        .save_file()
+    else {
+        return Ok(false);
+    };
+    let bytes = file.bytes.len();
+    std::fs::write(&path, file.bytes).map_err(|_| "bodyWriteFailed".to_owned())?;
+    log::info!("traffic body saved; side={side}; bytes={bytes}");
+    Ok(true)
+}
+
+/// Opens a separate Chrome window whose HTTP and HTTPS proxy is the running
+/// capture proxy. It uses a profile of its own so the user's browser settings
+/// and proxy are untouched.
+pub fn open_traffic_browser(state: State<'_, AppState>) -> Result<(), String> {
+    let status = state.traffic.status();
+    if !status.running {
+        return Err("proxyStopped".into());
+    }
+    launch_proxy_browser(&status.address, &state.traffic_profile)
+}
+
+fn launch_proxy_browser(address: &str, profile: &std::path::Path) -> Result<(), String> {
+    let browser = chrome_path().ok_or("browserUnavailable")?;
+    std::fs::create_dir_all(profile).map_err(|_| "browserUnavailable".to_owned())?;
+    std::process::Command::new(browser)
+        .arg(format!("--proxy-server=http://{address}"))
+        .arg(format!("--user-data-dir={}", profile.display()))
+        .arg("--no-first-run")
+        .arg("--no-default-browser-check")
+        .arg("--new-window")
+        .arg("about:blank")
+        .spawn()
+        .map(|_| ())
+        .map_err(|_| "browserUnavailable".to_owned())
+}
+
+fn chrome_path() -> Option<std::path::PathBuf> {
+    let mut roots = Vec::new();
+    for key in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
+        if let Some(value) = std::env::var_os(key) {
+            roots.push(std::path::PathBuf::from(value));
+        }
+    }
+    for root in roots {
+        let path = root
+            .join("Google")
+            .join("Chrome")
+            .join("Application")
+            .join("chrome.exe");
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    chrome_from_app_paths()
+}
+
+fn chrome_from_app_paths() -> Option<std::path::PathBuf> {
+    use windows::Win32::System::Registry::{
+        HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW,
+    };
+    const KEY: windows::core::PCWSTR =
+        windows::core::w!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe");
+    for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        let mut buffer = [0u16; 1024];
+        let mut size = size_of_val(&buffer) as u32;
+        let read = unsafe {
+            RegGetValueW(
+                root,
+                KEY,
+                None,
+                RRF_RT_REG_SZ,
+                None,
+                Some(buffer.as_mut_ptr().cast()),
+                Some(&mut size),
+            )
+        };
+        if read.is_err() {
+            continue;
+        }
+        let text = String::from_utf16_lossy(
+            &buffer[..(size as usize / 2).saturating_sub(1).min(buffer.len())],
+        );
+        let path = std::path::PathBuf::from(text);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    None
+}
+
+/// Adds the local CA to the current user's trusted root store. The user asks
+/// for this from the connections page; no store is changed automatically.
+pub fn install_traffic_ca(
+    state: State<'_, AppState>,
+) -> Result<goodgood_app::traffic::Status, String> {
+    let der = state
+        .traffic
+        .certificate_der()
+        .ok_or_else(|| "caUnavailable".to_owned())?;
+    install_certificate(&der)?;
+    let status = state.traffic.status();
+    Ok(traffic_status(&state, status))
+}
+
+#[cfg(windows)]
+fn install_certificate(der: &[u8]) -> Result<(), String> {
+    use windows::Win32::Security::Cryptography::{
+        CERT_QUERY_ENCODING_TYPE, CERT_STORE_ADD_REPLACE_EXISTING,
+        CertAddEncodedCertificateToStore, CertCloseStore, PKCS_7_ASN_ENCODING, X509_ASN_ENCODING,
+    };
+    let store = certificate_store().ok_or_else(|| "storeUnavailable".to_owned())?;
+    let encoding = CERT_QUERY_ENCODING_TYPE(X509_ASN_ENCODING.0 | PKCS_7_ASN_ENCODING.0);
+    let result = unsafe {
+        CertAddEncodedCertificateToStore(
+            Some(store),
+            encoding,
+            der,
+            CERT_STORE_ADD_REPLACE_EXISTING,
+            None,
+        )
+    };
+    let _ = unsafe { CertCloseStore(Some(store), 0) };
+    result.map_err(|_| "installFailed".to_owned())
+}
+
+#[cfg(not(windows))]
+fn install_certificate(_: &[u8]) -> Result<(), String> {
+    Err("installFailed".into())
+}
+
 pub fn close_connection(
     state: State<'_, AppState>,
     local_address: String,

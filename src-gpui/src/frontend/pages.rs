@@ -6,11 +6,145 @@ mod history;
 pub(in crate::frontend) mod performance;
 mod process_watch;
 mod settings;
+pub(in crate::frontend) mod traffic;
 mod vitals;
 use super::*;
 pub(super) use details::{cpu_time, date_time, date_time_samples};
 use gpui_kit::component::ActiveTheme;
 impl Desktop {
+    /// A list's card with its optional right-hand inspector. While the pane
+    /// opens or closes the list keeps the card's width and is drawn narrower,
+    /// while the pane is drawn moved; both replay their last paint instead of
+    /// laying out every row again on each frame.
+    fn list_card(
+        &mut self,
+        table: AnyElement,
+        footer: Option<AnyElement>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let dragging = self.drag.as_ref().is_some_and(|drag| drag.0 == "details");
+        let target = if self.details_shown() {
+            px(self.details_display_width(window))
+        } else {
+            px(0.)
+        };
+        let width = gpui_kit::base::motion::transition(
+            "details-width",
+            target,
+            if dragging {
+                gpui_kit::base::motion::Transition::new(Duration::ZERO)
+            } else {
+                theme::transition()
+            },
+            window,
+            cx,
+        );
+        let sliding = (width - target).abs() > px(0.01);
+        let (reserved, hidden) = if sliding {
+            (px(0.), width)
+        } else {
+            (width, px(0.))
+        };
+        let details = (width > px(0.5)).then(|| {
+            (
+                div().w(width).h_full().flex_shrink_0(),
+                self.details_pane(width, window, cx),
+            )
+        });
+        let (spacer, pane) = details.unzip();
+        let list = super::shift::clipped(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .bottom_0()
+                .right(reserved)
+                .child(table),
+            px(0.),
+            hidden,
+        );
+        // Drawn here rather than in the table, at the edge the list shows.
+        let bar = self
+            .table_scrollbar(cx)
+            .map(|bar| super::shift::shifted(bar, point(-hidden, px(0.)), 1.));
+        let filtered = !self.query.trim().is_empty();
+        let accent = self.palette.accent;
+        let processes = self.page == "processes";
+        div()
+            .flex_1()
+            .min_h_0()
+            .mx(px(12.))
+            .flex()
+            .relative()
+            // The interface's 3 px ring (a spread box shadow) as a border just
+            // outside the card: GPUI paints a shadow under the whole box, where
+            // it would tint the translucent card itself.
+            .when(filtered, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top(px(-3.))
+                        .left(px(-3.))
+                        .right(px(-3.))
+                        .bottom(px(-3.))
+                        .rounded(px(11.))
+                        .border(px(3.))
+                        .border_color(accent.opacity(0.16)),
+                )
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .border_1()
+                    .border_color(if filtered {
+                        accent.opacity(0.7)
+                    } else {
+                        self.palette.stroke
+                    })
+                    .rounded(px(8.))
+                    .overflow_hidden()
+                    .bg(self.palette.layer)
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_h_0()
+                            .flex()
+                            .child(list)
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .min_h_0()
+                                    .relative()
+                                    // The accent header separator, over the table's
+                                    // own (its component colour).
+                                    .when(filtered && processes, |d| {
+                                        d.child(
+                                            div()
+                                                .absolute()
+                                                .top(tables::process_header_height() - px(1.))
+                                                .left_0()
+                                                .right_0()
+                                                .h(px(1.))
+                                                .bg(accent.opacity(0.4)),
+                                        )
+                                    }),
+                            )
+                            .children(spacer)
+                            .children(pane)
+                            .children(bar),
+                    )
+                    .when_some(footer, |d, footer| d.child(footer)),
+            )
+            .into_any_element()
+    }
+
     pub(in crate::frontend) fn page_content(
         &mut self,
         window: &mut Window,
@@ -29,60 +163,7 @@ impl Desktop {
                 }
                 let vitals = self.vitals_band(window, cx);
                 let table = self.table_view(window, cx);
-                // The pane follows its handle without easing while dragged.
-                let dragging = self.drag.as_ref().is_some_and(|drag| drag.0 == "details");
-                let target = if self.details_shown() {
-                    px(self.details_display_width(window))
-                } else {
-                    px(0.)
-                };
-                let width = gpui_kit::base::motion::transition(
-                    "details-width",
-                    target,
-                    if dragging {
-                        gpui_kit::base::motion::Transition::new(Duration::ZERO)
-                    } else {
-                        theme::transition()
-                    },
-                    window,
-                    cx,
-                );
-                // While the pane eases to another width (opening, closing, a key
-                // step), the list keeps the whole card and is only drawn narrower,
-                // and the pane keeps its final place and is drawn moved (details.rs):
-                // both replay their last paint instead of laying out their rows
-                // again every frame, and settle at the end.
-                let sliding = (width - target).abs() > px(0.01);
-                let (reserved, hidden) = if sliding {
-                    (px(0.), width)
-                } else {
-                    (width, px(0.))
-                };
-                let details = (width > px(0.5)).then(|| {
-                    (
-                        div().w(width).h_full().flex_shrink_0(),
-                        self.details_pane(width, window, cx),
-                    )
-                });
-                let (spacer, pane) = details.unzip();
-                let list = super::shift::clipped(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .bottom_0()
-                        .right(reserved)
-                        .child(table),
-                    px(0.),
-                    hidden,
-                );
-                // Drawn here rather than in the table, at the edge the list shows.
-                let bar = self
-                    .table_scrollbar(cx)
-                    .map(|bar| super::shift::shifted(bar, point(-hidden, px(0.)), 1.));
-                // A search narrows the list: an accent ring around it says so at a glance.
-                let filtered = !self.query.trim().is_empty();
-                let accent = self.palette.accent;
+                let card = self.list_card(table, None, window, cx);
                 div()
                     .relative()
                     .size_full()
@@ -90,74 +171,7 @@ impl Desktop {
                     .flex()
                     .flex_col()
                     .child(vitals)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .mx(px(12.))
-                            .flex()
-                            .relative()
-                            // The interface's 3 px ring (a spread box shadow) as a
-                            // border just outside the card: GPUI paints a shadow
-                            // under the whole box, where it would tint the
-                            // translucent card itself.
-                            .when(filtered, |d| {
-                                d.child(
-                                    div()
-                                        .absolute()
-                                        .top(px(-3.))
-                                        .left(px(-3.))
-                                        .right(px(-3.))
-                                        .bottom(px(-3.))
-                                        .rounded(px(11.))
-                                        .border(px(3.))
-                                        .border_color(accent.opacity(0.16)),
-                                )
-                            })
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .min_h_0()
-                                    .flex()
-                                    .border_1()
-                                    .border_color(if filtered {
-                                        accent.opacity(0.7)
-                                    } else {
-                                        self.palette.stroke
-                                    })
-                                    .rounded(px(8.))
-                                    .overflow_hidden()
-                                    .bg(self.palette.layer)
-                                    .child(list)
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .min_h_0()
-                                            .relative()
-                                            // The accent header separator, over the
-                                            // table's own (its component colour).
-                                            .when(filtered, |d| {
-                                                d.child(
-                                                    div()
-                                                        .absolute()
-                                                        .top(
-                                                            tables::process_header_height()
-                                                                - px(1.),
-                                                        )
-                                                        .left_0()
-                                                        .right_0()
-                                                        .h(px(1.))
-                                                        .bg(accent.opacity(0.4)),
-                                                )
-                                            }),
-                                    )
-                                    .children(spacer)
-                                    .children(pane)
-                                    .children(bar),
-                            ),
-                    )
+                    .child(card)
                     .into_any_element()
             }
             "performance" => self.performance_view(window, cx),
@@ -165,8 +179,54 @@ impl Desktop {
             "components" => self.components_view(window, cx),
             "settings" => self.settings_view(window, cx),
             "about" => self.about_view(window, cx),
+            "network" if self.network_view == "traffic" => self.traffic_view(window, cx),
             "services" | "startup" | "network" | "containers" => {
                 let table = self.table_view(window, cx);
+                if self.page == "network" {
+                    let items = self.connections.as_deref().map(values).unwrap_or_default();
+                    let count = |predicate: &dyn Fn(&Value) -> bool| {
+                        items.iter().filter(|item| predicate(item)).count()
+                    };
+                    let tcp = count(&|c| text(c, "protocol") == "tcp");
+                    let udp = count(&|c| text(c, "protocol") == "udp");
+                    let listen = count(&|c| text(c, "state") == "listen");
+                    let established = count(&|c| text(c, "state") == "established");
+                    let closing = count(&|c| {
+                        matches!(
+                            text(c, "state"),
+                            "finWait1" | "finWait2" | "closeWait" | "closing" | "lastAck"
+                        )
+                    });
+                    let summary = format!(
+                        "TCP {tcp} · {} {udp} · {} {listen} · {} {established} · {} {closing}",
+                        label("connections.protocolFilter.udp"),
+                        label("connections.filter.listen.label"),
+                        label("connections.filter.established.label"),
+                        label("connections.filter.closing.label"),
+                    );
+                    let footer = div()
+                        .flex_shrink_0()
+                        .px_3()
+                        .py_1p5()
+                        .border_t_1()
+                        .border_color(self.palette.stroke)
+                        .flex()
+                        .justify_between()
+                        .items_center()
+                        .gap_3()
+                        .text_size(theme::font(12.))
+                        .text_color(self.palette.muted)
+                        .child(div().min_w_0().truncate().child(summary))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(label("connections.note")),
+                        )
+                        .into_any_element();
+                    return self.list_card(table, Some(footer), window, cx);
+                }
                 let footer = match self.page.as_str() {
                     "containers" => self.containers_footer(),
                     "services" => {
@@ -186,33 +246,6 @@ impl Desktop {
                         Some((
                             tr!("startup.summary", enabled = enabled, total = items.len()),
                             label("startup.note"),
-                        ))
-                    }
-                    "network" => {
-                        let items = self.connections.as_deref().map(values).unwrap_or_default();
-                        let listen = items
-                            .iter()
-                            .filter(|c| text(c, "state") == "listen")
-                            .count();
-                        let est = items
-                            .iter()
-                            .filter(|c| text(c, "state") == "established")
-                            .count();
-                        let udp = items
-                            .iter()
-                            .filter(|c| text(c, "protocol") == "udp")
-                            .count();
-                        Some((
-                            format!(
-                                "{} {} · {} {} · {} {}",
-                                label("connections.filter.listen.label"),
-                                listen,
-                                label("connections.filter.established.label"),
-                                est,
-                                label("connections.protocolFilter.udp"),
-                                udp
-                            ),
-                            label("connections.note"),
                         ))
                     }
                     _ => None,

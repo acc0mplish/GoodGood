@@ -8,6 +8,28 @@
     },
     "established": {
       "label": "Établie"
+    },
+    "syn": {
+      "label": "Connexion"
+    },
+    "closing": {
+      "label": "Fermeture"
+    },
+    "timeWait": {
+      "label": "Temps d’attente"
+    },
+    "closed": {
+      "label": "Fermée"
+    }
+  },
+  "directionFilter": {
+    "all": {
+      "label": "Tous"
+    }
+  },
+  "scopeFilter": {
+    "all": {
+      "label": "Tous"
     }
   },
   "protocolFilter": {
@@ -15,6 +37,19 @@
     "tcp6": "TCPv6",
     "udp": "UDP",
     "udp6": "UDPv6"
+  },
+  "direction": {
+    "listen": "En écoute",
+    "inbound": "Entrante",
+    "outbound": "Sortante",
+    "loopback": "Local",
+    "bound": "Liée"
+  },
+  "scope": {
+    "any": "Tous",
+    "loopback": "Local",
+    "private": "Réseau privé",
+    "public": "Internet"
   },
   "state": {
     "listen": "En écoute",
@@ -38,20 +73,145 @@
     "copyProcess": "Copier le nom du processus",
     "onlyProcess": "Afficher uniquement les connexions de ce processus"
   },
+  "details": {
+    "connection": "Connexion",
+    "process": "Processus",
+    "hint": "Sélectionnez une connexion pour afficher ses points de terminaison et son processus",
+    "gone": "Cette connexion n’existe plus"
+  },
   "copied": {
     "local": "adresse locale",
     "remote": "adresse distante",
     "pair": "connexion",
-    "process": "nom du processus"
+    "process": "nom du processus",
+    "address": "adresse du proxy",
+    "url": "URL",
+    "headers": "en-têtes",
+    "body": "corps",
+    "curl": "commande curl",
+    "cookies": "cookies",
+    "query": "paramètres de requête",
+    "frames": "frames WebSocket"
   },
-  "search": "Port, adresse ou processus, par ex. 8080",
+  "view": {
+    "connections": "Connexions",
+    "traffic": "Trafic"
+  },
+  "traffic": {
+    "running": "En cours",
+    "stopped": "Arrêté",
+    "port": "Port",
+    "start": "Démarrer le proxy",
+    "stop": "Arrêter le proxy",
+    "installCa": "Installer le certificat CA",
+    "clear": "Effacer l'historique",
+    "allMethods": "Tous",
+    "filterError": "Erreur",
+    "viewList": "Liste",
+    "viewTree": "Arbre en cascade",
+    "groupCount": "{count} requêtes",
+    "copyAddress": "Copier l’adresse",
+    "copyUrl": "Copier l’URL",
+    "caTrusted": "Certificat CA approuvé",
+    "caInstallHint": "Certificat CA à installer",
+    "caUnavailable": "Impossible de créer le certificat CA",
+    "caPath": "Certificat CA : {path}",
+    "count": "{count} sur {total}",
+    "search": "Méthode, adresse ou état (par ex. status:4xx method:post)",
+    "startHint": "Démarrer ouvre le proxy sur {address}. Configurez le proxy HTTP du navigateur ou de l’application avec cette adresse.",
+    "empty": "Aucun trafic capturé pour l’instant. Configurez le proxy HTTP du navigateur ou de l’application avec {address}.",
+    "noMatch": "Aucun trafic correspondant",
+    "selectHint": "Sélectionnez une requête dans la liste pour afficher ses en-têtes et son corps",
+    "loading": "Lecture du trafic…",
+    "guide": {
+      "open": "Guide de connexion",
+      "title": "Connecter un navigateur ou une application au proxy",
+      "intro": "GoodGood ne modifie pas les paramètres de proxy du système. Seules les requêtes passant par ce proxy apparaissent dans la liste.",
+      "step1Title": "Démarrer le proxy",
+      "step1": "Démarrez le proxy dans la barre de la page et notez l'adresse {address}.",
+      "step2Title": "Connecter un navigateur ou une application",
+      "step2": "Ouvrez Chrome via le proxy ou définissez le proxy HTTP du navigateur ou de l'application sur {address}.",
+      "openChrome": "Ouvrir Chrome via le proxy",
+      "step3Title": "Faire confiance au certificat HTTPS",
+      "step3": "Pour lire HTTPS, installez le certificat CA et redémarrez le navigateur. Pour Firefox, importez le certificat CA ou activez security.enterprise_roots.enabled.",
+      "installed": "Certificat CA installé"
+    },
+    "column": {
+      "time": "Heure",
+      "method": "Méthode",
+      "url": "URL",
+      "type": "Type",
+      "status": "État",
+      "size": "Taille",
+      "duration": "Durée",
+      "waterfall": "Cascade"
+    },
+    "request": "Requête",
+    "response": "Réponse",
+    "frames": "Frames WebSocket : {count}",
+    "binary": "Le corps binaire n’est pas affiché",
+    "noBody": "Aucun corps",
+    "truncated": "Seul le début du corps est affiché",
+    "tab": {
+      "request": "Requête",
+      "response": "Réponse",
+      "frames": "WebSocket {count}"
+    },
+    "copyCurl": "Copier en curl",
+    "download": "Télécharger",
+    "downloaded": "Fichier enregistré",
+    "exportHar": "Exporter en HAR",
+    "harSaved": "Trafic enregistré dans le fichier HAR",
+    "decoded": "Décompressé : {encoding}",
+    "decodeFailed": "Impossible de décompresser le corps. Téléchargez l’original pour l’examiner.",
+    "resizeDetail": "Redimensionner les détails du trafic",
+    "waiting": "En attente de la réponse",
+    "query": "Paramètres de requête",
+    "cookies": "Cookies",
+    "requestHeaders": "En-têtes de la requête",
+    "responseHeaders": "En-têtes de la réponse",
+    "requestBody": "Corps de la requête",
+    "responseBody": "Corps de la réponse",
+    "responseInfo": "Détails de la réponse",
+    "protocol": "Protocole",
+    "contentType": "Type de contenu",
+    "elapsed": "Durée",
+    "bodyRaw": "Afficher le texte brut",
+    "bodyPretty": "Formater le JSON",
+    "noHeaders": "Aucun en-tête",
+    "error": {
+      "portUnavailable": "Ce port est déjà utilisé",
+      "caUnavailable": "Impossible de lire le certificat CA local",
+      "rootsUnavailable": "Impossible de lire les racines de confiance du système",
+      "storeUnavailable": "Impossible d’ouvrir le magasin de certificats de l’utilisateur actuel",
+      "installFailed": "Impossible d’installer le certificat CA",
+      "runtimeUnavailable": "Impossible de démarrer le proxy",
+      "invalidPort": "Numéro de port non valide",
+      "proxyStopped": "Le proxy est arrêté. Démarrez d'abord le proxy.",
+      "browserUnavailable": "Chrome est introuvable. Configurez directement le proxy HTTP du navigateur.",
+      "tlsUnavailable": "Impossible de créer le certificat HTTPS",
+      "tlsTimeout": "La connexion TLS a expiré",
+      "tlsHandshakeFailed": "Échec de la connexion TLS. Installez le certificat CA et redémarrez le navigateur.",
+      "failed": "Impossible de terminer la requête",
+      "noTraffic": "Aucun trafic à exporter",
+      "harWriteFailed": "Impossible d’enregistrer le fichier HAR",
+      "bodyTooLarge": "Le corps est trop volumineux pour être enregistré",
+      "bodyIncomplete": "La réponse n’est pas encore terminée",
+      "bodyDecodeFailed": "Impossible de décompresser le corps pour enregistrer le fichier",
+      "bodyWriteFailed": "Impossible d’enregistrer le fichier"
+    }
+  },
+  "search": "Port, adresse, processus ou service, par ex. 8080 ou https",
   "column": {
     "process": "Processus",
     "protocol": "Protocole",
+    "direction": "Direction",
+    "scope": "Portée",
     "localAddress": "Adresse locale",
     "localPort": "Port local",
     "remoteAddress": "Adresse distante",
-    "remotePort": "Port distant"
+    "remotePort": "Port distant",
+    "service": "Service"
   },
   "exited": "Terminé",
   "unowned": "Aucun processus associé",

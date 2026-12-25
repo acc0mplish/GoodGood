@@ -1,0 +1,25 @@
+{
+  "usage": "사용법: goodgood --cli [--json] [--locale 언어] 명령 [옵션]\n\n명령:\n  system                         시스템 요약(CPU, 메모리, 커밋, 프로세스, 스레드, 핸들, 가동 시간)\n  processes, ps                  프로세스 목록\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       서비스 목록\n      --state running|stopped|all  --filter TEXT\n  service 이름 start|stop|restart\n  service 이름 start-type auto|autoDelayed|manual|disabled\n  connections, netstat           TCP/UDP 연결\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        시작 프로그램 목록\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     프로세스 끝내기\n  version                        버전\n\n전역 옵션:\n  --json                         결과를 JSON으로 출력\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  출력 언어",
+  "version": "GoodGood {version}",
+  "unknownCommand": "알 수 없는 명령: {command}",
+  "unknownOption": "알 수 없는 옵션: {option}",
+  "missingValue": "{option} 옵션에 값이 필요합니다.",
+  "invalidValue": "{option} 옵션 값이 올바르지 않습니다: {value}",
+  "noItems": "일치하는 항목이 없습니다.",
+  "processNotFound": "PID {pid} 프로세스를 찾지 못했습니다.",
+  "killed": "PID {pid} 프로세스를 끝냈습니다.",
+  "killedTree": "프로세스 트리에서 {terminated}개를 끝냈고 {failed}개를 끝내지 못했습니다.",
+  "serviceDone": "서비스 {name} 작업을 완료했습니다.",
+  "startupDone": "시작 항목 {id}을(를) {state}(으)로 설정했습니다.",
+  "accessDenied": "액세스가 거부되었습니다. 관리자 권한으로 실행하거나 권한 있는 서비스를 사용하십시오.",
+  "serviceOutdated": "권한 있는 서비스 버전이 호환되지 않습니다. 서비스를 업데이트하십시오.",
+  "system": {
+    "cpu": "CPU: {value}%",
+    "memory": "메모리: {used} / {total}",
+    "commit": "커밋: {used} / {total}",
+    "processes": "프로세스: {count}",
+    "threads": "스레드: {count}",
+    "handles": "핸들: {count}",
+    "uptime": "가동 시간: {value}"
+  }
+}

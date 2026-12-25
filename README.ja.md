@@ -103,6 +103,7 @@ GoodGood が日常の作業に役立った際は、GitHub で Star を付けて�
 
 - **OS**：Windows 10 22H2（ビルド 19045）以降、Windows 11 を含む。x64 のみ対応。
 - **グラフィックス**：DirectX 11 に対応したグラフィックス デバイスとドライバー。
+- **Server Core / GPU のないサーバー**：GUI の代わりに `goodgood.exe --cli` を使用し、システム概要、プロセス、サービス、接続、スタートアップを確認および制御します。[Server Core と CLI](docs/guide/cli.md)を参照してください。
 
 確認済みの Windows バージョン、機能差、権限要件は、[互換性の説明](docs/guide/hardware-data.md#시스템-호환-범위)を参照してください。
 
@@ -199,6 +200,7 @@ GoodGood は次のオープンソース プロジェクトを利用していま�
 | [serde](https://serde.rs/)、[reqwest](https://github.com/seanmonstar/reqwest) などの Rust crate | シリアル化、ネットワーク通信などの基盤機能 |
 | [PawnIO](https://pawnio.eu/)、[PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) | 任意のカーネル センサーに使う署名済みドライバーとデータ収集モジュール |
 | [ZenStates-Core](https://github.com/irusanov/ZenStates-Core)、[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)、[GNR-SMU](https://github.com/Kyworn/gnr-smu) | AMD SMU テーブルなど、CPU レジスター構成の参考資料 |
+| [Librium](https://github.com/Daloshka/Librium) | 明示的プロキシーの接続ガイドとトラフィック表示構成の参考 |
 | [Intel IGCL](https://github.com/intel/drivers.gpu.control-library)、[AMD ADL](https://github.com/GPUOpen-LibrariesAndSDKs/display-library) | GPU テレメトリ インターフェース |
 
 第三者コンポーネントとライセンス表記の全一覧は [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) にあります。

@@ -139,6 +139,123 @@ impl Desktop {
             self.inspect_arrived(&pending.args, result, cx);
             return;
         }
+        if pending.command == "traffic_snapshot" {
+            if let Ok(value) = result {
+                self.traffic_arrived(value, window, cx);
+            }
+            return;
+        }
+        if pending.command == "open_traffic_browser" {
+            self.traffic_error = result.err().map(|error| {
+                error
+                    .as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| "browserUnavailable".into())
+            });
+            cx.notify();
+            return;
+        }
+        if pending.command == "traffic_detail" {
+            let id = pending.args["id"].as_u64();
+            self.traffic_detail_loading = false;
+            if id.is_some()
+                && id == self.traffic_selected
+                && let Ok(value) = result
+            {
+                if value.is_null() {
+                    self.traffic_detail = None;
+                    self.traffic_detail_id = None;
+                } else {
+                    if self.traffic_tab == "frames"
+                        && value["frames"]
+                            .as_array()
+                            .is_none_or(|frames| frames.is_empty())
+                    {
+                        self.traffic_tab = "request".into();
+                    }
+                    self.traffic_detail = Some(value);
+                    self.traffic_detail_id = id;
+                }
+            }
+            cx.notify();
+            return;
+        }
+        if pending.command == "export_traffic_har" {
+            match result {
+                Ok(value) if value.as_bool() == Some(true) => {
+                    self.traffic_error = None;
+                    self.notify_toast(
+                        widgets::ToastKind::Success,
+                        label("connections.traffic.harSaved"),
+                    );
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    self.traffic_error =
+                        Some(error.as_str().unwrap_or("harWriteFailed").to_owned());
+                }
+            }
+            cx.notify();
+            return;
+        }
+        if pending.command == "save_traffic_body" {
+            match result {
+                Ok(value) if value.as_bool() == Some(true) => {
+                    self.traffic_error = None;
+                    self.notify_toast(
+                        widgets::ToastKind::Success,
+                        label("connections.traffic.downloaded"),
+                    );
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    self.traffic_error =
+                        Some(error.as_str().unwrap_or("bodyWriteFailed").to_owned());
+                }
+            }
+            cx.notify();
+            return;
+        }
+        if matches!(
+            pending.command.as_str(),
+            "start_traffic" | "stop_traffic" | "clear_traffic" | "install_traffic_ca"
+        ) {
+            self.traffic_busy = false;
+            match result {
+                Ok(value) => {
+                    self.traffic_error = None;
+                    if pending.command == "clear_traffic" {
+                        self.traffic_rows = Arc::new(Vec::new());
+                        self.traffic_selected = None;
+                        self.traffic_detail = None;
+                        self.traffic_detail_id = None;
+                        self.traffic_request_scroll = ScrollHandle::new();
+                        self.traffic_response_scroll = ScrollHandle::new();
+                        self.traffic_collapsed.clear();
+                        self.traffic_revision = value["revision"].as_u64().unwrap_or(0);
+                    }
+                    self.traffic_status = value;
+                    if self.page == "network" && self.network_view == "traffic" {
+                        self.request(
+                            "traffic_snapshot",
+                            json!({"revision": self.traffic_revision}),
+                            Some("traffic"),
+                            window,
+                            cx,
+                        );
+                    }
+                }
+                Err(error) => {
+                    let code = error
+                        .as_str()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| "failed".into());
+                    self.traffic_error = Some(code);
+                }
+            }
+            cx.notify();
+            return;
+        }
         // The preview and the events belong to their dialogs, not to the data.
         if pending.command == "preview_rules" {
             self.rule_preview_arrived(&pending.args, result, cx);
@@ -619,6 +736,7 @@ impl Desktop {
         Duration::from_millis(match self.page.as_str() {
             "services" | "processes" => 3000,
             "startup" => 10000,
+            "network" if self.network_view == "traffic" => 400,
             // The engine is asked for every container's statistics each
             // round: slower than the lists that cost one read.
             "containers" => 3000,
@@ -695,6 +813,13 @@ impl Desktop {
             }
             "services" => self.request("list_services", json!({}), Some("services"), window, cx),
             "startup" => self.request("list_startup", json!({}), Some("startup"), window, cx),
+            "network" if self.network_view == "traffic" => self.request(
+                "traffic_snapshot",
+                json!({"revision": self.traffic_revision}),
+                Some("traffic"),
+                window,
+                cx,
+            ),
             "network" => self.request(
                 "list_connections",
                 json!({}),
@@ -719,6 +844,7 @@ impl Desktop {
         match self.page.as_str() {
             "services" => "services.search",
             "startup" => "startup.search",
+            "network" if self.network_view == "traffic" => "connections.traffic.search",
             "network" => "connections.search",
             "containers" => "containers.search",
             _ => "shell.search.processes",
@@ -1023,6 +1149,212 @@ impl Desktop {
                 }
                 self.prefs.set("cpuPage", &self.cpu_page);
             }
+            Action::NetworkView(view) => {
+                let view = if view == "traffic" {
+                    "traffic"
+                } else {
+                    "connections"
+                };
+                if self.network_view != view {
+                    self.network_view = view.into();
+                    self.prefs.set("networkView", &self.network_view);
+                    self.traffic_error = None;
+                    self.traffic_detail_loading = false;
+                    if self.network_view == "traffic" {
+                        self.request(
+                            "traffic_snapshot",
+                            json!({"revision": self.traffic_revision}),
+                            Some("traffic"),
+                            window,
+                            cx,
+                        );
+                    } else {
+                        self.request(
+                            "list_connections",
+                            json!({}),
+                            Some("connections"),
+                            window,
+                            cx,
+                        );
+                    }
+                    self.last_poll = Instant::now();
+                    cx.notify();
+                }
+            }
+            Action::Traffic(key, value) => match key.as_str() {
+                "guide" => {
+                    self.traffic_guide = !self.traffic_guide;
+                    self.prefs.set("trafficGuide", self.traffic_guide);
+                }
+                "tab" => {
+                    if let Some(tab) = value.as_str() {
+                        self.traffic_tab = tab.to_owned();
+                        self.traffic_detail_scroll = ScrollHandle::new();
+                    }
+                }
+                "pretty" => {
+                    self.traffic_pretty = value.as_bool().unwrap_or(!self.traffic_pretty);
+                }
+                "method" => {
+                    self.traffic_method = value
+                        .as_str()
+                        .unwrap_or_default()
+                        .trim()
+                        .to_ascii_uppercase();
+                    self.traffic_scroll = UniformListScrollHandle::new();
+                }
+                "status" => {
+                    self.traffic_status_class = super::pages::traffic::normalize_status_filter(
+                        value.as_str().unwrap_or_default(),
+                    );
+                    self.traffic_scroll = UniformListScrollHandle::new();
+                }
+                "grouped" => {
+                    self.traffic_grouped = value.as_bool().unwrap_or(!self.traffic_grouped);
+                    self.prefs.set("trafficGrouped", self.traffic_grouped);
+                    self.traffic_scroll = UniformListScrollHandle::new();
+                }
+                "group" => {
+                    if let Some(host) = value.as_str()
+                        && !host.is_empty()
+                        && !self.traffic_collapsed.remove(host)
+                    {
+                        self.traffic_collapsed.insert(host.to_owned());
+                    }
+                }
+                "collapseAll" => {
+                    for row in self.traffic_rows.iter() {
+                        let host = super::pages::traffic::row_host(row);
+                        if !host.is_empty() {
+                            self.traffic_collapsed.insert(host);
+                        }
+                    }
+                }
+                "expandAll" => {
+                    self.traffic_collapsed.clear();
+                }
+                "copyCurl" => {
+                    if let Some(detail) = &self.traffic_detail {
+                        let command = super::pages::traffic::traffic_curl(detail);
+                        if !command.is_empty() {
+                            self.act(Action::Copy(command, "connections.copied.curl"), window, cx);
+                        }
+                    }
+                }
+                "exportHar" => {
+                    self.traffic_error = None;
+                    self.request("export_traffic_har", json!({}), None, window, cx);
+                }
+                "download" => {
+                    let Some(id) = self
+                        .traffic_detail
+                        .as_ref()
+                        .and_then(|detail| detail["summary"]["id"].as_u64())
+                        .or(self.traffic_selected)
+                    else {
+                        return;
+                    };
+                    let side = value.as_str().unwrap_or("response");
+                    self.traffic_error = None;
+                    self.request(
+                        "save_traffic_body",
+                        json!({"id": id, "side": side}),
+                        None,
+                        window,
+                        cx,
+                    );
+                }
+                "browser" => {
+                    if !boolean(&self.traffic_status, "running") || self.traffic_busy {
+                        return;
+                    }
+                    self.traffic_error = None;
+                    self.request("open_traffic_browser", json!({}), None, window, cx);
+                }
+                "toggle" => {
+                    if self.traffic_busy {
+                        return;
+                    }
+                    self.traffic_busy = true;
+                    self.traffic_error = None;
+                    if boolean(&self.traffic_status, "running") {
+                        self.request("stop_traffic", json!({}), None, window, cx);
+                    } else {
+                        let typed = self
+                            .forms
+                            .get("trafficPort")
+                            .map(|input| input.read(cx).value().trim().to_owned())
+                            .unwrap_or_default();
+                        let Ok(port) = typed.parse::<u16>() else {
+                            self.traffic_busy = false;
+                            self.traffic_error = Some("invalidPort".into());
+                            return;
+                        };
+                        if port == 0 {
+                            self.traffic_busy = false;
+                            self.traffic_error = Some("invalidPort".into());
+                            return;
+                        }
+                        self.prefs.set("trafficPort", u64::from(port));
+                        self.request("start_traffic", json!({"port": port}), None, window, cx);
+                    }
+                }
+                "clear" => {
+                    if self.traffic_busy {
+                        return;
+                    }
+                    self.traffic_busy = true;
+                    self.traffic_error = None;
+                    self.request("clear_traffic", json!({}), None, window, cx);
+                }
+                "ca" => {
+                    if self.traffic_busy {
+                        return;
+                    }
+                    self.traffic_busy = true;
+                    self.traffic_error = None;
+                    self.request("install_traffic_ca", json!({}), None, window, cx);
+                }
+                "select" => {
+                    let Some(id) = value["id"].as_u64() else {
+                        return;
+                    };
+                    if self.traffic_selected == Some(id) {
+                        return;
+                    }
+                    self.traffic_selected = Some(id);
+                    self.traffic_detail = None;
+                    self.traffic_detail_id = None;
+                    self.traffic_detail_loading = true;
+                    self.traffic_detail_scroll = ScrollHandle::new();
+                    self.traffic_request_scroll = ScrollHandle::new();
+                    self.traffic_response_scroll = ScrollHandle::new();
+                    self.request(
+                        "traffic_detail",
+                        json!({"id": id}),
+                        Some(&format!("trafficDetail.{id}")),
+                        window,
+                        cx,
+                    );
+                }
+                "copyUrl" => {
+                    if let Some(row) = self
+                        .traffic_rows
+                        .iter()
+                        .find(|row| row["id"].as_u64() == self.traffic_selected)
+                    {
+                        let url = text(row, "url");
+                        if !url.is_empty() {
+                            self.act(
+                                Action::Copy(url.to_string(), "connections.copied.url"),
+                                window,
+                                cx,
+                            );
+                        }
+                    }
+                }
+                _ => {}
+            },
             Action::Invoke(command, args) => self.request(&command, args, None, window, cx),
             Action::Dialog(kind, args) => self.open_dialog(&kind, args, window, cx),
             Action::Popup(items) => {
@@ -1042,6 +1374,51 @@ impl Desktop {
         }
         cx.notify();
     }
+    /// Moves the traffic selection by `key` through the visible requests,
+    /// skipping domain group lines, and keeps the chosen row in view.
+    fn move_traffic_selection(
+        &mut self,
+        key: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let items = super::pages::traffic::traffic_items(
+            &self.traffic_rows,
+            &self.query,
+            &self.traffic_method,
+            &self.traffic_status_class,
+            self.traffic_grouped,
+            &self.traffic_collapsed,
+        );
+        let height = f32::from(
+            self.traffic_scroll
+                .0
+                .borrow()
+                .base_handle
+                .bounds()
+                .size
+                .height,
+        );
+        let page = ((height / 30.).floor() as usize).saturating_sub(1).max(1);
+        let Some((position, id)) = super::pages::traffic::traffic_move_target(
+            &items,
+            &self.traffic_rows,
+            self.traffic_selected,
+            key,
+            page,
+        ) else {
+            return false;
+        };
+        self.act(
+            Action::Traffic("select".into(), json!({"id": id})),
+            window,
+            cx,
+        );
+        self.traffic_scroll
+            .scroll_to_item(position, ScrollStrategy::Nearest);
+        true
+    }
+
     pub(in crate::frontend) fn key_down(
         &mut self,
         event: &KeyDownEvent,
@@ -1106,6 +1483,13 @@ impl Desktop {
             }
         }
         if searching {
+            if key == "down" && self.page == "network" && self.network_view == "traffic" {
+                if self.move_traffic_selection("down", window, cx) {
+                    self.focus.focus(window, cx);
+                    cx.stop_propagation();
+                }
+                return;
+            }
             // ↓ leaves the search box for the list, selecting the first row if none is.
             if key == "down" && !self.rows.is_empty() {
                 if !self
@@ -1119,6 +1503,14 @@ impl Desktop {
                 self.focus.focus(window, cx);
                 cx.stop_propagation();
             }
+            return;
+        }
+        if self.page == "network"
+            && self.network_view == "traffic"
+            && matches!(key, "up" | "down" | "home" | "end" | "pageup" | "pagedown")
+        {
+            self.move_traffic_selection(key, window, cx);
+            cx.stop_propagation();
             return;
         }
         let list_page = matches!(

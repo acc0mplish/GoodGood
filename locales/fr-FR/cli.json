@@ -1,0 +1,25 @@
+{
+  "usage": "Utilisation : goodgood --cli [--json] [--locale langue] commande [options]\n\nCommandes :\n  system                         Résumé du système (CPU, mémoire, validation, processus, threads, handles, temps de fonctionnement)\n  processes, ps                  Liste des processus\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       Liste des services\n      --state running|stopped|all  --filter TEXT\n  service nom start|stop|restart\n  service nom start-type auto|autoDelayed|manual|disabled\n  connections, netstat           Connexions TCP/UDP\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        Liste de démarrage\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     Terminer un processus\n  version                        Version\n\nOptions globales :\n  --json                         Afficher les résultats en JSON\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  Langue de sortie",
+  "version": "GoodGood {version}",
+  "unknownCommand": "Commande inconnue : {command}",
+  "unknownOption": "Option inconnue : {option}",
+  "missingValue": "L’option {option} nécessite une valeur.",
+  "invalidValue": "Valeur non valide pour {option} : {value}",
+  "noItems": "Aucun élément correspondant.",
+  "processNotFound": "Le PID {pid} est introuvable.",
+  "killed": "Le processus de PID {pid} a été terminé.",
+  "killedTree": "{terminated} processus de l’arborescence ont été terminés ; {failed} ont échoué.",
+  "serviceDone": "L’opération du service {name} est terminée.",
+  "startupDone": "L’élément de démarrage {id} a été défini sur {state}.",
+  "accessDenied": "Accès refusé. Exécutez en tant qu’administrateur ou utilisez le service privilégié.",
+  "serviceOutdated": "La version du service privilégié n’est pas compatible. Mettez le service à jour.",
+  "system": {
+    "cpu": "CPU : {value} %",
+    "memory": "Mémoire : {used} / {total}",
+    "commit": "Validation : {used} / {total}",
+    "processes": "Processus : {count}",
+    "threads": "Threads : {count}",
+    "handles": "Handles : {count}",
+    "uptime": "Temps de fonctionnement : {value}"
+  }
+}

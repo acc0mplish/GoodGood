@@ -93,6 +93,7 @@ Get the latest stable build and SHA-256 checksums from the [official download pa
 
 - **Operating system**: Windows 10 version 22H2 (build 19045) or later, including Windows 11 (x64 only)
 - **Graphics**: a graphics device and driver supporting DirectX 11
+- **Server Core / GPU-less servers**: use `goodgood.exe --cli` instead of the GUI to inspect and control the system summary, processes, services, connections, and startup items. See [Server Core and CLI](docs/guide/cli.md).
 
 See [compatibility](docs/guide/hardware-data.md#시스템-호환-범위) for tested Windows versions, feature differences, and permission requirements.
 
@@ -175,6 +176,7 @@ GoodGood is built upon the following open-source projects, with sincere thanks:
 | [serde](https://serde.rs/), [reqwest](https://github.com/seanmonstar/reqwest) and other Rust crates | Serialization, networking, and other foundational functionality |
 | [PawnIO](https://pawnio.eu/), [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) | Signed driver and collection modules behind the optional kernel sensors |
 | [ZenStates-Core](https://github.com/irusanov/ZenStates-Core), [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), [GNR-SMU](https://github.com/Kyworn/gnr-smu) | CPU register layout references such as AMD SMU tables |
+| [Librium](https://github.com/Daloshka/Librium) | Reference for the explicit proxy connection guidance and traffic view organization |
 | [Intel IGCL](https://github.com/intel/drivers.gpu.control-library), [AMD ADL](https://github.com/GPUOpen-LibrariesAndSDKs/display-library) | GPU telemetry interfaces |
 
 All third-party components and their license notices are listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

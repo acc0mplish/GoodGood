@@ -9,6 +9,7 @@ pub fn register() {
                 catalogs!(
                     $tag,
                     "actions",
+                    "cli",
                     "common",
                     "components",
                     "connections",

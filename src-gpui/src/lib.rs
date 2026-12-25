@@ -3,6 +3,7 @@ mod admin;
 mod async_runtime;
 
 mod catalog;
+mod cli;
 mod commands;
 
 mod diagnostics;
@@ -72,6 +73,9 @@ pub struct AppState {
     meta: Arc<MetaStore>,
     services: ServiceCatalog,
     rules: Arc<RuleRunner>,
+    traffic: goodgood_app::traffic::Traffic,
+    /// Chrome profile opened through the capture proxy (`open_traffic_browser`).
+    traffic_profile: std::path::PathBuf,
 }
 #[derive(Default)]
 pub struct Latest(pub RwLock<Option<Arc<Snapshot>>>);
@@ -141,6 +145,9 @@ pub fn run() -> anyhow::Result<()> {
         std::process::exit(code);
     }
     if let Some(code) = goodgood_service::run_mode() {
+        std::process::exit(code);
+    }
+    if let Some(code) = cli::run_mode() {
         std::process::exit(code);
     }
     let mut options = Options::parse();
@@ -266,6 +273,7 @@ pub fn run() -> anyhow::Result<()> {
     let task_manager_start =
         goodgood_service::taskmgr::ready::queue(&std::env::args().collect::<Vec<_>>());
     options.hidden |= task_manager_start;
+    let traffic = goodgood_app::traffic::Traffic::new(&local_data);
     host.manage(AppState {
         sampler,
         elevated,
@@ -273,6 +281,8 @@ pub fn run() -> anyhow::Result<()> {
         meta,
         services: ServiceCatalog::default(),
         rules,
+        traffic,
+        traffic_profile: local_data.join("traffic").join("browser-profile"),
     });
     host.manage(settings);
     host.manage(hotkey::HotkeyState::default());

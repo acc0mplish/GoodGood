@@ -11,6 +11,7 @@
 - [상주 모드, 알림 영역과 바로 가기](guide/resident-mode.md)
 - [설정](guide/settings.md)
 - [하드웨어 데이터의 출처와 한계](guide/hardware-data.md)
+- [서버 코어와 CLI](guide/cli.md): 서버 코어와 GPU 없는 환경에서 `--cli`로 시스템 요약, 프로세스, 서비스, 연결, 시작 프로그램, 종료
 
 ## 개발 가이드
 

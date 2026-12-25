@@ -14,11 +14,6 @@ fn argument<T: serde::de::DeserializeOwned>(args: &Value, key: &str) -> Result<T
     serde_json::from_value(args.get(key).cloned().unwrap_or(Value::Null))
         .map_err(|_| serde_json::json!(goodgood_core::tr!("app.invalidRequest")))
 }
-/// A read counts as manual only when the caller says so; a missing or malformed
-/// flag stays automatic (fail closed).
-fn manual_read(args: &Value) -> bool {
-    args.get("manual").and_then(Value::as_bool).unwrap_or(false)
-}
 pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
     match name {
         "desktop_shell" => Ok(serde_json::to_value(crate::commands::desktop_shell())
@@ -88,9 +83,10 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         "disk_details" => crate::commands::disk_details(
             host.state(),
             argument::<u32>(&args, "index")?,
-            manual_read(&args),
+            argument::<bool>(&args, "manual")?,
         )
-        .map(|details| serde_json::to_value(details).expect("serializable command response")),
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "kill_process" => crate::commands::kill_process(
             host.state(),
             argument::<u32>(&args, "pid")?,
@@ -429,6 +425,45 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "list_connections" => Ok(serde_json::to_value(crate::commands::list_connections())
             .expect("serializable command response")),
+        "traffic_snapshot" => Ok(serde_json::to_value(crate::commands::traffic_snapshot(
+            host.state(),
+            argument::<u64>(&args, "revision")?,
+        ))
+        .expect("serializable command response")),
+        "traffic_detail" => Ok(serde_json::to_value(crate::commands::traffic_detail(
+            host.state(),
+            argument::<u64>(&args, "id")?,
+        ))
+        .expect("serializable command response")),
+        "start_traffic" => {
+            crate::commands::start_traffic(host.state(), argument::<u16>(&args, "port")?)
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
+        "stop_traffic" => Ok(
+            serde_json::to_value(crate::commands::stop_traffic(host.state()))
+                .expect("serializable command response"),
+        ),
+        "clear_traffic" => Ok(
+            serde_json::to_value(crate::commands::clear_traffic(host.state()))
+                .expect("serializable command response"),
+        ),
+        "install_traffic_ca" => crate::commands::install_traffic_ca(host.state())
+            .map(|value| serde_json::to_value(value).expect("serializable command response"))
+            .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "export_traffic_har" => crate::commands::export_traffic_har(host.state())
+            .map(serde_json::Value::Bool)
+            .map_err(serde_json::Value::String),
+        "save_traffic_body" => crate::commands::save_traffic_body(
+            host.state(),
+            argument::<u64>(&args, "id")?,
+            argument::<String>(&args, "side")?,
+        )
+        .map(serde_json::Value::Bool)
+        .map_err(serde_json::Value::String),
+        "open_traffic_browser" => crate::commands::open_traffic_browser(host.state())
+            .map(|()| serde_json::Value::Null)
+            .map_err(serde_json::Value::String),
         "close_connection" => crate::commands::close_connection(
             host.state(),
             argument::<String>(&args, "localAddress")?,
@@ -455,20 +490,5 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         ))
         .expect("serializable command response")),
         _ => Err(serde_json::json!(goodgood_core::tr!("app.invalidRequest"))),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::manual_read;
-    use serde_json::json;
-
-    #[test]
-    fn manual_defaults_to_automatic() {
-        assert!(!manual_read(&json!({ "index": 0 })));
-        assert!(!manual_read(&json!({ "manual": "true" })));
-        assert!(!manual_read(&json!({ "manual": null })));
-        assert!(manual_read(&json!({ "manual": true })));
-        assert!(!manual_read(&json!({ "manual": false })));
     }
 }

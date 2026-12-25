@@ -103,6 +103,7 @@ GoodGood обращается к нативным API Windows напрямую �
 
 - **Операционная система**: Windows 10 22H2, сборка 19045, или новее, включая Windows 11; только x64.
 - **Графика**: графическое устройство и драйвер с поддержкой DirectX 11.
+- **Server Core / серверы без GPU**: вместо графического интерфейса используйте `goodgood.exe --cli` для просмотра и управления сводкой системы, процессами, службами, соединениями и автозагрузкой. См. [Server Core и CLI](docs/guide/cli.md).
 
 Проверенные версии Windows, различия функций и требования к правам описаны в [документации по совместимости](docs/guide/hardware-data.md#시스템-호환-범위).
 
@@ -199,6 +200,7 @@ GoodGood использует следующие проекты с открыт�
 | [serde](https://serde.rs/), [reqwest](https://github.com/seanmonstar/reqwest) и другие crates Rust | Сериализация, сетевые запросы и базовые функции |
 | [PawnIO](https://pawnio.eu/), [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) | Подписанный драйвер и модули сбора данных для необязательных датчиков ядра |
 | [ZenStates-Core](https://github.com/irusanov/ZenStates-Core), [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), [GNR-SMU](https://github.com/Kyworn/gnr-smu) | Справочные структуры регистров CPU, включая таблицы AMD SMU |
+| [Librium](https://github.com/Daloshka/Librium) | Образец для руководства по подключению явного прокси и организации раздела трафика |
 | [Intel IGCL](https://github.com/intel/drivers.gpu.control-library), [AMD ADL](https://github.com/GPUOpen-LibrariesAndSDKs/display-library) | Интерфейсы телеметрии GPU |
 
 Полный перечень сторонних компонентов и их лицензий приведён в [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

@@ -391,6 +391,18 @@ impl Desktop {
             let at = bounds.center();
             pointer.extend([moved(at, None), press(at, true), press(at, false)]);
         }
+        if let Some(delta) = control["dragTrafficSplitter"].as_f64()
+            && let Some(bounds) = anchor(&json!("traffic-detail-splitter"))
+        {
+            let start = bounds.center();
+            let end = point(start.x + px(delta as f32), start.y);
+            pointer.extend([moved(start, None), press(start, true)]);
+            for step in 1..=8 {
+                let t = step as f32 / 8.;
+                pointer.push(moved(start + (end - start) * t, Some(MouseButton::Left)));
+            }
+            pointer.push(press(end, false));
+        }
         if presses
             && let (Some(from), Some(to)) = (
                 anchor(&control["dragAnchor"][0]),
@@ -962,6 +974,86 @@ impl Desktop {
         {
             self.act(Action::Fold(row.key.clone()), window, cx);
         }
+        // Captured traffic as kept by the page, to inspect the list in tests.
+        if let Some(label) = control["dumpTraffic"].as_str() {
+            let rows: Vec<&Value> = self.traffic_rows.iter().take(20).collect();
+            let splitter = self
+                .ui
+                .anchors
+                .borrow()
+                .get(&SharedString::from("traffic-detail-splitter"))
+                .map(|bounds| {
+                    json!({
+                        "x": f32::from(bounds.center().x),
+                        "y": f32::from(bounds.center().y),
+                    })
+                });
+            let items: Vec<Value> = super::pages::traffic::traffic_items(
+                &self.traffic_rows,
+                &self.query,
+                &self.traffic_method,
+                &self.traffic_status_class,
+                self.traffic_grouped,
+                &self.traffic_collapsed,
+            )
+            .into_iter()
+            .map(|item| match item {
+                super::pages::traffic::TrafficItem::Group {
+                    host,
+                    count,
+                    size,
+                    start,
+                    end,
+                } => json!({"kind":"group","host":host,"count":count,"size":size,"start":start,"end":end}),
+                super::pages::traffic::TrafficItem::Row { index, nested } => {
+                    json!({"kind":"row","id":self.traffic_rows.get(index).and_then(|row| row["id"].as_u64()),"nested":nested})
+                }
+            })
+            .collect();
+            let collapsed: Vec<&String> = self.traffic_collapsed.iter().collect();
+            let pane = |name: &str| {
+                self.ui
+                    .anchors
+                    .borrow()
+                    .get(&SharedString::from(name.to_owned()))
+                    .map(|bounds| {
+                        json!({
+                            "x": f32::from(bounds.origin.x),
+                            "width": f32::from(bounds.size.width),
+                        })
+                    })
+            };
+            println!(
+                "{}",
+                json!({"event":"traffic","label":label,"count":self.traffic_status["count"],"running":self.traffic_status["running"],"error":self.traffic_error,"guide":self.traffic_guide,"tab":self.traffic_tab,"pretty":self.traffic_pretty,"detailWidth":self.traffic_detail_width,"wide":self.traffic_wide(window),"requestPane":pane("traffic-request-pane"),"responsePane":pane("traffic-response-pane"),"method":self.traffic_method,"statusClass":self.traffic_status_class,"grouped":self.traffic_grouped,"collapsed":collapsed,"items":items,"splitter":splitter,"rows":rows})
+            );
+        }
+        if let Some(method) = control["trafficMethod"].as_str() {
+            self.act(Action::Traffic("method".into(), json!(method)), window, cx);
+        }
+        if let Some(status) = control["trafficStatus"].as_str() {
+            self.act(Action::Traffic("status".into(), json!(status)), window, cx);
+        }
+        if let Some(grouped) = control["trafficGrouped"].as_bool() {
+            self.act(
+                Action::Traffic("grouped".into(), json!(grouped)),
+                window,
+                cx,
+            );
+        }
+        if let Some(host) = control["trafficToggleGroup"].as_str() {
+            self.act(Action::Traffic("group".into(), json!(host)), window, cx);
+        }
+        if let Some(width) = control["trafficDetailWidth"].as_f64() {
+            self.traffic_detail_width = self.clamp_traffic_detail_width(width as f32, window);
+        }
+        if let Some(tab) = control["trafficTab"].as_str() {
+            self.traffic_tab = tab.to_owned();
+            self.traffic_detail_scroll = ScrollHandle::new();
+        }
+        if let Some(pretty) = control["trafficPretty"].as_bool() {
+            self.traffic_pretty = pretty;
+        }
         // The details pane's width, as dragging its edge sets it (test only).
         if let Some(width) = control["detailsWidth"].as_f64() {
             self.details_width = Self::clamp_details_width(width as f32, window);
@@ -1003,6 +1095,40 @@ impl Desktop {
         }
         if let Some(page) = control["page"].as_str() {
             self.act(Action::Page(page.into()), window, cx);
+        }
+        if let Some(view) = control["networkView"].as_str() {
+            self.act(Action::NetworkView(view.into()), window, cx);
+        }
+        if let Some(port) = control["trafficPort"].as_u64()
+            && let Some(input) = self.forms.get("trafficPort").cloned()
+        {
+            input.update(cx, |state, cx| {
+                state.set_value(port.to_string(), window, cx)
+            });
+        }
+        if let Some(action) = control["traffic"].as_str() {
+            if action == "select" {
+                if let Some(id) = self.traffic_rows.first().and_then(|row| row["id"].as_u64()) {
+                    self.act(
+                        Action::Traffic("select".into(), json!({"id": id})),
+                        window,
+                        cx,
+                    );
+                }
+            } else {
+                let key = match action {
+                    "start" | "stop" => "toggle",
+                    "clear" => "clear",
+                    "ca" => "ca",
+                    "guide" => "guide",
+                    "collapseAll" => "collapseAll",
+                    "expandAll" => "expandAll",
+                    _ => "",
+                };
+                if !key.is_empty() {
+                    self.act(Action::Traffic(key.into(), Value::Null), window, cx);
+                }
+            }
         }
         if let Some(query) = control["query"].as_str() {
             self.query = query.into();

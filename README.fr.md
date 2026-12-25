@@ -103,6 +103,7 @@ La dernière version stable et ses sommes de contrôle SHA-256 sont disponibles 
 
 - **Système** : Windows 10 22H2, build 19045, ou version ultérieure, y compris Windows 11 ; architecture x64 uniquement.
 - **Graphiques** : périphérique graphique et pilote compatibles avec DirectX 11.
+- **Server Core / serveurs sans GPU** : utilisez `goodgood.exe --cli` à la place de l’interface pour consulter et piloter le résumé du système, les processus, les services, les connexions et le démarrage. Voir [Server Core et CLI](docs/guide/cli.md).
 
 Les versions de Windows vérifiées, les différences fonctionnelles et les autorisations nécessaires sont décrites dans la [documentation de compatibilité](docs/guide/hardware-data.md#시스템-호환-범위).
 
@@ -199,6 +200,7 @@ GoodGood s’appuie sur les projets open source suivants :
 | [serde](https://serde.rs/), [reqwest](https://github.com/seanmonstar/reqwest) et d’autres crates Rust | Sérialisation, requêtes réseau et fonctions de base |
 | [PawnIO](https://pawnio.eu/), [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) | Pilote signé et modules de collecte des capteurs facultatifs du noyau |
 | [ZenStates-Core](https://github.com/irusanov/ZenStates-Core), [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), [GNR-SMU](https://github.com/Kyworn/gnr-smu) | Références des registres CPU, notamment les tables AMD SMU |
+| [Librium](https://github.com/Daloshka/Librium) | Référence pour le guide de connexion du proxy explicite et l’organisation de la vue Trafic |
 | [Intel IGCL](https://github.com/intel/drivers.gpu.control-library), [AMD ADL](https://github.com/GPUOpen-LibrariesAndSDKs/display-library) | Interfaces de télémétrie GPU |
 
 La liste complète des composants tiers et de leurs licences figure dans [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

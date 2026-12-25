@@ -1,0 +1,107 @@
+# KISA 기준 대조와 조치 방법
+
+[점검·조치 구현 계획](kisa-audit-plan.md) 0단계의 결과다. 기준은 KISA 「주요정보통신기반시설 기술적 취약점 분석·평가 방법 상세가이드」(2026) 원본이다.
+
+## 기준 대조
+
+- 서버 64개(173–270쪽)와 PC 18개(553–592쪽)의 중요도, 대상, 판단 기준, 조치 방법, 조치 시 영향을 웹판과 대조했다. **판정을 바꾸는 차이는 없다.** 남은 차이는 조사, 번호, 기호와 PC-04의 문장 순서이다. 웹판을 작업용 사본으로 쓸 수 있다.
+- **W-47은 원본이 서로 다르다.** 목록표(175쪽)는 "상", 상세(244쪽)는 "하"이다. 나머지 81개는 두 곳의 중요도가 같다. 리포트에는 목록표의 "상"을 쓰고 차이를 함께 적는다.
+- W-42의 조치 방법에 적힌 "10,204KB"는 원본에도 있는 오기로 보인다. 판단 기준의 10,240KB를 쓴다.
+- 서버 기준의 대상은 Windows Server 2022까지다. 2025에 적용한 결과에는 기준 대상이 아님을 표시한다.
+- 원본 2쪽은 판단 기준이 권고이며, 보안 조치와 근거가 있으면 취약 판정도 양호로 볼 수 있다고 밝힌다. 리포트에 담당자가 예외 사유를 적는 칸을 둔다.
+- 대조에 쓴 PDF의 SHA-256은 `44fe393981b244147be6af7423d99dc15633c089fad0bcb296cbe2371dde812d`이다. KESE-KIT 저장소의 사본이며 KISA에서 직접 받은 파일과 해시를 비교하지는 않았다.
+
+## 확인 표시
+
+| 표시 | 뜻 |
+|---|---|
+| 정의 | Windows 11(26300)의 `sceregvl.inf` 또는 관리 템플릿(ADMX)에서 위치와 값을 확인 |
+| API | 문서화된 함수이며 `windows` 0.62.2에 있음 |
+| 원본 | KISA 원본이 레지스트리 위치를 직접 제시 |
+| 미확인 | 가상 머신에서 확인하기 전에는 조치하지 않음 |
+
+실제로 값을 쓰는 시험은 아직 하지 않았다. "재시작" 열은 모두 가상 머신에서 확인할 예상이다.
+
+## 첫 배포판: 자동 조치(R1)
+
+| 항목 | 쓸 값 | 확인 | 재시작 |
+|---|---|---|---|
+| W-10 | `HKLM\Software\Microsoft\Windows\CurrentVersion\Policies\System` `DontDisplayLastUserName=1` | 정의 | 불필요 |
+| W-13 | `HKLM\System\CurrentControlSet\Control\Lsa` `LimitBlankPasswordUse=1` | 정의 | 불필요 |
+| W-28 | `HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services` `MinEncryptionLevel=2`. 3 이상이면 유지 | 정의 | 새 연결부터 |
+| W-40 | `AuditSetSystemPolicy`로 권고 6개 범주를 추가. 기존 감사는 줄이지 않음 | API | 불필요 |
+| W-42 | `EvtSetChannelConfigProperty`, `EvtSaveChannelConfig`로 응용 프로그램·보안·시스템 로그를 10,240KB 이상으로. 더 크면 유지 | API | 불필요 |
+| W-48 | `…\Policies\System` `ShutdownWithoutLogon=0` | 정의 | 불필요 |
+| W-50 | `…\Control\Lsa` `CrashOnAuditFail=0` | 정의 | 필요할 수 있음 |
+| W-55 | `HKLM\System\CurrentControlSet\Control\Print\Providers\LanMan Print Services\Servers` `AddPrinterDrivers=1` | 정의 | 불필요 |
+| PC-03 | `HKLM\Software\Microsoft\Windows NT\CurrentVersion\Setup\RecoveryConsole` `SecurityLevel=0`. 최신 Windows에서 실효 없음 | 정의 | 불필요 |
+| PC-17 | `HKLM\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer` `NoDriveTypeAutoRun=255` | 정의 | 다시 로그온 |
+
+## 첫 배포판: 승인 후 조치(R2-1)
+
+| 항목 | 쓸 값 | 확인 | 주의 |
+|---|---|---|---|
+| W-02 | RID 501 계정에 `NetUserSetInfo`로 사용 안 함 설정 | API | 이름이 바뀐 Guest도 RID로 찾는다 |
+| W-04, W-08 | `NetUserModalsSet` 수준 3: 임계값 5, 잠금 기간과 초기화 시간 60분 | API | 세 값을 함께 적용한다. 서비스 계정 잠김 위험 |
+| W-05 | `ClearTextPassword=0` | 공개 API 없음 | 아래 "secedit" 참고 |
+| W-07 | `…\Control\Lsa` `EveryoneIncludesAnonymous=0` | 정의 | 익명 접근을 쓰는 백업·응용 프로그램 확인 |
+| W-09, PC-01, PC-02 | `NetUserModalsSet` 수준 0: 최소 8자, 최대 90일, 최소 1일, 기억 4개(PC-01 권장 24개) | API | 복잡성은 공개 API 없음. 90일이 지난 계정은 바로 만료될 수 있음 |
+| W-12 | 익명 SID/이름 변환 사용 안 함 | 공개 API 없음 | 아래 "secedit" 참고 |
+| W-15 | `HKLM\Software\Policies\Microsoft\Cryptography` `ForceKeyProtection=2` | 정의 | 개인 키를 무인으로 쓰는 프로그램이 멈출 수 있음 |
+| W-18, PC-05 | `ChangeServiceConfigW`로 허용 목록의 서비스만 중지·사용 안 함 | API | 기존 `ServiceCatalog` 재사용 |
+| W-34 | Telnet 서비스 중지·사용 안 함 | API | 기준 대상은 2012까지. 서비스가 없으면 양호 |
+| W-41 | `W32Time\Parameters` `Type`, `NtpServer`와 서비스 자동 시작 | 정책 위치만 정의 | 시간 서버 입력 필요. 도메인 가입 장비는 바꾸지 않음 |
+| W-51 | `…\Control\Lsa` `RestrictAnonymous=1`, `RestrictAnonymousSAM=1` | 정의 | 원본의 조치는 두 정책을 모두 요구 |
+| W-52, PC-12 | `Winlogon` `AutoAdminLogon=0`. W-52는 `DefaultPassword`도 삭제 | 원본 | 암호 삭제는 되돌릴 수 없음. 키오스크 확인 |
+| W-54 | `Tcpip\Parameters`의 4개 값 | 원본 | 재시작 필요. `NoNameReleaseOnDemand`는 실제 위치가 `NetBT\Parameters`일 수 있어 미확인 |
+| W-57 | `…\Policies\System` `LegalNoticeCaption`, `LegalNoticeText` | 정의 | 문구 입력 필요. 무인 자동 로그온과 충돌 |
+| PC-18 | `HKLM\Software\Policies\Microsoft\Windows NT\Terminal Services` `fAllowUnsolicited=0`, `fAllowToGetHelp=0` | 정의 | 원격 지원을 쓰는 헬프데스크 확인 |
+
+### secedit
+
+W-05, W-12와 W-09·PC-02의 복잡성은 `windows` 크레이트와 문서에서 공개 쓰기 API를 찾지 못했다. 선택지는 셋이다.
+
+1. **`secedit /configure`를 이 항목에만 허용(권장)**. Microsoft가 문서화한 방법이다. `System32`의 절대 경로로 실행하고, 해당 값만 담은 임시 템플릿을 보호된 디렉터리에 만든다.
+2. samlib과 LSA의 비문서화 함수를 직접 부른다. Windows 버전에 따라 깨질 수 있다.
+3. 조치하지 않고 안내만 한다.
+
+## 다음 판: 접속·역할 영향(R2-2)
+
+| 항목 | 방법 | 확인 |
+|---|---|---|
+| W-11, W-49 | `LsaAddAccountRights`, `LsaRemoveAccountRights` | API |
+| W-16, PC-04 | `NetShareSetInfo`로 공유 권한 변경 | API |
+| W-17, PC-04 | `AutoShareServer=0`(PC는 `AutoShareWks=0`), `NetShareDel` | 원본, API |
+| W-20 | 어댑터별 `NetbiosOptions=2` | 미확인 |
+| W-21–W-24 | IIS 관리 COM. `windows` 크레이트에 정의가 없어 직접 선언해야 함 | 미확인 |
+| W-29–W-31 | SNMP 서비스와 레지스트리 | 미확인 |
+| W-36 | `…\Terminal Services` `MaxIdleTime=1800000`(30분) | 정의 |
+| W-43, W-46, W-58 | `SetNamedSecurityInfoW` | API |
+| W-44 | Remote Registry 중지·사용 안 함 | API |
+| W-47, PC-16 | 사용자별 `Software\Policies\Microsoft\Windows\Control Panel\Desktop`의 화면 보호기 값 | 정의 |
+| W-56 | `LanManServer\Parameters` `AutoDisconnect=15`, `EnableForcedLogOff=1` | 정의 |
+| W-59 | `…\Control\Lsa` `LmCompatibilityLevel=3` 이상 | 정의 |
+| W-60 | `Netlogon\Parameters` `RequireSignOrSeal`, `SealSecureChannel`, `SignSecureChannel` 모두 1 | 정의 |
+| W-64, PC-15 | `INetFwPolicy2`로 세 프로필 사용 | API |
+| PC-09 | Internet Explorer 고급 정책 | 미확인 |
+
+## 안내만(R3)
+
+| 이유 | 항목 |
+|---|---|
+| 담당자의 판단이 필요 | W-01 03 06 14 19 35 37 62, PC-06 08 |
+| 설치나 패치가 필요 | W-27 33 38 39 45, PC-10 11 13 14 |
+| 디스크 변환 등 위험이 큼 | W-61, PC-07 |
+| 도메인 또는 DNS 관리자가 처리 | W-25 32 63 |
+| 최신 Windows에는 해당 없음 | W-26 |
+| 저장 위치 미확인 | W-53 |
+
+W-53은 `Winlogon`의 `AllocateDASD`로 알려져 있으나 시험한 PC의 `sceregvl.inf`에 없었다. Windows Server에서 위치를 확인하면 R1로 되돌린다.
+
+## 남은 0단계 작업
+
+Windows Server 2016·2019·2022·2025 가상 머신과 시험용 도메인이 있어야 한다.
+
+- 초기 설치본의 취약 항목 수와 `goodgood.exe --cli version` 실행 여부
+- 위 표의 쓰기, 재점검, 되돌리기와 재시작 필요 여부
+- 적용된 GPO와 보안 템플릿을 읽어 도메인 정책이 정한 항목을 가려내는 방법

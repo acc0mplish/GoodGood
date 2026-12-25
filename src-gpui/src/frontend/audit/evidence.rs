@@ -31,6 +31,27 @@ struct Screenshot {
     path: String,
 }
 
+/// A window of Windows the host photographed and keeps by its number.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Shot {
+    id: u64,
+    item: String,
+    /// `audit.screen.place.<label>`.
+    label: String,
+    /// Shows names of accounts or shares: saved only with the original values.
+    names: bool,
+    /// Shows a part of a longer list.
+    partial: bool,
+}
+
+/// The picture on view; its pixels are let go when another takes its place.
+struct Viewed {
+    id: u64,
+    image: Arc<Image>,
+    /// Height for a width of one.
+    ratio: f32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Notice {
     Saved {
@@ -55,6 +76,13 @@ pub(in crate::frontend) struct Evidence {
     file: Option<String>,
     sensitive: bool,
     attachments: Vec<Screenshot>,
+    /// Those of the shown report only.
+    shots: Vec<Shot>,
+    /// Items without a picture, by reason.
+    missed: Vec<(Vec<String>, String)>,
+    /// Whether the windows were photographed for the shown report.
+    captured: bool,
+    viewed: Option<Viewed>,
     notice: Option<Notice>,
 }
 
@@ -70,6 +98,18 @@ fn file_name(path: &str) -> String {
         || path.to_owned(),
         |name| name.to_string_lossy().into_owned(),
     )
+}
+
+fn capture_status() -> String {
+    let (done, total) = crate::commands::evidence::capture_progress().unwrap_or_default();
+    tr!("auditPage.evidence.capturing", done = done, total = total)
+}
+
+/// From the header every PNG starts with.
+fn height_to_width(png: &[u8]) -> Option<f32> {
+    let number = |at: usize| Some(u32::from_be_bytes(png.get(at..at + 4)?.try_into().ok()?));
+    let (width, height) = (number(16)?, number(20)?);
+    (width > 0).then(|| height as f32 / width as f32)
 }
 
 impl Evidence {
@@ -126,10 +166,42 @@ impl Evidence {
     }
 
     fn attached(&self, item: &str) -> usize {
-        self.attachments
+        let chosen = self.attachments.iter().filter(|one| one.item == item);
+        let shots = self.shots.iter().filter(|one| one.item == item);
+        chosen.count() + shots.count()
+    }
+
+    /// The answer of `audit_capture`: in place of the pictures before. Nothing
+    /// changes when the report was replaced meanwhile.
+    fn photographed(&mut self, answer: &Value) {
+        if !answer.is_object() {
+            return;
+        }
+        self.captured = true;
+        self.shots = values(&answer["shots"])
             .iter()
-            .filter(|one| one.item == item)
-            .count()
+            .filter_map(|one| {
+                Some(Shot {
+                    id: one["id"].as_u64()?,
+                    item: text(one, "item").to_owned(),
+                    label: text(one, "label").to_owned(),
+                    names: boolean(one, "names"),
+                    partial: boolean(one, "partial"),
+                })
+            })
+            .collect();
+        self.shots.sort_by(|a, b| a.item.cmp(&b.item));
+        self.missed = values(&answer["missed"])
+            .iter()
+            .map(|one| {
+                let mut items: Vec<String> = values(&one["items"])
+                    .iter()
+                    .filter_map(|item| item.as_str().map(str::to_owned))
+                    .collect();
+                items.sort();
+                (items, text(one, "reason").to_owned())
+            })
+            .collect();
     }
 
     /// The arguments of `audit_evidence` for the report checked at `present`.
@@ -140,11 +212,16 @@ impl Evidence {
             Before::File => json!({"kind": "file", "path": self.file}),
         };
         let asset_id = self.asset_id.trim();
-        let attachments: Vec<Value> = self
+        let chosen = self
             .attachments
             .iter()
-            .map(|one| json!({"item": one.item, "path": one.path}))
-            .collect();
+            .map(|one| json!({"item": one.item, "path": one.path}));
+        let shots = self
+            .shots
+            .iter()
+            .filter(|one| self.sensitive || !one.names)
+            .map(|one| json!({"shot": one.id}));
+        let attachments: Vec<Value> = chosen.chain(shots).collect();
         json!({
             "assetId": (!asset_id.is_empty()).then_some(asset_id),
             "before": before,
@@ -197,12 +274,24 @@ impl Desktop {
             .any(|pending| pending.command == "audit_evidence")
     }
 
+    fn audit_capturing(&self) -> bool {
+        self.pending
+            .values()
+            .any(|pending| pending.command == "audit_capture")
+    }
+
     /// Whether there is a finished report to save.
     fn audit_can_save(&self) -> bool {
+        self.audit_can_prepare() && !self.audit_changing()
+    }
+
+    /// Whether the dialog can be opened: also while its windows are
+    /// photographed, to see how far that is and to stop it.
+    fn audit_can_prepare(&self) -> bool {
         self.audit_report().is_some()
             && !self.audit_running()
-            && !self.audit_changing()
             && !self.audit_saving()
+            && (!self.audit_changing() || self.audit_capturing())
     }
 
     fn audit_checked_at(&self) -> i64 {
@@ -211,7 +300,7 @@ impl Desktop {
     }
 
     pub(super) fn audit_evidence_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.audit_enabled() && self.audit_can_save() {
+        if self.audit_enabled() && self.audit_can_prepare() {
             self.open_dialog("auditEvidence", json!({}), window, cx);
         }
     }
@@ -256,6 +345,53 @@ impl Desktop {
         }
     }
 
+    fn audit_capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.audit_enabled() || !self.audit_can_save() {
+            return;
+        }
+        self.audit_view_shot(None, window, cx);
+        let args = json!({ "checkedAt": self.audit_checked_at() });
+        self.request("audit_capture", args, Some("auditCapture"), window, cx);
+        window.refresh();
+        cx.notify();
+    }
+
+    /// Shows one photographed window in the dialog, or none, and lets go of the
+    /// one before: a decoded picture takes megabytes.
+    pub(in crate::frontend) fn audit_view_shot(
+        &mut self,
+        id: Option<u64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(viewed) = self.audit.evidence.viewed.take() {
+            let drawn = viewed.image.clone().get_render_image(window, cx);
+            viewed.image.remove_asset(cx);
+            if let Some(drawn) = drawn {
+                cx.drop_image(drawn, Some(window));
+            }
+        }
+        self.audit.evidence.viewed = id.and_then(|id| {
+            let shot = crate::commands::evidence::shot(id)?;
+            Some(Viewed {
+                id,
+                ratio: height_to_width(shot.png())?,
+                image: Arc::new(Image::from_bytes(ImageFormat::Png, shot.png().to_vec())),
+            })
+        });
+        window.refresh();
+        cx.notify();
+    }
+
+    /// The photographed windows belong to the report before this one.
+    pub(super) fn audit_drop_shots(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.audit_view_shot(None, window, cx);
+        let evidence = &mut self.audit.evidence;
+        evidence.shots.clear();
+        evidence.missed.clear();
+        evidence.captured = false;
+    }
+
     /// The answers of this file's requests; none is kept with the other data.
     pub(in crate::frontend) fn audit_evidence_arrived(
         &mut self,
@@ -293,6 +429,11 @@ impl Desktop {
                 }
                 _ => {}
             },
+            "audit_capture" => {
+                if let Ok(answer) = result {
+                    self.audit.evidence.photographed(&answer);
+                }
+            }
             "audit_evidence" => self.audit.evidence.notice = ended(&result),
             "pick_path" => {
                 if let Ok(Value::String(path)) = result {
@@ -352,7 +493,7 @@ impl Desktop {
         if self.page != "audit" || self.audit_report().is_none() || narrow(window) {
             return None;
         }
-        let busy = !self.audit_can_save();
+        let busy = !self.audit_can_prepare();
         let text = label("auditPage.evidence.button");
         let width = theme::text_width(&text, cx.theme().font_size, window, cx).ceil()
             + px(2. * 12. + 2. + 8.);
@@ -383,7 +524,7 @@ impl Desktop {
                 None,
                 Tone::Plain,
             )
-            .inert_dimmed(!self.audit_can_save())
+            .inert_dimmed(!self.audit_can_prepare())
             .on_click(cx.listener(|this, _, window, cx| {
                 this.act(Action::Audit(AuditAction::Evidence), window, cx)
             }))
@@ -428,9 +569,14 @@ impl Desktop {
     ) -> Option<AnyElement> {
         let p = self.palette;
         let saving = self.audit_saving();
+        let capturing = self.audit_capturing();
         let notice = self.audit.evidence.notice.as_ref();
         let mut lines = div().flex_1().min_w_0().flex().flex_col();
         let color = match notice {
+            _ if capturing => {
+                lines = lines.child(capture_status());
+                p.accent
+            }
             _ if saving => {
                 lines = lines.child(label("auditPage.evidence.saving"));
                 p.accent
@@ -462,7 +608,8 @@ impl Desktop {
             }
             None => return None,
         };
-        let saved = !saving && matches!(notice, Some(Notice::Saved { .. }));
+        let busy = saving || capturing;
+        let saved = !busy && matches!(notice, Some(Notice::Saved { .. }));
         Some(
             div()
                 .flex_shrink_0()
@@ -476,8 +623,11 @@ impl Desktop {
                 .border_color(color.opacity(0.5))
                 .rounded(px(6.))
                 .bg(color.opacity(0.08))
-                .when(saving, |d| d.child(self.spinner(12., p.accent)))
+                .when(busy, |d| d.child(self.spinner(12., p.accent)))
                 .child(lines)
+                .when(capturing, |d| {
+                    d.child(self.audit_stop_button("audit-capture-stop", cx))
+                })
                 .when(saved, |d| {
                     d.child(
                         self.btn_small(
@@ -495,7 +645,7 @@ impl Desktop {
                         })),
                     )
                 })
-                .when(!saving, |d| {
+                .when(!busy, |d| {
                     d.child(
                         self.btn_small(
                             "audit-evidence-dismiss",
@@ -589,7 +739,8 @@ impl Desktop {
         body = body
             .child(self.audit_before_row(Before::File, chosen, file, cx))
             .child(heading("auditPage.evidence.attachments"));
-        if evidence.attachments.is_empty() {
+        body = body.child(self.audit_capture_row(id, cx));
+        if evidence.attachments.is_empty() && evidence.shots.is_empty() && !self.audit_capturing() {
             body = body.child(note(p.muted, "auditPage.evidence.noAttachments"));
         }
         for (index, one) in evidence.attachments.iter().enumerate() {
@@ -625,9 +776,35 @@ impl Desktop {
                     ),
             );
         }
+        for one in &evidence.shots {
+            body = body.child(self.audit_shot_row(id, one, cx));
+        }
+        if !evidence.missed.is_empty() {
+            let count: usize = evidence.missed.iter().map(|(items, _)| items.len()).sum();
+            body = body.child(
+                div()
+                    .px(px(8.))
+                    .text_size(theme::font(12.))
+                    .text_color(p.muted)
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(tr!("auditPage.evidence.missed", count = count))
+                    .children(evidence.missed.iter().map(|(items, reason)| {
+                        div().child(tr!(
+                            "auditPage.evidence.missedReason",
+                            items = items.join(", "),
+                            reason = reason
+                        ))
+                    })),
+            );
+        }
         let sensitive = evidence.sensitive;
         body = body
-            .child(note(p.caution, "auditPage.evidence.screenshotNotice"))
+            // Of the files somebody chose: it is known which windows show names.
+            .when(!self.audit.evidence.attachments.is_empty(), |d| {
+                d.child(note(p.caution, "auditPage.evidence.screenshotNotice"))
+            })
             .child(
                 Button::new("audit-evidence-sensitive")
                     .w_full()
@@ -696,6 +873,145 @@ impl Desktop {
         )
     }
 
+    fn audit_stop_button(&self, id: impl Into<SharedString>, cx: &mut Context<Self>) -> Button {
+        self.btn_small(
+            id,
+            label("auditPage.evidence.captureStop"),
+            None,
+            Tone::Plain,
+        )
+        .on_click(cx.listener(|this, _, window, cx| {
+            this.act(
+                Action::Invoke("audit_capture_stop".into(), json!({})),
+                window,
+                cx,
+            )
+        }))
+    }
+
+    /// The button that photographs the windows of all items, or how far it is.
+    fn audit_capture_row(&self, id: u64, cx: &mut Context<Self>) -> Div {
+        let p = self.palette;
+        let row = div().px(px(8.)).flex().items_center().gap(px(10.));
+        if self.audit_capturing() {
+            return row
+                .child(self.spinner(12., p.accent))
+                .child(div().flex_1().min_w_0().child(capture_status()))
+                .child(self.audit_stop_button(format!("modal-{id}-capture-stop"), cx));
+        }
+        let evidence = &self.audit.evidence;
+        let hint = if evidence.captured {
+            tr!("auditPage.evidence.captured", count = evidence.shots.len())
+        } else {
+            label("auditPage.evidence.captureHint")
+        };
+        row.child(
+            self.btn_small(
+                format!("modal-{id}-capture"),
+                label("auditPage.evidence.capture"),
+                None,
+                Tone::Plain,
+            )
+            .flex_shrink_0()
+            .inert_dimmed(!self.audit_can_save())
+            .on_click(cx.listener(|this, _, window, cx| this.audit_capture(window, cx))),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(theme::font(12.))
+                .text_color(p.muted)
+                .child(hint),
+        )
+    }
+
+    /// One photographed window, with the picture below while it is on view.
+    fn audit_shot_row(&self, id: u64, one: &Shot, cx: &mut Context<Self>) -> Div {
+        let p = self.palette;
+        let evidence = &self.audit.evidence;
+        let shot = one.id;
+        let viewed = evidence.viewed.as_ref().filter(|viewed| viewed.id == shot);
+        let on = viewed.is_some();
+        let place = label(&format!("audit.screen.place.{}", one.label));
+        let left_out = one.names && !evidence.sensitive;
+        let row = div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .px(px(8.))
+            .child(div().flex_shrink_0().child(one.item.clone()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(div().truncate().child(place))
+                    .when(one.partial, |d| {
+                        d.child(
+                            div()
+                                .text_size(theme::font(12.))
+                                .text_color(p.muted)
+                                .child(label("audit.evidence.screenPartial")),
+                        )
+                    })
+                    .when(left_out, |d| {
+                        d.child(
+                            div()
+                                .text_size(theme::font(12.))
+                                .text_color(p.caution)
+                                .child(label("auditPage.evidence.namesOff")),
+                        )
+                    }),
+            )
+            .child(
+                self.btn_small(
+                    format!("modal-{id}-view-{shot}"),
+                    label(if on {
+                        "auditPage.evidence.hide"
+                    } else {
+                        "auditPage.evidence.view"
+                    }),
+                    None,
+                    Tone::Plain,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.audit_view_shot((!on).then_some(shot), window, cx)
+                })),
+            )
+            .child(
+                self.btn_small(
+                    format!("modal-{id}-drop-{shot}"),
+                    label("auditPage.evidence.remove"),
+                    None,
+                    Tone::Plain,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if on {
+                        this.audit_view_shot(None, window, cx);
+                    }
+                    this.audit.evidence.shots.retain(|one| one.id != shot);
+                    window.refresh();
+                    cx.notify();
+                })),
+            );
+        // The dialog's width without its padding and the row's.
+        let width = EVIDENCE_WIDTH - 2. * 24. - 2. * 8.;
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(row)
+            .children(viewed.map(|viewed| {
+                div().px(px(8.)).child(
+                    img(viewed.image.clone())
+                        .w(px(width))
+                        .h(px(width * viewed.ratio)),
+                )
+            }))
+    }
+
     /// One choice of the earlier result.
     fn audit_before_row(
         &self,
@@ -752,7 +1068,7 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     // Named imports keep the glob-imported GPUI `test` macro out of scope.
-    use super::{Before, Evidence, MAX_ATTACHMENTS, Notice, ended};
+    use super::{Before, Evidence, MAX_ATTACHMENTS, Notice, ended, height_to_width};
     use serde_json::json;
 
     fn paths(names: &[&str]) -> Vec<String> {
@@ -826,6 +1142,38 @@ mod tests {
         let request = evidence.request(20);
         assert_eq!(request["assetId"], "SRV-1");
         assert_eq!(request["before"], json!({"kind": "file", "path": "r.json"}));
+    }
+
+    #[test]
+    fn photographs_replace_those_before_and_names_wait_for_the_original_values() {
+        let mut evidence = Evidence::default();
+        evidence.attach("W-10", paths(&["a.png"]));
+        evidence.photographed(&json!({
+            "shots": [
+                {"id": 4, "item": "W-44", "label": "services", "names": false},
+                {"id": 5, "item": "W-10", "label": "accounts", "names": true},
+            ],
+            "missed": [{"items": ["W-02", "W-01"], "reason": "r"}],
+        }));
+        assert_eq!(evidence.attached("W-10"), 2);
+        assert_eq!(evidence.missed[0].0, ["W-01", "W-02"]);
+        let sent = |evidence: &Evidence| evidence.request(10)["attachments"].clone();
+        let file = json!({"item": "W-10", "path": "a.png"});
+        assert_eq!(sent(&evidence), json!([file, {"shot": 4}]));
+        evidence.sensitive = true;
+        assert_eq!(sent(&evidence), json!([file, {"shot": 5}, {"shot": 4}]));
+        // The report was replaced while they were taken.
+        evidence.photographed(&json!(null));
+        assert_eq!(evidence.shots.len(), 2);
+        evidence.photographed(&json!({"shots": [], "missed": []}));
+        assert!(evidence.shots.is_empty() && evidence.captured);
+    }
+
+    #[test]
+    fn a_pictures_shape_is_read_from_its_header() {
+        let shot = goodgood_core::audit::screens::Shot::sample("W-44", false);
+        assert_eq!(height_to_width(shot.png()), Some(1.));
+        assert_eq!(height_to_width(b"short"), None);
     }
 
     #[test]

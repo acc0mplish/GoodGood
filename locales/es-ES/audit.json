@@ -1039,6 +1039,37 @@
     },
     "beforeReport": "Informe anterior",
     "assetUnchecked": "No se han podido comparar los identificadores de activo del informe anterior y de la comprobación actual. Una persona debe confirmar que ambos son del mismo equipo.",
-    "planned": "Valor previsto"
+    "planned": "Valor previsto",
+    "windowsScreen": "Pantalla de Windows",
+    "screensTaken": "GoodGood tomó las pantallas de Windows abriendo esas ventanas en este equipo. Pueden haberse tomado en un momento distinto al de la comprobación.",
+    "screenPartial": "muestra solo parte de la lista"
+  },
+  "screen": {
+    "place": {
+      "securityPolicy": "Directiva de seguridad local",
+      "accounts": "Usuarios y grupos locales",
+      "services": "Servicios",
+      "shares": "Carpetas compartidas",
+      "disks": "Administración de discos",
+      "tasks": "Programador de tareas",
+      "firewall": "Firewall de Windows Defender con seguridad avanzada",
+      "version": "Acerca de Windows",
+      "screenSaver": "Configuración del protector de pantalla",
+      "clock": "Fecha y hora",
+      "dataSources": "Administrador de origen de datos ODBC",
+      "remote": "Propiedades del sistema",
+      "boot": "Configuración del sistema"
+    },
+    "miss": {
+      "needsAdmin": "Se requieren permisos de administrador.",
+      "noDesktop": "No hay ningún escritorio en el que abrir la ventana.",
+      "noProgram": "Este Windows no tiene la herramienta.",
+      "noView": "No apareció la ventana esperada.",
+      "noRow": "La directiva, el grupo o el servicio no está en la lista.",
+      "blank": "No se pudo capturar el contenido de la ventana.",
+      "names": "Muestra nombres de cuentas o recursos compartidos, por lo que solo se toma al incluir los valores originales.",
+      "stopped": "Detenido.",
+      "limit": "La carpeta de evidencias no admite más pantallas."
+    }
   }
 }

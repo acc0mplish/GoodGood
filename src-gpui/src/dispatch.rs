@@ -304,6 +304,14 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             argument::<String>(&args, "item")?,
         ))
         .expect("serializable command response")),
+        "audit_capture" => Ok(serde_json::to_value(crate::commands::audit_capture(
+            argument::<i64>(&args, "checkedAt")?,
+        ))
+        .expect("serializable command response")),
+        "audit_capture_stop" => {
+            crate::commands::audit_capture_stop();
+            Ok(Value::Null)
+        }
         "audit_evidence" => Ok(serde_json::to_value(crate::commands::audit_evidence(
             argument::<Option<String>>(&args, "assetId")?,
             argument::<crate::commands::evidence::Before>(&args, "before")?,

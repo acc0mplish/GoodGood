@@ -255,12 +255,16 @@ impl Desktop {
             .values()
             .any(|pending| pending.command == "run_audit")
     }
-    /// Whether an elevated apply or rollback is running; never without the
-    /// remedies.
+    /// Whether no check or change may start now: an elevated apply or rollback
+    /// is running, or the settings are being photographed as the report found
+    /// them.
     pub(in crate::frontend) fn audit_changing(&self) -> bool {
-        self.pending
-            .values()
-            .any(|pending| matches!(pending.command.as_str(), "audit_apply" | "audit_rollback"))
+        self.pending.values().any(|pending| {
+            matches!(
+                pending.command.as_str(),
+                "audit_apply" | "audit_rollback" | "audit_capture"
+            )
+        })
     }
     pub(in crate::frontend) fn audit_report(&self) -> Option<&Value> {
         self.data.get("audit").filter(|report| report.is_object())
@@ -304,11 +308,12 @@ impl Desktop {
             self.pending.retain(|_, pending| {
                 !matches!(
                     pending.command.as_str(),
-                    "run_audit" | "audit_attach_pick" | "audit_evidence"
+                    "run_audit" | "audit_attach_pick" | "audit_capture" | "audit_evidence"
                 ) && pending.cache.as_deref() != Some(BEFORE_PICK)
             });
             self.request("audit_forget", json!({}), None, window, cx);
             self.data.remove("audit");
+            self.audit_view_shot(None, window, cx);
             self.audit = AuditState::default();
             self.selected.remove("audit");
             if self.page == "audit" {
@@ -321,6 +326,7 @@ impl Desktop {
     pub(in crate::frontend) fn audit_arrived(
         &mut self,
         result: Result<Value, Value>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         // Turned off while it ran: the report is not kept.
@@ -330,6 +336,7 @@ impl Desktop {
         match result {
             Ok(report) => {
                 self.audit.evidence.saw(number(&report, "checkedAt") as i64);
+                self.audit_drop_shots(window, cx);
                 self.data.insert("audit".into(), report);
                 self.audit.summary = None;
                 self.audit.failed = false;

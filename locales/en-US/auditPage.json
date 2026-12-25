@@ -152,7 +152,7 @@
     "beforeFile": "Choose from a file…",
     "beforeFileChosen": "File: {name}",
     "attachments": "Attached screenshots",
-    "noAttachments": "None. Screenshots are attached from the details of an item.",
+    "noAttachments": "None. Capture the Windows screens, or attach one in the details of an item.",
     "remove": "Remove",
     "screenshotNotice": "Attached screenshots are not masked. Attach only screenshots that do not show account names or similar details.",
     "sensitive": "Include original values such as account names",
@@ -173,6 +173,16 @@
     "refusedBefore": "Earlier report: {reason}",
     "refusedFile": "{name}: {reason}",
     "stale": "The check result on screen differs from the one kept. Check again before saving.",
-    "failed": "The evidence could not be saved. ({error})"
+    "failed": "The evidence could not be saved. ({error})",
+    "capture": "Capture all Windows screens",
+    "captureHint": "Opens the Windows settings window of each item, captures it and closes it. This can take a few minutes; leave the windows alone until it is done.",
+    "capturing": "Capturing Windows screens… {done}/{total}",
+    "captureStop": "Stop",
+    "view": "View",
+    "hide": "Hide",
+    "namesOff": "Saved only when original values are included.",
+    "captured": "Windows screens captured: {count}",
+    "missed": "Items without a screen: {count}",
+    "missedReason": "{items}: {reason}"
   }
 }

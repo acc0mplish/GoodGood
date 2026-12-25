@@ -1039,6 +1039,37 @@
     },
     "beforeReport": "Rapport antérieur",
     "assetUnchecked": "Les identifiants d’actif du rapport antérieur et du contrôle actuel n’ont pas pu être comparés. Une personne doit confirmer que les deux concernent le même ordinateur.",
-    "planned": "Valeur prévue"
+    "planned": "Valeur prévue",
+    "windowsScreen": "Écran Windows",
+    "screensTaken": "GoodGood a pris les écrans Windows en ouvrant ces fenêtres sur cet ordinateur. Ils peuvent avoir été pris à un autre moment que la vérification.",
+    "screenPartial": "liste affichée en partie"
+  },
+  "screen": {
+    "place": {
+      "securityPolicy": "Stratégie de sécurité locale",
+      "accounts": "Utilisateurs et groupes locaux",
+      "services": "Services",
+      "shares": "Dossiers partagés",
+      "disks": "Gestion des disques",
+      "tasks": "Planificateur de tâches",
+      "firewall": "Pare-feu Windows Defender avec fonctions avancées de sécurité",
+      "version": "À propos de Windows",
+      "screenSaver": "Paramètres de l’écran de veille",
+      "clock": "Date et heure",
+      "dataSources": "Administrateur de sources de données ODBC",
+      "remote": "Propriétés système",
+      "boot": "Configuration du système"
+    },
+    "miss": {
+      "needsAdmin": "Des droits d’administrateur sont nécessaires.",
+      "noDesktop": "Aucun bureau ne permet d’ouvrir la fenêtre.",
+      "noProgram": "Cet outil est absent de cette version de Windows.",
+      "noView": "La fenêtre attendue n’est pas apparue.",
+      "noRow": "La stratégie, le groupe ou le service ne figure pas dans la liste.",
+      "blank": "Le contenu de la fenêtre n’a pas pu être capturé.",
+      "names": "Affiche des noms de comptes ou de partages : pris uniquement si les valeurs d’origine sont incluses.",
+      "stopped": "Arrêté.",
+      "limit": "Le dossier de preuves ne peut pas contenir plus d’écrans."
+    }
   }
 }

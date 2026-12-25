@@ -14,6 +14,7 @@ mod registry;
 #[cfg(any(test, feature = "remediation"))]
 pub mod remedy;
 pub mod report;
+pub mod screens;
 
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -209,13 +210,17 @@ pub struct Report {
     pub findings: Vec<Finding>,
 }
 
+fn unix_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as i64)
+}
+
 /// Runs every check of the profile, or of the one this Windows calls for.
 /// Takes seconds: call it on its own thread, only when asked.
 pub fn run(profile: Option<Profile>) -> Report {
     let started = Instant::now();
-    let checked_at = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis() as i64);
+    let checked_at = unix_ms();
     let context = Context::read(profile);
     let mut found = Vec::new();
     for check in checks::of(context.profile) {

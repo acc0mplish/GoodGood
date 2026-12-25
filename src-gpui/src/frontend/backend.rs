@@ -136,7 +136,7 @@ impl Desktop {
             return;
         }
         if pending.command == "run_audit" {
-            self.audit_arrived(result, cx);
+            self.audit_arrived(result, window, cx);
             return;
         }
         // The reports are dropped by now; nothing is left to show.
@@ -147,7 +147,7 @@ impl Desktop {
         // data.
         if matches!(
             pending.command.as_str(),
-            "audit_attach_pick" | "audit_evidence"
+            "audit_attach_pick" | "audit_capture" | "audit_evidence"
         ) || pending.cache.as_deref() == Some(audit::BEFORE_PICK)
         {
             self.audit_evidence_arrived(&pending.command, result, window, cx);

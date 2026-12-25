@@ -1039,6 +1039,37 @@
     },
     "beforeReport": "Früherer Bericht",
     "assetUnchecked": "Die Asset-IDs des früheren Berichts und der aktuellen Prüfung konnten nicht verglichen werden. Eine Person muss bestätigen, dass beide vom selben Computer stammen.",
-    "planned": "Geplanter Wert"
+    "planned": "Geplanter Wert",
+    "windowsScreen": "Windows-Bildschirm",
+    "screensTaken": "GoodGood hat die Windows-Bildschirme aufgenommen, indem es diese Fenster auf diesem Computer geöffnet hat. Der Aufnahmezeitpunkt kann von dem der Prüfung abweichen.",
+    "screenPartial": "zeigt nur einen Teil der Liste"
+  },
+  "screen": {
+    "place": {
+      "securityPolicy": "Lokale Sicherheitsrichtlinie",
+      "accounts": "Lokale Benutzer und Gruppen",
+      "services": "Dienste",
+      "shares": "Freigegebene Ordner",
+      "disks": "Datenträgerverwaltung",
+      "tasks": "Aufgabenplanung",
+      "firewall": "Windows Defender Firewall mit erweiterter Sicherheit",
+      "version": "Info zu Windows",
+      "screenSaver": "Bildschirmschonereinstellungen",
+      "clock": "Datum und Uhrzeit",
+      "dataSources": "ODBC-Datenquellen-Administrator",
+      "remote": "Systemeigenschaften",
+      "boot": "Systemkonfiguration"
+    },
+    "miss": {
+      "needsAdmin": "Administratorrechte sind erforderlich.",
+      "noDesktop": "Es gibt keinen Desktop, auf dem das Fenster geöffnet werden kann.",
+      "noProgram": "Dieses Windows enthält das Werkzeug nicht.",
+      "noView": "Das erwartete Fenster ist nicht erschienen.",
+      "noRow": "Die Richtlinie, die Gruppe oder der Dienst steht nicht in der Liste.",
+      "blank": "Der Inhalt des Fensters konnte nicht aufgenommen werden.",
+      "names": "Zeigt Konto- oder Freigabenamen und wird daher nur mit Originalwerten aufgenommen.",
+      "stopped": "Angehalten.",
+      "limit": "Der Nachweisordner nimmt keine weiteren Bildschirme auf."
+    }
   }
 }

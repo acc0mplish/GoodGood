@@ -1039,6 +1039,37 @@
     },
     "beforeReport": "Earlier report",
     "assetUnchecked": "The asset IDs of the earlier report and the current check could not be compared. A person has to confirm that both are of the same computer.",
-    "planned": "Planned value"
+    "planned": "Planned value",
+    "windowsScreen": "Windows screen",
+    "screensTaken": "GoodGood took the Windows screens by opening those windows on this computer. They may have been taken at a different time than the check.",
+    "screenPartial": "shows part of the list"
+  },
+  "screen": {
+    "place": {
+      "securityPolicy": "Local Security Policy",
+      "accounts": "Local Users and Groups",
+      "services": "Services",
+      "shares": "Shared Folders",
+      "disks": "Disk Management",
+      "tasks": "Task Scheduler",
+      "firewall": "Windows Defender Firewall with Advanced Security",
+      "version": "About Windows",
+      "screenSaver": "Screen Saver Settings",
+      "clock": "Date and Time",
+      "dataSources": "ODBC Data Source Administrator",
+      "remote": "System Properties",
+      "boot": "System Configuration"
+    },
+    "miss": {
+      "needsAdmin": "Administrator rights are required.",
+      "noDesktop": "There is no desktop to open the window on.",
+      "noProgram": "This Windows does not have the tool.",
+      "noView": "The expected window did not appear.",
+      "noRow": "The policy, group or service is not in the list.",
+      "blank": "The contents of the window could not be captured.",
+      "names": "Shows account or share names, so it is only taken when original values are included.",
+      "stopped": "Stopped.",
+      "limit": "The evidence folder cannot take more screens."
+    }
   }
 }

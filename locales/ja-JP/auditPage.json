@@ -149,7 +149,7 @@
     "beforeFile": "ファイルから選択…",
     "beforeFileChosen": "ファイル: {name}",
     "attachments": "添付画面",
-    "noAttachments": "なし。画面は項目の詳細から添付できます。",
+    "noAttachments": "なし。Windows の画面を撮影するか、項目の詳細で画面を添付できます。",
     "remove": "削除",
     "screenshotNotice": "添付画面は伏せ字にしません。アカウント名などが写っていない画面のみを添付します。",
     "sensitive": "アカウント名などの原文を含める",
@@ -170,6 +170,16 @@
     "refusedBefore": "対処前のレポート: {reason}",
     "refusedFile": "{name}: {reason}",
     "stale": "画面の点検結果が保持している結果と異なります。再点検してから保存できます。",
-    "failed": "証跡を保存できませんでした。（{error}）"
+    "failed": "証跡を保存できませんでした。（{error}）",
+    "capture": "Windows の画面をすべて撮影",
+    "captureHint": "項目ごとの Windows 設定ウィンドウを順番に開き、撮影して閉じます。数分かかる場合があります。終わるまで開いたウィンドウを操作しません。",
+    "capturing": "Windows の画面を撮影中… {done}/{total}",
+    "captureStop": "停止",
+    "view": "表示",
+    "hide": "非表示",
+    "namesOff": "元の値を含める場合にのみ保存されます。",
+    "captured": "撮影した Windows の画面: {count}",
+    "missed": "画面のない項目: {count}",
+    "missedReason": "{items}: {reason}"
   }
 }

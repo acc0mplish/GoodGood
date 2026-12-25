@@ -845,6 +845,7 @@ impl Desktop {
         match closed.kind.as_str() {
             "rulePreview" => self.rule_preview_closed(),
             "ruleEvents" => self.rule_events_closed(),
+            "auditEvidence" => self.audit_view_shot(None, window, cx),
             #[cfg(feature = "remediation")]
             "auditReview" => self.audit_review_closed(),
             _ => {}

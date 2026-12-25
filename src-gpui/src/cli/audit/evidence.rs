@@ -11,6 +11,7 @@ use goodgood_core::{
         self, Profile, Report,
         evidence::{self, Attachment, Earlier, MAX_ATTACHMENTS, Refusal, Request, Saved},
         report::Options,
+        screens::{self, Miss, Progress, Taken},
     },
     i18n, tr,
 };
@@ -28,11 +29,13 @@ struct Command {
     profile: Option<Profile>,
     asset_id: Option<String>,
     include_sensitive: bool,
+    /// Also photographs the Windows windows of the items.
+    capture: bool,
     json: bool,
 }
 
 pub(super) fn cmd(args: &[String], json: bool, out: &mut dyn Write) -> Result<(), CliError> {
-    run(&parse(args, json)?, audit::run, out)
+    run(&parse(args, json)?, audit::run, screens::take, out)
 }
 
 fn parse(args: &[String], json: bool) -> Result<Command, CliError> {
@@ -49,6 +52,10 @@ fn parse(args: &[String], json: bool) -> Result<Command, CliError> {
             }
             "--include-sensitive" => {
                 command.include_sensitive = true;
+                index += 1;
+            }
+            "--capture" => {
+                command.capture = true;
                 index += 1;
             }
             "--profile" => {
@@ -95,6 +102,7 @@ pub(super) fn asset_id(args: &[String], index: &mut usize) -> Result<String, Cli
 fn run(
     command: &Command,
     check: impl FnOnce(Option<Profile>) -> Report,
+    take: impl FnOnce(&[&str], bool, &Progress) -> Taken,
     out: &mut dyn Write,
 ) -> Result<(), CliError> {
     // Refused before the check, which takes seconds, where that needs no report.
@@ -102,7 +110,7 @@ fn run(
     if command.attach.len() > MAX_ATTACHMENTS {
         return Err(refused("--attach", Refusal::TooMany));
     }
-    let attachments = command
+    let mut attachments = command
         .attach
         .iter()
         .map(|(item, file)| {
@@ -129,6 +137,30 @@ fn run(
                 .map_err(|refusal| refused(&file.display().to_string(), refusal))
         })
         .transpose()?;
+    let mut missed = Vec::new();
+    let mut captured = 0;
+    if command.capture {
+        if !command.json {
+            write_text(out, &i18n::text("cli.audit.screensTaking"))?;
+        }
+        let items: Vec<&str> = report.findings.iter().map(|finding| finding.id).collect();
+        let taken = take(&items, command.include_sensitive, &Progress::new());
+        missed = taken.missed;
+        // Those somebody chose come first.
+        let room = MAX_ATTACHMENTS - attachments.len();
+        captured = taken.shots.len().min(room);
+        missed.extend(
+            taken.shots[captured..]
+                .iter()
+                .map(|shot| (shot.item, Miss::Limit)),
+        );
+        missed.dedup();
+        attachments.extend(taken.shots.into_iter().take(room).map(|shot| {
+            let at = local_time(shot.taken_at);
+            Attachment::of(shot, at)
+        }));
+        evidence::check(&report, &attachments).map_err(|refusal| refused("--capture", refusal))?;
+    }
     let options = Options {
         include_sensitive: command.include_sensitive,
         asset_id: command.asset_id.clone(),
@@ -150,11 +182,43 @@ fn run(
             &json!({
                 "evidence": saved_json(&command.out, &saved),
                 "includeSensitive": command.include_sensitive,
+                "screens": command.capture.then(|| json!({
+                    "taken": captured,
+                    "missed": missed
+                        .iter()
+                        .map(|(item, miss)| json!({"item": item, "reason": miss.code()}))
+                        .collect::<Vec<_>>(),
+                })),
                 "summary": report.summary,
             }),
         );
     }
+    if command.capture {
+        write_text(out, &tr!("cli.audit.screensTaken", count = captured))?;
+        write_missed(&missed, out)?;
+    }
     write_saved(&command.out, &saved, command.include_sensitive, out)
+}
+
+/// The items without a picture, together by reason.
+fn write_missed(missed: &[(&str, Miss)], out: &mut dyn Write) -> Result<(), CliError> {
+    if missed.is_empty() {
+        return Ok(());
+    }
+    write_text(out, &i18n::text("cli.audit.screensMissed"))?;
+    for (index, (_, miss)) in missed.iter().enumerate() {
+        if missed[..index].iter().any(|(_, earlier)| earlier == miss) {
+            continue;
+        }
+        let items: Vec<&str> = missed
+            .iter()
+            .filter(|(_, other)| other == miss)
+            .map(|(item, _)| *item)
+            .collect();
+        let line = format!("  {}: {}", items.join(", "), miss.text(&i18n::text));
+        write_text(out, &line)?;
+    }
+    Ok(())
 }
 
 fn refused(what: &str, refusal: Refusal) -> CliError {
@@ -343,13 +407,29 @@ mod tests {
             json: true,
             ..Command::default()
         };
-        run(&command, |_| report(1, Status::Vulnerable), &mut Vec::new()).unwrap();
+        let none = |_: &[&str], _: bool, _: &Progress| -> Taken { panic!("not asked for") };
+        run(
+            &command,
+            |_| report(1, Status::Vulnerable),
+            none,
+            &mut Vec::new(),
+        )
+        .unwrap();
 
         command.out = root.join("second");
         command.before = Some(first.join("report.json"));
+        command.capture = true;
         let mut out = Vec::new();
-        run(&command, |_| report(2, Status::Good), &mut out).unwrap();
+        let missing = |items: &[&str], names: bool, _: &Progress| {
+            assert_eq!((items, names), (&["PC-02"][..], false));
+            Taken {
+                shots: Vec::new(),
+                missed: vec![("PC-02", Miss::NeedsAdmin)],
+            }
+        };
+        run(&command, |_| report(2, Status::Good), missing, &mut out).unwrap();
         let out: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(out["screens"]["missed"][0]["reason"], "needsAdmin");
         assert_eq!(out["evidence"]["sha256"].as_str().map(str::len), Some(64));
         assert!(
             root.join("second")
@@ -360,10 +440,10 @@ mod tests {
 
         // Refused before the check: the folder is in use, or a file is wrong.
         let never = |_: Option<Profile>| -> Report { panic!("checked") };
-        assert!(run(&command, never, &mut Vec::new()).is_err());
+        assert!(run(&command, never, none, &mut Vec::new()).is_err());
         command.out = root.join("third");
         command.attach = vec![("PC-02".into(), first.join("report.json"))];
-        assert!(run(&command, never, &mut Vec::new()).is_err());
+        assert!(run(&command, never, none, &mut Vec::new()).is_err());
         assert!(!command.out.exists());
         fs::remove_dir_all(&root).unwrap();
     }

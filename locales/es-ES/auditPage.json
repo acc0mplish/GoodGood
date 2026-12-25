@@ -153,7 +153,7 @@
     "beforeFile": "Elegir de un archivo…",
     "beforeFileChosen": "Archivo: {name}",
     "attachments": "Capturas adjuntas",
-    "noAttachments": "Ninguna. Las capturas se adjuntan desde los detalles de un elemento.",
+    "noAttachments": "Ninguna. Se pueden capturar las pantallas de Windows o adjuntar una en los detalles de un elemento.",
     "remove": "Quitar",
     "screenshotNotice": "Las capturas adjuntas no se ocultan. Adjunte solo capturas que no muestren nombres de cuenta ni datos similares.",
     "sensitive": "Incluir valores originales, como nombres de cuenta",
@@ -174,6 +174,16 @@
     "refusedBefore": "Informe anterior: {reason}",
     "refusedFile": "{name}: {reason}",
     "stale": "El resultado en pantalla no coincide con el conservado. Vuelva a comprobar antes de guardar.",
-    "failed": "No se pudieron guardar las evidencias. ({error})"
+    "failed": "No se pudieron guardar las evidencias. ({error})",
+    "capture": "Capturar todas las pantallas de Windows",
+    "captureHint": "Abre la ventana de configuración de Windows de cada elemento, la captura y la cierra. Puede tardar unos minutos; no se deben usar esas ventanas hasta que termine.",
+    "capturing": "Capturando pantallas de Windows… {done}/{total}",
+    "captureStop": "Detener",
+    "view": "Ver",
+    "hide": "Ocultar",
+    "namesOff": "Solo se guarda si se incluyen los valores originales.",
+    "captured": "Pantallas de Windows capturadas: {count}",
+    "missed": "Elementos sin pantalla: {count}",
+    "missedReason": "{items}: {reason}"
   }
 }

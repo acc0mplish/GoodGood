@@ -2,9 +2,9 @@
 //! item before and after, one picture per item, the screenshots a person added,
 //! the report in its three formats and the SHA-256 of every file.
 //!
-//! Nothing is read from Windows here and no window is captured. The pictures
-//! are drawn from the values the check read and say so. Screenshots are only
-//! what somebody chose, and are written anew without their metadata.
+//! Nothing is read from Windows here. The pictures are drawn from the values
+//! the check read and say so. Screenshots are what somebody chose, written
+//! anew without their metadata, or the windows `screens` photographed.
 //!
 //! The hashes show whether a file changed after it was written. They do not
 //! prove who wrote it: whoever can change a file can change its hash.
@@ -22,6 +22,7 @@ use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 
 use super::digest::sha256;
 use super::report::{self, Format, HistoryEntry, Options, Text, escape};
+use super::screens::Shot;
 use super::{FactValue, Finding, Profile, Report, SCHEMA, STANDARD, Status, catalog};
 
 /// More than any report this program writes.
@@ -297,13 +298,61 @@ fn earlier_text(fact: &EarlierFact, sensitive: bool, text: Text, options: &Optio
 pub struct Attachment {
     item: &'static str,
     png: Vec<u8>,
+    /// Which window GoodGood photographed and when; None for a chosen file.
+    window: Option<Window>,
+}
+
+#[derive(Debug, Clone)]
+struct Window {
+    /// `audit.screen.place.<label>`
+    label: &'static str,
+    taken_at: String,
+    /// Shows a part of a longer list.
+    partial: bool,
 }
 
 impl Attachment {
     pub fn read(item: &str, path: &Path) -> Result<Self, Refusal> {
         let item = catalog::find(item).ok_or(Refusal::UnknownItem)?.id;
         let png = clean_png(&read_file(path, SCREENSHOT_LIMIT)?)?;
-        Ok(Self { item, png })
+        Ok(Self {
+            item,
+            png,
+            window: None,
+        })
+    }
+
+    /// `taken_at`: local time; UTC is written when absent.
+    pub fn of(shot: Shot, taken_at: Option<String>) -> Self {
+        let taken_at = taken_at.unwrap_or_else(|| report::utc(shot.taken_at));
+        Self {
+            item: shot.item,
+            png: shot.png,
+            window: Some(Window {
+                label: shot.label,
+                taken_at,
+                partial: shot.partial,
+            }),
+        }
+    }
+
+    fn caption(&self, text: Text) -> String {
+        match &self.window {
+            Some(window) => {
+                let place = text(&format!("audit.screen.place.{}", window.label));
+                let mut caption = format!(
+                    "{} · {place} · {}",
+                    text("audit.evidence.windowsScreen"),
+                    window.taken_at
+                );
+                if window.partial {
+                    caption.push_str(" · ");
+                    caption.push_str(&text("audit.evidence.screenPartial"));
+                }
+                caption
+            }
+            None => text("audit.evidence.screenshots"),
+        }
     }
 
     pub fn item(&self) -> &'static str {
@@ -349,7 +398,12 @@ fn flatten<const CHANNELS: usize>(pixels: &[u8]) -> Vec<u8> {
 }
 
 /// Eight bits a channel.
-fn encode(width: u32, height: u32, color: png::ColorType, pixels: &[u8]) -> Option<Vec<u8>> {
+pub(super) fn encode(
+    width: u32,
+    height: u32,
+    color: png::ColorType,
+    pixels: &[u8],
+) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut encoder = png::Encoder::new(&mut out, width, height);
     encoder.set_color(color);
@@ -1017,7 +1071,10 @@ fn page(request: &Request, names: &[String], text: Text) -> String {
     if origin(request).is_some_and(|origin| !origin.matched) {
         notices.push(label("assetUnchecked"));
     }
-    if !request.attachments.is_empty() {
+    if request.attachments.iter().any(|one| one.window.is_some()) {
+        notices.push(label("screensTaken"));
+    }
+    if request.attachments.iter().any(|one| one.window.is_none()) {
         notices.push(label("screenshotsUnchecked"));
     }
     for notice in notices {
@@ -1102,7 +1159,7 @@ fn page(request: &Request, names: &[String], text: Text) -> String {
                 out,
                 "<figure><img alt=\"{name}\" src=\"data:image/png;base64,{}\"><figcaption>{}: {name}</figcaption></figure>",
                 base64(&one.png),
-                escape(&label("screenshots")),
+                escape(&one.caption(text)),
             );
         }
         out.push_str("</section>\n");

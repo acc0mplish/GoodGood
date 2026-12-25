@@ -1039,6 +1039,37 @@
     },
     "beforeReport": "以前の点検レポート",
     "assetUnchecked": "以前のレポートと現在の点検の資産 ID を照合できませんでした。同じコンピューターの結果かどうかは担当者が確認する必要があります。",
-    "planned": "計画した値"
+    "planned": "計画した値",
+    "windowsScreen": "Windows の画面",
+    "screensTaken": "Windows の画面は、GoodGood がこのコンピューターで該当するウィンドウを開いて撮影したものです。点検時刻と撮影時刻は異なる場合があります。",
+    "screenPartial": "一覧の一部のみ表示"
+  },
+  "screen": {
+    "place": {
+      "securityPolicy": "ローカル セキュリティ ポリシー",
+      "accounts": "ローカル ユーザーとグループ",
+      "services": "サービス",
+      "shares": "共有フォルダー",
+      "disks": "ディスクの管理",
+      "tasks": "タスク スケジューラ",
+      "firewall": "セキュリティが強化された Windows Defender ファイアウォール",
+      "version": "Windows のバージョン情報",
+      "screenSaver": "スクリーン セーバーの設定",
+      "clock": "日付と時刻",
+      "dataSources": "ODBC データ ソース アドミニストレーター",
+      "remote": "システムのプロパティ",
+      "boot": "システム構成"
+    },
+    "miss": {
+      "needsAdmin": "管理者権限が必要です。",
+      "noDesktop": "ウィンドウを開けるデスクトップがありません。",
+      "noProgram": "この Windows には該当するツールがありません。",
+      "noView": "想定した画面が表示されませんでした。",
+      "noRow": "該当するポリシー、グループ、サービスが一覧にありません。",
+      "blank": "ウィンドウの内容を撮影できませんでした。",
+      "names": "アカウント名または共有名が表示されるため、元の値を含める場合にのみ撮影します。",
+      "stopped": "停止しました。",
+      "limit": "証跡フォルダーに入れられる画面数を超えました。"
+    }
   }
 }

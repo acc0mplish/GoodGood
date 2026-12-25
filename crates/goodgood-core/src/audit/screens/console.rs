@@ -1,0 +1,1223 @@
+//! One Windows program: started in a job of its own, moved to a place through
+//! UI Automation, photographed with `PrintWindow` and ended again. Only the
+//! windows of the processes started here are looked at or touched.
+
+use std::ffi::c_void;
+use std::mem::size_of;
+use std::os::windows::io::AsRawHandle;
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use windows::Win32::Foundation::{
+    CloseHandle, FreeLibrary, HANDLE, HLOCAL, HMODULE, HWND, LPARAM, LocalFree, RECT, WPARAM,
+};
+use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+use windows::Win32::Graphics::Gdi::{
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
+    DeleteDC, DeleteObject, GdiFlush, HBITMAP, HDC, RDW_ALLCHILDREN, RDW_FRAME, RDW_INVALIDATE,
+    RDW_UPDATENOW, RedrawWindow, SelectObject,
+};
+use windows::Win32::Security::Authorization::ConvertStringSidToSidW;
+use windows::Win32::Security::{
+    LookupAccountSidW, LookupPrivilegeDisplayNameW, PSID, SID_NAME_USE,
+};
+use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+};
+use windows::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject,
+    SetInformationJobObject, TerminateJobObject,
+};
+use windows::Win32::System::LibraryLoader::{
+    LOAD_LIBRARY_AS_DATAFILE, LOAD_LIBRARY_AS_IMAGE_RESOURCE, LoadLibraryExW,
+};
+use windows::Win32::System::Services::{
+    CloseServiceHandle, GetServiceDisplayNameW, OpenSCManagerW, SC_MANAGER_CONNECT,
+};
+use windows::Win32::System::StationsAndDesktops::{
+    GetProcessWindowStation, GetUserObjectInformationW, UOI_FLAGS, USEROBJECTFLAGS,
+};
+use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
+use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::Accessibility::{
+    CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationExpandCollapsePattern,
+    IUIAutomationScrollItemPattern, IUIAutomationSelectionItemPattern, TreeScope,
+    TreeScope_Children, UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_ExpandCollapsePatternId,
+    UIA_ListItemControlTypeId, UIA_NamePropertyId, UIA_PATTERN_ID, UIA_ScrollItemPatternId,
+    UIA_SelectionItemPatternId, UIA_TreeItemControlTypeId,
+};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, GetWindowDpiAwarenessContext,
+    SetThreadDpiAwarenessContext,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumChildWindows, EnumWindows, GetClassNameW, GetWindowRect, GetWindowThreadProcessId,
+    IsWindowVisible, LoadStringW, PostMessageW, SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOZORDER, SendMessageTimeoutW, SetWindowPos, WM_CLOSE, WM_KEYDOWN, WM_KEYUP,
+};
+use windows::core::{BOOL, Interface, PCWSTR, PWSTR};
+
+use super::super::evidence::encode;
+use crate::util::wide;
+
+use super::{
+    CONSOLE, DIALOG, MAX_PER_ITEM, Miss, NOT_DEFINED, OPEN_SHARES, Picture, RENAME_ADMINISTRATOR,
+    RENAME_GUEST, Row, Session, Sign, View,
+};
+
+const OPENS_WITHIN: Duration = Duration::from_secs(20);
+const SETTLES_WITHIN: Duration = Duration::from_secs(8);
+/// For one item. Drawing waits for the program, which may have hung.
+const ENDS_WITHIN: Duration = Duration::from_secs(90);
+const STEP: Duration = Duration::from_millis(200);
+const DRAW_TRIES: u32 = 5;
+/// Consoles draw their panes one after another.
+const DRAWN: Duration = Duration::from_millis(900);
+/// Size of a console at 100 %, wide enough for two long columns.
+const SIZE: (i32, i32) = (1180, 760);
+
+/// Asks the window to draw itself again: complete, but lists draw their text
+/// twice.
+const REDRAWN: PRINT_WINDOW_FLAGS = PRINT_WINDOW_FLAGS(0);
+/// `PW_RENDERFULLCONTENT`: what the window last drew.
+const LAST_DRAWN: PRINT_WINDOW_FLAGS = PRINT_WINDOW_FLAGS(2);
+const LVM_SETCOLUMNWIDTH: u32 = 0x101e;
+const LVSCW_AUTOSIZE: isize = -1;
+const LVM_GETITEMCOUNT: u32 = 0x1004;
+const LVM_GETCOLUMNWIDTH: u32 = 0x101d;
+const LVM_GETCOUNTPERPAGE: u32 = 0x1028;
+const TCM_GETITEMCOUNT: u32 = 0x1304;
+const TCM_GETCURSEL: u32 = 0x130b;
+const TCM_SETCURFOCUS: u32 = 0x1330;
+const WSF_VISIBLE: u32 = 1;
+
+/// An answer from a window of another process, which may hang.
+fn ask(window: HWND, message: u32, first: usize, second: isize) -> Option<usize> {
+    let mut answer = 0usize;
+    let sent = unsafe {
+        SendMessageTimeoutW(
+            window,
+            message,
+            WPARAM(first),
+            LPARAM(second),
+            SMTO_ABORTIFHUNG,
+            3000,
+            Some(&mut answer),
+        )
+    };
+    (sent.0 != 0).then_some(answer)
+}
+
+fn class_of(window: HWND) -> String {
+    let mut name = [0u16; 64];
+    let length = unsafe { GetClassNameW(window, &mut name) };
+    String::from_utf16_lossy(&name[..length.max(0) as usize])
+}
+
+/// Runs `act` with the scale the window itself knows of.
+fn as_window<T>(window: HWND, act: impl FnOnce() -> T) -> T {
+    unsafe {
+        let ours = SetThreadDpiAwarenessContext(GetWindowDpiAwarenessContext(window));
+        let done = act();
+        if !ours.is_invalid() {
+            SetThreadDpiAwarenessContext(ours);
+        }
+        done
+    }
+}
+
+fn bounds(window: HWND) -> Option<RECT> {
+    let mut area = RECT::default();
+    unsafe { GetWindowRect(window, &mut area) }.ok()?;
+    Some(area)
+}
+
+// ---- names -------------------------------------------------------------------
+
+fn system_file(name: &str) -> PathBuf {
+    let mut buffer = [0u16; 260];
+    let length = unsafe { GetSystemDirectoryW(Some(&mut buffer)) } as usize;
+    let folder = String::from_utf16_lossy(&buffer[..length.min(buffer.len())]);
+    Path::new(&folder).join(name)
+}
+
+/// The policies as their console names them, in the language of Windows.
+struct Policies(HMODULE);
+
+impl Policies {
+    fn load() -> Option<Self> {
+        let path = wide(&system_file("wsecedit.dll").to_string_lossy());
+        let flags = LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE;
+        let module = unsafe { LoadLibraryExW(PCWSTR(path.as_ptr()), None, flags) }.ok()?;
+        Some(Self(module))
+    }
+
+    fn name(&self, id: u32) -> Option<String> {
+        let mut buffer = [0u16; 512];
+        let length = unsafe {
+            LoadStringW(
+                Some(self.0.into()),
+                id,
+                PWSTR(buffer.as_mut_ptr()),
+                buffer.len() as i32,
+            )
+        };
+        let text = String::from_utf16_lossy(&buffer[..length.max(0) as usize]);
+        // A unit follows some names on a line of its own.
+        let name = text.lines().next()?.trim();
+        (!name.is_empty()).then(|| name.to_owned())
+    }
+}
+
+impl Drop for Policies {
+    fn drop(&mut self) {
+        let _ = unsafe { FreeLibrary(self.0) };
+    }
+}
+
+fn privilege_name(name: &str) -> Option<String> {
+    let name = wide(name);
+    let mut buffer = [0u16; 512];
+    let (mut length, mut language) = (buffer.len() as u32, 0u32);
+    unsafe {
+        LookupPrivilegeDisplayNameW(
+            PCWSTR::null(),
+            PCWSTR(name.as_ptr()),
+            Some(PWSTR(buffer.as_mut_ptr())),
+            &mut length,
+            &mut language,
+        )
+    }
+    .ok()?;
+    Some(String::from_utf16_lossy(&buffer[..length as usize]))
+}
+
+/// None when the service is not installed.
+fn service_name(name: &str) -> Option<String> {
+    let name = wide(name);
+    let mut buffer = [0u16; 512];
+    let mut length = buffer.len() as u32;
+    unsafe {
+        let manager = OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT).ok()?;
+        let found = GetServiceDisplayNameW(
+            manager,
+            PCWSTR(name.as_ptr()),
+            Some(PWSTR(buffer.as_mut_ptr())),
+            &mut length,
+        );
+        let _ = CloseServiceHandle(manager);
+        found.ok()?;
+    }
+    Some(String::from_utf16_lossy(&buffer[..length as usize]))
+}
+
+fn group_name(rid: u32) -> Option<String> {
+    let text = wide(&format!("S-1-5-32-{rid}"));
+    let mut sid = PSID::default();
+    unsafe { ConvertStringSidToSidW(PCWSTR(text.as_ptr()), &mut sid) }.ok()?;
+    let (mut name, mut domain) = ([0u16; 257], [0u16; 257]);
+    let (mut length, mut domain_length) = (name.len() as u32, domain.len() as u32);
+    let mut usage = SID_NAME_USE::default();
+    let found = unsafe {
+        let found = LookupAccountSidW(
+            PCWSTR::null(),
+            sid,
+            Some(PWSTR(name.as_mut_ptr())),
+            &mut length,
+            Some(PWSTR(domain.as_mut_ptr())),
+            &mut domain_length,
+            &mut usage,
+        );
+        LocalFree(Some(HLOCAL(sid.0)));
+        found
+    };
+    found.ok()?;
+    Some(String::from_utf16_lossy(&name[..length as usize]))
+}
+
+// ---- reading windows ---------------------------------------------------------
+
+/// UI Automation on the calling thread, and the names of the policies.
+pub(super) struct Reader {
+    automation: Option<IUIAutomation>,
+    policies: Option<Policies>,
+}
+
+impl Reader {
+    pub(super) fn new() -> Result<Self, Miss> {
+        if !has_desktop() {
+            return Err(Miss::NoDesktop);
+        }
+        unsafe {
+            // Sizes and pictures in real pixels.
+            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            CoInitializeEx(None, COINIT_MULTITHREADED)
+                .ok()
+                .map_err(|_| Miss::NoView)?;
+        }
+        let mut reader = Self {
+            automation: None,
+            policies: Policies::load(),
+        };
+        reader.automation =
+            unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.ok();
+        if reader.automation.is_none() {
+            return Err(Miss::NoView);
+        }
+        Ok(reader)
+    }
+
+    fn name(&self, row: Row) -> Option<String> {
+        match row {
+            Row::Policy(id) => self.policies.as_ref()?.name(id),
+            Row::Privilege(name) => privilege_name(name),
+            Row::Service(name) => service_name(name),
+            Row::Group(rid) => group_name(rid),
+        }
+    }
+
+    fn element(&self, window: HWND) -> Option<IUIAutomationElement> {
+        unsafe { self.automation.as_ref()?.ElementFromHandle(window) }.ok()
+    }
+
+    fn all(
+        &self,
+        under: &IUIAutomationElement,
+        scope: TreeScope,
+        kind: UIA_CONTROLTYPE_ID,
+    ) -> Vec<IUIAutomationElement> {
+        let found = || unsafe {
+            let condition = self
+                .automation
+                .as_ref()?
+                .CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(kind.0))
+                .ok()?;
+            let found = under.FindAll(scope, &condition).ok()?;
+            let length = found.Length().ok()?;
+            Some(
+                (0..length)
+                    .filter_map(|n| found.GetElement(n).ok())
+                    .collect(),
+            )
+        };
+        found().unwrap_or_default()
+    }
+
+    /// The row of that very name.
+    fn row(&self, list: &IUIAutomationElement, name: &str) -> Option<IUIAutomationElement> {
+        unsafe {
+            let automation = self.automation.as_ref()?;
+            let name = VARIANT::from(name);
+            let by_name = automation
+                .CreatePropertyCondition(UIA_NamePropertyId, &name)
+                .ok()?;
+            let kind = VARIANT::from(UIA_ListItemControlTypeId.0);
+            let by_kind = automation
+                .CreatePropertyCondition(UIA_ControlTypePropertyId, &kind)
+                .ok()?;
+            let both = automation.CreateAndCondition(&by_name, &by_kind).ok()?;
+            list.FindFirst(TreeScope_Children, &both).ok()
+        }
+    }
+
+    /// The text of a row's second column.
+    fn value(&self, row: &IUIAutomationElement) -> Option<String> {
+        let cells = unsafe {
+            let any = self.automation.as_ref()?.CreateTrueCondition().ok()?;
+            row.FindAll(TreeScope_Children, &any).ok()?
+        };
+        let cell = unsafe { cells.GetElement(1) }.ok()?;
+        Some(unsafe { cell.CurrentName() }.ok()?.to_string())
+    }
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        // Before COM goes.
+        self.automation = None;
+        unsafe { CoUninitialize() };
+    }
+}
+
+fn pattern<T: Interface>(element: &IUIAutomationElement, id: UIA_PATTERN_ID) -> Option<T> {
+    unsafe { element.GetCurrentPatternAs(id) }.ok()
+}
+
+fn seen(element: &IUIAutomationElement) -> bool {
+    unsafe { element.CurrentIsOffscreen() }.is_ok_and(|off| !off.as_bool())
+}
+
+fn has_desktop() -> bool {
+    let mut flags = USEROBJECTFLAGS::default();
+    let read = unsafe {
+        GetProcessWindowStation().is_ok_and(|station| {
+            GetUserObjectInformationW(
+                HANDLE(station.0),
+                UOI_FLAGS,
+                Some((&raw mut flags).cast::<c_void>()),
+                size_of::<USEROBJECTFLAGS>() as u32,
+                None,
+            )
+            .is_ok()
+        })
+    };
+    read && flags.dwFlags & WSF_VISIBLE != 0
+}
+
+// ---- the program -------------------------------------------------------------
+
+/// Ends every process in it when it goes.
+struct Job(HANDLE);
+
+// The handle of a job can be used from any thread.
+unsafe impl Send for Job {}
+unsafe impl Sync for Job {}
+
+impl Job {
+    fn new() -> Option<Self> {
+        let job = Self(unsafe { CreateJobObjectW(None, PCWSTR::null()) }.ok()?);
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        unsafe {
+            SetInformationJobObject(
+                job.0,
+                JobObjectExtendedLimitInformation,
+                (&raw const limits).cast(),
+                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+        }
+        .ok()?;
+        Some(job)
+    }
+
+    fn processes(&self) -> Vec<u32> {
+        // The list ends in an array of one; there is room for 63 more.
+        #[repr(C)]
+        struct List {
+            head: JOBOBJECT_BASIC_PROCESS_ID_LIST,
+            more: [usize; 63],
+        }
+        let mut list = List {
+            head: JOBOBJECT_BASIC_PROCESS_ID_LIST::default(),
+            more: [0; 63],
+        };
+        let read = unsafe {
+            QueryInformationJobObject(
+                Some(self.0),
+                JobObjectBasicProcessIdList,
+                (&raw mut list).cast(),
+                size_of::<List>() as u32,
+                None,
+            )
+        };
+        if read.is_err() {
+            return Vec::new();
+        }
+        let count = list.head.NumberOfProcessIdsInList as usize;
+        std::iter::once(list.head.ProcessIdList[0])
+            .chain(list.more)
+            .take(count)
+            .map(|id| id as u32)
+            .collect()
+    }
+
+    /// The visible windows of its processes, the topmost first.
+    fn windows(&self) -> Vec<HWND> {
+        unsafe extern "system" fn note(window: HWND, list: LPARAM) -> BOOL {
+            let list = unsafe { &mut *(list.0 as *mut Vec<HWND>) };
+            list.push(window);
+            true.into()
+        }
+        let mut all: Vec<HWND> = Vec::new();
+        let _ = unsafe { EnumWindows(Some(note), LPARAM(&raw mut all as isize)) };
+        let processes = self.processes();
+        all.retain(|window| {
+            let mut process = 0;
+            unsafe { GetWindowThreadProcessId(*window, Some(&mut process)) };
+            // Not the hidden helpers, nor what is too small to be read.
+            processes.contains(&process)
+                && unsafe { IsWindowVisible(*window) }.as_bool()
+                && bounds(*window).is_some_and(|area| {
+                    area.right - area.left > 150 && area.bottom - area.top > 100
+                })
+        });
+        all
+    }
+}
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        let _ = unsafe { CloseHandle(self.0) };
+    }
+}
+
+/// Ends the program when it takes too long or the user stops: a call that waits
+/// for a window that hangs returns only then.
+struct Watch {
+    job: Job,
+    until: Mutex<Instant>,
+    over: AtomicBool,
+}
+
+impl Watch {
+    fn start(job: Job, stop: Arc<AtomicBool>) -> Arc<Self> {
+        let watch = Arc::new(Self {
+            job,
+            until: Mutex::new(Instant::now() + ENDS_WITHIN),
+            over: AtomicBool::new(false),
+        });
+        let own = watch.clone();
+        std::thread::spawn(move || {
+            while !own.over.load(Ordering::Relaxed) {
+                let until = *own.until.lock().unwrap_or_else(PoisonError::into_inner);
+                if stop.load(Ordering::Relaxed) || Instant::now() > until {
+                    let _ = unsafe { TerminateJobObject(own.job.0, 1) };
+                    return;
+                }
+                sleep(STEP);
+            }
+        });
+        watch
+    }
+
+    fn again(&self) {
+        *self.until.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now() + ENDS_WITHIN;
+    }
+}
+
+/// Settings of the user that make a program load .NET code of their choice:
+/// not for one that may run with administrator rights.
+fn loads_code(name: &str) -> bool {
+    let name = name.to_ascii_uppercase();
+    ["COR_", "CORECLR_", "COMPLUS_", "DOTNET_"]
+        .iter()
+        .any(|prefix| name.starts_with(prefix))
+}
+
+/// The visible windows inside one whose class has `class` in its name:
+/// Windows Forms puts its own words around the usual ones.
+fn inside(window: HWND, class: &str) -> Vec<HWND> {
+    unsafe extern "system" fn note(window: HWND, list: LPARAM) -> BOOL {
+        let list = unsafe { &mut *(list.0 as *mut Vec<HWND>) };
+        list.push(window);
+        true.into()
+    }
+    let mut all: Vec<HWND> = Vec::new();
+    let _ = unsafe { EnumChildWindows(Some(window), Some(note), LPARAM(&raw mut all as isize)) };
+    all.retain(|one| {
+        unsafe { IsWindowVisible(*one) }.as_bool()
+            && class_of(*one)
+                .to_ascii_uppercase()
+                .contains(&class.to_ascii_uppercase())
+    });
+    all
+}
+
+fn child(window: HWND, class: &str) -> Option<HWND> {
+    inside(window, class).into_iter().next()
+}
+
+pub(super) struct Console<'a> {
+    reader: &'a Reader,
+    window: HWND,
+    watch: Arc<Watch>,
+    child: Child,
+}
+
+impl<'a> Console<'a> {
+    pub(super) fn open(
+        reader: &'a Reader,
+        session: &Session,
+        stop: &Arc<AtomicBool>,
+    ) -> Result<Self, Miss> {
+        let program = system_file(session.program);
+        let present = |name: &&str| !name.ends_with(".msc") || system_file(name).exists();
+        if !program.exists() || !session.arguments.iter().all(present) {
+            return Err(Miss::NoProgram);
+        }
+        let job = Job::new().ok_or(Miss::NoView)?;
+        let mut command = Command::new(&program);
+        for argument in session.arguments {
+            if argument.ends_with(".msc") {
+                command.arg(system_file(argument));
+            } else {
+                // rundll32 takes its line apart itself: no quotes.
+                command.raw_arg(argument);
+            }
+        }
+        for (name, _) in std::env::vars_os() {
+            if name.to_str().is_some_and(loads_code) {
+                command.env_remove(name);
+            }
+        }
+        let child = command
+            // Not the folder GoodGood was started in, where anybody may write.
+            .current_dir(system_file(""))
+            // With the rights of this process: the consoles would ask for more.
+            .env("__COMPAT_LAYER", "RunAsInvoker")
+            .spawn()
+            .map_err(|_| Miss::NoProgram)?;
+        let mut console = Self {
+            reader,
+            window: HWND::default(),
+            watch: Watch::start(job, stop.clone()),
+            child,
+        };
+        let handle = HANDLE(console.child.as_raw_handle());
+        unsafe { AssignProcessToJobObject(console.watch.job.0, handle) }
+            .map_err(|_| Miss::NoView)?;
+
+        console.window = console.wait_for(session.class)?;
+        if session.class == CONSOLE {
+            let dpi = unsafe { GetDpiForWindow(console.window) }.max(96) as i32;
+            let _ = as_window(console.window, || unsafe {
+                SetWindowPos(
+                    console.window,
+                    None,
+                    0,
+                    0,
+                    SIZE.0 * dpi / 96,
+                    SIZE.1 * dpi / 96,
+                    SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                )
+            });
+        }
+        sleep(DRAWN);
+        Ok(console)
+    }
+
+    fn windows(&self) -> Vec<HWND> {
+        self.watch.job.windows()
+    }
+
+    fn wait_for(&self, class: &str) -> Result<HWND, Miss> {
+        let since = Instant::now();
+        while since.elapsed() < OPENS_WITHIN && !self.watch.job.processes().is_empty() {
+            let found = self
+                .windows()
+                .into_iter()
+                .find(|window| class_of(*window) == class);
+            if let Some(window) = found {
+                return Ok(window);
+            }
+            sleep(STEP);
+        }
+        Err(Miss::NoView)
+    }
+
+    /// Whether these are all the windows: another one tells of an error.
+    fn only(&self, expected: &[HWND]) -> Result<(), Miss> {
+        let windows = self.windows();
+        if windows.len() == expected.len() && windows.iter().all(|one| expected.contains(one)) {
+            Ok(())
+        } else {
+            Err(Miss::NoView)
+        }
+    }
+
+    fn alone(&self) -> Result<(), Miss> {
+        self.only(&[self.window])
+    }
+
+    /// The window, unless an error came up before or while it was drawn.
+    fn shoot(&self) -> Result<Picture, Miss> {
+        self.alone()?;
+        let taken = picture(self.window)?;
+        self.alone()?;
+        Ok(taken)
+    }
+
+    pub(super) fn photograph(&self, view: &View) -> Result<Vec<Picture>, Miss> {
+        self.watch.again();
+        self.alone()?;
+        match *view {
+            View::Window(sign) => {
+                self.has(sign)?;
+                Ok(vec![self.shoot()?])
+            }
+            View::Page { index, of } => {
+                self.turn_to(index, of)?;
+                Ok(vec![self.shoot()?])
+            }
+            View::Listing { path, fit, empty } => {
+                self.go_to(path)?;
+                self.listing(fit, empty)
+            }
+            View::Place {
+                path,
+                rows,
+                fit,
+                hide,
+            } => {
+                self.go_to(path)?;
+                self.rows(rows, fit, hide)
+            }
+            View::Properties { path, rows } => {
+                self.go_to(path)?;
+                rows.iter().map(|row| self.properties(*row)).collect()
+            }
+        }
+    }
+
+    /// Waits for what only the expected window has.
+    fn has(&self, sign: Sign) -> Result<(), Miss> {
+        let since = Instant::now();
+        while since.elapsed() < SETTLES_WITHIN {
+            let there = match sign {
+                Sign::Control(class) => child(self.window, class).is_some(),
+                Sign::List => self.list().is_some(),
+                Sign::Places(count) => self.first_place().is_ok_and(|first| {
+                    let below = TreeScope_Children;
+                    let places = self.reader.all(&first, below, UIA_TreeItemControlTypeId);
+                    places.len() >= count
+                }),
+            };
+            if there {
+                // The rest is filled in after it.
+                sleep(DRAWN);
+                return Ok(());
+            }
+            sleep(STEP);
+        }
+        Err(Miss::NoView)
+    }
+
+    /// Turns a property sheet to a page. The tab alone can move while the page
+    /// stays, so the page must have changed too.
+    fn turn_to(&self, index: usize, of: usize) -> Result<(), Miss> {
+        let tabs = child(self.window, "SysTabControl32").ok_or(Miss::NoView)?;
+        let count = ask(tabs, TCM_GETITEMCOUNT, 0, 0).ok_or(Miss::NoView)?;
+        if count < of {
+            return Err(Miss::NoView);
+        }
+        // Each page is a dialog of its own in the sheet.
+        let shown = || inside(self.window, DIALOG);
+        let at = || ask(tabs, TCM_GETCURSEL, 0, 0);
+        let (before, was) = (shown(), at());
+        // Unlike setting the selection, this tells the sheet as a click does.
+        ask(tabs, TCM_SETCURFOCUS, index, 0).ok_or(Miss::NoView)?;
+        sleep(DRAWN);
+        let page = shown();
+        let turned = was == Some(index) || page != before;
+        if at() == Some(index) && !page.is_empty() && turned {
+            Ok(())
+        } else {
+            Err(Miss::NoView)
+        }
+    }
+
+    fn first_place(&self) -> Result<IUIAutomationElement, Miss> {
+        let tree = child(self.window, "SysTreeView32")
+            .and_then(|tree| self.reader.element(tree))
+            .ok_or(Miss::NoView)?;
+        let places = self
+            .reader
+            .all(&tree, TreeScope_Children, UIA_TreeItemControlTypeId);
+        places.into_iter().next().ok_or(Miss::NoView)
+    }
+
+    fn go_to(&self, path: &[usize]) -> Result<(), Miss> {
+        let children = |under: &IUIAutomationElement| {
+            self.reader
+                .all(under, TreeScope_Children, UIA_TreeItemControlTypeId)
+        };
+        let mut at = self.first_place()?;
+        for index in path {
+            if let Some(branch) =
+                pattern::<IUIAutomationExpandCollapsePattern>(&at, UIA_ExpandCollapsePatternId)
+            {
+                let _ = unsafe { branch.Expand() };
+            }
+            let since = Instant::now();
+            at = loop {
+                if let Some(next) = children(&at).into_iter().nth(*index) {
+                    break next;
+                }
+                if since.elapsed() > SETTLES_WITHIN {
+                    return Err(Miss::NoView);
+                }
+                sleep(STEP);
+            };
+        }
+        let item = pattern::<IUIAutomationSelectionItemPattern>(&at, UIA_SelectionItemPatternId)
+            .ok_or(Miss::NoView)?;
+        unsafe { item.Select() }.map_err(|_| Miss::NoView)?;
+        sleep(DRAWN);
+        self.alone()?;
+        if unsafe { item.CurrentIsSelected() }.is_ok_and(|on| on.as_bool()) {
+            Ok(())
+        } else {
+            Err(Miss::NoView)
+        }
+    }
+
+    /// The list beside the tree, once it no longer grows.
+    fn list(&self) -> Option<(HWND, IUIAutomationElement)> {
+        let since = Instant::now();
+        let mut last = None;
+        while since.elapsed() < SETTLES_WITHIN {
+            let now = child(self.window, "SysListView32").and_then(|list| {
+                let count = ask(list, LVM_GETITEMCOUNT, 0, 0).filter(|count| *count > 0)?;
+                Some((list, count))
+            });
+            if let Some((list, _)) = now.filter(|now| last == Some(*now)) {
+                return Some((list, self.reader.element(list)?));
+            }
+            last = now;
+            sleep(STEP * 2);
+        }
+        None
+    }
+
+    /// The whole list, a page at a time.
+    fn listing(&self, fit: &[usize], empty: bool) -> Result<Vec<Picture>, Miss> {
+        let Some((window, list)) = self.list() else {
+            // Not read, or without rows: the two look the same.
+            return if empty {
+                Ok(vec![self.shoot()?])
+            } else {
+                Err(Miss::NoView)
+            };
+        };
+        widen(window, fit);
+        let rows = self
+            .reader
+            .all(&list, TreeScope_Children, UIA_ListItemControlTypeId);
+        self.walk(&list, rows, true)
+    }
+
+    fn rows(&self, rows: &[Row], fit: &[usize], hide: &[usize]) -> Result<Vec<Picture>, Miss> {
+        let (window, list) = self.list().ok_or(Miss::NoView)?;
+        widen(window, fit);
+        for column in hide {
+            ask(window, LVM_SETCOLUMNWIDTH, *column, 0);
+            if ask(window, LVM_GETCOLUMNWIDTH, *column, 0) != Some(0) {
+                return Err(Miss::Names);
+            }
+        }
+        let found: Vec<IUIAutomationElement> = rows
+            .iter()
+            .filter_map(|row| self.reader.row(&list, &self.reader.name(*row)?))
+            .collect();
+        // Policies are all there or it is not the list it should be.
+        let policies = rows.iter().all(|row| matches!(row, Row::Policy(_)));
+        if policies && found.len() != rows.len() {
+            return Err(Miss::NoRow);
+        }
+        self.walk(&list, found, false)
+    }
+
+    /// Pictures until each row was seen in one. `paged` when the rows follow
+    /// one another: then the last of the next page is moved to, which comes to
+    /// the lower end.
+    fn walk(
+        &self,
+        list: &IUIAutomationElement,
+        mut left: Vec<IUIAutomationElement>,
+        paged: bool,
+    ) -> Result<Vec<Picture>, Miss> {
+        if left.is_empty() {
+            return Err(Miss::NoRow);
+        }
+        let mut pictures = Vec::new();
+        let mut page = 1;
+        while !left.is_empty() && pictures.len() < MAX_PER_ITEM {
+            let next = &left[page.min(left.len()) - 1];
+            show(next)?;
+            if !seen(next) {
+                return Err(Miss::NoRow);
+            }
+            let names = self.shows_names(list);
+            pictures.push(Picture {
+                names,
+                ..self.shoot()?
+            });
+            let before = left.len();
+            left.retain(|row| !seen(row));
+            if paged {
+                page = (before - left.len()).max(1);
+            }
+        }
+        for picture in &mut pictures {
+            picture.partial = !left.is_empty();
+        }
+        Ok(pictures)
+    }
+
+    /// Whether a policy in the picture names an account or a share.
+    fn shows_names(&self, list: &IUIAutomationElement) -> bool {
+        let shown = |row: Row| {
+            let row = self.reader.row(list, &self.reader.name(row)?)?;
+            // What cannot be read may be a name.
+            seen(&row).then(|| self.reader.value(&row))
+        };
+        let renamed = [
+            (RENAME_ADMINISTRATOR, "Administrator"),
+            (RENAME_GUEST, "Guest"),
+        ]
+        .into_iter()
+        .any(|(row, usual)| shown(row).is_some_and(|value| value.as_deref() != Some(usual)));
+        let nothing = |value: String| {
+            let words = NOT_DEFINED
+                .into_iter()
+                .filter_map(|row| self.reader.name(row));
+            value.trim().is_empty() || words.into_iter().any(|word| word == value)
+        };
+        renamed || shown(OPEN_SHARES).is_some_and(|value| !value.is_some_and(nothing))
+    }
+
+    fn sheet(&self, sheet: HWND) -> Result<Picture, Miss> {
+        // An error message is a dialog too, but has no pages.
+        child(sheet, "SysTabControl32").ok_or(Miss::NoView)?;
+        let members = child(sheet, "SysListView32").ok_or(Miss::NoView)?;
+        let partial =
+            ask(members, LVM_GETITEMCOUNT, 0, 0) > ask(members, LVM_GETCOUNTPERPAGE, 0, 0);
+        let taken = picture(sheet)?;
+        self.only(&[sheet, self.window])?;
+        Ok(Picture { partial, ..taken })
+    }
+
+    fn properties(&self, row: Row) -> Result<Picture, Miss> {
+        let (window, list) = self.list().ok_or(Miss::NoView)?;
+        let name = self.reader.name(row).ok_or(Miss::NoRow)?;
+        let row = self.reader.row(&list, &name).ok_or(Miss::NoRow)?;
+        show(&row)?;
+        // The Enter key opens the properties of the selected row; invoking the
+        // row does nothing here.
+        for (message, flags) in [(WM_KEYDOWN, 0x001c_0001), (WM_KEYUP, 0xc01c_0001)] {
+            let key = WPARAM(VK_RETURN.0.into());
+            unsafe { PostMessageW(Some(window), message, key, LPARAM(flags)) }
+                .map_err(|_| Miss::NoView)?;
+        }
+        let sheet = self.wait_for(DIALOG)?;
+        sleep(DRAWN);
+        let taken = self.sheet(sheet);
+        // Closed as with its cross: nothing is applied.
+        let _ = unsafe { PostMessageW(Some(sheet), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+        let since = Instant::now();
+        while self.alone().is_err() && since.elapsed() < SETTLES_WITHIN {
+            sleep(STEP);
+        }
+        taken
+    }
+}
+
+impl Drop for Console<'_> {
+    fn drop(&mut self) {
+        self.watch.over.store(true, Ordering::Relaxed);
+        // The job ends what the program may have started.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn widen(list: HWND, columns: &[usize]) {
+    for column in columns {
+        ask(list, LVM_SETCOLUMNWIDTH, *column, LVSCW_AUTOSIZE);
+    }
+}
+
+fn show(row: &IUIAutomationElement) -> Result<(), Miss> {
+    if let Some(scroll) = pattern::<IUIAutomationScrollItemPattern>(row, UIA_ScrollItemPatternId) {
+        let _ = unsafe { scroll.ScrollIntoView() };
+    }
+    let item = pattern::<IUIAutomationSelectionItemPattern>(row, UIA_SelectionItemPatternId)
+        .ok_or(Miss::NoRow)?;
+    unsafe { item.Select() }.map_err(|_| Miss::NoRow)?;
+    sleep(DRAWN);
+    Ok(())
+}
+
+// ---- the picture -------------------------------------------------------------
+
+struct Canvas {
+    dc: HDC,
+    bitmap: HBITMAP,
+    bits: *const u8,
+}
+
+impl Canvas {
+    fn new(width: i32, height: i32) -> Option<Self> {
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width,
+                // Top row first.
+                biHeight: -height,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        unsafe {
+            let dc = CreateCompatibleDC(None);
+            if dc.is_invalid() {
+                return None;
+            }
+            let mut bits = std::ptr::null_mut();
+            let bitmap = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0);
+            match bitmap {
+                Ok(bitmap) if !bits.is_null() => {
+                    SelectObject(dc, bitmap.into());
+                    Some(Self {
+                        dc,
+                        bitmap,
+                        bits: bits.cast(),
+                    })
+                }
+                _ => {
+                    let _ = DeleteDC(dc);
+                    None
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Canvas {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = DeleteDC(self.dc);
+            let _ = DeleteObject(self.bitmap.into());
+        }
+    }
+}
+
+/// The window as it draws itself, whatever lies over it, without the
+/// invisible border Windows counts to its size.
+fn picture(window: HWND) -> Result<Picture, Miss> {
+    let whole = bounds(window).ok_or(Miss::NoView)?;
+    let own = as_window(window, || bounds(window)).ok_or(Miss::NoView)?;
+    let (width, height) = (own.right - own.left, own.bottom - own.top);
+    if !(1..=8000).contains(&width) || !(1..=8000).contains(&height) {
+        return Err(Miss::NoView);
+    }
+    let canvas = Canvas::new(width, height).ok_or(Miss::Blank)?;
+    let size = width as usize * height as usize * 4;
+    let mut tries = 0;
+    let pixels = loop {
+        tries += 1;
+        let pixels = unsafe {
+            // The tabs of a dialog are missing from what it last drew.
+            let how = if class_of(window) == CONSOLE {
+                let all = RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW;
+                let _ = RedrawWindow(Some(window), None, None, all);
+                sleep(DRAWN);
+                LAST_DRAWN
+            } else {
+                REDRAWN
+            };
+            let drawn = as_window(window, || PrintWindow(window, canvas.dc, how));
+            if !drawn.as_bool() {
+                return Err(Miss::Blank);
+            }
+            let _ = GdiFlush();
+            std::slice::from_raw_parts(canvas.bits, size)
+        };
+        // A console draws its menu and buttons when it has nothing else to do.
+        let undrawn = |bar: &HWND| {
+            bounds(*bar).is_some_and(|bar| {
+                let within = RECT {
+                    left: bar.left - whole.left,
+                    top: bar.top - whole.top,
+                    right: bar.right - whole.left,
+                    bottom: bar.bottom - whole.top,
+                };
+                let area = scaled(within, whole, (width, height));
+                fits(area, width, height) && blank(&crop(pixels, width as usize, area).0)
+            })
+        };
+        if tries == DRAW_TRIES || !inside(window, "ToolbarWindow32").iter().any(undrawn) {
+            break pixels;
+        }
+    };
+    let mut frame = RECT::default();
+    let framed = unsafe {
+        DwmGetWindowAttribute(
+            window,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            (&raw mut frame).cast(),
+            size_of::<RECT>() as u32,
+        )
+    }
+    .is_ok();
+    let area = scaled(
+        visible(whole, framed.then_some(frame)),
+        whole,
+        (width, height),
+    );
+    let (rgb, size) = crop(pixels, width as usize, area);
+    if blank(&rgb) {
+        return Err(Miss::Blank);
+    }
+    let png = encode(size.0 as u32, size.1 as u32, png::ColorType::Rgb, &rgb).ok_or(Miss::Blank)?;
+    Ok(Picture {
+        png,
+        names: false,
+        partial: false,
+    })
+}
+
+/// The part to keep, in the picture's own coordinates: the frame that is seen
+/// when Windows knows it and it lies within the window.
+fn visible(whole: RECT, frame: Option<RECT>) -> RECT {
+    let within = |frame: &RECT| {
+        frame.left >= whole.left
+            && frame.top >= whole.top
+            && frame.right <= whole.right
+            && frame.bottom <= whole.bottom
+            && frame.right > frame.left
+            && frame.bottom > frame.top
+    };
+    let kept = frame.filter(within).unwrap_or(whole);
+    RECT {
+        left: kept.left - whole.left,
+        top: kept.top - whole.top,
+        right: kept.right - whole.left,
+        bottom: kept.bottom - whole.top,
+    }
+}
+
+/// From real pixels to those the window draws in: Windows enlarges the windows
+/// of programs that do not know the scale of the screen.
+fn scaled(area: RECT, whole: RECT, own: (i32, i32)) -> RECT {
+    let (width, height) = (whole.right - whole.left, whole.bottom - whole.top);
+    let up = |value: i32, to: i32, from: i32| (value * to + from - 1) / from.max(1);
+    RECT {
+        left: up(area.left, own.0, width),
+        top: up(area.top, own.1, height),
+        right: area.right * own.0 / width.max(1),
+        bottom: area.bottom * own.1 / height.max(1),
+    }
+}
+
+fn fits(area: RECT, width: i32, height: i32) -> bool {
+    area.left >= 0
+        && area.top >= 0
+        && area.right <= width
+        && area.bottom <= height
+        && area.left < area.right
+        && area.top < area.bottom
+}
+
+/// BGRA rows to RGB.
+fn crop(pixels: &[u8], width: usize, area: RECT) -> (Vec<u8>, (usize, usize)) {
+    let (left, right) = (area.left as usize, area.right as usize);
+    let (top, bottom) = (area.top as usize, area.bottom as usize);
+    let mut rgb = Vec::with_capacity((right - left) * (bottom - top) * 3);
+    for row in pixels.chunks_exact(width * 4).take(bottom).skip(top) {
+        for pixel in row[left * 4..right * 4].as_chunks::<4>().0 {
+            rgb.extend([pixel[2], pixel[1], pixel[0]]);
+        }
+    }
+    (rgb, (right - left, bottom - top))
+}
+
+/// One color all over: the session is locked, or nothing was drawn.
+fn blank(rgb: &[u8]) -> bool {
+    let pixels = rgb.as_chunks::<3>().0;
+    pixels
+        .first()
+        .is_none_or(|first| pixels.iter().all(|pixel| pixel == first))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const fn area(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
+        RECT {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    #[test]
+    fn the_unseen_border_is_cut_off_only_where_it_makes_sense() {
+        let whole = area(100, 100, 200, 180);
+        assert_eq!(
+            visible(whole, Some(area(108, 100, 192, 172))),
+            area(8, 0, 92, 72)
+        );
+        for frame in [
+            None,
+            Some(area(0, 0, 300, 300)),
+            Some(area(150, 150, 150, 160)),
+        ] {
+            assert_eq!(visible(whole, frame), area(0, 0, 100, 80));
+        }
+    }
+
+    #[test]
+    fn a_window_enlarged_by_windows_is_cut_in_its_own_pixels() {
+        let whole = area(0, 0, 150, 90);
+        assert_eq!(
+            scaled(area(11, 0, 139, 79), whole, (100, 60)),
+            area(8, 0, 92, 52)
+        );
+        assert_eq!(scaled(area(0, 0, 150, 90), whole, (150, 90)), whole);
+    }
+
+    #[test]
+    fn a_cropped_picture_keeps_its_colors_and_one_color_is_no_picture() {
+        // Three by two, BGRA.
+        let pixels: Vec<u8> = (0..6u8).flat_map(|n| [n, n + 10, n + 20, 0]).collect();
+        let (rgb, size) = crop(&pixels, 3, area(1, 1, 3, 2));
+        assert_eq!(size, (2, 1));
+        assert_eq!(rgb, [24, 14, 4, 25, 15, 5]);
+        assert!(!blank(&rgb));
+        assert!(blank(&[7, 7, 7, 7, 7, 7]));
+        assert!(blank(&[]));
+    }
+
+    #[test]
+    fn code_the_user_chose_is_not_loaded() {
+        for name in ["COR_PROFILER", "cor_enable_profiling", "CORECLR_PROFILER"] {
+            assert!(loads_code(name), "{name}");
+        }
+        assert!(!loads_code("SystemRoot") && !loads_code("CORPORATE"));
+    }
+
+    #[test]
+    fn a_program_ends_when_stopped() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let watch = Watch::start(Job::new().unwrap(), stop.clone());
+        let mut child = Command::new(system_file("cmd.exe"))
+            .args(["/d", "/c", "ping -n 60 127.0.0.1 >nul"])
+            .creation_flags(0x0800_0000)
+            .spawn()
+            .unwrap();
+        let handle = HANDLE(child.as_raw_handle());
+        unsafe { AssignProcessToJobObject(watch.job.0, handle) }.unwrap();
+        assert!(!watch.job.processes().is_empty());
+        stop.store(true, Ordering::Relaxed);
+        let since = Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            assert!(since.elapsed() < Duration::from_secs(20));
+            sleep(STEP);
+        }
+    }
+
+    #[test]
+    fn names_come_from_windows() {
+        let administrators = group_name(544).unwrap();
+        assert!(!administrators.is_empty());
+        assert!(privilege_name("SeRemoteShutdownPrivilege").is_some());
+        assert!(privilege_name("SeNoSuchPrivilege").is_none());
+        assert!(service_name("EventLog").is_some());
+        assert!(service_name("GoodGoodNoSuchService").is_none());
+    }
+}

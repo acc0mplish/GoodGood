@@ -1,5 +1,5 @@
 {
-  "usage": "使用法: goodgood --cli [--json] [--locale 言語] コマンド [オプション]\n\nコマンド:\n  system                         システム概要(CPU、メモリ、コミット、プロセス、スレッド、ハンドル、稼働時間)\n  processes, ps                  プロセス一覧\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       サービス一覧\n      --state running|stopped|all  --filter TEXT\n  service 名前 start|stop|restart\n  service 名前 start-type auto|autoDelayed|manual|disabled\n  connections, netstat           TCP/UDP 接続\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        スタートアップ一覧\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     プロセスを終了\n  audit                          KISA 2026 脆弱性点検（読み取り専用）\n      --profile server|pc  --only vulnerable\n  audit report --out PATH        点検結果をファイルに保存\n      --profile server|pc  --format html|json|csv  --asset-id ID  --include-sensitive  --overwrite\n  audit evidence --out フォルダー     提出用の証跡フォルダーを保存(項目別の画像、表、レポート、SHA-256)\n      --before report.json  --attach W-01=screen.png  --profile server|pc  --asset-id ID  --include-sensitive\n  version                        バージョン\n\nグローバル オプション:\n  --json                         結果を JSON で出力\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  出力言語",
+  "usage": "使用法: goodgood --cli [--json] [--locale 言語] コマンド [オプション]\n\nコマンド:\n  system                         システム概要(CPU、メモリ、コミット、プロセス、スレッド、ハンドル、稼働時間)\n  processes, ps                  プロセス一覧\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       サービス一覧\n      --state running|stopped|all  --filter TEXT\n  service 名前 start|stop|restart\n  service 名前 start-type auto|autoDelayed|manual|disabled\n  connections, netstat           TCP/UDP 接続\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        スタートアップ一覧\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     プロセスを終了\n  audit                          KISA 2026 脆弱性点検（読み取り専用）\n      --profile server|pc  --only vulnerable\n  audit report --out PATH        点検結果をファイルに保存\n      --profile server|pc  --format html|json|csv  --asset-id ID  --include-sensitive  --overwrite\n  audit evidence --out フォルダー     提出用の証跡フォルダーを保存(項目別の画像、表、レポート、SHA-256)\n      --before report.json  --attach W-01=screen.png  --profile server|pc  --asset-id ID  --include-sensitive\n      --capture  Windows の設定画面も撮影して添付\n  version                        バージョン\n\nグローバル オプション:\n  --json                         結果を JSON で出力\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  出力言語",
   "version": "GoodGood {version}",
   "unknownCommand": "不明なコマンド: {command}",
   "unknownOption": "不明なオプション: {option}",
@@ -75,6 +75,9 @@
     "evidenceRefused": "使用できないファイルです: {file}（{reason}）",
     "outInEvidence": "--out には --evidence のフォルダーの外のパスを指定します。",
     "evidenceBeforeKept": "対処前の点検結果は残っています: {path}（audit evidence の --before に指定すると証跡を作り直せます）",
-    "evidenceNoFont": "この Windows には、現在の言語で証跡画像に使えるフォントがありません。--locale en-US のように別の言語を指定します。"
+    "evidenceNoFont": "この Windows には、現在の言語で証跡画像に使えるフォントがありません。--locale en-US のように別の言語を指定します。",
+    "screensTaking": "Windows の画面を撮影しています。ウィンドウが順番に開いて閉じます。",
+    "screensTaken": "撮影した Windows の画面: {count}",
+    "screensMissed": "撮影できなかった画面:"
   }
 }

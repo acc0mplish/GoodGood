@@ -1,6 +1,7 @@
 //! The host side of the audit page's evidence folder: the reports of this run,
 //! the two native dialogs and the call into `goodgood_core::audit::evidence`.
-//! The reports stay in memory; nothing of them is logged.
+//! The reports and the photographed windows stay in memory; nothing of them is
+//! logged.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -10,6 +11,7 @@ use goodgood_core::{
         Report,
         evidence::{self, Attachment, Earlier, MAX_ATTACHMENTS, Refusal, Request},
         report::Options,
+        screens::{self, Miss, Progress, Shot},
     },
     i18n, tr,
 };
@@ -23,6 +25,11 @@ struct Kept {
     last: Option<Arc<Report>>,
     /// The folder written last: the only one the page can ask to open.
     saved: Option<PathBuf>,
+    /// The windows photographed for the last report, by number.
+    shots: Vec<(u64, Arc<Shot>)>,
+    /// Never given twice, so that a number of an earlier run finds nothing.
+    next_shot: u64,
+    capture: Option<Arc<Progress>>,
 }
 
 impl Kept {
@@ -32,6 +39,9 @@ impl Kept {
             first: None,
             last: None,
             saved: None,
+            shots: Vec::new(),
+            next_shot: 0,
+            capture: None,
         }
     }
 
@@ -54,12 +64,49 @@ impl Kept {
             .is_none_or(|last| report.checked_at >= last.checked_at)
         {
             self.last = Some(report);
+            // They show what an earlier check found.
+            self.shots.clear();
         }
     }
 
+    /// The pictures of the report checked at `checked_at`, in place of those
+    /// before. None when it is no longer the last.
+    fn keep_shots(
+        &mut self,
+        generation: u64,
+        checked_at: i64,
+        shots: Vec<Shot>,
+    ) -> Option<Vec<Photograph>> {
+        let last = self.last.as_ref().map(|report| report.checked_at);
+        if generation != self.generation || last != Some(checked_at) {
+            return None;
+        }
+        self.shots.clear();
+        for shot in shots {
+            self.shots.push((self.next_shot, Arc::new(shot)));
+            self.next_shot += 1;
+        }
+        Some(
+            self.shots
+                .iter()
+                .map(|(id, shot)| Photograph {
+                    id: *id,
+                    item: shot.item,
+                    label: shot.label,
+                    names: shot.names,
+                    partial: shot.partial,
+                })
+                .collect(),
+        )
+    }
+
     fn forget(&mut self) {
+        if let Some(capture) = &self.capture {
+            capture.stop();
+        }
         *self = Self {
             generation: self.generation + 1,
+            next_shot: self.next_shot,
             ..Self::new()
         };
     }
@@ -86,6 +133,106 @@ pub(super) fn forget() {
 
 pub(super) fn saved_folder() -> Option<PathBuf> {
     kept().saved.clone()
+}
+
+// ---- the windows of Windows ---------------------------------------------------
+
+#[derive(Debug, Serialize)]
+pub struct Photograph {
+    id: u64,
+    item: &'static str,
+    label: &'static str,
+    /// Shows names of accounts or shares.
+    names: bool,
+    /// Shows a part of a longer list.
+    partial: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Missed {
+    items: Vec<&'static str>,
+    reason: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Captured {
+    shots: Vec<Photograph>,
+    /// Together by reason.
+    missed: Vec<Missed>,
+}
+
+/// Opens the windows of the last report's items one after another. Takes
+/// minutes. None when the report was replaced or dropped meanwhile.
+pub(super) fn capture(checked_at: i64) -> Option<Captured> {
+    let progress = Arc::new(Progress::new());
+    let (generation, report) = {
+        let mut kept = kept();
+        let report = kept
+            .last
+            .clone()
+            .filter(|report| report.checked_at == checked_at)?;
+        if kept.capture.is_some() {
+            return None;
+        }
+        kept.capture = Some(progress.clone());
+        (kept.generation, report)
+    };
+    let items: Vec<&str> = report.findings.iter().map(|finding| finding.id).collect();
+    // Also those with names: the page saves them only with the original values.
+    let taken = screens::take(&items, true, &progress);
+    log::info!(
+        "audit windows photographed; taken={}; missed={}",
+        taken.shots.len(),
+        taken.missed.len()
+    );
+    let mut kept = kept();
+    if kept
+        .capture
+        .as_ref()
+        .is_some_and(|running| Arc::ptr_eq(running, &progress))
+    {
+        kept.capture = None;
+    }
+    let shots = kept.keep_shots(generation, checked_at, taken.shots)?;
+    Some(Captured {
+        shots,
+        missed: by_reason(taken.missed),
+    })
+}
+
+fn by_reason(missed: Vec<(&'static str, Miss)>) -> Vec<Missed> {
+    let mut reasons: Vec<(Miss, Vec<&'static str>)> = Vec::new();
+    for (item, miss) in missed {
+        match reasons.iter_mut().find(|(reason, _)| *reason == miss) {
+            Some((_, items)) => items.push(item),
+            None => reasons.push((miss, vec![item])),
+        }
+    }
+    reasons
+        .into_iter()
+        .map(|(miss, items)| Missed {
+            items,
+            reason: miss.text(&i18n::text),
+        })
+        .collect()
+}
+
+pub(super) fn stop_capture() {
+    if let Some(capture) = &kept().capture {
+        capture.stop();
+    }
+}
+
+/// Windows done and to do, while they are photographed.
+pub(crate) fn capture_progress() -> Option<(usize, usize)> {
+    kept().capture.as_ref().map(|capture| capture.at())
+}
+
+/// One picture, for the page to show.
+pub(crate) fn shot(id: u64) -> Option<Arc<Shot>> {
+    let kept = kept();
+    let (_, shot) = kept.shots.iter().find(|(other, _)| *other == id)?;
+    Some(shot.clone())
 }
 
 // ---- screenshots -------------------------------------------------------------
@@ -158,10 +305,12 @@ pub enum Before {
     },
 }
 
+/// A chosen file, or a photographed window by its number.
 #[derive(Debug, Deserialize)]
-pub struct Attach {
-    item: String,
-    path: String,
+#[serde(untagged)]
+pub enum Attach {
+    File { item: String, path: String },
+    Shot { shot: u64 },
 }
 
 #[derive(Debug, Serialize)]
@@ -218,6 +367,7 @@ fn stale() -> Outcome {
 fn prepare(
     first: Option<Arc<Report>>,
     last: Option<Arc<Report>>,
+    shots: &[(u64, Arc<Shot>)],
     input: Input,
 ) -> Result<Prepared, Outcome> {
     // Only what the page shows is saved.
@@ -233,14 +383,25 @@ fn prepare(
     }
     let mut attachments = Vec::with_capacity(input.attachments.len());
     for one in input.attachments {
-        match Attachment::read(&one.item, Path::new(&one.path)) {
-            Ok(attachment) => attachments.push(attachment),
-            Err(refusal) => {
-                return Err(Outcome::Refused {
-                    reason: refusal.text(&i18n::text),
-                    item: Some(one.item),
-                    before: false,
-                });
+        match one {
+            Attach::File { item, path } => match Attachment::read(&item, Path::new(&path)) {
+                Ok(attachment) => attachments.push(attachment),
+                Err(refusal) => {
+                    return Err(Outcome::Refused {
+                        reason: refusal.text(&i18n::text),
+                        item: Some(item),
+                        before: false,
+                    });
+                }
+            },
+            Attach::Shot { shot } => {
+                let (_, shot) = shots.iter().find(|(id, _)| *id == shot).ok_or_else(stale)?;
+                // The page does not send these; names never leave by mistake.
+                if shot.names && !input.sensitive {
+                    continue;
+                }
+                let taken_at = crate::cli::local_time(shot.taken_at);
+                attachments.push(Attachment::of(Shot::clone(shot), taken_at));
             }
         }
     }
@@ -310,11 +471,16 @@ fn write(folder: &Path, prepared: &Prepared) -> std::io::Result<evidence::Saved>
 
 /// Validates everything, asks for a folder and writes a new one inside it.
 pub(super) fn save(input: Input) -> Outcome {
-    let (generation, first, last) = {
+    let (generation, first, last, shots) = {
         let kept = kept();
-        (kept.generation, kept.first.clone(), kept.last.clone())
+        (
+            kept.generation,
+            kept.first.clone(),
+            kept.last.clone(),
+            kept.shots.clone(),
+        )
     };
-    let prepared = match prepare(first, last, input) {
+    let prepared = match prepare(first, last, &shots, input) {
         Ok(prepared) => prepared,
         Err(outcome) => return outcome,
     };
@@ -364,9 +530,10 @@ mod tests {
 
     use goodgood_core::audit::{
         Domain, Finding, OsInfo, Profile, Report, SCHEMA, STANDARD, Status, Summary,
+        screens::{Miss, Shot},
     };
 
-    use super::{Before, Input, Kept, Outcome, folder_name, prepare};
+    use super::{Attach, Before, Input, Kept, Outcome, by_reason, folder_name, prepare};
 
     fn report(checked_at: i64) -> Report {
         let findings = vec![Finding::new("PC-02", Status::Good)];
@@ -437,19 +604,63 @@ mod tests {
         let last = Some(Arc::new(report(20)));
         let stale = |result: Result<_, Outcome>| matches!(result, Err(Outcome::Refused { .. }));
         assert!(stale(
-            prepare(None, None, input(20, Before::None)).map(|_| ())
+            prepare(None, None, &[], input(20, Before::None)).map(|_| ())
         ));
         assert!(stale(
-            prepare(first.clone(), last.clone(), input(10, Before::None)).map(|_| ())
+            prepare(first.clone(), last.clone(), &[], input(10, Before::None)).map(|_| ())
         ));
         assert!(stale(
-            prepare(last.clone(), last.clone(), input(20, Before::First)).map(|_| ())
+            prepare(last.clone(), last.clone(), &[], input(20, Before::First)).map(|_| ())
         ));
-        let prepared = prepare(first, last, input(20, Before::First)).ok().unwrap();
+        let prepared = prepare(first, last, &[], input(20, Before::First))
+            .ok()
+            .unwrap();
         assert_eq!(prepared.before.map(|before| before.checked_at), Some(10));
         // Blank is no asset ID.
         assert_eq!(prepared.options.asset_id, None);
         assert!(!prepared.options.include_sensitive);
+    }
+
+    #[test]
+    fn photographs_belong_to_one_report_and_names_need_the_original_values() {
+        let shot = |names| Shot::sample("PC-02", names);
+        let mut kept = Kept::new();
+        kept.keep(0, report(10));
+        assert!(kept.keep_shots(0, 9, vec![shot(false)]).is_none());
+        assert!(kept.keep_shots(1, 10, vec![shot(false)]).is_none());
+        let rows = kept
+            .keep_shots(0, 10, vec![shot(false), shot(true)])
+            .unwrap();
+        assert_eq!(rows.iter().map(|row| row.id).collect::<Vec<_>>(), [0, 1]);
+        let save = |kept: &Kept, shots: &[u64], sensitive| {
+            let mut input = input(10, Before::None);
+            input.sensitive = sensitive;
+            input.attachments = shots.iter().map(|id| Attach::Shot { shot: *id }).collect();
+            prepare(None, kept.last.clone(), &kept.shots, input)
+                .ok()
+                .map(|prepared| prepared.attachments.len())
+        };
+        assert_eq!(save(&kept, &[0, 1], false), Some(1));
+        assert_eq!(save(&kept, &[0, 1], true), Some(2));
+        // The next check drops them, and their numbers do not come back.
+        kept.keep(0, report(20));
+        assert!(kept.shots.is_empty());
+        let rows = kept.keep_shots(0, 20, vec![shot(false)]).unwrap();
+        assert_eq!(rows[0].id, 2);
+        kept.forget();
+        assert!(kept.shots.is_empty());
+        assert_eq!(kept.next_shot, 3);
+    }
+
+    #[test]
+    fn the_items_without_a_picture_are_told_by_reason() {
+        let missed = by_reason(vec![
+            ("W-01", Miss::NeedsAdmin),
+            ("W-29", Miss::NoRow),
+            ("W-02", Miss::NeedsAdmin),
+        ]);
+        let items: Vec<_> = missed.into_iter().map(|one| one.items).collect();
+        assert_eq!(items, [vec!["W-01", "W-02"], vec!["W-29"]]);
     }
 
     #[test]

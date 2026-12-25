@@ -152,7 +152,7 @@
     "beforeFile": "Aus Datei wählen…",
     "beforeFileChosen": "Datei: {name}",
     "attachments": "Angehängte Bildschirmfotos",
-    "noAttachments": "Keine. Bildschirmfotos werden in den Details eines Punktes angehängt.",
+    "noAttachments": "Keine. Windows-Bildschirme aufnehmen oder in den Details eines Punkts anhängen.",
     "remove": "Entfernen",
     "screenshotNotice": "Angehängte Bildschirmfotos werden nicht unkenntlich gemacht. Nur Bildschirmfotos anhängen, die keine Kontonamen oder ähnliche Angaben zeigen.",
     "sensitive": "Originalwerte wie Kontonamen einschließen",
@@ -173,6 +173,16 @@
     "refusedBefore": "Früherer Bericht: {reason}",
     "refusedFile": "{name}: {reason}",
     "stale": "Das angezeigte Prüfergebnis weicht vom aufbewahrten ab. Vor dem Speichern erneut prüfen.",
-    "failed": "Die Nachweise konnten nicht gespeichert werden. ({error})"
+    "failed": "Die Nachweise konnten nicht gespeichert werden. ({error})",
+    "capture": "Alle Windows-Bildschirme aufnehmen",
+    "captureHint": "Öffnet nacheinander das Windows-Einstellungsfenster jedes Punkts, nimmt es auf und schließt es. Das kann einige Minuten dauern; die Fenster bis zum Ende nicht bedienen.",
+    "capturing": "Windows-Bildschirme werden aufgenommen… {done}/{total}",
+    "captureStop": "Anhalten",
+    "view": "Anzeigen",
+    "hide": "Ausblenden",
+    "namesOff": "Wird nur mit Originalwerten gespeichert.",
+    "captured": "Aufgenommene Windows-Bildschirme: {count}",
+    "missed": "Punkte ohne Bildschirm: {count}",
+    "missedReason": "{items}: {reason}"
   }
 }

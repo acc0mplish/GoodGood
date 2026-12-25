@@ -882,6 +882,18 @@ pub fn audit_attach_pick(item: String) -> Option<crate::commands::evidence::Pick
     evidence::pick(item)
 }
 
+/// Photographs the Windows windows of the report's items, when the user asks
+/// for it: they open and close on the desktop. Runs on its own thread for
+/// minutes.
+pub fn audit_capture(checked_at: i64) -> Option<crate::commands::evidence::Captured> {
+    evidence::capture(checked_at)
+}
+
+/// Ends it and closes the window at hand; what was taken before is kept.
+pub fn audit_capture_stop() {
+    evidence::stop_capture();
+}
+
 /// Writes the evidence folder into one chosen in a native dialog, from the
 /// report the page shows (`checked_at`). Nothing is written when an input is
 /// refused.

@@ -999,5 +999,46 @@
     "audit_filteringPlatformPolicyChange": "Überwachung: Richtlinienänderung der Filterplattform",
     "audit_otherPolicyChange": "Überwachung: Andere Richtlinienänderungsereignisse",
     "audit_accessRights": "Überwachung: Zugriffsrechte"
+  },
+  "evidence": {
+    "title": "Nachweis zur Behebung von KISA-Schwachstellen",
+    "drawn": "Dieses Bild und diese Tabelle wurden aus Werten erstellt, die GoodGood gelesen hat. Sie sind kein Screenshot eines Windows-Einstellungsfensters.",
+    "integrity": "SHA256SUMS.txt enthält den SHA-256-Wert jeder Datei. Er zeigt, ob eine Datei nachträglich geändert wurde, belegt aber nicht, wer sie erstellt hat.",
+    "noBefore": "Es wurde keine frühere Prüfung angegeben, daher werden nur die aktuellen Werte gezeigt. Mit dem JSON-Bericht von vor der Behebung werden beide verglichen.",
+    "screenshotsUnchecked": "Die angehängten Screenshots wurden von einer Person ausgewählt. Ob sie zum Punkt passen oder Kontonamen und andere zu verbergende Angaben zeigen, wurde nicht geprüft.",
+    "overview": "Nachweise nach Punkt",
+    "items": "Nachweis je Punkt",
+    "value": "Wert",
+    "before": "Vorher",
+    "now": "Jetzt",
+    "beforeAt": "Frühere Prüfung",
+    "nowAt": "Aktuelle Prüfung",
+    "result": "Vergleich",
+    "picture": "Nachweisbild",
+    "screenshots": "Angehängte Screenshots",
+    "cut": "gekürzt, vollständiger Wert in evidence.csv",
+    "change": {
+      "fixed": "Von „Anfällig“ zu „Gut“ geändert",
+      "kept": "Weiterhin gut",
+      "nowGood": "Als gut festgestellt",
+      "worse": "Von „Gut“ zu „Anfällig“ geändert",
+      "open": "Anfällig",
+      "notApplicable": "Nicht zutreffend",
+      "check": "Manuelle Prüfung erforderlich"
+    },
+    "error": {
+      "unreadable": "Die Datei konnte nicht gelesen werden.",
+      "tooLarge": "Die Datei ist zu groß.",
+      "notAReport": "Dies ist kein JSON-Bericht, den diese Version von GoodGood gespeichert hat.",
+      "otherProfile": "Der Bericht gilt für das andere Prüfziel (Server oder PC).",
+      "otherAsset": "Der Bericht hat eine andere Asset-ID.",
+      "notEarlier": "Der Bericht ist neuer als die aktuelle Prüfung.",
+      "unknownItem": "Die Prüfung enthält keinen Punkt mit dieser Nummer.",
+      "notPng": "Die Datei ist kein PNG-Bild.",
+      "tooMany": "Es können bis zu 100 Screenshots angehängt werden."
+    },
+    "beforeReport": "Früherer Bericht",
+    "assetUnchecked": "Die Asset-IDs des früheren Berichts und der aktuellen Prüfung konnten nicht verglichen werden. Eine Person muss bestätigen, dass beide vom selben Computer stammen.",
+    "planned": "Geplanter Wert"
   }
 }

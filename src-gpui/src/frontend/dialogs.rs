@@ -491,6 +491,7 @@ impl Desktop {
             "ruleEvents" => (label("settings.rules.events.title"), String::new(), None),
             #[cfg(feature = "remediation")]
             "auditReview" => (label("auditPage.review.title"), String::new(), None),
+            "auditEvidence" => (label("auditPage.evidence.title"), String::new(), None),
             "columns" => (label("processes.columns.choose"), String::new(), None),
             "visibility" => (label("processes.visibility.edit"), String::new(), None),
             "note" => (label("common.marks.note"), name.clone(), None),
@@ -601,6 +602,7 @@ impl Desktop {
                 "ruleEvents" => self.rule_events_prepare(window, cx),
                 #[cfg(feature = "remediation")]
                 "auditReview" => self.audit_review_prepare(),
+                "auditEvidence" => self.audit_evidence_prepare(window, cx),
                 _ => {}
             }
         }
@@ -836,7 +838,7 @@ impl Desktop {
         }
         if matches!(
             closed.kind.as_str(),
-            "task" | "columns" | "inspect" | "ruleEvents"
+            "task" | "columns" | "inspect" | "ruleEvents" | "auditEvidence"
         ) {
             self.ui.input_subscriptions.clear();
         }
@@ -1286,6 +1288,11 @@ impl Desktop {
                     self.rule_events_dialog(dialog, &modal, window, cx)
                 }
             }
+            "auditEvidence" => {
+                use super::audit::{EVIDENCE_EDGE, EVIDENCE_WIDTH};
+                let dialog = self.surface(dialog, id, EVIDENCE_WIDTH, EVIDENCE_EDGE, window, cx);
+                self.audit_evidence_dialog(dialog, &modal, window, cx)
+            }
             #[cfg(feature = "remediation")]
             "auditReview" => {
                 use super::audit::{REVIEW_EDGE, REVIEW_WIDTH};
@@ -1438,6 +1445,7 @@ impl Desktop {
             // Its buttons act for themselves; nothing is applied by Enter alone.
             #[cfg(feature = "remediation")]
             "auditReview" => {}
+            "auditEvidence" => {}
             _ => self.act(Action::Confirm, window, cx),
         }
     }
@@ -1517,6 +1525,7 @@ impl Desktop {
             "filelock" | "inspect" | "rulePreview" | "ruleEvents" => return,
             #[cfg(feature = "remediation")]
             "auditReview" => return,
+            "auditEvidence" => return,
             _ => {}
         }
         self.close_overlay(window, cx);

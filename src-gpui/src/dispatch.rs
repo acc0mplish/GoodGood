@@ -296,6 +296,25 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         .expect("serializable command response")),
         "run_audit" => Ok(serde_json::to_value(crate::commands::run_audit())
             .expect("serializable command response")),
+        "audit_forget" => {
+            crate::commands::audit_forget();
+            Ok(Value::Null)
+        }
+        "audit_attach_pick" => Ok(serde_json::to_value(crate::commands::audit_attach_pick(
+            argument::<String>(&args, "item")?,
+        ))
+        .expect("serializable command response")),
+        "audit_evidence" => Ok(serde_json::to_value(crate::commands::audit_evidence(
+            argument::<Option<String>>(&args, "assetId")?,
+            argument::<crate::commands::evidence::Before>(&args, "before")?,
+            argument::<Vec<crate::commands::evidence::Attach>>(&args, "attachments")?,
+            argument::<bool>(&args, "sensitive")?,
+            argument::<i64>(&args, "checkedAt")?,
+        ))
+        .expect("serializable command response")),
+        "audit_open_evidence" => crate::commands::audit_open_evidence()
+            .map(|value| serde_json::to_value(value).expect("serializable command response"))
+            .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "audit_plan" => {
             crate::commands::audit_plan(argument::<Option<Vec<String>>>(&args, "items")?)
                 .map(|value| serde_json::to_value(value).expect("serializable command response"))

@@ -24,7 +24,7 @@ use goodgood_core::{
 };
 use serde_json::{Value, json};
 
-use super::{TITLE_WIDTH, exists, format_of, invalid, local_time};
+use super::{TITLE_WIDTH, evidence, exists, format_of, invalid, local_time};
 use crate::cli::{CliError, ErrorKind, clip, value, write_json, write_table, write_text};
 
 /// More than any policy needs, so a wrong file is not read whole.
@@ -60,6 +60,9 @@ struct Apply {
     include_sensitive: bool,
     dry_run: bool,
     out: Option<PathBuf>,
+    /// The folder of evidence comparing the check before with the one after.
+    evidence: Option<PathBuf>,
+    asset_id: Option<String>,
     overwrite: bool,
     json: bool,
 }
@@ -230,6 +233,12 @@ fn parse(args: &[String], mut json: bool) -> Result<Command, CliError> {
                 }
                 request.out = Some(PathBuf::from(given));
             }
+            "--evidence" if applying => {
+                request.evidence = Some(evidence::path(args, &mut index, "--evidence")?);
+            }
+            "--asset-id" if applying => {
+                request.asset_id = Some(evidence::asset_id(args, &mut index)?);
+            }
             other => return Err(CliError::usage(tr!("cli.unknownOption", option = other))),
         }
     }
@@ -261,7 +270,8 @@ fn parse(args: &[String], mut json: bool) -> Result<Command, CliError> {
     if request.policy.is_none() && !named {
         return Err(CliError::usage(tr!("cli.audit.approvalRequired")));
     }
-    if request.dry_run && request.out.is_some() {
+    let writes_files = request.out.is_some() || request.evidence.is_some();
+    if request.dry_run && writes_files {
         return Err(CliError::usage(tr!("cli.audit.dryRunNoReport")));
     }
     if request.overwrite && request.out.is_none() {
@@ -315,6 +325,18 @@ fn apply_items(
         }
     }
 
+    if let Some(folder) = &request.evidence {
+        evidence::check_folder(folder)?;
+        // The hashes would leave that report out.
+        let inside = |path: &PathBuf| {
+            let whole = |path: &Path| std::path::absolute(path).unwrap_or_else(|_| path.into());
+            whole(path).starts_with(whole(folder))
+        };
+        if request.out.as_ref().is_some_and(inside) {
+            return Err(CliError::usage(tr!("cli.audit.outInEvidence")));
+        }
+    }
+
     let before = machine.audit(None);
     let selection = match approved {
         Some(policy) if policy.profile != before.profile => {
@@ -364,6 +386,18 @@ fn apply_items(
     if !request.json {
         write_plan(&plan, include_sensitive, out)?;
     }
+    let options = |report: &Report| Options {
+        include_sensitive,
+        asset_id: request.asset_id.clone(),
+        checked_at: local_time(report.checked_at),
+    };
+    let prepared = request
+        .evidence
+        .as_ref()
+        .map(|folder| {
+            evidence::prepare(folder, &before, &options(&before)).map(|prepared| (folder, prepared))
+        })
+        .transpose()?;
     let results = writer.apply(&plan, machine.now());
     // What happened is settled before anything else can fail.
     let planned: Vec<&str> = plan.steps.iter().map(|step| step.item).collect();
@@ -382,6 +416,25 @@ fn apply_items(
         .as_ref()
         .filter(|_| saved.is_ok())
         .map(|path| path.display().to_string());
+    let packed = prepared
+        .map(|(folder, prepared)| {
+            let options = options(&after);
+            evidence::finish(folder, prepared, &before, &after, &history, &options)
+                .map(|saved| (folder, saved))
+        })
+        .transpose();
+    // One of the two failing does not hide the other.
+    let (saved, packed) = match (saved, packed) {
+        (saved, Ok(packed)) => (saved, packed),
+        (Ok(()), Err(error)) => (Err(error), None),
+        (Err(first), Err(second)) => (
+            Err(CliError {
+                message: format!("{}\n{}", first.message, second.message),
+                ..first
+            }),
+            None,
+        ),
+    };
 
     let shown = if request.json {
         write_json(
@@ -393,14 +446,20 @@ fn apply_items(
                 "items": compared_json(&before, &after, &plan),
                 "summary": { "before": before.summary, "after": after.summary },
                 "out": written,
+                "evidence": packed.as_ref().map(|(folder, saved)| evidence::saved_json(folder, saved)),
             }),
         )
     } else {
         write_results(&before, &after, &plan, &results, out).and_then(|()| {
-            let Some(path) = written else {
+            if let Some((folder, saved)) = &packed {
+                evidence::write_saved(folder, saved, false, out)?;
+            }
+            if let Some(path) = &written {
+                write_text(out, &tr!("cli.audit.saved", path = path))?;
+            }
+            if written.is_none() && packed.is_none() {
                 return Ok(());
-            };
-            write_text(out, &tr!("cli.audit.saved", path = path))?;
+            }
             if include_sensitive {
                 write_text(out, &i18n::text("audit.report.sensitiveShown"))?;
             }
@@ -506,7 +565,8 @@ fn entries(
                 result: outcome_code(result),
                 before: words(edit.change.target, &edit.before, include_sensitive),
                 after: words(edit.change.target, &edit.change.setting, include_sensitive),
-                effect: Some(effect_code(step.effect)),
+                // What was not made takes no effect.
+                effect: (result == Outcome::Applied).then(|| effect_code(step.effect)),
                 partial: is_partial(plan, step.item),
             })
         })
@@ -522,7 +582,7 @@ fn save_report(
     let overwrite = request.overwrite;
     let options = Options {
         include_sensitive: request.include_sensitive,
-        asset_id: None,
+        asset_id: request.asset_id.clone(),
         checked_at: local_time(report.checked_at),
     };
     let contents =
@@ -1349,6 +1409,7 @@ mod tests {
                 "apply", "--policy", "p.json", "--sha256", HASH, "--items", "W-10",
             ],
             &["apply", "--automatic", "--dry-run", "--out", "a.html"],
+            &["apply", "--automatic", "--dry-run", "--evidence", "e"],
             &["apply", "--automatic", "--overwrite"],
             &["apply", "--automatic", "--expect-plan", "abc"],
             &["rollback", "--include-sensitive"],
@@ -1659,6 +1720,66 @@ mod tests {
         assert_eq!(kind(result), Some(ErrorKind::Runtime));
         assert!(machine.calls.borrow().is_empty());
         fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn evidence_compares_the_check_before_with_the_one_after() {
+        let root =
+            std::env::temp_dir().join(format!("goodgood-remedy-evidence-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let folder = root.join("evidence");
+        let text = folder.to_str().unwrap().to_owned();
+        let list = ["apply", "--items", "W-52", "--evidence", &text, "--json"];
+        let mut machine = fake();
+        machine.reports = vec![report_with(Status::Vulnerable), report_with(Status::Good)];
+        let (result, out) = ran(&list, &mut machine);
+        assert!(result.is_ok(), "{:?}", result.err());
+        let out: serde_json::Value = serde_json::from_str(&out).expect("JSON");
+        assert!(
+            out["evidence"]["files"]
+                .as_u64()
+                .is_some_and(|files| files > 5)
+        );
+        let sheet = fs::read_to_string(folder.join("evidence.csv")).unwrap();
+        assert!(sheet.contains(&i18n::text("audit.evidence.change.fixed")));
+        assert!(!sheet.contains(PASSWORD));
+
+        assert!(folder.join("before.json").exists());
+
+        // A folder in use, one whose parent is missing and a report that would
+        // go into it are refused before anything runs.
+        let missing = root.join("missing").join("evidence");
+        let missing = missing.to_str().unwrap();
+        let empty = root.join("empty");
+        fs::create_dir(&empty).unwrap();
+        let inside = empty.join("after.html");
+        let (empty, inside) = (empty.to_str().unwrap(), inside.to_str().unwrap());
+        for (list, expected) in [
+            (&list[..], ErrorKind::Runtime),
+            (
+                &["apply", "--items", "W-52", "--evidence", missing],
+                ErrorKind::Runtime,
+            ),
+            (
+                &[
+                    "apply",
+                    "--items",
+                    "W-52",
+                    "--evidence",
+                    empty,
+                    "--out",
+                    inside,
+                ],
+                ErrorKind::Usage,
+            ),
+        ] {
+            let mut machine = fake();
+            let (result, _) = ran(list, &mut machine);
+            assert_eq!(kind(result), Some(expected), "{list:?}");
+            assert!(machine.calls.borrow().is_empty());
+        }
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

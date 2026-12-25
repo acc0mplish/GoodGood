@@ -15,6 +15,7 @@ use serde_json::json;
 
 use super::{CliError, clip, value, write_json, write_table, write_text};
 
+mod evidence;
 #[cfg(feature = "remediation")]
 mod remedy;
 
@@ -47,6 +48,9 @@ pub(super) fn cmd_audit(args: &[String], json: bool, out: &mut dyn Write) -> Res
     if args.first().is_some_and(|word| remedy::handles(word)) {
         return remedy::cmd(args, json, out);
     }
+    if args.first().is_some_and(|word| word == "evidence") {
+        return evidence::cmd(args, json, out);
+    }
     match parse(args, json)? {
         Command::Show {
             profile,
@@ -75,12 +79,7 @@ fn parse(args: &[String], mut json: bool) -> Result<Command, CliError> {
                 index += 1;
             }
             "--profile" => {
-                let given = value(args, &mut index, "--profile")?;
-                profile = Some(match given.to_ascii_lowercase().as_str() {
-                    "server" => Profile::Server,
-                    "pc" => Profile::Pc,
-                    _ => return Err(invalid("--profile", given)),
-                });
+                profile = Some(profile_of(value(args, &mut index, "--profile")?)?);
             }
             "--only" if !saving => {
                 let given = value(args, &mut index, "--only")?;
@@ -106,11 +105,7 @@ fn parse(args: &[String], mut json: bool) -> Result<Command, CliError> {
                 });
             }
             "--asset-id" if saving => {
-                let given = value(args, &mut index, "--asset-id")?;
-                if given.trim().is_empty() {
-                    return Err(invalid("--asset-id", given));
-                }
-                asset_id = Some(given.trim().to_owned());
+                asset_id = Some(evidence::asset_id(args, &mut index)?);
             }
             "--include-sensitive" if saving => {
                 include_sensitive = true;
@@ -143,6 +138,14 @@ fn parse(args: &[String], mut json: bool) -> Result<Command, CliError> {
         include_sensitive,
         overwrite,
     }))
+}
+
+fn profile_of(given: &str) -> Result<Profile, CliError> {
+    match given.to_ascii_lowercase().as_str() {
+        "server" => Ok(Profile::Server),
+        "pc" => Ok(Profile::Pc),
+        _ => Err(invalid("--profile", given)),
+    }
 }
 
 fn invalid(option: &str, given: &str) -> CliError {
@@ -302,7 +305,7 @@ fn exists(path: &Path) -> CliError {
     CliError::runtime(tr!("cli.audit.exists", path = path.display().to_string()))
 }
 
-fn local_time(unix_ms: i64) -> Option<String> {
+pub(crate) fn local_time(unix_ms: i64) -> Option<String> {
     let at = time::OffsetDateTime::from_unix_timestamp(unix_ms.div_euclid(1000)).ok()?;
     let offset = time::UtcOffset::local_offset_at(at).unwrap_or(time::UtcOffset::UTC);
     Some(format!(

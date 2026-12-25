@@ -999,5 +999,46 @@
     "audit_filteringPlatformPolicyChange": "Audit : Modification de la stratégie de la plateforme de filtrage",
     "audit_otherPolicyChange": "Audit : Autres événements de modification de stratégie",
     "audit_accessRights": "Audit : Droits d'accès"
+  },
+  "evidence": {
+    "title": "Preuves de correction des vulnérabilités KISA",
+    "drawn": "Cette image et ce tableau ont été créés à partir des valeurs lues par GoodGood. Il ne s’agit pas d’une capture d’une fenêtre de paramètres Windows.",
+    "integrity": "SHA256SUMS.txt contient le SHA-256 de chaque fichier. Il indique si un fichier a changé après sa création, mais ne prouve pas qui l’a créé.",
+    "noBefore": "Aucun contrôle antérieur n’a été indiqué ; seules les valeurs actuelles sont affichées. Avec le rapport JSON antérieur à la correction, les deux sont comparés.",
+    "screenshotsUnchecked": "Les captures jointes ont été choisies par une personne. Leur correspondance avec l’élément et la présence de noms de compte ou d’autres données à masquer n’ont pas été vérifiées.",
+    "overview": "Preuves par élément",
+    "items": "Preuve de chaque élément",
+    "value": "Valeur",
+    "before": "Avant",
+    "now": "Maintenant",
+    "beforeAt": "Contrôle antérieur",
+    "nowAt": "Contrôle actuel",
+    "result": "Comparaison",
+    "picture": "Image de preuve",
+    "screenshots": "Captures jointes",
+    "cut": "abrégé, valeur complète dans evidence.csv",
+    "change": {
+      "fixed": "Passé de vulnérable à conforme",
+      "kept": "Toujours conforme",
+      "nowGood": "Constaté conforme",
+      "worse": "Passé de conforme à vulnérable",
+      "open": "Vulnérable",
+      "notApplicable": "Sans objet",
+      "check": "Vérification manuelle requise"
+    },
+    "error": {
+      "unreadable": "Impossible de lire le fichier.",
+      "tooLarge": "Le fichier est trop volumineux.",
+      "notAReport": "Ce n’est pas un rapport JSON enregistré par cette version de GoodGood.",
+      "otherProfile": "Le rapport concerne l’autre cible (serveur ou PC).",
+      "otherAsset": "Le rapport porte un autre identifiant d’actif.",
+      "notEarlier": "Le rapport est postérieur au contrôle actuel.",
+      "unknownItem": "Le contrôle ne comporte aucun élément portant ce numéro.",
+      "notPng": "Le fichier n’est pas une image PNG.",
+      "tooMany": "Il est possible de joindre jusqu’à 100 captures."
+    },
+    "beforeReport": "Rapport antérieur",
+    "assetUnchecked": "Les identifiants d’actif du rapport antérieur et du contrôle actuel n’ont pas pu être comparés. Une personne doit confirmer que les deux concernent le même ordinateur.",
+    "planned": "Valeur prévue"
   }
 }

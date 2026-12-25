@@ -93,7 +93,7 @@ pub fn render_with_history(
 /// folder's permissions and lose the restricted ones the file was given. A link
 /// is refused rather than followed.
 pub fn save(path: &Path, contents: &str, overwrite: bool) -> io::Result<()> {
-    match write_new(path, contents) {
+    match write_new(path, contents.as_bytes()) {
         Err(error) if overwrite && error.kind() == io::ErrorKind::AlreadyExists => {}
         result => return result,
     }
@@ -109,9 +109,9 @@ pub fn save(path: &Path, contents: &str, overwrite: bool) -> io::Result<()> {
     file.sync_all()
 }
 
-fn write_new(path: &Path, contents: &str) -> io::Result<()> {
+pub(super) fn write_new(path: &Path, contents: &[u8]) -> io::Result<()> {
     let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
-    file.write_all(contents.as_bytes())
+    file.write_all(contents)
         .and_then(|()| file.sync_all())
         .inspect_err(|_| {
             let _ = fs::remove_file(path);
@@ -120,11 +120,11 @@ fn write_new(path: &Path, contents: &str) -> io::Result<()> {
 
 // ---- shared wording ----------------------------------------------------------
 
-fn title_key(id: &str, field: &str) -> String {
+pub(super) fn title_key(id: &str, field: &str) -> String {
     format!("audit.items.{id}.{field}")
 }
 
-fn status_code(status: Status) -> &'static str {
+pub(super) fn status_code(status: Status) -> &'static str {
     match status {
         Status::Good => "good",
         Status::Vulnerable => "vulnerable",
@@ -193,11 +193,11 @@ pub fn severity_text(id: &str, text: Text) -> String {
     })
 }
 
-fn area_text(area: Area, text: Text) -> String {
+pub(super) fn area_text(area: Area, text: Text) -> String {
     text(&format!("audit.area.{}", area_code(area)))
 }
 
-fn reason_text(finding: &Finding, text: Text) -> String {
+pub(super) fn reason_text(finding: &Finding, text: Text) -> String {
     finding.reason.map_or_else(String::new, |reason| {
         text(&format!("audit.reason.{reason}"))
     })
@@ -210,13 +210,22 @@ fn hidden(fact: &Fact, options: &Options) -> bool {
 
 fn value_text(fact: &Fact, text: Text, options: &Options) -> String {
     if hidden(fact, options) {
-        let mask = text("audit.report.hidden");
-        return match &fact.value {
-            FactValue::List(items) => format!("{mask} ({})", items.len()),
-            _ => mask,
-        };
+        return hidden_text(&fact.value, text);
     }
-    match &fact.value {
+    plain_text(&fact.value, text)
+}
+
+/// What stands in for a hidden value: a list keeps its length.
+pub(super) fn hidden_text(value: &FactValue, text: Text) -> String {
+    let mask = text("audit.report.hidden");
+    match value {
+        FactValue::List(items) => format!("{mask} ({})", items.len()),
+        _ => mask,
+    }
+}
+
+pub(super) fn plain_text(value: &FactValue, text: Text) -> String {
+    match value {
         FactValue::Flag(true) => text("audit.report.yes"),
         FactValue::Flag(false) => text("audit.report.no"),
         FactValue::Number(number) => number.to_string(),
@@ -227,7 +236,7 @@ fn value_text(fact: &Fact, text: Text, options: &Options) -> String {
     }
 }
 
-fn evidence(finding: &Finding, text: Text, options: &Options) -> Vec<(String, String)> {
+pub(super) fn evidence(finding: &Finding, text: Text, options: &Options) -> Vec<(String, String)> {
     finding
         .facts
         .iter()
@@ -240,7 +249,7 @@ fn evidence(finding: &Finding, text: Text, options: &Options) -> Vec<(String, St
         .collect()
 }
 
-fn privilege_text(report: &Report, text: Text) -> String {
+pub(super) fn privilege_text(report: &Report, text: Text) -> String {
     text(if report.elevated {
         "audit.report.privilege.administrator"
     } else {
@@ -254,6 +263,18 @@ fn compliance_text(summary: &Summary) -> String {
         .map_or_else(|| "-".to_owned(), |percent| format!("{percent:.1}%"))
 }
 
+pub(super) fn os_text(report: &Report) -> String {
+    let core = if report.os.server_core {
+        ", Server Core"
+    } else {
+        ""
+    };
+    format!(
+        "{} ({}.{}{core})",
+        report.os.name, report.os.build, report.os.revision
+    )
+}
+
 fn partial_count(report: &Report) -> usize {
     report
         .findings
@@ -263,7 +284,7 @@ fn partial_count(report: &Report) -> usize {
 }
 
 /// `YYYY-MM-DDTHH:MM:SSZ` for Unix milliseconds.
-fn utc(ms: i64) -> String {
+pub(super) fn utc(ms: i64) -> String {
     let seconds = ms.div_euclid(1000);
     let (days, rest) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
     // Civil date from a day count, with the year starting in March.
@@ -294,7 +315,7 @@ pub fn target_key(id: &str) -> String {
     format!("audit.target.{}", id.replace('.', "_"))
 }
 
-fn outcome_text(entry: &HistoryEntry, text: Text) -> String {
+pub(super) fn outcome_text(entry: &HistoryEntry, text: Text) -> String {
     let outcome = text(&format!("audit.outcome.{}", entry.result));
     if entry.partial {
         format!("{outcome} ({})", text("audit.report.partlyRemedied"))
@@ -303,7 +324,7 @@ fn outcome_text(entry: &HistoryEntry, text: Text) -> String {
     }
 }
 
-fn effect_text(effect: Option<&str>, text: Text) -> String {
+pub(super) fn effect_text(effect: Option<&str>, text: Text) -> String {
     effect.map_or_else(String::new, |effect| {
         text(&format!("audit.effect.{effect}"))
     })
@@ -559,7 +580,7 @@ fn cell(value: &str) -> String {
     format!("\"{guard}{}\"", value.replace('"', "\"\""))
 }
 
-fn push_row(out: &mut String, values: &[String]) {
+pub(super) fn push_row(out: &mut String, values: &[String]) {
     let row = values.iter().map(|value| cell(value)).collect::<Vec<_>>();
     out.push_str(&row.join(","));
     out.push_str("\r\n");
@@ -569,7 +590,7 @@ fn push_row(out: &mut String, values: &[String]) {
 
 /// Escapes text for element content and quoted attributes. Control and
 /// direction-override characters could disguise an account or path name.
-fn escape(value: &str) -> String {
+pub(super) fn escape(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for character in value.chars() {
         match character {
@@ -587,7 +608,7 @@ fn escape(value: &str) -> String {
     out
 }
 
-const STYLE: &str = "\
+pub(super) const STYLE: &str = "\
 body{font-family:'Segoe UI','Malgun Gothic','Yu Gothic UI',sans-serif;font-size:14px;line-height:1.5;color:#1b1f24;background:#fff;max-width:980px;margin:0 auto;padding:24px}\
 h1{font-size:22px}h2{font-size:18px;margin-top:28px;border-bottom:2px solid #1b1f24;padding-bottom:4px}h3{font-size:15px;margin:0 0 6px}\
 table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #c9ced6;padding:4px 8px;text-align:left;vertical-align:top}th{background:#f1f3f6}th,td:first-child{white-space:nowrap}\
@@ -599,7 +620,7 @@ ul{margin:0;padding-left:18px}.notice{border-left:4px solid #9a6700;background:#
 @media print{@page{margin:14mm}body{max-width:none;padding:0;font-size:11px}.item,tr{break-inside:avoid}h2,h3{break-after:avoid}thead{display:table-header-group}th,.item,.notice{-webkit-print-color-adjust:exact;print-color-adjust:exact}}";
 
 /// A table whose cells are escaped here.
-fn table(out: &mut String, headers: &[String], rows: &[Vec<String>]) {
+pub(super) fn table(out: &mut String, headers: &[String], rows: &[Vec<String>]) {
     out.push_str("<table><thead><tr>");
     for header in headers {
         let _ = write!(out, "<th>{}</th>", escape(header));
@@ -615,7 +636,7 @@ fn table(out: &mut String, headers: &[String], rows: &[Vec<String>]) {
     out.push_str("</tbody></table>\n");
 }
 
-fn term(out: &mut String, name: &str, value: &str) {
+pub(super) fn term(out: &mut String, name: &str, value: &str) {
     let _ = write!(out, "<dt>{}</dt><dd>{}</dd>", escape(name), escape(value));
 }
 
@@ -703,19 +724,7 @@ fn html_page(report: &Report, text: Text, options: &Options, history: &[HistoryE
             .as_deref()
             .unwrap_or(&utc(report.checked_at)),
     );
-    let core = if report.os.server_core {
-        ", Server Core"
-    } else {
-        ""
-    };
-    term(
-        &mut out,
-        &label("os"),
-        &format!(
-            "{} ({}.{}{core})",
-            report.os.name, report.os.build, report.os.revision
-        ),
-    );
+    term(&mut out, &label("os"), &os_text(report));
     term(
         &mut out,
         &label("domain.label"),

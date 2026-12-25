@@ -2,8 +2,10 @@
 //! the rows of its table and the actions of its controls. The report is only
 //! ever read (`run_audit`) and is never written to disk or logged.
 use super::*;
+mod evidence;
 #[cfg(feature = "remediation")]
 mod remedy;
+pub(super) use evidence::{BEFORE_PICK, EVIDENCE_EDGE, EVIDENCE_WIDTH};
 use goodgood_core::{
     audit::{Area, Grade, Severity, Summary, catalog},
     i18n::{Locale, locale},
@@ -98,6 +100,10 @@ pub(super) enum FilterKind {
 #[derive(Clone, Debug)]
 pub(super) enum AuditAction {
     Run,
+    /// The dialog that saves the evidence folder.
+    Evidence,
+    /// Screenshots for this item.
+    Attach(String),
     /// The items view (true) or the overview.
     View(bool),
     Filter(FilterKind, &'static str),
@@ -125,6 +131,8 @@ pub(super) struct AuditState {
     pub scroll_to: Option<String>,
     /// The rows and counts of the shown report, kept between frames.
     summary: Option<((Locale, u64), Counted)>,
+    /// The evidence folder's choices and attached screenshots.
+    evidence: evidence::Evidence,
     #[cfg(feature = "remediation")]
     remedy: remedy::Remedy,
 }
@@ -290,10 +298,16 @@ impl Desktop {
     ) {
         self.prefs.set(AUDIT_PREFERENCE, on);
         if !on {
-            // The answer of a run in flight belongs to the page that was turned
-            // off: without its request it is dropped, even when turned on again.
-            self.pending
-                .retain(|_, pending| pending.command != "run_audit");
+            // The answer of a run or a file dialog in flight belongs to the page
+            // that was turned off: without its request it is dropped, even when
+            // turned on again.
+            self.pending.retain(|_, pending| {
+                !matches!(
+                    pending.command.as_str(),
+                    "run_audit" | "audit_attach_pick" | "audit_evidence"
+                ) && pending.cache.as_deref() != Some(BEFORE_PICK)
+            });
+            self.request("audit_forget", json!({}), None, window, cx);
             self.data.remove("audit");
             self.audit = AuditState::default();
             self.selected.remove("audit");
@@ -315,6 +329,7 @@ impl Desktop {
         }
         match result {
             Ok(report) => {
+                self.audit.evidence.saw(number(&report, "checkedAt") as i64);
                 self.data.insert("audit".into(), report);
                 self.audit.summary = None;
                 self.audit.failed = false;
@@ -350,6 +365,14 @@ impl Desktop {
                 }
                 self.request("run_audit", json!({}), Some("audit"), window, cx);
                 cx.notify();
+                return;
+            }
+            AuditAction::Evidence => {
+                self.audit_evidence_open(window, cx);
+                return;
+            }
+            AuditAction::Attach(item) => {
+                self.audit_attach_pick(item, window, cx);
                 return;
             }
             AuditAction::View(items) => self.audit.items = items,

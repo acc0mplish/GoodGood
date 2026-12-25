@@ -35,6 +35,7 @@ use crate::updater::{self, UpdateStatus};
 use crate::{AppState, HistoryDir, Latest, shell};
 
 pub(crate) mod autostart;
+pub(crate) mod evidence;
 
 pub fn desktop_shell() -> Option<crate::explorer::Identity> {
     crate::explorer::current()
@@ -865,7 +866,56 @@ pub fn list_containers(state: State<'_, DockerState>) -> ContainerView {
 /// presses the button and never polled. Not in the interface-thread list in
 /// `frontend/backend.rs`, so it runs on its own thread.
 pub fn run_audit() -> goodgood_core::audit::Report {
-    goodgood_core::audit::run(None)
+    let generation = evidence::generation();
+    let report = goodgood_core::audit::run(None);
+    evidence::keep(generation, &report);
+    report
+}
+
+/// Drops the reports kept for the evidence folder: the page was turned off.
+pub fn audit_forget() {
+    evidence::forget();
+}
+
+/// Screenshots for one item, chosen in a native dialog and checked at once.
+pub fn audit_attach_pick(item: String) -> Option<crate::commands::evidence::Picked> {
+    evidence::pick(item)
+}
+
+/// Writes the evidence folder into one chosen in a native dialog, from the
+/// report the page shows (`checked_at`). Nothing is written when an input is
+/// refused.
+pub fn audit_evidence(
+    asset_id: Option<String>,
+    before: crate::commands::evidence::Before,
+    attachments: Vec<crate::commands::evidence::Attach>,
+    sensitive: bool,
+    checked_at: i64,
+) -> crate::commands::evidence::Outcome {
+    evidence::save(evidence::Input {
+        asset_id,
+        before,
+        attachments,
+        sensitive,
+        checked_at,
+    })
+}
+
+/// Opens the evidence folder written last; the page names no path.
+pub fn audit_open_evidence() -> Result<(), String> {
+    let folder = evidence::saved_folder()
+        .filter(|folder| folder.is_dir())
+        .ok_or_else(|| tr!("auditPage.evidence.openFailed"))?;
+    open_folder(&folder)
+}
+
+/// Explorer at a folder; quoted, as it would split a path at a comma.
+fn open_folder(folder: &std::path::Path) -> Result<(), String> {
+    std::process::Command::new("explorer.exe")
+        .raw_arg(format!("\"{}\"", folder.display()))
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// The plan the review dialog shows, read and not written. Without `items`:
@@ -1600,11 +1650,7 @@ pub fn open_log_dir(app: crate::native_runtime::Host) -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .join("diagnostics");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    std::process::Command::new("explorer.exe")
-        .arg(&dir)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    open_folder(&dir)
 }
 
 // ---- Services -----------------------------------------------------------------

@@ -1,0 +1,370 @@
+//! `--cli audit evidence`: checks this computer and writes the folder that is
+//! handed in. Changes no setting.
+
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+#[cfg(feature = "remediation")]
+use goodgood_core::audit::{evidence::Prepared, report::HistoryEntry};
+use goodgood_core::{
+    audit::{
+        self, Profile, Report,
+        evidence::{self, Attachment, Earlier, MAX_ATTACHMENTS, Refusal, Request, Saved},
+        report::Options,
+    },
+    i18n, tr,
+};
+use serde_json::json;
+
+use super::{invalid, local_time, profile_of};
+use crate::cli::{CliError, value, write_json, write_text};
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Command {
+    out: PathBuf,
+    before: Option<PathBuf>,
+    /// Item number and PNG file.
+    attach: Vec<(String, PathBuf)>,
+    profile: Option<Profile>,
+    asset_id: Option<String>,
+    include_sensitive: bool,
+    json: bool,
+}
+
+pub(super) fn cmd(args: &[String], json: bool, out: &mut dyn Write) -> Result<(), CliError> {
+    run(&parse(args, json)?, audit::run, out)
+}
+
+fn parse(args: &[String], json: bool) -> Result<Command, CliError> {
+    let mut command = Command {
+        json,
+        ..Command::default()
+    };
+    let mut index = 1;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--json" => {
+                command.json = true;
+                index += 1;
+            }
+            "--include-sensitive" => {
+                command.include_sensitive = true;
+                index += 1;
+            }
+            "--profile" => {
+                command.profile = Some(profile_of(value(args, &mut index, "--profile")?)?);
+            }
+            "--out" => command.out = path(args, &mut index, "--out")?,
+            "--before" => command.before = Some(path(args, &mut index, "--before")?),
+            "--asset-id" => command.asset_id = Some(asset_id(args, &mut index)?),
+            "--attach" => {
+                let given = value(args, &mut index, "--attach")?;
+                let (item, file) = given
+                    .split_once('=')
+                    .filter(|(_, file)| !file.is_empty())
+                    .ok_or_else(|| invalid("--attach", given))?;
+                let item = item.trim().to_ascii_uppercase();
+                command.attach.push((item, PathBuf::from(file)));
+            }
+            other => return Err(CliError::usage(tr!("cli.unknownOption", option = other))),
+        }
+    }
+    if command.out.as_os_str().is_empty() {
+        return Err(CliError::usage(tr!("cli.audit.evidenceOutRequired")));
+    }
+    Ok(command)
+}
+
+pub(super) fn path(args: &[String], index: &mut usize, option: &str) -> Result<PathBuf, CliError> {
+    let given = value(args, index, option)?;
+    if given.is_empty() {
+        return Err(invalid(option, given));
+    }
+    Ok(PathBuf::from(given))
+}
+
+pub(super) fn asset_id(args: &[String], index: &mut usize) -> Result<String, CliError> {
+    let given = value(args, index, "--asset-id")?;
+    let trimmed = given.trim();
+    if trimmed.is_empty() {
+        return Err(invalid("--asset-id", given));
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn run(
+    command: &Command,
+    check: impl FnOnce(Option<Profile>) -> Report,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    // Refused before the check, which takes seconds, where that needs no report.
+    check_folder(&command.out)?;
+    if command.attach.len() > MAX_ATTACHMENTS {
+        return Err(refused("--attach", Refusal::TooMany));
+    }
+    let attachments = command
+        .attach
+        .iter()
+        .map(|(item, file)| {
+            Attachment::read(item, file)
+                .map_err(|refusal| refused(&format!("{item}={}", file.display()), refusal))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let report = check(command.profile);
+    evidence::check(&report, &attachments).map_err(|refusal| {
+        let foreign = |one: &&Attachment| !report.findings.iter().any(|f| f.id == one.item());
+        let item = attachments
+            .iter()
+            .find(foreign)
+            .filter(|_| refusal == Refusal::UnknownItem)
+            .map_or_else(String::new, |one| format!(" {}", one.item()));
+        refused(&format!("--attach{item}"), refusal)
+    })?;
+    let before = command
+        .before
+        .as_ref()
+        .map(|file| {
+            Earlier::read(file, &report, command.asset_id.as_deref())
+                .map_err(|refusal| refused(&file.display().to_string(), refusal))
+        })
+        .transpose()?;
+    let options = Options {
+        include_sensitive: command.include_sensitive,
+        asset_id: command.asset_id.clone(),
+        checked_at: local_time(report.checked_at),
+    };
+    let request = Request {
+        report: &report,
+        before: before.as_ref(),
+        before_checked_at: before.as_ref().and_then(|one| local_time(one.checked_at)),
+        attachments: &attachments,
+        history: &[],
+        options: &options,
+    };
+    let saved = evidence::save(&command.out, &request, &i18n::text)
+        .map_err(|error| failed(&command.out, &error))?;
+    if command.json {
+        return write_json(
+            out,
+            &json!({
+                "evidence": saved_json(&command.out, &saved),
+                "includeSensitive": command.include_sensitive,
+                "summary": report.summary,
+            }),
+        );
+    }
+    write_saved(&command.out, &saved, command.include_sensitive, out)
+}
+
+fn refused(what: &str, refusal: Refusal) -> CliError {
+    CliError::runtime(tr!(
+        "cli.audit.evidenceRefused",
+        file = what,
+        reason = refusal.text(&i18n::text)
+    ))
+}
+
+pub(super) fn check_folder(folder: &Path) -> Result<(), CliError> {
+    evidence::check_folder(folder)
+        .and_then(|()| evidence::check_font(&i18n::text))
+        .map_err(|error| failed(folder, &error))
+}
+
+fn failed(folder: &Path, error: &io::Error) -> CliError {
+    let path = folder.display().to_string();
+    CliError::runtime(match error.kind() {
+        io::ErrorKind::AlreadyExists => tr!("cli.audit.evidenceExists", path = path),
+        io::ErrorKind::Unsupported => i18n::text("cli.audit.evidenceNoFont"),
+        _ => tr!(
+            "cli.audit.evidenceFailed",
+            path = path,
+            error = error.to_string()
+        ),
+    })
+}
+
+/// Keeps the check from before a change on disk before anything is changed.
+#[cfg(feature = "remediation")]
+pub(super) fn prepare(
+    folder: &Path,
+    before: &Report,
+    options: &Options,
+) -> Result<Prepared, CliError> {
+    evidence::prepare(folder, before, &i18n::text, options).map_err(|error| failed(folder, &error))
+}
+
+#[cfg(feature = "remediation")]
+pub(super) fn finish(
+    folder: &Path,
+    prepared: Prepared,
+    before: &Report,
+    after: &Report,
+    history: &[HistoryEntry],
+    options: &Options,
+) -> Result<Saved, CliError> {
+    let earlier = Earlier::of(before);
+    let request = Request {
+        report: after,
+        before: Some(&earlier),
+        before_checked_at: local_time(before.checked_at),
+        attachments: &[],
+        history,
+        options,
+    };
+    prepared.save(&request, &i18n::text).map_err(|error| {
+        let kept = folder.join(evidence::BEFORE).display().to_string();
+        let mut error = failed(folder, &error);
+        error.message.push('\n');
+        error
+            .message
+            .push_str(&tr!("cli.audit.evidenceBeforeKept", path = kept));
+        error
+    })
+}
+
+pub(super) fn saved_json(folder: &Path, saved: &Saved) -> serde_json::Value {
+    json!({
+        "folder": folder.display().to_string(),
+        "files": saved.files,
+        "sha256": saved.sha256,
+    })
+}
+
+pub(super) fn write_saved(
+    folder: &Path,
+    saved: &Saved,
+    include_sensitive: bool,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    let path = folder.display().to_string();
+    write_text(
+        out,
+        &tr!("cli.audit.evidenceSaved", path = path, count = saved.files),
+    )?;
+    write_text(
+        out,
+        &tr!("cli.audit.evidenceDigest", digest = &saved.sha256),
+    )?;
+    if include_sensitive {
+        write_text(out, &i18n::text("audit.report.sensitiveShown"))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use goodgood_core::audit::{Domain, Finding, OsInfo, SCHEMA, STANDARD, Status, Summary};
+
+    use super::*;
+    use crate::cli::ErrorKind;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        std::iter::once("evidence")
+            .chain(list.iter().copied())
+            .map(str::to_owned)
+            .collect()
+    }
+
+    fn report(checked_at: i64, status: Status) -> Report {
+        let findings = vec![Finding::new("PC-02", status)];
+        Report {
+            schema: SCHEMA,
+            standard: STANDARD,
+            profile: Profile::Pc,
+            os: OsInfo {
+                name: "Windows".into(),
+                build: 26200,
+                revision: 1,
+                server_core: false,
+            },
+            domain: Domain::Standalone,
+            elevated: false,
+            checked_at,
+            duration_ms: 1,
+            summary: Summary::of(&findings),
+            findings,
+        }
+    }
+
+    #[test]
+    fn options_are_read_in_full_before_anything_runs() {
+        let given = args(&[
+            "--out",
+            "e",
+            "--before",
+            "b.json",
+            "--attach",
+            "pc-02=a=b.png",
+            "--attach",
+            "PC-03=c.png",
+            "--asset-id",
+            " A-1 ",
+            "--profile",
+            "PC",
+        ]);
+        let command = parse(&given, false).unwrap();
+        assert_eq!(command.out, PathBuf::from("e"));
+        assert_eq!(command.before, Some(PathBuf::from("b.json")));
+        assert_eq!(
+            command.attach,
+            [
+                ("PC-02".to_owned(), PathBuf::from("a=b.png")),
+                ("PC-03".to_owned(), PathBuf::from("c.png")),
+            ]
+        );
+        assert_eq!(command.asset_id.as_deref(), Some("A-1"));
+        assert_eq!(command.profile, Some(Profile::Pc));
+        for wrong in [
+            &[][..],
+            &["--out"],
+            &["--out", ""],
+            &["--out", "e", "--attach", "PC-02"],
+            &["--out", "e", "--attach", "PC-02="],
+            &["--out", "e", "--asset-id", " "],
+            &["--out", "e", "--overwrite"],
+        ] {
+            let error = parse(&args(wrong), false).unwrap_err();
+            assert_eq!(error.kind, ErrorKind::Usage, "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn a_saved_folder_serves_as_the_earlier_check() {
+        let root =
+            std::env::temp_dir().join(format!("goodgood-cli-evidence-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let first = root.join("first");
+        let mut command = Command {
+            out: first.clone(),
+            json: true,
+            ..Command::default()
+        };
+        run(&command, |_| report(1, Status::Vulnerable), &mut Vec::new()).unwrap();
+
+        command.out = root.join("second");
+        command.before = Some(first.join("report.json"));
+        let mut out = Vec::new();
+        run(&command, |_| report(2, Status::Good), &mut out).unwrap();
+        let out: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(out["evidence"]["sha256"].as_str().map(str::len), Some(64));
+        assert!(
+            root.join("second")
+                .join("images")
+                .join("PC-02.png")
+                .exists()
+        );
+
+        // Refused before the check: the folder is in use, or a file is wrong.
+        let never = |_: Option<Profile>| -> Report { panic!("checked") };
+        assert!(run(&command, never, &mut Vec::new()).is_err());
+        command.out = root.join("third");
+        command.attach = vec![("PC-02".into(), first.join("report.json"))];
+        assert!(run(&command, never, &mut Vec::new()).is_err());
+        assert!(!command.out.exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
+}

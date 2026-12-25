@@ -999,5 +999,46 @@
     "audit_filteringPlatformPolicyChange": "Audit: Filtering Platform policy change",
     "audit_otherPolicyChange": "Audit: Other policy change events",
     "audit_accessRights": "Audit: Access rights"
+  },
+  "evidence": {
+    "title": "KISA vulnerability remediation evidence",
+    "drawn": "This picture and table were made from values GoodGood read. They are not a screenshot of a Windows settings window.",
+    "integrity": "SHA256SUMS.txt holds the SHA-256 of every file. It shows whether a file changed after it was made, not who made it.",
+    "noBefore": "No earlier check was given, so only the current values are shown. Adding the JSON report from before the remediation compares the two.",
+    "screenshotsUnchecked": "The attached screenshots were chosen by a person. Whether they match the item, or show account names or other details to be hidden, was not checked.",
+    "overview": "Evidence by item",
+    "items": "Evidence of each item",
+    "value": "Value",
+    "before": "Before",
+    "now": "Now",
+    "beforeAt": "Earlier check",
+    "nowAt": "Current check",
+    "result": "Comparison",
+    "picture": "Evidence picture",
+    "screenshots": "Attached screenshots",
+    "cut": "shortened, full value in evidence.csv",
+    "change": {
+      "fixed": "Changed from vulnerable to good",
+      "kept": "Still good",
+      "nowGood": "Found good",
+      "worse": "Changed from good to vulnerable",
+      "open": "Vulnerable",
+      "notApplicable": "Not applicable",
+      "check": "Needs manual review"
+    },
+    "error": {
+      "unreadable": "The file could not be read.",
+      "tooLarge": "The file is too large.",
+      "notAReport": "This is not a JSON report saved by this version of GoodGood.",
+      "otherProfile": "The report is for the other target (server or PC).",
+      "otherAsset": "The report has a different asset ID.",
+      "notEarlier": "The report is newer than the current check.",
+      "unknownItem": "The check has no item with this number.",
+      "notPng": "The file is not a PNG image.",
+      "tooMany": "Up to 100 screenshots can be attached."
+    },
+    "beforeReport": "Earlier report",
+    "assetUnchecked": "The asset IDs of the earlier report and the current check could not be compared. A person has to confirm that both are of the same computer.",
+    "planned": "Planned value"
   }
 }

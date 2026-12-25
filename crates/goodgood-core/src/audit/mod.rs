@@ -8,6 +8,8 @@
 pub mod catalog;
 mod checks;
 mod context;
+mod digest;
+pub mod evidence;
 mod registry;
 #[cfg(any(test, feature = "remediation"))]
 pub mod remedy;

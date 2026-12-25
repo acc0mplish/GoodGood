@@ -1,5 +1,5 @@
 {
-  "usage": "Usage: goodgood --cli [--json] [--locale tag] command [options]\n\nCommands:\n  system                         System summary (CPU, memory, commit, processes, threads, handles, uptime)\n  processes, ps                  Process list\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       Service list\n      --state running|stopped|all  --filter TEXT\n  service name start|stop|restart\n  service name start-type auto|autoDelayed|manual|disabled\n  connections, netstat           TCP/UDP connections\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        Startup list\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     End a process\n  audit                          KISA 2026 vulnerability check (read-only)\n      --profile server|pc  --only vulnerable\n  audit report --out PATH        Save the check results to a file\n      --profile server|pc  --format html|json|csv  --asset-id ID  --include-sensitive  --overwrite\n  version                        Version\n\nGlobal options:\n  --json                         Print results as JSON\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  Output language",
+  "usage": "Usage: goodgood --cli [--json] [--locale tag] command [options]\n\nCommands:\n  system                         System summary (CPU, memory, commit, processes, threads, handles, uptime)\n  processes, ps                  Process list\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       Service list\n      --state running|stopped|all  --filter TEXT\n  service name start|stop|restart\n  service name start-type auto|autoDelayed|manual|disabled\n  connections, netstat           TCP/UDP connections\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        Startup list\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     End a process\n  audit                          KISA 2026 vulnerability check (read-only)\n      --profile server|pc  --only vulnerable\n  audit report --out PATH        Save the check results to a file\n      --profile server|pc  --format html|json|csv  --asset-id ID  --include-sensitive  --overwrite\n  audit evidence --out FOLDER    Save an evidence folder to submit (picture per item, table, reports, SHA-256)\n      --before report.json  --attach W-01=screen.png  --profile server|pc  --asset-id ID  --include-sensitive\n  version                        Version\n\nGlobal options:\n  --json                         Print results as JSON\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  Output language",
   "version": "GoodGood {version}",
   "unknownCommand": "Unknown command: {command}",
   "unknownOption": "Unknown option: {option}",
@@ -27,11 +27,11 @@
     "outRequired": "audit report requires --out PATH.",
     "saved": "Saved the check results: {path}",
     "writeFailed": "Could not save the file: {path} ({error})",
-    "remedyUsage": "\nRemediation commands (administrator):\n  audit apply                    Change the approved items and check again\n      --automatic  --items W-10,W-13  --policy PATH --sha256 HASH  --dry-run\n      --out PATH  --overwrite\n      --expect-plan HASH  --include-sensitive\n  audit rollback                 Undo remedies\n      --items W-10,W-13\n  audit history                  Remediation history\n      --include-sensitive\nExit codes: 3 administrator required, 4 partly not done, 5 needs a person, 6 plan changed, 7 nothing to undo, 8 record folder unusable",
+    "remedyUsage": "\nRemediation commands (administrator):\n  audit apply                    Change the approved items and check again\n      --automatic  --items W-10,W-13  --policy PATH --sha256 HASH  --dry-run\n      --out PATH  --overwrite  --evidence DIR  --asset-id ID\n      --expect-plan HASH  --include-sensitive\n  audit rollback                 Undo remedies\n      --items W-10,W-13\n  audit history                  Remediation history\n      --include-sensitive\nExit codes: 3 administrator required, 4 partly not done, 5 needs a person, 6 plan changed, 7 nothing to undo, 8 record folder unusable",
     "approvalRequired": "Nothing is approved. Specify --automatic, --items or --policy.",
     "policyExclusive": "--policy cannot be combined with --automatic or --items.",
     "policyNeedsHash": "--policy and --sha256 must be given together.",
-    "dryRunNoReport": "--out cannot be used with --dry-run.",
+    "dryRunNoReport": "--out and --evidence cannot be used with --dry-run.",
     "overwriteNeedsOut": "--overwrite is used with --out.",
     "policyUnreadable": "Could not read the policy file: {path} ({error})",
     "policyRefused": "The policy file was refused: {reason}",
@@ -66,6 +66,15 @@
     "partly": "Partly remedied",
     "planChanged": "The plan differs from the approved one, so nothing was changed. Review it again with --dry-run.",
     "planDigest": "Plan SHA-256: {digest}",
-    "storeBusy": "Stopped because another remedy is using the folder of records (code {code}). Run again after it ends."
+    "storeBusy": "Stopped because another remedy is using the folder of records (code {code}). Run again after it ends.",
+    "evidenceOutRequired": "audit evidence requires --out FOLDER.",
+    "evidenceSaved": "Evidence saved: {path} (files: {count})",
+    "evidenceDigest": "SHA-256 of SHA256SUMS.txt: {digest}",
+    "evidenceExists": "The folder is not empty, or a file has this name: {path} (evidence is only saved to a new or empty folder)",
+    "evidenceFailed": "The evidence could not be saved: {path} ({error})",
+    "evidenceRefused": "This file cannot be used: {file} ({reason})",
+    "outInEvidence": "--out must be outside the --evidence folder.",
+    "evidenceBeforeKept": "The check from before the remediation was kept: {path} (audit evidence can make the evidence again with it as --before)",
+    "evidenceNoFont": "This Windows has no font for evidence pictures in the current language. Choose another language, such as --locale en-US."
   }
 }

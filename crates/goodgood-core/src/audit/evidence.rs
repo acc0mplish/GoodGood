@@ -1,0 +1,1115 @@
+//! The folder that is handed in as evidence: a page and a sheet comparing each
+//! item before and after, one picture per item, the screenshots a person added,
+//! the report in its three formats and the SHA-256 of every file.
+//!
+//! Nothing is read from Windows here and no window is captured. The pictures
+//! are drawn from the values the check read and say so. Screenshots are only
+//! what somebody chose, and are written anew without their metadata.
+//!
+//! The hashes show whether a file changed after it was written. They do not
+//! prove who wrote it: whoever can change a file can change its hash.
+
+mod image;
+
+use std::fmt::Write as _;
+use std::fs::{self, File};
+use std::io::{self, Cursor, Read};
+use std::os::windows::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+
+use super::digest::sha256;
+use super::report::{self, Format, HistoryEntry, Options, Text, escape};
+use super::{FactValue, Finding, Profile, Report, SCHEMA, STANDARD, Status, catalog};
+
+/// More than any report this program writes.
+const REPORT_LIMIT: u64 = 16 * 1024 * 1024;
+const SCREENSHOT_LIMIT: u64 = 20 * 1024 * 1024;
+/// Pixels: an 8K screen has 33 million.
+const PIXEL_LIMIT: u64 = 40_000_000;
+/// They are all held in memory and written into one page.
+pub const MAX_ATTACHMENTS: usize = 100;
+const TOTAL_LIMIT: usize = 200 * 1024 * 1024;
+/// Characters of a name an earlier report gives its computer.
+const ORIGIN_TEXT: usize = 200;
+/// Facts of one item in an earlier report; the checks give a few.
+const MAX_FACTS: usize = 100;
+/// Characters of one value in a picture; the page and the sheet have it whole.
+const PICTURE_VALUE: usize = 600;
+
+/// Why an earlier report or a screenshot is not taken, worded as
+/// `audit.evidence.error.<code>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    Unreadable,
+    TooLarge,
+    /// Not a JSON report of this program and standard.
+    NotAReport,
+    OtherProfile,
+    OtherAsset,
+    /// Checked after the present report.
+    NotEarlier,
+    UnknownItem,
+    NotPng,
+    TooMany,
+}
+
+impl Refusal {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Unreadable => "unreadable",
+            Self::TooLarge => "tooLarge",
+            Self::NotAReport => "notAReport",
+            Self::OtherProfile => "otherProfile",
+            Self::OtherAsset => "otherAsset",
+            Self::NotEarlier => "notEarlier",
+            Self::UnknownItem => "unknownItem",
+            Self::NotPng => "notPng",
+            Self::TooMany => "tooMany",
+        }
+    }
+
+    pub fn text(self, text: Text) -> String {
+        text(&format!("audit.evidence.error.{}", self.code()))
+    }
+}
+
+/// At most `limit` bytes, whatever the file says of its size.
+fn read_file(path: &Path, limit: u64) -> Result<Vec<u8>, Refusal> {
+    let mut bytes = Vec::new();
+    File::open(path)
+        .and_then(|file| file.take(limit + 1).read_to_end(&mut bytes))
+        .map_err(|_| Refusal::Unreadable)?;
+    if bytes.len() as u64 > limit {
+        return Err(Refusal::TooLarge);
+    }
+    Ok(bytes)
+}
+
+// ---- the earlier check -------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct EarlierFact {
+    key: String,
+    sensitive: bool,
+    /// None when the earlier report hid it, with the length of a list.
+    value: Result<FactValue, Option<u64>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct EarlierFinding {
+    id: &'static str,
+    status: Status,
+    partial: bool,
+    facts: Vec<EarlierFact>,
+}
+
+/// The saved file an earlier check comes from. Nothing in it proves which
+/// computer it is of, so the evidence says what it holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Origin {
+    asset_id: Option<String>,
+    os: String,
+    sha256: String,
+    /// Both checks name the same asset.
+    matched: bool,
+}
+
+/// What an earlier check found, from this run or from its saved JSON report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Earlier {
+    /// Unix ms.
+    pub checked_at: i64,
+    /// None for a check of this run, which is of this computer.
+    origin: Option<Origin>,
+    elevated: bool,
+    findings: Vec<EarlierFinding>,
+}
+
+impl Earlier {
+    pub fn of(report: &Report) -> Self {
+        let findings = report.findings.iter().map(|finding| EarlierFinding {
+            id: finding.id,
+            status: finding.status,
+            partial: finding.partial,
+            facts: finding
+                .facts
+                .iter()
+                .map(|fact| EarlierFact {
+                    key: fact.key.to_owned(),
+                    sensitive: fact.sensitive,
+                    value: Ok(fact.value.clone()),
+                })
+                .collect(),
+        });
+        Self {
+            checked_at: report.checked_at,
+            origin: None,
+            elevated: report.elevated,
+            findings: findings.collect(),
+        }
+    }
+
+    /// Reads a JSON report saved before. That it is of the same computer cannot
+    /// be told, only that nothing in it says otherwise.
+    pub fn read(path: &Path, now: &Report, asset_id: Option<&str>) -> Result<Self, Refusal> {
+        Self::parse(&read_file(path, REPORT_LIMIT)?, now, asset_id)
+    }
+
+    fn parse(bytes: &[u8], now: &Report, asset_id: Option<&str>) -> Result<Self, Refusal> {
+        let sha256 = sha256(bytes).ok_or(Refusal::Unreadable)?;
+        let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+        let value: Value = serde_json::from_slice(bytes).map_err(|_| Refusal::NotAReport)?;
+        if value["schema"] != SCHEMA || value["standard"] != STANDARD {
+            return Err(Refusal::NotAReport);
+        }
+        if value["profile"] != serde_json::json!(now.profile) {
+            return Err(Refusal::OtherProfile);
+        }
+        if let (Some(theirs), Some(ours)) = (value["assetId"].as_str(), asset_id)
+            && theirs != ours
+        {
+            return Err(Refusal::OtherAsset);
+        }
+        let checked_at = value["checkedAt"].as_i64().ok_or(Refusal::NotAReport)?;
+        if checked_at > now.checked_at {
+            return Err(Refusal::NotEarlier);
+        }
+        let findings = value["findings"].as_array().ok_or(Refusal::NotAReport)?;
+        let findings = findings
+            .iter()
+            .map(earlier_finding)
+            .collect::<Option<Vec<_>>>()
+            .ok_or(Refusal::NotAReport)?;
+        let twice = |(index, finding): (usize, &EarlierFinding)| {
+            findings[..index].iter().any(|other| other.id == finding.id)
+        };
+        if findings.iter().enumerate().any(twice) {
+            return Err(Refusal::NotAReport);
+        }
+        let short = |value: &Value| {
+            let value = value.as_str()?;
+            Some(value.chars().take(ORIGIN_TEXT).collect::<String>())
+        };
+        let origin = Origin {
+            asset_id: short(&value["assetId"]),
+            os: format!(
+                "{} ({}.{})",
+                short(&value["os"]["name"]).unwrap_or_default(),
+                value["os"]["build"].as_u64().unwrap_or_default(),
+                value["os"]["revision"].as_u64().unwrap_or_default(),
+            ),
+            sha256,
+            matched: asset_id.is_some() && value["assetId"].as_str() == asset_id,
+        };
+        Ok(Self {
+            checked_at,
+            origin: Some(origin),
+            elevated: value["elevated"] == true,
+            findings,
+        })
+    }
+
+    fn finding(&self, id: &str) -> Option<&EarlierFinding> {
+        self.findings.iter().find(|finding| finding.id == id)
+    }
+}
+
+fn earlier_finding(value: &Value) -> Option<EarlierFinding> {
+    let id = catalog::find(value["id"].as_str()?)?.id;
+    let status = [
+        Status::Good,
+        Status::Vulnerable,
+        Status::Manual,
+        Status::NotApplicable,
+        Status::Unreadable,
+    ]
+    .into_iter()
+    .find(|status| value["status"] == report::status_code(*status))?;
+    let facts = value["facts"].as_array()?;
+    if facts.len() > MAX_FACTS {
+        return None;
+    }
+    let facts = facts.iter().map(|fact| {
+        // The name of a label, not a text of its own.
+        let key = fact["key"].as_str().filter(|key| {
+            (1..=64).contains(&key.len()) && key.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        })?;
+        let value = if fact["hidden"] == true {
+            Err(fact["count"].as_u64())
+        } else {
+            Ok(earlier_value(&fact["value"])?)
+        };
+        Some(EarlierFact {
+            key: key.to_owned(),
+            // Hidden unless it says it need not be.
+            sensitive: fact["sensitive"] != false,
+            value,
+        })
+    });
+    Some(EarlierFinding {
+        id,
+        status,
+        partial: value["partial"] == true,
+        facts: facts.collect::<Option<_>>()?,
+    })
+}
+
+fn earlier_value(value: &Value) -> Option<FactValue> {
+    Some(match value {
+        Value::Null => FactValue::Missing,
+        Value::Bool(flag) => FactValue::Flag(*flag),
+        Value::Number(number) => FactValue::Number(number.as_i64()?),
+        Value::String(text) => FactValue::Text(text.clone()),
+        Value::Array(items) => FactValue::List(
+            items
+                .iter()
+                .map(|item| item.as_str().map(str::to_owned))
+                .collect::<Option<_>>()?,
+        ),
+        Value::Object(_) => return None,
+    })
+}
+
+/// `sensitive`: the present check hides this fact, whatever the file says of it.
+fn earlier_text(fact: &EarlierFact, sensitive: bool, text: Text, options: &Options) -> String {
+    match &fact.value {
+        Ok(FactValue::Missing) => report::plain_text(&FactValue::Missing, text),
+        Ok(value) if (fact.sensitive || sensitive) && !options.include_sensitive => {
+            report::hidden_text(value, text)
+        }
+        Ok(value) => report::plain_text(value, text),
+        Err(count) => {
+            let mask = text("audit.report.hidden");
+            count.map_or_else(|| mask.clone(), |count| format!("{mask} ({count})"))
+        }
+    }
+}
+
+// ---- screenshots -------------------------------------------------------------
+
+/// A screenshot a person took of an item, decoded and encoded again: what a
+/// program wrote beside the pixels (names, places, times) stays behind. What
+/// the pixels themselves show is not looked at.
+#[derive(Debug, Clone)]
+pub struct Attachment {
+    item: &'static str,
+    png: Vec<u8>,
+}
+
+impl Attachment {
+    pub fn read(item: &str, path: &Path) -> Result<Self, Refusal> {
+        let item = catalog::find(item).ok_or(Refusal::UnknownItem)?.id;
+        let png = clean_png(&read_file(path, SCREENSHOT_LIMIT)?)?;
+        Ok(Self { item, png })
+    }
+
+    pub fn item(&self) -> &'static str {
+        self.item
+    }
+}
+
+fn clean_png(bytes: &[u8]) -> Result<Vec<u8>, Refusal> {
+    let mut decoder = png::Decoder::new(Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().map_err(|_| Refusal::NotPng)?;
+    let (width, height) = reader.info().size();
+    if u64::from(width) * u64::from(height) > PIXEL_LIMIT {
+        return Err(Refusal::TooLarge);
+    }
+    let size = reader.output_buffer_size().ok_or(Refusal::TooLarge)?;
+    let mut pixels = vec![0; size];
+    let frame = reader
+        .next_frame(&mut pixels)
+        .map_err(|_| Refusal::NotPng)?;
+    let pixels = &pixels[..frame.buffer_size()];
+    let (color, flat) = match frame.color_type {
+        png::ColorType::Rgba => (png::ColorType::Rgb, flatten::<4>(pixels)),
+        png::ColorType::GrayscaleAlpha => (png::ColorType::Grayscale, flatten::<2>(pixels)),
+        color => (color, pixels.to_vec()),
+    };
+    encode(frame.width, frame.height, color, &flat).ok_or(Refusal::NotPng)
+}
+
+/// Puts the picture on white. Some editors erase by making pixels transparent
+/// and leave their colors: what looks removed must not be kept.
+fn flatten<const CHANNELS: usize>(pixels: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(pixels.len());
+    for pixel in pixels.as_chunks::<CHANNELS>().0 {
+        let (alpha, colors) = pixel.split_last().expect("a color and its alpha");
+        let alpha = u32::from(*alpha);
+        for color in colors {
+            let mixed = u32::from(*color) * alpha + 255 * (255 - alpha);
+            out.push((mixed / 255) as u8);
+        }
+    }
+    out
+}
+
+/// Eight bits a channel.
+fn encode(width: u32, height: u32, color: png::ColorType, pixels: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, width, height);
+    encoder.set_color(color);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().ok()?;
+    writer.write_image_data(pixels).ok()?;
+    writer.finish().ok()?;
+    Some(out)
+}
+
+// ---- the folder --------------------------------------------------------------
+
+pub struct Request<'a> {
+    pub report: &'a Report,
+    pub before: Option<&'a Earlier>,
+    /// Local time of the earlier check; UTC is written when absent.
+    pub before_checked_at: Option<String>,
+    pub attachments: &'a [Attachment],
+    pub history: &'a [HistoryEntry],
+    pub options: &'a Options,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Saved {
+    pub files: usize,
+    /// Of `SHA256SUMS.txt`: noted elsewhere, it vouches for all the files.
+    pub sha256: String,
+}
+
+/// Whether the attachments go with the report, before anything is written.
+pub fn check(report: &Report, attachments: &[Attachment]) -> Result<(), Refusal> {
+    if attachments.len() > MAX_ATTACHMENTS {
+        return Err(Refusal::TooMany);
+    }
+    if attachments.iter().map(|one| one.png.len()).sum::<usize>() > TOTAL_LIMIT {
+        return Err(Refusal::TooLarge);
+    }
+    let listed = |one: &Attachment| report.findings.iter().any(|found| found.id == one.item);
+    if !attachments.iter().all(listed) {
+        return Err(Refusal::UnknownItem);
+    }
+    Ok(())
+}
+
+/// Whether the folder can be written: it is empty, or is not there yet but the
+/// one it goes into is. Evidence is never mixed with, or written over, what is
+/// there.
+pub fn check_folder(folder: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(folder) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let parent = folder
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty());
+            match parent {
+                Some(parent) if !fs::metadata(parent)?.is_dir() => {
+                    Err(io::ErrorKind::NotADirectory.into())
+                }
+                _ => Ok(()),
+            }
+        }
+        Err(error) => Err(error),
+        Ok(found) if found.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 => {
+            Err(io::ErrorKind::InvalidInput.into())
+        }
+        Ok(found) if !found.is_dir() => Err(io::ErrorKind::AlreadyExists.into()),
+        Ok(_) if fs::read_dir(folder)?.next().is_some() => Err(io::ErrorKind::AlreadyExists.into()),
+        Ok(_) => Ok(()),
+    }
+}
+
+/// Writes the folder. When that fails, what was written is removed again: part
+/// of the evidence must not pass for all of it.
+pub fn save(folder: &Path, request: &Request, text: Text) -> io::Result<Saved> {
+    check(request.report, request.attachments)
+        .map_err(|refusal| io::Error::new(io::ErrorKind::InvalidInput, refusal.code()))?;
+    check_folder(folder)?;
+    check_font(text)?;
+    let mut writing = Writing::default();
+    writing.folder(folder)?;
+    let saved = write_all(folder, request, text, &mut writing);
+    if saved.is_err() {
+        writing.undo(0);
+    }
+    saved
+}
+
+/// `Unsupported` when no font has the letters of the language, as on a Server
+/// Core: pictures of empty boxes would be no evidence.
+pub fn check_font(text: Text) -> io::Result<()> {
+    if image::has_font(&text("audit.report.lang"), &text("audit.evidence.drawn")) {
+        Ok(())
+    } else {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+/// A folder that already holds the check from before the settings are changed,
+/// as `before.json`: it cannot be made again afterwards.
+pub struct Prepared {
+    folder: PathBuf,
+    writing: Writing,
+}
+
+/// The name of the earlier check in a prepared folder.
+pub const BEFORE: &str = "before.json";
+
+pub fn prepare(
+    folder: &Path,
+    before: &Report,
+    text: Text,
+    options: &Options,
+) -> io::Result<Prepared> {
+    check_folder(folder)?;
+    check_font(text)?;
+    let mut writing = Writing::default();
+    writing.folder(folder)?;
+    let contents = report::render(Format::Json, before, text, options);
+    if let Err(error) = writing.file(folder, BEFORE, contents.as_bytes()) {
+        writing.undo(0);
+        return Err(error);
+    }
+    Ok(Prepared {
+        folder: folder.to_owned(),
+        writing,
+    })
+}
+
+impl Prepared {
+    /// Like `save`, but `before.json` stays when it fails.
+    pub fn save(mut self, request: &Request, text: Text) -> io::Result<Saved> {
+        let saved = write_all(&self.folder, request, text, &mut self.writing);
+        if saved.is_err() {
+            self.writing.undo(1);
+        }
+        saved
+    }
+}
+
+#[derive(Default)]
+struct Writing {
+    folders: Vec<PathBuf>,
+    files: Vec<PathBuf>,
+    /// The lines of `SHA256SUMS.txt`.
+    sums: String,
+}
+
+impl Writing {
+    fn folder(&mut self, path: &Path) -> io::Result<()> {
+        match fs::create_dir(path) {
+            Ok(()) => {
+                self.folders.push(path.to_owned());
+                Ok(())
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => check_folder(path),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// `name` is relative, with forward slashes.
+    fn file(&mut self, folder: &Path, name: &str, contents: &[u8]) -> io::Result<String> {
+        let path = folder.join(name);
+        report::write_new(&path, contents)?;
+        self.files.push(path);
+        let hash = sha256(contents).ok_or_else(|| io::Error::other("SHA-256"))?;
+        let _ = writeln!(self.sums, "{hash} *{name}");
+        Ok(hash)
+    }
+
+    /// Removes all but the first `kept` files.
+    fn undo(&self, kept: usize) {
+        for file in self.files.iter().skip(kept) {
+            let _ = fs::remove_file(file);
+        }
+        for folder in self.folders.iter().rev() {
+            let _ = fs::remove_dir(folder);
+        }
+    }
+}
+
+fn picture_name(id: &str) -> String {
+    format!("images/{id}.png")
+}
+
+/// The names the attachments get: their own could name a person or a place.
+fn attachment_names(attachments: &[Attachment]) -> Vec<String> {
+    attachments
+        .iter()
+        .enumerate()
+        .map(|(index, one)| {
+            let nth = attachments[..=index]
+                .iter()
+                .filter(|other| other.item == one.item)
+                .count();
+            format!("attachments/{}-{nth:02}.png", one.item)
+        })
+        .collect()
+}
+
+fn write_all(
+    folder: &Path,
+    request: &Request,
+    text: Text,
+    writing: &mut Writing,
+) -> io::Result<Saved> {
+    let Request {
+        report,
+        options,
+        history,
+        attachments,
+        ..
+    } = *request;
+    writing.folder(&folder.join("images"))?;
+    for finding in &report.findings {
+        let sheet = sheet(finding, request, text);
+        let picture = image::draw(&sheet).ok_or_else(|| io::Error::other("GDI"))?;
+        writing.file(folder, &picture_name(finding.id), &picture)?;
+    }
+    let names = attachment_names(attachments);
+    if !attachments.is_empty() {
+        writing.folder(&folder.join("attachments"))?;
+    }
+    for (one, name) in attachments.iter().zip(&names) {
+        writing.file(folder, name, &one.png)?;
+    }
+    for (name, format) in [
+        ("report.html", Format::Html),
+        ("report.csv", Format::Csv),
+        ("report.json", Format::Json),
+    ] {
+        let contents = report::render_with_history(format, report, text, options, history);
+        writing.file(folder, name, contents.as_bytes())?;
+    }
+    writing.file(
+        folder,
+        "evidence.csv",
+        sheet_csv(request, &names, text).as_bytes(),
+    )?;
+    writing.file(
+        folder,
+        "evidence.html",
+        page(request, &names, text).as_bytes(),
+    )?;
+    let sums = std::mem::take(&mut writing.sums);
+    let sha256 = writing.file(folder, "SHA256SUMS.txt", sums.as_bytes())?;
+    Ok(Saved {
+        files: writing.files.len(),
+        sha256,
+    })
+}
+
+// ---- comparing ---------------------------------------------------------------
+
+/// `audit.evidence.change.<code>`: what became of the item since the earlier
+/// check. Says what was read, not what caused it.
+fn change(before: Status, now: Status) -> &'static str {
+    match (before, now) {
+        (Status::Vulnerable, Status::Good) => "fixed",
+        (Status::Good, Status::Good) => "kept",
+        (_, Status::Good) => "nowGood",
+        (Status::Good, Status::Vulnerable) => "worse",
+        (_, Status::Vulnerable) => "open",
+        (_, Status::NotApplicable) => "notApplicable",
+        (_, Status::Manual | Status::Unreadable) => "check",
+    }
+}
+
+fn change_text(finding: &Finding, request: &Request, text: Text) -> String {
+    request
+        .before
+        .and_then(|before| before.finding(finding.id))
+        .map_or_else(String::new, |before| {
+            text(&format!(
+                "audit.evidence.change.{}",
+                change(before.status, finding.status)
+            ))
+        })
+}
+
+fn earlier_status(finding: &EarlierFinding, text: Text) -> String {
+    let status = text(&format!(
+        "audit.status.{}",
+        report::status_code(finding.status)
+    ));
+    if finding.partial {
+        format!("{status} ({})", text("audit.report.partial"))
+    } else {
+        status
+    }
+}
+
+fn times(request: &Request) -> (Option<String>, String) {
+    let before = request.before.map(|before| {
+        request
+            .before_checked_at
+            .clone()
+            .unwrap_or_else(|| report::utc(before.checked_at))
+    });
+    let now = request
+        .options
+        .checked_at
+        .clone()
+        .unwrap_or_else(|| report::utc(request.report.checked_at));
+    (before, now)
+}
+
+/// The compared values of an item: a label, the earlier value when there is an
+/// earlier check, and the present one. A value only one side has leaves the
+/// other empty.
+fn compared(finding: &Finding, request: &Request, text: Text) -> (Vec<String>, Vec<Vec<String>>) {
+    let label = |key: &str| text(&format!("audit.evidence.{key}"));
+    let column = |key: &str| text(&format!("audit.report.column.{key}"));
+    let (before_at, now_at) = times(request);
+    let now = report::evidence(finding, text, request.options);
+    let Some((earlier, before_at)) = request.before.zip(before_at) else {
+        let mut rows = vec![
+            vec![column("checkedAt"), now_at],
+            vec![column("status"), report::status_text(finding, text)],
+        ];
+        rows.extend(now.into_iter().map(|(label, value)| vec![label, value]));
+        return (vec![label("value"), label("now")], rows);
+    };
+    let privilege = |elevated| {
+        text(if elevated {
+            "audit.report.privilege.administrator"
+        } else {
+            "audit.report.privilege.standard"
+        })
+    };
+    let found = earlier.finding(finding.id);
+    let mut rows = vec![
+        vec![column("checkedAt"), before_at, now_at],
+        vec![
+            column("privilege"),
+            privilege(earlier.elevated),
+            privilege(request.report.elevated),
+        ],
+        vec![
+            column("status"),
+            found.map_or_else(String::new, |found| earlier_status(found, text)),
+            report::status_text(finding, text),
+        ],
+    ];
+    let facts = found.map_or(&[][..], |found| &found.facts);
+    let mut taken = vec![false; facts.len()];
+    for (fact, (label, value)) in finding.facts.iter().zip(now) {
+        // An item may have several facts of one name; they pair up in order.
+        let earlier = facts
+            .iter()
+            .enumerate()
+            .find(|(index, earlier)| !taken[*index] && earlier.key == fact.key);
+        let earlier = earlier.map_or_else(String::new, |(index, earlier)| {
+            taken[index] = true;
+            earlier_text(earlier, fact.sensitive, text, request.options)
+        });
+        rows.push(vec![label, earlier, value]);
+    }
+    for (earlier, _) in facts.iter().zip(taken).filter(|(_, taken)| !taken) {
+        rows.push(vec![
+            text(&format!("audit.fact.{}", earlier.key)),
+            earlier_text(earlier, false, text, request.options),
+            String::new(),
+        ]);
+    }
+    (vec![label("value"), label("before"), label("now")], rows)
+}
+
+fn history_of<'a>(id: &'a str, request: &'a Request) -> impl Iterator<Item = &'a HistoryEntry> {
+    request.history.iter().filter(move |entry| entry.item == id)
+}
+
+/// One change this program made, in a line. A change that did not last must not
+/// read like one that did.
+fn history_line(entry: &HistoryEntry, text: Text) -> String {
+    let setting = text(&report::target_key(&entry.target));
+    let outcome = report::outcome_text(entry, text);
+    if entry.result != "applied" {
+        let planned = text("audit.evidence.planned");
+        return format!(
+            "{setting}: {outcome} ({}: {}, {planned}: {})",
+            text("audit.report.column.previousValue"),
+            entry.before,
+            entry.after
+        );
+    }
+    let mut line = format!("{setting}: {} → {} ({outcome}", entry.before, entry.after);
+    if entry.effect.is_some() {
+        let _ = write!(line, ", {}", report::effect_text(entry.effect, text));
+    }
+    line.push(')');
+    line
+}
+
+// ---- a picture ---------------------------------------------------------------
+
+/// Control and direction-override characters could disguise a name.
+fn plain(value: &str) -> String {
+    value
+        .chars()
+        .map(|character| match character {
+            '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => '\u{fffd}',
+            other if other.is_control() => ' ',
+            other => other,
+        })
+        .collect()
+}
+
+fn accent(status: Status) -> u32 {
+    match status {
+        Status::Good => 0x1a7f37,
+        Status::Vulnerable => 0xb42318,
+        Status::Manual => 0x9a6700,
+        Status::NotApplicable => 0x8c959f,
+        Status::Unreadable => 0x57606a,
+    }
+}
+
+/// What the earlier report says of where it is from.
+fn origin_text(origin: &Origin, text: Text) -> String {
+    let asset = origin
+        .asset_id
+        .clone()
+        .unwrap_or_else(|| text("audit.unset"));
+    format!(
+        "{}: {asset}, {}, SHA-256 {}",
+        text("audit.report.column.assetId"),
+        origin.os,
+        origin.sha256
+    )
+}
+
+fn origin<'a>(request: &'a Request) -> Option<&'a Origin> {
+    request.before.and_then(|before| before.origin.as_ref())
+}
+
+fn sheet(finding: &Finding, request: &Request, text: Text) -> image::Sheet {
+    let report = request.report;
+    let label = |key: &str| text(&format!("audit.report.{key}"));
+    let short = |value: String| {
+        let value = plain(&value);
+        match value.char_indices().nth(PICTURE_VALUE) {
+            Some((end, _)) => format!("{}… ({})", &value[..end], text("audit.evidence.cut")),
+            None => value,
+        }
+    };
+    let mut rows = vec![(label("column.standard"), label("standardName"))];
+    if let Some(asset) = &request.options.asset_id {
+        rows.push((label("column.assetId"), asset.clone()));
+    }
+    rows.push((label("os"), report::os_text(report)));
+    rows.push((
+        label("column.privilege"),
+        report::privilege_text(report, text),
+    ));
+    rows.push((
+        label("column.severity"),
+        report::severity_text(finding.id, text),
+    ));
+    rows.push((
+        label("column.criterion"),
+        text(&report::title_key(finding.id, "criterion")),
+    ));
+    if finding.reason.is_some() {
+        rows.push((label("column.reason"), report::reason_text(finding, text)));
+    }
+    if let Some(origin) = origin(request) {
+        rows.push((
+            text("audit.evidence.beforeReport"),
+            origin_text(origin, text),
+        ));
+    }
+    if request.before.is_some() {
+        rows.push((
+            text("audit.evidence.result"),
+            change_text(finding, request, text),
+        ));
+    }
+    for entry in history_of(finding.id, request) {
+        rows.push((label("history"), history_line(entry, text)));
+    }
+    let (headers, table) = compared(finding, request, text);
+    image::Sheet {
+        title: format!(
+            "{} {}",
+            finding.id,
+            text(&report::title_key(finding.id, "title"))
+        ),
+        notice: text("audit.evidence.drawn"),
+        accent: accent(finding.status),
+        rows: rows
+            .into_iter()
+            .map(|(label, value)| (label, short(value)))
+            .collect(),
+        headers,
+        table: table
+            .into_iter()
+            .map(|row| row.into_iter().map(short).collect())
+            .collect(),
+        footer: label("disclaimer"),
+        language: label("lang"),
+    }
+}
+
+// ---- the sheet and the page --------------------------------------------------
+
+fn facts_cell(rows: &[Vec<String>], column: usize) -> String {
+    rows.iter()
+        .filter(|row| !row[column].is_empty())
+        .map(|row| format!("{}: {}", row[0], row[column]))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+fn attached<'a>(
+    id: &'a str,
+    request: &'a Request,
+    names: &'a [String],
+) -> impl Iterator<Item = (&'a Attachment, &'a String)> {
+    request
+        .attachments
+        .iter()
+        .zip(names)
+        .filter(move |(one, _)| one.item == id)
+}
+
+/// One row per item: the list a reviewer goes through.
+fn sheet_csv(request: &Request, names: &[String], text: Text) -> String {
+    let column = |key: &str| text(&format!("audit.report.column.{key}"));
+    let label = |key: &str| text(&format!("audit.evidence.{key}"));
+    let mut out = String::from("\u{feff}");
+    let headers = [
+        column("assetId"),
+        column("id"),
+        column("title"),
+        column("severity"),
+        column("statusBefore"),
+        column("status"),
+        label("result"),
+        label("before"),
+        label("now"),
+        column("changes"),
+        label("picture"),
+        label("screenshots"),
+    ];
+    report::push_row(&mut out, &headers);
+    for finding in &request.report.findings {
+        let (headers, rows) = compared(finding, request, text);
+        // The status has columns of its own, here and before.
+        let status = column("status");
+        let facts: Vec<_> = rows.into_iter().filter(|row| row[0] != status).collect();
+        let earlier = request
+            .before
+            .and_then(|before| before.finding(finding.id))
+            .map_or_else(String::new, |found| earlier_status(found, text));
+        let before = if headers.len() == 3 {
+            facts_cell(&facts, 1)
+        } else {
+            String::new()
+        };
+        let changes: Vec<_> = history_of(finding.id, request)
+            .map(|entry| history_line(entry, text))
+            .collect();
+        let screenshots: Vec<_> = attached(finding.id, request, names)
+            .map(|(_, name)| name.as_str())
+            .collect();
+        report::push_row(
+            &mut out,
+            &[
+                request.options.asset_id.clone().unwrap_or_default(),
+                finding.id.to_owned(),
+                text(&report::title_key(finding.id, "title")),
+                report::severity_text(finding.id, text),
+                earlier,
+                report::status_text(finding, text),
+                change_text(finding, request, text),
+                before,
+                facts_cell(&facts, headers.len() - 1),
+                changes.join("; "),
+                picture_name(finding.id),
+                screenshots.join("; "),
+            ],
+        );
+    }
+    out
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for group in bytes.chunks(3) {
+        let joined = group
+            .iter()
+            .fold(0u32, |joined, byte| joined << 8 | u32::from(*byte))
+            << (8 * (3 - group.len()));
+        for index in 0..4 {
+            out.push(if index <= group.len() {
+                DIGITS[(joined >> (18 - 6 * index) & 63) as usize] as char
+            } else {
+                '='
+            });
+        }
+    }
+    out
+}
+
+/// The page holds the screenshots itself, so it can be printed or sent alone.
+fn page(request: &Request, names: &[String], text: Text) -> String {
+    let report = request.report;
+    let label = |key: &str| text(&format!("audit.evidence.{key}"));
+    let shared = |key: &str| text(&format!("audit.report.{key}"));
+    let (before_at, now_at) = times(request);
+    let mut out = String::from("<!doctype html>\n");
+    let _ = write!(
+        out,
+        "<html lang=\"{}\"><head><meta charset=\"utf-8\">\
+         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:\">\
+         <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
+         <title>{}</title><style>{}figure{{margin:8px 0;break-inside:avoid}}img{{max-width:100%;border:1px solid #c9ced6}}</style></head><body>\n<h1>{}</h1>\n<dl>",
+        escape(&shared("lang")),
+        escape(&label("title")),
+        report::STYLE,
+        escape(&label("title")),
+    );
+    report::term(
+        &mut out,
+        &shared("column.standard"),
+        &shared("standardName"),
+    );
+    if let Some(asset) = &request.options.asset_id {
+        report::term(&mut out, &shared("column.assetId"), asset);
+    }
+    let profile = match report.profile {
+        Profile::Server => "profile.server",
+        Profile::Pc => "profile.pc",
+    };
+    report::term(&mut out, &shared("column.profile"), &shared(profile));
+    report::term(&mut out, &shared("os"), &report::os_text(report));
+    if let Some(at) = &before_at {
+        report::term(&mut out, &label("beforeAt"), at);
+    }
+    if let Some(origin) = origin(request) {
+        let origin = origin_text(origin, text);
+        report::term(&mut out, &label("beforeReport"), &origin);
+    }
+    report::term(&mut out, &label("nowAt"), &now_at);
+    report::term(
+        &mut out,
+        &shared("column.privilege"),
+        &report::privilege_text(report, text),
+    );
+    out.push_str("</dl>\n");
+
+    let mut notices = vec![
+        shared("disclaimer"),
+        shared(if request.options.include_sensitive {
+            "sensitiveShown"
+        } else {
+            "sensitiveHidden"
+        }),
+        label("drawn"),
+        label("integrity"),
+    ];
+    if request.before.is_none() {
+        notices.push(label("noBefore"));
+    }
+    if origin(request).is_some_and(|origin| !origin.matched) {
+        notices.push(label("assetUnchecked"));
+    }
+    if !request.attachments.is_empty() {
+        notices.push(label("screenshotsUnchecked"));
+    }
+    for notice in notices {
+        let _ = writeln!(out, "<p class=\"notice\">{}</p>", escape(&notice));
+    }
+
+    let _ = writeln!(out, "<h2>{}</h2>", escape(&label("overview")));
+    let mut headers = vec![
+        shared("column.id"),
+        shared("column.title"),
+        shared("column.severity"),
+    ];
+    if request.before.is_some() {
+        headers.push(shared("column.statusBefore"));
+    }
+    headers.push(shared("column.status"));
+    if request.before.is_some() {
+        headers.push(label("result"));
+    }
+    headers.push(label("screenshots"));
+    let rows: Vec<Vec<String>> = report
+        .findings
+        .iter()
+        .map(|finding| {
+            let mut row = vec![
+                finding.id.to_owned(),
+                text(&report::title_key(finding.id, "title")),
+                report::severity_text(finding.id, text),
+            ];
+            if let Some(before) = request.before {
+                let found = before.finding(finding.id);
+                row.push(found.map_or_else(String::new, |found| earlier_status(found, text)));
+            }
+            row.push(report::status_text(finding, text));
+            if request.before.is_some() {
+                row.push(change_text(finding, request, text));
+            }
+            row.push(attached(finding.id, request, names).count().to_string());
+            row
+        })
+        .collect();
+    report::table(&mut out, &headers, &rows);
+
+    let _ = writeln!(out, "<h2>{}</h2>", escape(&label("items")));
+    for finding in &report.findings {
+        let _ = write!(
+            out,
+            "<section class=\"item {}\"><h3>{} {}</h3><dl>",
+            report::status_code(finding.status),
+            escape(finding.id),
+            escape(&text(&report::title_key(finding.id, "title"))),
+        );
+        report::term(
+            &mut out,
+            &shared("column.criterion"),
+            &text(&report::title_key(finding.id, "criterion")),
+        );
+        if finding.reason.is_some() {
+            let reason = report::reason_text(finding, text);
+            report::term(&mut out, &shared("column.reason"), &reason);
+        }
+        if request.before.is_some() {
+            report::term(
+                &mut out,
+                &label("result"),
+                &change_text(finding, request, text),
+            );
+        }
+        for entry in history_of(finding.id, request) {
+            report::term(&mut out, &shared("history"), &history_line(entry, text));
+        }
+        let picture = picture_name(finding.id);
+        let _ = write!(
+            out,
+            "<dt>{}</dt><dd><a href=\"{picture}\">{picture}</a></dd></dl>",
+            escape(&label("picture")),
+        );
+        let (headers, rows) = compared(finding, request, text);
+        report::table(&mut out, &headers, &rows);
+        for (one, name) in attached(finding.id, request, names) {
+            let _ = write!(
+                out,
+                "<figure><img alt=\"{name}\" src=\"data:image/png;base64,{}\"><figcaption>{}: {name}</figcaption></figure>",
+                base64(&one.png),
+                escape(&label("screenshots")),
+            );
+        }
+        out.push_str("</section>\n");
+    }
+    out.push_str("</body></html>\n");
+    out
+}
+
+#[cfg(test)]
+mod tests;

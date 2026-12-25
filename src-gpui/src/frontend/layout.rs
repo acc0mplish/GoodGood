@@ -562,6 +562,8 @@ impl Desktop {
         let review = self.audit_review_button(window, cx);
         #[cfg(feature = "remediation")]
         let rescan_width = rescan_width + review.as_ref().map_or(px(0.), |(_, width)| *width);
+        let evidence = self.audit_evidence_button(window, cx);
+        let rescan_width = rescan_width + evidence.as_ref().map_or(px(0.), |(_, width)| *width);
         let mut toolbar = div()
             .relative()
             .w_full()
@@ -607,6 +609,9 @@ impl Desktop {
                             .child(start)
                             .children(rescan.map(|(button, _)| {
                                 div().ml_auto().flex_shrink_0().occlude().child(button)
+                            }))
+                            .children(evidence.map(|(button, _)| {
+                                div().flex_shrink_0().pl(px(8.)).occlude().child(button)
                             }))
                             .map(|row| {
                                 #[cfg(feature = "remediation")]

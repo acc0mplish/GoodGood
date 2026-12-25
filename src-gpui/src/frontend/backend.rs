@@ -70,6 +70,8 @@ impl Desktop {
                 | "set_paused"
                 | "set_hotkey"
                 | "set_hotkey_enabled"
+                // In order with the check started after it.
+                | "audit_forget"
                 | "suspend_hotkey"
                 | "resume_hotkey"
                 | "quit"
@@ -135,6 +137,20 @@ impl Desktop {
         }
         if pending.command == "run_audit" {
             self.audit_arrived(result, cx);
+            return;
+        }
+        // The reports are dropped by now; nothing is left to show.
+        if pending.command == "audit_forget" {
+            return;
+        }
+        // Chosen paths and where the evidence went are not kept with the other
+        // data.
+        if matches!(
+            pending.command.as_str(),
+            "audit_attach_pick" | "audit_evidence"
+        ) || pending.cache.as_deref() == Some(audit::BEFORE_PICK)
+        {
+            self.audit_evidence_arrived(&pending.command, result, window, cx);
             return;
         }
         #[cfg(feature = "remediation")]

@@ -21,8 +21,8 @@
 //! item of the other profile and an item that no program may remedy refuse the
 //! whole file.
 
+pub(super) use crate::audit::digest::sha256;
 use serde::Deserialize;
-use windows::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
 
 use super::plan::{
     Parameters, Selection, valid_notice_text, valid_notice_title, valid_service_name,
@@ -159,14 +159,6 @@ pub fn parse(bytes: &[u8], sha256: &str, now: i64) -> Result<Policy, PolicyError
 /// cannot be computed matches nothing.
 fn hash_matches(bytes: &[u8], expected: &str) -> bool {
     sha256(bytes).is_some_and(|hash| hash.eq_ignore_ascii_case(expected))
-}
-
-/// In lower-case hexadecimal.
-pub(super) fn sha256(bytes: &[u8]) -> Option<String> {
-    let mut digest = [0u8; 32];
-    let status = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, bytes, &mut digest) };
-    let hex = || digest.iter().map(|byte| format!("{byte:02x}")).collect();
-    status.is_ok().then(hex)
 }
 
 /// The last millisecond (Unix) of a `YYYY-MM-DD` day.

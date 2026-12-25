@@ -115,12 +115,18 @@ impl Desktop {
             .flex()
             .flex_col()
             .gap(px(8.))
-            .children(banner);
+            .children(banner)
+            .children(self.audit_evidence_banner(cx));
         #[cfg(feature = "remediation")]
         let page = page.children(self.audit_change_banner(cx));
-        let footer = self.audit_footer(rows.len());
+        let buttons = div()
+            .ml_auto()
+            .flex()
+            .gap(px(8.))
+            .children(self.audit_evidence_footer(window, cx));
         #[cfg(feature = "remediation")]
-        let footer = footer.child(self.audit_rollback_button(cx));
+        let buttons = buttons.child(self.audit_rollback_button(cx));
+        let footer = self.audit_footer(rows.len()).child(buttons);
         page.child(body).child(footer).into_any_element()
     }
 
@@ -1033,6 +1039,10 @@ impl Desktop {
                 column = column.child(section(title, paragraph(value)));
             }
         }
+        column = column.child(section(
+            "auditPage.evidence.attachments",
+            self.audit_attach_section(id, cx).into_any_element(),
+        ));
         let scroll = scrollbar::fresh_handle(
             "audit-details",
             catalog::items(goodgood_core::audit::Profile::Server)

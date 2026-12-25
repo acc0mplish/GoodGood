@@ -1,5 +1,5 @@
 {
-  "usage": "Aufruf: goodgood --cli [--json] [--locale Sprache] Befehl [Optionen]\n\nBefehle:\n  system                         Systemübersicht (CPU, Speicher, Zusicherung, Prozesse, Threads, Handles, Laufzeit)\n  processes, ps                  Prozessliste\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       Dienstliste\n      --state running|stopped|all  --filter TEXT\n  service Name start|stop|restart\n  service Name start-type auto|autoDelayed|manual|disabled\n  connections, netstat           TCP/UDP-Verbindungen\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        Autostartliste\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     Prozess beenden\n  audit                          Schwachstellenprüfung KISA 2026 (nur Lesen)\n      --profile server|pc  --only vulnerable\n  audit report --out PATH        Prüfergebnisse in eine Datei speichern\n      --profile server|pc  --format html|json|csv  --asset-id ID  --include-sensitive  --overwrite\n  version                        Version\n\nGlobale Optionen:\n  --json                         Ergebnisse als JSON ausgeben\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  Ausgabesprache",
+  "usage": "Aufruf: goodgood --cli [--json] [--locale Sprache] Befehl [Optionen]\n\nBefehle:\n  system                         Systemübersicht (CPU, Speicher, Zusicherung, Prozesse, Threads, Handles, Laufzeit)\n  processes, ps                  Prozessliste\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       Dienstliste\n      --state running|stopped|all  --filter TEXT\n  service Name start|stop|restart\n  service Name start-type auto|autoDelayed|manual|disabled\n  connections, netstat           TCP/UDP-Verbindungen\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        Autostartliste\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     Prozess beenden\n  audit                          Schwachstellenprüfung KISA 2026 (nur Lesen)\n      --profile server|pc  --only vulnerable\n  audit report --out PATH        Prüfergebnisse in eine Datei speichern\n      --profile server|pc  --format html|json|csv  --asset-id ID  --include-sensitive  --overwrite\n  audit evidence --out ORDNER    Nachweisordner zum Einreichen speichern (Bild je Punkt, Tabelle, Berichte, SHA-256)\n      --before report.json  --attach W-01=screen.png  --profile server|pc  --asset-id ID  --include-sensitive\n  version                        Version\n\nGlobale Optionen:\n  --json                         Ergebnisse als JSON ausgeben\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  Ausgabesprache",
   "version": "GoodGood {version}",
   "unknownCommand": "Unbekannter Befehl: {command}",
   "unknownOption": "Unbekannte Option: {option}",
@@ -27,11 +27,11 @@
     "outRequired": "audit report erfordert --out PATH.",
     "saved": "Prüfergebnisse gespeichert: {path}",
     "writeFailed": "Datei konnte nicht gespeichert werden: {path} ({error})",
-    "remedyUsage": "\nBehebungsbefehle (Administrator):\n  audit apply                    Freigegebene Punkte ändern und erneut prüfen\n      --automatic  --items W-10,W-13  --policy PATH --sha256 HASH  --dry-run\n      --out PATH  --overwrite\n      --expect-plan HASH  --include-sensitive\n  audit rollback                 Behebungen rückgängig machen\n      --items W-10,W-13\n  audit history                  Verlauf der Behebungen\n      --include-sensitive\nExitcodes: 3 Administrator erforderlich, 4 teilweise nicht erledigt, 5 Prüfung nötig, 6 Plan geändert, 7 nichts rückgängig zu machen, 8 Aufzeichnungsordner unbrauchbar",
+    "remedyUsage": "\nBehebungsbefehle (Administrator):\n  audit apply                    Freigegebene Punkte ändern und erneut prüfen\n      --automatic  --items W-10,W-13  --policy PATH --sha256 HASH  --dry-run\n      --out PATH  --overwrite  --evidence DIR  --asset-id ID\n      --expect-plan HASH  --include-sensitive\n  audit rollback                 Behebungen rückgängig machen\n      --items W-10,W-13\n  audit history                  Verlauf der Behebungen\n      --include-sensitive\nExitcodes: 3 Administrator erforderlich, 4 teilweise nicht erledigt, 5 Prüfung nötig, 6 Plan geändert, 7 nichts rückgängig zu machen, 8 Aufzeichnungsordner unbrauchbar",
     "approvalRequired": "Nichts ist freigegeben. --automatic, --items oder --policy angeben.",
     "policyExclusive": "--policy kann nicht mit --automatic oder --items kombiniert werden.",
     "policyNeedsHash": "--policy und --sha256 müssen zusammen angegeben werden.",
-    "dryRunNoReport": "--out kann nicht mit --dry-run verwendet werden.",
+    "dryRunNoReport": "--out und --evidence können nicht mit --dry-run verwendet werden.",
     "overwriteNeedsOut": "--overwrite wird mit --out verwendet.",
     "policyUnreadable": "Richtliniendatei konnte nicht gelesen werden: {path} ({error})",
     "policyRefused": "Die Richtliniendatei wurde abgelehnt: {reason}",
@@ -66,6 +66,15 @@
     "partly": "Nur teilweise behoben",
     "planChanged": "Der Plan weicht vom genehmigten ab, daher wurde nichts geändert. Prüfen Sie ihn erneut mit --dry-run.",
     "planDigest": "SHA-256 des Plans: {digest}",
-    "storeBusy": "Abgebrochen, weil eine andere Behebung den Ordner mit den Aufzeichnungen verwendet (Code {code}). Nach deren Ende erneut ausführen."
+    "storeBusy": "Abgebrochen, weil eine andere Behebung den Ordner mit den Aufzeichnungen verwendet (Code {code}). Nach deren Ende erneut ausführen.",
+    "evidenceOutRequired": "audit evidence erfordert --out ORDNER.",
+    "evidenceSaved": "Nachweise gespeichert: {path} (Dateien: {count})",
+    "evidenceDigest": "SHA-256 von SHA256SUMS.txt: {digest}",
+    "evidenceExists": "Der Ordner ist nicht leer oder eine Datei trägt diesen Namen: {path} (Nachweise werden nur in einem neuen oder leeren Ordner gespeichert)",
+    "evidenceFailed": "Die Nachweise konnten nicht gespeichert werden: {path} ({error})",
+    "evidenceRefused": "Diese Datei kann nicht verwendet werden: {file} ({reason})",
+    "outInEvidence": "--out muss außerhalb des Ordners von --evidence liegen.",
+    "evidenceBeforeKept": "Die Prüfung von vor der Behebung ist erhalten: {path} (damit als --before kann audit evidence die Nachweise erneut erstellen)",
+    "evidenceNoFont": "Dieses Windows hat keine Schriftart für Nachweisbilder in der aktuellen Sprache. Eine andere Sprache wählen, zum Beispiel --locale en-US."
   }
 }

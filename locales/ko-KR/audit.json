@@ -999,5 +999,46 @@
     "audit_filteringPlatformPolicyChange": "감사: 필터링 플랫폼 정책 변경",
     "audit_otherPolicyChange": "감사: 기타 정책 변경 이벤트",
     "audit_accessRights": "감사: 액세스 권한"
+  },
+  "evidence": {
+    "title": "KISA 취약점 조치 증적",
+    "drawn": "이 그림과 표는 GoodGood이 읽은 값으로 만든 것이며 Windows 설정 화면을 찍은 것이 아닙니다.",
+    "integrity": "SHA256SUMS.txt에 모든 파일의 SHA-256이 있습니다. 만든 뒤 파일이 바뀌었는지 확인할 수 있으나 작성자를 증명하지는 않습니다.",
+    "noBefore": "이전 점검 결과를 지정하지 않아 현재 값만 있습니다. 조치 전 리포트(JSON)를 함께 지정하면 전후를 비교합니다.",
+    "screenshotsUnchecked": "첨부 화면은 담당자가 고른 것입니다. 항목과 일치하는지, 계정 이름 등 가려야 할 내용이 보이는지는 검사하지 않았습니다.",
+    "overview": "항목별 증적 목록",
+    "items": "항목별 증적",
+    "value": "값",
+    "before": "조치 전",
+    "now": "현재",
+    "beforeAt": "이전 점검 시각",
+    "nowAt": "현재 점검 시각",
+    "result": "전후 비교",
+    "picture": "증적 이미지",
+    "screenshots": "첨부 화면",
+    "cut": "이하 생략, evidence.csv에 전체 값",
+    "change": {
+      "fixed": "취약에서 양호로 바뀜",
+      "kept": "양호 유지",
+      "nowGood": "양호로 확인",
+      "worse": "양호에서 취약으로 바뀜",
+      "open": "취약",
+      "notApplicable": "해당 없음",
+      "check": "담당자 확인 필요"
+    },
+    "error": {
+      "unreadable": "파일을 읽지 못했습니다.",
+      "tooLarge": "파일이 너무 큽니다.",
+      "notAReport": "이 버전의 GoodGood이 저장한 JSON 리포트가 아닙니다.",
+      "otherProfile": "점검 대상(서버, PC)이 다른 리포트입니다.",
+      "otherAsset": "자산 ID가 다른 리포트입니다.",
+      "notEarlier": "현재 점검보다 나중에 만든 리포트입니다.",
+      "unknownItem": "점검 대상에 없는 항목 번호입니다.",
+      "notPng": "PNG 이미지가 아닙니다.",
+      "tooMany": "첨부 화면은 100개까지 넣을 수 있습니다."
+    },
+    "beforeReport": "이전 점검 리포트",
+    "assetUnchecked": "이전 리포트와 현재 점검의 자산 ID를 대조하지 못했습니다. 같은 컴퓨터의 결과인지는 담당자가 확인해야 합니다.",
+    "planned": "계획한 값"
   }
 }

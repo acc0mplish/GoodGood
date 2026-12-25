@@ -22,6 +22,7 @@ use goodgood_service::{Operation, Reply, Routed};
 use serde_json::{Value, json};
 
 mod audit;
+pub(crate) use audit::local_time;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ErrorKind {

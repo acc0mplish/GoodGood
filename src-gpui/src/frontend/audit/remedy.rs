@@ -529,17 +529,15 @@ impl Desktop {
 
     /// The footer's "undo remedies": what was saved is not known without
     /// elevation, so it is always offered.
-    pub(in crate::frontend) fn audit_rollback_button(&self, cx: &mut Context<Self>) -> Div {
-        div().ml_auto().flex().child(
-            self.btn_small(
-                "audit-rollback",
-                label("auditPage.rollback.button"),
-                None,
-                Tone::Plain,
-            )
-            .inert_dimmed(self.audit_changing() || self.audit_running())
-            .on_click(cx.listener(|this, _, window, cx| this.audit_ask_rollback(None, window, cx))),
+    pub(in crate::frontend) fn audit_rollback_button(&self, cx: &mut Context<Self>) -> Button {
+        self.btn_small(
+            "audit-rollback",
+            label("auditPage.rollback.button"),
+            None,
+            Tone::Plain,
         )
+        .inert_dimmed(self.audit_changing() || self.audit_running())
+        .on_click(cx.listener(|this, _, window, cx| this.audit_ask_rollback(None, window, cx)))
     }
 
     /// The running change, or how the last one ended.

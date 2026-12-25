@@ -999,5 +999,46 @@
     "audit_filteringPlatformPolicyChange": "Auditoría: Cambio de directiva de la Plataforma de filtrado",
     "audit_otherPolicyChange": "Auditoría: Otros eventos de cambio de directiva",
     "audit_accessRights": "Auditoría: Derechos de acceso"
+  },
+  "evidence": {
+    "title": "Evidencia de corrección de vulnerabilidades KISA",
+    "drawn": "Esta imagen y esta tabla se han creado con los valores que GoodGood ha leído. No son una captura de una ventana de configuración de Windows.",
+    "integrity": "SHA256SUMS.txt contiene el SHA-256 de todos los archivos. Indica si un archivo ha cambiado después de crearse, pero no demuestra quién lo creó.",
+    "noBefore": "No se ha indicado una comprobación anterior, por lo que solo se muestran los valores actuales. Con el informe JSON anterior a la corrección se comparan ambos.",
+    "screenshotsUnchecked": "Las capturas adjuntas las ha elegido una persona. No se ha comprobado si corresponden al elemento ni si muestran nombres de cuenta u otros datos que deban ocultarse.",
+    "overview": "Evidencias por elemento",
+    "items": "Evidencia de cada elemento",
+    "value": "Valor",
+    "before": "Antes",
+    "now": "Ahora",
+    "beforeAt": "Comprobación anterior",
+    "nowAt": "Comprobación actual",
+    "result": "Comparación",
+    "picture": "Imagen de evidencia",
+    "screenshots": "Capturas adjuntas",
+    "cut": "abreviado, valor completo en evidence.csv",
+    "change": {
+      "fixed": "Ha pasado de vulnerable a correcto",
+      "kept": "Sigue correcto",
+      "nowGood": "Comprobado como correcto",
+      "worse": "Ha pasado de correcto a vulnerable",
+      "open": "Vulnerable",
+      "notApplicable": "No aplicable",
+      "check": "Requiere revisión manual"
+    },
+    "error": {
+      "unreadable": "No se ha podido leer el archivo.",
+      "tooLarge": "El archivo es demasiado grande.",
+      "notAReport": "No es un informe JSON guardado por esta versión de GoodGood.",
+      "otherProfile": "El informe corresponde al otro tipo de equipo (servidor o PC).",
+      "otherAsset": "El informe tiene otro identificador de activo.",
+      "notEarlier": "El informe es posterior a la comprobación actual.",
+      "unknownItem": "La comprobación no tiene ningún elemento con ese número.",
+      "notPng": "El archivo no es una imagen PNG.",
+      "tooMany": "Se pueden adjuntar hasta 100 capturas."
+    },
+    "beforeReport": "Informe anterior",
+    "assetUnchecked": "No se han podido comparar los identificadores de activo del informe anterior y de la comprobación actual. Una persona debe confirmar que ambos son del mismo equipo.",
+    "planned": "Valor previsto"
   }
 }

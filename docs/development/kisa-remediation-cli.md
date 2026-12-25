@@ -16,7 +16,7 @@ goodgood.exe --cli --json audit history
 
 | 명령 | 옵션 |
 |---|---|
-| `audit apply` | `--automatic`, `--items <번호,…>`, `--policy <파일> --sha256 <값>`, `--dry-run`, `--expect-plan <값>`, `--include-sensitive`, `--out <경로>`, `--overwrite`, `--json` |
+| `audit apply` | `--automatic`, `--items <번호,…>`, `--policy <파일> --sha256 <값>`, `--dry-run`, `--expect-plan <값>`, `--include-sensitive`, `--out <경로>`, `--overwrite`, `--evidence <폴더>`, `--asset-id <값>`, `--json` |
 | `audit rollback` | `--items <번호,…>`(생략하면 전부), `--json` |
 | `audit history` | `--include-sensitive`, `--json` |
 
@@ -43,7 +43,9 @@ goodgood.exe --cli --json audit history
 
 `--out`은 조치 후 점검 결과에 조치 이력(항목, 결과, 조치 전후 판정, 이전 값, 조치 값, 효력 시점)을 더해 저장합니다. 형식은 확장자로 정합니다(`.json`, `.csv`, 그 밖에는 HTML).
 
-리포트는 관리자 권한으로 저장하므로 `--out`에는 일반 사용자가 쓸 수 있는 폴더를 지정하지 않습니다. 일반 사용자가 경로를 링크로 바꾸거나 파일을 미리 만들어 두어 다른 위치의 파일을 덮어쓰게 할 수 있습니다.
+`--evidence`는 조치 전 점검과 조치 후 점검을 비교한 [증적 폴더](../guide/cli.md#증적-폴더)를 저장합니다. 조치 이력도 항목마다 들어갑니다. 폴더가 비어 있지 않거나, 상위 폴더가 없거나, `--out`이 그 폴더 안이면 점검과 조치를 시작하기 전에 거부합니다. 첫 설정을 바꾸기 전에 조치 전 점검 결과를 `before.json`으로 저장하며, 이후 증적 저장이 실패해도 이 파일은 남깁니다. 이때 `audit evidence --before before.json`으로 증적을 다시 만들 수 있으나 조치 이력은 들어가지 않습니다. `--dry-run`과 함께 지정할 수 없습니다.
+
+리포트와 증적은 관리자 권한으로 저장하므로 `--out`과 `--evidence`에는 일반 사용자가 쓸 수 있는 폴더를 지정하지 않습니다. 일반 사용자가 경로를 링크로 바꾸거나 파일을 미리 만들어 두어 다른 위치의 파일을 덮어쓰게 할 수 있습니다.
 
 재시작해야 효력이 생기는 항목은 점검이 스스로 수동 확인(사유 `pendingRestart`)으로 판정하며, 재시작하기 전까지는 이후의 `audit`에서도 같습니다. 다시 로그온해야 효력이 생기는 항목은 재점검이 양호여도 수동 확인(사유 `pendingSignIn`)으로 기록합니다. 이 표시는 해당 `apply`의 출력과 리포트에만 적용됩니다.
 

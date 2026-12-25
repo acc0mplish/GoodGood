@@ -1,5 +1,5 @@
 {
-  "usage": "Utilisation : goodgood --cli [--json] [--locale langue] commande [options]\n\nCommandes :\n  system                         Résumé du système (CPU, mémoire, validation, processus, threads, handles, temps de fonctionnement)\n  processes, ps                  Liste des processus\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       Liste des services\n      --state running|stopped|all  --filter TEXT\n  service nom start|stop|restart\n  service nom start-type auto|autoDelayed|manual|disabled\n  connections, netstat           Connexions TCP/UDP\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        Liste de démarrage\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     Terminer un processus\n  audit                          Vérification des vulnérabilités KISA 2026 (lecture seule)\n      --profile server|pc  --only vulnerable\n  audit report --out PATH        Enregistrer les résultats dans un fichier\n      --profile server|pc  --format html|json|csv  --asset-id ID  --include-sensitive  --overwrite\n  version                        Version\n\nOptions globales :\n  --json                         Afficher les résultats en JSON\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  Langue de sortie",
+  "usage": "Utilisation : goodgood --cli [--json] [--locale langue] commande [options]\n\nCommandes :\n  system                         Résumé du système (CPU, mémoire, validation, processus, threads, handles, temps de fonctionnement)\n  processes, ps                  Liste des processus\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       Liste des services\n      --state running|stopped|all  --filter TEXT\n  service nom start|stop|restart\n  service nom start-type auto|autoDelayed|manual|disabled\n  connections, netstat           Connexions TCP/UDP\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        Liste de démarrage\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     Terminer un processus\n  audit                          Vérification des vulnérabilités KISA 2026 (lecture seule)\n      --profile server|pc  --only vulnerable\n  audit report --out PATH        Enregistrer les résultats dans un fichier\n      --profile server|pc  --format html|json|csv  --asset-id ID  --include-sensitive  --overwrite\n  audit evidence --out DOSSIER   Enregistrer un dossier de preuves à remettre (image par élément, tableau, rapports, SHA-256)\n      --before report.json  --attach W-01=screen.png  --profile server|pc  --asset-id ID  --include-sensitive\n  version                        Version\n\nOptions globales :\n  --json                         Afficher les résultats en JSON\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  Langue de sortie",
   "version": "GoodGood {version}",
   "unknownCommand": "Commande inconnue : {command}",
   "unknownOption": "Option inconnue : {option}",
@@ -27,11 +27,11 @@
     "outRequired": "audit report nécessite --out PATH.",
     "saved": "Résultats enregistrés : {path}",
     "writeFailed": "Impossible d’enregistrer le fichier : {path} ({error})",
-    "remedyUsage": "\nCommandes de correction (administrateur) :\n  audit apply                    Corriger les éléments approuvés puis revérifier\n      --automatic  --items W-10,W-13  --policy PATH --sha256 HASH  --dry-run\n      --out PATH  --overwrite\n      --expect-plan HASH  --include-sensitive\n  audit rollback                 Annuler les corrections\n      --items W-10,W-13\n  audit history                  Historique des corrections\n      --include-sensitive\nCodes de sortie : 3 administrateur requis, 4 partiellement non effectué, 5 vérification requise, 6 plan modifié, 7 rien à annuler, 8 dossier des enregistrements inutilisable",
+    "remedyUsage": "\nCommandes de correction (administrateur) :\n  audit apply                    Corriger les éléments approuvés puis revérifier\n      --automatic  --items W-10,W-13  --policy PATH --sha256 HASH  --dry-run\n      --out PATH  --overwrite  --evidence DIR  --asset-id ID\n      --expect-plan HASH  --include-sensitive\n  audit rollback                 Annuler les corrections\n      --items W-10,W-13\n  audit history                  Historique des corrections\n      --include-sensitive\nCodes de sortie : 3 administrateur requis, 4 partiellement non effectué, 5 vérification requise, 6 plan modifié, 7 rien à annuler, 8 dossier des enregistrements inutilisable",
     "approvalRequired": "Rien n'est approuvé. Indiquez --automatic, --items ou --policy.",
     "policyExclusive": "--policy ne peut pas être combiné avec --automatic ou --items.",
     "policyNeedsHash": "--policy et --sha256 doivent être indiqués ensemble.",
-    "dryRunNoReport": "--out ne peut pas être utilisé avec --dry-run.",
+    "dryRunNoReport": "--out et --evidence ne peuvent pas être utilisés avec --dry-run.",
     "overwriteNeedsOut": "--overwrite s'utilise avec --out.",
     "policyUnreadable": "Impossible de lire le fichier de stratégie : {path} ({error})",
     "policyRefused": "Le fichier de stratégie a été refusé : {reason}",
@@ -66,6 +66,15 @@
     "partly": "Corrigé en partie seulement",
     "planChanged": "Le plan diffère de celui approuvé : rien n'a été modifié. Vérifiez-le de nouveau avec --dry-run.",
     "planDigest": "SHA-256 du plan : {digest}",
-    "storeBusy": "Arrêt : une autre correction utilise le dossier des enregistrements (code {code}). Relancez après sa fin."
+    "storeBusy": "Arrêt : une autre correction utilise le dossier des enregistrements (code {code}). Relancez après sa fin.",
+    "evidenceOutRequired": "audit evidence nécessite --out DOSSIER.",
+    "evidenceSaved": "Preuves enregistrées : {path} (fichiers : {count})",
+    "evidenceDigest": "SHA-256 de SHA256SUMS.txt : {digest}",
+    "evidenceExists": "Le dossier n’est pas vide ou un fichier porte ce nom : {path} (les preuves ne sont enregistrées que dans un dossier nouveau ou vide)",
+    "evidenceFailed": "Impossible d’enregistrer les preuves : {path} ({error})",
+    "evidenceRefused": "Ce fichier ne peut pas être utilisé : {file} ({reason})",
+    "outInEvidence": "--out doit se trouver hors du dossier de --evidence.",
+    "evidenceBeforeKept": "Le contrôle antérieur à la correction a été conservé : {path} (en l’indiquant avec --before, audit evidence peut recréer les preuves)",
+    "evidenceNoFont": "Ce Windows n’a aucune police pour les images de preuve dans la langue actuelle. Choisissez une autre langue, par exemple --locale en-US."
   }
 }

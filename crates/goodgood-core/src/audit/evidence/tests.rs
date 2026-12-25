@@ -1,0 +1,422 @@
+use std::env;
+
+use super::*;
+use crate::audit::{Domain, Fact, OsInfo, Summary};
+
+const SECRET: &str = "secret-user";
+
+fn key(key: &str) -> String {
+    key.to_owned()
+}
+
+fn report(checked_at: i64, status: Status, length: i64) -> Report {
+    let findings = vec![
+        Finding::new("W-04", status)
+            .fact(Fact::new("lockoutThreshold", FactValue::Number(length)))
+            .fact(Fact::sensitive(
+                "accounts",
+                FactValue::List(vec![SECRET.into(), "<b>".into()]),
+            )),
+        Finding::new("W-10", Status::Manual).because("noPolicy"),
+    ];
+    Report {
+        schema: SCHEMA,
+        standard: STANDARD,
+        profile: Profile::Server,
+        os: OsInfo {
+            name: "Windows Server".into(),
+            build: 20348,
+            revision: 1,
+            server_core: false,
+        },
+        domain: Domain::Standalone,
+        elevated: true,
+        checked_at,
+        duration_ms: 1,
+        summary: Summary::of(&findings),
+        findings,
+    }
+}
+
+fn request<'a>(
+    report: &'a Report,
+    before: Option<&'a Earlier>,
+    attachments: &'a [Attachment],
+    options: &'a Options,
+) -> Request<'a> {
+    Request {
+        report,
+        before,
+        before_checked_at: None,
+        attachments,
+        history: &[],
+        options,
+    }
+}
+
+/// A folder of this test alone, removed at its end.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        let path = env::temp_dir().join(format!("goodgood-evidence-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn screenshot(note: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, 2, 1);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .add_text_chunk("Author".into(), note.to_owned())
+        .unwrap();
+    let mut writer = encoder.write_header().unwrap();
+    writer
+        .write_image_data(&[1, 2, 3, 255, 4, 5, 6, 255])
+        .unwrap();
+    writer.finish().unwrap();
+    out
+}
+
+fn contains(bytes: &[u8], text: &str) -> bool {
+    bytes
+        .windows(text.len())
+        .any(|window| window == text.as_bytes())
+}
+
+#[test]
+fn the_folder_holds_every_file_with_its_hash() {
+    let folder = Folder::new("whole");
+    let source = folder.0.join("shot.png");
+    fs::write(&source, screenshot(SECRET)).unwrap();
+    let attachments = [
+        Attachment::read("W-04", &source).unwrap(),
+        Attachment::read("W-04", &source).unwrap(),
+    ];
+    let earlier = Earlier::of(&report(1, Status::Vulnerable, 0));
+    let now = report(2, Status::Good, 5);
+    let options = Options::default();
+    let target = folder.0.join("evidence");
+    let saved = save(
+        &target,
+        &request(&now, Some(&earlier), &attachments, &options),
+        &key,
+    )
+    .unwrap();
+
+    let sums = fs::read_to_string(target.join("SHA256SUMS.txt")).unwrap();
+    assert_eq!(saved.sha256, sha256(sums.as_bytes()).unwrap());
+    let mut names = Vec::new();
+    for line in sums.lines() {
+        let (hash, name) = line.split_once(" *").unwrap();
+        let bytes = fs::read(target.join(name)).unwrap();
+        assert_eq!(sha256(&bytes).unwrap(), hash, "{name}");
+        assert!(!contains(&bytes, SECRET), "{name}");
+        names.push(name);
+    }
+    assert_eq!(
+        names,
+        [
+            "images/W-04.png",
+            "images/W-10.png",
+            "attachments/W-04-01.png",
+            "attachments/W-04-02.png",
+            "report.html",
+            "report.csv",
+            "report.json",
+            "evidence.csv",
+            "evidence.html",
+        ]
+    );
+    assert_eq!(saved.files, names.len() + 1);
+    let page = fs::read_to_string(target.join("evidence.html")).unwrap();
+    assert!(page.contains("audit.evidence.change.fixed"));
+    assert_eq!(page.matches("data:image/png;base64,").count(), 2);
+
+    // The saved report serves as the earlier check of the next evidence.
+    let later = report(3, Status::Good, 5);
+    let read = Earlier::read(&target.join("report.json"), &later, None).unwrap();
+    assert_eq!(read.checked_at, 2);
+    assert_eq!(read.finding("W-04").unwrap().status, Status::Good);
+
+    // A folder in use is left alone.
+    let again = save(&target, &request(&now, None, &[], &options), &key).unwrap_err();
+    assert_eq!(again.kind(), io::ErrorKind::AlreadyExists);
+    assert!(target.join("evidence.html").exists());
+}
+
+#[test]
+fn a_failure_leaves_nothing_behind() {
+    let folder = Folder::new("undo");
+    let target = folder.0.join("evidence");
+    let mut writing = Writing::default();
+    writing.folder(&target).unwrap();
+    writing.folder(&target.join("images")).unwrap();
+    writing.file(&target, "images/W-04.png", b"x").unwrap();
+    assert!(writing.file(&target, "missing/W-04.png", b"x").is_err());
+    writing.undo(0);
+    assert!(!target.exists());
+    // Nothing is made below a folder that is not there.
+    let error = check_folder(&target.join("deeper")).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::NotFound);
+}
+
+#[test]
+fn the_check_before_a_change_outlasts_a_failure() {
+    let folder = Folder::new("prepared");
+    let target = folder.0.join("evidence");
+    let old = report(1, Status::Vulnerable, 0);
+    let now = report(2, Status::Good, 5);
+    let options = Options::default();
+    let earlier = Earlier::of(&old);
+
+    // Something in the way of the pictures.
+    let prepared = prepare(&target, &old, &key, &options).unwrap();
+    fs::write(target.join("images"), "").unwrap();
+    let failed = prepared.save(&request(&now, Some(&earlier), &[], &options), &key);
+    assert!(failed.is_err());
+    let kept = Earlier::read(&target.join(BEFORE), &now, None).unwrap();
+    assert_eq!(kept.finding("W-04").unwrap().status, Status::Vulnerable);
+
+    fs::remove_dir_all(&target).unwrap();
+    let prepared = prepare(&target, &old, &key, &options).unwrap();
+    prepared
+        .save(&request(&now, Some(&earlier), &[], &options), &key)
+        .unwrap();
+    let sums = fs::read_to_string(target.join("SHA256SUMS.txt")).unwrap();
+    assert!(sums.contains(" *before.json") && sums.contains(" *evidence.html"));
+}
+
+#[test]
+fn an_earlier_file_says_where_it_is_from() {
+    let now = report(2, Status::Good, 5);
+    let named = |asset: Option<&str>| Options {
+        asset_id: asset.map(str::to_owned),
+        ..Options::default()
+    };
+    for (theirs, ours, warned) in [
+        (Some("A-1"), Some("A-1"), false),
+        (None, Some("A-1"), true),
+        (Some("A-1"), None, true),
+        (None, None, true),
+    ] {
+        let json = report::json(&report(1, Status::Vulnerable, 0), &key, &named(theirs));
+        let earlier = Earlier::parse(json.to_string().as_bytes(), &now, ours).unwrap();
+        let options = named(ours);
+        let page = page(&request(&now, Some(&earlier), &[], &options), &[], &key);
+        assert!(page.contains("audit.evidence.beforeReport"));
+        assert_eq!(page.contains("audit.evidence.assetUnchecked"), warned);
+    }
+    // A check of this run needs no such notice.
+    let earlier = Earlier::of(&report(1, Status::Vulnerable, 0));
+    let options = named(None);
+    let page = page(&request(&now, Some(&earlier), &[], &options), &[], &key);
+    assert!(!page.contains("audit.evidence.assetUnchecked"));
+}
+
+#[test]
+fn what_is_hidden_now_is_hidden_before_whatever_the_file_says() {
+    let now = report(2, Status::Good, 5);
+    let show = Options {
+        include_sensitive: true,
+        ..Options::default()
+    };
+    let mut json = report::json(&report(1, Status::Vulnerable, 0), &key, &show);
+    json["findings"][0]["facts"][1]["sensitive"] = false.into();
+    let earlier = Earlier::parse(json.to_string().as_bytes(), &now, None).unwrap();
+    let options = Options::default();
+    let page = page(&request(&now, Some(&earlier), &[], &options), &[], &key);
+    assert!(!page.contains(SECRET));
+}
+
+#[test]
+fn erased_pixels_leave_nothing() {
+    // An erased pixel that kept its color, a solid and a half one.
+    let flat = flatten::<4>(&[9, 8, 7, 0, 9, 8, 7, 255, 0, 0, 0, 128]);
+    assert_eq!(flat, [255, 255, 255, 9, 8, 7, 127, 127, 127]);
+    assert_eq!(flatten::<2>(&[9, 0, 9, 255]), [255, 9]);
+    let clean = clean_png(&screenshot("note")).unwrap();
+    let reader = png::Decoder::new(Cursor::new(clean)).read_info().unwrap();
+    assert_eq!(reader.info().color_type, png::ColorType::Rgb);
+}
+
+#[test]
+fn a_change_that_did_not_last_does_not_read_as_done() {
+    let entry = |result, effect| HistoryEntry {
+        item: "W-04".into(),
+        target: "test".into(),
+        was: Status::Vulnerable,
+        result,
+        before: "0".into(),
+        after: "8".into(),
+        effect,
+        partial: false,
+    };
+    assert!(history_line(&entry("applied", Some("restart")), &key).contains("0 → 8"));
+    let undone = history_line(&entry("reverted", Some("restart")), &key);
+    assert!(!undone.contains('→') && !undone.contains("audit.effect"));
+}
+
+#[test]
+fn hidden_values_stay_hidden_in_an_earlier_report_too() {
+    let now = report(2, Status::Good, 5);
+    let hide = Options::default();
+    let show = Options {
+        include_sensitive: true,
+        ..Options::default()
+    };
+    let json = report::json(&report(1, Status::Vulnerable, 0), &key, &show).to_string();
+    let open = Earlier::parse(json.as_bytes(), &now, None).unwrap();
+    let json = report::json(&report(1, Status::Vulnerable, 0), &key, &hide).to_string();
+    let masked = Earlier::parse(json.as_bytes(), &now, None).unwrap();
+
+    for (earlier, options, shown) in [(&open, &hide, 0), (&open, &show, 2), (&masked, &show, 1)] {
+        let request = request(&now, Some(earlier), &[], options);
+        let (headers, rows) = compared(&now.findings[0], &request, &key);
+        assert_eq!(headers.len(), 3);
+        assert!(rows.iter().all(|row| row.len() == 3));
+        let row = rows.last().unwrap();
+        let found = row.iter().filter(|cell| cell.contains(SECRET)).count();
+        assert_eq!(found, shown, "{row:?}");
+        assert!(!page(&request, &[], &key).contains("<b>"));
+    }
+}
+
+#[test]
+fn a_report_that_does_not_fit_is_refused() {
+    let now = report(5, Status::Good, 5);
+    let options = Options {
+        asset_id: Some("A-1".into()),
+        ..Options::default()
+    };
+    let json = |change: &dyn Fn(&mut Value)| {
+        let mut value = report::json(&report(1, Status::Vulnerable, 0), &key, &options);
+        change(&mut value);
+        value.to_string()
+    };
+    let parse = |text: &str, asset| Earlier::parse(text.as_bytes(), &now, asset).map(drop);
+    assert_eq!(parse(&json(&|_| {}), None), Ok(()));
+    assert_eq!(parse(&json(&|_| {}), Some("A-1")), Ok(()));
+    assert_eq!(parse(&json(&|_| {}), Some("A-2")), Err(Refusal::OtherAsset));
+    for (field, value, refusal) in [
+        ("schema", Value::from(99), Refusal::NotAReport),
+        ("standard", "other".into(), Refusal::NotAReport),
+        ("profile", "pc".into(), Refusal::OtherProfile),
+        ("checkedAt", 6.into(), Refusal::NotEarlier),
+        ("findings", Value::Null, Refusal::NotAReport),
+        (
+            "findings",
+            serde_json::json!([
+                {"id": "W-04", "status": "good", "facts": []},
+                {"id": "W-04", "status": "vulnerable", "facts": []},
+            ]),
+            Refusal::NotAReport,
+        ),
+        (
+            "findings",
+            serde_json::json!([
+                {"id": "W-04", "status": "good", "facts": [{"key": "a text", "value": 1}]},
+            ]),
+            Refusal::NotAReport,
+        ),
+    ] {
+        let text = json(&|report| report[field] = value.clone());
+        assert_eq!(parse(&text, None), Err(refusal), "{field}");
+    }
+    assert_eq!(parse("{", None), Err(Refusal::NotAReport));
+}
+
+#[test]
+fn only_png_files_of_known_items_are_attached() {
+    let folder = Folder::new("attach");
+    let path = folder.0.join("shot.png");
+    fs::write(&path, screenshot("note")).unwrap();
+    assert_eq!(
+        Attachment::read("W-99", &path).unwrap_err(),
+        Refusal::UnknownItem
+    );
+    let missing = folder.0.join("missing.png");
+    assert_eq!(
+        Attachment::read("W-04", &missing).unwrap_err(),
+        Refusal::Unreadable
+    );
+    let other_profile = [Attachment::read("PC-01", &path).unwrap()];
+    assert_eq!(
+        check(&report(1, Status::Good, 5), &other_profile),
+        Err(Refusal::UnknownItem)
+    );
+    fs::write(&path, b"<svg onload=alert(1)>").unwrap();
+    assert_eq!(
+        Attachment::read("W-04", &path).unwrap_err(),
+        Refusal::NotPng
+    );
+}
+
+#[test]
+fn facts_pair_up_by_name_and_none_is_lost() {
+    let mut old = report(1, Status::Vulnerable, 0);
+    old.findings[0]
+        .facts
+        .push(Fact::new("gone", FactValue::Flag(true)));
+    let now = report(2, Status::Good, 5);
+    let earlier = Earlier::of(&old);
+    let options = Options::default();
+    let (_, rows) = compared(
+        &now.findings[0],
+        &request(&now, Some(&earlier), &[], &options),
+        &key,
+    );
+    assert!(rows.contains(&vec![
+        "audit.fact.lockoutThreshold".into(),
+        "0".into(),
+        "5".into()
+    ]));
+    assert!(rows.contains(&vec![
+        "audit.fact.gone".into(),
+        "audit.report.yes".into(),
+        String::new()
+    ]));
+}
+
+#[test]
+fn a_change_says_what_was_read() {
+    assert_eq!(change(Status::Vulnerable, Status::Good), "fixed");
+    assert_eq!(change(Status::Unreadable, Status::Good), "nowGood");
+    assert_eq!(change(Status::Good, Status::Vulnerable), "worse");
+    assert_eq!(change(Status::Manual, Status::Vulnerable), "open");
+    assert_eq!(change(Status::Vulnerable, Status::Unreadable), "check");
+}
+
+#[test]
+fn base64_pads_the_last_group() {
+    for (plain, encoded) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v")] {
+        assert_eq!(base64(plain.as_bytes()), encoded);
+    }
+}
+
+#[test]
+fn a_picture_grows_with_its_text() {
+    let now = report(2, Status::Good, 5);
+    let options = Options::default();
+    let request = request(&now, None, &[], &options);
+    let height = |sheet: &image::Sheet| {
+        let bytes = image::draw(sheet).unwrap();
+        let reader = png::Decoder::new(Cursor::new(bytes)).read_info().unwrap();
+        assert_eq!(reader.info().width, 1200);
+        reader.info().height
+    };
+    let mut sheet = sheet(&now.findings[0], &request, &key);
+    let short = height(&sheet);
+    sheet.table[0][1] = "a\\".repeat(400);
+    assert!(height(&sheet) > short);
+}

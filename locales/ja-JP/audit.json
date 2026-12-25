@@ -999,5 +999,46 @@
     "audit_filteringPlatformPolicyChange": "監査: フィルタリング プラットフォーム ポリシーの変更",
     "audit_otherPolicyChange": "監査: その他のポリシー変更イベント",
     "audit_accessRights": "監査: アクセス権"
+  },
+  "evidence": {
+    "title": "KISA 脆弱性対処の証跡",
+    "drawn": "この画像と表は GoodGood が読み取った値から作成したもので、Windows の設定画面を撮影したものではありません。",
+    "integrity": "SHA256SUMS.txt にすべてのファイルの SHA-256 があります。作成後にファイルが変更されたかどうかは確認できますが、作成者を証明するものではありません。",
+    "noBefore": "以前の点検結果が指定されていないため、現在の値のみを表示します。対処前の JSON レポートを指定すると前後を比較します。",
+    "screenshotsUnchecked": "添付画面は担当者が選んだものです。項目と一致しているか、アカウント名など隠すべき内容が写っていないかは検査していません。",
+    "overview": "項目別の証跡一覧",
+    "items": "項目別の証跡",
+    "value": "値",
+    "before": "対処前",
+    "now": "現在",
+    "beforeAt": "以前の点検日時",
+    "nowAt": "現在の点検日時",
+    "result": "前後の比較",
+    "picture": "証跡画像",
+    "screenshots": "添付画面",
+    "cut": "以下省略、evidence.csv に全体の値",
+    "change": {
+      "fixed": "脆弱から良好に変化",
+      "kept": "良好のまま",
+      "nowGood": "良好と確認",
+      "worse": "良好から脆弱に変化",
+      "open": "脆弱",
+      "notApplicable": "対象外",
+      "check": "担当者の確認が必要"
+    },
+    "error": {
+      "unreadable": "ファイルを読み取れませんでした。",
+      "tooLarge": "ファイルが大きすぎます。",
+      "notAReport": "このバージョンの GoodGood が保存した JSON レポートではありません。",
+      "otherProfile": "点検対象(サーバー、PC)が異なるレポートです。",
+      "otherAsset": "資産 ID が異なるレポートです。",
+      "notEarlier": "現在の点検より後に作成されたレポートです。",
+      "unknownItem": "点検対象にない項目番号です。",
+      "notPng": "PNG 画像ではありません。",
+      "tooMany": "添付画面は 100 個までです。"
+    },
+    "beforeReport": "以前の点検レポート",
+    "assetUnchecked": "以前のレポートと現在の点検の資産 ID を照合できませんでした。同じコンピューターの結果かどうかは担当者が確認する必要があります。",
+    "planned": "計画した値"
   }
 }

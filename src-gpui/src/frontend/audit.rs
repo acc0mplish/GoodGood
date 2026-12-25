@@ -100,6 +100,9 @@ pub(super) enum FilterKind {
 #[derive(Clone, Debug)]
 pub(super) enum AuditAction {
     Run,
+    /// Again with administrator rights, in a new GoodGood: the check and, when
+    /// true, the pictures of the Windows windows.
+    Elevate(bool),
     /// The dialog that saves the evidence folder.
     Evidence,
     /// Screenshots for this item.
@@ -126,6 +129,8 @@ pub(super) struct AuditState {
     /// The item whose sensitive values are shown, if the user asked.
     pub revealed: Option<String>,
     pub failed: bool,
+    /// The windows are photographed when the check now running is done.
+    capture_next: bool,
     /// The item the table scrolls to once it is there: the items view may not
     /// have been drawn yet when the overview picks one.
     pub scroll_to: Option<String>,
@@ -250,6 +255,22 @@ impl Desktop {
     pub(in crate::frontend) fn audit_enabled(&self) -> bool {
         self.prefs.get(AUDIT_PREFERENCE, false)
     }
+    /// Whether GoodGood has administrator rights.
+    pub(in crate::frontend) fn audit_elevated(&self) -> bool {
+        boolean(&self.data["info"], "elevated")
+    }
+    /// Goes on with what the GoodGood before this one was asked for.
+    pub(in crate::frontend) fn audit_continue(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(next) = self.options.audit.take() else {
+            return;
+        };
+        self.audit.capture_next = next == crate::admin::Continue::Capture;
+        self.audit_action(AuditAction::Run, window, cx);
+    }
     pub(in crate::frontend) fn audit_running(&self) -> bool {
         self.pending
             .values()
@@ -262,7 +283,7 @@ impl Desktop {
         self.pending.values().any(|pending| {
             matches!(
                 pending.command.as_str(),
-                "audit_apply" | "audit_rollback" | "audit_capture"
+                "audit_apply" | "audit_rollback" | "audit_capture" | "audit_elevate"
             )
         })
     }
@@ -344,8 +365,14 @@ impl Desktop {
                 if self.page == "audit" {
                     self.rebuild_rows(false, cx);
                 }
+                if std::mem::take(&mut self.audit.capture_next) {
+                    self.audit_capture_opened(window, cx);
+                }
             }
-            Err(_) => self.audit.failed = true,
+            Err(_) => {
+                self.audit.failed = true;
+                self.audit.capture_next = false;
+            }
         }
         cx.notify();
     }
@@ -372,6 +399,15 @@ impl Desktop {
                 }
                 self.request("run_audit", json!({}), Some("audit"), window, cx);
                 cx.notify();
+                return;
+            }
+            AuditAction::Elevate(capture) => {
+                if self.audit_enabled() && !self.audit_running() && !self.audit_changing() {
+                    let args = json!({ "capture": capture });
+                    self.request("audit_elevate", args, None, window, cx);
+                    window.refresh();
+                    cx.notify();
+                }
                 return;
             }
             AuditAction::Evidence => {

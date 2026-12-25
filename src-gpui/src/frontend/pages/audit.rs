@@ -5,6 +5,7 @@ use super::super::audit::{
 };
 use super::*;
 use goodgood_core::audit::{Summary, catalog};
+use widgets::ButtonExt;
 use widgets::Tone;
 
 /// Below this content width the overview's table leaves out the current value
@@ -103,7 +104,7 @@ impl Desktop {
             return self.audit_start(cx);
         }
         let (rows, stats) = self.audit_summary();
-        let banner = self.audit_banner(&stats);
+        let banner = self.audit_banner(&stats, cx);
         let body = if self.audit.items {
             self.audit_items(rows.len(), window, cx)
         } else {
@@ -134,6 +135,12 @@ impl Desktop {
     fn audit_start(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
         let running = self.audit_running();
+        let elevated = self.audit_elevated();
+        let (start, tone) = if elevated {
+            ("auditPage.start", Tone::Accent)
+        } else {
+            ("auditPage.startStandard", Tone::Plain)
+        };
         let column = div()
             .flex()
             .flex_col()
@@ -163,10 +170,21 @@ impl Desktop {
                     d.child(div().text_color(p.danger).child(label("auditPage.failed")))
                 })
                 .child(
-                    self.btn("audit-start", label("auditPage.start"), None, Tone::Accent)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.act(Action::Audit(AuditAction::Run), window, cx)
-                        })),
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .justify_center()
+                        .gap(px(8.))
+                        .when(!elevated, |d| {
+                            d.child(self.audit_elevate_button("audit-start-elevated", cx))
+                        })
+                        .child(
+                            self.btn("audit-start", label(start), None, tone)
+                                .inert_dimmed(self.audit_changing())
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.act(Action::Audit(AuditAction::Run), window, cx)
+                                })),
+                        ),
                 )
         };
         div()
@@ -179,8 +197,18 @@ impl Desktop {
             .into_any_element()
     }
 
+    /// Checks with administrator rights, after the Windows prompt.
+    fn audit_elevate_button(&self, id: &'static str, cx: &mut Context<Self>) -> Button {
+        self.btn(id, label("auditPage.elevate.check"), None, Tone::Accent)
+            .flex_shrink_0()
+            .inert_dimmed(self.audit_changing() || self.audit_running())
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.act(Action::Audit(AuditAction::Elevate(false)), window, cx)
+            }))
+    }
+
     /// What a standard start could not read, and a failed run.
-    fn audit_banner(&self, stats: &Stats) -> Option<AnyElement> {
+    fn audit_banner(&self, stats: &Stats, cx: &mut Context<Self>) -> Option<AnyElement> {
         let p = self.palette;
         let report = self.audit_report()?;
         let unread = stats.all.unreadable;
@@ -209,7 +237,10 @@ impl Desktop {
                 .rounded(px(6.))
                 .bg(p.caution.opacity(0.08))
                 .child(icon("WarningIcon", p.caution).size(px(14.)))
-                .child(div().min_w_0().child(message))
+                .child(div().flex_1().min_w_0().child(message))
+                .when(!self.audit_elevated(), |d| {
+                    d.child(self.audit_elevate_button("audit-elevate", cx))
+                })
                 .into_any_element(),
         )
     }

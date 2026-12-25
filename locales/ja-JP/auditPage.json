@@ -5,6 +5,12 @@
     "items": "項目"
   },
   "start": "点検を開始",
+  "startStandard": "現在の権限で点検",
+  "elevate": {
+    "check": "管理者権限で点検",
+    "cancelled": "管理者権限の要求が取り消されました。",
+    "failed": "管理者権限で再起動できませんでした（{code}）。"
+  },
   "rescan": "再点検",
   "running": "点検中…",
   "failed": "点検を完了できませんでした。",
@@ -180,6 +186,9 @@
     "namesOff": "元の値を含める場合にのみ保存されます。",
     "captured": "撮影した Windows の画面: {count}",
     "missed": "画面のない項目: {count}",
-    "missedReason": "{items}: {reason}"
+    "missedReason": "{items}: {reason}",
+    "captureElevated": "管理者権限ですべて撮影",
+    "captureStandard": "現在の権限で撮影",
+    "captureElevatedHint": "管理者権限が必要な画面も撮影します。GoodGood を再起動して点検と撮影を続けて行います。このダイアログで選んだ内容は再入力が必要です。"
   }
 }

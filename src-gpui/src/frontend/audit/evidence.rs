@@ -345,6 +345,15 @@ impl Desktop {
         }
     }
 
+    /// The dialog with the photographing under way. Another dialog stays; the
+    /// page's banner shows it then.
+    pub(super) fn audit_capture_opened(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.modal.is_none() {
+            self.audit_evidence_open(window, cx);
+        }
+        self.audit_capture(window, cx);
+    }
+
     fn audit_capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.audit_enabled() || !self.audit_can_save() {
             return;
@@ -900,30 +909,64 @@ impl Desktop {
                 .child(self.audit_stop_button(format!("modal-{id}-capture-stop"), cx));
         }
         let evidence = &self.audit.evidence;
-        let hint = if evidence.captured {
+        let status = if evidence.captured {
             tr!("auditPage.evidence.captured", count = evidence.shots.len())
         } else {
             label("auditPage.evidence.captureHint")
         };
-        row.child(
-            self.btn_small(
+        let elevated = self.audit_elevated();
+        let ready = self.audit_can_save();
+        let here = self
+            .btn_small(
                 format!("modal-{id}-capture"),
-                label("auditPage.evidence.capture"),
+                label(if elevated {
+                    "auditPage.evidence.capture"
+                } else {
+                    "auditPage.evidence.captureStandard"
+                }),
                 None,
                 Tone::Plain,
             )
             .flex_shrink_0()
-            .inert_dimmed(!self.audit_can_save())
-            .on_click(cx.listener(|this, _, window, cx| this.audit_capture(window, cx))),
-        )
-        .child(
+            .inert_dimmed(!ready)
+            .on_click(cx.listener(|this, _, window, cx| this.audit_capture(window, cx)));
+        let hint = |text: String| {
             div()
-                .flex_1()
                 .min_w_0()
                 .text_size(theme::font(12.))
                 .text_color(p.muted)
-                .child(hint),
-        )
+                .child(text)
+        };
+        if elevated {
+            return row.child(here).child(hint(status).flex_1());
+        }
+        let again = self
+            .btn_small(
+                format!("modal-{id}-capture-elevated"),
+                label("auditPage.evidence.captureElevated"),
+                None,
+                Tone::Accent,
+            )
+            .flex_shrink_0()
+            .inert_dimmed(!ready)
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.act(Action::Audit(AuditAction::Elevate(true)), window, cx)
+            }));
+        div()
+            .px(px(8.))
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(8.))
+                    .child(again)
+                    .child(here),
+            )
+            .child(hint(status))
+            .child(hint(label("auditPage.evidence.captureElevatedHint")))
     }
 
     /// One photographed window, with the picture below while it is on view.

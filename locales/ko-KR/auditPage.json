@@ -5,6 +5,12 @@
     "items": "항목"
   },
   "start": "점검 시작",
+  "startStandard": "현재 권한으로 점검",
+  "elevate": {
+    "check": "관리자 권한으로 점검",
+    "cancelled": "관리자 권한 요청이 취소되었습니다.",
+    "failed": "관리자 권한으로 다시 시작하지 못했습니다({code})."
+  },
   "rescan": "다시 점검",
   "running": "점검 중…",
   "failed": "점검을 완료하지 못했습니다.",
@@ -180,6 +186,9 @@
     "namesOff": "“원문 포함”을 켜야 저장됩니다.",
     "captured": "Windows 화면 {count}개를 찍었습니다.",
     "missed": "찍지 못한 항목 {count}개",
-    "missedReason": "{items}: {reason}"
+    "missedReason": "{items}: {reason}",
+    "captureElevated": "관리자 권한으로 모두 찍기",
+    "captureStandard": "현재 권한으로 찍기",
+    "captureElevatedHint": "관리자 권한이 필요한 화면까지 찍습니다. GoodGood을 다시 시작해 점검과 촬영을 이어서 하며, 이 창에서 고른 내용은 다시 입력해야 합니다."
   }
 }

@@ -5,6 +5,12 @@
     "items": "Points"
   },
   "start": "Lancer l’audit",
+  "startStandard": "Vérifier avec les droits actuels",
+  "elevate": {
+    "check": "Vérifier en tant qu’administrateur",
+    "cancelled": "La demande de droits d’administrateur a été annulée.",
+    "failed": "Impossible de redémarrer en tant qu’administrateur ({code})."
+  },
   "rescan": "Vérifier à nouveau",
   "running": "Vérification…",
   "failed": "La vérification n’a pas pu aboutir.",
@@ -184,6 +190,9 @@
     "namesOff": "Enregistré uniquement si les valeurs d’origine sont incluses.",
     "captured": "Écrans Windows capturés : {count}",
     "missed": "Éléments sans écran : {count}",
-    "missedReason": "{items} : {reason}"
+    "missedReason": "{items} : {reason}",
+    "captureElevated": "Tout capturer en tant qu’administrateur",
+    "captureStandard": "Capturer avec les droits actuels",
+    "captureElevatedHint": "Capture aussi les écrans qui exigent les droits d’administrateur. GoodGood redémarre, vérifie puis capture ; les choix faits dans cette boîte de dialogue doivent être saisis à nouveau."
   }
 }

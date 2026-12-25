@@ -606,6 +606,9 @@ impl Desktop {
             }
         }
         self.check_welcome(window, cx);
+        if self.first_frame {
+            self.audit_continue(window, cx);
+        }
         if changed {
             cx.notify();
         }

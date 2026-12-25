@@ -526,10 +526,14 @@ impl Desktop {
     fn new(
         host: Host,
         options: Options,
-        prefs: prefs::Prefs,
+        mut prefs: prefs::Prefs,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        // The rights may be another account's, whose settings do not show it.
+        if options.audit.is_some() {
+            prefs.set(audit::AUDIT_PREFERENCE, true);
+        }
         let search = cx.new(|cx| InputState::new(window, cx));
         let settings =
             crate::dispatch::invoke(&host, "get_settings", json!({})).unwrap_or(Value::Null);
@@ -578,7 +582,9 @@ impl Desktop {
             // update's relaunch returns to the page it left (`page`, kept
             // as pages change). Later tray restores follow `trayPage`.
             page: reachable_page(
-                if !options.page.is_empty() {
+                if options.audit.is_some() {
+                    "audit".into()
+                } else if !options.page.is_empty() {
                     options.page.clone()
                 } else if boolean(&info, "updated") {
                     prefs.get("page", PAGES[0].0.into())

@@ -5,6 +5,12 @@
     "items": "Prüfpunkte"
   },
   "start": "Prüfung starten",
+  "startStandard": "Mit aktuellen Rechten prüfen",
+  "elevate": {
+    "check": "Als Administrator prüfen",
+    "cancelled": "Die Administratoranfrage wurde abgebrochen.",
+    "failed": "Neustart als Administrator fehlgeschlagen ({code})."
+  },
   "rescan": "Erneut prüfen",
   "running": "Wird geprüft…",
   "failed": "Die Prüfung konnte nicht abgeschlossen werden.",
@@ -183,6 +189,9 @@
     "namesOff": "Wird nur mit Originalwerten gespeichert.",
     "captured": "Aufgenommene Windows-Bildschirme: {count}",
     "missed": "Punkte ohne Bildschirm: {count}",
-    "missedReason": "{items}: {reason}"
+    "missedReason": "{items}: {reason}",
+    "captureElevated": "Alle als Administrator aufnehmen",
+    "captureStandard": "Mit aktuellen Rechten aufnehmen",
+    "captureElevatedHint": "Nimmt auch die Bildschirme auf, die Administratorrechte erfordern. GoodGood startet neu, prüft und nimmt auf; die Angaben in diesem Dialog müssen erneut eingegeben werden."
   }
 }

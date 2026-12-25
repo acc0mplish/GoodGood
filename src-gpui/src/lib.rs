@@ -88,6 +88,8 @@ pub struct Options {
     pub stop_after: Option<u64>,
     pub test: bool,
     pub control_stdin: bool,
+    /// Asked for by the GoodGood before this one, on the audit page.
+    pub audit: Option<admin::Continue>,
     pub width: f32,
     pub height: f32,
 }
@@ -115,6 +117,7 @@ impl Options {
             control_stdin: args.iter().any(|s| s == "--control-stdin"),
             identifier,
             fixture,
+            audit: admin::audit_continue(&args),
             page: value("--page").unwrap_or_default(),
             stop_after: value("--stop-after").and_then(|s| s.parse().ok()),
             width: value("--width")
@@ -180,6 +183,7 @@ pub fn run() -> anyhow::Result<()> {
         return Ok(());
     }
     let launch_args = std::env::args().collect::<Vec<_>>();
+    admin::wait_for_previous(&launch_args);
     if admin::route(&options.identifier, &launch_args) {
         return Ok(());
     }

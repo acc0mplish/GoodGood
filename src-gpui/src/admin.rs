@@ -133,3 +133,120 @@ pub fn apply_mode(app: &Host) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Starts GoodGood again with administrator rights for the audit page.
+const AUDIT: &str = "--audit-continue";
+const AFTER: &str = "--after-process";
+
+/// What a start asked for by `reopen_for_audit` goes on with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Continue {
+    Check,
+    /// The check, then the pictures of the Windows windows.
+    Capture,
+}
+
+/// Asks for administrator rights (the Windows prompt), starts GoodGood with
+/// them on the audit page and ends this one. Nothing ends when it is refused.
+pub fn reopen_for_audit(app: &Host, capture: bool) -> Result<(), String> {
+    use goodgood_app::tasks::wide;
+    use windows::Win32::Foundation::ERROR_CANCELLED;
+    use windows::Win32::UI::Shell::{
+        SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{PCWSTR, w};
+
+    let failed = |code: i32| {
+        goodgood_core::diagnostics::warn(
+            "administrator restart for the audit",
+            format_args!("HRESULT={code:#x}"),
+        );
+        goodgood_core::tr!("auditPage.elevate.failed", code = format!("{code:#x}"))
+    };
+    let executable = std::env::current_exe()
+        .map_err(|error| failed(error.raw_os_error().unwrap_or_default()))?;
+    let file = wide(&executable.to_string_lossy());
+    let parameters = wide(&audit_arguments(
+        &app.config().identifier,
+        capture,
+        std::process::id(),
+    ));
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+        lpVerb: w!("runas"),
+        lpFile: PCWSTR(file.as_ptr()),
+        lpParameters: PCWSTR(parameters.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    if let Err(error) = unsafe { ShellExecuteExW(&mut info) } {
+        return Err(if error.code() == ERROR_CANCELLED.to_hresult() {
+            goodgood_core::tr!("auditPage.elevate.cancelled")
+        } else {
+            failed(error.code().0)
+        });
+    }
+    app.exit(0);
+    Ok(())
+}
+
+/// The identifier has no spaces or quotes (`config::valid_identifier`).
+fn audit_arguments(identifier: &str, capture: bool, process: u32) -> String {
+    let next = if capture { "capture" } else { "check" };
+    format!("--identifier {identifier} {AUDIT} {next} {AFTER} {process}")
+}
+
+fn argument<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
+    let at = args.iter().position(|one| one == name)?;
+    args.get(at + 1).map(String::as_str)
+}
+
+pub fn audit_continue(args: &[String]) -> Option<Continue> {
+    match argument(args, AUDIT)? {
+        "check" => Some(Continue::Check),
+        "capture" => Some(Continue::Capture),
+        _ => None,
+    }
+}
+
+/// Before single-instance ownership: the GoodGood that asked for this start is
+/// ending, and would otherwise be handed this one's arguments.
+pub fn wait_for_previous(args: &[String]) {
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    };
+    if audit_continue(args).is_none() {
+        return;
+    }
+    let Some(process) = argument(args, AFTER).and_then(|id| id.parse().ok()) else {
+        return;
+    };
+    // Gone already when it cannot be opened.
+    if let Ok(process) = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, process) } {
+        let process = goodgood_app::tasks::Handle(process);
+        unsafe { WaitForSingleObject(process.0, 15_000) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Continue, audit_arguments, audit_continue};
+
+    fn split(line: &str) -> Vec<String> {
+        line.split(' ').map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn the_new_start_reads_what_the_old_one_wrote() {
+        let line = audit_arguments("dev.goodgood.example", true, 42);
+        assert_eq!(audit_continue(&split(&line)), Some(Continue::Capture));
+        assert_eq!(super::argument(&split(&line), super::AFTER), Some("42"));
+        let line = audit_arguments("dev.goodgood.example", false, 42);
+        assert_eq!(audit_continue(&split(&line)), Some(Continue::Check));
+        for other in ["", "--audit-continue", "--audit-continue apply"] {
+            assert_eq!(audit_continue(&split(other)), None, "{other}");
+        }
+    }
+}

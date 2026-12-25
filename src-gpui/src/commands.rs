@@ -889,6 +889,12 @@ pub fn audit_capture(checked_at: i64) -> Option<crate::commands::evidence::Captu
     evidence::capture(checked_at)
 }
 
+/// Starts GoodGood again with administrator rights (the Windows prompt), which
+/// checks and, with `capture`, photographs the windows. This one ends then.
+pub fn audit_elevate(app: crate::native_runtime::Host, capture: bool) -> Result<(), String> {
+    crate::admin::reopen_for_audit(&app, capture)
+}
+
 /// Ends it and closes the window at hand; what was taken before is kept.
 pub fn audit_capture_stop() {
     evidence::stop_capture();

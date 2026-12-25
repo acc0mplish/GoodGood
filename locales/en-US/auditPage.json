@@ -5,6 +5,12 @@
     "items": "Items"
   },
   "start": "Start audit",
+  "startStandard": "Check with current rights",
+  "elevate": {
+    "check": "Check as administrator",
+    "cancelled": "The administrator request was cancelled.",
+    "failed": "Could not restart as administrator ({code})."
+  },
   "rescan": "Check again",
   "running": "Checking…",
   "failed": "The check could not be completed.",
@@ -183,6 +189,9 @@
     "namesOff": "Saved only when original values are included.",
     "captured": "Windows screens captured: {count}",
     "missed": "Items without a screen: {count}",
-    "missedReason": "{items}: {reason}"
+    "missedReason": "{items}: {reason}",
+    "captureElevated": "Capture all as administrator",
+    "captureStandard": "Capture with current rights",
+    "captureElevatedHint": "Also captures the screens that need administrator rights. GoodGood restarts, then checks and captures; choices made in this dialog have to be entered again."
   }
 }

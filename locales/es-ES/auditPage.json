@@ -5,6 +5,12 @@
     "items": "Elementos"
   },
   "start": "Iniciar auditoría",
+  "startStandard": "Comprobar con los permisos actuales",
+  "elevate": {
+    "check": "Comprobar como administrador",
+    "cancelled": "Se canceló la solicitud de permisos de administrador.",
+    "failed": "No se pudo reiniciar como administrador ({code})."
+  },
   "rescan": "Volver a comprobar",
   "running": "Comprobando…",
   "failed": "No se pudo completar la comprobación.",
@@ -184,6 +190,9 @@
     "namesOff": "Solo se guarda si se incluyen los valores originales.",
     "captured": "Pantallas de Windows capturadas: {count}",
     "missed": "Elementos sin pantalla: {count}",
-    "missedReason": "{items}: {reason}"
+    "missedReason": "{items}: {reason}",
+    "captureElevated": "Capturar todo como administrador",
+    "captureStandard": "Capturar con los permisos actuales",
+    "captureElevatedHint": "También captura las pantallas que requieren permisos de administrador. GoodGood se reinicia, comprueba y captura; lo elegido en este cuadro debe introducirse de nuevo."
   }
 }

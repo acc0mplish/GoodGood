@@ -5,6 +5,7 @@ use super::super::dialogs::Modal;
 use super::super::pages::date_time;
 use super::super::*;
 use super::AuditAction;
+use goodgood_core::audit::evidence::MarkStyle;
 use goodgood_core::audit::evidence::{MAX_ATTACHMENTS, Refusal};
 use gpui_kit::component::{ActiveTheme, dialog::Dialog};
 use widgets::{ButtonExt, Field, Tone};
@@ -75,6 +76,8 @@ pub(in crate::frontend) struct Evidence {
     chosen: Option<Before>,
     file: Option<String>,
     sensitive: bool,
+    /// None: the pictures do not say which computer they are of.
+    mark: Option<MarkStyle>,
     attachments: Vec<Screenshot>,
     /// Those of the shown report only.
     shots: Vec<Shot>,
@@ -85,6 +88,15 @@ pub(in crate::frontend) struct Evidence {
     viewed: Option<Viewed>,
     notice: Option<Notice>,
 }
+
+/// How the pictures say which computer they are of; kept, as a whole site is
+/// checked alike.
+const MARK_PREFERENCE: &str = "audit.evidenceMark";
+const MARKS: [(Option<MarkStyle>, &str); 3] = [
+    (Some(MarkStyle::TitleBar), "titleBar"),
+    (Some(MarkStyle::Watermark), "watermark"),
+    (None, "none"),
+];
 
 /// The width the title row needs for its three buttons in every language.
 const TITLE_ROOM: f32 = 1240.;
@@ -227,6 +239,7 @@ impl Evidence {
             "before": before,
             "attachments": attachments,
             "sensitive": self.sensitive,
+            "mark": self.mark,
             "checkedAt": present,
         })
     }
@@ -312,6 +325,7 @@ impl Desktop {
     ) {
         // Original values are asked for anew each time.
         self.audit.evidence.sensitive = false;
+        self.audit.evidence.mark = self.prefs.get(MARK_PREFERENCE, Some(MarkStyle::default()));
         let asset_id = self.audit.evidence.asset_id.clone();
         self.form("value", &asset_id, window, cx);
         if let Some(input) = self.forms.get("value").cloned() {
@@ -381,11 +395,12 @@ impl Desktop {
             }
         }
         self.audit.evidence.viewed = id.and_then(|id| {
-            let shot = crate::commands::evidence::shot(id)?;
+            let evidence = &self.audit.evidence;
+            let png = crate::commands::evidence::view(id, evidence.mark, &evidence.asset_id)?;
             Some(Viewed {
                 id,
-                ratio: height_to_width(shot.png())?,
-                image: Arc::new(Image::from_bytes(ImageFormat::Png, shot.png().to_vec())),
+                ratio: height_to_width(&png)?,
+                image: Arc::new(Image::from_bytes(ImageFormat::Png, png)),
             })
         });
         window.refresh();
@@ -808,7 +823,11 @@ impl Desktop {
                     })),
             );
         }
-        let sensitive = evidence.sensitive;
+        body = body
+            .child(heading("auditPage.evidence.mark"))
+            .child(self.audit_mark_row(cx))
+            .child(note(p.muted, "auditPage.evidence.markHint"));
+        let sensitive = self.audit.evidence.sensitive;
         body = body
             // Of the files somebody chose: it is known which windows show names.
             .when(!self.audit.evidence.attachments.is_empty(), |d| {
@@ -1063,8 +1082,44 @@ impl Desktop {
         name: String,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let id = match before {
+            Before::None => "audit-before-none",
+            Before::First => "audit-before-first",
+            Before::File => "audit-before-file",
+        };
+        self.audit_radio(id, before == chosen, name)
+            .w_full()
+            .on_click(
+                cx.listener(move |this, _, window, cx| {
+                    this.audit_choose_before(before, window, cx)
+                }),
+            )
+            .into_any_element()
+    }
+
+    /// How the pictures say which computer they are of.
+    fn audit_mark_row(&self, cx: &mut Context<Self>) -> Div {
+        let chosen = self.audit.evidence.mark;
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_x(px(12.))
+            .children(MARKS.map(|(mark, key)| {
+                let id = SharedString::from(format!("audit-mark-{key}"));
+                let name = label(&format!("auditPage.evidence.marks.{key}"));
+                self.audit_radio(id, mark == chosen, name)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.prefs.set(MARK_PREFERENCE, mark);
+                        this.audit.evidence.mark = mark;
+                        // The picture on view is shown as it will be saved.
+                        let viewed = this.audit.evidence.viewed.as_ref().map(|one| one.id);
+                        this.audit_view_shot(viewed, window, cx);
+                    }))
+            }))
+    }
+
+    fn audit_radio(&self, id: impl Into<ElementId>, on: bool, name: String) -> Button {
         let p = self.palette;
-        let on = before == chosen;
         let mark = div()
             .size(px(18.))
             .flex_shrink_0()
@@ -1078,13 +1133,7 @@ impl Desktop {
             .when(on, |d| {
                 d.child(div().size(px(10.)).rounded_full().bg(p.accent))
             });
-        let id = match before {
-            Before::None => "audit-before-none",
-            Before::First => "audit-before-first",
-            Before::File => "audit-before-file",
-        };
         Button::new(id)
-            .w_full()
             .flex()
             .items_center()
             .justify_start()
@@ -1099,18 +1148,14 @@ impl Desktop {
             .hover(move |s| s.bg(p.hover))
             .child(mark)
             .child(div().flex_1().min_w_0().truncate().child(name))
-            .on_click(
-                cx.listener(move |this, _, window, cx| {
-                    this.audit_choose_before(before, window, cx)
-                }),
-            )
-            .into_any_element()
     }
 }
 
 #[cfg(test)]
 mod tests {
     // Named imports keep the glob-imported GPUI `test` macro out of scope.
+    use goodgood_core::audit::evidence::MarkStyle;
+
     use super::{Before, Evidence, MAX_ATTACHMENTS, Notice, ended, height_to_width};
     use serde_json::json;
 
@@ -1176,13 +1221,16 @@ mod tests {
                 "before": {"kind": "first"},
                 "attachments": [{"item": "W-10", "path": "a.png"}],
                 "sensitive": false,
+                "mark": null,
                 "checkedAt": 20,
             })
         );
         evidence.asset_id = " SRV-1 ".into();
         evidence.file = Some("r.json".into());
         evidence.chosen = Some(Before::File);
+        evidence.mark = Some(MarkStyle::Watermark);
         let request = evidence.request(20);
+        assert_eq!(request["mark"], "watermark");
         assert_eq!(request["assetId"], "SRV-1");
         assert_eq!(request["before"], json!({"kind": "file", "path": "r.json"}));
     }

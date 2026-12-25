@@ -48,7 +48,7 @@ pub(super) struct Sheet {
 }
 
 /// Deletes the object it holds, which must not be selected any more.
-struct Object(HGDIOBJ);
+pub(super) struct Object(pub HGDIOBJ);
 
 impl Drop for Object {
     fn drop(&mut self) {
@@ -69,11 +69,11 @@ impl Drop for Memory {
     }
 }
 
-fn color(rgb: u32) -> COLORREF {
+pub(super) fn color(rgb: u32) -> COLORREF {
     COLORREF((rgb & 0xff) << 16 | (rgb & 0xff00) | rgb >> 16)
 }
 
-fn face(language: &str) -> &'static str {
+pub(super) fn face(language: &str) -> &'static str {
     match language.split('-').next() {
         Some("ko") => "Malgun Gothic",
         Some("ja") => "Yu Gothic UI",
@@ -82,13 +82,18 @@ fn face(language: &str) -> &'static str {
 }
 
 fn font(face: &str, pixels: i32, weight: i32) -> Option<HFONT> {
+    slanted_font(face, pixels, weight, 0)
+}
+
+/// `slant`: tenths of a degree the text climbs.
+pub(super) fn slanted_font(face: &str, pixels: i32, weight: i32, slant: i32) -> Option<HFONT> {
     let face = wide(face);
     let font = unsafe {
         CreateFontW(
             -pixels,
             0,
-            0,
-            0,
+            slant,
+            slant,
             weight,
             0,
             0,
@@ -134,6 +139,65 @@ pub(super) fn has_font(language: &str, sample: &str) -> bool {
         )
     };
     found == units.len() as u32 && !glyphs.contains(&0xffff)
+}
+
+/// A black surface to draw on, four bytes a pixel from the top.
+pub(super) struct Canvas {
+    memory: Memory,
+    /// Deleted after the context it is selected into.
+    _bitmap: Object,
+    bits: *const u8,
+    size: usize,
+}
+
+impl Canvas {
+    pub(super) fn new(width: i32, height: i32) -> Option<Self> {
+        let size = usize::try_from(width).ok()? * usize::try_from(height).ok()? * 4;
+        let dc = unsafe { CreateCompatibleDC(None) };
+        if dc.is_invalid() {
+            return None;
+        }
+        let memory = Memory(dc);
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width,
+                // Top-down.
+                biHeight: -height,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits = ptr::null_mut();
+        let bitmap: HBITMAP =
+            unsafe { CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0) }
+                .ok()?;
+        let bitmap = Object(bitmap.into());
+        if bits.is_null() {
+            return None;
+        }
+        unsafe {
+            SelectObject(dc, bitmap.0);
+        }
+        Some(Self {
+            memory,
+            _bitmap: bitmap,
+            bits: bits.cast::<u8>().cast_const(),
+            size,
+        })
+    }
+
+    pub(super) fn dc(&self) -> HDC {
+        self.memory.0
+    }
+
+    /// After `GdiFlush`.
+    pub(super) fn pixels(&self) -> &[u8] {
+        unsafe { std::slice::from_raw_parts(self.bits, self.size) }
+    }
 }
 
 struct Pen {
@@ -264,14 +328,10 @@ pub(super) fn draw(sheet: &Sheet) -> Option<Vec<u8>> {
     let title = Object(font(face, 28, FW_SEMIBOLD.0 as i32)?.into());
     let body = Object(font(face, 18, FW_NORMAL.0 as i32)?.into());
     let strong = Object(font(face, 18, FW_SEMIBOLD.0 as i32)?.into());
-    let dc = unsafe { CreateCompatibleDC(None) };
-    if dc.is_invalid() {
-        return None;
-    }
     // Declared after the fonts, so it is deleted first and they are free.
-    let memory = Memory(dc);
+    let measured = Canvas::new(1, 1)?;
     let mut pen = Pen {
-        dc: memory.0,
+        dc: measured.dc(),
         draws: false,
         title: HFONT(title.0.0),
         body: HFONT(body.0.0),
@@ -282,49 +342,24 @@ pub(super) fn draw(sheet: &Sheet) -> Option<Vec<u8>> {
         return None;
     }
 
-    let info = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: WIDTH,
-            // Top-down.
-            biHeight: -height,
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB.0,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    let mut bits = ptr::null_mut();
-    let bitmap: HBITMAP =
-        unsafe { CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0) }.ok()?;
-    let _bitmap = Object(bitmap.into());
-    if bits.is_null() {
-        return None;
-    }
-    let before = unsafe { SelectObject(dc, bitmap.into()) };
+    let canvas = Canvas::new(WIDTH, height)?;
     unsafe {
-        SetBkMode(dc, TRANSPARENT);
+        SetBkMode(canvas.dc(), TRANSPARENT);
     }
+    pen.dc = canvas.dc();
     pen.draws = true;
     pen.fill(PAPER, 0, 0, WIDTH, height);
     pen.sheet(sheet);
-    let pixels = unsafe {
+    unsafe {
         let _ = GdiFlush();
-        std::slice::from_raw_parts(
-            bits.cast::<u8>().cast_const(),
-            WIDTH as usize * height as usize * 4,
-        )
-    };
+    }
     // BGRX to RGB: the drawing leaves no alpha.
-    let rgb: Vec<u8> = pixels
+    let rgb: Vec<u8> = canvas
+        .pixels()
         .as_chunks::<4>()
         .0
         .iter()
         .flat_map(|[blue, green, red, _]| [*red, *green, *blue])
         .collect();
-    unsafe {
-        SelectObject(dc, before);
-    }
     super::encode(WIDTH as u32, height as u32, png::ColorType::Rgb, &rgb)
 }

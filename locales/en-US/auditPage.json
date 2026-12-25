@@ -192,6 +192,13 @@
     "missedReason": "{items}: {reason}",
     "captureElevated": "Capture all as administrator",
     "captureStandard": "Capture with current rights",
-    "captureElevatedHint": "Also captures the screens that need administrator rights. GoodGood restarts, then checks and captures; choices made in this dialog have to be entered again."
+    "captureElevatedHint": "Also captures the screens that need administrator rights. GoodGood restarts, then checks and captures; choices made in this dialog have to be entered again.",
+    "mark": "Server details on images",
+    "marks": {
+      "titleBar": "Title bar",
+      "watermark": "Watermark",
+      "none": "None"
+    },
+    "markHint": "Shows the computer name, asset ID, item number and time. Files attached by hand are not marked."
   }
 }

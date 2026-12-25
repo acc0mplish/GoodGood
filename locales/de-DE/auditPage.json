@@ -192,6 +192,13 @@
     "missedReason": "{items}: {reason}",
     "captureElevated": "Alle als Administrator aufnehmen",
     "captureStandard": "Mit aktuellen Rechten aufnehmen",
-    "captureElevatedHint": "Nimmt auch die Bildschirme auf, die Administratorrechte erfordern. GoodGood startet neu, prüft und nimmt auf; die Angaben in diesem Dialog müssen erneut eingegeben werden."
+    "captureElevatedHint": "Nimmt auch die Bildschirme auf, die Administratorrechte erfordern. GoodGood startet neu, prüft und nimmt auf; die Angaben in diesem Dialog müssen erneut eingegeben werden.",
+    "mark": "Serverangaben auf Bildern",
+    "marks": {
+      "titleBar": "Titelleiste",
+      "watermark": "Wasserzeichen",
+      "none": "Keine"
+    },
+    "markHint": "Zeigt Computername, Asset-ID, Punktnummer und Zeit. Von Hand angehängte Dateien werden nicht gekennzeichnet."
   }
 }

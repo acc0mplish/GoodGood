@@ -908,6 +908,7 @@ pub fn audit_evidence(
     before: crate::commands::evidence::Before,
     attachments: Vec<crate::commands::evidence::Attach>,
     sensitive: bool,
+    mark: Option<goodgood_core::audit::evidence::MarkStyle>,
     checked_at: i64,
 ) -> crate::commands::evidence::Outcome {
     evidence::save(evidence::Input {
@@ -915,6 +916,7 @@ pub fn audit_evidence(
         before,
         attachments,
         sensitive,
+        mark,
         checked_at,
     })
 }

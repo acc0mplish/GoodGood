@@ -10,6 +10,7 @@
 //! prove who wrote it: whoever can change a file can change its hash.
 
 mod image;
+mod mark;
 
 use std::fmt::Write as _;
 use std::fs::{self, File};
@@ -24,6 +25,7 @@ use super::digest::sha256;
 use super::report::{self, Format, HistoryEntry, Options, Text, escape};
 use super::screens::Shot;
 use super::{FactValue, Finding, Profile, Report, SCHEMA, STANDARD, Status, catalog};
+pub use mark::{Mark, Style as MarkStyle};
 
 /// More than any report this program writes.
 const REPORT_LIMIT: u64 = 16 * 1024 * 1024;
@@ -358,6 +360,37 @@ impl Attachment {
     pub fn item(&self) -> &'static str {
         self.item
     }
+
+    /// With the computer, the item and the time on it, when GoodGood
+    /// photographed it: of a chosen file nobody can tell where it is from.
+    pub fn marked(&self, mark: &Mark, asset: Option<&str>, text: Text) -> Option<Self> {
+        let Some(window) = &self.window else {
+            return Some(self.clone());
+        };
+        let png = marked(&self.png, mark, asset, self.item, &window.taken_at, text)?;
+        Some(Self {
+            png,
+            ..self.clone()
+        })
+    }
+
+    pub fn png(&self) -> &[u8] {
+        &self.png
+    }
+}
+
+fn marked(
+    png: &[u8],
+    mark: &Mark,
+    asset: Option<&str>,
+    item: &str,
+    at: &str,
+    text: Text,
+) -> Option<Vec<u8>> {
+    let mut parts = vec![mark.host.as_str()];
+    parts.extend(asset);
+    parts.extend([item, at]);
+    mark::draw(png, mark.style, &parts, &text("audit.report.lang"))
 }
 
 fn clean_png(bytes: &[u8]) -> Result<Vec<u8>, Refusal> {
@@ -424,6 +457,8 @@ pub struct Request<'a> {
     pub attachments: &'a [Attachment],
     pub history: &'a [HistoryEntry],
     pub options: &'a Options,
+    /// Which computer the pictures GoodGood made are of, written on them.
+    pub mark: Option<&'a Mark>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -608,17 +643,43 @@ fn write_all(
     text: Text,
     writing: &mut Writing,
 ) -> io::Result<Saved> {
+    let undrawn = || io::Error::other("GDI");
+    let asset = request.options.asset_id.as_deref();
+    let with_marks = match request.mark {
+        Some(mark) => request
+            .attachments
+            .iter()
+            .map(|one| one.marked(mark, asset, text))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(undrawn)?,
+        None => Vec::new(),
+    };
+    let request = &Request {
+        attachments: if request.mark.is_some() {
+            &with_marks
+        } else {
+            request.attachments
+        },
+        before_checked_at: request.before_checked_at.clone(),
+        ..*request
+    };
     let Request {
         report,
         options,
         history,
         attachments,
+        mark,
         ..
     } = *request;
+    let (_, checked_at) = times(request);
     writing.folder(&folder.join("images"))?;
     for finding in &report.findings {
         let sheet = sheet(finding, request, text);
-        let picture = image::draw(&sheet).ok_or_else(|| io::Error::other("GDI"))?;
+        let mut picture = image::draw(&sheet).ok_or_else(undrawn)?;
+        if let Some(mark) = mark {
+            picture =
+                marked(&picture, mark, asset, finding.id, &checked_at, text).ok_or_else(undrawn)?;
+        }
         writing.file(folder, &picture_name(finding.id), &picture)?;
     }
     let names = attachment_names(attachments);
@@ -1031,6 +1092,9 @@ fn page(request: &Request, names: &[String], text: Text) -> String {
         &shared("column.standard"),
         &shared("standardName"),
     );
+    if let Some(mark) = request.mark {
+        report::term(&mut out, &label("host"), &mark.host);
+    }
     if let Some(asset) = &request.options.asset_id {
         report::term(&mut out, &shared("column.assetId"), asset);
     }
@@ -1065,6 +1129,9 @@ fn page(request: &Request, names: &[String], text: Text) -> String {
         label("drawn"),
         label("integrity"),
     ];
+    if request.mark.is_some() {
+        notices.push(label("marked"));
+    }
     if request.before.is_none() {
         notices.push(label("noBefore"));
     }

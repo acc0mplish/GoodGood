@@ -1042,7 +1042,9 @@
     "planned": "計画した値",
     "windowsScreen": "Windows の画面",
     "screensTaken": "Windows の画面は、GoodGood がこのコンピューターで該当するウィンドウを開いて撮影したものです。点検時刻と撮影時刻は異なる場合があります。",
-    "screenPartial": "一覧の一部のみ表示"
+    "screenPartial": "一覧の一部のみ表示",
+    "host": "コンピューター名",
+    "marked": "GoodGood が作成または撮影した画像には、コンピューター名、項目番号、時刻を表示しています。担当者が選んだ添付画面には表示していません。"
   },
   "screen": {
     "place": {

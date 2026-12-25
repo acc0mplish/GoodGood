@@ -189,6 +189,13 @@
     "missedReason": "{items}: {reason}",
     "captureElevated": "관리자 권한으로 모두 찍기",
     "captureStandard": "현재 권한으로 찍기",
-    "captureElevatedHint": "관리자 권한이 필요한 화면까지 찍습니다. GoodGood을 다시 시작해 점검과 촬영을 이어서 하며, 이 창에서 고른 내용은 다시 입력해야 합니다."
+    "captureElevatedHint": "관리자 권한이 필요한 화면까지 찍습니다. GoodGood을 다시 시작해 점검과 촬영을 이어서 하며, 이 창에서 고른 내용은 다시 입력해야 합니다.",
+    "mark": "이미지에 서버 정보 표시",
+    "marks": {
+      "titleBar": "제목 표시줄",
+      "watermark": "워터마크",
+      "none": "표시 안 함"
+    },
+    "markHint": "컴퓨터 이름, 자산 ID, 항목 번호, 시각을 표시합니다. 직접 첨부한 파일에는 표시하지 않습니다."
   }
 }

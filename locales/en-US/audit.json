@@ -1042,7 +1042,9 @@
     "planned": "Planned value",
     "windowsScreen": "Windows screen",
     "screensTaken": "GoodGood took the Windows screens by opening those windows on this computer. They may have been taken at a different time than the check.",
-    "screenPartial": "shows part of the list"
+    "screenPartial": "shows part of the list",
+    "host": "Computer name",
+    "marked": "The images GoodGood made or captured show the computer name, item number and time. Screenshots chosen by a person do not."
   },
   "screen": {
     "place": {

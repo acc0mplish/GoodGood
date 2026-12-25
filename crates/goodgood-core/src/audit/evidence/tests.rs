@@ -51,6 +51,7 @@ fn request<'a>(
         attachments,
         history: &[],
         options,
+        mark: None,
     }
 }
 
@@ -419,4 +420,51 @@ fn a_picture_grows_with_its_text() {
     let short = height(&sheet);
     sheet.table[0][1] = "a\\".repeat(400);
     assert!(height(&sheet) > short);
+}
+
+#[test]
+fn a_mark_is_on_what_goodgood_made_and_not_on_a_chosen_file() {
+    let folder = Folder::new("marked");
+    let source = folder.0.join("shot.png");
+    fs::write(&source, screenshot("")).unwrap();
+    let chosen = Attachment::read("W-04", &source).unwrap();
+    let taken = Attachment {
+        window: Some(super::Window {
+            label: "services",
+            taken_at: "12:00".into(),
+            partial: false,
+        }),
+        ..chosen.clone()
+    };
+    let attachments = [chosen, taken];
+    let now = report(2, Status::Good, 5);
+    let options = Options::default();
+    let mark = Mark {
+        style: MarkStyle::TitleBar,
+        host: "SRV-EXAMPLE".into(),
+    };
+    let written = |name: &str, mark| {
+        let target = folder.0.join(name);
+        let request = Request {
+            mark,
+            ..request(&now, None, &attachments, &options)
+        };
+        save(&target, &request, &key).unwrap();
+        let read = |name: &str| fs::read(target.join(name)).unwrap();
+        (
+            read("images/W-04.png"),
+            read("attachments/W-04-01.png"),
+            read("attachments/W-04-02.png"),
+            String::from_utf8(read("evidence.html")).unwrap(),
+        )
+    };
+    let plain = written("plain", None);
+    let marked = written("with", Some(&mark));
+    assert_ne!(plain.0, marked.0);
+    assert_eq!(plain.1, marked.1);
+    assert_ne!(plain.2, marked.2);
+    assert!(!plain.3.contains("SRV-EXAMPLE"));
+    // The page holds the same pictures as the files.
+    assert!(marked.3.contains("SRV-EXAMPLE"));
+    assert!(marked.3.contains(&super::base64(&marked.2)));
 }

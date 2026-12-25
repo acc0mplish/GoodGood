@@ -1042,7 +1042,9 @@
     "planned": "계획한 값",
     "windowsScreen": "Windows 화면",
     "screensTaken": "Windows 화면은 GoodGood이 이 컴퓨터에서 해당 창을 열어 찍은 것입니다. 점검 시각과 촬영 시각은 다를 수 있습니다.",
-    "screenPartial": "목록의 일부만 보임"
+    "screenPartial": "목록의 일부만 보임",
+    "host": "컴퓨터 이름",
+    "marked": "GoodGood이 만들거나 찍은 이미지에는 컴퓨터 이름, 항목 번호, 시각을 표시했습니다. 담당자가 고른 첨부 화면에는 표시하지 않았습니다."
   },
   "screen": {
     "place": {

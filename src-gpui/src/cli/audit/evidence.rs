@@ -9,7 +9,9 @@ use goodgood_core::audit::{evidence::Prepared, report::HistoryEntry};
 use goodgood_core::{
     audit::{
         self, Profile, Report,
-        evidence::{self, Attachment, Earlier, MAX_ATTACHMENTS, Refusal, Request, Saved},
+        evidence::{
+            self, Attachment, Earlier, MAX_ATTACHMENTS, Mark, MarkStyle, Refusal, Request, Saved,
+        },
         report::Options,
         screens::{self, Miss, Progress, Taken},
     },
@@ -31,7 +33,18 @@ struct Command {
     include_sensitive: bool,
     /// Also photographs the Windows windows of the items.
     capture: bool,
+    mark: Marking,
     json: bool,
+}
+
+/// How the pictures GoodGood makes say which computer they are of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Marking(Option<MarkStyle>);
+
+impl Default for Marking {
+    fn default() -> Self {
+        Self(Some(MarkStyle::default()))
+    }
 }
 
 pub(super) fn cmd(args: &[String], json: bool, out: &mut dyn Write) -> Result<(), CliError> {
@@ -57,6 +70,15 @@ fn parse(args: &[String], json: bool) -> Result<Command, CliError> {
             "--capture" => {
                 command.capture = true;
                 index += 1;
+            }
+            "--mark" => {
+                let given = value(args, &mut index, "--mark")?;
+                command.mark = Marking(match given {
+                    "title" => Some(MarkStyle::TitleBar),
+                    "watermark" => Some(MarkStyle::Watermark),
+                    "none" => None,
+                    _ => return Err(invalid("--mark", given)),
+                });
             }
             "--profile" => {
                 command.profile = Some(profile_of(value(args, &mut index, "--profile")?)?);
@@ -166,6 +188,7 @@ fn run(
         asset_id: command.asset_id.clone(),
         checked_at: local_time(report.checked_at),
     };
+    let mark = command.mark.0.and_then(Mark::here);
     let request = Request {
         report: &report,
         before: before.as_ref(),
@@ -173,6 +196,7 @@ fn run(
         attachments: &attachments,
         history: &[],
         options: &options,
+        mark: mark.as_ref(),
     };
     let saved = evidence::save(&command.out, &request, &i18n::text)
         .map_err(|error| failed(&command.out, &error))?;
@@ -268,6 +292,7 @@ pub(super) fn finish(
     options: &Options,
 ) -> Result<Saved, CliError> {
     let earlier = Earlier::of(before);
+    let mark = Mark::here(MarkStyle::default());
     let request = Request {
         report: after,
         before: Some(&earlier),
@@ -275,6 +300,7 @@ pub(super) fn finish(
         attachments: &[],
         history,
         options,
+        mark: mark.as_ref(),
     };
     prepared.save(&request, &i18n::text).map_err(|error| {
         let kept = folder.join(evidence::BEFORE).display().to_string();
@@ -351,6 +377,19 @@ mod tests {
             summary: Summary::of(&findings),
             findings,
         }
+    }
+
+    #[test]
+    fn pictures_are_marked_unless_told_otherwise() {
+        let mark = |given: &[&str]| {
+            let given = [&["--out", "x"], given].concat();
+            super::parse(&args(&given), false).map(|command| command.mark.0)
+        };
+        assert_eq!(mark(&[]).unwrap(), Some(MarkStyle::TitleBar));
+        let watermark = mark(&["--mark", "watermark"]).unwrap();
+        assert_eq!(watermark, Some(MarkStyle::Watermark));
+        assert_eq!(mark(&["--mark", "none"]).unwrap(), None);
+        assert_eq!(mark(&["--mark", "x"]).unwrap_err().kind, ErrorKind::Usage);
     }
 
     #[test]

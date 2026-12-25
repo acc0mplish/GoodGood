@@ -189,6 +189,13 @@
     "missedReason": "{items}: {reason}",
     "captureElevated": "管理者権限ですべて撮影",
     "captureStandard": "現在の権限で撮影",
-    "captureElevatedHint": "管理者権限が必要な画面も撮影します。GoodGood を再起動して点検と撮影を続けて行います。このダイアログで選んだ内容は再入力が必要です。"
+    "captureElevatedHint": "管理者権限が必要な画面も撮影します。GoodGood を再起動して点検と撮影を続けて行います。このダイアログで選んだ内容は再入力が必要です。",
+    "mark": "画像へのサーバー情報の表示",
+    "marks": {
+      "titleBar": "タイトルバー",
+      "watermark": "透かし",
+      "none": "表示しない"
+    },
+    "markHint": "コンピューター名、資産 ID、項目番号、時刻を表示します。手動で添付したファイルには表示しません。"
   }
 }

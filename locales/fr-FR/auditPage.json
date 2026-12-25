@@ -193,6 +193,13 @@
     "missedReason": "{items} : {reason}",
     "captureElevated": "Tout capturer en tant qu’administrateur",
     "captureStandard": "Capturer avec les droits actuels",
-    "captureElevatedHint": "Capture aussi les écrans qui exigent les droits d’administrateur. GoodGood redémarre, vérifie puis capture ; les choix faits dans cette boîte de dialogue doivent être saisis à nouveau."
+    "captureElevatedHint": "Capture aussi les écrans qui exigent les droits d’administrateur. GoodGood redémarre, vérifie puis capture ; les choix faits dans cette boîte de dialogue doivent être saisis à nouveau.",
+    "mark": "Informations du serveur sur les images",
+    "marks": {
+      "titleBar": "Barre de titre",
+      "watermark": "Filigrane",
+      "none": "Aucune"
+    },
+    "markHint": "Affiche le nom de l’ordinateur, l’ID d’actif, le numéro de l’élément et l’heure. Les fichiers joints à la main ne sont pas marqués."
   }
 }

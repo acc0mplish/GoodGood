@@ -193,6 +193,13 @@
     "missedReason": "{items}: {reason}",
     "captureElevated": "Capturar todo como administrador",
     "captureStandard": "Capturar con los permisos actuales",
-    "captureElevatedHint": "También captura las pantallas que requieren permisos de administrador. GoodGood se reinicia, comprueba y captura; lo elegido en este cuadro debe introducirse de nuevo."
+    "captureElevatedHint": "También captura las pantallas que requieren permisos de administrador. GoodGood se reinicia, comprueba y captura; lo elegido en este cuadro debe introducirse de nuevo.",
+    "mark": "Datos del servidor en las imágenes",
+    "marks": {
+      "titleBar": "Barra de título",
+      "watermark": "Marca de agua",
+      "none": "Ninguno"
+    },
+    "markHint": "Muestra el nombre del equipo, el ID de activo, el número del elemento y la hora. Los archivos adjuntados a mano no se marcan."
   }
 }

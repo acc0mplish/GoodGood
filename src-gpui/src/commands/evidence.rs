@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use goodgood_core::{
     audit::{
         Report,
-        evidence::{self, Attachment, Earlier, MAX_ATTACHMENTS, Refusal, Request},
+        evidence::{self, Attachment, Earlier, MAX_ATTACHMENTS, Mark, MarkStyle, Refusal, Request},
         report::Options,
         screens::{self, Miss, Progress, Shot},
     },
@@ -228,11 +228,21 @@ pub(crate) fn capture_progress() -> Option<(usize, usize)> {
     kept().capture.as_ref().map(|capture| capture.at())
 }
 
-/// One picture, for the page to show.
-pub(crate) fn shot(id: u64) -> Option<Arc<Shot>> {
-    let kept = kept();
-    let (_, shot) = kept.shots.iter().find(|(other, _)| *other == id)?;
-    Some(shot.clone())
+/// One picture, for the page to show as it will be saved.
+pub(crate) fn view(id: u64, mark: Option<MarkStyle>, asset_id: &str) -> Option<Vec<u8>> {
+    let shot = {
+        let kept = kept();
+        let (_, shot) = kept.shots.iter().find(|(other, _)| *other == id)?;
+        shot.clone()
+    };
+    let Some(mark) = mark.and_then(Mark::here) else {
+        return Some(shot.png().to_vec());
+    };
+    let taken_at = crate::cli::local_time(shot.taken_at);
+    let asset = Some(asset_id.trim()).filter(|id| !id.is_empty());
+    Attachment::of(Shot::clone(&shot), taken_at)
+        .marked(&mark, asset, &i18n::text)
+        .map(|one| one.png().to_vec())
 }
 
 // ---- screenshots -------------------------------------------------------------
@@ -340,6 +350,7 @@ pub(super) struct Input {
     pub before: Before,
     pub attachments: Vec<Attach>,
     pub sensitive: bool,
+    pub mark: Option<MarkStyle>,
     /// Of the report the page shows.
     pub checked_at: i64,
 }
@@ -350,6 +361,7 @@ struct Prepared {
     before: Option<Earlier>,
     attachments: Vec<Attachment>,
     options: Options,
+    mark: Option<Mark>,
 }
 
 fn refused(reason: String) -> Outcome {
@@ -434,6 +446,7 @@ fn prepare(
         before,
         attachments,
         options,
+        mark: input.mark.and_then(Mark::here),
     })
 }
 
@@ -465,6 +478,7 @@ fn write(folder: &Path, prepared: &Prepared) -> std::io::Result<evidence::Saved>
         // The record of remedies is for administrators to read.
         history: &[],
         options: &prepared.options,
+        mark: prepared.mark.as_ref(),
     };
     evidence::save(folder, &request, &i18n::text)
 }
@@ -594,6 +608,7 @@ mod tests {
             before,
             attachments: Vec::new(),
             sensitive: false,
+            mark: None,
             checked_at,
         }
     }

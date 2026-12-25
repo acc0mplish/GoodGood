@@ -1042,7 +1042,9 @@
     "planned": "Geplanter Wert",
     "windowsScreen": "Windows-Bildschirm",
     "screensTaken": "GoodGood hat die Windows-Bildschirme aufgenommen, indem es diese Fenster auf diesem Computer geöffnet hat. Der Aufnahmezeitpunkt kann von dem der Prüfung abweichen.",
-    "screenPartial": "zeigt nur einen Teil der Liste"
+    "screenPartial": "zeigt nur einen Teil der Liste",
+    "host": "Computername",
+    "marked": "Die von GoodGood erstellten oder aufgenommenen Bilder zeigen Computername, Punktnummer und Zeit. Von einer Person ausgewählte Screenshots nicht."
   },
   "screen": {
     "place": {

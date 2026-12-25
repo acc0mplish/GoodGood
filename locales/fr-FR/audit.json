@@ -1042,7 +1042,9 @@
     "planned": "Valeur prévue",
     "windowsScreen": "Écran Windows",
     "screensTaken": "GoodGood a pris les écrans Windows en ouvrant ces fenêtres sur cet ordinateur. Ils peuvent avoir été pris à un autre moment que la vérification.",
-    "screenPartial": "liste affichée en partie"
+    "screenPartial": "liste affichée en partie",
+    "host": "Nom de l’ordinateur",
+    "marked": "Les images créées ou capturées par GoodGood indiquent le nom de l’ordinateur, le numéro de l’élément et l’heure. Les captures choisies par une personne ne les indiquent pas."
   },
   "screen": {
     "place": {

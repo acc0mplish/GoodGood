@@ -4,6 +4,7 @@ use serde::Serialize;
 use windows::Win32::NetworkManagement::NetManagement::{
     NETSETUP_JOIN_STATUS, NetApiBufferFree, NetGetJoinInformation, NetSetupDomainName,
 };
+use windows::Win32::System::SystemInformation::{ComputerNameDnsHostname, GetComputerNameExW};
 use windows::core::{PCWSTR, PWSTR};
 
 use super::Profile;
@@ -38,6 +39,17 @@ pub(super) enum ServiceState {
         disabled: bool,
     },
     Unreadable,
+}
+
+/// This computer's name without its domain. The report does not have it: it
+/// goes only on evidence that has to say which computer it is of.
+pub(super) fn host_name() -> Option<String> {
+    let mut units = [0u16; 256];
+    let mut length = units.len() as u32;
+    let name = PWSTR(units.as_mut_ptr());
+    unsafe { GetComputerNameExW(ComputerNameDnsHostname, Some(name), &mut length) }.ok()?;
+    let name = String::from_utf16_lossy(units.get(..length as usize)?);
+    (!name.is_empty()).then_some(name)
 }
 
 pub(super) struct Context {

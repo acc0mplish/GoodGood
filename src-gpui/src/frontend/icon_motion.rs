@@ -66,9 +66,8 @@ impl Motion {
             "TimerIcon" | "SparkleIcon" | "MotionIcon" => Self::Swing(18.),
             "ServicesIcon" => Self::Swing(12.),
             "TrashIcon" => Self::Swing(-10.),
-            "UpdateIcon" | "DownloadIcon" | "TrayIcon" | "SortDescendingIcon" | "ChevronDown" => {
-                Self::Nudge(0., 2.)
-            }
+            "UpdateIcon" | "DownloadIcon" | "TrayIcon" | "SortDescendingIcon" | "ChevronDown"
+            | "SaveFolderIcon" => Self::Nudge(0., 2.),
             "SortAscendingIcon" | "ChevronUp" | "TransferIcon" => Self::Nudge(0., -2.),
             "ExternalIcon" | "ExternalLinkIcon" => Self::Nudge(1.5, -1.5),
             "GoToIcon" | "ArrowRightIcon" | "ChevronRight" | "RunTaskIcon" => Self::Nudge(2., 0.),

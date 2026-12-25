@@ -831,9 +831,9 @@ fn cell_labels(kind: CellKind) -> (&'static str, &'static [&'static str], f32) {
             14.,
         ),
         CellKind::AuditDim => ("audit.area", &super::audit::AREAS, 0.),
-        // The pill's padding and border.
-        CellKind::AuditGrade => ("audit.grade", &super::audit::GRADES, 16.),
-        CellKind::AuditStatus => ("audit.status", &super::audit::STATUSES, 14.),
+        // The pill's padding, border and icon.
+        CellKind::AuditGrade => ("audit.grade", &super::audit::GRADES, 32.),
+        CellKind::AuditStatus => ("audit.status", &super::audit::STATUSES, 34.),
         _ => ("", &[], 0.),
     }
 }

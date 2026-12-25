@@ -43,7 +43,7 @@
   "formula": "준수율 = 양호 ÷ (전체 − 해당 없음)",
   "formulaNote": "수동 확인과 읽지 못한 항목은 양호로 세지 않음",
   "firstToFix": "먼저 조치할 항목",
-  "showAll": "전체 {count}개 항목 보기 →",
+  "showAll": "전체 {count}개 항목 보기",
   "noVulnerable": "취약으로 판정한 항목 없음",
   "column": {
     "id": "번호",

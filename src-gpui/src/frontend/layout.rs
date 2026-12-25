@@ -757,14 +757,14 @@ impl Desktop {
             return None;
         }
         let views = [
-            (false, "auditPage.view.overview"),
-            (true, "auditPage.view.items"),
+            (false, "auditPage.view.overview", "DashboardIcon"),
+            (true, "auditPage.view.items", "ListIcon"),
         ]
         .into_iter()
-        .map(|(items, name)| {
+        .map(|(items, name, glyph)| {
             (
                 label(name),
-                None,
+                Some(glyph),
                 Action::Audit(audit::AuditAction::View(items)),
                 self.audit.items == items,
             )
@@ -790,14 +790,14 @@ impl Desktop {
         } else {
             "auditPage.rescan"
         });
-        // The button's padding and border, and the gap before it.
+        // The button's icon, padding and border, and the gap before it.
         let width = theme::text_width(&text, cx.theme().font_size, window, cx).ceil()
-            + px(2. * 12. + 2. + 8.);
+            + px(16. + 6. + 2. * 12. + 2. + 8.);
         let button = self
             .tool_button(
                 "audit-rescan",
                 text,
-                None,
+                Some("RefreshIcon"),
                 Action::Audit(audit::AuditAction::Run),
                 false,
                 cx,

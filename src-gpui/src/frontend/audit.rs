@@ -30,6 +30,46 @@ pub(super) const STATUSES: [&str; 5] = [
     "notApplicable",
 ];
 
+/// The icon and colour of a result: each has a shape of its own, so that no
+/// two are told apart by colour alone.
+pub(super) fn status_look(status: &str, p: &theme::Palette) -> (&'static str, Hsla) {
+    match status {
+        "good" => ("ResultGoodIcon", p.good),
+        "vulnerable" => ("EndIcon", p.danger),
+        "manual" => ("ResultManualIcon", p.caution),
+        // Not read, so without a result.
+        "unreadable" => ("ResultUnreadIcon", p.muted),
+        _ => ("ResultSkippedIcon", p.faint),
+    }
+}
+
+pub(super) fn severity_icon(severity: &str) -> &'static str {
+    match severity {
+        "high" => "SeverityHighIcon",
+        "medium" => "SeverityMediumIcon",
+        _ => "SeverityLowIcon",
+    }
+}
+
+pub(super) fn area_icon(area: &str) -> &'static str {
+    match area {
+        "account" => "UsersIcon",
+        "service" => "ServerIcon",
+        "patch" => "PatchIcon",
+        "log" => "NotesIcon",
+        _ => "LockIcon",
+    }
+}
+
+pub(super) fn grade_icon(grade: &str) -> &'static str {
+    match grade {
+        "auto" => "BoltIcon",
+        "approve" => "ApproveIcon",
+        "impact" => "ImpactIcon",
+        _ => "GuideIcon",
+    }
+}
+
 fn severity_key(severity: Severity) -> &'static str {
     match severity {
         Severity::High => "high",

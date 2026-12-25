@@ -99,7 +99,7 @@ const MARKS: [(Option<MarkStyle>, &str); 3] = [
 ];
 
 /// The width the title row needs for its three buttons in every language.
-const TITLE_ROOM: f32 = 1240.;
+const TITLE_ROOM: f32 = 1290.;
 
 fn narrow(window: &Window) -> bool {
     f32::from(window.viewport_size().width) < TITLE_ROOM
@@ -520,12 +520,12 @@ impl Desktop {
         let busy = !self.audit_can_prepare();
         let text = label("auditPage.evidence.button");
         let width = theme::text_width(&text, cx.theme().font_size, window, cx).ceil()
-            + px(2. * 12. + 2. + 8.);
+            + px(16. + 6. + 2. * 12. + 2. + 8.);
         let button = self
             .tool_button(
                 "audit-evidence",
                 text,
-                None,
+                Some("SaveFolderIcon"),
                 Action::Audit(AuditAction::Evidence),
                 false,
                 cx,
@@ -545,7 +545,7 @@ impl Desktop {
             self.btn_small(
                 "audit-evidence-footer",
                 label("auditPage.evidence.button"),
-                None,
+                Some("SaveFolderIcon"),
                 Tone::Plain,
             )
             .inert_dimmed(!self.audit_can_prepare())
@@ -572,7 +572,7 @@ impl Desktop {
                 self.btn_small(
                     "audit-attach",
                     label("auditPage.evidence.attach"),
-                    None,
+                    Some("AttachImageIcon"),
                     Tone::Plain,
                 )
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -648,6 +648,14 @@ impl Desktop {
                 .rounded(px(6.))
                 .bg(color.opacity(0.08))
                 .when(busy, |d| d.child(self.spinner(12., p.accent)))
+                .when(!busy, |d| {
+                    let name = if saved {
+                        "ResultGoodIcon"
+                    } else {
+                        "WarningIcon"
+                    };
+                    d.child(icon(name, color).size(px(16.)))
+                })
                 .child(lines)
                 .when(capturing, |d| {
                     d.child(self.audit_stop_button("audit-capture-stop", cx))
@@ -657,7 +665,7 @@ impl Desktop {
                         self.btn_small(
                             "audit-evidence-open",
                             label("auditPage.evidence.openFolder"),
-                            None,
+                            Some("OpenFolderIcon"),
                             Tone::Plain,
                         )
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -674,7 +682,7 @@ impl Desktop {
                         self.btn_small(
                             "audit-evidence-dismiss",
                             label("common.close"),
-                            None,
+                            Some("DismissIcon"),
                             Tone::Plain,
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -787,7 +795,7 @@ impl Desktop {
                         self.btn_small(
                             format!("modal-{id}-remove-{index}"),
                             label("auditPage.evidence.remove"),
-                            None,
+                            Some("TrashIcon"),
                             Tone::Plain,
                         )
                         .on_click(cx.listener(
@@ -888,7 +896,7 @@ impl Desktop {
                         self.btn(
                             format!("modal-{id}-save"),
                             label("auditPage.evidence.save"),
-                            None,
+                            Some("SaveFolderIcon"),
                             Tone::Accent,
                         )
                         .min_w(px(96.))
@@ -905,7 +913,7 @@ impl Desktop {
         self.btn_small(
             id,
             label("auditPage.evidence.captureStop"),
-            None,
+            Some("StopIcon"),
             Tone::Plain,
         )
         .on_click(cx.listener(|this, _, window, cx| {
@@ -943,7 +951,7 @@ impl Desktop {
                 } else {
                     "auditPage.evidence.captureStandard"
                 }),
-                None,
+                Some("CameraIcon"),
                 Tone::Plain,
             )
             .flex_shrink_0()
@@ -963,7 +971,7 @@ impl Desktop {
             .btn_small(
                 format!("modal-{id}-capture-elevated"),
                 label("auditPage.evidence.captureElevated"),
-                None,
+                Some("ShieldIcon"),
                 Tone::Accent,
             )
             .flex_shrink_0()
@@ -1035,7 +1043,7 @@ impl Desktop {
                     } else {
                         "auditPage.evidence.view"
                     }),
-                    None,
+                    Some(if on { "EyeOffIcon" } else { "EyeIcon" }),
                     Tone::Plain,
                 )
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -1046,7 +1054,7 @@ impl Desktop {
                 self.btn_small(
                     format!("modal-{id}-drop-{shot}"),
                     label("auditPage.evidence.remove"),
-                    None,
+                    Some("TrashIcon"),
                     Tone::Plain,
                 )
                 .on_click(cx.listener(move |this, _, window, cx| {

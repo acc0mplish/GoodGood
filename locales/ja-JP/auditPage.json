@@ -43,7 +43,7 @@
   "formula": "準拠率 = 良好 ÷ (全体 − 対象外)",
   "formulaNote": "手動確認と読み取り不可の項目は良好に数えません",
   "firstToFix": "優先して対処する項目",
-  "showAll": "全 {count} 項目を表示 →",
+  "showAll": "全 {count} 項目を表示",
   "noVulnerable": "脆弱と判定した項目はありません",
   "column": {
     "id": "番号",

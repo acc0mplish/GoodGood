@@ -43,7 +43,7 @@
   "formula": "Compliance = good ÷ (all − not applicable)",
   "formulaNote": "Manual and unreadable items do not count as good",
   "firstToFix": "Fix these first",
-  "showAll": "Show all items ({count}) →",
+  "showAll": "Show all items ({count})",
   "noVulnerable": "No item is judged vulnerable",
   "column": {
     "id": "Number",

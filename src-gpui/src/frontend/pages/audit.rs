@@ -1,7 +1,8 @@
 //! The security audit page's views: the states before and during a run, the
 //! overview, the items table with its filters and the selected item's details.
 use super::super::audit::{
-    AREAS, AuditAction, FilterKind, Filters, SEVERITIES, STATUSES, Stats, finding, first_to_fix,
+    AREAS, AuditAction, FilterKind, Filters, SEVERITIES, STATUSES, Stats, area_icon, finding,
+    first_to_fix, grade_icon, severity_icon, status_look,
 };
 use super::*;
 use goodgood_core::audit::{Summary, catalog};
@@ -21,17 +22,46 @@ fn known(key: &str) -> Option<String> {
     (text != key).then_some(text)
 }
 
-/// How a result is marked: a filled dot, or a ring for what could not be read,
-/// always beside its name.
-fn status_dot(status: &str, p: &Palette) -> Div {
-    let dot = div().size(px(8.)).flex_shrink_0().rounded_full();
-    match status {
-        "good" => dot.bg(p.good),
-        "vulnerable" => dot.bg(p.danger),
-        "manual" => dot.bg(p.caution),
-        "unreadable" => dot.border_1().border_color(p.muted),
-        _ => dot.bg(p.faint),
-    }
+/// A result as a rounded label: its icon in its colour beside its name.
+fn status_pill(status: &str, p: &Palette) -> Div {
+    let (name, color) = status_look(status, p);
+    div()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap(px(4.))
+        .px(px(7.))
+        .border_1()
+        .border_color(color.opacity(0.35))
+        .bg(color.opacity(0.12))
+        .rounded_full()
+        .whitespace_nowrap()
+        .child(icon(name, color).size(px(13.)))
+        .child(status_name(status))
+}
+
+/// A text with a muted icon before it; the text is cut where it does not fit.
+fn with_icon(name: &str, color: Hsla, text: String) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .min_w_0()
+        .child(icon(name, color).size(px(14.)).flex_shrink_0())
+        .child(div().min_w_0().truncate().child(text))
+}
+
+/// An icon on a rounded square tinted with its colour.
+fn icon_tile(name: &str, color: Hsla, side: f32) -> Div {
+    div()
+        .size(px(side))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(side / 4.))
+        .bg(color.opacity(0.14))
+        .child(icon(name, color).size(px((side * 0.55).round())))
 }
 
 fn status_name(status: &str) -> String {
@@ -148,7 +178,7 @@ impl Desktop {
             .gap(px(12.))
             .max_w(px(520.))
             .text_center()
-            .child(icon("ShieldCheckIcon", p.muted).size(px(40.)));
+            .child(icon_tile("ShieldCheckIcon", p.accent, 64.));
         let column = if running {
             column
                 .child(self.spinner(20., p.accent))
@@ -179,7 +209,7 @@ impl Desktop {
                             d.child(self.audit_elevate_button("audit-start-elevated", cx))
                         })
                         .child(
-                            self.btn("audit-start", label(start), None, tone)
+                            self.btn("audit-start", label(start), Some("CheckAgainIcon"), tone)
                                 .inert_dimmed(self.audit_changing())
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.act(Action::Audit(AuditAction::Run), window, cx)
@@ -199,7 +229,8 @@ impl Desktop {
 
     /// Checks with administrator rights, after the Windows prompt.
     fn audit_elevate_button(&self, id: &'static str, cx: &mut Context<Self>) -> Button {
-        self.btn(id, label("auditPage.elevate.check"), None, Tone::Accent)
+        let text = label("auditPage.elevate.check");
+        self.btn(id, text, Some("ShieldIcon"), Tone::Accent)
             .flex_shrink_0()
             .inert_dimmed(self.audit_changing() || self.audit_running())
             .on_click(cx.listener(|this, _, window, cx| {
@@ -236,7 +267,7 @@ impl Desktop {
                 .border_color(p.caution.opacity(0.5))
                 .rounded(px(6.))
                 .bg(p.caution.opacity(0.08))
-                .child(icon("WarningIcon", p.caution).size(px(14.)))
+                .child(icon("WarningIcon", p.caution).size(px(16.)))
                 .child(div().flex_1().min_w_0().child(message))
                 .when(!self.audit_elevated(), |d| {
                     d.child(self.audit_elevate_button("audit-elevate", cx))
@@ -347,7 +378,7 @@ impl Desktop {
             .into_any_element()
     }
 
-    /// The four figures over the overview.
+    /// The four figures over the overview, a card each.
     fn audit_figures(&self, stats: &Stats) -> Div {
         let p = self.palette;
         let applicable = stats.all.total - stats.all.not_applicable;
@@ -358,44 +389,52 @@ impl Desktop {
                 .find(|(severity, _)| *severity == key)
                 .map_or(0, |(_, summary)| summary.vulnerable)
         };
-        let cell = |color: Hsla, title: String, figure: String, unit: String, note: String| {
-            div()
-                .flex_1()
-                .min_w(px(200.))
-                .px(px(20.))
-                .py(px(14.))
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(7.))
-                        .text_color(p.muted)
-                        .child(div().size(px(7.)).rounded_full().bg(color))
-                        .child(title),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_baseline()
-                        .gap(px(4.))
-                        .child(
-                            div()
-                                .text_size(theme::font(32.))
-                                .font_weight(FontWeight::LIGHT)
-                                .child(figure),
-                        )
-                        .child(div().text_color(p.muted).child(unit)),
-                )
-                .child(div().text_color(p.muted).child(note))
-        };
+        let cell =
+            |name: &str, color: Hsla, title: String, figure: String, unit: String, note: String| {
+                self.audit_card()
+                    .flex_1()
+                    .min_w(px(200.))
+                    .px(px(16.))
+                    .py(px(12.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(8.))
+                            .child(div().min_w_0().text_color(p.muted).child(title))
+                            .child(icon_tile(name, color, 28.)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .gap(px(4.))
+                            .child(
+                                div()
+                                    .text_size(theme::font(30.))
+                                    .font_weight(theme::LABEL_WEIGHT)
+                                    .child(figure),
+                            )
+                            .child(div().text_color(p.muted).child(unit)),
+                    )
+                    .child(
+                        div()
+                            .text_size(theme::font(12.))
+                            .text_color(p.muted)
+                            .child(note),
+                    )
+            };
         let count = |n: usize| theme::count(n as f64);
-        self.audit_card()
+        div()
             .flex()
             .flex_wrap()
+            .gap(px(12.))
             .child(cell(
+                "ShieldCheckIcon",
                 p.good,
                 label("auditPage.figure.compliance"),
                 percent(&stats.all).unwrap_or_else(|| label("format.missing")),
@@ -407,6 +446,7 @@ impl Desktop {
                 ),
             ))
             .child(cell(
+                "ShieldAlertIcon",
                 p.danger,
                 status_name("vulnerable"),
                 count(stats.all.vulnerable),
@@ -419,6 +459,7 @@ impl Desktop {
                 ),
             ))
             .child(cell(
+                "ReviewIcon",
                 p.caution,
                 label("auditPage.figure.check"),
                 count(stats.all.manual + stats.all.unreadable),
@@ -430,6 +471,7 @@ impl Desktop {
                 ),
             ))
             .child(cell(
+                "RemedyIcon",
                 p.accent,
                 label(if cfg!(feature = "remediation") {
                     "auditPage.figure.remediable"
@@ -454,6 +496,7 @@ impl Desktop {
     fn audit_bar(
         &self,
         id: SharedString,
+        glyph: &str,
         name: String,
         summary: &Summary,
         filters: Filters,
@@ -529,7 +572,7 @@ impl Desktop {
                     .justify_between()
                     .items_start()
                     .gap(px(12.))
-                    .child(div().whitespace_nowrap().child(name))
+                    .child(with_icon(glyph, p.muted, name).flex_shrink_0())
                     .child(
                         div()
                             .flex()
@@ -571,11 +614,12 @@ impl Desktop {
                     "notApplicable",
                 ]
                 .map(|status| {
+                    let (name, color) = status_look(status, &p);
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(5.))
-                        .child(status_dot(status, &p))
+                        .gap(px(4.))
+                        .child(icon(name, color).size(px(13.)))
                         .child(status_name(status))
                 }),
             );
@@ -606,6 +650,7 @@ impl Desktop {
         for (area, summary) in &stats.areas {
             card = card.child(self.audit_bar(
                 SharedString::from(format!("audit-area-{area}")),
+                area_icon(area),
                 label(&format!("audit.area.{area}")),
                 summary,
                 Filters {
@@ -638,6 +683,7 @@ impl Desktop {
         for (severity, summary) in &stats.severities {
             card = card.child(self.audit_bar(
                 SharedString::from(format!("audit-severity-{severity}")),
+                severity_icon(severity),
                 tr!(
                     "auditPage.severityRow",
                     severity = label(&format!("audit.severity.{severity}"))
@@ -692,14 +738,14 @@ impl Desktop {
                 .line_height(theme::line_height())
                 .child(fixed(56.).child(id))
                 .child(share(2.).child(title))
-                .child(fixed(60.).child(severity))
-                .child(fixed(80.).child(area))
+                .child(fixed(80.).child(severity))
+                .child(fixed(124.).child(area))
                 .when(wide, |d| {
                     d.child(share(1.4).child(current))
                         .child(share(1.4).child(criterion))
                 })
-                .child(fixed(84.).child(grade))
-                .child(fixed(96.).child(status))
+                .child(fixed(126.).child(grade))
+                .child(fixed(112.).child(status))
         };
         let text_cell = |value: String| value.into_any_element();
         let header = |key: &str| text_cell(label(key));
@@ -718,11 +764,15 @@ impl Desktop {
         .border_b_1()
         .border_color(p.stroke);
         let all = Button::new("audit-all")
+            .flex()
+            .items_center()
+            .gap(px(4.))
             .px(px(6.))
             .rounded(px(4.))
             .text_color(p.accent)
             .hover(move |s| s.bg(p.hover))
             .child(tr!("auditPage.showAll", count = rows.len()))
+            .child(icon("ArrowRightIcon", p.accent).size(px(14.)))
             .on_click(cx.listener(|this, _, window, cx| {
                 this.act(
                     Action::Audit(AuditAction::Narrow(Filters::default())),
@@ -775,29 +825,39 @@ impl Desktop {
                 })
                 .unwrap_or_default();
             let criterion = known(&format!("audit.items.{id}.criterion")).unwrap_or_default();
+            let severity = text(row, "severityKey");
+            let area = text(row, "areaKey");
+            let grade = text(row, "gradeKey");
             let line = columns(
                 text_cell(id.clone()),
                 text_cell(text(row, "title").to_owned()),
-                text_cell(label(&format!(
-                    "audit.severity.{}",
-                    text(row, "severityKey")
-                ))),
-                div()
-                    .text_color(p.muted)
-                    .child(label(&format!("audit.area.{}", text(row, "areaKey"))))
-                    .into_any_element(),
+                with_icon(
+                    severity_icon(severity),
+                    p.ink,
+                    label(&format!("audit.severity.{severity}")),
+                )
+                .into_any_element(),
+                with_icon(
+                    area_icon(area),
+                    p.muted,
+                    label(&format!("audit.area.{area}")),
+                )
+                .text_color(p.muted)
+                .into_any_element(),
                 text_cell(current),
                 div()
                     .text_color(p.muted)
                     .child(criterion)
                     .into_any_element(),
-                text_cell(label(&format!("audit.grade.{}", text(row, "gradeKey")))),
+                with_icon(
+                    grade_icon(grade),
+                    p.muted,
+                    label(&format!("audit.grade.{grade}")),
+                )
+                .into_any_element(),
                 div()
                     .flex()
-                    .items_center()
-                    .gap(px(7.))
-                    .child(status_dot("vulnerable", &p))
-                    .child(status_name("vulnerable"))
+                    .child(status_pill("vulnerable", &p))
                     .into_any_element(),
             );
             let hover = p.hover;
@@ -805,7 +865,7 @@ impl Desktop {
             card = card.child(
                 Button::new(SharedString::from(format!("audit-first-{id}")))
                     .w_full()
-                    .h(px(30.) + theme::text_growth(13., 1.4))
+                    .h(px(32.) + theme::text_growth(13., 1.4))
                     .flex()
                     .items_center()
                     .hover(move |s| s.bg(hover))
@@ -964,8 +1024,16 @@ impl Desktop {
         });
         let Some((item, found)) = found else {
             return div()
+                .size_full()
                 .p(px(16.))
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(10.))
+                .text_center()
                 .text_color(p.muted)
+                .child(icon_tile("PointerIcon", p.muted, 40.))
                 .child(label("auditPage.detail.empty"))
                 .into_any_element();
         };
@@ -974,16 +1042,15 @@ impl Desktop {
         let key_of = |key: &str| row.map_or("", |row| text(&row.raw, key));
         let status = text(found, "status");
         let revealed = self.audit.revealed.as_deref() == Some(id);
-        let section = |title: &str, body: AnyElement| {
+        let section = |name: &str, title: &str, body: AnyElement| {
             div()
                 .flex()
                 .flex_col()
                 .gap(px(3.))
                 .child(
-                    div()
+                    with_icon(name, p.muted, label(title))
                         .text_size(theme::font(12.))
-                        .text_color(p.muted)
-                        .child(label(title)),
+                        .text_color(p.muted),
                 )
                 .child(body)
         };
@@ -1016,8 +1083,7 @@ impl Desktop {
                         .flex_wrap()
                         .items_center()
                         .gap(px(7.))
-                        .child(status_dot(status, &p))
-                        .child(status_name(status))
+                        .child(status_pill(status, &p))
                         .when(boolean(found, "partial"), |d| {
                             d.child(
                                 div()
@@ -1029,6 +1095,7 @@ impl Desktop {
         );
         if let Some(reason) = found["reason"].as_str() {
             column = column.child(section(
+                "InfoIcon",
                 "auditPage.detail.reason",
                 paragraph(label(&format!("audit.reason.{reason}"))),
             ));
@@ -1059,18 +1126,23 @@ impl Desktop {
                     ),
                 );
             }
-            column = column.child(section("auditPage.detail.facts", list.into_any_element()));
+            column = column.child(section(
+                "GaugeIcon",
+                "auditPage.detail.facts",
+                list.into_any_element(),
+            ));
         }
-        for (title, field) in [
-            ("auditPage.detail.criterion", "criterion"),
-            ("auditPage.detail.remedy", "remedy"),
-            ("auditPage.detail.impact", "impact"),
+        for (name, title, field) in [
+            ("CriterionIcon", "auditPage.detail.criterion", "criterion"),
+            ("RemedyIcon", "auditPage.detail.remedy", "remedy"),
+            ("ImpactIcon", "auditPage.detail.impact", "impact"),
         ] {
             if let Some(value) = known(&format!("audit.items.{id}.{field}")) {
-                column = column.child(section(title, paragraph(value)));
+                column = column.child(section(name, title, paragraph(value)));
             }
         }
         column = column.child(section(
+            "CameraIcon",
             "auditPage.evidence.attachments",
             self.audit_attach_section(id, cx).into_any_element(),
         ));

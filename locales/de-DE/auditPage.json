@@ -43,7 +43,7 @@
   "formula": "Erfüllungsgrad = in Ordnung ÷ (alle − nicht zutreffend)",
   "formulaNote": "Manuelle und nicht lesbare Punkte zählen nicht als in Ordnung",
   "firstToFix": "Zuerst beheben",
-  "showAll": "Alle Prüfpunkte anzeigen ({count}) →",
+  "showAll": "Alle Prüfpunkte anzeigen ({count})",
   "noVulnerable": "Kein Prüfpunkt gilt als anfällig",
   "column": {
     "id": "Nummer",

@@ -455,20 +455,24 @@ impl NativeTable {
                 }
             }
             CellKind::AuditGrade => {
-                element = element.child(tag(value, p.stroke_strong, p.muted));
+                let name = crate::frontend::audit::grade_icon(text(&row.raw, "gradeKey"));
+                element = element.child(
+                    pill(p.stroke_strong, p.background.opacity(0.))
+                        .text_size(theme::font(11.))
+                        .line_height(px(16.))
+                        .text_color(p.muted)
+                        .child(theme::icon(name, p.muted).size(px(12.)))
+                        .child(value),
+                );
             }
             CellKind::AuditStatus => {
-                let mark = match text(&row.raw, "statusKey") {
-                    "good" => dot(p.good),
-                    "vulnerable" => dot(p.danger),
-                    "manual" => dot(p.caution),
-                    // A ring: it was not read, so it has no result.
-                    "unreadable" => dot(p.background.opacity(0.))
-                        .border_1()
-                        .border_color(p.muted),
-                    _ => dot(faint),
-                };
-                element = element.gap(px(7.)).child(mark).child(value);
+                let (name, color) =
+                    crate::frontend::audit::status_look(text(&row.raw, "statusKey"), p);
+                element = element.child(
+                    pill(color.opacity(0.35), color.opacity(0.12))
+                        .child(theme::icon(name, color).size(px(13.)))
+                        .child(value),
+                );
             }
             CellKind::Protocol => {
                 element = element
@@ -489,6 +493,20 @@ fn icon_id(raw: &Value) -> Option<u32> {
         .as_u64()
         .or_else(|| raw["icon"].as_u64())
         .map(|id| id as u32)
+}
+/// A rounded label with an icon before its text.
+fn pill(border: Hsla, fill: Hsla) -> Plain {
+    plain()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap(px(4.))
+        .px(px(7.))
+        .border_1()
+        .border_color(border)
+        .bg(fill)
+        .rounded_full()
+        .whitespace_nowrap()
 }
 /// A small outlined label, with the shared tag style.
 fn tag(text: impl Into<SharedString>, border: Hsla, color: Hsla) -> Plain {

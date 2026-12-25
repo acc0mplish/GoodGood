@@ -43,7 +43,7 @@
   "formula": "Cumplimiento = correctos ÷ (total − no aplicables)",
   "formulaNote": "Los elementos manuales e ilegibles no cuentan como correctos",
   "firstToFix": "Corregir primero",
-  "showAll": "Ver todos los elementos ({count}) →",
+  "showAll": "Ver todos los elementos ({count})",
   "noVulnerable": "Ningún elemento se considera vulnerable",
   "column": {
     "id": "Número",

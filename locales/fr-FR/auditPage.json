@@ -43,7 +43,7 @@
   "formula": "Conformité = conformes ÷ (total − sans objet)",
   "formulaNote": "Les points manuels ou illisibles ne comptent pas comme conformes",
   "firstToFix": "À corriger en premier",
-  "showAll": "Voir tous les points ({count}) →",
+  "showAll": "Voir tous les points ({count})",
   "noVulnerable": "Aucun point n’est jugé vulnérable",
   "column": {
     "id": "Numéro",

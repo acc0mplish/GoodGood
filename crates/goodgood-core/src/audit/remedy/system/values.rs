@@ -145,17 +145,19 @@ pub(super) fn write(root: HKEY, kind: Kind, setting: &Setting) -> Result<(), Err
 
 #[cfg(test)]
 mod tests {
-    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteKeyW, RegDeleteTreeW};
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteTreeW};
 
     use super::super::ERROR_INVALID_DATA;
     use super::*;
 
-    /// A key of this test alone under HKCU, removed with everything in it.
+    /// A key of this test alone under HKCU, removed with everything in it. The
+    /// tests share no parent: the volatile key of one would make it volatile and
+    /// refuse the lasting keys of the others.
     struct Scratch(&'static str);
 
     impl Scratch {
         fn new(name: &str) -> Self {
-            let path = format!(r"Software\GoodGoodTest-{}\{name}", std::process::id());
+            let path = format!(r"Software\GoodGoodTest-{}-{name}", std::process::id());
             Self(path.leak())
         }
     }
@@ -163,12 +165,8 @@ mod tests {
     impl Drop for Scratch {
         fn drop(&mut self) {
             let path = wide(self.0);
-            let parent = wide(&format!(r"Software\GoodGoodTest-{}", std::process::id()));
             unsafe {
                 let _ = RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(path.as_ptr()));
-                let _ = RegDeleteKeyW(HKEY_CURRENT_USER, PCWSTR(path.as_ptr()));
-                // Goes with the last test: it fails while another has a key.
-                let _ = RegDeleteKeyW(HKEY_CURRENT_USER, PCWSTR(parent.as_ptr()));
             }
         }
     }

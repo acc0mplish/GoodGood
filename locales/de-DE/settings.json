@@ -40,6 +40,10 @@
     "title": "Seite „Container“ anzeigen",
     "desc": "Schaltet eine Seite ein, die Docker-Container schreibgeschützt auflistet. GoodGood verbindet sich nur mit der Engine, solange die Seite geöffnet ist, und steuert nie einen Container. Namen und Images verlassen diesen Computer nicht."
   },
+  "audit": {
+    "title": "Seite „Sicherheitsprüfung“",
+    "desc": "Aktiviert die Seite für die Windows-Schwachstellenprüfung nach KISA 2026. Die Prüfung liest nur und läuft ausschließlich beim Klick auf die Schaltfläche; das Aktivieren der Seite prüft nichts und ändert keine Einstellung. Ergebnisse werden weder auf dem Datenträger gespeichert noch von diesem Computer gesendet."
+  },
   "language": {
     "title": "Anzeigesprache",
     "desc": "Gilt sofort. „Wie Windows“ übernimmt die Windows-Anzeigesprache.",

@@ -1,0 +1,1073 @@
+//! The security audit page's views: the states before and during a run, the
+//! overview, the items table with its filters and the selected item's details.
+use super::super::audit::{
+    AREAS, AuditAction, FilterKind, Filters, SEVERITIES, STATUSES, Stats, finding, first_to_fix,
+};
+use super::*;
+use goodgood_core::audit::{Summary, catalog};
+use widgets::Tone;
+
+/// Below this content width the overview's table leaves out the current value
+/// and the criterion.
+const WIDE_TABLE: f32 = 1000.;
+/// The details pane's least width.
+const PANE_MIN: f32 = 240.;
+const PANE_SHARE: f32 = 0.32;
+
+/// A catalog text, if the catalog has it.
+fn known(key: &str) -> Option<String> {
+    let text = label(key);
+    (text != key).then_some(text)
+}
+
+/// How a result is marked: a filled dot, or a ring for what could not be read,
+/// always beside its name.
+fn status_dot(status: &str, p: &Palette) -> Div {
+    let dot = div().size(px(8.)).flex_shrink_0().rounded_full();
+    match status {
+        "good" => dot.bg(p.good),
+        "vulnerable" => dot.bg(p.danger),
+        "manual" => dot.bg(p.caution),
+        "unreadable" => dot.border_1().border_color(p.muted),
+        _ => dot.bg(p.faint),
+    }
+}
+
+fn status_name(status: &str) -> String {
+    label(&format!("audit.status.{status}"))
+}
+
+fn percent(summary: &Summary) -> Option<String> {
+    summary
+        .compliance()
+        .map(|value| crate::regional::number!("{value:.1}"))
+}
+
+/// A fact's value as text; a setting that does not exist says so.
+fn fact_value(value: &Value) -> String {
+    match value {
+        Value::Null => label("audit.unset"),
+        Value::Bool(true) => label("auditPage.yes"),
+        Value::Bool(false) => label("auditPage.no"),
+        Value::Number(number) => number
+            .as_i64()
+            .map_or_else(|| number.to_string(), |n| theme::count(n as f64)),
+        Value::String(text) => text.clone(),
+        Value::Array(list) if list.is_empty() => label("auditPage.none"),
+        Value::Array(list) => list.iter().map(fact_value).collect::<Vec<_>>().join(", "),
+        Value::Object(_) => String::new(),
+    }
+}
+
+/// Whether a fact has something to hide: a sensitive value that is there.
+fn hides(fact: &Value) -> bool {
+    boolean(fact, "sensitive")
+        && match &fact["value"] {
+            Value::Null => false,
+            Value::Array(list) => !list.is_empty(),
+            _ => true,
+        }
+}
+
+/// A fact as "label: value"; a sensitive value only when asked for, a list of
+/// them with its length.
+fn fact_line(fact: &Value, revealed: bool) -> String {
+    let key = text(fact, "key");
+    let value = match &fact["value"] {
+        Value::Array(list) if hides(fact) && !revealed => {
+            format!("{} ({})", label("auditPage.hidden"), list.len())
+        }
+        _ if hides(fact) && !revealed => label("auditPage.hidden"),
+        value => fact_value(value),
+    };
+    format!("{}: {value}", label(&format!("audit.fact.{key}")))
+}
+
+impl Desktop {
+    pub(in crate::frontend) fn audit_pane_width(&self, window: &Window) -> f32 {
+        let side = if self.nav_top {
+            0.
+        } else {
+            self.side_nav_width()
+        };
+        let content = f32::from(window.viewport_size().width) - side;
+        (content * PANE_SHARE).clamp(PANE_MIN, f32::from(theme::dimension("detailsWidth")))
+    }
+
+    pub(in crate::frontend) fn audit_view(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if self.audit_report().is_none() {
+            return self.audit_start(cx);
+        }
+        let (rows, stats) = self.audit_summary();
+        let banner = self.audit_banner(&stats);
+        let body = if self.audit.items {
+            self.audit_items(rows.len(), window, cx)
+        } else {
+            self.audit_overview(&rows, &stats, window, cx)
+        };
+        div()
+            .size_full()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .children(banner)
+            .child(body)
+            .child(self.audit_footer(rows.len()))
+            .into_any_element()
+    }
+
+    /// Before the first report: what the check does, or that it is running.
+    fn audit_start(&self, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let running = self.audit_running();
+        let column = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(12.))
+            .max_w(px(520.))
+            .text_center()
+            .child(icon("ShieldCheckIcon", p.muted).size(px(40.)));
+        let column = if running {
+            column
+                .child(self.spinner(20., p.accent))
+                .child(label("auditPage.running"))
+        } else {
+            column
+                .child(
+                    div()
+                        .text_size(theme::font(16.))
+                        .font_weight(theme::LABEL_WEIGHT)
+                        .child(label("auditPage.intro.title")),
+                )
+                .child(
+                    div()
+                        .text_color(p.muted)
+                        .child(label("auditPage.intro.body")),
+                )
+                .when(self.audit.failed, |d| {
+                    d.child(div().text_color(p.danger).child(label("auditPage.failed")))
+                })
+                .child(
+                    self.btn("audit-start", label("auditPage.start"), None, Tone::Accent)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.act(Action::Audit(AuditAction::Run), window, cx)
+                        })),
+                )
+        };
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .px(px(24.))
+            .child(column)
+            .into_any_element()
+    }
+
+    /// What a standard start could not read, and a failed run.
+    fn audit_banner(&self, stats: &Stats) -> Option<AnyElement> {
+        let p = self.palette;
+        let report = self.audit_report()?;
+        let unread = stats.all.unreadable;
+        let message = if self.audit.failed {
+            label("auditPage.failed")
+        } else if !boolean(report, "elevated") && (unread > 0 || stats.partial > 0) {
+            tr!(
+                "auditPage.standardUser",
+                unreadable = unread,
+                partial = stats.partial
+            )
+        } else {
+            return None;
+        };
+        Some(
+            div()
+                .flex_shrink_0()
+                .mx(px(12.))
+                .px(px(12.))
+                .py(px(7.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .border_1()
+                .border_color(p.caution.opacity(0.5))
+                .rounded(px(6.))
+                .bg(p.caution.opacity(0.08))
+                .child(icon("WarningIcon", p.caution).size(px(14.)))
+                .child(div().min_w_0().child(message))
+                .into_any_element(),
+        )
+    }
+
+    fn audit_footer(&self, total: usize) -> AnyElement {
+        let p = self.palette;
+        let Some(report) = self.audit_report() else {
+            return div().into_any_element();
+        };
+        let scope = if text(report, "profile") == "server" {
+            tr!("auditPage.footer.server", count = total)
+        } else {
+            tr!("auditPage.footer.pc", count = total)
+        };
+        let checked = tr!(
+            "auditPage.footer.checkedAt",
+            time = date_time(number(report, "checkedAt"))
+        );
+        let privilege = label(if boolean(report, "elevated") {
+            "auditPage.footer.elevated"
+        } else {
+            "auditPage.footer.standard"
+        });
+        div()
+            .flex_shrink_0()
+            .px(px(16.))
+            .flex()
+            .flex_wrap()
+            .gap_x(px(20.))
+            .text_size(theme::font(12.))
+            .text_color(p.muted)
+            .child(scope)
+            .child(checked)
+            .child(privilege)
+            .when(self.audit_running(), |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(self.spinner(10., p.accent))
+                        .child(label("auditPage.running")),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn audit_card(&self) -> Div {
+        div()
+            .border_1()
+            .border_color(self.palette.stroke)
+            .rounded(px(8.))
+            .bg(self.palette.layer)
+    }
+
+    fn audit_overview(
+        &self,
+        rows: &[Value],
+        stats: &Stats,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = self.palette;
+        let scroll = scrollbar::keyed_handle("audit-overview");
+        let side = if self.nav_top {
+            0.
+        } else {
+            self.side_nav_width()
+        };
+        let wide = f32::from(window.viewport_size().width) - side >= WIDE_TABLE;
+        div()
+            .flex_1()
+            .min_h_0()
+            .child(
+                div()
+                    .id("audit-overview")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&scroll)
+                    .pl(px(12.))
+                    .pr(px(12.))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(12.))
+                            .child(self.audit_figures(stats))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_stretch()
+                                    .gap(px(12.))
+                                    .child(self.audit_areas(stats, cx))
+                                    .child(self.audit_severities(stats, cx)),
+                            )
+                            .child(self.audit_first(rows, wide, cx)),
+                    )
+                    .child(scrollbar::scrollbar(
+                        "audit-overview-scrollbar",
+                        &scroll,
+                        p.dark,
+                    )),
+            )
+            .into_any_element()
+    }
+
+    /// The four figures over the overview.
+    fn audit_figures(&self, stats: &Stats) -> Div {
+        let p = self.palette;
+        let applicable = stats.all.total - stats.all.not_applicable;
+        let high = |key: &str| {
+            stats
+                .severities
+                .iter()
+                .find(|(severity, _)| *severity == key)
+                .map_or(0, |(_, summary)| summary.vulnerable)
+        };
+        let cell = |color: Hsla, title: String, figure: String, unit: String, note: String| {
+            div()
+                .flex_1()
+                .min_w(px(200.))
+                .px(px(20.))
+                .py(px(14.))
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(7.))
+                        .text_color(p.muted)
+                        .child(div().size(px(7.)).rounded_full().bg(color))
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_baseline()
+                        .gap(px(4.))
+                        .child(
+                            div()
+                                .text_size(theme::font(32.))
+                                .font_weight(FontWeight::LIGHT)
+                                .child(figure),
+                        )
+                        .child(div().text_color(p.muted).child(unit)),
+                )
+                .child(div().text_color(p.muted).child(note))
+        };
+        let count = |n: usize| theme::count(n as f64);
+        self.audit_card()
+            .flex()
+            .flex_wrap()
+            .child(cell(
+                p.good,
+                label("auditPage.figure.compliance"),
+                percent(&stats.all).unwrap_or_else(|| label("format.missing")),
+                "%".into(),
+                tr!(
+                    "auditPage.figure.complianceNote",
+                    total = applicable,
+                    good = stats.all.good
+                ),
+            ))
+            .child(cell(
+                p.danger,
+                status_name("vulnerable"),
+                count(stats.all.vulnerable),
+                String::new(),
+                tr!(
+                    "auditPage.figure.severityNote",
+                    high = high(SEVERITIES[0]),
+                    medium = high(SEVERITIES[1]),
+                    low = high(SEVERITIES[2])
+                ),
+            ))
+            .child(cell(
+                p.caution,
+                label("auditPage.figure.check"),
+                count(stats.all.manual + stats.all.unreadable),
+                String::new(),
+                tr!(
+                    "auditPage.figure.checkNote",
+                    manual = stats.all.manual,
+                    unreadable = stats.all.unreadable
+                ),
+            ))
+            .child(cell(
+                p.accent,
+                label("auditPage.figure.planned"),
+                count(stats.auto + stats.approve),
+                tr!(
+                    "auditPage.figure.ofVulnerable",
+                    count = stats.all.vulnerable
+                ),
+                tr!(
+                    "auditPage.figure.plannedNote",
+                    auto = stats.auto,
+                    approve = stats.approve,
+                    guide = stats.guide
+                ),
+            ))
+    }
+
+    /// One stacked bar with its name and counts; pressing it lists its items.
+    fn audit_bar(
+        &self,
+        id: SharedString,
+        name: String,
+        summary: &Summary,
+        filters: Filters,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = self.palette;
+        let mut counts = div()
+            .flex()
+            .flex_wrap()
+            .justify_end()
+            .gap_x(px(12.))
+            .text_color(p.muted);
+        for (status, value) in [
+            ("good", summary.good),
+            ("vulnerable", summary.vulnerable),
+            ("manual", summary.manual),
+            ("unreadable", summary.unreadable),
+            ("notApplicable", summary.not_applicable),
+        ] {
+            // The first three always; the others only when there are any.
+            if value == 0 && matches!(status, "unreadable" | "notApplicable") {
+                continue;
+            }
+            counts = counts.child(
+                div()
+                    .whitespace_nowrap()
+                    .when(status == "vulnerable" && value > 0, |d| {
+                        d.text_color(p.ink).font_weight(theme::LABEL_WEIGHT)
+                    })
+                    .child(format!("{} {value}", status_name(status))),
+            );
+        }
+        let mut bar = div().flex().w_full().h(px(8.)).gap(px(2.));
+        // The legend's marks: unreadable is hollow there too.
+        for (color, value) in [
+            (Some(p.good), summary.good),
+            (Some(p.danger), summary.vulnerable),
+            (Some(p.caution), summary.manual),
+            (None, summary.unreadable),
+            (Some(p.faint), summary.not_applicable),
+        ] {
+            if value > 0 {
+                bar = bar.child(
+                    div()
+                        .flex_grow(value as f32)
+                        .flex_basis(px(0.))
+                        .min_w(px(3.))
+                        .h_full()
+                        .rounded(px(2.))
+                        .map(|d| match color {
+                            Some(color) => d.bg(color),
+                            None => d.border_1().border_color(p.muted),
+                        }),
+                );
+            }
+        }
+        let hover = p.hover;
+        Button::new(id)
+            .w_full()
+            .flex()
+            .flex_col()
+            .items_stretch()
+            .gap(px(5.))
+            .px(px(8.))
+            .py(px(5.))
+            .rounded(px(4.))
+            .line_height(theme::line_height())
+            .hover(move |s| s.bg(hover))
+            .accessibility_label(name.clone())
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .items_start()
+                    .gap(px(12.))
+                    .child(div().whitespace_nowrap().child(name))
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap(px(12.))
+                            .min_w_0()
+                            .child(counts)
+                            .child(
+                                div().whitespace_nowrap().child(
+                                    percent(summary)
+                                        .map(|value| format!("{value}%"))
+                                        .unwrap_or_else(|| label("format.missing")),
+                                ),
+                            ),
+                    ),
+            )
+            .child(bar)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.act(Action::Audit(AuditAction::Narrow(filters)), window, cx)
+            }))
+            .into_any_element()
+    }
+
+    fn audit_areas(&self, stats: &Stats, cx: &mut Context<Self>) -> Div {
+        let p = self.palette;
+        let legend = div()
+            .flex()
+            .flex_wrap()
+            .justify_end()
+            .gap_x(px(10.))
+            .text_size(theme::font(12.))
+            .text_color(p.muted)
+            .children(
+                [
+                    "good",
+                    "vulnerable",
+                    "manual",
+                    "unreadable",
+                    "notApplicable",
+                ]
+                .map(|status| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .child(status_dot(status, &p))
+                        .child(status_name(status))
+                }),
+            );
+        let mut card = self
+            .audit_card()
+            .flex_grow(3.)
+            .flex_basis(px(0.))
+            .min_w(px(440.))
+            .p(px(12.))
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(
+                div()
+                    .px(px(8.))
+                    .flex()
+                    .flex_wrap()
+                    .justify_between()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .font_weight(theme::LABEL_WEIGHT)
+                            .child(label("auditPage.byArea")),
+                    )
+                    .child(legend),
+            );
+        for (area, summary) in &stats.areas {
+            card = card.child(self.audit_bar(
+                SharedString::from(format!("audit-area-{area}")),
+                label(&format!("audit.area.{area}")),
+                summary,
+                Filters {
+                    area,
+                    ..Filters::default()
+                },
+                cx,
+            ));
+        }
+        card
+    }
+
+    fn audit_severities(&self, stats: &Stats, cx: &mut Context<Self>) -> Div {
+        let p = self.palette;
+        let mut card = self
+            .audit_card()
+            .flex_grow(2.)
+            .flex_basis(px(0.))
+            .min_w(px(360.))
+            .p(px(12.))
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(
+                div()
+                    .px(px(8.))
+                    .font_weight(theme::LABEL_WEIGHT)
+                    .child(label("auditPage.bySeverity")),
+            );
+        for (severity, summary) in &stats.severities {
+            card = card.child(self.audit_bar(
+                SharedString::from(format!("audit-severity-{severity}")),
+                tr!(
+                    "auditPage.severityRow",
+                    severity = label(&format!("audit.severity.{severity}"))
+                ),
+                summary,
+                Filters {
+                    severity,
+                    ..Filters::default()
+                },
+                cx,
+            ));
+        }
+        card.child(
+            div()
+                .px(px(8.))
+                .pt(px(8.))
+                .text_size(theme::font(12.))
+                .text_color(p.muted)
+                .child(label("auditPage.formula"))
+                .child(label("auditPage.formulaNote")),
+        )
+    }
+
+    /// The vulnerable items, the most severe first.
+    fn audit_first(&self, rows: &[Value], wide: bool, cx: &mut Context<Self>) -> Div {
+        let p = self.palette;
+        let report = self.data.get("audit");
+        let columns = |id: AnyElement,
+                       title: AnyElement,
+                       severity: AnyElement,
+                       area: AnyElement,
+                       current: AnyElement,
+                       criterion: AnyElement,
+                       grade: AnyElement,
+                       status: AnyElement| {
+            let fixed = |width: f32| div().w(px(width)).flex_shrink_0().min_w_0().truncate();
+            let share = |grow: f32| {
+                div()
+                    .flex_grow(grow)
+                    .flex_basis(px(0.))
+                    .min_w_0()
+                    .truncate()
+            };
+            div()
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .w_full()
+                .px(px(12.))
+                // A button's own line is as tall as the font: descenders would
+                // be cut where a cell truncates.
+                .line_height(theme::line_height())
+                .child(fixed(56.).child(id))
+                .child(share(2.).child(title))
+                .child(fixed(60.).child(severity))
+                .child(fixed(80.).child(area))
+                .when(wide, |d| {
+                    d.child(share(1.4).child(current))
+                        .child(share(1.4).child(criterion))
+                })
+                .child(fixed(84.).child(grade))
+                .child(fixed(96.).child(status))
+        };
+        let text_cell = |value: String| value.into_any_element();
+        let header = |key: &str| text_cell(label(key));
+        let head = columns(
+            header("auditPage.column.id"),
+            header("auditPage.column.title"),
+            header("auditPage.column.severity"),
+            header("auditPage.column.area"),
+            header("auditPage.column.current"),
+            header("auditPage.column.criterion"),
+            header("auditPage.column.grade"),
+            header("auditPage.column.status"),
+        )
+        .py(px(6.))
+        .text_color(p.muted)
+        .border_b_1()
+        .border_color(p.stroke);
+        let all = Button::new("audit-all")
+            .px(px(6.))
+            .rounded(px(4.))
+            .text_color(p.accent)
+            .hover(move |s| s.bg(p.hover))
+            .child(tr!("auditPage.showAll", count = rows.len()))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.act(
+                    Action::Audit(AuditAction::Narrow(Filters::default())),
+                    window,
+                    cx,
+                )
+            }));
+        let mut card = self
+            .audit_card()
+            .mb(px(4.))
+            .pb(px(4.))
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .px(px(12.))
+                    .py(px(10.))
+                    .flex()
+                    .justify_between()
+                    .items_center()
+                    .child(
+                        div()
+                            .font_weight(theme::LABEL_WEIGHT)
+                            .child(label("auditPage.firstToFix")),
+                    )
+                    .child(all),
+            );
+        let vulnerable = first_to_fix(rows);
+        if vulnerable.is_empty() {
+            return card.child(
+                div()
+                    .px(px(12.))
+                    .py(px(10.))
+                    .text_color(p.muted)
+                    .child(label("auditPage.noVulnerable")),
+            );
+        }
+        card = card.child(head);
+        for row in vulnerable {
+            let id = text(row, "id").to_owned();
+            let current = report
+                .and_then(|report| finding(report, &id))
+                .map(|finding| {
+                    values(&finding["facts"])
+                        .iter()
+                        .take(2)
+                        .map(|fact| fact_line(fact, false))
+                        .collect::<Vec<_>>()
+                        .join(" · ")
+                })
+                .unwrap_or_default();
+            let criterion = known(&format!("audit.items.{id}.criterion")).unwrap_or_default();
+            let line = columns(
+                text_cell(id.clone()),
+                text_cell(text(row, "title").to_owned()),
+                text_cell(label(&format!(
+                    "audit.severity.{}",
+                    text(row, "severityKey")
+                ))),
+                div()
+                    .text_color(p.muted)
+                    .child(label(&format!("audit.area.{}", text(row, "areaKey"))))
+                    .into_any_element(),
+                text_cell(current),
+                div()
+                    .text_color(p.muted)
+                    .child(criterion)
+                    .into_any_element(),
+                text_cell(label(&format!("audit.grade.{}", text(row, "gradeKey")))),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(7.))
+                    .child(status_dot("vulnerable", &p))
+                    .child(status_name("vulnerable"))
+                    .into_any_element(),
+            );
+            let hover = p.hover;
+            let item = id.clone();
+            card = card.child(
+                Button::new(SharedString::from(format!("audit-first-{id}")))
+                    .w_full()
+                    .h(px(30.) + theme::text_growth(13., 1.4))
+                    .flex()
+                    .items_center()
+                    .hover(move |s| s.bg(hover))
+                    .accessibility_label(format!("{id} {}", text(row, "title")))
+                    .child(line)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.act(Action::Audit(AuditAction::Item(item.clone())), window, cx)
+                    })),
+            );
+        }
+        card
+    }
+
+    /// One of the three filters over the items table.
+    fn audit_filter(
+        &self,
+        id: &'static str,
+        kind: FilterKind,
+        chosen: &'static str,
+        choices: &[&'static str],
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (title, prefix) = match kind {
+            FilterKind::Status => ("auditPage.filter.status", "audit.status"),
+            FilterKind::Area => ("auditPage.filter.area", "audit.area"),
+            FilterKind::Severity => ("auditPage.filter.severity", "audit.severity"),
+        };
+        let name = |choice: &str| {
+            if choice == "all" {
+                label("auditPage.filter.all")
+            } else {
+                label(&format!("{prefix}.{choice}"))
+            }
+        };
+        let items = std::iter::once("all")
+            .chain(choices.iter().copied())
+            .map(|choice| {
+                MenuItem::new(
+                    name(choice),
+                    Action::Audit(AuditAction::Filter(kind, choice)),
+                )
+                .checked(choice == chosen)
+            })
+            .collect();
+        let text = tr!(
+            "auditPage.filter.button",
+            name = label(title),
+            value = name(chosen)
+        );
+        self.drop_down(id, text, items, cx)
+    }
+
+    fn audit_items(
+        &mut self,
+        total: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = self.palette;
+        let filters = self.audit.filters;
+        let count = tr!(
+            "auditPage.itemCount",
+            shown = self.rows.len(),
+            total = total
+        );
+        let head = div()
+            .flex_shrink_0()
+            .px(px(12.))
+            .py(px(8.))
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.))
+            .border_b_1()
+            .border_color(p.stroke)
+            .child(div().font_weight(theme::LABEL_WEIGHT).child(count))
+            .child(div().flex_1())
+            .child(self.audit_filter(
+                "audit-filter-status",
+                FilterKind::Status,
+                filters.status,
+                &STATUSES,
+                cx,
+            ))
+            .child(self.audit_filter(
+                "audit-filter-area",
+                FilterKind::Area,
+                filters.area,
+                &AREAS,
+                cx,
+            ))
+            .child(self.audit_filter(
+                "audit-filter-severity",
+                FilterKind::Severity,
+                filters.severity,
+                &SEVERITIES,
+                cx,
+            ));
+        let table = self.table_view(window, cx);
+        if let Some(id) = self.audit.scroll_to.take()
+            && let Some(index) = self.rows.iter().position(|row| row.key == id)
+            && let Some(table) = &self.table
+        {
+            table.update(cx, |state, cx| state.scroll_to_row(index, cx));
+        }
+        let width = self.audit_pane_width(window);
+        let details = self.audit_details(cx);
+        self.audit_card()
+            .flex_1()
+            .min_h_0()
+            .mx(px(12.))
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .child(head)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .flex()
+                            .flex_col()
+                            .child(div().flex_1().min_h_0().child(table)),
+                    )
+                    .child(
+                        div()
+                            .w(px(width))
+                            .flex_shrink_0()
+                            .h_full()
+                            .min_h_0()
+                            .border_l_1()
+                            .border_color(p.stroke)
+                            .child(details),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// Everything about the selected item.
+    fn audit_details(&self, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        // Only a row the list shows: a filtered-out selection leaves the hint.
+        let selected = self
+            .selected
+            .get("audit")
+            .filter(|key| self.rows.iter().any(|row| &row.key == *key));
+        let found = selected.and_then(|id| {
+            let item = catalog::find(id)?;
+            let report = self.audit_report()?;
+            Some((item, finding(report, id)?))
+        });
+        let Some((item, found)) = found else {
+            return div()
+                .p(px(16.))
+                .text_color(p.muted)
+                .child(label("auditPage.detail.empty"))
+                .into_any_element();
+        };
+        let id = item.id;
+        let row = self.rows.iter().find(|row| row.key == id);
+        let key_of = |key: &str| row.map_or("", |row| text(&row.raw, key));
+        let status = text(found, "status");
+        let revealed = self.audit.revealed.as_deref() == Some(id);
+        let section = |title: &str, body: AnyElement| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(3.))
+                .child(
+                    div()
+                        .text_size(theme::font(12.))
+                        .text_color(p.muted)
+                        .child(label(title)),
+                )
+                .child(body)
+        };
+        let paragraph = |value: String| div().child(value).into_any_element();
+        let mut column = div().p(px(16.)).flex().flex_col().gap(px(14.)).child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .text_size(theme::font(12.))
+                        .text_color(p.muted)
+                        .child(tr!(
+                            "auditPage.detail.heading",
+                            id = id,
+                            severity = label(&format!("audit.severity.{}", key_of("severityKey"))),
+                            area = label(&format!("audit.area.{}", key_of("areaKey")))
+                        )),
+                )
+                .child(
+                    div()
+                        .text_size(theme::font(16.))
+                        .font_weight(theme::LABEL_WEIGHT)
+                        .child(label(&format!("audit.items.{id}.title"))),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(7.))
+                        .child(status_dot(status, &p))
+                        .child(status_name(status))
+                        .when(boolean(found, "partial"), |d| {
+                            d.child(
+                                div()
+                                    .text_color(p.caution)
+                                    .child(label("auditPage.partial")),
+                            )
+                        }),
+                ),
+        );
+        if let Some(reason) = found["reason"].as_str() {
+            column = column.child(section(
+                "auditPage.detail.reason",
+                paragraph(label(&format!("audit.reason.{reason}"))),
+            ));
+        }
+        let facts = values(&found["facts"]);
+        if !facts.is_empty() {
+            let mut list = div().flex().flex_col().gap(px(2.));
+            for fact in facts {
+                list = list.child(div().child(fact_line(fact, revealed)));
+            }
+            if facts.iter().any(hides) {
+                let text = label(if revealed {
+                    "auditPage.detail.hide"
+                } else {
+                    "auditPage.detail.reveal"
+                });
+                list = list.child(
+                    div().flex().pt(px(4.)).child(
+                        self.btn(
+                            "audit-reveal",
+                            text,
+                            Some(if revealed { "EyeOffIcon" } else { "EyeIcon" }),
+                            Tone::Plain,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.act(Action::Audit(AuditAction::Reveal), window, cx)
+                        })),
+                    ),
+                );
+            }
+            column = column.child(section("auditPage.detail.facts", list.into_any_element()));
+        }
+        for (title, field) in [
+            ("auditPage.detail.criterion", "criterion"),
+            ("auditPage.detail.remedy", "remedy"),
+            ("auditPage.detail.impact", "impact"),
+        ] {
+            if let Some(value) = known(&format!("audit.items.{id}.{field}")) {
+                column = column.child(section(title, paragraph(value)));
+            }
+        }
+        let scroll = scrollbar::fresh_handle(
+            "audit-details",
+            catalog::items(goodgood_core::audit::Profile::Server)
+                .iter()
+                .chain(catalog::items(goodgood_core::audit::Profile::Pc))
+                .position(|other| other.id == id)
+                .unwrap_or_default() as u64,
+        );
+        div()
+            .id("audit-details")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .child(column)
+            .child(scrollbar::scrollbar(
+                "audit-details-scrollbar",
+                &scroll,
+                p.dark,
+            ))
+            .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Named imports keep the glob-imported GPUI `test` macro out of scope.
+    use super::{fact_line, hides};
+    use serde_json::json;
+
+    #[test]
+    fn only_sensitive_values_that_exist_are_hidden() {
+        let fact = |value| json!({"key": "accounts", "sensitive": true, "value": value});
+        assert!(!hides(&fact(json!(null))));
+        assert!(!hides(&fact(json!([]))));
+        let list = fact(json!(["secret-a", "secret-b"]));
+        assert!(hides(&list));
+        assert!(!fact_line(&list, false).contains("secret"));
+        assert!(fact_line(&list, false).ends_with("(2)"));
+        assert!(fact_line(&list, true).contains("secret-a, secret-b"));
+        assert!(!hides(
+            &json!({"key": "accounts", "sensitive": false, "value": "x"})
+        ));
+    }
+}

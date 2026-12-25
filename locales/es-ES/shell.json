@@ -12,6 +12,7 @@
     "startup": "Inicio",
     "network": "Conexiones",
     "containers": "Contenedores",
+    "audit": "Auditoría de seguridad",
     "history": "Historial",
     "components": "Componentes",
     "settings": "Configuración",

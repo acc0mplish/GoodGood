@@ -1096,6 +1096,10 @@ impl Desktop {
         if let Some(page) = control["page"].as_str() {
             self.act(Action::Page(page.into()), window, cx);
         }
+        // The audit page's check, which only reads: `{"audit": "run"}`.
+        if control["audit"] == "run" {
+            self.act(Action::Audit(audit::AuditAction::Run), window, cx);
+        }
         if let Some(view) = control["networkView"].as_str() {
             self.act(Action::NetworkView(view.into()), window, cx);
         }

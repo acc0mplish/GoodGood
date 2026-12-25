@@ -1,0 +1,492 @@
+//! The security audit page: what it keeps in memory, its counting, filters,
+//! the rows of its table and the actions of its controls. The report is only
+//! ever read (`run_audit`) and is never written to disk or logged.
+use super::*;
+use goodgood_core::{
+    audit::{Area, Grade, Severity, Summary, catalog},
+    i18n::{Locale, locale},
+};
+use std::rc::Rc;
+
+/// The preference that shows the page; off until turned on.
+pub(super) const AUDIT_PREFERENCE: &str = "audit.page";
+
+/// Severities, areas, grades and results by their keys, each in the order the
+/// table sorts them: what needs work first.
+pub(super) const SEVERITIES: [&str; 3] = ["high", "medium", "low"];
+pub(super) const AREAS: [&str; 5] = ["account", "service", "patch", "log", "security"];
+pub(super) const GRADES: [&str; 4] = ["auto", "approve", "impact", "guide"];
+pub(super) const STATUSES: [&str; 5] = [
+    "vulnerable",
+    "unreadable",
+    "manual",
+    "good",
+    "notApplicable",
+];
+
+fn severity_key(severity: Severity) -> &'static str {
+    match severity {
+        Severity::High => "high",
+        Severity::Medium => "medium",
+        Severity::Low => "low",
+    }
+}
+fn area_key(area: Area) -> &'static str {
+    match area {
+        Area::Account => "account",
+        Area::Service => "service",
+        Area::Patch => "patch",
+        Area::Log => "log",
+        Area::Security => "security",
+    }
+}
+fn grade_key(grade: Grade) -> &'static str {
+    match grade {
+        Grade::Auto => "auto",
+        Grade::Approve => "approve",
+        Grade::Impact => "impact",
+        Grade::Guide => "guide",
+    }
+}
+fn rank(keys: &[&str], key: &str) -> usize {
+    keys.iter().position(|k| *k == key).unwrap_or(keys.len())
+}
+
+/// The narrowing of the items table; "all" leaves a choice open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Filters {
+    pub status: &'static str,
+    pub area: &'static str,
+    pub severity: &'static str,
+}
+impl Default for Filters {
+    fn default() -> Self {
+        Self {
+            status: "all",
+            area: "all",
+            severity: "all",
+        }
+    }
+}
+impl Filters {
+    /// As the list pipeline takes them: (row column, choice).
+    pub(super) fn list(&self) -> Vec<(&'static str, String)> {
+        [
+            ("statusKey", self.status),
+            ("areaKey", self.area),
+            ("severityKey", self.severity),
+        ]
+        .into_iter()
+        .filter(|(_, choice)| *choice != "all")
+        .map(|(column, choice)| (column, choice.to_owned()))
+        .collect()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FilterKind {
+    Status,
+    Area,
+    Severity,
+}
+
+/// What the page's controls ask for.
+#[derive(Clone, Debug)]
+pub(super) enum AuditAction {
+    Run,
+    /// The items view (true) or the overview.
+    View(bool),
+    Filter(FilterKind, &'static str),
+    /// The items view, narrowed.
+    Narrow(Filters),
+    /// The items view with this item selected.
+    Item(String),
+    /// Shows or hides the sensitive values of the selected item.
+    Reveal,
+}
+
+/// A report's rows and their counts, shared with the frame that draws them.
+type Counted = (Rc<Vec<Value>>, Rc<Stats>);
+
+/// The page's state besides the report (`data["audit"]`).
+#[derive(Default)]
+pub(super) struct AuditState {
+    pub items: bool,
+    pub filters: Filters,
+    /// The item whose sensitive values are shown, if the user asked.
+    pub revealed: Option<String>,
+    pub failed: bool,
+    /// The item the table scrolls to once it is there: the items view may not
+    /// have been drawn yet when the overview picks one.
+    pub scroll_to: Option<String>,
+    /// The rows and counts of the shown report, kept between frames.
+    summary: Option<((Locale, u64), Counted)>,
+}
+
+/// The report's findings as the table's rows. `severity`, `area`, `grade` and
+/// `status` are ranks (what the columns sort by); the `…Key` fields name them.
+pub(super) fn item_rows(report: &Value, title: impl Fn(&str) -> String) -> Vec<Value> {
+    values(&report["findings"])
+        .iter()
+        .filter_map(|finding| {
+            let item = catalog::find(text(finding, "id"))?;
+            let severity = severity_key(item.severity);
+            let area = area_key(item.area);
+            let grade = grade_key(item.grade);
+            let status = text(finding, "status");
+            Some(json!({
+                "id": item.id,
+                "title": title(item.id),
+                "severity": rank(&SEVERITIES, severity),
+                "severityKey": severity,
+                "area": rank(&AREAS, area),
+                "areaKey": area,
+                "grade": rank(&GRADES, grade),
+                "gradeKey": grade,
+                "status": rank(&STATUSES, status),
+                "statusKey": status,
+                "partial": boolean(finding, "partial"),
+            }))
+        })
+        .collect()
+}
+
+fn count(summary: &mut Summary, status: &str) {
+    summary.total += 1;
+    match status {
+        "good" => summary.good += 1,
+        "vulnerable" => summary.vulnerable += 1,
+        "manual" => summary.manual += 1,
+        "notApplicable" => summary.not_applicable += 1,
+        _ => summary.unreadable += 1,
+    }
+}
+
+/// What the overview shows of the rows.
+#[derive(Default, Debug)]
+pub(super) struct Stats {
+    pub all: Summary,
+    /// Areas that have items, in `AREAS` order.
+    pub areas: Vec<(&'static str, Summary)>,
+    /// Severities that have items, in `SEVERITIES` order.
+    pub severities: Vec<(&'static str, Summary)>,
+    pub partial: usize,
+    /// Vulnerable items by grade: automatic, after approval, guidance only.
+    pub auto: usize,
+    pub approve: usize,
+    pub guide: usize,
+}
+impl Stats {
+    pub(super) fn of(rows: &[Value]) -> Self {
+        let mut stats = Self::default();
+        let mut areas = [Summary::default(); AREAS.len()];
+        let mut severities = [Summary::default(); SEVERITIES.len()];
+        for row in rows {
+            let status = text(row, "statusKey");
+            count(&mut stats.all, status);
+            if let Some(area) = areas.get_mut(rank(&AREAS, text(row, "areaKey"))) {
+                count(area, status);
+            }
+            if let Some(severity) = severities.get_mut(rank(&SEVERITIES, text(row, "severityKey")))
+            {
+                count(severity, status);
+            }
+            stats.partial += usize::from(boolean(row, "partial"));
+            if status == "vulnerable" {
+                match text(row, "gradeKey") {
+                    "auto" => stats.auto += 1,
+                    "approve" => stats.approve += 1,
+                    _ => stats.guide += 1,
+                }
+            }
+        }
+        stats.areas = AREAS
+            .into_iter()
+            .zip(areas)
+            .filter(|(_, summary)| summary.total > 0)
+            .collect();
+        stats.severities = SEVERITIES
+            .into_iter()
+            .zip(severities)
+            .filter(|(_, summary)| summary.total > 0)
+            .collect();
+        stats
+    }
+}
+
+/// The vulnerable rows, the most severe first and then by number.
+pub(super) fn first_to_fix(rows: &[Value]) -> Vec<&Value> {
+    let mut vulnerable: Vec<&Value> = rows
+        .iter()
+        .filter(|row| text(row, "statusKey") == "vulnerable")
+        .collect();
+    // Stable: the rows come in catalog order.
+    vulnerable.sort_by_key(|row| row["severity"].as_u64());
+    vulnerable
+}
+
+/// The finding of the item `id`.
+pub(super) fn finding<'a>(report: &'a Value, id: &str) -> Option<&'a Value> {
+    values(&report["findings"])
+        .iter()
+        .find(|finding| text(finding, "id") == id)
+}
+
+impl Desktop {
+    pub(in crate::frontend) fn audit_enabled(&self) -> bool {
+        self.prefs.get(AUDIT_PREFERENCE, false)
+    }
+    pub(in crate::frontend) fn audit_running(&self) -> bool {
+        self.pending
+            .values()
+            .any(|pending| pending.command == "run_audit")
+    }
+    pub(in crate::frontend) fn audit_report(&self) -> Option<&Value> {
+        self.data.get("audit").filter(|report| report.is_object())
+    }
+    pub(in crate::frontend) fn audit_rows(&self) -> Vec<Value> {
+        self.audit_report().map_or_else(Vec::new, |report| {
+            item_rows(report, |id| label(&format!("audit.items.{id}.title")))
+        })
+    }
+    /// The report's rows and counts, worked out once per report and language:
+    /// scrolling and the spinner of a run draw the page every frame.
+    pub(in crate::frontend) fn audit_summary(&mut self) -> Counted {
+        let checked = self
+            .audit_report()
+            .map_or(0, |report| number(report, "checkedAt") as u64);
+        let of = (locale(), checked);
+        if let Some((kept, counted)) = &self.audit.summary
+            && *kept == of
+        {
+            return counted.clone();
+        }
+        let rows = Rc::new(self.audit_rows());
+        let stats = Rc::new(Stats::of(&rows));
+        let counted = (rows, stats);
+        self.audit.summary = Some((of, counted.clone()));
+        counted
+    }
+    /// Turns the page on or off. Off, the report is dropped, and a page that is
+    /// shown moves to the first.
+    pub(in crate::frontend) fn set_audit_page(
+        &mut self,
+        on: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.prefs.set(AUDIT_PREFERENCE, on);
+        if !on {
+            // The answer of a run in flight belongs to the page that was turned
+            // off: without its request it is dropped, even when turned on again.
+            self.pending
+                .retain(|_, pending| pending.command != "run_audit");
+            self.data.remove("audit");
+            self.audit = AuditState::default();
+            self.selected.remove("audit");
+            if self.page == "audit" {
+                self.act(Action::Page(PAGES[0].0.into()), window, cx);
+            }
+        }
+        cx.notify();
+    }
+    /// The answer of `run_audit`. The last report stays when a run fails.
+    pub(in crate::frontend) fn audit_arrived(
+        &mut self,
+        result: Result<Value, Value>,
+        cx: &mut Context<Self>,
+    ) {
+        // Turned off while it ran: the report is not kept.
+        if !self.audit_enabled() {
+            return;
+        }
+        match result {
+            Ok(report) => {
+                self.data.insert("audit".into(), report);
+                self.audit.summary = None;
+                self.audit.failed = false;
+                self.audit.revealed = None;
+                if self.page == "audit" {
+                    self.rebuild_rows(false, cx);
+                }
+            }
+            Err(_) => self.audit.failed = true,
+        }
+        cx.notify();
+    }
+    pub(in crate::frontend) fn audit_action(
+        &mut self,
+        action: AuditAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Shown values are hidden again by anything else the page does.
+        if !matches!(action, AuditAction::Reveal) {
+            self.audit.revealed = None;
+        }
+        match action {
+            AuditAction::Run => {
+                if !self.audit_enabled() || self.audit_running() {
+                    return;
+                }
+                self.audit.failed = false;
+                self.request("run_audit", json!({}), Some("audit"), window, cx);
+                cx.notify();
+                return;
+            }
+            AuditAction::View(items) => self.audit.items = items,
+            AuditAction::Filter(kind, choice) => match kind {
+                FilterKind::Status => self.audit.filters.status = choice,
+                FilterKind::Area => self.audit.filters.area = choice,
+                FilterKind::Severity => self.audit.filters.severity = choice,
+            },
+            AuditAction::Narrow(filters) => {
+                self.audit.items = true;
+                self.audit.filters = filters;
+                self.clear_audit_search(window, cx);
+            }
+            AuditAction::Item(id) => {
+                self.audit.items = true;
+                self.audit.filters = Filters::default();
+                self.clear_audit_search(window, cx);
+                self.selected.insert("audit".into(), id.clone());
+                self.audit.scroll_to = Some(id);
+                self.rebuild_rows(false, cx);
+                cx.notify();
+                return;
+            }
+            AuditAction::Reveal => {
+                let selected = self.selected.get("audit").cloned();
+                self.audit.revealed = if self.audit.revealed == selected {
+                    None
+                } else {
+                    selected
+                };
+                cx.notify();
+                return;
+            }
+        }
+        self.rebuild_rows(false, cx);
+        cx.notify();
+    }
+    fn clear_audit_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.query.clear();
+        self.search
+            .update(cx, |search, cx| search.set_value("", window, cx));
+    }
+    /// The message of an empty items table and the label of its button.
+    pub(in crate::frontend) fn audit_empty(&self) -> (String, Option<String>) {
+        (
+            label("auditPage.noMatch"),
+            Some(label("auditPage.clearFilter")),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Named imports keep the glob-imported GPUI `test` macro out of scope.
+    use super::super::lists::{ListSpec, list_rows};
+    use super::{Filters, Stats, first_to_fix, item_rows};
+    use goodgood_core::i18n::Locale;
+    use serde_json::{Value, json};
+    use std::collections::HashMap;
+
+    fn report() -> Value {
+        json!({"findings": [
+            {"id": "W-01", "status": "manual"},
+            {"id": "W-02", "status": "good"},
+            {"id": "W-04", "status": "vulnerable"},
+            {"id": "W-10", "status": "vulnerable"},
+            {"id": "W-19", "status": "notApplicable"},
+            {"id": "W-42", "status": "vulnerable", "partial": true},
+            {"id": "W-63", "status": "unreadable"},
+            {"id": "unknown", "status": "good"},
+        ]})
+    }
+
+    fn rows() -> Vec<Value> {
+        item_rows(&report(), |id| format!("title of {id}"))
+    }
+
+    fn found(filters: Filters, query: &str, sort: &str, descending: bool) -> Vec<String> {
+        let spec = ListSpec {
+            page: "audit".into(),
+            first: "id",
+            query: query.into(),
+            filters: filters.list(),
+            sort: sort.into(),
+            descending,
+            marks: Value::Null,
+            locale: Locale::EnUs,
+            visibility: None,
+        };
+        list_rows(&spec, &rows(), &HashMap::new())
+            .into_iter()
+            .map(|row| row.key)
+            .collect()
+    }
+
+    #[test]
+    fn rows_skip_unknown_numbers_and_take_their_item_from_the_catalog() {
+        let rows = rows();
+        assert_eq!(rows.len(), 7);
+        assert_eq!(rows[2]["severityKey"], "high");
+        assert_eq!(rows[2]["areaKey"], "account");
+        assert_eq!(rows[2]["gradeKey"], "approve");
+    }
+
+    #[test]
+    fn counts_cover_every_result_and_compliance_leaves_out_what_does_not_apply() {
+        let stats = Stats::of(&rows());
+        assert_eq!(stats.all.total, 7);
+        assert_eq!(stats.all.vulnerable, 3);
+        assert_eq!((stats.all.manual, stats.all.unreadable), (1, 1));
+        assert_eq!(stats.all.compliance(), Some(100. / 6.));
+        assert_eq!(stats.partial, 1);
+        // W-04 needs approval, W-10 and W-42 are automatic.
+        assert_eq!((stats.auto, stats.approve, stats.guide), (2, 1, 0));
+        let areas: Vec<_> = stats.areas.iter().map(|(area, _)| *area).collect();
+        assert_eq!(areas, ["account", "service", "log", "security"]);
+        let total: usize = stats.severities.iter().map(|(_, s)| s.total).sum();
+        assert_eq!(total, 7);
+    }
+
+    #[test]
+    fn the_first_items_to_fix_are_the_most_severe() {
+        let rows = rows();
+        let ids: Vec<_> = first_to_fix(&rows)
+            .iter()
+            .map(|row| row["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, ["W-04", "W-10", "W-42"]);
+    }
+
+    #[test]
+    fn filters_narrow_together_and_the_search_reads_number_and_title() {
+        let filters = Filters {
+            status: "vulnerable",
+            area: "account",
+            ..Filters::default()
+        };
+        assert_eq!(found(filters, "", "id", false), ["W-04", "W-10"]);
+        let filters = Filters {
+            severity: "low",
+            ..Filters::default()
+        };
+        assert_eq!(found(filters, "", "id", false), ["W-42"]);
+        assert_eq!(
+            found(Filters::default(), "w-1", "id", false),
+            ["W-10", "W-19"]
+        );
+        assert_eq!(found(Filters::default(), "OF W-63", "id", false), ["W-63"]);
+    }
+
+    #[test]
+    fn the_columns_sort_by_rank_not_by_their_labels() {
+        let by_result = found(Filters::default(), "", "status", false);
+        assert_eq!(by_result[..4], ["W-04", "W-10", "W-42", "W-63"]);
+        assert_eq!(by_result[4..], ["W-01", "W-02", "W-19"]);
+        assert_eq!(found(Filters::default(), "", "severity", true)[0], "W-42");
+    }
+}

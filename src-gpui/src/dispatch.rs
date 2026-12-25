@@ -294,6 +294,8 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             host.state(),
         ))
         .expect("serializable command response")),
+        "run_audit" => Ok(serde_json::to_value(crate::commands::run_audit())
+            .expect("serializable command response")),
         "power_schemes" => Ok(serde_json::to_value(crate::commands::power_schemes())
             .expect("serializable command response")),
         "history_range" => Ok(

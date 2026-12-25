@@ -1,0 +1,77 @@
+{
+  "search": "Rechercher un numéro ou un nom",
+  "view": {
+    "overview": "Vue d’ensemble",
+    "items": "Points"
+  },
+  "start": "Lancer l’audit",
+  "rescan": "Vérifier à nouveau",
+  "running": "Vérification…",
+  "failed": "La vérification n’a pas pu aboutir.",
+  "intro": {
+    "title": "Audit des vulnérabilités Windows KISA 2026",
+    "body": "Les réglages sont seulement lus, jamais modifiés. Les résultats disparaissent à la fermeture de GoodGood."
+  },
+  "standardUser": "Vérifié avec des droits standard. Points illisibles : {unreadable} ; vérifiés en partie : {partial}. En tant qu’administrateur, davantage peut être vérifié.",
+  "footer": {
+    "server": "KISA 2026 · Points pour Windows Server : {count}",
+    "pc": "KISA 2026 · Points pour PC : {count}",
+    "checkedAt": "Dernière vérification : {time}",
+    "elevated": "Vérifié en tant qu’administrateur",
+    "standard": "Vérifié avec des droits standard"
+  },
+  "figure": {
+    "compliance": "Conformité",
+    "complianceNote": "Conformes : {good} sur {total} applicables",
+    "severityNote": "Élevée {high} · Moyenne {medium} · Faible {low}",
+    "check": "À examiner",
+    "checkNote": "Manuel {manual} · Illisible {unreadable}",
+    "planned": "Correction prévue",
+    "ofVulnerable": "/ vulnérables : {count}",
+    "plannedNote": "Automatique {auto} · Après accord {approve} · Conseil {guide}"
+  },
+  "byArea": "Par domaine",
+  "bySeverity": "Par gravité",
+  "severityRow": "Gravité {severity}",
+  "formula": "Conformité = conformes ÷ (total − sans objet)",
+  "formulaNote": "Les points manuels ou illisibles ne comptent pas comme conformes",
+  "firstToFix": "À corriger en premier",
+  "showAll": "Voir tous les points ({count}) →",
+  "noVulnerable": "Aucun point n’est jugé vulnérable",
+  "column": {
+    "id": "Numéro",
+    "title": "Point",
+    "severity": "Gravité",
+    "area": "Domaine",
+    "current": "Valeur actuelle",
+    "criterion": "Critère",
+    "grade": "Correction",
+    "status": "Résultat"
+  },
+  "itemCount": "Points : {shown} sur {total}",
+  "filter": {
+    "status": "Résultat",
+    "area": "Domaine",
+    "severity": "Gravité",
+    "all": "Tout",
+    "button": "{name} : {value}"
+  },
+  "noMatch": "Aucun point ne correspond.",
+  "clearFilter": "Effacer les filtres",
+  "detail": {
+    "heading": "{id} · Gravité : {severity} · {area}",
+    "empty": "Sélectionnez un point pour voir son résultat et son critère.",
+    "reason": "Motif",
+    "facts": "Valeur actuelle",
+    "criterion": "Critère",
+    "remedy": "Comment corriger",
+    "impact": "Incidence",
+    "reveal": "Afficher les valeurs masquées",
+    "hide": "Masquer les valeurs"
+  },
+  "partial": "Vérifié en partie",
+  "hidden": "Masqué",
+  "yes": "Oui",
+  "no": "Non",
+  "none": "Aucun"
+}

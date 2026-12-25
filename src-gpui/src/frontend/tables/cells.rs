@@ -140,7 +140,16 @@ impl CellSpec {
             | CellKind::ServiceState
             | CellKind::ConnectionState
             | CellKind::ContainerState
-            | CellKind::Protocol => return spec,
+            | CellKind::Protocol
+            | CellKind::AuditGrade
+            | CellKind::AuditStatus => return spec,
+            CellKind::AuditText | CellKind::AuditDim => {
+                spec.truncate = true;
+                spec.hint_area = HintArea::Text;
+                if field.kind == CellKind::AuditDim {
+                    spec.color = Some(p.faint);
+                }
+            }
             // A figure the engine did not give (a stopped container has none)
             // is dimmed.
             CellKind::Container => {
@@ -330,6 +339,8 @@ impl NativeTable {
                 | CellKind::ConnectionState
                 | CellKind::ContainerState
                 | CellKind::Protocol
+                | CellKind::AuditGrade
+                | CellKind::AuditStatus
         );
         if column > 0 && (row.section.is_some() || !marked) {
             let spec = self.cell_values.get(row_index, row, field);
@@ -442,6 +453,22 @@ impl NativeTable {
                 if !value.is_empty() {
                     element = element.child(value);
                 }
+            }
+            CellKind::AuditGrade => {
+                element = element.child(tag(value, p.stroke_strong, p.muted));
+            }
+            CellKind::AuditStatus => {
+                let mark = match text(&row.raw, "statusKey") {
+                    "good" => dot(p.good),
+                    "vulnerable" => dot(p.danger),
+                    "manual" => dot(p.caution),
+                    // A ring: it was not read, so it has no result.
+                    "unreadable" => dot(p.background.opacity(0.))
+                        .border_1()
+                        .border_color(p.muted),
+                    _ => dot(faint),
+                };
+                element = element.gap(px(7.)).child(mark).child(value);
             }
             CellKind::Protocol => {
                 element = element
@@ -648,7 +675,7 @@ impl NativeTable {
             ("containers", "image") => {
                 Some(text(raw, "image").to_owned()).filter(|hint| !hint.is_empty())
             }
-            ("services", "description") | ("startup", "command") => {
+            ("services", "description") | ("startup", "command") | ("audit", "title") => {
                 Some(text(raw, field.key).to_owned()).filter(|hint| !hint.is_empty())
             }
             // What the cell shows, localized levels included.
@@ -873,7 +900,7 @@ impl NativeTable {
                     .flex_shrink_0()
                     .child(icon("ContainerIcon", p.glyph)),
             );
-        } else if self.page != "services" {
+        } else if !matches!(self.page.as_str(), "services" | "audit") {
             let image = facts
                 .icon_id
                 .and_then(|id| self.owner.upgrade()?.read(cx).process_image(id));

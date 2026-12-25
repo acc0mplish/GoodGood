@@ -1,6 +1,7 @@
 //! Native views share the existing sampling and application services.
 mod appearance;
 mod assets;
+mod audit;
 mod backend;
 mod charts;
 mod collation;
@@ -65,13 +66,14 @@ use theme::{Palette, icon, label};
 /// Minutes hidden before the window gives its memory back; 0 for never.
 const RELEASE_HIDDEN_MINUTES: [u64; 4] = [0, 1, 10, 30];
 const DEFAULT_RELEASE_HIDDEN_MINUTES: u64 = 10;
-const PAGES: [(&str, &str); 10] = [
+const PAGES: [(&str, &str); 11] = [
     ("processes", "ProcessesIcon"),
     ("performance", "PulseIcon"),
     ("services", "ServicesIcon"),
     ("startup", "PowerIcon"),
     ("network", "GlobeIcon"),
     ("containers", "ContainerIcon"),
+    ("audit", "ShieldCheckIcon"),
     ("history", "HistoryIcon"),
     ("components", "ComponentsIcon"),
     ("settings", "SettingsIcon"),
@@ -79,7 +81,7 @@ const PAGES: [(&str, &str); 10] = [
 ];
 /// The pages Ctrl+1 to Ctrl+9 open, in that order. They are listed on their
 /// own, not taken from `PAGES`, so that a page added to the navigation
-/// (Containers, which has no shortcut) never moves one of them.
+/// (the optional pages, which have no shortcut) never moves one of them.
 const SHORTCUT_PAGES: [&str; 9] = [
     "processes",
     "performance",
@@ -93,29 +95,46 @@ const SHORTCUT_PAGES: [&str; 9] = [
 ];
 /// The preference that shows the Containers page; off until turned on.
 const CONTAINERS_PREFERENCE: &str = "containers.page";
-/// The pages a start can open on (the `startPage` preference): all but
-/// Components, Settings, About and the optional Containers page.
-fn start_pages() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
-    PAGES
-        .iter()
-        .filter(|(page, _)| !matches!(*page, "components" | "settings" | "about" | "containers"))
+/// The pages that are off until turned on.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+struct OptionalPages {
+    containers: bool,
+    audit: bool,
 }
-/// The page to open: Containers is not one while it is turned off (a saved
-/// page, or one given on the command line, may name it).
-fn reachable_page(page: String, containers: bool) -> String {
-    if page == "containers" && !containers {
-        PAGES[0].0.into()
-    } else {
-        page
+impl OptionalPages {
+    /// Whether `page` can be listed and opened.
+    fn shows(self, page: &str) -> bool {
+        match page {
+            "containers" => self.containers,
+            "audit" => self.audit,
+            _ => true,
+        }
     }
 }
-/// The pages the navigation lists: all, with Containers only when it is turned
-/// on.
-fn navigation_pages(containers: bool) -> Vec<(&'static str, &'static str)> {
+/// The pages a start can open on (the `startPage` preference): all but
+/// Components, Settings, About and the optional pages.
+fn start_pages() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+    PAGES.iter().filter(|(page, _)| {
+        !matches!(*page, "components" | "settings" | "about")
+            && OptionalPages::default().shows(page)
+    })
+}
+/// The page to open: an optional page is not one while it is turned off (a
+/// saved page, or one given on the command line, may name it).
+fn reachable_page(page: String, optional: OptionalPages) -> String {
+    if optional.shows(&page) {
+        page
+    } else {
+        PAGES[0].0.into()
+    }
+}
+/// The pages the navigation lists: all, with the optional ones only when they
+/// are turned on.
+fn navigation_pages(optional: OptionalPages) -> Vec<(&'static str, &'static str)> {
     PAGES
         .iter()
         .copied()
-        .filter(|(page, _)| containers || *page != "containers")
+        .filter(|(page, _)| optional.shows(page))
         .collect()
 }
 /// The page a start opens on: the saved `startPage` when it names one of
@@ -157,6 +176,8 @@ enum Action {
     Preference(String, Value),
     /// Switches the connections page between sockets and captured traffic.
     NetworkView(String),
+    /// The security audit page's controls.
+    Audit(audit::AuditAction),
     /// Captured traffic controls: start or stop, clear, CA, selection, copy.
     Traffic(String, Value),
     /// Text to copy and the locale key naming it in the confirmation.
@@ -483,6 +504,8 @@ struct Desktop {
     history_cursor: Option<i64>,
     history_hover: Option<i64>,
     settings_section: String,
+    /// The security audit page's view, filters and errors (`audit`).
+    audit: audit::AuditState,
     /// The tray's open flyouts (`tray`).
     tray: tray::Flyouts,
     /// The desktop monitor's window (`monitors`).
@@ -562,7 +585,10 @@ impl Desktop {
                 } else {
                     start_page(&prefs.get("startPage", Value::Null)).into()
                 },
-                prefs.get(CONTAINERS_PREFERENCE, false),
+                OptionalPages {
+                    containers: prefs.get(CONTAINERS_PREFERENCE, false),
+                    audit: prefs.get(audit::AUDIT_PREFERENCE, false),
+                },
             ),
             page_epoch: 0,
             page_direction: 0.,
@@ -690,6 +716,7 @@ impl Desktop {
             history_cursor: None,
             history_hover: None,
             settings_section: "language".into(),
+            audit: audit::AuditState::default(),
             tray: tray::Flyouts::default(),
             monitors: monitors::Monitors::default(),
             ui_scale: appearance::SCALE.load(&prefs),
@@ -704,6 +731,13 @@ impl Desktop {
             cx.subscribe_in(&search, window, |this, _, event, window, cx| match event {
                 InputEvent::Change => {
                     this.query = this.search.read(cx).value().to_string();
+                    // The overview has no list to search: the items view does.
+                    if this.page == "audit" {
+                        this.audit.revealed = None;
+                        if !this.query.trim().is_empty() {
+                            this.audit.items = true;
+                        }
+                    }
                     this.rebuild_rows(false, cx);
                     cx.notify();
                 }
@@ -1031,8 +1065,8 @@ impl Render for DesktopRoot {
 #[cfg(test)]
 mod tests {
     use super::{
-        DetailsMode, PAGES, SHORTCUT_PAGES, navigation_pages, reachable_page, start_page,
-        start_pages, tray_page,
+        DetailsMode, OptionalPages, PAGES, SHORTCUT_PAGES, navigation_pages, reachable_page,
+        start_page, start_pages, tray_page,
     };
     use serde_json::{Value, json};
 
@@ -1086,8 +1120,8 @@ mod tests {
     #[test]
     fn control_digits_keep_their_pages_whatever_the_navigation_lists() {
         // Ctrl+1 to Ctrl+9 name pages, not positions in the navigation: the
-        // optional Containers page between Connections and History must not
-        // shift History, Components, Settings or About.
+        // optional pages between Connections and History must not shift
+        // History, Components, Settings or About.
         assert_eq!(
             SHORTCUT_PAGES,
             [
@@ -1105,35 +1139,50 @@ mod tests {
         for page in SHORTCUT_PAGES {
             assert!(PAGES.iter().any(|(name, _)| *name == page), "{page}");
         }
-        // Every page but Containers has a shortcut.
+        // Every page but the optional ones has a shortcut.
         for (page, _) in PAGES {
             assert_eq!(
                 SHORTCUT_PAGES.contains(&page),
-                page != "containers",
+                !matches!(page, "containers" | "audit"),
                 "{page}"
             );
         }
     }
 
     #[test]
-    fn containers_is_a_page_only_while_it_is_turned_on() {
-        let off = navigation_pages(false);
-        assert!(off.iter().all(|(page, _)| *page != "containers"));
-        assert_eq!(off.len(), PAGES.len() - 1);
-        let on = navigation_pages(true);
-        assert_eq!(on.len(), PAGES.len());
-        // After Connections, before History.
-        let at = on
+    fn an_optional_page_is_one_only_while_it_is_turned_on() {
+        let off = OptionalPages::default();
+        let containers = OptionalPages {
+            containers: true,
+            ..off
+        };
+        let audit = OptionalPages { audit: true, ..off };
+        let both = OptionalPages {
+            containers: true,
+            audit: true,
+        };
+        assert_eq!(navigation_pages(off).len(), PAGES.len() - 2);
+        for (optional, page) in [(containers, "containers"), (audit, "audit")] {
+            let listed = navigation_pages(optional);
+            assert_eq!(listed.len(), PAGES.len() - 1);
+            assert!(listed.iter().any(|(name, _)| *name == page));
+            // Neither a saved page nor a start can land on it while it is off.
+            assert_eq!(reachable_page(page.into(), off), "processes");
+            assert_eq!(reachable_page(page.into(), optional), page);
+            assert!(start_pages().all(|(name, _)| *name != page));
+        }
+        assert_eq!(reachable_page("audit".into(), containers), "processes");
+        // After Connections and Containers, before History.
+        let names: Vec<_> = navigation_pages(both)
             .iter()
-            .position(|(page, _)| *page == "containers")
-            .unwrap();
-        assert_eq!((on[at - 1].0, on[at + 1].0), ("network", "history"));
-        // Neither a saved page nor a start can land on it while it is off.
-        assert_eq!(reachable_page("containers".into(), false), "processes");
-        assert_eq!(reachable_page("containers".into(), true), "containers");
-        assert_eq!(reachable_page("history".into(), false), "history");
-        // It is not a page a start can open on.
-        assert!(start_pages().all(|(page, _)| *page != "containers"));
+            .map(|(page, _)| *page)
+            .collect();
+        let at = names.iter().position(|page| *page == "audit").unwrap();
+        assert_eq!(
+            names[at - 2..=at + 1],
+            ["network", "containers", "audit", "history"]
+        );
+        assert_eq!(reachable_page("history".into(), off), "history");
     }
 
     #[test]

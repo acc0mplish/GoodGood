@@ -1,0 +1,77 @@
+{
+  "search": "Buscar por número o nombre",
+  "view": {
+    "overview": "Resumen",
+    "items": "Elementos"
+  },
+  "start": "Iniciar auditoría",
+  "rescan": "Volver a comprobar",
+  "running": "Comprobando…",
+  "failed": "No se pudo completar la comprobación.",
+  "intro": {
+    "title": "Auditoría de vulnerabilidades de Windows KISA 2026",
+    "body": "La configuración solo se lee y no se modifica. Los resultados se descartan al salir de GoodGood."
+  },
+  "standardUser": "Comprobado con permisos estándar. Elementos ilegibles: {unreadable}; comprobados en parte: {partial}. Como administrador se puede comprobar más.",
+  "footer": {
+    "server": "KISA 2026 · Elementos de Windows Server: {count}",
+    "pc": "KISA 2026 · Elementos de PC: {count}",
+    "checkedAt": "Última comprobación: {time}",
+    "elevated": "Comprobado como administrador",
+    "standard": "Comprobado con permisos estándar"
+  },
+  "figure": {
+    "compliance": "Cumplimiento",
+    "complianceNote": "Correctos: {good} de {total} aplicables",
+    "severityNote": "Alta {high} · Media {medium} · Baja {low}",
+    "check": "Requiere revisión",
+    "checkNote": "Manual {manual} · Ilegible {unreadable}",
+    "planned": "Corrección prevista",
+    "ofVulnerable": "/ vulnerables: {count}",
+    "plannedNote": "Automática {auto} · Con aprobación {approve} · Guía {guide}"
+  },
+  "byArea": "Por área",
+  "bySeverity": "Por gravedad",
+  "severityRow": "Gravedad {severity}",
+  "formula": "Cumplimiento = correctos ÷ (total − no aplicables)",
+  "formulaNote": "Los elementos manuales e ilegibles no cuentan como correctos",
+  "firstToFix": "Corregir primero",
+  "showAll": "Ver todos los elementos ({count}) →",
+  "noVulnerable": "Ningún elemento se considera vulnerable",
+  "column": {
+    "id": "Número",
+    "title": "Elemento",
+    "severity": "Gravedad",
+    "area": "Área",
+    "current": "Valor actual",
+    "criterion": "Criterio",
+    "grade": "Corrección",
+    "status": "Resultado"
+  },
+  "itemCount": "Elementos: {shown} de {total}",
+  "filter": {
+    "status": "Resultado",
+    "area": "Área",
+    "severity": "Gravedad",
+    "all": "Todo",
+    "button": "{name}: {value}"
+  },
+  "noMatch": "Ningún elemento coincide.",
+  "clearFilter": "Borrar filtros",
+  "detail": {
+    "heading": "{id} · Gravedad: {severity} · {area}",
+    "empty": "Seleccione un elemento para ver su resultado y criterio.",
+    "reason": "Motivo",
+    "facts": "Valor actual",
+    "criterion": "Criterio",
+    "remedy": "Cómo corregirlo",
+    "impact": "Impacto",
+    "reveal": "Mostrar valores ocultos",
+    "hide": "Ocultar valores"
+  },
+  "partial": "Comprobado en parte",
+  "hidden": "Oculto",
+  "yes": "Sí",
+  "no": "No",
+  "none": "Ninguno"
+}

@@ -48,6 +48,11 @@ enum CellKind {
     ContainerState,
     /// A container's figure or date, by column (`container_cell`).
     Container,
+    /// An audit item's title or severity, its area, grade and result.
+    AuditText,
+    AuditDim,
+    AuditGrade,
+    AuditStatus,
 }
 /// A CSS grid track from the tables: a fixed width or `minmax(min, fr)`.
 #[derive(Clone, Copy, PartialEq)]
@@ -226,6 +231,25 @@ fn fields(page: &str, sources: columns::Sources, _available: f32) -> Vec<Field> 
                 Fixed(150.),
             ),
         ],
+        // The number first: it is how the guide names an item.
+        "audit" => vec![
+            ("id", "auditPage.column.id", Name, Fixed(72.)),
+            ("title", "auditPage.column.title", AuditText, Flex(180., 1.)),
+            (
+                "severity",
+                "auditPage.column.severity",
+                AuditText,
+                Fixed(76.),
+            ),
+            ("area", "auditPage.column.area", AuditDim, Fixed(88.)),
+            ("grade", "auditPage.column.grade", AuditGrade, Fixed(88.)),
+            (
+                "status",
+                "auditPage.column.status",
+                AuditStatus,
+                Fixed(120.),
+            ),
+        ],
         _ => return process_fields(&columns::Preferences::default(), sources),
     };
     definitions
@@ -357,6 +381,15 @@ fn cell(row: &Row, field: &Field) -> String {
     let missing = || label("format.missing");
     match field.kind {
         CellKind::Container => container_cell(raw, field.key, false),
+        // The rows keep each rank under the column's key, for sorting, and the
+        // name under `<key>Key`.
+        CellKind::AuditText | CellKind::AuditDim if field.key == "title" => {
+            text(raw, "title").to_owned()
+        }
+        CellKind::AuditText | CellKind::AuditDim | CellKind::AuditGrade | CellKind::AuditStatus => {
+            let value = text(raw, &format!("{}Key", field.key));
+            label(&format!("audit.{}.{value}", field.key))
+        }
         CellKind::ContainerState => label(&format!("containers.state.{}", text(raw, "state"))),
         CellKind::Name => row.title.clone(),
         CellKind::ProcessText => row
@@ -797,6 +830,10 @@ fn cell_labels(kind: CellKind) -> (&'static str, &'static [&'static str], f32) {
             ],
             14.,
         ),
+        CellKind::AuditDim => ("audit.area", &super::audit::AREAS, 0.),
+        // The pill's padding and border.
+        CellKind::AuditGrade => ("audit.grade", &super::audit::GRADES, 16.),
+        CellKind::AuditStatus => ("audit.status", &super::audit::STATUSES, 14.),
         _ => ("", &[], 0.),
     }
 }
@@ -2002,10 +2039,15 @@ impl Desktop {
                     &owners,
                 )
             } else {
+                let items;
                 let source = match page.as_str() {
                     "services" | "startup" => self.data.get(&page).map(values),
                     // The rows of the engine's last read.
                     "containers" => self.data.get(&page).map(|read| values(&read["containers"])),
+                    "audit" => {
+                        items = self.audit_rows();
+                        Some(items.as_slice())
+                    }
                     _ => None,
                 };
                 lists::list_rows(&spec, source.unwrap_or_default(), &HashMap::new())
@@ -2411,6 +2453,8 @@ impl Desktop {
             - px(24.)
             - px(if self.page == "processes" && self.details_shown() {
                 self.details_display_width(window)
+            } else if self.page == "audit" {
+                self.audit_pane_width(window)
             } else {
                 0.
             })
@@ -2540,6 +2584,9 @@ impl Desktop {
     }
     /// Sets every column filter of `page`'s list back to "all".
     pub(in crate::frontend) fn clear_filters(&mut self, page: &str, cx: &mut Context<Self>) {
+        if page == "audit" {
+            self.audit.filters = Default::default();
+        }
         for filter in column_filters(page) {
             self.filters.insert(filter.preference, "all".into());
             self.prefs.set(filter.preference, "all");
@@ -2877,6 +2924,7 @@ impl Desktop {
             }
             "startup" => (label("startup.noMatch"), None),
             "containers" => self.containers_empty(),
+            "audit" => self.audit_empty(),
             "network" if self.connections.as_deref().is_none_or(Value::is_null) => {
                 (label("connections.loading"), None)
             }
@@ -2905,6 +2953,7 @@ pub(super) fn initial_sort(page: &str) -> (String, bool) {
         "services" => ("displayName".into(), false),
         "network" => ("localPort".into(), false),
         "history" => ("cpu".into(), true),
+        "audit" => ("id".into(), false),
         _ => ("name".into(), false),
     }
 }

@@ -1,0 +1,853 @@
+{
+  "items": {
+    "W-01": {
+      "title": "Administratorアカウント名の変更などのセキュリティ強化",
+      "criterion": "組み込みのAdministratorアカウント名を変更するか強力なパスワードを使っていれば良好、名前が未変更でパスワードが単純なら脆弱",
+      "remedy": "組み込みのAdministratorアカウント名を推測されにくい名前に変更し、強力なパスワードを設定します。",
+      "impact": "通常は影響ありません。"
+    },
+    "W-02": {
+      "title": "Guestアカウントの無効化",
+      "criterion": "Guestアカウントが無効なら良好、有効なら脆弱",
+      "remedy": "Guestアカウント（RID 501）を無効にします。名前を変更したアカウントもRIDで特定します。",
+      "impact": "通常は影響ありません。"
+    },
+    "W-03": {
+      "title": "不要なアカウントの削除",
+      "criterion": "不要なアカウントがなければ良好、あれば脆弱",
+      "remedy": "アカウントを確認し、担当者の判断で不要なものを無効化または削除します。",
+      "impact": "用途を確認せずにアカウントを削除すると、関連する業務に障害が起きることがあります。"
+    },
+    "W-04": {
+      "title": "アカウントロックアウトのしきい値の設定",
+      "criterion": "しきい値が1–5回なら良好、0（ロックしない）または5回を超えると脆弱",
+      "remedy": "しきい値を5回にし、ロックアウト期間とカウンターのリセット時間（60分）を併せて適用します。",
+      "impact": "一般アカウントは5回失敗するとロックされ、サービスアカウントがロックされるおそれがあります。Administratorアカウントはロックされません。"
+    },
+    "W-05": {
+      "title": "暗号化を元に戻せる状態でのパスワード保存の解除",
+      "criterion": "「暗号化を元に戻せる状態でパスワードを保存する」が無効なら良好、有効なら脆弱",
+      "remedy": "ローカルセキュリティポリシーで「暗号化を元に戻せる状態でパスワードを保存する」を無効にします。",
+      "impact": "通常は影響ありません。"
+    },
+    "W-06": {
+      "title": "管理者グループのユーザーを最小限にする",
+      "criterion": "Administratorsグループのメンバーが1人以下か不要な管理者アカウントがなければ良好、あれば脆弱",
+      "remedy": "担当者がAdministratorsグループを確認し、不要なアカウントを外します。",
+      "impact": "誤ったアカウントを外すと、関連する業務に障害が起きることがあります。"
+    },
+    "W-07": {
+      "title": "Everyoneのアクセス許可を匿名ユーザーに適用",
+      "criterion": "「Everyoneのアクセス許可を匿名ユーザーに適用する」が無効なら良好、有効なら脆弱",
+      "remedy": "このポリシーを無効（EveryoneIncludesAnonymous=0）にします。",
+      "impact": "匿名アクセスを使うバックアップやアプリケーションに影響することがあります。"
+    },
+    "W-08": {
+      "title": "アカウントロックアウト期間の設定",
+      "criterion": "ロックアウト期間とカウンターのリセット時間がどちらも60分以上なら良好、未設定または60分未満なら脆弱",
+      "remedy": "ロックアウト期間とリセット時間を60分以上にします。しきい値（W-04）と併せて適用します。",
+      "impact": "ロックされたサービスアカウントがしばらく使えなくなることがあります。"
+    },
+    "W-09": {
+      "title": "パスワード管理ポリシーの設定",
+      "criterion": "複雑さ、最小の長さ、最長・最短の有効期間をすべて適用していれば良好、欠けていれば脆弱",
+      "remedy": "複雑さを要求し、最小8文字、最長90日、最短1日、履歴4個に設定します。",
+      "impact": "90日を超えたパスワードはすぐに期限切れになることがあります。"
+    },
+    "W-10": {
+      "title": "最後のユーザー名を表示しない",
+      "criterion": "「最後のサインインを表示しない」が有効なら良好、無効なら脆弱",
+      "remedy": "「対話型ログオン: 最後のサインインを表示しない」を有効（DontDisplayLastUserName=1）にします。",
+      "impact": "通常は影響ありません。"
+    },
+    "W-11": {
+      "title": "ローカルログオンを許可",
+      "criterion": "ローカルログオンの権利がAdministratorsとIUSR_アカウントだけなら良好、他のアカウントやグループがあれば脆弱",
+      "remedy": "ローカルログオンの権利からAdministratorsとIUSR_以外のアカウントとグループを削除します。",
+      "impact": "ローカルログオンが必要なアカウントを外すと、使用中のサービスに障害が起きることがあります。"
+    },
+    "W-12": {
+      "title": "匿名のSID/名前の変換の許可を解除",
+      "criterion": "「匿名のSIDと名前の変換を許可する」が無効なら良好、有効なら脆弱",
+      "remedy": "「ネットワーク アクセス: 匿名のSIDと名前の変換を許可する」を無効にします。",
+      "impact": "通常は影響ありません。"
+    },
+    "W-13": {
+      "title": "ローカルアカウントの空のパスワードをコンソールログオンに限定",
+      "criterion": "空のパスワードをコンソールに限定するポリシーが有効なら良好、無効なら脆弱",
+      "remedy": "「アカウント: ローカル アカウントの空のパスワードの使用をコンソール ログオンのみに制限する」を有効（LimitBlankPasswordUse=1）にします。",
+      "impact": "通常は影響ありません。"
+    },
+    "W-14": {
+      "title": "リモートデスクトップで接続できるユーザーグループの制限",
+      "criterion": "リモート接続用の別アカウントを使い、接続グループに不要なアカウントがなければ良好、別アカウントがなければ脆弱",
+      "remedy": "権限を制限したリモート接続用アカウントを別に作成し、担当者がグループのメンバーを確認します。",
+      "impact": "通常は影響ありません。"
+    },
+    "W-15": {
+      "title": "ユーザー秘密キー使用時のパスワード入力",
+      "criterion": "秘密キーを使うたびにパスワード入力が必要なら良好、そうでなければ脆弱",
+      "remedy": "「システム暗号化: コンピューターに保存されているユーザー キーに強力なキー保護を強制する」を毎回入力（ForceKeyProtection=2）にします。",
+      "impact": "秘密キーを無人で使うプログラムが停止することがあります。"
+    },
+    "W-16": {
+      "title": "共有アクセス許可とユーザーグループの設定",
+      "criterion": "一般の共有がないか、Everyoneにアクセス権がなければ良好、Everyoneに権限があれば脆弱",
+      "remedy": "共有アクセス許可からEveryoneを削除し、必要なアカウントだけを追加します。",
+      "impact": "Everyone共有を使うバックアップやアプリケーションに影響することがあります。"
+    },
+    "W-17": {
+      "title": "ハードディスクの既定の共有の削除",
+      "criterion": "AutoShareServerが0で既定の共有がなければ良好、値が1か既定の共有があれば脆弱",
+      "remedy": "AutoShareServer=0を設定し、IPC$と一般の共有を除く既定の共有を停止します。",
+      "impact": "Active Directory、クラスター、管理共有を使うリモート管理ツールに影響することがあります。"
+    },
+    "W-18": {
+      "title": "不要なサービスの削除",
+      "criterion": "ガイドに挙げる不要なサービスが停止していれば良好、実行中なら脆弱",
+      "remedy": "不要と確認できたサービスだけを停止して無効にします。Cryptographic Services、DHCP Client、DNS Client、Windows Updateは停止しません。",
+      "impact": "サービスに依存する機能が停止することがあります。"
+    },
+    "W-19": {
+      "title": "不要なIISサービスの稼働点検",
+      "criterion": "IISを使っていないか業務上必要なら良好、不要に稼働していれば脆弱",
+      "remedy": "不要なIISサービスを停止して無効にします。",
+      "impact": "通常は影響ありません。"
+    },
+    "W-20": {
+      "title": "NetBIOSバインドサービスの稼働点検",
+      "criterion": "TCP/IPとNetBIOSのバインドが解除されていれば良好、残っていれば脆弱",
+      "remedy": "各ネットワークアダプターでNetBIOS over TCP/IPを無効にします。",
+      "impact": "NetBIOS名に依存するファイル共有が使えなくなることがあります。"
+    },
+    "W-21": {
+      "title": "暗号化されないFTPサービスの無効化",
+      "criterion": "FTPを使わないか安全なFTPを使っていれば良好、暗号化されないFTPを使っていれば脆弱",
+      "remedy": "不要なFTPサービスを停止するか、安全なFTPに切り替えます。",
+      "impact": "暗号化されないFTPを使う連携処理が停止することがあります。"
+    },
+    "W-22": {
+      "title": "FTPディレクトリのアクセス権の設定",
+      "criterion": "FTPホームディレクトリにEveryoneの権限がなければ良好、あれば脆弱",
+      "remedy": "FTPホームディレクトリからEveryoneを削除し、ユーザーごとに必要な権限だけを付与します。",
+      "impact": "通常は影響ありません。"
+    },
+    "W-23": {
+      "title": "共有サービスへの匿名アクセス制限の設定",
+      "criterion": "共有サービスを使わないか匿名認証が無効なら良好、許可していれば脆弱",
+      "remedy": "不要な共有サービスを停止し、使うサービスでは匿名認証を無効にします。",
+      "impact": "匿名で接続するアプリケーションに影響することがあります。"
+    },
+    "W-24": {
+      "title": "FTPアクセス制御の設定",
+      "criterion": "特定のIPアドレスだけがFTPサーバーに接続できれば良好、制限していなければ脆弱",
+      "remedy": "すべてのFTPサイトに、許可するIPアドレスを指定するアクセス制御を適用します。",
+      "impact": "一覧にないアドレスからのFTP接続は遮断されます。"
+    },
+    "W-25": {
+      "title": "DNSゾーン転送の設定",
+      "criterion": "DNSを使わない、ゾーン転送を許可しない、または特定のサーバーに限定していれば良好、それ以外は脆弱",
+      "remedy": "DNS管理者がゾーン転送を無効にするか特定のサーバーに限定します。不要なDNSサービスは停止します。",
+      "impact": "転送先サーバーを指定すれば通常は影響ありません。"
+    },
+    "W-26": {
+      "title": "RDS（Remote Data Services）の削除",
+      "criterion": "IISを使っていない、Windows Server 2008以降、またはMSADCが未構成なら良好、それ以外は脆弱",
+      "remedy": "旧バージョンのみが対象です。IISを停止するか、関連するレジストリキーを削除してパッチを適用します。",
+      "impact": "RDSを使うアプリケーションが動作しなくなることがあります。"
+    },
+    "W-27": {
+      "title": "最新のWindows OSビルドの適用",
+      "criterion": "最新ビルドがインストール済みで適用手順があれば良好、そうでなければ脆弱",
+      "remedy": "影響を確認してから最新ビルドをインストールします。",
+      "impact": "インストール後に再起動が必要で、業務への影響確認が必要です。"
+    },
+    "W-28": {
+      "title": "ターミナルサービスの暗号化レベルの設定",
+      "criterion": "リモートデスクトップを使わないか暗号化レベルが「クライアント互換」以上なら良好、「低」なら脆弱",
+      "remedy": "暗号化レベルをクライアント互換以上（MinEncryptionLevel=2以上）にします。不要ならリモートデスクトップを無効にします。",
+      "impact": "新しい接続から適用され、通常は影響ありません。"
+    },
+    "W-29": {
+      "title": "不要なSNMPサービスの稼働点検",
+      "criterion": "SNMPを使わないか、コミュニティ文字列を設定して必要に応じて使っていれば良好、不要に稼働していれば脆弱",
+      "remedy": "不要なSNMPサービスを停止して無効にします。",
+      "impact": "SNMPで監視する管理システム（NMS）の収集が止まることがあります。"
+    },
+    "W-30": {
+      "title": "SNMPコミュニティ文字列の複雑さの設定",
+      "criterion": "SNMPを使わないか文字列がpublic、private以外なら良好、既定値なら脆弱",
+      "remedy": "既定のコミュニティ文字列を推測されにくい値に変更するか、不要なSNMPサービスを停止します。",
+      "impact": "管理システム側も同じ新しい文字列に変更する必要があります。"
+    },
+    "W-31": {
+      "title": "SNMPアクセス制御の設定",
+      "criterion": "SNMPを使わないか特定ホストのパケットだけを受け付ければ良好、全ホストから受け付ければ脆弱",
+      "remedy": "SNMPパケットを受け付けるホストを指定するか、不要なSNMPサービスを停止します。",
+      "impact": "指定していない管理サーバーからの照会は遮断されます。"
+    },
+    "W-32": {
+      "title": "DNSサービスの稼働点検",
+      "criterion": "DNSを使わないか動的更新が「なし」なら良好、動的更新を許可していれば脆弱",
+      "remedy": "DNS管理者が動的更新を無効にするか、不要なDNSサービスを停止します。",
+      "impact": "動的更新に依存する機器が名前を登録できなくなることがあります。"
+    },
+    "W-33": {
+      "title": "HTTP/FTP/SMTPバナーの遮断",
+      "criterion": "HTTP、FTP、SMTP接続時にバナー情報が表示されなければ良好、表示されれば脆弱",
+      "remedy": "使わないIISサービスは停止し、使うサービスはバナーを表示しないように設定します。",
+      "impact": "通常は影響ありません。"
+    },
+    "W-34": {
+      "title": "Telnetサービスの無効化",
+      "criterion": "Telnetが稼働していないか認証がNTLMだけなら良好、他の認証で稼働していれば脆弱",
+      "remedy": "Telnetサービスを停止して無効にします。2012以前のみが対象です。",
+      "impact": "通常は影響ありません。"
+    },
+    "W-35": {
+      "title": "不要なODBC/OLE-DBデータソースとドライバーの削除",
+      "criterion": "システムDSNのデータソースをすべて使用中なら良好、未使用があれば脆弱",
+      "remedy": "担当者がシステムDSNを確認し、使っていないデータソースを削除します。",
+      "impact": "アプリケーションが使うデータソースを削除すると接続に失敗します。"
+    },
+    "W-36": {
+      "title": "リモートデスクトップ接続のタイムアウト設定",
+      "criterion": "リモートセッションのアイドル時間制限が30分以下なら良好、制限がないか30分を超えれば脆弱",
+      "remedy": "リモートデスクトップセッションのアイドル時間制限を30分（MaxIdleTime=1800000）にします。",
+      "impact": "30分間入力のないリモートセッションは終了または切断されます。"
+    },
+    "W-37": {
+      "title": "スケジュールされたタスクの不審なコマンドの点検",
+      "criterion": "タスクを定期的に点検して不要なコマンドやファイルを削除していれば良好、そうでなければ脆弱",
+      "remedy": "担当者がタスクの一覧を定期的に確認します。",
+      "impact": "必要なタスクを削除すると関連する業務が実行されないことがあります。"
+    },
+    "W-38": {
+      "title": "セキュリティパッチとベンダー推奨事項の定期適用",
+      "criterion": "手順に従い定期的に確認・インストールしていれば良好、手順がないか未インストールなら脆弱",
+      "remedy": "パッチ手順を整備し、セキュリティ更新を定期的に確認してインストールします。",
+      "impact": "再起動が必要な場合があり、業務への影響確認が必要です。"
+    },
+    "W-39": {
+      "title": "ウイルス対策ソフトの更新",
+      "criterion": "エンジンが最新か、分離ネットワークに更新手順があれば良好、そうでなければ脆弱",
+      "remedy": "ウイルス対策ソフトのエンジンと定義が自動更新されるように設定します。",
+      "impact": "通常は影響ありません。"
+    },
+    "W-40": {
+      "title": "ポリシーに沿ったシステムログの設定",
+      "criterion": "監査ポリシーが推奨基準どおりなら良好、そうでなければ脆弱",
+      "remedy": "推奨カテゴリの監査を追加します。既存の監査は減らしません。",
+      "impact": "セキュリティログの量が増えることがあります。"
+    },
+    "W-41": {
+      "title": "NTPと時刻同期の設定",
+      "criterion": "NTPの時刻同期を設定していれば良好、していなければ脆弱",
+      "remedy": "タイムサーバーを指定し、Windows Timeサービスを自動開始にします。ドメイン参加機器はドメインポリシーに従います。",
+      "impact": "通常は影響ありません。"
+    },
+    "W-42": {
+      "title": "イベントログの管理設定",
+      "criterion": "最大ログサイズが10,240KB以上で90日後に上書きする運用なら良好、サイズが小さいか保持期間が短ければ脆弱",
+      "remedy": "アプリケーション、セキュリティ、システムログの最大サイズを10,240KB以上にします。保持期間は担当者が確認します。",
+      "impact": "ログが使うディスク容量が増えることがあります。"
+    },
+    "W-43": {
+      "title": "イベントログファイルのアクセス制御",
+      "criterion": "ログディレクトリにEveryoneの権限がなければ良好、あれば脆弱",
+      "remedy": "ログディレクトリのアクセス権からEveryoneを削除します。",
+      "impact": "通常は影響ありません。"
+    },
+    "W-44": {
+      "title": "リモートからアクセスできるレジストリパス",
+      "criterion": "Remote Registryサービスが停止していれば良好、使用中なら脆弱",
+      "remedy": "Remote Registryサービスを停止して無効にします。",
+      "impact": "リモートレジストリを使う管理・監視ツールが動作しなくなることがあります。"
+    },
+    "W-45": {
+      "title": "ウイルス対策ソフトのインストール",
+      "criterion": "ウイルス対策ソフトがインストールされていれば良好、なければ脆弱",
+      "remedy": "ウイルス対策ソフトをインストールします。",
+      "impact": "通常は影響ありません。"
+    },
+    "W-46": {
+      "title": "SAMファイルのアクセス制御",
+      "criterion": "SAMファイルの権限がAdministratorsとSYSTEMだけなら良好、他のグループにもあれば脆弱",
+      "remedy": "SAMファイルからAdministratorsとSYSTEM以外の権限を削除します。",
+      "impact": "通常は影響ありません。"
+    },
+    "W-47": {
+      "title": "スクリーンセーバーの設定",
+      "criterion": "待ち時間10分以下のスクリーンセーバーで再開時にパスワードを要求していれば良好、そうでなければ脆弱",
+      "remedy": "スクリーンセーバーを有効にし、待ち時間を10分以下、再開時にパスワードを要求するようにします。",
+      "impact": "待ち時間が過ぎると再度パスワードの入力が必要です。"
+    },
+    "W-48": {
+      "title": "ログオンせずにシステムのシャットダウンを許可",
+      "criterion": "「ログオンなしでシステムのシャットダウンを許可する」が無効なら良好、有効なら脆弱",
+      "remedy": "「シャットダウン: システムをシャットダウンするのにログオンを必要としない」を無効（ShutdownWithoutLogon=0）にします。",
+      "impact": "通常は影響ありません。"
+    },
+    "W-49": {
+      "title": "リモートからの強制シャットダウン",
+      "criterion": "「リモート コンピューターからの強制シャットダウン」の権利がAdministratorsだけなら良好、他にもあれば脆弱",
+      "remedy": "この権利からAdministrators以外のアカウントとグループを削除します。",
+      "impact": "この権利に依存するリモートシャットダウン処理が失敗することがあります。"
+    },
+    "W-50": {
+      "title": "セキュリティ監査を記録できない場合の即時シャットダウン",
+      "criterion": "監査を記録できないときにシャットダウンするポリシーが無効なら良好、有効なら脆弱",
+      "remedy": "このポリシーを無効（CrashOnAuditFail=0）にします。",
+      "impact": "反映には再起動が必要な場合があります。"
+    },
+    "W-51": {
+      "title": "SAMアカウントと共有の匿名の列挙を許可しない",
+      "criterion": "「SAMアカウントおよび共有の匿名の列挙を許可しない」が有効なら良好、無効なら脆弱",
+      "remedy": "SAMアカウントの匿名列挙と、SAMアカウントおよび共有の匿名列挙の両方を遮断します（RestrictAnonymousSAM=1、RestrictAnonymous=1）。",
+      "impact": "Active Directoryやクラスター構成に影響することがあります。"
+    },
+    "W-52": {
+      "title": "Autologon機能の制御",
+      "criterion": "AutoAdminLogonがないか0なら良好、1なら脆弱",
+      "remedy": "AutoAdminLogon=0を設定し、保存されたDefaultPasswordの値を削除します。",
+      "impact": "保存されたパスワードの削除は元に戻せません。自動ログオンを使うキオスクなどは確認が必要です。"
+    },
+    "W-53": {
+      "title": "リムーバブルメディアのフォーマットと取り出しを許可",
+      "criterion": "「リムーバブル メディアを取り出すのを許可する」がAdministratorsなら良好、そうでなければ脆弱",
+      "remedy": "ローカルセキュリティポリシーでこの設定をAdministratorsにします。",
+      "impact": "通常は影響ありません。"
+    },
+    "W-54": {
+      "title": "DoS攻撃防御のレジストリ設定",
+      "criterion": "SynAttackProtectが1以上、EnableDeadGWDetectが0、KeepAliveTimeが300,000、NoNameReleaseOnDemandが1なら良好、未設定なら脆弱",
+      "remedy": "4つのレジストリ値を基準どおりに追加または変更します。最近のWindowsでは一部の値に効果がないことがあります。",
+      "impact": "再起動が必要で、誤った値はネットワーク動作に深刻な問題を起こすことがあります。"
+    },
+    "W-55": {
+      "title": "ユーザーがプリンタードライバーをインストールできないようにする",
+      "criterion": "「ユーザーがプリンター ドライバーをインストールできないようにする」が有効なら良好、無効なら脆弱",
+      "remedy": "このポリシーを有効（AddPrinterDrivers=1）にします。",
+      "impact": "通常は影響ありません。"
+    },
+    "W-56": {
+      "title": "SMBセッションの切断管理の設定",
+      "criterion": "ログオン時間の期限切れで切断し、SMBのアイドル時間が15分以下なら良好、そうでなければ脆弱",
+      "remedy": "切断を有効（EnableForcedLogOff=1）にし、アイドル時間を15分以下（AutoDisconnect=15）にします。",
+      "impact": "アイドル状態のSMBセッションが切断されることがあります。"
+    },
+    "W-57": {
+      "title": "ログオン時の警告メッセージの設定",
+      "criterion": "ログオン警告のタイトルと本文の両方が設定されていれば良好、そうでなければ脆弱",
+      "remedy": "ログオンメッセージのタイトルと本文に警告文を入力します。",
+      "impact": "無人の自動ログオンはメッセージ画面で止まることがあります。"
+    },
+    "W-58": {
+      "title": "ユーザーごとのホームディレクトリの権限設定",
+      "criterion": "ユーザーのホームディレクトリにEveryoneの権限がなければ良好、あれば脆弱（All Users、Default Userを除く）",
+      "remedy": "ユーザーのホームディレクトリのアクセス権からEveryoneを削除します。",
+      "impact": "通常は影響ありません。"
+    },
+    "W-59": {
+      "title": "LAN Manager認証レベル",
+      "criterion": "認証レベルが「NTLMv2応答のみ送信」なら良好、LMやNTLMを使っていれば脆弱",
+      "remedy": "「ネットワーク セキュリティ: LAN Manager認証レベル」をNTLMv2応答のみ送信（LmCompatibilityLevel=3以上）にします。",
+      "impact": "NTLMv2に対応しない古い機器が接続できなくなることがあります。"
+    },
+    "W-60": {
+      "title": "セキュリティで保護されたチャネルのデータのデジタル暗号化または署名",
+      "criterion": "ドメインメンバーの暗号化・署名の3ポリシーがすべて有効なら良好、1つでも無効なら脆弱",
+      "remedy": "RequireSignOrSeal、SealSecureChannel、SignSecureChannelをすべて1にします。",
+      "impact": "ドメインメンバーのみが対象で、非常に古いシステムとの接続に影響することがあります。"
+    },
+    "W-61": {
+      "title": "ファイルとディレクトリの保護",
+      "criterion": "NTFSファイルシステムを使っていれば良好、FATを使っていれば脆弱",
+      "remedy": "バックアップしてからFATボリュームをNTFSに変換します。",
+      "impact": "ファイルシステムの変換は既存のデータに影響することがあります。"
+    },
+    "W-62": {
+      "title": "スタートアッププログラム一覧の分析",
+      "criterion": "スタートアップを定期的に点検して不要な項目を無効にしていれば良好、そうでなければ脆弱",
+      "remedy": "担当者がスタートアップを定期的に確認し、不要な項目を無効にします。",
+      "impact": "通常は影響ありません。"
+    },
+    "W-63": {
+      "title": "ドメインコントローラーとユーザーの時刻同期",
+      "criterion": "コンピューターの時計の同期の最大許容誤差が5分以下なら良好、超えれば脆弱",
+      "remedy": "ドメイン管理者がKerberosポリシーの最大許容誤差を5分以下にします。",
+      "impact": "時計が5分を超えてずれた機器は認証に失敗します。"
+    },
+    "W-64": {
+      "title": "Windowsファイアウォールの設定",
+      "criterion": "Windowsファイアウォールが有効なら良好、無効なら脆弱",
+      "remedy": "ドメイン、プライベート、パブリックの全プロファイルでWindowsファイアウォールを有効にします。",
+      "impact": "許可規則のないリモート接続やサービスが遮断されることがあります。"
+    },
+    "PC-01": {
+      "title": "パスワードの定期的な変更",
+      "criterion": "パスワードの最長有効期間が90日以下なら良好、無期限か90日を超えれば脆弱",
+      "remedy": "最長90日、最短1日、パスワードの履歴（24個を推奨）を設定します。",
+      "impact": "以前のパスワードは再利用できず、90日を超えたものはすぐに期限切れになることがあります。"
+    },
+    "PC-02": {
+      "title": "パスワード管理ポリシーの設定",
+      "criterion": "複雑さを満たすポリシーが設定されていれば良好、パスワードがないか短く推測しやすければ脆弱",
+      "remedy": "組織のセキュリティポリシーに合わせて最小の長さ（8文字以上）と複雑さを設定します。",
+      "impact": "通常は影響ありません。"
+    },
+    "PC-03": {
+      "title": "回復コンソールの自動ログオンを禁止する設定",
+      "criterion": "回復コンソールの自動管理ログオンが無効なら良好、有効なら脆弱",
+      "remedy": "回復コンソールの自動ログオンを無効（SecurityLevel=0）にします。最近のWindowsでは効果がありません。",
+      "impact": "通常は影響ありません。"
+    },
+    "PC-04": {
+      "title": "共有フォルダーの削除",
+      "criterion": "不要な共有がないか、アクセス権とパスワードを設定していれば良好、そうでなければ脆弱",
+      "remedy": "不要な共有フォルダーを削除し、必要な共有にはアクセス権を指定します。AutoShareWks=0で自動共有を防ぎます。",
+      "impact": "共有フォルダーや管理共有を使う作業に影響することがあります。"
+    },
+    "PC-05": {
+      "title": "不要なサービスの削除",
+      "criterion": "ガイドに挙げる不要なサービスが停止していれば良好、そうでなければ脆弱",
+      "remedy": "不要と確認できたサービスだけを停止して無効にします。Cryptographic Services、DHCP Client、DNS Client、Windows Updateは停止しません。",
+      "impact": "サービスに依存する機能が停止することがあります。"
+    },
+    "PC-06": {
+      "title": "未承認の商用メッセンジャーの使用禁止",
+      "criterion": "Windows Messengerが稼働せず商用メッセンジャーがなければ良好、そうでなければ脆弱",
+      "remedy": "担当者が確認し、Windows Messengerの実行を防ぎ、未承認のメッセンジャーを削除します。",
+      "impact": "削除したメッセンジャーでは通信できなくなります。"
+    },
+    "PC-07": {
+      "title": "ファイルシステムをNTFS形式にする",
+      "criterion": "すべてのディスクボリュームがNTFSなら良好、FAT32を使っていれば脆弱",
+      "remedy": "バックアップしてからボリュームのファイルシステムをNTFSに変換します。",
+      "impact": "ファイルシステムの変換は既存のデータに影響することがあります。"
+    },
+    "PC-08": {
+      "title": "Windowsサーバー以外の他のOSへマルチブートできないようにする",
+      "criterion": "OSが1つだけなら良好、2つ以上なら脆弱",
+      "remedy": "OSを1つだけ残して運用します。",
+      "impact": "削除したOSのデータにアクセスできなくなることがあります。"
+    },
+    "PC-09": {
+      "title": "ブラウザー終了時にインターネット一時ファイルを削除する設定",
+      "criterion": "「ブラウザーを閉じたときにインターネット一時ファイルのフォルダーを空にする」が有効なら良好、そうでなければ脆弱",
+      "remedy": "インターネットオプションの詳細設定またはグループポリシーでこの設定を有効にします。",
+      "impact": "通常は影響ありません。"
+    },
+    "PC-10": {
+      "title": "セキュリティパッチとベンダー推奨事項の定期適用",
+      "criterion": "修正プログラムと自動更新を適用し管理手順を実施していれば良好、そうでなければ脆弱",
+      "remedy": "Windows Updateで最新のパッチを確認して適用します。",
+      "impact": "再起動が必要な場合があります。"
+    },
+    "PC-11": {
+      "title": "サポートが終了していないWindows OSビルドの適用",
+      "criterion": "サポート中の最新ビルドを適用し管理手順を実施していれば良好、そうでなければ脆弱",
+      "remedy": "Windows Updateでサポート中の最新ビルドをインストールします。",
+      "impact": "再起動が必要で、アプリケーションの互換性確認が必要です。"
+    },
+    "PC-12": {
+      "title": "Windows自動ログインの点検",
+      "criterion": "自動ログインが無効なら良好、有効なら脆弱",
+      "remedy": "自動ログイン（AutoAdminLogon=0）を無効にします。",
+      "impact": "電源投入後にアカウントのパスワード入力が必要です。キオスク用途は確認が必要です。"
+    },
+    "PC-13": {
+      "title": "ウイルス対策ソフトのインストールと定期更新",
+      "criterion": "インストール済みで最新なら良好、ないか最新でなければ脆弱",
+      "remedy": "ウイルス対策ソフトをインストールし、最新の更新を適用します。",
+      "impact": "通常は影響ありません。"
+    },
+    "PC-14": {
+      "title": "ウイルス対策ソフトのリアルタイム監視の有効化",
+      "criterion": "インストール済みソフトのリアルタイム監視が有効なら良好、ソフトがないか無効なら脆弱",
+      "remedy": "ウイルス対策ソフトのリアルタイム監視を有効にします。",
+      "impact": "通常は影響ありません。"
+    },
+    "PC-15": {
+      "title": "OSが提供する侵入遮断機能の有効化",
+      "criterion": "Windowsファイアウォールか他のファイアウォールを使っていれば良好、使っていなければ脆弱",
+      "remedy": "Windowsファイアウォールを有効にするか、他のファイアウォール製品を使います。",
+      "impact": "許可規則のない接続が遮断されることがあります。"
+    },
+    "PC-16": {
+      "title": "スクリーンセーバーの待ち時間と再開時のパスワード保護の設定",
+      "criterion": "待ち時間10分以下でパスワード保護していれば良好、そうでなければ脆弱",
+      "remedy": "待ち時間10分以下、再開時にパスワードを要求するように設定します。",
+      "impact": "待ち時間が過ぎると再度パスワードの入力が必要です。"
+    },
+    "PC-17": {
+      "title": "CD、DVD、USBメモリなどのメディアの自動実行防止など、リムーバブルメディアのセキュリティ対策",
+      "criterion": "リムーバブルメディアが自動実行されず管理手順を実施していれば良好、そうでなければ脆弱",
+      "remedy": "すべてのドライブの自動実行を無効（NoDriveTypeAutoRun=255）にします。",
+      "impact": "メディアは手動で開く必要があり、再ログオン後に適用されます。"
+    },
+    "PC-18": {
+      "title": "リモートアシスタンスを禁止するポリシー設定",
+      "criterion": "リモートアシスタンスが無効なら良好、有効なら脆弱",
+      "remedy": "要請と提供のリモートアシスタンスを無効（fAllowUnsolicited=0、fAllowToGetHelp=0）にします。",
+      "impact": "リモートアシスタンスは利用できません。サポート担当部署の確認が必要です。"
+    }
+  },
+  "fact": {
+    "errorCode": "エラーコード",
+    "administratorName": "組み込み管理者アカウント名",
+    "administratorRenamed": "組み込み管理者の名前変更",
+    "administratorEnabled": "組み込み管理者が有効",
+    "guestEnabled": "Guestアカウントが有効",
+    "enabledAccountCount": "有効なアカウント数",
+    "disabledAccountCount": "無効なアカウント数",
+    "enabledAccounts": "有効なアカウント",
+    "lockoutThreshold": "ロックアウトのしきい値",
+    "lockoutUntilUnlocked": "管理者が解除するまでロック",
+    "lockoutDurationMinutes": "ロックアウト期間（分）",
+    "lockoutWindowMinutes": "ロックアウトカウンターのリセット（分）",
+    "reversibleEncryption": "元に戻せる暗号化でのパスワード保存",
+    "reversibleAccounts": "元に戻せる暗号化を許可するアカウント",
+    "administratorCount": "Administratorsのメンバー数",
+    "administratorMembers": "Administratorsのメンバー",
+    "everyoneIncludesAnonymous": "EveryoneIncludesAnonymousの値",
+    "dontDisplayLastUserName": "DontDisplayLastUserNameの値",
+    "limitBlankPasswordUse": "LimitBlankPasswordUseの値",
+    "recoveryConsoleAutoLogon": "回復コンソールのSecurityLevel値",
+    "minPasswordLength": "パスワードの最小の長さ",
+    "passwordComplexity": "パスワードの複雑さ",
+    "neverExpireCount": "無期限パスワードのアカウント数",
+    "passwordNeverExpires": "パスワードが無期限",
+    "maxPasswordAgeDays": "パスワードの最長有効期間（日）",
+    "minPasswordAgeDays": "パスワードの最短有効期間（日）",
+    "passwordHistory": "パスワードの履歴数",
+    "neverExpireAccounts": "無期限パスワードのアカウント",
+    "otherLocalLogonCount": "基準外のローカルログオン権利者数",
+    "localLogonAccounts": "ローカルログオン権利者",
+    "anonymousSidLookup": "匿名のSID/名前の変換を許可",
+    "remoteDesktopEnabled": "リモートデスクトップが有効",
+    "remoteUserCount": "リモート接続グループのメンバー数",
+    "remoteUsers": "リモート接続グループのメンバー",
+    "domainAccountsUseDomainPolicy": "ドメインアカウントはドメインポリシーに従う",
+    "fineGrainedPolicyNotRead": "細かい設定のパスワードポリシーは未確認",
+    "keyProtection": "ForceKeyProtectionの値",
+    "generalShares": "一般の共有の数",
+    "uncheckedShares": "権限を読めない共有の数",
+    "everyoneShares": "Everyoneに開放された共有",
+    "autoShareServer": "AutoShareServerの値",
+    "defaultShares": "既定の共有",
+    "autoShareWks": "AutoShareWksの値",
+    "runningUnnecessaryServices": "実行中の不要なサービス",
+    "runningReviewServices": "実行中の要確認サービス",
+    "netbiosAdapters": "ネットワークアダプター数",
+    "netbiosEnabled": "NetBIOS有効のアダプター数",
+    "netbiosEnabledAdapters": "NetBIOS有効のアダプター",
+    "osBuild": "OSビルド",
+    "lastUpdateInstalled": "最後の更新のインストール",
+    "encryptionLevel": "暗号化レベル",
+    "remoteDesktop": "リモートデスクトップの使用",
+    "idleTimeoutMinutes": "アイドル時間制限（分）",
+    "dataSources": "システムDSN数",
+    "dataSourceNames": "システムDSN",
+    "scheduledTasks": "スケジュールされたタスク数",
+    "otherTasks": "Windows標準以外のタスク数",
+    "otherTaskPaths": "Windows標準以外のタスク",
+    "messengerCount": "商用メッセンジャー数",
+    "messengers": "インストール済みメッセンジャー",
+    "windowsMessengerBlocked": "Windows Messengerの実行禁止",
+    "volumes": "ボリュームのファイルシステム",
+    "bootEntries": "ブートエントリ数",
+    "checkedUsers": "確認したユーザー数",
+    "usersKeepingCache": "一時ファイルを残すユーザー数",
+    "unloadedProfiles": "未確認のプロファイル数",
+    "edgeClearsCacheOnExit": "Edge終了時のキャッシュ削除ポリシー",
+    "lastUpdateDate": "最新の更新日",
+    "daysSinceUpdate": "最後の更新からの日数",
+    "automaticUpdatesOff": "自動更新がオフ",
+    "automaticUpdateOption": "自動更新ポリシーの値",
+    "defenderRunning": "Defenderサービスが実行中",
+    "defenderSignatureVersion": "Defender定義のバージョン",
+    "defenderSignatureDate": "Defender定義の日付",
+    "defenderSignatureAgeDays": "Defender定義の経過日数",
+    "auditAccountManagement": "監査: アカウント管理（S 成功、F 失敗）",
+    "auditAccountLogon": "監査: アカウントログオン（S 成功、F 失敗）",
+    "auditPrivilegeUse": "監査: 特権の使用（S 成功、F 失敗）",
+    "auditDirectoryAccess": "監査: ディレクトリサービスアクセス（S 成功、F 失敗）",
+    "auditLogon": "監査: ログオン（S 成功、F 失敗）",
+    "auditPolicyChange": "監査: ポリシーの変更（S 成功、F 失敗）",
+    "timeSyncType": "時刻同期の方式",
+    "timeServiceRunning": "時刻サービスが実行中",
+    "timeServers": "タイムサーバー",
+    "applicationLogMaxKb": "アプリケーションログの最大サイズ（KB）",
+    "securityLogMaxKb": "セキュリティログの最大サイズ（KB）",
+    "systemLogMaxKb": "システムログの最大サイズ（KB）",
+    "logsNotOverwritten": "満杯時にアーカイブするログ",
+    "everyoneLogDirectories": "Everyoneに開放されたログディレクトリ",
+    "unreadLogDirectories": "読めないログディレクトリ",
+    "checkedLogDirectories": "確認したログ ディレクトリ",
+    "osEdition": "OSエディション",
+    "supportEnds": "サポート終了日",
+    "remoteRegistryRunning": "Remote Registryが実行中",
+    "remoteRegistryDisabled": "Remote Registryが無効",
+    "shutdownWithoutLogon": "ShutdownWithoutLogonの値",
+    "crashOnAuditFail": "CrashOnAuditFailの値",
+    "restrictAnonymous": "RestrictAnonymousの値",
+    "restrictAnonymousSam": "RestrictAnonymousSAMの値",
+    "autoAdminLogon": "AutoAdminLogonの値",
+    "defaultPasswordStored": "自動ログオンのパスワードが保存されている",
+    "allocateDasd": "AllocateDASDの値",
+    "synAttackProtect": "SynAttackProtectの値",
+    "enableDeadGwDetect": "EnableDeadGWDetectの値",
+    "keepAliveTime": "KeepAliveTimeの値",
+    "noNameReleaseOnDemand": "NoNameReleaseOnDemandの値",
+    "noNameReleaseOnDemandNetBt": "NetBTのNoNameReleaseOnDemandの値",
+    "addPrinterDrivers": "AddPrinterDriversの値",
+    "forcedLogOff": "EnableForcedLogOffの値",
+    "autoDisconnectMinutes": "SMBアイドル切断（分）",
+    "legalNoticeCaptionSet": "警告タイトルの設定",
+    "legalNoticeTextSet": "警告本文の設定",
+    "lmCompatibilityLevel": "LmCompatibilityLevelの値",
+    "requireSignOrSeal": "RequireSignOrSealの値",
+    "sealSecureChannel": "SealSecureChannelの値",
+    "signSecureChannel": "SignSecureChannelの値",
+    "solicitedAssistanceAllowed": "要請されたリモートアシスタンスを許可",
+    "unsolicitedAssistanceAllowed": "提供のリモートアシスタンスを許可",
+    "otherAccounts": "基準外の権限を持つアカウント",
+    "remoteShutdownAccounts": "リモートシャットダウン権利者",
+    "homeDirectoriesChecked": "確認したホームディレクトリ数",
+    "homeDirectoriesUnread": "読めないホームディレクトリ数",
+    "everyoneAccessDirectories": "Everyoneに開放されたホームディレクトリ",
+    "maxClockSkewMinutes": "時計の最大許容誤差（分）",
+    "antivirusProducts": "ウイルス対策製品",
+    "outdatedAntivirusProducts": "最新でないウイルス対策製品",
+    "activeAntivirusProducts": "有効なウイルス対策製品",
+    "registeredFirewalls": "セキュリティ センターに登録されたファイアウォール",
+    "firewallDomain": "ドメインプロファイルのファイアウォール",
+    "firewallPrivate": "プライベートプロファイルのファイアウォール",
+    "firewallPublic": "パブリックプロファイルのファイアウォール",
+    "firewallServiceRunning": "ファイアウォールサービスが実行中",
+    "volumeFileSystems": "ボリュームのファイルシステム",
+    "startupEntryCount": "スタートアップ項目数",
+    "startupEntries": "スタートアップ項目",
+    "screenSaverActive": "スクリーンセーバーが有効",
+    "screenSaverSelected": "スクリーンセーバーの選択",
+    "screenSaverPasswordRequired": "再開時にパスワードを要求",
+    "screenSaverTimeoutSeconds": "スクリーンセーバーの待ち時間（秒）",
+    "machineInactivitySeconds": "コンピューターの非アクティブ制限（秒）",
+    "noDriveTypeAutoRun": "NoDriveTypeAutoRunの値（コンピューター）",
+    "userNoDriveTypeAutoRun": "NoDriveTypeAutoRunの値（ユーザー）",
+    "userAutoPlayOff": "ユーザーの自動再生がオフ",
+    "iisServices": "実行中のIISサービス",
+    "ftpSites": "FTPサイト数",
+    "ftpPlaintextSites": "暗号化されないFTPサイト数",
+    "ftpDirectories": "確認したFTPディレクトリ数",
+    "everyoneDirectories": "Everyoneに開放されたFTPディレクトリ",
+    "ftpUnrestrictedSites": "アクセス制限のないFTPサイト数",
+    "restrictNullSessions": "Nullセッションの制限",
+    "nullSessionShares": "Nullセッション許可の共有数",
+    "anonymousShare": "匿名アクセス可能な共有あり",
+    "ftpAnonymousSites": "匿名認証のFTPサイト数",
+    "dnsZones": "DNSゾーン数",
+    "openTransferZones": "ゾーン転送が開放されたゾーン",
+    "dynamicUpdateZones": "動的更新を許可するゾーン",
+    "communityCount": "コミュニティ文字列の数",
+    "defaultCommunity": "既定のコミュニティ文字列を使用",
+    "communityPolicy": "ポリシーで指定されたコミュニティ文字列",
+    "permittedManagers": "許可されたSNMPホスト数",
+    "webServer": "HTTPサービスの使用",
+    "ftpServer": "FTPサービスの使用",
+    "smtpServer": "SMTPサービスの使用",
+    "ftpBannerSites": "バナーを表示するFTPサイト数",
+    "serverHeaderRemoved": "Serverヘッダーの削除",
+    "poweredByHeader": "X-Powered-Byヘッダーあり",
+    "telnetAuth": "Telnet認証方式の値"
+  },
+  "reason": {
+    "checkFailed": "点検を完了できませんでした。",
+    "accountNotFound": "対象のアカウントが見つかりません。",
+    "needsAdministrator": "管理者権限が必要です。",
+    "domainAccountsUseDomainPolicy": "ドメインアカウントはドメインポリシーに従うため、ローカルアカウントのみ判定しました。",
+    "fineGrainedPolicyNotRead": "細かい設定のパスワードポリシーは読み取っていません。",
+    "passwordStrengthUnknown": "パスワードの強度は読み取れないため確認が必要です。",
+    "listTruncated": "一覧が長いため一部のみ確認しました。",
+    "reviewAccounts": "不要なアカウントかどうか担当者の確認が必要です。",
+    "lockoutOff": "アカウントロックアウトが無効です。",
+    "reversibleAccounts": "元に戻せる暗号化を許可するアカウントがあります。",
+    "reviewAdministrators": "管理者アカウントの必要性を担当者が確認する必要があります。",
+    "accountsNeverExpire": "パスワードが期限切れにならないアカウントがあります。",
+    "remoteDesktopOff": "リモートデスクトップは無効です。",
+    "noSeparateRemoteUser": "リモート接続用の別アカウントがありません。",
+    "reviewRemoteUsers": "リモート接続アカウントの確認が必要です。",
+    "unrecognizedAccessEntry": "解釈できないアクセス権の項目があります。",
+    "notDomainController": "ドメインコントローラーではありません。",
+    "defaultValue": "未設定のためWindowsの既定値で判定しました。",
+    "defaultUnknown": "未設定で、既定値を確定できません。",
+    "samEnumerationAllowed": "SAMアカウントの匿名列挙が制限されていません。",
+    "defaultPasswordStored": "自動ログオンのパスワードが保存されています。",
+    "unknownValue": "値の意味を確認できません。",
+    "locationUnverified": "保存場所が未確認のため確認が必要です。",
+    "mayHaveNoEffect": "最近のWindowsでは一部の値に効果がないことがあります。",
+    "noAntivirusFound": "ウイルス対策製品が見つかりません。一覧にない製品の可能性があります。",
+    "updateStatusUnknown": "ウイルス対策製品の更新状態を確認できません。",
+    "firewallSourceUnconfirmed": "登録されたファイアウォールが他社製品かを判別できないため、担当者の確認が必要です。",
+    "unrecognizedFileSystem": "基準にないファイルシステムがあります。",
+    "reviewRequired": "担当者の確認が必要です。",
+    "otherUsersUnchecked": "サインインしていないユーザーの設定は確認していません。",
+    "noUserSettings": "読み取れるユーザー設定がありません。",
+    "timeoutNotSet": "待ち時間が設定されていません。",
+    "procedureUnverified": "管理手順の実施は担当者の確認が必要です。",
+    "notTargetOs": "このOSは基準の対象外です。",
+    "registryUnreadable": "レジストリを読み取れませんでした。",
+    "serverServiceOff": "Serverサービスが無効のため共有はありません。",
+    "serverServiceStopped": "Serverサービスは停止中ですが再開される可能性があります。",
+    "sharesUnreadable": "共有の一覧を読み取れませんでした。",
+    "sharePermissionsUnreadable": "一部の共有の権限を読み取れません。",
+    "sharePermissionNeedsReview": "共有の権限は確認が必要です。",
+    "defaultSharePresent": "既定の共有があります。",
+    "autoShareEnabled": "自動共有が有効です。",
+    "everyoneShare": "Everyoneに権限がある共有があります。",
+    "sharesNeedReview": "共有の必要性を確認する必要があります。",
+    "servicesUnreadable": "サービスの一覧を読み取れませんでした。",
+    "servicesNeedReview": "停止すると障害の恐れがあるサービスが実行中のため確認が必要です。",
+    "adaptersUnreadable": "ネットワークアダプターを読み取れません。",
+    "noNetworkAdapter": "確認するネットワークアダプターがありません。",
+    "fixedSinceServer2008": "Windows Server 2008以降は影響を受けません。",
+    "patchLevelNeedsReview": "オンライン照会をしないため、最新かどうかの確認が必要です。",
+    "userSettingsApply": "コンピューターの制限ではなくユーザーごとの設定が適用されます。",
+    "dataSourceUseNeedsReview": "データソースの使用状況の確認が必要です。",
+    "tasksUnreadable": "スケジュールされたタスクを読み取れません。",
+    "reviewScheduledTasks": "スケジュールされたタスクの確認が必要です。",
+    "installedAppsUnreadable": "インストール済みプログラムを読み取れません。",
+    "messengerUseNeedsReview": "メッセンジャーが承認されているか確認が必要です。",
+    "volumesUnreadable": "一部のボリュームを読み取れません。",
+    "refsVolume": "ReFSボリュームは基準にないため確認が必要です。",
+    "bootEntriesUnknown": "ブートエントリを確認できません。",
+    "firmwareEntriesNotChecked": "Windows のブートメニューのみを確認し、ファームウェアのブートエントリは確認していません。",
+    "elevationRequired": "管理者権限が必要です。",
+    "userProfilesNotRead": "一部のユーザープロファイルを確認できません。",
+    "patchProcedureNeedsReview": "パッチ手順の整備と実施の確認が必要です。",
+    "automaticUpdatesOff": "自動更新が無効です。",
+    "antivirusUpdateNeedsReview": "ウイルス対策の更新が最新か確認が必要です。",
+    "auditSubcategoriesPartial": "一部のサブカテゴリのみ監査されているため確認が必要です。",
+    "timeSettingsAbsent": "時刻同期の設定が見つかりません。",
+    "timeSyncOff": "時刻同期が無効です。",
+    "timeServiceDisabled": "時刻サービスが無効です。",
+    "timeClientOff": "NTPクライアントが無効です。",
+    "noTimeServer": "タイムサーバーが指定されていません。",
+    "unknownTimeSyncType": "不明な同期方式です。",
+    "domainTimeWithoutDomain": "ドメイン未参加なのにドメイン階層同期に設定されています。",
+    "timeServiceAbsent": "時刻サービスが見つかりません。",
+    "timeServiceStopped": "時刻サービスが停止中のため同期の確認が必要です。",
+    "retentionNotJudged": "ログサイズのみ判定しました。保持期間は確認が必要です。",
+    "legacyIusrAccount": "名前が IUSR_ で始まるアカウントがあるため、IIS のアカウントかどうかの確認が必要です。",
+    "iisLogLocationNotRead": "IIS ログの保存先設定は読み取らないため、既定の場所のみ確認しました。",
+    "networkLogPathNotRead": "このコンピューターの固定ドライブ以外にあるログのパスは読み取っていません。",
+    "buildNotInTable": "このビルドのサポート終了日の情報がありません。",
+    "updateLevelNotChecked": "サポート中の版です。最新の累積更新は確認していません。",
+    "extendedUpdatesPossible": "サポートは終了しています。拡張セキュリティ更新の適用を確認してください。",
+    "supportEnded": "サポートが終了したビルドです。",
+    "otherProductListening": "他の製品がポートを使用しているため確認が必要です。",
+    "portsUnreadable": "待ち受けポートを読み取れません。",
+    "iisNecessityNeedsReview": "IISの必要性の確認が必要です。",
+    "ftpNotUsed": "FTPは使用していません。",
+    "iisConfigUnreadable": "IISの構成を読み取れません。",
+    "iisConfigNeedsReview": "IIS構成の一部は自動で判定できないため確認が必要です。",
+    "folderPermissionsUnreadable": "フォルダーの権限を読み取れません。",
+    "sharedServiceNeedsReview": "共有サービスの匿名アクセス設定の確認が必要です。",
+    "anonymousAccessUnreadable": "匿名アクセスの設定を読み取れません。",
+    "dnsZonesNeedReview": "DNSゾーンの設定の確認が必要です。",
+    "snmpNecessityNeedsReview": "SNMPの必要性の確認が必要です。",
+    "webBannerNeedsReview": "Webサーバーのバナー表示の確認が必要です。",
+    "telnetAuthUnknown": "Telnetの認証方式を確認できません。"
+  },
+  "status": {
+    "good": "良好",
+    "vulnerable": "脆弱",
+    "manual": "手動確認",
+    "notApplicable": "対象外",
+    "unreadable": "読み取り不可"
+  },
+  "severity": {
+    "high": "高",
+    "medium": "中",
+    "low": "低"
+  },
+  "area": {
+    "account": "アカウント管理",
+    "service": "サービス管理",
+    "patch": "パッチ管理",
+    "log": "ログ管理",
+    "security": "セキュリティ管理"
+  },
+  "grade": {
+    "auto": "自動",
+    "approve": "承認後",
+    "impact": "接続に影響",
+    "guide": "案内"
+  },
+  "unset": "未設定",
+  "report": {
+    "lang": "ja",
+    "title": "KISA脆弱性自己点検レポート",
+    "partial": "一部のみ読み取り",
+    "hidden": "非表示",
+    "yes": "はい",
+    "no": "いいえ",
+    "empty": "なし",
+    "privilege": {
+      "administrator": "管理者",
+      "standard": "標準ユーザー"
+    },
+    "disclaimer": "この結果は自己点検であり、正式な脆弱性の分析・評価に代わるものではありません。",
+    "standardName": "KISA 主要情報通信基盤施設の技術的脆弱性分析・評価方法詳細ガイド（2026）",
+    "os": "オペレーティングシステム",
+    "domain": {
+      "label": "ドメイン構成",
+      "standalone": "未参加",
+      "member": "ドメインメンバー",
+      "controller": "ドメインコントローラー",
+      "unknown": "確認できず"
+    },
+    "profile": {
+      "server": "サーバー（W-01–W-64）",
+      "pc": "PC（PC-01–PC-18）"
+    },
+    "column": {
+      "assetId": "資産ID",
+      "standard": "基準",
+      "profile": "点検対象",
+      "checkedAt": "点検日時",
+      "privilege": "点検時の権限",
+      "id": "番号",
+      "area": "領域",
+      "severity": "重要度",
+      "title": "項目",
+      "status": "結果",
+      "reason": "理由",
+      "evidence": "根拠",
+      "criterion": "判断基準",
+      "remedy": "対処方法",
+      "impact": "対処の影響",
+      "grade": "対処の区分",
+      "note": "参考",
+      "exception": "例外の理由"
+    },
+    "sensitiveShown": "アカウント名、共有、パスなどの原文が含まれています。攻撃に悪用されるおそれがあるため、アクセスを制限して保管してください。",
+    "sensitiveHidden": "アカウント名、共有、パスなどは非表示です。脆弱性の一覧も攻撃に悪用されるおそれがあるため、アクセスを制限して保管してください。",
+    "standardNotice": "標準ユーザー権限で点検したため、一部の項目を読み取れないことがあります。読み取れない値は良好とみなしません。",
+    "beyondStandard": "サーバー基準の対象はWindows Server 2022までのため、このOSの結果は参考情報です。",
+    "severityNote": "ガイドの一覧表はこの項目の重要度を「高」、詳細ページは「低」としています。ここでは一覧表に従います。",
+    "summary": "概要",
+    "compliance": "準拠率",
+    "complianceRule": "算式",
+    "complianceFormula": "良好 ÷（全体 − 対象外）。手動確認と読み取り不可は良好に数えません。",
+    "unreadableCount": "読み取れない項目",
+    "partialCount": "一部のみ読み取った項目",
+    "total": "全体",
+    "priority": "優先して対処する項目",
+    "noVulnerable": "脆弱と判定した項目はありません。",
+    "byArea": "領域別の状況",
+    "bySeverity": "重要度別の状況",
+    "items": "項目別の結果"
+  }
+}

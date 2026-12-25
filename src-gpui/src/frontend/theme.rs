@@ -32,6 +32,9 @@ pub struct Palette {
     pub gpu: Hsla,
     pub battery: Hsla,
     pub danger: Hsla,
+    /// Results of the security audit, beside `danger`; always shown with their names.
+    pub good: Hsla,
+    pub caution: Hsla,
     /// The process list's categories (`processes.section.*`): apps,
     /// background processes and Windows processes. Apart from the heat of
     /// busy cells and the green of new processes.
@@ -174,6 +177,8 @@ impl Palette {
             gpu: colors.chart_5,
             battery: colors.chart_bullish,
             danger: role(cx, "danger"),
+            good: token("good", dark),
+            caution: token("caution", dark),
             group_apps: token("group-apps", dark),
             group_background: token("group-background", dark),
             group_windows: token("group-windows", dark),

@@ -861,6 +861,13 @@ pub fn list_containers(state: State<'_, DockerState>) -> ContainerView {
     state.read()
 }
 
+/// One read-only security audit (`goodgood_core::audit`), run when the user
+/// presses the button and never polled. Not in the interface-thread list in
+/// `frontend/backend.rs`, so it runs on its own thread.
+pub fn run_audit() -> goodgood_core::audit::Report {
+    goodgood_core::audit::run(None)
+}
+
 /// Power plans for the rule editor. Not in the interface-thread list in
 /// `frontend/backend.rs`, so it runs on its own thread.
 pub fn power_schemes() -> goodgood_core::power::PlanList {

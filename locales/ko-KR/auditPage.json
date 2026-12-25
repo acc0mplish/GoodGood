@@ -1,0 +1,77 @@
+{
+  "search": "항목 번호, 이름 검색",
+  "view": {
+    "overview": "개요",
+    "items": "항목"
+  },
+  "start": "점검 시작",
+  "rescan": "다시 점검",
+  "running": "점검 중…",
+  "failed": "점검을 완료하지 못했습니다.",
+  "intro": {
+    "title": "KISA 2026 Windows 취약점 점검",
+    "body": "시스템 설정을 바꾸지 않고 읽기만 합니다. 결과는 GoodGood을 종료하면 남지 않습니다."
+  },
+  "standardUser": "표준 권한으로 점검했습니다. 읽지 못한 항목 {unreadable}개, 일부만 확인한 항목 {partial}개가 있으며 관리자 권한으로 실행하면 더 확인할 수 있습니다.",
+  "footer": {
+    "server": "KISA 2026 · Windows 서버 {count}개 항목",
+    "pc": "KISA 2026 · PC {count}개 항목",
+    "checkedAt": "마지막 점검 {time}",
+    "elevated": "관리자 권한으로 점검",
+    "standard": "표준 권한으로 점검"
+  },
+  "figure": {
+    "compliance": "준수율",
+    "complianceNote": "대상 {total}개 중 양호 {good}개",
+    "severityNote": "상 {high} · 중 {medium} · 하 {low}",
+    "check": "담당자 확인 필요",
+    "checkNote": "수동 확인 {manual} · 읽지 못함 {unreadable}",
+    "planned": "조치 지원 예정",
+    "ofVulnerable": "/ 취약 {count}",
+    "plannedNote": "자동 {auto} · 승인 후 {approve} · 안내 {guide}"
+  },
+  "byArea": "영역별 현황",
+  "bySeverity": "중요도별 현황",
+  "severityRow": "중요도 {severity}",
+  "formula": "준수율 = 양호 ÷ (전체 − 해당 없음)",
+  "formulaNote": "수동 확인과 읽지 못한 항목은 양호로 세지 않음",
+  "firstToFix": "먼저 조치할 항목",
+  "showAll": "전체 {count}개 항목 보기 →",
+  "noVulnerable": "취약으로 판정한 항목 없음",
+  "column": {
+    "id": "번호",
+    "title": "항목",
+    "severity": "중요도",
+    "area": "영역",
+    "current": "현재 값",
+    "criterion": "기준",
+    "grade": "조치",
+    "status": "결과"
+  },
+  "itemCount": "{total}개 중 {shown}개 항목",
+  "filter": {
+    "status": "결과",
+    "area": "영역",
+    "severity": "중요도",
+    "all": "전체",
+    "button": "{name}: {value}"
+  },
+  "noMatch": "조건에 맞는 항목이 없습니다.",
+  "clearFilter": "필터 지우기",
+  "detail": {
+    "heading": "{id} · 중요도 {severity} · {area}",
+    "empty": "항목을 선택하면 판정 결과와 기준이 표시됩니다.",
+    "reason": "판정 사유",
+    "facts": "현재 값",
+    "criterion": "기준",
+    "remedy": "조치 방법",
+    "impact": "영향",
+    "reveal": "숨긴 값 표시",
+    "hide": "값 숨기기"
+  },
+  "partial": "일부만 확인",
+  "hidden": "숨김",
+  "yes": "예",
+  "no": "아니요",
+  "none": "없음"
+}

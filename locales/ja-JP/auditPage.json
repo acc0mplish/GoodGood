@@ -1,0 +1,77 @@
+{
+  "search": "項目番号、名前を検索",
+  "view": {
+    "overview": "概要",
+    "items": "項目"
+  },
+  "start": "点検を開始",
+  "rescan": "再点検",
+  "running": "点検中…",
+  "failed": "点検を完了できませんでした。",
+  "intro": {
+    "title": "KISA 2026 Windows 脆弱性点検",
+    "body": "システム設定は読み取るだけで変更しません。結果は GoodGood を終了すると残りません。"
+  },
+  "standardUser": "標準権限で点検しました。読み取れない項目は {unreadable} 件、一部のみ確認した項目は {partial} 件です。管理者として実行すると、さらに確認できます。",
+  "footer": {
+    "server": "KISA 2026 · Windows Server {count} 項目",
+    "pc": "KISA 2026 · PC {count} 項目",
+    "checkedAt": "最終点検 {time}",
+    "elevated": "管理者権限で点検",
+    "standard": "標準権限で点検"
+  },
+  "figure": {
+    "compliance": "準拠率",
+    "complianceNote": "対象 {total} 件中、良好 {good} 件",
+    "severityNote": "高 {high} · 中 {medium} · 低 {low}",
+    "check": "担当者の確認が必要",
+    "checkNote": "手動確認 {manual} · 読み取り不可 {unreadable}",
+    "planned": "対処は対応予定",
+    "ofVulnerable": "/ 脆弱 {count}",
+    "plannedNote": "自動 {auto} · 承認後 {approve} · 案内 {guide}"
+  },
+  "byArea": "領域別の状況",
+  "bySeverity": "重要度別の状況",
+  "severityRow": "重要度 {severity}",
+  "formula": "準拠率 = 良好 ÷ (全体 − 対象外)",
+  "formulaNote": "手動確認と読み取り不可の項目は良好に数えません",
+  "firstToFix": "優先して対処する項目",
+  "showAll": "全 {count} 項目を表示 →",
+  "noVulnerable": "脆弱と判定した項目はありません",
+  "column": {
+    "id": "番号",
+    "title": "項目",
+    "severity": "重要度",
+    "area": "領域",
+    "current": "現在の値",
+    "criterion": "基準",
+    "grade": "対処",
+    "status": "結果"
+  },
+  "itemCount": "{total} 件中 {shown} 件",
+  "filter": {
+    "status": "結果",
+    "area": "領域",
+    "severity": "重要度",
+    "all": "すべて",
+    "button": "{name}: {value}"
+  },
+  "noMatch": "条件に一致する項目はありません。",
+  "clearFilter": "フィルターを解除",
+  "detail": {
+    "heading": "{id} · 重要度 {severity} · {area}",
+    "empty": "項目を選択すると、判定結果と基準を表示します。",
+    "reason": "判定理由",
+    "facts": "現在の値",
+    "criterion": "基準",
+    "remedy": "対処方法",
+    "impact": "影響",
+    "reveal": "非表示の値を表示",
+    "hide": "値を隠す"
+  },
+  "partial": "一部のみ確認",
+  "hidden": "非表示",
+  "yes": "はい",
+  "no": "いいえ",
+  "none": "なし"
+}

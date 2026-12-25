@@ -1,0 +1,853 @@
+{
+  "items": {
+    "W-01": {
+      "title": "Härtung des Kontos Administrator, etwa durch Umbenennen",
+      "criterion": "Gut, wenn das integrierte Konto Administrator umbenannt ist oder ein starkes Kennwort hat; anfällig, wenn der Name unverändert und das Kennwort einfach ist",
+      "remedy": "Das integrierte Konto Administrator in einen schwer zu erratenden Namen umbenennen und ein starkes Kennwort festlegen.",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "W-02": {
+      "title": "Gastkonto deaktivieren",
+      "criterion": "Gut, wenn das Konto Guest deaktiviert ist; anfällig, wenn es aktiviert ist",
+      "remedy": "Das Konto Guest (RID 501) deaktivieren. Ein umbenanntes Konto wird über die RID gefunden.",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "W-03": {
+      "title": "Nicht benötigte Konten entfernen",
+      "criterion": "Gut, wenn es keine unnötigen Konten gibt; anfällig, wenn es welche gibt",
+      "remedy": "Die Konten prüfen; die zuständige Person entscheidet, welche unnötigen deaktiviert oder gelöscht werden.",
+      "impact": "Wird ein Konto ohne Klärung seines Zwecks gelöscht, kann die zugehörige Arbeit gestört werden."
+    },
+    "W-04": {
+      "title": "Schwellenwert für die Kontosperrung festlegen",
+      "criterion": "Gut bei einem Sperrschwellenwert von 1–5 Versuchen; anfällig bei 0 (keine Sperre) oder mehr als 5",
+      "remedy": "Den Schwellenwert auf 5 Versuche setzen und zugleich Sperrdauer und Rücksetzzeit (60 Minuten) anwenden.",
+      "impact": "Normale Konten werden nach 5 Fehlversuchen gesperrt, daher können auch Dienstkonten gesperrt werden. Das Konto Administrator wird nicht gesperrt."
+    },
+    "W-05": {
+      "title": "Speichern von Kennwörtern mit umkehrbarer Verschlüsselung deaktivieren",
+      "criterion": "Gut, wenn die Richtlinie „Kennwörter mit umkehrbarer Verschlüsselung speichern“ deaktiviert ist; anfällig, wenn aktiviert",
+      "remedy": "„Kennwörter mit umkehrbarer Verschlüsselung speichern“ in der lokalen Sicherheitsrichtlinie deaktivieren.",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "W-06": {
+      "title": "Möglichst wenige Benutzer in der Administratorengruppe",
+      "criterion": "Gut, wenn die Gruppe Administrators höchstens ein Mitglied oder keine unnötigen Administratorkonten hat; anfällig, wenn sie welche enthält",
+      "remedy": "Die zuständige Person prüft die Gruppe Administrators und entfernt unnötige Konten.",
+      "impact": "Wird das falsche Konto entfernt, kann die zugehörige Arbeit gestört werden."
+    },
+    "W-07": {
+      "title": "Jeder-Berechtigungen für anonyme Benutzer",
+      "criterion": "Gut, wenn die Richtlinie „Die Verwendung von ‚Jeder‘-Berechtigungen für anonyme Benutzer ermöglichen“ deaktiviert ist; anfällig, wenn aktiviert",
+      "remedy": "Diese Richtlinie deaktivieren (EveryoneIncludesAnonymous=0).",
+      "impact": "Sicherungen oder Anwendungen, die anonymen Zugriff nutzen, können betroffen sein."
+    },
+    "W-08": {
+      "title": "Kontosperrdauer festlegen",
+      "criterion": "Gut, wenn Sperrdauer und Rücksetzzeit des Zählers jeweils mindestens 60 Minuten betragen; anfällig, wenn nicht festgelegt oder kürzer",
+      "remedy": "Sperrdauer und Rücksetzzeit auf mindestens 60 Minuten setzen, zusammen mit dem Sperrschwellenwert (W-04).",
+      "impact": "Ein gesperrtes Dienstkonto kann eine Zeit lang nicht verfügbar sein."
+    },
+    "W-09": {
+      "title": "Richtlinie zur Kennwortverwaltung festlegen",
+      "criterion": "Gut, wenn Komplexität, Mindestlänge sowie maximales und minimales Alter erzwungen werden; anfällig, wenn etwas fehlt",
+      "remedy": "Komplexität, Mindestlänge 8, maximales Alter 90 Tage, minimales Alter 1 Tag und eine Chronik von 4 Kennwörtern festlegen.",
+      "impact": "Kennwörter, die älter als 90 Tage sind, können sofort ablaufen."
+    },
+    "W-10": {
+      "title": "Letzten Benutzernamen nicht anzeigen",
+      "criterion": "Gut, wenn „Zuletzt angemeldeten Benutzer nicht anzeigen“ aktiviert ist; anfällig, wenn deaktiviert",
+      "remedy": "Die Richtlinie „Interaktive Anmeldung: Letzten Benutzernamen nicht anzeigen“ aktivieren (DontDisplayLastUserName=1).",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "W-11": {
+      "title": "Lokale Anmeldung zulassen",
+      "criterion": "Gut, wenn nur Administrators und IUSR_-Konten das Recht zur lokalen Anmeldung haben; anfällig, wenn weitere Konten oder Gruppen es haben",
+      "remedy": "Konten und Gruppen außer Administrators und IUSR_ aus dem Recht zur lokalen Anmeldung entfernen.",
+      "impact": "Wird ein Konto entfernt, das die lokale Anmeldung braucht, können genutzte Dienste gestört werden."
+    },
+    "W-12": {
+      "title": "Anonyme SID-/Namensübersetzung nicht zulassen",
+      "criterion": "Gut, wenn die Richtlinie „Anonyme SID-/Namensübersetzung zulassen“ deaktiviert ist; anfällig, wenn aktiviert",
+      "remedy": "Die Richtlinie „Netzwerkzugriff: Anonyme SID-/Namensübersetzung zulassen“ deaktivieren.",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "W-13": {
+      "title": "Leere Kennwörter lokaler Konten auf die Konsolenanmeldung beschränken",
+      "criterion": "Gut, wenn die Richtlinie zur Beschränkung leerer Kennwörter auf die Konsole aktiviert ist; anfällig, wenn deaktiviert",
+      "remedy": "„Konten: Lokale Kontenverwendung von leeren Kennwörtern auf Konsolenanmeldung beschränken“ aktivieren (LimitBlankPasswordUse=1).",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "W-14": {
+      "title": "Benutzergruppen für Remotedesktop einschränken",
+      "criterion": "Gut, wenn für den Remotezugriff ein eigenes Konto genutzt wird und die Remotegruppe keine unnötigen Konten enthält; anfällig, wenn es kein eigenes Konto gibt",
+      "remedy": "Ein eigenes Konto für den Remotezugriff mit eingeschränkten Rechten anlegen und die Gruppenmitglieder durch die zuständige Person prüfen lassen.",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "W-15": {
+      "title": "Kennwortabfrage bei Verwendung privater Benutzerschlüssel",
+      "criterion": "Gut, wenn bei jeder Verwendung eines privaten Schlüssels ein Kennwort verlangt wird; sonst anfällig",
+      "remedy": "„Systemkryptografie: Starken Schlüsselschutz für auf dem Computer gespeicherte Benutzerschlüssel erzwingen“ auf Kennwortabfrage bei jeder Verwendung setzen (ForceKeyProtection=2).",
+      "impact": "Programme, die private Schlüssel unbeaufsichtigt nutzen, können ausfallen."
+    },
+    "W-16": {
+      "title": "Freigabeberechtigungen und Benutzergruppen festlegen",
+      "criterion": "Gut, wenn es keine normalen Freigaben gibt oder „Jeder“ keinen Zugriff hat; anfällig, wenn „Jeder“ berechtigt ist",
+      "remedy": "„Jeder“ aus den Freigabeberechtigungen entfernen und nur die benötigten Konten hinzufügen.",
+      "impact": "Sicherungen oder Anwendungen, die Freigaben für „Jeder“ nutzen, können betroffen sein."
+    },
+    "W-17": {
+      "title": "Standardfreigaben der Festplatten entfernen",
+      "criterion": "Gut, wenn AutoShareServer 0 ist und keine Standardfreigaben bestehen; anfällig, wenn der Wert 1 ist oder Standardfreigaben bestehen",
+      "remedy": "AutoShareServer=0 setzen und die Standardfreigaben außer IPC$ und normalen Freigaben beenden.",
+      "impact": "Active Directory, Cluster und Fernwartungswerkzeuge, die administrative Freigaben nutzen, können betroffen sein."
+    },
+    "W-18": {
+      "title": "Nicht benötigte Dienste entfernen",
+      "criterion": "Gut, wenn die im Leitfaden aufgeführten unnötigen Dienste beendet sind; anfällig, wenn einer läuft",
+      "remedy": "Nur nachweislich unnötige Dienste beenden und deaktivieren. Cryptographic Services, DHCP Client, DNS Client und Windows Update nicht abschalten.",
+      "impact": "Funktionen, die vom Dienst abhängen, können ausfallen."
+    },
+    "W-19": {
+      "title": "Unnötige IIS-Dienste prüfen",
+      "criterion": "Gut, wenn IIS nicht verwendet oder für die Arbeit benötigt wird; anfällig, wenn es ohne Bedarf läuft",
+      "remedy": "Unnötige IIS-Dienste beenden und deaktivieren.",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "W-20": {
+      "title": "NetBIOS-Bindung prüfen",
+      "criterion": "Gut, wenn die Bindung zwischen TCP/IP und NetBIOS entfernt ist; anfällig, wenn sie besteht",
+      "remedy": "NetBIOS über TCP/IP auf jedem Netzwerkadapter deaktivieren.",
+      "impact": "Dateifreigaben, die auf NetBIOS-Namen beruhen, können ausfallen."
+    },
+    "W-21": {
+      "title": "Unverschlüsselte FTP-Dienste deaktivieren",
+      "criterion": "Gut, wenn FTP nicht oder nur als sicheres FTP verwendet wird; anfällig bei unverschlüsseltem FTP",
+      "remedy": "Unnötige FTP-Dienste beenden oder auf sicheres FTP umstellen.",
+      "impact": "Schnittstellen, die unverschlüsseltes FTP nutzen, können ausfallen."
+    },
+    "W-22": {
+      "title": "Zugriffsberechtigungen für FTP-Verzeichnisse festlegen",
+      "criterion": "Gut, wenn „Jeder“ keine Rechte am FTP-Basisverzeichnis hat; anfällig, wenn doch",
+      "remedy": "„Jeder“ vom FTP-Basisverzeichnis entfernen und jedem Benutzer nur die nötigen Rechte erteilen.",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "W-23": {
+      "title": "Anonymen Zugriff auf Freigabedienste einschränken",
+      "criterion": "Gut, wenn keine Freigabedienste genutzt werden oder die anonyme Authentifizierung aus ist; anfällig, wenn sie erlaubt ist",
+      "remedy": "Unnötige Freigabedienste beenden und bei genutzten die anonyme Authentifizierung deaktivieren.",
+      "impact": "Anwendungen, die sich anonym verbinden, können betroffen sein."
+    },
+    "W-24": {
+      "title": "FTP-Zugriffskontrolle festlegen",
+      "criterion": "Gut, wenn nur bestimmte IP-Adressen auf den FTP-Server zugreifen können; anfällig ohne Einschränkung",
+      "remedy": "Für alle FTP-Sites eine Zugriffskontrolle mit zulässigen IP-Adressen einrichten.",
+      "impact": "FTP-Verbindungen von nicht aufgeführten Adressen werden blockiert."
+    },
+    "W-25": {
+      "title": "DNS-Zonenübertragung festlegen",
+      "criterion": "Gut, wenn DNS nicht genutzt wird, Zonenübertragung nicht oder nur an bestimmte Server erlaubt ist; sonst anfällig",
+      "remedy": "Die DNS-Administration schaltet die Zonenübertragung ab oder beschränkt sie auf bestimmte Server. Einen unnötigen DNS-Dienst beenden.",
+      "impact": "Bei Angabe der Empfängerserver in der Regel keine Auswirkungen."
+    },
+    "W-26": {
+      "title": "RDS (Remote Data Services) entfernen",
+      "criterion": "Gut, wenn IIS nicht genutzt wird, Windows Server 2008 oder neuer läuft oder MSADC nicht eingerichtet ist; sonst anfällig",
+      "remedy": "Nur für alte Versionen. IIS beenden oder die zugehörigen Registrierungsschlüssel entfernen und den Patch installieren.",
+      "impact": "Anwendungen, die RDS nutzen, können ausfallen."
+    },
+    "W-27": {
+      "title": "Neuesten Windows-Build anwenden",
+      "criterion": "Gut, wenn der neueste Build installiert ist und ein Aktualisierungsverfahren besteht; sonst anfällig",
+      "remedy": "Die Auswirkungen prüfen und dann den neuesten Build installieren.",
+      "impact": "Nach der Installation ist ein Neustart nötig; die Auswirkungen auf den Betrieb sind zu prüfen."
+    },
+    "W-28": {
+      "title": "Verschlüsselungsstufe der Terminaldienste festlegen",
+      "criterion": "Gut, wenn Remotedesktop nicht genutzt wird oder die Stufe mindestens „Clientkompatibel“ ist; anfällig bei „Niedrig“",
+      "remedy": "Die Verschlüsselungsstufe mindestens auf clientkompatibel setzen (MinEncryptionLevel=2 oder höher). Unnötigen Remotedesktop abschalten.",
+      "impact": "Gilt für neue Verbindungen; in der Regel keine Auswirkungen."
+    },
+    "W-29": {
+      "title": "Unnötige SNMP-Dienste prüfen",
+      "criterion": "Gut, wenn SNMP nicht oder bei Bedarf mit Community-Zeichenfolge genutzt wird; anfällig, wenn es ohne Bedarf läuft",
+      "remedy": "Einen unnötigen SNMP-Dienst beenden und deaktivieren.",
+      "impact": "Die Erfassung eines Managementsystems (NMS), das per SNMP überwacht, kann ausfallen."
+    },
+    "W-30": {
+      "title": "Komplexe SNMP-Community-Zeichenfolge festlegen",
+      "criterion": "Gut, wenn SNMP nicht genutzt wird oder die Zeichenfolge weder public noch private ist; anfällig bei Standardwerten",
+      "remedy": "Standardwerte durch schwer zu erratende Zeichenfolgen ersetzen oder einen unnötigen SNMP-Dienst beenden.",
+      "impact": "Das Managementsystem muss dieselbe neue Zeichenfolge verwenden."
+    },
+    "W-31": {
+      "title": "SNMP-Zugriffskontrolle festlegen",
+      "criterion": "Gut, wenn SNMP nicht genutzt wird oder Pakete nur von bestimmten Hosts angenommen werden; anfällig, wenn von allen",
+      "remedy": "Die Hosts angeben, deren SNMP-Pakete angenommen werden, oder einen unnötigen SNMP-Dienst beenden.",
+      "impact": "Abfragen nicht aufgeführter Managementserver werden blockiert."
+    },
+    "W-32": {
+      "title": "DNS-Dienst prüfen",
+      "criterion": "Gut, wenn DNS nicht genutzt wird oder die dynamische Aktualisierung auf „Keine“ steht; anfällig, wenn sie erlaubt ist",
+      "remedy": "Die DNS-Administration schaltet die dynamische Aktualisierung ab oder beendet einen unnötigen DNS-Dienst.",
+      "impact": "Geräte, die auf dynamische Aktualisierung angewiesen sind, registrieren ihren Namen eventuell nicht mehr."
+    },
+    "W-33": {
+      "title": "HTTP-/FTP-/SMTP-Banner unterdrücken",
+      "criterion": "Gut, wenn bei HTTP-, FTP- und SMTP-Verbindungen keine Bannerinformationen erscheinen; anfällig, wenn doch",
+      "remedy": "Ungenutzte IIS-Dienste beenden und genutzte so einstellen, dass keine Banner erscheinen.",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "W-34": {
+      "title": "Telnet-Dienst deaktivieren",
+      "criterion": "Gut, wenn Telnet nicht läuft oder nur NTLM-Authentifizierung nutzt; anfällig bei anderer Authentifizierung",
+      "remedy": "Den Telnet-Dienst beenden und deaktivieren. Gilt nur bis 2012.",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "W-35": {
+      "title": "Unnötige ODBC-/OLE-DB-Datenquellen und -Treiber entfernen",
+      "criterion": "Gut, wenn alle System-DSN-Datenquellen genutzt werden; anfällig, wenn eine ungenutzt ist",
+      "remedy": "Die zuständige Person prüft die System-DSNs und entfernt ungenutzte Datenquellen.",
+      "impact": "Wird eine von einer Anwendung genutzte Datenquelle entfernt, scheitert deren Verbindung."
+    },
+    "W-36": {
+      "title": "Zeitlimit für Remotedesktopverbindungen festlegen",
+      "criterion": "Gut bei einem Leerlaufzeitlimit für Remotesitzungen von höchstens 30 Minuten; anfällig ohne Limit oder mit längerem",
+      "remedy": "Das Leerlaufzeitlimit für Remotedesktopsitzungen auf 30 Minuten setzen (MaxIdleTime=1800000).",
+      "impact": "Remotesitzungen ohne Eingabe seit 30 Minuten werden beendet oder getrennt."
+    },
+    "W-37": {
+      "title": "Geplante Aufgaben auf verdächtige Befehle prüfen",
+      "criterion": "Gut, wenn geplante Aufgaben regelmäßig geprüft und unnötige Befehle und Dateien entfernt werden; sonst anfällig",
+      "remedy": "Die zuständige Person prüft die Liste der geplanten Aufgaben regelmäßig.",
+      "impact": "Wird eine benötigte Aufgabe gelöscht, läuft die zugehörige Arbeit eventuell nicht mehr."
+    },
+    "W-38": {
+      "title": "Sicherheitspatches und Herstellerempfehlungen regelmäßig anwenden",
+      "criterion": "Gut, wenn Patches nach einem Verfahren regelmäßig geprüft und installiert werden; anfällig ohne Verfahren oder Installation",
+      "remedy": "Ein Patchverfahren einführen und Sicherheitsupdates regelmäßig prüfen und installieren.",
+      "impact": "Eventuell ist ein Neustart nötig; die Auswirkungen auf den Betrieb sind zu prüfen."
+    },
+    "W-39": {
+      "title": "Virenschutzprogramm aktualisieren",
+      "criterion": "Gut, wenn die Virenschutz-Engine aktuell ist oder ein getrenntes Netz ein Aktualisierungsverfahren hat; sonst anfällig",
+      "remedy": "Den Virenschutz so einstellen, dass Engine und Definitionen automatisch aktualisiert werden.",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "W-40": {
+      "title": "Systemprotokollierung gemäß Richtlinie festlegen",
+      "criterion": "Gut, wenn die Überwachungsrichtlinie den Empfehlungen folgt; sonst anfällig",
+      "remedy": "Die Überwachung der empfohlenen Kategorien ergänzen. Vorhandene Überwachung wird nicht verringert.",
+      "impact": "Das Sicherheitsprotokoll kann größer werden."
+    },
+    "W-41": {
+      "title": "NTP und Zeitsynchronisierung einrichten",
+      "criterion": "Gut, wenn die Zeitsynchronisierung per NTP eingerichtet ist; anfällig, wenn nicht",
+      "remedy": "Einen Zeitserver angeben und den Windows-Zeitdienst auf automatischen Start setzen. Domänengeräte folgen der Domänenrichtlinie.",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "W-42": {
+      "title": "Ereignisprotokolle verwalten",
+      "criterion": "Gut bei einer maximalen Protokollgröße von mindestens 10,240KB und Überschreiben nach 90 Tagen; anfällig, wenn kleiner oder kürzer aufbewahrt",
+      "remedy": "Die maximale Größe von Anwendungs-, Sicherheits- und Systemprotokoll auf mindestens 10,240KB setzen. Die zuständige Person prüft die Aufbewahrung.",
+      "impact": "Die Protokolle können mehr Speicherplatz belegen."
+    },
+    "W-43": {
+      "title": "Zugriff auf Ereignisprotokolldateien kontrollieren",
+      "criterion": "Gut, wenn „Jeder“ keine Rechte am Protokollverzeichnis hat; anfällig, wenn doch",
+      "remedy": "„Jeder“ aus den Berechtigungen des Protokollverzeichnisses entfernen.",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "W-44": {
+      "title": "Remote zugängliche Registrierungspfade",
+      "criterion": "Gut, wenn der Dienst Remoteregistrierung beendet ist; anfällig, wenn er genutzt wird",
+      "remedy": "Den Dienst Remoteregistrierung beenden und deaktivieren.",
+      "impact": "Verwaltungs- und Überwachungswerkzeuge, die die Remoteregistrierung nutzen, können ausfallen."
+    },
+    "W-45": {
+      "title": "Virenschutzprogramm installieren",
+      "criterion": "Gut, wenn ein Virenschutz installiert ist; anfällig, wenn nicht",
+      "remedy": "Ein Virenschutzprogramm installieren.",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "W-46": {
+      "title": "Zugriff auf die SAM-Datei kontrollieren",
+      "criterion": "Gut, wenn nur Administrators und SYSTEM Rechte an der SAM-Datei haben; anfällig, wenn weitere Gruppen Rechte haben",
+      "remedy": "Berechtigungen außer Administrators und SYSTEM von der SAM-Datei entfernen.",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "W-47": {
+      "title": "Bildschirmschoner einstellen",
+      "criterion": "Gut, wenn ein Bildschirmschoner mit höchstens 10 Minuten Wartezeit beim Reaktivieren ein Kennwort verlangt; sonst anfällig",
+      "remedy": "Den Bildschirmschoner mit höchstens 10 Minuten Wartezeit und Kennwortschutz aktivieren.",
+      "impact": "Nach Ablauf der Wartezeit ist das Kennwort erneut einzugeben."
+    },
+    "W-48": {
+      "title": "Herunterfahren ohne Anmeldung zulassen",
+      "criterion": "Gut, wenn „Herunterfahren des Systems ohne Anmeldung zulassen“ deaktiviert ist; anfällig, wenn aktiviert",
+      "remedy": "Die Richtlinie „Herunterfahren: Herunterfahren des Systems ohne Anmeldung zulassen“ deaktivieren (ShutdownWithoutLogon=0).",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "W-49": {
+      "title": "Herunterfahren von einem Remotesystem aus erzwingen",
+      "criterion": "Gut, wenn nur Administrators das Recht „Erzwingen des Herunterfahrens von einem Remotesystem aus“ haben; anfällig, wenn weitere es haben",
+      "remedy": "Konten und Gruppen außer Administrators aus diesem Recht entfernen.",
+      "impact": "Remote-Herunterfahraufträge, die auf dem Recht beruhten, können scheitern."
+    },
+    "W-50": {
+      "title": "Sofort herunterfahren, wenn Sicherheitsüberwachungen nicht protokolliert werden können",
+      "criterion": "Gut, wenn die Richtlinie zum Herunterfahren bei nicht protokollierbaren Überwachungen deaktiviert ist; anfällig, wenn aktiviert",
+      "remedy": "Diese Richtlinie deaktivieren (CrashOnAuditFail=0).",
+      "impact": "Für die Wirksamkeit kann ein Neustart nötig sein."
+    },
+    "W-51": {
+      "title": "Anonyme Aufzählung von SAM-Konten und Freigaben nicht zulassen",
+      "criterion": "Gut, wenn „Anonyme Aufzählung von SAM-Konten und Freigaben nicht erlauben“ aktiviert ist; anfällig, wenn deaktiviert",
+      "remedy": "Die anonyme Aufzählung von SAM-Konten sowie von SAM-Konten und Freigaben sperren (RestrictAnonymousSAM=1, RestrictAnonymous=1).",
+      "impact": "Active-Directory- oder Clusterkonfigurationen können betroffen sein."
+    },
+    "W-52": {
+      "title": "Autologon-Funktion steuern",
+      "criterion": "Gut, wenn AutoAdminLogon fehlt oder 0 ist; anfällig bei 1",
+      "remedy": "AutoAdminLogon=0 setzen und den gespeicherten Wert DefaultPassword löschen.",
+      "impact": "Das Löschen des gespeicherten Kennworts lässt sich nicht rückgängig machen. Kioske und andere Geräte mit automatischer Anmeldung prüfen."
+    },
+    "W-53": {
+      "title": "Formatieren und Auswerfen von Wechselmedien zulassen",
+      "criterion": "Gut, wenn die Richtlinie „Formatieren und Auswerfen von Wechselmedien zulassen“ auf Administrators steht; sonst anfällig",
+      "remedy": "Diese Richtlinie in der lokalen Sicherheitsrichtlinie auf Administrators setzen.",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "W-54": {
+      "title": "Registrierungseinstellungen gegen DoS-Angriffe",
+      "criterion": "Gut, wenn SynAttackProtect mindestens 1, EnableDeadGWDetect 0, KeepAliveTime 300,000 und NoNameReleaseOnDemand 1 ist; anfällig, wenn nicht gesetzt",
+      "remedy": "Die vier Registrierungswerte nach Vorgabe anlegen oder ändern. Einige wirken in neueren Windows-Versionen nicht.",
+      "impact": "Ein Neustart ist nötig; falsche Werte können das Netzwerk erheblich stören."
+    },
+    "W-55": {
+      "title": "Benutzern das Installieren von Druckertreibern verbieten",
+      "criterion": "Gut, wenn die Richtlinie „Anwendern das Installieren von Druckertreibern nicht erlauben“ aktiviert ist; anfällig, wenn deaktiviert",
+      "remedy": "Diese Richtlinie aktivieren (AddPrinterDrivers=1).",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "W-56": {
+      "title": "Trennen von SMB-Sitzungen verwalten",
+      "criterion": "Gut, wenn Clients nach Ablauf der Anmeldezeiten getrennt werden und die SMB-Leerlaufzeit höchstens 15 Minuten beträgt; sonst anfällig",
+      "remedy": "Das Trennen aktivieren (EnableForcedLogOff=1) und die Leerlaufzeit auf höchstens 15 Minuten setzen (AutoDisconnect=15).",
+      "impact": "Inaktive SMB-Sitzungen können getrennt werden."
+    },
+    "W-57": {
+      "title": "Warnmeldung bei der Anmeldung festlegen",
+      "criterion": "Gut, wenn Titel und Text der Anmeldewarnung festgelegt sind; sonst anfällig",
+      "remedy": "Einen Warnhinweis als Titel und Text der Anmeldemeldung eintragen.",
+      "impact": "Eine unbeaufsichtigte automatische Anmeldung kann am Meldungsfenster stehen bleiben."
+    },
+    "W-58": {
+      "title": "Berechtigungen der Basisverzeichnisse je Benutzer festlegen",
+      "criterion": "Gut, wenn „Jeder“ keine Rechte an Benutzerverzeichnissen hat; anfällig, wenn doch (All Users und Default User ausgenommen)",
+      "remedy": "„Jeder“ aus den Berechtigungen der Benutzerverzeichnisse entfernen.",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "W-59": {
+      "title": "LAN-Manager-Authentifizierungsebene",
+      "criterion": "Gut, wenn die Ebene auf „Nur NTLMv2-Antworten senden“ steht; anfällig bei Verwendung von LM oder NTLM",
+      "remedy": "„Netzwerksicherheit: LAN Manager-Authentifizierungsebene“ auf nur NTLMv2-Antworten setzen (LmCompatibilityLevel=3 oder höher).",
+      "impact": "Alte Geräte ohne NTLMv2 können sich eventuell nicht verbinden."
+    },
+    "W-60": {
+      "title": "Daten des sicheren Kanals digital verschlüsseln oder signieren",
+      "criterion": "Gut, wenn alle drei Richtlinien für Domänenmitglieder zur Verschlüsselung und Signatur aktiviert sind; anfällig, wenn eine deaktiviert ist",
+      "remedy": "RequireSignOrSeal, SealSecureChannel und SignSecureChannel auf 1 setzen.",
+      "impact": "Gilt nur für Domänenmitglieder; Verbindungen mit sehr alten Systemen können betroffen sein."
+    },
+    "W-61": {
+      "title": "Schutz von Dateien und Verzeichnissen",
+      "criterion": "Gut, wenn das Dateisystem NTFS genutzt wird; anfällig bei FAT",
+      "remedy": "Daten sichern und dann FAT-Volumes in NTFS konvertieren.",
+      "impact": "Die Konvertierung des Dateisystems kann vorhandene Daten beeinträchtigen."
+    },
+    "W-62": {
+      "title": "Liste der Autostartprogramme analysieren",
+      "criterion": "Gut, wenn Autostartprogramme regelmäßig geprüft und unnötige abgeschaltet werden; sonst anfällig",
+      "remedy": "Die zuständige Person prüft die Autostartprogramme regelmäßig und deaktiviert unnötige.",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "W-63": {
+      "title": "Zeitsynchronisierung zwischen Domänencontroller und Benutzern",
+      "criterion": "Gut bei einer maximalen Toleranz der Uhrensynchronisierung von höchstens 5 Minuten; anfällig bei mehr",
+      "remedy": "Die Domänenadministration setzt die maximale Uhrentoleranz in der Kerberos-Richtlinie auf höchstens 5 Minuten.",
+      "impact": "Geräte mit mehr als 5 Minuten Abweichung können sich nicht authentifizieren."
+    },
+    "W-64": {
+      "title": "Windows-Firewall einstellen",
+      "criterion": "Gut, wenn die Windows-Firewall eingeschaltet ist; anfällig, wenn ausgeschaltet",
+      "remedy": "Die Windows-Firewall für Domänen-, privates und öffentliches Profil einschalten.",
+      "impact": "Fernzugriff und Dienste ohne Zulassungsregel können blockiert werden."
+    },
+    "PC-01": {
+      "title": "Kennwörter regelmäßig ändern",
+      "criterion": "Gut bei einem maximalen Kennwortalter von höchstens 90 Tagen; anfällig, wenn unbegrenzt oder länger",
+      "remedy": "Maximales Alter 90 Tage, minimales Alter 1 Tag und Kennwortchronik (empfohlen 24) festlegen.",
+      "impact": "Frühere Kennwörter sind nicht wiederverwendbar; über 90 Tage alte können sofort ablaufen."
+    },
+    "PC-02": {
+      "title": "Richtlinie zur Kennwortverwaltung festlegen",
+      "criterion": "Gut, wenn eine Kennwortrichtlinie mit Komplexität gilt; anfällig ohne Kennwort oder bei kurzem, leicht zu erratendem",
+      "remedy": "Mindestlänge (8 oder mehr) und Komplexität gemäß der Sicherheitsrichtlinie der Organisation festlegen.",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "PC-03": {
+      "title": "Automatische Anmeldung an der Wiederherstellungskonsole verbieten",
+      "criterion": "Gut, wenn die automatische Administratoranmeldung an der Wiederherstellungskonsole deaktiviert ist; anfällig, wenn aktiviert",
+      "remedy": "Die automatische Anmeldung an der Wiederherstellungskonsole deaktivieren (SecurityLevel=0). In neueren Windows-Versionen ohne Wirkung.",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "PC-04": {
+      "title": "Freigegebene Ordner entfernen",
+      "criterion": "Gut, wenn keine unnötigen Freigaben bestehen oder sie mit Berechtigungen und Kennwort geschützt sind; sonst anfällig",
+      "remedy": "Unnötige freigegebene Ordner löschen und benötigten Berechtigungen zuweisen. Automatische Freigaben mit AutoShareWks=0 verhindern.",
+      "impact": "Arbeiten, die freigegebene Ordner und administrative Freigaben nutzen, können betroffen sein."
+    },
+    "PC-05": {
+      "title": "Nicht benötigte Dienste entfernen",
+      "criterion": "Gut, wenn die im Leitfaden aufgeführten unnötigen Dienste beendet sind; sonst anfällig",
+      "remedy": "Nur nachweislich unnötige Dienste beenden und deaktivieren. Cryptographic Services, DHCP Client, DNS Client und Windows Update nicht abschalten.",
+      "impact": "Funktionen, die vom Dienst abhängen, können ausfallen."
+    },
+    "PC-06": {
+      "title": "Nicht zugelassene kommerzielle Messenger verbieten",
+      "criterion": "Gut, wenn Windows Messenger nicht läuft und kein kommerzieller Messenger installiert ist; sonst anfällig",
+      "remedy": "Die zuständige Person prüft, sperrt Windows Messenger und entfernt nicht zugelassene Messenger.",
+      "impact": "Über den entfernten Messenger ist keine Kommunikation mehr möglich."
+    },
+    "PC-07": {
+      "title": "Dateisysteme im NTFS-Format",
+      "criterion": "Gut, wenn alle Datenträgervolumes NTFS verwenden; anfällig bei FAT32-Volumes",
+      "remedy": "Daten sichern und dann das Dateisystem des Volumes in NTFS konvertieren.",
+      "impact": "Die Konvertierung des Dateisystems kann vorhandene Daten beeinträchtigen."
+    },
+    "PC-08": {
+      "title": "Multiboot in andere Betriebssysteme als Windows Server verhindern",
+      "criterion": "Gut, wenn nur ein Betriebssystem installiert ist; anfällig bei zwei oder mehr",
+      "remedy": "Nur ein Betriebssystem behalten und betreiben.",
+      "impact": "Daten des entfernten Betriebssystems sind eventuell nicht mehr erreichbar."
+    },
+    "PC-09": {
+      "title": "Temporäre Internetdateien beim Schließen des Browsers löschen",
+      "criterion": "Gut, wenn „Leeren des Ordners für temporäre Internetdateien beim Schließen des Browsers“ aktiviert ist; sonst anfällig",
+      "remedy": "Die Einstellung in den erweiterten Internetoptionen oder per Gruppenrichtlinie aktivieren.",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "PC-10": {
+      "title": "Sicherheitspatches und Herstellerempfehlungen regelmäßig anwenden",
+      "criterion": "Gut, wenn Hotfixes und automatische Updates angewendet und ein Verwaltungsverfahren befolgt werden; sonst anfällig",
+      "remedy": "Die neuesten Patches mit Windows Update suchen und installieren.",
+      "impact": "Eventuell ist ein Neustart nötig."
+    },
+    "PC-11": {
+      "title": "Noch unterstützten Windows-Build anwenden",
+      "criterion": "Gut, wenn der neueste unterstützte Build angewendet und ein Verwaltungsverfahren befolgt wird; sonst anfällig",
+      "remedy": "Den neuesten unterstützten Build mit Windows Update installieren.",
+      "impact": "Ein Neustart ist nötig; die Anwendungskompatibilität ist zu prüfen."
+    },
+    "PC-12": {
+      "title": "Automatische Windows-Anmeldung prüfen",
+      "criterion": "Gut, wenn die automatische Anmeldung deaktiviert ist; anfällig, wenn aktiviert",
+      "remedy": "Die automatische Anmeldung deaktivieren (AutoAdminLogon=0).",
+      "impact": "Nach dem Einschalten ist das Kontokennwort einzugeben. Kioskbetrieb prüfen."
+    },
+    "PC-13": {
+      "title": "Virenschutz installieren und regelmäßig aktualisieren",
+      "criterion": "Gut, wenn ein aktueller Virenschutz installiert ist; anfällig, wenn er fehlt oder veraltet ist",
+      "remedy": "Virenschutz installieren und die neuesten Updates anwenden.",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "PC-14": {
+      "title": "Echtzeitschutz des Virenschutzprogramms aktivieren",
+      "criterion": "Gut, wenn der Echtzeitschutz des installierten Virenschutzes eingeschaltet ist; anfällig ohne Virenschutz oder wenn er aus ist",
+      "remedy": "Den Echtzeitschutz im Virenschutzprogramm einschalten.",
+      "impact": "In der Regel keine Auswirkungen."
+    },
+    "PC-15": {
+      "title": "Angriffsabwehr des Betriebssystems aktivieren",
+      "criterion": "Gut, wenn die Windows-Firewall oder eine andere Firewall genutzt wird; anfällig ohne Firewall",
+      "remedy": "Die Windows-Firewall einschalten oder ein anderes Firewallprodukt verwenden.",
+      "impact": "Verbindungen ohne Zulassungsregel können blockiert werden."
+    },
+    "PC-16": {
+      "title": "Wartezeit des Bildschirmschoners und Kennwortschutz beim Reaktivieren",
+      "criterion": "Gut bei höchstens 10 Minuten Wartezeit mit Kennwortschutz; sonst anfällig",
+      "remedy": "Den Bildschirmschoner auf höchstens 10 Minuten Wartezeit mit Kennwortabfrage beim Reaktivieren setzen.",
+      "impact": "Nach Ablauf der Wartezeit ist das Kennwort erneut einzugeben."
+    },
+    "PC-17": {
+      "title": "Schutzmaßnahmen für Wechselmedien, etwa das Verhindern der automatischen Ausführung von CD, DVD und USB-Speichern",
+      "criterion": "Gut, wenn Wechselmedien nicht automatisch ausgeführt werden und ein Verwaltungsverfahren befolgt wird; sonst anfällig",
+      "remedy": "Die automatische Ausführung für alle Laufwerke abschalten (NoDriveTypeAutoRun=255).",
+      "impact": "Wechselmedien sind manuell zu öffnen; wirkt nach erneuter Anmeldung."
+    },
+    "PC-18": {
+      "title": "Richtlinie zum Verbot der Remoteunterstützung festlegen",
+      "criterion": "Gut, wenn die Remoteunterstützung deaktiviert ist; anfällig, wenn aktiviert",
+      "remedy": "Angeforderte und angebotene Remoteunterstützung deaktivieren (fAllowUnsolicited=0, fAllowToGetHelp=0).",
+      "impact": "Remoteunterstützung ist nicht mehr möglich. Mit dem Support klären."
+    }
+  },
+  "fact": {
+    "errorCode": "Fehlercode",
+    "administratorName": "Name des integrierten Administratorkontos",
+    "administratorRenamed": "Integrierter Administrator umbenannt",
+    "administratorEnabled": "Integrierter Administrator aktiviert",
+    "guestEnabled": "Gastkonto aktiviert",
+    "enabledAccountCount": "Anzahl aktivierter Konten",
+    "disabledAccountCount": "Anzahl deaktivierter Konten",
+    "enabledAccounts": "Aktivierte Konten",
+    "lockoutThreshold": "Kontosperrschwellenwert",
+    "lockoutUntilUnlocked": "Gesperrt bis zur Entsperrung durch einen Administrator",
+    "lockoutDurationMinutes": "Sperrdauer (Minuten)",
+    "lockoutWindowMinutes": "Rücksetzzeit des Sperrzählers (Minuten)",
+    "reversibleEncryption": "Kennwörter mit umkehrbarer Verschlüsselung",
+    "reversibleAccounts": "Konten mit erlaubter umkehrbarer Verschlüsselung",
+    "administratorCount": "Anzahl der Mitglieder von Administrators",
+    "administratorMembers": "Mitglieder von Administrators",
+    "everyoneIncludesAnonymous": "Wert EveryoneIncludesAnonymous",
+    "dontDisplayLastUserName": "Wert DontDisplayLastUserName",
+    "limitBlankPasswordUse": "Wert LimitBlankPasswordUse",
+    "recoveryConsoleAutoLogon": "Wert SecurityLevel der Wiederherstellungskonsole",
+    "minPasswordLength": "Mindestkennwortlänge",
+    "passwordComplexity": "Kennwortkomplexität",
+    "neverExpireCount": "Anzahl Konten mit nie ablaufendem Kennwort",
+    "passwordNeverExpires": "Kennwörter laufen nie ab",
+    "maxPasswordAgeDays": "Maximales Kennwortalter (Tage)",
+    "minPasswordAgeDays": "Minimales Kennwortalter (Tage)",
+    "passwordHistory": "Länge der Kennwortchronik",
+    "neverExpireAccounts": "Konten mit nie ablaufendem Kennwort",
+    "otherLocalLogonCount": "Anzahl weiterer Berechtigter zur lokalen Anmeldung",
+    "localLogonAccounts": "Zur lokalen Anmeldung Berechtigte",
+    "anonymousSidLookup": "Anonyme SID-/Namensübersetzung erlaubt",
+    "remoteDesktopEnabled": "Remotedesktop aktiviert",
+    "remoteUserCount": "Anzahl Mitglieder der Remotegruppe",
+    "remoteUsers": "Mitglieder der Remotegruppe",
+    "domainAccountsUseDomainPolicy": "Domänenkonten folgen der Domänenrichtlinie",
+    "fineGrainedPolicyNotRead": "Abgestimmte Kennwortrichtlinien nicht gelesen",
+    "keyProtection": "Wert ForceKeyProtection",
+    "generalShares": "Anzahl normaler Freigaben",
+    "uncheckedShares": "Anzahl Freigaben ohne lesbare Rechte",
+    "everyoneShares": "Für „Jeder“ offene Freigaben",
+    "autoShareServer": "Wert AutoShareServer",
+    "defaultShares": "Standardfreigaben",
+    "autoShareWks": "Wert AutoShareWks",
+    "runningUnnecessaryServices": "Laufende unnötige Dienste",
+    "runningReviewServices": "Laufende zu prüfende Dienste",
+    "netbiosAdapters": "Anzahl Netzwerkadapter",
+    "netbiosEnabled": "Anzahl Adapter mit NetBIOS",
+    "netbiosEnabledAdapters": "Adapter mit NetBIOS",
+    "osBuild": "Betriebssystem-Build",
+    "lastUpdateInstalled": "Letztes installiertes Update",
+    "encryptionLevel": "Verschlüsselungsstufe",
+    "remoteDesktop": "Remotedesktop in Verwendung",
+    "idleTimeoutMinutes": "Leerlaufzeitlimit (Minuten)",
+    "dataSources": "Anzahl System-DSNs",
+    "dataSourceNames": "System-DSNs",
+    "scheduledTasks": "Anzahl geplanter Aufgaben",
+    "otherTasks": "Anzahl Aufgaben außerhalb von Windows",
+    "otherTaskPaths": "Aufgaben außerhalb von Windows",
+    "messengerCount": "Anzahl kommerzieller Messenger",
+    "messengers": "Installierte Messenger",
+    "windowsMessengerBlocked": "Windows Messenger gesperrt",
+    "volumes": "Dateisysteme der Volumes",
+    "bootEntries": "Anzahl Starteinträge",
+    "checkedUsers": "Anzahl geprüfter Benutzer",
+    "usersKeepingCache": "Anzahl Benutzer mit behaltenen Temporärdateien",
+    "unloadedProfiles": "Anzahl ungeprüfter Profile",
+    "edgeClearsCacheOnExit": "Edge-Richtlinie zum Leeren des Caches beim Beenden",
+    "lastUpdateDate": "Datum des letzten Updates",
+    "daysSinceUpdate": "Tage seit dem letzten Update",
+    "automaticUpdatesOff": "Automatische Updates ausgeschaltet",
+    "automaticUpdateOption": "Wert der Richtlinie für automatische Updates",
+    "defenderRunning": "Defender-Dienst läuft",
+    "defenderSignatureVersion": "Version der Defender-Definitionen",
+    "defenderSignatureDate": "Datum der Defender-Definitionen",
+    "defenderSignatureAgeDays": "Alter der Defender-Definitionen (Tage)",
+    "auditAccountManagement": "Überwachung: Kontenverwaltung (S Erfolg, F Fehler)",
+    "auditAccountLogon": "Überwachung: Kontoanmeldung (S Erfolg, F Fehler)",
+    "auditPrivilegeUse": "Überwachung: Rechteverwendung (S Erfolg, F Fehler)",
+    "auditDirectoryAccess": "Überwachung: Verzeichnisdienstzugriff (S Erfolg, F Fehler)",
+    "auditLogon": "Überwachung: Anmeldung (S Erfolg, F Fehler)",
+    "auditPolicyChange": "Überwachung: Richtlinienänderung (S Erfolg, F Fehler)",
+    "timeSyncType": "Art der Zeitsynchronisierung",
+    "timeServiceRunning": "Zeitdienst läuft",
+    "timeServers": "Zeitserver",
+    "applicationLogMaxKb": "Maximale Größe des Anwendungsprotokolls (KB)",
+    "securityLogMaxKb": "Maximale Größe des Sicherheitsprotokolls (KB)",
+    "systemLogMaxKb": "Maximale Größe des Systemprotokolls (KB)",
+    "logsNotOverwritten": "Bei vollem Protokoll archivierte Protokolle",
+    "everyoneLogDirectories": "Für „Jeder“ offene Protokollverzeichnisse",
+    "unreadLogDirectories": "Nicht gelesene Protokollverzeichnisse",
+    "checkedLogDirectories": "Geprüfte Protokollverzeichnisse",
+    "osEdition": "Betriebssystemedition",
+    "supportEnds": "Supportende",
+    "remoteRegistryRunning": "Remoteregistrierung läuft",
+    "remoteRegistryDisabled": "Remoteregistrierung deaktiviert",
+    "shutdownWithoutLogon": "Wert ShutdownWithoutLogon",
+    "crashOnAuditFail": "Wert CrashOnAuditFail",
+    "restrictAnonymous": "Wert RestrictAnonymous",
+    "restrictAnonymousSam": "Wert RestrictAnonymousSAM",
+    "autoAdminLogon": "Wert AutoAdminLogon",
+    "defaultPasswordStored": "Gespeichertes Kennwort für automatische Anmeldung",
+    "allocateDasd": "Wert AllocateDASD",
+    "synAttackProtect": "Wert SynAttackProtect",
+    "enableDeadGwDetect": "Wert EnableDeadGWDetect",
+    "keepAliveTime": "Wert KeepAliveTime",
+    "noNameReleaseOnDemand": "Wert NoNameReleaseOnDemand",
+    "noNameReleaseOnDemandNetBt": "Wert NoNameReleaseOnDemand unter NetBT",
+    "addPrinterDrivers": "Wert AddPrinterDrivers",
+    "forcedLogOff": "Wert EnableForcedLogOff",
+    "autoDisconnectMinutes": "SMB-Trennung bei Leerlauf (Minuten)",
+    "legalNoticeCaptionSet": "Titel der Warnmeldung festgelegt",
+    "legalNoticeTextSet": "Text der Warnmeldung festgelegt",
+    "lmCompatibilityLevel": "Wert LmCompatibilityLevel",
+    "requireSignOrSeal": "Wert RequireSignOrSeal",
+    "sealSecureChannel": "Wert SealSecureChannel",
+    "signSecureChannel": "Wert SignSecureChannel",
+    "solicitedAssistanceAllowed": "Angeforderte Remoteunterstützung erlaubt",
+    "unsolicitedAssistanceAllowed": "Angebotene Remoteunterstützung erlaubt",
+    "otherAccounts": "Weitere berechtigte Konten",
+    "remoteShutdownAccounts": "Inhaber des Rechts zum Remote-Herunterfahren",
+    "homeDirectoriesChecked": "Anzahl geprüfter Basisverzeichnisse",
+    "homeDirectoriesUnread": "Anzahl nicht gelesener Basisverzeichnisse",
+    "everyoneAccessDirectories": "Für „Jeder“ offene Basisverzeichnisse",
+    "maxClockSkewMinutes": "Maximale Uhrenabweichung (Minuten)",
+    "antivirusProducts": "Virenschutzprodukte",
+    "outdatedAntivirusProducts": "Veraltete Virenschutzprodukte",
+    "activeAntivirusProducts": "Aktive Virenschutzprodukte",
+    "registeredFirewalls": "Im Sicherheitscenter registrierte Firewalls",
+    "firewallDomain": "Firewall im Domänenprofil",
+    "firewallPrivate": "Firewall im privaten Profil",
+    "firewallPublic": "Firewall im öffentlichen Profil",
+    "firewallServiceRunning": "Firewalldienst läuft",
+    "volumeFileSystems": "Dateisysteme der Volumes",
+    "startupEntryCount": "Anzahl Autostarteinträge",
+    "startupEntries": "Autostarteinträge",
+    "screenSaverActive": "Bildschirmschoner aktiv",
+    "screenSaverSelected": "Bildschirmschoner ausgewählt",
+    "screenSaverPasswordRequired": "Kennwort beim Reaktivieren",
+    "screenSaverTimeoutSeconds": "Wartezeit des Bildschirmschoners (Sekunden)",
+    "machineInactivitySeconds": "Inaktivitätsgrenze des Computers (Sekunden)",
+    "noDriveTypeAutoRun": "Wert NoDriveTypeAutoRun (Computer)",
+    "userNoDriveTypeAutoRun": "Wert NoDriveTypeAutoRun (Benutzer)",
+    "userAutoPlayOff": "Automatische Wiedergabe für den Benutzer aus",
+    "iisServices": "Laufende IIS-Dienste",
+    "ftpSites": "Anzahl FTP-Sites",
+    "ftpPlaintextSites": "Anzahl unverschlüsselter FTP-Sites",
+    "ftpDirectories": "Anzahl geprüfter FTP-Verzeichnisse",
+    "everyoneDirectories": "Für „Jeder“ offene FTP-Verzeichnisse",
+    "ftpUnrestrictedSites": "Anzahl FTP-Sites ohne Zugriffsbeschränkung",
+    "restrictNullSessions": "Einschränkung von Nullsitzungen",
+    "nullSessionShares": "Anzahl Freigaben für Nullsitzungen",
+    "anonymousShare": "Anonym zugängliche Freigabe vorhanden",
+    "ftpAnonymousSites": "Anzahl FTP-Sites mit anonymer Authentifizierung",
+    "dnsZones": "Anzahl DNS-Zonen",
+    "openTransferZones": "Zonen mit offener Zonenübertragung",
+    "dynamicUpdateZones": "Zonen mit dynamischer Aktualisierung",
+    "communityCount": "Anzahl Community-Zeichenfolgen",
+    "defaultCommunity": "Standard-Community-Zeichenfolge in Verwendung",
+    "communityPolicy": "Community-Zeichenfolgen per Richtlinie",
+    "permittedManagers": "Anzahl zulässiger SNMP-Hosts",
+    "webServer": "HTTP-Dienst in Verwendung",
+    "ftpServer": "FTP-Dienst in Verwendung",
+    "smtpServer": "SMTP-Dienst in Verwendung",
+    "ftpBannerSites": "Anzahl FTP-Sites mit Banner",
+    "serverHeaderRemoved": "Server-Header entfernt",
+    "poweredByHeader": "X-Powered-By-Header vorhanden",
+    "telnetAuth": "Wert der Telnet-Authentifizierung"
+  },
+  "reason": {
+    "checkFailed": "Die Prüfung konnte nicht abgeschlossen werden.",
+    "accountNotFound": "Das Konto wurde nicht gefunden.",
+    "needsAdministrator": "Administratorrechte sind erforderlich.",
+    "domainAccountsUseDomainPolicy": "Domänenkonten folgen der Domänenrichtlinie; nur lokale Konten wurden bewertet.",
+    "fineGrainedPolicyNotRead": "Abgestimmte Kennwortrichtlinien wurden nicht gelesen.",
+    "passwordStrengthUnknown": "Die Kennwortstärke ist nicht lesbar; eine Prüfung ist nötig.",
+    "listTruncated": "Die Liste ist lang; nur ein Teil wurde geprüft.",
+    "reviewAccounts": "Welche Konten unnötig sind, muss geprüft werden.",
+    "lockoutOff": "Die Kontosperrung ist ausgeschaltet.",
+    "reversibleAccounts": "Einige Konten erlauben umkehrbare Verschlüsselung.",
+    "reviewAdministrators": "Jedes Administratorkonto muss auf Notwendigkeit geprüft werden.",
+    "accountsNeverExpire": "Einige Kennwörter laufen nie ab.",
+    "remoteDesktopOff": "Remotedesktop ist ausgeschaltet.",
+    "noSeparateRemoteUser": "Es gibt kein eigenes Konto für den Remotezugriff.",
+    "reviewRemoteUsers": "Die Konten für den Remotezugriff sind zu prüfen.",
+    "unrecognizedAccessEntry": "Einige Zugriffseinträge konnten nicht ausgewertet werden.",
+    "notDomainController": "Kein Domänencontroller.",
+    "defaultValue": "Nicht gesetzt; der Windows-Standardwert wurde bewertet.",
+    "defaultUnknown": "Nicht gesetzt und der Standardwert ist unbekannt.",
+    "samEnumerationAllowed": "Die anonyme Aufzählung von SAM-Konten ist nicht eingeschränkt.",
+    "defaultPasswordStored": "Ein Kennwort für die automatische Anmeldung ist gespeichert.",
+    "unknownValue": "Die Bedeutung des Werts ist unbekannt.",
+    "locationUnverified": "Der Speicherort ist nicht bestätigt; eine Prüfung ist nötig.",
+    "mayHaveNoEffect": "Einige Werte wirken in neueren Versionen eventuell nicht.",
+    "noAntivirusFound": "Kein Virenschutz gefunden; ein Produkt kann fehlen.",
+    "updateStatusUnknown": "Der Aktualisierungsstand des Virenschutzes ist unbekannt.",
+    "firewallSourceUnconfirmed": "Ob die registrierte Firewall von einem Drittanbieter stammt, ist manuell zu prüfen.",
+    "unrecognizedFileSystem": "Ein Dateisystem ist vom Kriterium nicht erfasst.",
+    "reviewRequired": "Eine Prüfung durch die zuständige Person ist nötig.",
+    "otherUsersUnchecked": "Einstellungen nicht angemeldeter Benutzer wurden nicht geprüft.",
+    "noUserSettings": "Keine Benutzereinstellungen lesbar.",
+    "timeoutNotSet": "Keine Wartezeit festgelegt.",
+    "procedureUnverified": "Die Einhaltung des Verfahrens ist zu prüfen.",
+    "notTargetOs": "Dieses Betriebssystem fällt nicht unter das Kriterium.",
+    "registryUnreadable": "Die Registrierung konnte nicht gelesen werden.",
+    "serverServiceOff": "Der Serverdienst ist aus; es gibt keine Freigaben.",
+    "serverServiceStopped": "Der Serverdienst ist beendet, kann aber wieder starten.",
+    "sharesUnreadable": "Die Freigabeliste konnte nicht gelesen werden.",
+    "sharePermissionsUnreadable": "Rechte einiger Freigaben nicht lesbar.",
+    "sharePermissionNeedsReview": "Die Freigaberechte sind zu prüfen.",
+    "defaultSharePresent": "Es bestehen Standardfreigaben.",
+    "autoShareEnabled": "Die automatische Freigabe ist aktiviert.",
+    "everyoneShare": "Eine Freigabe erlaubt „Jeder“ den Zugriff.",
+    "sharesNeedReview": "Ob die Freigaben nötig sind, ist zu prüfen.",
+    "servicesUnreadable": "Die Dienstliste konnte nicht gelesen werden.",
+    "servicesNeedReview": "Laufende Dienste, deren Beenden riskant sein kann, sind zu prüfen.",
+    "adaptersUnreadable": "Netzwerkadapter nicht lesbar.",
+    "noNetworkAdapter": "Kein Netzwerkadapter zu prüfen.",
+    "fixedSinceServer2008": "Windows Server 2008 oder neuer ist nicht betroffen.",
+    "patchLevelNeedsReview": "Es erfolgt keine Online-Abfrage; Aktualität ist zu prüfen.",
+    "userSettingsApply": "Statt eines Computerlimits gelten Benutzereinstellungen.",
+    "dataSourceUseNeedsReview": "Die Nutzung der Datenquellen ist zu prüfen.",
+    "tasksUnreadable": "Geplante Aufgaben nicht lesbar.",
+    "reviewScheduledTasks": "Die geplanten Aufgaben sind zu prüfen.",
+    "installedAppsUnreadable": "Installierte Programme nicht lesbar.",
+    "messengerUseNeedsReview": "Die Zulassung der Messenger ist zu prüfen.",
+    "volumesUnreadable": "Einige Volumes nicht lesbar.",
+    "refsVolume": "ReFS-Volumes sind nicht erfasst und zu prüfen.",
+    "bootEntriesUnknown": "Starteinträge konnten nicht ermittelt werden.",
+    "firmwareEntriesNotChecked": "Nur das Windows-Startmenü wurde geprüft, nicht die Starteinträge der Firmware.",
+    "elevationRequired": "Administratorrechte sind erforderlich.",
+    "userProfilesNotRead": "Einige Benutzerprofile wurden nicht geprüft.",
+    "patchProcedureNeedsReview": "Patchverfahren und Umsetzung sind zu prüfen.",
+    "automaticUpdatesOff": "Automatische Updates sind ausgeschaltet.",
+    "antivirusUpdateNeedsReview": "Die Aktualität des Virenschutzes ist zu prüfen.",
+    "auditSubcategoriesPartial": "Nur einige Unterkategorien werden überwacht; Prüfung nötig.",
+    "timeSettingsAbsent": "Keine Einstellungen zur Zeitsynchronisierung gefunden.",
+    "timeSyncOff": "Die Zeitsynchronisierung ist aus.",
+    "timeServiceDisabled": "Der Zeitdienst ist deaktiviert.",
+    "timeClientOff": "Der NTP-Client ist ausgeschaltet.",
+    "noTimeServer": "Kein Zeitserver angegeben.",
+    "unknownTimeSyncType": "Unbekannte Synchronisierungsart.",
+    "domainTimeWithoutDomain": "Domänensynchronisierung auf einem Gerät ohne Domäne.",
+    "timeServiceAbsent": "Der Zeitdienst wurde nicht gefunden.",
+    "timeServiceStopped": "Der Zeitdienst ist beendet; die Synchronisierung ist zu prüfen.",
+    "retentionNotJudged": "Nur die Größe wurde bewertet; Aufbewahrung ist zu prüfen.",
+    "legacyIusrAccount": "Ein Konto, dessen Name mit IUSR_ beginnt, muss als IIS-Konto bestätigt werden.",
+    "iisLogLocationNotRead": "Der konfigurierte IIS-Protokollpfad wird nicht gelesen; geprüft wurde nur der Standardpfad.",
+    "networkLogPathNotRead": "Protokollpfade außerhalb der Festplattenlaufwerke dieses Computers wurden nicht gelesen.",
+    "buildNotInTable": "Keine Angaben zum Supportende für diesen Build.",
+    "updateLevelNotChecked": "Version wird unterstützt; das neueste kumulative Update wurde nicht geprüft.",
+    "extendedUpdatesPossible": "Support beendet; erweiterte Sicherheitsupdates prüfen.",
+    "supportEnded": "Dieser Build wird nicht mehr unterstützt.",
+    "otherProductListening": "Ein anderes Produkt nutzt den Port; Prüfung nötig.",
+    "portsUnreadable": "Geöffnete Ports nicht lesbar.",
+    "iisNecessityNeedsReview": "Die Notwendigkeit von IIS ist zu prüfen.",
+    "ftpNotUsed": "FTP wird nicht verwendet.",
+    "iisConfigUnreadable": "IIS-Konfiguration nicht lesbar.",
+    "iisConfigNeedsReview": "Ein Teil der IIS-Konfiguration ist nicht automatisch bewertbar.",
+    "folderPermissionsUnreadable": "Ordnerberechtigungen nicht lesbar.",
+    "sharedServiceNeedsReview": "Der anonyme Zugriff eines Freigabedienstes ist zu prüfen.",
+    "anonymousAccessUnreadable": "Einstellungen zum anonymen Zugriff nicht lesbar.",
+    "dnsZonesNeedReview": "Die DNS-Zoneneinstellungen sind zu prüfen.",
+    "snmpNecessityNeedsReview": "Die Notwendigkeit von SNMP ist zu prüfen.",
+    "webBannerNeedsReview": "Das Banner des Webservers ist zu prüfen.",
+    "telnetAuthUnknown": "Die Telnet-Authentifizierungsmethode ist unbekannt."
+  },
+  "status": {
+    "good": "Gut",
+    "vulnerable": "Anfällig",
+    "manual": "Manuelle Prüfung",
+    "notApplicable": "Nicht zutreffend",
+    "unreadable": "Nicht lesbar"
+  },
+  "severity": {
+    "high": "Hoch",
+    "medium": "Mittel",
+    "low": "Niedrig"
+  },
+  "area": {
+    "account": "Kontoverwaltung",
+    "service": "Dienstverwaltung",
+    "patch": "Patchverwaltung",
+    "log": "Protokollverwaltung",
+    "security": "Sicherheitsverwaltung"
+  },
+  "grade": {
+    "auto": "Automatisch",
+    "approve": "Genehmigung",
+    "impact": "Zugriffsfolgen",
+    "guide": "Anleitung"
+  },
+  "unset": "Nicht konfiguriert",
+  "report": {
+    "lang": "de",
+    "title": "KISA-Selbstprüfbericht zu Schwachstellen",
+    "partial": "teilweise gelesen",
+    "hidden": "Ausgeblendet",
+    "yes": "Ja",
+    "no": "Nein",
+    "empty": "Keine",
+    "privilege": {
+      "administrator": "Administrator",
+      "standard": "Standardbenutzer"
+    },
+    "disclaimer": "Dies ist eine Selbstprüfung und ersetzt keine förmliche Schwachstellenanalyse und -bewertung.",
+    "standardName": "KISA-Leitfaden zur technischen Schwachstellenanalyse und -bewertung kritischer Informationsinfrastrukturen (2026)",
+    "os": "Betriebssystem",
+    "domain": {
+      "label": "Domänenzugehörigkeit",
+      "standalone": "Nicht beigetreten",
+      "member": "Domänenmitglied",
+      "controller": "Domänencontroller",
+      "unknown": "Nicht ermittelbar"
+    },
+    "profile": {
+      "server": "Server (W-01–W-64)",
+      "pc": "PC (PC-01–PC-18)"
+    },
+    "column": {
+      "assetId": "Asset-ID",
+      "standard": "Prüfgrundlage",
+      "profile": "Profil",
+      "checkedAt": "Prüfzeitpunkt",
+      "privilege": "Prüfrechte",
+      "id": "Nr.",
+      "area": "Bereich",
+      "severity": "Schweregrad",
+      "title": "Prüfpunkt",
+      "status": "Ergebnis",
+      "reason": "Grund",
+      "evidence": "Nachweis",
+      "criterion": "Bewertungskriterium",
+      "remedy": "Maßnahme",
+      "impact": "Auswirkung der Maßnahme",
+      "grade": "Art der Maßnahme",
+      "note": "Hinweis",
+      "exception": "Begründung der Ausnahme"
+    },
+    "sensitiveShown": "Diese Datei enthält Kontonamen, Freigaben, Pfade und ähnliche Werte im Original. Sie kann für Angriffe missbraucht werden; der Zugriff ist einzuschränken.",
+    "sensitiveHidden": "Kontonamen, Freigaben, Pfade und ähnliche Werte sind ausgeblendet. Auch eine Schwachstellenliste kann Angriffe erleichtern; der Zugriff auf diese Datei ist einzuschränken.",
+    "standardNotice": "Die Prüfung lief mit Standardbenutzerrechten, daher sind einige Punkte eventuell nicht lesbar. Ein nicht gelesener Wert gilt nie als gut.",
+    "beyondStandard": "Die Serverkriterien gelten für Windows Server bis 2022; die Ergebnisse für dieses Betriebssystem dienen nur zur Orientierung.",
+    "severityNote": "Die Liste des Leitfadens stuft diesen Punkt als hoch ein, die Detailseite als niedrig. Hier gilt die Liste.",
+    "summary": "Zusammenfassung",
+    "compliance": "Erfüllungsgrad",
+    "complianceRule": "Formel",
+    "complianceFormula": "Gut ÷ (alle − nicht zutreffende). Manuelle Prüfung und nicht Lesbares zählen nicht als gut.",
+    "unreadableCount": "Nicht lesbare Punkte",
+    "partialCount": "Teilweise gelesene Punkte",
+    "total": "Gesamt",
+    "priority": "Zuerst zu behebende Punkte",
+    "noVulnerable": "Kein Punkt wurde als anfällig bewertet.",
+    "byArea": "Nach Bereich",
+    "bySeverity": "Nach Schweregrad",
+    "items": "Ergebnisse je Prüfpunkt"
+  }
+}

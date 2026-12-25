@@ -1,0 +1,853 @@
+{
+  "items": {
+    "W-01": {
+      "title": "Administrator 계정 이름 변경 등 보안성 강화",
+      "criterion": "기본 Administrator 계정의 이름을 바꾸었거나 강한 비밀번호를 사용하면 양호, 이름이 그대로이고 비밀번호가 단순하면 취약",
+      "remedy": "기본 Administrator 계정의 이름을 추측하기 어렵게 바꾸고 강한 비밀번호를 설정합니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "W-02": {
+      "title": "Guest 계정 비활성화",
+      "criterion": "Guest 계정이 비활성화되어 있으면 양호, 활성화되어 있으면 취약",
+      "remedy": "Guest 계정(RID 501)을 사용 안 함으로 설정합니다. 이름을 바꾼 계정도 RID로 찾습니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "W-03": {
+      "title": "불필요한 계정 제거",
+      "criterion": "불필요한 계정이 없으면 양호, 있으면 취약",
+      "remedy": "계정 현황을 확인한 뒤 담당자가 판단하여 불필요한 계정을 사용 안 함으로 설정하거나 삭제합니다.",
+      "impact": "용도를 확인하지 않은 계정을 삭제하면 관련 업무에 장애가 발생할 수 있습니다."
+    },
+    "W-04": {
+      "title": "계정 잠금 임계값 설정",
+      "criterion": "계정 잠금 임계값이 1–5회이면 양호, 0(잠금 사용 안 함)이거나 5회를 넘으면 취약",
+      "remedy": "잠금 임계값을 5회로 설정하고 잠금 기간과 초기화 시간(60분)을 함께 적용합니다.",
+      "impact": "일반 계정은 5회 실패하면 잠기며 서비스 계정이 잠길 위험이 있습니다. Administrator 계정은 잠기지 않습니다."
+    },
+    "W-05": {
+      "title": "해독 가능한 암호화를 사용하여 암호 저장 해제",
+      "criterion": "“해독 가능한 암호화를 사용하여 암호 저장” 정책이 사용 안 함이면 양호, 사용이면 취약",
+      "remedy": "로컬 보안 정책에서 “해독 가능한 암호화를 사용하여 암호 저장”을 사용 안 함으로 설정합니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "W-06": {
+      "title": "관리자 그룹에 최소한의 사용자 포함",
+      "criterion": "Administrators 그룹의 구성원이 1명 이하이거나 불필요한 관리자 계정이 없으면 양호, 있으면 취약",
+      "remedy": "Administrators 그룹에서 불필요한 계정을 담당자가 확인하여 제외합니다.",
+      "impact": "계정을 잘못 제외하면 관련 업무에 장애가 발생할 수 있습니다."
+    },
+    "W-07": {
+      "title": "Everyone 사용 권한을 익명 사용자에게 적용",
+      "criterion": "“Everyone 사용 권한을 익명 사용자에게 적용” 정책이 사용 안 함이면 양호, 사용이면 취약",
+      "remedy": "“Everyone 사용 권한을 익명 사용자에게 적용” 정책을 사용 안 함(EveryoneIncludesAnonymous=0)으로 설정합니다.",
+      "impact": "익명 접근을 사용하는 백업이나 응용 프로그램이 영향을 받을 수 있습니다."
+    },
+    "W-08": {
+      "title": "계정 잠금 기간 설정",
+      "criterion": "계정 잠금 기간과 잠금 수 초기화 시간이 모두 60분 이상이면 양호, 설정하지 않았거나 60분 미만이면 취약",
+      "remedy": "잠금 기간과 초기화 시간을 60분 이상으로 설정합니다. 잠금 임계값(W-04)과 함께 적용합니다.",
+      "impact": "서비스 계정이 잠기면 해제까지 시간이 걸릴 수 있습니다."
+    },
+    "W-09": {
+      "title": "비밀번호 관리정책 설정",
+      "criterion": "복잡성, 최소 길이, 최대·최소 사용 기간 등 비밀번호 정책을 모두 적용하면 양호, 하나라도 빠지면 취약",
+      "remedy": "복잡성을 사용하고 최소 길이 8자, 최대 사용 기간 90일, 최소 사용 기간 1일, 최근 암호 기억 4개로 설정합니다.",
+      "impact": "90일이 지난 계정의 암호는 바로 만료될 수 있습니다."
+    },
+    "W-10": {
+      "title": "마지막 사용자 이름 표시 안 함",
+      "criterion": "“마지막 사용자 이름 표시 안 함” 정책이 사용이면 양호, 사용 안 함이면 취약",
+      "remedy": "“대화형 로그온: 마지막 사용자 이름 표시 안 함” 정책을 사용(DontDisplayLastUserName=1)으로 설정합니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "W-11": {
+      "title": "로컬 로그온 허용",
+      "criterion": "로컬 로그온 허용 권한이 Administrators와 IUSR_ 계정에만 있으면 양호, 다른 계정이나 그룹이 있으면 취약",
+      "remedy": "로컬 로그온 허용 권한에서 Administrators와 IUSR_ 이외의 계정과 그룹을 제거합니다.",
+      "impact": "로컬 로그온이 필요한 계정을 제거하면 사용 중인 서비스에 장애가 발생할 수 있습니다."
+    },
+    "W-12": {
+      "title": "익명 SID/이름 변환 허용 해제",
+      "criterion": "“익명 SID/이름 변환 허용” 정책이 사용 안 함이면 양호, 사용이면 취약",
+      "remedy": "“네트워크 액세스: 익명 SID/이름 변환 허용” 정책을 사용 안 함으로 설정합니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "W-13": {
+      "title": "콘솔 로그온 시 로컬 계정에서 빈 암호 사용 제한",
+      "criterion": "“콘솔 로그온 시 로컬 계정에서 빈 암호 사용 제한” 정책이 사용이면 양호, 사용 안 함이면 취약",
+      "remedy": "“계정: 콘솔 로그온 시 로컬 계정에서 빈 암호 사용 제한” 정책을 사용(LimitBlankPasswordUse=1)으로 설정합니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "W-14": {
+      "title": "원격터미널 접속 가능한 사용자 그룹 제한",
+      "criterion": "관리자 계정과 별도의 원격 접속용 계정을 두고 원격 접속 그룹에 불필요한 계정이 없으면 양호, 별도 계정이 없으면 취약",
+      "remedy": "원격 접속용 계정을 따로 만들어 권한을 제한하고 원격 접속 그룹의 구성원을 담당자가 확인합니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "W-15": {
+      "title": "사용자 개인키 사용 시 암호 입력",
+      "criterion": "개인 키를 사용할 때마다 암호를 입력해야 하면 양호, 그렇지 않으면 취약",
+      "remedy": "“시스템 암호화: 컴퓨터에 저장된 사용자 키에 대해 강력한 키 보호 사용”을 매번 암호 입력(ForceKeyProtection=2)으로 설정합니다.",
+      "impact": "개인 키를 무인으로 사용하는 프로그램이 멈출 수 있습니다."
+    },
+    "W-16": {
+      "title": "공유 권한 및 사용자 그룹 설정",
+      "criterion": "일반 공유 폴더가 없거나 접근 권한에 Everyone이 없으면 양호, Everyone 권한이 있으면 취약",
+      "remedy": "공유 권한에서 Everyone을 제거하고 필요한 계정만 추가합니다.",
+      "impact": "Everyone 공유를 사용하는 백업이나 응용 프로그램이 영향을 받을 수 있습니다."
+    },
+    "W-17": {
+      "title": "하드디스크 기본 공유 제거",
+      "criterion": "AutoShareServer 값이 0이고 기본 공유가 없으면 양호, 값이 1이거나 기본 공유가 있으면 취약",
+      "remedy": "AutoShareServer=0으로 설정하고 기본 공유(IPC$와 일반 공유 제외)를 중지합니다.",
+      "impact": "Active Directory나 클러스터 구성과 관리 공유를 쓰는 원격 관리 도구에 영향이 있을 수 있습니다."
+    },
+    "W-18": {
+      "title": "불필요한 서비스 제거",
+      "criterion": "가이드 목록의 불필요한 서비스가 중지되어 있으면 양호, 실행 중이면 취약",
+      "remedy": "필요 여부를 확인한 서비스만 중지하고 사용 안 함으로 설정합니다. Cryptographic Services, DHCP Client, DNS Client, Windows Update는 끄지 않습니다.",
+      "impact": "해당 서비스에 의존하는 기능이 중단될 수 있습니다."
+    },
+    "W-19": {
+      "title": "불필요한 IIS 서비스 구동 점검",
+      "criterion": "IIS를 사용하지 않거나 업무상 필요해 사용하면 양호, 불필요하게 사용하면 취약",
+      "remedy": "불필요한 IIS 서비스를 중지하고 사용 안 함으로 설정합니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "W-20": {
+      "title": "NetBIOS 바인딩 서비스 구동 점검",
+      "criterion": "TCP/IP와 NetBIOS의 바인딩이 제거되어 있으면 양호, 남아 있으면 취약",
+      "remedy": "네트워크 어댑터별로 NetBIOS over TCP/IP를 사용 안 함으로 설정합니다.",
+      "impact": "NetBIOS 이름에 의존하는 파일 공유가 동작하지 않을 수 있습니다."
+    },
+    "W-21": {
+      "title": "암호화되지 않는 FTP 서비스 비활성화",
+      "criterion": "FTP를 사용하지 않거나 보안 FTP를 사용하면 양호, 암호화되지 않는 FTP를 사용하면 취약",
+      "remedy": "불필요한 FTP 서비스를 중지하거나 보안 FTP로 바꿉니다.",
+      "impact": "암호화되지 않는 FTP를 쓰는 연계 작업이 중단될 수 있습니다."
+    },
+    "W-22": {
+      "title": "FTP 디렉토리 접근권한 설정",
+      "criterion": "FTP 홈 디렉터리에 Everyone 권한이 없으면 양호, 있으면 취약",
+      "remedy": "FTP 홈 디렉터리에서 Everyone 권한을 삭제하고 사용자별로 필요한 권한만 부여합니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "W-23": {
+      "title": "공유 서비스에 대한 익명 접근 제한 설정",
+      "criterion": "공유 서비스를 사용하지 않거나 익명 인증을 사용하지 않으면 양호, 익명 인증을 허용하면 취약",
+      "remedy": "불필요한 공유 서비스는 중지하고, 사용하는 서비스는 익명 인증을 사용 안 함으로 설정합니다.",
+      "impact": "익명 연결을 사용하는 응용 프로그램이 영향을 받을 수 있습니다."
+    },
+    "W-24": {
+      "title": "FTP 접근 제어 설정",
+      "criterion": "특정 IP 주소만 FTP 서버에 접속하도록 제한하면 양호, 제한하지 않으면 취약",
+      "remedy": "모든 FTP 사이트에 허용할 IP 주소를 지정하는 접근 제어를 적용합니다.",
+      "impact": "허용 목록에 없는 주소의 FTP 접속이 차단됩니다."
+    },
+    "W-25": {
+      "title": "DNS Zone Transfer 설정",
+      "criterion": "DNS를 사용하지 않거나, 영역 전송을 허용하지 않거나, 특정 서버에만 허용하면 양호, 그 밖에는 취약",
+      "remedy": "DNS 관리자가 영역 전송을 끄거나 특정 서버로 제한합니다. 불필요한 DNS 서비스는 중지합니다.",
+      "impact": "전송 대상 서버를 지정하면 일반적으로 영향이 없습니다."
+    },
+    "W-26": {
+      "title": "RDS(Remote Data Services)제거",
+      "criterion": "IIS를 사용하지 않거나 Windows Server 2008 이상이거나 MSADC 구성이 없으면 양호, 그 밖에는 취약",
+      "remedy": "이전 버전에서만 해당합니다. IIS를 중지하거나 관련 레지스트리 키를 제거하고 패치를 적용합니다.",
+      "impact": "RDS를 쓰는 응용 프로그램이 동작하지 않을 수 있습니다."
+    },
+    "W-27": {
+      "title": "최신 Windows OS Build 버전 적용",
+      "criterion": "최신 빌드가 설치되어 있고 적용 절차가 있으면 양호, 그렇지 않으면 취약",
+      "remedy": "영향을 확인한 뒤 최신 빌드를 설치합니다.",
+      "impact": "설치 후 재시작이 필요하며 업무 영향 확인이 필요합니다."
+    },
+    "W-28": {
+      "title": "터미널 서비스 암호화 수준 설정",
+      "criterion": "원격 데스크톱을 사용하지 않거나 암호화 수준이 “클라이언트 호환 가능” 이상이면 양호, “낮음”이면 취약",
+      "remedy": "암호화 수준을 클라이언트 호환 가능 이상(MinEncryptionLevel=2 이상)으로 설정합니다. 불필요하면 원격 데스크톱을 끕니다.",
+      "impact": "새 연결부터 적용되며 일반적으로 영향이 없습니다."
+    },
+    "W-29": {
+      "title": "불필요한 SNMP 서비스 구동 점검",
+      "criterion": "SNMP를 사용하지 않거나 Community String을 설정해 필요에 따라 사용하면 양호, 불필요하게 사용하면 취약",
+      "remedy": "불필요한 SNMP 서비스를 중지하고 사용 안 함으로 설정합니다.",
+      "impact": "SNMP로 감시하는 관리 시스템(NMS)의 수집이 중단될 수 있습니다."
+    },
+    "W-30": {
+      "title": "SNMP Community String 복잡성 설정",
+      "criterion": "SNMP를 사용하지 않거나 Community String이 public, private이 아니면 양호, 기본값이면 취약",
+      "remedy": "기본 Community String을 추측하기 어려운 값으로 바꾸거나 불필요한 SNMP 서비스를 중지합니다.",
+      "impact": "관리 시스템의 Community String도 같은 값으로 바꿔야 합니다."
+    },
+    "W-31": {
+      "title": "SNMP Access control 설정",
+      "criterion": "SNMP를 사용하지 않거나 특정 호스트의 패킷만 받으면 양호, 모든 호스트의 패킷을 받으면 취약",
+      "remedy": "SNMP 패킷을 받을 호스트를 지정하거나 불필요한 SNMP 서비스를 중지합니다.",
+      "impact": "지정하지 않은 관리 서버의 조회가 차단됩니다."
+    },
+    "W-32": {
+      "title": "DNS 서비스 구동 점검",
+      "criterion": "DNS를 사용하지 않거나 동적 업데이트가 “없음”이면 양호, 동적 업데이트를 허용하면 취약",
+      "remedy": "DNS 관리자가 동적 업데이트를 끄거나 불필요한 DNS 서비스를 중지합니다.",
+      "impact": "동적 업데이트에 의존하는 장비의 이름 등록이 중단될 수 있습니다."
+    },
+    "W-33": {
+      "title": "HTTP/FTP/SMTP 배너 차단",
+      "criterion": "HTTP, FTP, SMTP 접속 시 배너 정보가 보이지 않으면 양호, 보이면 취약",
+      "remedy": "사용하지 않는 IIS 서비스는 중지하고, 사용하는 서비스는 배너를 표시하지 않도록 설정합니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "W-34": {
+      "title": "Telnet 서비스 비활성화",
+      "criterion": "Telnet이 실행 중이 아니거나 인증에 NTLM만 사용하면 양호, 다른 인증 방법으로 실행 중이면 취약",
+      "remedy": "Telnet 서비스를 중지하고 사용 안 함으로 설정합니다. 2012 이하에만 해당합니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "W-35": {
+      "title": "불필요한 ODBC/OLE-DB 데이터 소스와 드라이브 제거",
+      "criterion": "시스템 DSN의 데이터 소스를 모두 사용 중이면 양호, 사용하지 않는 항목이 있으면 취약",
+      "remedy": "담당자가 시스템 DSN을 확인하여 사용하지 않는 데이터 소스를 제거합니다.",
+      "impact": "응용 프로그램이 사용하는 데이터 소스를 제거하면 연결에 실패합니다."
+    },
+    "W-36": {
+      "title": "원격터미널 접속 타임아웃 설정",
+      "criterion": "원격 접속 유휴 시간 제한이 30분 이하이면 양호, 제한이 없거나 30분을 넘으면 취약",
+      "remedy": "원격 데스크톱 세션의 유휴 시간 제한을 30분(MaxIdleTime=1800000)으로 설정합니다.",
+      "impact": "30분 동안 입력이 없는 원격 세션이 종료되거나 연결이 끊깁니다."
+    },
+    "W-37": {
+      "title": "예약된 작업에 의심스러운 명령이 등록되어 있는지 점검",
+      "criterion": "예약 작업을 주기적으로 점검해 불필요한 명령과 파일을 제거하면 양호, 점검하지 않거나 남겨 두면 취약",
+      "remedy": "담당자가 예약 작업 목록을 주기적으로 확인합니다.",
+      "impact": "필요한 작업을 삭제하면 관련 업무가 실행되지 않을 수 있습니다."
+    },
+    "W-38": {
+      "title": "주기적 보안 패치 및 벤더 권고사항 적용",
+      "criterion": "패치 절차에 따라 주기적으로 확인하고 설치하면 양호, 절차가 없거나 설치하지 않으면 취약",
+      "remedy": "패치 절차를 마련하고 보안 업데이트를 주기적으로 확인하여 설치합니다.",
+      "impact": "재시작이 필요할 수 있으며 업무 영향 확인이 필요합니다."
+    },
+    "W-39": {
+      "title": "백신 프로그램 업데이트",
+      "criterion": "백신 엔진이 최신이거나 망 분리 환경의 업데이트 절차가 있으면 양호, 그렇지 않으면 취약",
+      "remedy": "백신의 엔진과 정의가 자동으로 업데이트되도록 설정합니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "W-40": {
+      "title": "정책에 따른 시스템 로깅 설정",
+      "criterion": "감사 정책이 권고 기준에 따라 설정되어 있으면 양호, 그렇지 않으면 취약",
+      "remedy": "권고 범주의 감사를 추가합니다. 이미 설정된 감사는 줄이지 않습니다.",
+      "impact": "보안 로그의 양이 늘어날 수 있습니다."
+    },
+    "W-41": {
+      "title": "NTP 및 시각 동기화 설정",
+      "criterion": "NTP 시각 동기화를 설정하면 양호, 설정하지 않으면 취약",
+      "remedy": "시간 서버를 지정하고 Windows Time 서비스를 자동 시작으로 설정합니다. 도메인 가입 장비는 도메인 정책을 따릅니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "W-42": {
+      "title": "이벤트 로그 관리 설정",
+      "criterion": "최대 로그 크기가 10,240KB 이상이고 90일 후 덮어쓰도록 관리하면 양호, 크기가 작거나 보존 기간이 짧으면 취약",
+      "remedy": "응용 프로그램, 보안, 시스템 로그의 최대 크기를 10,240KB 이상으로 설정합니다. 보존 기간은 담당자가 확인합니다.",
+      "impact": "로그가 차지하는 디스크 공간이 늘어날 수 있습니다."
+    },
+    "W-43": {
+      "title": "이벤트 로그 파일 접근 통제 설정",
+      "criterion": "로그 디렉터리에 Everyone 권한이 없으면 양호, 있으면 취약",
+      "remedy": "로그 디렉터리의 접근 권한에서 Everyone을 제거합니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "W-44": {
+      "title": "원격으로 액세스할 수 있는 레지스트리 경로",
+      "criterion": "Remote Registry 서비스가 중지되어 있으면 양호, 사용 중이면 취약",
+      "remedy": "Remote Registry 서비스를 중지하고 사용 안 함으로 설정합니다.",
+      "impact": "원격 레지스트리를 사용하는 관리·감시 도구가 동작하지 않을 수 있습니다."
+    },
+    "W-45": {
+      "title": "백신 프로그램 설치",
+      "criterion": "바이러스 백신이 설치되어 있으면 양호, 없으면 취약",
+      "remedy": "바이러스 백신 프로그램을 설치합니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "W-46": {
+      "title": "SAM 파일 접근 통제 설정",
+      "criterion": "SAM 파일 권한이 Administrators와 SYSTEM에만 있으면 양호, 다른 그룹에도 있으면 취약",
+      "remedy": "SAM 파일에서 Administrators와 SYSTEM 이외의 권한을 제거합니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "W-47": {
+      "title": "화면보호기 설정",
+      "criterion": "화면 보호기를 대기 시간 10분 이하로 사용하고 해제 시 암호를 요구하면 양호, 그렇지 않으면 취약",
+      "remedy": "화면 보호기를 사용하고 대기 시간 10분 이하, 해제 시 암호 요구로 설정합니다.",
+      "impact": "대기 시간이 지나면 다시 암호를 입력해야 합니다."
+    },
+    "W-48": {
+      "title": "로그온하지 않고 시스템 종료 허용",
+      "criterion": "“로그온하지 않고 시스템 종료 허용”이 사용 안 함이면 양호, 사용이면 취약",
+      "remedy": "“시스템 종료: 로그온하지 않고 시스템 종료 허용” 정책을 사용 안 함(ShutdownWithoutLogon=0)으로 설정합니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "W-49": {
+      "title": "원격 시스템에서 강제로 시스템 종료",
+      "criterion": "“원격 시스템에서 강제로 시스템 종료” 권한이 Administrators에만 있으면 양호, 다른 계정이나 그룹이 있으면 취약",
+      "remedy": "“원격 시스템에서 강제로 시스템 종료” 권한에서 Administrators 이외의 계정과 그룹을 제거합니다.",
+      "impact": "해당 권한으로 원격 종료하던 작업이 실패할 수 있습니다."
+    },
+    "W-50": {
+      "title": "보안 감사를 로그할 수 없는 경우 즉시 시스템 종료",
+      "criterion": "“보안 감사를 로그할 수 없는 경우 즉시 시스템 종료” 정책이 사용 안 함이면 양호, 사용이면 취약",
+      "remedy": "해당 정책을 사용 안 함(CrashOnAuditFail=0)으로 설정합니다.",
+      "impact": "재시작해야 효력이 생길 수 있습니다."
+    },
+    "W-51": {
+      "title": "SAM 계정과 공유의 익명 열거 허용 안 함",
+      "criterion": "“SAM 계정과 공유의 익명 열거 허용 안 함”이 사용이면 양호, 사용 안 함이면 취약",
+      "remedy": "SAM 계정의 익명 열거와 SAM 계정 및 공유의 익명 열거를 모두 차단(RestrictAnonymousSAM=1, RestrictAnonymous=1)합니다.",
+      "impact": "Active Directory나 클러스터 구성에 영향이 있을 수 있습니다."
+    },
+    "W-52": {
+      "title": "Autologon 기능 제어",
+      "criterion": "AutoAdminLogon 값이 없거나 0이면 양호, 1이면 취약",
+      "remedy": "AutoAdminLogon=0으로 설정하고 저장된 DefaultPassword 값을 삭제합니다.",
+      "impact": "저장된 암호 삭제는 되돌릴 수 없습니다. 자동 로그온을 쓰는 키오스크 등은 확인이 필요합니다."
+    },
+    "W-53": {
+      "title": "이동식 미디어 포맷 및 꺼내기 허용",
+      "criterion": "“이동식 미디어 포맷 및 꺼내기 허용” 정책이 Administrators이면 양호, 그렇지 않으면 취약",
+      "remedy": "로컬 보안 정책에서 “이동식 미디어 포맷 및 꺼내기 허용”을 Administrators로 설정합니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "W-54": {
+      "title": "Dos공격 방어 레지스트리 설정",
+      "criterion": "SynAttackProtect 1 이상, EnableDeadGWDetect 0, KeepAliveTime 300,000, NoNameReleaseOnDemand 1이면 양호, 설정하지 않으면 취약",
+      "remedy": "네 가지 레지스트리 값을 기준에 맞게 추가하거나 수정합니다. 최신 Windows에서는 일부 값의 효력이 없을 수 있습니다.",
+      "impact": "재시작이 필요하며 잘못된 값은 네트워크 동작에 심각한 문제를 일으킬 수 있습니다."
+    },
+    "W-55": {
+      "title": "사용자가 프린터 드라이버를 설치할 수 없게 함",
+      "criterion": "“사용자가 프린터 드라이버를 설치할 수 없게 함” 정책이 사용이면 양호, 사용 안 함이면 취약",
+      "remedy": "해당 정책을 사용(AddPrinterDrivers=1)으로 설정합니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "W-56": {
+      "title": "SMB 세션 중단 관리 설정",
+      "criterion": "로그온 시간 만료 시 연결 끊기를 사용하고 SMB 유휴 시간이 15분 이하이면 양호, 그렇지 않으면 취약",
+      "remedy": "연결 끊기 정책을 사용(EnableForcedLogOff=1)하고 유휴 시간을 15분(AutoDisconnect=15) 이하로 설정합니다.",
+      "impact": "유휴 상태의 SMB 세션이 끊길 수 있습니다."
+    },
+    "W-57": {
+      "title": "로그온 시 경고 메시지 설정",
+      "criterion": "로그온 경고 메시지의 제목과 내용이 모두 설정되어 있으면 양호, 그렇지 않으면 취약",
+      "remedy": "로그온 경고 메시지의 제목과 내용에 경고 문구를 입력합니다.",
+      "impact": "무인 자동 로그온은 메시지 확인 화면에서 멈출 수 있습니다."
+    },
+    "W-58": {
+      "title": "사용자별 홈 디렉터리 권한 설정",
+      "criterion": "사용자 홈 디렉터리에 Everyone 권한이 없으면 양호, 있으면 취약(All Users, Default User 제외)",
+      "remedy": "사용자 홈 디렉터리의 접근 권한에서 Everyone을 제거합니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "W-59": {
+      "title": "LAN Manager 인증 수준",
+      "criterion": "LAN Manager 인증 수준이 “NTLMv2 응답만 보냄”이면 양호, LM이나 NTLM을 사용하면 취약",
+      "remedy": "“네트워크 보안: LAN Manager 인증 수준”을 NTLMv2 응답만 보냄(LmCompatibilityLevel=3 이상)으로 설정합니다.",
+      "impact": "NTLMv2를 지원하지 않는 오래된 장비의 접속이 실패할 수 있습니다."
+    },
+    "W-60": {
+      "title": "보안 채널 데이터 디지털 암호화 또는 서명",
+      "criterion": "도메인 구성원의 보안 채널 암호화·서명 정책 세 가지가 모두 사용이면 양호, 하나라도 사용 안 함이면 취약",
+      "remedy": "RequireSignOrSeal, SealSecureChannel, SignSecureChannel 값을 모두 1로 설정합니다.",
+      "impact": "도메인 구성원에만 해당하며 아주 오래된 시스템과의 연결에 영향이 있을 수 있습니다."
+    },
+    "W-61": {
+      "title": "파일 및 디렉토리 보호",
+      "criterion": "NTFS 파일 시스템을 사용하면 양호, FAT 파일 시스템을 사용하면 취약",
+      "remedy": "백업한 뒤 FAT 볼륨을 NTFS로 변환합니다.",
+      "impact": "파일 시스템 변환은 기존 데이터에 영향을 줄 수 있습니다."
+    },
+    "W-62": {
+      "title": "시작프로그램 목록 분석",
+      "criterion": "시작 프로그램을 정기적으로 점검해 불필요한 항목을 끄면 양호, 점검하지 않거나 남겨 두면 취약",
+      "remedy": "담당자가 시작 프로그램 목록을 정기적으로 확인하고 불필요한 항목을 사용 안 함으로 설정합니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "W-63": {
+      "title": "도메인 컨트롤러-사용자의 시간 동기화",
+      "criterion": "컴퓨터 시계 동기화 최대 허용 오차가 5분 이하이면 양호, 5분을 넘으면 취약",
+      "remedy": "도메인 관리자가 Kerberos 정책의 시계 동기화 최대 허용 오차를 5분 이하로 설정합니다.",
+      "impact": "시계가 5분 넘게 어긋난 장비는 인증에 실패합니다."
+    },
+    "W-64": {
+      "title": "윈도우 방화벽 설정",
+      "criterion": "Windows 방화벽이 사용이면 양호, 사용 안 함이면 취약",
+      "remedy": "도메인, 개인, 공용 프로필의 Windows 방화벽을 모두 사용으로 설정합니다.",
+      "impact": "허용 규칙이 없는 원격 접속과 서비스가 차단될 수 있습니다."
+    },
+    "PC-01": {
+      "title": "비밀번호의 주기적 변경",
+      "criterion": "최대 암호 사용 기간이 90일 이하이면 양호, 제한이 없거나 90일을 넘으면 취약",
+      "remedy": "최대 사용 기간 90일, 최소 사용 기간 1일, 최근 암호 기억(권장 24개)을 설정합니다.",
+      "impact": "이전 암호를 다시 사용할 수 없으며, 90일이 지난 암호는 바로 만료될 수 있습니다."
+    },
+    "PC-02": {
+      "title": "비밀번호 관리정책 설정",
+      "criterion": "복잡성을 만족하는 비밀번호 정책이 설정되어 있으면 양호, 비밀번호가 없거나 짧고 추측하기 쉬우면 취약",
+      "remedy": "기관의 보안 정책에 맞게 최소 길이(8자 이상)와 복잡성을 설정합니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "PC-03": {
+      "title": "복구 콘솔에서 자동 로그온을 금지하도록 설정",
+      "criterion": "복구 콘솔 자동 로그온 허용이 사용 안 함이면 양호, 사용이면 취약",
+      "remedy": "복구 콘솔 자동 로그온 허용을 사용 안 함(SecurityLevel=0)으로 설정합니다. 최신 Windows에서는 효력이 없습니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "PC-04": {
+      "title": "공유 폴더 제거",
+      "criterion": "불필요한 공유 폴더가 없거나 접근 권한과 비밀번호를 설정하면 양호, 그렇지 않으면 취약",
+      "remedy": "불필요한 공유 폴더를 삭제하고 필요한 공유에는 접근 권한을 지정합니다. AutoShareWks=0으로 자동 공유를 막습니다.",
+      "impact": "공유 폴더와 관리 공유를 쓰는 작업이 영향을 받을 수 있습니다."
+    },
+    "PC-05": {
+      "title": "항목의 불필요한 서비스 제거",
+      "criterion": "가이드 목록의 불필요한 서비스가 중지되어 있으면 양호, 그렇지 않으면 취약",
+      "remedy": "필요 여부를 확인한 서비스만 중지하고 사용 안 함으로 설정합니다. Cryptographic Services, DHCP Client, DNS Client, Windows Update는 끄지 않습니다.",
+      "impact": "해당 서비스에 의존하는 기능이 중단될 수 있습니다."
+    },
+    "PC-06": {
+      "title": "비인가 상용 메신저 사용 금지",
+      "criterion": "Windows Messenger가 실행되지 않고 상용 메신저가 없으면 양호, 실행 중이거나 설치되어 있으면 취약",
+      "remedy": "담당자가 확인하여 Windows Messenger 실행을 막고 비인가 메신저를 삭제합니다.",
+      "impact": "삭제한 메신저로는 더 이상 통신할 수 없습니다."
+    },
+    "PC-07": {
+      "title": "파일 시스템이 NTFS 포맷으로 설정",
+      "criterion": "모든 디스크 볼륨이 NTFS이면 양호, FAT32 볼륨을 사용하면 취약",
+      "remedy": "백업한 뒤 볼륨의 파일 시스템을 NTFS로 변환합니다.",
+      "impact": "파일 시스템 변환은 기존 데이터에 영향을 줄 수 있습니다."
+    },
+    "PC-08": {
+      "title": "대상 시스템이 Windows 서버를 제외한 다른 OS로 멀티 부팅이 가능하지 않도록 설정",
+      "criterion": "PC에 운영 체제가 하나만 설치되어 있으면 양호, 두 개 이상이면 취약",
+      "remedy": "운영 체제를 하나만 남겨 운영합니다.",
+      "impact": "제거한 운영 체제의 데이터에 접근할 수 없게 될 수 있습니다."
+    },
+    "PC-09": {
+      "title": "브라우저 종료 시 임시 인터넷 파일 폴더의 내용을 삭제하도록 설정",
+      "criterion": "“브라우저를 닫을 때 임시 인터넷 파일 폴더 비우기”가 사용이면 양호, 그렇지 않으면 취약",
+      "remedy": "인터넷 옵션의 고급 설정 또는 그룹 정책에서 해당 설정을 사용으로 바꿉니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "PC-10": {
+      "title": "주기적 보안 패치 및 벤더 권고사항 적용",
+      "criterion": "핫픽스와 자동 업데이트를 적용하고 관리 절차를 이행하면 양호, 그렇지 않으면 취약",
+      "remedy": "Windows Update로 최신 패치를 확인하여 적용합니다.",
+      "impact": "재시작이 필요할 수 있습니다."
+    },
+    "PC-11": {
+      "title": "지원이 종료되지 않은 Windows OS Build 적용",
+      "criterion": "지원 중인 최신 빌드를 적용하고 관리 절차를 이행하면 양호, 그렇지 않으면 취약",
+      "remedy": "Windows Update로 지원 중인 최신 빌드를 설치합니다.",
+      "impact": "재시작이 필요하며 응용 프로그램 호환성 확인이 필요합니다."
+    },
+    "PC-12": {
+      "title": "Windows 자동 로그인 점검",
+      "criterion": "Windows 자동 로그인이 비활성화되어 있으면 양호, 활성화되어 있으면 취약",
+      "remedy": "자동 로그인(AutoAdminLogon=0)을 비활성화합니다.",
+      "impact": "전원을 켠 뒤 계정 암호를 직접 입력해야 합니다. 키오스크 용도는 확인이 필요합니다."
+    },
+    "PC-13": {
+      "title": "바이러스 백신 프로그램 설치 및 주기적 업데이트",
+      "criterion": "백신이 설치되어 있고 최신 상태이면 양호, 없거나 최신이 아니면 취약",
+      "remedy": "바이러스 백신을 설치하고 최신 업데이트를 적용합니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "PC-14": {
+      "title": "바이러스 백신 프로그램에서 제공하는 실시간 감시 기능 활성화",
+      "criterion": "설치된 백신의 실시간 감시가 켜져 있으면 양호, 백신이 없거나 꺼져 있으면 취약",
+      "remedy": "바이러스 백신의 실시간 감시 기능을 켭니다.",
+      "impact": "일반적으로 영향이 없습니다."
+    },
+    "PC-15": {
+      "title": "OS에서 제공하는 침입차단 기능 활성화",
+      "criterion": "Windows 방화벽이나 다른 방화벽을 사용하면 양호, 방화벽을 사용하지 않으면 취약",
+      "remedy": "Windows 방화벽을 사용으로 설정하거나 다른 방화벽 제품을 사용합니다.",
+      "impact": "허용 규칙이 없는 연결이 차단될 수 있습니다."
+    },
+    "PC-16": {
+      "title": "화면보호기 대기 시간 설정 및 재시작 시 암호 보호 설정",
+      "criterion": "화면 보호기 대기 시간이 10분 이하이고 암호로 보호하면 양호, 그렇지 않으면 취약",
+      "remedy": "화면 보호기를 대기 시간 10분 이하, 다시 시작할 때 암호 요구로 설정합니다.",
+      "impact": "대기 시간이 지나면 다시 암호를 입력해야 합니다."
+    },
+    "PC-17": {
+      "title": "CD, DVD, USB 메모리 등과 같은 미디어의 자동 실행 방지 등 이동식 미디어에 대한 보안대책 수립",
+      "criterion": "이동식 미디어가 자동 실행되지 않고 관리 절차를 이행하면 양호, 그렇지 않으면 취약",
+      "remedy": "모든 드라이브의 자동 실행을 끕니다(NoDriveTypeAutoRun=255).",
+      "impact": "이동식 미디어를 직접 열어야 하며 다시 로그온한 뒤 적용됩니다."
+    },
+    "PC-18": {
+      "title": "원격 지원을 금지하도록 정책을 설정",
+      "criterion": "원격 지원이 사용 안 함이면 양호, 사용이면 취약",
+      "remedy": "원격 지원 요청과 제안을 사용 안 함(fAllowUnsolicited=0, fAllowToGetHelp=0)으로 설정합니다.",
+      "impact": "원격 지원을 사용할 수 없습니다. 지원 담당 부서의 확인이 필요합니다."
+    }
+  },
+  "fact": {
+    "errorCode": "오류 코드",
+    "administratorName": "기본 관리자 계정 이름",
+    "administratorRenamed": "기본 관리자 계정 이름 변경",
+    "administratorEnabled": "기본 관리자 계정 사용",
+    "guestEnabled": "Guest 계정 사용",
+    "enabledAccountCount": "사용 중인 계정 수",
+    "disabledAccountCount": "사용 안 함 계정 수",
+    "enabledAccounts": "사용 중인 계정",
+    "lockoutThreshold": "계정 잠금 임계값",
+    "lockoutUntilUnlocked": "관리자가 해제할 때까지 잠금",
+    "lockoutDurationMinutes": "잠금 기간(분)",
+    "lockoutWindowMinutes": "잠금 수 초기화 시간(분)",
+    "reversibleEncryption": "해독 가능한 암호화로 암호 저장",
+    "reversibleAccounts": "해독 가능한 암호화를 허용한 계정",
+    "administratorCount": "Administrators 구성원 수",
+    "administratorMembers": "Administrators 구성원",
+    "everyoneIncludesAnonymous": "EveryoneIncludesAnonymous 값",
+    "dontDisplayLastUserName": "DontDisplayLastUserName 값",
+    "limitBlankPasswordUse": "LimitBlankPasswordUse 값",
+    "recoveryConsoleAutoLogon": "복구 콘솔 SecurityLevel 값",
+    "minPasswordLength": "최소 암호 길이",
+    "passwordComplexity": "암호 복잡성",
+    "neverExpireCount": "만료되지 않는 암호의 계정 수",
+    "passwordNeverExpires": "암호 사용 기간 제한 없음",
+    "maxPasswordAgeDays": "최대 암호 사용 기간(일)",
+    "minPasswordAgeDays": "최소 암호 사용 기간(일)",
+    "passwordHistory": "최근 암호 기억 개수",
+    "neverExpireAccounts": "암호가 만료되지 않는 계정",
+    "otherLocalLogonCount": "기준 외 로컬 로그온 허용 대상 수",
+    "localLogonAccounts": "로컬 로그온 허용 대상",
+    "anonymousSidLookup": "익명 SID/이름 변환 허용",
+    "remoteDesktopEnabled": "원격 데스크톱 사용",
+    "remoteUserCount": "원격 접속 그룹 구성원 수",
+    "remoteUsers": "원격 접속 그룹 구성원",
+    "domainAccountsUseDomainPolicy": "도메인 계정은 도메인 정책 적용",
+    "fineGrainedPolicyNotRead": "세분화된 암호 정책 미확인",
+    "keyProtection": "ForceKeyProtection 값",
+    "generalShares": "일반 공유 수",
+    "uncheckedShares": "권한을 읽지 못한 공유 수",
+    "everyoneShares": "Everyone 권한이 있는 공유",
+    "autoShareServer": "AutoShareServer 값",
+    "defaultShares": "기본 공유",
+    "autoShareWks": "AutoShareWks 값",
+    "runningUnnecessaryServices": "실행 중인 불필요 서비스",
+    "runningReviewServices": "실행 중인 확인 대상 서비스",
+    "netbiosAdapters": "네트워크 어댑터 수",
+    "netbiosEnabled": "NetBIOS 사용 어댑터 수",
+    "netbiosEnabledAdapters": "NetBIOS 사용 어댑터",
+    "osBuild": "OS 빌드",
+    "lastUpdateInstalled": "마지막 업데이트 설치",
+    "encryptionLevel": "암호화 수준",
+    "remoteDesktop": "원격 데스크톱 사용",
+    "idleTimeoutMinutes": "유휴 시간 제한(분)",
+    "dataSources": "시스템 DSN 수",
+    "dataSourceNames": "시스템 DSN",
+    "scheduledTasks": "예약 작업 수",
+    "otherTasks": "Windows 기본 외 작업 수",
+    "otherTaskPaths": "Windows 기본 외 작업",
+    "messengerCount": "상용 메신저 수",
+    "messengers": "설치된 메신저",
+    "windowsMessengerBlocked": "Windows Messenger 실행 차단",
+    "volumes": "볼륨 파일 시스템",
+    "bootEntries": "부팅 항목 수",
+    "checkedUsers": "확인한 사용자 수",
+    "usersKeepingCache": "임시 파일을 남기는 사용자 수",
+    "unloadedProfiles": "확인하지 못한 프로필 수",
+    "edgeClearsCacheOnExit": "Edge 종료 시 캐시 삭제 정책",
+    "lastUpdateDate": "최근 업데이트 날짜",
+    "daysSinceUpdate": "업데이트 후 지난 일수",
+    "automaticUpdatesOff": "자동 업데이트 꺼짐",
+    "automaticUpdateOption": "자동 업데이트 정책 값",
+    "defenderRunning": "Defender 서비스 실행",
+    "defenderSignatureVersion": "Defender 정의 버전",
+    "defenderSignatureDate": "Defender 정의 날짜",
+    "defenderSignatureAgeDays": "Defender 정의 경과 일수",
+    "auditAccountManagement": "감사: 계정 관리(S 성공, F 실패)",
+    "auditAccountLogon": "감사: 계정 로그온(S 성공, F 실패)",
+    "auditPrivilegeUse": "감사: 권한 사용(S 성공, F 실패)",
+    "auditDirectoryAccess": "감사: 디렉터리 서비스 액세스(S 성공, F 실패)",
+    "auditLogon": "감사: 로그온(S 성공, F 실패)",
+    "auditPolicyChange": "감사: 정책 변경(S 성공, F 실패)",
+    "timeSyncType": "시각 동기화 방식",
+    "timeServiceRunning": "시간 서비스 실행",
+    "timeServers": "시간 서버",
+    "applicationLogMaxKb": "응용 프로그램 로그 최대 크기(KB)",
+    "securityLogMaxKb": "보안 로그 최대 크기(KB)",
+    "systemLogMaxKb": "시스템 로그 최대 크기(KB)",
+    "logsNotOverwritten": "가득 차면 보관하는 로그",
+    "everyoneLogDirectories": "Everyone 권한이 있는 로그 디렉터리",
+    "unreadLogDirectories": "읽지 못한 로그 디렉터리",
+    "checkedLogDirectories": "확인한 로그 디렉터리",
+    "osEdition": "OS 에디션",
+    "supportEnds": "지원 종료일",
+    "remoteRegistryRunning": "Remote Registry 실행",
+    "remoteRegistryDisabled": "Remote Registry 사용 안 함",
+    "shutdownWithoutLogon": "ShutdownWithoutLogon 값",
+    "crashOnAuditFail": "CrashOnAuditFail 값",
+    "restrictAnonymous": "RestrictAnonymous 값",
+    "restrictAnonymousSam": "RestrictAnonymousSAM 값",
+    "autoAdminLogon": "AutoAdminLogon 값",
+    "defaultPasswordStored": "저장된 자동 로그온 암호 있음",
+    "allocateDasd": "AllocateDASD 값",
+    "synAttackProtect": "SynAttackProtect 값",
+    "enableDeadGwDetect": "EnableDeadGWDetect 값",
+    "keepAliveTime": "KeepAliveTime 값",
+    "noNameReleaseOnDemand": "NoNameReleaseOnDemand 값",
+    "noNameReleaseOnDemandNetBt": "NetBT의 NoNameReleaseOnDemand 값",
+    "addPrinterDrivers": "AddPrinterDrivers 값",
+    "forcedLogOff": "EnableForcedLogOff 값",
+    "autoDisconnectMinutes": "SMB 유휴 연결 끊기(분)",
+    "legalNoticeCaptionSet": "경고 메시지 제목 설정",
+    "legalNoticeTextSet": "경고 메시지 내용 설정",
+    "lmCompatibilityLevel": "LmCompatibilityLevel 값",
+    "requireSignOrSeal": "RequireSignOrSeal 값",
+    "sealSecureChannel": "SealSecureChannel 값",
+    "signSecureChannel": "SignSecureChannel 값",
+    "solicitedAssistanceAllowed": "요청한 원격 지원 허용",
+    "unsolicitedAssistanceAllowed": "제안 원격 지원 허용",
+    "otherAccounts": "기준 외 권한 보유 계정",
+    "remoteShutdownAccounts": "원격 종료 권한 보유 대상",
+    "homeDirectoriesChecked": "확인한 홈 디렉터리 수",
+    "homeDirectoriesUnread": "읽지 못한 홈 디렉터리 수",
+    "everyoneAccessDirectories": "Everyone 권한이 있는 홈 디렉터리",
+    "maxClockSkewMinutes": "시계 최대 허용 오차(분)",
+    "antivirusProducts": "백신 제품",
+    "outdatedAntivirusProducts": "최신이 아닌 백신",
+    "activeAntivirusProducts": "켜져 있는 백신",
+    "registeredFirewalls": "보안 센터에 등록된 방화벽",
+    "firewallDomain": "도메인 프로필 방화벽",
+    "firewallPrivate": "개인 프로필 방화벽",
+    "firewallPublic": "공용 프로필 방화벽",
+    "firewallServiceRunning": "방화벽 서비스 실행",
+    "volumeFileSystems": "볼륨 파일 시스템",
+    "startupEntryCount": "시작 프로그램 수",
+    "startupEntries": "시작 프로그램",
+    "screenSaverActive": "화면 보호기 사용",
+    "screenSaverSelected": "화면 보호기 선택",
+    "screenSaverPasswordRequired": "해제 시 암호 요구",
+    "screenSaverTimeoutSeconds": "화면 보호기 대기 시간(초)",
+    "machineInactivitySeconds": "컴퓨터 비활성 잠금 시간(초)",
+    "noDriveTypeAutoRun": "NoDriveTypeAutoRun 값(컴퓨터)",
+    "userNoDriveTypeAutoRun": "NoDriveTypeAutoRun 값(사용자)",
+    "userAutoPlayOff": "사용자 자동 재생 끔",
+    "iisServices": "실행 중인 IIS 서비스",
+    "ftpSites": "FTP 사이트 수",
+    "ftpPlaintextSites": "암호화하지 않는 FTP 사이트 수",
+    "ftpDirectories": "확인한 FTP 디렉터리 수",
+    "everyoneDirectories": "Everyone 권한이 있는 FTP 디렉터리",
+    "ftpUnrestrictedSites": "접속 제한이 없는 FTP 사이트 수",
+    "restrictNullSessions": "Null 세션 제한",
+    "nullSessionShares": "Null 세션 허용 공유 수",
+    "anonymousShare": "익명 접근 가능한 공유 있음",
+    "ftpAnonymousSites": "익명 인증 FTP 사이트 수",
+    "dnsZones": "DNS 영역 수",
+    "openTransferZones": "영역 전송이 열린 영역",
+    "dynamicUpdateZones": "동적 업데이트를 허용한 영역",
+    "communityCount": "Community String 수",
+    "defaultCommunity": "기본 Community String 사용",
+    "communityPolicy": "정책으로 지정된 Community String",
+    "permittedManagers": "허용된 SNMP 호스트 수",
+    "webServer": "HTTP 서비스 사용",
+    "ftpServer": "FTP 서비스 사용",
+    "smtpServer": "SMTP 서비스 사용",
+    "ftpBannerSites": "배너를 표시하는 FTP 사이트 수",
+    "serverHeaderRemoved": "Server 헤더 제거",
+    "poweredByHeader": "X-Powered-By 헤더 있음",
+    "telnetAuth": "Telnet 인증 방식 값"
+  },
+  "reason": {
+    "checkFailed": "점검을 끝내지 못했습니다.",
+    "accountNotFound": "대상 계정을 찾지 못했습니다.",
+    "needsAdministrator": "관리자 권한이 필요합니다.",
+    "domainAccountsUseDomainPolicy": "도메인 계정에는 도메인 정책이 적용되므로 로컬 계정만 판정했습니다.",
+    "fineGrainedPolicyNotRead": "세분화된 암호 정책은 읽지 않았습니다.",
+    "passwordStrengthUnknown": "비밀번호 강도는 읽을 수 없어 담당자 확인이 필요합니다.",
+    "listTruncated": "목록이 길어 일부만 확인했습니다.",
+    "reviewAccounts": "불필요한 계정인지 담당자 확인이 필요합니다.",
+    "lockoutOff": "계정 잠금을 사용하지 않습니다.",
+    "reversibleAccounts": "해독 가능한 암호화를 허용한 계정이 있습니다.",
+    "reviewAdministrators": "관리자 계정이 필요한지 담당자 확인이 필요합니다.",
+    "accountsNeverExpire": "암호가 만료되지 않는 계정이 있습니다.",
+    "remoteDesktopOff": "원격 데스크톱을 사용하지 않습니다.",
+    "noSeparateRemoteUser": "원격 접속용 별도 계정이 없습니다.",
+    "reviewRemoteUsers": "원격 접속 계정이 필요한지 담당자 확인이 필요합니다.",
+    "unrecognizedAccessEntry": "해석하지 못한 접근 권한 항목이 있습니다.",
+    "notDomainController": "도메인 컨트롤러가 아닙니다.",
+    "defaultValue": "설정 값이 없어 Windows 기본값으로 판정했습니다.",
+    "defaultUnknown": "설정 값이 없고 기본값을 확정할 수 없습니다.",
+    "samEnumerationAllowed": "SAM 계정의 익명 열거 제한이 꺼져 있습니다.",
+    "defaultPasswordStored": "자동 로그온 암호가 저장되어 있습니다.",
+    "unknownValue": "값의 뜻을 확인할 수 없습니다.",
+    "locationUnverified": "저장 위치가 확인되지 않아 담당자 확인이 필요합니다.",
+    "mayHaveNoEffect": "최신 Windows에서는 일부 값의 효력이 없을 수 있습니다.",
+    "noAntivirusFound": "백신을 찾지 못했습니다. 목록에 없는 제품일 수 있습니다.",
+    "updateStatusUnknown": "백신의 업데이트 상태를 확인할 수 없습니다.",
+    "firewallSourceUnconfirmed": "등록된 방화벽이 타사 제품인지 구분할 수 없어 담당자의 확인이 필요합니다.",
+    "unrecognizedFileSystem": "판정 기준에 없는 파일 시스템이 있습니다.",
+    "reviewRequired": "담당자 확인이 필요합니다.",
+    "otherUsersUnchecked": "로그온하지 않은 사용자의 설정은 확인하지 못했습니다.",
+    "noUserSettings": "읽을 수 있는 사용자 설정이 없습니다.",
+    "timeoutNotSet": "대기 시간이 설정되어 있지 않습니다.",
+    "procedureUnverified": "관리 절차 이행은 담당자 확인이 필요합니다.",
+    "notTargetOs": "이 운영 체제는 기준의 대상이 아닙니다.",
+    "registryUnreadable": "레지스트리를 읽지 못했습니다.",
+    "serverServiceOff": "서버 서비스를 사용하지 않아 공유가 없습니다.",
+    "serverServiceStopped": "서버 서비스가 중지되어 있으나 다시 시작될 수 있습니다.",
+    "sharesUnreadable": "공유 목록을 읽지 못했습니다.",
+    "sharePermissionsUnreadable": "일부 공유의 권한을 읽지 못했습니다.",
+    "sharePermissionNeedsReview": "공유 권한은 담당자 확인이 필요합니다.",
+    "defaultSharePresent": "기본 공유가 있습니다.",
+    "autoShareEnabled": "자동 공유가 사용으로 설정되어 있습니다.",
+    "everyoneShare": "Everyone 권한이 있는 공유가 있습니다.",
+    "sharesNeedReview": "공유 폴더가 필요한지 담당자 확인이 필요합니다.",
+    "servicesUnreadable": "서비스 목록을 읽지 못했습니다.",
+    "servicesNeedReview": "끄면 장애가 날 수 있는 서비스가 실행 중이어서 담당자 확인이 필요합니다.",
+    "adaptersUnreadable": "네트워크 어댑터를 읽지 못했습니다.",
+    "noNetworkAdapter": "확인할 네트워크 어댑터가 없습니다.",
+    "fixedSinceServer2008": "Windows Server 2008 이상이므로 해당 문제가 없습니다.",
+    "patchLevelNeedsReview": "온라인 조회를 하지 않으므로 최신 여부는 담당자 확인이 필요합니다.",
+    "userSettingsApply": "로컬 제한이 아닌 사용자별 설정이 적용됩니다.",
+    "dataSourceUseNeedsReview": "데이터 소스 사용 여부는 담당자 확인이 필요합니다.",
+    "tasksUnreadable": "예약 작업을 읽지 못했습니다.",
+    "reviewScheduledTasks": "예약 작업의 내용은 담당자 확인이 필요합니다.",
+    "installedAppsUnreadable": "설치된 프로그램을 읽지 못했습니다.",
+    "messengerUseNeedsReview": "메신저의 승인 여부는 담당자 확인이 필요합니다.",
+    "volumesUnreadable": "일부 볼륨을 읽지 못했습니다.",
+    "refsVolume": "ReFS 볼륨은 기준에 없어 담당자 확인이 필요합니다.",
+    "bootEntriesUnknown": "부팅 항목을 확인할 수 없습니다.",
+    "firmwareEntriesNotChecked": "Windows 부팅 메뉴만 확인했고 펌웨어 부팅 항목은 확인하지 않았습니다.",
+    "elevationRequired": "관리자 권한이 필요합니다.",
+    "userProfilesNotRead": "일부 사용자 프로필을 확인하지 못했습니다.",
+    "patchProcedureNeedsReview": "패치 절차의 수립과 이행은 담당자 확인이 필요합니다.",
+    "automaticUpdatesOff": "자동 업데이트가 꺼져 있습니다.",
+    "antivirusUpdateNeedsReview": "백신 업데이트의 최신 여부는 담당자 확인이 필요합니다.",
+    "auditSubcategoriesPartial": "일부 하위 범주만 감사하여 담당자 확인이 필요합니다.",
+    "timeSettingsAbsent": "시각 동기화 설정을 찾지 못했습니다.",
+    "timeSyncOff": "시각 동기화를 사용하지 않습니다.",
+    "timeServiceDisabled": "시간 서비스가 사용 안 함입니다.",
+    "timeClientOff": "NTP 클라이언트가 꺼져 있습니다.",
+    "noTimeServer": "시간 서버가 지정되어 있지 않습니다.",
+    "unknownTimeSyncType": "알 수 없는 동기화 방식입니다.",
+    "domainTimeWithoutDomain": "도메인에 가입하지 않았는데 도메인 계층 동기화로 설정되어 있습니다.",
+    "timeServiceAbsent": "시간 서비스를 찾지 못했습니다.",
+    "timeServiceStopped": "시간 서비스가 중지되어 있어 동기화 여부를 확인해야 합니다.",
+    "retentionNotJudged": "로그 크기만 판정했습니다. 보존 기간은 담당자 확인이 필요합니다.",
+    "legacyIusrAccount": "IUSR_로 시작하는 계정이 있어 IIS 기본 계정인지 담당자 확인이 필요합니다.",
+    "iisLogLocationNotRead": "IIS 로그 위치 설정은 읽지 않아 기본 위치만 확인했습니다.",
+    "networkLogPathNotRead": "이 컴퓨터의 고정 드라이브가 아닌 로그 경로는 읽지 않았습니다.",
+    "buildNotInTable": "이 빌드의 지원 종료일 정보가 없습니다.",
+    "updateLevelNotChecked": "지원 중인 버전이며 최신 누적 업데이트 여부는 확인하지 않았습니다.",
+    "extendedUpdatesPossible": "일반 지원이 끝났습니다. 확장 보안 업데이트 적용 여부를 확인해야 합니다.",
+    "supportEnded": "지원이 종료된 빌드입니다.",
+    "otherProductListening": "다른 제품이 해당 포트를 사용하고 있어 담당자 확인이 필요합니다.",
+    "portsUnreadable": "열린 포트를 읽지 못했습니다.",
+    "iisNecessityNeedsReview": "IIS가 업무상 필요한지 담당자 확인이 필요합니다.",
+    "ftpNotUsed": "FTP를 사용하지 않습니다.",
+    "iisConfigUnreadable": "IIS 구성을 읽지 못했습니다.",
+    "iisConfigNeedsReview": "IIS 구성의 일부를 자동으로 해석할 수 없어 담당자 확인이 필요합니다.",
+    "folderPermissionsUnreadable": "폴더 권한을 읽지 못했습니다.",
+    "sharedServiceNeedsReview": "공유 서비스의 익명 접근 설정은 담당자 확인이 필요합니다.",
+    "anonymousAccessUnreadable": "익명 접근 설정을 읽지 못했습니다.",
+    "dnsZonesNeedReview": "DNS 영역 설정은 담당자 확인이 필요합니다.",
+    "snmpNecessityNeedsReview": "SNMP가 업무상 필요한지 담당자 확인이 필요합니다.",
+    "webBannerNeedsReview": "웹 서버의 배너 표시는 담당자 확인이 필요합니다.",
+    "telnetAuthUnknown": "Telnet 인증 방식을 확인할 수 없습니다."
+  },
+  "status": {
+    "good": "양호",
+    "vulnerable": "취약",
+    "manual": "수동 확인",
+    "notApplicable": "해당 없음",
+    "unreadable": "읽지 못함"
+  },
+  "severity": {
+    "high": "상",
+    "medium": "중",
+    "low": "하"
+  },
+  "area": {
+    "account": "계정 관리",
+    "service": "서비스 관리",
+    "patch": "패치 관리",
+    "log": "로그 관리",
+    "security": "보안 관리"
+  },
+  "grade": {
+    "auto": "자동",
+    "approve": "승인 후",
+    "impact": "접속 영향",
+    "guide": "안내"
+  },
+  "unset": "설정 없음",
+  "report": {
+    "lang": "ko",
+    "title": "KISA 취약점 자체 점검 결과",
+    "partial": "일부만 읽음",
+    "hidden": "가림",
+    "yes": "예",
+    "no": "아니요",
+    "empty": "없음",
+    "privilege": {
+      "administrator": "관리자",
+      "standard": "표준 사용자"
+    },
+    "disclaimer": "이 결과는 자체 점검이며 정식 취약점 분석·평가를 대신하지 않습니다.",
+    "standardName": "KISA 주요정보통신기반시설 기술적 취약점 분석·평가 방법 상세가이드(2026)",
+    "os": "운영 체제",
+    "domain": {
+      "label": "도메인 구성",
+      "standalone": "가입하지 않음",
+      "member": "도메인 구성원",
+      "controller": "도메인 컨트롤러",
+      "unknown": "확인하지 못함"
+    },
+    "profile": {
+      "server": "서버(W-01–W-64)",
+      "pc": "PC(PC-01–PC-18)"
+    },
+    "column": {
+      "assetId": "자산 ID",
+      "standard": "기준",
+      "profile": "점검 대상",
+      "checkedAt": "점검 시각",
+      "privilege": "점검 권한",
+      "id": "번호",
+      "area": "영역",
+      "severity": "중요도",
+      "title": "항목",
+      "status": "결과",
+      "reason": "사유",
+      "evidence": "근거",
+      "criterion": "판단 기준",
+      "remedy": "조치 방법",
+      "impact": "조치 시 영향",
+      "grade": "조치 구분",
+      "note": "참고",
+      "exception": "예외 사유"
+    },
+    "sensitiveShown": "계정 이름, 공유, 경로 등의 원문이 들어 있습니다. 이 파일은 공격에 악용될 수 있으므로 접근을 제한하여 보관합니다.",
+    "sensitiveHidden": "계정 이름, 공유, 경로 등은 가렸습니다. 취약점 목록도 공격에 악용될 수 있으므로 접근을 제한하여 보관합니다.",
+    "standardNotice": "표준 권한으로 점검하여 일부 항목을 읽지 못할 수 있습니다. 읽지 못한 값은 양호로 처리하지 않습니다.",
+    "beyondStandard": "서버 기준의 대상은 Windows Server 2022까지이므로 이 운영 체제의 결과는 참고용입니다.",
+    "severityNote": "가이드의 목록표는 중요도를 “상”, 상세 설명은 “하”로 적습니다. 여기서는 목록표를 따릅니다.",
+    "summary": "요약",
+    "compliance": "준수율",
+    "complianceRule": "산식",
+    "complianceFormula": "양호 ÷ (전체 − 해당 없음). 수동 확인과 읽지 못함은 양호로 세지 않습니다.",
+    "unreadableCount": "읽지 못한 항목",
+    "partialCount": "일부만 읽은 항목",
+    "total": "전체",
+    "priority": "먼저 조치할 항목",
+    "noVulnerable": "취약으로 판정한 항목이 없습니다.",
+    "byArea": "영역별 현황",
+    "bySeverity": "중요도별 현황",
+    "items": "항목별 결과"
+  }
+}

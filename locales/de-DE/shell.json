@@ -12,6 +12,7 @@
     "startup": "Autostart",
     "network": "Verbindungen",
     "containers": "Container",
+    "audit": "Sicherheitsprüfung",
     "history": "Verlauf",
     "components": "Komponenten",
     "settings": "Einstellungen",

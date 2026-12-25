@@ -40,6 +40,10 @@
     "title": "Afficher la page Conteneurs",
     "desc": "Active une page qui liste les conteneurs Docker en lecture seule. GoodGood ne se connecte au moteur que lorsque la page est ouverte et ne contrôle jamais un conteneur. Les noms et les images ne quittent pas cet ordinateur."
   },
+  "audit": {
+    "title": "Page d’audit de sécurité",
+    "desc": "Active la page d’audit des vulnérabilités Windows KISA 2026. La vérification est en lecture seule et ne s’exécute qu’au clic sur son bouton ; activer la page ne vérifie rien et ne modifie aucun réglage. Les résultats ne sont ni enregistrés sur le disque ni envoyés hors de cet ordinateur."
+  },
   "language": {
     "title": "Langue d’affichage",
     "desc": "S’applique immédiatement. « Comme Windows » suit la langue d’affichage de Windows.",

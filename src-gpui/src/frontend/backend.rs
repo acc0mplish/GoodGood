@@ -133,6 +133,10 @@ impl Desktop {
         {
             return;
         }
+        if pending.command == "run_audit" {
+            self.audit_arrived(result, cx);
+            return;
+        }
         // The rows of an inspection are built off the UI thread from the reply
         // and kept by the dialog; the reply is not kept with the other data.
         if pending.command == "inspect_process" {
@@ -607,7 +611,7 @@ impl Desktop {
     ) {
         let status_only = matches!(
             self.page.as_str(),
-            "services" | "startup" | "network" | "containers" | "components" | "about"
+            "services" | "startup" | "network" | "containers" | "audit" | "components" | "about"
         ) || (self.page == "settings"
             && values(&self.data["settings"]["rules"]).is_empty());
         let visible = self.host.get_window("main").is_some_and(|window| {
@@ -731,6 +735,13 @@ impl Desktop {
     pub(in crate::frontend) fn containers_enabled(&self) -> bool {
         self.prefs.get(CONTAINERS_PREFERENCE, false)
     }
+    /// Which of the optional pages are turned on.
+    pub(in crate::frontend) fn optional_pages(&self) -> OptionalPages {
+        OptionalPages {
+            containers: self.containers_enabled(),
+            audit: self.audit_enabled(),
+        }
+    }
     /// How often the visible page re-reads its list.
     pub(in crate::frontend) fn poll_interval(&self) -> Duration {
         Duration::from_millis(match self.page.as_str() {
@@ -847,6 +858,7 @@ impl Desktop {
             "network" if self.network_view == "traffic" => "connections.traffic.search",
             "network" => "connections.search",
             "containers" => "containers.search",
+            "audit" => "auditPage.search",
             _ => "shell.search.processes",
         }
     }
@@ -959,18 +971,14 @@ impl Desktop {
                         .update(cx, |s, cx| s.set_value(query, window, cx));
                     self.rebuild_rows(false, cx);
                     cx.notify();
-                } else if PAGES.iter().any(|p| p.0 == page)
-                    && (page != "containers" || self.containers_enabled())
-                {
+                } else if PAGES.iter().any(|p| p.0 == page) && self.optional_pages().shows(&page) {
                     // The page reads its search text back when it is shown.
                     self.queries.insert(page.clone(), query);
                     self.act(Action::Page(page), window, cx);
                 }
             }
             Action::Page(page) => {
-                if !PAGES.iter().any(|p| p.0 == page)
-                    || (page == "containers" && !self.containers_enabled())
-                {
+                if !PAGES.iter().any(|p| p.0 == page) || !self.optional_pages().shows(&page) {
                     return;
                 }
                 if self.page != page {
@@ -989,6 +997,8 @@ impl Desktop {
                 if self.page == "containers" && page != "containers" {
                     self.data.remove("containers");
                 }
+                // Sensitive values are shown only until the page is left.
+                self.audit.revealed = None;
                 self.page = page;
                 let saved = self.sorts.get(&self.page).cloned().unwrap_or_else(|| {
                     if self.page == "processes" {
@@ -1037,6 +1047,10 @@ impl Desktop {
                     self.selected.remove(&self.page);
                     self.last_select = None;
                 } else {
+                    // Sensitive values are shown for one selection only.
+                    if self.selected.get(&self.page) != Some(&key) {
+                        self.audit.revealed = None;
+                    }
                     self.selected.insert(self.page.clone(), key.clone());
                     self.last_select = Some((key.clone(), Instant::now()));
                     if self.page == "processes" {
@@ -1369,6 +1383,7 @@ impl Desktop {
                     1800,
                 );
             }
+            Action::Audit(action) => self.audit_action(action, window, cx),
             Action::CloseOverlay => self.close_overlay(window, cx),
             Action::Confirm => self.confirm_dialog(window, cx),
         }
@@ -1516,7 +1531,7 @@ impl Desktop {
         let list_page = matches!(
             self.page.as_str(),
             "processes" | "services" | "startup" | "network" | "containers"
-        );
+        ) || (self.page == "audit" && self.audit.items);
         let selected = self
             .selected
             .get(&self.page)

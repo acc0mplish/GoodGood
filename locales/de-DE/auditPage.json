@@ -1,0 +1,77 @@
+{
+  "search": "Nummer oder Name suchen",
+  "view": {
+    "overview": "Übersicht",
+    "items": "Prüfpunkte"
+  },
+  "start": "Prüfung starten",
+  "rescan": "Erneut prüfen",
+  "running": "Wird geprüft…",
+  "failed": "Die Prüfung konnte nicht abgeschlossen werden.",
+  "intro": {
+    "title": "Windows-Schwachstellenprüfung nach KISA 2026",
+    "body": "Einstellungen werden nur gelesen und nicht geändert. Die Ergebnisse verfallen beim Beenden von GoodGood."
+  },
+  "standardUser": "Mit Standardrechten geprüft. Nicht lesbar: {unreadable}; teilweise geprüft: {partial}. Als Administrator lässt sich mehr prüfen.",
+  "footer": {
+    "server": "KISA 2026 · Prüfpunkte für Windows Server: {count}",
+    "pc": "KISA 2026 · Prüfpunkte für PCs: {count}",
+    "checkedAt": "Zuletzt geprüft: {time}",
+    "elevated": "Als Administrator geprüft",
+    "standard": "Mit Standardrechten geprüft"
+  },
+  "figure": {
+    "compliance": "Erfüllungsgrad",
+    "complianceNote": "In Ordnung: {good} von {total} zutreffenden",
+    "severityNote": "Hoch {high} · Mittel {medium} · Niedrig {low}",
+    "check": "Zu überprüfen",
+    "checkNote": "Manuell {manual} · Nicht lesbar {unreadable}",
+    "planned": "Behebung geplant",
+    "ofVulnerable": "/ anfällig: {count}",
+    "plannedNote": "Automatisch {auto} · Mit Freigabe {approve} · Anleitung {guide}"
+  },
+  "byArea": "Nach Bereich",
+  "bySeverity": "Nach Schweregrad",
+  "severityRow": "Schweregrad {severity}",
+  "formula": "Erfüllungsgrad = in Ordnung ÷ (alle − nicht zutreffend)",
+  "formulaNote": "Manuelle und nicht lesbare Punkte zählen nicht als in Ordnung",
+  "firstToFix": "Zuerst beheben",
+  "showAll": "Alle Prüfpunkte anzeigen ({count}) →",
+  "noVulnerable": "Kein Prüfpunkt gilt als anfällig",
+  "column": {
+    "id": "Nummer",
+    "title": "Prüfpunkt",
+    "severity": "Schweregrad",
+    "area": "Bereich",
+    "current": "Aktueller Wert",
+    "criterion": "Kriterium",
+    "grade": "Behebung",
+    "status": "Ergebnis"
+  },
+  "itemCount": "Prüfpunkte: {shown} von {total}",
+  "filter": {
+    "status": "Ergebnis",
+    "area": "Bereich",
+    "severity": "Schweregrad",
+    "all": "Alle",
+    "button": "{name}: {value}"
+  },
+  "noMatch": "Kein Prüfpunkt passt.",
+  "clearFilter": "Filter zurücksetzen",
+  "detail": {
+    "heading": "{id} · Schweregrad: {severity} · {area}",
+    "empty": "Wählen Sie einen Prüfpunkt, um Ergebnis und Kriterium zu sehen.",
+    "reason": "Begründung",
+    "facts": "Aktueller Wert",
+    "criterion": "Kriterium",
+    "remedy": "Behebung",
+    "impact": "Auswirkung",
+    "reveal": "Verborgene Werte anzeigen",
+    "hide": "Werte verbergen"
+  },
+  "partial": "Teilweise geprüft",
+  "hidden": "Verborgen",
+  "yes": "Ja",
+  "no": "Nein",
+  "none": "Keine"
+}

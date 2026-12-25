@@ -1,5 +1,5 @@
 {
-  "usage": "Uso: goodgood --cli [--json] [--locale idioma] comando [opciones]\n\nComandos:\n  system                         Resumen del sistema (CPU, memoria, confirmación, procesos, subprocesos, identificadores, tiempo activo)\n  processes, ps                  Lista de procesos\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       Lista de servicios\n      --state running|stopped|all  --filter TEXT\n  service nombre start|stop|restart\n  service nombre start-type auto|autoDelayed|manual|disabled\n  connections, netstat           Conexiones TCP/UDP\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        Lista de inicio\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     Finalizar un proceso\n  version                        Versión\n\nOpciones globales:\n  --json                         Mostrar los resultados como JSON\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  Idioma de salida",
+  "usage": "Uso: goodgood --cli [--json] [--locale idioma] comando [opciones]\n\nComandos:\n  system                         Resumen del sistema (CPU, memoria, confirmación, procesos, subprocesos, identificadores, tiempo activo)\n  processes, ps                  Lista de procesos\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       Lista de servicios\n      --state running|stopped|all  --filter TEXT\n  service nombre start|stop|restart\n  service nombre start-type auto|autoDelayed|manual|disabled\n  connections, netstat           Conexiones TCP/UDP\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        Lista de inicio\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     Finalizar un proceso\n  audit                          Análisis de vulnerabilidades KISA 2026 (solo lectura)\n      --profile server|pc  --only vulnerable\n  audit report --out PATH        Guardar los resultados en un archivo\n      --profile server|pc  --format html|json|csv  --asset-id ID  --include-sensitive  --overwrite\n  version                        Versión\n\nOpciones globales:\n  --json                         Mostrar los resultados como JSON\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  Idioma de salida",
   "version": "GoodGood {version}",
   "unknownCommand": "Comando desconocido: {command}",
   "unknownOption": "Opción desconocida: {option}",
@@ -21,5 +21,11 @@
     "threads": "Subprocesos: {count}",
     "handles": "Identificadores: {count}",
     "uptime": "Tiempo activo: {value}"
+  },
+  "audit": {
+    "exists": "El archivo ya existe: {path} (use --overwrite para reemplazarlo)",
+    "outRequired": "audit report requiere --out PATH.",
+    "saved": "Resultados guardados: {path}",
+    "writeFailed": "No se pudo guardar el archivo: {path} ({error})"
   }
 }

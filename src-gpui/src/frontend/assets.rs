@@ -65,6 +65,7 @@ product_icons! {
     "ResetIcon" => RotateCcw,
     "KeyboardIcon" => Keyboard,
     "ShieldIcon" => Shield,
+    "ShieldCheckIcon" => ShieldCheck,
     "MotionIcon" | "SparkleIcon" => Sparkles,
     "InfoIcon" => Info,
     "InspectIcon" => Microscope,

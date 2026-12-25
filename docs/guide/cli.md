@@ -28,9 +28,26 @@ goodgood.exe --cli --json processes --filter svchost
 | `startup` | 로그인 시 시작하는 프로그램 목록입니다. `--state enabled\|disabled\|all`, `--filter TEXT` |
 | `startup enable\|disable <ID>` | 시작 항목을 켜거나 끕니다. `ID`는 `startup --json`의 `id` 값입니다. |
 | `kill <PID> [--tree] [--force]` | 프로세스를 끝냅니다. `--tree`는 자식 프로세스를 함께 끝내고, `--force`는 관리자 권한으로 직접 실행 중일 때 중요한 프로세스 확인을 건너뜁니다. 관리자 권한 또는 권한 있는 서비스가 필요합니다. |
+| `audit` | KISA 2026 Windows 취약점 점검을 실행해 요약과 항목 표를 출력합니다. `--profile server\|pc`(생략하면 Windows 종류에 따라 선택), `--only vulnerable`. [보안 점검](#보안-점검)을 참고합니다. |
+| `audit report --out <경로>` | 점검 결과를 파일로 저장합니다. `--format html\|json\|csv`, `--asset-id <값>`, `--include-sensitive`, `--overwrite`, `--profile server\|pc` |
 | `version` | 버전을 출력합니다. |
 
 프로세스와 kill은 같은 프로세스 인스턴스인지 확인하기 위해 수집한 생성 시간을 함께 사용하므로, PID가 재사용된 뒤 다른 프로세스를 끝내지 않습니다. 서비스 제어와 프로세스 종료는 창의 호스트와 같이 권한 있는 서비스가 실행 중이면 그 서비스를 거치고, 없으면 현재 계정 권한으로 실행합니다.
+
+## 보안 점검
+
+```powershell
+goodgood.exe --cli audit
+goodgood.exe --cli --json audit --profile server --only vulnerable
+goodgood.exe --cli audit report --out C:\reports\srv01.html --asset-id SRV01
+```
+
+- 점검은 설정을 읽기만 하며 조치 명령은 없습니다. 점검을 마치면 취약 항목이 있어도 종료 코드는 `0`이므로, 자동화에서는 `--json` 결과의 `summary`나 `findings[].status`로 판정합니다.
+- `audit`의 표와 JSON은 계정 이름, 공유, 경로처럼 민감한 값을 항상 가립니다. `--only vulnerable`은 항목 목록만 줄이며 요약은 전체 점검 항목을 셉니다.
+- 파일 형식은 `--format`으로, 생략하면 확장자(`.json`, `.csv`, 그 밖에는 HTML)로 정합니다. HTML은 외부 자원과 스크립트가 없는 한 파일이며 인쇄할 수 있습니다. CSV는 UTF-8 BOM으로 저장하고 수식으로 해석될 수 있는 셀 앞에 `'`를 붙이며, 고지 문구는 담지 않습니다.
+- 민감한 값의 원문은 `--include-sensitive`로 저장한 파일에만 들어갑니다. 취약점 목록만으로도 공격에 쓰일 수 있으므로 파일의 접근을 제한합니다.
+- 기존 파일은 `--overwrite`를 지정한 경우에만 덮어씁니다. 덮어쓴 파일은 기존 접근 권한을 유지하며, 대상이 링크이면 저장하지 않습니다.
+- 표준 권한에서는 일부 항목을 읽지 못하며 읽지 못한 값은 양호로 판정하지 않습니다. 이 점검은 자체 점검이며 정식 취약점 분석·평가를 대신하지 않습니다.
 
 ## 출력과 종료 코드
 
@@ -41,4 +58,4 @@ goodgood.exe --cli --json processes --filter svchost
 
 ## GUI와의 차이
 
-CLI는 서버 운영과 자동화를 위한 읽기 위주 명령과 프로세스·서비스 제어만 제공합니다. 창 기반 기능인 성능 곡선, 기록, 트래픽 프록시, 컨테이너, 규칙, 업데이트, 알림 영역은 포함하지 않습니다. GPU 없는 Windows Server의 GUI 실행은 Desktop Experience와 WARP가 필요하며 [하드웨어 데이터](hardware-data.md#시스템-호환-범위)를 참고합니다.
+CLI는 서버 운영과 자동화를 위한 읽기 위주 명령, 보안 점검, 프로세스·서비스 제어만 제공합니다. 창 기반 기능인 성능 곡선, 기록, 트래픽 프록시, 컨테이너, 규칙, 업데이트, 알림 영역은 포함하지 않습니다. GPU 없는 Windows Server의 GUI 실행은 Desktop Experience와 WARP가 필요하며 [하드웨어 데이터](hardware-data.md#시스템-호환-범위)를 참고합니다.

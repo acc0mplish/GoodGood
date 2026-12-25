@@ -21,6 +21,8 @@ use goodgood_core::{
 use goodgood_service::{Operation, Reply, Routed};
 use serde_json::{Value, json};
 
+mod audit;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ErrorKind {
     Usage,
@@ -122,6 +124,7 @@ fn run_with(args: &[String], out: &mut dyn Write) -> Result<(), CliError> {
         "service" => cmd_service(rest, json, out),
         "connections" | "netstat" => cmd_connections(rest, json, out),
         "startup" => cmd_startup(rest, json, out),
+        "audit" => audit::cmd_audit(rest, json, out),
         "kill" => cmd_kill(rest, json, out),
         other => Err(CliError::usage(tr!("cli.unknownCommand", command = other))),
     }

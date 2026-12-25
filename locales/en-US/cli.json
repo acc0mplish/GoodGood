@@ -1,5 +1,5 @@
 {
-  "usage": "Usage: goodgood --cli [--json] [--locale tag] command [options]\n\nCommands:\n  system                         System summary (CPU, memory, commit, processes, threads, handles, uptime)\n  processes, ps                  Process list\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       Service list\n      --state running|stopped|all  --filter TEXT\n  service name start|stop|restart\n  service name start-type auto|autoDelayed|manual|disabled\n  connections, netstat           TCP/UDP connections\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        Startup list\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     End a process\n  version                        Version\n\nGlobal options:\n  --json                         Print results as JSON\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  Output language",
+  "usage": "Usage: goodgood --cli [--json] [--locale tag] command [options]\n\nCommands:\n  system                         System summary (CPU, memory, commit, processes, threads, handles, uptime)\n  processes, ps                  Process list\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       Service list\n      --state running|stopped|all  --filter TEXT\n  service name start|stop|restart\n  service name start-type auto|autoDelayed|manual|disabled\n  connections, netstat           TCP/UDP connections\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        Startup list\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     End a process\n  audit                          KISA 2026 vulnerability check (read-only)\n      --profile server|pc  --only vulnerable\n  audit report --out PATH        Save the check results to a file\n      --profile server|pc  --format html|json|csv  --asset-id ID  --include-sensitive  --overwrite\n  version                        Version\n\nGlobal options:\n  --json                         Print results as JSON\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  Output language",
   "version": "GoodGood {version}",
   "unknownCommand": "Unknown command: {command}",
   "unknownOption": "Unknown option: {option}",
@@ -21,5 +21,11 @@
     "threads": "Threads: {count}",
     "handles": "Handles: {count}",
     "uptime": "Uptime: {value}"
+  },
+  "audit": {
+    "exists": "The file already exists: {path} (use --overwrite to replace it)",
+    "outRequired": "audit report requires --out PATH.",
+    "saved": "Saved the check results: {path}",
+    "writeFailed": "Could not save the file: {path} ({error})"
   }
 }

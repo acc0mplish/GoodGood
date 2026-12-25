@@ -256,7 +256,7 @@ fn state_rank(state: &str) -> u8 {
     }
 }
 
-/// The rows of a service, startup, connection or container list, in the page's order with
+/// The rows of a service, startup, connection, container or audit list, in the page's order with
 /// pinned rows first, as the tables show them.
 pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> Vec<Row> {
     let page = spec.page.as_str();
@@ -327,6 +327,11 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
                     text(raw, "name").to_owned(),
                     None,
                 ),
+                // An audit item is its number.
+                "audit" => {
+                    let id = text(raw, "id").to_owned();
+                    (id.clone(), id, None)
+                }
                 "network" => {
                     let key = connection_key(raw);
                     let process = owner(raw);
@@ -386,6 +391,7 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
                             || contains(text(raw, "id"))
                             || contains(&label(&format!("containers.state.{}", text(raw, "state"))))
                     }
+                    "audit" => contains(text(raw, "id")) || contains(text(raw, "title")),
                     "startup" => {
                         contains(text(raw, "name"))
                             || contains(text(raw, "entry"))
@@ -545,13 +551,18 @@ impl Desktop {
             } else {
                 self.queries.get(page).cloned().unwrap_or_default()
             },
-            filters: super::tables::column_filters(page)
-                .iter()
-                .filter_map(|filter| {
-                    let choice = self.filters.get(filter.preference)?;
-                    (choice != "all").then(|| (filter.column, choice.clone()))
-                })
-                .collect(),
+            // The audit page's filters are its own, not in column headers.
+            filters: if page == "audit" {
+                self.audit.filters.list()
+            } else {
+                super::tables::column_filters(page)
+                    .iter()
+                    .filter_map(|filter| {
+                        let choice = self.filters.get(filter.preference)?;
+                        (choice != "all").then(|| (filter.column, choice.clone()))
+                    })
+                    .collect()
+            },
             sort: if page == self.page {
                 self.sort.clone()
             } else {

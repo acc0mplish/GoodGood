@@ -12,6 +12,7 @@
     "startup": "Startup",
     "network": "Connections",
     "containers": "Containers",
+    "audit": "Security audit",
     "history": "History",
     "components": "Components",
     "settings": "Settings",

@@ -40,13 +40,30 @@ pub struct Connection {
 }
 
 pub fn list() -> Vec<Connection> {
+    read().0
+}
+
+/// `list` for callers that must not mistake a missing table for no endpoints:
+/// `None` when any of the four could not be read.
+pub fn list_all_tables() -> Option<Vec<Connection>> {
+    let (out, tables) = read();
+    complete(out, tables)
+}
+
+fn read() -> (Vec<Connection>, [bool; 4]) {
     let mut out = Vec::new();
-    tcp4(&mut out);
-    tcp6(&mut out);
-    udp4(&mut out);
-    udp6(&mut out);
+    let tables = [
+        tcp4(&mut out),
+        tcp6(&mut out),
+        udp4(&mut out),
+        udp6(&mut out),
+    ];
     classify(&mut out);
-    out
+    (out, tables)
+}
+
+fn complete(out: Vec<Connection>, tables: [bool; 4]) -> Option<Vec<Connection>> {
+    tables.iter().all(|&read| read).then_some(out)
 }
 
 /// Fills the derived fields once every table has been read: an accepted
@@ -230,11 +247,11 @@ fn tcp_state(state: u32) -> &'static str {
     }
 }
 
-fn tcp4(out: &mut Vec<Connection>) {
+fn tcp4(out: &mut Vec<Connection>) -> bool {
     let Some(buf) = table(|p, size| unsafe {
         GetExtendedTcpTable(p, size, false, AF_INET.0 as u32, TCP_TABLE_OWNER_PID_ALL, 0)
     }) else {
-        return;
+        return false;
     };
     for r in rows::<MIB_TCPROW_OWNER_PID>(&buf) {
         let listening = r.dwState == 2;
@@ -253,9 +270,10 @@ fn tcp4(out: &mut Vec<Connection>) {
             service: None,
         });
     }
+    true
 }
 
-fn tcp6(out: &mut Vec<Connection>) {
+fn tcp6(out: &mut Vec<Connection>) -> bool {
     let Some(buf) = table(|p, size| unsafe {
         GetExtendedTcpTable(
             p,
@@ -266,7 +284,7 @@ fn tcp6(out: &mut Vec<Connection>) {
             0,
         )
     }) else {
-        return;
+        return false;
     };
     for r in rows::<MIB_TCP6ROW_OWNER_PID>(&buf) {
         let listening = r.dwState == 2;
@@ -284,13 +302,14 @@ fn tcp6(out: &mut Vec<Connection>) {
             service: None,
         });
     }
+    true
 }
 
-fn udp4(out: &mut Vec<Connection>) {
+fn udp4(out: &mut Vec<Connection>) -> bool {
     let Some(buf) = table(|p, size| unsafe {
         GetExtendedUdpTable(p, size, false, AF_INET.0 as u32, UDP_TABLE_OWNER_PID, 0)
     }) else {
-        return;
+        return false;
     };
     for r in rows::<MIB_UDPROW_OWNER_PID>(&buf) {
         out.push(Connection {
@@ -307,13 +326,14 @@ fn udp4(out: &mut Vec<Connection>) {
             service: None,
         });
     }
+    true
 }
 
-fn udp6(out: &mut Vec<Connection>) {
+fn udp6(out: &mut Vec<Connection>) -> bool {
     let Some(buf) = table(|p, size| unsafe {
         GetExtendedUdpTable(p, size, false, AF_INET6.0 as u32, UDP_TABLE_OWNER_PID, 0)
     }) else {
-        return;
+        return false;
     };
     for r in rows::<MIB_UDP6ROW_OWNER_PID>(&buf) {
         out.push(Connection {
@@ -330,6 +350,7 @@ fn udp6(out: &mut Vec<Connection>) {
             service: None,
         });
     }
+    true
 }
 
 /// Resets an IPv4 TCP connection (needs administrator rights; Windows offers
@@ -363,7 +384,17 @@ pub fn close_tcp(
 
 #[cfg(test)]
 mod tests {
-    use super::{Connection, classify, service_name};
+    use super::{Connection, classify, complete, service_name};
+
+    #[test]
+    fn one_unread_table_fails_the_whole_read() {
+        assert!(complete(Vec::new(), [true; 4]).is_some());
+        for failed in 0..4 {
+            let mut tables = [true; 4];
+            tables[failed] = false;
+            assert!(complete(Vec::new(), tables).is_none());
+        }
+    }
 
     fn connection(
         protocol: &'static str,

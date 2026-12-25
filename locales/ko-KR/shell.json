@@ -12,6 +12,7 @@
     "startup": "시작 프로그램",
     "network": "연결",
     "containers": "컨테이너",
+    "audit": "보안 점검",
     "history": "기록",
     "components": "구성 요소",
     "settings": "설정",

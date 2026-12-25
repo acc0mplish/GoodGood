@@ -162,11 +162,12 @@ impl Desktop {
             .position(|page| page.0 == self.page)
             .unwrap_or(0);
         let names = PAGES.map(|(page, _)| label(&format!("shell.page.{page}")));
-        // The entries drawn: Containers only while it is turned on. Indexes
-        // stay those of `PAGES` (the regions and the selection mark use them).
-        let containers = self.containers_enabled();
-        let listed = navigation_pages(containers);
-        let shown = |page: &str| containers || page != "containers";
+        // The entries drawn: the optional pages only while they are turned on.
+        // Indexes stay those of `PAGES` (the regions and the selection mark use
+        // them).
+        let optional = self.optional_pages();
+        let listed = navigation_pages(optional);
+        let shown = |page: &str| optional.shows(page);
         // On a user-narrowed rail, give the translated labels room before
         // spending the remaining width on the two insets and the icon gap.
         let spacing = if !top && self.nav_expanded {
@@ -553,7 +554,10 @@ impl Desktop {
             // (24/30/36/42/48 device pixels, as on the taskbar).
             .child(widgets::logo(24.))
             .child(goodgood_app::config::app_title())
+            .children(self.audit_views(cx))
             .on_prepaint(track_title(0, self.toolbar_regions.clone(), owner.clone()));
+        let rescan = self.audit_rescan(window, cx);
+        let rescan_width = rescan.as_ref().map_or(px(0.), |(_, width)| *width);
         let mut toolbar = div()
             .relative()
             .w_full()
@@ -597,6 +601,9 @@ impl Desktop {
                             .pl(px(12.))
                             .pr(px(4.))
                             .child(start)
+                            .children(rescan.map(|(button, _)| {
+                                div().ml_auto().flex_shrink_0().occlude().child(button)
+                            }))
                             .on_prepaint(track_title(2, self.toolbar_regions.clone(), owner)),
                     ),
             );
@@ -604,7 +611,7 @@ impl Desktop {
             let regions = *self.toolbar_regions.borrow();
             let left = regions[0].right() + px(8.);
             // The row's 4 px inset before the caption buttons, and 8 px more.
-            let right = regions[2].right() - px(12.);
+            let right = regions[2].right() - px(12.) - rescan_width;
             if right > left {
                 let filled = !self.query.trim().is_empty();
                 let focused = self.search.read(cx).focus_handle(cx).is_focused(window);
@@ -727,6 +734,60 @@ impl Desktop {
             }
         }
         toolbar.into_any_element()
+    }
+    /// The audit page's view switch, beside the brand once there is a report.
+    fn audit_views(&self, cx: &Context<Self>) -> Option<Div> {
+        if self.page != "audit" || self.audit_report().is_none() {
+            return None;
+        }
+        let views = [
+            (false, "auditPage.view.overview"),
+            (true, "auditPage.view.items"),
+        ]
+        .into_iter()
+        .map(|(items, name)| {
+            (
+                label(name),
+                None,
+                Action::Audit(audit::AuditAction::View(items)),
+                self.audit.items == items,
+            )
+        })
+        .collect();
+        // Over the draggable title row: presses reach the switch.
+        Some(
+            div()
+                .occlude()
+                .child(self.segments("audit-view", views, cx)),
+        )
+    }
+    /// The audit page's "check again" at the end of the title row, and the room
+    /// it takes from the search box.
+    fn audit_rescan(&self, window: &Window, cx: &Context<Self>) -> Option<(Button, Pixels)> {
+        if self.page != "audit" || self.audit_report().is_none() {
+            return None;
+        }
+        let running = self.audit_running();
+        let text = label(if running {
+            "auditPage.running"
+        } else {
+            "auditPage.rescan"
+        });
+        // The button's padding and border, and the gap before it.
+        let width = theme::text_width(&text, cx.theme().font_size, window, cx).ceil()
+            + px(2. * 12. + 2. + 8.);
+        let button = self
+            .tool_button(
+                "audit-rescan",
+                text,
+                None,
+                Action::Audit(audit::AuditAction::Run),
+                false,
+                cx,
+            )
+            .disabled(running)
+            .when(running, |b| b.opacity(0.6));
+        Some((button, width))
     }
     /// The page bar: `leading` (the tabs, or the page's name), a stretch that
     /// drags the window, the page's own controls and "More". At the last
@@ -1123,7 +1184,6 @@ impl Desktop {
         if !compact {
             return self.segments(id, choices, cx);
         }
-        let p = self.palette;
         let chosen = choices.iter().position(|choice| choice.3).unwrap_or(0);
         let (text, glyph) = choices
             .get(chosen)
@@ -1133,6 +1193,27 @@ impl Desktop {
             .into_iter()
             .map(|(name, _, action, chosen)| MenuItem::new(name, action).checked(chosen))
             .collect();
+        self.drop_down_glyph(id, text, glyph, items, cx)
+    }
+    /// A button showing `text` that drops `items` down.
+    pub(in crate::frontend) fn drop_down(
+        &self,
+        id: &'static str,
+        text: String,
+        items: Vec<MenuItem>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.drop_down_glyph(id, text, None, items, cx)
+    }
+    fn drop_down_glyph(
+        &self,
+        id: &'static str,
+        text: String,
+        glyph: Option<&'static str>,
+        items: Vec<MenuItem>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = self.palette;
         let key: SharedString = format!("{id}-menu").into();
         let anchor = key.clone();
         div()
@@ -1152,7 +1233,7 @@ impl Desktop {
         matches!(
             self.page.as_str(),
             "processes" | "services" | "startup" | "network" | "containers"
-        )
+        ) || (self.page == "audit" && self.audit_report().is_some())
     }
     /// Pages with controls of their own in the page bar (`.page-controls`).
     fn has_controls(&self) -> bool {

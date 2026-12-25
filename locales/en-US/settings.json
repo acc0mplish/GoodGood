@@ -40,6 +40,10 @@
     "title": "Show the Containers page",
     "desc": "Turns on a page that lists Docker containers, read-only. GoodGood connects to the engine only while the page is open and never controls a container. Names and images do not leave this computer."
   },
+  "audit": {
+    "title": "Security audit page",
+    "desc": "Turns on the KISA 2026 Windows vulnerability audit page. A check runs read-only and only when its button is pressed; turning the page on neither runs a check nor changes a setting. Results are not saved to disk or sent off this computer."
+  },
   "language": {
     "title": "Display language",
     "desc": "Applies at once. “Same as Windows” follows the Windows display language.",

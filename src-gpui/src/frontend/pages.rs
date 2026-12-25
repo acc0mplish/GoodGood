@@ -1,5 +1,6 @@
 //! Page composition keeps domain queries separate from native widgets.
 mod about;
+mod audit;
 pub(in crate::frontend) mod components;
 mod details;
 mod history;
@@ -179,6 +180,7 @@ impl Desktop {
             "components" => self.components_view(window, cx),
             "settings" => self.settings_view(window, cx),
             "about" => self.about_view(window, cx),
+            "audit" => self.audit_view(window, cx),
             "network" if self.network_view == "traffic" => self.traffic_view(window, cx),
             "services" | "startup" | "network" | "containers" => {
                 let table = self.table_view(window, cx);
@@ -370,6 +372,10 @@ impl Desktop {
         match key {
             "containersPage" => {
                 self.set_containers_page(value.as_bool().unwrap_or(false), window, cx);
+                return;
+            }
+            "auditPage" => {
+                self.set_audit_page(value.as_bool().unwrap_or(false), window, cx);
                 return;
             }
             "hideSystem.processes" | "hideSystem.network" => {

@@ -1,0 +1,853 @@
+{
+  "items": {
+    "W-01": {
+      "title": "Hardening the Administrator account, including renaming",
+      "criterion": "Good if the built-in Administrator account is renamed or has a strong password; vulnerable if the name is unchanged and the password is simple",
+      "remedy": "Rename the built-in Administrator account to a name that is hard to guess and set a strong password.",
+      "impact": "Generally no impact."
+    },
+    "W-02": {
+      "title": "Disable the Guest account",
+      "criterion": "Good if the Guest account is disabled; vulnerable if it is enabled",
+      "remedy": "Disable the Guest account (RID 501). A renamed account is found by its RID.",
+      "impact": "Generally no impact."
+    },
+    "W-03": {
+      "title": "Remove unnecessary accounts",
+      "criterion": "Good if there are no unnecessary accounts; vulnerable if there are",
+      "remedy": "Review the accounts; the person in charge decides which unnecessary ones to disable or delete.",
+      "impact": "Deleting an account without confirming its purpose can disrupt related work."
+    },
+    "W-04": {
+      "title": "Set the account lockout threshold",
+      "criterion": "Good if the lockout threshold is 1–5 attempts; vulnerable if it is 0 (no lockout) or more than 5",
+      "remedy": "Set the threshold to 5 attempts and apply the lockout duration and reset time (60 minutes) together with it.",
+      "impact": "Ordinary accounts lock after 5 failures, so service accounts may be locked out. The Administrator account is not locked."
+    },
+    "W-05": {
+      "title": "Disable storing passwords using reversible encryption",
+      "criterion": "Good if the “Store passwords using reversible encryption” policy is disabled; vulnerable if enabled",
+      "remedy": "Disable “Store passwords using reversible encryption” in Local Security Policy.",
+      "impact": "Generally no impact."
+    },
+    "W-06": {
+      "title": "Keep a minimum of users in the Administrators group",
+      "criterion": "Good if the Administrators group has at most one member or no unnecessary administrator accounts; vulnerable if it has any",
+      "remedy": "The person in charge reviews and removes unnecessary accounts from the Administrators group.",
+      "impact": "Removing the wrong account can disrupt related work."
+    },
+    "W-07": {
+      "title": "Apply Everyone permissions to anonymous users",
+      "criterion": "Good if the “Let Everyone permissions apply to anonymous users” policy is disabled; vulnerable if enabled",
+      "remedy": "Disable the “Let Everyone permissions apply to anonymous users” policy (EveryoneIncludesAnonymous=0).",
+      "impact": "Backups or applications that rely on anonymous access may be affected."
+    },
+    "W-08": {
+      "title": "Set the account lockout duration",
+      "criterion": "Good if the lockout duration and the counter reset time are both 60 minutes or more; vulnerable if unset or shorter",
+      "remedy": "Set the lockout duration and reset time to 60 minutes or more, together with the lockout threshold (W-04).",
+      "impact": "A locked service account may stay unavailable for a while."
+    },
+    "W-09": {
+      "title": "Set the password management policy",
+      "criterion": "Good if complexity, minimum length and maximum and minimum age are all enforced; vulnerable if any is missing",
+      "remedy": "Require complexity, a minimum length of 8, a maximum age of 90 days, a minimum age of 1 day and a history of 4 passwords.",
+      "impact": "Passwords older than 90 days may expire immediately."
+    },
+    "W-10": {
+      "title": "Do not display the last user name",
+      "criterion": "Good if “Don't display last signed-in” is enabled; vulnerable if disabled",
+      "remedy": "Enable the “Interactive logon: Don't display last signed-in” policy (DontDisplayLastUserName=1).",
+      "impact": "Generally no impact."
+    },
+    "W-11": {
+      "title": "Allow log on locally",
+      "criterion": "Good if only Administrators and IUSR_ accounts hold the right to log on locally; vulnerable if other accounts or groups do",
+      "remedy": "Remove accounts and groups other than Administrators and IUSR_ from the right to log on locally.",
+      "impact": "Removing an account that needs local logon can disrupt services in use."
+    },
+    "W-12": {
+      "title": "Disallow anonymous SID/Name translation",
+      "criterion": "Good if the “Allow anonymous SID/Name translation” policy is disabled; vulnerable if enabled",
+      "remedy": "Disable the “Network access: Allow anonymous SID/Name translation” policy.",
+      "impact": "Generally no impact."
+    },
+    "W-13": {
+      "title": "Limit local account use of blank passwords to console logon",
+      "criterion": "Good if the policy limiting blank passwords to console logon is enabled; vulnerable if disabled",
+      "remedy": "Enable “Accounts: Limit local account use of blank passwords to console logon only” (LimitBlankPasswordUse=1).",
+      "impact": "Generally no impact."
+    },
+    "W-14": {
+      "title": "Restrict the user groups allowed to use Remote Desktop",
+      "criterion": "Good if a separate account is used for remote access and the remote access group has no unnecessary accounts; vulnerable if there is no separate account",
+      "remedy": "Create a separate remote access account with limited rights and have the person in charge review the group members.",
+      "impact": "Generally no impact."
+    },
+    "W-15": {
+      "title": "Require a password when using a user's private key",
+      "criterion": "Good if a password is required each time a private key is used; vulnerable otherwise",
+      "remedy": "Set “System cryptography: Force strong key protection for user keys” to require the password every time (ForceKeyProtection=2).",
+      "impact": "Programs that use private keys unattended may stop working."
+    },
+    "W-16": {
+      "title": "Set share permissions and user groups",
+      "criterion": "Good if there are no ordinary shares or Everyone has no access; vulnerable if Everyone has permission",
+      "remedy": "Remove Everyone from the share permissions and add only the accounts that need access.",
+      "impact": "Backups or applications that use Everyone shares may be affected."
+    },
+    "W-17": {
+      "title": "Remove default hard disk shares",
+      "criterion": "Good if AutoShareServer is 0 and there are no default shares; vulnerable if it is 1 or default shares exist",
+      "remedy": "Set AutoShareServer=0 and stop the default shares, excluding IPC$ and ordinary shares.",
+      "impact": "Active Directory, clusters and remote management tools that use administrative shares may be affected."
+    },
+    "W-18": {
+      "title": "Remove unnecessary services",
+      "criterion": "Good if the unnecessary services listed in the guide are stopped; vulnerable if any is running",
+      "remedy": "Stop and disable only services confirmed to be unneeded. Do not turn off Cryptographic Services, DHCP Client, DNS Client or Windows Update.",
+      "impact": "Features that depend on the service may stop working."
+    },
+    "W-19": {
+      "title": "Check for unnecessary IIS services",
+      "criterion": "Good if IIS is not used or is needed for work; vulnerable if it runs without need",
+      "remedy": "Stop and disable unnecessary IIS services.",
+      "impact": "Generally no impact."
+    },
+    "W-20": {
+      "title": "Check the NetBIOS binding service",
+      "criterion": "Good if NetBIOS is unbound from TCP/IP; vulnerable if the binding remains",
+      "remedy": "Disable NetBIOS over TCP/IP on each network adapter.",
+      "impact": "File sharing that relies on NetBIOS names may stop working."
+    },
+    "W-21": {
+      "title": "Disable unencrypted FTP services",
+      "criterion": "Good if FTP is not used or secure FTP is used; vulnerable if unencrypted FTP is used",
+      "remedy": "Stop unnecessary FTP services or switch to secure FTP.",
+      "impact": "Integrations that use unencrypted FTP may stop."
+    },
+    "W-22": {
+      "title": "Set FTP directory access permissions",
+      "criterion": "Good if Everyone has no permission on the FTP home directory; vulnerable if it does",
+      "remedy": "Remove Everyone from the FTP home directory and grant each user only the rights needed.",
+      "impact": "Generally no impact."
+    },
+    "W-23": {
+      "title": "Restrict anonymous access to sharing services",
+      "criterion": "Good if sharing services are not used or anonymous authentication is off; vulnerable if it is allowed",
+      "remedy": "Stop unnecessary sharing services and disable anonymous authentication on those in use.",
+      "impact": "Applications that connect anonymously may be affected."
+    },
+    "W-24": {
+      "title": "Set FTP access control",
+      "criterion": "Good if only specific IP addresses can connect to the FTP server; vulnerable if access is not restricted",
+      "remedy": "Apply access control with a list of allowed IP addresses to every FTP site.",
+      "impact": "FTP connections from addresses not on the list are blocked."
+    },
+    "W-25": {
+      "title": "Set DNS zone transfer",
+      "criterion": "Good if DNS is not used, zone transfer is not allowed or only specific servers are allowed; vulnerable otherwise",
+      "remedy": "The DNS administrator turns zone transfer off or limits it to specific servers. Stop an unnecessary DNS service.",
+      "impact": "Generally no impact when the receiving servers are specified."
+    },
+    "W-26": {
+      "title": "Remove RDS (Remote Data Services)",
+      "criterion": "Good if IIS is not used, the system is Windows Server 2008 or later or MSADC is not configured; vulnerable otherwise",
+      "remedy": "Applies to old versions only. Stop IIS, or remove the related registry keys and install the patch.",
+      "impact": "Applications that use RDS may stop working."
+    },
+    "W-27": {
+      "title": "Apply the latest Windows OS build",
+      "criterion": "Good if the latest build is installed and there is an update procedure; vulnerable otherwise",
+      "remedy": "Check the impact and then install the latest build.",
+      "impact": "A restart is required after installation and the effect on work must be checked."
+    },
+    "W-28": {
+      "title": "Set the Terminal Services encryption level",
+      "criterion": "Good if Remote Desktop is unused or the encryption level is “Client Compatible” or higher; vulnerable if “Low”",
+      "remedy": "Set the encryption level to Client Compatible or higher (MinEncryptionLevel=2 or more). Turn Remote Desktop off if unneeded.",
+      "impact": "Applies to new connections; generally no impact."
+    },
+    "W-29": {
+      "title": "Check for unnecessary SNMP services",
+      "criterion": "Good if SNMP is not used or is used as needed with a community string; vulnerable if it runs without need",
+      "remedy": "Stop and disable an unnecessary SNMP service.",
+      "impact": "Collection by a management system (NMS) that monitors through SNMP may stop."
+    },
+    "W-30": {
+      "title": "Set a complex SNMP community string",
+      "criterion": "Good if SNMP is not used or the community string is neither public nor private; vulnerable if it is a default",
+      "remedy": "Change default community strings to values that are hard to guess, or stop an unnecessary SNMP service.",
+      "impact": "The management system must use the same new community string."
+    },
+    "W-31": {
+      "title": "Set SNMP access control",
+      "criterion": "Good if SNMP is not used or packets are accepted only from specific hosts; vulnerable if accepted from any host",
+      "remedy": "Specify the hosts whose SNMP packets are accepted, or stop an unnecessary SNMP service.",
+      "impact": "Queries from management servers not listed are blocked."
+    },
+    "W-32": {
+      "title": "Check the DNS service",
+      "criterion": "Good if DNS is not used or dynamic update is “None”; vulnerable if dynamic update is allowed",
+      "remedy": "The DNS administrator turns dynamic update off or stops an unnecessary DNS service.",
+      "impact": "Devices that rely on dynamic update may no longer register their names."
+    },
+    "W-33": {
+      "title": "Block HTTP/FTP/SMTP banners",
+      "criterion": "Good if no banner information is shown on HTTP, FTP and SMTP connections; vulnerable if it is",
+      "remedy": "Stop unused IIS services and configure those in use not to show banners.",
+      "impact": "Generally no impact."
+    },
+    "W-34": {
+      "title": "Disable the Telnet service",
+      "criterion": "Good if Telnet is not running or only NTLM authentication is used; vulnerable if it runs with other authentication",
+      "remedy": "Stop and disable the Telnet service. Applies to 2012 and earlier only.",
+      "impact": "Generally no impact."
+    },
+    "W-35": {
+      "title": "Remove unnecessary ODBC/OLE-DB data sources and drives",
+      "criterion": "Good if every system DSN data source is in use; vulnerable if any is unused",
+      "remedy": "The person in charge reviews the system DSNs and removes unused data sources.",
+      "impact": "Removing a data source that an application uses makes its connection fail."
+    },
+    "W-36": {
+      "title": "Set the Remote Desktop connection timeout",
+      "criterion": "Good if the idle time limit for remote sessions is 30 minutes or less; vulnerable if there is none or it is longer",
+      "remedy": "Set the idle time limit of Remote Desktop sessions to 30 minutes (MaxIdleTime=1800000).",
+      "impact": "Remote sessions without input for 30 minutes are ended or disconnected."
+    },
+    "W-37": {
+      "title": "Check scheduled tasks for suspicious commands",
+      "criterion": "Good if scheduled tasks are reviewed regularly and unnecessary commands and files are removed; vulnerable otherwise",
+      "remedy": "The person in charge reviews the list of scheduled tasks regularly.",
+      "impact": "Deleting a needed task can stop the related work from running."
+    },
+    "W-38": {
+      "title": "Apply security patches and vendor recommendations regularly",
+      "criterion": "Good if patches are checked and installed regularly under a procedure; vulnerable if there is no procedure or they are not installed",
+      "remedy": "Establish a patch procedure and regularly check for and install security updates.",
+      "impact": "A restart may be required and the effect on work must be checked."
+    },
+    "W-39": {
+      "title": "Update the antivirus program",
+      "criterion": "Good if the antivirus engine is current, or an isolated network has an update procedure; vulnerable otherwise",
+      "remedy": "Configure the antivirus engine and definitions to update automatically.",
+      "impact": "Generally no impact."
+    },
+    "W-40": {
+      "title": "Set system logging according to policy",
+      "criterion": "Good if the audit policy follows the recommended settings; vulnerable otherwise",
+      "remedy": "Add auditing for the recommended categories. Existing auditing is not reduced.",
+      "impact": "The security log may grow."
+    },
+    "W-41": {
+      "title": "Set up NTP and time synchronization",
+      "criterion": "Good if NTP time synchronization is set up; vulnerable if not",
+      "remedy": "Specify a time server and set the Windows Time service to start automatically. Domain-joined devices follow domain policy.",
+      "impact": "Generally no impact."
+    },
+    "W-42": {
+      "title": "Manage event log settings",
+      "criterion": "Good if the maximum log size is at least 10,240KB and events are overwritten after 90 days; vulnerable if smaller or retained for less",
+      "remedy": "Set the maximum size of the Application, Security and System logs to 10,240KB or more. The person in charge checks retention.",
+      "impact": "Logs may use more disk space."
+    },
+    "W-43": {
+      "title": "Control access to event log files",
+      "criterion": "Good if Everyone has no permission on the log directory; vulnerable if it does",
+      "remedy": "Remove Everyone from the permissions of the log directory.",
+      "impact": "Generally no impact."
+    },
+    "W-44": {
+      "title": "Registry paths accessible remotely",
+      "criterion": "Good if the Remote Registry service is stopped; vulnerable if it is in use",
+      "remedy": "Stop and disable the Remote Registry service.",
+      "impact": "Management and monitoring tools that use the remote registry may stop working."
+    },
+    "W-45": {
+      "title": "Install an antivirus program",
+      "criterion": "Good if antivirus software is installed; vulnerable if not",
+      "remedy": "Install antivirus software.",
+      "impact": "Generally no impact."
+    },
+    "W-46": {
+      "title": "Control access to the SAM file",
+      "criterion": "Good if only Administrators and SYSTEM have permission on the SAM file; vulnerable if other groups do",
+      "remedy": "Remove permissions other than Administrators and SYSTEM from the SAM file.",
+      "impact": "Generally no impact."
+    },
+    "W-47": {
+      "title": "Screen saver settings",
+      "criterion": "Good if a screen saver with a wait of 10 minutes or less requires a password on resume; vulnerable otherwise",
+      "remedy": "Enable the screen saver with a wait of 10 minutes or less and require a password on resume.",
+      "impact": "The password must be entered again after the wait time."
+    },
+    "W-48": {
+      "title": "Allow shutdown without logging on",
+      "criterion": "Good if “Allow system to be shut down without having to log on” is disabled; vulnerable if enabled",
+      "remedy": "Disable the “Shutdown: Allow system to be shut down without having to log on” policy (ShutdownWithoutLogon=0).",
+      "impact": "Generally no impact."
+    },
+    "W-49": {
+      "title": "Force shutdown from a remote system",
+      "criterion": "Good if only Administrators hold the “Force shutdown from a remote system” right; vulnerable if others do",
+      "remedy": "Remove accounts and groups other than Administrators from the “Force shutdown from a remote system” right.",
+      "impact": "Remote shutdown jobs that relied on the right may fail."
+    },
+    "W-50": {
+      "title": "Shut down immediately if unable to log security audits",
+      "criterion": "Good if the policy that shuts down when security audits cannot be logged is disabled; vulnerable if enabled",
+      "remedy": "Disable that policy (CrashOnAuditFail=0).",
+      "impact": "A restart may be needed for it to take effect."
+    },
+    "W-51": {
+      "title": "Do not allow anonymous enumeration of SAM accounts and shares",
+      "criterion": "Good if “Do not allow anonymous enumeration of SAM accounts and shares” is enabled; vulnerable if disabled",
+      "remedy": "Block anonymous enumeration both of SAM accounts and of SAM accounts and shares (RestrictAnonymousSAM=1, RestrictAnonymous=1).",
+      "impact": "Active Directory or cluster configurations may be affected."
+    },
+    "W-52": {
+      "title": "Control the Autologon feature",
+      "criterion": "Good if AutoAdminLogon is absent or 0; vulnerable if 1",
+      "remedy": "Set AutoAdminLogon=0 and delete the stored DefaultPassword value.",
+      "impact": "Deleting the stored password cannot be undone. Check kiosks and other devices that use automatic logon."
+    },
+    "W-53": {
+      "title": "Allow formatting and ejecting removable media",
+      "criterion": "Good if the “Allowed to format and eject removable media” policy is Administrators; vulnerable otherwise",
+      "remedy": "Set “Allowed to format and eject removable media” to Administrators in Local Security Policy.",
+      "impact": "Generally no impact."
+    },
+    "W-54": {
+      "title": "Registry settings against DoS attacks",
+      "criterion": "Good if SynAttackProtect is 1 or more, EnableDeadGWDetect 0, KeepAliveTime 300,000 and NoNameReleaseOnDemand 1; vulnerable if not set",
+      "remedy": "Add or change the four registry values as required. Some have no effect on recent Windows.",
+      "impact": "A restart is required, and wrong values can seriously disrupt networking."
+    },
+    "W-55": {
+      "title": "Prevent users from installing printer drivers",
+      "criterion": "Good if the “Prevent users from installing printer drivers” policy is enabled; vulnerable if disabled",
+      "remedy": "Enable that policy (AddPrinterDrivers=1).",
+      "impact": "Generally no impact."
+    },
+    "W-56": {
+      "title": "Manage SMB session disconnection",
+      "criterion": "Good if clients are disconnected when logon hours expire and the SMB idle time is 15 minutes or less; vulnerable otherwise",
+      "remedy": "Enable disconnection (EnableForcedLogOff=1) and set the idle time to 15 minutes or less (AutoDisconnect=15).",
+      "impact": "Idle SMB sessions may be disconnected."
+    },
+    "W-57": {
+      "title": "Set a warning message at logon",
+      "criterion": "Good if both the title and text of the logon warning message are set; vulnerable otherwise",
+      "remedy": "Enter a warning in the title and text of the logon message.",
+      "impact": "Unattended automatic logon may stop at the message screen."
+    },
+    "W-58": {
+      "title": "Set permissions on per-user home directories",
+      "criterion": "Good if Everyone has no permission on user home directories; vulnerable if it does (All Users and Default User excluded)",
+      "remedy": "Remove Everyone from the permissions of user home directories.",
+      "impact": "Generally no impact."
+    },
+    "W-59": {
+      "title": "LAN Manager authentication level",
+      "criterion": "Good if the LAN Manager authentication level is “Send NTLMv2 response only”; vulnerable if LM or NTLM is used",
+      "remedy": "Set “Network security: LAN Manager authentication level” to send NTLMv2 responses only (LmCompatibilityLevel=3 or more).",
+      "impact": "Old devices without NTLMv2 support may fail to connect."
+    },
+    "W-60": {
+      "title": "Digitally encrypt or sign secure channel data",
+      "criterion": "Good if all three domain member secure channel encryption and signing policies are enabled; vulnerable if any is disabled",
+      "remedy": "Set RequireSignOrSeal, SealSecureChannel and SignSecureChannel to 1.",
+      "impact": "Applies to domain members only; connections with very old systems may be affected."
+    },
+    "W-61": {
+      "title": "File and directory protection",
+      "criterion": "Good if the NTFS file system is used; vulnerable if FAT is used",
+      "remedy": "Back up and then convert FAT volumes to NTFS.",
+      "impact": "Converting the file system can affect existing data."
+    },
+    "W-62": {
+      "title": "Analyze the startup program list",
+      "criterion": "Good if startup programs are reviewed regularly and unnecessary ones turned off; vulnerable otherwise",
+      "remedy": "The person in charge reviews startup programs regularly and disables unnecessary ones.",
+      "impact": "Generally no impact."
+    },
+    "W-63": {
+      "title": "Time synchronization between domain controller and users",
+      "criterion": "Good if the maximum tolerance for computer clock synchronization is 5 minutes or less; vulnerable if more",
+      "remedy": "The domain administrator sets the maximum clock tolerance in the Kerberos policy to 5 minutes or less.",
+      "impact": "Devices whose clocks differ by more than 5 minutes fail to authenticate."
+    },
+    "W-64": {
+      "title": "Windows Firewall settings",
+      "criterion": "Good if Windows Firewall is on; vulnerable if off",
+      "remedy": "Turn on Windows Firewall for the domain, private and public profiles.",
+      "impact": "Remote access and services without an allow rule may be blocked."
+    },
+    "PC-01": {
+      "title": "Change passwords periodically",
+      "criterion": "Good if the maximum password age is 90 days or less; vulnerable if unlimited or longer",
+      "remedy": "Set a maximum age of 90 days, a minimum age of 1 day and password history (24 recommended).",
+      "impact": "Previous passwords cannot be reused, and passwords older than 90 days may expire immediately."
+    },
+    "PC-02": {
+      "title": "Set the password management policy",
+      "criterion": "Good if a password policy meeting complexity is set; vulnerable if there is no password or it is short and easy to guess",
+      "remedy": "Set the minimum length (8 or more) and complexity according to the organization's security policy.",
+      "impact": "Generally no impact."
+    },
+    "PC-03": {
+      "title": "Forbid automatic logon to the Recovery Console",
+      "criterion": "Good if automatic administrative logon to the Recovery Console is disabled; vulnerable if enabled",
+      "remedy": "Disable automatic logon to the Recovery Console (SecurityLevel=0). It has no effect on recent Windows.",
+      "impact": "Generally no impact."
+    },
+    "PC-04": {
+      "title": "Remove shared folders",
+      "criterion": "Good if there are no unnecessary shares, or permissions and passwords are set on them; vulnerable otherwise",
+      "remedy": "Delete unnecessary shared folders and set permissions on those needed. Block automatic shares with AutoShareWks=0.",
+      "impact": "Work that uses shared folders and administrative shares may be affected."
+    },
+    "PC-05": {
+      "title": "Remove unnecessary services",
+      "criterion": "Good if the unnecessary services listed in the guide are stopped; vulnerable otherwise",
+      "remedy": "Stop and disable only services confirmed to be unneeded. Do not turn off Cryptographic Services, DHCP Client, DNS Client or Windows Update.",
+      "impact": "Features that depend on the service may stop working."
+    },
+    "PC-06": {
+      "title": "Prohibit unauthorized commercial messengers",
+      "criterion": "Good if Windows Messenger is not running and no commercial messenger is installed; vulnerable otherwise",
+      "remedy": "The person in charge checks, blocks Windows Messenger and removes unauthorized messengers.",
+      "impact": "The removed messenger can no longer be used to communicate."
+    },
+    "PC-07": {
+      "title": "Format file systems as NTFS",
+      "criterion": "Good if all disk volumes are NTFS; vulnerable if FAT32 volumes are used",
+      "remedy": "Back up and then convert the volume file system to NTFS.",
+      "impact": "Converting the file system can affect existing data."
+    },
+    "PC-08": {
+      "title": "Prevent multi-booting into operating systems other than Windows Server",
+      "criterion": "Good if only one operating system is installed on the PC; vulnerable if two or more are",
+      "remedy": "Keep and operate only one operating system.",
+      "impact": "Data of the removed operating system may become inaccessible."
+    },
+    "PC-09": {
+      "title": "Delete temporary Internet files when the browser closes",
+      "criterion": "Good if “Empty Temporary Internet Files folder when browser is closed” is enabled; vulnerable otherwise",
+      "remedy": "Enable the setting in the advanced Internet Options or through Group Policy.",
+      "impact": "Generally no impact."
+    },
+    "PC-10": {
+      "title": "Apply security patches and vendor recommendations regularly",
+      "criterion": "Good if hotfixes and automatic updates are applied and a management procedure is followed; vulnerable otherwise",
+      "remedy": "Check for and install the latest patches with Windows Update.",
+      "impact": "A restart may be required."
+    },
+    "PC-11": {
+      "title": "Apply a Windows OS build that is still supported",
+      "criterion": "Good if the latest supported build is applied and a management procedure is followed; vulnerable otherwise",
+      "remedy": "Install the latest supported build with Windows Update.",
+      "impact": "A restart is required and application compatibility must be checked."
+    },
+    "PC-12": {
+      "title": "Check Windows automatic logon",
+      "criterion": "Good if Windows automatic logon is disabled; vulnerable if enabled",
+      "remedy": "Disable automatic logon (AutoAdminLogon=0).",
+      "impact": "The account password must be entered after power-on. Check kiosk use."
+    },
+    "PC-13": {
+      "title": "Install antivirus software and update it regularly",
+      "criterion": "Good if antivirus is installed and current; vulnerable if missing or out of date",
+      "remedy": "Install antivirus software and apply the latest updates.",
+      "impact": "Generally no impact."
+    },
+    "PC-14": {
+      "title": "Enable real-time protection of the antivirus program",
+      "criterion": "Good if real-time protection of the installed antivirus is on; vulnerable if there is none or it is off",
+      "remedy": "Turn on real-time protection in the antivirus software.",
+      "impact": "Generally no impact."
+    },
+    "PC-15": {
+      "title": "Enable the intrusion blocking feature provided by the OS",
+      "criterion": "Good if Windows Firewall or another firewall is used; vulnerable if no firewall is used",
+      "remedy": "Turn on Windows Firewall or use another firewall product.",
+      "impact": "Connections without an allow rule may be blocked."
+    },
+    "PC-16": {
+      "title": "Set the screen saver wait time and password protection on resume",
+      "criterion": "Good if the screen saver wait is 10 minutes or less and it is password protected; vulnerable otherwise",
+      "remedy": "Set the screen saver to wait 10 minutes or less and require a password on resume.",
+      "impact": "The password must be entered again after the wait time."
+    },
+    "PC-17": {
+      "title": "Security measures for removable media, such as preventing autorun of CD, DVD and USB memory",
+      "criterion": "Good if removable media do not run automatically and a management procedure is followed; vulnerable otherwise",
+      "remedy": "Turn off autorun on all drives (NoDriveTypeAutoRun=255).",
+      "impact": "Removable media must be opened manually; applies after signing in again."
+    },
+    "PC-18": {
+      "title": "Set policy to forbid Remote Assistance",
+      "criterion": "Good if Remote Assistance is disabled; vulnerable if enabled",
+      "remedy": "Disable solicited and offered Remote Assistance (fAllowUnsolicited=0, fAllowToGetHelp=0).",
+      "impact": "Remote Assistance cannot be used. Check with the support team."
+    }
+  },
+  "fact": {
+    "errorCode": "Error code",
+    "administratorName": "Built-in administrator account name",
+    "administratorRenamed": "Built-in administrator renamed",
+    "administratorEnabled": "Built-in administrator enabled",
+    "guestEnabled": "Guest account enabled",
+    "enabledAccountCount": "Enabled accounts (count)",
+    "disabledAccountCount": "Disabled accounts (count)",
+    "enabledAccounts": "Enabled accounts",
+    "lockoutThreshold": "Account lockout threshold",
+    "lockoutUntilUnlocked": "Locked until an administrator unlocks",
+    "lockoutDurationMinutes": "Lockout duration (minutes)",
+    "lockoutWindowMinutes": "Lockout counter reset time (minutes)",
+    "reversibleEncryption": "Passwords stored with reversible encryption",
+    "reversibleAccounts": "Accounts allowing reversible encryption",
+    "administratorCount": "Administrators members (count)",
+    "administratorMembers": "Administrators members",
+    "everyoneIncludesAnonymous": "EveryoneIncludesAnonymous value",
+    "dontDisplayLastUserName": "DontDisplayLastUserName value",
+    "limitBlankPasswordUse": "LimitBlankPasswordUse value",
+    "recoveryConsoleAutoLogon": "Recovery Console SecurityLevel value",
+    "minPasswordLength": "Minimum password length",
+    "passwordComplexity": "Password complexity",
+    "neverExpireCount": "Accounts with non-expiring passwords (count)",
+    "passwordNeverExpires": "Passwords never expire",
+    "maxPasswordAgeDays": "Maximum password age (days)",
+    "minPasswordAgeDays": "Minimum password age (days)",
+    "passwordHistory": "Password history length",
+    "neverExpireAccounts": "Accounts with non-expiring passwords",
+    "otherLocalLogonCount": "Other local logon holders (count)",
+    "localLogonAccounts": "Local logon holders",
+    "anonymousSidLookup": "Anonymous SID/Name translation allowed",
+    "remoteDesktopEnabled": "Remote Desktop enabled",
+    "remoteUserCount": "Remote access group members (count)",
+    "remoteUsers": "Remote access group members",
+    "domainAccountsUseDomainPolicy": "Domain accounts follow domain policy",
+    "fineGrainedPolicyNotRead": "Fine-grained password policies not read",
+    "keyProtection": "ForceKeyProtection value",
+    "generalShares": "Ordinary shares (count)",
+    "uncheckedShares": "Shares with unread permissions (count)",
+    "everyoneShares": "Shares open to Everyone",
+    "autoShareServer": "AutoShareServer value",
+    "defaultShares": "Default shares",
+    "autoShareWks": "AutoShareWks value",
+    "runningUnnecessaryServices": "Unnecessary services running",
+    "runningReviewServices": "Running services to review",
+    "netbiosAdapters": "Network adapters (count)",
+    "netbiosEnabled": "Adapters with NetBIOS (count)",
+    "netbiosEnabledAdapters": "Adapters with NetBIOS",
+    "osBuild": "OS build",
+    "lastUpdateInstalled": "Last update installed",
+    "encryptionLevel": "Encryption level",
+    "remoteDesktop": "Remote Desktop in use",
+    "idleTimeoutMinutes": "Idle time limit (minutes)",
+    "dataSources": "System DSNs (count)",
+    "dataSourceNames": "System DSNs",
+    "scheduledTasks": "Scheduled tasks (count)",
+    "otherTasks": "Non-Windows tasks (count)",
+    "otherTaskPaths": "Non-Windows tasks",
+    "messengerCount": "Commercial messengers (count)",
+    "messengers": "Installed messengers",
+    "windowsMessengerBlocked": "Windows Messenger blocked",
+    "volumes": "Volume file systems",
+    "bootEntries": "Boot entries (count)",
+    "checkedUsers": "Users checked (count)",
+    "usersKeepingCache": "Users keeping temporary files (count)",
+    "unloadedProfiles": "Profiles not checked (count)",
+    "edgeClearsCacheOnExit": "Edge policy to clear cache on exit",
+    "lastUpdateDate": "Latest update date",
+    "daysSinceUpdate": "Days since the last update",
+    "automaticUpdatesOff": "Automatic updates off",
+    "automaticUpdateOption": "Automatic update policy value",
+    "defenderRunning": "Defender service running",
+    "defenderSignatureVersion": "Defender definition version",
+    "defenderSignatureDate": "Defender definition date",
+    "defenderSignatureAgeDays": "Defender definition age (days)",
+    "auditAccountManagement": "Audit: account management (S success, F failure)",
+    "auditAccountLogon": "Audit: account logon (S success, F failure)",
+    "auditPrivilegeUse": "Audit: privilege use (S success, F failure)",
+    "auditDirectoryAccess": "Audit: directory service access (S success, F failure)",
+    "auditLogon": "Audit: logon (S success, F failure)",
+    "auditPolicyChange": "Audit: policy change (S success, F failure)",
+    "timeSyncType": "Time synchronization type",
+    "timeServiceRunning": "Time service running",
+    "timeServers": "Time servers",
+    "applicationLogMaxKb": "Application log maximum size (KB)",
+    "securityLogMaxKb": "Security log maximum size (KB)",
+    "systemLogMaxKb": "System log maximum size (KB)",
+    "logsNotOverwritten": "Logs archived when full",
+    "everyoneLogDirectories": "Log directories open to Everyone",
+    "unreadLogDirectories": "Log directories not read",
+    "checkedLogDirectories": "Checked log directories",
+    "osEdition": "OS edition",
+    "supportEnds": "End of support",
+    "remoteRegistryRunning": "Remote Registry running",
+    "remoteRegistryDisabled": "Remote Registry disabled",
+    "shutdownWithoutLogon": "ShutdownWithoutLogon value",
+    "crashOnAuditFail": "CrashOnAuditFail value",
+    "restrictAnonymous": "RestrictAnonymous value",
+    "restrictAnonymousSam": "RestrictAnonymousSAM value",
+    "autoAdminLogon": "AutoAdminLogon value",
+    "defaultPasswordStored": "Automatic logon password stored",
+    "allocateDasd": "AllocateDASD value",
+    "synAttackProtect": "SynAttackProtect value",
+    "enableDeadGwDetect": "EnableDeadGWDetect value",
+    "keepAliveTime": "KeepAliveTime value",
+    "noNameReleaseOnDemand": "NoNameReleaseOnDemand value",
+    "noNameReleaseOnDemandNetBt": "NoNameReleaseOnDemand value under NetBT",
+    "addPrinterDrivers": "AddPrinterDrivers value",
+    "forcedLogOff": "EnableForcedLogOff value",
+    "autoDisconnectMinutes": "SMB idle disconnect (minutes)",
+    "legalNoticeCaptionSet": "Warning title set",
+    "legalNoticeTextSet": "Warning text set",
+    "lmCompatibilityLevel": "LmCompatibilityLevel value",
+    "requireSignOrSeal": "RequireSignOrSeal value",
+    "sealSecureChannel": "SealSecureChannel value",
+    "signSecureChannel": "SignSecureChannel value",
+    "solicitedAssistanceAllowed": "Solicited Remote Assistance allowed",
+    "unsolicitedAssistanceAllowed": "Offered Remote Assistance allowed",
+    "otherAccounts": "Other accounts with permission",
+    "remoteShutdownAccounts": "Holders of the remote shutdown right",
+    "homeDirectoriesChecked": "Home directories checked (count)",
+    "homeDirectoriesUnread": "Home directories not read (count)",
+    "everyoneAccessDirectories": "Home directories open to Everyone",
+    "maxClockSkewMinutes": "Maximum clock skew (minutes)",
+    "antivirusProducts": "Antivirus products",
+    "outdatedAntivirusProducts": "Out-of-date antivirus products",
+    "activeAntivirusProducts": "Active antivirus products",
+    "registeredFirewalls": "Firewalls registered in Security Center",
+    "firewallDomain": "Domain profile firewall",
+    "firewallPrivate": "Private profile firewall",
+    "firewallPublic": "Public profile firewall",
+    "firewallServiceRunning": "Firewall service running",
+    "volumeFileSystems": "Volume file systems",
+    "startupEntryCount": "Startup entries (count)",
+    "startupEntries": "Startup entries",
+    "screenSaverActive": "Screen saver active",
+    "screenSaverSelected": "Screen saver selected",
+    "screenSaverPasswordRequired": "Password required on resume",
+    "screenSaverTimeoutSeconds": "Screen saver wait (seconds)",
+    "machineInactivitySeconds": "Machine inactivity limit (seconds)",
+    "noDriveTypeAutoRun": "NoDriveTypeAutoRun value (computer)",
+    "userNoDriveTypeAutoRun": "NoDriveTypeAutoRun value (user)",
+    "userAutoPlayOff": "AutoPlay off for the user",
+    "iisServices": "Running IIS services",
+    "ftpSites": "FTP sites (count)",
+    "ftpPlaintextSites": "Unencrypted FTP sites (count)",
+    "ftpDirectories": "FTP directories checked (count)",
+    "everyoneDirectories": "FTP directories open to Everyone",
+    "ftpUnrestrictedSites": "FTP sites without access restriction (count)",
+    "restrictNullSessions": "Null session restriction",
+    "nullSessionShares": "Null session shares (count)",
+    "anonymousShare": "Share accessible anonymously",
+    "ftpAnonymousSites": "FTP sites with anonymous authentication (count)",
+    "dnsZones": "DNS zones (count)",
+    "openTransferZones": "Zones with open zone transfer",
+    "dynamicUpdateZones": "Zones allowing dynamic update",
+    "communityCount": "Community strings (count)",
+    "defaultCommunity": "Default community string in use",
+    "communityPolicy": "Community strings set by policy",
+    "permittedManagers": "Permitted SNMP hosts (count)",
+    "webServer": "HTTP service in use",
+    "ftpServer": "FTP service in use",
+    "smtpServer": "SMTP service in use",
+    "ftpBannerSites": "FTP sites showing a banner (count)",
+    "serverHeaderRemoved": "Server header removed",
+    "poweredByHeader": "X-Powered-By header present",
+    "telnetAuth": "Telnet authentication value"
+  },
+  "reason": {
+    "checkFailed": "The check could not be completed.",
+    "accountNotFound": "The account was not found.",
+    "needsAdministrator": "Administrator rights are required.",
+    "domainAccountsUseDomainPolicy": "Domain accounts follow domain policy; only local accounts were judged.",
+    "fineGrainedPolicyNotRead": "Fine-grained password policies were not read.",
+    "passwordStrengthUnknown": "Password strength cannot be read; review is needed.",
+    "listTruncated": "The list is long, so only part of it was checked.",
+    "reviewAccounts": "Someone must decide which accounts are unnecessary.",
+    "lockoutOff": "Account lockout is off.",
+    "reversibleAccounts": "Some accounts allow reversible encryption.",
+    "reviewAdministrators": "Someone must confirm each administrator account is needed.",
+    "accountsNeverExpire": "Some accounts have passwords that never expire.",
+    "remoteDesktopOff": "Remote Desktop is off.",
+    "noSeparateRemoteUser": "There is no separate remote access account.",
+    "reviewRemoteUsers": "The remote access accounts need to be reviewed.",
+    "unrecognizedAccessEntry": "Some access entries could not be interpreted.",
+    "notDomainController": "This is not a domain controller.",
+    "defaultValue": "Not set, so the Windows default was judged.",
+    "defaultUnknown": "Not set, and the default cannot be determined.",
+    "samEnumerationAllowed": "Anonymous enumeration of SAM accounts is not restricted.",
+    "defaultPasswordStored": "An automatic logon password is stored.",
+    "unknownValue": "The meaning of the value is not known.",
+    "locationUnverified": "Where the setting is stored is unverified; review is needed.",
+    "mayHaveNoEffect": "Some values may have no effect on recent Windows.",
+    "noAntivirusFound": "No antivirus was found; a product may be unlisted.",
+    "updateStatusUnknown": "The antivirus update status could not be determined.",
+    "firewallSourceUnconfirmed": "A registered firewall may or may not be a third-party product; check it manually.",
+    "unrecognizedFileSystem": "There is a file system the criterion does not cover.",
+    "reviewRequired": "Review by the person in charge is needed.",
+    "otherUsersUnchecked": "Settings of users who are not signed in were not checked.",
+    "noUserSettings": "No user settings could be read.",
+    "timeoutNotSet": "No wait time is set.",
+    "procedureUnverified": "Whether the management procedure is followed needs review.",
+    "notTargetOs": "This operating system is not covered by the criterion.",
+    "registryUnreadable": "The registry could not be read.",
+    "serverServiceOff": "The Server service is off, so there are no shares.",
+    "serverServiceStopped": "The Server service is stopped but can start again.",
+    "sharesUnreadable": "The share list could not be read.",
+    "sharePermissionsUnreadable": "Permissions of some shares could not be read.",
+    "sharePermissionNeedsReview": "The share permissions need review.",
+    "defaultSharePresent": "Default shares exist.",
+    "autoShareEnabled": "Automatic sharing is enabled.",
+    "everyoneShare": "A share grants Everyone access.",
+    "sharesNeedReview": "Whether the shares are needed requires review.",
+    "servicesUnreadable": "The service list could not be read.",
+    "servicesNeedReview": "Running services that may be risky to stop need review.",
+    "adaptersUnreadable": "Network adapters could not be read.",
+    "noNetworkAdapter": "There is no network adapter to check.",
+    "fixedSinceServer2008": "Windows Server 2008 or later is not affected.",
+    "patchLevelNeedsReview": "Nothing is looked up online; check whether the build is current.",
+    "userSettingsApply": "Per-user settings apply instead of a machine limit.",
+    "dataSourceUseNeedsReview": "Whether the data sources are in use needs review.",
+    "tasksUnreadable": "Scheduled tasks could not be read.",
+    "reviewScheduledTasks": "The scheduled tasks need to be reviewed.",
+    "installedAppsUnreadable": "Installed programs could not be read.",
+    "messengerUseNeedsReview": "Whether the messengers are authorized needs review.",
+    "volumesUnreadable": "Some volumes could not be read.",
+    "refsVolume": "ReFS volumes are not in the criterion and need review.",
+    "bootEntriesUnknown": "Boot entries could not be determined.",
+    "firmwareEntriesNotChecked": "Only the Windows boot menu was checked, not the firmware boot entries.",
+    "elevationRequired": "Administrator rights are required.",
+    "userProfilesNotRead": "Some user profiles were not checked.",
+    "patchProcedureNeedsReview": "The patch procedure and its execution need review.",
+    "automaticUpdatesOff": "Automatic updates are off.",
+    "antivirusUpdateNeedsReview": "Check whether the antivirus updates are current.",
+    "auditSubcategoriesPartial": "Only some subcategories are audited; review is needed.",
+    "timeSettingsAbsent": "No time synchronization settings were found.",
+    "timeSyncOff": "Time synchronization is off.",
+    "timeServiceDisabled": "The time service is disabled.",
+    "timeClientOff": "The NTP client is off.",
+    "noTimeServer": "No time server is specified.",
+    "unknownTimeSyncType": "The synchronization type is unknown.",
+    "domainTimeWithoutDomain": "Domain hierarchy sync is set on a device not joined to a domain.",
+    "timeServiceAbsent": "The time service was not found.",
+    "timeServiceStopped": "The time service is stopped; check that the clock synchronizes.",
+    "retentionNotJudged": "Only log size was judged; check retention manually.",
+    "legacyIusrAccount": "An account whose name starts with IUSR_ needs confirmation that it is the IIS account.",
+    "iisLogLocationNotRead": "The configured IIS log location is not read; only the default location was checked.",
+    "networkLogPathNotRead": "Log paths outside the fixed drives of this computer were not read.",
+    "buildNotInTable": "No end-of-support data for this build.",
+    "updateLevelNotChecked": "The version is supported; the latest cumulative update was not checked.",
+    "extendedUpdatesPossible": "Support has ended; check for extended security updates.",
+    "supportEnded": "This build is no longer supported.",
+    "otherProductListening": "Another product listens on the port; review is needed.",
+    "portsUnreadable": "Listening ports could not be read.",
+    "iisNecessityNeedsReview": "Whether IIS is needed requires review.",
+    "ftpNotUsed": "FTP is not used.",
+    "iisConfigUnreadable": "The IIS configuration could not be read.",
+    "iisConfigNeedsReview": "Part of the IIS configuration cannot be judged automatically.",
+    "folderPermissionsUnreadable": "Folder permissions could not be read.",
+    "sharedServiceNeedsReview": "Anonymous access of a sharing service needs review.",
+    "anonymousAccessUnreadable": "Anonymous access settings could not be read.",
+    "dnsZonesNeedReview": "The DNS zone settings need review.",
+    "snmpNecessityNeedsReview": "Whether SNMP is needed requires review.",
+    "webBannerNeedsReview": "The web server banner needs to be checked.",
+    "telnetAuthUnknown": "The Telnet authentication method is not known."
+  },
+  "status": {
+    "good": "Good",
+    "vulnerable": "Vulnerable",
+    "manual": "Manual review",
+    "notApplicable": "Not applicable",
+    "unreadable": "Unreadable"
+  },
+  "severity": {
+    "high": "High",
+    "medium": "Medium",
+    "low": "Low"
+  },
+  "area": {
+    "account": "Account management",
+    "service": "Service management",
+    "patch": "Patch management",
+    "log": "Log management",
+    "security": "Security management"
+  },
+  "grade": {
+    "auto": "Automatic",
+    "approve": "Approval",
+    "impact": "Access impact",
+    "guide": "Guidance"
+  },
+  "unset": "Not set",
+  "report": {
+    "lang": "en",
+    "title": "KISA vulnerability self-check report",
+    "partial": "partly read",
+    "hidden": "Hidden",
+    "yes": "Yes",
+    "no": "No",
+    "empty": "None",
+    "privilege": {
+      "administrator": "Administrator",
+      "standard": "Standard user"
+    },
+    "disclaimer": "This is a self-check and does not replace a formal vulnerability analysis and assessment.",
+    "standardName": "KISA detailed guide to technical vulnerability analysis and assessment of critical information infrastructure (2026)",
+    "os": "Operating system",
+    "domain": {
+      "label": "Domain membership",
+      "standalone": "Not joined",
+      "member": "Domain member",
+      "controller": "Domain controller",
+      "unknown": "Could not be determined"
+    },
+    "profile": {
+      "server": "Server (W-01–W-64)",
+      "pc": "PC (PC-01–PC-18)"
+    },
+    "column": {
+      "assetId": "Asset ID",
+      "standard": "Standard",
+      "profile": "Profile",
+      "checkedAt": "Checked at",
+      "privilege": "Check privileges",
+      "id": "No.",
+      "area": "Area",
+      "severity": "Severity",
+      "title": "Item",
+      "status": "Result",
+      "reason": "Reason",
+      "evidence": "Evidence",
+      "criterion": "Criterion",
+      "remedy": "Remedy",
+      "impact": "Impact of remedy",
+      "grade": "Remedy type",
+      "note": "Note",
+      "exception": "Exception reason"
+    },
+    "sensitiveShown": "This file contains original account names, shares, paths and similar values. It could be used for an attack, so keep access to it restricted.",
+    "sensitiveHidden": "Account names, shares, paths and similar values are hidden. A list of vulnerabilities can also aid an attack, so keep access to this file restricted.",
+    "standardNotice": "The check ran with standard user rights, so some items may be unreadable. An unread value is never treated as good.",
+    "beyondStandard": "The server criteria cover Windows Server up to 2022, so results for this operating system are for reference only.",
+    "severityNote": "The guide's item list gives this item High severity and its own page Low. The list is followed here.",
+    "summary": "Summary",
+    "compliance": "Compliance",
+    "complianceRule": "Formula",
+    "complianceFormula": "Good ÷ (all − not applicable). Manual review and unreadable items do not count as good.",
+    "unreadableCount": "Unreadable items",
+    "partialCount": "Partly read items",
+    "total": "Total",
+    "priority": "Items to fix first",
+    "noVulnerable": "No item was judged vulnerable.",
+    "byArea": "By area",
+    "bySeverity": "By severity",
+    "items": "Results by item"
+  }
+}

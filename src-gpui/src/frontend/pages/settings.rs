@@ -1313,6 +1313,26 @@ impl Desktop {
                     vec![containers],
                     false,
                 ));
+                // Off until turned on; turning it on runs no check.
+                let audit = self.toggle(
+                    "auditPage",
+                    label("settings.audit.title"),
+                    self.audit_enabled(),
+                    false,
+                    |this, on, window, cx| {
+                        this.preference("auditPage", json!(on), window, cx);
+                    },
+                    window,
+                    cx,
+                );
+                cards.push(self.setting_text(
+                    "auditPage",
+                    "ShieldCheckIcon",
+                    "settings.audit.title",
+                    "settings.audit.desc",
+                    vec![audit],
+                    false,
+                ));
             }
             "startup" => {
                 let autostart = self.setting_toggle(

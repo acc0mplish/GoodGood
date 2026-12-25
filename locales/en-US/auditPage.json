@@ -1,0 +1,77 @@
+{
+  "search": "Search item number or name",
+  "view": {
+    "overview": "Overview",
+    "items": "Items"
+  },
+  "start": "Start audit",
+  "rescan": "Check again",
+  "running": "Checking…",
+  "failed": "The check could not be completed.",
+  "intro": {
+    "title": "KISA 2026 Windows vulnerability audit",
+    "body": "Settings are only read, never changed. The results are gone once GoodGood exits."
+  },
+  "standardUser": "Checked with standard permissions. Unreadable items: {unreadable}; partly checked: {partial}. Running as administrator can check more.",
+  "footer": {
+    "server": "KISA 2026 · Windows Server items: {count}",
+    "pc": "KISA 2026 · PC items: {count}",
+    "checkedAt": "Last checked {time}",
+    "elevated": "Checked as administrator",
+    "standard": "Checked with standard permissions"
+  },
+  "figure": {
+    "compliance": "Compliance",
+    "complianceNote": "Good: {good} of {total} applicable",
+    "severityNote": "High {high} · Medium {medium} · Low {low}",
+    "check": "Needs review",
+    "checkNote": "Manual {manual} · Unreadable {unreadable}",
+    "planned": "Remedies planned",
+    "ofVulnerable": "/ vulnerable: {count}",
+    "plannedNote": "Automatic {auto} · With approval {approve} · Guidance {guide}"
+  },
+  "byArea": "By area",
+  "bySeverity": "By severity",
+  "severityRow": "{severity} severity",
+  "formula": "Compliance = good ÷ (all − not applicable)",
+  "formulaNote": "Manual and unreadable items do not count as good",
+  "firstToFix": "Fix these first",
+  "showAll": "Show all items ({count}) →",
+  "noVulnerable": "No item is judged vulnerable",
+  "column": {
+    "id": "Number",
+    "title": "Item",
+    "severity": "Severity",
+    "area": "Area",
+    "current": "Current value",
+    "criterion": "Criterion",
+    "grade": "Remedy",
+    "status": "Result"
+  },
+  "itemCount": "Items: {shown} of {total}",
+  "filter": {
+    "status": "Result",
+    "area": "Area",
+    "severity": "Severity",
+    "all": "All",
+    "button": "{name}: {value}"
+  },
+  "noMatch": "No item matches.",
+  "clearFilter": "Clear filters",
+  "detail": {
+    "heading": "{id} · Severity: {severity} · {area}",
+    "empty": "Select an item to see its result and criterion.",
+    "reason": "Reason",
+    "facts": "Current value",
+    "criterion": "Criterion",
+    "remedy": "How to remedy",
+    "impact": "Impact",
+    "reveal": "Show hidden values",
+    "hide": "Hide values"
+  },
+  "partial": "Partly checked",
+  "hidden": "Hidden",
+  "yes": "Yes",
+  "no": "No",
+  "none": "None"
+}

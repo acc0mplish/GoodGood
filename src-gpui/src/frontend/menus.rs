@@ -1075,12 +1075,19 @@ impl Desktop {
             table.update(cx, |state, cx| state.set_right_clicked_row(None, cx));
         }
         if row.section.is_none() {
+            // As a selection by click: revealed audit values are hidden again.
+            if self.selected.get(&self.page) != Some(&row.key) {
+                self.audit.revealed = None;
+            }
             self.selected.insert(self.page.clone(), row.key.clone());
         } else if row.user.is_none() {
             return;
         }
         let items = self.row_menu(&row);
-        self.open_popup(items, window, cx);
+        // A row without commands (an audit item) is only selected.
+        if !items.is_empty() {
+            self.open_popup(items, window, cx);
+        }
         cx.notify();
     }
     pub(in crate::frontend) fn row_menu(&self, row: &Row) -> Vec<MenuItem> {
@@ -1157,8 +1164,8 @@ impl Desktop {
             "containers" => self.container_menu(row),
             _ => vec![],
         };
-        // A container has nothing to pin or note on.
-        if !matches!(self.page.as_str(), "processes" | "containers") {
+        // A container and an audit item have nothing to pin or note on.
+        if !matches!(self.page.as_str(), "processes" | "containers" | "audit") {
             items.extend(self.mark_menu(row));
         }
         items

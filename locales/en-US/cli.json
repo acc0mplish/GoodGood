@@ -26,6 +26,46 @@
     "exists": "The file already exists: {path} (use --overwrite to replace it)",
     "outRequired": "audit report requires --out PATH.",
     "saved": "Saved the check results: {path}",
-    "writeFailed": "Could not save the file: {path} ({error})"
+    "writeFailed": "Could not save the file: {path} ({error})",
+    "remedyUsage": "\nRemediation commands (administrator):\n  audit apply                    Change the approved items and check again\n      --automatic  --items W-10,W-13  --policy PATH --sha256 HASH  --dry-run\n      --out PATH  --overwrite\n      --expect-plan HASH  --include-sensitive\n  audit rollback                 Undo remedies\n      --items W-10,W-13\n  audit history                  Remediation history\n      --include-sensitive\nExit codes: 3 administrator required, 4 partly not done, 5 needs a person, 6 plan changed, 7 nothing to undo, 8 record folder unusable",
+    "approvalRequired": "Nothing is approved. Specify --automatic, --items or --policy.",
+    "policyExclusive": "--policy cannot be combined with --automatic or --items.",
+    "policyNeedsHash": "--policy and --sha256 must be given together.",
+    "dryRunNoReport": "--out cannot be used with --dry-run.",
+    "overwriteNeedsOut": "--overwrite is used with --out.",
+    "policyUnreadable": "Could not read the policy file: {path} ({error})",
+    "policyRefused": "The policy file was refused: {reason}",
+    "profileMismatch": "The policy file's check target differs from the kind of Windows on this computer.",
+    "needsAdministrator": "Administrator rights are required. Run from an elevated console.",
+    "failed": "The operation failed: {operation} (code {code})",
+    "incomplete": "Some items could not be changed or undone.",
+    "needsAttention": "A failed change could not be put back. A person has to check it.",
+    "planHeading": "Remediation plan",
+    "skippedHeading": "Items left unchanged",
+    "dryRun": "Nothing was changed because of --dry-run.",
+    "nothingToChange": "There is no setting to change.",
+    "nothingToUndo": "There is no remedy to undo.",
+    "irreversible": "These settings cannot be restored once changed: {settings}",
+    "pending": "Some items take effect only after a restart or signing in again. They are not counted as good.",
+    "present": "Present",
+    "absent": "Absent",
+    "unlimited": "Unlimited",
+    "auditing": {
+      "none": "No auditing",
+      "success": "Success",
+      "failure": "Failure",
+      "both": "Success, failure"
+    },
+    "state": {
+      "started": "Started (completion unconfirmed)",
+      "applied": "Applied",
+      "reverted": "Failed and restored",
+      "rolledBack": "Rolled back"
+    },
+    "storeRejected": "Stopped because the folder of remedy records cannot be used (code {code}). The GoodGood Remedy folder in Program Files must not be a link, and only Administrators and SYSTEM may own or access it. An administrator checks the folder, then moves or deletes it. Deleting the folder also deletes the values needed to undo, so keep a copy first.",
+    "partly": "Partly remedied",
+    "planChanged": "The plan differs from the approved one, so nothing was changed. Review it again with --dry-run.",
+    "planDigest": "Plan SHA-256: {digest}",
+    "storeBusy": "Stopped because another remedy is using the folder of records (code {code}). Run again after it ends."
   }
 }

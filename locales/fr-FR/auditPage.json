@@ -27,6 +27,7 @@
     "check": "À examiner",
     "checkNote": "Manuel {manual} · Illisible {unreadable}",
     "planned": "Correction prévue",
+    "remediable": "Corrigeables",
     "ofVulnerable": "/ vulnérables : {count}",
     "plannedNote": "Automatique {auto} · Après accord {approve} · Conseil {guide}"
   },
@@ -73,5 +74,71 @@
   "hidden": "Masqué",
   "yes": "Oui",
   "no": "Non",
-  "none": "Aucun"
+  "none": "Aucun",
+  "review": {
+    "button": "Examiner les correctifs…",
+    "title": "Examiner les correctifs",
+    "intro": "Seuls les points sélectionnés sont modifiés. Les valeurs remplacées sont d’abord enregistrées, puis la vérification est relancée.",
+    "reading": "Lecture des valeurs actuelles…",
+    "failed": "Les modifications n’ont pas pu être déterminées.",
+    "empty": "Aucun point vulnérable à examiner.",
+    "columnItem": "Point",
+    "columnBefore": "Valeur actuelle",
+    "columnAfter": "Nouvelle valeur",
+    "effect": "Prise d’effet : {effect}",
+    "needsPolicy": "Fichier de stratégie requis",
+    "irreversible": "Cette modification est irréversible. La valeur supprimée n’est pas enregistrée et ne peut pas être restaurée.",
+    "confirm": "La sélection comporte une modification irréversible, ce que je confirme avoir compris.",
+    "guidance": "Points de conseil non modifiés automatiquement : {count} ({items}). Le détail de chaque point indique comment le corriger.",
+    "selected": "Sélectionnés : {count}",
+    "apply": "Appliquer en administrateur",
+    "errorCode": "{reason} ({operation}, code {code})",
+    "rereading": "Nouvelle lecture des valeurs de la sélection…",
+    "rereadFailed": "Les valeurs de la sélection n’ont pas pu être lues. Examinez à nouveau.",
+    "unread": "Les droits standard ne permettent pas de lire toutes les valeurs : ce point ne peut pas être examiné. Il peut l’être dans GoodGood exécuté en administrateur.",
+    "unreadElevated": "Toutes les valeurs n’ont pas pu être lues : ce point ne peut pas être examiné."
+  },
+  "value": {
+    "never": "Sans limite",
+    "days": {
+      "one": "{count} jour",
+      "many": "{count} de jours",
+      "other": "{count} jours"
+    },
+    "minutes": "{count} min",
+    "kilobytes": "{size} KB",
+    "auditNone": "Aucun audit",
+    "auditSuccess": "Réussite",
+    "auditFailure": "Échec",
+    "auditBoth": "Réussite, Échec",
+    "secret": "Une valeur est enregistrée",
+    "removed": "Supprimée"
+  },
+  "change": {
+    "applying": "Application des correctifs. Elle a lieu après la confirmation administrateur.",
+    "rollingBack": "Rétablissement en cours. Les valeurs sont restaurées après la confirmation administrateur.",
+    "applied": "Les correctifs ont été appliqués. Le résultat d’une nouvelle vérification est affiché.",
+    "rolledBack": "Les valeurs précédentes ont été rétablies. Le résultat d’une nouvelle vérification est affiché.",
+    "applyIncomplete": "Certains points n’ont pas été corrigés. Consultez le résultat de la nouvelle vérification.",
+    "rollbackIncomplete": "Certaines valeurs n’ont pas été restaurées. Consultez le résultat de la nouvelle vérification.",
+    "inconsistent": "Une modification a échoué et n’a pas pu être annulée. Le paramètre doit être vérifié manuellement.",
+    "failed": "L’exécution a échoué (code de sortie {code}). Consultez le résultat de la nouvelle vérification.",
+    "cancelled": "La confirmation administrateur a été annulée. Aucun paramètre n’a été modifié.",
+    "startFailed": "Impossible d’exécuter en administrateur (code {code}).",
+    "undo": "Rétablir",
+    "planChanged": "Des valeurs ont changé après l’examen : rien n’a été appliqué. Examinez à nouveau.",
+    "nothingToUndo": "Aucun correctif à rétablir.",
+    "storage": "Rien n’a été exécuté : le dossier des valeurs précédentes a été refusé ou n’a pas pu être ouvert. Supprimer ce dossier supprime aussi les valeurs nécessaires au rétablissement.",
+    "unknown": "L’issue de l’exécution est inconnue (code {code}). Consultez le résultat de la nouvelle vérification.",
+    "restart": "Prise d’effet seulement après le redémarrage de Windows : {items}",
+    "signIn": "Prise d’effet seulement après une nouvelle ouverture de session : {items}"
+  },
+  "rollback": {
+    "button": "Rétablir toutes les valeurs",
+    "title": "Rétablir toutes les valeurs",
+    "body": "Rétablit les valeurs d’avant tous les correctifs que GoodGood a appliqués jusqu’ici. Une valeur non enregistrée, comme un mot de passe supprimé, n’est pas restaurée. La vérification est ensuite relancée.",
+    "confirm": "Rétablir en administrateur",
+    "lastTitle": "Rétablir les valeurs d’avant le dernier correctif",
+    "lastBody": "Rétablit seulement les points qui viennent d’être appliqués ({items}). Une valeur non enregistrée, comme un mot de passe supprimé, n’est pas restaurée. La vérification est ensuite relancée."
+  }
 }

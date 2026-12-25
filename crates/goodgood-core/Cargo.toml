@@ -9,6 +9,10 @@ authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 
+[features]
+# Changing settings the audit found vulnerable. Not in shipped builds.
+remediation = []
+
 [dependencies]
 log = "0.4.35"
 png = "0.18.1"

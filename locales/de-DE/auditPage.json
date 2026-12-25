@@ -27,6 +27,7 @@
     "check": "Zu überprüfen",
     "checkNote": "Manuell {manual} · Nicht lesbar {unreadable}",
     "planned": "Behebung geplant",
+    "remediable": "Behebbar",
     "ofVulnerable": "/ anfällig: {count}",
     "plannedNote": "Automatisch {auto} · Mit Freigabe {approve} · Anleitung {guide}"
   },
@@ -73,5 +74,70 @@
   "hidden": "Verborgen",
   "yes": "Ja",
   "no": "Nein",
-  "none": "Keine"
+  "none": "Keine",
+  "review": {
+    "button": "Behebung prüfen…",
+    "title": "Behebung prüfen",
+    "intro": "Nur die ausgewählten Punkte werden geändert. Die bisherigen Werte werden zuvor gespeichert, danach wird erneut geprüft.",
+    "reading": "Aktuelle Werte werden gelesen…",
+    "failed": "Die Änderungen konnten nicht ermittelt werden.",
+    "empty": "Es gibt keinen verwundbaren Punkt zu prüfen.",
+    "columnItem": "Prüfpunkt",
+    "columnBefore": "Aktueller Wert",
+    "columnAfter": "Neuer Wert",
+    "effect": "Wirksam: {effect}",
+    "needsPolicy": "Richtliniendatei erforderlich",
+    "irreversible": "Diese Änderung kann nicht rückgängig gemacht werden. Der gelöschte Wert wird nicht gespeichert und kann nicht wiederhergestellt werden.",
+    "confirm": "Die Auswahl enthält eine Änderung, die nicht rückgängig gemacht werden kann; dies ist mir bewusst.",
+    "guidance": "Nicht automatisch geänderte Anleitungspunkte: {count} ({items}). Die Details jedes Punktes beschreiben die Behebung.",
+    "selected": "Ausgewählt: {count}",
+    "apply": "Als Administrator anwenden",
+    "errorCode": "{reason} ({operation}, Code {code})",
+    "rereading": "Die Werte für die Auswahl werden erneut gelesen…",
+    "rereadFailed": "Die Werte für die Auswahl konnten nicht gelesen werden. Bitte erneut prüfen.",
+    "unread": "Mit Standardrechten lassen sich nicht alle Werte lesen, daher kann dieser Punkt nicht geprüft werden. Er lässt sich in einem als Administrator gestarteten GoodGood ansehen.",
+    "unreadElevated": "Nicht alle Werte konnten gelesen werden, daher kann dieser Punkt nicht geprüft werden."
+  },
+  "value": {
+    "never": "Unbegrenzt",
+    "days": {
+      "one": "{count} Tag",
+      "other": "{count} Tage"
+    },
+    "minutes": "{count} Min.",
+    "kilobytes": "{size} KB",
+    "auditNone": "Keine Überwachung",
+    "auditSuccess": "Erfolg",
+    "auditFailure": "Fehler",
+    "auditBoth": "Erfolg, Fehler",
+    "secret": "Ein Wert ist gespeichert",
+    "removed": "Gelöscht"
+  },
+  "change": {
+    "applying": "Behebungen werden angewendet. Sie erfolgen nach der Administratorbestätigung.",
+    "rollingBack": "Behebungen werden rückgängig gemacht. Die Werte werden nach der Administratorbestätigung wiederhergestellt.",
+    "applied": "Die Behebungen wurden angewendet. Angezeigt wird das Ergebnis einer neuen Prüfung.",
+    "rolledBack": "Die Behebungen wurden rückgängig gemacht. Angezeigt wird das Ergebnis einer neuen Prüfung.",
+    "applyIncomplete": "Einige Punkte wurden nicht behoben. Das Ergebnis der neuen Prüfung ansehen.",
+    "rollbackIncomplete": "Einige Werte wurden nicht wiederhergestellt. Das Ergebnis der neuen Prüfung ansehen.",
+    "inconsistent": "Eine Änderung ist fehlgeschlagen und konnte nicht zurückgenommen werden. Die Einstellung muss von Hand geprüft werden.",
+    "failed": "Der Vorgang ist fehlgeschlagen (Exitcode {code}). Das Ergebnis der neuen Prüfung ansehen.",
+    "cancelled": "Die Administratorbestätigung wurde abgebrochen. Keine Einstellung wurde geändert.",
+    "startFailed": "Ausführung als Administrator nicht möglich (Code {code}).",
+    "undo": "Rückgängig",
+    "planChanged": "Die Werte haben sich nach der Prüfung geändert, daher wurde nichts angewendet. Bitte erneut prüfen.",
+    "nothingToUndo": "Es gibt keine Behebung, die rückgängig gemacht werden kann.",
+    "storage": "Nichts wurde ausgeführt: Der Ordner mit den früheren Werten wurde abgelehnt oder ließ sich nicht öffnen. Wird der Ordner gelöscht, gehen auch die Werte zum Rückgängigmachen verloren.",
+    "unknown": "Wie der Vorgang endete, ist unbekannt (Code {code}). Das Ergebnis der neuen Prüfung ansehen.",
+    "restart": "Wirksam erst nach einem Neustart von Windows: {items}",
+    "signIn": "Wirksam erst nach erneutem Anmelden: {items}"
+  },
+  "rollback": {
+    "button": "Alle Behebungen rückgängig machen",
+    "title": "Alle Behebungen rückgängig machen",
+    "body": "Macht alle Behebungen rückgängig, die GoodGood bisher angewendet hat. Die zuvor gespeicherten Werte werden wiederhergestellt; nicht Gespeichertes wie ein gelöschtes Kennwort nicht. Danach wird erneut geprüft.",
+    "confirm": "Als Administrator rückgängig machen",
+    "lastTitle": "Eben angewendete Behebungen rückgängig machen",
+    "lastBody": "Macht nur die eben angewendeten Punkte rückgängig ({items}). Nicht Gespeichertes wie ein gelöschtes Kennwort wird nicht wiederhergestellt. Danach wird erneut geprüft."
+  }
 }

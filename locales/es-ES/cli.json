@@ -26,6 +26,46 @@
     "exists": "El archivo ya existe: {path} (use --overwrite para reemplazarlo)",
     "outRequired": "audit report requiere --out PATH.",
     "saved": "Resultados guardados: {path}",
-    "writeFailed": "No se pudo guardar el archivo: {path} ({error})"
+    "writeFailed": "No se pudo guardar el archivo: {path} ({error})",
+    "remedyUsage": "\nComandos de corrección (administrador):\n  audit apply                    Corregir los elementos aprobados y volver a comprobar\n      --automatic  --items W-10,W-13  --policy PATH --sha256 HASH  --dry-run\n      --out PATH  --overwrite\n      --expect-plan HASH  --include-sensitive\n  audit rollback                 Deshacer las correcciones\n      --items W-10,W-13\n  audit history                  Historial de correcciones\n      --include-sensitive\nCódigos de salida: 3 se requiere administrador, 4 incompleto en parte, 5 requiere revisión, 6 el plan cambió, 7 nada que deshacer, 8 carpeta de registros inutilizable",
+    "approvalRequired": "No hay nada aprobado. Indique --automatic, --items o --policy.",
+    "policyExclusive": "--policy no se puede combinar con --automatic ni con --items.",
+    "policyNeedsHash": "--policy y --sha256 deben indicarse juntos.",
+    "dryRunNoReport": "--out no se puede usar con --dry-run.",
+    "overwriteNeedsOut": "--overwrite se usa con --out.",
+    "policyUnreadable": "No se pudo leer el archivo de directiva: {path} ({error})",
+    "policyRefused": "Se rechazó el archivo de directiva: {reason}",
+    "profileMismatch": "El objetivo del archivo de directiva no coincide con el tipo de Windows de este equipo.",
+    "needsAdministrator": "Se requieren derechos de administrador. Ejecute desde una consola elevada.",
+    "failed": "La operación falló: {operation} (código {code})",
+    "incomplete": "No se pudieron cambiar o deshacer algunos elementos.",
+    "needsAttention": "No se pudo restaurar un cambio fallido. Debe revisarlo una persona.",
+    "planHeading": "Plan de corrección",
+    "skippedHeading": "Elementos sin cambios",
+    "dryRun": "No se cambió nada debido a --dry-run.",
+    "nothingToChange": "No hay ningún ajuste que cambiar.",
+    "nothingToUndo": "No hay ninguna corrección que deshacer.",
+    "irreversible": "Estos ajustes no se pueden restaurar una vez cambiados: {settings}",
+    "pending": "Algunos elementos solo surten efecto tras reiniciar o volver a iniciar sesión. No se cuentan como correctos.",
+    "present": "Presente",
+    "absent": "Ausente",
+    "unlimited": "Sin límite",
+    "auditing": {
+      "none": "Sin auditoría",
+      "success": "Correcto",
+      "failure": "Error",
+      "both": "Correcto y error"
+    },
+    "state": {
+      "started": "Iniciado (sin confirmar)",
+      "applied": "Aplicado",
+      "reverted": "Falló y se restauró",
+      "rolledBack": "Deshecho"
+    },
+    "storeRejected": "Se detuvo porque no se puede usar la carpeta de registros de corrección (código {code}). La carpeta GoodGood Remedy de Program Files no debe ser un vínculo, y solo Administradores y SYSTEM pueden ser propietarios o tener acceso. Un administrador debe revisar la carpeta y después moverla o eliminarla. Al eliminar la carpeta también se pierden los valores necesarios para deshacer, así que guarde antes una copia.",
+    "partly": "Corregido solo en parte",
+    "planChanged": "El plan difiere del aprobado, así que no se cambió nada. Revíselo de nuevo con --dry-run.",
+    "planDigest": "SHA-256 del plan: {digest}",
+    "storeBusy": "Detenido porque otra corrección está usando la carpeta de registros (código {code}). Vuelva a ejecutar cuando termine."
   }
 }

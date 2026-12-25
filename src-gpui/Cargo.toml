@@ -13,6 +13,10 @@ default-run = "goodgood"
 [lib]
 name = "goodgood_native"
 
+[features]
+# Changing settings the audit found vulnerable. Not in shipped builds.
+remediation = ["goodgood-core/remediation"]
+
 [dependencies]
 goodgood-core = { path = "../crates/goodgood-core" }
 goodgood-service = { path = "../crates/goodgood-service" }

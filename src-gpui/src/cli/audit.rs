@@ -1,5 +1,5 @@
 //! `--cli audit`: the read-only KISA check and the report files made from it.
-//! Nothing here remediates anything.
+//! Nothing in this file remediates anything.
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -14,6 +14,9 @@ use goodgood_core::{
 use serde_json::json;
 
 use super::{CliError, clip, value, write_json, write_table, write_text};
+
+#[cfg(feature = "remediation")]
+mod remedy;
 
 /// Titles are long; the report file keeps them whole.
 const TITLE_WIDTH: usize = 60;
@@ -40,6 +43,10 @@ struct Save {
 }
 
 pub(super) fn cmd_audit(args: &[String], json: bool, out: &mut dyn Write) -> Result<(), CliError> {
+    #[cfg(feature = "remediation")]
+    if args.first().is_some_and(|word| remedy::handles(word)) {
+        return remedy::cmd(args, json, out);
+    }
     match parse(args, json)? {
         Command::Show {
             profile,

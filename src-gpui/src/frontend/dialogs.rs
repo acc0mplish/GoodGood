@@ -489,6 +489,8 @@ impl Desktop {
                 None,
             ),
             "ruleEvents" => (label("settings.rules.events.title"), String::new(), None),
+            #[cfg(feature = "remediation")]
+            "auditReview" => (label("auditPage.review.title"), String::new(), None),
             "columns" => (label("processes.columns.choose"), String::new(), None),
             "visibility" => (label("processes.visibility.edit"), String::new(), None),
             "note" => (label("common.marks.note"), name.clone(), None),
@@ -597,6 +599,8 @@ impl Desktop {
                 "inspect" => self.inspect_prepare(&args, window, cx),
                 "rulePreview" => self.rule_preview_prepare(&args),
                 "ruleEvents" => self.rule_events_prepare(window, cx),
+                #[cfg(feature = "remediation")]
+                "auditReview" => self.audit_review_prepare(),
                 _ => {}
             }
         }
@@ -661,6 +665,10 @@ impl Desktop {
         }
         if kind == "ruleEvents" {
             self.rule_events_start(window, cx);
+        }
+        #[cfg(feature = "remediation")]
+        if kind == "auditReview" {
+            self.audit_review_read(window, cx);
         }
         let _ = id;
         if let Some(input) = self.forms.get("value").filter(|_| !stacking) {
@@ -835,6 +843,8 @@ impl Desktop {
         match closed.kind.as_str() {
             "rulePreview" => self.rule_preview_closed(),
             "ruleEvents" => self.rule_events_closed(),
+            #[cfg(feature = "remediation")]
+            "auditReview" => self.audit_review_closed(),
             _ => {}
         }
         if closed.kind == "inspect" {
@@ -1276,6 +1286,12 @@ impl Desktop {
                     self.rule_events_dialog(dialog, &modal, window, cx)
                 }
             }
+            #[cfg(feature = "remediation")]
+            "auditReview" => {
+                use super::audit::{REVIEW_EDGE, REVIEW_WIDTH};
+                let dialog = self.surface(dialog, id, REVIEW_WIDTH, REVIEW_EDGE, window, cx);
+                self.audit_review_dialog(dialog, &modal, cx)
+            }
             "update" | "whatsnew" => {
                 let dialog = self.surface(dialog, id, 620., 32., window, cx);
                 self.update_dialog(dialog, &modal, window, cx)
@@ -1419,6 +1435,9 @@ impl Desktop {
             "license" | "notices" | "shortcuts" | "whatsnew" => self.close_overlay(window, cx),
             "ruleAffinity" => self.apply_rule_affinity(window, cx),
             "filelock" | "update" | "inspect" | "rulePreview" | "ruleEvents" => {}
+            // Its buttons act for themselves; nothing is applied by Enter alone.
+            #[cfg(feature = "remediation")]
+            "auditReview" => {}
             _ => self.act(Action::Confirm, window, cx),
         }
     }
@@ -1496,6 +1515,8 @@ impl Desktop {
                 cx,
             ),
             "filelock" | "inspect" | "rulePreview" | "ruleEvents" => return,
+            #[cfg(feature = "remediation")]
+            "auditReview" => return,
             _ => {}
         }
         self.close_overlay(window, cx);

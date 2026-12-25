@@ -558,6 +558,10 @@ impl Desktop {
             .on_prepaint(track_title(0, self.toolbar_regions.clone(), owner.clone()));
         let rescan = self.audit_rescan(window, cx);
         let rescan_width = rescan.as_ref().map_or(px(0.), |(_, width)| *width);
+        #[cfg(feature = "remediation")]
+        let review = self.audit_review_button(window, cx);
+        #[cfg(feature = "remediation")]
+        let rescan_width = rescan_width + review.as_ref().map_or(px(0.), |(_, width)| *width);
         let mut toolbar = div()
             .relative()
             .w_full()
@@ -604,6 +608,13 @@ impl Desktop {
                             .children(rescan.map(|(button, _)| {
                                 div().ml_auto().flex_shrink_0().occlude().child(button)
                             }))
+                            .map(|row| {
+                                #[cfg(feature = "remediation")]
+                                let row = row.children(review.map(|(button, _)| {
+                                    div().flex_shrink_0().pl(px(8.)).occlude().child(button)
+                                }));
+                                row
+                            })
                             .on_prepaint(track_title(2, self.toolbar_regions.clone(), owner)),
                     ),
             );
@@ -768,6 +779,7 @@ impl Desktop {
             return None;
         }
         let running = self.audit_running();
+        let changing = self.audit_changing();
         let text = label(if running {
             "auditPage.running"
         } else {
@@ -785,8 +797,8 @@ impl Desktop {
                 false,
                 cx,
             )
-            .disabled(running)
-            .when(running, |b| b.opacity(0.6));
+            .disabled(running || changing)
+            .when(running || changing, |b| b.opacity(0.6));
         Some((button, width))
     }
     /// The page bar: `leading` (the tabs, or the page's name), a stretch that

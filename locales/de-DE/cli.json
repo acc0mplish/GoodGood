@@ -26,6 +26,46 @@
     "exists": "Die Datei ist bereits vorhanden: {path} (mit --overwrite ersetzen)",
     "outRequired": "audit report erfordert --out PATH.",
     "saved": "Prüfergebnisse gespeichert: {path}",
-    "writeFailed": "Datei konnte nicht gespeichert werden: {path} ({error})"
+    "writeFailed": "Datei konnte nicht gespeichert werden: {path} ({error})",
+    "remedyUsage": "\nBehebungsbefehle (Administrator):\n  audit apply                    Freigegebene Punkte ändern und erneut prüfen\n      --automatic  --items W-10,W-13  --policy PATH --sha256 HASH  --dry-run\n      --out PATH  --overwrite\n      --expect-plan HASH  --include-sensitive\n  audit rollback                 Behebungen rückgängig machen\n      --items W-10,W-13\n  audit history                  Verlauf der Behebungen\n      --include-sensitive\nExitcodes: 3 Administrator erforderlich, 4 teilweise nicht erledigt, 5 Prüfung nötig, 6 Plan geändert, 7 nichts rückgängig zu machen, 8 Aufzeichnungsordner unbrauchbar",
+    "approvalRequired": "Nichts ist freigegeben. --automatic, --items oder --policy angeben.",
+    "policyExclusive": "--policy kann nicht mit --automatic oder --items kombiniert werden.",
+    "policyNeedsHash": "--policy und --sha256 müssen zusammen angegeben werden.",
+    "dryRunNoReport": "--out kann nicht mit --dry-run verwendet werden.",
+    "overwriteNeedsOut": "--overwrite wird mit --out verwendet.",
+    "policyUnreadable": "Richtliniendatei konnte nicht gelesen werden: {path} ({error})",
+    "policyRefused": "Die Richtliniendatei wurde abgelehnt: {reason}",
+    "profileMismatch": "Das Prüfziel der Richtliniendatei passt nicht zur Windows-Art dieses Computers.",
+    "needsAdministrator": "Administratorrechte sind erforderlich. In einer Konsole mit erhöhten Rechten ausführen.",
+    "failed": "Der Vorgang ist fehlgeschlagen: {operation} (Code {code})",
+    "incomplete": "Einige Punkte konnten nicht geändert oder zurückgesetzt werden.",
+    "needsAttention": "Eine fehlgeschlagene Änderung konnte nicht zurückgesetzt werden. Eine Person muss sie prüfen.",
+    "planHeading": "Behebungsplan",
+    "skippedHeading": "Nicht geänderte Punkte",
+    "dryRun": "Wegen --dry-run wurde nichts geändert.",
+    "nothingToChange": "Es gibt keine zu ändernde Einstellung.",
+    "nothingToUndo": "Es gibt keine rückgängig zu machende Behebung.",
+    "irreversible": "Diese Einstellungen lassen sich nach der Änderung nicht wiederherstellen: {settings}",
+    "pending": "Einige Punkte wirken erst nach einem Neustart oder erneuter Anmeldung. Sie werden nicht als in Ordnung gezählt.",
+    "present": "Vorhanden",
+    "absent": "Nicht vorhanden",
+    "unlimited": "Unbegrenzt",
+    "auditing": {
+      "none": "Keine Überwachung",
+      "success": "Erfolg",
+      "failure": "Fehler",
+      "both": "Erfolg und Fehler"
+    },
+    "state": {
+      "started": "Begonnen (Abschluss unbestätigt)",
+      "applied": "Angewendet",
+      "reverted": "Fehlgeschlagen und wiederhergestellt",
+      "rolledBack": "Rückgängig gemacht"
+    },
+    "storeRejected": "Abgebrochen, weil der Ordner der Behebungsdatensätze nicht verwendet werden kann (Code {code}). Der Ordner GoodGood Remedy in Program Files darf keine Verknüpfung sein, und nur Administratoren und SYSTEM dürfen Besitzer sein oder Zugriff haben. Ein Administrator prüft den Ordner und verschiebt oder löscht ihn anschließend. Mit dem Ordner gehen auch die Werte zum Rückgängigmachen verloren; sichern Sie ihn daher vorher.",
+    "partly": "Nur teilweise behoben",
+    "planChanged": "Der Plan weicht vom genehmigten ab, daher wurde nichts geändert. Prüfen Sie ihn erneut mit --dry-run.",
+    "planDigest": "SHA-256 des Plans: {digest}",
+    "storeBusy": "Abgebrochen, weil eine andere Behebung den Ordner mit den Aufzeichnungen verwendet (Code {code}). Nach deren Ende erneut ausführen."
   }
 }

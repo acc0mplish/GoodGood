@@ -165,10 +165,50 @@ pub(super) fn list(path: &str, name: &str) -> Read<Vec<String>> {
     }
 }
 
+/// A REG_DWORD and nothing else, for a value that is to be written back as the
+/// type it has now.
+#[cfg(any(test, feature = "remediation"))]
+pub(super) fn dword_in(root: HKEY, path: &str, name: &str) -> Read<u32> {
+    match raw(root, path, name) {
+        Read::Value((REG_DWORD, data)) => match data[..].try_into() {
+            Ok(bytes) => Read::Value(u32::from_le_bytes(bytes)),
+            Err(_) => Read::Failed(INVALID_DATA),
+        },
+        Read::Value(_) => Read::Failed(INVALID_DATA),
+        Read::Missing => Read::Missing,
+        Read::Failed(code) => Read::Failed(code),
+    }
+}
+
+/// A REG_SZ that writing the returned string back reproduces: another type, an
+/// embedded NUL or an unpaired surrogate is a failure.
+#[cfg(any(test, feature = "remediation"))]
+pub(super) fn sz_in(root: HKEY, path: &str, name: &str) -> Read<String> {
+    match raw(root, path, name) {
+        Read::Value((REG_SZ, data)) => {
+            let mut units = units(&data);
+            if units.last() == Some(&0) {
+                units.pop();
+            }
+            match String::from_utf16(&units) {
+                Ok(text) if data.len() % 2 == 0 && !units.contains(&0) => Read::Value(text),
+                _ => Read::Failed(INVALID_DATA),
+            }
+        }
+        Read::Value(_) => Read::Failed(INVALID_DATA),
+        Read::Missing => Read::Missing,
+        Read::Failed(code) => Read::Failed(code),
+    }
+}
+
 /// Whether the value is there. What it holds, possibly a password, is never
 /// read: the query gives no buffer for it.
 pub(super) fn present(path: &str, name: &str) -> Read<()> {
-    let key = match open(HKEY_LOCAL_MACHINE, path) {
+    present_in(HKEY_LOCAL_MACHINE, path, name)
+}
+
+pub(super) fn present_in(root: HKEY, path: &str, name: &str) -> Read<()> {
+    let key = match open(root, path) {
         Read::Value(key) => key,
         Read::Missing => return Read::Missing,
         Read::Failed(code) => return Read::Failed(code),

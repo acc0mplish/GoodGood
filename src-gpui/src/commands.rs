@@ -868,6 +868,460 @@ pub fn run_audit() -> goodgood_core::audit::Report {
     goodgood_core::audit::run(None)
 }
 
+/// The plan the review dialog shows, read and not written. Without `items`:
+/// every item that can be offered, from a fresh check. With them: exactly what
+/// applying those would change. Runs on its own thread. The remedy commands
+/// answer with an error in a build without remedies.
+pub fn audit_plan(items: Option<Vec<String>>) -> Result<serde_json::Value, String> {
+    #[cfg(feature = "remediation")]
+    return Ok(remedy::plan(items));
+    #[cfg(not(feature = "remediation"))]
+    {
+        let _ = items;
+        Err(goodgood_core::tr!("app.invalidRequest"))
+    }
+}
+
+/// Applies the approved items through this program's command line, started
+/// with administrator rights (the Windows prompt) and waited for. Nothing is
+/// written unless its plan has the digest of the one shown (`plan`).
+pub fn audit_apply(items: Vec<String>, plan: String) -> Result<serde_json::Value, String> {
+    #[cfg(feature = "remediation")]
+    return remedy::apply_arguments(&items, &plan)
+        .map(|arguments| remedy::run_elevated("audit apply elevation", &arguments))
+        .ok_or_else(|| goodgood_core::tr!("app.invalidRequest"));
+    #[cfg(not(feature = "remediation"))]
+    {
+        let _ = (items, plan);
+        Err(goodgood_core::tr!("app.invalidRequest"))
+    }
+}
+
+/// Puts the saved values back, the same way: of `items`, or of everything ever
+/// applied when there are none.
+pub fn audit_rollback(items: Vec<String>) -> Result<serde_json::Value, String> {
+    #[cfg(feature = "remediation")]
+    return remedy::rollback_arguments(&items)
+        .map(|arguments| remedy::run_elevated("audit rollback elevation", &arguments))
+        .ok_or_else(|| goodgood_core::tr!("app.invalidRequest"));
+    #[cfg(not(feature = "remediation"))]
+    {
+        let _ = items;
+        Err(goodgood_core::tr!("app.invalidRequest"))
+    }
+}
+
+#[cfg(feature = "remediation")]
+mod remedy {
+    use goodgood_app::tasks::{Handle, wide};
+    use goodgood_core::audit::{
+        self, Finding, Grade, Report, Status, catalog,
+        remedy::{
+            Kind,
+            plan::{self, Plan, Selection},
+            system::Windows,
+            targets::AccountField,
+        },
+    };
+    use serde_json::{Value, json};
+    use std::sync::{Mutex, PoisonError};
+    use windows::Win32::Foundation::{ERROR_CANCELLED, GetLastError, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
+    use windows::Win32::UI::Shell::{
+        SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
+        ShellExecuteExW,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
+    use windows::core::{PCWSTR, w};
+
+    /// The check the open review plans from, so that a changed choice reads the
+    /// values again and not the whole check. The elevated run checks afresh and
+    /// compares the plans.
+    static CHECKED: Mutex<Option<Report>> = Mutex::new(None);
+
+    pub(super) fn plan(items: Option<Vec<String>>) -> Value {
+        let checked = || CHECKED.lock().unwrap_or_else(PoisonError::into_inner);
+        let kept = items.as_ref().and_then(|_| checked().clone());
+        let report = kept.unwrap_or_else(|| {
+            let report = audit::run(None);
+            *checked() = Some(report.clone());
+            report
+        });
+        // The same selection the command line makes of `--items`, with no
+        // values for the items that need a policy file.
+        let plan_of = |items| {
+            let selection = Selection {
+                items,
+                ..Selection::default()
+            };
+            plan::plan(&report, &selection, &Windows::reader())
+        };
+        match items {
+            Some(items) => view(&plan_of(items)),
+            None => {
+                let mut view = view(&offered(&candidates(&report), plan_of));
+                view["unread"] = json!(unread(&report.findings));
+                view["elevated"] = json!(report.elevated);
+                view
+            }
+        }
+    }
+
+    fn remediable(id: &str) -> bool {
+        catalog::find(id).is_some_and(|item| matches!(item.grade, Grade::Auto | Grade::Approve))
+    }
+
+    /// The vulnerable items a program may change.
+    fn candidates(report: &Report) -> Vec<String> {
+        report
+            .findings
+            .iter()
+            .filter(|finding| finding.status == Status::Vulnerable && remediable(finding.id))
+            .map(|finding| finding.id.to_owned())
+            .collect()
+    }
+
+    /// Items a program may change that could not be read well enough to be
+    /// among them.
+    pub(super) fn unread(findings: &[Finding]) -> Vec<&'static str> {
+        findings
+            .iter()
+            .filter(|finding| {
+                finding.status == Status::Unreadable
+                    || finding.partial
+                        && !matches!(finding.status, Status::Vulnerable | Status::NotApplicable)
+            })
+            .map(|finding| finding.id)
+            .filter(|id| remediable(id))
+            .collect()
+    }
+
+    /// The plan of all the candidates, and for those without a step in it the
+    /// step they have alone: another item's step may hold their value already,
+    /// yet they can be chosen without it.
+    pub(super) fn offered(candidates: &[String], plan_of: impl Fn(Vec<String>) -> Plan) -> Plan {
+        let mut all = plan_of(candidates.to_vec());
+        for id in candidates {
+            if all.steps.iter().any(|step| step.item == id) {
+                continue;
+            }
+            let mut alone = plan_of(vec![id.clone()]);
+            if !alone.steps.is_empty() {
+                all.skipped.retain(|skipped| &skipped.item != id);
+                all.steps.append(&mut alone.steps);
+                all.skipped.append(&mut alone.skipped);
+            }
+        }
+        all
+    }
+
+    /// The unit a number of the target is shown in.
+    fn unit(kind: Kind) -> &'static str {
+        match kind {
+            Kind::Account(AccountField::MaxAge | AccountField::MinAge) => "days",
+            Kind::Account(AccountField::LockoutDuration | AccountField::LockoutWindow) => "minutes",
+            Kind::LogSize(_) => "bytes",
+            Kind::Audit(_) => "audit",
+            Kind::Template(_) | Kind::Guest => "switch",
+            _ => "",
+        }
+    }
+
+    /// The plan as the review dialog reads it.
+    pub(super) fn view(plan: &Plan) -> Value {
+        let steps: Vec<Value> = plan
+            .steps
+            .iter()
+            .map(|step| {
+                let changes: Vec<Value> = step
+                    .edits
+                    .iter()
+                    .map(|edit| {
+                        let target = edit.change.target;
+                        json!({
+                            "target": target.id,
+                            "unit": unit(target.kind),
+                            "before": edit.before,
+                            "after": edit.change.setting,
+                            "reversible": target.reversible(),
+                        })
+                    })
+                    .collect();
+                json!({
+                    "item": step.item,
+                    "effect": step.effect,
+                    "after": step.after,
+                    "changes": changes,
+                })
+            })
+            .collect();
+        json!({"steps": steps, "skipped": plan.skipped, "digest": plan.digest()})
+    }
+
+    /// The numbers of the catalog a program changes, joined; anything else
+    /// does not reach the elevated process. Empty for none.
+    fn numbers(items: &[String]) -> Option<String> {
+        let ids = items
+            .iter()
+            .map(|id| {
+                catalog::find(id)
+                    .filter(|item| remediable(item.id))
+                    .map(|item| item.id)
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(ids.join(","))
+    }
+
+    pub(super) fn apply_arguments(items: &[String], digest: &str) -> Option<String> {
+        let ids = numbers(items)?;
+        let hex = digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit());
+        (!ids.is_empty() && hex)
+            .then(|| format!("--cli audit apply --items {ids} --expect-plan {digest}"))
+    }
+
+    pub(super) fn rollback_arguments(items: &[String]) -> Option<String> {
+        let ids = numbers(items)?;
+        Some(if ids.is_empty() {
+            "--cli audit rollback".to_owned()
+        } else {
+            format!("--cli audit rollback --items {ids}")
+        })
+    }
+
+    /// How an elevated run went: its exit code, or the Win32 error that kept it
+    /// from starting or from being followed to its end.
+    #[derive(Debug, Clone, Copy)]
+    pub(super) enum Ran {
+        Exited(u32),
+        NotStarted(u32),
+        Unknown(u32),
+    }
+
+    pub(super) fn ending(ran: Ran) -> Value {
+        let (state, code) = match ran {
+            Ran::Exited(0) => ("done", 0),
+            Ran::Exited(code) => ("failed", code),
+            Ran::NotStarted(code) if code == ERROR_CANCELLED.0 => ("cancelled", code),
+            Ran::NotStarted(code) => ("notStarted", code),
+            Ran::Unknown(code) => ("unknown", code),
+        };
+        json!({"state": state, "code": code})
+    }
+
+    pub(super) fn run_elevated(stage: &'static str, arguments: &str) -> Value {
+        let ran = launch(arguments);
+        match ran {
+            Ran::Exited(0) => {}
+            Ran::NotStarted(code) if code == ERROR_CANCELLED.0 => {}
+            Ran::Exited(code) | Ran::NotStarted(code) | Ran::Unknown(code) => {
+                goodgood_core::diagnostics::warn(stage, format_args!("code {code}"));
+            }
+        }
+        ending(ran)
+    }
+
+    fn code(error: windows::core::Error) -> u32 {
+        let result = error.code().0 as u32;
+        // HRESULT_FROM_WIN32 keeps the Win32 code in the low half.
+        if result & 0xFFFF_0000 == 0x8007_0000 {
+            result & 0xFFFF
+        } else {
+            result
+        }
+    }
+
+    /// Starts this executable with the `runas` verb, without a window, and
+    /// waits for it.
+    fn launch(arguments: &str) -> Ran {
+        let executable = match std::env::current_exe() {
+            Ok(executable) => executable,
+            Err(error) => {
+                return Ran::NotStarted(error.raw_os_error().unwrap_or_default() as u32);
+            }
+        };
+        let file = wide(&executable.to_string_lossy());
+        let parameters = wide(arguments);
+        let mut info = SHELLEXECUTEINFOW {
+            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+            fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+            lpVerb: w!("runas"),
+            lpFile: PCWSTR(file.as_ptr()),
+            lpParameters: PCWSTR(parameters.as_ptr()),
+            nShow: SW_HIDE.0,
+            ..Default::default()
+        };
+        if let Err(error) = unsafe { ShellExecuteExW(&mut info) } {
+            return Ran::NotStarted(code(error));
+        }
+        // From here on it has started, and may have changed settings.
+        if info.hProcess.is_invalid() {
+            // ERROR_INVALID_HANDLE: nothing to wait for.
+            return Ran::Unknown(6);
+        }
+        let process = Handle(info.hProcess);
+        if unsafe { WaitForSingleObject(process.0, INFINITE) } != WAIT_OBJECT_0 {
+            return Ran::Unknown(unsafe { GetLastError() }.0);
+        }
+        let mut exit = 0;
+        match unsafe { GetExitCodeProcess(process.0, &mut exit) } {
+            Ok(()) => Ran::Exited(exit),
+            Err(error) => Ran::Unknown(code(error)),
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::{Ran, apply_arguments, ending, offered, rollback_arguments, unread, view};
+        use goodgood_core::audit::remedy::{
+            Change, Kind, Setting, Target,
+            plan::{Edit, Effect, Plan, Skip, Skipped, Step},
+        };
+        use goodgood_core::audit::{Finding, Status};
+
+        fn items(ids: &[&str]) -> Vec<String> {
+            ids.iter().map(|id| id.to_string()).collect()
+        }
+
+        #[test]
+        fn only_catalog_numbers_and_a_digest_reach_the_command_line() {
+            let digest = "a".repeat(64);
+            assert_eq!(
+                apply_arguments(&items(&["W-10", "W-04"]), &digest),
+                Some(format!(
+                    "--cli audit apply --items W-10,W-04 --expect-plan {digest}"
+                ))
+            );
+            for refused in [
+                &[][..],
+                &["W-10", "W-99"],
+                // Guidance only, and access impact.
+                &["W-01"],
+                &["W-11"],
+                &["W-10 --profile x"],
+                &["W-10,W-52"],
+            ] {
+                let refused = items(refused);
+                assert_eq!(apply_arguments(&refused, &digest), None, "{refused:?}");
+            }
+            for digest in ["", "abc", &format!("{} --x", "a".repeat(60))] {
+                assert_eq!(apply_arguments(&items(&["W-10"]), digest), None);
+            }
+            assert_eq!(
+                rollback_arguments(&[]).as_deref(),
+                Some("--cli audit rollback")
+            );
+            assert_eq!(
+                rollback_arguments(&items(&["W-50"])).as_deref(),
+                Some("--cli audit rollback --items W-50")
+            );
+            assert_eq!(rollback_arguments(&items(&["W-50 --x"])), None);
+        }
+
+        #[test]
+        fn a_refused_prompt_and_a_lost_run_are_told_from_a_failed_one() {
+            assert_eq!(ending(Ran::Exited(0))["state"], "done");
+            assert_eq!(ending(Ran::Exited(1))["state"], "failed");
+            assert_eq!(ending(Ran::NotStarted(1223))["state"], "cancelled");
+            assert_eq!(ending(Ran::NotStarted(2))["state"], "notStarted");
+            assert_eq!(ending(Ran::Unknown(6))["state"], "unknown");
+            // An exit code is not a launch error, whatever its number.
+            assert_eq!(ending(Ran::Exited(1223))["state"], "failed");
+        }
+
+        fn skipped(item: &str, reason: Skip) -> Skipped {
+            Skipped {
+                item: item.into(),
+                reason,
+                error: None,
+            }
+        }
+
+        #[test]
+        fn what_could_not_be_read_is_listed_and_not_just_left_out() {
+            let finding = Finding::new;
+            let findings = [
+                finding("W-40", Status::Unreadable),
+                finding("W-04", Status::Good).partial(),
+                // Already among the candidates.
+                finding("W-10", Status::Vulnerable).partial(),
+                finding("W-08", Status::NotApplicable).partial(),
+                finding("W-52", Status::Good),
+                // Guidance only: no program changes it.
+                finding("W-01", Status::Unreadable),
+            ];
+            assert_eq!(unread(&findings), ["W-40", "W-04"]);
+        }
+
+        #[test]
+        fn an_item_hidden_by_anothers_value_is_still_offered() {
+            let step = |item: &'static str| Step {
+                item,
+                edits: Vec::new(),
+                effect: Effect::Now,
+                after: None,
+            };
+            // Together W-04 covers W-08; W-40 is refused either way.
+            let plan = offered(&items(&["W-04", "W-08", "W-40"]), |asked| {
+                match asked.join(",").as_str() {
+                    "W-08" => Plan {
+                        steps: vec![step("W-08")],
+                        skipped: Vec::new(),
+                    },
+                    "W-40" => Plan {
+                        steps: Vec::new(),
+                        skipped: vec![skipped("W-40", Skip::NeedsItem)],
+                    },
+                    _ => Plan {
+                        steps: vec![step("W-04")],
+                        skipped: vec![
+                            skipped("W-08", Skip::AlreadySet),
+                            skipped("W-40", Skip::NeedsRestart),
+                        ],
+                    },
+                }
+            });
+            let steps: Vec<_> = plan.steps.iter().map(|step| step.item).collect();
+            assert_eq!(steps, ["W-04", "W-08"]);
+            assert_eq!(plan.skipped, [skipped("W-40", Skip::NeedsRestart)]);
+        }
+
+        #[test]
+        fn the_view_marks_what_cannot_be_put_back() {
+            static SECRET: Target = Target {
+                id: "test.secret",
+                kind: Kind::Secret {
+                    path: "test",
+                    name: "test",
+                },
+            };
+            let view = view(&Plan {
+                steps: vec![Step {
+                    item: "W-52",
+                    edits: vec![Edit {
+                        change: Change {
+                            target: &SECRET,
+                            setting: Setting::Missing,
+                        },
+                        before: Setting::Secret,
+                    }],
+                    effect: Effect::NextSignIn,
+                    after: None,
+                }],
+                skipped: vec![Skipped {
+                    item: "W-41".into(),
+                    reason: Skip::NeedsParameter,
+                    error: None,
+                }],
+            });
+            let change = &view["steps"][0]["changes"][0];
+            assert_eq!(change["reversible"], false);
+            assert_eq!(change["before"]["type"], "secret");
+            assert_eq!(view["steps"][0]["effect"], "nextSignIn");
+            assert_eq!(view["skipped"][0]["reason"], "needsParameter");
+        }
+    }
+}
+
 /// Power plans for the rule editor. Not in the interface-thread list in
 /// `frontend/backend.rs`, so it runs on its own thread.
 pub fn power_schemes() -> goodgood_core::power::PlanList {

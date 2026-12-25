@@ -109,16 +109,19 @@ impl Desktop {
         } else {
             self.audit_overview(&rows, &stats, window, cx)
         };
-        div()
+        let page = div()
             .size_full()
             .min_h_0()
             .flex()
             .flex_col()
             .gap(px(8.))
-            .children(banner)
-            .child(body)
-            .child(self.audit_footer(rows.len()))
-            .into_any_element()
+            .children(banner);
+        #[cfg(feature = "remediation")]
+        let page = page.children(self.audit_change_banner(cx));
+        let footer = self.audit_footer(rows.len());
+        #[cfg(feature = "remediation")]
+        let footer = footer.child(self.audit_rollback_button(cx));
+        page.child(body).child(footer).into_any_element()
     }
 
     /// Before the first report: what the check does, or that it is running.
@@ -205,10 +208,10 @@ impl Desktop {
         )
     }
 
-    fn audit_footer(&self, total: usize) -> AnyElement {
+    fn audit_footer(&self, total: usize) -> Div {
         let p = self.palette;
         let Some(report) = self.audit_report() else {
-            return div().into_any_element();
+            return div();
         };
         let scope = if text(report, "profile") == "server" {
             tr!("auditPage.footer.server", count = total)
@@ -245,7 +248,6 @@ impl Desktop {
                         .child(label("auditPage.running")),
                 )
             })
-            .into_any_element()
     }
 
     fn audit_card(&self) -> Div {
@@ -392,7 +394,11 @@ impl Desktop {
             ))
             .child(cell(
                 p.accent,
-                label("auditPage.figure.planned"),
+                label(if cfg!(feature = "remediation") {
+                    "auditPage.figure.remediable"
+                } else {
+                    "auditPage.figure.planned"
+                }),
                 count(stats.auto + stats.approve),
                 tr!(
                     "auditPage.figure.ofVulnerable",

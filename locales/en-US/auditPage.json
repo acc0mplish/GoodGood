@@ -27,6 +27,7 @@
     "check": "Needs review",
     "checkNote": "Manual {manual} · Unreadable {unreadable}",
     "planned": "Remedies planned",
+    "remediable": "Can be remedied",
     "ofVulnerable": "/ vulnerable: {count}",
     "plannedNote": "Automatic {auto} · With approval {approve} · Guidance {guide}"
   },
@@ -73,5 +74,70 @@
   "hidden": "Hidden",
   "yes": "Yes",
   "no": "No",
-  "none": "None"
+  "none": "None",
+  "review": {
+    "button": "Review remedies…",
+    "title": "Review remedies",
+    "intro": "Only the selected items are changed. The values they replace are saved first, and the check runs again afterwards.",
+    "reading": "Reading the current values…",
+    "failed": "The changes could not be worked out.",
+    "empty": "There is no vulnerable item to review.",
+    "columnItem": "Item",
+    "columnBefore": "Current value",
+    "columnAfter": "New value",
+    "effect": "Takes effect: {effect}",
+    "needsPolicy": "Needs a policy file",
+    "irreversible": "This change cannot be undone. The deleted value is not saved and cannot be restored.",
+    "confirm": "I understand that the selection includes a change that cannot be undone.",
+    "guidance": "Guidance items not changed automatically: {count} ({items}). Each item's details say how to remedy it.",
+    "selected": "Selected: {count}",
+    "apply": "Apply as administrator",
+    "errorCode": "{reason} ({operation}, code {code})",
+    "rereading": "Reading the values for the selection again…",
+    "rereadFailed": "The values for the selection could not be read. Review again.",
+    "unread": "Not all values can be read with standard rights, so this item cannot be reviewed. It can be checked in GoodGood run as administrator.",
+    "unreadElevated": "Not all values could be read, so this item cannot be reviewed."
+  },
+  "value": {
+    "never": "No limit",
+    "days": {
+      "one": "{count} day",
+      "other": "{count} days"
+    },
+    "minutes": "{count} min",
+    "kilobytes": "{size} KB",
+    "auditNone": "No auditing",
+    "auditSuccess": "Success",
+    "auditFailure": "Failure",
+    "auditBoth": "Success, Failure",
+    "secret": "A value is stored",
+    "removed": "Deleted"
+  },
+  "change": {
+    "applying": "Applying remedies. They are made after the administrator prompt.",
+    "rollingBack": "Undoing remedies. Values are restored after the administrator prompt.",
+    "applied": "The remedies were applied. The result of a new check is shown.",
+    "rolledBack": "The remedies were undone. The result of a new check is shown.",
+    "applyIncomplete": "Some items were not remedied. Check the result of the new check.",
+    "rollbackIncomplete": "Some values were not restored. Check the result of the new check.",
+    "inconsistent": "A change failed and could not be put back. The setting has to be checked by hand.",
+    "failed": "The run failed (exit code {code}). Check the result of the new check.",
+    "cancelled": "The administrator prompt was cancelled. No setting was changed.",
+    "startFailed": "Could not run as administrator (code {code}).",
+    "undo": "Undo",
+    "planChanged": "Values changed after the review, so nothing was applied. Review again.",
+    "nothingToUndo": "There is no remedy to undo.",
+    "storage": "Nothing was run: the folder that keeps the earlier values was refused or did not open. Deleting the folder also deletes the values needed to undo.",
+    "unknown": "How the run ended is unknown (code {code}). Check the result of the new check.",
+    "restart": "Takes effect only after Windows restarts: {items}",
+    "signIn": "Takes effect only after signing in again: {items}"
+  },
+  "rollback": {
+    "button": "Undo all remedies",
+    "title": "Undo all remedies",
+    "body": "Undoes every remedy GoodGood has applied so far. The values saved before them are restored; a value that was not saved, such as a deleted password, is not. The check runs again afterwards.",
+    "confirm": "Undo as administrator",
+    "lastTitle": "Undo the remedies just applied",
+    "lastBody": "Undoes only the items just applied ({items}). A value that was not saved, such as a deleted password, is not restored. The check runs again afterwards."
+  }
 }

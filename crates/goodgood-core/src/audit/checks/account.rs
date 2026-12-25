@@ -636,7 +636,7 @@ fn remote_desktop_users(
 }
 
 /// Reads of the local SAM and LSA. Nothing here asks a domain controller.
-mod source {
+pub(in crate::audit) mod source {
     use std::ffi::c_void;
     use std::ptr::null_mut;
 
@@ -738,6 +738,46 @@ mod source {
             duration: info.usrmod3_lockout_duration,
             window: info.usrmod3_lockout_observation_window,
         })
+    }
+
+    /// Seconds since each password was set, for the enabled local accounts
+    /// whose password expires.
+    #[cfg(any(test, feature = "remediation"))]
+    pub(in crate::audit) fn password_ages() -> Got<Vec<u32>> {
+        use windows::Win32::NetworkManagement::NetManagement::USER_INFO_3;
+        const DISABLED_OR_NEVER_EXPIRING: u32 = 0x2 | 0x1_0000;
+        let mut ages = Vec::new();
+        let mut resume = 0u32;
+        loop {
+            let mut buffer = NetBuffer(null_mut());
+            let (mut read, mut total) = (0u32, 0u32);
+            let code = unsafe {
+                NetUserEnum(
+                    PCWSTR::null(),
+                    3,
+                    FILTER_NORMAL_ACCOUNT,
+                    &mut buffer.0,
+                    64 * 1024,
+                    &mut read,
+                    &mut total,
+                    Some(&mut resume),
+                )
+            };
+            if code != 0 && code != ERROR_MORE_DATA {
+                return Err(code);
+            }
+            for entry in unsafe { buffer.entries::<USER_INFO_3>(read) } {
+                if entry.usri3_flags.0 & DISABLED_OR_NEVER_EXPIRING == 0 {
+                    ages.push(entry.usri3_password_age);
+                }
+            }
+            if code == 0 {
+                return Ok(ages);
+            }
+            if read == 0 {
+                return Err(code);
+            }
+        }
     }
 
     pub(super) fn accounts() -> Got<Accounts> {
@@ -933,7 +973,7 @@ mod source {
     }
 
     /// The SID of the domain the local accounts belong to.
-    pub(super) fn account_domain() -> Got<String> {
+    pub(in crate::audit) fn account_domain() -> Got<String> {
         let policy = policy(POLICY_VIEW_LOCAL_INFORMATION)?;
         let buffer = domain_information(&policy)?;
         let info = unsafe { &*buffer.0.cast::<POLICY_ACCOUNT_DOMAIN_INFO>() };
@@ -973,7 +1013,7 @@ mod source {
 
     /// Whether the LSA policy object lets an anonymous caller turn names into
     /// SIDs and back, which is what the security option switches.
-    pub(super) fn anonymous_lookup() -> Got<bool> {
+    pub(in crate::audit) fn anonymous_lookup() -> Got<bool> {
         let policy = policy(READ_CONTROL)?;
         let mut descriptor = PSECURITY_DESCRIPTOR::default();
         check(unsafe {
@@ -1047,7 +1087,7 @@ mod source {
 
     /// Complexity and reversible encryption of the account domain. Only the
     /// undocumented `samlib.dll` gives them without writing anything.
-    pub(super) fn password_properties() -> Got<u32> {
+    pub(in crate::audit) fn password_properties() -> Got<u32> {
         const CONNECT_AND_LOOK_UP: u32 = 0x0001 | 0x0020;
         const READ_PASSWORD_PARAMETERS: u32 = 0x0001;
         const PASSWORD_INFORMATION: i32 = 1;

@@ -1,5 +1,5 @@
 use std::ffi::c_void;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use windows::Win32::Security::{LookupAccountNameW, SID_NAME_USE, SidTypeDomain, SidTypeUser};
 
@@ -10,15 +10,17 @@ use windows::Win32::Security::Authorization::{
 };
 use windows::Win32::Security::{
     ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, GetAce,
-    GetSecurityDescriptorDacl, GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation,
-    IsTokenRestricted, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, RevertToSelf,
+    GetSecurityDescriptorControl, GetSecurityDescriptorDacl, GetSecurityDescriptorOwner,
+    GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, IsTokenRestricted,
+    OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, RevertToSelf, SE_DACL_PROTECTED,
     SECURITY_ATTRIBUTES, TOKEN_MANDATORY_LABEL, TOKEN_QUERY, TOKEN_USER, TokenIntegrityLevel,
     TokenIsAppContainer, TokenUser,
 };
 use windows::Win32::Storage::FileSystem::{
-    BY_HANDLE_FILE_INFORMATION, CreateFileW, FILE_ATTRIBUTE_REPARSE_POINT,
-    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
-    FILE_SHARE_READ, FILE_SHARE_WRITE, GetFileInformationByHandle, OPEN_EXISTING,
+    BY_HANDLE_FILE_INFORMATION, CreateDirectoryW, CreateFileW, FILE_ATTRIBUTE_DIRECTORY,
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+    FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, GetFileInformationByHandle,
+    OPEN_EXISTING,
 };
 use windows::Win32::System::Pipes::{GetNamedPipeClientProcessId, ImpersonateNamedPipeClient};
 use windows::Win32::System::Threading::{
@@ -287,6 +289,125 @@ pub fn protect_directory(path: &Path) -> Result<Handle> {
         );
         error.code()
     })
+}
+
+/// SYSTEM and Administrators, inherited by everything inside, and nothing from
+/// the parent. No other account may even read.
+const PRIVATE_SDDL: &str = "O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+
+/// The folder that keeps the values a remedy replaced, under Program Files and
+/// apart from the service's own, which its removal deletes. Created on first
+/// use and verified every time; only an elevated process gets it. The second
+/// value pins the folder and its parent while it is held.
+pub fn remedy_directory() -> Result<(PathBuf, impl Sized)> {
+    if !goodgood_core::privilege::is_elevated() {
+        return Err(5);
+    }
+    // The KnownFolder lookup, not the environment variable.
+    let service = crate::install::directory()?;
+    let program_files = service.parent().ok_or(87u32)?;
+    let parent = protect_directory(program_files)?;
+    let path = program_files.join(if cfg!(debug_assertions) {
+        "GoodGood Remedy Dev"
+    } else {
+        "GoodGood Remedy"
+    });
+    let descriptor = Descriptor::new(PRIVATE_SDDL)?;
+    if let Err(error) = unsafe {
+        CreateDirectoryW(
+            PCWSTR(wide(&path.to_string_lossy()).as_ptr()),
+            Some(&descriptor.attributes()),
+        )
+    } {
+        let code = win(error);
+        // ERROR_ALREADY_EXISTS: what is there is judged below.
+        if code != 183 {
+            return Err(code);
+        }
+    }
+    let folder = private_directory(&path)?;
+    Ok((path, (parent, folder)))
+}
+
+/// Accepts only a folder that already is what `remedy_directory` creates: one
+/// someone else made, or whose permissions were widened, is not repaired.
+fn private_directory(path: &Path) -> Result<Handle> {
+    let mut trace = PathInspection::default();
+    inspect_path_with(path, &mut trace)
+        .and_then(|handle| {
+            trace.stage = "directory attribute";
+            if trace.attributes.unwrap_or(0) & FILE_ATTRIBUTE_DIRECTORY.0 == 0 {
+                return Err(PathError::Permissions);
+            }
+            let mut sd = PSECURITY_DESCRIPTOR::default();
+            trace.stage = "GetSecurityInfo (private folder)";
+            unsafe {
+                GetSecurityInfo(
+                    handle.0,
+                    SE_FILE_OBJECT,
+                    OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                    None,
+                    None,
+                    None,
+                    None,
+                    Some(&mut sd),
+                )
+            }
+            .ok()
+            .map_err(win)?;
+            trace.stage = "private folder permissions";
+            check_private(&Descriptor(sd))?;
+            Ok(handle)
+        })
+        .map_err(|error| {
+            goodgood_core::diagnostics::warn(
+                "private folder rejected",
+                format!(
+                    "{}; path={}; check={trace:?}",
+                    goodgood_core::diagnostics::code(error.code()),
+                    crate::util::log_path(path)
+                ),
+            );
+            error.code()
+        })
+}
+
+/// Stricter than the service's folders, which anyone may read: the owner and
+/// every grant must be SYSTEM or Administrators, inherited by new files, and
+/// the parent's entries must be cut off.
+fn check_private(descriptor: &Descriptor) -> std::result::Result<(), PathError> {
+    let private = |sid: &str| matches!(sid, "S-1-5-18" | "S-1-5-32-544");
+    let (mut owner, mut defaulted) = (PSID::default(), false.into());
+    unsafe { GetSecurityDescriptorOwner(descriptor.0, &mut owner, &mut defaulted) }.map_err(win)?;
+    if owner.is_invalid() || !private(&sid_string(owner)?) {
+        return Err(PathError::Owner);
+    }
+    let (mut control, mut revision) = (0u16, 0u32);
+    unsafe { GetSecurityDescriptorControl(descriptor.0, &mut control, &mut revision) }
+        .map_err(win)?;
+    let mut present = false.into();
+    let mut dacl = std::ptr::null_mut::<ACL>();
+    unsafe { GetSecurityDescriptorDacl(descriptor.0, &mut present, &mut dacl, &mut defaulted) }
+        .map_err(win)?;
+    // A missing DACL grants everyone everything.
+    if control & SE_DACL_PROTECTED.0 == 0 || !present.as_bool() || dacl.is_null() {
+        return Err(PathError::Permissions);
+    }
+    for index in 0..unsafe { (*dacl).AceCount } {
+        let mut ace: *mut c_void = std::ptr::null_mut();
+        unsafe { GetAce(dacl, u32::from(index), &mut ace) }.map_err(win)?;
+        let header = unsafe { &*ace.cast::<ACE_HEADER>() };
+        // Object and file inheritance, neither limited nor inherit-only.
+        if header.AceType != 0 || header.AceFlags & 0x0f != 0x03 {
+            return Err(PathError::Permissions);
+        }
+        let allow = unsafe { &*ace.cast::<ACCESS_ALLOWED_ACE>() };
+        let sid = PSID((&allow.SidStart as *const u32).cast_mut().cast());
+        if !private(&sid_string(sid)?) {
+            return Err(PathError::Permissions);
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -687,6 +808,45 @@ mod tests {
         let restricted = Handle(restricted);
         assert!(sandboxed(restricted.0).unwrap());
     }
+    #[test]
+    fn only_a_folder_closed_to_everyone_but_the_system_and_administrators_keeps_values() {
+        let check = |sddl: &str| check_private(&Descriptor::new(sddl).unwrap());
+        assert_eq!(check(PRIVATE_SDDL), Ok(()));
+        // The service's own folders: users may read them.
+        assert_eq!(
+            check_private(&directory_descriptor().unwrap()),
+            Err(PathError::Permissions)
+        );
+        for sddl in [
+            // Inherits from the parent.
+            "O:BAG:BAD:(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)",
+            // A grant that only reaches the files inside.
+            "O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICIIO;FR;;;BU)",
+            // Files made inside would get the creator's default permissions.
+            "O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)",
+            "O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1;;;AU)",
+            "O:BAG:BAD:NO_ACCESS_CONTROL",
+        ] {
+            assert_eq!(check(sddl), Err(PathError::Permissions), "{sddl}");
+        }
+        for owner in ["BU", "S-1-5-21-1-2-3-1001", TRUSTED_INSTALLER_SID] {
+            let sddl = format!("O:{owner}G:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)");
+            assert_eq!(check(&sddl), Err(PathError::Owner), "{owner}");
+        }
+    }
+
+    /// Someone who got there first cannot hand the values a folder they can read.
+    #[test]
+    fn a_folder_someone_else_prepared_is_refused() {
+        let path =
+            std::env::temp_dir().join(format!("goodgood-private-folder-{}", std::process::id()));
+        let _ = std::fs::remove_dir(&path);
+        std::fs::create_dir(&path).unwrap();
+        let refused = private_directory(&path).is_err();
+        std::fs::remove_dir(&path).unwrap();
+        assert!(refused);
+    }
+
     #[test]
     fn refuses_user_writable_service_directory() {
         assert!(protect_directory(&std::env::temp_dir()).is_err());

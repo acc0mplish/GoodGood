@@ -27,6 +27,44 @@ mod audit;
 enum ErrorKind {
     Usage,
     Runtime,
+    /// A remedy command without elevation.
+    #[cfg(feature = "remediation")]
+    NeedsAdministrator,
+    /// Some of the approved changes were not made or undone.
+    #[cfg(feature = "remediation")]
+    Incomplete,
+    /// A change failed and could not be put back: a person has to look.
+    #[cfg(feature = "remediation")]
+    NeedsAttention,
+    /// The plan is not the one that was approved; nothing was written.
+    #[cfg(feature = "remediation")]
+    PlanChanged,
+    #[cfg(feature = "remediation")]
+    NothingToUndo,
+    /// The folder of saved values was refused or could not be opened.
+    #[cfg(feature = "remediation")]
+    StoreRejected,
+}
+
+impl ErrorKind {
+    fn exit_code(self) -> i32 {
+        match self {
+            Self::Runtime => 1,
+            Self::Usage => 2,
+            #[cfg(feature = "remediation")]
+            Self::NeedsAdministrator => 3,
+            #[cfg(feature = "remediation")]
+            Self::Incomplete => 4,
+            #[cfg(feature = "remediation")]
+            Self::NeedsAttention => 5,
+            #[cfg(feature = "remediation")]
+            Self::PlanChanged => 6,
+            #[cfg(feature = "remediation")]
+            Self::NothingToUndo => 7,
+            #[cfg(feature = "remediation")]
+            Self::StoreRejected => 8,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -49,6 +87,14 @@ impl CliError {
             message: message.into(),
         }
     }
+
+    #[cfg(feature = "remediation")]
+    fn of(kind: ErrorKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: message.into(),
+        }
+    }
 }
 
 /// Handles `--cli` before the GUI host acquires a single-instance lock or
@@ -67,7 +113,7 @@ pub fn run_mode() -> Option<i32> {
         Ok(()) => 0,
         Err(error) => {
             let _ = writeln!(err, "{}", error.message);
-            if error.kind == ErrorKind::Usage { 2 } else { 1 }
+            error.kind.exit_code()
         }
     };
     let _ = out.flush();
@@ -93,7 +139,7 @@ fn run_with(args: &[String], out: &mut dyn Write) -> Result<(), CliError> {
                 i18n::set_locale(locale);
             }
             "--help" | "-h" => {
-                write_text(out, &tr!("cli.usage"))?;
+                write_usage(out)?;
                 return Ok(());
             }
             "--version" | "-V" => {
@@ -103,20 +149,17 @@ fn run_with(args: &[String], out: &mut dyn Write) -> Result<(), CliError> {
         }
     }
     if index >= args.len() {
-        write_text(out, &tr!("cli.usage"))?;
+        write_usage(out)?;
         return Ok(());
     }
     let command = args[index].as_str();
     let rest = &args[index + 1..];
     if rest.iter().any(|arg| arg == "--help" || arg == "-h") {
-        write_text(out, &tr!("cli.usage"))?;
+        write_usage(out)?;
         return Ok(());
     }
     match command {
-        "help" => {
-            write_text(out, &tr!("cli.usage"))?;
-            Ok(())
-        }
+        "help" => write_usage(out),
         "version" => print_version(out, json),
         "system" | "status" => cmd_system(rest, json, out),
         "processes" | "ps" => cmd_processes(rest, json, out),
@@ -128,6 +171,13 @@ fn run_with(args: &[String], out: &mut dyn Write) -> Result<(), CliError> {
         "kill" => cmd_kill(rest, json, out),
         other => Err(CliError::usage(tr!("cli.unknownCommand", command = other))),
     }
+}
+
+fn write_usage(out: &mut dyn Write) -> Result<(), CliError> {
+    write_text(out, &tr!("cli.usage"))?;
+    #[cfg(feature = "remediation")]
+    write_text(out, &tr!("cli.audit.remedyUsage"))?;
+    Ok(())
 }
 
 fn print_version(out: &mut dyn Write, json: bool) -> Result<(), CliError> {

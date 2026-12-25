@@ -652,7 +652,7 @@ fn supported_build(build: u32, shown: &str, id: Read<String>, today: i64) -> Fin
 }
 
 /// Reads of the registry, the audit policy, the event log service and DACLs.
-mod source {
+pub(in crate::audit) mod source {
     use std::ffi::c_void;
     use std::os::windows::fs::MetadataExt;
     use std::path::Path;
@@ -758,13 +758,13 @@ mod source {
 
     /// Turns on the security-log privilege an elevated token holds but leaves
     /// off, and turns it off again when dropped.
-    struct Privilege {
+    pub(in crate::audit) struct Privilege {
         token: HANDLE,
         previous: TOKEN_PRIVILEGES,
     }
 
     impl Privilege {
-        fn security() -> Option<Self> {
+        pub(in crate::audit) fn security() -> Option<Self> {
             let mut token = HANDLE::default();
             unsafe {
                 OpenProcessToken(
@@ -888,7 +888,7 @@ mod source {
         .collect()
     }
 
-    struct Channel(EVT_HANDLE);
+    pub(in crate::audit) struct Channel(pub(in crate::audit) EVT_HANDLE);
 
     impl Drop for Channel {
         fn drop(&mut self) {
@@ -903,7 +903,10 @@ mod source {
         error.code().0 as u32 & 0xffff
     }
 
-    fn property(channel: &Channel, id: EVT_CHANNEL_CONFIG_PROPERTY_ID) -> Got<EVT_VARIANT> {
+    pub(in crate::audit) fn property(
+        channel: &Channel,
+        id: EVT_CHANNEL_CONFIG_PROPERTY_ID,
+    ) -> Got<EVT_VARIANT> {
         let mut value = EVT_VARIANT::default();
         let mut used = 0u32;
         unsafe {

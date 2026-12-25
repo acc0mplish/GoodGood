@@ -1,10 +1,10 @@
 //! The checks, grouped so that each reads its sources once.
 
-mod account;
+pub(in crate::audit) mod account;
 mod roles;
 mod security;
 mod service;
-mod system;
+pub(in crate::audit) mod system;
 
 use super::context::Context;
 use super::{Finding, Profile};

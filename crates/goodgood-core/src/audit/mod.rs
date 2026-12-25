@@ -9,6 +9,8 @@ pub mod catalog;
 mod checks;
 mod context;
 mod registry;
+#[cfg(any(test, feature = "remediation"))]
+pub mod remedy;
 pub mod report;
 
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -217,7 +219,10 @@ pub fn run(profile: Option<Profile>) -> Report {
     for check in checks::of(context.profile) {
         found.extend(check(&context));
     }
-    let findings = in_catalog_order(context.profile, found);
+    #[cfg_attr(not(feature = "remediation"), allow(unused_mut))]
+    let mut findings = in_catalog_order(context.profile, found);
+    #[cfg(feature = "remediation")]
+    remedy::mark_pending(&mut findings, &remedy::system::Windows::reader());
     Report {
         schema: SCHEMA,
         standard: STANDARD,

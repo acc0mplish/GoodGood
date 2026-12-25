@@ -27,6 +27,7 @@
     "check": "Requiere revisión",
     "checkNote": "Manual {manual} · Ilegible {unreadable}",
     "planned": "Corrección prevista",
+    "remediable": "Corregibles",
     "ofVulnerable": "/ vulnerables: {count}",
     "plannedNote": "Automática {auto} · Con aprobación {approve} · Guía {guide}"
   },
@@ -73,5 +74,71 @@
   "hidden": "Oculto",
   "yes": "Sí",
   "no": "No",
-  "none": "Ninguno"
+  "none": "Ninguno",
+  "review": {
+    "button": "Revisar correcciones…",
+    "title": "Revisar correcciones",
+    "intro": "Solo se modifican los elementos seleccionados. Primero se guardan los valores que se sustituyen y, al terminar, se vuelve a comprobar.",
+    "reading": "Leyendo los valores actuales…",
+    "failed": "No se pudieron determinar los cambios.",
+    "empty": "No hay elementos vulnerables que revisar.",
+    "columnItem": "Elemento",
+    "columnBefore": "Valor actual",
+    "columnAfter": "Valor nuevo",
+    "effect": "Se aplica: {effect}",
+    "needsPolicy": "Requiere un archivo de directiva",
+    "irreversible": "Este cambio no se puede deshacer. El valor eliminado no se guarda y no se puede restaurar.",
+    "confirm": "Entiendo que la selección incluye un cambio que no se puede deshacer.",
+    "guidance": "Elementos orientativos que no se modifican automáticamente: {count} ({items}). Los detalles de cada elemento indican cómo corregirlo.",
+    "selected": "Seleccionados: {count}",
+    "apply": "Aplicar como administrador",
+    "errorCode": "{reason} ({operation}, código {code})",
+    "rereading": "Volviendo a leer los valores de la selección…",
+    "rereadFailed": "No se pudieron leer los valores de la selección. Revise de nuevo.",
+    "unread": "Con permisos estándar no se leen todos los valores, así que este elemento no se puede revisar. Se puede comprobar en GoodGood ejecutado como administrador.",
+    "unreadElevated": "No se pudieron leer todos los valores, así que este elemento no se puede revisar."
+  },
+  "value": {
+    "never": "Sin límite",
+    "days": {
+      "one": "{count} día",
+      "many": "{count} de días",
+      "other": "{count} días"
+    },
+    "minutes": "{count} min",
+    "kilobytes": "{size} KB",
+    "auditNone": "Sin auditoría",
+    "auditSuccess": "Correcto",
+    "auditFailure": "Error",
+    "auditBoth": "Correcto, Error",
+    "secret": "Hay un valor guardado",
+    "removed": "Eliminado"
+  },
+  "change": {
+    "applying": "Aplicando correcciones. Se realizan tras confirmar los permisos de administrador.",
+    "rollingBack": "Deshaciendo correcciones. Los valores se restauran tras confirmar los permisos de administrador.",
+    "applied": "Las correcciones se aplicaron. Se muestra el resultado de una nueva comprobación.",
+    "rolledBack": "Las correcciones se deshicieron. Se muestra el resultado de una nueva comprobación.",
+    "applyIncomplete": "Algunos elementos no se corrigieron. Revise el resultado de la nueva comprobación.",
+    "rollbackIncomplete": "Algunos valores no se restauraron. Revise el resultado de la nueva comprobación.",
+    "inconsistent": "Un cambio falló y no se pudo revertir. Hay que revisar el ajuste manualmente.",
+    "failed": "La ejecución falló (código de salida {code}). Revise el resultado de la nueva comprobación.",
+    "cancelled": "Se canceló la solicitud de administrador. No se modificó ningún ajuste.",
+    "startFailed": "No se pudo ejecutar como administrador (código {code}).",
+    "undo": "Deshacer",
+    "planChanged": "Los valores cambiaron después de la revisión, por lo que no se aplicó nada. Revise de nuevo.",
+    "nothingToUndo": "No hay correcciones que deshacer.",
+    "storage": "No se ejecutó nada: la carpeta que guarda los valores anteriores se rechazó o no se pudo abrir. Si se elimina la carpeta, se pierden también los valores necesarios para deshacer.",
+    "unknown": "No se sabe cómo terminó la ejecución (código {code}). Revise el resultado de la nueva comprobación.",
+    "restart": "Surten efecto solo tras reiniciar Windows: {items}",
+    "signIn": "Surten efecto solo tras volver a iniciar sesión: {items}"
+  },
+  "rollback": {
+    "button": "Deshacer todas las correcciones",
+    "title": "Deshacer todas las correcciones",
+    "body": "Deshace todas las correcciones que GoodGood ha aplicado hasta ahora. Se restauran los valores guardados antes; no se restaura lo que no se guardó, como una contraseña eliminada. Al terminar se vuelve a comprobar.",
+    "confirm": "Deshacer como administrador",
+    "lastTitle": "Deshacer las correcciones recién aplicadas",
+    "lastBody": "Deshace solo los elementos recién aplicados ({items}). No se restaura lo que no se guardó, como una contraseña eliminada. Al terminar se vuelve a comprobar."
+  }
 }

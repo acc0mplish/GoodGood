@@ -2,10 +2,14 @@
 //! the rows of its table and the actions of its controls. The report is only
 //! ever read (`run_audit`) and is never written to disk or logged.
 use super::*;
+#[cfg(feature = "remediation")]
+mod remedy;
 use goodgood_core::{
     audit::{Area, Grade, Severity, Summary, catalog},
     i18n::{Locale, locale},
 };
+#[cfg(feature = "remediation")]
+pub(super) use remedy::{REVIEW_EDGE, REVIEW_WIDTH};
 use std::rc::Rc;
 
 /// The preference that shows the page; off until turned on.
@@ -121,6 +125,8 @@ pub(super) struct AuditState {
     pub scroll_to: Option<String>,
     /// The rows and counts of the shown report, kept between frames.
     summary: Option<((Locale, u64), Counted)>,
+    #[cfg(feature = "remediation")]
+    remedy: remedy::Remedy,
 }
 
 /// The report's findings as the table's rows. `severity`, `area`, `grade` and
@@ -241,6 +247,13 @@ impl Desktop {
             .values()
             .any(|pending| pending.command == "run_audit")
     }
+    /// Whether an elevated apply or rollback is running; never without the
+    /// remedies.
+    pub(in crate::frontend) fn audit_changing(&self) -> bool {
+        self.pending
+            .values()
+            .any(|pending| matches!(pending.command.as_str(), "audit_apply" | "audit_rollback"))
+    }
     pub(in crate::frontend) fn audit_report(&self) -> Option<&Value> {
         self.data.get("audit").filter(|report| report.is_object())
     }
@@ -326,10 +339,15 @@ impl Desktop {
         }
         match action {
             AuditAction::Run => {
-                if !self.audit_enabled() || self.audit_running() {
+                // A check during a change would read it half done.
+                if !self.audit_enabled() || self.audit_running() || self.audit_changing() {
                     return;
                 }
                 self.audit.failed = false;
+                #[cfg(feature = "remediation")]
+                {
+                    self.audit.remedy.outcome = None;
+                }
                 self.request("run_audit", json!({}), Some("audit"), window, cx);
                 cx.notify();
                 return;

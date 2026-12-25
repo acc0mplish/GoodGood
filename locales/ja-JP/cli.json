@@ -26,6 +26,46 @@
     "exists": "ファイルは既に存在します: {path}（--overwrite を指定すると上書きします）",
     "outRequired": "audit report には --out PATH が必要です。",
     "saved": "点検結果を保存しました: {path}",
-    "writeFailed": "ファイルを保存できませんでした: {path}（{error}）"
+    "writeFailed": "ファイルを保存できませんでした: {path}（{error}）",
+    "remedyUsage": "\n対処コマンド（管理者）:\n  audit apply                    承認した項目を対処して再点検\n      --automatic  --items W-10,W-13  --policy PATH --sha256 HASH  --dry-run\n      --out PATH  --overwrite\n      --expect-plan HASH  --include-sensitive\n  audit rollback                 対処を元に戻す\n      --items W-10,W-13\n  audit history                  対処の履歴\n      --include-sensitive\n終了コード: 3 管理者権限が必要、4 一部未完了、5 担当者の確認が必要、6 計画が変更された、7 元に戻す記録なし、8 記録フォルダーを使用不可",
+    "approvalRequired": "承認した項目がありません。--automatic、--items、--policy のいずれかを指定します。",
+    "policyExclusive": "--policy は --automatic、--items と併用できません。",
+    "policyNeedsHash": "--policy と --sha256 は併せて指定します。",
+    "dryRunNoReport": "--dry-run では --out を指定できません。",
+    "overwriteNeedsOut": "--overwrite は --out と併せて指定します。",
+    "policyUnreadable": "ポリシーファイルを読み取れません: {path} ({error})",
+    "policyRefused": "ポリシーファイルを拒否しました: {reason}",
+    "profileMismatch": "ポリシーファイルの点検対象が、このコンピューターの Windows の種類と異なります。",
+    "needsAdministrator": "管理者権限が必要です。管理者コンソールで実行します。",
+    "failed": "操作に失敗しました: {operation} (コード {code})",
+    "incomplete": "一部の項目を対処または復元できませんでした。",
+    "needsAttention": "失敗した変更を元に戻せない項目があります。担当者の確認が必要です。",
+    "planHeading": "対処計画",
+    "skippedHeading": "対処しない項目",
+    "dryRun": "--dry-run のため何も変更していません。",
+    "nothingToChange": "変更する設定はありません。",
+    "nothingToUndo": "元に戻す対処はありません。",
+    "irreversible": "次の設定は変更すると元に戻せません: {settings}",
+    "pending": "再起動または再サインインするまで有効にならない項目があります。該当項目は良好に数えません。",
+    "present": "あり",
+    "absent": "なし",
+    "unlimited": "無制限",
+    "auditing": {
+      "none": "監査なし",
+      "success": "成功",
+      "failure": "失敗",
+      "both": "成功、失敗"
+    },
+    "state": {
+      "started": "開始済み（完了未確認）",
+      "applied": "適用済み",
+      "reverted": "失敗したため復元",
+      "rolledBack": "元に戻し済み"
+    },
+    "storeRejected": "対処記録のフォルダーを使用できないため中止しました (コード {code})。Program Files の GoodGood Remedy フォルダーはリンクであってはならず、所有者とアクセス権は Administrators と SYSTEM のみである必要があります。管理者がフォルダーを確認してから移動または削除します。フォルダーを削除すると元に戻すための値も失われるため、削除する前に保管します。",
+    "partly": "一部のみ対処",
+    "planChanged": "計画が承認した内容と異なるため、何も変更していません。--dry-run で計画を確認し直します。",
+    "planDigest": "計画の SHA-256: {digest}",
+    "storeBusy": "別の対処が記録フォルダーを使用中のため中止しました（コード {code}）。その処理が終わってから、もう一度実行します。"
   }
 }

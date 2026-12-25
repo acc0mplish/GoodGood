@@ -42,15 +42,49 @@ pub struct Options {
     pub checked_at: Option<String>,
 }
 
+/// One setting a remedy changed, or tried to. The caller writes the values out
+/// and hides what must not be shown: the report knows nothing of remedies.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistoryEntry {
+    pub item: String,
+    /// The setting's id, worded as `audit.target.<id with _ for .>`.
+    pub target: String,
+    /// How the item was judged before the change.
+    pub was: Status,
+    /// `audit.outcome.<result>`.
+    pub result: &'static str,
+    pub before: String,
+    pub after: String,
+    /// `audit.effect.<effect>`, when the change takes one.
+    pub effect: Option<&'static str>,
+    /// Another setting of the item was left as it is.
+    pub partial: bool,
+}
+
 pub fn render(format: Format, report: &Report, text: Text, options: &Options) -> String {
+    render_with_history(format, report, text, options, &[])
+}
+
+/// `render` with what was changed. Without entries the output is the same.
+pub fn render_with_history(
+    format: Format,
+    report: &Report,
+    text: Text,
+    options: &Options,
+    history: &[HistoryEntry],
+) -> String {
     match format {
-        Format::Html => html(report, text, options),
+        Format::Html => html_page(report, text, options, history),
         Format::Json => {
-            let mut out = json(report, text, options).to_string();
+            let mut value = json(report, text, options);
+            if !history.is_empty() {
+                value["history"] = history_json(report, text, history);
+            }
+            let mut out = value.to_string();
             out.push('\n');
             out
         }
-        Format::Csv => csv(report, text, options),
+        Format::Csv => csv_rows(report, text, options, history),
     }
 }
 
@@ -254,6 +288,120 @@ fn utc(ms: i64) -> String {
     )
 }
 
+// ---- history -----------------------------------------------------------------
+
+pub fn target_key(id: &str) -> String {
+    format!("audit.target.{}", id.replace('.', "_"))
+}
+
+fn outcome_text(entry: &HistoryEntry, text: Text) -> String {
+    let outcome = text(&format!("audit.outcome.{}", entry.result));
+    if entry.partial {
+        format!("{outcome} ({})", text("audit.report.partlyRemedied"))
+    } else {
+        outcome
+    }
+}
+
+fn effect_text(effect: Option<&str>, text: Text) -> String {
+    effect.map_or_else(String::new, |effect| {
+        text(&format!("audit.effect.{effect}"))
+    })
+}
+
+/// How the item is judged now, after the change.
+fn status_of(report: &Report, id: &str) -> Option<Status> {
+    report
+        .findings
+        .iter()
+        .find(|finding| finding.id == id)
+        .map(|finding| finding.status)
+}
+
+fn history_json(report: &Report, text: Text, history: &[HistoryEntry]) -> Value {
+    history
+        .iter()
+        .map(|entry| {
+            json!({
+                "item": entry.item,
+                "target": entry.target,
+                "setting": text(&target_key(&entry.target)),
+                "statusBefore": entry.was,
+                "statusAfter": status_of(report, &entry.item),
+                "result": entry.result,
+                "resultText": outcome_text(entry, text),
+                "partial": entry.partial,
+                "before": entry.before,
+                "after": entry.after,
+                "effect": entry.effect,
+                "effectText": entry.effect.map(|_| effect_text(entry.effect, text)),
+            })
+        })
+        .collect::<Vec<_>>()
+        .into()
+}
+
+fn history_html(out: &mut String, report: &Report, text: Text, history: &[HistoryEntry]) {
+    let headers = [
+        "id",
+        "setting",
+        "outcome",
+        "statusBefore",
+        "statusAfter",
+        "previousValue",
+        "newValue",
+        "effect",
+    ]
+    .map(|column| text(&format!("audit.report.column.{column}")));
+    let status = |status| text(&format!("audit.status.{}", status_code(status)));
+    let rows = history
+        .iter()
+        .map(|entry| {
+            vec![
+                entry.item.clone(),
+                text(&target_key(&entry.target)),
+                outcome_text(entry, text),
+                status(entry.was),
+                status_of(report, &entry.item).map_or_else(String::new, status),
+                entry.before.clone(),
+                entry.after.clone(),
+                effect_text(entry.effect, text),
+            ]
+        })
+        .collect::<Vec<_>>();
+    let _ = writeln!(out, "<h2>{}</h2>", escape(&text("audit.report.history")));
+    table(out, &headers, &rows);
+}
+
+/// The history columns of one CSV row; empty for an item nothing was done to.
+fn history_cells(id: &str, text: Text, history: &[HistoryEntry]) -> [String; 3] {
+    let entries: Vec<&HistoryEntry> = history.iter().filter(|entry| entry.item == id).collect();
+    let Some(first) = entries.first() else {
+        return Default::default();
+    };
+    let changes = entries
+        .iter()
+        .map(|entry| {
+            let mut change = format!(
+                "{}: {} -> {}",
+                text(&target_key(&entry.target)),
+                entry.before,
+                entry.after
+            );
+            if entry.effect.is_some() {
+                let _ = write!(change, " ({})", effect_text(entry.effect, text));
+            }
+            change
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    [
+        text(&format!("audit.status.{}", status_code(first.was))),
+        outcome_text(first, text),
+        changes,
+    ]
+}
+
 // ---- JSON --------------------------------------------------------------------
 
 /// The serialized report with each finding's wording added. A hidden value is
@@ -328,6 +476,10 @@ fn finding_json(finding: &Finding, text: Text, options: &Options) -> Value {
 
 /// One row per item, UTF-8 with a BOM so spreadsheets read it as such.
 pub fn csv(report: &Report, text: Text, options: &Options) -> String {
+    csv_rows(report, text, options, &[])
+}
+
+fn csv_rows(report: &Report, text: Text, options: &Options, history: &[HistoryEntry]) -> String {
     let mut out = String::from("\u{feff}");
     let headers = [
         "assetId",
@@ -348,6 +500,13 @@ pub fn csv(report: &Report, text: Text, options: &Options) -> String {
         "grade",
     ]
     .map(|column| text(&format!("audit.report.column.{column}")));
+    let mut headers = headers.to_vec();
+    if !history.is_empty() {
+        headers.extend(
+            ["statusBefore", "outcome", "changes"]
+                .map(|column| text(&format!("audit.report.column.{column}"))),
+        );
+    }
     push_row(&mut out, &headers);
     let asset = options.asset_id.clone().unwrap_or_default();
     let checked_at = utc(report.checked_at);
@@ -363,29 +522,30 @@ pub fn csv(report: &Report, text: Text, options: &Options) -> String {
             .map(|(label, value)| format!("{label}: {value}"))
             .collect::<Vec<_>>()
             .join("; ");
-        push_row(
-            &mut out,
-            &[
-                asset.clone(),
-                report.standard.to_owned(),
-                profile.clone(),
-                checked_at.clone(),
-                privilege.clone(),
-                finding.id.to_owned(),
-                item.map_or_else(String::new, |item| area_text(item.area, text)),
-                severity_text(finding.id, text),
-                text(&title_key(finding.id, "title")),
-                status_text(finding, text),
-                reason_text(finding, text),
-                facts,
-                text(&title_key(finding.id, "criterion")),
-                text(&title_key(finding.id, "remedy")),
-                text(&title_key(finding.id, "impact")),
-                item.map_or_else(String::new, |item| {
-                    text(&format!("audit.grade.{}", grade_code(item.grade)))
-                }),
-            ],
-        );
+        let mut row = vec![
+            asset.clone(),
+            report.standard.to_owned(),
+            profile.clone(),
+            checked_at.clone(),
+            privilege.clone(),
+            finding.id.to_owned(),
+            item.map_or_else(String::new, |item| area_text(item.area, text)),
+            severity_text(finding.id, text),
+            text(&title_key(finding.id, "title")),
+            status_text(finding, text),
+            reason_text(finding, text),
+            facts,
+            text(&title_key(finding.id, "criterion")),
+            text(&title_key(finding.id, "remedy")),
+            text(&title_key(finding.id, "impact")),
+            item.map_or_else(String::new, |item| {
+                text(&format!("audit.grade.{}", grade_code(item.grade)))
+            }),
+        ];
+        if !history.is_empty() {
+            row.extend(history_cells(finding.id, text, history));
+        }
+        push_row(&mut out, &row);
     }
     out
 }
@@ -510,6 +670,10 @@ fn breakdown<K: Copy + PartialEq>(
 }
 
 pub fn html(report: &Report, text: Text, options: &Options) -> String {
+    html_page(report, text, options, &[])
+}
+
+fn html_page(report: &Report, text: Text, options: &Options, history: &[HistoryEntry]) -> String {
     let label = |key: &str| text(&format!("audit.report.{key}"));
     let mut out = String::from("<!doctype html>\n");
     let _ = write!(
@@ -614,6 +778,9 @@ pub fn html(report: &Report, text: Text, options: &Options) -> String {
         headers.push(text(&format!("audit.status.{status}")));
     }
     table(&mut out, &headers, &[count_cells(&report.summary)]);
+    if !history.is_empty() {
+        history_html(&mut out, report, text, history);
+    }
 
     let mut vulnerable = report
         .findings
@@ -732,7 +899,9 @@ fn item_html(out: &mut String, finding: &Finding, text: Text, options: &Options)
 mod tests {
     use std::fs;
 
-    use super::{Format, Options, cell, escape, render, save, utc};
+    use super::{
+        Format, HistoryEntry, Options, cell, escape, render, render_with_history, save, utc,
+    };
     use crate::audit::{
         Domain, Fact, FactValue, Finding, OsInfo, Profile, Report, Status, Summary,
     };
@@ -836,6 +1005,50 @@ mod tests {
         );
         assert!(out.starts_with('\u{feff}'));
         assert!(out.contains("\r\n\"'=HYPERLINK(1)\","));
+    }
+
+    #[test]
+    fn history_is_written_out_and_leaves_a_report_without_it_alone() {
+        let report = sample();
+        let key = |key: &str| key.to_owned();
+        let options = Options::default();
+        let history = [HistoryEntry {
+            item: "W-01".into(),
+            target: "lsa.value".into(),
+            was: Status::Vulnerable,
+            result: "applied",
+            before: "<old>".into(),
+            after: "=1+1".into(),
+            effect: Some("restart"),
+            partial: true,
+        }];
+        for format in [Format::Html, Format::Json, Format::Csv] {
+            let plain = render(format, &report, &key, &options);
+            assert_eq!(
+                render_with_history(format, &report, &key, &options, &[]),
+                plain,
+                "{format:?}"
+            );
+            assert!(!plain.contains("audit.outcome."), "{format:?}");
+            let full = render_with_history(format, &report, &key, &options, &history);
+            for expected in [
+                "audit.outcome.applied",
+                "audit.report.partlyRemedied",
+                "audit.effect.restart",
+                "lsa_value",
+            ] {
+                assert!(full.contains(expected), "{format:?}: {expected}");
+            }
+        }
+        let page = render_with_history(Format::Html, &report, &key, &options, &history);
+        assert!(page.contains("&lt;old&gt;") && !page.contains("<old>"));
+        // Every row keeps the same number of cells.
+        let sheet = render_with_history(Format::Csv, &report, &key, &options, &history);
+        let cells: Vec<usize> = sheet
+            .lines()
+            .map(|line| line.split("\",\"").count())
+            .collect();
+        assert!(cells.windows(2).all(|pair| pair[0] == pair[1]), "{cells:?}");
     }
 
     #[test]

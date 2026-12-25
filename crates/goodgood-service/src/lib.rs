@@ -27,6 +27,7 @@ pub use disk::DiskClient;
 pub use install::{ServiceStatus, manage, status};
 pub use network::NetworkFrame;
 pub use protocol::{Operation, Reply};
+pub use security::remedy_directory;
 pub use sensors::SensorClient;
 
 pub const SERVICE_NAME: &str = if cfg!(debug_assertions) {

@@ -137,6 +137,14 @@ impl Desktop {
             self.audit_arrived(result, cx);
             return;
         }
+        #[cfg(feature = "remediation")]
+        if matches!(
+            pending.command.as_str(),
+            "audit_plan" | "audit_apply" | "audit_rollback"
+        ) {
+            self.audit_remedy_arrived(&pending.command, &pending.args, result, window, cx);
+            return;
+        }
         // The rows of an inspection are built off the UI thread from the reply
         // and kept by the dialog; the reply is not kept with the other data.
         if pending.command == "inspect_process" {

@@ -296,6 +296,22 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         .expect("serializable command response")),
         "run_audit" => Ok(serde_json::to_value(crate::commands::run_audit())
             .expect("serializable command response")),
+        "audit_plan" => {
+            crate::commands::audit_plan(argument::<Option<Vec<String>>>(&args, "items")?)
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
+        "audit_apply" => crate::commands::audit_apply(
+            argument::<Vec<String>>(&args, "items")?,
+            argument::<String>(&args, "plan")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "audit_rollback" => {
+            crate::commands::audit_rollback(argument::<Vec<String>>(&args, "items")?)
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
         "power_schemes" => Ok(serde_json::to_value(crate::commands::power_schemes())
             .expect("serializable command response")),
         "history_range" => Ok(

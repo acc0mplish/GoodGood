@@ -32,7 +32,7 @@
 | W-40 | `AuditSetSystemPolicy`로 권고 6개 범주를 추가. 기존 감사는 줄이지 않음 | API | 불필요 |
 | W-42 | `EvtSetChannelConfigProperty`, `EvtSaveChannelConfig`로 응용 프로그램·보안·시스템 로그를 10,240KB 이상으로. 더 크면 유지 | API | 불필요 |
 | W-48 | `…\Policies\System` `ShutdownWithoutLogon=0` | 정의 | 불필요 |
-| W-50 | `…\Control\Lsa` `CrashOnAuditFail=0` | 정의 | 필요할 수 있음 |
+| W-50 | `…\Control\Lsa` `CrashOnAuditFail=0` | 정의 | 필요. 재시작 뒤에 W-40을 적용 |
 | W-55 | `HKLM\System\CurrentControlSet\Control\Print\Providers\LanMan Print Services\Servers` `AddPrinterDrivers=1` | 정의 | 불필요 |
 | PC-03 | `HKLM\Software\Microsoft\Windows NT\CurrentVersion\Setup\RecoveryConsole` `SecurityLevel=0`. 최신 Windows에서 실효 없음 | 정의 | 불필요 |
 | PC-17 | `HKLM\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer` `NoDriveTypeAutoRun=255` | 정의 | 다시 로그온 |
@@ -42,10 +42,10 @@
 | 항목 | 쓸 값 | 확인 | 주의 |
 |---|---|---|---|
 | W-02 | RID 501 계정에 `NetUserSetInfo`로 사용 안 함 설정 | API | 이름이 바뀐 Guest도 RID로 찾는다 |
-| W-04, W-08 | `NetUserModalsSet` 수준 3: 임계값 5, 잠금 기간과 초기화 시간 60분 | API | 세 값을 함께 적용한다. 서비스 계정 잠김 위험 |
+| W-04, W-08 | `NetUserModalsSet` 수준 3: 임계값 5, 잠금 기간과 초기화 시간 60분 | API | 세 값을 함께 적용한다. 서비스 계정이 잠길 수 있고, 최신 Windows에서는 기본 Administrator의 원격 로그온도 잠길 수 있음 |
 | W-05 | `ClearTextPassword=0` | 공개 API 없음 | 아래 "secedit" 참고 |
 | W-07 | `…\Control\Lsa` `EveryoneIncludesAnonymous=0` | 정의 | 익명 접근을 쓰는 백업·응용 프로그램 확인 |
-| W-09, PC-01, PC-02 | `NetUserModalsSet` 수준 0: 최소 8자, 최대 90일, 최소 1일, 기억 4개(PC-01 권장 24개) | API | 복잡성은 공개 API 없음. 90일이 지난 계정은 바로 만료될 수 있음 |
+| W-09, PC-01, PC-02 | `NetUserModalsSet` 수준 0: 최소 8자, 최대 90일, 최소 1일, 기억 4개(PC-01 권장 24개) | API | 복잡성은 공개 API 없음. 암호가 90일을 넘은 계정이 있으면 최대 사용 기간은 바꾸지 않음 |
 | W-12 | 익명 SID/이름 변환 사용 안 함 | 공개 API 없음 | 아래 "secedit" 참고 |
 | W-15 | `HKLM\Software\Policies\Microsoft\Cryptography` `ForceKeyProtection=2` | 정의 | 개인 키를 무인으로 쓰는 프로그램이 멈출 수 있음 |
 | W-18, PC-05 | `ChangeServiceConfigW`로 허용 목록의 서비스만 중지·사용 안 함 | API | 기존 `ServiceCatalog` 재사용 |
@@ -59,11 +59,7 @@
 
 ### secedit
 
-W-05, W-12와 W-09·PC-02의 복잡성은 `windows` 크레이트와 문서에서 공개 쓰기 API를 찾지 못했다. 선택지는 셋이다.
-
-1. **`secedit /configure`를 이 항목에만 허용(권장)**. Microsoft가 문서화한 방법이다. `System32`의 절대 경로로 실행하고, 해당 값만 담은 임시 템플릿을 보호된 디렉터리에 만든다.
-2. samlib과 LSA의 비문서화 함수를 직접 부른다. Windows 버전에 따라 깨질 수 있다.
-3. 조치하지 않고 안내만 한다.
+W-05, W-12와 W-09·PC-02의 복잡성은 `windows` 크레이트와 문서에서 공개 쓰기 API를 찾지 못했다. 이 항목에만 Microsoft가 문서화한 `secedit /configure`를 쓴다. `System32`의 절대 경로로 실행하고, 해당 값만 담은 임시 템플릿을 관리자와 SYSTEM만 접근하는 디렉터리에 만들며, 종료 코드와 별개로 값을 다시 읽어 확인한다. samlib과 LSA의 비문서화 함수는 Windows 버전에 따라 깨질 수 있어 쓰지 않는다.
 
 ## 다음 판: 접속·역할 영향(R2-2)
 
@@ -104,4 +100,11 @@ Windows Server 2016·2019·2022·2025 가상 머신과 시험용 도메인이 �
 
 - 초기 설치본의 취약 항목 수와 `goodgood.exe --cli version` 실행 여부
 - 위 표의 쓰기, 재점검, 되돌리기와 재시작 필요 여부
+- 특히 확인할 것(위험 순):
+  1. W-09: 암호가 90일을 넘은 관리자의 NLA 원격 데스크톱, 서비스, 예약 작업
+  2. W-04·W-08: 기본 Administrator의 원격 잠금과 콘솔 로그온
+  3. W-50 → 42 → 40: 작은 보안 로그와 덮어쓰지 않음 설정에서 재시작 전후의 동작
+  4. W-40: 적용 전 값 0, 1, 2, 3 각각의 적용과 되돌리기를 `auditpol /get`으로 대조
+  5. `secedit`: 실행 전후의 `secedit /export`를 비교해 지정한 값만 바뀌는지, 실행 중 종료했을 때 값이 나중에 바뀌는지
+  6. 단계마다 프로세스를 강제로 끝낸 뒤의 되돌리기, 재시작과 `gpupdate /force` 뒤의 재점검
 - 적용된 GPO와 보안 템플릿을 읽어 도메인 정책이 정한 항목을 가려내는 방법

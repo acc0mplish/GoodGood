@@ -892,7 +892,21 @@ pub fn audit_capture(checked_at: i64) -> Option<crate::commands::evidence::Captu
 /// Starts GoodGood again with administrator rights (the Windows prompt), which
 /// checks and, with `capture`, photographs the windows. This one ends then.
 pub fn audit_elevate(app: crate::native_runtime::Host, capture: bool) -> Result<(), String> {
-    crate::admin::reopen_for_audit(&app, capture)
+    let next = if capture {
+        crate::admin::Continue::Capture
+    } else {
+        crate::admin::Continue::Check
+    };
+    crate::admin::reopen_elevated(&app, next)
+}
+
+/// Starts GoodGood again with administrator rights (the Windows prompt), which
+/// opens the logs page on `period`. This one ends then.
+pub fn logs_elevate(
+    app: crate::native_runtime::Host,
+    period: crate::admin::LogPeriod,
+) -> Result<(), String> {
+    crate::admin::reopen_elevated(&app, crate::admin::Continue::Logs(period))
 }
 
 /// Ends it and closes the window at hand; what was taken before is kept.

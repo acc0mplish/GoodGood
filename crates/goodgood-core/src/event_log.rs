@@ -5,6 +5,7 @@
 
 pub mod channels;
 pub mod codes;
+pub mod csv;
 pub mod detail;
 pub mod filter;
 pub mod known;

@@ -39,15 +39,21 @@ pub fn parse(text: &str) -> Option<u32> {
 
 /// Asks Windows for the code's own message text, or `None` when it has none.
 pub fn describe(kind: Kind, code: u32) -> Option<String> {
-    let mut flags = FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS;
-    let mut source: Option<*const core::ffi::c_void> = None;
-    if kind == Kind::NtStatus {
-        // The loader hands back a borrowed handle to an already loaded module,
-        // so nothing is freed later and the literal is NUL-terminated.
-        let module = unsafe { GetModuleHandleW(w!("ntdll.dll")) }.ok()?;
-        source = Some(module.0 as *const core::ffi::c_void);
-        flags |= FORMAT_MESSAGE_FROM_HMODULE;
-    }
+    let (flags, source): (_, Option<*const core::ffi::c_void>) = match kind {
+        Kind::NtStatus => {
+            // The loader hands back a borrowed handle to an already loaded module,
+            // so nothing is freed later and the literal is NUL-terminated.
+            let module = unsafe { GetModuleHandleW(w!("ntdll.dll")) }.ok()?;
+            (
+                FORMAT_MESSAGE_FROM_HMODULE | FORMAT_MESSAGE_IGNORE_INSERTS,
+                Some(module.0 as *const core::ffi::c_void),
+            )
+        }
+        Kind::Win32 | Kind::Hresult => (
+            FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+            None,
+        ),
+    };
     let mut buffer = [0u16; 2048];
     // The buffer is writable and its capacity is passed in, the source is null or
     // the loaded module above, and ignored inserts mean no arguments are read.
@@ -124,5 +130,11 @@ mod tests {
             assert!(!text.contains(['\r', '\n']));
         }
         assert_eq!(describe(Kind::Win32, 0xC000_006A), None);
+    }
+
+    #[test]
+    fn ntstatus_does_not_fall_back_to_win32_messages() {
+        assert!(describe(Kind::Win32, 1326).is_some());
+        assert_eq!(describe(Kind::NtStatus, 1326), None);
     }
 }

@@ -73,5 +73,37 @@
       "invalid": "Debe elegir un solo registro para guardar",
       "other": "No se pudo guardar (error {code})"
     }
+  },
+  "details": {
+    "event": "Evento {id}",
+    "meta": "{level} · {source} · ID {id}",
+    "previous": "Evento anterior",
+    "next": "Evento siguiente",
+    "summary": "Resumen",
+    "original": "Original",
+    "xml": "XML",
+    "copy": "Copiar",
+    "copyWhat": {
+      "summary": "resumen",
+      "original": "mensaje",
+      "xml": "XML"
+    },
+    "what": "Qué ocurrió",
+    "check": "Qué comprobar",
+    "codes": "Explicación de códigos",
+    "reason": "Motivo del error",
+    "logonType": "Tipo de inicio de sesión",
+    "exception": "Excepción",
+    "time": "Hora",
+    "channel": "Canal",
+    "computer": "Equipo",
+    "fields": "Campos",
+    "hidden": "Los nombres de cuenta y las direcciones de conexión del registro Seguridad están ocultos. Elija Mostrar para ver el mensaje y el XML de este evento.",
+    "reveal": "Mostrar",
+    "awaiting": "Leyendo el mensaje",
+    "missing": "Este evento ya se ha sobrescrito en el registro",
+    "denied": "Se requieren permisos de administrador para leer este evento.",
+    "skipped": "Se omitió porque el programa que crea mensajes no respondió",
+    "noMessage": "No hay información de mensajes en este equipo"
   }
 }

@@ -73,5 +73,37 @@
       "invalid": "Choisissez un seul journal à enregistrer",
       "other": "Impossible d’enregistrer (erreur {code})"
     }
+  },
+  "details": {
+    "event": "Événement {id}",
+    "meta": "{level} · {source} · ID {id}",
+    "previous": "Événement précédent",
+    "next": "Événement suivant",
+    "summary": "Résumé",
+    "original": "Message d’origine",
+    "xml": "XML",
+    "copy": "Copier",
+    "copyWhat": {
+      "summary": "résumé",
+      "original": "message",
+      "xml": "XML"
+    },
+    "what": "Ce qui s’est passé",
+    "check": "À vérifier",
+    "codes": "Explication des codes",
+    "reason": "Motif de l’échec",
+    "logonType": "Type d’ouverture de session",
+    "exception": "Exception",
+    "time": "Heure",
+    "channel": "Canal",
+    "computer": "Ordinateur",
+    "fields": "Champs",
+    "hidden": "Les noms de compte et les adresses de connexion du journal Sécurité sont masqués. Sélectionnez Afficher pour voir le message et le XML de cet événement.",
+    "reveal": "Afficher",
+    "awaiting": "Lecture du message",
+    "missing": "Cet événement a déjà été remplacé dans le journal",
+    "denied": "Des droits d’administrateur sont requis pour lire cet événement.",
+    "skipped": "Ignoré car le programme qui crée les messages n’a pas répondu",
+    "noMessage": "Aucune information de message sur cet ordinateur"
   }
 }

@@ -40,6 +40,7 @@ pub mod services;
 pub mod sessions;
 pub mod startup;
 pub mod system;
+pub mod text_log;
 pub mod theme;
 mod util;
 pub mod watch;

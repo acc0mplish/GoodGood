@@ -10,7 +10,7 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 pub(in crate::frontend) mod model;
-mod text;
+pub(in crate::frontend) mod text;
 const THROTTLE: Duration = Duration::from_millis(250);
 const WAIT: Duration = Duration::from_secs(1);
 const MOST_TEXTS: usize = 4_000;
@@ -37,6 +37,7 @@ pub(super) enum LogsAction {
     OpenGroup(usize),
     Tab(Tab),
     Reveal,
+    TextOpen,
 }
 #[allow(dead_code)] // The page view chooses a tab.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -102,6 +103,7 @@ pub(in crate::frontend) struct LogsState {
     last_range: Option<(usize, usize)>,
     compute: u64,
     next_events: Option<Arc<Vec<Event>>>,
+    pub(in crate::frontend) text_open: bool,
     #[allow(dead_code)] // The text view keeps its state here.
     pub(in crate::frontend) text: text::TextState,
 }
@@ -134,6 +136,7 @@ impl Default for LogsState {
             last_range: None,
             compute: 0,
             next_events: None,
+            text_open: false,
             text: text::TextState::default(),
         }
     }
@@ -380,6 +383,7 @@ impl Desktop {
     }
     pub(in crate::frontend) fn logs_leave(&mut self) {
         self.logs.cancel.store(true, Ordering::Relaxed);
+        self.logs.text.close();
         let (view, period, tab) = (self.logs.view, self.logs.period, self.logs.tab);
         let channels = std::mem::take(&mut self.logs.channels);
         let conditions = std::mem::take(&mut self.logs.conditions);
@@ -696,6 +700,8 @@ impl Desktop {
         if !self.logs_enabled() {
             self.prefs.set(LOGS_PREFERENCE, true);
         }
+        self.logs.text_open = false;
+        self.logs.text.close();
         let channels = related
             .channels
             .iter()
@@ -735,6 +741,8 @@ impl Desktop {
                 self.logs_start(window, cx);
             }
             LogsAction::Channels(channels) => {
+                self.logs.text_open = false;
+                self.logs.text.close();
                 self.logs.channels = channels;
                 self.logs_start(window, cx);
             }
@@ -814,6 +822,11 @@ impl Desktop {
             LogsAction::Tab(tab) => self.logs.tab = tab,
             LogsAction::Reveal => {
                 self.logs.revealed = self.logs.selected_event().map(key_of);
+            }
+            LogsAction::TextOpen => {
+                self.logs.text_open = true;
+                self.logs.text.close();
+                self.text_action(text::TextAction::Entries, window, cx);
             }
         }
     }

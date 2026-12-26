@@ -110,5 +110,34 @@
     "denied": "Se requieren permisos de administrador para leer este evento.",
     "skipped": "Se omitió porque el programa que crea mensajes no respondió",
     "noMessage": "No hay información de mensajes en este equipo"
+  },
+  "text": {
+    "title": "Registros de instalación",
+    "back": "Atrás",
+    "lines": "{count} líneas",
+    "previousProblem": "Problema anterior",
+    "nextProblem": "Problema siguiente",
+    "follow": "Seguir líneas nuevas",
+    "empty": "No hay registros de instalación para mostrar",
+    "fileEmpty": "El archivo está vacío",
+    "failure": {
+      "unreadable": "No se pudo leer el archivo"
+    },
+    "notice": {
+      "noMore": "No hay más coincidencias",
+      "replaced": "El archivo se volvió a crear; se lee desde el principio"
+    },
+    "cut": "Se muestran solo las primeras {count} líneas",
+    "code": "{code}: {text}",
+    "known": {
+      "cbs": "Registro de CBS",
+      "dism": "Registro de DISM",
+      "setupAct": "Registro de actividad de instalación",
+      "setupErr": "Registro de errores de instalación",
+      "setupApi": "Registro de instalación de dispositivos",
+      "unattendGc": "Registro de instalación desatendida",
+      "blueBox": "Registro de actualización",
+      "setupApiSetup": "Registro de dispositivos de instalación"
+    }
   }
 }

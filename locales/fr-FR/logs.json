@@ -110,5 +110,34 @@
     "denied": "Des droits d’administrateur sont requis pour lire cet événement.",
     "skipped": "Ignoré car le programme qui crée les messages n’a pas répondu",
     "noMessage": "Aucune information de message sur cet ordinateur"
+  },
+  "text": {
+    "title": "Journaux d’installation",
+    "back": "Retour",
+    "lines": "{count} lignes",
+    "previousProblem": "Problème précédent",
+    "nextProblem": "Problème suivant",
+    "follow": "Suivre les nouvelles lignes",
+    "empty": "Aucun journal d’installation à afficher",
+    "fileEmpty": "Le fichier est vide",
+    "failure": {
+      "unreadable": "Impossible de lire le fichier"
+    },
+    "notice": {
+      "noMore": "Aucune autre correspondance",
+      "replaced": "Le fichier a été recréé ; lecture depuis le début"
+    },
+    "cut": "Affichage des {count} premières lignes uniquement",
+    "code": "{code} : {text}",
+    "known": {
+      "cbs": "Journal CBS",
+      "dism": "Journal DISM",
+      "setupAct": "Journal d’activité de l’installation",
+      "setupErr": "Journal des erreurs d’installation",
+      "setupApi": "Journal d’installation des périphériques",
+      "unattendGc": "Journal d’installation sans surveillance",
+      "blueBox": "Journal de mise à niveau",
+      "setupApiSetup": "Journal des périphériques d’installation"
+    }
   }
 }

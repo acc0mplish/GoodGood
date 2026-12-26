@@ -110,5 +110,34 @@
     "denied": "Administrator rights are required to read this event.",
     "skipped": "Skipped because the program that builds messages did not respond",
     "noMessage": "No message information on this PC"
+  },
+  "text": {
+    "title": "Installation logs",
+    "back": "Back",
+    "lines": "{count} lines",
+    "previousProblem": "Previous problem",
+    "nextProblem": "Next problem",
+    "follow": "Follow new lines",
+    "empty": "No installation logs to show",
+    "fileEmpty": "The file is empty",
+    "failure": {
+      "unreadable": "Could not read the file"
+    },
+    "notice": {
+      "noMore": "No more matches",
+      "replaced": "The file was recreated; reading starts from the beginning"
+    },
+    "cut": "Showing the first {count} lines only",
+    "code": "{code}: {text}",
+    "known": {
+      "cbs": "CBS log",
+      "dism": "DISM log",
+      "setupAct": "Setup activity log",
+      "setupErr": "Setup error log",
+      "setupApi": "Device installation log",
+      "unattendGc": "Unattended setup log",
+      "blueBox": "Upgrade log",
+      "setupApiSetup": "Setup device log"
+    }
   }
 }

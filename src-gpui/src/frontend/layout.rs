@@ -748,6 +748,15 @@ impl Desktop {
                         .absolute()
                         .inset_0(),
                     )
+                    .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                        let key = event.keystroke.key.as_str();
+                        let m = event.keystroke.modifiers;
+                        let ours = this.page == "logs" && this.logs.text_open;
+                        let wanted = matches!(key, "enter" | "f3") && !m.control && !m.alt;
+                        if ours && wanted && this.text_key(key, true, m.shift, window, cx) {
+                            cx.stop_propagation();
+                        }
+                    }))
                     .absolute()
                     .left(centered.max(left).min(right - width))
                     .top((height - px(32.)) / 2.)
@@ -814,7 +823,7 @@ impl Desktop {
     }
     /// The logs page's view switch, beside the brand.
     fn logs_views(&self, cx: &Context<Self>) -> Option<Div> {
-        if self.page != "logs" {
+        if self.page != "logs" || self.logs.text_open {
             return None;
         }
         let views = [

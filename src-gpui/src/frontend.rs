@@ -95,7 +95,7 @@ const SHORTCUT_PAGES: [&str; 9] = [
 ];
 /// The preference that shows the Containers page; off until turned on.
 const CONTAINERS_PREFERENCE: &str = "containers.page";
-/// The pages that are off until turned on.
+/// The pages that can be turned off; the default shows none of them.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 struct OptionalPages {
     containers: bool,
@@ -593,7 +593,7 @@ impl Desktop {
                 },
                 OptionalPages {
                     containers: prefs.get(CONTAINERS_PREFERENCE, false),
-                    audit: prefs.get(audit::AUDIT_PREFERENCE, false),
+                    audit: prefs.get(audit::AUDIT_PREFERENCE, true),
                 },
             ),
             page_epoch: 0,

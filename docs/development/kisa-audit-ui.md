@@ -114,7 +114,7 @@
 
 | 부분 | 재사용 | 새로 만들 것 |
 |---|---|---|
-| 페이지 켜기 | 컨테이너 페이지의 `containers.page` 방식 | `audit.page`(기본값 꺼짐), `PAGES` 항목. `SHORTCUT_PAGES`는 바꾸지 않는다 |
+| 페이지 켜기 | 컨테이너 페이지의 `containers.page` 방식 | `audit.page`(기본값 켜짐), `PAGES` 항목. `SHORTCUT_PAGES`는 바꾸지 않는다 |
 | 보기 전환 | `widgets::segments` | 없음 |
 | 항목 표 | `tables`의 머리글과 가상 행 | 열 정의, 필터 |
 | 결과 표시 | `audit::status_look`의 아이콘과 색 | 둥근 배지. 양호, 취약, 수동 확인, 읽지 못함, 해당 없음은 색뿐 아니라 아이콘 모양도 다르다. 영역, 중요도, 조치 구분의 아이콘도 `frontend/audit.rs`에서 정한다 |

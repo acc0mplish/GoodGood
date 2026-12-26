@@ -14,7 +14,8 @@ use goodgood_core::{
 pub(super) use remedy::{REVIEW_EDGE, REVIEW_WIDTH};
 use std::rc::Rc;
 
-/// The preference that shows the page; off until turned on.
+/// The preference that shows the page; on until turned off. No check runs
+/// before its button is pressed.
 pub(super) const AUDIT_PREFERENCE: &str = "audit.page";
 
 /// Severities, areas, grades and results by their keys, each in the order the
@@ -293,7 +294,7 @@ pub(super) fn finding<'a>(report: &'a Value, id: &str) -> Option<&'a Value> {
 
 impl Desktop {
     pub(in crate::frontend) fn audit_enabled(&self) -> bool {
-        self.prefs.get(AUDIT_PREFERENCE, false)
+        self.prefs.get(AUDIT_PREFERENCE, true)
     }
     /// Whether GoodGood has administrator rights.
     pub(in crate::frontend) fn audit_elevated(&self) -> bool {

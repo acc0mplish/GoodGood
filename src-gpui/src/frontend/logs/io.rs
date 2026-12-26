@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 impl LogsState {
     /// Shows a saved file over the page, remembering this PC's state first.
     pub(super) fn open_file(&mut self, path: PathBuf) {
+        self.stop_live();
+        let _ = self.search.clear();
         if self.file.is_none() {
             self.saved = Some(model::SavedView {
                 channels: std::mem::take(&mut self.channels),
@@ -29,6 +31,8 @@ impl LogsState {
 
     /// Closes the file and puts this PC's channels, period, conditions and view back.
     pub(super) fn close_file(&mut self) {
+        self.stop_live();
+        let _ = self.search.clear();
         self.file = None;
         self.latest = None;
         self.cancel.store(true, Ordering::Relaxed);
@@ -372,6 +376,8 @@ mod tests {
     use crate::frontend::logs::model::{Conditions, Period, View};
     use goodgood_core::event_log::Level;
     use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     fn native_state() -> LogsState {
         LogsState {
@@ -421,6 +427,24 @@ mod tests {
         assert_eq!(left.period, Period::Week);
         assert_eq!(left.channels, ["System"]);
         assert_eq!(left.conditions, conditions);
+    }
+
+    #[test]
+    fn opening_closing_and_leaving_stop_live_and_cancel_its_thread() {
+        let mut state = native_state();
+        let cancel = Arc::new(AtomicBool::new(false));
+        state.live.start(cancel.clone());
+        state.open_file(PathBuf::from("saved.evtx"));
+        assert!(!state.live.on && cancel.load(Ordering::Relaxed));
+        let cancel = Arc::new(AtomicBool::new(false));
+        state.live.start(cancel.clone());
+        state.close_file();
+        assert!(!state.live.on && cancel.load(Ordering::Relaxed));
+        let mut state = native_state();
+        let cancel = Arc::new(AtomicBool::new(false));
+        state.live.start(cancel.clone());
+        let left = state.left();
+        assert!(!left.live.on && cancel.load(Ordering::Relaxed));
     }
 
     #[test]

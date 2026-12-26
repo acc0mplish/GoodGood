@@ -160,7 +160,9 @@
     "progress": "Bodies {done}/{total}",
     "cancel": "Cancel",
     "security": "Message bodies in the Security log are not searched",
-    "capped": "Only the newest {count} events were searched"
+    "capped": "Only the newest {count} events were searched",
+    "none": "No more events were found in message bodies",
+    "more": "{count} more events were found in message bodies"
   },
   "text": {
     "title": "Installation logs",

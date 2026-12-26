@@ -433,10 +433,10 @@ impl Desktop {
                 .into_any_element();
         }
         let live_on = self.logs.live.on;
-        let live_blocked = live::blocked(
-            self.logs.text_open,
-            matches!(self.logs.period, model::Period::Custom(..)),
-            self.logs.conditions.zoom.is_some(),
+        let live_blocked = live::reason(
+            self.logs.file.as_deref(),
+            self.logs.period,
+            self.logs.conditions.zoom,
             self.logs.older,
         );
         let mut live_button = Button::new(SharedString::from("logs-live"))
@@ -635,16 +635,30 @@ impl Desktop {
                             .child(label("logs.searchBodies.security")),
                     );
                 }
-                let find = self.btn_small(
-                    "logs-search-bodies",
-                    label("logs.searchBodies.start"),
-                    None,
-                    Tone::Plain,
-                );
-                let find = find.on_click(cx.listener(|this, _, window, cx| {
-                    this.act(Action::Logs(LogsAction::FindBodies), window, cx)
-                }));
-                right = right.child(find);
+                if let Some(result) = self.logs.search.outcome() {
+                    let text = match result {
+                        search::Finished::Empty => label("logs.searchBodies.none"),
+                        search::Finished::Found(count) => {
+                            tr!("logs.searchBodies.more", count = theme::count(count as f64))
+                        }
+                    };
+                    let note = div()
+                        .text_size(theme::font(12.))
+                        .text_color(p.muted)
+                        .child(text);
+                    right = right.child(note);
+                } else {
+                    let find = self.btn_small(
+                        "logs-search-bodies",
+                        label("logs.searchBodies.start"),
+                        None,
+                        Tone::Plain,
+                    );
+                    let find = find.on_click(cx.listener(|this, _, window, cx| {
+                        this.act(Action::Logs(LogsAction::FindBodies), window, cx)
+                    }));
+                    right = right.child(find);
+                }
             }
             if self.logs.search.capped {
                 right = right.child(div().text_size(theme::font(12.)).text_color(p.muted).child(
@@ -662,7 +676,7 @@ impl Desktop {
             .border_b_1()
             .border_color(p.stroke);
         row = row
-            .child(channel_dd)
+            .children(channel_dd)
             .children(buttons)
             .child(period_dd)
             .child(live_button)

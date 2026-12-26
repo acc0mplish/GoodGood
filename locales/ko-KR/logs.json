@@ -160,7 +160,9 @@
     "progress": "본문 {done}/{total}",
     "cancel": "취소",
     "security": "보안 로그의 본문은 찾지 않습니다",
-    "capped": "최신 {count}건까지만 찾았습니다"
+    "capped": "최신 {count}건까지만 찾았습니다",
+    "none": "본문에서 더 찾은 이벤트가 없습니다",
+    "more": "본문에서 {count}건을 더 찾았습니다"
   },
   "text": {
     "title": "설치 로그",

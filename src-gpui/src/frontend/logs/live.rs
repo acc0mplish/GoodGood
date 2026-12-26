@@ -3,6 +3,7 @@ use super::model;
 use goodgood_core::event_log::live as event_live;
 use goodgood_core::event_log::{Event, Failure};
 use std::collections::HashSet;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -36,6 +37,21 @@ pub(in crate::frontend) fn blocked(
     } else {
         None
     }
+}
+
+/// Why live updates are unavailable for the page's chosen file and view.
+pub(in crate::frontend) fn reason(
+    file: Option<&Path>,
+    period: model::Period,
+    zoom: Option<(i64, i64)>,
+    older: bool,
+) -> Option<Blocked> {
+    blocked(
+        file.is_some(),
+        matches!(period, model::Period::Custom(..)),
+        zoom.is_some(),
+        older,
+    )
 }
 
 /// Whether a batch tagged with `message` belongs to the open session.
@@ -147,8 +163,9 @@ pub(super) fn merge_live(
 
 #[cfg(test)]
 mod tests {
-    use super::{Blocked, accepted, blocked, merge_live};
+    use super::{Blocked, accepted, blocked, merge_live, reason};
     use goodgood_core::event_log::{Event, Level};
+    use std::path::Path;
     use std::sync::Arc;
 
     fn event(channel: &str, record: u64, time: i64) -> Event {
@@ -171,6 +188,14 @@ mod tests {
         assert_eq!(blocked(false, true, false, false), Some(Blocked::Custom));
         assert_eq!(blocked(false, false, true, false), Some(Blocked::Zoom));
         assert_eq!(blocked(false, false, false, true), Some(Blocked::Older));
+    }
+
+    #[test]
+    fn a_saved_file_blocks_live() {
+        let period = super::model::Period::Week;
+        let file = Path::new("saved.evtx");
+        assert_eq!(reason(Some(file), period, None, false), Some(Blocked::File));
+        assert_eq!(reason(None, period, None, false), None);
     }
 
     #[test]

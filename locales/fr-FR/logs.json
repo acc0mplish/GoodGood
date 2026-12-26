@@ -160,7 +160,9 @@
     "progress": "Corps {done}/{total}",
     "cancel": "Annuler",
     "security": "Le corps des événements du journal de sécurité n’est pas recherché",
-    "capped": "Seuls les {count} événements les plus récents ont été recherchés"
+    "capped": "Seuls les {count} événements les plus récents ont été recherchés",
+    "none": "Aucun autre événement n’a été trouvé dans le corps des messages",
+    "more": "{count} événements supplémentaires ont été trouvés dans le corps des messages"
   },
   "text": {
     "title": "Journaux d’installation",

@@ -14,6 +14,21 @@ pub(super) const BATCH: usize = 40;
 /// Newest matching events whose bodies are checked.
 pub(in crate::frontend) const MOST: usize = 5_000;
 
+/// How a finished body search is described.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::frontend) enum Finished {
+    Empty,
+    Found(usize),
+}
+
+/// Chooses the finished message from how many events were found.
+pub(super) fn finished(found: usize) -> Finished {
+    match found {
+        0 => Finished::Empty,
+        count => Finished::Found(count),
+    }
+}
+
 /// The plain words of a query, without field qualifiers; `None` when none remain.
 pub(in crate::frontend) fn words(raw: &str) -> Option<String> {
     let parsed = query::parse(raw, &list::KEYS);
@@ -100,6 +115,11 @@ pub(in crate::frontend) struct SearchState {
 }
 
 impl SearchState {
+    /// The finished result, or `None` while running, cancelled or untouched.
+    pub(in crate::frontend) fn outcome(&self) -> Option<Finished> {
+        (!self.running && self.conditions.is_some()).then(|| finished(self.found.len()))
+    }
+
     pub(super) fn next_session(&mut self) -> u64 {
         self.session = self.session.wrapping_add(1);
         self.session
@@ -201,7 +221,7 @@ impl SearchState {
 
 #[cfg(test)]
 mod tests {
-    use super::{Conditions, MOST, SearchState, targets, words};
+    use super::{Conditions, Finished, MOST, SearchState, finished, targets, words};
     use goodgood_core::event_log::{Event, Level, Source};
     use std::collections::HashSet;
 
@@ -270,5 +290,26 @@ mod tests {
         assert!(state.clear_if_changed(&changed));
         assert!(state.found.is_empty());
         assert!(state.conditions.is_none());
+    }
+
+    #[test]
+    fn file_targets_use_file_keys_and_skip_security_bodies() {
+        let file = std::path::Path::new("saved.evtx");
+        let events = [event("System", 1, 1), event("Security", 2, 2)];
+        let out = targets(
+            &events,
+            &Conditions::default(),
+            (Some(0), 10),
+            Some(file),
+            |_| String::new(),
+        );
+        assert!(out.security);
+        assert_eq!(out.keys, [super::super::io::key(Some(file), &events[0])]);
+    }
+
+    #[test]
+    fn a_finished_search_picks_its_wording() {
+        assert_eq!(finished(0), Finished::Empty);
+        assert_eq!(finished(3), Finished::Found(3));
     }
 }

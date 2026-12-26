@@ -160,7 +160,9 @@
     "progress": "Cuerpos {done}/{total}",
     "cancel": "Cancelar",
     "security": "No se busca en el cuerpo de los eventos del registro de seguridad",
-    "capped": "Solo se buscaron los {count} eventos más recientes"
+    "capped": "Solo se buscaron los {count} eventos más recientes",
+    "none": "No se encontraron más eventos en el cuerpo de los mensajes",
+    "more": "Se encontraron {count} eventos más en el cuerpo de los mensajes"
   },
   "text": {
     "title": "Registros de instalación",

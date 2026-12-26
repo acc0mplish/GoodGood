@@ -160,7 +160,9 @@
     "progress": "Textkörper {done}/{total}",
     "cancel": "Abbrechen",
     "security": "Textkörper im Sicherheitsprotokoll werden nicht durchsucht",
-    "capped": "Es wurden nur die neuesten {count} Ereignisse durchsucht"
+    "capped": "Es wurden nur die neuesten {count} Ereignisse durchsucht",
+    "none": "In den Textkörpern wurden keine weiteren Ereignisse gefunden",
+    "more": "In den Textkörpern wurden {count} weitere Ereignisse gefunden"
   },
   "text": {
     "title": "Installationsprotokolle",

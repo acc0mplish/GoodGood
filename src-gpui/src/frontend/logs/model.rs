@@ -3,9 +3,10 @@
 use goodgood_core::event_log::detail::Key;
 use goodgood_core::event_log::list::{self, Bin, Group, Tally};
 use goodgood_core::event_log::related::Related;
-use goodgood_core::event_log::{Audit, Event, Filter, Level, Source};
+use goodgood_core::event_log::{Audit, Event, Filter, Level};
 use goodgood_core::query;
 use std::collections::HashSet;
+use std::path::Path;
 const DAY_MS: i64 = 86_400_000;
 const BARS: usize = 48;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,6 +103,7 @@ pub(in crate::frontend) fn shown(
     events: &[Event],
     conditions: &Conditions,
     range: (Option<i64>, i64),
+    file: Option<&Path>,
     names: impl Fn(&str) -> String,
     found: &HashSet<Key>,
 ) -> Shown {
@@ -121,12 +123,7 @@ pub(in crate::frontend) fn shown(
                     .as_ref()
                     .is_none_or(|(_, related)| related.admits(event))
                 && (list::found(&parsed, event, &names)
-                    || (!found.is_empty()
-                        && found.contains(&Key {
-                            source: Source::Channel(event.channel.to_string()),
-                            record: event.record,
-                            provider: event.provider.clone(),
-                        })))
+                    || (!found.is_empty() && found.contains(&super::io::key(file, event))))
         })
         .collect();
     let mut out = Shown {
@@ -363,6 +360,7 @@ mod tests {
             events,
             conditions,
             range,
+            None,
             |_| String::new(),
             &HashSet::new(),
         )
@@ -398,6 +396,7 @@ mod tests {
             &events,
             &conditions,
             (Some(0), 100),
+            None,
             |_| String::new(),
             &found,
         );
@@ -407,12 +406,24 @@ mod tests {
                 &events,
                 &conditions,
                 (Some(0), 100),
+                None,
                 |_| String::new(),
                 &HashSet::new()
             )
             .rows
             .is_empty()
         );
+        let file = std::path::Path::new("saved.evtx");
+        let found = HashSet::from([super::super::io::key(Some(file), &events[0])]);
+        let rows = shown(
+            &events,
+            &conditions,
+            (Some(0), 100),
+            Some(file),
+            |_| String::new(),
+            &found,
+        );
+        assert_eq!(rows.rows, [0]);
     }
     #[test]
     fn turning_off_every_level_leaves_the_tally() {

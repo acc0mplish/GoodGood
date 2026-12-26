@@ -509,6 +509,7 @@ mod tests {
                 &topic_events,
                 &conditions,
                 (Some(0), 1000),
+                None,
                 |n| n.to_lowercase(),
                 &std::collections::HashSet::new(),
             );

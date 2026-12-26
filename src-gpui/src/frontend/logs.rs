@@ -73,6 +73,11 @@ enum Signal {
     Answer(Key, Answer),
     Wake,
 }
+struct SearchSignal {
+    session: u64,
+    key: Key,
+    answer: Answer,
+}
 /// One wait of the answer loop: a message, the check timer, or a closed channel.
 enum Waited {
     Signal(Signal),
@@ -184,11 +189,28 @@ impl LogsState {
             .clone()
             .unwrap_or_else(|| self.events.clone())
     }
+    fn has_newer_pending(&self, events: &Arc<Vec<Event>>) -> bool {
+        self.next_events
+            .as_ref()
+            .is_some_and(|next| !Arc::ptr_eq(next, events))
+    }
     fn set_data(&mut self, events: Arc<Vec<Event>>, shown: Arc<model::Shown>) {
+        let same = !self.has_newer_pending(&events);
         self.events = events;
         self.shown = shown;
         self.last_range = None;
-        self.next_events = None;
+        if same {
+            self.next_events = None;
+        }
+    }
+    fn stop_live(&mut self) {
+        self.live.stop();
+        self.live.failure = None;
+    }
+    fn stop_live_for(&mut self, action: &LogsAction) {
+        if stops_live(action) {
+            self.stop_live();
+        }
     }
     fn selected_event(&self) -> Option<&Event> {
         self.events
@@ -322,6 +344,24 @@ fn closes_file(action: &LogsAction) -> bool {
             | LogsAction::KeyTopic(_)
             | LogsAction::KeyRecent(_)
             | LogsAction::TextOpen
+    )
+}
+/// Actions that change what live updates would mean turn them off first.
+fn stops_live(action: &LogsAction) -> bool {
+    matches!(
+        action,
+        LogsAction::View(model::View::Key)
+            | LogsAction::Period(_)
+            | LogsAction::Channels(_)
+            | LogsAction::Older
+            | LogsAction::Related(..)
+            | LogsAction::Zoom(Some(_))
+            | LogsAction::Only(model::Tag::Zoom(..))
+            | LogsAction::TextOpen
+            | LogsAction::OpenFile
+            | LogsAction::CloseFile
+            | LogsAction::KeyTopic(_)
+            | LogsAction::KeyRecent(_)
     )
 }
 #[derive(Debug, PartialEq, Eq)]
@@ -684,10 +724,11 @@ impl Desktop {
                         this.logs.conditions.clone(),
                         this.logs.range,
                         this.logs.channels.clone(),
+                        this.logs.file.clone(),
                         this.logs.search.found.clone(),
                     ))
                 });
-                let Ok(Some((conditions, range, channels, found))) = snap else {
+                let Ok(Some((conditions, range, channels, file, found))) = snap else {
                     return;
                 };
                 let check = (conditions.clone(), found.clone());
@@ -702,6 +743,7 @@ impl Desktop {
                         &events,
                         &conditions,
                         range,
+                        file.as_deref(),
                         |name| {
                             names
                                 .get(name)
@@ -724,7 +766,11 @@ impl Desktop {
                     this.logs.failures = failures.clone();
                     this.logs.reading = !done;
                     if this.logs.conditions == check.0 && this.logs.search.found == check.1 {
+                        let pending = this.logs.has_newer_pending(&state);
                         this.logs_set_data(state, Arc::new(shown));
+                        if pending {
+                            this.logs_recompute(cx);
+                        }
                     } else {
                         this.logs.next_events = Some(state);
                         this.logs_recompute(cx);
@@ -780,8 +826,7 @@ impl Desktop {
         self.logs_spawn_live(receiver, session, window, cx);
     }
     fn logs_live_stop(&mut self) {
-        self.logs.live.stop();
-        self.logs.live.failure = None;
+        self.logs.stop_live();
     }
     fn logs_spawn_live(
         &mut self,
@@ -1080,12 +1125,14 @@ impl Desktop {
         let range = self.logs.range;
         let names = search_names(&self.logs.channels);
         let found = self.logs.search.found.clone();
+        let file = self.logs.file.clone();
         let data = events.clone();
         let task = cx.background_executor().spawn(async move {
             model::shown(
                 &data,
                 &conditions,
                 range,
+                file.as_deref(),
                 |name| {
                     names
                         .get(name)
@@ -1099,7 +1146,11 @@ impl Desktop {
             let shown = task.await;
             let _ = this.update(cx, |this, cx| {
                 if accept_result(this.logs.generation, generation, this.logs.compute, token) {
+                    let pending = this.logs.has_newer_pending(&events);
                     this.logs_set_data(events, Arc::new(shown));
+                    if pending {
+                        this.logs_recompute(cx);
+                    }
                     cx.notify();
                 }
             });
@@ -1220,6 +1271,7 @@ impl Desktop {
         if closes_file(&action) {
             self.logs_drop_file(window, cx);
         }
+        self.logs.stop_live_for(&action);
         match action {
             LogsAction::View(view) => {
                 if self.logs.file.is_some() && view == model::View::Key {
@@ -1351,10 +1403,10 @@ impl Desktop {
             }
             LogsAction::Live(on) => {
                 if on {
-                    let blocked = live::blocked(
-                        self.logs.text_open,
-                        matches!(self.logs.period, model::Period::Custom(..)),
-                        self.logs.conditions.zoom.is_some(),
+                    let blocked = live::reason(
+                        self.logs.file.as_deref(),
+                        self.logs.period,
+                        self.logs.conditions.zoom,
                         self.logs.older,
                     );
                     if blocked.is_none() {
@@ -1475,6 +1527,7 @@ mod tests {
     use std::collections::HashMap;
     use std::path::Path;
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     fn event(channel: &str, record: u64) -> Event {
         Event {
             record,
@@ -1635,5 +1688,43 @@ mod tests {
         assert!(!closes_file(&LogsAction::Period(Period::Day)));
         assert!(!closes_file(&LogsAction::Refresh));
         assert!(!closes_file(&LogsAction::View(View::All)));
+    }
+    #[test]
+    fn actions_that_change_the_view_stop_live_and_cancel_its_thread() {
+        let actions = [
+            LogsAction::View(View::Key),
+            LogsAction::Period(Period::Day),
+            LogsAction::Channels(vec!["System".into()]),
+            LogsAction::Zoom(Some((1, 2))),
+            LogsAction::TextOpen,
+            LogsAction::OpenFile,
+            LogsAction::CloseFile,
+        ];
+        let mut state = LogsState::default();
+        for action in &actions {
+            let cancel = Arc::new(AtomicBool::new(false));
+            state.live.start(cancel.clone());
+            state.stop_live_for(action);
+            assert!(!state.live.on, "{action:?}");
+            assert!(cancel.load(Ordering::Relaxed), "{action:?}");
+        }
+        state.live.start(Arc::new(AtomicBool::new(false)));
+        state.stop_live_for(&LogsAction::View(View::Key));
+        state.stop_live_for(&LogsAction::View(View::All));
+        assert!(!state.live.on);
+    }
+    #[test]
+    fn a_recompute_keeps_a_newer_live_batch_pending() {
+        let old = Arc::new(vec![event("System", 10)]);
+        let newer = Arc::new(vec![event("System", 11)]);
+        let mut state = LogsState {
+            events: old.clone(),
+            next_events: Some(newer.clone()),
+            ..Default::default()
+        };
+        state.set_data(old, Arc::new(Shown::default()));
+        assert!(matches!(state.next_events.as_ref(), Some(next) if Arc::ptr_eq(next, &newer)));
+        state.set_data(newer.clone(), Arc::new(Shown::default()));
+        assert!(state.next_events.is_none());
     }
 }

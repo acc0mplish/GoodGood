@@ -13,6 +13,7 @@
     "network": "接続",
     "containers": "コンテナー",
     "audit": "セキュリティ点検",
+    "logs": "ログ",
     "history": "履歴",
     "components": "コンポーネント",
     "settings": "設定",

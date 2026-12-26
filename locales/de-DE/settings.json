@@ -44,6 +44,10 @@
     "title": "Seite „Sicherheitsprüfung“",
     "desc": "Aktiviert die Seite für die Windows-Schwachstellenprüfung nach KISA 2026. Die Prüfung liest nur und läuft ausschließlich beim Klick auf die Schaltfläche; das Aktivieren der Seite prüft nichts und ändert keine Einstellung. Ergebnisse werden weder auf dem Datenträger gespeichert noch von diesem Computer gesendet."
   },
+  "logs": {
+    "title": "Seite „Protokolle“",
+    "desc": "Schaltet eine Seite ein, die Windows-Ereignisprotokolle schreibgeschützt anzeigt. Protokolle werden nur gelesen, solange die Seite geöffnet ist; die Seite löscht keine Protokolle und ändert keine Einstellung. Protokollinhalte verlassen diesen Computer nicht."
+  },
   "language": {
     "title": "Anzeigesprache",
     "desc": "Gilt sofort. „Wie Windows“ übernimmt die Windows-Anzeigesprache.",

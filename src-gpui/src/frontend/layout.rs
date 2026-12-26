@@ -1249,7 +1249,7 @@ impl Desktop {
     pub(in crate::frontend) fn has_search(&self) -> bool {
         matches!(
             self.page.as_str(),
-            "processes" | "services" | "startup" | "network" | "containers"
+            "processes" | "services" | "startup" | "network" | "containers" | "logs"
         ) || (self.page == "audit" && self.audit_report().is_some())
     }
     /// Pages with controls of their own in the page bar (`.page-controls`).

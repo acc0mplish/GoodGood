@@ -638,7 +638,14 @@ impl Desktop {
     ) {
         let status_only = matches!(
             self.page.as_str(),
-            "services" | "startup" | "network" | "containers" | "audit" | "components" | "about"
+            "services"
+                | "startup"
+                | "network"
+                | "containers"
+                | "audit"
+                | "logs"
+                | "components"
+                | "about"
         ) || (self.page == "settings"
             && values(&self.data["settings"]["rules"]).is_empty());
         let visible = self.host.get_window("main").is_some_and(|window| {
@@ -767,6 +774,7 @@ impl Desktop {
         OptionalPages {
             containers: self.containers_enabled(),
             audit: self.audit_enabled(),
+            logs: self.logs_enabled(),
         }
     }
     /// How often the visible page re-reads its list.
@@ -886,6 +894,7 @@ impl Desktop {
             "network" => "connections.search",
             "containers" => "containers.search",
             "audit" => "auditPage.search",
+            "logs" => "logs.search",
             _ => "shell.search.processes",
         }
     }

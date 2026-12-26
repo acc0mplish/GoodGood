@@ -68,7 +68,7 @@ use theme::{Palette, icon, label};
 /// Minutes hidden before the window gives its memory back; 0 for never.
 const RELEASE_HIDDEN_MINUTES: [u64; 4] = [0, 1, 10, 30];
 const DEFAULT_RELEASE_HIDDEN_MINUTES: u64 = 10;
-const PAGES: [(&str, &str); 11] = [
+const PAGES: [(&str, &str); 12] = [
     ("processes", "ProcessesIcon"),
     ("performance", "PulseIcon"),
     ("services", "ServicesIcon"),
@@ -76,6 +76,7 @@ const PAGES: [(&str, &str); 11] = [
     ("network", "GlobeIcon"),
     ("containers", "ContainerIcon"),
     ("audit", "ShieldCheckIcon"),
+    ("logs", "NotesIcon"),
     ("history", "HistoryIcon"),
     ("components", "ComponentsIcon"),
     ("settings", "SettingsIcon"),
@@ -102,6 +103,7 @@ const CONTAINERS_PREFERENCE: &str = "containers.page";
 struct OptionalPages {
     containers: bool,
     audit: bool,
+    logs: bool,
 }
 impl OptionalPages {
     /// Whether `page` can be listed and opened.
@@ -109,6 +111,7 @@ impl OptionalPages {
         match page {
             "containers" => self.containers,
             "audit" => self.audit,
+            "logs" => self.logs,
             _ => true,
         }
     }
@@ -596,6 +599,7 @@ impl Desktop {
                 OptionalPages {
                     containers: prefs.get(CONTAINERS_PREFERENCE, false),
                     audit: prefs.get(audit::AUDIT_PREFERENCE, true),
+                    logs: prefs.get(logs::LOGS_PREFERENCE, true),
                 },
             ),
             page_epoch: 0,
@@ -1151,7 +1155,7 @@ mod tests {
         for (page, _) in PAGES {
             assert_eq!(
                 SHORTCUT_PAGES.contains(&page),
-                !matches!(page, "containers" | "audit"),
+                !matches!(page, "containers" | "audit" | "logs"),
                 "{page}"
             );
         }
@@ -1165,14 +1169,21 @@ mod tests {
             ..off
         };
         let audit = OptionalPages { audit: true, ..off };
+        let logs = OptionalPages { logs: true, ..off };
         let both = OptionalPages {
             containers: true,
             audit: true,
+            ..off
         };
-        assert_eq!(navigation_pages(off).len(), PAGES.len() - 2);
-        for (optional, page) in [(containers, "containers"), (audit, "audit")] {
+        let all = OptionalPages {
+            containers: true,
+            audit: true,
+            logs: true,
+        };
+        assert_eq!(navigation_pages(off).len(), PAGES.len() - 3);
+        for (optional, page) in [(containers, "containers"), (audit, "audit"), (logs, "logs")] {
             let listed = navigation_pages(optional);
-            assert_eq!(listed.len(), PAGES.len() - 1);
+            assert_eq!(listed.len(), PAGES.len() - 2);
             assert!(listed.iter().any(|(name, _)| *name == page));
             // Neither a saved page nor a start can land on it while it is off.
             assert_eq!(reachable_page(page.into(), off), "processes");
@@ -1180,15 +1191,19 @@ mod tests {
             assert!(start_pages().all(|(name, _)| *name != page));
         }
         assert_eq!(reachable_page("audit".into(), containers), "processes");
-        // After Connections and Containers, before History.
-        let names: Vec<_> = navigation_pages(both)
+        for optional in [containers, audit, both] {
+            assert_eq!(reachable_page("logs".into(), optional), "processes");
+            assert_eq!(reachable_page("logs".into(), logs), "logs");
+        }
+        // After Connections and Containers, before History: audit, then logs.
+        let names: Vec<_> = navigation_pages(all)
             .iter()
             .map(|(page, _)| *page)
             .collect();
         let at = names.iter().position(|page| *page == "audit").unwrap();
         assert_eq!(
-            names[at - 2..=at + 1],
-            ["network", "containers", "audit", "history"]
+            names[at - 2..=at + 2],
+            ["network", "containers", "audit", "logs", "history"]
         );
         assert_eq!(reachable_page("history".into(), off), "history");
     }

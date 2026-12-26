@@ -16,6 +16,8 @@ const LEVEL_WIDTH: f32 = 28.;
 const TIME_WIDTH: f32 = 150.;
 const SOURCE_WIDTH: f32 = 180.;
 const ID_WIDTH: f32 = 56.;
+const GROUP_COUNT_WIDTH: f32 = 72.;
+const GROUP_TREND_WIDTH: f32 = 110.;
 const WIDE_MIN: f32 = 1200.;
 
 mod helpers {
@@ -489,6 +491,27 @@ impl Desktop {
         row = row
             .text_size(theme::font(11.))
             .child(div().w(px(LEVEL_WIDTH)).flex_shrink_0());
+        if self.logs.view == model::View::Groups {
+            row = row
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(label("logs.column.content")),
+                )
+                .child(
+                    fixed(GROUP_COUNT_WIDTH)
+                        .text_right()
+                        .child(label("logs.column.count")),
+                );
+            if wide {
+                row = row.child(fixed(GROUP_TREND_WIDTH).child(label("logs.column.trend")));
+            }
+            return row
+                .child(fixed(TIME_WIDTH).child(label("logs.column.last")))
+                .child(fixed(ID_WIDTH).text_right().child(label("logs.column.id")));
+        }
         row = row.child(fixed(TIME_WIDTH).child(label("logs.column.time")));
         row = row.child(
             div()

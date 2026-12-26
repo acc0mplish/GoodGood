@@ -40,7 +40,10 @@
     "time": "시각",
     "content": "내용",
     "source": "원본",
-    "id": "ID"
+    "id": "ID",
+    "count": "건수",
+    "trend": "추이",
+    "last": "마지막 시각"
   },
   "more": {
     "latest": "최신 {count}건, {time}까지",

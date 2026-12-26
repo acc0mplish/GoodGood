@@ -40,7 +40,10 @@
     "time": "Hora",
     "content": "Mensaje",
     "source": "Origen",
-    "id": "ID"
+    "id": "ID",
+    "count": "Cantidad",
+    "trend": "Tendencia",
+    "last": "Última vez"
   },
   "more": {
     "latest": "Últimos {count} eventos, hasta {time}",

@@ -161,6 +161,8 @@
     "noAttachments": "Keine. Windows-Bildschirme aufnehmen oder in den Details eines Punkts anhängen.",
     "remove": "Entfernen",
     "screenshotNotice": "Angehängte Bildschirmfotos werden nicht unkenntlich gemacht. Nur Bildschirmfotos anhängen, die keine Kontonamen oder ähnliche Angaben zeigen.",
+    "logs": "Zusammenfassung zugehöriger Protokolle einschließen",
+    "logsHint": "Zählt fehlgeschlagene Anmeldungen, Änderungen der Überwachungsrichtlinie und das Löschen von Protokollen der letzten 30 Tage. Das Sicherheitsprotokoll lässt sich nur mit Administratorrechten lesen.",
     "sensitive": "Originalwerte wie Kontonamen einschließen",
     "save": "Ordner wählen und speichern",
     "attach": "Bildschirmfoto anhängen…",

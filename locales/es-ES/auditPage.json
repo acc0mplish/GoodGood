@@ -162,6 +162,8 @@
     "noAttachments": "Ninguna. Se pueden capturar las pantallas de Windows o adjuntar una en los detalles de un elemento.",
     "remove": "Quitar",
     "screenshotNotice": "Las capturas adjuntas no se ocultan. Adjunte solo capturas que no muestren nombres de cuenta ni datos similares.",
+    "logs": "Incluir resumen de registros relacionados",
+    "logsHint": "Resume como recuentos los inicios de sesión fallidos, los cambios de la directiva de auditoría y el borrado de registros de los últimos 30 días. El registro de seguridad solo se puede leer con permisos de administrador.",
     "sensitive": "Incluir valores originales, como nombres de cuenta",
     "save": "Elegir carpeta y guardar",
     "attach": "Adjuntar captura…",

@@ -28,7 +28,7 @@ use super::screens::Shot;
 use super::{FactValue, Finding, Profile, Report, SCHEMA, STANDARD, Status, catalog};
 use crate::event_log::Failure;
 pub use mark::{Mark, Style as MarkStyle};
-pub use tables::Table;
+pub use tables::{DAYS, Table, all};
 
 /// More than any report this program writes.
 const REPORT_LIMIT: u64 = 16 * 1024 * 1024;
@@ -630,6 +630,10 @@ fn logs_name(id: &str) -> String {
     format!("logs/{id}.csv")
 }
 
+fn logs_title() -> String {
+    crate::i18n::format("audit.evidence.logs.title", &[("days", &DAYS)])
+}
+
 /// The names the attachments get: their own could name a person or a place.
 fn attachment_names(attachments: &[Attachment]) -> Vec<String> {
     attachments
@@ -1026,7 +1030,7 @@ fn sheet_csv(request: &Request, names: &[String], text: Text) -> String {
         label("screenshots"),
     ];
     if !request.tables.is_empty() {
-        headers.push(label("logs.title"));
+        headers.push(logs_title());
     }
     report::push_row(&mut out, &headers);
     for finding in &request.report.findings {
@@ -1110,11 +1114,7 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 fn page_logs(out: &mut String, table: &Table, text: Text) {
-    let _ = write!(
-        out,
-        "<dt>{}</dt><dd>",
-        escape(&text("audit.evidence.logs.title"))
-    );
+    let _ = write!(out, "<dt>{}</dt><dd>", escape(&logs_title()));
     match &table.contents {
         Err(failure) => {
             let reason = logs_failure(*failure, text);

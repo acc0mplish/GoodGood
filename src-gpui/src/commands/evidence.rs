@@ -4,12 +4,15 @@
 //! logged.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use goodgood_core::{
     audit::{
         Report,
-        evidence::{self, Attachment, Earlier, MAX_ATTACHMENTS, Mark, MarkStyle, Refusal, Request},
+        evidence::{
+            self, Attachment, Earlier, MAX_ATTACHMENTS, Mark, MarkStyle, Refusal, Request, all,
+        },
         report::Options,
         screens::{self, Miss, Progress, Shot},
     },
@@ -350,6 +353,7 @@ pub(super) struct Input {
     pub before: Before,
     pub attachments: Vec<Attach>,
     pub sensitive: bool,
+    pub logs: bool,
     pub mark: Option<MarkStyle>,
     /// Of the report the page shows.
     pub checked_at: i64,
@@ -361,6 +365,7 @@ struct Prepared {
     before: Option<Earlier>,
     attachments: Vec<Attachment>,
     options: Options,
+    logs: bool,
     mark: Option<Mark>,
 }
 
@@ -446,6 +451,7 @@ fn prepare(
         before,
         attachments,
         options,
+        logs: input.logs,
         mark: input.mark.and_then(Mark::here),
     })
 }
@@ -468,7 +474,11 @@ fn local_now() -> time::OffsetDateTime {
     now.to_offset(time::UtcOffset::local_offset_at(now).unwrap_or(time::UtcOffset::UTC))
 }
 
-fn write(folder: &Path, prepared: &Prepared) -> std::io::Result<evidence::Saved> {
+fn write(
+    folder: &Path,
+    prepared: &Prepared,
+    tables: &[evidence::Table],
+) -> std::io::Result<evidence::Saved> {
     let before = prepared.before.as_ref();
     let request = Request {
         report: &prepared.report,
@@ -479,7 +489,7 @@ fn write(folder: &Path, prepared: &Prepared) -> std::io::Result<evidence::Saved>
         history: &[],
         options: &prepared.options,
         mark: prepared.mark.as_ref(),
-        tables: &[],
+        tables,
     };
     evidence::save(folder, &request, &i18n::text)
 }
@@ -509,8 +519,16 @@ pub(super) fn save(input: Input) -> Outcome {
     if self::generation() != generation {
         return Outcome::Cancelled;
     }
-    let folder = parent.join(folder_name(local_now()));
-    match write(&folder, &prepared) {
+    let now = local_now();
+    let folder = parent.join(folder_name(now));
+    let tables = if prepared.logs {
+        let cancel = AtomicBool::new(false);
+        let to = (now.unix_timestamp_nanos() / 1_000_000) as i64;
+        all(&prepared.report, to, &cancel)
+    } else {
+        Vec::new()
+    };
+    match write(&folder, &prepared, &tables) {
         Ok(saved) => {
             log::info!("audit evidence saved; files={}", saved.files);
             let mut kept = kept();
@@ -609,6 +627,7 @@ mod tests {
             before,
             attachments: Vec::new(),
             sensitive: false,
+            logs: true,
             mark: None,
             checked_at,
         }

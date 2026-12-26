@@ -3,6 +3,8 @@
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(feature = "remediation")]
 use goodgood_core::audit::{evidence::Prepared, report::HistoryEntry};
@@ -33,6 +35,8 @@ struct Command {
     include_sensitive: bool,
     /// Also photographs the Windows windows of the items.
     capture: bool,
+    /// Also saves a summary of the logs related to each item.
+    logs: bool,
     mark: Marking,
     json: bool,
 }
@@ -69,6 +73,10 @@ fn parse(args: &[String], json: bool) -> Result<Command, CliError> {
             }
             "--capture" => {
                 command.capture = true;
+                index += 1;
+            }
+            "--logs" => {
+                command.logs = true;
                 index += 1;
             }
             "--mark" => {
@@ -189,6 +197,12 @@ fn run(
         checked_at: local_time(report.checked_at),
     };
     let mark = command.mark.0.and_then(Mark::here);
+    let tables = if command.logs {
+        let cancel = AtomicBool::new(false);
+        evidence::all(&report, now_ms(), &cancel)
+    } else {
+        Vec::new()
+    };
     let request = Request {
         report: &report,
         before: before.as_ref(),
@@ -197,7 +211,7 @@ fn run(
         history: &[],
         options: &options,
         mark: mark.as_ref(),
-        tables: &[],
+        tables: &tables,
     };
     let saved = evidence::save(&command.out, &request, &i18n::text)
         .map_err(|error| failed(&command.out, &error))?;
@@ -271,6 +285,12 @@ fn failed(folder: &Path, error: &io::Error) -> CliError {
             error = error.to_string()
         ),
     })
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as i64)
 }
 
 /// Keeps the check from before a change on disk before anything is changed.
@@ -347,10 +367,15 @@ pub(super) fn write_saved(
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::path::PathBuf;
 
-    use goodgood_core::audit::{Domain, Finding, OsInfo, SCHEMA, STANDARD, Status, Summary};
+    use goodgood_core::audit::evidence::MarkStyle;
+    use goodgood_core::audit::screens::{Miss, Progress, Taken};
+    use goodgood_core::audit::{
+        Domain, Finding, OsInfo, Profile, Report, SCHEMA, STANDARD, Status, Summary,
+    };
 
-    use super::*;
+    use super::{Command, parse, run};
     use crate::cli::ErrorKind;
 
     fn args(list: &[&str]) -> Vec<String> {
@@ -392,6 +417,14 @@ mod tests {
         assert_eq!(watermark, Some(MarkStyle::Watermark));
         assert_eq!(mark(&["--mark", "none"]).unwrap(), None);
         assert_eq!(mark(&["--mark", "x"]).unwrap_err().kind, ErrorKind::Usage);
+    }
+
+    #[test]
+    fn the_log_summary_is_left_out_unless_asked_for() {
+        let given = args(&["--out", "e"]);
+        assert!(!parse(&given, false).unwrap().logs);
+        let given = args(&["--out", "e", "--logs"]);
+        assert!(parse(&given, false).unwrap().logs);
     }
 
     #[test]

@@ -67,7 +67,6 @@ enum Notice {
 
 /// Kept while the page is on, in memory only; screenshots stay through new
 /// checks.
-#[derive(Default)]
 pub(in crate::frontend) struct Evidence {
     /// The `checkedAt` of the earliest check.
     first_checked: Option<i64>,
@@ -76,6 +75,7 @@ pub(in crate::frontend) struct Evidence {
     chosen: Option<Before>,
     file: Option<String>,
     sensitive: bool,
+    logs: bool,
     /// None: the pictures do not say which computer they are of.
     mark: Option<MarkStyle>,
     attachments: Vec<Screenshot>,
@@ -87,6 +87,26 @@ pub(in crate::frontend) struct Evidence {
     captured: bool,
     viewed: Option<Viewed>,
     notice: Option<Notice>,
+}
+
+impl Default for Evidence {
+    fn default() -> Self {
+        Self {
+            first_checked: None,
+            asset_id: String::new(),
+            chosen: None,
+            file: None,
+            sensitive: false,
+            logs: true,
+            mark: None,
+            attachments: Vec::new(),
+            shots: Vec::new(),
+            missed: Vec::new(),
+            captured: false,
+            viewed: None,
+            notice: None,
+        }
+    }
 }
 
 /// How the pictures say which computer they are of; kept, as a whole site is
@@ -239,6 +259,7 @@ impl Evidence {
             "before": before,
             "attachments": attachments,
             "sensitive": self.sensitive,
+            "logs": self.logs,
             "mark": self.mark,
             "checkedAt": present,
         })
@@ -325,6 +346,7 @@ impl Desktop {
     ) {
         // Original values are asked for anew each time.
         self.audit.evidence.sensitive = false;
+        self.audit.evidence.logs = true;
         self.audit.evidence.mark = self.prefs.get(MARK_PREFERENCE, Some(MarkStyle::default()));
         let asset_id = self.audit.evidence.asset_id.clone();
         self.form("value", &asset_id, window, cx);
@@ -836,43 +858,27 @@ impl Desktop {
             .child(self.audit_mark_row(cx))
             .child(note(p.muted, "auditPage.evidence.markHint"));
         let sensitive = self.audit.evidence.sensitive;
+        let logs = self.audit.evidence.logs;
         body = body
             // Of the files somebody chose: it is known which windows show names.
             .when(!self.audit.evidence.attachments.is_empty(), |d| {
                 d.child(note(p.caution, "auditPage.evidence.screenshotNotice"))
             })
-            .child(
-                Button::new("audit-evidence-sensitive")
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .justify_start()
-                    .gap(px(10.))
-                    .px(px(8.))
-                    .py(px(6.))
-                    .rounded(px(4.))
-                    .line_height(theme::line_height())
-                    .role(Role::CheckBox)
-                    .aria_toggled(if sensitive {
-                        Toggled::True
-                    } else {
-                        Toggled::False
-                    })
-                    .accessibility_label(label("auditPage.evidence.sensitive"))
-                    .hover(move |s| s.bg(p.hover))
-                    .child(self.check_box(sensitive, false))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(label("auditPage.evidence.sensitive")),
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.audit.evidence.sensitive = !this.audit.evidence.sensitive;
-                        window.refresh();
-                        cx.notify();
-                    })),
-            );
+            .child(self.audit_check(
+                "audit-evidence-logs",
+                logs,
+                label("auditPage.evidence.logs"),
+                cx,
+                |this| this.audit.evidence.logs = !this.audit.evidence.logs,
+            ))
+            .child(note(p.muted, "auditPage.evidence.logsHint"))
+            .child(self.audit_check(
+                "audit-evidence-sensitive",
+                sensitive,
+                label("auditPage.evidence.sensitive"),
+                cx,
+                |this| this.audit.evidence.sensitive = !this.audit.evidence.sensitive,
+            ));
         if sensitive {
             body = body.child(note(p.danger, "audit.report.sensitiveShown"));
         }
@@ -1126,6 +1132,38 @@ impl Desktop {
             }))
     }
 
+    fn audit_check(
+        &self,
+        id: &'static str,
+        on: bool,
+        name: String,
+        cx: &mut Context<Self>,
+        toggle: impl Fn(&mut Self) + 'static,
+    ) -> Button {
+        let p = self.palette;
+        Button::new(id)
+            .w_full()
+            .flex()
+            .items_center()
+            .justify_start()
+            .gap(px(10.))
+            .px(px(8.))
+            .py(px(6.))
+            .rounded(px(4.))
+            .line_height(theme::line_height())
+            .role(Role::CheckBox)
+            .aria_toggled(if on { Toggled::True } else { Toggled::False })
+            .accessibility_label(name.clone())
+            .hover(move |s| s.bg(p.hover))
+            .child(self.check_box(on, false))
+            .child(div().flex_1().min_w_0().child(name))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                toggle(this);
+                window.refresh();
+                cx.notify();
+            }))
+    }
+
     fn audit_radio(&self, id: impl Into<ElementId>, on: bool, name: String) -> Button {
         let p = self.palette;
         let mark = div()
@@ -1229,6 +1267,7 @@ mod tests {
                 "before": {"kind": "first"},
                 "attachments": [{"item": "W-10", "path": "a.png"}],
                 "sensitive": false,
+                "logs": true,
                 "mark": null,
                 "checkedAt": 20,
             })
@@ -1273,6 +1312,14 @@ mod tests {
         let shot = goodgood_core::audit::screens::Shot::sample("W-44", false);
         assert_eq!(height_to_width(shot.png()), Some(1.));
         assert_eq!(height_to_width(b"short"), None);
+    }
+
+    #[test]
+    fn the_related_log_summary_is_included_by_default_and_can_be_left_out() {
+        let mut evidence = Evidence::default();
+        assert_eq!(evidence.request(10)["logs"], true);
+        evidence.logs = false;
+        assert_eq!(evidence.request(10)["logs"], false);
     }
 
     #[test]

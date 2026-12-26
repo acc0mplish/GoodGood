@@ -162,6 +162,8 @@
     "noAttachments": "Aucun. Capturer les écrans Windows ou en joindre un dans les détails d’un élément.",
     "remove": "Retirer",
     "screenshotNotice": "Les captures jointes ne sont pas masquées. Ne joindre que des captures qui ne montrent ni noms de compte ni informations similaires.",
+    "logs": "Inclure le résumé des journaux associés",
+    "logsHint": "Regroupe sous forme de décomptes les échecs de connexion, les modifications de la stratégie d’audit et l’effacement des journaux des 30 derniers jours. Le journal de sécurité ne peut être lu qu’avec des droits d’administrateur.",
     "sensitive": "Inclure les valeurs d’origine, comme les noms de compte",
     "save": "Choisir le dossier et enregistrer",
     "attach": "Joindre une capture…",

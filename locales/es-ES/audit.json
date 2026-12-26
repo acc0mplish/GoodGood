@@ -1046,7 +1046,7 @@
     "host": "Nombre del equipo",
     "marked": "Las imágenes creadas o capturadas por GoodGood muestran el nombre del equipo, el número del elemento y la hora. Las capturas elegidas por una persona no.",
     "logs": {
-      "title": "Resumen de registros relacionados",
+      "title": "Resumen de registros relacionados (últimos {days} días)",
       "events": {
         "one": "{count} evento",
         "many": "{count} eventos",

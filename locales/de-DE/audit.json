@@ -1046,7 +1046,7 @@
     "host": "Computername",
     "marked": "Die von GoodGood erstellten oder aufgenommenen Bilder zeigen Computername, Punktnummer und Zeit. Von einer Person ausgewählte Screenshots nicht.",
     "logs": {
-      "title": "Zusammenfassung der zugehörigen Protokolle",
+      "title": "Zusammenfassung der zugehörigen Protokolle (letzte {days} Tage)",
       "events": {
         "one": "{count} Ereignis",
         "other": "{count} Ereignisse"

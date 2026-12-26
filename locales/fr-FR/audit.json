@@ -1046,7 +1046,7 @@
     "host": "Nom de l’ordinateur",
     "marked": "Les images créées ou capturées par GoodGood indiquent le nom de l’ordinateur, le numéro de l’élément et l’heure. Les captures choisies par une personne ne les indiquent pas.",
     "logs": {
-      "title": "Résumé des journaux associés",
+      "title": "Résumé des journaux associés (derniers {days} jours)",
       "events": {
         "one": "{count} événement",
         "many": "{count} événements",

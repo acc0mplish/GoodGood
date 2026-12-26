@@ -6,7 +6,7 @@ mod io;
 mod key;
 mod other;
 mod text;
-use super::super::logs::{LogsAction, is_security, live, model, search};
+use super::super::logs::{ChannelCache, LogsAction, is_security, live, model, search};
 use super::*;
 use goodgood_core::event_log::detail::visible;
 use goodgood_core::event_log::list::Tally;
@@ -134,6 +134,14 @@ mod helpers {
             shown.rows.len()
         } else {
             shown.groups.len()
+        }
+    }
+
+    pub(super) fn multi_channel(file: bool, channels: &[String], shown: &model::Shown) -> bool {
+        if file {
+            shown.event_channels.len() > 1
+        } else {
+            channels.len() > 1
         }
     }
 
@@ -847,6 +855,55 @@ impl Desktop {
         row.child(div().flex_1()).child(clear).into_any_element()
     }
 
+    fn logs_level_header(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let sort = match self.logs.view {
+            model::View::All => self.logs.all_sort,
+            _ => self.logs.groups_sort,
+        };
+        let active = sort.column == model::SortColumn::Level;
+        let text = label("logs.column.level");
+        let direction = if sort.ascending {
+            "logs.sort.ascending"
+        } else {
+            "logs.sort.descending"
+        };
+        let aria = if active {
+            format!("{text}, {}", label(direction))
+        } else {
+            text
+        };
+        let tip = aria.clone();
+        let (glyph, color, size) = if active {
+            let glyph = if sort.ascending {
+                "ChevronUp"
+            } else {
+                "ChevronDown"
+            };
+            (glyph, p.muted, 10.)
+        } else {
+            ("TransferIcon", p.faint, 12.)
+        };
+        div()
+            .id("logs-sort-level")
+            .w(px(LEVEL_WIDTH))
+            .flex_shrink_0()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .role(Role::Button)
+            .aria_label(aria)
+            .tooltip(move |window, cx| widgets::tooltip(tip.clone(), window, cx))
+            .hover(move |s| s.text_color(p.ink))
+            .on_click(cx.listener(|this, _, window, cx| {
+                let action = LogsAction::Sort(model::SortColumn::Level);
+                this.act(Action::Logs(action), window, cx)
+            }))
+            .child(icon(glyph, color).size(px(size)).flex_shrink_0())
+            .into_any_element()
+    }
+
     fn logs_sort_header(
         &self,
         id: &'static str,
@@ -914,14 +971,9 @@ impl Desktop {
             .border_b_1()
             .border_color(p.stroke)
             .text_color(p.muted);
-        row = row.text_size(theme::font(11.)).child(self.logs_sort_header(
-            "logs-sort-level",
-            model::SortColumn::Level,
-            label("logs.column.level"),
-            LEVEL_WIDTH,
-            false,
-            cx,
-        ));
+        row = row
+            .text_size(theme::font(11.))
+            .child(self.logs_level_header(p, cx));
         if self.logs.view == model::View::Groups {
             row = row
                 .child(
@@ -1076,7 +1128,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = self.palette;
-        let multi = self.logs.channels.len() > 1;
+        let multi = multi_channel(self.logs.file.is_some(), &self.logs.channels, shown);
         let chosen = self.logs.selected;
         let owner = cx.entity().downgrade();
         let (events, rows) = (events.clone(), shown.clone());
@@ -1108,7 +1160,8 @@ impl Desktop {
                             .w(px(LEVEL_WIDTH))
                             .flex_shrink_0()
                             .flex()
-                            .items_center();
+                            .items_center()
+                            .justify_center();
                         let time_cell = div()
                             .w(px(TIME_WIDTH))
                             .flex_shrink_0()
@@ -1278,8 +1331,10 @@ impl Desktop {
 mod tests {
     use super::empty_find_bodies;
     use super::helpers::{
-        ChannelLabel, channel_label, channel_label_for, failure_text, one_line, security_denied,
+        ChannelLabel, channel_label, channel_label_for, failure_text, multi_channel, one_line,
+        security_denied,
     };
+    use crate::frontend::logs::model::Shown;
     use goodgood_core::event_log::Failure;
 
     #[test]
@@ -1344,5 +1399,23 @@ mod tests {
         assert!(!security_denied(true, &channels, &failures));
         assert!(!security_denied(false, &[], &failures));
         assert!(!security_denied(false, &channels, &[]));
+    }
+
+    #[test]
+    fn a_saved_file_with_several_channels_names_them_in_rows() {
+        let two = Shown {
+            event_channels: vec!["Application".into(), "System".into()],
+            ..Shown::default()
+        };
+        let one = Shown {
+            event_channels: vec!["System".into()],
+            ..Shown::default()
+        };
+        let live_two = vec!["System".into(), "Application".into()];
+        let live_one = vec!["System".into()];
+        assert!(multi_channel(true, &[], &two));
+        assert!(!multi_channel(true, &[], &one));
+        assert!(multi_channel(false, &live_two, &one));
+        assert!(!multi_channel(false, &live_one, &two));
     }
 }

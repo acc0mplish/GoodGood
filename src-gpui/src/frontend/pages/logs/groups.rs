@@ -247,6 +247,16 @@ pub(super) fn bars(this: &Desktop, window: &mut Window, cx: &mut Context<Desktop
                     cx.notify(owner_id);
                 }
             });
+            let leaving = paint.clone();
+            window.on_mouse_event(move |_: &MouseExitEvent, phase, _, cx| {
+                if phase != DispatchPhase::Capture {
+                    return;
+                }
+                let changed = leaving.update(cx, |drag, _| drag.hover.take().is_some());
+                if changed {
+                    cx.notify(owner_id);
+                }
+            });
             let up = paint.clone();
             let up_owner = desktop.clone();
             window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
@@ -265,7 +275,11 @@ pub(super) fn bars(this: &Desktop, window: &mut Window, cx: &mut Context<Desktop
     .size_full();
     let hover = {
         let state = drag.read(cx);
-        if state.active { None } else { state.hover }
+        if state.active || crate::frontend::menus::in_the_way(cx) || this.logs_dialog_open() {
+            None
+        } else {
+            state.hover
+        }
     };
     let tip = hover.and_then(|index| {
         let bin = tip_bins.get(index)?;
@@ -289,23 +303,26 @@ pub(super) fn bars(this: &Desktop, window: &mut Window, cx: &mut Context<Desktop
         .cursor_crosshair()
         .child(area);
     if let Some((index, tip)) = tip {
-        let left = ((index as f32 + 0.5) / count as f32).clamp(0., 0.8);
-        track = track.child(deferred(
-            div()
-                .absolute()
-                .top(px(BAR_HEIGHT))
-                .left(relative(left))
-                .px(px(8.))
-                .py(px(4.))
-                .rounded(px(4.))
-                .border_1()
-                .border_color(p.stroke)
-                .bg(widgets::solid(p.flyout))
-                .whitespace_nowrap()
-                .text_size(theme::font(11.))
-                .text_color(p.ink)
-                .child(tip),
-        ));
+        let center = (index as f32 + 0.5) / count.max(1) as f32;
+        let tip = div()
+            .absolute()
+            .top(px(BAR_HEIGHT))
+            .px(px(8.))
+            .py(px(4.))
+            .rounded(px(4.))
+            .border_1()
+            .border_color(p.stroke)
+            .bg(widgets::solid(p.flyout))
+            .whitespace_nowrap()
+            .text_size(theme::font(11.))
+            .text_color(p.ink)
+            .child(tip);
+        let tip = if center >= 0.5 {
+            tip.right(relative((1.0 - center).clamp(0., 0.8)))
+        } else {
+            tip.left(relative(center.clamp(0., 0.8)))
+        };
+        track = track.child(deferred(tip));
     }
     Some(
         div()
@@ -330,10 +347,10 @@ pub(super) fn bars(this: &Desktop, window: &mut Window, cx: &mut Context<Desktop
 pub(super) fn list(this: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) -> Div {
     let p = this.palette;
     let wide = window.viewport_size().width >= px(WIDE_MIN);
-    let multi = this.logs.channels.len() > 1;
-    let chosen = this.logs.selected;
     let events = this.logs.events.clone();
     let rows = this.logs.shown.clone();
+    let multi = multi_channel(this.logs.file.is_some(), &this.logs.channels, &rows);
+    let chosen = this.logs.selected;
     let owner = cx.entity().downgrade();
     let base = this.logs.scroll.0.borrow().base_handle.clone();
     let list = uniform_list(
@@ -368,7 +385,8 @@ pub(super) fn list(this: &mut Desktop, window: &mut Window, cx: &mut Context<Des
                         .w(px(LEVEL_WIDTH))
                         .flex_shrink_0()
                         .flex()
-                        .items_center();
+                        .items_center()
+                        .justify_center();
                     let first = div()
                         .min_w_0()
                         .truncate()

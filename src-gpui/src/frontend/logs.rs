@@ -119,6 +119,7 @@ pub(in crate::frontend) fn key_failed(reading: bool, has_summary: bool) -> bool 
 }
 /// The preference that shows the logs page; on until turned off.
 pub(super) const LOGS_PREFERENCE: &str = "logs.page";
+pub(in crate::frontend) type ChannelCache = RefCell<Option<(String, Arc<Vec<String>>)>>;
 pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) view: model::View,
     pub(in crate::frontend) period: model::Period,
@@ -175,6 +176,9 @@ pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) other_return: Option<FocusHandle>,
     pub(in crate::frontend) other_picked: Vec<String>,
     pub(in crate::frontend) other_scroll: UniformListScrollHandle,
+    pub(in crate::frontend) other_selected: Option<usize>,
+    pub(in crate::frontend) other_input: Option<Subscription>,
+    pub(in crate::frontend) other_filtered: ChannelCache,
 }
 impl Default for LogsState {
     fn default() -> Self {
@@ -233,6 +237,9 @@ impl Default for LogsState {
             other_return: None,
             other_picked: Vec::new(),
             other_scroll: UniformListScrollHandle::new(),
+            other_selected: None,
+            other_input: None,
+            other_filtered: RefCell::new(None),
         }
     }
 }
@@ -668,6 +675,7 @@ impl Desktop {
             let _ = this.update(cx, |this, cx| {
                 if this.logs.session == session {
                     this.logs.available_channels = Some(list);
+                    this.logs.other_filtered.get_mut().take();
                     cx.notify();
                 }
             });

@@ -149,35 +149,45 @@ pub enum Continue {
 }
 
 /// How much of the logs the page shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogPeriod {
     Day,
     Week,
     Month,
     All,
-    #[serde(rename = "logs-key-day")]
     KeyDay,
-    #[serde(rename = "logs-key-week")]
     KeyWeek,
-    #[serde(rename = "logs-key-month")]
     KeyMonth,
-    #[serde(rename = "logs-key-all")]
     KeyAll,
 }
 
 impl LogPeriod {
+    const ALL: [Self; 8] = [
+        Self::Day,
+        Self::Week,
+        Self::Month,
+        Self::All,
+        Self::KeyDay,
+        Self::KeyWeek,
+        Self::KeyMonth,
+        Self::KeyAll,
+    ];
+
     pub fn token(self) -> &'static str {
         match self {
-            Self::Day => "day",
-            Self::Week => "week",
-            Self::Month => "month",
-            Self::All => "all",
+            Self::Day => "logs-day",
+            Self::Week => "logs-week",
+            Self::Month => "logs-month",
+            Self::All => "logs-all",
             Self::KeyDay => "logs-key-day",
             Self::KeyWeek => "logs-key-week",
             Self::KeyMonth => "logs-key-month",
             Self::KeyAll => "logs-key-all",
         }
+    }
+
+    fn parse(token: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|period| period.token() == token)
     }
 
     pub fn is_key(self) -> bool {
@@ -266,14 +276,22 @@ fn argument<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     args.get(at + 1).map(String::as_str)
 }
 
+impl<'de> serde::Deserialize<'de> for LogPeriod {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let token = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Self::parse(&token).ok_or_else(|| serde::de::Error::custom("unknown log period"))
+    }
+}
+
 pub fn audit_continue(args: &[String]) -> Option<Continue> {
     let token = argument(args, AUDIT)?;
     match token {
         "check" => Some(Continue::Check),
         "capture" => Some(Continue::Capture),
-        _ => serde_json::from_value::<LogPeriod>(serde_json::Value::String(token.to_owned()))
-            .ok()
-            .map(Continue::Logs),
+        _ => LogPeriod::parse(token).map(Continue::Logs),
     }
 }
 
@@ -348,5 +366,21 @@ mod tests {
         assert_eq!(parsed.ok(), Some(LogPeriod::KeyWeek));
         assert_eq!(LogPeriod::Week.keyed(), LogPeriod::KeyWeek);
         assert!(LogPeriod::KeyMonth.is_key() && !LogPeriod::Month.is_key());
+    }
+
+    #[test]
+    fn log_periods_use_prefixed_words_on_the_command_line() {
+        for (period, word) in [
+            (LogPeriod::Day, "logs-day"),
+            (LogPeriod::Week, "logs-week"),
+            (LogPeriod::Month, "logs-month"),
+            (LogPeriod::All, "logs-all"),
+        ] {
+            assert_eq!(period.token(), word);
+            let line = audit_arguments("dev.goodgood.example", Continue::Logs(period), 42);
+            let line = split(&line);
+            assert_eq!(super::argument(&line, super::AUDIT), Some(word));
+            assert_eq!(audit_continue(&line), Some(Continue::Logs(period)));
+        }
     }
 }

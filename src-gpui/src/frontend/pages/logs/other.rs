@@ -16,6 +16,28 @@ pub(super) fn filter_channels(available: &[String], query: &str) -> Vec<String> 
         .collect()
 }
 
+fn selected_row(selected: Option<usize>, len: usize) -> Option<usize> {
+    let last = len.checked_sub(1)?;
+    Some(selected.unwrap_or(0).min(last))
+}
+
+fn move_selection(selected: Option<usize>, len: usize, by: isize) -> Option<usize> {
+    let current = selected_row(selected, len)?;
+    model::step(len, Some(current), by)
+}
+
+fn filtered_channels(cache: &ChannelCache, available: &[String], query: &str) -> Arc<Vec<String>> {
+    let mut cache = cache.borrow_mut();
+    if let Some((kept, list)) = cache.as_ref()
+        && kept == query
+    {
+        return Arc::clone(list);
+    }
+    let list = Arc::new(filter_channels(available, query));
+    *cache = Some((query.to_owned(), Arc::clone(&list)));
+    list
+}
+
 impl Desktop {
     fn logs_other_cycle(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
         let mut handles: Vec<FocusHandle> = self
@@ -47,9 +69,19 @@ impl Desktop {
         }
         self.logs.other_return = window.focused(cx);
         self.logs.other_open = true;
+        self.logs.other_selected = None;
+        self.logs
+            .other_scroll
+            .scroll_to_item(0, ScrollStrategy::Top);
         self.form("logsChannelSearch", "", window, cx);
         if let Some(input) = self.forms.get("logsChannelSearch").cloned() {
             input.update(cx, |state, cx| state.focus(window, cx));
+            let subscription = cx.subscribe_in(&input, window, |this, _, event, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.logs_other_query_changed(cx);
+                }
+            });
+            self.logs.other_input = Some(subscription);
         }
         cx.notify();
     }
@@ -60,9 +92,36 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         self.logs.other_open = false;
+        self.logs.other_input = None;
         let target = self.logs.other_return.take();
         target.as_ref().unwrap_or(&self.focus).focus(window, cx);
         cx.notify();
+    }
+
+    fn logs_other_query_changed(&mut self, cx: &mut Context<Self>) {
+        self.logs.other_selected = None;
+        self.logs
+            .other_scroll
+            .scroll_to_item(0, ScrollStrategy::Top);
+        cx.notify();
+    }
+
+    fn logs_other_move(&mut self, by: isize, cx: &mut Context<Self>) {
+        let query = self
+            .forms
+            .get("logsChannelSearch")
+            .map_or_else(String::new, |input| input.read(cx).value().to_string());
+        let Some(available) = self.logs.available_channels.as_ref() else {
+            return;
+        };
+        let len = filtered_channels(&self.logs.other_filtered, available, &query).len();
+        if let Some(next) = move_selection(self.logs.other_selected, len, by) {
+            self.logs.other_selected = Some(next);
+            self.logs
+                .other_scroll
+                .scroll_to_item(next, ScrollStrategy::Nearest);
+            cx.notify();
+        }
     }
 
     pub(in crate::frontend) fn logs_confirm_other(
@@ -77,24 +136,32 @@ impl Desktop {
         let Some(available) = self.logs.available_channels.as_ref() else {
             return;
         };
-        let Some(name) = filter_channels(available, &query).into_iter().next() else {
+        let list = filtered_channels(&self.logs.other_filtered, available, &query);
+        let Some(index) = selected_row(self.logs.other_selected, list.len()) else {
+            return;
+        };
+        let Some(name) = list.get(index).cloned() else {
             return;
         };
         self.logs_action(LogsAction::OtherPick(name), window, cx);
     }
 
-    fn logs_other_list(&self, filtered: Vec<String>, cx: &mut Context<Self>) -> AnyElement {
+    fn logs_other_list(&self, filtered: Arc<Vec<String>>, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
         let owner = cx.entity().downgrade();
+        let base = self.logs.other_scroll.0.borrow().base_handle.clone();
+        let total = filtered.len();
+        let selected_state = self.logs.other_selected;
         let list = uniform_list(
             "logs-channel-list",
-            filtered.len(),
+            total,
             move |range: Range<usize>, _, _| {
                 range
                     .filter_map(|index| {
                         let name = filtered.get(index)?.clone();
                         let click = owner.clone();
                         let shown = channel_name(&name);
+                        let selected = selected_row(selected_state, total) == Some(index);
                         Some(
                             div()
                                 .id(("logs-other-row", index))
@@ -108,8 +175,10 @@ impl Desktop {
                                 .rounded(px(4.))
                                 .cursor_pointer()
                                 .role(Role::ListBoxOption)
+                                .aria_selected(selected)
                                 .aria_label(shown.clone())
-                                .hover(move |s| s.bg(p.hover))
+                                .when(selected, |d| d.bg(p.hover_strong))
+                                .when(!selected, |d| d.hover(move |s| s.bg(p.hover)))
                                 .child(shown)
                                 .on_click(move |_, window, cx| {
                                     if let Some(view) = click.upgrade() {
@@ -124,10 +193,21 @@ impl Desktop {
                     .collect::<Vec<_>>()
             },
         )
-        .h(px(240.))
+        .size_full()
         .with_sizing_behavior(ListSizingBehavior::Auto)
         .track_scroll(&self.logs.other_scroll);
-        div().h(px(240.)).child(list).into_any_element()
+        div()
+            .id("logs-other-list")
+            .role(Role::ListBox)
+            .relative()
+            .h(px(240.))
+            .border_1()
+            .border_color(p.stroke)
+            .rounded(px(8.))
+            .overflow_hidden()
+            .child(list)
+            .child(scrollbar::scrollbar("logs-other-scrollbar", &base, p.dark))
+            .into_any_element()
     }
 
     pub(in crate::frontend) fn logs_other_dialog(
@@ -144,7 +224,7 @@ impl Desktop {
             .logs
             .available_channels
             .as_ref()
-            .map(|available| filter_channels(available, &query));
+            .map(|available| filtered_channels(&self.logs.other_filtered, available, &query));
         let body = match filtered.as_ref() {
             None => div()
                 .text_color(p.muted)
@@ -154,7 +234,7 @@ impl Desktop {
                 .text_color(p.muted)
                 .child(label("logs.other.empty"))
                 .into_any_element(),
-            Some(list) => self.logs_other_list(list.clone(), cx),
+            Some(list) => self.logs_other_list(Arc::clone(list), cx),
         };
         let search = self.forms.get("logsChannelSearch").map(|state| {
             self.text_field(
@@ -167,7 +247,7 @@ impl Desktop {
                 cx,
             )
         });
-        let has_pick = filtered.is_some_and(|list| !list.is_empty());
+        let has_pick = filtered.as_ref().is_some_and(|list| !list.is_empty());
         let cancel = self
             .btn(
                 "logs-other-cancel",
@@ -213,6 +293,10 @@ impl Desktop {
                 } else if key == "escape" {
                     cx.stop_propagation();
                     this.act(Action::Logs(LogsAction::OtherClose), window, cx);
+                } else if key == "up" || key == "down" {
+                    cx.stop_propagation();
+                    let by = if key == "up" { -1 } else { 1 };
+                    this.logs_other_move(by, cx);
                 } else if key == "enter" && this.logs_filter_typing(window, cx) {
                     cx.stop_propagation();
                     this.act(Action::Logs(LogsAction::OtherConfirm), window, cx);
@@ -240,7 +324,9 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::filter_channels;
+    use super::{filter_channels, filtered_channels, move_selection, selected_row};
+    use std::cell::RefCell;
+    use std::sync::Arc;
 
     #[test]
     fn filtering_channels_ignores_case_and_keeps_order() {
@@ -253,5 +339,34 @@ mod tests {
         assert_eq!(filter_channels(&all, "  sys "), ["System"]);
         assert_eq!(filter_channels(&all, "POWERSHELL"), [all[1].clone()]);
         assert!(filter_channels(&all, "missing").is_empty());
+    }
+
+    #[test]
+    fn arrow_keys_move_the_chosen_row_within_the_list() {
+        assert_eq!(selected_row(None, 3), Some(0));
+        assert_eq!(selected_row(Some(9), 3), Some(2));
+        assert_eq!(move_selection(Some(0), 3, 1), Some(1));
+        assert_eq!(move_selection(Some(2), 3, 1), Some(2));
+        assert_eq!(move_selection(Some(2), 3, -1), Some(1));
+        assert_eq!(move_selection(Some(9), 3, 1), Some(2));
+        assert_eq!(move_selection(None, 0, 1), None);
+    }
+
+    #[test]
+    fn a_new_query_starts_at_the_first_row_and_reuses_a_cached_list() {
+        let all = vec![
+            "Application".to_owned(),
+            "Microsoft-Windows-PowerShell/Operational".to_owned(),
+            "System".to_owned(),
+        ];
+        let cache = RefCell::new(None);
+        let first = filtered_channels(&cache, &all, "");
+        assert_eq!(selected_row(None, first.len()), Some(0));
+        assert_eq!(first.first().map(String::as_str), Some("Application"));
+        let same = filtered_channels(&cache, &all, "");
+        assert!(Arc::ptr_eq(&first, &same));
+        let narrowed = filtered_channels(&cache, &all, "sys");
+        assert_eq!(narrowed.as_slice(), ["System"]);
+        assert_eq!(selected_row(None, narrowed.len()), Some(0));
     }
 }

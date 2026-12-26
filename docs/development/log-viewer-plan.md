@@ -3,7 +3,7 @@
 ## 결론
 
 - "로그" 페이지를 새로 두고 Windows 이벤트 로그를 먼저 구현한다. 텍스트 로그 파일은 그다음이다.
-- [CMTrace Open](https://github.com/adamgell/cmtraceopen)(MIT)은 통째로 넣지 않는다. 동작 방식을 참고하고 일부 로그 형식의 해석 코드만 고쳐 옮긴다.
+- [CMTrace Open](https://github.com/adamgell/cmtraceopen)(MIT)은 통째로 넣지 않는다. 동작 방식과 로그 형식만 참고하고 코드는 새로 쓴다.
 - 서비스, 프로세스, 보안 점검에서 관련 로그로 바로 이동할 수 있게 한다. 별도 로그 뷰어와 구별되는 부분이다.
 - 읽기 전용이다. 로그 지우기, 채널 설정 변경, 원격 컴퓨터 접속은 넣지 않는다.
 
@@ -43,7 +43,7 @@ Windows 이벤트 뷰어의 세 가지 불편을 없애는 것이 이 페이지�
 |---|---|---|
 | 화면 | 새로 만든다 | 웹 기술이다. 배지와 세부 정보 모양은 보안 점검을 따르되 표 데이터는 새로 만든다(아래 "데이터 구조") |
 | 실시간 이벤트 로그(`event_log/live.rs`, 약 5,100줄) | 방식만 참고한다 | Tauri 이벤트와 원격 접속에 묶여 있다. 같은 Windows API를 `windows` crate로 직접 부르며 기능 `Win32_System_EventLog`는 이미 켜져 있다 |
-| CBS, DISM, Panther 해석 | 줄 형식만 고쳐서 옮긴다 | 파일마다 400–500줄로 작다. MIT 고지를 남긴다. 함께 쓰는 `severity.rs`는 규칙이 저장소의 `CMTrace.exe` 역분석 문서와 겹치므로 옮기지 않고, 심각도는 로그에 적힌 Info, Warning, Error로 정한다 |
+| CBS, DISM, Panther 해석 | 줄 형식만 참고해 새로 쓴다 | 옮겨 온 코드가 없으므로 MIT 고지는 넣지 않는다. 함께 쓰는 `severity.rs`는 규칙이 저장소의 `CMTrace.exe` 역분석 문서와 겹치므로 옮기지 않고, 심각도는 로그에 적힌 Info, Warning, Error로 정한다 |
 | CCM(SCCM) 해석, 오류 코드 표 | 옮기지 않는다 | 원본 주석에 Microsoft `CMTrace.exe` 바이너리에서 추출하거나 분석했다고 적혀 있다. 저장소의 MIT 허락이 그 원천까지 정리해 주는지 확실하지 않다 |
 | Intune, SCCM, Autopilot, DSRegCmd, macOS 진단 | 넣지 않는다 | 해석 crate 약 14만 줄의 대부분이며 GoodGood의 목적과 다르다 |
 

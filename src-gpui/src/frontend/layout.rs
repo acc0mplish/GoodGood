@@ -738,6 +738,10 @@ impl Desktop {
                 let owner = cx.entity().downgrade();
                 let track = track_title(1, anchors, owner);
                 let centered = (window.viewport_size().width - width) / 2.;
+                let search_left = centered.max(left).min(right - width);
+                let search_top = (height - px(32.)) / 2.;
+                let help =
+                    self.logs_help_panel(search_left, search_top + px(36.), width, window, cx);
                 let search = div()
                     .id("toolbar-search")
                     .relative()
@@ -756,6 +760,9 @@ impl Desktop {
                         .inset_0(),
                     )
                     .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                        if this.logs_help_capture(event, window, cx) {
+                            return;
+                        }
                         let key = event.keystroke.key.as_str();
                         let m = event.keystroke.modifiers;
                         let ours = this.page == "logs" && this.logs.text_open;
@@ -765,10 +772,11 @@ impl Desktop {
                         }
                     }))
                     .absolute()
-                    .left(centered.max(left).min(right - width))
-                    .top((height - px(32.)) / 2.)
+                    .left(search_left)
+                    .top(search_top)
                     .w(width);
                 toolbar = toolbar.child(search);
+                toolbar = toolbar.when_some(help, |toolbar, help| toolbar.child(help));
             }
         }
         toolbar.into_any_element()

@@ -23,6 +23,7 @@
     "error": {
       "idNumber": "An ID must be a number from 0 to 65535.",
       "idRange": "A range's first value must not be greater than its last.",
+      "idMany": "Exclude at most 100 IDs and include at most 50 items.",
       "dateFormat": "Enter the date and time as YYYY-MM-DD HH:MM.",
       "dateMissing": "That date or time does not exist.",
       "dateReversed": "The start is later than the end.",

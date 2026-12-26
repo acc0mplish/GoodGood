@@ -2,7 +2,7 @@
 use super::helpers::channel_name;
 use super::*;
 use crate::frontend::logs::filter::{
-    self as lf, DateError, HelpChoice, IdError, help_choices, insert_help,
+    self as lf, DateError, HelpChoice, IdError, help_choices, help_visible, insert_help,
 };
 use std::collections::HashMap;
 use widgets::{Field, Tone};
@@ -123,8 +123,14 @@ impl Desktop {
         self.form("logsFilterEnd", &end_text, window, cx);
         self.logs.filter_providers = providers;
         self.logs.filter_errors = [None; 3];
+        self.logs.filter_return = window.focused(cx);
         self.logs.filter_open = true;
-        if let Some(input) = self.forms.get("logsFilterId").cloned() {
+        let k = if self.logs.view == model::View::Key {
+            "logsFilterStart"
+        } else {
+            "logsFilterId"
+        };
+        if let Some(input) = self.forms.get(k).cloned() {
             input.update(cx, |state, cx| state.focus(window, cx));
         }
         cx.notify();
@@ -144,10 +150,45 @@ impl Desktop {
         cx.notify();
     }
 
-    pub(in crate::frontend) fn logs_close_filter(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn logs_close_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.logs.filter_open = false;
         self.logs.filter_errors = [None; 3];
+        self.logs_restore_filter_focus(window, cx);
         cx.notify();
+    }
+
+    fn logs_restore_filter_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let target = self.logs.filter_return.take();
+        target.as_ref().unwrap_or(&self.focus).focus(window, cx);
+    }
+
+    fn logs_filter_cycle(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let key_view = self.logs.view == model::View::Key;
+        let keys = ["logsFilterId", "logsFilterStart", "logsFilterEnd"];
+        let mut handles: Vec<FocusHandle> = keys
+            .into_iter()
+            .filter(|key| !key_view || *key != "logsFilterId")
+            .filter_map(|key| self.forms.get(key))
+            .map(|input| input.read(cx).focus_handle(cx))
+            .collect();
+        if !key_view {
+            for (name, _) in top_providers(&self.logs.events, &self.logs.filter_providers) {
+                handles.push(self.focus_for(&format!("logsFilterSource-{name}"), cx));
+            }
+        }
+        handles.extend([
+            self.focus_for("logsFilterCancel", cx),
+            self.focus_for("logsFilterApply", cx),
+        ]);
+        let len = handles.len();
+        let at = window
+            .focused(cx)
+            .and_then(|handle| handles.iter().position(|kept| *kept == handle));
+        let step = if back { len - 1 } else { 1 };
+        let next = at.map_or(if back { len - 1 } else { 0 }, |index| (index + step) % len);
+        if let Some(handle) = handles.get(next) {
+            handle.focus(window, cx);
+        }
     }
 
     pub(in crate::frontend) fn logs_apply_filter(
@@ -174,6 +215,10 @@ impl Desktop {
             }
             Err(IdError::Range) => {
                 mark(&mut errors, 0, "logs.filterDialog.error.idRange");
+                None
+            }
+            Err(IdError::Many) => {
+                mark(&mut errors, 0, "logs.filterDialog.error.idMany");
                 None
             }
         };
@@ -214,6 +259,7 @@ impl Desktop {
         narrow.providers = providers;
         self.logs.filter_errors = errors;
         self.logs.filter_open = false;
+        self.logs_restore_filter_focus(window, cx);
         if let Some((from, to)) = range {
             self.logs.period = model::Period::Custom(from, to);
             self.logs_sync_range();
@@ -267,6 +313,7 @@ impl Desktop {
     ) -> AnyElement {
         let p = self.palette;
         let errors = self.logs.filter_errors;
+        let key_view = self.logs.view == model::View::Key;
         let heading = |key: &'static str| {
             div()
                 .text_size(theme::font(12.))
@@ -333,6 +380,7 @@ impl Desktop {
             let picked = name.clone();
             list = list.child(
                 Button::new(SharedString::from(format!("logs-filter-source-{name}")))
+                    .track_focus(&self.focus_for(&format!("logsFilterSource-{name}"), cx))
                     .w_full()
                     .flex_shrink_0()
                     .flex()
@@ -373,6 +421,7 @@ impl Desktop {
                 None,
                 Tone::Plain,
             )
+            .track_focus(&self.focus_for("logsFilterCancel", cx))
             .on_click(cx.listener(|this, _, window, cx| {
                 this.act(Action::Logs(LogsAction::FilterClose), window, cx)
             }));
@@ -383,6 +432,7 @@ impl Desktop {
                 None,
                 Tone::Accent,
             )
+            .track_focus(&self.focus_for("logsFilterApply", cx))
             .on_click(cx.listener(|this, _, window, cx| {
                 this.act(Action::Logs(LogsAction::FilterApply), window, cx)
             }));
@@ -405,10 +455,19 @@ impl Desktop {
             .border_color(p.stroke_strong)
             .bg(p.layer_strong)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "escape" {
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                let key = event.keystroke.key.as_str();
+                if key == "tab" {
                     cx.stop_propagation();
-                    this.act(Action::Logs(LogsAction::FilterClose), window, cx);
+                    this.logs_filter_cycle(event.keystroke.modifiers.shift, window, cx);
+                } else if matches!(key, "escape" | "enter") {
+                    cx.stop_propagation();
+                    let action = if key == "escape" {
+                        LogsAction::FilterClose
+                    } else {
+                        LogsAction::FilterApply
+                    };
+                    this.act(Action::Logs(action), window, cx);
                 }
             }))
             .child(
@@ -417,9 +476,9 @@ impl Desktop {
                     .font_weight(theme::LABEL_WEIGHT)
                     .child(label("logs.filterDialog.title")),
             )
-            .child(id)
+            .when(!key_view, |card| card.child(id))
             .child(div().flex().gap(px(8.)).child(start).child(end))
-            .child(sources)
+            .when(!key_view, |card| card.child(sources))
             .child(
                 div()
                     .flex()
@@ -500,77 +559,128 @@ impl Desktop {
             .collect()
     }
 
-    fn logs_help_update(&mut self, window: &mut Window, cx: &mut Context<Self>, explicit: bool) {
-        let focused = self.search.read(cx).focus_handle(cx).is_focused(window);
-        let open = self.help_menu_open();
-        if !explicit {
-            if self.page != "logs" || self.logs.text_open || self.logs.filter_open {
-                if open {
-                    self.close_menu(window, cx);
-                }
-                return;
-            }
-            if !focused && !open {
-                self.logs.help_closed = false;
-                return;
-            }
-        }
-        let value = self.search.read(cx).value().to_string();
-        if self.logs.help_closed && value != self.logs.help_query {
-            self.logs.help_closed = false;
-        }
-        self.logs.help_query = value.clone();
-        if self.logs.help_closed && !explicit {
-            return;
-        }
-        let choices = help_choices(&value, &self.logs_help_channels());
-        if choices.is_empty() {
-            if open {
-                self.close_menu(window, cx);
-            }
-            if explicit {
-                let search = self.search.clone();
-                search.update(cx, |state, cx| state.focus(window, cx));
-            }
-            return;
-        }
-        let items = self.logs_help_items(&choices);
-        if open {
-            self.set_help_items(items);
-            cx.notify();
-        } else {
-            let bounds = self
-                .toolbar_regions
-                .borrow()
-                .get(1)
-                .copied()
-                .unwrap_or_default();
-            if bounds.size.width <= px(0.) {
-                return;
-            }
-            let at = point(bounds.left(), bounds.bottom() + px(4.));
-            self.open_logs_help_at(items, at, window, cx);
-        }
-    }
-
-    fn logs_help_set(&mut self, value: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.query = value.clone();
-        self.logs.conditions.query = value.clone();
-        self.logs.help_query = value.clone();
-        self.logs.help_closed = false;
-        let text = value.clone();
-        self.search
-            .update(cx, |state, cx| state.set_value(text, window, cx));
-        self.logs_recompute(cx);
-        self.logs_help_update(window, cx, true);
-    }
-
-    pub(in crate::frontend) fn logs_help_sync(
+    pub(in crate::frontend) fn logs_help_panel(
         &mut self,
+        left: Pixels,
+        top: Pixels,
+        width: Pixels,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let focused = self.search.read(cx).focus_handle(cx).is_focused(window);
+        if self.page == "logs" && focused != self.logs.help_focus {
+            self.logs.help_focus = focused;
+            if focused {
+                self.logs.help_closed = false;
+                self.logs.help_selected = None;
+            }
+        }
+        let query = self.search.read(cx).value().to_string();
+        let choices = help_choices(&query, &self.logs_help_channels());
+        let flags = self.logs.help_flags(focused);
+        if !help_visible(&self.page, flags, choices.len()) {
+            return None;
+        }
+        let p = self.palette;
+        let selected = self.logs.help_selected;
+        let rows =
+            self.logs_help_items(&choices)
+                .into_iter()
+                .enumerate()
+                .map(move |(index, item)| {
+                    let action = item.action;
+                    div()
+                        .id(("logs-help-row", index))
+                        .flex()
+                        .items_center()
+                        .px(px(8.))
+                        .when(selected == Some(index), |d| d.bg(p.hover))
+                        .child(item.label)
+                        .when_some(item.detail, |d, detail| {
+                            d.child(div().ml_auto().text_color(p.faint).child(detail))
+                        })
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, window, cx| {
+                                window.prevent_default();
+                                this.act(action.clone(), window, cx);
+                            }),
+                        )
+                });
+        let panel = div()
+            .id("logs-help")
+            .w(width)
+            .p(px(4.))
+            .border_1()
+            .bg(widgets::solid(p.flyout))
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+            })
+            .children(rows);
+        Some(
+            deferred(anchored().position(point(left, top)).child(panel))
+                .with_priority(1)
+                .into_any_element(),
+        )
+    }
+
+    pub(in crate::frontend) fn logs_help_capture(
+        &mut self,
+        event: &KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        self.logs_help_update(window, cx, false);
+    ) -> bool {
+        if self.page != "logs" || self.logs.text_open || self.logs.filter_open {
+            return false;
+        }
+        if self
+            .search
+            .update(cx, |s, cx| s.marked_text_range(window, cx))
+            .is_some()
+        {
+            return false;
+        }
+        let query = self.search.read(cx).value().to_string();
+        let choices = help_choices(&query, &self.logs_help_channels());
+        let focused = self.search.read(cx).focus_handle(cx).is_focused(window);
+        let flags = self.logs.help_flags(focused);
+        if !help_visible(&self.page, flags, choices.len()) {
+            return false;
+        }
+        let key = event.keystroke.key.as_str();
+        let handled = match key {
+            "escape" => {
+                self.logs.help_closed = true;
+                self.logs.help_selected = None;
+                true
+            }
+            "up" | "down" => {
+                let by = if key == "up" { -1 } else { 1 };
+                self.logs.help_selected = model::step(choices.len(), self.logs.help_selected, by);
+                true
+            }
+            "enter" | "tab" => {
+                let picked = self
+                    .logs
+                    .help_selected
+                    .and_then(|i| choices.get(i))
+                    .cloned();
+                if let Some(choice) = picked {
+                    self.logs_help_pick(choice, window, cx);
+                    true
+                } else {
+                    key == "tab"
+                }
+            }
+            _ => false,
+        };
+        if handled {
+            cx.stop_propagation();
+            cx.notify();
+        }
+        handled
     }
 
     pub(in crate::frontend) fn logs_help_pick(
@@ -579,37 +689,14 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let current = self.search.read(cx).value().to_string();
-        let value = insert_help(&current, &choice);
-        self.logs_help_set(value, window, cx);
-    }
-
-    pub(in crate::frontend) fn logs_help_key(
-        &mut self,
-        key: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let value = self.search.read(cx).value().to_string();
-        let next = if key == "backspace" {
-            let mut text = value;
-            if let Some((at, _)) = text.char_indices().last() {
-                text.truncate(at);
-            }
-            text
-        } else if key == "space" {
-            format!("{value} ")
-        } else if key.chars().count() == 1 && !key.chars().any(char::is_control) {
-            format!("{value}{key}")
-        } else {
-            return false;
-        };
-        self.logs_help_set(next, window, cx);
-        true
-    }
-
-    pub(in crate::frontend) fn logs_help_dismiss(&mut self, cx: &App) {
-        self.logs.help_closed = true;
-        self.logs.help_query = self.search.read(cx).value().to_string();
+        let value = insert_help(&self.search.read(cx).value(), &choice);
+        self.query = value.clone();
+        self.logs.conditions.query = value.clone();
+        self.logs.help_closed = false;
+        self.logs.help_selected = None;
+        self.search
+            .update(cx, |state, cx| state.set_value(value, window, cx));
+        self.logs_recompute(cx);
+        cx.notify();
     }
 }

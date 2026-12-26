@@ -4,6 +4,7 @@ use goodgood_core::event_log::list;
 pub(in crate::frontend) enum IdError {
     Number,
     Range,
+    Many,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::frontend) enum DateError {
@@ -50,14 +51,20 @@ pub(in crate::frontend) fn parse_ids(text: &str) -> Result<IdFilter, IdError> {
             }
         };
         if exclude {
-            for value in u32::from(start)..=u32::from(end) {
-                if let Ok(id) = u16::try_from(value)
-                    && !without.contains(&id)
-                {
-                    without.push(id);
-                }
+            const LIMIT: usize = 100;
+            let span = usize::from(end - start) + 1;
+            if span > LIMIT {
+                return Err(IdError::Many);
             }
+            let fresh: Vec<u16> = (start..=end).filter(|id| !without.contains(id)).collect();
+            if without.len() + fresh.len() > LIMIT {
+                return Err(IdError::Many);
+            }
+            without.extend(fresh);
         } else if !ids.contains(&(start, end)) {
+            if ids.len() >= 50 {
+                return Err(IdError::Many);
+            }
             ids.push((start, end));
         }
     }
@@ -263,11 +270,20 @@ pub(in crate::frontend) fn insert_help(query: &str, choice: &HelpChoice) -> Stri
     format!("{}{}", &query[..start], text)
 }
 
+pub(in crate::frontend) fn help_visible(
+    page: &str,
+    flags: (bool, bool, bool, bool),
+    choices: usize,
+) -> bool {
+    page == "logs" && !flags.0 && !flags.1 && flags.2 && !flags.3 && choices > 0
+}
+
 #[cfg(test)]
 mod tests {
+    use super::super::model;
     use super::{
-        DateError, HelpChoice, IdError, format_ids, format_local, help_choices, insert_help,
-        parse_date, parse_ids, validate_period,
+        DateError, HelpChoice, IdError, format_ids, format_local, help_choices, help_visible,
+        insert_help, parse_date, parse_ids, validate_period,
     };
     use goodgood_core::event_log::list;
     #[test]
@@ -284,6 +300,44 @@ mod tests {
         assert_eq!(parse_ids("7046-7000"), Err(IdError::Range));
         assert_eq!(parse_ids("abc"), Err(IdError::Number));
         assert_eq!(format_ids(&[(7, 9), (10, 10)], &[7036]), "7-9, 10, -7036");
+    }
+    #[test]
+    fn id_lists_are_capped_before_ranges_expand() {
+        assert_eq!(parse_ids("-1-101"), Err(IdError::Many));
+        assert_eq!(parse_ids("-1-65535"), Err(IdError::Many));
+        let ids = |range: std::ops::RangeInclusive<u16>, sign: &str| {
+            range
+                .map(|id| format!("{sign}{id}"))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        let excluded = ids(1..=100, "-");
+        assert!(parse_ids(&excluded).is_ok());
+        assert_eq!(parse_ids(&format!("{excluded},-101")), Err(IdError::Many));
+        let included = ids(1..=50, "");
+        assert!(parse_ids(&included).is_ok());
+        assert_eq!(parse_ids(&format!("{included},51")), Err(IdError::Many));
+    }
+    #[test]
+    fn help_panel_shows_only_on_the_logs_event_view_and_moves_selection() {
+        let shown = |page, text, filter, focused, closed, n| {
+            help_visible(page, (text, filter, focused, closed), n)
+        };
+        assert!(shown("logs", false, false, true, false, 2));
+        for (page, text, filter, focused, closed, n) in [
+            ("processes", false, false, true, false, 2),
+            ("logs", true, false, true, false, 2),
+            ("logs", false, true, true, false, 2),
+            ("logs", false, false, false, false, 2),
+            ("logs", false, false, true, true, 2),
+            ("logs", false, false, true, false, 0),
+        ] {
+            assert!(!shown(page, text, filter, focused, closed, n));
+        }
+        assert_eq!(model::step(3, None, 1), Some(0));
+        assert_eq!(model::step(3, None, -1), Some(2));
+        assert_eq!(model::step(3, Some(1), 1), Some(2));
+        assert_eq!(model::step(0, None, 1), None);
     }
     #[test]
     fn dates_parse_round_trip_or_fail() {

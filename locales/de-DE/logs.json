@@ -23,6 +23,7 @@
     "error": {
       "idNumber": "Eine ID muss eine Zahl von 0 bis 65535 sein.",
       "idRange": "Der erste Wert eines Bereichs darf nicht größer als der letzte sein.",
+      "idMany": "Es können höchstens 100 IDs ausgeschlossen und höchstens 50 Einträge eingeschlossen werden.",
       "dateFormat": "Geben Sie Datum und Uhrzeit im Format YYYY-MM-DD HH:MM ein.",
       "dateMissing": "Dieses Datum oder diese Uhrzeit existiert nicht.",
       "dateReversed": "Der Beginn liegt nach dem Ende.",

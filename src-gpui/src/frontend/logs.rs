@@ -150,10 +150,11 @@ pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) filter_open: bool,
     pub(in crate::frontend) filter_providers: Vec<String>,
     pub(in crate::frontend) filter_errors: [Option<&'static str>; 3],
+    pub(in crate::frontend) filter_return: Option<FocusHandle>,
     pub(in crate::frontend) help_closed: bool,
-    pub(in crate::frontend) help_query: String,
+    pub(in crate::frontend) help_selected: Option<usize>,
+    pub(in crate::frontend) help_focus: bool,
     pub(in crate::frontend) available_channels: Option<Vec<String>>,
-    help_sub: Option<Subscription>,
 }
 impl Default for LogsState {
     fn default() -> Self {
@@ -197,10 +198,11 @@ impl Default for LogsState {
             filter_open: false,
             filter_providers: Vec::new(),
             filter_errors: [None; 3],
+            filter_return: None,
             help_closed: false,
-            help_query: String::new(),
+            help_selected: None,
+            help_focus: false,
             available_channels: None,
-            help_sub: None,
         }
     }
 }
@@ -236,6 +238,9 @@ impl LogsState {
     fn selected_event(&self) -> Option<&Event> {
         self.events
             .get(row_event_index(self.view, &self.shown, self.selected?)?)
+    }
+    pub(in crate::frontend) fn help_flags(&self, focused: bool) -> (bool, bool, bool, bool) {
+        (self.text_open, self.filter_open, focused, self.help_closed)
     }
     fn selected_key(&self) -> Option<(Arc<str>, u64)> {
         key_at(self.view, &self.events, &self.shown, self.selected?)
@@ -383,7 +388,19 @@ fn stops_live(action: &LogsAction) -> bool {
             | LogsAction::CloseFile
             | LogsAction::KeyTopic(_)
             | LogsAction::KeyRecent(_)
+            | LogsAction::FilterApply
+            | LogsAction::Around(_)
     )
+}
+fn around_target(state: &LogsState, time: i64) -> (model::View, Option<(String, u64)>) {
+    if state.view != model::View::Groups {
+        return (state.view, None);
+    }
+    let group = state.shown.groups.iter().find(|group| group.last == time);
+    let key = group
+        .and_then(|group| state.events.get(group.newest))
+        .map(|event| (event.channel.to_string(), event.record));
+    (model::View::All, key)
 }
 #[derive(Debug, PartialEq, Eq)]
 enum TextRefresh {
@@ -527,10 +544,6 @@ impl Desktop {
             let _ = reply.try_send(Signal::Answer(key, answer));
         }));
         self.logs.wake = Some(sender);
-        let search = self.search.clone();
-        self.logs.help_sub = Some(cx.observe_in(&search, window, |this, _, window, cx| {
-            this.logs_help_sync(window, cx)
-        }));
         let channels = cx
             .background_executor()
             .spawn(async { goodgood_core::event_log::channels::channels().unwrap_or_default() });
@@ -1487,8 +1500,15 @@ impl Desktop {
             LogsAction::OpenFilter => self.logs_open_filter(window, cx),
             LogsAction::FilterProvider(name) => self.logs_toggle_provider(name, cx),
             LogsAction::FilterApply => self.logs_apply_filter(window, cx),
-            LogsAction::FilterClose => self.logs_close_filter(cx),
-            LogsAction::Around(time) => self.logs_change(cx, |c| c.around(time)),
+            LogsAction::FilterClose => self.logs_close_filter(window, cx),
+            LogsAction::Around(time) => {
+                if self.logs.view == model::View::Groups {
+                    let (view, key) = around_target(&self.logs, time);
+                    self.logs_set_view(view);
+                    self.logs.pending_select = key;
+                }
+                self.logs_change(cx, |c| c.around(time));
+            }
             LogsAction::HelpPick(choice) => self.logs_help_pick(choice, window, cx),
         }
     }
@@ -1565,9 +1585,9 @@ impl Desktop {
 mod tests {
     use super::model::{Period, Shown, View};
     use super::{
-        LogsAction, LogsState, Signal, TextRefresh, Waited, accept_result, closes_file, key_at,
-        key_in, key_loading, key_of, older_end, reselect, security_hidden, security_hidden_in,
-        shown_text, shown_text_in, text_refresh, wanted_keys,
+        LogsAction, LogsState, Signal, TextRefresh, Waited, accept_result, around_target,
+        closes_file, key_at, key_in, key_loading, key_of, older_end, reselect, security_hidden,
+        security_hidden_in, shown_text, shown_text_in, text_refresh, wanted_keys,
     };
     use goodgood_core::event_log::{Event, Level, known, related};
     use std::collections::HashMap;
@@ -1734,6 +1754,10 @@ mod tests {
         assert!(!closes_file(&LogsAction::Period(Period::Day)));
         assert!(!closes_file(&LogsAction::Refresh));
         assert!(!closes_file(&LogsAction::View(View::All)));
+        assert!(!closes_file(&LogsAction::OpenFilter));
+        assert!(!closes_file(&LogsAction::FilterProvider("Disk".into())));
+        assert!(!closes_file(&LogsAction::FilterApply));
+        assert!(!closes_file(&LogsAction::Around(10)));
     }
     #[test]
     fn actions_that_change_the_view_stop_live_and_cancel_its_thread() {
@@ -1745,6 +1769,8 @@ mod tests {
             LogsAction::TextOpen,
             LogsAction::OpenFile,
             LogsAction::CloseFile,
+            LogsAction::FilterApply,
+            LogsAction::Around(10),
         ];
         let mut state = LogsState::default();
         for action in &actions {
@@ -1758,6 +1784,24 @@ mod tests {
         state.stop_live_for(&LogsAction::View(View::Key));
         state.stop_live_for(&LogsAction::View(View::All));
         assert!(!state.live.on);
+    }
+    #[test]
+    fn around_in_groups_picks_the_groups_last_event_and_all_view() {
+        let events = [event("System", 10), event("System", 11)];
+        let groups = goodgood_core::event_log::list::groups(&events, &[0, 1], 0, 30);
+        let state = LogsState {
+            view: View::Groups,
+            events: Arc::new(events.to_vec()),
+            shown: Arc::new(Shown {
+                groups,
+                ..Shown::default()
+            }),
+            ..LogsState::default()
+        };
+        assert_eq!(
+            around_target(&state, 1),
+            (View::All, Some(("System".into(), 10)))
+        );
     }
     #[test]
     fn a_recompute_keeps_a_newer_live_batch_pending() {

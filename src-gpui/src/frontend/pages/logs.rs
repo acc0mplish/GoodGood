@@ -464,7 +464,6 @@ impl Desktop {
                 .border_color(p.stroke)
                 .children(channel_dd)
                 .child(period_dd)
-                .child(filter_button)
                 .into_any_element();
         }
         let live_on = self.logs.live.on;

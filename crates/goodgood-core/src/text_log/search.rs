@@ -1,0 +1,173 @@
+//! Finds the next line of a log that matches a problem or text.
+use super::index::Index;
+use super::line::{Format, Severity, parse};
+use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
+const BATCH: usize = 512;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Want<'a> {
+    Problem,
+    Text(&'a str),
+}
+pub fn next(
+    index: &Index,
+    format: Format,
+    from: usize,
+    forward: bool,
+    want: Want<'_>,
+    cancel: &AtomicBool,
+) -> io::Result<Option<usize>> {
+    let needle = match want {
+        Want::Text(text) if !text.is_empty() => text.to_lowercase(),
+        Want::Text(_) => return Ok(None),
+        Want::Problem if matches!(format, Format::Plain) => return Ok(None),
+        Want::Problem => String::new(),
+    };
+    let hit = |line: &str| match want {
+        Want::Problem => matches!(
+            parse(format, line).severity,
+            Some(Severity::Error | Severity::Warning)
+        ),
+        Want::Text(_) => line.to_lowercase().contains(&needle),
+    };
+    let total = index.len();
+    let mut pos = if forward {
+        from.saturating_add(1)
+    } else {
+        from.min(total)
+    };
+    while if forward { pos < total } else { pos > 0 } {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        let (start, end) = if forward {
+            (pos, pos.saturating_add(BATCH).min(total))
+        } else {
+            (pos.saturating_sub(BATCH), pos)
+        };
+        let lines = index.lines(start..end)?;
+        if lines.is_empty() {
+            pos = if forward {
+                pos.saturating_add(1)
+            } else {
+                pos.saturating_sub(1)
+            };
+            continue;
+        }
+        let mut found = None;
+        for (offset, line) in lines.iter().enumerate() {
+            if hit(line) {
+                found = Some(offset);
+                if forward {
+                    break;
+                }
+            }
+        }
+        if let Some(offset) = found {
+            return Ok(Some(start.saturating_add(offset)));
+        }
+        pos = if forward {
+            start.saturating_add(lines.len())
+        } else {
+            start
+        };
+    }
+    Ok(None)
+}
+#[cfg(test)]
+mod tests {
+    use super::{Want, next};
+    use crate::text_log::index::Index;
+    use crate::text_log::line::Format;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::atomic::AtomicBool;
+    struct Temp(PathBuf);
+    impl Temp {
+        fn new(name: &str, content: &str) -> Self {
+            let path = std::env::temp_dir().join(format!("gg-ts-{}-{name}", std::process::id()));
+            fs::write(&path, content).unwrap();
+            Temp(path)
+        }
+        fn index(&self) -> Index {
+            Index::open(&self.0, &AtomicBool::new(false)).unwrap()
+        }
+        fn ask(&self, format: Format, from: usize, forward: bool, want: Want<'_>) -> Option<usize> {
+            let cancel = AtomicBool::new(false);
+            next(&self.index(), format, from, forward, want, &cancel).unwrap()
+        }
+    }
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+    fn log() -> String {
+        (0..1500)
+            .map(|line| {
+                let level = match line {
+                    100 | 512 | 1300 => "Error",
+                    511 | 1024 => "Warning",
+                    _ => "Info",
+                };
+                format!("2026-12-25 08:00:01, {level} CBS line {line}\n")
+            })
+            .collect()
+    }
+    #[test]
+    fn finds_next_problem_both_ways() {
+        let temp = Temp::new("next", &log());
+        let p = |from, forward| temp.ask(Format::Servicing, from, forward, Want::Problem);
+        assert_eq!(p(0, true), Some(100));
+        assert_eq!(p(100, true), Some(511));
+        assert_eq!(p(511, true), Some(512));
+        assert_eq!(p(512, true), Some(1024));
+        assert_eq!(p(1024, true), Some(1300));
+        assert_eq!(p(1300, true), None);
+        assert_eq!(p(1499, true), None);
+        assert_eq!(p(1500, true), None);
+        assert_eq!(p(1499, false), Some(1300));
+        assert_eq!(p(1300, false), Some(1024));
+        assert_eq!(p(1024, false), Some(512));
+        assert_eq!(p(512, false), Some(511));
+        assert_eq!(p(511, false), Some(100));
+        assert_eq!(p(100, false), None);
+        assert_eq!(p(0, false), None);
+    }
+    #[test]
+    fn problem_at_batch_boundary() {
+        let temp = Temp::new("boundary", &log());
+        let p = |from, forward| temp.ask(Format::Servicing, from, forward, Want::Problem);
+        assert_eq!(p(510, true), Some(511));
+        assert_eq!(p(511, true), Some(512));
+        assert_eq!(p(513, false), Some(512));
+        assert_eq!(p(512, false), Some(511));
+    }
+    #[test]
+    fn text_ignores_case_and_empty_is_none() {
+        let temp = Temp::new("text", "alpha\nSomething FAILED here\nomega\n");
+        let t = |from, forward, text| temp.ask(Format::Servicing, from, forward, Want::Text(text));
+        assert_eq!(t(1, false, "ALPHA"), Some(0));
+        assert_eq!(t(0, true, "failed"), Some(1));
+        assert_eq!(t(0, true, "OMEGA"), Some(2));
+        assert_eq!(t(3, false, "something"), Some(1));
+        assert_eq!(t(0, true, ""), None);
+    }
+    #[test]
+    fn plain_has_no_problems() {
+        let temp = Temp::new("plain", &log());
+        assert_eq!(temp.ask(Format::Plain, 0, true, Want::Problem), None);
+        assert_eq!(temp.ask(Format::Plain, 1499, false, Want::Problem), None);
+    }
+    #[test]
+    fn cancel_interrupts_batches() {
+        let temp = Temp::new("cancel", &log());
+        let index = temp.index();
+        let c = AtomicBool::new(true);
+        let f = Format::Servicing;
+        for (from, forward) in [(0, true), (1499, false)] {
+            let err = next(&index, f, from, forward, Want::Problem, &c).unwrap_err();
+            assert_eq!(err.kind(), std::io::ErrorKind::Interrupted);
+        }
+    }
+}

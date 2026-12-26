@@ -161,9 +161,27 @@ pub(super) fn merge_live(
     (merged, added, newest)
 }
 
+/// A finished merge, or its batch when the read generation moved on.
+pub(super) type LiveMerge = (Vec<Event>, usize, Option<i64>);
+
+/// Keeps a merge made for the current read, or hands its batch back to merge
+/// into the list a newer read holds.
+pub(super) fn land(
+    started: u64,
+    current: u64,
+    merged: LiveMerge,
+    moved: Vec<Event>,
+) -> Result<LiveMerge, Vec<Event>> {
+    if started == current {
+        Ok(merged)
+    } else {
+        Err(moved)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Blocked, accepted, blocked, merge_live, reason};
+    use super::{Blocked, accepted, blocked, land, merge_live, reason};
     use goodgood_core::event_log::{Event, Level};
     use std::path::Path;
     use std::sync::Arc;
@@ -236,5 +254,33 @@ mod tests {
         );
         assert_eq!(added, 1);
         assert_eq!(limited[0].record, 2);
+    }
+
+    #[test]
+    fn stale_live_results_merge_into_the_new_read_without_loss_or_duplicates() {
+        let (limit, e) = (10, event);
+        let (held, ..) = merge_live(
+            Arc::new(Vec::new()),
+            vec![e("System", 1, 10), e("System", 2, 20)],
+            limit,
+        );
+        let fresh = Arc::new(vec![
+            e("System", 3, 30),
+            e("System", 2, 20),
+            e("System", 1, 10),
+        ]);
+        let moved = vec![e("System", 2, 20), e("System", 4, 40)];
+        let stale = merge_live(Arc::new(held), moved.clone(), limit);
+        let retry = land(1, 2, stale, moved.clone()).expect_err("stale");
+        assert_eq!(retry, moved);
+        let (landed, added, newest) = merge_live(fresh, retry, limit);
+        assert_eq!((added, newest), (1, Some(40)));
+        let records: Vec<_> = landed.iter().map(|e| e.record).collect();
+        assert_eq!(records, [4, 3, 2, 1]);
+        let (again, added, _) = merge_live(Arc::new(landed), moved, limit);
+        assert_eq!((added, again.len()), (0, 4));
+        let (events, added, newest) =
+            land(2, 2, (vec![e("System", 1, 10)], 0, Some(10)), vec![]).expect("fresh");
+        assert_eq!((events.len(), added, newest), (1, 0, Some(10)));
     }
 }

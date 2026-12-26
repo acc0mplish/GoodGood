@@ -100,6 +100,20 @@ pub(in crate::frontend) fn query_range(
         (range.0, Some(range.1))
     }
 }
+
+/// The period a filter dialog applies; empty dates clear a custom period.
+pub(in crate::frontend) fn applied_period(
+    current: Period,
+    range: Option<(i64, i64)>,
+    file: bool,
+) -> Period {
+    match (range, current) {
+        (Some((from, to)), _) => Period::Custom(from, to),
+        (None, Period::Custom(..)) if file => Period::All,
+        (None, Period::Custom(..)) => Period::Week,
+        _ => current,
+    }
+}
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::frontend) struct Conditions {
     pub(in crate::frontend) levels: Vec<Level>,
@@ -309,17 +323,46 @@ pub(in crate::frontend) fn next_error(
     selected: Option<usize>,
     forward: bool,
 ) -> Option<usize> {
-    let is_error = |position: usize| {
+    next_error_by(rows.len(), selected, forward, |position| {
         rows.get(position)
             .and_then(|index| events.get(*index))
             .is_some_and(|event| list::rank(event) <= 1)
-    };
+    })
+}
+
+/// Moves to the next or previous group whose worst level is an error.
+pub(in crate::frontend) fn next_error_groups(
+    groups: &[Group],
+    selected: Option<usize>,
+    forward: bool,
+) -> Option<usize> {
+    next_error_by(groups.len(), selected, forward, |position| {
+        groups.get(position).is_some_and(|group| group.rank <= 1)
+    })
+}
+
+fn next_error_by(
+    len: usize,
+    selected: Option<usize>,
+    forward: bool,
+    is_error: impl Fn(usize) -> bool,
+) -> Option<usize> {
     if forward {
         let start = selected.map_or(0, |index| index.saturating_add(1));
-        (start..rows.len()).find(|&position| is_error(position))
+        (start..len).find(|&position| is_error(position))
     } else {
-        let end = selected.map_or(rows.len(), |index| index.min(rows.len()));
+        let end = selected.map_or(len, |index| index.min(len));
         (0..end).rev().find(|&position| is_error(position))
+    }
+}
+
+/// The level name a group shows, from its worst rank like the CSV table.
+pub(in crate::frontend) fn group_kind(rank: u8, newest: Option<Audit>) -> &'static str {
+    const KINDS: [&str; 5] = ["critical", "error", "warning", "information", "verbose"];
+    if rank == 1 && newest == Some(Audit::Failure) {
+        "failure"
+    } else {
+        KINDS.get(usize::from(rank)).copied().unwrap_or("verbose")
     }
 }
 
@@ -449,8 +492,8 @@ pub(in crate::frontend) fn group_related(
 #[cfg(test)]
 mod tests {
     use super::{
-        Conditions, Period, Shown, Sort, SortColumn, Tag, drag_range, group_related, merge,
-        next_error, query_range, shown, step,
+        Conditions, Period, Shown, Sort, SortColumn, Tag, applied_period, drag_range, group_kind,
+        group_related, merge, next_error, next_error_groups, query_range, shown, step,
     };
     use goodgood_core::event_log::detail::Key;
     use goodgood_core::event_log::related;
@@ -756,6 +799,44 @@ mod tests {
             .map(|g| (g.id, g.count, g.last))
             .collect();
         assert_eq!(order, [(2, 3, 9), (3, 2, 30), (1, 2, 20)]);
+    }
+
+    #[test]
+    fn equal_levels_sort_newest_even_when_input_is_out_of_order() {
+        let events = [10, 40, 20].map(|time| event(1, Level::Error, time));
+        let mut rows = [0, 1, 2];
+        super::sort_rows(
+            &mut rows,
+            &events,
+            Sort::for_all().toggle(SortColumn::Level),
+        );
+        assert_eq!(rows, [1, 2, 0]);
+    }
+
+    #[test]
+    fn groups_use_rank_for_their_level_and_next_error() {
+        let events = [
+            event(7031, Level::Warning, 30),
+            event(7034, Level::Warning, 20),
+            event(7031, Level::Critical, 10),
+        ];
+        let view = view(&events, &Conditions::default(), (Some(0), 100));
+        let critical = view.groups.iter().find(|g| g.id == 7031).expect("critical");
+        let warning = view.groups.iter().find(|g| g.id == 7034).expect("warning");
+        assert_eq!((critical.rank, critical.newest), (0, 0));
+        assert_eq!(group_kind(critical.rank, events[0].audit), "critical");
+        assert_eq!(group_kind(warning.rank, events[1].audit), "warning");
+        assert_eq!(next_error_groups(&view.groups, None, true), Some(0));
+        assert_eq!(next_error_groups(&view.groups, Some(0), true), None);
+    }
+
+    #[test]
+    fn applying_empty_dates_restores_the_default_period() {
+        let custom = Period::Custom(10, 20);
+        assert_eq!(applied_period(Period::Week, Some((10, 20)), false), custom);
+        assert_eq!(applied_period(custom, None, false), Period::Week);
+        assert_eq!(applied_period(custom, None, true), Period::All);
+        assert_eq!(applied_period(Period::Day, None, false), Period::Day);
     }
 
     #[test]

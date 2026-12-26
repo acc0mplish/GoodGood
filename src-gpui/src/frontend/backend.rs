@@ -1502,6 +1502,31 @@ impl Desktop {
             return;
         }
         let searching = self.search.read(cx).focus_handle(cx).is_focused(window);
+        if self.logs_dialog_open() && self.modal.is_none() {
+            let typing = searching || self.logs_filter_typing(window, cx);
+            match logs_dialog_key(key, m.control, m.alt, m.shift, m.platform, typing) {
+                LogsDialogKey::Close => {
+                    let action = if self.logs.other_open {
+                        super::logs::LogsAction::OtherClose
+                    } else {
+                        super::logs::LogsAction::FilterClose
+                    };
+                    self.act(Action::Logs(action), window, cx);
+                    cx.stop_propagation();
+                }
+                LogsDialogKey::Tab { back } => {
+                    if self.logs.other_open {
+                        self.logs_other_cycle(back, window, cx);
+                    } else {
+                        self.logs_filter_cycle(back, window, cx);
+                    }
+                    cx.stop_propagation();
+                }
+                LogsDialogKey::Blocked => cx.stop_propagation(),
+                LogsDialogKey::Text => {}
+            }
+            return;
+        }
         if key == "escape" {
             if self.popup.is_some() || self.modal.is_some() {
                 self.act(Action::CloseOverlay, window, cx);
@@ -1865,9 +1890,54 @@ fn search_place(page: &str, text_log: bool) -> SearchPlace {
         _ => SearchPlace::ProcessPage,
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LogsDialogKey {
+    Close,
+    Tab { back: bool },
+    Text,
+    Blocked,
+}
+fn is_function_key(key: &str) -> bool {
+    key.strip_prefix('f')
+        .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
+}
+fn dialog_text_key(key: &str, control: bool, alt: bool, platform: bool) -> bool {
+    if alt || platform {
+        return false;
+    }
+    match control {
+        true => {
+            matches!(key, "a" | "c" | "v" | "x" | "y" | "z")
+                || matches!(
+                    key,
+                    "backspace" | "delete" | "left" | "right" | "home" | "end"
+                )
+        }
+        false => !is_function_key(key),
+    }
+}
+/// Whether a key goes to the logs dialog, its text field or is swallowed.
+fn logs_dialog_key(
+    key: &str,
+    control: bool,
+    alt: bool,
+    shift: bool,
+    platform: bool,
+    typing: bool,
+) -> LogsDialogKey {
+    if key == "escape" {
+        LogsDialogKey::Close
+    } else if key == "tab" {
+        LogsDialogKey::Tab { back: shift }
+    } else if typing && dialog_text_key(key, control, alt, platform) {
+        LogsDialogKey::Text
+    } else {
+        LogsDialogKey::Blocked
+    }
+}
 #[cfg(test)]
 mod tests {
-    use super::{SearchPlace, search_place};
+    use super::{LogsDialogKey, SearchPlace, logs_dialog_key, search_place};
 
     #[test]
     fn ctrl_f_keeps_pages_with_their_own_search() {
@@ -1876,5 +1946,37 @@ mod tests {
         assert_eq!(search_place("audit", false), SearchPlace::PageSearch);
         assert_eq!(search_place("logs", false), SearchPlace::PageSearch);
         assert_eq!(search_place("logs", true), SearchPlace::TextLogSearch);
+    }
+
+    #[test]
+    fn an_open_logs_dialog_swallows_shortcuts_but_keeps_typing_and_escape_tab() {
+        let key = |key, control, shift, typing| {
+            logs_dialog_key(key, control, false, shift, false, typing)
+        };
+        assert_eq!(key("escape", false, false, false), LogsDialogKey::Close);
+        assert_eq!(
+            key("tab", false, true, false),
+            LogsDialogKey::Tab { back: true }
+        );
+        for name in ["f5", "/", "up", "down", "a"] {
+            assert_eq!(
+                key(name, false, false, false),
+                LogsDialogKey::Blocked,
+                "{name}"
+            );
+        }
+        for name in ["f", "1", "n"] {
+            assert_eq!(
+                key(name, true, false, false),
+                LogsDialogKey::Blocked,
+                "{name}"
+            );
+        }
+        for name in ["a", "/", "backspace"] {
+            assert_eq!(key(name, false, false, true), LogsDialogKey::Text, "{name}");
+        }
+        assert_eq!(key("c", true, false, true), LogsDialogKey::Text);
+        assert_eq!(key("f", true, false, true), LogsDialogKey::Blocked);
+        assert_eq!(key("f5", false, false, true), LogsDialogKey::Blocked);
     }
 }

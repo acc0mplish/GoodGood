@@ -39,7 +39,12 @@ fn filtered_channels(cache: &ChannelCache, available: &[String], query: &str) ->
 }
 
 impl Desktop {
-    fn logs_other_cycle(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::frontend) fn logs_other_cycle(
+        &mut self,
+        back: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let mut handles: Vec<FocusHandle> = self
             .forms
             .get("logsChannelSearch")

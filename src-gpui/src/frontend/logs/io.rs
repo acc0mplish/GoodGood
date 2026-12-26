@@ -29,6 +29,15 @@ impl LogsState {
         self.clear_view();
     }
 
+    /// Switches to a text log file view, stopping live updates regardless of file state.
+    pub(super) fn begin_text_file(&mut self, path: PathBuf) {
+        self.stop_live();
+        self.next_oldest();
+        self.text_open = true;
+        self.text.close();
+        self.text.remember(path);
+    }
+
     /// Closes the file and puts this PC's channels, period, conditions and view back.
     pub(super) fn close_file(&mut self) {
         self.stop_live();
@@ -70,6 +79,7 @@ impl LogsState {
         let channels = std::mem::take(&mut self.channels);
         let conditions = std::mem::take(&mut self.conditions);
         let generation = self.generation.wrapping_add(1);
+        let oldest_seq = self.oldest_seq.wrapping_add(1);
         let session = self.session.wrapping_add(1);
         let recent = std::mem::take(&mut self.text.recent);
         let other_picked = std::mem::take(&mut self.other_picked);
@@ -85,6 +95,7 @@ impl LogsState {
             conditions,
             tab,
             generation,
+            oldest_seq,
             session,
             ..Default::default()
         };
@@ -165,6 +176,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.logs_close_dialogs();
         if is_event_log(&path) {
             self.logs_event_file_open(path, window, cx);
         } else {
@@ -183,9 +195,7 @@ impl Desktop {
 
     fn logs_text_file_open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.logs_drop_file(window, cx);
-        self.logs.text_open = true;
-        self.logs.text.close();
-        self.logs.text.remember(path.clone());
+        self.logs.begin_text_file(path.clone());
         self.text_open(path, cx);
     }
 
@@ -497,6 +507,18 @@ mod tests {
         state.live.start(cancel.clone());
         let left = state.left();
         assert!(!left.live.on && cancel.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn opening_a_text_file_stops_live_even_without_an_event_file() {
+        let mut state = native_state();
+        let cancel = Arc::new(AtomicBool::new(false));
+        state.live.start(cancel.clone());
+        let token = state.next_oldest();
+        state.begin_text_file(PathBuf::from("setup.log"));
+        assert!(state.text_open);
+        assert!(!state.live.on && cancel.load(Ordering::Relaxed));
+        assert!(!state.accept_oldest(token, vec![]));
     }
 
     #[test]

@@ -159,6 +159,21 @@ mod helpers {
         }
     }
 
+    pub(super) fn group_look(
+        group: &goodgood_core::event_log::list::Group,
+        newest: &Event,
+        p: &Palette,
+    ) -> (&'static str, Hsla) {
+        match model::group_kind(group.rank, newest.audit) {
+            "critical" => ("CriticalIcon", p.danger),
+            "failure" => ("LockIcon", p.danger),
+            "error" => ("EndIcon", p.danger),
+            "warning" => ("WarningIcon", p.caution),
+            "information" => ("InfoIcon", p.muted),
+            _ => ("MoreIcon", p.faint),
+        }
+    }
+
     pub(super) fn security_content(event: &Event) -> (String, bool) {
         match known::key(event) {
             Some(key) => (label(&format!("logEvents.name.{key}")), false),

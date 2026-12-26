@@ -104,6 +104,12 @@ impl Desktop {
         self.page == "logs" && (self.logs.filter_open || self.logs.other_open)
     }
 
+    pub(in crate::frontend) fn logs_close_dialogs(&mut self) {
+        self.logs.filter_open = false;
+        self.logs.other_open = false;
+        self.logs.other_input = None;
+    }
+
     pub(in crate::frontend) fn logs_open_filter(
         &mut self,
         window: &mut Window,
@@ -167,7 +173,12 @@ impl Desktop {
         target.as_ref().unwrap_or(&self.focus).focus(window, cx);
     }
 
-    fn logs_filter_cycle(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::frontend) fn logs_filter_cycle(
+        &mut self,
+        back: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let key_view = self.logs.view == model::View::Key;
         let keys = ["logsFilterId", "logsFilterStart", "logsFilterEnd"];
         let mut handles: Vec<FocusHandle> = keys
@@ -265,14 +276,12 @@ impl Desktop {
         self.logs.filter_errors = errors;
         self.logs.filter_open = false;
         self.logs_restore_filter_focus(window, cx);
-        if let Some((from, to)) = range {
-            self.logs.period = model::Period::Custom(from, to);
+        let period = model::applied_period(old_period, range, self.logs.file.is_some());
+        if period != old_period {
+            self.logs.period = period;
+            self.logs_live_stop();
             self.logs_sync_range();
-            if self.logs.period != old_period {
-                self.logs_start(window, cx);
-            } else {
-                self.logs_recompute(cx);
-            }
+            self.logs_start(window, cx);
         } else {
             self.logs_recompute(cx);
         }

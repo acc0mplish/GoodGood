@@ -365,7 +365,7 @@ pub(super) fn list(this: &mut Desktop, window: &mut Window, cx: &mut Context<Des
                 .filter_map(|index| {
                     let group = rows.groups.get(index)?;
                     let event = events.get(group.newest)?;
-                    let (glyph, color, _) = level_look(event, &p);
+                    let (glyph, color) = group_look(group, event, &p);
                     let (text, faint) = owner
                         .read_with(&*cx, |t, _| content(t, event))
                         .unwrap_or_default();

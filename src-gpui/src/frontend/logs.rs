@@ -147,6 +147,7 @@ pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) key_summary: Option<key::Summary>,
     pub(in crate::frontend) scroll: UniformListScrollHandle,
     pub(in crate::frontend) generation: u64,
+    oldest_seq: u64,
     pub(in crate::frontend) cancel: Arc<AtomicBool>,
     pub(in crate::frontend) messages: Option<Messages>,
     pub(in crate::frontend) live: live::LiveState,
@@ -209,6 +210,7 @@ impl Default for LogsState {
             key_summary: None,
             scroll: UniformListScrollHandle::new(),
             generation: 0,
+            oldest_seq: 0,
             cancel: Arc::new(AtomicBool::new(false)),
             messages: None,
             live: live::LiveState::default(),
@@ -272,6 +274,27 @@ impl LogsState {
         if stops_live(action) {
             self.stop_live();
         }
+    }
+    pub(super) fn next_oldest(&mut self) -> u64 {
+        self.oldest_seq = self.oldest_seq.wrapping_add(1);
+        self.oldest_seq
+    }
+    pub(super) fn accept_oldest(&mut self, token: u64, list: key::OldestList) -> bool {
+        if token != self.oldest_seq {
+            return false;
+        }
+        self.oldest = Some(list);
+        true
+    }
+    /// Recomputes the range from the period and ends an older view.
+    pub(super) fn sync_range(&mut self, now: i64) {
+        let anchor = if self.file.is_some() {
+            self.latest.unwrap_or(now)
+        } else {
+            now
+        };
+        self.range = self.period.range(anchor);
+        self.older = false;
     }
     fn sort(&self) -> model::Sort {
         match self.view {
@@ -432,7 +455,6 @@ fn stops_live(action: &LogsAction) -> bool {
             | LogsAction::CloseFile
             | LogsAction::KeyTopic(_)
             | LogsAction::KeyRecent(_)
-            | LogsAction::FilterApply
             | LogsAction::Around(_)
     )
 }
@@ -445,21 +467,6 @@ fn around_target(state: &LogsState, time: i64) -> (model::View, Option<(String, 
         .and_then(|group| state.events.get(group.newest))
         .map(|event| (event.channel.to_string(), event.record));
     (model::View::All, key)
-}
-/// Actions that change the period, channels, file or contents end the older view.
-fn clears_older(action: &LogsAction) -> bool {
-    use LogsAction::*;
-    matches!(
-        action,
-        Period(_) | Channels(_) | Refresh | OpenFile | CloseFile
-    )
-}
-fn older_after(older: bool, action: &LogsAction) -> bool {
-    if matches!(action, LogsAction::Older) {
-        true
-    } else {
-        older && !clears_older(action)
-    }
 }
 fn close_file_noop(action: &LogsAction, file: bool) -> bool {
     matches!(action, LogsAction::CloseFile) && !file
@@ -529,12 +536,16 @@ fn wanted_keys_in(
     events: &[Event],
     rows: impl Iterator<Item = usize>,
     texts: &HashMap<Key, Option<String>>,
+    revealed: Option<&Key>,
 ) -> Vec<Key> {
     let mut keys: Vec<Key> = Vec::new();
     for index in rows {
         let Some(event) = events.get(index) else {
             continue;
         };
+        if security_hidden_in(file, revealed, event) {
+            continue;
+        }
         let key = key_in(file, event);
         if !texts.contains_key(&key) && !keys.contains(&key) {
             keys.push(key);
@@ -548,7 +559,7 @@ fn wanted_keys(
     rows: impl Iterator<Item = usize>,
     texts: &HashMap<Key, Option<String>>,
 ) -> Vec<Key> {
-    wanted_keys_in(None, events, rows, texts)
+    wanted_keys_in(None, events, rows, texts, None)
 }
 fn push_unique<T: PartialEq>(list: &mut Vec<T>, value: T) {
     if !list.contains(&value) {
@@ -635,7 +646,6 @@ impl Desktop {
         self.logs.live.stop();
         self.logs.live.failure = None;
         self.logs.live_failures.clear();
-        self.logs.older = false;
         if let Some(crate::admin::Continue::Logs(period)) = self.options.next {
             self.options.next = None;
             self.logs.period = match period {
@@ -762,13 +772,7 @@ impl Desktop {
         .detach();
     }
     pub(in crate::frontend) fn logs_sync_range(&mut self) {
-        let now = now_ms();
-        let anchor = if self.logs.file.is_some() {
-            self.logs.latest.unwrap_or(now)
-        } else {
-            now
-        };
-        self.logs.range = self.logs.period.range(anchor);
+        self.logs.sync_range(now_ms());
     }
     pub(in crate::frontend) fn logs_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.logs.cancel.store(true, Ordering::Relaxed);
@@ -776,6 +780,7 @@ impl Desktop {
         self.logs.cancel = cancel.clone();
         self.logs.generation = self.logs.generation.wrapping_add(1);
         let generation = self.logs.generation;
+        let oldest_seq = self.logs.next_oldest();
         self.logs.reading = true;
         self.logs.partial = false;
         self.logs.oldest = None;
@@ -842,15 +847,13 @@ impl Desktop {
             }
         };
         let oldest_sources = sources.clone();
-        let oldest_cancel = cancel.clone();
         let oldest_task = cx
             .background_executor()
-            .spawn(async move { key::oldest_times(&oldest_sources, &oldest_cancel) });
+            .spawn(async move { key::oldest_times(&oldest_sources, &AtomicBool::new(false)) });
         cx.spawn(async move |this, cx| {
             let oldest = oldest_task.await;
             let _ = this.update(cx, |this, cx| {
-                if this.logs.generation == generation {
-                    this.logs.oldest = Some(oldest);
+                if this.logs.accept_oldest(oldest_seq, oldest) {
                     cx.notify();
                 }
             });
@@ -1036,7 +1039,7 @@ impl Desktop {
         live::subscribe(channels.clone(), session, cancel, sender);
         self.logs_spawn_live(receiver, session, channels, window, cx);
     }
-    fn logs_live_stop(&mut self) {
+    pub(in crate::frontend) fn logs_live_stop(&mut self) {
         self.logs.stop_live();
     }
     fn logs_spawn_live(
@@ -1063,11 +1066,14 @@ impl Desktop {
                         if !live::accepted(this.logs.live.session, this.logs.live.on, session) {
                             return None;
                         }
-                        Some((!this.logs.reading).then(|| this.logs.events_to_recompute()))
+                        Some(
+                            (!this.logs.reading)
+                                .then(|| (this.logs.generation, this.logs.events_to_recompute())),
+                        )
                     });
                     let Ok(snap) = snap else { return };
                     let Some(ready) = snap else { return };
-                    let Some(old) = ready else {
+                    let Some((generation, old)) = ready else {
                         cx.background_executor()
                             .timer(Duration::from_millis(100))
                             .await;
@@ -1075,15 +1081,27 @@ impl Desktop {
                     };
                     let moved = std::mem::take(&mut pending);
                     last = Some(Instant::now());
+                    let retry = moved.clone();
                     let compute = cx
                         .background_executor()
-                        .spawn(async move { live::merge_live(old, moved, reader::MOST) });
-                    let (events, added, newest) = compute.await;
-                    let state = Arc::new(events);
+                        .spawn(async move { (live::merge_live(old, moved, reader::MOST), retry) });
+                    let ((events, added, newest), moved) = compute.await;
                     let kept = this.update_in(cx, |this, _, cx| {
                         if !live::accepted(this.logs.live.session, this.logs.live.on, session) {
                             return false;
                         }
+                        let (events, added, newest) = match live::land(
+                            generation,
+                            this.logs.generation,
+                            (events, added, newest),
+                            moved,
+                        ) {
+                            Ok(merged) => merged,
+                            Err(events) => {
+                                pending = events;
+                                return true;
+                            }
+                        };
                         if let Some(time) = newest
                             && time > this.logs.range.1
                         {
@@ -1101,7 +1119,7 @@ impl Desktop {
                                     this.logs.live.new_events.saturating_add(added);
                             }
                         }
-                        this.logs.next_events = Some(state);
+                        this.logs.next_events = Some(Arc::new(events));
                         this.logs_recompute(cx);
                         cx.notify();
                         true
@@ -1426,6 +1444,7 @@ impl Desktop {
         if !self.logs_enabled() {
             self.prefs.set(LOGS_PREFERENCE, true);
         }
+        self.logs_close_dialogs();
         self.logs.text_open = false;
         self.logs.text.close();
         let channels = related
@@ -1439,7 +1458,6 @@ impl Desktop {
         self.logs.conditions = model::Conditions::for_related(name, related);
         self.logs_clear_details();
         self.logs_live_stop();
-        self.logs.older = false;
         if self.page == "logs" {
             self.logs_set_query(String::new(), window, cx);
             self.logs_sync_range();
@@ -1455,6 +1473,7 @@ impl Desktop {
         }
     }
     fn logs_open_topic(&mut self, t: known::Topic, w: &mut Window, c: &mut Context<Self>) {
+        self.logs_close_dialogs();
         let (channels, conditions) = key::topic_conditions(t);
         self.logs.view = model::View::All;
         self.logs.channels = channels;
@@ -1503,9 +1522,6 @@ impl Desktop {
             self.logs_drop_file(window, cx);
         }
         self.logs.stop_live_for(&action);
-        if !matches!(action, LogsAction::Older) {
-            self.logs.older = older_after(self.logs.older, &action);
-        }
         match action {
             LogsAction::View(view) => {
                 if self.logs.file.is_some() && view == model::View::Key {
@@ -1584,7 +1600,7 @@ impl Desktop {
                     return;
                 }
                 self.logs.range.1 = older_end(oldest, self.logs.range.1);
-                self.logs.older = older_after(self.logs.older, &LogsAction::Older);
+                self.logs.older = true;
                 self.logs_live_stop();
                 self.logs_start(window, cx);
             }
@@ -1618,19 +1634,25 @@ impl Desktop {
                 self.logs_select(model::step(len, self.logs.selected, by));
             }
             LogsAction::NextError(forward) => {
-                let rows = match self.logs.view {
-                    model::View::Groups => {
-                        self.logs.shown.groups.iter().map(|g| g.newest).collect()
-                    }
-                    model::View::All => self.logs.shown.rows.clone(),
-                    model::View::Key => Vec::new(),
+                let found = match self.logs.view {
+                    model::View::Groups => model::next_error_groups(
+                        &self.logs.shown.groups,
+                        self.logs.selected,
+                        forward,
+                    ),
+                    model::View::All => model::next_error(
+                        &self.logs.events,
+                        &self.logs.shown.rows,
+                        self.logs.selected,
+                        forward,
+                    ),
+                    model::View::Key => None,
                 };
-                if let Some(row) =
-                    model::next_error(&self.logs.events, &rows, self.logs.selected, forward)
-                {
+                if let Some(row) = found {
                     self.logs_select(Some(row));
                 }
             }
+
             LogsAction::OpenGroup(row) => {
                 if self.logs.view != model::View::Groups {
                     return;
@@ -1700,6 +1722,7 @@ impl Desktop {
             LogsAction::KeyRecent(index) => self.logs_open_recent(index, window, cx),
             LogsAction::Elevate(key) => self.logs_elevate(key, window, cx),
             LogsAction::TextOpen => {
+                self.logs_close_dialogs();
                 if self.logs.search.clear() {
                     self.logs_recompute(cx);
                 }
@@ -1762,6 +1785,7 @@ impl Desktop {
             &self.logs.events,
             positions,
             &self.logs.texts,
+            self.logs.revealed.as_ref(),
         );
         self.logs.pending = keys.iter().cloned().collect();
         self.logs.last_range = Some(range);
@@ -1810,8 +1834,8 @@ mod tests {
     use super::{
         F5Action, LogsAction, LogsState, Signal, TextRefresh, Waited, accept_result, around_target,
         close_file_noop, closes_file, elevate_period, f5_plan, key_at, key_failed, key_in,
-        key_loading, key_of, live_failed, older_after, older_end, reselect, security_hidden,
-        security_hidden_in, shown_text, shown_text_in, text_refresh, wanted_keys,
+        key_loading, key_of, live_failed, older_end, reselect, security_hidden, security_hidden_in,
+        shown_text, shown_text_in, text_refresh, wanted_keys, wanted_keys_in,
     };
     use crate::admin::LogPeriod;
     use goodgood_core::event_log::{Event, Failure, Level, known, related};
@@ -1882,17 +1906,19 @@ mod tests {
         assert!(!key_failed(false, true));
     }
     #[test]
-    fn older_is_turned_on_and_cleared_by_view_changing_actions() {
-        assert!(older_after(false, &LogsAction::Older));
-        for action in [
-            LogsAction::Period(Period::Day),
-            LogsAction::Channels(vec!["System".into()]),
-            LogsAction::Refresh,
-            LogsAction::OpenFile,
-            LogsAction::CloseFile,
-        ] {
-            assert!(!older_after(true, &action), "{action:?}");
-        }
+    fn older_is_turned_on_and_cleared_by_syncing_the_range() {
+        let mut state = LogsState {
+            older: true,
+            period: Period::Week,
+            ..Default::default()
+        };
+        state.sync_range(100);
+        assert!(!state.older);
+        assert_eq!(state.range, Period::Week.range(100));
+        state.older = true;
+        state.period = Period::Custom(10, 20);
+        state.sync_range(100);
+        assert!(!state.older && state.range == (Some(10), 20));
         assert_eq!(
             super::live::reason(None, Period::Week, None, true),
             Some(super::live::Blocked::Older)
@@ -2066,7 +2092,6 @@ mod tests {
             LogsAction::TextOpen,
             LogsAction::OpenFile,
             LogsAction::CloseFile,
-            LogsAction::FilterApply,
             LogsAction::Around(10),
         ];
         let mut state = LogsState::default();
@@ -2085,7 +2110,30 @@ mod tests {
         state.live.start(cancel.clone());
         state.stop_live_for(&LogsAction::View(View::All));
         state.stop_live_for(&LogsAction::View(View::Groups));
+        state.stop_live_for(&LogsAction::FilterApply);
         assert!(state.live.on && !cancel.load(Ordering::Relaxed));
+    }
+    #[test]
+    fn hidden_security_bodies_are_not_requested_until_revealed() {
+        let field = event("System", 11);
+        let secret = event("Security", 10);
+        let events = [field.clone(), secret.clone()];
+        let empty = HashMap::new();
+        let hidden = wanted_keys_in(None, &events, [0, 1].into_iter(), &empty, None);
+        assert_eq!(hidden, [key_of(&field)]);
+        let revealed = Some(key_of(&secret));
+        let keys = wanted_keys_in(None, &events, [0, 1].into_iter(), &empty, revealed.as_ref());
+        assert_eq!(keys, [key_of(&field), key_of(&secret)]);
+    }
+    #[test]
+    fn cancel_keeps_the_oldest_read_while_a_new_read_discards_it() {
+        let mut state = LogsState::default();
+        let token = state.next_oldest();
+        state.generation = state.generation.wrapping_add(1);
+        assert!(state.accept_oldest(token, vec![("System".into(), Ok(Some(5)))]));
+        let next = state.next_oldest();
+        assert!(!state.accept_oldest(token, vec![]));
+        assert!(!state.left().accept_oldest(next, vec![]));
     }
     #[test]
     fn around_in_groups_picks_the_groups_last_event_and_all_view() {

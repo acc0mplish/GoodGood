@@ -1,9 +1,64 @@
 {
   "search": "Search logs",
-  "empty": "No events match the conditions", "loading": "Reading", "clear": "Clear conditions", "clearAll": "Clear all", "removeTag": "Remove tag", "refresh": "Refresh", "count": "{shown} of {total} events", "securityHint": "Shown in details",
-  "view": { "groups": "Grouped", "all": "All events" }, "channels": { "both": "System and Application" }, "level": { "critical": "Critical", "error": "Error", "warning": "Warning", "information": "Information", "verbose": "Verbose", "failure": "Failure", "success": "Success" },
-  "channel": { "System": "System", "Application": "Application", "Security": "Security" }, "period": { "day": "24 hours", "week": "7 days", "month": "30 days", "all": "All" }, "column": { "time": "Time", "content": "Message", "source": "Source", "id": "ID" },
-  "more": { "latest": "Latest {count} events, up to {time}", "older": "Show previous {count} events" }, "tag": { "id": "ID {value}", "idRange": "ID {from}–{to}", "withoutId": "ID {value} excluded", "provider": "Source {name}", "withoutProvider": "Source {name} excluded", "zoom": "Period {from}–{to}" }, "failure": { "denied": "Administrator rights required", "missing": "Log not found", "query": "Cannot read the log with these conditions", "other": "Could not read the log (error {code})" },
+  "empty": "No events match the conditions",
+  "loading": "Reading",
+  "clear": "Clear conditions",
+  "clearAll": "Clear all",
+  "removeTag": "Remove tag",
+  "refresh": "Refresh",
+  "count": "{shown} of {total} events",
+  "securityHint": "Shown in details",
+  "view": {
+    "groups": "Grouped",
+    "all": "All events"
+  },
+  "channels": {
+    "both": "System and Application"
+  },
+  "level": {
+    "critical": "Critical",
+    "error": "Error",
+    "warning": "Warning",
+    "information": "Information",
+    "verbose": "Verbose",
+    "failure": "Failure",
+    "success": "Success"
+  },
+  "channel": {
+    "System": "System",
+    "Application": "Application",
+    "Security": "Security"
+  },
+  "period": {
+    "day": "24 hours",
+    "week": "7 days",
+    "month": "30 days",
+    "all": "All"
+  },
+  "column": {
+    "time": "Time",
+    "content": "Message",
+    "source": "Source",
+    "id": "ID"
+  },
+  "more": {
+    "latest": "Latest {count} events, up to {time}",
+    "older": "Show previous {count} events"
+  },
+  "tag": {
+    "id": "ID {value}",
+    "idRange": "ID {from}–{to}",
+    "withoutId": "ID {value} excluded",
+    "provider": "Source {name}",
+    "withoutProvider": "Source {name} excluded",
+    "zoom": "Period {from}–{to}"
+  },
+  "failure": {
+    "denied": "Administrator rights required",
+    "missing": "Log not found",
+    "query": "Cannot read the log with these conditions",
+    "other": "Could not read the log (error {code})"
+  },
   "file": {
     "openTitle": "Open event log file",
     "saveCsvTitle": "Save as CSV",

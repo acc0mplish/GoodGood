@@ -18,7 +18,6 @@ const SOURCE_WIDTH: f32 = 180.;
 const ID_WIDTH: f32 = 56.;
 const WIDE_MIN: f32 = 1200.;
 
-#[rustfmt::skip]
 mod helpers {
     use super::*;
 
@@ -35,12 +34,21 @@ mod helpers {
     pub(super) fn channel_name(channel: &str) -> String {
         let key = format!("logs.channel.{channel}");
         let text = label(&key);
-        if text == key { channel.to_owned() } else { text }
+        if text == key {
+            channel.to_owned()
+        } else {
+            text
+        }
     }
 
     pub(super) fn channel_choice(channels: &[String]) -> Option<usize> {
         let has = |name: &str| channels.iter().any(|c| c.as_str() == name);
-        let key = (has("System"), has("Application"), has("Security"), channels.len());
+        let key = (
+            has("System"),
+            has("Application"),
+            has("Security"),
+            channels.len(),
+        );
         match key {
             (true, true, false, 2) => Some(0),
             (true, false, false, 1) => Some(1),
@@ -56,7 +64,11 @@ mod helpers {
             Some(1) => label("logs.channel.System"),
             Some(2) => label("logs.channel.Application"),
             Some(3) => label("logs.channel.Security"),
-            _ => channels.iter().map(|c| channel_name(c)).collect::<Vec<_>>().join(" · "),
+            _ => channels
+                .iter()
+                .map(|c| channel_name(c))
+                .collect::<Vec<_>>()
+                .join(" · "),
         }
     }
 
@@ -65,7 +77,9 @@ mod helpers {
             Failure::Denied => label("logs.failure.denied"),
             Failure::Missing => label("logs.failure.missing"),
             Failure::Query => label("logs.failure.query"),
-            Failure::Other(code) => tr!("logs.failure.other", code = theme::count(f64::from(*code))),
+            Failure::Other(code) => {
+                tr!("logs.failure.other", code = theme::count(f64::from(*code)))
+            }
         }
     }
 
@@ -74,7 +88,11 @@ mod helpers {
     }
 
     pub(super) fn rows_shown(view: model::View, shown: &model::Shown) -> usize {
-        if view == model::View::All { shown.rows.len() } else { shown.groups.len() }
+        if view == model::View::All {
+            shown.rows.len()
+        } else {
+            shown.groups.len()
+        }
     }
 
     pub(super) fn level_look(event: &Event, p: &Palette) -> (&'static str, Hsla, &'static str) {
@@ -99,11 +117,19 @@ mod helpers {
     }
 
     pub(super) fn content(this: &Desktop, event: &Event) -> (String, bool) {
-        if &*event.channel == "Security" { return security_content(event); }
+        if &*event.channel == "Security" {
+            return security_content(event);
+        }
         if let Some(text) = this.logs_text(event)
             && let Some(first) = text.lines().next().map(str::trim).filter(|l| !l.is_empty())
-        { return (first.to_owned(), false); }
-        let data = event.data.split('\n').map(str::trim).filter(|l| !l.is_empty());
+        {
+            return (first.to_owned(), false);
+        }
+        let data = event
+            .data
+            .split('\n')
+            .map(str::trim)
+            .filter(|l| !l.is_empty());
         (data.collect::<Vec<_>>().join(" · "), true)
     }
 
@@ -113,17 +139,24 @@ mod helpers {
             model::Tag::Id(a, b) => tr!("logs.tag.idRange", from = a, to = b),
             model::Tag::WithoutId(id) => tr!("logs.tag.withoutId", value = id),
             model::Tag::Provider(name) => tr!("logs.tag.provider", name = name.as_str()),
-            model::Tag::WithoutProvider(name) => tr!("logs.tag.withoutProvider", name = name.as_str()),
-            model::Tag::Zoom(from, to) => tr!("logs.tag.zoom", from = short_time(*from), to = short_time(*to)),
+            model::Tag::WithoutProvider(name) => {
+                tr!("logs.tag.withoutProvider", name = name.as_str())
+            }
+            model::Tag::Zoom(from, to) => tr!(
+                "logs.tag.zoom",
+                from = short_time(*from),
+                to = short_time(*to)
+            ),
         }
     }
 }
 use helpers::*;
 
-#[rustfmt::skip]
 impl Desktop {
     pub(in crate::frontend) fn logs_view(
-        &mut self, window: &mut Window, cx: &mut Context<Self>,
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = self.palette;
         let shown = self.logs.shown.clone();
@@ -144,38 +177,75 @@ impl Desktop {
         };
         let details = self.logs_details(window, cx);
         let mut card = div().min_w_0().flex_1().min_h_0().flex().flex_col();
-        card = card.border_1().border_color(p.stroke).rounded(px(8.)).bg(p.layer);
-        card = card.overflow_hidden().child(self.logs_header(p, wide)).child(body);
-        if self.logs.more { card = card.child(self.logs_more(p, &shown, cx)); }
+        card = card
+            .border_1()
+            .border_color(p.stroke)
+            .rounded(px(8.))
+            .bg(p.layer);
+        card = card
+            .overflow_hidden()
+            .child(self.logs_header(p, wide))
+            .child(body);
+        if self.logs.more {
+            card = card.child(self.logs_more(p, &shown, cx));
+        }
         let pane = |details: AnyElement| {
-            div().w(px(320.)).h_full().flex_shrink_0().border_l_1()
-                .border_color(p.stroke).child(details)
+            div()
+                .w(px(320.))
+                .h_full()
+                .flex_shrink_0()
+                .border_l_1()
+                .border_color(p.stroke)
+                .child(details)
         };
         let mut page = div().size_full().min_h_0().flex().flex_col().child(filter);
-        if !tags.is_empty() { page = page.child(self.logs_tags(&tags, p, cx)); }
-        if !failures.is_empty() { page = page.child(self.logs_failures(&failures, p)); }
-        page.children(bar).child(
-            div().flex_1().min_h_0().flex().gap(px(8.)).mx(px(12.)).mb(px(12.))
-                .child(card).when_some(details, |d, details| d.child(pane(details))),
-        ).into_any_element()
+        if !tags.is_empty() {
+            page = page.child(self.logs_tags(&tags, p, cx));
+        }
+        if !failures.is_empty() {
+            page = page.child(self.logs_failures(&failures, p));
+        }
+        page.children(bar)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .gap(px(8.))
+                    .mx(px(12.))
+                    .mb(px(12.))
+                    .child(card)
+                    .when_some(details, |d, details| d.child(pane(details))),
+            )
+            .into_any_element()
     }
 
     fn logs_filter(
-        &self, pending: bool, shown: &model::Shown, cx: &mut Context<Self>,
+        &self,
+        pending: bool,
+        shown: &model::Shown,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = self.palette;
         let channels = &self.logs.channels;
         let chosen = channel_choice(channels);
         let options = [
-            ("logs.channels.both", vec!["System".to_owned(), "Application".to_owned()]),
+            (
+                "logs.channels.both",
+                vec!["System".to_owned(), "Application".to_owned()],
+            ),
             ("logs.channel.System", vec!["System".to_owned()]),
             ("logs.channel.Application", vec!["Application".to_owned()]),
             ("logs.channel.Security", vec!["Security".to_owned()]),
         ];
-        let items = options.into_iter().enumerate().map(|(i, (name, list))| {
-            let action = Action::Logs(LogsAction::Channels(list));
-            MenuItem::new(label(name), action).checked(chosen == Some(i))
-        }).collect();
+        let items = options
+            .into_iter()
+            .enumerate()
+            .map(|(i, (name, list))| {
+                let action = Action::Logs(LogsAction::Channels(list));
+                MenuItem::new(label(name), action).checked(chosen == Some(i))
+            })
+            .collect();
         let channel_dd = self.drop_down("logs-channels", channels_text(channels), items, cx);
         let periods = [
             ("logs.period.day", model::Period::Day),
@@ -183,34 +253,60 @@ impl Desktop {
             ("logs.period.month", model::Period::Month),
             ("logs.period.all", model::Period::All),
         ];
-        let items = periods.into_iter().map(|(name, period)| {
-            let action = Action::Logs(LogsAction::Period(period));
-            MenuItem::new(label(name), action).checked(self.logs.period == period)
-        }).collect();
+        let items = periods
+            .into_iter()
+            .map(|(name, period)| {
+                let action = Action::Logs(LogsAction::Period(period));
+                MenuItem::new(label(name), action).checked(self.logs.period == period)
+            })
+            .collect();
         let period_text = match self.logs.period {
             model::Period::Day => label("logs.period.day"),
             model::Period::Week => label("logs.period.week"),
             model::Period::Month => label("logs.period.month"),
             model::Period::All => label("logs.period.all"),
             model::Period::Custom(from, to) => {
-                tr!("logs.tag.zoom", from = short_time(from), to = short_time(to))
+                tr!(
+                    "logs.tag.zoom",
+                    from = short_time(from),
+                    to = short_time(to)
+                )
             }
         };
         let period_dd = self.drop_down("logs-period", period_text, items, cx);
-        let count_button = |id: String, glyph: &'static str, color: Hsla, kind: &str,
-                            count: usize, on: bool, action: LogsAction| {
+        let count_button = |id: String,
+                            glyph: &'static str,
+                            color: Hsla,
+                            kind: &str,
+                            count: usize,
+                            on: bool,
+                            action: LogsAction| {
             let name = label(&format!("logs.level.{kind}"));
             let number = (!pending).then(|| theme::count(count as f64));
-            let text = number.as_ref().map_or_else(|| name.clone(), |n| format!("{name} {n}"));
+            let text = number
+                .as_ref()
+                .map_or_else(|| name.clone(), |n| format!("{name} {n}"));
             let mut b = Button::new(SharedString::from(id)).h(px(30.)).px(px(9.));
-            b = b.flex().items_center().gap(px(5.)).rounded(px(4.)).border_1();
+            b = b
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .rounded(px(4.))
+                .border_1();
             b = b.border_color(if on { color.opacity(0.5) } else { p.stroke });
-            b = b.bg(if on { color.opacity(0.12) } else { p.control_face });
-            b = b.text_size(theme::font(12.)).text_color(if on { p.ink } else { p.muted });
+            b = b.bg(if on {
+                color.opacity(0.12)
+            } else {
+                p.control_face
+            });
+            b = b
+                .text_size(theme::font(12.))
+                .text_color(if on { p.ink } else { p.muted });
             b = b.hover(move |s| s.bg(p.control_hover).text_color(p.ink));
             let number_cell = div().text_color(p.faint).font_features(theme::tabular());
             b.accessibility_label(text)
-                .child(icon(glyph, color).size(px(14.)).flex_shrink_0()).child(name)
+                .child(icon(glyph, color).size(px(14.)).flex_shrink_0())
+                .child(name)
                 .when_some(number, |b, n| b.child(number_cell.child(n)))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.act(Action::Logs(action.clone()), window, cx)
@@ -221,13 +317,32 @@ impl Desktop {
         let mut buttons: Vec<Button> = Vec::new();
         if self.logs.channels.iter().any(|c| c.as_str() == "Security") {
             for (kind, glyph, color, audit, count) in [
-                ("failure", "LockIcon", p.danger, Audit::Failure, tally.failure),
-                ("success", "CheckIcon", p.good, Audit::Success, tally.success),
+                (
+                    "failure",
+                    "LockIcon",
+                    p.danger,
+                    Audit::Failure,
+                    tally.failure,
+                ),
+                (
+                    "success",
+                    "CheckIcon",
+                    p.good,
+                    Audit::Success,
+                    tally.success,
+                ),
             ] {
                 if count > 0 {
                     let on = self.logs.conditions.audits.contains(&audit);
-                    buttons.push(count_button(format!("logs-audit-{kind}"), glyph, color,
-                        kind, count, on, LogsAction::Audit(audit)));
+                    buttons.push(count_button(
+                        format!("logs-audit-{kind}"),
+                        glyph,
+                        color,
+                        kind,
+                        count,
+                        on,
+                        LogsAction::Audit(audit),
+                    ));
                 }
             }
         } else {
@@ -240,23 +355,43 @@ impl Desktop {
             ] {
                 let count = tally.levels.get(level as usize).copied().unwrap_or(0);
                 let on = self.logs.conditions.levels.contains(&level);
-                buttons.push(count_button(format!("logs-level-{kind}"), glyph, color, kind,
-                    count, on, LogsAction::Level(level)));
+                buttons.push(count_button(
+                    format!("logs-level-{kind}"),
+                    glyph,
+                    color,
+                    kind,
+                    count,
+                    on,
+                    LogsAction::Level(level),
+                ));
             }
         }
         let total = tally_total(&tally);
         let rows = rows_shown(self.logs.view, shown);
-        let summary = (!pending).then(|| tr!(
-            "logs.count",
-            total = theme::count(total as f64),
-            shown = theme::count(rows as f64)
-        ));
+        let summary = (!pending).then(|| {
+            tr!(
+                "logs.count",
+                total = theme::count(total as f64),
+                shown = theme::count(rows as f64)
+            )
+        });
         let mut row = div().flex().flex_wrap().items_center().gap(px(8.));
-        row = row.px(px(12.)).py(px(8.)).border_b_1().border_color(p.stroke);
+        row = row
+            .px(px(12.))
+            .py(px(8.))
+            .border_b_1()
+            .border_color(p.stroke);
         row = row.child(channel_dd).children(buttons).child(period_dd);
-        row.when_some(summary, |d, text| d.child(
-            div().ml_auto().text_size(theme::font(12.)).text_color(p.muted).child(text)))
-            .into_any_element()
+        row.when_some(summary, |d, text| {
+            d.child(
+                div()
+                    .ml_auto()
+                    .text_size(theme::font(12.))
+                    .text_color(p.muted)
+                    .child(text),
+            )
+        })
+        .into_any_element()
     }
 
     fn logs_tags(&self, tags: &[model::Tag], p: Palette, cx: &mut Context<Self>) -> AnyElement {
@@ -264,34 +399,73 @@ impl Desktop {
         row = row.px(px(12.)).pb(px(8.));
         for (index, tag) in tags.iter().enumerate() {
             let x = Button::new(SharedString::from(format!("logs-tag-{index}")));
-            let x = x.w(px(18.)).h(px(18.)).flex().items_center().justify_center().rounded(px(9.));
-            let x = x.text_color(p.muted).accessibility_label(label("logs.removeTag"))
+            let x = x
+                .w(px(18.))
+                .h(px(18.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(9.));
+            let x = x
+                .text_color(p.muted)
+                .accessibility_label(label("logs.removeTag"))
                 .hover(move |s| s.bg(p.hover).text_color(p.ink))
                 .child(icon("CloseIcon", p.muted).size(px(12.)))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.act(Action::Logs(LogsAction::RemoveTag(index)), window, cx)
                 }))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-            let mut pill = div().flex().items_center().gap(px(4.)).h(px(24.)).pl(px(8.));
-            pill = pill.pr(px(3.)).border_1().border_color(p.stroke).rounded_full();
-            pill = pill.bg(p.control_face).text_size(theme::font(12.)).text_color(p.ink);
+            let mut pill = div()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .h(px(24.))
+                .pl(px(8.));
+            pill = pill
+                .pr(px(3.))
+                .border_1()
+                .border_color(p.stroke)
+                .rounded_full();
+            pill = pill
+                .bg(p.control_face)
+                .text_size(theme::font(12.))
+                .text_color(p.ink);
             row = row.child(pill.child(tag_name(tag)).child(x));
         }
         let clear = self.btn_small("logs-clear-all", label("logs.clearAll"), None, Tone::Ghost);
-        let clear = clear.on_click(cx.listener(|this, _, window, cx| {
-            this.act(Action::Logs(LogsAction::Clear), window, cx)
-        }));
+        let clear =
+            clear.on_click(cx.listener(|this, _, window, cx| {
+                this.act(Action::Logs(LogsAction::Clear), window, cx)
+            }));
         row.child(div().flex_1()).child(clear).into_any_element()
     }
 
     fn logs_header(&self, p: Palette, wide: bool) -> Div {
         let fixed = |w: f32| div().w(px(w)).flex_shrink_0().min_w_0().truncate();
-        let mut row = div().flex().items_center().gap(px(CELL_GAP)).h(px(HEADER_HEIGHT));
-        row = row.px(px(10.)).border_b_1().border_color(p.stroke).text_color(p.muted);
-        row = row.text_size(theme::font(11.)).child(div().w(px(LEVEL_WIDTH)).flex_shrink_0());
+        let mut row = div()
+            .flex()
+            .items_center()
+            .gap(px(CELL_GAP))
+            .h(px(HEADER_HEIGHT));
+        row = row
+            .px(px(10.))
+            .border_b_1()
+            .border_color(p.stroke)
+            .text_color(p.muted);
+        row = row
+            .text_size(theme::font(11.))
+            .child(div().w(px(LEVEL_WIDTH)).flex_shrink_0());
         row = row.child(fixed(TIME_WIDTH).child(label("logs.column.time")));
-        row = row.child(div().flex_1().min_w_0().truncate().child(label("logs.column.content")));
-        if wide { row = row.child(fixed(SOURCE_WIDTH).child(label("logs.column.source"))); }
+        row = row.child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(label("logs.column.content")),
+        );
+        if wide {
+            row = row.child(fixed(SOURCE_WIDTH).child(label("logs.column.source")));
+        }
         row.child(fixed(ID_WIDTH).text_right().child(label("logs.column.id")))
     }
 
@@ -300,10 +474,19 @@ impl Desktop {
         box_ = box_.text_size(theme::font(12.)).text_color(p.ink);
         for (channel, failure) in failures {
             let mark = icon("WarningIcon", p.danger).size(px(14.)).flex_shrink_0();
-            let name = div().font_weight(theme::LABEL_WEIGHT).child(channel_name(channel));
+            let name = div()
+                .font_weight(theme::LABEL_WEIGHT)
+                .child(channel_name(channel));
             let reason = div().text_color(p.muted).child(failure_text(failure));
-            box_ = box_.child(div().flex().items_center().gap(px(6.))
-                .child(mark).child(name).child(reason));
+            box_ = box_.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(mark)
+                    .child(name)
+                    .child(reason),
+            );
         }
         box_.into_any_element()
     }
@@ -311,79 +494,155 @@ impl Desktop {
     fn logs_empty(&self, pending: bool, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
         if pending {
-            return div().flex_1().flex().items_center().justify_center()
-                .text_color(p.muted).child(label("logs.loading")).into_any_element();
+            return div()
+                .flex_1()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(p.muted)
+                .child(label("logs.loading"))
+                .into_any_element();
         }
         let clear = self.btn_small("logs-empty-clear", label("logs.clear"), None, Tone::Plain);
-        let clear = clear.on_click(cx.listener(|this, _, window, cx| {
-            this.act(Action::Logs(LogsAction::Clear), window, cx)
-        }));
-        div().flex_1().flex().flex_col().items_center().justify_center().gap(px(10.))
-            .text_color(p.muted).child(label("logs.empty")).child(clear).into_any_element()
+        let clear =
+            clear.on_click(cx.listener(|this, _, window, cx| {
+                this.act(Action::Logs(LogsAction::Clear), window, cx)
+            }));
+        div()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(10.))
+            .text_color(p.muted)
+            .child(label("logs.empty"))
+            .child(clear)
+            .into_any_element()
     }
 
     fn logs_all_rows(
-        &self, events: &Arc<Vec<Event>>, shown: &Arc<model::Shown>,
-        wide: bool, cx: &mut Context<Self>,
+        &self,
+        events: &Arc<Vec<Event>>,
+        shown: &Arc<model::Shown>,
+        wide: bool,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = self.palette;
         let multi = self.logs.channels.len() > 1;
         let owner = cx.entity().downgrade();
         let (events, rows) = (events.clone(), shown.clone());
         let base = self.logs.scroll.0.borrow().base_handle.clone();
-        let list = uniform_list("logs-rows", rows.rows.len(), move |range: Range<usize>, _, cx| {
-            if let Some(entity) = owner.upgrade() {
-                entity.update(cx, |this, _| this.logs_visible(range.clone()));
-            }
-            let tabular = theme::tabular();
-            range.filter_map(|index| {
-                let event = rows.rows.get(index).and_then(|&i| events.get(i))?;
-                let (glyph, color, _) = level_look(event, &p);
-                let (text, faint) = owner.read_with(&*cx, |t, _| content(t, event))
-                    .unwrap_or_default();
-                let source = if multi { format!("{} · {}", event.channel, event.provider) }
-                    else { event.provider.to_string() };
-                let icon_cell = div().w(px(LEVEL_WIDTH)).flex_shrink_0().flex().items_center();
-                let time_cell = div().w(px(TIME_WIDTH)).flex_shrink_0().truncate()
-                    .text_color(p.muted).font_features(tabular.clone())
-                    .child(short_time(event.time));
-                let text_cell = div().flex_1().min_w_0().truncate()
-                    .when(faint, |d| d.text_color(p.faint)).child(text);
-                let id_cell = div().w(px(ID_WIDTH)).flex_shrink_0().truncate().text_right()
-                    .text_color(p.muted).font_features(tabular.clone())
-                    .child(event.id.to_string());
-                let mut row = div().id(("logs-row", index)).h(px(ROW_HEIGHT))
-                    .flex().items_center().gap(px(CELL_GAP)).px(px(10.));
-                row = row.overflow_hidden().text_size(theme::font(12.)).text_color(p.ink)
-                    .hover(move |s| s.bg(p.hover));
-                row = row.child(icon_cell.child(icon(glyph, color).size(px(15.))));
-                row = row.child(time_cell).child(text_cell);
-                if wide {
-                    row = row.child(div().w(px(SOURCE_WIDTH)).flex_shrink_0().truncate()
-                        .text_color(p.muted).child(source));
+        let list = uniform_list(
+            "logs-rows",
+            rows.rows.len(),
+            move |range: Range<usize>, _, cx| {
+                if let Some(entity) = owner.upgrade() {
+                    entity.update(cx, |this, _| this.logs_visible(range.clone()));
                 }
-                Some(row.child(id_cell))
-            }).collect::<Vec<_>>()
-        })
-        .size_full().with_sizing_behavior(ListSizingBehavior::Auto)
+                let tabular = theme::tabular();
+                range
+                    .filter_map(|index| {
+                        let event = rows.rows.get(index).and_then(|&i| events.get(i))?;
+                        let (glyph, color, _) = level_look(event, &p);
+                        let (text, faint) = owner
+                            .read_with(&*cx, |t, _| content(t, event))
+                            .unwrap_or_default();
+                        let source = if multi {
+                            format!("{} · {}", event.channel, event.provider)
+                        } else {
+                            event.provider.to_string()
+                        };
+                        let icon_cell = div()
+                            .w(px(LEVEL_WIDTH))
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center();
+                        let time_cell = div()
+                            .w(px(TIME_WIDTH))
+                            .flex_shrink_0()
+                            .truncate()
+                            .text_color(p.muted)
+                            .font_features(tabular.clone())
+                            .child(short_time(event.time));
+                        let text_cell = div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .when(faint, |d| d.text_color(p.faint))
+                            .child(text);
+                        let id_cell = div()
+                            .w(px(ID_WIDTH))
+                            .flex_shrink_0()
+                            .truncate()
+                            .text_right()
+                            .text_color(p.muted)
+                            .font_features(tabular.clone())
+                            .child(event.id.to_string());
+                        let mut row = div()
+                            .id(("logs-row", index))
+                            .h(px(ROW_HEIGHT))
+                            .flex()
+                            .items_center()
+                            .gap(px(CELL_GAP))
+                            .px(px(10.));
+                        row = row
+                            .overflow_hidden()
+                            .text_size(theme::font(12.))
+                            .text_color(p.ink)
+                            .hover(move |s| s.bg(p.hover));
+                        row = row.child(icon_cell.child(icon(glyph, color).size(px(15.))));
+                        row = row.child(time_cell).child(text_cell);
+                        if wide {
+                            row = row.child(
+                                div()
+                                    .w(px(SOURCE_WIDTH))
+                                    .flex_shrink_0()
+                                    .truncate()
+                                    .text_color(p.muted)
+                                    .child(source),
+                            );
+                        }
+                        Some(row.child(id_cell))
+                    })
+                    .collect::<Vec<_>>()
+            },
+        )
+        .size_full()
+        .with_sizing_behavior(ListSizingBehavior::Auto)
         .track_scroll(&self.logs.scroll);
-        div().relative().flex_1().min_h_0().child(list)
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .child(list)
             .child(scrollbar::scrollbar("logs-scrollbar", &base, p.dark))
             .into_any_element()
     }
 
     fn logs_more(&self, p: Palette, shown: &model::Shown, cx: &mut Context<Self>) -> AnyElement {
         let count = theme::count(MOST as f64);
-        let latest = tr!("logs.more.latest", count = count, time = short_time(shown.from));
+        let latest = tr!(
+            "logs.more.latest",
+            count = count,
+            time = short_time(shown.from)
+        );
         let older = tr!("logs.more.older", count = count);
         let older = self.btn_small("logs-older", older, None, Tone::Plain);
-        let older = older.on_click(cx.listener(|this, _, window, cx| {
-            this.act(Action::Logs(LogsAction::Older), window, cx)
-        }));
+        let older =
+            older.on_click(cx.listener(|this, _, window, cx| {
+                this.act(Action::Logs(LogsAction::Older), window, cx)
+            }));
         let mut bar = div().flex_shrink_0().flex().items_center().gap(px(8.));
-        bar = bar.px(px(12.)).py(px(6.)).border_t_1().border_color(p.stroke);
-        bar.text_size(theme::font(12.)).text_color(p.muted)
-            .child(div().flex_1().min_w_0().truncate().child(latest)).child(older)
+        bar = bar
+            .px(px(12.))
+            .py(px(6.))
+            .border_t_1()
+            .border_color(p.stroke);
+        bar.text_size(theme::font(12.))
+            .text_color(p.muted)
+            .child(div().flex_1().min_w_0().truncate().child(latest))
+            .child(older)
             .into_any_element()
     }
 }

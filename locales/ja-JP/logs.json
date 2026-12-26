@@ -1,9 +1,64 @@
 {
   "search": "ログを検索",
-  "empty": "条件に一致するイベントがありません", "loading": "読み込み中", "clear": "条件をクリア", "clearAll": "すべてクリア", "removeTag": "タグを削除", "refresh": "更新", "count": "{total}件中{shown}件", "securityHint": "詳細で表示",
-  "view": { "groups": "まとめて表示", "all": "すべて表示" }, "channels": { "both": "システムとアプリケーション" }, "level": { "critical": "重大", "error": "エラー", "warning": "警告", "information": "情報", "verbose": "詳細", "failure": "失敗", "success": "成功" },
-  "channel": { "System": "システム", "Application": "アプリケーション", "Security": "セキュリティ" }, "period": { "day": "24時間", "week": "7日", "month": "30日", "all": "すべて" }, "column": { "time": "時刻", "content": "内容", "source": "ソース", "id": "ID" },
-  "more": { "latest": "最新 {count}件、{time}まで", "older": "前の {count}件を表示" }, "tag": { "id": "ID {value}", "idRange": "ID {from}–{to}", "withoutId": "ID {value} を除外", "provider": "ソース {name}", "withoutProvider": "ソース {name} を除外", "zoom": "期間 {from}–{to}" }, "failure": { "denied": "管理者権限が必要です", "missing": "ログが見つかりません", "query": "この条件ではログを読み込めません", "other": "ログを読み込めませんでした（エラー {code}）" },
+  "empty": "条件に一致するイベントがありません",
+  "loading": "読み込み中",
+  "clear": "条件をクリア",
+  "clearAll": "すべてクリア",
+  "removeTag": "タグを削除",
+  "refresh": "更新",
+  "count": "{total}件中{shown}件",
+  "securityHint": "詳細で表示",
+  "view": {
+    "groups": "まとめて表示",
+    "all": "すべて表示"
+  },
+  "channels": {
+    "both": "システムとアプリケーション"
+  },
+  "level": {
+    "critical": "重大",
+    "error": "エラー",
+    "warning": "警告",
+    "information": "情報",
+    "verbose": "詳細",
+    "failure": "失敗",
+    "success": "成功"
+  },
+  "channel": {
+    "System": "システム",
+    "Application": "アプリケーション",
+    "Security": "セキュリティ"
+  },
+  "period": {
+    "day": "24時間",
+    "week": "7日",
+    "month": "30日",
+    "all": "すべて"
+  },
+  "column": {
+    "time": "時刻",
+    "content": "内容",
+    "source": "ソース",
+    "id": "ID"
+  },
+  "more": {
+    "latest": "最新 {count}件、{time}まで",
+    "older": "前の {count}件を表示"
+  },
+  "tag": {
+    "id": "ID {value}",
+    "idRange": "ID {from}–{to}",
+    "withoutId": "ID {value} を除外",
+    "provider": "ソース {name}",
+    "withoutProvider": "ソース {name} を除外",
+    "zoom": "期間 {from}–{to}"
+  },
+  "failure": {
+    "denied": "管理者権限が必要です",
+    "missing": "ログが見つかりません",
+    "query": "この条件ではログを読み込めません",
+    "other": "ログを読み込めませんでした（エラー {code}）"
+  },
   "file": {
     "openTitle": "イベントログファイルを開く",
     "saveCsvTitle": "CSVとして保存",

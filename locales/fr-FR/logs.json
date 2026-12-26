@@ -1,9 +1,64 @@
 {
   "search": "Rechercher dans les journaux",
-  "empty": "Aucun événement ne correspond aux conditions", "loading": "Lecture en cours", "clear": "Effacer les conditions", "clearAll": "Tout effacer", "removeTag": "Supprimer l’étiquette", "refresh": "Actualiser", "count": "{shown} sur {total} événements", "securityHint": "Visible dans les détails",
-  "view": { "groups": "Groupé", "all": "Tous les événements" }, "channels": { "both": "Système et application" }, "level": { "critical": "Critique", "error": "Erreur", "warning": "Avertissement", "information": "Information", "verbose": "Détaillé", "failure": "Échec", "success": "Réussite" },
-  "channel": { "System": "Système", "Application": "Application", "Security": "Sécurité" }, "period": { "day": "24 heures", "week": "7 jours", "month": "30 jours", "all": "Tout" }, "column": { "time": "Heure", "content": "Contenu", "source": "Source", "id": "ID" },
-  "more": { "latest": "Derniers {count} événements, jusqu’à {time}", "older": "Afficher les {count} événements précédents" }, "tag": { "id": "ID {value}", "idRange": "ID {from}–{to}", "withoutId": "ID {value} exclu", "provider": "Source {name}", "withoutProvider": "Source {name} exclue", "zoom": "Période {from}–{to}" }, "failure": { "denied": "Droits d’administrateur requis", "missing": "Journal introuvable", "query": "Impossible de lire le journal avec ces conditions", "other": "Impossible de lire le journal (erreur {code})" },
+  "empty": "Aucun événement ne correspond aux conditions",
+  "loading": "Lecture en cours",
+  "clear": "Effacer les conditions",
+  "clearAll": "Tout effacer",
+  "removeTag": "Supprimer l’étiquette",
+  "refresh": "Actualiser",
+  "count": "{shown} sur {total} événements",
+  "securityHint": "Visible dans les détails",
+  "view": {
+    "groups": "Groupé",
+    "all": "Tous les événements"
+  },
+  "channels": {
+    "both": "Système et application"
+  },
+  "level": {
+    "critical": "Critique",
+    "error": "Erreur",
+    "warning": "Avertissement",
+    "information": "Information",
+    "verbose": "Détaillé",
+    "failure": "Échec",
+    "success": "Réussite"
+  },
+  "channel": {
+    "System": "Système",
+    "Application": "Application",
+    "Security": "Sécurité"
+  },
+  "period": {
+    "day": "24 heures",
+    "week": "7 jours",
+    "month": "30 jours",
+    "all": "Tout"
+  },
+  "column": {
+    "time": "Heure",
+    "content": "Contenu",
+    "source": "Source",
+    "id": "ID"
+  },
+  "more": {
+    "latest": "Derniers {count} événements, jusqu’à {time}",
+    "older": "Afficher les {count} événements précédents"
+  },
+  "tag": {
+    "id": "ID {value}",
+    "idRange": "ID {from}–{to}",
+    "withoutId": "ID {value} exclu",
+    "provider": "Source {name}",
+    "withoutProvider": "Source {name} exclue",
+    "zoom": "Période {from}–{to}"
+  },
+  "failure": {
+    "denied": "Droits d’administrateur requis",
+    "missing": "Journal introuvable",
+    "query": "Impossible de lire le journal avec ces conditions",
+    "other": "Impossible de lire le journal (erreur {code})"
+  },
   "file": {
     "openTitle": "Ouvrir un fichier journal d’événements",
     "saveCsvTitle": "Enregistrer au format CSV",

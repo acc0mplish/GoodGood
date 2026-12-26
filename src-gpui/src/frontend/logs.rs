@@ -1,5 +1,6 @@
 //! The logs page: what it has read and what its controls do.
 use super::*;
+use crate::admin::LogPeriod;
 use goodgood_core::event_log::detail::{Detail, Key};
 use goodgood_core::event_log::messages::{Answer, Messages};
 use goodgood_core::event_log::related::Related;
@@ -49,7 +50,7 @@ pub(super) enum LogsAction {
     CancelFind,
     KeyTopic(known::Topic),
     KeyRecent(usize),
-    Elevate,
+    Elevate(bool),
     TextOpen,
     OpenFile,
     CloseFile,
@@ -106,6 +107,10 @@ impl Waited {
 /// A key view without a summary loads while reading and fails once its channel closes.
 pub(in crate::frontend) fn key_loading(reading: bool) -> bool {
     reading
+}
+/// Whether the key view shows a failure instead of the loading mark.
+pub(in crate::frontend) fn key_failed(reading: bool, has_summary: bool) -> bool {
+    !has_summary && !key_loading(reading)
 }
 /// The preference that shows the logs page; on until turned off.
 pub(super) const LOGS_PREFERENCE: &str = "logs.page";
@@ -405,6 +410,40 @@ fn around_target(state: &LogsState, time: i64) -> (model::View, Option<(String, 
         .map(|event| (event.channel.to_string(), event.record));
     (model::View::All, key)
 }
+/// Actions that change the period, channels, file or contents end the older view.
+fn clears_older(action: &LogsAction) -> bool {
+    use LogsAction::*;
+    matches!(
+        action,
+        Period(_) | Channels(_) | Refresh | OpenFile | CloseFile
+    )
+}
+fn older_after(older: bool, action: &LogsAction) -> bool {
+    if matches!(action, LogsAction::Older) {
+        true
+    } else {
+        older && !clears_older(action)
+    }
+}
+fn close_file_noop(action: &LogsAction, file: bool) -> bool {
+    matches!(action, LogsAction::CloseFile) && !file
+}
+/// The shortest restart period that still includes a custom range's start.
+fn elevate_period(period: model::Period, now: i64) -> LogPeriod {
+    const DAY: i64 = 86_400_000;
+    match period {
+        model::Period::Day => LogPeriod::Day,
+        model::Period::Week => LogPeriod::Week,
+        model::Period::Month => LogPeriod::Month,
+        model::Period::All => LogPeriod::All,
+        model::Period::Custom(from, _) => match now.saturating_sub(from) {
+            age if age <= DAY => LogPeriod::Day,
+            age if age <= 7 * DAY => LogPeriod::Week,
+            age if age <= 30 * DAY => LogPeriod::Month,
+            _ => LogPeriod::All,
+        },
+    }
+}
 #[derive(Debug, PartialEq, Eq)]
 enum TextRefresh {
     None,
@@ -546,15 +585,18 @@ impl Desktop {
         if let Some(crate::admin::Continue::Logs(period)) = self.options.next {
             self.options.next = None;
             self.logs.period = match period {
-                crate::admin::LogPeriod::Day => model::Period::Day,
-                crate::admin::LogPeriod::Week => model::Period::Week,
-                crate::admin::LogPeriod::Month => model::Period::Month,
-                crate::admin::LogPeriod::All => model::Period::All,
+                LogPeriod::Day | LogPeriod::KeyDay => model::Period::Day,
+                LogPeriod::Week | LogPeriod::KeyWeek => model::Period::Week,
+                LogPeriod::Month | LogPeriod::KeyMonth => model::Period::Month,
+                LogPeriod::All | LogPeriod::KeyAll => model::Period::All,
             };
-            self.logs.channels = vec!["Security".into()];
-            self.logs.view = model::View::All;
+            if period.is_key() {
+                self.logs.view = model::View::Key;
+            } else {
+                self.logs.channels = vec!["Security".into()];
+                self.logs.view = model::View::All;
+            }
         }
-        self.logs.conditions.query = self.query.clone();
         self.logs_sync_range();
         self.logs.session = self.logs.session.wrapping_add(1);
         let (sender, receiver) = smol::channel::unbounded();
@@ -575,7 +617,17 @@ impl Desktop {
         })
         .detach();
         self.logs_spawn_answers(receiver, self.logs.session, window, cx);
+        let query = self.logs.conditions.query.clone();
+        self.logs_set_query(query, window, cx);
         self.logs_start(window, cx);
+    }
+    /// Sets the logs search text everywhere it is kept.
+    fn logs_set_query(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.logs.conditions.query = query.clone();
+        self.queries.insert("logs".into(), query.clone());
+        self.query = query.clone();
+        self.search
+            .update(cx, |search, cx| search.set_value(query, window, cx));
     }
     pub(in crate::frontend) fn logs_leave(&mut self) {
         self.logs.cancel.store(true, Ordering::Relaxed);
@@ -583,6 +635,8 @@ impl Desktop {
         let _ = self.logs.search.clear();
         self.logs.text.close();
         self.logs = std::mem::take(&mut self.logs).left();
+        let query = self.logs.conditions.query.clone();
+        self.queries.insert("logs".into(), query);
     }
     fn logs_spawn_answers(
         &mut self,
@@ -1266,6 +1320,12 @@ impl Desktop {
             let _ = wake.try_send(Signal::Wake);
         }
     }
+    fn logs_clear_details(&mut self) {
+        self.logs.selected = None;
+        self.logs.detail = None;
+        self.logs.revealed = None;
+        self.logs.pending_full = None;
+    }
     fn logs_related(
         &mut self,
         name: String,
@@ -1287,17 +1347,16 @@ impl Desktop {
         self.logs.period = model::Period::Month;
         self.logs.channels = channels;
         self.logs.conditions = model::Conditions::for_related(name, related);
+        self.logs_clear_details();
         self.logs_live_stop();
         self.logs.older = false;
         if self.page == "logs" {
-            self.query.clear();
-            self.search.update(cx, |s, cx| s.set_value("", window, cx));
+            self.logs_set_query(String::new(), window, cx);
             self.logs_sync_range();
             self.logs_start(window, cx);
         } else {
             let old_page = self.page.clone();
             let old_query = self.query.clone();
-            self.query.clear();
             self.queries.insert("logs".into(), String::new());
             self.act(Action::Page("logs".into()), window, cx);
             if let Some(saved) = self.queries.get_mut(&old_page) {
@@ -1310,11 +1369,11 @@ impl Desktop {
         self.logs.view = model::View::All;
         self.logs.channels = channels;
         self.logs.conditions = conditions;
-        self.logs.selected = None;
-        self.logs.detail = None;
-        self.logs.pending_full = None;
-        self.logs.revealed = None;
+        self.logs_clear_details();
         self.logs.pending_select = None;
+        self.logs.text_open = false;
+        self.logs.text.close();
+        self.logs_set_query(String::new(), w, c);
         self.logs_sync_range();
         self.logs_start(w, c);
         c.notify();
@@ -1335,14 +1394,10 @@ impl Desktop {
         self.logs_open_topic(topic, w, c);
         self.logs.pending_select = Some((event.channel.to_string(), event.record));
     }
-    fn logs_elevate(&mut self, w: &mut Window, c: &mut Context<Self>) {
-        let period = match self.logs.period {
-            model::Period::Day => "day",
-            model::Period::Week => "week",
-            model::Period::Month => "month",
-            model::Period::All | model::Period::Custom(..) => "all",
-        };
-        let args = serde_json::json!({ "period": period });
+    fn logs_elevate(&mut self, key: bool, w: &mut Window, c: &mut Context<Self>) {
+        let period = elevate_period(self.logs.period, now_ms());
+        let period = if key { period.keyed() } else { period };
+        let args = serde_json::json!({ "period": period.token() });
         self.request("logs_elevate", args, None, w, c);
     }
     pub(in crate::frontend) fn logs_action(
@@ -1351,10 +1406,16 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if close_file_noop(&action, self.logs.file.is_some()) {
+            return;
+        }
         if closes_file(&action) {
             self.logs_drop_file(window, cx);
         }
         self.logs.stop_live_for(&action);
+        if !matches!(action, LogsAction::Older) {
+            self.logs.older = older_after(self.logs.older, &action);
+        }
         match action {
             LogsAction::View(view) => {
                 if self.logs.file.is_some() && view == model::View::Key {
@@ -1416,6 +1477,7 @@ impl Desktop {
                     return;
                 }
                 self.logs.range.1 = older_end(oldest, self.logs.range.1);
+                self.logs.older = older_after(self.logs.older, &LogsAction::Older);
                 self.logs_live_stop();
                 self.logs_start(window, cx);
             }
@@ -1431,8 +1493,7 @@ impl Desktop {
             LogsAction::Clear => {
                 self.logs_change(cx, |c| c.clear());
                 if self.page == "logs" {
-                    self.query.clear();
-                    self.search.update(cx, |s, cx| s.set_value("", window, cx));
+                    self.logs_set_query(String::new(), window, cx);
                 }
             }
             LogsAction::Related(name, related) => {
@@ -1467,12 +1528,25 @@ impl Desktop {
                 if self.logs.view != model::View::Groups {
                     return;
                 }
-                let Some(group) = self.logs.shown.groups.get(row) else {
-                    return;
+                let (id, provider, target) = {
+                    let Some(group) = self.logs.shown.groups.get(row) else {
+                        return;
+                    };
+                    (
+                        group.id,
+                        group.provider.to_string(),
+                        model::group_related(
+                            &group.channel,
+                            &group.provider,
+                            group.subject.as_deref(),
+                        ),
+                    )
                 };
-                let (id, provider) = (group.id, group.provider.to_string());
                 push_unique(&mut self.logs.conditions.narrow.ids, (id, id));
                 push_unique(&mut self.logs.conditions.narrow.providers, provider);
+                if let Some((name, related)) = target {
+                    self.logs.conditions.related = Some((name, related));
+                }
                 self.logs_set_view(model::View::All);
                 self.logs_recompute(cx);
             }
@@ -1517,8 +1591,11 @@ impl Desktop {
             }
             LogsAction::KeyTopic(topic) => self.logs_open_topic(topic, window, cx),
             LogsAction::KeyRecent(index) => self.logs_open_recent(index, window, cx),
-            LogsAction::Elevate => self.logs_elevate(window, cx),
+            LogsAction::Elevate(key) => self.logs_elevate(key, window, cx),
             LogsAction::TextOpen => {
+                if self.logs.search.clear() {
+                    self.logs_recompute(cx);
+                }
                 self.logs.text_open = true;
                 self.logs.text.close();
                 self.text_action(text::TextAction::Entries, window, cx);
@@ -1616,9 +1693,11 @@ mod tests {
     use super::model::{Period, Shown, View};
     use super::{
         LogsAction, LogsState, Signal, TextRefresh, Waited, accept_result, around_target,
-        closes_file, key_at, key_in, key_loading, key_of, live_failed, older_end, reselect,
-        security_hidden, security_hidden_in, shown_text, shown_text_in, text_refresh, wanted_keys,
+        close_file_noop, closes_file, elevate_period, key_at, key_failed, key_in, key_loading,
+        key_of, live_failed, older_after, older_end, reselect, security_hidden, security_hidden_in,
+        shown_text, shown_text_in, text_refresh, wanted_keys,
     };
+    use crate::admin::LogPeriod;
     use goodgood_core::event_log::{Event, Failure, Level, known, related};
     use std::collections::HashMap;
     use std::path::Path;
@@ -1664,6 +1743,43 @@ mod tests {
     fn a_closed_key_reader_channel_stops_reading_and_shows_a_failure() {
         assert!(key_loading(true));
         assert!(!key_loading(false));
+        assert!(key_failed(false, false));
+        assert!(!key_failed(true, false));
+        assert!(!key_failed(false, true));
+    }
+    #[test]
+    fn older_is_turned_on_and_cleared_by_view_changing_actions() {
+        assert!(older_after(false, &LogsAction::Older));
+        for action in [
+            LogsAction::Period(Period::Day),
+            LogsAction::Channels(vec!["System".into()]),
+            LogsAction::Refresh,
+            LogsAction::OpenFile,
+            LogsAction::CloseFile,
+        ] {
+            assert!(!older_after(true, &action), "{action:?}");
+        }
+        assert_eq!(
+            super::live::reason(None, Period::Week, None, true),
+            Some(super::live::Blocked::Older)
+        );
+        assert!(close_file_noop(&LogsAction::CloseFile, false));
+        assert!(!close_file_noop(&LogsAction::CloseFile, true));
+    }
+    #[test]
+    fn a_custom_period_restarts_as_the_shortest_covering_period() {
+        let day = 86_400_000;
+        let now = 100 * day;
+        let cases = [
+            (now - day, LogPeriod::Day),
+            (now - 7 * day, LogPeriod::Week),
+            (now - 30 * day, LogPeriod::Month),
+            (now - 31 * day, LogPeriod::All),
+        ];
+        for (from, want) in cases {
+            assert_eq!(elevate_period(Period::Custom(from, now), now), want);
+        }
+        assert_eq!(elevate_period(Period::Week, now), LogPeriod::Week);
     }
     #[test]
     fn a_revealed_event_does_not_open_another_security_event_in_its_row() {
@@ -1831,6 +1947,11 @@ mod tests {
         state.stop_live_for(&LogsAction::View(View::Key));
         state.stop_live_for(&LogsAction::View(View::All));
         assert!(!state.live.on);
+        let cancel = Arc::new(AtomicBool::new(false));
+        state.live.start(cancel.clone());
+        state.stop_live_for(&LogsAction::View(View::All));
+        state.stop_live_for(&LogsAction::View(View::Groups));
+        assert!(state.live.on && !cancel.load(Ordering::Relaxed));
     }
     #[test]
     fn around_in_groups_picks_the_groups_last_event_and_all_view() {

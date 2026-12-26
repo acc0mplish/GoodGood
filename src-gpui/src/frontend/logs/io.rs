@@ -71,7 +71,10 @@ impl LogsState {
         let generation = self.generation.wrapping_add(1);
         let session = self.session.wrapping_add(1);
         let recent = std::mem::take(&mut self.text.recent);
-        let mut fresh = Self {
+        let (text_generation, follow_run) = self.text.sequence();
+        let search_session = self.search.session;
+        let live_session = self.live.session;
+        let mut next = Self {
             view,
             period,
             channels,
@@ -81,8 +84,11 @@ impl LogsState {
             session,
             ..Default::default()
         };
-        fresh.text.recent = recent;
-        fresh
+        next.text.recent = recent;
+        next.text.inherit(text_generation, follow_run);
+        next.search.session = search_session;
+        next.live.session = live_session;
+        next
     }
 
     pub(in crate::frontend) fn source(&self, channel: &str) -> Source {
@@ -165,9 +171,7 @@ impl Desktop {
         self.logs.open_file(path);
         self.logs.text_open = false;
         self.logs.text.close();
-        self.query.clear();
-        self.search
-            .update(cx, |search, cx| search.set_value("", window, cx));
+        self.logs_set_query(String::new(), window, cx);
         self.logs_sync_range();
         self.logs_start(window, cx);
     }
@@ -187,9 +191,7 @@ impl Desktop {
         }
         self.logs.close_file();
         let query = self.logs.conditions.query.clone();
-        self.query = query.clone();
-        self.search
-            .update(cx, |search, cx| search.set_value(query, window, cx));
+        self.logs_set_query(query, window, cx);
     }
 
     pub(super) fn logs_close_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -449,11 +451,29 @@ mod tests {
         let mut state = native_state();
         let conditions = state.conditions.clone();
         state.open_file(PathBuf::from("saved.evtx"));
+        assert!(state.conditions.query.is_empty());
         let left = state.left();
         assert!(left.file.is_none());
         assert_eq!(left.period, Period::Week);
         assert_eq!(left.channels, ["System"]);
         assert_eq!(left.conditions, conditions);
+        assert_eq!(left.conditions.query, "disk");
+    }
+
+    #[test]
+    fn leaving_keeps_text_generations_and_sessions_running() {
+        let mut state = native_state();
+        state.text.close();
+        state.search.clear();
+        state.live.start(Arc::new(AtomicBool::new(false)));
+        let (text_generation, follow_run) = state.text.sequence();
+        let search_session = state.search.session;
+        let live_session = state.live.session;
+        let left = state.left();
+        assert!(text_generation > 0 && follow_run > 0);
+        assert_eq!(left.text.sequence(), (text_generation, follow_run));
+        assert_eq!(left.search.session, search_session.wrapping_add(1));
+        assert_eq!(left.live.session, live_session.wrapping_add(1));
     }
 
     #[test]

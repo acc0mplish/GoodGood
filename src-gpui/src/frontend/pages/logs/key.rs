@@ -1,7 +1,7 @@
 //! The key events view: cards, log retention and recent key events.
 use super::*;
 use crate::frontend::logs::key as key_model;
-use crate::frontend::logs::key_loading;
+use crate::frontend::logs::key_failed;
 
 const THREE_COLUMNS: f32 = 1200.;
 const TWO_COLUMNS: f32 = 900.;
@@ -22,16 +22,16 @@ impl Desktop {
                 .flex_col()
                 .items_center()
                 .justify_center();
-            blank = if key_loading(self.logs.reading) {
+            blank = if key_failed(self.logs.reading, false) {
+                blank
+                    .text_color(p.caution)
+                    .child(label("logs.failure.read"))
+            } else {
                 blank
                     .gap(px(10.))
                     .text_color(p.muted)
                     .child(self.spinner(20., p.accent))
                     .child(label("logs.loading"))
-            } else {
-                blank
-                    .text_color(p.caution)
-                    .child(label("logs.failure.read"))
             };
             let page = div().size_full().min_h_0().flex().flex_col();
             return page.child(filter).child(blank).into_any_element();
@@ -87,7 +87,7 @@ impl Desktop {
         text = text.child(label("logs.key.banner"));
         banner = banner
             .child(text)
-            .child(self.logs_elevate_button("logs-key-elevate", cx));
+            .child(self.logs_elevate_button("logs-key-elevate", true, cx));
         banner.into_any_element()
     }
 
@@ -282,7 +282,10 @@ impl Desktop {
             let name = known::key(event)
                 .map(|k| label(&format!("logEvents.name.{k}")))
                 .unwrap_or_else(|| event.id.to_string());
-            let content = key_model::recent_text(&event.channel, &name, known::subject(event));
+            let subject = known::subject(event).map(visible);
+            let content = key_model::recent_text(&event.channel, &name, subject.as_deref());
+            let content = visible(&content);
+            let provider = visible(&event.provider);
             let mut row = div().id(("logs-key-recent", index)).h(px(ROW_HEIGHT));
             row = row
                 .flex()
@@ -296,12 +299,8 @@ impl Desktop {
             }));
             row = row.child(cell(Some(TIME_WIDTH), short_time(event.time), p.muted));
             row = row.child(cell(Some(120.), kind, p.ink));
-            row = row.child(cell(None, content, p.ink));
-            row = row.child(cell(
-                Some(SOURCE_WIDTH),
-                event.provider.to_string(),
-                p.muted,
-            ));
+            row = row.child(cell(None, content.into_owned(), p.ink));
+            row = row.child(cell(Some(SOURCE_WIDTH), provider.into_owned(), p.muted));
             table = table.child(row);
         }
         let mut out = div()

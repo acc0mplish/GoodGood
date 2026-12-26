@@ -30,8 +30,8 @@ pub fn events(events: &[Event], rows: &[usize], text: Text, time: Time) -> Strin
             &[
                 time(event.time),
                 text(&format!("logs.level.{}", list::kind(event))),
-                visible(&event.channel),
-                visible(&event.provider),
+                visible(&event.channel).into_owned(),
+                visible(&event.provider).into_owned(),
                 event.id.to_string(),
                 event.record.to_string(),
                 name,
@@ -63,8 +63,8 @@ pub fn groups(events: &[Event], groups: &[Group], text: Text, time: Time) -> Str
             &mut out,
             &[
                 text(&format!("logs.level.{level}")),
-                visible(&group.channel),
-                visible(&group.provider),
+                visible(&group.channel).into_owned(),
+                visible(&group.provider).into_owned(),
                 group.id.to_string(),
                 name,
                 subject,
@@ -81,7 +81,9 @@ fn subject(channel: &str, subject: Option<&str>) -> String {
     if channel.eq_ignore_ascii_case("Security") {
         return String::new();
     }
-    subject.map(visible).unwrap_or_default()
+    subject
+        .map(|text| visible(text).into_owned())
+        .unwrap_or_default()
 }
 
 fn name(key: Option<&str>, text: Text) -> String {

@@ -2,7 +2,7 @@
 #![allow(dead_code)] // The logs page uses these as it is built.
 use goodgood_core::event_log::detail::Key;
 use goodgood_core::event_log::list::{self, Bin, Group, Tally};
-use goodgood_core::event_log::related::Related;
+use goodgood_core::event_log::related::{self, Related};
 use goodgood_core::event_log::{Audit, Event, Filter, Level};
 use goodgood_core::query;
 use std::collections::HashSet;
@@ -325,10 +325,32 @@ fn toggle<T: PartialEq>(values: &mut Vec<T>, value: T) {
     }
 }
 
+/// The related-log condition that narrows a group to its service or program.
+pub(in crate::frontend) fn group_related(
+    channel: &str,
+    provider: &str,
+    subject: Option<&str>,
+) -> Option<(String, Related)> {
+    if super::is_security(channel) {
+        return None;
+    }
+    let subject = subject?.trim();
+    if subject.is_empty() {
+        return None;
+    }
+    let related = match provider {
+        "Service Control Manager" => related::service(subject)?,
+        "Application Error" | "Application Hang" => related::process(subject)?,
+        _ => return None,
+    };
+    Some((subject.to_owned(), related))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        Conditions, Period, Shown, Tag, drag_range, merge, next_error, query_range, shown, step,
+        Conditions, Period, Shown, Tag, drag_range, group_related, merge, next_error, query_range,
+        shown, step,
     };
     use goodgood_core::event_log::detail::Key;
     use goodgood_core::event_log::related;
@@ -672,6 +694,24 @@ mod tests {
             view(&events[..1], &Conditions::default(), (None, 100))
                 .rows
                 .is_empty()
+        );
+    }
+    #[test]
+    fn a_group_subject_narrows_through_a_removable_related_tag() {
+        let (name, related) =
+            group_related("System", "Service Control Manager", Some("Spooler")).expect("service");
+        let mut conditions = Conditions::default();
+        conditions.narrow.ids.push((7031, 7031));
+        conditions.related = Some((name, related));
+        let tag = Tag::Related("Spooler".into());
+        assert!(conditions.tags().contains(&tag));
+        conditions.remove(&tag);
+        assert!(conditions.related.is_none());
+        assert_eq!(conditions.narrow.ids, [(7031, 7031)]);
+        assert!(group_related("Application", "Application Error", Some("app.exe")).is_some());
+        assert_eq!(
+            group_related("Security", "Service Control Manager", Some("S")),
+            None
         );
     }
     #[test]

@@ -275,13 +275,16 @@ pub(super) fn list(this: &mut Desktop, window: &mut Window, cx: &mut Context<Des
                     let (text, faint) = owner
                         .read_with(&*cx, |t, _| content(t, event))
                         .unwrap_or_default();
+                    let channel = channel_name(&group.channel);
+                    let channel = visible(&channel);
+                    let provider = visible(&group.provider);
                     let source = if multi {
-                        format!("{} · {}", channel_name(&group.channel), &*group.provider)
+                        format!("{channel} · {provider}")
                     } else {
-                        group.provider.to_string()
+                        provider.into_owned()
                     };
                     let second = match group.subject.as_deref() {
-                        Some(subject) => format!("{source} · {subject}"),
+                        Some(subject) => format!("{source} · {}", visible(subject)),
                         None => source,
                     };
                     let icon_cell = div()

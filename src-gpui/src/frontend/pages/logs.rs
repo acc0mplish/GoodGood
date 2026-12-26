@@ -199,6 +199,7 @@ impl Desktop {
             groups::list(self, window, cx).into_any_element()
         };
         let details = self.logs_details(window, cx);
+        let pane_width = self.audit_pane_width(window);
         let mut card = div().min_w_0().flex_1().min_h_0().flex().flex_col();
         card = card
             .border_1()
@@ -214,8 +215,9 @@ impl Desktop {
         }
         let pane = |details: AnyElement| {
             div()
-                .w(px(320.))
+                .w(px(pane_width))
                 .h_full()
+                .min_h_0()
                 .flex_shrink_0()
                 .border_l_1()
                 .border_color(p.stroke)
@@ -559,6 +561,7 @@ impl Desktop {
     ) -> AnyElement {
         let p = self.palette;
         let multi = self.logs.channels.len() > 1;
+        let chosen = self.logs.selected;
         let owner = cx.entity().downgrade();
         let (events, rows) = (events.clone(), shown.clone());
         let base = self.logs.scroll.0.borrow().base_handle.clone();
@@ -609,9 +612,13 @@ impl Desktop {
                             .text_color(p.muted)
                             .font_features(tabular.clone())
                             .child(event.id.to_string());
+                        let selected = chosen == Some(index);
+                        let click = owner.clone();
                         let mut row = div()
                             .id(("logs-row", index))
                             .w_full()
+                            .role(Role::ListBoxOption)
+                            .aria_selected(selected)
                             .h(px(ROW_HEIGHT))
                             .flex()
                             .items_center()
@@ -621,7 +628,20 @@ impl Desktop {
                             .overflow_hidden()
                             .text_size(theme::font(12.))
                             .text_color(p.ink)
-                            .hover(move |s| s.bg(p.hover));
+                            .cursor_pointer()
+                            .when(selected, |row| row.bg(p.hover_strong))
+                            .when(!selected, |row| row.hover(move |s| s.bg(p.hover)))
+                            .on_click(move |_, window, cx| {
+                                if let Some(view) = click.upgrade() {
+                                    view.update(cx, |this, cx| {
+                                        this.act(
+                                            Action::Logs(LogsAction::Select(Some(index))),
+                                            window,
+                                            cx,
+                                        );
+                                    });
+                                }
+                            });
                         row = row.child(icon_cell.child(icon(glyph, color).size(px(15.))));
                         row = row.child(time_cell).child(text_cell);
                         if wide {

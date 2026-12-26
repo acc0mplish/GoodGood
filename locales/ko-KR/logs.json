@@ -74,5 +74,37 @@
       "invalid": "저장할 로그를 하나만 골라야 합니다",
       "other": "저장하지 못했습니다(오류 {code})"
     }
+  },
+  "details": {
+    "event": "이벤트 {id}",
+    "meta": "{level} · {source} · ID {id}",
+    "previous": "이전 이벤트",
+    "next": "다음 이벤트",
+    "summary": "요약",
+    "original": "원본",
+    "xml": "XML",
+    "copy": "복사",
+    "copyWhat": {
+      "summary": "요약",
+      "original": "본문",
+      "xml": "XML"
+    },
+    "what": "무슨 일인가",
+    "check": "확인할 것",
+    "codes": "코드 풀이",
+    "reason": "실패 이유",
+    "logonType": "로그온 유형",
+    "exception": "예외",
+    "time": "시각",
+    "channel": "채널",
+    "computer": "컴퓨터",
+    "fields": "필드",
+    "hidden": "보안 로그의 계정과 접속 주소를 가려 두었습니다. 표시하면 이 이벤트의 본문과 XML이 표시됩니다.",
+    "reveal": "표시",
+    "awaiting": "본문을 읽는 중",
+    "missing": "로그에서 이미 지워진 이벤트",
+    "denied": "이벤트를 읽으려면 관리자 권한이 필요합니다.",
+    "skipped": "본문을 만드는 프로그램이 응답하지 않아 건너뜀",
+    "noMessage": "이 PC에 원본 정보 없음"
   }
 }

@@ -74,5 +74,37 @@
       "invalid": "Choose exactly one log to save",
       "other": "Could not save (error {code})"
     }
+  },
+  "details": {
+    "event": "Event {id}",
+    "meta": "{level} · {source} · ID {id}",
+    "previous": "Previous event",
+    "next": "Next event",
+    "summary": "Summary",
+    "original": "Original",
+    "xml": "XML",
+    "copy": "Copy",
+    "copyWhat": {
+      "summary": "summary",
+      "original": "message",
+      "xml": "XML"
+    },
+    "what": "What happened",
+    "check": "What to check",
+    "codes": "Code explanations",
+    "reason": "Failure reason",
+    "logonType": "Logon type",
+    "exception": "Exception",
+    "time": "Time",
+    "channel": "Channel",
+    "computer": "Computer",
+    "fields": "Fields",
+    "hidden": "Account names and connection addresses in the Security log are hidden. Select Show to see this event's message and XML.",
+    "reveal": "Show",
+    "awaiting": "Reading the message",
+    "missing": "This event has already been overwritten in the log",
+    "denied": "Administrator rights are required to read this event.",
+    "skipped": "Skipped because the program that builds messages did not respond",
+    "noMessage": "No message information on this PC"
   }
 }

@@ -1566,6 +1566,31 @@ impl Desktop {
             }
             return;
         }
+        if self.page == "logs" && matches!(key, "up" | "down" | "enter") {
+            match key {
+                "up" => self.act(Action::Logs(super::logs::LogsAction::Move(-1)), window, cx),
+                "down" => self.act(Action::Logs(super::logs::LogsAction::Move(1)), window, cx),
+                "enter" if self.logs.view == super::logs::model::View::Groups => {
+                    if let Some(row) = self.logs.selected {
+                        self.act(
+                            Action::Logs(super::logs::LogsAction::OpenGroup(row)),
+                            window,
+                            cx,
+                        );
+                    }
+                }
+                _ => {}
+            }
+            if matches!(key, "up" | "down")
+                && let Some(row) = self.logs.selected
+            {
+                self.logs
+                    .scroll
+                    .scroll_to_item(row, ScrollStrategy::Nearest);
+            }
+            cx.stop_propagation();
+            return;
+        }
         if self.page == "network"
             && self.network_view == "traffic"
             && matches!(key, "up" | "down" | "home" | "end" | "pageup" | "pagedown")

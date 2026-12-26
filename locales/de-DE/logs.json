@@ -74,5 +74,37 @@
       "invalid": "Es muss genau ein Protokoll zum Speichern gewählt werden",
       "other": "Speichern fehlgeschlagen (Fehler {code})"
     }
+  },
+  "details": {
+    "event": "Ereignis {id}",
+    "meta": "{level} · {source} · ID {id}",
+    "previous": "Vorheriges Ereignis",
+    "next": "Nächstes Ereignis",
+    "summary": "Zusammenfassung",
+    "original": "Original",
+    "xml": "XML",
+    "copy": "Kopieren",
+    "copyWhat": {
+      "summary": "Zusammenfassung",
+      "original": "Meldung",
+      "xml": "XML"
+    },
+    "what": "Was ist passiert",
+    "check": "Worauf prüfen",
+    "codes": "Codeerklärungen",
+    "reason": "Fehlerursache",
+    "logonType": "Anmeldetyp",
+    "exception": "Ausnahme",
+    "time": "Zeit",
+    "channel": "Kanal",
+    "computer": "Computer",
+    "fields": "Felder",
+    "hidden": "Kontonamen und Verbindungsadressen im Sicherheitsprotokoll sind ausgeblendet. Wählen Sie Anzeigen, um die Meldung und das XML dieses Ereignisses zu sehen.",
+    "reveal": "Anzeigen",
+    "awaiting": "Meldung wird gelesen",
+    "missing": "Dieses Ereignis wurde im Protokoll bereits überschrieben",
+    "denied": "Zum Lesen dieses Ereignisses sind Administratorrechte erforderlich.",
+    "skipped": "Übersprungen, weil das Programm zur Meldungserstellung nicht geantwortet hat",
+    "noMessage": "Auf diesem PC sind keine Meldungsinformationen vorhanden"
   }
 }

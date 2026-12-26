@@ -120,6 +120,9 @@ impl Desktop {
                     let last = tr!("logs.key.last", time = short_time(t));
                     body = body.child(note(last, p.muted, 12.));
                 }
+                if let Some(hint) = key_model::zero_hint(topic, &card.value) {
+                    body = body.child(note(label(hint), p.muted, 11.));
+                }
                 if !card.unread.is_empty() {
                     let mut names = Vec::new();
                     for name in &card.unread {

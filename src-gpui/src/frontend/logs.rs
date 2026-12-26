@@ -26,6 +26,7 @@ pub(super) const DEFAULT_CHANNELS: [&str; 2] = ["System", "Application"];
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum LogsAction {
     View(model::View),
+    Sort(model::SortColumn),
     Period(model::Period),
     Channels(Vec<String>),
     Refresh,
@@ -60,6 +61,10 @@ pub(super) enum LogsAction {
     FilterProvider(String),
     FilterApply,
     FilterClose,
+    OtherOpen,
+    OtherClose,
+    OtherPick(String),
+    OtherConfirm,
     Around(i64),
     HelpPick(filter::HelpChoice),
 }
@@ -117,6 +122,8 @@ pub(super) const LOGS_PREFERENCE: &str = "logs.page";
 pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) view: model::View,
     pub(in crate::frontend) period: model::Period,
+    pub(in crate::frontend) groups_sort: model::Sort,
+    pub(in crate::frontend) all_sort: model::Sort,
     pub(in crate::frontend) channels: Vec<String>,
     pub(in crate::frontend) conditions: model::Conditions,
     pub(in crate::frontend) file: Option<PathBuf>,
@@ -129,6 +136,8 @@ pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) failures: Vec<(String, Failure)>,
     pub(in crate::frontend) live_failures: Vec<(String, Failure)>,
     pub(in crate::frontend) reading: bool,
+    pub(in crate::frontend) partial: bool,
+    pub(in crate::frontend) oldest: Option<key::OldestList>,
     pub(in crate::frontend) selected: Option<usize>,
     pub(in crate::frontend) tab: Tab,
     pub(in crate::frontend) revealed: Option<Key>,
@@ -155,18 +164,25 @@ pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) text: text::TextState,
     pub(in crate::frontend) filter_open: bool,
     pub(in crate::frontend) filter_providers: Vec<String>,
+    pub(in crate::frontend) filter_provider_choices: Vec<(String, usize)>,
     pub(in crate::frontend) filter_errors: [Option<&'static str>; 3],
     pub(in crate::frontend) filter_return: Option<FocusHandle>,
     pub(in crate::frontend) help_closed: bool,
     pub(in crate::frontend) help_selected: Option<usize>,
     pub(in crate::frontend) help_focus: bool,
     pub(in crate::frontend) available_channels: Option<Vec<String>>,
+    pub(in crate::frontend) other_open: bool,
+    pub(in crate::frontend) other_return: Option<FocusHandle>,
+    pub(in crate::frontend) other_picked: Vec<String>,
+    pub(in crate::frontend) other_scroll: UniformListScrollHandle,
 }
 impl Default for LogsState {
     fn default() -> Self {
         Self {
             view: model::View::Key,
             period: model::Period::Week,
+            groups_sort: model::Sort::for_groups(),
+            all_sort: model::Sort::for_all(),
             channels: DEFAULT_CHANNELS.iter().map(|name| (*name).into()).collect(),
             conditions: model::Conditions::default(),
             file: None,
@@ -179,6 +195,8 @@ impl Default for LogsState {
             failures: Vec::new(),
             live_failures: Vec::new(),
             reading: false,
+            partial: false,
+            oldest: None,
             selected: None,
             tab: Tab::default(),
             revealed: None,
@@ -204,12 +222,17 @@ impl Default for LogsState {
             text: text::TextState::default(),
             filter_open: false,
             filter_providers: Vec::new(),
+            filter_provider_choices: Vec::new(),
             filter_errors: [None; 3],
             filter_return: None,
             help_closed: false,
             help_selected: None,
             help_focus: false,
             available_channels: None,
+            other_open: false,
+            other_return: None,
+            other_picked: Vec::new(),
+            other_scroll: UniformListScrollHandle::new(),
         }
     }
 }
@@ -241,6 +264,12 @@ impl LogsState {
     fn stop_live_for(&mut self, action: &LogsAction) {
         if stops_live(action) {
             self.stop_live();
+        }
+    }
+    fn sort(&self) -> model::Sort {
+        match self.view {
+            model::View::All => self.all_sort,
+            model::View::Groups | model::View::Key => self.groups_sort,
         }
     }
     fn selected_event(&self) -> Option<&Event> {
@@ -450,6 +479,24 @@ enum TextRefresh {
     List,
     File,
 }
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::frontend) enum F5Action {
+    None,
+    Refresh,
+}
+pub(in crate::frontend) fn f5_plan(
+    page: &str,
+    text_open: bool,
+    file: bool,
+    typing: bool,
+    dialog: bool,
+) -> F5Action {
+    if page != "logs" || typing || dialog || (file && !text_open) {
+        F5Action::None
+    } else {
+        F5Action::Refresh
+    }
+}
 fn text_refresh(text_open: bool, file: bool) -> TextRefresh {
     match (text_open, file) {
         (false, _) => TextRefresh::None,
@@ -605,21 +652,27 @@ impl Desktop {
             let _ = reply.try_send(Signal::Answer(key, answer));
         }));
         self.logs.wake = Some(sender);
+        self.logs_load_channels(cx);
+        self.logs_spawn_answers(receiver, self.logs.session, window, cx);
+        let query = self.logs.conditions.query.clone();
+        self.logs_set_query(query, window, cx);
+        self.logs_start(window, cx);
+    }
+    pub(in crate::frontend) fn logs_load_channels(&mut self, cx: &mut Context<Self>) {
+        let session = self.logs.session;
         let channels = cx
             .background_executor()
             .spawn(async { goodgood_core::event_log::channels::channels().unwrap_or_default() });
         cx.spawn(async move |this, cx| {
             let list = channels.await;
             let _ = this.update(cx, |this, cx| {
-                this.logs.available_channels = Some(list);
-                cx.notify();
+                if this.logs.session == session {
+                    this.logs.available_channels = Some(list);
+                    cx.notify();
+                }
             });
         })
         .detach();
-        self.logs_spawn_answers(receiver, self.logs.session, window, cx);
-        let query = self.logs.conditions.query.clone();
-        self.logs_set_query(query, window, cx);
-        self.logs_start(window, cx);
     }
     /// Sets the logs search text everywhere it is kept.
     fn logs_set_query(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -716,6 +769,8 @@ impl Desktop {
         self.logs.generation = self.logs.generation.wrapping_add(1);
         let generation = self.logs.generation;
         self.logs.reading = true;
+        self.logs.partial = false;
+        self.logs.oldest = None;
         self.logs.more = false;
         self.logs.failures.clear();
         self.logs.pending.clear();
@@ -778,6 +833,21 @@ impl Desktop {
                 return;
             }
         };
+        let oldest_sources = sources.clone();
+        let oldest_cancel = cancel.clone();
+        let oldest_task = cx
+            .background_executor()
+            .spawn(async move { key::oldest_times(&oldest_sources, &oldest_cancel) });
+        cx.spawn(async move |this, cx| {
+            let oldest = oldest_task.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.logs.generation == generation {
+                    this.logs.oldest = Some(oldest);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
         let (sender, receiver) = smol::channel::unbounded::<Message>();
         let count = sources.len();
         std::thread::spawn(move || read_sources(sources, query, cancel, sender));
@@ -797,6 +867,7 @@ impl Desktop {
             let mut base: Option<Arc<Vec<Event>>> = None;
             let mut failures: Vec<(String, Failure)> = Vec::new();
             let (mut more, mut left) = (false, count);
+            let mut partial = false;
             let mut last: Option<Instant> = None;
             let mut latest: Option<i64> = None;
             loop {
@@ -813,6 +884,7 @@ impl Desktop {
                     }
                     Ok(Message::Done(channel, outcome)) => {
                         more |= outcome.more;
+                        partial |= outcome.cancelled || outcome.stopped.is_some();
                         if let Some(code) = outcome.stopped {
                             failures.push((channel, Failure::Other(code)));
                         }
@@ -849,12 +921,13 @@ impl Desktop {
                         this.logs.channels.clone(),
                         this.logs.file.clone(),
                         this.logs.search.found.clone(),
+                        this.logs.sort(),
                     ))
                 });
-                let Ok(Some((conditions, range, channels, file, found))) = snap else {
+                let Ok(Some((conditions, range, channels, file, found, sort))) = snap else {
                     return;
                 };
-                let check = (conditions.clone(), found.clone());
+                let check = (conditions.clone(), found.clone(), sort);
                 let old = base.clone();
                 let moved = std::mem::take(&mut batches);
                 let names = search_names(&channels);
@@ -874,6 +947,7 @@ impl Desktop {
                                 .unwrap_or_else(|| name.to_lowercase())
                         },
                         &found,
+                        sort,
                     );
                     (events, shown, dropped)
                 });
@@ -887,8 +961,12 @@ impl Desktop {
                     this.logs.compute = this.logs.compute.wrapping_add(1);
                     this.logs.more |= more || dropped;
                     this.logs.failures = failures.clone();
+                    this.logs.partial |= partial;
                     this.logs.reading = !done;
-                    if this.logs.conditions == check.0 && this.logs.search.found == check.1 {
+                    if this.logs.conditions == check.0
+                        && this.logs.search.found == check.1
+                        && this.logs.sort() == check.2
+                    {
                         let pending = this.logs.has_newer_pending(&state);
                         this.logs_set_data(state, Arc::new(shown));
                         if pending {
@@ -1003,7 +1081,9 @@ impl Desktop {
                         {
                             this.logs.range.1 = time;
                         }
-                        let auto = this.logs.selected.is_none() && this.logs.live.at_top;
+                        let auto = this.logs.selected.is_none()
+                            && this.logs.live.at_top
+                            && model::Sort::tracks_top(this.logs.view, this.logs.all_sort);
                         if added > 0 {
                             if auto {
                                 this.logs.live.new_events = 0;
@@ -1259,6 +1339,7 @@ impl Desktop {
         let names = search_names(&self.logs.channels);
         let found = self.logs.search.found.clone();
         let file = self.logs.file.clone();
+        let sort = self.logs.sort();
         let data = events.clone();
         let task = cx.background_executor().spawn(async move {
             model::shown(
@@ -1273,6 +1354,7 @@ impl Desktop {
                         .unwrap_or_else(|| name.to_lowercase())
                 },
                 &found,
+                sort,
             )
         });
         cx.spawn(async move |this, cx| {
@@ -1427,6 +1509,17 @@ impl Desktop {
                     self.logs_start(window, cx);
                 }
             }
+            LogsAction::Sort(column) => {
+                match self.logs.view {
+                    model::View::All => self.logs.all_sort = self.logs.all_sort.toggle(column),
+                    model::View::Groups => {
+                        self.logs.groups_sort = self.logs.groups_sort.toggle(column)
+                    }
+                    model::View::Key => return,
+                }
+                self.logs_recompute(cx);
+                cx.notify();
+            }
             LogsAction::Period(period) => {
                 self.logs_live_stop();
                 self.logs.period = period;
@@ -1456,6 +1549,9 @@ impl Desktop {
                         }
                     }
                     TextRefresh::None => {
+                        if self.logs.file.is_some() {
+                            return;
+                        }
                         self.logs_sync_range();
                         self.logs_start(window, cx);
                     }
@@ -1463,6 +1559,9 @@ impl Desktop {
             }
             LogsAction::Cancel => {
                 self.logs.cancel.store(true, Ordering::Relaxed);
+                if self.logs.reading {
+                    self.logs.partial = true;
+                }
                 self.logs.generation = self.logs.generation.wrapping_add(1);
                 self.logs.reading = false;
                 if self.logs.next_events.is_some() {
@@ -1608,6 +1707,14 @@ impl Desktop {
             LogsAction::FilterProvider(name) => self.logs_toggle_provider(name, cx),
             LogsAction::FilterApply => self.logs_apply_filter(window, cx),
             LogsAction::FilterClose => self.logs_close_filter(window, cx),
+            LogsAction::OtherOpen => self.logs_open_other(window, cx),
+            LogsAction::OtherClose => self.logs_close_other(window, cx),
+            LogsAction::OtherPick(name) => {
+                self.logs_close_other(window, cx);
+                push_unique(&mut self.logs.other_picked, name.clone());
+                self.logs_action(LogsAction::Channels(vec![name]), window, cx);
+            }
+            LogsAction::OtherConfirm => self.logs_confirm_other(window, cx),
             LogsAction::Around(time) => {
                 if self.logs.view == model::View::Groups {
                     let (view, key) = around_target(&self.logs, time);
@@ -1622,7 +1729,8 @@ impl Desktop {
     pub(in crate::frontend) fn logs_visible(&mut self, rows: Range<usize>) {
         let at_top = rows.start == 0;
         self.logs.live.at_top = at_top;
-        if at_top && self.logs.selected.is_none() {
+        let tracks = model::Sort::tracks_top(self.logs.view, self.logs.all_sort);
+        if at_top && tracks && self.logs.selected.is_none() {
             self.logs.live.new_events = 0;
         }
         let key = key_at(
@@ -1692,10 +1800,10 @@ impl Desktop {
 mod tests {
     use super::model::{Period, Shown, View};
     use super::{
-        LogsAction, LogsState, Signal, TextRefresh, Waited, accept_result, around_target,
-        close_file_noop, closes_file, elevate_period, key_at, key_failed, key_in, key_loading,
-        key_of, live_failed, older_after, older_end, reselect, security_hidden, security_hidden_in,
-        shown_text, shown_text_in, text_refresh, wanted_keys,
+        F5Action, LogsAction, LogsState, Signal, TextRefresh, Waited, accept_result, around_target,
+        close_file_noop, closes_file, elevate_period, f5_plan, key_at, key_failed, key_in,
+        key_loading, key_of, live_failed, older_after, older_end, reselect, security_hidden,
+        security_hidden_in, shown_text, shown_text_in, text_refresh, wanted_keys,
     };
     use crate::admin::LogPeriod;
     use goodgood_core::event_log::{Event, Failure, Level, known, related};
@@ -1703,6 +1811,24 @@ mod tests {
     use std::path::Path;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
+    #[test]
+    fn f5_refreshes_only_the_logs_views_that_can_be_reread() {
+        assert_eq!(
+            f5_plan("logs", false, false, false, false),
+            F5Action::Refresh
+        );
+        assert_eq!(
+            f5_plan("logs", true, false, false, false),
+            F5Action::Refresh
+        );
+        assert_eq!(
+            f5_plan("processes", false, false, false, false),
+            F5Action::None
+        );
+        assert_eq!(f5_plan("logs", false, true, false, false), F5Action::None);
+        assert_eq!(f5_plan("logs", false, false, true, false), F5Action::None);
+        assert_eq!(f5_plan("logs", false, false, false, true), F5Action::None);
+    }
     fn event(channel: &str, record: u64) -> Event {
         Event {
             record,

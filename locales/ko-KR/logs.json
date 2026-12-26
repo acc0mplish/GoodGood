@@ -1,6 +1,20 @@
 {
   "search": "로그 검색",
   "empty": "조건에 맞는 이벤트 없음",
+  "oldest": "가장 오래된 시각 {time}",
+  "reading": "읽는 중 {count}건",
+  "sort": {
+    "ascending": "오름차순",
+    "descending": "내림차순"
+  },
+  "bar": {
+    "tip": "{from}–{to}\n오류 {errors} · 경고 {warnings} · 기타 {others}"
+  },
+  "other": {
+    "title": "다른 로그",
+    "search": "채널 이름 검색",
+    "empty": "맞는 로그가 없습니다"
+  },
   "loading": "읽는 중",
   "clear": "조건 지우기",
   "clearAll": "모두 지우기",
@@ -31,6 +45,7 @@
     }
   },
   "menu": {
+    "other": "다른 로그…",
     "onlyId": "이 ID만",
     "withoutId": "이 ID 제외",
     "onlyProvider": "이 원본만",
@@ -51,6 +66,8 @@
     "all": "모두 보기"
   },
   "key": {
+    "auditOff": "감사 정책이 꺼져 있으면 기록되지 않습니다",
+    "auditSuccess": "계정 관리의 성공 감사가 필요합니다. 감사 정책이 꺼져 있으면 기록되지 않습니다",
     "retention": "로그 보관 기간",
     "denied": "관리자 권한 필요",
     "banner": "표준 권한으로 열었습니다. 로그온 실패, 계정 잠김, 보안 로그 지우기는 관리자 권한으로 열어야 볼 수 있습니다.",
@@ -93,6 +110,7 @@
     "all": "전체"
   },
   "column": {
+    "level": "수준",
     "time": "시각",
     "content": "내용",
     "source": "원본",
@@ -157,6 +175,7 @@
     }
   },
   "details": {
+    "noExplanation": "설명 없음",
     "event": "이벤트 {id}",
     "meta": "{level} · {source} · ID {id}",
     "previous": "이전 이벤트",

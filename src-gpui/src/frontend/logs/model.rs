@@ -37,6 +37,55 @@ impl Period {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::frontend) enum SortColumn {
+    Level,
+    Count,
+    Last,
+    Time,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::frontend) struct Sort {
+    pub(in crate::frontend) column: SortColumn,
+    pub(in crate::frontend) ascending: bool,
+}
+
+impl Sort {
+    fn default_direction(column: SortColumn) -> bool {
+        matches!(column, SortColumn::Level)
+    }
+
+    pub(in crate::frontend) fn for_groups() -> Self {
+        Self {
+            column: SortColumn::Level,
+            ascending: true,
+        }
+    }
+
+    pub(in crate::frontend) fn for_all() -> Self {
+        Self {
+            column: SortColumn::Time,
+            ascending: false,
+        }
+    }
+
+    pub(in crate::frontend) fn toggle(self, column: SortColumn) -> Self {
+        Self {
+            column,
+            ascending: if self.column == column {
+                !self.ascending
+            } else {
+                Self::default_direction(column)
+            },
+        }
+    }
+
+    pub(in crate::frontend) fn tracks_top(view: View, sort: Sort) -> bool {
+        view == View::All && sort == Self::for_all()
+    }
+}
+
 /// A file's full view has no upper query bound; an older page keeps its end.
 pub(in crate::frontend) fn query_range(
     period: Period,
@@ -88,6 +137,7 @@ pub(in crate::frontend) struct Shown {
     pub(in crate::frontend) bins: Vec<Bin>,
     pub(in crate::frontend) from: i64,
     pub(in crate::frontend) to: i64,
+    pub(in crate::frontend) event_channels: Vec<String>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::frontend) enum Tag {
@@ -106,6 +156,7 @@ pub(in crate::frontend) fn shown(
     file: Option<&Path>,
     names: impl Fn(&str) -> String,
     found: &HashSet<Key>,
+    sort: Sort,
 ) -> Shown {
     let to = range.1;
     let from = range
@@ -149,7 +200,56 @@ pub(in crate::frontend) fn shown(
         }
     }
     out.groups = list::groups(events, &out.rows, from, to);
+    sort_groups(&mut out.groups, sort);
+    sort_rows(&mut out.rows, events, sort);
+    let mut seen: HashSet<&str> = HashSet::new();
+    for event in events {
+        if seen.insert(&event.channel) {
+            out.event_channels.push(event.channel.to_string());
+        }
+    }
+    out.event_channels.sort();
     out
+}
+
+fn sort_groups(groups: &mut [Group], sort: Sort) {
+    groups.sort_by(|a, b| {
+        let primary = match sort.column {
+            SortColumn::Level => a.rank.cmp(&b.rank),
+            SortColumn::Count => a.count.cmp(&b.count),
+            SortColumn::Last | SortColumn::Time => a.last.cmp(&b.last),
+        };
+        let primary = if sort.ascending {
+            primary
+        } else {
+            primary.reverse()
+        };
+        primary
+            .then_with(|| b.last.cmp(&a.last))
+            .then_with(|| a.newest.cmp(&b.newest))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+}
+
+fn sort_rows(rows: &mut [usize], events: &[Event], sort: Sort) {
+    rows.sort_by(|&a, &b| {
+        let (Some(ea), Some(eb)) = (events.get(a), events.get(b)) else {
+            return a.cmp(&b);
+        };
+        let primary = match sort.column {
+            SortColumn::Level => list::rank(ea).cmp(&list::rank(eb)),
+            SortColumn::Time => ea.time.cmp(&eb.time),
+            SortColumn::Count | SortColumn::Last => std::cmp::Ordering::Equal,
+        };
+        let primary = if sort.ascending {
+            primary
+        } else {
+            primary.reverse()
+        };
+        primary
+            .then_with(|| eb.time.cmp(&ea.time))
+            .then_with(|| eb.record.cmp(&ea.record))
+    });
 }
 
 pub(in crate::frontend) fn in_view(time: i64, from: i64, to: i64, window: (i64, i64)) -> bool {
@@ -349,8 +449,8 @@ pub(in crate::frontend) fn group_related(
 #[cfg(test)]
 mod tests {
     use super::{
-        Conditions, Period, Shown, Tag, drag_range, group_related, merge, next_error, query_range,
-        shown, step,
+        Conditions, Period, Shown, Sort, SortColumn, Tag, drag_range, group_related, merge,
+        next_error, query_range, shown, step,
     };
     use goodgood_core::event_log::detail::Key;
     use goodgood_core::event_log::related;
@@ -398,6 +498,7 @@ mod tests {
             None,
             |_| String::new(),
             &HashSet::new(),
+            Sort::for_groups(),
         )
     }
     fn key(event: &Event) -> Key {
@@ -434,6 +535,7 @@ mod tests {
             None,
             |_| String::new(),
             &found,
+            Sort::for_groups(),
         );
         assert_eq!(out.rows, [0]);
         assert!(
@@ -443,7 +545,8 @@ mod tests {
                 (Some(0), 100),
                 None,
                 |_| String::new(),
-                &HashSet::new()
+                &HashSet::new(),
+                Sort::for_groups()
             )
             .rows
             .is_empty()
@@ -457,6 +560,7 @@ mod tests {
             Some(file),
             |_| String::new(),
             &found,
+            Sort::for_groups(),
         );
         assert_eq!(rows.rows, [0]);
     }
@@ -601,6 +705,59 @@ mod tests {
         assert_eq!(next_error(&events, &[2, 1], None, true), Some(1));
         assert_eq!(next_error(&events, &[], None, true), None);
     }
+    #[test]
+    fn sorting_rows_and_groups_keeps_ties_newest_and_next_error_follows_the_order() {
+        let events = [
+            event(7031, Level::Warning, 30),
+            event(7031, Level::Error, 20),
+            event(7034, Level::Error, 10),
+        ];
+        let sorted = |sort| {
+            shown(
+                &events,
+                &Conditions::default(),
+                (Some(0), 100),
+                None,
+                |_| String::new(),
+                &HashSet::new(),
+                sort,
+            )
+        };
+        let all = sorted(Sort::for_all());
+        assert_eq!(all.rows, [0, 1, 2]);
+        assert_eq!(next_error(&events, &all.rows, None, true), Some(1));
+        let by_level = sorted(Sort::for_all().toggle(SortColumn::Level));
+        assert_eq!(by_level.rows, [1, 2, 0]);
+        assert_eq!(next_error(&events, &by_level.rows, None, true), Some(0));
+        let entries = [
+            event(1, Level::Error, 20),
+            event(1, Level::Error, 10),
+            event(2, Level::Error, 9),
+            event(2, Level::Error, 8),
+            event(2, Level::Error, 5),
+            event(3, Level::Error, 30),
+            event(3, Level::Error, 30),
+        ];
+        let groups = shown(
+            &entries,
+            &Conditions::default(),
+            (Some(0), 100),
+            None,
+            |_| String::new(),
+            &HashSet::new(),
+            Sort {
+                column: SortColumn::Count,
+                ascending: false,
+            },
+        );
+        let order: Vec<_> = groups
+            .groups
+            .iter()
+            .map(|g| (g.id, g.count, g.last))
+            .collect();
+        assert_eq!(order, [(2, 3, 9), (3, 2, 30), (1, 2, 20)]);
+    }
+
     #[test]
     fn drag_range_orders_clamps_and_refuses_bad_or_short_drags() {
         assert_eq!(drag_range(0, 1000, 0.8, 0.2), Some((200, 800)));

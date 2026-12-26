@@ -1543,6 +1543,25 @@ impl Desktop {
                 return;
             }
         }
+        if key == "f5" && self.page == "logs" {
+            let dialog = self.logs.filter_open
+                || self.logs.other_open
+                || self.modal.is_some()
+                || self.popup.is_some();
+            let typing = searching || self.logs_filter_typing(window, cx);
+            let refresh = super::logs::f5_plan(
+                &self.page,
+                self.logs.text_open,
+                self.logs.file.is_some(),
+                typing,
+                dialog,
+            ) == super::logs::F5Action::Refresh;
+            if refresh {
+                self.act(Action::Logs(super::logs::LogsAction::Refresh), window, cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
         let ours = self.page == "logs" && self.logs.text_open;
         let text_key =
             matches!(key, "f3" | "enter") || (!searching && matches!(key, "up" | "down"));

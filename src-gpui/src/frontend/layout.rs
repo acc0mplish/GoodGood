@@ -594,20 +594,17 @@ impl Desktop {
                         .h(height),
                 ),
             )
-            .when(
-                self.page == "logs" && self.logs.filter_open && self.modal.is_none(),
-                |toolbar| {
-                    toolbar.child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .right_0()
-                            .w(dialogs::captions_width())
-                            .h(height)
-                            .bg(theme::token("scrim", p.dark)),
-                    )
-                },
-            )
+            .when(self.logs_dialog_open() && self.modal.is_none(), |toolbar| {
+                toolbar.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .right_0()
+                        .w(dialogs::captions_width())
+                        .h(height)
+                        .bg(theme::token("scrim", p.dark)),
+                )
+            })
             .child(
                 TitleBar::new()
                     .h(height)
@@ -2230,8 +2227,7 @@ impl Render for Desktop {
         let overlays = self.render_overlays(window, cx);
         let composer = self.search_composer(window, cx);
         self.schedule_chart_tick(window, cx);
-        let filter_layer = (self.page == "logs" && self.logs.filter_open)
-            .then(|| self.logs_filter_dialog(window, cx));
+        let logs_layer = self.logs_dialog(window, cx);
         let result = div()
             .id("goodgood-root")
             .relative()
@@ -2275,7 +2271,7 @@ impl Render for Desktop {
             })
             .child(body)
             .children(overlays)
-            .when_some(filter_layer, |root, layer| root.child(layer));
+            .when_some(logs_layer, |root, layer| root.child(layer));
         if let Some(render_started) = render_started {
             println!(
                 "{}",

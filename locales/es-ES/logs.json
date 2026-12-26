@@ -1,6 +1,20 @@
 {
   "search": "Buscar en los registros",
   "empty": "No hay eventos que coincidan con las condiciones",
+  "oldest": "Evento más antiguo {time}",
+  "reading": "Leyendo {count} eventos",
+  "sort": {
+    "ascending": "Ascendente",
+    "descending": "Descendente"
+  },
+  "bar": {
+    "tip": "{from}–{to}\nErrores {errors} · Advertencias {warnings} · Otros {others}"
+  },
+  "other": {
+    "title": "Otro registro",
+    "search": "Buscar nombres de canal",
+    "empty": "No hay registros coincidentes"
+  },
   "loading": "Leyendo",
   "clear": "Borrar condiciones",
   "clearAll": "Borrar todo",
@@ -31,6 +45,7 @@
     }
   },
   "menu": {
+    "other": "Otro registro…",
     "onlyId": "Solo este ID",
     "withoutId": "Excluir este ID",
     "onlyProvider": "Solo este origen",
@@ -51,6 +66,8 @@
     "all": "Todos los eventos"
   },
   "key": {
+    "auditOff": "No se registra si la directiva de auditoría está desactivada",
+    "auditSuccess": "Requiere auditoría de éxito de la administración de cuentas. No se registra si la directiva de auditoría está desactivada",
     "retention": "Retención de registros",
     "denied": "Se requieren permisos de administrador",
     "banner": "Se abrió con permisos estándar. Los errores de inicio de sesión, los bloqueos de cuenta y el borrado del registro de seguridad requieren permisos de administrador para verse.",
@@ -93,6 +110,7 @@
     "all": "Todo"
   },
   "column": {
+    "level": "Nivel",
     "time": "Hora",
     "content": "Mensaje",
     "source": "Origen",
@@ -157,6 +175,7 @@
     }
   },
   "details": {
+    "noExplanation": "Sin explicación",
     "event": "Evento {id}",
     "meta": "{level} · {source} · ID {id}",
     "previous": "Evento anterior",

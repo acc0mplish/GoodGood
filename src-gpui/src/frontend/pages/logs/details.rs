@@ -114,6 +114,13 @@ fn code_explanations(detail: &Detail) -> Vec<(String, String, Option<String>)> {
     out
 }
 
+fn code_line(name: &str, value: &str, text: Option<String>) -> String {
+    match text {
+        Some(text) => format!("{name} {value}: {text}"),
+        None => format!("{name} {value}: {}", label("logs.details.noExplanation")),
+    }
+}
+
 fn short_field(value: &str) -> String {
     if value.chars().count() <= FIELD_VALUE_LIMIT {
         return value.to_owned();
@@ -179,10 +186,7 @@ fn summary_copy(event: &Event, detail: &Detail) -> String {
         lines.push(message_missing(detail));
     }
     for (name, value, text) in code_explanations(detail) {
-        lines.push(match text {
-            Some(text) => format!("{name} {value}: {text}"),
-            None => format!("{name} {value}"),
-        });
+        lines.push(code_line(&name, &value, text));
     }
     let time = full_time(event.time);
     let channel = channel_name(&event.channel);
@@ -271,11 +275,7 @@ fn fields_list(detail: &Detail, p: &Palette) -> AnyElement {
 fn code_body(explained: Vec<(String, String, Option<String>)>, p: &Palette) -> AnyElement {
     let mut list = div().flex().flex_col().gap(px(6.));
     for (name, value, text) in explained {
-        let line = match text {
-            Some(text) => format!("{name} {value}: {text}"),
-            None => format!("{name} {value}"),
-        };
-        list = list.child(body_text(line, p));
+        list = list.child(body_text(code_line(&name, &value, text), p));
     }
     list.into_any_element()
 }
@@ -544,7 +544,9 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{PREVIEW_LINES, code_explanations, code_kind, copy_line, preview, short_field};
+    use super::{
+        PREVIEW_LINES, code_explanations, code_kind, code_line, copy_line, preview, short_field,
+    };
     use crate::frontend::theme::label;
     use goodgood_core::event_log::codes::Kind;
     use goodgood_core::event_log::detail::Detail;
@@ -580,6 +582,16 @@ mod tests {
         assert_eq!(short_field(&exact), exact);
         let long = "가".repeat(201);
         assert_eq!(short_field(&long), format!("{}…", "가".repeat(200)));
+    }
+
+    #[test]
+    fn unknown_codes_say_there_is_no_explanation() {
+        let explained = code_line("Status", "0xC000006A", Some("meaning".into()));
+        let unknown = code_line("Status", "0x7", None);
+        assert!(explained.contains("meaning"));
+        assert!(unknown.contains("Status") && unknown.contains("0x7"));
+        assert!(unknown.ends_with(&label("logs.details.noExplanation")));
+        assert_ne!(explained, unknown);
     }
 
     #[test]

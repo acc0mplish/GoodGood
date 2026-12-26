@@ -4,6 +4,7 @@ mod filter;
 mod groups;
 mod io;
 mod key;
+mod other;
 mod text;
 use super::super::logs::{LogsAction, is_security, live, model, search};
 use super::*;
@@ -220,6 +221,10 @@ mod helpers {
 }
 use helpers::*;
 
+pub(super) fn empty_find_bodies(query: &str, running: bool, finished: bool) -> bool {
+    !running && !finished && search::words(query).is_some()
+}
+
 impl Desktop {
     pub(in crate::frontend) fn logs_view(
         &mut self,
@@ -300,7 +305,7 @@ impl Desktop {
             );
         }
         if !security_denied {
-            card = card.child(self.logs_header(p, wide));
+            card = card.child(self.logs_header(p, wide, cx));
         }
         card = card.child(body);
         if self.logs.more {
@@ -367,6 +372,10 @@ impl Desktop {
             ("logs.channel.Application", vec!["Application".to_owned()]),
             ("logs.channel.Security", vec!["Security".to_owned()]),
         ];
+        let mut names: Vec<String> = options
+            .iter()
+            .flat_map(|(_, list)| list.iter().cloned())
+            .collect();
         let mut items: Vec<MenuItem> = options
             .into_iter()
             .enumerate()
@@ -376,21 +385,36 @@ impl Desktop {
                 MenuItem::new(label(name), action).checked(checked)
             })
             .collect();
+        let mut extras: Vec<String> = Vec::new();
         if let Some(available) = &self.logs.available_channels {
-            for name in crate::frontend::logs::filter::frequent_channels(available) {
-                let checked = channels.len() == 1
-                    && channels
-                        .first()
-                        .is_some_and(|kept| kept.eq_ignore_ascii_case(name));
-                items.push(
-                    MenuItem::new(
-                        channel_name(name),
-                        Action::Logs(LogsAction::Channels(vec![name.to_owned()])),
-                    )
-                    .checked(checked),
-                );
-            }
+            extras.extend(
+                crate::frontend::logs::filter::frequent_channels(available)
+                    .into_iter()
+                    .map(str::to_owned),
+            );
         }
+        extras.extend(self.logs.other_picked.iter().cloned());
+        for name in extras {
+            if names.iter().any(|kept| kept.eq_ignore_ascii_case(&name)) {
+                continue;
+            }
+            names.push(name.clone());
+            let checked = channels.len() == 1
+                && channels
+                    .first()
+                    .is_some_and(|kept| kept.eq_ignore_ascii_case(&name));
+            items.push(
+                MenuItem::new(
+                    channel_name(&name),
+                    Action::Logs(LogsAction::Channels(vec![name])),
+                )
+                .checked(checked),
+            );
+        }
+        items.push(MenuItem::new(
+            label("logs.menu.other"),
+            Action::Logs(LogsAction::OtherOpen),
+        ));
         let install = MenuItem::new(label("logs.text.title"), Action::Logs(LogsAction::TextOpen));
         items.push(MenuItem::separator());
         items.push(install.checked(self.logs.text_open));
@@ -656,6 +680,9 @@ impl Desktop {
                     .child(text),
             );
         }
+        if let Some(status) = self.logs_reading_status(cx) {
+            right = right.child(status);
+        }
         if search::words(&self.logs.conditions.query).is_some() {
             if self.logs.search.running {
                 right = right.child(div().text_size(theme::font(12.)).text_color(p.muted).child(
@@ -742,6 +769,38 @@ impl Desktop {
         row.into_any_element()
     }
 
+    fn logs_reading_status(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let p = self.palette;
+        let (text, color) = if self.logs.reading {
+            let count = theme::count(self.logs.events.len() as f64);
+            (tr!("logs.reading", count = count), p.muted)
+        } else if self.logs.partial {
+            (label("logs.key.partial"), p.caution)
+        } else {
+            return None;
+        };
+        let mut status = div().flex().items_center().gap(px(8.)).child(
+            div()
+                .text_size(theme::font(12.))
+                .text_color(color)
+                .child(text),
+        );
+        if self.logs.reading {
+            let cancel = self
+                .btn_small(
+                    "logs-reading-cancel",
+                    label("common.cancel"),
+                    None,
+                    Tone::Plain,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.act(Action::Logs(LogsAction::Cancel), window, cx)
+                }));
+            status = status.child(cancel);
+        }
+        Some(status)
+    }
+
     fn logs_tags(&self, tags: &[model::Tag], p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let mut row = div().flex().flex_wrap().items_center().gap(px(6.));
         row = row.px(px(12.)).mt(px(8.));
@@ -788,7 +847,62 @@ impl Desktop {
         row.child(div().flex_1()).child(clear).into_any_element()
     }
 
-    fn logs_header(&self, p: Palette, wide: bool) -> Div {
+    fn logs_sort_header(
+        &self,
+        id: &'static str,
+        column: model::SortColumn,
+        text: String,
+        width: f32,
+        right: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = self.palette;
+        let sort = match self.logs.view {
+            model::View::All => self.logs.all_sort,
+            _ => self.logs.groups_sort,
+        };
+        let active = sort.column == column;
+        let direction = label(if sort.ascending {
+            "logs.sort.ascending"
+        } else {
+            "logs.sort.descending"
+        });
+        let aria = if active {
+            format!("{text}, {direction}")
+        } else {
+            text.clone()
+        };
+        let mut cell = div()
+            .id(id)
+            .w(px(width))
+            .flex_shrink_0()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .cursor_pointer()
+            .role(Role::Button)
+            .aria_label(aria)
+            .hover(move |s| s.text_color(p.ink))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.act(Action::Logs(LogsAction::Sort(column)), window, cx)
+            }));
+        if right {
+            cell = cell.justify_end().pr(px(12.));
+        }
+        cell = cell.child(div().truncate().child(text));
+        if active {
+            let glyph = if sort.ascending {
+                "ChevronUp"
+            } else {
+                "ChevronDown"
+            };
+            cell = cell.child(icon(glyph, p.muted).size(px(10.)).flex_shrink_0());
+        }
+        cell.into_any_element()
+    }
+
+    fn logs_header(&self, p: Palette, wide: bool, cx: &mut Context<Self>) -> Div {
         let fixed = |w: f32| div().w(px(w)).flex_shrink_0().min_w_0().truncate();
         let mut row = div()
             .flex()
@@ -800,9 +914,14 @@ impl Desktop {
             .border_b_1()
             .border_color(p.stroke)
             .text_color(p.muted);
-        row = row
-            .text_size(theme::font(11.))
-            .child(div().w(px(LEVEL_WIDTH)).flex_shrink_0());
+        row = row.text_size(theme::font(11.)).child(self.logs_sort_header(
+            "logs-sort-level",
+            model::SortColumn::Level,
+            label("logs.column.level"),
+            LEVEL_WIDTH,
+            false,
+            cx,
+        ));
         if self.logs.view == model::View::Groups {
             row = row
                 .child(
@@ -812,20 +931,36 @@ impl Desktop {
                         .truncate()
                         .child(label("logs.column.content")),
                 )
-                .child(
-                    fixed(GROUP_COUNT_WIDTH)
-                        .pr(px(12.))
-                        .text_right()
-                        .child(label("logs.column.count")),
-                );
+                .child(self.logs_sort_header(
+                    "logs-sort-count",
+                    model::SortColumn::Count,
+                    label("logs.column.count"),
+                    GROUP_COUNT_WIDTH,
+                    true,
+                    cx,
+                ));
             if wide {
                 row = row.child(fixed(GROUP_TREND_WIDTH).child(label("logs.column.trend")));
             }
             return row
-                .child(fixed(TIME_WIDTH).child(label("logs.column.last")))
+                .child(self.logs_sort_header(
+                    "logs-sort-last",
+                    model::SortColumn::Last,
+                    label("logs.column.last"),
+                    TIME_WIDTH,
+                    false,
+                    cx,
+                ))
                 .child(fixed(ID_WIDTH).text_right().child(label("logs.column.id")));
         }
-        row = row.child(fixed(TIME_WIDTH).child(label("logs.column.time")));
+        row = row.child(self.logs_sort_header(
+            "logs-sort-time",
+            model::SortColumn::Time,
+            label("logs.column.time"),
+            TIME_WIDTH,
+            false,
+            cx,
+        ));
         row = row.child(
             div()
                 .flex_1()
@@ -878,6 +1013,46 @@ impl Desktop {
             clear.on_click(cx.listener(|this, _, window, cx| {
                 this.act(Action::Logs(LogsAction::Clear), window, cx)
             }));
+        let mut oldest = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(2.))
+            .min_h(px(54.))
+            .text_size(theme::font(12.))
+            .text_color(p.muted);
+        if let Some(list) = &self.logs.oldest {
+            for (channel, value) in list {
+                let detail = match value {
+                    Ok(Some(time)) => tr!("logs.oldest", time = short_time(*time)),
+                    Ok(None) => label("logs.key.noEvents"),
+                    Err(failure) => failure_text(failure),
+                };
+                let row = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(channel_name(channel))
+                    .child(detail);
+                oldest = oldest.child(row);
+            }
+        }
+        let find = empty_find_bodies(
+            &self.logs.conditions.query,
+            self.logs.search.running,
+            self.logs.search.outcome().is_some(),
+        );
+        let find = find.then(|| {
+            let button = self.btn_small(
+                "logs-empty-find-bodies",
+                label("logs.searchBodies.start"),
+                None,
+                Tone::Plain,
+            );
+            button.on_click(cx.listener(|this, _, window, cx| {
+                this.act(Action::Logs(LogsAction::FindBodies), window, cx)
+            }))
+        });
         div()
             .flex_1()
             .flex()
@@ -888,6 +1063,8 @@ impl Desktop {
             .text_color(p.muted)
             .child(label("logs.empty"))
             .child(clear)
+            .when_some(find, |d, find| d.child(find))
+            .child(oldest)
             .into_any_element()
     }
 
@@ -1099,10 +1276,21 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
+    use super::empty_find_bodies;
     use super::helpers::{
         ChannelLabel, channel_label, channel_label_for, failure_text, one_line, security_denied,
     };
     use goodgood_core::event_log::Failure;
+
+    #[test]
+    fn the_empty_view_offers_body_search_only_before_a_search_starts() {
+        assert!(empty_find_bodies("disk", false, false));
+        assert!(!empty_find_bodies("", false, false));
+        assert!(!empty_find_bodies("   ", false, false));
+        assert!(!empty_find_bodies("id:7 channel:System", false, false));
+        assert!(!empty_find_bodies("disk", true, false));
+        assert!(!empty_find_bodies("disk", false, true));
+    }
 
     #[test]
     fn joins_lines_and_trims_whitespace() {

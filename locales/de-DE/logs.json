@@ -40,7 +40,10 @@
     "time": "Zeit",
     "content": "Inhalt",
     "source": "Quelle",
-    "id": "ID"
+    "id": "ID",
+    "count": "Anzahl",
+    "trend": "Verlauf",
+    "last": "Letzte Zeit"
   },
   "more": {
     "latest": "Neueste {count} Ereignisse, bis {time}",

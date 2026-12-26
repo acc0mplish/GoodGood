@@ -40,7 +40,10 @@
     "time": "時刻",
     "content": "内容",
     "source": "ソース",
-    "id": "ID"
+    "id": "ID",
+    "count": "件数",
+    "trend": "推移",
+    "last": "最終時刻"
   },
   "more": {
     "latest": "最新 {count}件、{time}まで",

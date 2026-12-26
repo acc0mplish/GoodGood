@@ -40,7 +40,10 @@
     "time": "Time",
     "content": "Message",
     "source": "Source",
-    "id": "ID"
+    "id": "ID",
+    "count": "Count",
+    "trend": "Trend",
+    "last": "Last time"
   },
   "more": {
     "latest": "Latest {count} events, up to {time}",

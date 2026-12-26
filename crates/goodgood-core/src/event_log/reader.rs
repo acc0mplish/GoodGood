@@ -187,37 +187,61 @@ fn number(value: &EVT_VARIANT) -> Option<u64> {
     }
 }
 
-/// An event's values, one per line, cut to a bounded length.
-fn data(values: &[EVT_VARIANT]) -> Box<str> {
+enum Part<'a> {
+    Text(&'a [u16]),
+    Number { value: u64, hex: bool },
+    Empty,
+}
+
+/// Joins one part per value into lines, cut to a bounded length.
+fn join_data<'a>(parts: impl Iterator<Item = Part<'a>>) -> Box<str> {
     let mut out = String::new();
     let mut room = MOST_DATA;
-    for (index, value) in values.iter().enumerate() {
+    for (index, part) in parts.enumerate() {
         // Empty values keep their line: a line's place says which value it is.
         if index > 0 {
             out.push('\n');
         }
-        if let Some(units) = text(value) {
-            let part = &units[..units.len().min(room)];
-            out.extend(
-                char::decode_utf16(part.iter().copied())
-                    .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
-                    .map(|c| if c == '\n' { ' ' } else { c }),
-            );
-            room -= part.len();
-        } else if let Some(number) = number(value) {
-            use std::fmt::Write;
-            let hex = [EvtVarTypeHexInt32.0, EvtVarTypeHexInt64.0].contains(&kind(value));
-            let _ = if hex {
-                write!(out, "{number:#x}")
-            } else {
-                write!(out, "{number}")
-            };
+        match part {
+            Part::Text(units) => {
+                let take = units.len().min(room);
+                let part = units.get(..take).unwrap_or_default();
+                out.extend(
+                    char::decode_utf16(part.iter().copied())
+                        .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
+                        .map(|c| if c == '\n' { ' ' } else { c }),
+                );
+                room -= take;
+            }
+            Part::Number { value, hex } => {
+                use std::fmt::Write;
+                let _ = if hex {
+                    write!(out, "{value:#x}")
+                } else {
+                    write!(out, "{value}")
+                };
+            }
+            Part::Empty => {}
         }
         if room == 0 {
             break;
         }
     }
     out.into_boxed_str()
+}
+
+/// An event's values, one per line, cut to a bounded length.
+fn data(values: &[EVT_VARIANT]) -> Box<str> {
+    join_data(values.iter().map(|value| {
+        if let Some(units) = text(value) {
+            Part::Text(units)
+        } else if let Some(number) = number(value) {
+            let hex = [EvtVarTypeHexInt32.0, EvtVarTypeHexInt64.0].contains(&kind(value));
+            Part::Number { value: number, hex }
+        } else {
+            Part::Empty
+        }
+    }))
 }
 
 const AUDIT_SUCCESS: u64 = 0x0020_0000_0000_0000;
@@ -350,7 +374,7 @@ pub fn oldest(source: &Source) -> Result<Option<i64>, Failure> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Outcome, oldest, read};
+    use super::{MOST_DATA, Outcome, Part, join_data, oldest, read};
     use crate::event_log::{Event, Failure, Filter, Level, Source, filter::xpath};
     use std::sync::atomic::AtomicBool;
 
@@ -426,6 +450,23 @@ mod tests {
         assert!(!kept.is_empty());
         // Events of the first millisecond may be older than the ones read.
         assert_eq!(found[..kept.len()], kept);
+    }
+
+    #[test]
+    fn data_keeps_empty_lines_breaks_lines_and_cuts_length() {
+        let line = "a\nb".encode_utf16().collect::<Vec<_>>();
+        let empty: [u16; 0] = [];
+        let last = "c".encode_utf16().collect::<Vec<_>>();
+        let parts = [Part::Text(&line), Part::Text(&empty), Part::Text(&last)];
+        assert_eq!(join_data(parts.into_iter()).as_ref(), "a b\n\nc");
+
+        let long_text = "x".repeat(MOST_DATA + 10);
+        let long = long_text.encode_utf16().collect::<Vec<_>>();
+        let after = "after".encode_utf16().collect::<Vec<_>>();
+        let cut = [Part::Text(&long), Part::Text(&after)];
+        let out = join_data(cut.into_iter());
+        assert_eq!(out.chars().count(), MOST_DATA);
+        assert!(out.chars().all(|c| c == 'x'));
     }
 
     #[test]

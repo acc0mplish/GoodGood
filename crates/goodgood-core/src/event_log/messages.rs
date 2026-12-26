@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 
 /// How long a provider may take for one message.
 const PATIENCE: Duration = Duration::from_secs(4);
+/// Most abandoned threads left stuck in a provider call at once.
+const MOST_STUCK: usize = 4;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Answer {
@@ -32,9 +34,16 @@ struct State {
     full: Option<Key>,
     /// What is on screen, the first to be answered last.
     texts: Vec<Key>,
-    busy: Option<(Key, bool, Instant)>,
+    /// Incremented whenever `texts` replaces the screen's requests.
+    screen: u64,
+    /// The request being read, with the screen it came from.
+    busy: Option<(Key, bool, u64, Instant)>,
     given_up: HashSet<Arc<str>>,
     closed: bool,
+    /// The thread failed to start; the next call tries once more.
+    stopped: bool,
+    /// Abandoned threads still stuck in a provider call.
+    stuck: usize,
 }
 
 struct Shared {
@@ -66,53 +75,80 @@ impl Messages {
             reply,
             read,
         });
-        start(&shared, 0);
+        if !start(&shared, 0) {
+            shared.state().stopped = true;
+        }
         Self { shared }
+    }
+
+    fn restart(&self) {
+        let generation = {
+            let mut state = self.shared.state();
+            if !state.stopped {
+                return;
+            }
+            state.stopped = false;
+            state.generation
+        };
+        if !start(&self.shared, generation) {
+            self.shared.state().stopped = true;
+        }
     }
 
     /// Asks for the messages of what is on screen now; what was asked before
     /// and has not been answered is dropped.
     pub fn texts(&self, mut keys: Vec<Key>) {
         keys.reverse();
-        self.shared.state().texts = keys;
-        self.check();
+        {
+            let mut state = self.shared.state();
+            state.texts = keys;
+            state.screen += 1;
+        }
+        self.restart();
+        self.give_up(PATIENCE);
         self.shared.wake.notify_one();
     }
 
     /// Asks for one event in full.
     pub fn full(&self, key: Key) {
         self.shared.state().full = Some(key);
-        self.check();
+        self.restart();
+        self.give_up(PATIENCE);
         self.shared.wake.notify_one();
     }
 
     /// Gives up a provider that has not answered for too long and goes on with
     /// a new thread. To be called now and then while an answer is awaited.
     pub fn check(&self) {
+        self.restart();
         self.give_up(PATIENCE);
     }
 
     fn give_up(&self, patience: Duration) {
         let mut state = self.shared.state();
-        let Some((key, full, since)) = state.busy.take() else {
+        let Some((key, full, screen, since)) = state.busy.take() else {
             return;
         };
         if since.elapsed() < patience {
-            state.busy = Some((key, full, since));
+            state.busy = Some((key, full, screen, since));
             return;
         }
         log::warn!("event provider gave no message in time; it is skipped");
         state.given_up.insert(key.provider.clone());
-        // Asked again, it is answered without the provider's text.
-        if !full {
+        // Asked again, it is answered without the provider's text. A request
+        // already on the new screen or dropped from it is not put back.
+        if !full && state.screen == screen && !state.texts.contains(&key) {
             state.texts.push(key);
-        } else if state.full.is_none() {
+        } else if full && state.full.is_none() {
             state.full = Some(key);
         }
+        state.stuck += 1;
         state.generation += 1;
         let generation = state.generation;
         drop(state);
-        start(&self.shared, generation);
+        if !start(&self.shared, generation) {
+            self.shared.state().stopped = true;
+        }
     }
 }
 
@@ -133,16 +169,26 @@ fn read(details: &mut Details, key: &Key, full: bool, skip: bool) -> Answer {
     }
 }
 
-fn start(shared: &Arc<Shared>, generation: u64) {
+fn start(shared: &Arc<Shared>, generation: u64) -> bool {
     let shared = shared.clone();
     let started = std::thread::Builder::new()
         .name("event messages".into())
         .spawn(move || work(&shared, generation));
-    if let Err(error) = started {
-        log::warn!(
-            "event message thread not started; os={:?}",
-            error.raw_os_error()
-        );
+    match started {
+        Ok(_) => true,
+        Err(error) => {
+            log::warn!(
+                "event message thread not started; os={:?}",
+                error.raw_os_error()
+            );
+            false
+        }
+    }
+}
+
+fn finish(state: &mut State, generation: u64) {
+    if state.generation != generation {
+        state.stuck = state.stuck.saturating_sub(1);
     }
 }
 
@@ -151,6 +197,7 @@ fn work(shared: &Shared, generation: u64) {
     let mut state = shared.state();
     loop {
         if state.closed || state.generation != generation {
+            finish(&mut state, generation);
             return;
         }
         let (key, full) = if let Some(key) = state.full.take() {
@@ -164,13 +211,14 @@ fn work(shared: &Shared, generation: u64) {
                 .unwrap_or_else(PoisonError::into_inner);
             continue;
         };
-        let skip = state.given_up.contains(&key.provider);
-        state.busy = Some((key.clone(), full, Instant::now()));
+        let skip = state.stuck >= MOST_STUCK || state.given_up.contains(&key.provider);
+        state.busy = Some((key.clone(), full, state.screen, Instant::now()));
         drop(state);
         let answer = (shared.read)(&mut details, &key, full, skip);
         state = shared.state();
         // Given up meanwhile: another thread has answered in its place.
         if state.closed || state.generation != generation {
+            finish(&mut state, generation);
             return;
         }
         state.busy = None;
@@ -196,7 +244,7 @@ mod tests {
         }
     }
 
-    /// Answers with whether the provider was skipped; "stuck" never answers.
+    /// Answers with whether the provider was skipped; "stuck" providers never answer.
     fn messages() -> (Messages, Receiver<(u64, Answer)>) {
         let (send, receive) = channel();
         let messages = Messages::with(
@@ -204,13 +252,19 @@ mod tests {
                 let _ = send.send((key.record, answer));
             }),
             Box::new(|_, key, _, skip| {
-                if &*key.provider == "stuck" && !skip {
+                if key.provider.starts_with("stuck") && !skip {
                     std::thread::sleep(Duration::from_secs(600));
                 }
                 Answer::Text((!skip).then(|| "made".into()))
             }),
         );
         (messages, receive)
+    }
+
+    fn wait_busy(messages: &Messages) {
+        while messages.shared.state().busy.is_none() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 
     #[test]
@@ -238,5 +292,54 @@ mod tests {
         let made = Answer::Text(Some("made".into()));
         let none = Answer::Text(None);
         assert_eq!(answers, [(1, none.clone()), (2, made), (3, none)]);
+    }
+
+    #[test]
+    fn a_key_asked_twice_is_answered_once_after_giving_up() {
+        let (messages, receive) = messages();
+        messages.texts(vec![key("stuck", 1)]);
+        wait_busy(&messages);
+        messages.texts(vec![key("stuck", 1)]);
+        messages.give_up(Duration::ZERO);
+        assert_eq!(
+            receive.recv_timeout(Duration::from_secs(20)),
+            Ok((1, Answer::Text(None)))
+        );
+        assert!(receive.recv_timeout(Duration::from_millis(200)).is_err());
+    }
+
+    #[test]
+    fn a_key_dropped_from_the_screen_is_not_answered() {
+        let (messages, receive) = messages();
+        messages.texts(vec![key("stuck", 1)]);
+        wait_busy(&messages);
+        messages.texts(vec![key("fine", 2)]);
+        messages.give_up(Duration::ZERO);
+        assert_eq!(
+            receive.recv_timeout(Duration::from_secs(20)),
+            Ok((2, Answer::Text(Some("made".into()))))
+        );
+        assert!(receive.recv_timeout(Duration::from_millis(200)).is_err());
+    }
+
+    #[test]
+    fn a_fifth_provider_is_not_stuck_when_four_threads_are() {
+        let (messages, receive) = messages();
+        for record in 1..=4 {
+            let provider = format!("stuck{record}");
+            messages.texts(vec![key(&provider, record)]);
+            wait_busy(&messages);
+            messages.give_up(Duration::ZERO);
+            assert_eq!(
+                receive.recv_timeout(Duration::from_secs(20)),
+                Ok((record, Answer::Text(None)))
+            );
+        }
+        assert_eq!(messages.shared.state().stuck, 4);
+        messages.texts(vec![key("stuck5", 5)]);
+        assert_eq!(
+            receive.recv_timeout(Duration::from_secs(20)),
+            Ok((5, Answer::Text(None)))
+        );
     }
 }

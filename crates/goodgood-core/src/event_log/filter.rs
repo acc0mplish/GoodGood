@@ -10,10 +10,13 @@ pub enum Invalid {
 /// Most comparisons one query may contain.
 pub const MOST_TERMS: usize = 20;
 /// Builds the Windows XPath condition for `filter`.
+///
+/// Levels and audits share one `or` group. Windows XPath has no `not()`, so a
+/// query for Information can also match audit events; the result may be wider
+/// than the rule, and exact results are filtered with `admits_kind`.
 pub fn xpath(filter: &Filter) -> Result<String, Invalid> {
     let sections = [
-        levels(&filter.levels),
-        audits(&filter.audits),
+        kinds(&filter.levels, &filter.audits),
         ids(&filter.ids)?,
         without_ids(&filter.without_ids),
         providers(&filter.providers, false)?,
@@ -51,7 +54,7 @@ fn join<T: AsRef<str>>(cmp: &[T], sep: &str) -> String {
     let text: Vec<&str> = cmp.iter().map(AsRef::as_ref).collect();
     format!("({})", text.join(sep))
 }
-fn levels(list: &[Level]) -> (String, usize) {
+fn level_terms(list: &[Level]) -> Vec<&'static str> {
     let mut cmp: Vec<&str> = Vec::new();
     for level in unique(list) {
         let items: &[&str] = match level {
@@ -63,16 +66,21 @@ fn levels(list: &[Level]) -> (String, usize) {
         };
         cmp.extend_from_slice(items);
     }
-    (join(&cmp, " or "), cmp.len())
+    cmp
 }
-fn audits(list: &[Audit]) -> (String, usize) {
-    let cmp: Vec<&str> = unique(list)
+fn audit_terms(list: &[Audit]) -> Vec<&'static str> {
+    unique(list)
         .into_iter()
         .map(|audit| match audit {
             Audit::Success => "band(Keywords,9007199254740992)",
             Audit::Failure => "band(Keywords,4503599627370496)",
         })
-        .collect();
+        .collect()
+}
+fn kinds(levels: &[Level], audits: &[Audit]) -> (String, usize) {
+    let mut cmp = level_terms(levels);
+    let mut audit = audit_terms(audits);
+    cmp.append(&mut audit);
     (join(&cmp, " or "), cmp.len())
 }
 fn ids(ranges: &[(u16, u16)]) -> Result<(String, usize), Invalid> {
@@ -180,6 +188,22 @@ mod tests {
         check(&fail, "(band(Keywords,4503599627370496))");
     }
     #[test]
+    fn levels_and_audits_share_one_or_group() {
+        let levels_only = make(|f| f.levels = vec![Level::Error, Level::Warning]);
+        check(&levels_only, "(Level=2 or Level=3)");
+        let audits_only = make(|f| f.audits = vec![Audit::Failure]);
+        check(&audits_only, "(band(Keywords,4503599627370496))");
+        let both = make(|f| {
+            f.levels = vec![Level::Error, Level::Warning];
+            f.audits = vec![Audit::Failure];
+        });
+        check(
+            &both,
+            "(Level=2 or Level=3 or band(Keywords,4503599627370496))",
+        );
+        assert_eq!(xpath(&Filter::default()), Ok("*".to_string()));
+    }
+    #[test]
     fn ids_ranges_and_time() {
         let ids = make(|f| f.ids = vec![(5, 5), (7, 9)]);
         check(&ids, "(EventID=5 or (EventID>=7 and EventID<=9))");
@@ -224,7 +248,7 @@ mod tests {
             from: Some(1_798_243_200_000),
             to: Some(1_798_329_600_000),
         };
-        let want = "(Level=1 or Level=2) and (band(Keywords,4503599627370496)) and (EventID=5 or (EventID>=7 and EventID<=9)) and (EventID!=1 and EventID!=2) and Provider[@Name='a' or @Name='b'] and Provider[@Name!='c'] and TimeCreated[@SystemTime>='2026-12-26T00:00:00.000Z' and @SystemTime<='2026-12-27T00:00:00.000Z']";
+        let want = "(Level=1 or Level=2 or band(Keywords,4503599627370496)) and (EventID=5 or (EventID>=7 and EventID<=9)) and (EventID!=1 and EventID!=2) and Provider[@Name='a' or @Name='b'] and Provider[@Name!='c'] and TimeCreated[@SystemTime>='2026-12-26T00:00:00.000Z' and @SystemTime<='2026-12-27T00:00:00.000Z']";
         check(&all, want);
         let dup = Filter {
             levels: vec![Level::Error, Level::Error, Level::Critical],
@@ -235,7 +259,7 @@ mod tests {
             without_providers: vec!["c".into(), "c".into()],
             ..Default::default()
         };
-        let want = "(Level=2 or Level=1) and (band(Keywords,9007199254740992)) and (EventID=5) and (EventID!=1) and Provider[@Name='a'] and Provider[@Name!='c']";
+        let want = "(Level=2 or Level=1 or band(Keywords,9007199254740992)) and (EventID=5) and (EventID!=1) and Provider[@Name='a'] and Provider[@Name!='c']";
         check(&dup, want);
         let fill = |count: u16| Filter {
             ids: (1..=count).map(|id| (id, id)).collect(),

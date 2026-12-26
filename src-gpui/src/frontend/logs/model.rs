@@ -302,6 +302,19 @@ impl Conditions {
     pub(in crate::frontend) fn toggle_audit(&mut self, audit: Audit) {
         toggle(&mut self.audits, audit);
     }
+
+    pub(in crate::frontend) fn around(&mut self, time: i64) {
+        self.levels = vec![
+            Level::Critical,
+            Level::Error,
+            Level::Warning,
+            Level::Information,
+            Level::Verbose,
+        ];
+        self.audits = vec![Audit::Failure, Audit::Success];
+        self.narrow = Filter::default();
+        self.zoom = Some((time.saturating_sub(300_000), time.saturating_add(300_000)));
+    }
 }
 
 fn toggle<T: PartialEq>(values: &mut Vec<T>, value: T) {
@@ -714,5 +727,20 @@ mod tests {
             query_range(Period::Day, span, true, Some(newest)),
             (span.0, Some(newest))
         );
+    }
+    #[test]
+    fn around_widens_five_minutes_and_enables_every_kind() {
+        use goodgood_core::event_log::{Audit, Filter};
+        let mut c = Conditions::default();
+        c.narrow.ids.push((1, 2));
+        c.narrow.without_providers.push("Disk".into());
+        c.zoom = Some((0, 1));
+        c.around(600_000);
+        assert_eq!(c.levels.len(), 5);
+        assert_eq!(c.audits, [Audit::Failure, Audit::Success]);
+        assert_eq!(c.narrow, Filter::default());
+        assert_eq!(c.zoom, Some((300_000, 900_000)));
+        c.around(i64::MIN);
+        assert_eq!(c.zoom, Some((i64::MIN, i64::MIN + 300_000)));
     }
 }

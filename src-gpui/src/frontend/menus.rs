@@ -634,10 +634,12 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let Some(in_sub) = self.popup.as_ref().map(Popup::in_sub) else {
+            return;
+        };
         let Some(popup) = &mut self.popup else {
             return;
         };
-        let in_sub = popup.in_sub();
         match key {
             "escape" if in_sub => {
                 popup.timer = None;

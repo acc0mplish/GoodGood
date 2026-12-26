@@ -761,6 +761,8 @@ impl Desktop {
                     }
                     if this.page == "logs" {
                         this.logs.conditions.query = this.query.clone();
+                        this.logs.help_closed = false;
+                        this.logs.help_selected = None;
                         this.logs_recompute(cx);
                     }
                     this.rebuild_rows(false, cx);

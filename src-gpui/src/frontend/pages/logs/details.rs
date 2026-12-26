@@ -308,7 +308,47 @@ impl Desktop {
             };
             panel = panel.child(div().p(px(16.)).child(body_text(message, &p)));
         }
+        let actions = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(6.))
+            .px(px(16.))
+            .py(px(8.))
+            .border_t_1()
+            .border_color(p.stroke)
+            .child(self.logs_detail_action(
+                "logs-detail-only-id",
+                "logs.menu.onlyId",
+                LogsAction::Only(model::Tag::Id(event.id, event.id)),
+                cx,
+            ))
+            .child(self.logs_detail_action(
+                "logs-detail-without-id",
+                "logs.menu.withoutId",
+                LogsAction::Only(model::Tag::WithoutId(event.id)),
+                cx,
+            ))
+            .child(self.logs_detail_action(
+                "logs-detail-around",
+                "logs.menu.around",
+                LogsAction::Around(event.time),
+                cx,
+            ));
+        panel = panel.child(actions);
         Some(panel.into_any_element())
+    }
+    fn logs_detail_action(
+        &self,
+        id: &'static str,
+        text: &'static str,
+        action: LogsAction,
+        cx: &mut Context<Self>,
+    ) -> Button {
+        self.btn_small(id, label(text), None, Tone::Plain)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.act(Action::Logs(action.clone()), window, cx)
+            }))
     }
 
     fn logs_detail_head(&self, event: &Event, p: &Palette, cx: &mut Context<Self>) -> AnyElement {

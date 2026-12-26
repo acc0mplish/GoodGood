@@ -1,5 +1,6 @@
 //! The logs page: its filter row, condition tags and all-events table.
 mod details;
+mod filter;
 mod groups;
 mod io;
 mod key;
@@ -224,10 +225,12 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if self.logs.text_open {
-            return self.logs_text_view(window, cx);
+            let view = self.logs_text_view(window, cx);
+            return self.logs_with_filter(view, window, cx);
         }
         if self.logs.view == model::View::Key {
-            return self.logs_key_view(window, cx);
+            let view = self.logs_key_view(window, cx);
+            return self.logs_with_filter(view, window, cx);
         }
         let p = self.palette;
         let shown = self.logs.shown.clone();
@@ -326,7 +329,8 @@ impl Desktop {
         {
             page = page.child(self.logs_failures(&failures, p));
         }
-        page.children(bar)
+        let content = page
+            .children(bar)
             .child(
                 div()
                     .flex_1()
@@ -339,7 +343,8 @@ impl Desktop {
                     .child(card)
                     .when_some(details, |d, details| d.child(pane(details))),
             )
-            .into_any_element()
+            .into_any_element();
+        self.logs_with_filter(content, window, cx)
     }
 
     fn logs_filter(
@@ -373,6 +378,21 @@ impl Desktop {
                 MenuItem::new(label(name), action).checked(checked)
             })
             .collect();
+        if let Some(available) = &self.logs.available_channels {
+            for name in crate::frontend::logs::filter::frequent_channels(available) {
+                let checked = channels.len() == 1
+                    && channels
+                        .first()
+                        .is_some_and(|kept| kept.eq_ignore_ascii_case(name));
+                items.push(
+                    MenuItem::new(
+                        channel_name(name),
+                        Action::Logs(LogsAction::Channels(vec![name.to_owned()])),
+                    )
+                    .checked(checked),
+                );
+            }
+        }
         let install = MenuItem::new(label("logs.text.title"), Action::Logs(LogsAction::TextOpen));
         items.push(MenuItem::separator());
         items.push(install.checked(self.logs.text_open));
@@ -405,7 +425,7 @@ impl Desktop {
             ("logs.period.month", model::Period::Month),
             ("logs.period.all", model::Period::All),
         ];
-        let items = periods
+        let mut items: Vec<MenuItem> = periods
             .into_iter()
             .map(|(name, period)| {
                 let name = if file && period == model::Period::All {
@@ -417,8 +437,22 @@ impl Desktop {
                 MenuItem::new(name, action).checked(self.logs.period == period)
             })
             .collect();
+        items.push(MenuItem::new(
+            label("logs.period.custom"),
+            Action::Logs(LogsAction::OpenFilter),
+        ));
         let period_text = io::period_text(self.logs.period, file);
         let period_dd = self.drop_down("logs-period", period_text, items, cx);
+        let filter_button = self
+            .btn_small(
+                "logs-filter-open",
+                label("logs.filter"),
+                Some("FilterIcon"),
+                Tone::Plain,
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.act(Action::Logs(LogsAction::OpenFilter), window, cx)
+            }));
         if self.logs.view == model::View::Key {
             let row = div()
                 .flex()
@@ -680,6 +714,7 @@ impl Desktop {
             .children(channel_dd)
             .children(buttons)
             .child(period_dd)
+            .child(filter_button)
             .child(live_button)
             .child(right);
         row.into_any_element()
@@ -896,6 +931,12 @@ impl Desktop {
                             .child(event.id.to_string());
                         let selected = chosen == Some(index);
                         let click = owner.clone();
+                        let (menu_owner, menu_provider, menu_id, menu_time) = (
+                            owner.clone(),
+                            event.provider.to_string(),
+                            event.id,
+                            event.time,
+                        );
                         let mut row = div()
                             .id(("logs-row", index))
                             .w_full()
@@ -923,7 +964,27 @@ impl Desktop {
                                         );
                                     });
                                 }
-                            });
+                            })
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                move |mouse: &MouseDownEvent, window, cx| {
+                                    cx.stop_propagation();
+                                    if let Some(view) = menu_owner.upgrade() {
+                                        let provider = menu_provider.clone();
+                                        view.update(cx, |this, cx| {
+                                            this.logs_open_row_menu(
+                                                menu_id,
+                                                provider,
+                                                menu_time,
+                                                None,
+                                                mouse.position,
+                                                window,
+                                                cx,
+                                            )
+                                        });
+                                    }
+                                },
+                            );
                         row = row.child(icon_cell.child(icon(glyph, color).size(px(15.))));
                         row = row.child(time_cell).child(text_cell);
                         if wide {

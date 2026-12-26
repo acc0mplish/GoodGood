@@ -231,7 +231,11 @@ impl Desktop {
                 .iter()
                 .any(|(channel, failure)| is_security(channel) && *failure == Failure::Denied);
         let filter = self.logs_filter(pending, &shown, cx);
-        let bar = groups::bars(self, window, cx);
+        let bar = if security_denied {
+            None
+        } else {
+            groups::bars(self, window, cx)
+        };
         let body = if security_denied {
             self.logs_denied(p, cx)
         } else if rows == 0 {
@@ -249,10 +253,11 @@ impl Desktop {
             .border_color(p.stroke)
             .rounded(px(8.))
             .bg(p.layer);
-        card = card
-            .overflow_hidden()
-            .child(self.logs_header(p, wide))
-            .child(body);
+        card = card.overflow_hidden();
+        if !security_denied {
+            card = card.child(self.logs_header(p, wide));
+        }
+        card = card.child(body);
         if self.logs.more {
             card = card.child(self.logs_more(p, &shown, cx));
         }
@@ -270,7 +275,7 @@ impl Desktop {
         if !tags.is_empty() {
             page = page.child(self.logs_tags(&tags, p, cx));
         }
-        if !failures.is_empty() {
+        if !failures.is_empty() && !security_denied {
             page = page.child(self.logs_failures(&failures, p));
         }
         page.children(bar)
@@ -378,8 +383,8 @@ impl Desktop {
             return row
                 .border_b_1()
                 .border_color(p.stroke)
-                .child(period_dd)
                 .child(channel_dd)
+                .child(period_dd)
                 .into_any_element();
         }
         let count_button = |id: String,
@@ -606,7 +611,7 @@ impl Desktop {
     }
 
     fn logs_failures(&self, failures: &[(String, Failure)], p: Palette) -> AnyElement {
-        let mut box_ = div().flex().flex_col().gap(px(4.)).px(px(12.));
+        let mut box_ = div().flex().flex_col().gap(px(4.)).px(px(12.)).mt(px(8.));
         box_ = box_.text_size(theme::font(12.)).text_color(p.ink);
         for (channel, failure) in failures {
             let mark = icon("WarningIcon", p.danger).size(px(14.)).flex_shrink_0();

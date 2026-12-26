@@ -5,7 +5,7 @@ use crate::frontend::logs::key_loading;
 
 const THREE_COLUMNS: f32 = 1200.;
 const TWO_COLUMNS: f32 = 900.;
-const CARD_MIN_HEIGHT: f32 = 130.;
+const CARD_MIN_HEIGHT: f32 = 104.;
 
 impl Desktop {
     pub(in crate::frontend) fn logs_key_view(
@@ -94,6 +94,8 @@ impl Desktop {
     fn key_card(&self, card: &key_model::Card, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let topic = card.topic;
         let (glyph, color) = key_look(topic, p);
+        let lit = key_card_lit(card.value.as_ref().ok().map(|counts| counts.count));
+        let color = if lit { color } else { p.muted };
         let mut body = div().flex().flex_col().gap(px(6.));
         let mut head = div().flex().items_center().gap(px(8.));
         let title = label(&format!("logEvents.topic.{}", topic.key()));
@@ -328,5 +330,22 @@ fn key_look(topic: known::Topic, p: &Palette) -> (&'static str, Hsla) {
         known::Topic::ServiceInstalled => ("DownloadIcon", p.accent),
         known::Topic::AppFailed => ("EndIcon", p.danger),
         known::Topic::Restarted => ("RestartIcon", p.danger),
+    }
+}
+
+fn key_card_lit(count: Option<usize>) -> bool {
+    matches!(count, Some(count) if count > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::key_card_lit;
+
+    #[test]
+    fn only_a_readable_card_with_events_keeps_its_icon_color() {
+        assert!(key_card_lit(Some(1)));
+        assert!(key_card_lit(Some(42)));
+        assert!(!key_card_lit(Some(0)));
+        assert!(!key_card_lit(None));
     }
 }

@@ -91,13 +91,26 @@
     "saveEvtxTitle": "Enregistrer comme fichier journal d’événements",
     "evtxFilter": "Fichiers journaux d’événements",
     "csvFilter": "Fichiers CSV",
+    "open": "Ouvrir",
+    "export": "Exporter",
+    "saveCsv": "Enregistrer au format CSV",
+    "saveEvtx": "Enregistrer comme fichier journal d’événements (.evtx)",
+    "save": "Enregistrer",
+    "confirmOriginal": "L’original est enregistré tel quel, y compris les comptes et les adresses.",
+    "confirmSearchIgnored": "Le texte de recherche n’est pas appliqué.",
+    "saved": "Enregistré",
+    "banner": "Affichage du fichier {name}. Ce n’est pas le journal actuel de ce PC.",
+    "count": "{count} événements",
+    "return": "Revenir aux journaux de ce PC",
+    "periodAll": "Fichier entier",
     "error": {
       "denied": "Aucune autorisation pour enregistrer",
       "missing": "Impossible de trouver le journal ou le fichier",
       "query": "Impossible d’enregistrer avec cette condition",
       "sameFile": "Impossible d’enregistrer dans le fichier ouvert",
       "invalid": "Choisissez un seul journal à enregistrer",
-      "other": "Impossible d’enregistrer (erreur {code})"
+      "other": "Impossible d’enregistrer (erreur {code})",
+      "unknown": "Impossible d’enregistrer"
     }
   },
   "details": {

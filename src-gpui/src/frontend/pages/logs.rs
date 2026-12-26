@@ -1,6 +1,7 @@
 //! The logs page: its filter row, condition tags and all-events table.
 mod details;
 mod groups;
+mod io;
 mod key;
 mod text;
 use super::super::logs::{LogsAction, is_security, model};
@@ -83,6 +84,19 @@ mod helpers {
         } else {
             channel_label(open, channels)
         }
+    }
+
+    pub(super) fn security_denied(
+        file: bool,
+        channels: &[String],
+        failures: &[(String, Failure)],
+    ) -> bool {
+        !file
+            && !channels.is_empty()
+            && channels.iter().all(|c| is_security(c))
+            && failures
+                .iter()
+                .any(|(c, f)| is_security(c) && *f == Failure::Denied)
     }
 
     pub(super) fn channels_text(channels: &[String]) -> String {
@@ -225,18 +239,17 @@ impl Desktop {
         let wide = window.viewport_size().width >= px(WIDE_MIN);
         let tags = self.logs.conditions.tags();
         let failures = self.logs.failures.clone();
-        let security_denied = !self.logs.channels.is_empty()
-            && self.logs.channels.iter().all(|c| is_security(c))
-            && failures
-                .iter()
-                .any(|(channel, failure)| is_security(channel) && *failure == Failure::Denied);
+        let security_denied =
+            security_denied(self.logs.file.is_some(), &self.logs.channels, &failures);
         let filter = self.logs_filter(pending, &shown, cx);
         let bar = if security_denied {
             None
         } else {
             groups::bars(self, window, cx)
         };
-        let body = if security_denied {
+        let body = if self.logs.file.is_some() && events.is_empty() && !failures.is_empty() {
+            self.logs_file_failure(&failures)
+        } else if security_denied {
             self.logs_denied(p, cx)
         } else if rows == 0 {
             self.logs_empty(pending, cx)
@@ -271,11 +284,17 @@ impl Desktop {
                 .border_color(p.stroke)
                 .child(details)
         };
-        let mut page = div().size_full().min_h_0().flex().flex_col().child(filter);
+        let banner = self.logs_file_banner(&shown, cx);
+        let mut page = div().size_full().min_h_0().flex().flex_col();
+        page = page.when_some(banner, |page, banner| page.child(banner));
+        page = page.child(filter);
         if !tags.is_empty() {
             page = page.child(self.logs_tags(&tags, p, cx));
         }
-        if !failures.is_empty() && !security_denied {
+        if !failures.is_empty()
+            && !security_denied
+            && (self.logs.file.is_none() || !events.is_empty())
+        {
             page = page.child(self.logs_failures(&failures, p));
         }
         page.children(bar)
@@ -333,7 +352,11 @@ impl Desktop {
             ChannelLabel::Key => label("logs.key.pick"),
             ChannelLabel::Channels(_) => channels_text(channels),
         };
-        let channel_dd = self.drop_down("logs-channels", button, items, cx);
+        let channel_dd = if self.logs.file.is_some() {
+            None
+        } else {
+            Some(self.drop_down("logs-channels", button, items, cx))
+        };
         if self.logs.text_open {
             let row = div()
                 .flex()
@@ -344,8 +367,9 @@ impl Desktop {
                 .py(px(8.))
                 .border_b_1()
                 .border_color(p.stroke);
-            return row.child(channel_dd).into_any_element();
+            return row.children(channel_dd).into_any_element();
         }
+        let file = self.logs.file.is_some();
         let periods = [
             ("logs.period.day", model::Period::Day),
             ("logs.period.week", model::Period::Week),
@@ -355,23 +379,16 @@ impl Desktop {
         let items = periods
             .into_iter()
             .map(|(name, period)| {
+                let name = if file && period == model::Period::All {
+                    label("logs.file.periodAll")
+                } else {
+                    label(name)
+                };
                 let action = Action::Logs(LogsAction::Period(period));
-                MenuItem::new(label(name), action).checked(self.logs.period == period)
+                MenuItem::new(name, action).checked(self.logs.period == period)
             })
             .collect();
-        let period_text = match self.logs.period {
-            model::Period::Day => label("logs.period.day"),
-            model::Period::Week => label("logs.period.week"),
-            model::Period::Month => label("logs.period.month"),
-            model::Period::All => label("logs.period.all"),
-            model::Period::Custom(from, to) => {
-                tr!(
-                    "logs.tag.zoom",
-                    from = short_time(from),
-                    to = short_time(to)
-                )
-            }
-        };
+        let period_text = io::period_text(self.logs.period, file);
         let period_dd = self.drop_down("logs-period", period_text, items, cx);
         if self.logs.view == model::View::Key {
             let row = div()
@@ -383,7 +400,7 @@ impl Desktop {
             return row
                 .border_b_1()
                 .border_color(p.stroke)
-                .child(channel_dd)
+                .children(channel_dd)
                 .child(period_dd)
                 .into_any_element();
         }
@@ -500,7 +517,7 @@ impl Desktop {
             .py(px(8.))
             .border_b_1()
             .border_color(p.stroke);
-        row = row.child(channel_dd).children(buttons).child(period_dd);
+        row = row.children(channel_dd).children(buttons).child(period_dd);
         row.when_some(summary, |d, text| {
             d.child(
                 div()
@@ -841,7 +858,10 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::helpers::{ChannelLabel, channel_label, channel_label_for, one_line};
+    use super::helpers::{
+        ChannelLabel, channel_label, channel_label_for, one_line, security_denied,
+    };
+    use goodgood_core::event_log::Failure;
 
     #[test]
     fn joins_lines_and_trims_whitespace() {
@@ -878,5 +898,15 @@ mod tests {
             channel_label_for(false, false, &both),
             ChannelLabel::Channels(Some(0))
         );
+    }
+
+    #[test]
+    fn a_file_or_empty_channels_never_shows_security_denied() {
+        let channels = vec!["Security".to_owned()];
+        let failures = vec![("Security".to_owned(), Failure::Denied)];
+        assert!(security_denied(false, &channels, &failures));
+        assert!(!security_denied(true, &channels, &failures));
+        assert!(!security_denied(false, &[], &failures));
+        assert!(!security_denied(false, &channels, &[]));
     }
 }

@@ -1,7 +1,6 @@
 //! The selected event's details: summary, original message and XML.
 use super::*;
 use crate::frontend::logs::{LogsState, Tab};
-use goodgood_core::event_log::Source;
 use goodgood_core::event_log::codes::{self, Kind};
 use goodgood_core::event_log::detail::Detail;
 use gpui_kit::base::SelectableText;
@@ -21,7 +20,7 @@ fn chosen_event(state: &LogsState) -> Option<&Event> {
 
 fn detail_result<'a>(state: &'a LogsState, event: &Event) -> Option<&'a Result<Detail, Failure>> {
     let (key, result) = state.detail.as_ref()?;
-    let same = matches!(&key.source, Source::Channel(c) if **c == *event.channel);
+    let same = key.source == state.source(&event.channel);
     (same && key.record == event.record && key.provider == event.provider).then_some(result)
 }
 

@@ -91,13 +91,26 @@
     "saveEvtxTitle": "イベントログファイルとして保存",
     "evtxFilter": "イベントログファイル",
     "csvFilter": "CSVファイル",
+    "open": "開く",
+    "export": "エクスポート",
+    "saveCsv": "CSVとして保存",
+    "saveEvtx": "イベントログファイルとして保存 (.evtx)",
+    "save": "保存",
+    "confirmOriginal": "アカウントとアドレスを含め、元のまま保存します。",
+    "confirmSearchIgnored": "検索語は適用されません。",
+    "saved": "保存しました",
+    "banner": "ファイル {name} を表示しています。この PC の現在のログではありません。",
+    "count": "{count}件のイベント",
+    "return": "この PC のログに戻る",
+    "periodAll": "ファイル全体",
     "error": {
       "denied": "保存する権限がありません",
       "missing": "ログまたはファイルが見つかりません",
       "query": "この条件では保存できません",
       "sameFile": "開いているファイルには保存できません",
       "invalid": "保存するログを1つだけ選択する必要があります",
-      "other": "保存できませんでした（エラー {code}）"
+      "other": "保存できませんでした（エラー {code}）",
+      "unknown": "保存できませんでした"
     }
   },
   "details": {

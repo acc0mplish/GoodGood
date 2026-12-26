@@ -46,13 +46,17 @@
     "latest": "最新 {count}件、{time}まで",
     "older": "前の {count}件を表示"
   },
+  "related": {
+    "open": "関連ログを表示"
+  },
   "tag": {
     "id": "ID {value}",
     "idRange": "ID {from}–{to}",
     "withoutId": "ID {value} を除外",
     "provider": "ソース {name}",
     "withoutProvider": "ソース {name} を除外",
-    "zoom": "期間 {from}–{to}"
+    "zoom": "期間 {from}–{to}",
+    "related": "{name} 関連"
   },
   "failure": {
     "denied": "管理者権限が必要です",

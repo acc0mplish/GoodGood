@@ -2,6 +2,7 @@
 use super::*;
 use goodgood_core::event_log::detail::{Detail, Key};
 use goodgood_core::event_log::messages::{Answer, Messages};
+use goodgood_core::event_log::related::Related;
 use goodgood_core::event_log::{
     Audit, Event, Failure, Filter, Level, Source, filter::xpath, reader,
 };
@@ -28,6 +29,7 @@ pub(super) enum LogsAction {
     Only(model::Tag),
     RemoveTag(usize),
     Clear,
+    Related(String, Related),
     Zoom(Option<(i64, i64)>),
     Select(Option<usize>),
     Move(isize),
@@ -302,7 +304,7 @@ fn only(conditions: &mut model::Conditions, tag: model::Tag) {
         model::Tag::WithoutId(id) => push_unique(&mut narrow.without_ids, id),
         model::Tag::Provider(name) => push_unique(&mut narrow.providers, name),
         model::Tag::WithoutProvider(name) => push_unique(&mut narrow.without_providers, name),
-        model::Tag::Zoom(..) => {}
+        model::Tag::Zoom(..) | model::Tag::Related(_) => {}
     }
 }
 fn read_channels(
@@ -684,6 +686,41 @@ impl Desktop {
             let _ = wake.try_send(Signal::Wake);
         }
     }
+    fn logs_related(
+        &mut self,
+        name: String,
+        related: Related,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.logs_enabled() {
+            self.prefs.set(LOGS_PREFERENCE, true);
+        }
+        let channels = related
+            .channels
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect();
+        self.logs.view = model::View::All;
+        self.logs.period = model::Period::Month;
+        self.logs.channels = channels;
+        self.logs.conditions = model::Conditions::for_related(name, related);
+        if self.page == "logs" {
+            self.query.clear();
+            self.search.update(cx, |s, cx| s.set_value("", window, cx));
+            self.logs.range = self.logs.period.range(now_ms());
+            self.logs_start(window, cx);
+        } else {
+            let old_page = self.page.clone();
+            let old_query = self.query.clone();
+            self.query.clear();
+            self.queries.insert("logs".into(), String::new());
+            self.act(Action::Page("logs".into()), window, cx);
+            if let Some(saved) = self.queries.get_mut(&old_page) {
+                *saved = old_query;
+            }
+        }
+    }
     pub(in crate::frontend) fn logs_action(
         &mut self,
         action: LogsAction,
@@ -738,6 +775,9 @@ impl Desktop {
                     self.query.clear();
                     self.search.update(cx, |s, cx| s.set_value("", window, cx));
                 }
+            }
+            LogsAction::Related(name, related) => {
+                self.logs_related(name, related, window, cx);
             }
             LogsAction::Zoom(range) => self.logs_change(cx, |c| c.zoom = range),
             LogsAction::Select(row) => self.logs_select(row),

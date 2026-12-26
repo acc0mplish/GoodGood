@@ -46,13 +46,17 @@
     "latest": "Последние {count} событий, до {time}",
     "older": "Показать предыдущие {count} событий"
   },
+  "related": {
+    "open": "Показать связанные журналы"
+  },
   "tag": {
     "id": "ID {value}",
     "idRange": "ID {from}–{to}",
     "withoutId": "Без ID {value}",
     "provider": "Источник {name}",
     "withoutProvider": "Без источника {name}",
-    "zoom": "Период {from}–{to}"
+    "zoom": "Период {from}–{to}",
+    "related": "Связано с {name}"
   },
   "failure": {
     "denied": "Требуются права администратора",

@@ -46,13 +46,17 @@
     "latest": "최신 {count}건, {time}까지",
     "older": "이전 {count}건 보기"
   },
+  "related": {
+    "open": "관련 로그 보기"
+  },
   "tag": {
     "id": "ID {value}",
     "idRange": "ID {from}–{to}",
     "withoutId": "ID {value} 제외",
     "provider": "원본 {name}",
     "withoutProvider": "원본 {name} 제외",
-    "zoom": "기간 {from}–{to}"
+    "zoom": "기간 {from}–{to}",
+    "related": "{name} 관련"
   },
   "failure": {
     "denied": "관리자 권한이 필요합니다",

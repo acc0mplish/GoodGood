@@ -1,6 +1,7 @@
 //! What the logs page shows, worked out from the events it holds.
 #![allow(dead_code)] // The logs page uses these as it is built.
 use goodgood_core::event_log::list::{self, Bin, Group, Tally};
+use goodgood_core::event_log::related::Related;
 use goodgood_core::event_log::{Audit, Event, Filter, Level};
 use goodgood_core::query;
 const DAY_MS: i64 = 86_400_000;
@@ -37,6 +38,7 @@ pub(in crate::frontend) struct Conditions {
     pub(in crate::frontend) narrow: Filter,
     pub(in crate::frontend) zoom: Option<(i64, i64)>,
     pub(in crate::frontend) query: String,
+    pub(in crate::frontend) related: Option<(String, Related)>,
 }
 impl Default for Conditions {
     fn default() -> Self {
@@ -46,6 +48,7 @@ impl Default for Conditions {
             narrow: Filter::default(),
             zoom: None,
             query: String::new(),
+            related: None,
         }
     }
 }
@@ -65,6 +68,7 @@ pub(in crate::frontend) enum Tag {
     Provider(String),
     WithoutProvider(String),
     Zoom(i64, i64),
+    Related(String),
 }
 
 pub(in crate::frontend) fn shown(
@@ -82,7 +86,14 @@ pub(in crate::frontend) fn shown(
     let passed: Vec<(usize, &Event)> = events
         .iter()
         .enumerate()
-        .filter(|(_, event)| conditions.narrow.admits(event) && list::found(&parsed, event, &names))
+        .filter(|(_, event)| {
+            conditions.narrow.admits(event)
+                && conditions
+                    .related
+                    .as_ref()
+                    .is_none_or(|(_, related)| related.admits(event))
+                && list::found(&parsed, event, &names)
+        })
         .collect();
     let mut out = Shown {
         bins: list::bins(passed.iter().map(|(_, event)| *event), from, to, BARS),
@@ -189,6 +200,21 @@ pub(in crate::frontend) fn drag_range(from: i64, to: i64, a: f32, b: f32) -> Opt
 }
 
 impl Conditions {
+    pub(in crate::frontend) fn for_related(name: String, related: Related) -> Self {
+        Self {
+            levels: vec![
+                Level::Critical,
+                Level::Error,
+                Level::Warning,
+                Level::Information,
+                Level::Verbose,
+            ],
+            audits: vec![Audit::Failure, Audit::Success],
+            related: Some((name, related)),
+            ..Self::default()
+        }
+    }
+
     pub(in crate::frontend) fn tags(&self) -> Vec<Tag> {
         let narrow = &self.narrow;
         let mut tags: Vec<Tag> = Vec::new();
@@ -203,6 +229,9 @@ impl Conditions {
                 .map(Tag::WithoutProvider),
         );
         tags.extend(self.zoom.map(|(a, b)| Tag::Zoom(a, b)));
+        if let Some((name, _)) = &self.related {
+            tags.push(Tag::Related(name.clone()));
+        }
         tags
     }
 
@@ -213,6 +242,7 @@ impl Conditions {
             Tag::Provider(name) => self.narrow.providers.retain(|kept| kept != name),
             Tag::WithoutProvider(name) => self.narrow.without_providers.retain(|kept| kept != name),
             Tag::Zoom(..) => self.zoom = None,
+            Tag::Related(_) => self.related = None,
         }
     }
 
@@ -223,6 +253,7 @@ impl Conditions {
         self.narrow.without_providers.clear();
         self.zoom = None;
         self.query.clear();
+        self.related = None;
     }
 
     pub(in crate::frontend) fn toggle_level(&mut self, level: Level) {
@@ -245,6 +276,7 @@ fn toggle<T: PartialEq>(values: &mut Vec<T>, value: T) {
 #[cfg(test)]
 mod tests {
     use super::{Conditions, Shown, Tag, drag_range, merge, next_error, shown, step};
+    use goodgood_core::event_log::related;
     use goodgood_core::event_log::{Audit, Event, Level};
     fn event(id: u16, level: Level, time: i64) -> Event {
         Event {
@@ -262,6 +294,22 @@ mod tests {
         Event {
             audit: Some(result),
             ..event(id, Level::Information, time)
+        }
+    }
+    fn line(
+        channel: &str,
+        provider: &str,
+        id: u16,
+        level: Level,
+        audit: Option<Audit>,
+        data: &str,
+    ) -> Event {
+        Event {
+            channel: channel.into(),
+            provider: provider.into(),
+            audit,
+            data: data.into(),
+            ..event(id, level, 10)
         }
     }
     fn view(events: &[Event], conditions: &Conditions, range: (Option<i64>, i64)) -> Shown {
@@ -396,5 +444,89 @@ mod tests {
         assert_eq!(conditions.query, "disk");
         conditions.clear();
         assert_eq!(conditions, initial);
+    }
+    #[test]
+    fn related_conditions_show_only_admitted_events() {
+        let related = related::service("Print").unwrap();
+        let conditions = Conditions::for_related("Print".into(), related);
+        let events = [
+            line(
+                "System",
+                "Service Control Manager",
+                7036,
+                Level::Information,
+                None,
+                "Print",
+            ),
+            line(
+                "System",
+                "Service Control Manager",
+                7031,
+                Level::Error,
+                None,
+                "Other",
+            ),
+            line("System", "Other", 7036, Level::Information, None, "Print"),
+        ];
+        let view = view(&events, &conditions, (None, 100));
+        assert_eq!(view.rows, [0]);
+        assert_eq!(view.tally.levels[Level::Information as usize], 1);
+        assert_eq!(view.tally.levels[Level::Error as usize], 0);
+    }
+    #[test]
+    fn related_conditions_show_information_and_audit_success() {
+        let related = related::audit("W-40").unwrap();
+        let conditions = Conditions::for_related("W-40".into(), related);
+        let events = [
+            line(
+                "Security",
+                "Microsoft-Windows-Eventlog",
+                1102,
+                Level::Information,
+                Some(Audit::Success),
+                "",
+            ),
+            line(
+                "Security",
+                "Other",
+                1102,
+                Level::Information,
+                Some(Audit::Success),
+                "",
+            ),
+        ];
+        let shown = view(&events, &conditions, (None, 100));
+        assert_eq!(shown.rows, [0]);
+        assert!(
+            view(&events[..1], &Conditions::default(), (None, 100))
+                .rows
+                .is_empty()
+        );
+    }
+    #[test]
+    fn removing_the_related_tag_keeps_the_other_conditions() {
+        let related = related::service("Print").unwrap();
+        let mut conditions = Conditions::for_related("Print".into(), related);
+        conditions.narrow.ids.push((1, 2));
+        conditions.zoom = Some((3, 4));
+        assert!(conditions.tags().contains(&Tag::Related("Print".into())));
+        conditions.remove(&Tag::Related("Print".into()));
+        assert!(conditions.related.is_none());
+        assert_eq!(conditions.narrow.ids, [(1, 2)]);
+        assert_eq!(conditions.zoom, Some((3, 4)));
+        assert_eq!(conditions.levels.len(), 5);
+        assert_eq!(conditions.audits.len(), 2);
+    }
+    #[test]
+    fn clearing_conditions_drops_related_too() {
+        let mut conditions =
+            Conditions::for_related("W-40".into(), related::audit("W-40").unwrap());
+        conditions.narrow.ids.push((1, 2));
+        conditions.query = "disk".into();
+        conditions.clear();
+        assert!(conditions.related.is_none());
+        assert!(conditions.narrow.ids.is_empty());
+        assert!(conditions.query.is_empty());
+        assert_eq!(conditions.levels.len(), 5);
     }
 }

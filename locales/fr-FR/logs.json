@@ -46,13 +46,17 @@
     "latest": "Derniers {count} événements, jusqu’à {time}",
     "older": "Afficher les {count} événements précédents"
   },
+  "related": {
+    "open": "Afficher les journaux associés"
+  },
   "tag": {
     "id": "ID {value}",
     "idRange": "ID {from}–{to}",
     "withoutId": "ID {value} exclu",
     "provider": "Source {name}",
     "withoutProvider": "Source {name} exclue",
-    "zoom": "Période {from}–{to}"
+    "zoom": "Période {from}–{to}",
+    "related": "Associé à {name}"
   },
   "failure": {
     "denied": "Droits d’administrateur requis",

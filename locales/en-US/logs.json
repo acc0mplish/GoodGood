@@ -46,13 +46,17 @@
     "latest": "Latest {count} events, up to {time}",
     "older": "Show previous {count} events"
   },
+  "related": {
+    "open": "View related logs"
+  },
   "tag": {
     "id": "ID {value}",
     "idRange": "ID {from}–{to}",
     "withoutId": "ID {value} excluded",
     "provider": "Source {name}",
     "withoutProvider": "Source {name} excluded",
-    "zoom": "Period {from}–{to}"
+    "zoom": "Period {from}–{to}",
+    "related": "Related to {name}"
   },
   "failure": {
     "denied": "Administrator rights required",

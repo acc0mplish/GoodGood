@@ -1,5 +1,6 @@
 //! Context menu geometry, entries and keyboard/pointer interaction.
 use super::*;
+use goodgood_core::event_log::related::{self, Related};
 
 /// `.menu-item`: row height, and its padding and the gap between icon, label and hint.
 const ROW: f32 = 30.;
@@ -1437,6 +1438,20 @@ impl Desktop {
                 );
             }
         }
+        let image = if group {
+            shared_text(&row.members, "name")
+        } else {
+            Some(text(&row.raw, "name"))
+        };
+        if let Some((name, related)) = image.and_then(related_process) {
+            items.push(
+                MenuItem::new(
+                    label("logs.related.open"),
+                    Action::Logs(super::logs::LogsAction::Related(name, related)),
+                )
+                .icon("NotesIcon"),
+            );
+        }
         items.push(
             MenuItem::new(
                 label("processes.menu.details"),
@@ -1450,6 +1465,7 @@ impl Desktop {
     fn service_menu(&self, row: &Row) -> Vec<MenuItem> {
         let raw = &row.raw;
         let name = text(raw, "name");
+        let display = text(raw, "displayName");
         let state = text(raw, "state");
         let pending = state.ends_with("Pending");
         let control = |action: &str| {
@@ -1542,8 +1558,20 @@ impl Desktop {
             )
             .icon("CopyIcon")
             .disabled(command.is_empty()),
-            MenuItem::separator(),
         ]);
+        if let Some(related) = related::service(display) {
+            items.push(
+                MenuItem::new(
+                    label("logs.related.open"),
+                    Action::Logs(super::logs::LogsAction::Related(
+                        display.to_owned(),
+                        related,
+                    )),
+                )
+                .icon("NotesIcon"),
+            );
+        }
+        items.push(MenuItem::separator());
         items
     }
     fn connection_menu(&self, row: &Row) -> Vec<MenuItem> {
@@ -1723,10 +1751,24 @@ fn related_pids(members: &[Value], services: &[Value]) -> Option<(String, bool)>
     Some((list, hosts))
 }
 
+/// The related logs of an image that names an executable file.
+fn related_process(image: &str) -> Option<(String, Related)> {
+    let name = image.trim();
+    let tail = name.as_bytes().get(name.len().saturating_sub(4)..);
+    if name.len() <= 4 || !tail.is_some_and(|tail| tail.eq_ignore_ascii_case(b".exe")) {
+        return None;
+    }
+    let related = related::process(name)?;
+    let shown = related.subject.clone().unwrap_or_else(|| name.to_owned());
+    Some((shown, related))
+}
+
 #[cfg(test)]
 mod tests {
     // Named imports keep the glob-imported GPUI `test` macro out of scope.
-    use super::{Action, MenuItem, menu_origin, related_pids, submenu_origin, tidy};
+    use super::{
+        Action, MenuItem, menu_origin, related_pids, related_process, submenu_origin, tidy,
+    };
     use gpui_kit::{point, px, size};
     use serde_json::json;
 
@@ -1813,5 +1855,17 @@ mod tests {
             submenu_origin(point(px(100.), px(400.)), menu_size, 74., sub, viewport).y,
             px(402.)
         );
+    }
+
+    #[test]
+    fn related_logs_need_an_executable_name() {
+        for image in ["System", "Registry", "Memory Compression", "", ".exe"] {
+            assert!(related_process(image).is_none(), "{image:?}");
+        }
+        assert_eq!(
+            related_process("C:\\Apps\\app.exe").map(|(name, _)| name),
+            Some("app.exe".to_owned())
+        );
+        assert!(related_process("APP.EXE").is_some());
     }
 }

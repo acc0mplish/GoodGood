@@ -46,13 +46,17 @@
     "latest": "Últimos {count} eventos, hasta {time}",
     "older": "Ver los {count} eventos anteriores"
   },
+  "related": {
+    "open": "Ver registros relacionados"
+  },
   "tag": {
     "id": "ID {value}",
     "idRange": "ID {from}–{to}",
     "withoutId": "ID {value} excluido",
     "provider": "Origen {name}",
     "withoutProvider": "Origen {name} excluido",
-    "zoom": "Período {from}–{to}"
+    "zoom": "Período {from}–{to}",
+    "related": "Relacionado con {name}"
   },
   "failure": {
     "denied": "Se requieren permisos de administrador",

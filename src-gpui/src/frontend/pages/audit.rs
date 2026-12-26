@@ -6,6 +6,7 @@ use super::super::audit::{
 };
 use super::*;
 use goodgood_core::audit::{Summary, catalog};
+use goodgood_core::event_log::related;
 use widgets::ButtonExt;
 use widgets::Tone;
 
@@ -1141,10 +1142,33 @@ impl Desktop {
                 column = column.child(section(name, title, paragraph(value)));
             }
         }
+        let mut evidence = div().flex().flex_wrap().items_center().gap(px(8.));
+        evidence = evidence.child(self.audit_attach_section(id, cx));
+        if let Some(related) = related::audit(id) {
+            let item = id.to_owned();
+            evidence = evidence.child(
+                self.btn_small(
+                    "audit-related-logs",
+                    label("logs.related.open"),
+                    Some("NotesIcon"),
+                    Tone::Plain,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.act(
+                        Action::Logs(super::super::logs::LogsAction::Related(
+                            item.clone(),
+                            related.clone(),
+                        )),
+                        window,
+                        cx,
+                    )
+                })),
+            );
+        }
         column = column.child(section(
             "CameraIcon",
             "auditPage.evidence.attachments",
-            self.audit_attach_section(id, cx).into_any_element(),
+            evidence.into_any_element(),
         ));
         let scroll = scrollbar::fresh_handle(
             "audit-details",

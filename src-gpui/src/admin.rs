@@ -156,6 +156,46 @@ pub enum LogPeriod {
     Week,
     Month,
     All,
+    #[serde(rename = "logs-key-day")]
+    KeyDay,
+    #[serde(rename = "logs-key-week")]
+    KeyWeek,
+    #[serde(rename = "logs-key-month")]
+    KeyMonth,
+    #[serde(rename = "logs-key-all")]
+    KeyAll,
+}
+
+impl LogPeriod {
+    pub fn token(self) -> &'static str {
+        match self {
+            Self::Day => "day",
+            Self::Week => "week",
+            Self::Month => "month",
+            Self::All => "all",
+            Self::KeyDay => "logs-key-day",
+            Self::KeyWeek => "logs-key-week",
+            Self::KeyMonth => "logs-key-month",
+            Self::KeyAll => "logs-key-all",
+        }
+    }
+
+    pub fn is_key(self) -> bool {
+        matches!(
+            self,
+            Self::KeyDay | Self::KeyWeek | Self::KeyMonth | Self::KeyAll
+        )
+    }
+
+    pub fn keyed(self) -> Self {
+        match self {
+            Self::Day => Self::KeyDay,
+            Self::Week => Self::KeyWeek,
+            Self::Month => Self::KeyMonth,
+            Self::All => Self::KeyAll,
+            other => other,
+        }
+    }
 }
 
 /// Asks for administrator rights (the Windows prompt), starts GoodGood with
@@ -217,10 +257,7 @@ fn continue_token(next: Continue) -> &'static str {
     match next {
         Continue::Check => "check",
         Continue::Capture => "capture",
-        Continue::Logs(LogPeriod::Day) => "logs-day",
-        Continue::Logs(LogPeriod::Week) => "logs-week",
-        Continue::Logs(LogPeriod::Month) => "logs-month",
-        Continue::Logs(LogPeriod::All) => "logs-all",
+        Continue::Logs(period) => period.token(),
     }
 }
 
@@ -230,14 +267,13 @@ fn argument<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
 }
 
 pub fn audit_continue(args: &[String]) -> Option<Continue> {
-    match argument(args, AUDIT)? {
+    let token = argument(args, AUDIT)?;
+    match token {
         "check" => Some(Continue::Check),
         "capture" => Some(Continue::Capture),
-        "logs-day" => Some(Continue::Logs(LogPeriod::Day)),
-        "logs-week" => Some(Continue::Logs(LogPeriod::Week)),
-        "logs-month" => Some(Continue::Logs(LogPeriod::Month)),
-        "logs-all" => Some(Continue::Logs(LogPeriod::All)),
-        _ => None,
+        _ => serde_json::from_value::<LogPeriod>(serde_json::Value::String(token.to_owned()))
+            .ok()
+            .map(Continue::Logs),
     }
 }
 
@@ -289,13 +325,28 @@ mod tests {
             Continue::Logs(LogPeriod::Week),
             Continue::Logs(LogPeriod::Month),
             Continue::Logs(LogPeriod::All),
+            Continue::Logs(LogPeriod::KeyDay),
+            Continue::Logs(LogPeriod::KeyWeek),
+            Continue::Logs(LogPeriod::KeyMonth),
+            Continue::Logs(LogPeriod::KeyAll),
         ] {
             let line = audit_arguments("dev.goodgood.example", next, 42);
             assert_eq!(audit_continue(&split(&line)), Some(next), "{next:?}");
         }
-        for other in ["logs", "logs-year", "logs-day;x"] {
+        for other in [
+            "logs",
+            "logs-year",
+            "logs-day;x",
+            "logs-key",
+            "logs-key-year",
+            "logs-key-day;x",
+        ] {
             let line = format!("--audit-continue {other}");
             assert_eq!(audit_continue(&split(&line)), None, "{other}");
         }
+        let parsed: Result<LogPeriod, _> = serde_json::from_str("\"logs-key-week\"");
+        assert_eq!(parsed.ok(), Some(LogPeriod::KeyWeek));
+        assert_eq!(LogPeriod::Week.keyed(), LogPeriod::KeyWeek);
+        assert!(LogPeriod::KeyMonth.is_key() && !LogPeriod::Month.is_key());
     }
 }

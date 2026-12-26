@@ -151,6 +151,14 @@ fn read_lines(index: &Arc<Mutex<Index>>, ranges: &[Span]) -> ReadyLines {
     for range in ranges {
         let read = guard.lines(range.clone()).map_err(io_access)?;
         for (offset, text) in read.into_iter().enumerate() {
+            let text = if matches!(
+                goodgood_core::event_log::detail::visible(&text),
+                std::borrow::Cow::Owned(_)
+            ) {
+                goodgood_core::event_log::detail::visible(&text).into_owned()
+            } else {
+                text
+            };
             lines.push((range.start.saturating_add(offset), text));
         }
     }
@@ -186,6 +194,13 @@ fn refresh_index(index: &Arc<Mutex<Index>>, cancel: &AtomicBool) -> Refresh {
     Ok((growth, total, format))
 }
 impl TextState {
+    pub(super) fn sequence(&self) -> (u64, u64) {
+        (self.generation, self.follow_run)
+    }
+    pub(super) fn inherit(&mut self, generation: u64, follow_run: u64) {
+        self.generation = generation;
+        self.follow_run = follow_run;
+    }
     fn reset(&mut self, path: Option<PathBuf>, busy: bool) {
         self.path = path;
         self.index = None;
@@ -397,6 +412,7 @@ impl Desktop {
     }
     fn text_entries(&mut self, cx: &mut Context<Self>) {
         self.logs.text.busy = true;
+        let generation = self.logs.text.generation;
         cx.notify();
         text_background(
             cx,
@@ -406,6 +422,9 @@ impl Desktop {
                     .unwrap_or_default()
             },
             move |this, entries, cx| {
+                if this.logs.text.generation != generation {
+                    return;
+                }
                 this.logs.text.entries = entries;
                 this.logs.text.busy = false;
                 cx.notify();

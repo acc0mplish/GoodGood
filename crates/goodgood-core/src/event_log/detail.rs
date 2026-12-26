@@ -3,6 +3,7 @@
 use super::reader::{Handle, code, failure, next, open};
 use super::{Event, Failure, Source, xml};
 use crate::util::{from_wide, wide};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 use windows::Win32::Foundation::{
@@ -50,27 +51,32 @@ pub struct Detail {
     pub computer: String,
 }
 
+fn visible_char(c: char) -> Option<char> {
+    match c {
+        '\n' | '\t' => None,
+        '\u{0}'..='\u{1f}' => Some(char::from_u32(0x2400 + c as u32).unwrap_or('\u{fffd}')),
+        '\u{7f}'..='\u{9f}' => Some('\u{fffd}'),
+        '\u{200b}'..='\u{200f}'
+        | '\u{202a}'..='\u{202e}'
+        | '\u{2060}'..='\u{2069}'
+        | '\u{feff}'
+        | '\u{61c}' => Some('\u{fffd}'),
+        _ => None,
+    }
+}
+
 /// Control and direction-changing characters as visible marks, so that a
 /// text cannot disguise itself; line breaks and tabs stay.
-pub fn visible(text: &str) -> String {
-    text.chars()
-        .map(|c| match c {
-            '\n' | '\t' => c,
-            '\u{0}'..='\u{1f}' => char::from_u32(0x2400 + c as u32).unwrap_or('\u{fffd}'),
-            '\u{7f}'..='\u{9f}' => '\u{fffd}',
-            '\u{200b}'..='\u{200f}'
-            | '\u{202a}'..='\u{202e}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{feff}'
-            | '\u{61c}' => '\u{fffd}',
-            _ => c,
-        })
-        .collect()
+pub fn visible(text: &str) -> Cow<'_, str> {
+    if text.chars().all(|c| visible_char(c).is_none()) {
+        return Cow::Borrowed(text);
+    }
+    Cow::Owned(text.chars().map(|c| visible_char(c).unwrap_or(c)).collect())
 }
 
 fn tidy(units: &[u16]) -> String {
     let text = from_wide(&units[..units.len().min(MOST_TEXT)]).replace("\r\n", "\n");
-    visible(text.trim_end())
+    visible(text.trim_end()).into_owned()
 }
 
 /// Reads single events, keeping the providers' texts open between them.
@@ -95,10 +101,10 @@ impl Details {
             },
             fields: xml::fields(&xml)
                 .into_iter()
-                .map(|(name, value)| (visible(&name), visible(&value)))
+                .map(|(name, value)| (visible(&name).into_owned(), visible(&value).into_owned()))
                 .collect(),
-            computer: visible(&xml::computer(&xml).unwrap_or_default()),
-            xml: visible(&xml),
+            computer: visible(&xml::computer(&xml).unwrap_or_default()).into_owned(),
+            xml: visible(&xml).into_owned(),
         })
     }
 
@@ -267,6 +273,7 @@ mod tests {
     use super::{Details, Key, visible};
     use crate::event_log::reader::read;
     use crate::event_log::{Event, Failure, Source};
+    use std::borrow::Cow;
     use std::sync::atomic::AtomicBool;
 
     fn events(channel: &str, limit: usize) -> (Source, Vec<Event>) {
@@ -306,7 +313,9 @@ mod tests {
 
     #[test]
     fn hidden_characters_become_visible() {
-        assert_eq!(visible("a\u{202e}b\u{7}\n\tc"), "a\u{fffd}b\u{2407}\n\tc");
+        let hidden = visible("a\u{202e}b\u{7}\n\tc");
+        assert!(matches!(hidden, Cow::Owned(_)) && hidden.as_ref() == "a\u{fffd}b\u{2407}\n\tc");
+        assert!(matches!(visible("plain 한글\n\ttext"), Cow::Borrowed(_)));
     }
 
     #[test]

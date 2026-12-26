@@ -6,6 +6,7 @@ mod key;
 mod text;
 use super::super::logs::{LogsAction, is_security, live, model, search};
 use super::*;
+use goodgood_core::event_log::detail::visible;
 use goodgood_core::event_log::list::Tally;
 use goodgood_core::event_log::reader::MOST;
 use goodgood_core::event_log::{Audit, Event, Failure, Level, known};
@@ -187,12 +188,13 @@ mod helpers {
             return security_content(event);
         }
         if let Some(text) = this.logs_text(event) {
-            let line = one_line(text);
+            let shown = visible(text);
+            let line = one_line(&shown);
             if !line.is_empty() {
                 return (line, false);
             }
         }
-        (one_line(&event.data), true)
+        (one_line(&visible(&event.data)), true)
     }
 
     pub(super) fn tag_name(tag: &model::Tag) -> String {
@@ -862,10 +864,13 @@ impl Desktop {
                         let (text, faint) = owner
                             .read_with(&*cx, |t, _| content(t, event))
                             .unwrap_or_default();
+                        let channel = channel_name(&event.channel);
+                        let channel = visible(&channel);
+                        let provider = visible(&event.provider);
                         let source = if multi {
-                            format!("{} · {}", channel_name(&event.channel), event.provider)
+                            format!("{channel} · {provider}")
                         } else {
-                            event.provider.to_string()
+                            provider.into_owned()
                         };
                         let icon_cell = div()
                             .w(px(LEVEL_WIDTH))
@@ -954,7 +959,7 @@ impl Desktop {
             .into_any_element()
     }
 
-    fn logs_elevate_button(&self, id: &'static str, cx: &mut Context<Self>) -> Button {
+    fn logs_elevate_button(&self, id: &'static str, key: bool, cx: &mut Context<Self>) -> Button {
         let button = self.btn(
             id,
             label("logs.key.elevate"),
@@ -963,8 +968,8 @@ impl Desktop {
         );
         button
             .flex_shrink_0()
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.act(Action::Logs(LogsAction::Elevate), window, cx)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.act(Action::Logs(LogsAction::Elevate(key)), window, cx)
             }))
     }
 
@@ -980,7 +985,7 @@ impl Desktop {
             .text_color(p.muted)
             .child(icon("LockIcon", p.caution).size(px(24.)));
         box_ = box_.child(label("logs.failure.denied"));
-        box_.child(self.logs_elevate_button("logs-denied-elevate", cx))
+        box_.child(self.logs_elevate_button("logs-denied-elevate", false, cx))
             .into_any_element()
     }
 

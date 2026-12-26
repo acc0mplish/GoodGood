@@ -2,7 +2,7 @@
 use super::*;
 use crate::frontend::logs::{LogsState, Tab};
 use goodgood_core::event_log::codes::{self, Kind};
-use goodgood_core::event_log::detail::Detail;
+use goodgood_core::event_log::detail::{Detail, visible};
 use gpui_kit::base::SelectableText;
 
 const PREVIEW_LINES: usize = 6;
@@ -103,7 +103,12 @@ fn code_explanations(detail: &Detail) -> Vec<(String, String, Option<String>)> {
         let Some(kind) = code_kind(name) else {
             continue;
         };
-        let text = codes::parse(value).and_then(|code| codes::describe(kind, code));
+        let text = codes::parse(value).and_then(|code| {
+            if let Some(name) = known::update_error(code) {
+                return Some(label(&format!("logEvents.update.{name}")));
+            }
+            codes::describe(kind, code)
+        });
         out.push((name.clone(), value.clone(), text));
     }
     out
@@ -193,6 +198,26 @@ fn summary_copy(event: &Event, detail: &Detail) -> String {
     lines.join("\n")
 }
 
+fn detail_copy(event: &Event, detail: &Detail, tab: Tab) -> Option<String> {
+    let text = match tab {
+        Tab::Summary => summary_copy(event, detail),
+        Tab::Original => detail.message.clone().unwrap_or_default(),
+        Tab::Xml => detail.xml.clone(),
+    };
+    (!text.is_empty()).then_some(text)
+}
+
+fn detail_copyable(detail: &Detail, tab: Tab) -> bool {
+    match tab {
+        Tab::Summary => true,
+        Tab::Original => detail
+            .message
+            .as_deref()
+            .is_some_and(|text| !text.is_empty()),
+        Tab::Xml => !detail.xml.is_empty(),
+    }
+}
+
 fn text_box(text: String, size: f32, color: Hsla) -> Div {
     let box_ = div().text_size(theme::font(size)).text_color(color);
     box_.child(text)
@@ -256,41 +281,43 @@ fn code_body(explained: Vec<(String, String, Option<String>)>, p: &Palette) -> A
 }
 
 impl Desktop {
+    fn logs_detail_copy(&self, tab: Tab) -> Option<String> {
+        if self.logs_hidden() {
+            return None;
+        }
+        let event = chosen_event(&self.logs)?;
+        let detail = detail_result(&self.logs, event)?.as_ref().ok()?;
+        detail_copy(event, detail, tab)
+    }
+
     pub(super) fn logs_details(
-        &mut self,
+        &self,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let event = chosen_event(&self.logs)?.clone();
+        let event = chosen_event(&self.logs)?;
         let p = self.palette;
         let hidden = self.logs_hidden();
-        let result = detail_result(&self.logs, &event);
+        let result = detail_result(&self.logs, event);
         let detail = result.and_then(|result| result.as_ref().ok());
         let tab = self.logs.tab;
         let mut panel = div().id("logs-details").size_full().flex().flex_col();
-        panel = panel.child(self.logs_detail_head(&event, &p, cx));
+        panel = panel.child(self.logs_detail_head(event, &p, cx));
         if hidden || detail.is_some() {
-            let copy = (!hidden)
-                .then(|| match (tab, detail) {
-                    (Tab::Summary, Some(detail)) => summary_copy(&event, detail),
-                    (Tab::Original, Some(detail)) => detail.message.clone().unwrap_or_default(),
-                    (Tab::Xml, Some(detail)) => detail.xml.clone(),
-                    _ => String::new(),
-                })
-                .filter(|text| !text.is_empty());
+            let copyable = !hidden && detail.is_some_and(|detail| detail_copyable(detail, tab));
             let what = match tab {
                 Tab::Summary => "logs.details.copyWhat.summary",
                 Tab::Original => "logs.details.copyWhat.original",
                 Tab::Xml => "logs.details.copyWhat.xml",
             };
-            panel = panel.child(self.logs_detail_tabs(tab, copy, what, cx));
+            panel = panel.child(self.logs_detail_tabs(tab, copyable, what, cx));
             let content = if hidden {
                 self.logs_hidden_body(cx)
             } else if let Some(detail) = detail {
                 match tab {
-                    Tab::Summary => self.logs_summary(&event, detail),
-                    Tab::Original => self.logs_original(&event, detail),
-                    Tab::Xml => self.logs_xml(&event, detail, cx),
+                    Tab::Summary => self.logs_summary(event, detail),
+                    Tab::Original => self.logs_original(event, detail),
+                    Tab::Xml => self.logs_xml(event, detail, cx),
                 }
             } else {
                 div().into_any_element()
@@ -321,7 +348,7 @@ impl Desktop {
         let meta = tr!(
             "logs.details.meta",
             level = level,
-            source = &*event.provider,
+            source = visible(&event.provider),
             id = event.id
         );
         let prev = self.logs_move_button(false, cx);
@@ -362,7 +389,7 @@ impl Desktop {
     fn logs_detail_tabs(
         &self,
         tab: Tab,
-        copy: Option<String>,
+        copyable: bool,
         what: &'static str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -378,10 +405,10 @@ impl Desktop {
         let tabs = self.segments("logs-details-tabs", choices.collect(), cx);
         let name = label("logs.details.copy");
         let button = self.btn_small("logs-details-copy", name, Some("CopyIcon"), Tone::Plain);
-        let button = button.disabled(copy.is_none());
+        let button = button.disabled(!copyable);
         let button = button.on_click(cx.listener(move |this, _, window, cx| {
-            if let Some(text) = &copy {
-                this.act(Action::Copy(text.clone(), what), window, cx);
+            if let Some(text) = this.logs_detail_copy(tab) {
+                this.act(Action::Copy(text, what), window, cx);
             }
         }));
         let row = div().flex().items_center().gap(px(8.));
@@ -437,7 +464,7 @@ impl Desktop {
         }
         let time = fact_row(&label("logs.details.time"), &full_time(event.time), &p);
         let channel = channel_name(&event.channel);
-        let channel = fact_row(&label("logs.details.channel"), &channel, &p);
+        let channel = fact_row(&label("logs.details.channel"), &visible(&channel), &p);
         let computer = fact_row(&label("logs.details.computer"), &detail.computer, &p);
         column = column.child(time).child(channel).child(computer);
         if !detail.fields.is_empty() {
@@ -452,7 +479,9 @@ impl Desktop {
             let id = format!("logs-original-{}", event.record);
             let box_ = div().p(px(16.));
             let box_ = box_.text_size(theme::font(13.)).text_color(p.ink);
-            return box_.child(selectable(&id, message)).into_any_element();
+            return box_
+                .child(selectable(&id, visible(message)))
+                .into_any_element();
         }
         let mut column = div().p(px(16.)).flex().flex_col().gap(px(12.));
         column = column.child(body_text(message_missing(detail), &p));
@@ -468,14 +497,17 @@ impl Desktop {
         let box_ = box_
             .text_size(theme::font(12.))
             .text_color(self.palette.ink);
-        box_.child(selectable(&id, &detail.xml)).into_any_element()
+        box_.child(selectable(&id, visible(&detail.xml)))
+            .into_any_element()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{PREVIEW_LINES, code_kind, copy_line, preview, short_field};
+    use super::{PREVIEW_LINES, code_explanations, code_kind, copy_line, preview, short_field};
+    use crate::frontend::theme::label;
     use goodgood_core::event_log::codes::Kind;
+    use goodgood_core::event_log::detail::Detail;
 
     #[test]
     fn code_fields_and_preview_follow_the_rules() {
@@ -522,5 +554,17 @@ mod tests {
         let text = "  first  \n\n\tsecond\t\n   \nthird\nfourth\nfifth\nsixth\nseventh\n";
         assert_eq!(preview(text), "first\nsecond\nthird\nfourth\nfifth\nsixth");
         assert_eq!(preview("  \n\n  "), "");
+    }
+
+    #[test]
+    fn windows_update_codes_use_their_own_explanations() {
+        let detail = Detail {
+            fields: vec![("ErrorCode".into(), "0x80240022".into())],
+            ..Detail::default()
+        };
+        let text = code_explanations(&detail)
+            .first()
+            .and_then(|(_, _, text)| text.clone());
+        assert_eq!(text, Some(label("logEvents.update.allFailed")));
     }
 }

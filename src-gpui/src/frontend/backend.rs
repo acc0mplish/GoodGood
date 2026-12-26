@@ -1760,7 +1760,8 @@ impl Desktop {
     }
     /// Ctrl+F and "/": the process search, with its text selected.
     fn focus_process_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.page != "processes" {
+        let place = search_place(&self.page, self.page == "logs" && self.logs.text_open);
+        if place == SearchPlace::ProcessPage && self.page != "processes" {
             self.act(Action::Page("processes".into()), window, cx);
         }
         self.search.update(cx, |state, cx| state.focus(window, cx));
@@ -1829,5 +1830,32 @@ impl Desktop {
                 cx,
             );
         }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SearchPlace {
+    ProcessPage,
+    PageSearch,
+    TextLogSearch,
+}
+/// Pages with their own search box keep the page instead of moving to processes.
+fn search_place(page: &str, text_log: bool) -> SearchPlace {
+    match page {
+        "logs" if text_log => SearchPlace::TextLogSearch,
+        "logs" | "audit" => SearchPlace::PageSearch,
+        _ => SearchPlace::ProcessPage,
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::{SearchPlace, search_place};
+
+    #[test]
+    fn ctrl_f_keeps_pages_with_their_own_search() {
+        assert_eq!(search_place("processes", false), SearchPlace::ProcessPage);
+        assert_eq!(search_place("services", false), SearchPlace::ProcessPage);
+        assert_eq!(search_place("audit", false), SearchPlace::PageSearch);
+        assert_eq!(search_place("logs", false), SearchPlace::PageSearch);
+        assert_eq!(search_place("logs", true), SearchPlace::TextLogSearch);
     }
 }

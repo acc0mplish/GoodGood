@@ -8,8 +8,10 @@ use windows::Win32::Globalization::{MULTI_BYTE_TO_WIDE_CHAR_FLAGS, MultiByteToWi
 
 const BUF: usize = 1024 * 1024;
 const HEAD: usize = 64 * 1024;
+const PREFIX: usize = 1024;
 const LINE_MAX: usize = 64 * 1024;
 const TOTAL_MAX: usize = 16 * 1024 * 1024;
+const LINES_MAX: usize = 20_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Encoding {
@@ -32,6 +34,7 @@ pub struct Index {
     starts: Vec<u64>,
     end: u64,
     partial: bool,
+    head: Vec<u8>,
 }
 
 fn check(cancel: &AtomicBool) -> io::Result<()> {
@@ -121,8 +124,20 @@ fn cp949(bytes: &[u8]) -> String {
     String::from_utf16_lossy(wide.get(..written.max(0) as usize).unwrap_or(&[]))
 }
 
+fn read_prefix(file: &mut File, len: u64) -> io::Result<Vec<u8>> {
+    file.seek(SeekFrom::Start(0))?;
+    let mut bytes = Vec::new();
+    file.by_ref()
+        .take(len.min(PREFIX as u64))
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 fn build(file: &mut File, path: &Path, cancel: &AtomicBool) -> io::Result<Index> {
+    file.seek(SeekFrom::Start(0))?;
     let len = file.metadata()?.len();
+    let head = read_prefix(file, len)?;
+    file.seek(SeekFrom::Start(0))?;
     let (encoding, start) = detect(file, cancel)?;
     let mut starts = vec![start];
     scan(file, encoding, start, len, &mut starts, cancel)?;
@@ -133,6 +148,7 @@ fn build(file: &mut File, path: &Path, cancel: &AtomicBool) -> io::Result<Index>
         starts,
         end: len,
         partial,
+        head,
     })
 }
 
@@ -153,9 +169,13 @@ impl Index {
         self.starts.is_empty()
     }
 
+    /// Returns at most `LINES_MAX` (20,000) decoded lines from `range`.
     pub fn lines(&self, range: Range<usize>) -> io::Result<Vec<String>> {
         let start = range.start.min(self.len());
-        let end = range.end.min(self.len());
+        let end = range
+            .end
+            .min(self.len())
+            .min(start.saturating_add(LINES_MAX));
         if start >= end {
             return Ok(Vec::new());
         }
@@ -191,6 +211,11 @@ impl Index {
     pub fn refresh(&mut self, cancel: &AtomicBool) -> io::Result<Growth> {
         let mut file = File::open(&self.path)?;
         let len = file.metadata()?.len();
+        let current = read_prefix(&mut file, len)?;
+        if !current.starts_with(&self.head) {
+            *self = build(&mut file, &self.path, cancel)?;
+            return Ok(Growth::Replaced);
+        }
         if len == self.end {
             return Ok(Growth::Same);
         }
@@ -204,6 +229,14 @@ impl Index {
             let added = rebuilt.starts.len().saturating_sub(old);
             *self = rebuilt;
             return Ok(Growth::Added(added));
+        }
+        if self.encoding == Encoding::Utf8 && self.end < HEAD as u64 {
+            file.seek(SeekFrom::Start(0))?;
+            let (encoding, _) = detect(&mut file, cancel)?;
+            if encoding != Encoding::Utf8 {
+                *self = build(&mut file, &self.path, cancel)?;
+                return Ok(Growth::Replaced);
+            }
         }
         let old = self.starts.len();
         if !self.partial {
@@ -224,6 +257,7 @@ impl Index {
         }
         self.end = len;
         self.partial = normalize(&mut self.starts, len);
+        self.head = current;
         Ok(Growth::Added(self.starts.len().saturating_sub(old)))
     }
 
@@ -365,6 +399,43 @@ mod tests {
     }
 
     #[test]
+    fn larger_replaced_file_is_detected() {
+        let temp = Temp::new("larger-replaced");
+        temp.put(b"old line\n");
+        let mut index = temp.idx();
+        temp.put(b"new line\nsecond line\n");
+        let growth = index.refresh(&AtomicBool::new(false)).unwrap();
+        assert_eq!(growth, Growth::Replaced);
+        assert_eq!(index.len(), 2);
+        assert_eq!(index.lines(0..1).unwrap(), ["new line"]);
+    }
+
+    #[test]
+    fn same_size_replaced_file_is_detected() {
+        let temp = Temp::new("same-size-replaced");
+        temp.put(b"aaa\nbbb\n");
+        let mut index = temp.idx();
+        temp.put(b"xxx\nyyy\n");
+        let growth = index.refresh(&AtomicBool::new(false)).unwrap();
+        assert_eq!(growth, Growth::Replaced);
+        assert_eq!(index.lines(0..2).unwrap(), ["xxx", "yyy"]);
+    }
+
+    #[test]
+    fn grown_file_redetects_cp949() {
+        let temp = Temp::new("redetect-cp949");
+        temp.put(b"ascii line\n");
+        let mut index = temp.idx();
+        assert_eq!(index.encoding(), Encoding::Utf8);
+        temp.add(&[0xB0, 0xA1, 0xB3, 0xAA, b'\n']);
+        let growth = index.refresh(&AtomicBool::new(false)).unwrap();
+        assert_eq!(growth, Growth::Replaced);
+        assert_eq!(index.encoding(), Encoding::Cp949);
+        assert_eq!(index.len(), 2);
+        assert_eq!(index.lines(0..2).unwrap(), ["ascii line", "가나"]);
+    }
+
+    #[test]
     fn empty_file_refreshes_as_utf16() {
         let temp = Temp::new("empty-utf16");
         temp.put(b"");
@@ -375,6 +446,33 @@ mod tests {
         assert_eq!(growth, Growth::Added(1));
         assert_eq!(index.encoding(), Encoding::Utf16Le);
         assert_eq!(index.lines(0..1).unwrap(), ["가나"]);
+    }
+
+    #[test]
+    fn appended_lines_match_fresh_index() {
+        let temp = Temp::new("append-fresh");
+        temp.put(b"one\ntwo\n");
+        let mut index = temp.idx();
+        temp.add(b"three\nfour\n");
+        let growth = index.refresh(&AtomicBool::new(false)).unwrap();
+        assert_eq!(growth, Growth::Added(2));
+        let fresh = temp.idx();
+        assert_eq!(index.len(), fresh.len());
+        assert_eq!(
+            index.lines(0..index.len()).unwrap(),
+            fresh.lines(0..fresh.len()).unwrap()
+        );
+    }
+
+    #[test]
+    fn many_blank_lines_are_capped() {
+        let temp = Temp::new("blank-cap");
+        temp.put(&vec![b'\n'; 25_000]);
+        let index = temp.idx();
+        assert_eq!(index.len(), 25_000);
+        let lines = index.lines(0..25_000).unwrap();
+        assert_eq!(lines.len(), 20_000);
+        assert!(lines.iter().all(|line| line.is_empty()));
     }
 
     #[test]

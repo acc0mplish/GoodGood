@@ -44,6 +44,10 @@
     "title": "Página de auditoría de seguridad",
     "desc": "Activa la página de auditoría de vulnerabilidades de Windows KISA 2026. La comprobación es de solo lectura y se ejecuta solo al pulsar su botón; activar la página no comprueba nada ni cambia la configuración. Los resultados no se guardan en disco ni salen de este equipo."
   },
+  "logs": {
+    "title": "Página de registros",
+    "desc": "Activa una página que muestra los registros de eventos de Windows en modo de solo lectura. Los registros se leen solo mientras la página está abierta y no borra registros ni cambia la configuración. El contenido de los registros no sale de este equipo."
+  },
   "language": {
     "title": "Idioma de la interfaz",
     "desc": "Se aplica al instante. «Igual que Windows» sigue el idioma de visualización de Windows.",

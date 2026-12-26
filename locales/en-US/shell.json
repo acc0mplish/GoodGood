@@ -13,6 +13,7 @@
     "network": "Connections",
     "containers": "Containers",
     "audit": "Security audit",
+    "logs": "Logs",
     "history": "History",
     "components": "Components",
     "settings": "Settings",

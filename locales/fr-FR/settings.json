@@ -44,6 +44,10 @@
     "title": "Page d’audit de sécurité",
     "desc": "Active la page d’audit des vulnérabilités Windows KISA 2026. La vérification est en lecture seule et ne s’exécute qu’au clic sur son bouton ; activer la page ne vérifie rien et ne modifie aucun réglage. Les résultats ne sont ni enregistrés sur le disque ni envoyés hors de cet ordinateur."
   },
+  "logs": {
+    "title": "Page des journaux",
+    "desc": "Active une page qui affiche les journaux d’événements Windows en lecture seule. Les journaux sont lus uniquement tant que la page est ouverte, et la page ne les efface pas et ne modifie aucun réglage. Le contenu des journaux ne quitte pas cet ordinateur."
+  },
   "language": {
     "title": "Langue d’affichage",
     "desc": "S’applique immédiatement. « Comme Windows » suit la langue d’affichage de Windows.",

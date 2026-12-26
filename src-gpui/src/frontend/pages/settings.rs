@@ -1333,6 +1333,26 @@ impl Desktop {
                     vec![audit],
                     false,
                 ));
+                // On until turned off; logs are read only while the page is open.
+                let logs = self.toggle(
+                    "logsPage",
+                    label("settings.logs.title"),
+                    self.logs_enabled(),
+                    false,
+                    |this, on, window, cx| {
+                        this.preference("logsPage", json!(on), window, cx);
+                    },
+                    window,
+                    cx,
+                );
+                cards.push(self.setting_text(
+                    "logsPage",
+                    "NotesIcon",
+                    "settings.logs.title",
+                    "settings.logs.desc",
+                    vec![logs],
+                    false,
+                ));
             }
             "startup" => {
                 let autostart = self.setting_toggle(

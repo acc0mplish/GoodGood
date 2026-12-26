@@ -4,6 +4,7 @@ mod audit;
 pub(in crate::frontend) mod components;
 mod details;
 mod history;
+mod logs;
 pub(in crate::frontend) mod performance;
 mod process_watch;
 mod settings;
@@ -181,6 +182,7 @@ impl Desktop {
             "settings" => self.settings_view(window, cx),
             "about" => self.about_view(window, cx),
             "audit" => self.audit_view(window, cx),
+            "logs" => self.logs_view(window, cx),
             "network" if self.network_view == "traffic" => self.traffic_view(window, cx),
             "services" | "startup" | "network" | "containers" => {
                 let table = self.table_view(window, cx);
@@ -376,6 +378,10 @@ impl Desktop {
             }
             "auditPage" => {
                 self.set_audit_page(value.as_bool().unwrap_or(false), window, cx);
+                return;
+            }
+            "logsPage" => {
+                self.set_logs_page(value.as_bool().unwrap_or(false), window, cx);
                 return;
             }
             "hideSystem.processes" | "hideSystem.network" => {

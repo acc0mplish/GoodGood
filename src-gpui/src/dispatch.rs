@@ -342,6 +342,7 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             argument::<crate::commands::evidence::Before>(&args, "before")?,
             argument::<Vec<crate::commands::evidence::Attach>>(&args, "attachments")?,
             argument::<bool>(&args, "sensitive")?,
+            argument::<bool>(&args, "logs")?,
             argument::<Option<goodgood_core::audit::evidence::MarkStyle>>(&args, "mark")?,
             argument::<i64>(&args, "checkedAt")?,
         ))

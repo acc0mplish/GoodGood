@@ -161,6 +161,8 @@
     "noAttachments": "None. Capture the Windows screens, or attach one in the details of an item.",
     "remove": "Remove",
     "screenshotNotice": "Attached screenshots are not masked. Attach only screenshots that do not show account names or similar details.",
+    "logs": "Include related log summary",
+    "logsHint": "Counts failed logons, audit policy changes and log clearing from the last 30 days. The Security log can only be read when running as administrator.",
     "sensitive": "Include original values such as account names",
     "save": "Choose folder and save",
     "attach": "Attach screenshot…",

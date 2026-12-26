@@ -1,8 +1,20 @@
 use std::env;
+use std::fs;
+use std::io::{self, Cursor};
+use std::path::PathBuf;
 
-use super::*;
-use crate::audit::{Domain, Fact, OsInfo, Summary};
-use crate::event_log::Failure;
+use serde_json::Value;
+
+use super::{
+    Attachment, BEFORE, Earlier, HistoryEntry, Mark, MarkStyle, Options, Refusal, Request, Table,
+    Writing, base64, change, check, check_folder, clean_png, compared, flatten, history_line,
+    image, page, prepare, save, sha256, sheet, tables,
+};
+use crate::audit::{
+    Domain, Fact, FactValue, Finding, OsInfo, Profile, Report, SCHEMA, STANDARD, Status, Summary,
+    report,
+};
+use crate::event_log::{Failure, reader::Outcome, related};
 
 const SECRET: &str = "secret-user";
 
@@ -582,4 +594,60 @@ fn reading_w_42_from_this_computer_does_not_panic() {
         Err(Failure::Denied) => {}
         Err(failure) => panic!("unexpected failure: {failure:?}"),
     }
+}
+
+fn outcome(stopped: Option<u32>, cancelled: bool) -> Outcome {
+    Outcome {
+        stopped,
+        cancelled,
+        ..Outcome::default()
+    }
+}
+
+fn read_table(item: &'static str, outcome: Outcome) -> Table {
+    let related = related::audit(item).expect("item has related logs");
+    tables::read_with(item, &related, 0, 1, |_, _| Ok((outcome, Vec::new())))
+}
+
+#[test]
+fn a_read_that_stopped_or_was_cancelled_is_a_failure() {
+    let stopped = read_table("W-04", outcome(Some(5), false));
+    assert_eq!(stopped.contents, Err(Failure::Other(5)));
+    let cancelled = read_table("W-04", outcome(None, true));
+    assert!(matches!(cancelled.contents, Err(Failure::Other(_))));
+}
+
+#[test]
+fn stopped_and_cancelled_tables_leave_no_log_file() {
+    let folder = Folder::new("stopped");
+    let now = report(2, Status::Good, 5);
+    let options = Options::default();
+    for (name, result) in [
+        ("stopped", outcome(Some(5), false)),
+        ("cancelled", outcome(None, true)),
+    ] {
+        let tables = [read_table("W-04", result)];
+        let target = folder.0.join(name);
+        let request = Request {
+            tables: &tables,
+            ..request(&now, None, &[], &options)
+        };
+        save(&target, &request, &key).unwrap();
+        assert!(!target.join("logs").exists(), "{name}");
+        let sheet = fs::read_to_string(target.join("evidence.csv")).unwrap();
+        assert!(sheet.contains("audit.evidence.logs.failed"), "{name}");
+    }
+}
+
+#[test]
+fn table_all_leaves_out_items_that_do_not_apply() {
+    let mut now = report(2, Status::Good, 5);
+    now.findings = vec![
+        Finding::new("W-42", Status::NotApplicable),
+        Finding::new("W-04", Status::Good),
+    ];
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let tables = tables::all(&now, 1_700_000_000_000, &cancel);
+    let items: Vec<&str> = tables.iter().map(|table| table.item).collect();
+    assert_eq!(items, ["W-04"]);
 }

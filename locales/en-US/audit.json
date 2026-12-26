@@ -1046,7 +1046,7 @@
     "host": "Computer name",
     "marked": "The images GoodGood made or captured show the computer name, item number and time. Screenshots chosen by a person do not.",
     "logs": {
-      "title": "Related log summary",
+      "title": "Related log summary (last {days} days)",
       "events": {
         "one": "{count} event",
         "other": "{count} events"

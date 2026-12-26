@@ -13,22 +13,31 @@ impl LogsState {
                 channels: std::mem::take(&mut self.channels),
                 period: self.period,
                 conditions: std::mem::take(&mut self.conditions),
+                view: self.view,
             });
         }
         self.file = Some(path);
         self.period = model::Period::All;
         self.conditions = model::Conditions::default();
         self.channels.clear();
+        self.latest = None;
+        if self.view == model::View::Key {
+            self.view = model::View::Groups;
+        }
         self.clear_view();
     }
 
-    /// Closes the file and puts this PC's channels, period and conditions back.
+    /// Closes the file and puts this PC's channels, period, conditions and view back.
     pub(super) fn close_file(&mut self) {
         self.file = None;
+        self.latest = None;
+        self.cancel.store(true, Ordering::Relaxed);
+        self.generation = self.generation.wrapping_add(1);
         if let Some(saved) = self.saved.take() {
             self.channels = saved.channels;
             self.period = saved.period;
             self.conditions = saved.conditions;
+            self.view = saved.view;
         }
         self.clear_view();
     }
@@ -46,6 +55,7 @@ impl LogsState {
         self.pending_full = None;
         self.last_range = None;
         self.next_events = None;
+        self.key_summary = None;
     }
 
     /// The fresh state after leaving the page; an open file is closed first.
@@ -130,11 +140,12 @@ impl Desktop {
         self.query.clear();
         self.search
             .update(cx, |search, cx| search.set_value("", window, cx));
-        self.logs.range = self.logs.period.range(now_ms());
+        self.logs_sync_range();
         self.logs_start(window, cx);
     }
 
-    pub(super) fn logs_close_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Closes an open file before another action sets its own view and conditions.
+    pub(super) fn logs_drop_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.logs.file.is_none() {
             return;
         }
@@ -143,7 +154,14 @@ impl Desktop {
         self.query = query.clone();
         self.search
             .update(cx, |search, cx| search.set_value(query, window, cx));
-        self.logs.range = self.logs.period.range(now_ms());
+    }
+
+    pub(super) fn logs_close_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.logs.file.is_none() {
+            return;
+        }
+        self.logs_drop_file(window, cx);
+        self.logs_sync_range();
         self.logs_start(window, cx);
     }
 
@@ -230,6 +248,7 @@ impl Desktop {
             let content = match view {
                 model::View::All => csv::events(&events, &shown.rows, &text, &time),
                 model::View::Groups => csv::groups(&events, &shown.groups, &text, &time),
+                model::View::Key => csv::events(&events, &shown.rows, &text, &time),
             };
             let args = json!({"name": name, "content": content});
             let result = crate::dispatch::invoke(&host, "logs_save_csv", args);
@@ -345,7 +364,7 @@ fn csv_time(ms: i64) -> String {
 mod tests {
     use super::{can_save_evtx, export_query};
     use crate::frontend::logs::LogsState;
-    use crate::frontend::logs::model::{Conditions, Period};
+    use crate::frontend::logs::model::{Conditions, Period, View};
     use goodgood_core::event_log::Level;
     use std::path::{Path, PathBuf};
 
@@ -375,6 +394,16 @@ mod tests {
         assert_eq!(state.period, Period::Week);
         assert_eq!(state.channels, ["System"]);
         assert_eq!(state.conditions, conditions);
+    }
+
+    #[test]
+    fn opening_a_file_bundles_the_key_view_and_closing_restores_it() {
+        let mut state = native_state();
+        assert_eq!(state.view, View::Key);
+        state.open_file(PathBuf::from("saved.evtx"));
+        assert_eq!(state.view, View::Groups);
+        state.close_file();
+        assert_eq!(state.view, View::Key);
     }
 
     #[test]

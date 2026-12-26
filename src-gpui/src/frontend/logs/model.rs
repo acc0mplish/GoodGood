@@ -22,14 +22,30 @@ pub(in crate::frontend) enum Period {
     Custom(i64, i64),
 }
 impl Period {
-    pub(in crate::frontend) fn range(self, now: i64) -> (Option<i64>, i64) {
+    /// Counts back from `anchor`: now for this PC, the newest event for a file.
+    pub(in crate::frontend) fn range(self, anchor: i64) -> (Option<i64>, i64) {
         match self {
-            Period::Day => (Some(now.saturating_sub(DAY_MS)), now),
-            Period::Week => (Some(now.saturating_sub(7 * DAY_MS)), now),
-            Period::Month => (Some(now.saturating_sub(30 * DAY_MS)), now),
-            Period::All => (None, now),
+            Period::Day => (Some(anchor.saturating_sub(DAY_MS)), anchor),
+            Period::Week => (Some(anchor.saturating_sub(7 * DAY_MS)), anchor),
+            Period::Month => (Some(anchor.saturating_sub(30 * DAY_MS)), anchor),
+            Period::All => (None, anchor),
             Period::Custom(from, to) => (Some(from), to),
         }
+    }
+}
+
+/// A file's full view has no upper query bound; an older page keeps its end.
+pub(in crate::frontend) fn query_range(
+    period: Period,
+    range: (Option<i64>, i64),
+    file: bool,
+    latest: Option<i64>,
+) -> (Option<i64>, Option<i64>) {
+    let unbounded = file && period == Period::All && latest.is_none_or(|newest| range.1 >= newest);
+    if unbounded {
+        (range.0, None)
+    } else {
+        (range.0, Some(range.1))
     }
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -59,6 +75,7 @@ pub(in crate::frontend) struct SavedView {
     pub(in crate::frontend) channels: Vec<String>,
     pub(in crate::frontend) period: Period,
     pub(in crate::frontend) conditions: Conditions,
+    pub(in crate::frontend) view: View,
 }
 #[derive(Debug, Default)]
 pub(in crate::frontend) struct Shown {
@@ -291,7 +308,9 @@ fn toggle<T: PartialEq>(values: &mut Vec<T>, value: T) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Conditions, Shown, Tag, drag_range, merge, next_error, shown, step};
+    use super::{
+        Conditions, Period, Shown, Tag, drag_range, merge, next_error, query_range, shown, step,
+    };
     use goodgood_core::event_log::related;
     use goodgood_core::event_log::{Audit, Event, Level};
     fn event(id: u16, level: Level, time: i64) -> Event {
@@ -592,5 +611,33 @@ mod tests {
         assert!(conditions.narrow.ids.is_empty());
         assert!(conditions.query.is_empty());
         assert_eq!(conditions.levels.len(), 5);
+    }
+    #[test]
+    fn a_file_range_counts_back_from_its_newest_event() {
+        let (newest, now, day) = (5_000_000_000, 9_000_000_000, 86_400_000);
+        assert_eq!(Period::Day.range(newest), (Some(newest - day), newest));
+        assert_eq!(Period::All.range(newest), (None, newest));
+        assert_eq!(Period::Week.range(now).1, now);
+        assert_eq!(
+            query_range(Period::All, (None, newest), true, Some(newest)),
+            (None, None)
+        );
+        assert_eq!(
+            query_range(Period::All, (None, now), true, None),
+            (None, None)
+        );
+        assert_eq!(
+            query_range(Period::All, (None, newest - 1), true, Some(newest)),
+            (None, Some(newest - 1))
+        );
+        assert_eq!(
+            query_range(Period::All, (None, now), false, None),
+            (None, Some(now))
+        );
+        let span = (Some(newest - day), newest);
+        assert_eq!(
+            query_range(Period::Day, span, true, Some(newest)),
+            (span.0, Some(newest))
+        );
     }
 }

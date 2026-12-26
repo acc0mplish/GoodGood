@@ -101,6 +101,7 @@ pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) events: Arc<Vec<Event>>,
     pub(in crate::frontend) shown: Arc<model::Shown>,
     pub(in crate::frontend) range: (Option<i64>, i64),
+    pub(in crate::frontend) latest: Option<i64>,
     pub(in crate::frontend) more: bool,
     pub(in crate::frontend) failures: Vec<(String, Failure)>,
     pub(in crate::frontend) reading: bool,
@@ -138,6 +139,7 @@ impl Default for LogsState {
             events: Arc::new(Vec::new()),
             shown: Arc::new(model::Shown::default()),
             range: (None, 0),
+            latest: None,
             more: false,
             failures: Vec::new(),
             reading: false,
@@ -299,6 +301,17 @@ fn row_count(view: model::View, shown: &model::Shown) -> usize {
         model::View::Key => 0,
     }
 }
+/// Actions that leave the file view close the file before choosing their own view.
+fn closes_file(action: &LogsAction) -> bool {
+    matches!(
+        action,
+        LogsAction::Channels(_)
+            | LogsAction::Related(..)
+            | LogsAction::KeyTopic(_)
+            | LogsAction::KeyRecent(_)
+            | LogsAction::TextOpen
+    )
+}
 #[derive(Debug, PartialEq, Eq)]
 enum TextRefresh {
     None,
@@ -430,7 +443,7 @@ impl Desktop {
             self.logs.view = model::View::All;
         }
         self.logs.conditions.query = self.query.clone();
-        self.logs.range = self.logs.period.range(now_ms());
+        self.logs_sync_range();
         self.logs.session = self.logs.session.wrapping_add(1);
         let (sender, receiver) = smol::channel::unbounded();
         let reply = sender.clone();
@@ -508,6 +521,15 @@ impl Desktop {
         })
         .detach();
     }
+    fn logs_sync_range(&mut self) {
+        let now = now_ms();
+        let anchor = if self.logs.file.is_some() {
+            self.logs.latest.unwrap_or(now)
+        } else {
+            now
+        };
+        self.logs.range = self.logs.period.range(anchor);
+    }
     fn logs_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.logs.cancel.store(true, Ordering::Relaxed);
         let cancel = Arc::new(AtomicBool::new(false));
@@ -532,10 +554,15 @@ impl Desktop {
             cx.notify();
             return;
         }
-        let (from, to) = self.logs.range;
+        let (from, to) = model::query_range(
+            self.logs.period,
+            self.logs.range,
+            self.logs.file.is_some(),
+            self.logs.latest,
+        );
         let filter = Filter {
             from,
-            to: Some(to),
+            to,
             ..Filter::default()
         };
         let sources: Vec<(String, Source)> = match &self.logs.file {
@@ -585,11 +612,15 @@ impl Desktop {
             let mut failures: Vec<(String, Failure)> = Vec::new();
             let (mut more, mut left) = (false, count);
             let mut last: Option<Instant> = None;
+            let mut latest: Option<i64> = None;
             loop {
                 let received = receiver.recv().await;
                 let closed = received.is_err();
                 match received {
                     Ok(Message::Batch(index, events)) => {
+                        if let Some(newest) = events.iter().map(|event| event.time).max() {
+                            latest = Some(latest.map_or(newest, |old| old.max(newest)));
+                        }
                         if let Some(list) = batches.get_mut(index) {
                             list.extend(events);
                         }
@@ -614,13 +645,23 @@ impl Desktop {
                 }
                 last = Some(Instant::now());
                 let snap = this.update_in(cx, |this, _, _| {
-                    (this.logs.generation == generation).then(|| {
-                        (
-                            this.logs.conditions.clone(),
-                            this.logs.range,
-                            this.logs.channels.clone(),
-                        )
-                    })
+                    if this.logs.generation != generation {
+                        return None;
+                    }
+                    if this.logs.file.is_some()
+                        && let Some(newest) = latest
+                    {
+                        let before = this.logs.latest;
+                        this.logs.latest = Some(before.map_or(newest, |old| old.max(newest)));
+                        if this.logs.latest != before {
+                            this.logs_sync_range();
+                        }
+                    }
+                    Some((
+                        this.logs.conditions.clone(),
+                        this.logs.range,
+                        this.logs.channels.clone(),
+                    ))
                 });
                 let Ok(Some((conditions, range, channels))) = snap else {
                     return;
@@ -830,7 +871,7 @@ impl Desktop {
         if self.page == "logs" {
             self.query.clear();
             self.search.update(cx, |s, cx| s.set_value("", window, cx));
-            self.logs.range = self.logs.period.range(now_ms());
+            self.logs_sync_range();
             self.logs_start(window, cx);
         } else {
             let old_page = self.page.clone();
@@ -853,6 +894,7 @@ impl Desktop {
         self.logs.pending_full = None;
         self.logs.revealed = None;
         self.logs.pending_select = None;
+        self.logs_sync_range();
         self.logs_start(w, c);
         c.notify();
     }
@@ -888,8 +930,14 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if closes_file(&action) {
+            self.logs_drop_file(window, cx);
+        }
         match action {
             LogsAction::View(view) => {
+                if self.logs.file.is_some() && view == model::View::Key {
+                    return;
+                }
                 let was_key = self.logs.view == model::View::Key;
                 self.logs_set_view(view);
                 if was_key != (self.logs.view == model::View::Key) {
@@ -898,7 +946,7 @@ impl Desktop {
             }
             LogsAction::Period(period) => {
                 self.logs.period = period;
-                self.logs.range = period.range(now_ms());
+                self.logs_sync_range();
                 self.logs_start(window, cx);
             }
             LogsAction::Channels(channels) => {
@@ -909,6 +957,7 @@ impl Desktop {
                 if groups {
                     self.logs_set_view(model::View::Groups);
                 }
+                self.logs_sync_range();
                 self.logs_start(window, cx);
             }
             LogsAction::Refresh => {
@@ -922,7 +971,7 @@ impl Desktop {
                         }
                     }
                     TextRefresh::None => {
-                        self.logs.range = self.logs.period.range(now_ms());
+                        self.logs_sync_range();
                         self.logs_start(window, cx);
                     }
                 }
@@ -1078,13 +1127,13 @@ impl Desktop {
 }
 #[cfg(test)]
 mod tests {
-    use super::model::{Shown, View};
+    use super::model::{Period, Shown, View};
     use super::{
-        LogsState, Signal, TextRefresh, Waited, accept_result, key_at, key_in, key_loading, key_of,
-        older_end, reselect, security_hidden, security_hidden_in, shown_text, shown_text_in,
-        text_refresh, wanted_keys,
+        LogsAction, LogsState, Signal, TextRefresh, Waited, accept_result, closes_file, key_at,
+        key_in, key_loading, key_of, older_end, reselect, security_hidden, security_hidden_in,
+        shown_text, shown_text_in, text_refresh, wanted_keys,
     };
-    use goodgood_core::event_log::{Event, Level};
+    use goodgood_core::event_log::{Event, Level, known, related};
     use std::collections::HashMap;
     use std::path::Path;
     use std::sync::Arc;
@@ -1236,5 +1285,17 @@ mod tests {
             shown_text_in(Some(file), &texts, &private, Some(&revealed)),
             Some("secret")
         );
+    }
+    #[test]
+    fn actions_that_leave_the_file_view_close_the_file() {
+        let related = related::service("Print").expect("related");
+        assert!(closes_file(&LogsAction::Channels(vec!["System".into()])));
+        assert!(closes_file(&LogsAction::Related("Print".into(), related)));
+        assert!(closes_file(&LogsAction::KeyTopic(known::Topic::LogCleared)));
+        assert!(closes_file(&LogsAction::KeyRecent(0)));
+        assert!(closes_file(&LogsAction::TextOpen));
+        assert!(!closes_file(&LogsAction::Period(Period::Day)));
+        assert!(!closes_file(&LogsAction::Refresh));
+        assert!(!closes_file(&LogsAction::View(View::All)));
     }
 }

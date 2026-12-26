@@ -86,6 +86,19 @@ mod helpers {
         }
     }
 
+    pub(super) fn security_denied(
+        file: bool,
+        channels: &[String],
+        failures: &[(String, Failure)],
+    ) -> bool {
+        !file
+            && !channels.is_empty()
+            && channels.iter().all(|c| is_security(c))
+            && failures
+                .iter()
+                .any(|(c, f)| is_security(c) && *f == Failure::Denied)
+    }
+
     pub(super) fn channels_text(channels: &[String]) -> String {
         match channel_choice(channels) {
             Some(0) => label("logs.channels.both"),
@@ -226,11 +239,8 @@ impl Desktop {
         let wide = window.viewport_size().width >= px(WIDE_MIN);
         let tags = self.logs.conditions.tags();
         let failures = self.logs.failures.clone();
-        let security_denied = !self.logs.channels.is_empty()
-            && self.logs.channels.iter().all(|c| is_security(c))
-            && failures
-                .iter()
-                .any(|(channel, failure)| is_security(channel) && *failure == Failure::Denied);
+        let security_denied =
+            security_denied(self.logs.file.is_some(), &self.logs.channels, &failures);
         let filter = self.logs_filter(pending, &shown, cx);
         let bar = groups::bars(self, window, cx);
         let body = if self.logs.file.is_some() && events.is_empty() && !failures.is_empty() {
@@ -840,7 +850,10 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::helpers::{ChannelLabel, channel_label, channel_label_for, one_line};
+    use super::helpers::{
+        ChannelLabel, channel_label, channel_label_for, one_line, security_denied,
+    };
+    use goodgood_core::event_log::Failure;
 
     #[test]
     fn joins_lines_and_trims_whitespace() {
@@ -877,5 +890,15 @@ mod tests {
             channel_label_for(false, false, &both),
             ChannelLabel::Channels(Some(0))
         );
+    }
+
+    #[test]
+    fn a_file_or_empty_channels_never_shows_security_denied() {
+        let channels = vec!["Security".to_owned()];
+        let failures = vec![("Security".to_owned(), Failure::Denied)];
+        assert!(security_denied(false, &channels, &failures));
+        assert!(!security_denied(true, &channels, &failures));
+        assert!(!security_denied(false, &[], &failures));
+        assert!(!security_denied(false, &channels, &[]));
     }
 }

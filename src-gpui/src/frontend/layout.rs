@@ -28,6 +28,10 @@ const SEARCH_HINT: &str = "Ctrl+F";
 const SEARCH_SHARE: f32 = 0.3;
 /// Below this width the logs view switch shows icons only.
 const VIEW_WIDE: f32 = 1200.;
+/// Which logs title controls a view shows: open, export and refresh.
+fn logs_buttons(view: logs::model::View, text_open: bool, file: bool) -> (bool, bool, bool) {
+    (true, !text_open && view != logs::model::View::Key, !file)
+}
 /// The refresh rates on offer, in milliseconds.
 const INTERVALS: [u64; 4] = [500, 1000, 2000, 5000];
 /// Where a menu opens from its control.
@@ -829,7 +833,7 @@ impl Desktop {
         if self.page != "logs" || self.logs.text_open {
             return None;
         }
-        let views = [
+        let mut views = vec![
             (
                 "key",
                 "logs.view.key",
@@ -844,6 +848,9 @@ impl Desktop {
             ),
             ("all", "logs.view.all", "ListIcon", logs::model::View::All),
         ];
+        if self.logs.file.is_some() {
+            views.retain(|(_, _, _, view)| *view != logs::model::View::Key);
+        }
         if window.viewport_size().width < px(VIEW_WIDE) {
             let p = self.palette;
             let mut track = div().relative().flex().items_center().gap(px(2.)).p(px(2.));
@@ -853,7 +860,7 @@ impl Desktop {
                 .border_color(p.stroke)
                 .rounded(px(6.))
                 .bg(p.layer);
-            for (id, key, glyph, view) in views {
+            for (id, key, glyph, view) in views.iter().copied() {
                 let chosen = self.logs.view == view;
                 let text = label(key);
                 let tip = text.clone();
@@ -968,16 +975,29 @@ impl Desktop {
         } else {
             export.tooltip(move |window, cx| widgets::tooltip(export_tip.clone(), window, cx))
         };
-        let mut row = div().flex().items_center().gap(px(8.)).flex_shrink_0();
-        row = row.child(open).child(
-            div()
-                .relative()
-                .flex_shrink_0()
-                .child(export)
-                .child(anchor_probe("logs-export", self.ui.anchors.clone())),
+        let (show_open, show_export, show_refresh) = logs_buttons(
+            self.logs.view,
+            self.logs.text_open,
+            self.logs.file.is_some(),
         );
-        let mut width = open_width + export_width;
-        if self.logs.file.is_none() {
+        let mut row = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .flex_shrink_0()
+            .child(open);
+        let mut width = if show_open { open_width } else { px(0.) };
+        if show_export {
+            row = row.child(
+                div()
+                    .relative()
+                    .flex_shrink_0()
+                    .child(export)
+                    .child(anchor_probe("logs-export", self.ui.anchors.clone())),
+            );
+            width += export_width;
+        }
+        if show_refresh {
             let text = label("logs.refresh");
             let refresh_width = if wide {
                 width_of(&text, 0.)
@@ -2367,5 +2387,19 @@ pub(in crate::frontend) fn status_uptime(seconds: f64) -> String {
         tr!("format.uptime.hours", hours = hours, minutes = minutes)
     } else {
         tr!("format.uptime.minutes", minutes = minutes, seconds = s % 60)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::logs_buttons;
+    use crate::frontend::logs::model::View;
+
+    #[test]
+    fn logs_title_controls_hide_export_on_key_and_text_views() {
+        assert_eq!(logs_buttons(View::All, false, false), (true, true, true));
+        assert_eq!(logs_buttons(View::Key, false, false), (true, false, true));
+        assert_eq!(logs_buttons(View::All, true, false), (true, false, true));
+        assert_eq!(logs_buttons(View::Groups, false, true), (true, true, false));
     }
 }

@@ -73,13 +73,26 @@
     "saveEvtxTitle": "Guardar como archivo de registro de eventos",
     "evtxFilter": "Archivos de registro de eventos",
     "csvFilter": "Archivos CSV",
+    "open": "Abrir",
+    "export": "Exportar",
+    "saveCsv": "Guardar como CSV",
+    "saveEvtx": "Guardar como archivo de registro de eventos (.evtx)",
+    "save": "Guardar",
+    "confirmOriginal": "Se guarda el original tal cual, incluidas las cuentas y direcciones.",
+    "confirmSearchIgnored": "El texto de búsqueda no se aplica.",
+    "saved": "Guardado",
+    "banner": "Viendo el archivo {name}. No es el registro actual de este PC.",
+    "count": "{count} eventos",
+    "return": "Volver a los registros de este PC",
+    "periodAll": "Archivo completo",
     "error": {
       "denied": "No hay permiso para guardar",
       "missing": "No se encontró el registro ni el archivo",
       "query": "No se puede guardar con esta condición",
       "sameFile": "No se puede guardar sobre el archivo abierto",
       "invalid": "Debe elegir un solo registro para guardar",
-      "other": "No se pudo guardar (error {code})"
+      "other": "No se pudo guardar (error {code})",
+      "unknown": "No se pudo guardar"
     }
   },
   "details": {

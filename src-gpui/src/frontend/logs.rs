@@ -7,8 +7,10 @@ use goodgood_core::event_log::{
     Audit, Event, Failure, Filter, Level, Source, filter::xpath, reader,
 };
 use std::ops::Range;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+mod io;
 pub(in crate::frontend) mod model;
 pub(in crate::frontend) mod text;
 const THROTTLE: Duration = Duration::from_millis(250);
@@ -38,6 +40,10 @@ pub(super) enum LogsAction {
     Tab(Tab),
     Reveal,
     TextOpen,
+    OpenFile,
+    CloseFile,
+    SaveCsv,
+    SaveEvtx,
 }
 #[allow(dead_code)] // The page view chooses a tab.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -81,6 +87,8 @@ pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) period: model::Period,
     pub(in crate::frontend) channels: Vec<String>,
     pub(in crate::frontend) conditions: model::Conditions,
+    pub(in crate::frontend) file: Option<PathBuf>,
+    pub(in crate::frontend) saved: Option<model::SavedView>,
     pub(in crate::frontend) events: Arc<Vec<Event>>,
     pub(in crate::frontend) shown: Arc<model::Shown>,
     pub(in crate::frontend) range: (Option<i64>, i64),
@@ -114,6 +122,8 @@ impl Default for LogsState {
             period: model::Period::Week,
             channels: DEFAULT_CHANNELS.iter().map(|name| (*name).into()).collect(),
             conditions: model::Conditions::default(),
+            file: None,
+            saved: None,
             events: Arc::new(Vec::new()),
             shown: Arc::new(model::Shown::default()),
             range: (None, 0),
@@ -190,29 +200,42 @@ fn now_ms() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_millis() as i64)
 }
+fn key_in(file: Option<&Path>, event: &Event) -> Key {
+    io::key(file, event)
+}
+#[cfg(test)]
 fn key_of(event: &Event) -> Key {
-    Key {
-        source: Source::Channel(event.channel.to_string()),
-        record: event.record,
-        provider: event.provider.clone(),
-    }
+    key_in(None, event)
 }
 pub(in crate::frontend) fn is_security(channel: &str) -> bool {
     channel.eq_ignore_ascii_case("Security")
 }
-fn security_hidden(revealed: Option<&Key>, event: &Event) -> bool {
-    is_security(&event.channel) && revealed != Some(&key_of(event))
+fn security_hidden_in(file: Option<&Path>, revealed: Option<&Key>, event: &Event) -> bool {
+    is_security(&event.channel) && revealed != Some(&key_in(file, event))
 }
+#[cfg(test)]
+fn security_hidden(revealed: Option<&Key>, event: &Event) -> bool {
+    security_hidden_in(None, revealed, event)
+}
+fn shown_text_in<'a>(
+    file: Option<&Path>,
+    texts: &'a HashMap<Key, Option<String>>,
+    event: &Event,
+    revealed: Option<&Key>,
+) -> Option<&'a str> {
+    let key = key_in(file, event);
+    if security_hidden_in(file, revealed, event) {
+        return None;
+    }
+    texts.get(&key)?.as_deref()
+}
+#[cfg(test)]
 fn shown_text<'a>(
     texts: &'a HashMap<Key, Option<String>>,
     event: &Event,
     revealed: Option<&Key>,
 ) -> Option<&'a str> {
-    let key = key_of(event);
-    if security_hidden(revealed, event) {
-        return None;
-    }
-    texts.get(&key)?.as_deref()
+    shown_text_in(None, texts, event, revealed)
 }
 fn older_end(oldest: i64, to: i64) -> i64 {
     oldest.min(to.saturating_sub(1))
@@ -274,7 +297,8 @@ fn reselect(
             .is_some_and(|event| &*event.channel == channel && event.record == record)
     })
 }
-fn wanted_keys(
+fn wanted_keys_in(
+    file: Option<&Path>,
     events: &[Event],
     rows: impl Iterator<Item = usize>,
     texts: &HashMap<Key, Option<String>>,
@@ -284,12 +308,20 @@ fn wanted_keys(
         let Some(event) = events.get(index) else {
             continue;
         };
-        let key = key_of(event);
+        let key = key_in(file, event);
         if !texts.contains_key(&key) && !keys.contains(&key) {
             keys.push(key);
         }
     }
     keys
+}
+#[cfg(test)]
+fn wanted_keys(
+    events: &[Event],
+    rows: impl Iterator<Item = usize>,
+    texts: &HashMap<Key, Option<String>>,
+) -> Vec<Key> {
+    wanted_keys_in(None, events, rows, texts)
 }
 fn push_unique<T: PartialEq>(list: &mut Vec<T>, value: T) {
     if !list.contains(&value) {
@@ -310,17 +342,16 @@ fn only(conditions: &mut model::Conditions, tag: model::Tag) {
         model::Tag::Zoom(..) | model::Tag::Related(_) => {}
     }
 }
-fn read_channels(
-    channels: Vec<String>,
+fn read_sources(
+    sources: Vec<(String, Source)>,
     query: String,
     cancel: Arc<AtomicBool>,
     sender: smol::channel::Sender<Message>,
 ) {
-    for (index, channel) in channels.into_iter().enumerate() {
+    for (index, (name, source)) in sources.into_iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
             break;
         }
-        let source = Source::Channel(channel.clone());
         let batches = sender.clone();
         let result = reader::read(&source, &query, reader::MOST, &cancel, |events| {
             if !events.is_empty() {
@@ -329,10 +360,10 @@ fn read_channels(
         });
         match result {
             Ok(outcome) => {
-                let _ = sender.try_send(Message::Done(channel, outcome));
+                let _ = sender.try_send(Message::Done(name, outcome));
             }
             Err(failure) => {
-                let _ = sender.try_send(Message::Failed(channel, failure));
+                let _ = sender.try_send(Message::Failed(name, failure));
             }
         }
     }
@@ -384,22 +415,7 @@ impl Desktop {
     pub(in crate::frontend) fn logs_leave(&mut self) {
         self.logs.cancel.store(true, Ordering::Relaxed);
         self.logs.text.close();
-        let (view, period, tab) = (self.logs.view, self.logs.period, self.logs.tab);
-        let channels = std::mem::take(&mut self.logs.channels);
-        let conditions = std::mem::take(&mut self.logs.conditions);
-        let generation = self.logs.generation.wrapping_add(1);
-        let session = self.logs.session.wrapping_add(1);
-        self.logs = LogsState {
-            view,
-            period,
-            channels,
-            conditions,
-            tab,
-            generation,
-            session,
-            next_events: None,
-            ..Default::default()
-        };
+        self.logs = std::mem::take(&mut self.logs).left();
     }
     fn logs_spawn_answers(
         &mut self,
@@ -481,13 +497,27 @@ impl Desktop {
             to: Some(to),
             ..Filter::default()
         };
-        let channels = self.logs.channels.clone();
+        let sources: Vec<(String, Source)> = match &self.logs.file {
+            Some(path) => {
+                let name = path.file_name().map_or_else(
+                    || path.to_string_lossy().into_owned(),
+                    |name| name.to_string_lossy().into_owned(),
+                );
+                vec![(name, io::source(Some(path), ""))]
+            }
+            None => self
+                .logs
+                .channels
+                .iter()
+                .map(|channel| (channel.clone(), io::source(None, channel)))
+                .collect(),
+        };
         let query = match xpath(&filter) {
             Ok(query) => query,
             Err(_) => {
-                self.logs.failures = channels
+                self.logs.failures = sources
                     .into_iter()
-                    .map(|name| (name, Failure::Query))
+                    .map(|(name, _)| (name, Failure::Query))
                     .collect();
                 self.logs.reading = false;
                 cx.notify();
@@ -495,8 +525,8 @@ impl Desktop {
             }
         };
         let (sender, receiver) = smol::channel::unbounded::<Message>();
-        let count = channels.len();
-        std::thread::spawn(move || read_channels(channels, query, cancel, sender));
+        let count = sources.len();
+        std::thread::spawn(move || read_sources(sources, query, cancel, sender));
         self.logs_spawn_reader(receiver, count, generation, window, cx);
         cx.notify();
     }
@@ -678,7 +708,7 @@ impl Desktop {
         let Some(event) = self.logs.selected_event() else {
             return;
         };
-        let key = key_of(event);
+        let key = key_in(self.logs.file.as_deref(), event);
         if self.logs.messages.is_none() || self.logs.pending_full.as_ref() == Some(&key) {
             return;
         }
@@ -821,13 +851,21 @@ impl Desktop {
             }
             LogsAction::Tab(tab) => self.logs.tab = tab,
             LogsAction::Reveal => {
-                self.logs.revealed = self.logs.selected_event().map(key_of);
+                let file = self.logs.file.clone();
+                self.logs.revealed = self
+                    .logs
+                    .selected_event()
+                    .map(|event| key_in(file.as_deref(), event));
             }
             LogsAction::TextOpen => {
                 self.logs.text_open = true;
                 self.logs.text.close();
                 self.text_action(text::TextAction::Entries, window, cx);
             }
+            LogsAction::OpenFile => self.logs_pick_open(window, cx),
+            LogsAction::CloseFile => self.logs_close_file(window, cx),
+            LogsAction::SaveCsv => self.logs_save_csv(window, cx),
+            LogsAction::SaveEvtx => self.logs_save_evtx(window, cx),
         }
     }
     pub(in crate::frontend) fn logs_visible(&mut self, rows: Range<usize>) {
@@ -840,7 +878,12 @@ impl Desktop {
         }
         let positions =
             rows.filter_map(|row| row_event_index(self.logs.view, &self.logs.shown, row));
-        let keys = wanted_keys(&self.logs.events, positions, &self.logs.texts);
+        let keys = wanted_keys_in(
+            self.logs.file.as_deref(),
+            &self.logs.events,
+            positions,
+            &self.logs.texts,
+        );
         self.logs.pending = keys.iter().cloned().collect();
         self.logs.last_range = Some(range);
         if let Some(messages) = &self.logs.messages {
@@ -851,7 +894,12 @@ impl Desktop {
         }
     }
     pub(in crate::frontend) fn logs_text<'a>(&'a self, event: &Event) -> Option<&'a str> {
-        shown_text(&self.logs.texts, event, self.logs.revealed.as_ref())
+        shown_text_in(
+            self.logs.file.as_deref(),
+            &self.logs.texts,
+            event,
+            self.logs.revealed.as_ref(),
+        )
     }
     #[allow(dead_code)] // Called by the page view for the selected detail.
     pub(in crate::frontend) fn logs_detail(&self) -> Option<&Detail> {
@@ -859,7 +907,7 @@ impl Desktop {
             return None;
         }
         let event = self.logs.selected_event()?;
-        let event_key = key_of(event);
+        let event_key = key_in(self.logs.file.as_deref(), event);
         let (key, result) = self.logs.detail.as_ref()?;
         if key != &event_key {
             return None;
@@ -868,20 +916,25 @@ impl Desktop {
     }
     #[allow(dead_code)] // Called by the page view to show why a body is hidden.
     pub(in crate::frontend) fn logs_hidden(&self) -> bool {
-        self.logs
-            .selected_event()
-            .is_some_and(|event| security_hidden(self.logs.revealed.as_ref(), event))
+        self.logs.selected_event().is_some_and(|event| {
+            security_hidden_in(
+                self.logs.file.as_deref(),
+                self.logs.revealed.as_ref(),
+                event,
+            )
+        })
     }
 }
 #[cfg(test)]
 mod tests {
     use super::model::{Shown, View};
     use super::{
-        LogsState, Signal, Waited, accept_result, key_at, key_of, older_end, reselect,
-        security_hidden, shown_text, wanted_keys,
+        LogsState, Signal, Waited, accept_result, key_at, key_in, key_of, older_end, reselect,
+        security_hidden, security_hidden_in, shown_text, shown_text_in, wanted_keys,
     };
     use goodgood_core::event_log::{Event, Level};
     use std::collections::HashMap;
+    use std::path::Path;
     use std::sync::Arc;
     fn event(channel: &str, record: u64) -> Event {
         Event {
@@ -1003,5 +1056,21 @@ mod tests {
             Some("hidden")
         );
         assert_eq!(shown_text(&texts, &other, None), Some("public"));
+    }
+    #[test]
+    fn a_security_event_in_a_file_uses_the_file_key_and_is_withheld() {
+        let private = event("Security", 10);
+        let file = Path::new("saved.evtx");
+        let mut texts = HashMap::new();
+        texts.insert(key_in(Some(file), &private), Some("secret".into()));
+        assert!(security_hidden_in(Some(file), None, &private));
+        assert_eq!(shown_text_in(Some(file), &texts, &private, None), None);
+        let channel_key = key_in(None, &private);
+        assert!(security_hidden_in(Some(file), Some(&channel_key), &private));
+        let revealed = key_in(Some(file), &private);
+        assert_eq!(
+            shown_text_in(Some(file), &texts, &private, Some(&revealed)),
+            Some("secret")
+        );
     }
 }

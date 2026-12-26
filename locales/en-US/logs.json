@@ -73,13 +73,26 @@
     "saveEvtxTitle": "Save as event log file",
     "evtxFilter": "Event log files",
     "csvFilter": "CSV files",
+    "open": "Open",
+    "export": "Export",
+    "saveCsv": "Save as CSV",
+    "saveEvtx": "Save as event log file (.evtx)",
+    "save": "Save",
+    "confirmOriginal": "The original is saved as is, including accounts and addresses.",
+    "confirmSearchIgnored": "The search text is not applied.",
+    "saved": "Saved",
+    "banner": "Viewing the file {name}. This is not the current log of this PC.",
+    "count": "{count} events",
+    "return": "Return to this PC's logs",
+    "periodAll": "Whole file",
     "error": {
       "denied": "No permission to save",
       "missing": "Couldn't find the log or file",
       "query": "Cannot save with this condition",
       "sameFile": "Cannot save over the open file",
       "invalid": "Choose exactly one log to save",
-      "other": "Could not save (error {code})"
+      "other": "Could not save (error {code})",
+      "unknown": "Could not save"
     }
   },
   "details": {

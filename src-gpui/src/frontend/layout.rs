@@ -565,8 +565,9 @@ impl Desktop {
         let rescan_width = rescan_width + review.as_ref().map_or(px(0.), |(_, width)| *width);
         let evidence = self.audit_evidence_button(window, cx);
         let rescan_width = rescan_width + evidence.as_ref().map_or(px(0.), |(_, width)| *width);
-        let refresh = self.logs_refresh(window, cx);
-        let rescan_width = rescan_width + refresh.as_ref().map_or(px(0.), |(_, width)| *width);
+        let logs_controls = self.logs_title_controls(window, cx);
+        let rescan_width =
+            rescan_width + logs_controls.as_ref().map_or(px(0.), |(_, width)| *width);
         let mut toolbar = div()
             .relative()
             .w_full()
@@ -616,8 +617,8 @@ impl Desktop {
                             .children(evidence.map(|(button, _)| {
                                 div().flex_shrink_0().pl(px(8.)).occlude().child(button)
                             }))
-                            .children(refresh.map(|(button, _)| {
-                                div().ml_auto().flex_shrink_0().occlude().child(button)
+                            .children(logs_controls.map(|(controls, _)| {
+                                div().ml_auto().flex_shrink_0().occlude().child(controls)
                             }))
                             .map(|row| {
                                 #[cfg(feature = "remediation")]
@@ -844,24 +845,123 @@ impl Desktop {
         .collect();
         Some(div().occlude().child(self.segments("logs-view", views, cx)))
     }
-    /// The logs page's "refresh" at the end of the title row, and the room it
-    /// takes from the search box.
-    fn logs_refresh(&self, window: &Window, cx: &Context<Self>) -> Option<(Button, Pixels)> {
+    /// The logs page's open, export and refresh controls at the end of the
+    /// title row, and the room they take from the search box.
+    fn logs_title_controls(&self, window: &Window, cx: &Context<Self>) -> Option<(Div, Pixels)> {
         if self.page != "logs" {
             return None;
         }
-        let text = label("logs.refresh");
-        let width = theme::text_width(&text, cx.theme().font_size, window, cx).ceil()
-            + px(16. + 6. + 2. * 12. + 2. + 8.);
-        let button = self.tool_button(
-            "logs-refresh",
-            text,
-            Some("RefreshIcon"),
-            Action::Logs(logs::LogsAction::Refresh),
-            false,
-            cx,
+        let p = self.palette;
+        let wide = window.viewport_size().width >= px(1200.);
+        let width_of = |text: &str, extra: f32| {
+            theme::text_width(text, cx.theme().font_size, window, cx).ceil()
+                + px(16. + 6. + 2. * 12. + 2. + extra + 8.)
+        };
+        let open_text = label("logs.file.open");
+        let open_width = if wide {
+            width_of(&open_text, 0.)
+        } else {
+            px(32. + 8.)
+        };
+        let open = self
+            .tool_button(
+                "logs-open-file",
+                if wide {
+                    open_text.clone()
+                } else {
+                    String::new()
+                },
+                Some("OpenFolderIcon"),
+                Action::Logs(logs::LogsAction::OpenFile),
+                false,
+                cx,
+            )
+            .accessibility_label(open_text.clone());
+        let open = if wide {
+            open
+        } else {
+            open.tooltip(move |window, cx| widgets::tooltip(open_text.clone(), window, cx))
+        };
+        let export_text = label("logs.file.export");
+        let export_tip = export_text.clone();
+        let export_width = if wide {
+            width_of(&export_text, 24.)
+        } else {
+            px(32. + 8.)
+        };
+        let export = self
+            .tool_face(
+                "logs-export",
+                if wide {
+                    export_text.clone()
+                } else {
+                    String::new()
+                },
+                Some("SaveFolderIcon"),
+                false,
+            )
+            .accessibility_label(export_text)
+            .when(wide, |button| {
+                button.child(icon("ChevronDown", p.muted).size(px(14.)).mr(px(-4.)))
+            })
+            .on_click(cx.listener(|this, _, window, cx| this.logs_export_menu(window, cx)));
+        let export = if wide {
+            export
+        } else {
+            export.tooltip(move |window, cx| widgets::tooltip(export_tip.clone(), window, cx))
+        };
+        let mut row = div().flex().items_center().gap(px(8.)).flex_shrink_0();
+        row = row.child(open).child(
+            div()
+                .relative()
+                .flex_shrink_0()
+                .child(export)
+                .child(anchor_probe("logs-export", self.ui.anchors.clone())),
         );
-        Some((button, width))
+        let mut width = open_width + export_width;
+        if self.logs.file.is_none() {
+            let text = label("logs.refresh");
+            let refresh_width = if wide {
+                width_of(&text, 0.)
+            } else {
+                px(32. + 8.)
+            };
+            let button = self
+                .tool_button(
+                    "logs-refresh",
+                    if wide { text.clone() } else { String::new() },
+                    Some("RefreshIcon"),
+                    Action::Logs(logs::LogsAction::Refresh),
+                    false,
+                    cx,
+                )
+                .accessibility_label(text.clone());
+            let button = if wide {
+                button
+            } else {
+                button.tooltip(move |window, cx| widgets::tooltip(text.clone(), window, cx))
+            };
+            row = row.child(button);
+            width += refresh_width;
+        }
+        Some((row, width))
+    }
+    fn logs_export_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let can_evtx = self.logs_can_save_evtx();
+        let items = vec![
+            MenuItem::new(
+                label("logs.file.saveCsv"),
+                Action::Logs(logs::LogsAction::SaveCsv),
+            )
+            .icon("DocumentIcon"),
+            MenuItem::new(
+                label("logs.file.saveEvtx"),
+                Action::Logs(logs::LogsAction::SaveEvtx),
+            )
+            .icon("SaveFolderIcon")
+            .disabled(!can_evtx),
+        ];
+        self.open_anchored(items, "logs-export", Side::Below, window, cx);
     }
     /// The page bar: `leading` (the tabs, or the page's name), a stretch that
     /// drags the window, the page's own controls and "More". At the last

@@ -52,6 +52,13 @@ impl Default for Conditions {
         }
     }
 }
+/// The page state before a saved event log file was opened.
+#[derive(Clone, Debug)]
+pub(in crate::frontend) struct SavedView {
+    pub(in crate::frontend) channels: Vec<String>,
+    pub(in crate::frontend) period: Period,
+    pub(in crate::frontend) conditions: Conditions,
+}
 #[derive(Debug, Default)]
 pub(in crate::frontend) struct Shown {
     pub(in crate::frontend) rows: Vec<usize>,

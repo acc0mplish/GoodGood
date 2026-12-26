@@ -1,6 +1,7 @@
 //! The logs page: its filter row, condition tags and all-events table.
 mod details;
 mod groups;
+mod io;
 mod text;
 use super::super::logs::{LogsAction, is_security, model};
 use super::*;
@@ -200,7 +201,9 @@ impl Desktop {
         let failures = self.logs.failures.clone();
         let filter = self.logs_filter(pending, &shown, cx);
         let bar = groups::bars(self, window, cx);
-        let body = if rows == 0 {
+        let body = if self.logs.file.is_some() && events.is_empty() && !failures.is_empty() {
+            self.logs_file_failure(&failures)
+        } else if rows == 0 {
             self.logs_empty(pending, cx)
         } else if self.logs.view == model::View::All {
             self.logs_all_rows(&events, &shown, wide, cx)
@@ -232,11 +235,14 @@ impl Desktop {
                 .border_color(p.stroke)
                 .child(details)
         };
-        let mut page = div().size_full().min_h_0().flex().flex_col().child(filter);
+        let banner = self.logs_file_banner(&shown, cx);
+        let mut page = div().size_full().min_h_0().flex().flex_col();
+        page = page.when_some(banner, |page, banner| page.child(banner));
+        page = page.child(filter);
         if !tags.is_empty() {
             page = page.child(self.logs_tags(&tags, p, cx));
         }
-        if !failures.is_empty() {
+        if !failures.is_empty() && (self.logs.file.is_none() || !events.is_empty()) {
             page = page.child(self.logs_failures(&failures, p));
         }
         page.children(bar)
@@ -284,7 +290,11 @@ impl Desktop {
         let install = MenuItem::new(label("logs.text.title"), Action::Logs(LogsAction::TextOpen));
         items.push(MenuItem::separator());
         items.push(install.checked(self.logs.text_open));
-        let channel_dd = self.drop_down("logs-channels", channels_text(channels), items, cx);
+        let channel_dd = if self.logs.file.is_some() {
+            None
+        } else {
+            Some(self.drop_down("logs-channels", channels_text(channels), items, cx))
+        };
         if self.logs.text_open {
             let row = div()
                 .flex()
@@ -295,8 +305,9 @@ impl Desktop {
                 .py(px(8.))
                 .border_b_1()
                 .border_color(p.stroke);
-            return row.child(channel_dd).into_any_element();
+            return row.children(channel_dd).into_any_element();
         }
+        let file = self.logs.file.is_some();
         let periods = [
             ("logs.period.day", model::Period::Day),
             ("logs.period.week", model::Period::Week),
@@ -306,23 +317,16 @@ impl Desktop {
         let items = periods
             .into_iter()
             .map(|(name, period)| {
+                let name = if file && period == model::Period::All {
+                    label("logs.file.periodAll")
+                } else {
+                    label(name)
+                };
                 let action = Action::Logs(LogsAction::Period(period));
-                MenuItem::new(label(name), action).checked(self.logs.period == period)
+                MenuItem::new(name, action).checked(self.logs.period == period)
             })
             .collect();
-        let period_text = match self.logs.period {
-            model::Period::Day => label("logs.period.day"),
-            model::Period::Week => label("logs.period.week"),
-            model::Period::Month => label("logs.period.month"),
-            model::Period::All => label("logs.period.all"),
-            model::Period::Custom(from, to) => {
-                tr!(
-                    "logs.tag.zoom",
-                    from = short_time(from),
-                    to = short_time(to)
-                )
-            }
-        };
+        let period_text = io::period_text(self.logs.period, file);
         let period_dd = self.drop_down("logs-period", period_text, items, cx);
         let count_button = |id: String,
                             glyph: &'static str,
@@ -436,7 +440,7 @@ impl Desktop {
             .py(px(8.))
             .border_b_1()
             .border_color(p.stroke);
-        row = row.child(channel_dd).children(buttons).child(period_dd);
+        row = row.children(channel_dd).children(buttons).child(period_dd);
         row.when_some(summary, |d, text| {
             d.child(
                 div()

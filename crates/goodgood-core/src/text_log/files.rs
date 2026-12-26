@@ -11,12 +11,16 @@ pub enum Known {
     SetupAct,
     SetupErr,
     SetupApi,
+    UnattendGc,
+    BlueBox,
+    SetupApiSetup,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Access {
     Ready { size: u64, modified: i64 },
     Denied,
     Missing,
+    Unreadable,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -24,12 +28,18 @@ pub struct Entry {
     pub path: PathBuf,
     pub access: Access,
 }
-const FILES: [(Known, &[&str]); 5] = [
+const FILES: [(Known, &[&str]); 8] = [
     (Known::Cbs, &["Logs", "CBS", "CBS.log"]),
     (Known::Dism, &["Logs", "DISM", "dism.log"]),
     (Known::SetupAct, &["Panther", "setupact.log"]),
     (Known::SetupErr, &["Panther", "setuperr.log"]),
     (Known::SetupApi, &["INF", "setupapi.dev.log"]),
+    (
+        Known::UnattendGc,
+        &["Panther", "UnattendGC", "setupact.log"],
+    ),
+    (Known::BlueBox, &["Logs", "MoSetup", "BlueBox.log"]),
+    (Known::SetupApiSetup, &["INF", "setupapi.setup.log"]),
 ];
 impl Known {
     pub fn key(self) -> &'static str {
@@ -39,17 +49,28 @@ impl Known {
             Known::SetupAct => "setupAct",
             Known::SetupErr => "setupErr",
             Known::SetupApi => "setupApi",
+            Known::UnattendGc => "unattendGc",
+            Known::BlueBox => "blueBox",
+            Known::SetupApiSetup => "setupApiSetup",
         }
+    }
+}
+fn access_for(kind: ErrorKind) -> Access {
+    match kind {
+        ErrorKind::PermissionDenied => Access::Denied,
+        // Windows ERROR_PATH_NOT_FOUND also maps to NotFound.
+        ErrorKind::NotFound => Access::Missing,
+        _ => Access::Unreadable,
     }
 }
 fn access(path: &Path) -> Access {
     let file = match File::open(path) {
         Ok(file) => file,
-        Err(error) if error.kind() == ErrorKind::PermissionDenied => return Access::Denied,
-        Err(_) => return Access::Missing,
+        Err(error) => return access_for(error.kind()),
     };
-    let Ok(meta) = file.metadata() else {
-        return Access::Missing;
+    let meta = match file.metadata() {
+        Ok(meta) => meta,
+        Err(error) => return access_for(error.kind()),
     };
     let modified = meta
         .modified()
@@ -101,10 +122,13 @@ pub fn windows_dir() -> Option<PathBuf> {
 mod tests {
     use super::{
         Access,
-        Known::{self, Cbs, Dism, SetupAct, SetupApi, SetupErr},
-        list, windows_dir,
+        Known::{
+            self, BlueBox, Cbs, Dism, SetupAct, SetupApi, SetupApiSetup, SetupErr, UnattendGc,
+        },
+        access_for, list, windows_dir,
     };
     use std::fs;
+    use std::io::ErrorKind;
     use std::path::{Path, PathBuf};
     struct Dir(PathBuf);
     impl Dir {
@@ -127,15 +151,48 @@ mod tests {
         fs::write(root.0.join("Logs/CBS/CBS.log"), b"abc").unwrap();
         let entries = list(&root.0);
         let known: Vec<Known> = entries.iter().map(|entry| entry.known).collect();
-        let order = [Cbs, Dism, SetupAct, SetupErr, SetupApi];
+        let order = [
+            Cbs,
+            Dism,
+            SetupAct,
+            SetupErr,
+            SetupApi,
+            UnattendGc,
+            BlueBox,
+            SetupApiSetup,
+        ];
         assert_eq!(known, order);
         assert_eq!(entries[0].path, root.0.join("Logs/CBS/CBS.log"));
+        assert_eq!(
+            entries[5].path,
+            root.0.join("Panther/UnattendGC/setupact.log")
+        );
+        assert_eq!(entries[6].path, root.0.join("Logs/MoSetup/BlueBox.log"));
+        assert_eq!(entries[7].path, root.0.join("INF/setupapi.setup.log"));
         assert!(matches!(entries[0].access, Access::Ready { size: 3, .. }));
         for entry in entries.iter().skip(1) {
             assert_eq!(entry.access, Access::Missing);
         }
         let keys: Vec<&str> = order.iter().map(|known| known.key()).collect();
-        assert_eq!(keys, ["cbs", "dism", "setupAct", "setupErr", "setupApi"]);
+        assert_eq!(
+            keys,
+            [
+                "cbs",
+                "dism",
+                "setupAct",
+                "setupErr",
+                "setupApi",
+                "unattendGc",
+                "blueBox",
+                "setupApiSetup"
+            ]
+        );
+    }
+    #[test]
+    fn classifies_open_errors() {
+        assert_eq!(access_for(ErrorKind::PermissionDenied), Access::Denied);
+        assert_eq!(access_for(ErrorKind::NotFound), Access::Missing);
+        assert_eq!(access_for(ErrorKind::Other), Access::Unreadable);
     }
     #[test]
     fn relative_windows_folder_lists_nothing() {

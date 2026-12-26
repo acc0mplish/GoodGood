@@ -12,7 +12,7 @@ pub enum Want<'a> {
 pub fn next(
     index: &Index,
     format: Format,
-    from: usize,
+    from: Option<usize>,
     forward: bool,
     want: Want<'_>,
     cancel: &AtomicBool,
@@ -32,9 +32,9 @@ pub fn next(
     };
     let total = index.len();
     let mut pos = if forward {
-        from.saturating_add(1)
+        from.map_or(0, |from| from.saturating_add(1))
     } else {
-        from.min(total)
+        from.map_or(total, |from| from.min(total))
     };
     while if forward { pos < total } else { pos > 0 } {
         if cancel.load(Ordering::Relaxed) {
@@ -58,6 +58,9 @@ pub fn next(
             let mut cursor = start;
             let mut found = None;
             while cursor < end {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
                 let lines = index.lines(cursor..end)?;
                 if lines.is_empty() {
                     break;
@@ -100,6 +103,15 @@ mod tests {
             Index::open(&self.0, &AtomicBool::new(false)).unwrap()
         }
         fn ask(&self, format: Format, from: usize, forward: bool, want: Want<'_>) -> Option<usize> {
+            self.ask_from(format, Some(from), forward, want)
+        }
+        fn ask_from(
+            &self,
+            format: Format,
+            from: Option<usize>,
+            forward: bool,
+            want: Want<'_>,
+        ) -> Option<usize> {
             let cancel = AtomicBool::new(false);
             next(&self.index(), format, from, forward, want, &cancel).unwrap()
         }
@@ -186,14 +198,46 @@ mod tests {
         assert_eq!(found, Some(290));
     }
     #[test]
+    fn none_starts_at_first_or_last_line() {
+        let temp = Temp::new("none", &log());
+        let f = Format::Servicing;
+        assert_eq!(temp.ask_from(f, None, true, Want::Problem), Some(100));
+        assert_eq!(temp.ask_from(f, None, false, Want::Problem), Some(1300));
+        let text = Temp::new("none-text", "first\nsecond\n");
+        assert_eq!(text.ask_from(f, None, true, Want::Text("first")), Some(0));
+        assert_eq!(text.ask_from(f, None, false, Want::Text("second")), Some(1));
+        assert_eq!(text.ask_from(f, None, false, Want::Text("absent")), None);
+    }
+    #[test]
     fn cancel_interrupts_batches() {
         let temp = Temp::new("cancel", &log());
         let index = temp.index();
         let c = AtomicBool::new(true);
         let f = Format::Servicing;
-        for (from, forward) in [(0, true), (1499, false)] {
+        for (from, forward) in [
+            (None, true),
+            (None, false),
+            (Some(0), true),
+            (Some(1499), false),
+        ] {
             let err = next(&index, f, from, forward, Want::Problem, &c).unwrap_err();
             assert_eq!(err.kind(), std::io::ErrorKind::Interrupted);
         }
+    }
+    #[test]
+    fn backward_cancel_checks_before_lines() {
+        let temp = Temp::new("cancel-backward", &log());
+        let index = temp.index();
+        let c = AtomicBool::new(true);
+        let err = next(
+            &index,
+            Format::Servicing,
+            Some(1500),
+            false,
+            Want::Problem,
+            &c,
+        )
+        .unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::Interrupted);
     }
 }

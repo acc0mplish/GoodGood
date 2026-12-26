@@ -12,6 +12,7 @@ const PREFIX: usize = 1024;
 const LINE_MAX: usize = 64 * 1024;
 const TOTAL_MAX: usize = 16 * 1024 * 1024;
 const LINES_MAX: usize = 20_000;
+pub const MOST: usize = 5_000_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Encoding {
@@ -33,8 +34,11 @@ pub struct Index {
     encoding: Encoding,
     starts: Vec<u64>,
     end: u64,
+    limit: u64,
     partial: bool,
     head: Vec<u8>,
+    tail: Vec<u8>,
+    cut: bool,
 }
 
 fn check(cancel: &AtomicBool) -> io::Result<()> {
@@ -60,7 +64,13 @@ fn detect(file: &mut File, cancel: &AtomicBool) -> io::Result<(Encoding, u64)> {
     })
 }
 
-fn scan_chunk(encoding: Encoding, chunk: &[u8], base: u64, starts: &mut Vec<u64>) {
+fn scan_chunk(
+    encoding: Encoding,
+    chunk: &[u8],
+    base: u64,
+    starts: &mut Vec<u64>,
+    most: usize,
+) -> bool {
     if matches!(encoding, Encoding::Utf16Le | Encoding::Utf16Be) {
         let little_endian = encoding == Encoding::Utf16Le;
         for (index, pair) in chunk.as_chunks::<2>().0.iter().enumerate() {
@@ -69,25 +79,33 @@ fn scan_chunk(encoding: Encoding, chunk: &[u8], base: u64, starts: &mut Vec<u64>
                 ([0x0A, 0x00], true) | ([0x00, 0x0A], false)
             ) {
                 starts.push(base + index as u64 * 2 + 2);
+                if starts.len() > most {
+                    return true;
+                }
             }
         }
     } else {
         for (index, &byte) in chunk.iter().enumerate() {
             if byte == b'\n' {
                 starts.push(base + index as u64 + 1);
+                if starts.len() > most {
+                    return true;
+                }
             }
         }
     }
+    false
 }
 
-fn scan(
+fn scan_until(
     file: &mut File,
     encoding: Encoding,
     at: u64,
     len: u64,
     starts: &mut Vec<u64>,
     cancel: &AtomicBool,
-) -> io::Result<()> {
+    most: usize,
+) -> io::Result<bool> {
     file.seek(SeekFrom::Start(at))?;
     let mut buf = vec![0u8; BUF];
     let mut pos = at;
@@ -100,9 +118,23 @@ fn scan(
         }
         let chunk = buf.get_mut(..take).unwrap_or_default();
         file.read_exact(chunk)?;
-        scan_chunk(encoding, chunk, pos, starts);
+        if scan_chunk(encoding, chunk, pos, starts, most) {
+            return Ok(true);
+        }
         pos += take as u64;
     }
+    Ok(false)
+}
+
+fn scan(
+    file: &mut File,
+    encoding: Encoding,
+    at: u64,
+    len: u64,
+    starts: &mut Vec<u64>,
+    cancel: &AtomicBool,
+) -> io::Result<()> {
+    scan_until(file, encoding, at, len, starts, cancel, usize::MAX)?;
     Ok(())
 }
 
@@ -133,28 +165,55 @@ fn read_prefix(file: &mut File, len: u64) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn build(file: &mut File, path: &Path, cancel: &AtomicBool) -> io::Result<Index> {
+fn read_tail(file: &mut File, end: u64) -> io::Result<Vec<u8>> {
+    let len = end.min(PREFIX as u64);
+    file.seek(SeekFrom::Start(end - len))?;
+    let mut bytes = Vec::new();
+    file.by_ref().take(len).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn build(file: &mut File, path: &Path, cancel: &AtomicBool, most: usize) -> io::Result<Index> {
+    let most = most.max(1);
     file.seek(SeekFrom::Start(0))?;
     let len = file.metadata()?.len();
     let head = read_prefix(file, len)?;
     file.seek(SeekFrom::Start(0))?;
     let (encoding, start) = detect(file, cancel)?;
     let mut starts = vec![start];
-    scan(file, encoding, start, len, &mut starts, cancel)?;
-    let partial = normalize(&mut starts, len);
+    let capped = scan_until(file, encoding, start, len, &mut starts, cancel, most)?;
+    let mut cut = false;
+    let mut limit = len;
+    if capped
+        && let Some(&extra) = starts.get(most)
+        && extra < len
+    {
+        cut = true;
+        limit = extra;
+        starts.truncate(most);
+    }
+    let partial = if cut {
+        false
+    } else {
+        normalize(&mut starts, len)
+    };
+    let tail = read_tail(file, len)?;
     Ok(Index {
         path: path.to_path_buf(),
         encoding,
         starts,
         end: len,
+        limit,
         partial,
         head,
+        tail,
+        cut,
     })
 }
 
 impl Index {
     pub fn open(path: &Path, cancel: &AtomicBool) -> io::Result<Index> {
-        build(&mut File::open(path)?, path, cancel)
+        build(&mut File::open(path)?, path, cancel, MOST)
     }
 
     pub fn encoding(&self) -> Encoding {
@@ -167,6 +226,10 @@ impl Index {
 
     pub fn is_empty(&self) -> bool {
         self.starts.is_empty()
+    }
+
+    pub fn cut(&self) -> bool {
+        self.cut
     }
 
     /// Returns at most `LINES_MAX` (20,000) decoded lines from `range`.
@@ -187,7 +250,7 @@ impl Index {
             let Some(&line_start) = self.starts.get(index) else {
                 break;
             };
-            let line_end = self.starts.get(index + 1).copied().unwrap_or(self.end);
+            let line_end = self.starts.get(index + 1).copied().unwrap_or(self.limit);
             let delta = line_start.saturating_sub(pos);
             if let Ok(offset) = i64::try_from(delta) {
                 reader.seek_relative(offset)?;
@@ -213,19 +276,23 @@ impl Index {
         let len = file.metadata()?.len();
         let current = read_prefix(&mut file, len)?;
         if !current.starts_with(&self.head) {
-            *self = build(&mut file, &self.path, cancel)?;
+            *self = build(&mut file, &self.path, cancel, MOST)?;
             return Ok(Growth::Replaced);
-        }
-        if len == self.end {
-            return Ok(Growth::Same);
         }
         if len < self.end {
-            *self = build(&mut file, &self.path, cancel)?;
+            *self = build(&mut file, &self.path, cancel, MOST)?;
             return Ok(Growth::Replaced);
+        }
+        if read_tail(&mut file, self.end)? != self.tail {
+            *self = build(&mut file, &self.path, cancel, MOST)?;
+            return Ok(Growth::Replaced);
+        }
+        if len == self.end || self.cut {
+            return Ok(Growth::Same);
         }
         if self.end <= 3 {
             let old = self.starts.len();
-            let rebuilt = build(&mut file, &self.path, cancel)?;
+            let rebuilt = build(&mut file, &self.path, cancel, MOST)?;
             let added = rebuilt.starts.len().saturating_sub(old);
             *self = rebuilt;
             return Ok(Growth::Added(added));
@@ -234,7 +301,7 @@ impl Index {
             file.seek(SeekFrom::Start(0))?;
             let (encoding, _) = detect(&mut file, cancel)?;
             if encoding != Encoding::Utf8 {
-                *self = build(&mut file, &self.path, cancel)?;
+                *self = build(&mut file, &self.path, cancel, MOST)?;
                 return Ok(Growth::Replaced);
             }
         }
@@ -256,8 +323,10 @@ impl Index {
             return Err(error);
         }
         self.end = len;
+        self.limit = len;
         self.partial = normalize(&mut self.starts, len);
         self.head = current;
+        self.tail = read_tail(&mut file, len)?;
         Ok(Growth::Added(self.starts.len().saturating_sub(old)))
     }
 
@@ -284,7 +353,7 @@ impl Index {
 }
 #[cfg(test)]
 mod tests {
-    use super::{BUF, Encoding, Growth, Index, scan};
+    use super::{BUF, Encoding, Growth, Index, PREFIX, build, scan};
     use std::fs::{self, File, OpenOptions};
     use std::{io::Write, path::PathBuf, sync::atomic::AtomicBool};
 
@@ -501,6 +570,64 @@ mod tests {
         assert_eq!(index.encoding(), Encoding::Utf16Le);
         assert_eq!(index.len(), 2);
         assert_eq!(index.lines(1..2).unwrap(), ["b"]);
+    }
+
+    #[test]
+    fn line_count_is_capped() {
+        let temp = Temp::new("cap");
+        let running = AtomicBool::new(false);
+        temp.put(b"a\nb\n");
+        let mut file = File::open(&temp.0).unwrap();
+        let exact = build(&mut file, &temp.0, &running, 2).unwrap();
+        assert!(!exact.cut());
+        assert_eq!(exact.len(), 2);
+        temp.put(b"a\nb\nc\nd\n");
+        let mut file = File::open(&temp.0).unwrap();
+        let mut index = build(&mut file, &temp.0, &running, 2).unwrap();
+        assert!(index.cut());
+        assert_eq!(index.len(), 2);
+        assert_eq!(index.lines(0..2).unwrap(), ["a", "b"]);
+        assert_eq!(index.refresh(&running).unwrap(), Growth::Same);
+        temp.put(b"x\ny\nz\nw\n");
+        assert_eq!(index.refresh(&running).unwrap(), Growth::Replaced);
+        assert_eq!(index.lines(0..2).unwrap(), ["x", "y"]);
+    }
+
+    #[test]
+    fn same_head_different_tail_is_replaced() {
+        let temp = Temp::new("tail-replaced");
+        let mut original = vec![b'a'; PREFIX];
+        original.push(b'\n');
+        original.extend_from_slice(&b"bbbbbbbbbbbbbbbbbbbbbbbbb\n".repeat(40));
+        temp.put(&original);
+        let running = AtomicBool::new(false);
+        let mut index = temp.idx();
+        assert_eq!(index.refresh(&running).unwrap(), Growth::Same);
+        temp.add(b"appended\n");
+        assert_eq!(index.refresh(&running).unwrap(), Growth::Added(1));
+        let mut replaced = vec![b'a'; PREFIX];
+        replaced.push(b'\n');
+        replaced.extend_from_slice(&b"ccccccccccccccccccccccccc\n".repeat(50));
+        temp.put(&replaced);
+        assert_eq!(index.refresh(&running).unwrap(), Growth::Replaced);
+    }
+
+    #[test]
+    fn appending_to_partial_line_is_added() {
+        let temp = Temp::new("partial-append");
+        let mut original = vec![b'a'; PREFIX];
+        original.extend_from_slice(b"\npartial");
+        temp.put(&original);
+        let mut index = temp.idx();
+        temp.add(b" tail\nnext\n");
+        let growth = index.refresh(&AtomicBool::new(false)).unwrap();
+        assert_eq!(growth, Growth::Added(1));
+        let fresh = temp.idx();
+        assert_eq!(index.len(), fresh.len());
+        assert_eq!(
+            index.lines(0..index.len()).unwrap(),
+            fresh.lines(0..fresh.len()).unwrap()
+        );
     }
 
     #[test]

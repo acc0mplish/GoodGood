@@ -66,9 +66,7 @@ fn parse_servicing(line: &str) -> Parts<'_> {
         }
     }
     let (component, message) = match split_word(rest) {
-        Some((word, after))
-            if severity.is_some() && is_component(word) && after.starts_with([' ', '\t']) =>
-        {
+        Some((word, after)) if severity.is_some() && is_component(word) => {
             (word, after.trim_start_matches([' ', '\t']))
         }
         _ => ("", rest),
@@ -209,6 +207,26 @@ mod tests {
         let korean = parse(Format::Servicing, "가나다라마바사");
         assert_eq!((korean.time, korean.component), ("", ""));
         assert_eq!(korean.message, "가나다라마바사");
+    }
+
+    #[test]
+    fn parses_servicing_component_without_message() {
+        let p = parse(
+            Format::Servicing,
+            "2026-12-25 08:00:01, Info                  CBS",
+        );
+        assert_eq!(p.time, "2026-12-25 08:00:01");
+        assert_eq!(p.severity, Some(Severity::Info));
+        assert_eq!(p.component, "CBS");
+        assert_eq!(p.message, "");
+    }
+
+    #[test]
+    fn servicing_component_requires_severity() {
+        let p = parse(Format::Servicing, "2026-12-25 08:00:01, CBS DISM x");
+        assert_eq!(p.severity, None);
+        assert_eq!(p.component, "");
+        assert_eq!(p.message, "CBS DISM x");
     }
 
     #[test]

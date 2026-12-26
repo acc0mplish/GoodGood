@@ -1,1 +1,400 @@
 //! What the logs page shows, worked out from the events it holds.
+#![allow(dead_code)] // The logs page uses these as it is built.
+use goodgood_core::event_log::list::{self, Bin, Group, Tally};
+use goodgood_core::event_log::{Audit, Event, Filter, Level};
+use goodgood_core::query;
+const DAY_MS: i64 = 86_400_000;
+const BARS: usize = 48;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::frontend) enum View {
+    Groups,
+    All,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::frontend) enum Period {
+    Day,
+    Week,
+    Month,
+    All,
+    /// Unix milliseconds, both ends included.
+    Custom(i64, i64),
+}
+impl Period {
+    pub(in crate::frontend) fn range(self, now: i64) -> (Option<i64>, i64) {
+        match self {
+            Period::Day => (Some(now.saturating_sub(DAY_MS)), now),
+            Period::Week => (Some(now.saturating_sub(7 * DAY_MS)), now),
+            Period::Month => (Some(now.saturating_sub(30 * DAY_MS)), now),
+            Period::All => (None, now),
+            Period::Custom(from, to) => (Some(from), to),
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::frontend) struct Conditions {
+    pub(in crate::frontend) levels: Vec<Level>,
+    pub(in crate::frontend) audits: Vec<Audit>,
+    pub(in crate::frontend) narrow: Filter,
+    pub(in crate::frontend) zoom: Option<(i64, i64)>,
+    pub(in crate::frontend) query: String,
+}
+impl Default for Conditions {
+    fn default() -> Self {
+        Self {
+            levels: vec![Level::Critical, Level::Error, Level::Warning],
+            audits: vec![Audit::Failure],
+            narrow: Filter::default(),
+            zoom: None,
+            query: String::new(),
+        }
+    }
+}
+#[derive(Debug, Default)]
+pub(in crate::frontend) struct Shown {
+    pub(in crate::frontend) rows: Vec<usize>,
+    pub(in crate::frontend) groups: Vec<Group>,
+    pub(in crate::frontend) tally: Tally,
+    pub(in crate::frontend) bins: Vec<Bin>,
+    pub(in crate::frontend) from: i64,
+    pub(in crate::frontend) to: i64,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::frontend) enum Tag {
+    Id(u16, u16),
+    WithoutId(u16),
+    Provider(String),
+    WithoutProvider(String),
+    Zoom(i64, i64),
+}
+
+pub(in crate::frontend) fn shown(
+    events: &[Event],
+    conditions: &Conditions,
+    range: (Option<i64>, i64),
+    names: impl Fn(&str) -> String,
+) -> Shown {
+    let to = range.1;
+    let from = range
+        .0
+        .unwrap_or_else(|| events.iter().map(|e| e.time).min().unwrap_or(to));
+    let parsed = query::parse(&conditions.query, &list::KEYS);
+    let window = conditions.zoom.unwrap_or((from, to));
+    let passed: Vec<(usize, &Event)> = events
+        .iter()
+        .enumerate()
+        .filter(|(_, event)| conditions.narrow.admits(event) && list::found(&parsed, event, &names))
+        .collect();
+    let mut out = Shown {
+        bins: list::bins(passed.iter().map(|(_, event)| *event), from, to, BARS),
+        from,
+        to,
+        ..Shown::default()
+    };
+    for (index, event) in &passed {
+        if in_view(event.time, from, to, window) {
+            out.tally.add(event);
+            if kind_on(conditions, event) {
+                out.rows.push(*index);
+            }
+        }
+    }
+    out.groups = list::groups(events, &out.rows, from, to);
+    out
+}
+
+fn in_view(time: i64, from: i64, to: i64, window: (i64, i64)) -> bool {
+    time >= from && time <= to && time >= window.0 && time <= window.1
+}
+
+fn kind_on(conditions: &Conditions, event: &Event) -> bool {
+    match event.audit {
+        Some(audit) => conditions.audits.contains(&audit),
+        None => conditions.levels.contains(&event.level),
+    }
+}
+
+pub(in crate::frontend) fn merge(lists: Vec<Vec<Event>>, limit: usize) -> (Vec<Event>, bool) {
+    let mut cursors: Vec<_> = lists
+        .into_iter()
+        .map(|list| list.into_iter().peekable())
+        .collect();
+    let total: usize = cursors.iter().map(|cursor| cursor.len()).sum();
+    let mut out = Vec::with_capacity(limit.min(total));
+    while out.len() < limit {
+        let mut best: Option<(usize, i64)> = None;
+        for (index, cursor) in cursors.iter_mut().enumerate() {
+            if let Some(event) = cursor.peek()
+                && best.is_none_or(|(_, time)| event.time > time)
+            {
+                best = Some((index, event.time));
+            }
+        }
+        let Some((index, _)) = best else { break };
+        let Some(event) = cursors.get_mut(index).and_then(|cursor| cursor.next()) else {
+            break;
+        };
+        out.push(event);
+    }
+    let dropped = cursors.iter_mut().any(|cursor| cursor.peek().is_some());
+    (out, dropped)
+}
+
+pub(in crate::frontend) fn step(len: usize, selected: Option<usize>, by: isize) -> Option<usize> {
+    let last = len.checked_sub(1)?;
+    let current = match selected {
+        Some(index) => index.min(last),
+        None if by < 0 => return Some(last),
+        None => return Some(0),
+    };
+    Some(if by >= 0 {
+        current.saturating_add(by.unsigned_abs()).min(last)
+    } else {
+        current.saturating_sub(by.unsigned_abs())
+    })
+}
+
+pub(in crate::frontend) fn next_error(
+    events: &[Event],
+    rows: &[usize],
+    selected: Option<usize>,
+    forward: bool,
+) -> Option<usize> {
+    let is_error = |position: usize| {
+        rows.get(position)
+            .and_then(|index| events.get(*index))
+            .is_some_and(|event| list::rank(event) <= 1)
+    };
+    if forward {
+        let start = selected.map_or(0, |index| index.saturating_add(1));
+        (start..rows.len()).find(|&position| is_error(position))
+    } else {
+        let end = selected.map_or(rows.len(), |index| index.min(rows.len()));
+        (0..end).rev().find(|&position| is_error(position))
+    }
+}
+
+pub(in crate::frontend) fn drag_range(from: i64, to: i64, a: f32, b: f32) -> Option<(i64, i64)> {
+    if !a.is_finite() || !b.is_finite() {
+        return None;
+    }
+    let a = a.clamp(0., 1.);
+    let b = b.clamp(0., 1.);
+    let (low, high) = if a <= b { (a, b) } else { (b, a) };
+    if high - low < 0.005 {
+        return None;
+    }
+    let span = to as f64 - from as f64;
+    let at = |fraction: f32| -> i64 { (from as f64 + span * f64::from(fraction)).round() as i64 };
+    Some((at(low), at(high)))
+}
+
+impl Conditions {
+    pub(in crate::frontend) fn tags(&self) -> Vec<Tag> {
+        let narrow = &self.narrow;
+        let mut tags: Vec<Tag> = Vec::new();
+        tags.extend(narrow.ids.iter().map(|&(a, b)| Tag::Id(a, b)));
+        tags.extend(narrow.without_ids.iter().map(|&id| Tag::WithoutId(id)));
+        tags.extend(narrow.providers.iter().cloned().map(Tag::Provider));
+        tags.extend(
+            narrow
+                .without_providers
+                .iter()
+                .cloned()
+                .map(Tag::WithoutProvider),
+        );
+        tags.extend(self.zoom.map(|(a, b)| Tag::Zoom(a, b)));
+        tags
+    }
+
+    pub(in crate::frontend) fn remove(&mut self, tag: &Tag) {
+        match tag {
+            Tag::Id(a, b) => self.narrow.ids.retain(|pair| pair != &(*a, *b)),
+            Tag::WithoutId(id) => self.narrow.without_ids.retain(|kept| kept != id),
+            Tag::Provider(name) => self.narrow.providers.retain(|kept| kept != name),
+            Tag::WithoutProvider(name) => self.narrow.without_providers.retain(|kept| kept != name),
+            Tag::Zoom(..) => self.zoom = None,
+        }
+    }
+
+    pub(in crate::frontend) fn clear(&mut self) {
+        self.narrow.ids.clear();
+        self.narrow.without_ids.clear();
+        self.narrow.providers.clear();
+        self.narrow.without_providers.clear();
+        self.zoom = None;
+        self.query.clear();
+    }
+
+    pub(in crate::frontend) fn toggle_level(&mut self, level: Level) {
+        toggle(&mut self.levels, level);
+    }
+
+    pub(in crate::frontend) fn toggle_audit(&mut self, audit: Audit) {
+        toggle(&mut self.audits, audit);
+    }
+}
+
+fn toggle<T: PartialEq>(values: &mut Vec<T>, value: T) {
+    if let Some(position) = values.iter().position(|kept| kept == &value) {
+        values.remove(position);
+    } else {
+        values.push(value);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Conditions, Shown, Tag, drag_range, merge, next_error, shown, step};
+    use goodgood_core::event_log::{Audit, Event, Level};
+    fn event(id: u16, level: Level, time: i64) -> Event {
+        Event {
+            record: 1,
+            time,
+            id,
+            level,
+            audit: None,
+            channel: "System".into(),
+            provider: "Disk".into(),
+            data: "".into(),
+        }
+    }
+    fn audit(id: u16, result: Audit, time: i64) -> Event {
+        Event {
+            audit: Some(result),
+            ..event(id, Level::Information, time)
+        }
+    }
+    fn view(events: &[Event], conditions: &Conditions, range: (Option<i64>, i64)) -> Shown {
+        shown(events, conditions, range, |_| String::new())
+    }
+    #[test]
+    fn turning_off_every_level_leaves_the_tally() {
+        let events = [
+            event(1, Level::Error, 10),
+            event(2, Level::Warning, 20),
+            audit(3, Audit::Failure, 30),
+            event(4, Level::Information, 40),
+        ];
+        let mut conditions = Conditions::default();
+        let before = view(&events, &conditions, (None, 100));
+        assert_eq!(before.rows.len(), 3);
+        let tally = before.tally;
+        conditions.levels.clear();
+        conditions.audits.clear();
+        let after = view(&events, &conditions, (None, 100));
+        assert!(after.rows.is_empty());
+        assert_eq!(after.tally, tally);
+        assert_eq!(after.bins, before.bins);
+    }
+    #[test]
+    fn audits_are_judged_only_by_audit_result() {
+        let events = [audit(4625, Audit::Failure, 50)];
+        let mut conditions = Conditions::default();
+        assert_eq!(view(&events, &conditions, (Some(0), 100)).rows, [0]);
+        conditions.levels.push(Level::Information);
+        conditions.audits.clear();
+        assert!(view(&events, &conditions, (Some(0), 100)).rows.is_empty());
+        conditions.levels.clear();
+        conditions.audits.push(Audit::Failure);
+        assert_eq!(view(&events, &conditions, (Some(0), 100)).rows, [0]);
+        conditions.audits = vec![Audit::Success];
+        assert!(view(&events, &conditions, (Some(0), 100)).rows.is_empty());
+    }
+    #[test]
+    fn zoom_narrows_rows_and_tally_but_not_bins() {
+        let events = [
+            event(1, Level::Error, 10),
+            event(2, Level::Error, 50),
+            event(3, Level::Error, 90),
+        ];
+        let range = (Some(0), 100);
+        let wide = view(&events, &Conditions::default(), range);
+        let conditions = Conditions {
+            zoom: Some((40, 60)),
+            ..Conditions::default()
+        };
+        let zoomed = view(&events, &conditions, range);
+        assert_eq!(wide.bins, zoomed.bins);
+        assert_eq!(zoomed.rows, [1]);
+        assert_eq!(wide.tally.levels[Level::Error as usize], 3);
+        assert_eq!(zoomed.tally.levels[Level::Error as usize], 1);
+        assert_eq!(zoomed.bins.iter().map(|bin| bin[0]).sum::<u32>(), 3);
+    }
+    #[test]
+    fn merge_orders_by_time_keeps_first_list_on_ties_and_limits() {
+        let lists = vec![
+            vec![event(1, Level::Error, 30), event(2, Level::Error, 10)],
+            vec![event(3, Level::Error, 30), event(4, Level::Error, 20)],
+        ];
+        let (merged, dropped) = merge(lists, 3);
+        let summary: Vec<_> = merged.iter().map(|e| (e.id, e.time)).collect();
+        assert_eq!(summary, [(1, 30), (3, 30), (4, 20)]);
+        assert!(dropped);
+        assert!(!merge(vec![vec![event(1, Level::Error, 1)]], 5).1);
+        assert_eq!(merge(Vec::new(), 5).0, Vec::<Event>::new());
+        assert!(merge(vec![vec![event(1, Level::Error, 1)]], 0).1);
+    }
+    #[test]
+    fn step_starts_and_stops_at_the_ends() {
+        let at = |selected, by| step(3, selected, by);
+        assert_eq!(step(0, None, 1), None);
+        assert_eq!((at(None, 1), at(None, -1)), (Some(0), Some(2)));
+        assert_eq!((at(Some(0), -1), at(Some(2), 1)), (Some(0), Some(2)));
+        assert_eq!((at(Some(1), 1), at(Some(1), -1)), (Some(2), Some(0)));
+    }
+    #[test]
+    fn next_error_moves_inside_rows_and_stops_at_the_ends() {
+        let events = [
+            event(1, Level::Warning, 40),
+            event(2, Level::Error, 30),
+            event(3, Level::Warning, 20),
+            event(4, Level::Critical, 10),
+        ];
+        let rows = [0, 1, 2, 3];
+        assert_eq!(next_error(&events, &rows, None, true), Some(1));
+        assert_eq!(next_error(&events, &rows, Some(1), true), Some(3));
+        assert_eq!(next_error(&events, &rows, Some(3), true), None);
+        assert_eq!(next_error(&events, &rows, None, false), Some(3));
+        assert_eq!(next_error(&events, &rows, Some(3), false), Some(1));
+        assert_eq!(next_error(&events, &rows, Some(1), false), None);
+        assert_eq!(next_error(&events, &[2, 1], None, true), Some(1));
+        assert_eq!(next_error(&events, &[], None, true), None);
+    }
+    #[test]
+    fn drag_range_orders_clamps_and_refuses_bad_or_short_drags() {
+        assert_eq!(drag_range(0, 1000, 0.8, 0.2), Some((200, 800)));
+        assert_eq!(drag_range(0, 1000, -1.0, 2.0), Some((0, 1000)));
+        assert_eq!(drag_range(0, 1000, f32::NAN, 0.5), None);
+        assert_eq!(drag_range(0, 1000, f32::INFINITY, 0.5), None);
+        assert_eq!(drag_range(0, 1000, 0.5, 0.504), None);
+        assert_eq!(drag_range(0, 1000, 0.5, 0.51), Some((500, 510)));
+    }
+    #[test]
+    fn removing_each_tag_returns_to_the_initial_conditions() {
+        let initial = Conditions::default();
+        let mut conditions = initial.clone();
+        conditions.narrow.ids.push((10, 20));
+        conditions.narrow.without_ids.push(30);
+        conditions.narrow.providers.push("Disk".into());
+        conditions.narrow.without_providers.push("Net".into());
+        conditions.zoom = Some((1, 2));
+        conditions.query = "disk".into();
+        assert_eq!(
+            conditions.tags(),
+            [
+                Tag::Id(10, 20),
+                Tag::WithoutId(30),
+                Tag::Provider("Disk".into()),
+                Tag::WithoutProvider("Net".into()),
+                Tag::Zoom(1, 2),
+            ]
+        );
+        for (left, tag) in conditions.tags().into_iter().enumerate() {
+            conditions.remove(&tag);
+            assert_eq!(conditions.tags().len(), 4 - left);
+        }
+        assert_eq!(conditions.query, "disk");
+        conditions.clear();
+        assert_eq!(conditions, initial);
+    }
+}

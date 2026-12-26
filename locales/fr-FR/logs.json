@@ -1,4 +1,19 @@
 {
   "search": "Rechercher dans les journaux",
-  "empty": "Aucun événement à afficher"
+  "empty": "Aucun événement à afficher",
+  "file": {
+    "openTitle": "Ouvrir un fichier journal d’événements",
+    "saveCsvTitle": "Enregistrer au format CSV",
+    "saveEvtxTitle": "Enregistrer comme fichier journal d’événements",
+    "evtxFilter": "Fichiers journaux d’événements",
+    "csvFilter": "Fichiers CSV",
+    "error": {
+      "denied": "Aucune autorisation pour enregistrer",
+      "missing": "Impossible de trouver le journal ou le fichier",
+      "query": "Impossible d’enregistrer avec cette condition",
+      "sameFile": "Impossible d’enregistrer dans le fichier ouvert",
+      "invalid": "Choisissez un seul journal à enregistrer",
+      "other": "Impossible d’enregistrer (erreur {code})"
+    }
+  }
 }

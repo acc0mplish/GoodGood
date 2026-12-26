@@ -1,4 +1,19 @@
 {
   "search": "Search logs",
-  "empty": "No events to show"
+  "empty": "No events to show",
+  "file": {
+    "openTitle": "Open event log file",
+    "saveCsvTitle": "Save as CSV",
+    "saveEvtxTitle": "Save as event log file",
+    "evtxFilter": "Event log files",
+    "csvFilter": "CSV files",
+    "error": {
+      "denied": "No permission to save",
+      "missing": "Couldn't find the log or file",
+      "query": "Cannot save with this condition",
+      "sameFile": "Cannot save over the open file",
+      "invalid": "Choose exactly one log to save",
+      "other": "Could not save (error {code})"
+    }
+  }
 }

@@ -1,4 +1,19 @@
 {
   "search": "Buscar en los registros",
-  "empty": "No hay eventos que mostrar"
+  "empty": "No hay eventos que mostrar",
+  "file": {
+    "openTitle": "Abrir archivo de registro de eventos",
+    "saveCsvTitle": "Guardar como CSV",
+    "saveEvtxTitle": "Guardar como archivo de registro de eventos",
+    "evtxFilter": "Archivos de registro de eventos",
+    "csvFilter": "Archivos CSV",
+    "error": {
+      "denied": "No hay permiso para guardar",
+      "missing": "No se encontró el registro ni el archivo",
+      "query": "No se puede guardar con esta condición",
+      "sameFile": "No se puede guardar sobre el archivo abierto",
+      "invalid": "Debe elegir un solo registro para guardar",
+      "other": "No se pudo guardar (error {code})"
+    }
+  }
 }

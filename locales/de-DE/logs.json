@@ -1,4 +1,19 @@
 {
   "search": "Protokolle durchsuchen",
-  "empty": "Keine Ereignisse zum Anzeigen"
+  "empty": "Keine Ereignisse zum Anzeigen",
+  "file": {
+    "openTitle": "Ereignisprotokolldatei öffnen",
+    "saveCsvTitle": "Als CSV speichern",
+    "saveEvtxTitle": "Als Ereignisprotokolldatei speichern",
+    "evtxFilter": "Ereignisprotokolldateien",
+    "csvFilter": "CSV-Dateien",
+    "error": {
+      "denied": "Keine Berechtigung zum Speichern",
+      "missing": "Protokoll oder Datei nicht gefunden",
+      "query": "Mit dieser Bedingung kann nicht gespeichert werden",
+      "sameFile": "In die geöffnete Datei kann nicht gespeichert werden",
+      "invalid": "Es muss genau ein Protokoll zum Speichern gewählt werden",
+      "other": "Speichern fehlgeschlagen (Fehler {code})"
+    }
+  }
 }

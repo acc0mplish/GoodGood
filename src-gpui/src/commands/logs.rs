@@ -1,0 +1,289 @@
+//! The host side of the logs page: the native file dialogs and saving event
+//! logs. Paths, channel names, queries and contents are never logged.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use goodgood_core::{
+    audit::report,
+    event_log::{Failure, Source, channels},
+    tr,
+};
+use serde::Serialize;
+
+/// What came of choosing a file and writing it.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(tag = "state", rename_all = "camelCase")]
+#[allow(clippy::enum_variant_names)]
+pub enum Saved {
+    Cancelled,
+    Saved {
+        path: String,
+    },
+    Failed {
+        reason: &'static str,
+        code: Option<u32>,
+    },
+}
+
+fn failed(reason: &'static str, code: Option<u32>) -> Saved {
+    Saved::Failed { reason, code }
+}
+
+/// Replaces what Windows refuses in a file name and limits its length.
+fn clean_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| {
+            if c.is_control() || r#"\/:*?"<>|"#.contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .take(100)
+        .collect();
+    if cleaned.is_empty() {
+        "log".to_owned()
+    } else {
+        cleaned
+    }
+}
+
+/// Exactly one of a channel and a file names the source.
+fn source_of(channel: Option<String>, file: Option<String>) -> Result<Source, Saved> {
+    match (channel, file) {
+        (Some(channel), None) => Ok(Source::Channel(channel)),
+        (None, Some(file)) => Ok(Source::File(PathBuf::from(file))),
+        _ => Err(failed("invalid", None)),
+    }
+}
+
+fn same_file(original: &Path, target: &Path) -> bool {
+    match (fs::canonicalize(original), fs::canonicalize(target)) {
+        (Ok(original), Ok(target)) => original == target,
+        _ => false,
+    }
+}
+
+fn io_failure(error: &io::Error) -> Saved {
+    if error.kind() == io::ErrorKind::PermissionDenied {
+        failed("denied", None)
+    } else {
+        failed("other", error.raw_os_error().map(|code| code as u32))
+    }
+}
+
+fn export_failure(failure: Failure) -> Saved {
+    match failure {
+        Failure::Denied => failed("denied", None),
+        Failure::Missing => failed("missing", None),
+        Failure::Query => failed("query", None),
+        Failure::Other(code) => failed("other", Some(code)),
+    }
+}
+
+/// Writes through a temporary file beside the target, because Event Log
+/// cannot write into a file that exists.
+fn export_to(source: &Source, target: &Path, query: &str) -> Saved {
+    if let Source::File(original) = source
+        && same_file(original, target)
+    {
+        return failed("sameFile", None);
+    }
+    let Some(name) = target.file_name() else {
+        return failed("other", None);
+    };
+    let temporary = target.with_file_name(format!(
+        "{}{}.tmp.evtx",
+        name.to_string_lossy(),
+        std::process::id()
+    ));
+    if let Err(failure) = channels::export(source, query, &temporary) {
+        let _ = fs::remove_file(&temporary);
+        return export_failure(failure);
+    }
+    if let Err(error) = fs::rename(&temporary, target) {
+        let _ = fs::remove_file(&temporary);
+        return io_failure(&error);
+    }
+    Saved::Saved {
+        path: target.display().to_string(),
+    }
+}
+
+/// Writes the outcome to the diagnostics: success, reason and code only.
+fn finish(outcome: Saved) -> Saved {
+    match &outcome {
+        Saved::Cancelled => log::info!("logs file; ok=false; reason=cancelled; code=none"),
+        Saved::Saved { .. } => log::info!("logs file; ok=true; reason=none; code=none"),
+        Saved::Failed { reason, code } => {
+            let code = match code {
+                Some(code) => code.to_string(),
+                None => "none".to_owned(),
+            };
+            log::warn!("logs file; ok=false; reason={reason}; code={code}");
+        }
+    }
+    outcome
+}
+
+/// Picks an `.evtx` file, or None when the dialog is cancelled.
+pub(super) fn pick_open() -> Option<String> {
+    rfd::FileDialog::new()
+        .set_title(tr!("logs.file.openTitle"))
+        .add_filter(tr!("logs.file.evtxFilter"), &["evtx"])
+        .pick_file()
+        .map(|path| path.to_string_lossy().into_owned())
+}
+
+/// Saves CSV text to a chosen file; the dialog already asked about replacing it.
+pub(super) fn save_csv(name: String, content: String) -> Saved {
+    let Some(target) = rfd::FileDialog::new()
+        .set_title(tr!("logs.file.saveCsvTitle"))
+        .add_filter(tr!("logs.file.csvFilter"), &["csv"])
+        .set_file_name(clean_name(&name))
+        .save_file()
+    else {
+        return finish(Saved::Cancelled);
+    };
+    let outcome = match report::save(&target, &content, true) {
+        Ok(()) => Saved::Saved {
+            path: target.display().to_string(),
+        },
+        Err(error) => io_failure(&error),
+    };
+    finish(outcome)
+}
+
+/// Exports a channel or an event log file to a chosen `.evtx` file.
+pub(super) fn save_evtx(
+    name: String,
+    channel: Option<String>,
+    file: Option<String>,
+    query: String,
+) -> Saved {
+    let source = match source_of(channel, file) {
+        Ok(source) => source,
+        Err(outcome) => return finish(outcome),
+    };
+    let Some(target) = rfd::FileDialog::new()
+        .set_title(tr!("logs.file.saveEvtxTitle"))
+        .add_filter(tr!("logs.file.evtxFilter"), &["evtx"])
+        .set_file_name(clean_name(&name))
+        .save_file()
+    else {
+        return finish(Saved::Cancelled);
+    };
+    finish(export_to(&source, &target, &query))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Saved, clean_name, export_to, source_of};
+    use goodgood_core::event_log::{Level, Source, reader};
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+    use std::sync::atomic::AtomicBool;
+
+    struct Scratch(PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn scratch(label: &str) -> Scratch {
+        let root = std::env::temp_dir().join(format!(
+            "goodgood-logs-{label}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        Scratch(root)
+    }
+
+    #[test]
+    fn names_lose_parts_windows_refuses() {
+        assert_eq!(
+            clean_name("a\\b/c:d*e?f\"g<h>i|j\u{7}k"),
+            "a_b_c_d_e_f_g_h_i_j_k"
+        );
+        assert_eq!(clean_name(&"x".repeat(150)), "x".repeat(100));
+        assert_eq!(clean_name(""), "log");
+    }
+
+    #[test]
+    fn exactly_one_source_is_required() {
+        let invalid = || Saved::Failed {
+            reason: "invalid",
+            code: None,
+        };
+        assert_eq!(
+            source_of(Some("System".into()), Some("open.evtx".into())),
+            Err(invalid())
+        );
+        assert_eq!(source_of(None, None), Err(invalid()));
+        assert_eq!(
+            source_of(Some("System".into()), None),
+            Ok(Source::Channel("System".into()))
+        );
+        assert_eq!(
+            source_of(None, Some("open.evtx".into())),
+            Ok(Source::File(PathBuf::from("open.evtx")))
+        );
+    }
+
+    #[test]
+    fn the_open_file_is_not_overwritten() {
+        let dir = scratch("same");
+        let file = dir.0.join("open.evtx");
+        std::fs::write(&file, b"original").unwrap();
+        let outcome = export_to(&Source::File(file.clone()), &file, "*");
+        assert_eq!(
+            outcome,
+            Saved::Failed {
+                reason: "sameFile",
+                code: None
+            }
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), b"original");
+    }
+
+    #[test]
+    fn a_system_error_log_replaces_a_file_and_leaves_no_temporary() {
+        let dir = scratch("system");
+        let target = dir.0.join("saved.evtx");
+        std::fs::write(&target, b"old").unwrap();
+        let outcome = export_to(
+            &Source::Channel("System".into()),
+            &target,
+            "*[System[(Level=2)]]",
+        );
+        assert_eq!(
+            outcome,
+            Saved::Saved {
+                path: target.display().to_string()
+            }
+        );
+        let mut events = Vec::new();
+        reader::read(
+            &Source::File(target.clone()),
+            "*",
+            500,
+            &AtomicBool::new(false),
+            |batch| events.extend(batch),
+        )
+        .unwrap();
+        assert!(events.iter().all(|event| event.level == Level::Error));
+        let leftovers: Vec<OsString> = std::fs::read_dir(&dir.0)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(leftovers, vec![OsString::from("saved.evtx")]);
+    }
+}

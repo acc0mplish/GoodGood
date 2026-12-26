@@ -319,6 +319,20 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         )
         .map(|value| serde_json::to_value(value).expect("serializable command response"))
         .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "logs_pick_open" => Ok(serde_json::to_value(crate::commands::logs_pick_open())
+            .expect("serializable command response")),
+        "logs_save_csv" => Ok(serde_json::to_value(crate::commands::logs_save_csv(
+            argument::<String>(&args, "name")?,
+            argument::<String>(&args, "content")?,
+        ))
+        .expect("serializable command response")),
+        "logs_save_evtx" => Ok(serde_json::to_value(crate::commands::logs_save_evtx(
+            argument::<String>(&args, "name")?,
+            argument::<Option<String>>(&args, "channel")?,
+            argument::<Option<String>>(&args, "file")?,
+            argument::<String>(&args, "query")?,
+        ))
+        .expect("serializable command response")),
         "audit_capture_stop" => {
             crate::commands::audit_capture_stop();
             Ok(Value::Null)

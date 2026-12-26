@@ -36,6 +36,7 @@ use crate::{AppState, HistoryDir, Latest, shell};
 
 pub(crate) mod autostart;
 pub(crate) mod evidence;
+pub(crate) mod logs;
 
 pub fn desktop_shell() -> Option<crate::explorer::Identity> {
     crate::explorer::current()
@@ -907,6 +908,26 @@ pub fn logs_elevate(
     period: crate::admin::LogPeriod,
 ) -> Result<(), String> {
     crate::admin::reopen_elevated(&app, crate::admin::Continue::Logs(period))
+}
+
+/// Picks an event log file to open; None when the dialog is cancelled.
+pub fn logs_pick_open() -> Option<String> {
+    logs::pick_open()
+}
+
+/// Saves CSV text to a file chosen with the native save dialog.
+pub fn logs_save_csv(name: String, content: String) -> crate::commands::logs::Saved {
+    logs::save_csv(name, content)
+}
+
+/// Exports one channel or event log file to a chosen `.evtx` file.
+pub fn logs_save_evtx(
+    name: String,
+    channel: Option<String>,
+    file: Option<String>,
+    query: String,
+) -> crate::commands::logs::Saved {
+    logs::save_evtx(name, channel, file, query)
 }
 
 /// Ends it and closes the window at hand; what was taken before is kept.

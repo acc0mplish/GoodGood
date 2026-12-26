@@ -29,6 +29,11 @@
 - [ ] **Windows Server 시험**. KISA 점검, 관리자 화면 촬영, 이미지의 서버 정보 표시를 Windows Server에서 확인합니다. 지금까지는 Windows 11에서만 시험했으며 잠금 정책, 감사 정책, 사용자 권한 할당처럼 서버 항목에만 쓰는 화면이 남아 있습니다. 화면별 상태는 [KISA 화면 증적](development/kisa-evidence-screens.md)에 있습니다.
 - [ ] **취약점 조치 배포**. 조치와 되돌리기는 구현되어 있으나 실제로 값을 쓰는 시험을 하지 않아 배포 빌드에서 꺼 두었습니다. 상태를 되돌릴 수 있는 시험용 서버에서 [기준 대조와 조치 방법](development/kisa-remediation-methods.md)의 확인을 마친 항목부터 켭니다.
 
+## 로그
+
+- [ ] **Windows Server 시험**. 로그 페이지의 이벤트 읽기, 보안 로그, 주요 이벤트와 설치 로그를 Windows Server에서 확인합니다. 지금까지는 Windows 11에서만 시험했으며 Windows Server에서는 확인하지 않았습니다.
+- [ ] **CCM 형식 해석**. SCCM 클라이언트가 남기는 CCM 형식 로그의 줄과 코드 해석을 공개 자료와 실제 로그를 바탕으로 구현합니다. CMTrace 실행 파일에서 추출한 오류 코드 표는 쓰지 않습니다.
+
 ## 의존성 유지 관리
 
 - [ ] **유지 관리가 중단된 간접 의존성 이전**. `instant`, `paste`, `rustybuzz`, `ttf-parser`를 차례로 처리하고 기존 GPUI 동작을 유지하며 글꼴, 아이콘, 상호 작용, 성능을 다시 확인합니다. 현재 도입 경로와 후보 방안은 [의존성과 보안 유지 관리](development/security.md)를 참고합니다.

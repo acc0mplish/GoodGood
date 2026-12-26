@@ -54,6 +54,18 @@
 | `i18n.rs` | 네이티브 계층의 문구: 컴파일 시 `locales/*/native.json`을 포함하고 `tr!`이 현재 언어로 찾습니다. 프로세스 수준 언어는 기본적으로 부모 프로세스가 `GOODGOOD_LOCALE`로 전달한 값을 쓰고, 없으면 Windows 표시 언어를 쓰며 호스트가 설정으로 다시 덮어씁니다 |
 | `nt.rs` | `windows` crate가 (완전히) 제공하지 않는 네이티브 구조로, 레이아웃은 phnt 헤더의 x64 버전을 따릅니다 |
 
+## 이벤트 로그와 텍스트 로그
+
+`event_log`는 Windows 이벤트 로그를 읽기 전용으로 다룹니다. 이벤트는 채널, 원본과 ID로 식별하고 목록에는 최신순으로 최대 50,000건을 보관합니다(`reader::MOST`).
+
+- **읽기** (`reader.rs`, `channels.rs`): `EvtQuery`로 채널이나 `.evtx` 파일을 최신순으로 열고 `EvtNext`로 한 번에 256건을 읽다가 일부 채널이 거부하면 묶음을 줄입니다. 실패는 `Denied`, `Missing`, `Query`, `Other`로 나누고 `Outcome`에 잘림, 취소와 중단 오류 코드를 남깁니다. `channels`는 관리·운영 채널만 나열하고 Debug와 Analytic 채널은 제외합니다.
+- **본문** (`detail.rs`, `messages.rs`, `xml.rs`, `codes.rs`): 원본별 메시지 파일을 `EvtOpenPublisherMetadata`로 열고 `EvtFormatMessage`로 본문을 만듭니다. 본문과 XML은 64 KiB로 제한하고 제어 문자와 방향 문자를 보이는 기호로 바꿉니다. XML에서 필드와 컴퓨터 이름을 읽고, `FormatMessageW`로 Win32·HRESULT와 `ntdll.dll`의 NTSTATUS 설명을 조회합니다.
+- **해석** (`known.rs`, `filter.rs`, `list.rs`, `related.rs`): 주요 이벤트는 7가지 주제의 13종 이벤트이며 실패 이유, 로그온 유형, 예외와 Windows Update 코드를 풀이합니다. `filter::xpath`가 기간, 수준, 감사 결과, ID, 원본 조건을 Windows XPath로 만들고 조건은 20개까지입니다. `list`는 `id`, `source`, `level`, `channel` 검색 키, 수준별 건수, 구간별 막대와 묶음을 계산하고 `related`는 서비스, `.exe` 프로세스와 보안 점검 W-04, W-40, W-42의 관련 조건을 만듭니다.
+- **구독** (`live.rs`): `EvtSubscribe`의 `EvtSubscribeToFutureEvents`로 지금부터 기록되는 이벤트만 받아 64건씩 넘깁니다. 300 ms마다 취소 플래그를 확인하며 이 함수는 부른 스레드를 붙잡습니다.
+- **저장** (`csv.rs`, `channels.rs`): CSV는 BOM으로 시작해 이벤트 표 8열(time, level, channel, source, id, record, name, subject)과 묶음 표 9열(level, channel, source, id, name, subject, count, first, last)을 쓰며 본문과 계정을 넣지 않고 보안 로그의 대상 칸을 비웁니다. 수식으로 읽힐 셀은 `audit::report::push_row`로 막습니다. `.evtx` 저장은 `EvtExportLog`에 채널이나 파일과 조건식을 넘깁니다.
+- **텍스트 로그** (`text_log.rs`, `text_log/`): Windows 서비스 관리와 설치 로그 8종을 나열하고 `index`가 줄 위치로 색인해 보이는 줄만 디코딩합니다. UTF-8, UTF-16LE·BE와 CP949를 구분하고 줄은 64 KiB, 전체 줄 수는 5,000,000까지 다룹니다. `search`는 문제 줄과 검색어 줄을 찾고 `refresh`는 추가, 변화 없음과 파일 재생성을 판별합니다.
+- **스레드 규칙**: `reader::Handle`은 `EVT_HANDLE`을 감싸 `Send`이지만 여러 스레드가 함께 쓰지 않고 한 번에 한 스레드만 사용합니다. 질의 핸들은 만든 스레드에서만 사용하고, 읽기는 호출자가 만든 별도 스레드에서 진행 중 취소 플래그를 확인하며 진행합니다. 본문 생성은 화면 스레드와 분리된 전용 `event messages` 스레드가 맡고, 4초 동안 응답하지 않는 원본은 포기해 최대 4개의 막힌 스레드만 남기고 그 원본의 이벤트는 값으로 표시합니다. 실시간 구독은 채널마다 독립 스레드에서 돌며 취소로 끝납니다.
+
 ## 프로세스 부가 카운트
 
 프로세스 열의 부가 카운트는 같은 `SystemProcessInformation`에서 나옵니다. 사용자 모드/커널 모드 CPU 시간은 100 ns를 밀리초로 환산하고, 작업 집합 최댓값, 가상 주소 공간과 누적 I/O는 바이트로, 페이지 폴트는 횟수로 유지합니다. 가상 주소 공간은 예약과 커밋된 범위를 포함하며, 이 값과 작업 집합 최댓값은 단일 프로세스 기준으로 표시합니다. `ProcessCounters`는 프로세스 JSON에 펼쳐 넣으므로 샘플링이 프로세스별 시스템 호출을 늘리지 않습니다. 인터페이스는 여전히 PID와 생성 시간으로 프로세스 인스턴스를 연결합니다. 구조 필드와 단위는 [Windows 프로세스 스냅숏](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntquerysysteminformation)과 [메모리 카운트](https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-process_memory_counters)를 참조하십시오.

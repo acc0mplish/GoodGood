@@ -11,6 +11,7 @@
 
 mod image;
 mod mark;
+mod tables;
 
 use std::fmt::Write as _;
 use std::fs::{self, File};
@@ -25,7 +26,9 @@ use super::digest::sha256;
 use super::report::{self, Format, HistoryEntry, Options, Text, escape};
 use super::screens::Shot;
 use super::{FactValue, Finding, Profile, Report, SCHEMA, STANDARD, Status, catalog};
+use crate::event_log::Failure;
 pub use mark::{Mark, Style as MarkStyle};
+pub use tables::Table;
 
 /// More than any report this program writes.
 const REPORT_LIMIT: u64 = 16 * 1024 * 1024;
@@ -459,6 +462,7 @@ pub struct Request<'a> {
     pub options: &'a Options,
     /// Which computer the pictures GoodGood made are of, written on them.
     pub mark: Option<&'a Mark>,
+    pub tables: &'a [Table],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -622,6 +626,10 @@ fn picture_name(id: &str) -> String {
     format!("images/{id}.png")
 }
 
+fn logs_name(id: &str) -> String {
+    format!("logs/{id}.csv")
+}
+
 /// The names the attachments get: their own could name a person or a place.
 fn attachment_names(attachments: &[Attachment]) -> Vec<String> {
     attachments
@@ -669,9 +677,18 @@ fn write_all(
         history,
         attachments,
         mark,
+        tables,
         ..
     } = *request;
     let (_, checked_at) = times(request);
+    if tables.iter().any(|table| table.contents.is_ok()) {
+        writing.folder(&folder.join("logs"))?;
+    }
+    for table in tables {
+        if let Ok(contents) = &table.contents {
+            writing.file(folder, &logs_name(table.item), contents.as_bytes())?;
+        }
+    }
     writing.folder(&folder.join("images"))?;
     for finding in &report.findings {
         let sheet = sheet(finding, request, text);
@@ -994,7 +1011,7 @@ fn sheet_csv(request: &Request, names: &[String], text: Text) -> String {
     let column = |key: &str| text(&format!("audit.report.column.{key}"));
     let label = |key: &str| text(&format!("audit.evidence.{key}"));
     let mut out = String::from("\u{feff}");
-    let headers = [
+    let mut headers = vec![
         column("assetId"),
         column("id"),
         column("title"),
@@ -1008,6 +1025,9 @@ fn sheet_csv(request: &Request, names: &[String], text: Text) -> String {
         label("picture"),
         label("screenshots"),
     ];
+    if !request.tables.is_empty() {
+        headers.push(label("logs.title"));
+    }
     report::push_row(&mut out, &headers);
     for finding in &request.report.findings {
         let (headers, rows) = compared(finding, request, text);
@@ -1029,25 +1049,45 @@ fn sheet_csv(request: &Request, names: &[String], text: Text) -> String {
         let screenshots: Vec<_> = attached(finding.id, request, names)
             .map(|(_, name)| name.as_str())
             .collect();
-        report::push_row(
-            &mut out,
-            &[
-                request.options.asset_id.clone().unwrap_or_default(),
-                finding.id.to_owned(),
-                text(&report::title_key(finding.id, "title")),
-                report::severity_text(finding.id, text),
-                earlier,
-                report::status_text(finding, text),
-                change_text(finding, request, text),
-                before,
-                facts_cell(&facts, headers.len() - 1),
-                changes.join("; "),
-                picture_name(finding.id),
-                screenshots.join("; "),
-            ],
-        );
+        let mut row = vec![
+            request.options.asset_id.clone().unwrap_or_default(),
+            finding.id.to_owned(),
+            text(&report::title_key(finding.id, "title")),
+            report::severity_text(finding.id, text),
+            earlier,
+            report::status_text(finding, text),
+            change_text(finding, request, text),
+            before,
+            facts_cell(&facts, headers.len() - 1),
+            changes.join("; "),
+            picture_name(finding.id),
+            screenshots.join("; "),
+        ];
+        if !request.tables.is_empty() {
+            row.push(logs_cell(finding.id, request, text));
+        }
+        report::push_row(&mut out, &row);
     }
     out
+}
+
+fn logs_cell(id: &str, request: &Request, text: Text) -> String {
+    match request.tables.iter().find(|table| table.item == id) {
+        None => String::new(),
+        Some(table) => match &table.contents {
+            Ok(_) => logs_name(table.item),
+            Err(failure) => logs_failure(*failure, text),
+        },
+    }
+}
+
+fn logs_failure(failure: Failure, text: Text) -> String {
+    let code = match failure {
+        Failure::Denied => "denied",
+        Failure::Missing => "missing",
+        Failure::Query | Failure::Other(_) => "failed",
+    };
+    text(&format!("audit.evidence.logs.{code}"))
 }
 
 fn base64(bytes: &[u8]) -> String {
@@ -1067,6 +1107,36 @@ fn base64(bytes: &[u8]) -> String {
         }
     }
     out
+}
+
+fn page_logs(out: &mut String, table: &Table, text: Text) {
+    let _ = write!(
+        out,
+        "<dt>{}</dt><dd>",
+        escape(&text("audit.evidence.logs.title"))
+    );
+    match &table.contents {
+        Err(failure) => {
+            let reason = logs_failure(*failure, text);
+            let _ = write!(out, "{}", escape(&reason));
+        }
+        Ok(_) => {
+            let name = logs_name(table.item);
+            let count =
+                crate::i18n::format("audit.evidence.logs.events", &[("count", &table.events)]);
+            let _ = write!(
+                out,
+                "<a href=\"{}\">{}</a> · {}",
+                escape(&name),
+                escape(&name),
+                escape(&count)
+            );
+            if table.more {
+                let _ = write!(out, " · {}", escape(&text("audit.evidence.logs.partial")));
+            }
+        }
+    }
+    out.push_str("</dd>");
 }
 
 /// The page holds the screenshots itself, so it can be printed or sent alone.
@@ -1212,6 +1282,9 @@ fn page(request: &Request, names: &[String], text: Text) -> String {
         }
         for entry in history_of(finding.id, request) {
             report::term(&mut out, &shared("history"), &history_line(entry, text));
+        }
+        if let Some(table) = request.tables.iter().find(|table| table.item == finding.id) {
+            page_logs(&mut out, table, text);
         }
         let picture = picture_name(finding.id);
         let _ = write!(

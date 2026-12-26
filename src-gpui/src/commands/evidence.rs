@@ -479,6 +479,7 @@ fn write(folder: &Path, prepared: &Prepared) -> std::io::Result<evidence::Saved>
         history: &[],
         options: &prepared.options,
         mark: prepared.mark.as_ref(),
+        tables: &[],
     };
     evidence::save(folder, &request, &i18n::text)
 }

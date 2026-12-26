@@ -9,7 +9,9 @@ use goodgood_core::event_log::{
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+pub(in crate::frontend) mod live;
 pub(in crate::frontend) mod model;
+pub(in crate::frontend) mod search;
 pub(in crate::frontend) mod text;
 const THROTTLE: Duration = Duration::from_millis(250);
 const WAIT: Duration = Duration::from_secs(1);
@@ -38,6 +40,10 @@ pub(super) enum LogsAction {
     Tab(Tab),
     Reveal,
     TextOpen,
+    Live(bool),
+    JumpTop,
+    FindBodies,
+    CancelFind,
 }
 #[allow(dead_code)] // The page view chooses a tab.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -55,6 +61,11 @@ enum Message {
 enum Signal {
     Answer(Key, Answer),
     Wake,
+}
+struct SearchSignal {
+    session: u64,
+    key: Key,
+    answer: Answer,
 }
 /// One wait of the answer loop: a message, the check timer, or a closed channel.
 enum Waited {
@@ -96,6 +107,9 @@ pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) generation: u64,
     pub(in crate::frontend) cancel: Arc<AtomicBool>,
     pub(in crate::frontend) messages: Option<Messages>,
+    pub(in crate::frontend) live: live::LiveState,
+    pub(in crate::frontend) search: search::SearchState,
+    pub(in crate::frontend) older: bool,
     pending: HashSet<Key>,
     pending_full: Option<Key>,
     wake: Option<smol::channel::Sender<Signal>>,
@@ -129,6 +143,9 @@ impl Default for LogsState {
             generation: 0,
             cancel: Arc::new(AtomicBool::new(false)),
             messages: None,
+            live: live::LiveState::default(),
+            search: search::SearchState::default(),
+            older: false,
             pending: HashSet::new(),
             pending_full: None,
             wake: None,
@@ -372,6 +389,9 @@ impl Desktop {
         cx.notify();
     }
     pub(in crate::frontend) fn logs_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.logs.live.stop();
+        self.logs.live.failure = None;
+        self.logs.older = false;
         if let Some(crate::admin::Continue::Logs(period)) = self.options.next {
             self.options.next = None;
             self.logs.period = match period {
@@ -396,6 +416,8 @@ impl Desktop {
     }
     pub(in crate::frontend) fn logs_leave(&mut self) {
         self.logs.cancel.store(true, Ordering::Relaxed);
+        self.logs.live.stop();
+        self.logs.search.clear();
         self.logs.text.close();
         let (view, period, tab) = (self.logs.view, self.logs.period, self.logs.tab);
         let channels = std::mem::take(&mut self.logs.channels);
@@ -488,6 +510,12 @@ impl Desktop {
         self.logs.pending.clear();
         self.logs.last_range = None;
         self.logs.next_events = None;
+        let had_found = self.logs.search.clear();
+        self.logs.live.failure = None;
+        let _ = self.logs.live.take_anchor();
+        if had_found {
+            self.logs_recompute(cx);
+        }
         let (from, to) = self.logs.range;
         let filter = Filter {
             from,
@@ -560,13 +588,14 @@ impl Desktop {
                             this.logs.conditions.clone(),
                             this.logs.range,
                             this.logs.channels.clone(),
+                            this.logs.search.found.clone(),
                         )
                     })
                 });
-                let Ok(Some((conditions, range, channels))) = snap else {
+                let Ok(Some((conditions, range, channels, found))) = snap else {
                     return;
                 };
-                let check = conditions.clone();
+                let check = (conditions.clone(), found.clone());
                 let old = base.clone();
                 let moved = std::mem::take(&mut batches);
                 let names = search_names(&channels);
@@ -574,12 +603,18 @@ impl Desktop {
                     let mut lists = old.map_or_else(Vec::new, |old| vec![(*old).clone()]);
                     lists.extend(moved);
                     let (events, dropped) = model::merge(lists, reader::MOST);
-                    let shown = model::shown(&events, &conditions, range, |name| {
-                        names
-                            .get(name)
-                            .cloned()
-                            .unwrap_or_else(|| name.to_lowercase())
-                    });
+                    let shown = model::shown(
+                        &events,
+                        &conditions,
+                        range,
+                        |name| {
+                            names
+                                .get(name)
+                                .cloned()
+                                .unwrap_or_else(|| name.to_lowercase())
+                        },
+                        &found,
+                    );
                     (events, shown, dropped)
                 });
                 let (events, shown, dropped) = compute.await;
@@ -593,7 +628,7 @@ impl Desktop {
                     this.logs.more |= more || dropped;
                     this.logs.failures = failures.clone();
                     this.logs.reading = !done;
-                    if this.logs.conditions == check {
+                    if this.logs.conditions == check.0 && this.logs.search.found == check.1 {
                         this.logs_set_data(state, Arc::new(shown));
                     } else {
                         this.logs.next_events = Some(state);
@@ -609,6 +644,241 @@ impl Desktop {
                 batches = vec![Vec::new(); count];
                 if done {
                     break;
+                }
+            }
+        })
+        .detach();
+    }
+    fn logs_live_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let session = self.logs.live.start(cancel.clone());
+        let (sender, receiver) = smol::channel::unbounded();
+        live::subscribe(self.logs.channels.clone(), session, cancel, sender);
+        self.logs_spawn_live(receiver, session, window, cx);
+    }
+    fn logs_live_stop(&mut self) {
+        self.logs.live.stop();
+        self.logs.live.failure = None;
+    }
+    fn logs_spawn_live(
+        &mut self,
+        receiver: smol::channel::Receiver<live::LiveMessage>,
+        session: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            let mut pending: Vec<Event> = Vec::new();
+            let mut last: Option<Instant> = None;
+            loop {
+                let wait = if pending.is_empty() {
+                    None
+                } else {
+                    Some(last.map_or(Duration::ZERO, |at: Instant| {
+                        live::THROTTLE.saturating_sub(at.elapsed())
+                    }))
+                };
+                if wait.is_some_and(|wait| wait.is_zero()) {
+                    let snap = this.update_in(cx, |this, _, _| {
+                        if !live::accepted(this.logs.live.session, this.logs.live.on, session) {
+                            return None;
+                        }
+                        Some((!this.logs.reading).then(|| this.logs.events_to_recompute()))
+                    });
+                    let Ok(snap) = snap else { return };
+                    let Some(ready) = snap else { return };
+                    let Some(old) = ready else {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(100))
+                            .await;
+                        continue;
+                    };
+                    let moved = std::mem::take(&mut pending);
+                    last = Some(Instant::now());
+                    let compute = cx
+                        .background_executor()
+                        .spawn(async move { live::merge_live(old, moved, reader::MOST) });
+                    let (events, added, newest) = compute.await;
+                    let state = Arc::new(events);
+                    let kept = this.update_in(cx, |this, _, cx| {
+                        if !live::accepted(this.logs.live.session, this.logs.live.on, session) {
+                            return false;
+                        }
+                        if let Some(time) = newest
+                            && time > this.logs.range.1
+                        {
+                            this.logs.range.1 = time;
+                        }
+                        let auto = this.logs.selected.is_none() && this.logs.live.at_top;
+                        if added > 0 {
+                            if auto {
+                                this.logs.live.new_events = 0;
+                            } else {
+                                this.logs.live.keep_position();
+                                this.logs.live.new_events =
+                                    this.logs.live.new_events.saturating_add(added);
+                            }
+                        }
+                        this.logs.next_events = Some(state);
+                        this.logs_recompute(cx);
+                        cx.notify();
+                        true
+                    });
+                    if !matches!(kept, Ok(true)) {
+                        return;
+                    }
+                    continue;
+                }
+                let step = match wait {
+                    None => match receiver.recv().await {
+                        Ok(message) => Some(message),
+                        Err(_) => return,
+                    },
+                    Some(wait) => {
+                        let recv = std::pin::pin!(receiver.recv());
+                        let tick = std::pin::pin!(cx.background_executor().timer(wait));
+                        match futures_util::future::select(recv, tick).await {
+                            futures_util::future::Either::Left((Ok(message), _)) => Some(message),
+                            futures_util::future::Either::Left((Err(_), _)) => return,
+                            futures_util::future::Either::Right(_) => None,
+                        }
+                    }
+                };
+                let Some(message) = step else { continue };
+                match message {
+                    live::LiveMessage::Batch(msg_session, events) => {
+                        if msg_session == session {
+                            pending.extend(events);
+                        }
+                    }
+                    live::LiveMessage::Failed(msg_session, channel, failure) => {
+                        if msg_session == session {
+                            let _ = this.update_in(cx, |this, _, cx| {
+                                if !live::accepted(
+                                    this.logs.live.session,
+                                    this.logs.live.on,
+                                    session,
+                                ) {
+                                    return;
+                                }
+                                this.logs.live.stop();
+                                this.logs.live.failure = Some((channel, failure));
+                                cx.notify();
+                            });
+                        }
+                        return;
+                    }
+                }
+            }
+        })
+        .detach();
+    }
+    fn logs_find_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(query_text) = search::words(&self.logs.conditions.query) else {
+            return;
+        };
+        let names = search_names(&self.logs.channels);
+        let plan = search::targets(
+            &self.logs.events,
+            &self.logs.conditions,
+            self.logs.range,
+            |name| {
+                names
+                    .get(name)
+                    .cloned()
+                    .unwrap_or_else(|| name.to_lowercase())
+            },
+        );
+        let _ = self.logs.search.clear();
+        let session = self.logs.search.next_session();
+        let (sender, receiver) = smol::channel::unbounded::<SearchSignal>();
+        let messages = Messages::new(move |key, answer| {
+            let _ = sender.try_send(SearchSignal {
+                session,
+                key,
+                answer,
+            });
+        });
+        let batch = self.logs.search.begin(
+            session,
+            self.logs.conditions.clone(),
+            query_text,
+            plan,
+            messages,
+        );
+        if let Some(batch) = batch {
+            if let Some(messages) = &self.logs.search.messages {
+                messages.texts(batch);
+            }
+            self.logs_spawn_search_answers(receiver, session, window, cx);
+        }
+        cx.notify();
+    }
+    fn logs_spawn_search_answers(
+        &mut self,
+        receiver: smol::channel::Receiver<SearchSignal>,
+        session: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            let mut last_check = Instant::now();
+            loop {
+                let wait = WAIT.saturating_sub(last_check.elapsed());
+                let recv = std::pin::pin!(receiver.recv());
+                let tick = std::pin::pin!(cx.background_executor().timer(wait));
+                let signal = match futures_util::future::select(recv, tick).await {
+                    futures_util::future::Either::Left((Ok(signal), _)) => Some(signal),
+                    futures_util::future::Either::Left((Err(_), _)) => return,
+                    futures_util::future::Either::Right(_) => None,
+                };
+                let Some(signal) = signal else {
+                    last_check = Instant::now();
+                    let alive = this.update_in(cx, |this, _, _| {
+                        if this.logs.search.session != session {
+                            return false;
+                        }
+                        if let Some(messages) = &this.logs.search.messages {
+                            messages.check();
+                        }
+                        true
+                    });
+                    if !matches!(alive, Ok(true)) {
+                        return;
+                    }
+                    continue;
+                };
+                if signal.session != session {
+                    continue;
+                }
+                let keep = this.update_in(cx, |this, _, cx| {
+                    if this.logs.search.session != session {
+                        return false;
+                    }
+                    let step = this.logs.search.accept(&signal.key, &signal.answer);
+                    let done = matches!(step, search::Step::Done);
+                    let mut changed = false;
+                    match step {
+                        search::Step::Wait => {}
+                        search::Step::Ask(keys) => {
+                            if let Some(messages) = &this.logs.search.messages {
+                                messages.texts(keys);
+                            }
+                            changed = this.logs.search.take_changed();
+                        }
+                        search::Step::Done => {
+                            this.logs.search.messages = None;
+                            changed = this.logs.search.take_changed();
+                        }
+                    }
+                    if changed {
+                        this.logs_recompute(cx);
+                    }
+                    cx.notify();
+                    !done
+                });
+                if !matches!(keep, Ok(true)) {
+                    return;
                 }
             }
         })
@@ -634,8 +904,19 @@ impl Desktop {
     }
     fn logs_set_data(&mut self, events: Arc<Vec<Event>>, shown: Arc<model::Shown>) {
         let old = self.logs.selected_key();
+        let anchor = self.logs.live.take_anchor();
         self.logs.set_data(events, shown);
         self.logs_selection(old);
+        if let Some((channel, record)) = anchor
+            && let Some(row) = reselect(
+                self.logs.view,
+                &self.logs.events,
+                &self.logs.shown,
+                Some((&*channel, record)),
+            )
+        {
+            self.logs.scroll.scroll_to_item(row, ScrollStrategy::Top);
+        }
     }
     fn logs_set_view(&mut self, view: model::View) {
         if self.logs.view == view {
@@ -647,6 +928,7 @@ impl Desktop {
         self.logs_selection(old);
     }
     pub(in crate::frontend) fn logs_recompute(&mut self, cx: &mut Context<Self>) {
+        let _ = self.logs.search.clear_if_changed(&self.logs.conditions);
         let events = self.logs.events_to_recompute();
         self.logs_recompute_from(events, cx);
     }
@@ -657,14 +939,21 @@ impl Desktop {
         let conditions = self.logs.conditions.clone();
         let range = self.logs.range;
         let names = search_names(&self.logs.channels);
+        let found = self.logs.search.found.clone();
         let data = events.clone();
         let task = cx.background_executor().spawn(async move {
-            model::shown(&data, &conditions, range, |name| {
-                names
-                    .get(name)
-                    .cloned()
-                    .unwrap_or_else(|| name.to_lowercase())
-            })
+            model::shown(
+                &data,
+                &conditions,
+                range,
+                |name| {
+                    names
+                        .get(name)
+                        .cloned()
+                        .unwrap_or_else(|| name.to_lowercase())
+                },
+                &found,
+            )
         });
         cx.spawn(async move |this, cx| {
             let shown = task.await;
@@ -724,6 +1013,8 @@ impl Desktop {
         self.logs.period = model::Period::Month;
         self.logs.channels = channels;
         self.logs.conditions = model::Conditions::for_related(name, related);
+        self.logs_live_stop();
+        self.logs.older = false;
         if self.page == "logs" {
             self.query.clear();
             self.search.update(cx, |s, cx| s.set_value("", window, cx));
@@ -749,11 +1040,14 @@ impl Desktop {
         match action {
             LogsAction::View(view) => self.logs_set_view(view),
             LogsAction::Period(period) => {
+                self.logs_live_stop();
                 self.logs.period = period;
                 self.logs.range = period.range(now_ms());
+                self.logs.older = false;
                 self.logs_start(window, cx);
             }
             LogsAction::Channels(channels) => {
+                self.logs_live_stop();
                 self.logs.text_open = false;
                 self.logs.text.close();
                 self.logs.channels = channels;
@@ -771,6 +1065,7 @@ impl Desktop {
                     }
                     TextRefresh::None => {
                         self.logs.range = self.logs.period.range(now_ms());
+                        self.logs.older = false;
                         self.logs_start(window, cx);
                     }
                 }
@@ -791,6 +1086,8 @@ impl Desktop {
                     return;
                 }
                 self.logs.range.1 = older_end(oldest, self.logs.range.1);
+                self.logs_live_stop();
+                self.logs.older = true;
                 self.logs_start(window, cx);
             }
             LogsAction::Level(level) => self.logs_change(cx, |c| c.toggle_level(level)),
@@ -812,7 +1109,12 @@ impl Desktop {
             LogsAction::Related(name, related) => {
                 self.logs_related(name, related, window, cx);
             }
-            LogsAction::Zoom(range) => self.logs_change(cx, |c| c.zoom = range),
+            LogsAction::Zoom(range) => {
+                if range.is_some() {
+                    self.logs_live_stop();
+                }
+                self.logs_change(cx, |c| c.zoom = range);
+            }
             LogsAction::Select(row) => self.logs_select(row),
             LogsAction::Move(by) => {
                 let len = row_count(self.logs.view, &self.logs.shown);
@@ -853,9 +1155,52 @@ impl Desktop {
                 self.logs.text.close();
                 self.text_action(text::TextAction::Entries, window, cx);
             }
+            LogsAction::Live(on) => {
+                if on {
+                    let blocked = live::blocked(
+                        self.logs.text_open,
+                        matches!(self.logs.period, model::Period::Custom(..)),
+                        self.logs.conditions.zoom.is_some(),
+                        self.logs.older,
+                    );
+                    if blocked.is_none() {
+                        self.logs_live_start(window, cx);
+                        self.logs_start(window, cx);
+                    }
+                } else {
+                    self.logs_live_stop();
+                    cx.notify();
+                }
+            }
+            LogsAction::JumpTop => {
+                let _ = self.logs.live.take_anchor();
+                self.logs.live.new_events = 0;
+                self.logs.live.at_top = true;
+                self.logs.scroll.scroll_to_item(0, ScrollStrategy::Top);
+            }
+            LogsAction::FindBodies => self.logs_find_start(window, cx),
+            LogsAction::CancelFind => {
+                let had = self.logs.search.clear();
+                if had {
+                    self.logs_recompute(cx);
+                }
+                cx.notify();
+            }
         }
     }
     pub(in crate::frontend) fn logs_visible(&mut self, rows: Range<usize>) {
+        let at_top = rows.start == 0;
+        self.logs.live.at_top = at_top;
+        if at_top && self.logs.selected.is_none() {
+            self.logs.live.new_events = 0;
+        }
+        let key = key_at(
+            self.logs.view,
+            &self.logs.events,
+            &self.logs.shown,
+            rows.start,
+        );
+        self.logs.live.see_top(key);
         if self.logs.messages.is_none() {
             return;
         }

@@ -114,6 +114,23 @@
     "skipped": "Ignoré car le programme qui crée les messages n’a pas répondu",
     "noMessage": "Aucune information de message sur cet ordinateur"
   },
+  "live": {
+    "toggle": "En direct",
+    "newEvents": "{count} nouveaux événements",
+    "blocked": {
+      "file": "Le direct est indisponible pendant l’affichage d’un fichier enregistré",
+      "custom": "Le direct est indisponible pendant qu’une période personnalisée est définie",
+      "zoom": "Le direct est indisponible pendant que la période est agrandie",
+      "older": "Le direct est indisponible pendant l’affichage d’événements plus anciens"
+    }
+  },
+  "searchBodies": {
+    "start": "Rechercher aussi dans le corps",
+    "progress": "Corps {done}/{total}",
+    "cancel": "Annuler",
+    "security": "Le corps des événements du journal de sécurité n’est pas recherché",
+    "capped": "Seuls les {count} événements les plus récents ont été recherchés"
+  },
   "text": {
     "title": "Journaux d’installation",
     "back": "Retour",

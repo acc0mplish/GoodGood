@@ -114,6 +114,23 @@
     "skipped": "Skipped because the program that builds messages did not respond",
     "noMessage": "No message information on this PC"
   },
+  "live": {
+    "toggle": "Live",
+    "newEvents": "{count} new events",
+    "blocked": {
+      "file": "Live updates are unavailable while viewing a saved file",
+      "custom": "Live updates are unavailable while a custom period is set",
+      "zoom": "Live updates are unavailable while the period is zoomed",
+      "older": "Live updates are unavailable while viewing older events"
+    }
+  },
+  "searchBodies": {
+    "start": "Search message bodies",
+    "progress": "Bodies {done}/{total}",
+    "cancel": "Cancel",
+    "security": "Message bodies in the Security log are not searched",
+    "capped": "Only the newest {count} events were searched"
+  },
   "text": {
     "title": "Installation logs",
     "back": "Back",

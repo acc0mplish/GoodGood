@@ -114,6 +114,23 @@
     "skipped": "Se omitió porque el programa que crea mensajes no respondió",
     "noMessage": "No hay información de mensajes en este equipo"
   },
+  "live": {
+    "toggle": "En directo",
+    "newEvents": "{count} eventos nuevos",
+    "blocked": {
+      "file": "Las actualizaciones en directo no están disponibles mientras se ve un archivo guardado",
+      "custom": "Las actualizaciones en directo no están disponibles mientras se usa un período personalizado",
+      "zoom": "Las actualizaciones en directo no están disponibles mientras el período está ampliado",
+      "older": "Las actualizaciones en directo no están disponibles mientras se ven eventos anteriores"
+    }
+  },
+  "searchBodies": {
+    "start": "Buscar también en el cuerpo",
+    "progress": "Cuerpos {done}/{total}",
+    "cancel": "Cancelar",
+    "security": "No se busca en el cuerpo de los eventos del registro de seguridad",
+    "capped": "Solo se buscaron los {count} eventos más recientes"
+  },
   "text": {
     "title": "Registros de instalación",
     "back": "Atrás",

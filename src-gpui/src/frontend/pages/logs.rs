@@ -2,7 +2,7 @@
 mod details;
 mod groups;
 mod text;
-use super::super::logs::{LogsAction, is_security, model};
+use super::super::logs::{LogsAction, is_security, live, model, search};
 use super::*;
 use goodgood_core::event_log::list::Tally;
 use goodgood_core::event_log::reader::MOST;
@@ -211,7 +211,10 @@ impl Desktop {
         let rows = rows_shown(self.logs.view, &shown);
         let wide = window.viewport_size().width >= px(WIDE_MIN);
         let tags = self.logs.conditions.tags();
-        let failures = self.logs.failures.clone();
+        let mut failures = self.logs.failures.clone();
+        if let Some(failure) = &self.logs.live.failure {
+            failures.push(failure.clone());
+        }
         let filter = self.logs_filter(pending, &shown, cx);
         let bar = groups::bars(self, window, cx);
         let body = if rows == 0 {
@@ -223,16 +226,39 @@ impl Desktop {
         };
         let details = self.logs_details(window, cx);
         let pane_width = self.audit_pane_width(window);
+        let new_events = self.logs.live.new_events;
         let mut card = div().min_w_0().flex_1().min_h_0().flex().flex_col();
         card = card
             .border_1()
             .border_color(p.stroke)
             .rounded(px(8.))
             .bg(p.layer);
-        card = card
-            .overflow_hidden()
-            .child(self.logs_header(p, wide))
-            .child(body);
+        card = card.overflow_hidden();
+        if new_events > 0 {
+            let jump = self.btn_small(
+                "logs-new-events",
+                tr!(
+                    "logs.live.newEvents",
+                    count = theme::count(new_events as f64)
+                ),
+                None,
+                Tone::Plain,
+            );
+            let jump = jump.on_click(cx.listener(|this, _, window, cx| {
+                this.act(Action::Logs(LogsAction::JumpTop), window, cx)
+            }));
+            card = card.child(
+                div()
+                    .flex()
+                    .justify_center()
+                    .px(px(12.))
+                    .py(px(6.))
+                    .border_b_1()
+                    .border_color(p.stroke)
+                    .child(jump),
+            );
+        }
+        card = card.child(self.logs_header(p, wide)).child(body);
         if self.logs.more {
             card = card.child(self.logs_more(p, &shown, cx));
         }
@@ -343,6 +369,52 @@ impl Desktop {
             }
         };
         let period_dd = self.drop_down("logs-period", period_text, items, cx);
+        let live_on = self.logs.live.on;
+        let live_blocked = live::blocked(
+            self.logs.text_open,
+            matches!(self.logs.period, model::Period::Custom(..)),
+            self.logs.conditions.zoom.is_some(),
+            self.logs.older,
+        );
+        let mut live_button = Button::new(SharedString::from("logs-live"))
+            .h(px(30.))
+            .px(px(9.))
+            .flex()
+            .items_center()
+            .rounded(px(4.))
+            .border_1()
+            .border_color(if live_on {
+                p.good.opacity(0.5)
+            } else {
+                p.stroke
+            })
+            .bg(if live_on {
+                p.good.opacity(0.12)
+            } else {
+                p.control_face
+            })
+            .text_size(theme::font(12.))
+            .text_color(if live_on { p.ink } else { p.muted })
+            .hover(move |s| s.bg(p.control_hover).text_color(p.ink))
+            .accessibility_label(label("logs.live.toggle"))
+            .child(label("logs.live.toggle"))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.act(Action::Logs(LogsAction::Live(!live_on)), window, cx)
+            }))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        if let Some(reason) = live_blocked
+            && !live_on
+        {
+            live_button = live_button.disabled(true);
+            let tip = match reason {
+                live::Blocked::File => label("logs.live.blocked.file"),
+                live::Blocked::Custom => label("logs.live.blocked.custom"),
+                live::Blocked::Zoom => label("logs.live.blocked.zoom"),
+                live::Blocked::Older => label("logs.live.blocked.older"),
+            };
+            live_button =
+                live_button.tooltip(move |window, cx| widgets::tooltip(tip.clone(), window, cx));
+        }
         let count_button = |id: String,
                             glyph: &'static str,
                             color: Hsla,
@@ -449,23 +521,89 @@ impl Desktop {
                 groups = theme::count(shown.groups.len() as f64)
             ),
         });
+        let mut right = div()
+            .ml_auto()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.));
+        if let Some(text) = summary {
+            right = right.child(
+                div()
+                    .text_size(theme::font(12.))
+                    .text_color(p.muted)
+                    .child(text),
+            );
+        }
+        if search::words(&self.logs.conditions.query).is_some() {
+            if self.logs.search.running {
+                right = right.child(div().text_size(theme::font(12.)).text_color(p.muted).child(
+                    tr!(
+                        "logs.searchBodies.progress",
+                        done = theme::count(self.logs.search.done as f64),
+                        total = theme::count(self.logs.search.total as f64)
+                    ),
+                ));
+                if self.logs.search.security {
+                    right = right.child(
+                        div()
+                            .text_size(theme::font(12.))
+                            .text_color(p.muted)
+                            .child(label("logs.searchBodies.security")),
+                    );
+                }
+                let cancel = self.btn_small(
+                    "logs-search-cancel",
+                    label("logs.searchBodies.cancel"),
+                    None,
+                    Tone::Plain,
+                );
+                let cancel = cancel.on_click(cx.listener(|this, _, window, cx| {
+                    this.act(Action::Logs(LogsAction::CancelFind), window, cx)
+                }));
+                right = right.child(cancel);
+            } else {
+                if self.logs.search.security {
+                    right = right.child(
+                        div()
+                            .text_size(theme::font(12.))
+                            .text_color(p.muted)
+                            .child(label("logs.searchBodies.security")),
+                    );
+                }
+                let find = self.btn_small(
+                    "logs-search-bodies",
+                    label("logs.searchBodies.start"),
+                    None,
+                    Tone::Plain,
+                );
+                let find = find.on_click(cx.listener(|this, _, window, cx| {
+                    this.act(Action::Logs(LogsAction::FindBodies), window, cx)
+                }));
+                right = right.child(find);
+            }
+            if self.logs.search.capped {
+                right = right.child(div().text_size(theme::font(12.)).text_color(p.muted).child(
+                    tr!(
+                        "logs.searchBodies.capped",
+                        count = theme::count(search::MOST as f64)
+                    ),
+                ));
+            }
+        }
         let mut row = div().flex().flex_wrap().items_center().gap(px(8.));
         row = row
             .px(px(12.))
             .py(px(8.))
             .border_b_1()
             .border_color(p.stroke);
-        row = row.child(channel_dd).children(buttons).child(period_dd);
-        row.when_some(summary, |d, text| {
-            d.child(
-                div()
-                    .ml_auto()
-                    .text_size(theme::font(12.))
-                    .text_color(p.muted)
-                    .child(text),
-            )
-        })
-        .into_any_element()
+        row = row
+            .child(channel_dd)
+            .children(buttons)
+            .child(period_dd)
+            .child(live_button)
+            .child(right);
+        row.into_any_element()
     }
 
     fn logs_tags(&self, tags: &[model::Tag], p: Palette, cx: &mut Context<Self>) -> AnyElement {

@@ -114,6 +114,23 @@
     "skipped": "Übersprungen, weil das Programm zur Meldungserstellung nicht geantwortet hat",
     "noMessage": "Auf diesem PC sind keine Meldungsinformationen vorhanden"
   },
+  "live": {
+    "toggle": "Live",
+    "newEvents": "{count} neue Ereignisse",
+    "blocked": {
+      "file": "Live-Aktualisierungen sind nicht verfügbar, während eine gespeicherte Datei angezeigt wird",
+      "custom": "Live-Aktualisierungen sind nicht verfügbar, während ein eigener Zeitraum festgelegt ist",
+      "zoom": "Live-Aktualisierungen sind nicht verfügbar, während der Zeitraum vergrößert ist",
+      "older": "Live-Aktualisierungen sind nicht verfügbar, während ältere Ereignisse angezeigt werden"
+    }
+  },
+  "searchBodies": {
+    "start": "Auch Textkörper durchsuchen",
+    "progress": "Textkörper {done}/{total}",
+    "cancel": "Abbrechen",
+    "security": "Textkörper im Sicherheitsprotokoll werden nicht durchsucht",
+    "capped": "Es wurden nur die neuesten {count} Ereignisse durchsucht"
+  },
   "text": {
     "title": "Installationsprotokolle",
     "back": "Zurück",

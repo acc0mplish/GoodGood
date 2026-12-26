@@ -114,6 +114,23 @@
     "skipped": "본문을 만드는 프로그램이 응답하지 않아 건너뜀",
     "noMessage": "이 PC에 원본 정보 없음"
   },
+  "live": {
+    "toggle": "실시간",
+    "newEvents": "새 이벤트 {count}건",
+    "blocked": {
+      "file": "저장된 파일을 보는 중에는 실시간을 켤 수 없습니다",
+      "custom": "기간을 직접 지정한 동안에는 실시간을 켤 수 없습니다",
+      "zoom": "기간을 확대한 동안에는 실시간을 켤 수 없습니다",
+      "older": "이전 보기를 보는 동안에는 실시간을 켤 수 없습니다"
+    }
+  },
+  "searchBodies": {
+    "start": "본문까지 찾기",
+    "progress": "본문 {done}/{total}",
+    "cancel": "취소",
+    "security": "보안 로그의 본문은 찾지 않습니다",
+    "capped": "최신 {count}건까지만 찾았습니다"
+  },
   "text": {
     "title": "설치 로그",
     "back": "뒤로",

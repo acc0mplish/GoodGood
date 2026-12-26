@@ -1,9 +1,11 @@
 //! What the logs page shows, worked out from the events it holds.
 #![allow(dead_code)] // The logs page uses these as it is built.
+use goodgood_core::event_log::detail::Key;
 use goodgood_core::event_log::list::{self, Bin, Group, Tally};
 use goodgood_core::event_log::related::Related;
-use goodgood_core::event_log::{Audit, Event, Filter, Level};
+use goodgood_core::event_log::{Audit, Event, Filter, Level, Source};
 use goodgood_core::query;
+use std::collections::HashSet;
 const DAY_MS: i64 = 86_400_000;
 const BARS: usize = 48;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +78,7 @@ pub(in crate::frontend) fn shown(
     conditions: &Conditions,
     range: (Option<i64>, i64),
     names: impl Fn(&str) -> String,
+    found: &HashSet<Key>,
 ) -> Shown {
     let to = range.1;
     let from = range
@@ -92,7 +95,13 @@ pub(in crate::frontend) fn shown(
                     .related
                     .as_ref()
                     .is_none_or(|(_, related)| related.admits(event))
-                && list::found(&parsed, event, &names)
+                && (list::found(&parsed, event, &names)
+                    || (!found.is_empty()
+                        && found.contains(&Key {
+                            source: Source::Channel(event.channel.to_string()),
+                            record: event.record,
+                            provider: event.provider.clone(),
+                        })))
         })
         .collect();
     let mut out = Shown {
@@ -121,11 +130,11 @@ pub(in crate::frontend) fn shown(
     out
 }
 
-fn in_view(time: i64, from: i64, to: i64, window: (i64, i64)) -> bool {
+pub(in crate::frontend) fn in_view(time: i64, from: i64, to: i64, window: (i64, i64)) -> bool {
     time >= from && time <= to && time >= window.0 && time <= window.1
 }
 
-fn kind_on(conditions: &Conditions, event: &Event) -> bool {
+pub(in crate::frontend) fn kind_on(conditions: &Conditions, event: &Event) -> bool {
     match event.audit {
         Some(audit) => conditions.audits.contains(&audit),
         None => conditions.levels.contains(&event.level),
@@ -284,8 +293,10 @@ fn toggle<T: PartialEq>(values: &mut Vec<T>, value: T) {
 #[cfg(test)]
 mod tests {
     use super::{Conditions, Shown, Tag, drag_range, merge, next_error, shown, step};
+    use goodgood_core::event_log::detail::Key;
     use goodgood_core::event_log::related;
-    use goodgood_core::event_log::{Audit, Event, Level};
+    use goodgood_core::event_log::{Audit, Event, Level, Source};
+    use std::collections::HashSet;
     fn event(id: u16, level: Level, time: i64) -> Event {
         Event {
             record: 1,
@@ -321,7 +332,60 @@ mod tests {
         }
     }
     fn view(events: &[Event], conditions: &Conditions, range: (Option<i64>, i64)) -> Shown {
-        shown(events, conditions, range, |_| String::new())
+        shown(
+            events,
+            conditions,
+            range,
+            |_| String::new(),
+            &HashSet::new(),
+        )
+    }
+    fn key(event: &Event) -> Key {
+        Key {
+            source: Source::Channel(event.channel.to_string()),
+            record: event.record,
+            provider: event.provider.clone(),
+        }
+    }
+    #[test]
+    fn shown_adds_events_found_by_body_without_passing_query_text() {
+        let events = [
+            Event {
+                record: 7,
+                data: "no words here".into(),
+                ..event(1, Level::Error, 10)
+            },
+            Event {
+                record: 8,
+                data: "hidden phrase".into(),
+                ..event(2, Level::Error, 20)
+            },
+        ];
+        let conditions = Conditions {
+            query: "needle".into(),
+            ..Default::default()
+        };
+        let mut found = HashSet::new();
+        found.insert(key(&events[0]));
+        let out = shown(
+            &events,
+            &conditions,
+            (Some(0), 100),
+            |_| String::new(),
+            &found,
+        );
+        assert_eq!(out.rows, [0]);
+        assert!(
+            shown(
+                &events,
+                &conditions,
+                (Some(0), 100),
+                |_| String::new(),
+                &HashSet::new()
+            )
+            .rows
+            .is_empty()
+        );
     }
     #[test]
     fn turning_off_every_level_leaves_the_tally() {

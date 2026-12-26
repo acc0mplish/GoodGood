@@ -46,13 +46,17 @@
     "latest": "Neueste {count} Ereignisse, bis {time}",
     "older": "Vorherige {count} Ereignisse anzeigen"
   },
+  "related": {
+    "open": "Zugehörige Protokolle anzeigen"
+  },
   "tag": {
     "id": "ID {value}",
     "idRange": "ID {from}–{to}",
     "withoutId": "ID {value} ausgeschlossen",
     "provider": "Quelle {name}",
     "withoutProvider": "Quelle {name} ausgeschlossen",
-    "zoom": "Zeitraum {from}–{to}"
+    "zoom": "Zeitraum {from}–{to}",
+    "related": "Zugehörig zu {name}"
   },
   "failure": {
     "denied": "Administratorrechte erforderlich",

@@ -170,6 +170,9 @@ mod helpers {
                 from = short_time(*from),
                 to = short_time(*to)
             ),
+            model::Tag::Related(name) => {
+                tr!("logs.tag.related", name = name.as_str())
+            }
         }
     }
 }

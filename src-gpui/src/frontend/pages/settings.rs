@@ -1313,7 +1313,7 @@ impl Desktop {
                     vec![containers],
                     false,
                 ));
-                // Off until turned on; turning it on runs no check.
+                // On until turned off; showing the page runs no check.
                 let audit = self.toggle(
                     "auditPage",
                     label("settings.audit.title"),

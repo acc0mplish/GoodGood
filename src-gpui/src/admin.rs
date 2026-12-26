@@ -138,17 +138,30 @@ pub fn apply_mode(app: &Host) -> Result<(), String> {
 const AUDIT: &str = "--audit-continue";
 const AFTER: &str = "--after-process";
 
-/// What a start asked for by `reopen_for_audit` goes on with.
+/// What a start asked for by `reopen_elevated` goes on with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Continue {
     Check,
     /// The check, then the pictures of the Windows windows.
     Capture,
+    /// The logs page, on one of its periods.
+    Logs(LogPeriod),
+}
+
+/// How much of the logs the page shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LogPeriod {
+    Day,
+    Week,
+    Month,
+    All,
 }
 
 /// Asks for administrator rights (the Windows prompt), starts GoodGood with
-/// them on the audit page and ends this one. Nothing ends when it is refused.
-pub fn reopen_for_audit(app: &Host, capture: bool) -> Result<(), String> {
+/// them on the page `next` asks for and ends this one. Nothing ends when it is
+/// refused.
+pub fn reopen_elevated(app: &Host, next: Continue) -> Result<(), String> {
     use goodgood_app::tasks::wide;
     use windows::Win32::Foundation::ERROR_CANCELLED;
     use windows::Win32::UI::Shell::{
@@ -169,7 +182,7 @@ pub fn reopen_for_audit(app: &Host, capture: bool) -> Result<(), String> {
     let file = wide(&executable.to_string_lossy());
     let parameters = wide(&audit_arguments(
         &app.config().identifier,
-        capture,
+        next,
         std::process::id(),
     ));
     let mut info = SHELLEXECUTEINFOW {
@@ -193,9 +206,22 @@ pub fn reopen_for_audit(app: &Host, capture: bool) -> Result<(), String> {
 }
 
 /// The identifier has no spaces or quotes (`config::valid_identifier`).
-fn audit_arguments(identifier: &str, capture: bool, process: u32) -> String {
-    let next = if capture { "capture" } else { "check" };
-    format!("--identifier {identifier} {AUDIT} {next} {AFTER} {process}")
+fn audit_arguments(identifier: &str, next: Continue, process: u32) -> String {
+    format!(
+        "--identifier {identifier} {AUDIT} {} {AFTER} {process}",
+        continue_token(next)
+    )
+}
+
+fn continue_token(next: Continue) -> &'static str {
+    match next {
+        Continue::Check => "check",
+        Continue::Capture => "capture",
+        Continue::Logs(LogPeriod::Day) => "logs-day",
+        Continue::Logs(LogPeriod::Week) => "logs-week",
+        Continue::Logs(LogPeriod::Month) => "logs-month",
+        Continue::Logs(LogPeriod::All) => "logs-all",
+    }
 }
 
 fn argument<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
@@ -207,6 +233,10 @@ pub fn audit_continue(args: &[String]) -> Option<Continue> {
     match argument(args, AUDIT)? {
         "check" => Some(Continue::Check),
         "capture" => Some(Continue::Capture),
+        "logs-day" => Some(Continue::Logs(LogPeriod::Day)),
+        "logs-week" => Some(Continue::Logs(LogPeriod::Week)),
+        "logs-month" => Some(Continue::Logs(LogPeriod::Month)),
+        "logs-all" => Some(Continue::Logs(LogPeriod::All)),
         _ => None,
     }
 }
@@ -232,7 +262,7 @@ pub fn wait_for_previous(args: &[String]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Continue, audit_arguments, audit_continue};
+    use super::{Continue, LogPeriod, audit_arguments, audit_continue};
 
     fn split(line: &str) -> Vec<String> {
         line.split(' ').map(str::to_owned).collect()
@@ -240,13 +270,32 @@ mod tests {
 
     #[test]
     fn the_new_start_reads_what_the_old_one_wrote() {
-        let line = audit_arguments("dev.goodgood.example", true, 42);
+        let line = audit_arguments("dev.goodgood.example", Continue::Capture, 42);
         assert_eq!(audit_continue(&split(&line)), Some(Continue::Capture));
         assert_eq!(super::argument(&split(&line), super::AFTER), Some("42"));
-        let line = audit_arguments("dev.goodgood.example", false, 42);
+        let line = audit_arguments("dev.goodgood.example", Continue::Check, 42);
         assert_eq!(audit_continue(&split(&line)), Some(Continue::Check));
         for other in ["", "--audit-continue", "--audit-continue apply"] {
             assert_eq!(audit_continue(&split(other)), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn every_continue_survives_the_command_line() {
+        for next in [
+            Continue::Check,
+            Continue::Capture,
+            Continue::Logs(LogPeriod::Day),
+            Continue::Logs(LogPeriod::Week),
+            Continue::Logs(LogPeriod::Month),
+            Continue::Logs(LogPeriod::All),
+        ] {
+            let line = audit_arguments("dev.goodgood.example", next, 42);
+            assert_eq!(audit_continue(&split(&line)), Some(next), "{next:?}");
+        }
+        for other in ["logs", "logs-year", "logs-day;x"] {
+            let line = format!("--audit-continue {other}");
+            assert_eq!(audit_continue(&split(&line)), None, "{other}");
         }
     }
 }

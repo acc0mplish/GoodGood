@@ -88,8 +88,8 @@ pub struct Options {
     pub stop_after: Option<u64>,
     pub test: bool,
     pub control_stdin: bool,
-    /// Asked for by the GoodGood before this one, on the audit page.
-    pub audit: Option<admin::Continue>,
+    /// Asked for by the GoodGood before this one.
+    pub next: Option<admin::Continue>,
     pub width: f32,
     pub height: f32,
 }
@@ -117,7 +117,7 @@ impl Options {
             control_stdin: args.iter().any(|s| s == "--control-stdin"),
             identifier,
             fixture,
-            audit: admin::audit_continue(&args),
+            next: admin::audit_continue(&args),
             page: value("--page").unwrap_or_default(),
             stop_after: value("--stop-after").and_then(|s| s.parse().ok()),
             width: value("--width")

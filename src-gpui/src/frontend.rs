@@ -536,8 +536,12 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Self {
         // The rights may be another account's, whose settings do not show it.
-        if options.audit.is_some() {
-            prefs.set(audit::AUDIT_PREFERENCE, true);
+        match options.next {
+            Some(crate::admin::Continue::Check | crate::admin::Continue::Capture) => {
+                prefs.set(audit::AUDIT_PREFERENCE, true);
+            }
+            Some(crate::admin::Continue::Logs(_)) => prefs.set(logs::LOGS_PREFERENCE, true),
+            None => {}
         }
         let search = cx.new(|cx| InputState::new(window, cx));
         let settings =
@@ -587,14 +591,14 @@ impl Desktop {
             // update's relaunch returns to the page it left (`page`, kept
             // as pages change). Later tray restores follow `trayPage`.
             page: reachable_page(
-                if options.audit.is_some() {
-                    "audit".into()
-                } else if !options.page.is_empty() {
-                    options.page.clone()
-                } else if boolean(&info, "updated") {
-                    prefs.get("page", PAGES[0].0.into())
-                } else {
-                    start_page(&prefs.get("startPage", Value::Null)).into()
+                match options.next {
+                    Some(crate::admin::Continue::Check | crate::admin::Continue::Capture) => {
+                        "audit".into()
+                    }
+                    Some(crate::admin::Continue::Logs(_)) => "logs".into(),
+                    None if !options.page.is_empty() => options.page.clone(),
+                    None if boolean(&info, "updated") => prefs.get("page", PAGES[0].0.into()),
+                    None => start_page(&prefs.get("startPage", Value::Null)).into(),
                 },
                 OptionalPages {
                     containers: prefs.get(CONTAINERS_PREFERENCE, false),

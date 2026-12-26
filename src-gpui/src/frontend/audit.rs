@@ -306,9 +306,13 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(next) = self.options.audit.take() else {
+        let Some(next) = self.options.next else {
             return;
         };
+        if matches!(next, crate::admin::Continue::Logs(_)) {
+            return;
+        }
+        self.options.next = None;
         self.audit.capture_next = next == crate::admin::Continue::Capture;
         self.audit_action(AuditAction::Run, window, cx);
     }

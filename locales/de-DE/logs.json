@@ -1,6 +1,20 @@
 {
   "search": "Protokolle durchsuchen",
   "empty": "Keine Ereignisse entsprechen den Bedingungen",
+  "oldest": "Ältestes Ereignis {time}",
+  "reading": "Lese {count} Ereignisse",
+  "sort": {
+    "ascending": "Aufsteigend",
+    "descending": "Absteigend"
+  },
+  "bar": {
+    "tip": "{from}–{to}\nFehler {errors} · Warnungen {warnings} · Sonstige {others}"
+  },
+  "other": {
+    "title": "Anderes Protokoll",
+    "search": "Kanalnamen suchen",
+    "empty": "Keine passenden Protokolle"
+  },
   "loading": "Wird gelesen",
   "clear": "Bedingungen löschen",
   "clearAll": "Alle löschen",
@@ -31,6 +45,7 @@
     }
   },
   "menu": {
+    "other": "Anderes Protokoll…",
     "onlyId": "Nur diese ID",
     "withoutId": "Diese ID ausschließen",
     "onlyProvider": "Nur diese Quelle",
@@ -51,6 +66,8 @@
     "all": "Alle Ereignisse"
   },
   "key": {
+    "auditOff": "Wird nicht aufgezeichnet, wenn die Überwachungsrichtlinie ausgeschaltet ist",
+    "auditSuccess": "Erfordert eine Erfolgsüberwachung der Kontoverwaltung. Wird nicht aufgezeichnet, wenn die Überwachungsrichtlinie ausgeschaltet ist",
     "retention": "Aufbewahrung der Protokolle",
     "denied": "Administratorrechte erforderlich",
     "banner": "Mit Standardberechtigungen geöffnet. Anmeldefehler, Kontosperrungen und das Löschen des Sicherheitsprotokolls sind nur mit Administratorrechten sichtbar.",
@@ -93,6 +110,7 @@
     "all": "Alle"
   },
   "column": {
+    "level": "Ebene",
     "time": "Zeit",
     "content": "Inhalt",
     "source": "Quelle",
@@ -157,6 +175,7 @@
     }
   },
   "details": {
+    "noExplanation": "Keine Erklärung",
     "event": "Ereignis {id}",
     "meta": "{level} · {source} · ID {id}",
     "previous": "Vorheriges Ereignis",

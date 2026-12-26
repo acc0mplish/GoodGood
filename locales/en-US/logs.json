@@ -1,6 +1,20 @@
 {
   "search": "Search logs",
   "empty": "No events match the conditions",
+  "oldest": "Oldest event {time}",
+  "reading": "Reading {count} events",
+  "sort": {
+    "ascending": "Ascending",
+    "descending": "Descending"
+  },
+  "bar": {
+    "tip": "{from}–{to}\nErrors {errors} · Warnings {warnings} · Other {others}"
+  },
+  "other": {
+    "title": "Other log",
+    "search": "Search channel names",
+    "empty": "No matching logs"
+  },
   "loading": "Reading",
   "clear": "Clear conditions",
   "clearAll": "Clear all",
@@ -31,6 +45,7 @@
     }
   },
   "menu": {
+    "other": "Other log…",
     "onlyId": "Only this ID",
     "withoutId": "Exclude this ID",
     "onlyProvider": "Only this source",
@@ -51,6 +66,8 @@
     "all": "All events"
   },
   "key": {
+    "auditOff": "Not recorded when the audit policy is off",
+    "auditSuccess": "Needs success auditing of account management. Not recorded when the audit policy is off",
     "retention": "Log retention",
     "denied": "Administrator rights required",
     "banner": "Opened with standard permissions. Logon failures, account lockouts, and clearing the security log require administrator rights to view.",
@@ -93,6 +110,7 @@
     "all": "All"
   },
   "column": {
+    "level": "Level",
     "time": "Time",
     "content": "Message",
     "source": "Source",
@@ -157,6 +175,7 @@
     }
   },
   "details": {
+    "noExplanation": "No explanation",
     "event": "Event {id}",
     "meta": "{level} · {source} · ID {id}",
     "previous": "Previous event",

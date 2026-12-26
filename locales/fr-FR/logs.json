@@ -1,6 +1,20 @@
 {
   "search": "Rechercher dans les journaux",
   "empty": "Aucun événement ne correspond aux conditions",
+  "oldest": "Événement le plus ancien {time}",
+  "reading": "Lecture de {count} événements",
+  "sort": {
+    "ascending": "Croissant",
+    "descending": "Décroissant"
+  },
+  "bar": {
+    "tip": "{from}–{to}\nErreurs {errors} · Avertissements {warnings} · Autres {others}"
+  },
+  "other": {
+    "title": "Autre journal",
+    "search": "Rechercher des noms de canal",
+    "empty": "Aucun journal correspondant"
+  },
   "loading": "Lecture en cours",
   "clear": "Effacer les conditions",
   "clearAll": "Tout effacer",
@@ -31,6 +45,7 @@
     }
   },
   "menu": {
+    "other": "Autre journal…",
     "onlyId": "Uniquement cet ID",
     "withoutId": "Exclure cet ID",
     "onlyProvider": "Uniquement cette source",
@@ -51,6 +66,8 @@
     "all": "Tous les événements"
   },
   "key": {
+    "auditOff": "Non enregistré si la stratégie d'audit est désactivée",
+    "auditSuccess": "Nécessite l'audit des succès de la gestion des comptes. Non enregistré si la stratégie d'audit est désactivée",
     "retention": "Conservation des journaux",
     "denied": "Droits d’administrateur requis",
     "banner": "Ouvert avec des droits standards. Les échecs d’ouverture de session, les verrouillages de compte et l’effacement du journal de sécurité nécessitent des droits d’administrateur pour être consultés.",
@@ -93,6 +110,7 @@
     "all": "Tout"
   },
   "column": {
+    "level": "Niveau",
     "time": "Heure",
     "content": "Contenu",
     "source": "Source",
@@ -157,6 +175,7 @@
     }
   },
   "details": {
+    "noExplanation": "Aucune explication",
     "event": "Événement {id}",
     "meta": "{level} · {source} · ID {id}",
     "previous": "Événement précédent",

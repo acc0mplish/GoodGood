@@ -5,7 +5,7 @@ use goodgood_core::event_log::known::{self, Topic};
 use goodgood_core::event_log::reader::{self, Outcome};
 use goodgood_core::event_log::{Audit, Event, Failure, Level, Source};
 use std::collections::HashSet;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 type Text = &'static [&'static str];
 type Ids = &'static [u16];
@@ -236,9 +236,52 @@ fn card(topic: Topic, reads: &[ChannelRead], range: (Option<i64>, i64)) -> Card 
     }
 }
 
+/// Why a readable audit card can still show no events; the policy is not read.
+pub(in crate::frontend) fn zero_hint(
+    topic: Topic,
+    value: &Result<Counts, Failure>,
+) -> Option<&'static str> {
+    match value {
+        Ok(counts) if counts.count == 0 => match topic {
+            Topic::LogonFailed => Some("logs.key.auditOff"),
+            Topic::LockedOut => Some("logs.key.auditSuccess"),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+pub(in crate::frontend) type OldestList = Vec<(String, Result<Option<i64>, Failure>)>;
+
+/// The oldest event left in each of up to three sources, in order.
+pub(in crate::frontend) fn oldest_times(
+    sources: &[(String, Source)],
+    cancel: &AtomicBool,
+) -> OldestList {
+    let mut out = Vec::new();
+    for (name, source) in sources.iter().take(3) {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        out.push((name.clone(), reader::oldest(source)));
+    }
+    out
+}
+
 pub(in crate::frontend) fn read_all(from: Option<i64>, to: i64, cancel: &AtomicBool) -> Summary {
+    let queries = known::queries(from, Some(to));
+    let sources: Vec<(String, Source)> = queries
+        .iter()
+        .map(|(channel, _)| {
+            (
+                (*channel).to_owned(),
+                Source::Channel((*channel).to_owned()),
+            )
+        })
+        .collect();
+    let mut oldest = oldest_times(&sources, cancel);
     let mut reads = Vec::new();
-    for (channel, filter) in known::queries(from, Some(to)) {
+    for (channel, filter) in queries {
         let source = Source::Channel(channel.to_owned());
         let mut events = Vec::new();
         let outcome = match xpath(&filter) {
@@ -247,7 +290,10 @@ pub(in crate::frontend) fn read_all(from: Option<i64>, to: i64, cancel: &AtomicB
             }),
             Err(_) => Err(Failure::Query),
         };
-        let oldest = reader::oldest(&source);
+        let oldest = oldest
+            .iter()
+            .position(|(name, _)| name == channel)
+            .map_or_else(|| reader::oldest(&source), |at| oldest.remove(at).1);
         reads.push(ChannelRead {
             channel: channel.to_owned(),
             events,
@@ -261,7 +307,10 @@ pub(in crate::frontend) fn read_all(from: Option<i64>, to: i64, cancel: &AtomicB
 #[cfg(test)]
 mod tests {
     use super::super::model;
-    use super::{Card, ChannelRead, Summary, is_partial, recent_text, summarize, topic_conditions};
+    use super::{
+        Card, ChannelRead, Counts, Summary, is_partial, recent_text, summarize, topic_conditions,
+        zero_hint,
+    };
     use goodgood_core::event_log::known::{self, Topic};
     use goodgood_core::event_log::reader::Outcome;
     use goodgood_core::event_log::{Audit, Event, Failure, Level};
@@ -426,6 +475,30 @@ mod tests {
     }
 
     #[test]
+    fn zero_audit_cards_offer_a_policy_hint_only_for_logon_failures_and_lockouts() {
+        let none = Ok(Counts {
+            count: 0,
+            subjects: 0,
+            last: None,
+        });
+        let some = Ok(Counts {
+            count: 1,
+            subjects: 1,
+            last: Some(5),
+        });
+        let hint = |topic, value: &Result<Counts, Failure>| zero_hint(topic, value);
+        assert!(hint(Topic::LogonFailed, &none).is_some());
+        assert!(hint(Topic::LockedOut, &none).is_some());
+        assert_ne!(
+            hint(Topic::LogonFailed, &none),
+            hint(Topic::LockedOut, &none)
+        );
+        assert_eq!(hint(Topic::LogCleared, &none), None);
+        assert_eq!(hint(Topic::LogonFailed, &some), None);
+        assert_eq!(hint(Topic::LockedOut, &Err(Failure::Denied)), None);
+    }
+
+    #[test]
     fn card_conditions_admit_every_event_of_their_topic() {
         let entries: [(&str, &str, u16, Ev); 13] = [
             (
@@ -512,6 +585,7 @@ mod tests {
                 None,
                 |n| n.to_lowercase(),
                 &std::collections::HashSet::new(),
+                model::Sort::for_all(),
             );
             assert_eq!(shown.rows.len(), topic_events.len(), "{topic:?}");
         }

@@ -1,6 +1,20 @@
 {
   "search": "ログを検索",
   "empty": "条件に一致するイベントがありません",
+  "oldest": "最も古いイベント {time}",
+  "reading": "{count}件を読み込み中",
+  "sort": {
+    "ascending": "昇順",
+    "descending": "降順"
+  },
+  "bar": {
+    "tip": "{from}–{to}\nエラー {errors} · 警告 {warnings} · その他 {others}"
+  },
+  "other": {
+    "title": "別のログ",
+    "search": "チャネル名を検索",
+    "empty": "一致するログがありません"
+  },
   "loading": "読み込み中",
   "clear": "条件をクリア",
   "clearAll": "すべてクリア",
@@ -31,6 +45,7 @@
     }
   },
   "menu": {
+    "other": "別のログ…",
     "onlyId": "この ID のみ",
     "withoutId": "この ID を除外",
     "onlyProvider": "このソースのみ",
@@ -51,6 +66,8 @@
     "all": "すべて表示"
   },
   "key": {
+    "auditOff": "監査ポリシーが無効な場合、記録されません",
+    "auditSuccess": "アカウント管理の成功監査が必要です。監査ポリシーが無効な場合、記録されません",
     "retention": "ログの保持期間",
     "denied": "管理者権限が必要",
     "banner": "標準権限で開きました。ログオン失敗、アカウント ロックアウト、セキュリティ ログの消去は管理者権限で開くと表示できます。",
@@ -93,6 +110,7 @@
     "all": "すべて"
   },
   "column": {
+    "level": "レベル",
     "time": "時刻",
     "content": "内容",
     "source": "ソース",
@@ -157,6 +175,7 @@
     }
   },
   "details": {
+    "noExplanation": "説明なし",
     "event": "イベント {id}",
     "meta": "{level} · {source} · ID {id}",
     "previous": "前のイベント",

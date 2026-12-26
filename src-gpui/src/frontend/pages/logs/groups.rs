@@ -13,6 +13,7 @@ struct BarDrag {
     active: bool,
     start: f32,
     current: f32,
+    hover: Option<usize>,
 }
 
 fn fraction(bounds: Bounds<Pixels>, x: Pixels) -> f32 {
@@ -21,6 +22,23 @@ fn fraction(bounds: Bounds<Pixels>, x: Pixels) -> f32 {
         return 0.;
     }
     ((f32::from(x) - f32::from(bounds.left())) / width).clamp(0., 1.)
+}
+
+fn bin_at(x: f32, width: f32, count: usize) -> Option<usize> {
+    if width <= 0. || count == 0 || !x.is_finite() || !width.is_finite() {
+        return None;
+    }
+    let fraction = (f64::from(x) / f64::from(width)).clamp(0., 1.);
+    Some(((fraction * count as f64).floor() as usize).min(count - 1))
+}
+
+fn bin_span(from: i64, to: i64, count: usize, index: usize) -> Option<(i64, i64)> {
+    if count == 0 || index >= count {
+        return None;
+    }
+    let span = to as i128 - from as i128;
+    let at = |step: usize| (from as i128 + span * step as i128 / count as i128) as i64;
+    Some((at(index), at(index + 1)))
 }
 
 fn draw_trend(bounds: Bounds<Pixels>, trend: &[u32], color: Hsla, window: &mut Window) {
@@ -157,22 +175,27 @@ pub(super) fn bars(this: &Desktop, window: &mut Window, cx: &mut Context<Desktop
     let bins = shown.bins.clone();
     let (from, to) = (shown.from, shown.to);
     let p = this.palette;
+    let count = bins.len();
+    let tip_bins = bins.clone();
+    let paint_bins = bins;
     let drag = window.use_keyed_state("logs-bars-drag", cx, |_, _| BarDrag::default());
+    let paint = drag.clone();
     let desktop = cx.entity().downgrade();
     let owner_id = cx.entity_id();
     let area = canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
         move |bounds, hitbox, window, cx| {
             let overlay = {
-                let state = drag.read(cx);
+                let state = paint.read(cx);
                 state.active.then_some((state.start, state.current))
             };
-            draw_bars(bounds, &bins, &p, overlay, window);
-            let down = drag.clone();
+            draw_bars(bounds, &paint_bins, &p, overlay, window);
+            let down = paint.clone();
+            let down_hitbox = hitbox.clone();
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                 if phase != DispatchPhase::Capture
                     || event.button != MouseButton::Left
-                    || !hitbox.is_hovered(window)
+                    || !down_hitbox.is_hovered(window)
                     || crate::frontend::menus::in_the_way(cx)
                 {
                     return;
@@ -182,13 +205,30 @@ pub(super) fn bars(this: &Desktop, window: &mut Window, cx: &mut Context<Desktop
                     drag.active = true;
                     drag.start = at;
                     drag.current = at;
+                    drag.hover = None;
                 });
                 cx.notify(owner_id);
             });
-            let moving = drag.clone();
+            let moving = paint.clone();
             let moving_owner = desktop.clone();
             window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-                if phase != DispatchPhase::Capture || !moving.read(cx).active {
+                if phase != DispatchPhase::Capture {
+                    return;
+                }
+                if !moving.read(cx).active {
+                    let hover = hitbox
+                        .is_hovered(window)
+                        .then(|| {
+                            let x = f32::from(event.position.x - bounds.left());
+                            bin_at(x, f32::from(bounds.size.width), count)
+                        })
+                        .flatten();
+                    let changed = moving.update(cx, |drag, _| {
+                        std::mem::replace(&mut drag.hover, hover) != hover
+                    });
+                    if changed {
+                        cx.notify(owner_id);
+                    }
                     return;
                 }
                 if event.pressed_button != Some(MouseButton::Left) {
@@ -207,7 +247,7 @@ pub(super) fn bars(this: &Desktop, window: &mut Window, cx: &mut Context<Desktop
                     cx.notify(owner_id);
                 }
             });
-            let up = drag.clone();
+            let up = paint.clone();
             let up_owner = desktop.clone();
             window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
                 if phase != DispatchPhase::Capture
@@ -223,6 +263,49 @@ pub(super) fn bars(this: &Desktop, window: &mut Window, cx: &mut Context<Desktop
         },
     )
     .size_full();
+    let hover = {
+        let state = drag.read(cx);
+        if state.active { None } else { state.hover }
+    };
+    let tip = hover.and_then(|index| {
+        let bin = tip_bins.get(index)?;
+        let (start, end) = bin_span(from, to, count, index)?;
+        Some((
+            index,
+            tr!(
+                "logs.bar.tip",
+                from = short_time(start),
+                to = short_time(end),
+                errors = theme::count(bin[0] as f64),
+                warnings = theme::count(bin[1] as f64),
+                others = theme::count(bin[2] as f64)
+            ),
+        ))
+    });
+    let mut track = div()
+        .relative()
+        .w_full()
+        .h(px(BAR_HEIGHT))
+        .cursor_crosshair()
+        .child(area);
+    if let Some((index, tip)) = tip {
+        let left = ((index as f32 + 0.5) / count as f32).clamp(0., 0.8);
+        track = track.child(
+            div()
+                .absolute()
+                .top(px(BAR_HEIGHT))
+                .left(relative(left))
+                .px(px(8.))
+                .py(px(4.))
+                .rounded(px(4.))
+                .border_1()
+                .border_color(p.stroke)
+                .bg(p.flyout)
+                .text_size(theme::font(11.))
+                .text_color(p.ink)
+                .child(tip),
+        );
+    }
     Some(
         div()
             .flex_shrink_0()
@@ -230,14 +313,7 @@ pub(super) fn bars(this: &Desktop, window: &mut Window, cx: &mut Context<Desktop
             .flex_col()
             .mx(px(12.))
             .mt(px(8.))
-            .child(
-                div()
-                    .relative()
-                    .w_full()
-                    .h(px(BAR_HEIGHT))
-                    .cursor_crosshair()
-                    .child(area),
-            )
+            .child(track)
             .child(
                 div()
                     .flex()
@@ -416,7 +492,22 @@ pub(super) fn list(this: &mut Desktop, window: &mut Window, cx: &mut Context<Des
 
 #[cfg(test)]
 mod tests {
-    use super::{bins_lit, zoom_from_drag};
+    use super::{bin_at, bin_span, bins_lit, zoom_from_drag};
+
+    #[test]
+    fn a_pointer_position_picks_the_bin_under_it() {
+        assert_eq!(bin_at(0., 480., 48), Some(0));
+        assert_eq!(bin_at(9.9, 480., 48), Some(0));
+        assert_eq!(bin_at(10., 480., 48), Some(1));
+        assert_eq!(bin_at(479., 480., 48), Some(47));
+        assert_eq!(bin_at(480., 480., 48), Some(47));
+        assert_eq!(bin_at(-5., 480., 48), Some(0));
+        assert_eq!(bin_at(10., 0., 48), None);
+        assert_eq!(bin_at(10., 480., 0), None);
+        assert_eq!(bin_span(0, 1000, 10, 2), Some((200, 300)));
+        assert_eq!(bin_span(0, 1000, 10, 10), None);
+        assert_eq!(bin_span(0, 1000, 0, 0), None);
+    }
 
     #[test]
     fn a_click_or_short_drag_changes_no_zoom() {

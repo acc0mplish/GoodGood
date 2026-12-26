@@ -92,16 +92,17 @@ impl Desktop {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if !self.logs.filter_open {
+        if !self.logs.filter_open && !self.logs.other_open {
             return view;
         }
-        div()
-            .relative()
-            .size_full()
-            .min_h_0()
-            .child(view)
-            .child(self.logs_filter_dialog(window, cx))
-            .into_any_element()
+        let mut overlays = div().relative().size_full().min_h_0().child(view);
+        if self.logs.filter_open {
+            overlays = overlays.child(self.logs_filter_dialog(window, cx));
+        }
+        if self.logs.other_open {
+            overlays = overlays.child(self.logs_other_dialog(window, cx));
+        }
+        overlays.into_any_element()
     }
 
     pub(in crate::frontend) fn logs_open_filter(
@@ -122,6 +123,11 @@ impl Desktop {
         self.form("logsFilterStart", &start_text, window, cx);
         self.form("logsFilterEnd", &end_text, window, cx);
         self.logs.filter_providers = providers;
+        self.logs.filter_provider_choices = if self.logs.view == model::View::Key {
+            Vec::new()
+        } else {
+            top_providers(&self.logs.events, &self.logs.filter_providers)
+        };
         self.logs.filter_errors = [None; 3];
         self.logs.filter_return = window.focused(cx);
         self.logs.filter_open = true;
@@ -172,7 +178,7 @@ impl Desktop {
             .map(|input| input.read(cx).focus_handle(cx))
             .collect();
         if !key_view {
-            for (name, _) in top_providers(&self.logs.events, &self.logs.filter_providers) {
+            for (name, _) in self.logs.filter_provider_choices.clone() {
                 handles.push(self.focus_for(&format!("logsFilterSource-{name}"), cx));
             }
         }
@@ -306,6 +312,20 @@ impl Desktop {
         column.into_any_element()
     }
 
+    pub(in crate::frontend) fn logs_filter_typing(&self, window: &Window, cx: &App) -> bool {
+        let key_view = self.logs.view == model::View::Key;
+        [
+            "logsFilterId",
+            "logsFilterStart",
+            "logsFilterEnd",
+            "logsChannelSearch",
+        ]
+        .into_iter()
+        .filter(|key| !key_view || *key != "logsFilterId")
+        .filter_map(|key| self.forms.get(key))
+        .any(|input| input.read(cx).focus_handle(cx).is_focused(window))
+    }
+
     pub(in crate::frontend) fn logs_filter_dialog(
         &self,
         window: &Window,
@@ -360,7 +380,7 @@ impl Desktop {
                 window,
                 cx,
             ));
-        let choices = top_providers(&self.logs.events, &self.logs.filter_providers);
+        let choices = &self.logs.filter_provider_choices;
         let mut list = div()
             .id("logs-filter-sources")
             .flex()
@@ -376,8 +396,8 @@ impl Desktop {
             );
         }
         for (name, count) in choices {
-            let selected = self.logs.filter_providers.contains(&name);
-            let picked = name.clone();
+            let selected = self.logs.filter_providers.contains(name);
+            let picked = name.to_string();
             list = list.child(
                 Button::new(SharedString::from(format!("logs-filter-source-{name}")))
                     .track_focus(&self.focus_for(&format!("logsFilterSource-{name}"), cx))
@@ -395,15 +415,15 @@ impl Desktop {
                     } else {
                         Toggled::False
                     })
-                    .accessibility_label(name.clone())
+                    .accessibility_label(name.to_string())
                     .hover(move |style| style.bg(p.hover))
                     .child(self.check_box(selected, false))
-                    .child(div().flex_1().min_w_0().truncate().child(name))
+                    .child(div().flex_1().min_w_0().truncate().child(name.to_string()))
                     .child(
                         div()
                             .text_size(theme::font(11.))
                             .text_color(p.faint)
-                            .child(theme::count(count as f64)),
+                            .child(theme::count(*count as f64)),
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.act(
@@ -460,14 +480,12 @@ impl Desktop {
                 if key == "tab" {
                     cx.stop_propagation();
                     this.logs_filter_cycle(event.keystroke.modifiers.shift, window, cx);
-                } else if matches!(key, "escape" | "enter") {
+                } else if key == "escape" {
                     cx.stop_propagation();
-                    let action = if key == "escape" {
-                        LogsAction::FilterClose
-                    } else {
-                        LogsAction::FilterApply
-                    };
-                    this.act(Action::Logs(action), window, cx);
+                    this.act(Action::Logs(LogsAction::FilterClose), window, cx);
+                } else if key == "enter" && this.logs_filter_typing(window, cx) {
+                    cx.stop_propagation();
+                    this.act(Action::Logs(LogsAction::FilterApply), window, cx);
                 }
             }))
             .child(
@@ -524,15 +542,7 @@ impl Desktop {
         if !self.logs.channels.is_empty() {
             return self.logs.channels.clone();
         }
-        let mut names: Vec<String> = Vec::new();
-        for event in self.logs.events.iter() {
-            let name = event.channel.to_string();
-            if !names.contains(&name) {
-                names.push(name);
-            }
-        }
-        names.sort();
-        names
+        self.logs.shown.event_channels.clone()
     }
 
     fn logs_help_items(&self, choices: &[HelpChoice]) -> Vec<MenuItem> {
@@ -576,9 +586,12 @@ impl Desktop {
             }
         }
         let query = self.search.read(cx).value().to_string();
-        let choices = help_choices(&query, &self.logs_help_channels());
         let flags = self.logs.help_flags(focused);
-        if !help_visible(&self.page, flags, choices.len()) {
+        if !help_visible(&self.page, flags, 1) {
+            return None;
+        }
+        let choices = help_choices(&query, &self.logs_help_channels());
+        if choices.is_empty() {
             return None;
         }
         let p = self.palette;
@@ -643,10 +656,13 @@ impl Desktop {
             return false;
         }
         let query = self.search.read(cx).value().to_string();
-        let choices = help_choices(&query, &self.logs_help_channels());
         let focused = self.search.read(cx).focus_handle(cx).is_focused(window);
         let flags = self.logs.help_flags(focused);
-        if !help_visible(&self.page, flags, choices.len()) {
+        if !help_visible(&self.page, flags, 1) {
+            return false;
+        }
+        let choices = help_choices(&query, &self.logs_help_channels());
+        if choices.is_empty() {
             return false;
         }
         let key = event.keystroke.key.as_str();
@@ -670,8 +686,15 @@ impl Desktop {
                 if let Some(choice) = picked {
                     self.logs_help_pick(choice, window, cx);
                     true
+                } else if key == "tab" {
+                    if event.keystroke.modifiers.shift {
+                        window.focus_prev(cx);
+                    } else {
+                        window.focus_next(cx);
+                    }
+                    true
                 } else {
-                    key == "tab"
+                    false
                 }
             }
             _ => false,

@@ -66,14 +66,18 @@ impl LogsState {
     pub(super) fn left(mut self) -> Self {
         self.close_file();
         let (view, period, tab) = (self.view, self.period, self.tab);
+        let (groups_sort, all_sort) = (self.groups_sort, self.all_sort);
         let channels = std::mem::take(&mut self.channels);
         let conditions = std::mem::take(&mut self.conditions);
         let generation = self.generation.wrapping_add(1);
         let session = self.session.wrapping_add(1);
         let recent = std::mem::take(&mut self.text.recent);
+        let other_picked = std::mem::take(&mut self.other_picked);
         let mut fresh = Self {
             view,
             period,
+            groups_sort,
+            all_sort,
             channels,
             conditions,
             tab,
@@ -82,6 +86,7 @@ impl LogsState {
             ..Default::default()
         };
         fresh.text.recent = recent;
+        fresh.other_picked = other_picked;
         fresh
     }
 

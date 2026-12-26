@@ -1044,7 +1044,19 @@
     "screensTaken": "GoodGood tomó las pantallas de Windows abriendo esas ventanas en este equipo. Pueden haberse tomado en un momento distinto al de la comprobación.",
     "screenPartial": "muestra solo parte de la lista",
     "host": "Nombre del equipo",
-    "marked": "Las imágenes creadas o capturadas por GoodGood muestran el nombre del equipo, el número del elemento y la hora. Las capturas elegidas por una persona no."
+    "marked": "Las imágenes creadas o capturadas por GoodGood muestran el nombre del equipo, el número del elemento y la hora. Las capturas elegidas por una persona no.",
+    "logs": {
+      "title": "Resumen de registros relacionados",
+      "events": {
+        "one": "{count} evento",
+        "many": "{count} eventos",
+        "other": "{count} eventos"
+      },
+      "partial": "Solo se leyeron los eventos más recientes porque hay muchos",
+      "denied": "No se pudo leer el registro porque faltan permisos de administrador",
+      "missing": "No hay registro",
+      "failed": "No se pudo leer el registro"
+    }
   },
   "screen": {
     "place": {

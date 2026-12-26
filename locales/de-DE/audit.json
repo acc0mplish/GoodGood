@@ -1044,7 +1044,18 @@
     "screensTaken": "GoodGood hat die Windows-Bildschirme aufgenommen, indem es diese Fenster auf diesem Computer geöffnet hat. Der Aufnahmezeitpunkt kann von dem der Prüfung abweichen.",
     "screenPartial": "zeigt nur einen Teil der Liste",
     "host": "Computername",
-    "marked": "Die von GoodGood erstellten oder aufgenommenen Bilder zeigen Computername, Punktnummer und Zeit. Von einer Person ausgewählte Screenshots nicht."
+    "marked": "Die von GoodGood erstellten oder aufgenommenen Bilder zeigen Computername, Punktnummer und Zeit. Von einer Person ausgewählte Screenshots nicht.",
+    "logs": {
+      "title": "Zusammenfassung der zugehörigen Protokolle",
+      "events": {
+        "one": "{count} Ereignis",
+        "other": "{count} Ereignisse"
+      },
+      "partial": "Es wurden nur die neuesten Ereignisse gelesen, da es viele gibt",
+      "denied": "Das Protokoll konnte nicht gelesen werden, da Administratorkenntnisse fehlen",
+      "missing": "Es gibt kein Protokoll",
+      "failed": "Das Protokoll konnte nicht gelesen werden"
+    }
   },
   "screen": {
     "place": {

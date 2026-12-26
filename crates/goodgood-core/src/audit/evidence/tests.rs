@@ -2,6 +2,7 @@ use std::env;
 
 use super::*;
 use crate::audit::{Domain, Fact, OsInfo, Summary};
+use crate::event_log::Failure;
 
 const SECRET: &str = "secret-user";
 
@@ -52,6 +53,7 @@ fn request<'a>(
         history: &[],
         options,
         mark: None,
+        tables: &[],
     }
 }
 
@@ -467,4 +469,117 @@ fn a_mark_is_on_what_goodgood_made_and_not_on_a_chosen_file() {
     // The page holds the same pictures as the files.
     assert!(marked.3.contains("SRV-EXAMPLE"));
     assert!(marked.3.contains(&super::base64(&marked.2)));
+}
+
+fn table(
+    item: &'static str,
+    contents: Result<String, Failure>,
+    events: usize,
+    more: bool,
+) -> Table {
+    Table {
+        item,
+        contents,
+        events,
+        more,
+    }
+}
+
+#[test]
+fn no_tables_leave_the_folder_and_sheet_as_before() {
+    let folder = Folder::new("no-tables");
+    let now = report(2, Status::Good, 5);
+    let options = Options::default();
+    let target = folder.0.join("evidence");
+    save(&target, &request(&now, None, &[], &options), &key).unwrap();
+    assert!(!target.join("logs").exists());
+    let sums = fs::read_to_string(target.join("SHA256SUMS.txt")).unwrap();
+    assert!(!sums.contains("logs/"));
+    let sheet = fs::read_to_string(target.join("evidence.csv")).unwrap();
+    let header = sheet.lines().next().unwrap();
+    assert_eq!(header.matches(',').count() + 1, 12);
+    assert!(!sheet.contains("audit.evidence.logs"));
+}
+
+#[test]
+fn a_table_is_saved_listed_and_hashed() {
+    let folder = Folder::new("table");
+    let mut now = report(2, Status::Good, 5);
+    now.findings.push(Finding::new("W-42", Status::Good));
+    let options = Options::default();
+    let tables = [table("W-42", Ok("summary".into()), 3, true)];
+    let target = folder.0.join("evidence");
+    let request = Request {
+        tables: &tables,
+        ..request(&now, None, &[], &options)
+    };
+    save(&target, &request, &key).unwrap();
+    assert_eq!(
+        fs::read_to_string(target.join("logs/W-42.csv")).unwrap(),
+        "summary"
+    );
+    let sums = fs::read_to_string(target.join("SHA256SUMS.txt")).unwrap();
+    let hash = sha256(b"summary").unwrap();
+    assert!(sums.contains(&format!("{hash} *logs/W-42.csv")));
+    let sheet = fs::read_to_string(target.join("evidence.csv")).unwrap();
+    assert!(sheet.contains("logs/W-42.csv"));
+    let page = fs::read_to_string(target.join("evidence.html")).unwrap();
+    assert!(page.contains("audit.evidence.logs.title"));
+    assert!(page.contains("href=\"logs/W-42.csv\""));
+    assert!(page.contains("audit.evidence.logs.partial"));
+}
+
+#[test]
+fn a_denied_table_has_no_file_and_says_why() {
+    let folder = Folder::new("denied");
+    let now = report(2, Status::Good, 5);
+    let options = Options::default();
+    let tables = [table("W-04", Err(Failure::Denied), 0, false)];
+    let target = folder.0.join("evidence");
+    let request = Request {
+        tables: &tables,
+        ..request(&now, None, &[], &options)
+    };
+    save(&target, &request, &key).unwrap();
+    assert!(!target.join("logs").exists());
+    let sheet = fs::read_to_string(target.join("evidence.csv")).unwrap();
+    assert!(sheet.contains("audit.evidence.logs.denied"));
+    let page = fs::read_to_string(target.join("evidence.html")).unwrap();
+    assert!(page.contains("audit.evidence.logs.denied"));
+}
+
+#[test]
+fn a_failed_save_removes_the_logs_folder_too() {
+    let folder = Folder::new("logs-undo");
+    let target = folder.0.join("evidence");
+    let old = report(1, Status::Vulnerable, 0);
+    let now = report(2, Status::Good, 5);
+    let options = Options::default();
+    let prepared = prepare(&target, &old, &key, &options).unwrap();
+    fs::write(target.join("report.html"), "in the way").unwrap();
+    let tables = [table("W-04", Ok("summary".into()), 1, false)];
+    let request = Request {
+        tables: &tables,
+        ..request(&now, None, &[], &options)
+    };
+    assert!(prepared.save(&request, &key).is_err());
+    assert!(!target.join("logs").exists());
+    assert!(target.join(BEFORE).exists());
+}
+
+#[test]
+fn reading_w_42_from_this_computer_does_not_panic() {
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    assert!(Table::read("W-99", 0, 1, &cancel).is_none());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as i64)
+        .unwrap_or(0);
+    let found =
+        Table::read("W-42", now - 7 * 86_400_000, now, &cancel).expect("W-42 relates to logs");
+    match found.contents {
+        Ok(csv) => assert!(csv.starts_with('\u{feff}') && csv.contains("\"level\"")),
+        Err(Failure::Denied) => {}
+        Err(failure) => panic!("unexpected failure: {failure:?}"),
+    }
 }

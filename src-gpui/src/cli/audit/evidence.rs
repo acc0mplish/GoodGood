@@ -197,6 +197,7 @@ fn run(
         history: &[],
         options: &options,
         mark: mark.as_ref(),
+        tables: &[],
     };
     let saved = evidence::save(&command.out, &request, &i18n::text)
         .map_err(|error| failed(&command.out, &error))?;
@@ -301,6 +302,7 @@ pub(super) fn finish(
         history,
         options,
         mark: mark.as_ref(),
+        tables: &[],
     };
     prepared.save(&request, &i18n::text).map_err(|error| {
         let kept = folder.join(evidence::BEFORE).display().to_string();

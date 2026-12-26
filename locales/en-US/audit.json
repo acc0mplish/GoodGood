@@ -1044,7 +1044,18 @@
     "screensTaken": "GoodGood took the Windows screens by opening those windows on this computer. They may have been taken at a different time than the check.",
     "screenPartial": "shows part of the list",
     "host": "Computer name",
-    "marked": "The images GoodGood made or captured show the computer name, item number and time. Screenshots chosen by a person do not."
+    "marked": "The images GoodGood made or captured show the computer name, item number and time. Screenshots chosen by a person do not.",
+    "logs": {
+      "title": "Related log summary",
+      "events": {
+        "one": "{count} event",
+        "other": "{count} events"
+      },
+      "partial": "Only the most recent events were read because there are many",
+      "denied": "Could not read the log because administrator rights are missing",
+      "missing": "There is no log",
+      "failed": "Could not read the log"
+    }
   },
   "screen": {
     "place": {

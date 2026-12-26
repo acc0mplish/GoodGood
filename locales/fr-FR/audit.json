@@ -1044,7 +1044,19 @@
     "screensTaken": "GoodGood a pris les écrans Windows en ouvrant ces fenêtres sur cet ordinateur. Ils peuvent avoir été pris à un autre moment que la vérification.",
     "screenPartial": "liste affichée en partie",
     "host": "Nom de l’ordinateur",
-    "marked": "Les images créées ou capturées par GoodGood indiquent le nom de l’ordinateur, le numéro de l’élément et l’heure. Les captures choisies par une personne ne les indiquent pas."
+    "marked": "Les images créées ou capturées par GoodGood indiquent le nom de l’ordinateur, le numéro de l’élément et l’heure. Les captures choisies par une personne ne les indiquent pas.",
+    "logs": {
+      "title": "Résumé des journaux associés",
+      "events": {
+        "one": "{count} événement",
+        "many": "{count} événements",
+        "other": "{count} événements"
+      },
+      "partial": "Seuls les événements les plus récents ont été lus, car il y en a beaucoup",
+      "denied": "Impossible de lire le journal faute de droits d’administrateur",
+      "missing": "Aucun journal",
+      "failed": "Impossible de lire le journal"
+    }
   },
   "screen": {
     "place": {

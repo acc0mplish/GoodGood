@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 pub(in crate::frontend) mod key;
 pub(in crate::frontend) mod model;
-mod text;
+pub(in crate::frontend) mod text;
 const THROTTLE: Duration = Duration::from_millis(250);
 const WAIT: Duration = Duration::from_secs(1);
 const MOST_TEXTS: usize = 4_000;
@@ -41,6 +41,7 @@ pub(super) enum LogsAction {
     KeyTopic(known::Topic),
     KeyRecent(usize),
     Elevate,
+    TextOpen,
 }
 #[allow(dead_code)] // The page view chooses a tab.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -109,6 +110,7 @@ pub(in crate::frontend) struct LogsState {
     pending_select: Option<(String, u64)>,
     compute: u64,
     next_events: Option<Arc<Vec<Event>>>,
+    pub(in crate::frontend) text_open: bool,
     #[allow(dead_code)] // The text view keeps its state here.
     pub(in crate::frontend) text: text::TextState,
 }
@@ -143,6 +145,7 @@ impl Default for LogsState {
             pending_select: None,
             compute: 0,
             next_events: None,
+            text_open: false,
             text: text::TextState::default(),
         }
     }
@@ -269,6 +272,19 @@ fn row_count(view: model::View, shown: &model::Shown) -> usize {
         model::View::Key => 0,
     }
 }
+#[derive(Debug, PartialEq, Eq)]
+enum TextRefresh {
+    None,
+    List,
+    File,
+}
+fn text_refresh(text_open: bool, file: bool) -> TextRefresh {
+    match (text_open, file) {
+        (false, _) => TextRefresh::None,
+        (true, false) => TextRefresh::List,
+        (true, true) => TextRefresh::File,
+    }
+}
 fn reselect(
     view: model::View,
     events: &[Event],
@@ -392,6 +408,7 @@ impl Desktop {
     }
     pub(in crate::frontend) fn logs_leave(&mut self) {
         self.logs.cancel.store(true, Ordering::Relaxed);
+        self.logs.text.close();
         let (view, period, tab) = (self.logs.view, self.logs.period, self.logs.tab);
         let channels = std::mem::take(&mut self.logs.channels);
         let conditions = std::mem::take(&mut self.logs.conditions);
@@ -763,6 +780,8 @@ impl Desktop {
         if !self.logs_enabled() {
             self.prefs.set(LOGS_PREFERENCE, true);
         }
+        self.logs.text_open = false;
+        self.logs.text.close();
         let channels = related
             .channels
             .iter()
@@ -847,12 +866,26 @@ impl Desktop {
                 self.logs_start(window, cx);
             }
             LogsAction::Channels(channels) => {
+                self.logs.text_open = false;
+                self.logs.text.close();
                 self.logs.channels = channels;
                 self.logs_start(window, cx);
             }
             LogsAction::Refresh => {
-                self.logs.range = self.logs.period.range(now_ms());
-                self.logs_start(window, cx);
+                match text_refresh(self.logs.text_open, self.logs.text.path.is_some()) {
+                    TextRefresh::List => {
+                        self.text_action(text::TextAction::Entries, window, cx);
+                    }
+                    TextRefresh::File => {
+                        if let Some(path) = self.logs.text.path.clone() {
+                            self.text_action(text::TextAction::Open(path), window, cx);
+                        }
+                    }
+                    TextRefresh::None => {
+                        self.logs.range = self.logs.period.range(now_ms());
+                        self.logs_start(window, cx);
+                    }
+                }
             }
             LogsAction::Cancel => {
                 self.logs.cancel.store(true, Ordering::Relaxed);
@@ -931,6 +964,11 @@ impl Desktop {
             LogsAction::KeyTopic(topic) => self.logs_open_topic(topic, window, cx),
             LogsAction::KeyRecent(index) => self.logs_open_recent(index, window, cx),
             LogsAction::Elevate => self.logs_elevate(window, cx),
+            LogsAction::TextOpen => {
+                self.logs.text_open = true;
+                self.logs.text.close();
+                self.text_action(text::TextAction::Entries, window, cx);
+            }
         }
     }
     pub(in crate::frontend) fn logs_visible(&mut self, rows: Range<usize>) {
@@ -980,8 +1018,8 @@ impl Desktop {
 mod tests {
     use super::model::{Shown, View};
     use super::{
-        LogsState, Signal, Waited, accept_result, key_at, key_of, older_end, reselect,
-        security_hidden, shown_text, wanted_keys,
+        LogsState, Signal, TextRefresh, Waited, accept_result, key_at, key_of, older_end, reselect,
+        security_hidden, shown_text, text_refresh, wanted_keys,
     };
     use goodgood_core::event_log::{Event, Level};
     use std::collections::HashMap;
@@ -1047,6 +1085,13 @@ mod tests {
         assert!(accept_result(3, 3, 7, 7));
         assert!(!accept_result(4, 3, 7, 7));
         assert!(!accept_result(3, 3, 8, 7));
+    }
+    #[test]
+    fn refresh_reloads_the_install_log_view_being_shown() {
+        assert_eq!(text_refresh(false, false), TextRefresh::None);
+        assert_eq!(text_refresh(false, true), TextRefresh::None);
+        assert_eq!(text_refresh(true, false), TextRefresh::List);
+        assert_eq!(text_refresh(true, true), TextRefresh::File);
     }
     #[test]
     fn pending_events_are_chosen_until_applied() {

@@ -2,6 +2,7 @@
 mod details;
 mod groups;
 mod key;
+mod text;
 use super::super::logs::{LogsAction, is_security, model};
 use super::*;
 use goodgood_core::event_log::list::Tally;
@@ -58,6 +59,20 @@ mod helpers {
             (false, true, false, 1) => Some(2),
             (false, false, true, 1) => Some(3),
             _ => None,
+        }
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub(super) enum ChannelLabel {
+        TextLog,
+        Channels(Option<usize>),
+    }
+
+    pub(super) fn channel_label(text_open: bool, channels: &[String]) -> ChannelLabel {
+        if text_open {
+            ChannelLabel::TextLog
+        } else {
+            ChannelLabel::Channels(channel_choice(channels))
         }
     }
 
@@ -187,6 +202,9 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if self.logs.text_open {
+            return self.logs_text_view(window, cx);
+        }
         if self.logs.view == model::View::Key {
             return self.logs_key_view(window, cx);
         }
@@ -270,7 +288,7 @@ impl Desktop {
     ) -> AnyElement {
         let p = self.palette;
         let channels = &self.logs.channels;
-        let chosen = channel_choice(channels);
+        let pick = channel_label(self.logs.text_open, channels);
         let options = [
             (
                 "logs.channels.both",
@@ -280,15 +298,35 @@ impl Desktop {
             ("logs.channel.Application", vec!["Application".to_owned()]),
             ("logs.channel.Security", vec!["Security".to_owned()]),
         ];
-        let items = options
+        let mut items: Vec<MenuItem> = options
             .into_iter()
             .enumerate()
             .map(|(i, (name, list))| {
                 let action = Action::Logs(LogsAction::Channels(list));
-                MenuItem::new(label(name), action).checked(chosen == Some(i))
+                let checked = pick == ChannelLabel::Channels(Some(i));
+                MenuItem::new(label(name), action).checked(checked)
             })
             .collect();
-        let channel_dd = self.drop_down("logs-channels", channels_text(channels), items, cx);
+        let install = MenuItem::new(label("logs.text.title"), Action::Logs(LogsAction::TextOpen));
+        items.push(MenuItem::separator());
+        items.push(install.checked(self.logs.text_open));
+        let button = match &pick {
+            ChannelLabel::TextLog => label("logs.text.title"),
+            ChannelLabel::Channels(_) => channels_text(channels),
+        };
+        let channel_dd = self.drop_down("logs-channels", button, items, cx);
+        if self.logs.text_open {
+            let row = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(8.))
+                .px(px(12.))
+                .py(px(8.))
+                .border_b_1()
+                .border_color(p.stroke);
+            return row.child(channel_dd).into_any_element();
+        }
         let periods = [
             ("logs.period.day", model::Period::Day),
             ("logs.period.week", model::Period::Week),
@@ -452,7 +490,7 @@ impl Desktop {
 
     fn logs_tags(&self, tags: &[model::Tag], p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let mut row = div().flex().flex_wrap().items_center().gap(px(6.));
-        row = row.px(px(12.));
+        row = row.px(px(12.)).mt(px(8.));
         for (index, tag) in tags.iter().enumerate() {
             let x = Button::new(SharedString::from(format!("logs-tag-{index}")));
             let x = x
@@ -522,6 +560,7 @@ impl Desktop {
                 )
                 .child(
                     fixed(GROUP_COUNT_WIDTH)
+                        .pr(px(12.))
                         .text_right()
                         .child(label("logs.column.count")),
                 );
@@ -777,7 +816,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::helpers::one_line;
+    use super::helpers::{ChannelLabel, channel_label, one_line};
 
     #[test]
     fn joins_lines_and_trims_whitespace() {
@@ -793,5 +832,15 @@ mod tests {
         let line = one_line(&text);
         assert_eq!(line.chars().count(), 300);
         assert!(line.chars().all(|ch| ch == '가'));
+    }
+
+    #[test]
+    fn the_install_log_is_the_only_choice_selected_when_open() {
+        let both = vec!["System".to_owned(), "Application".to_owned()];
+        assert_eq!(channel_label(true, &both), ChannelLabel::TextLog);
+        assert_eq!(channel_label(false, &both), ChannelLabel::Channels(Some(0)));
+        let none: Vec<String> = Vec::new();
+        assert_eq!(channel_label(false, &none), ChannelLabel::Channels(None));
+        assert_eq!(channel_label(true, &none), ChannelLabel::TextLog);
     }
 }

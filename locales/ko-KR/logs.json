@@ -129,5 +129,34 @@
     "denied": "이벤트를 읽으려면 관리자 권한이 필요합니다.",
     "skipped": "본문을 만드는 프로그램이 응답하지 않아 건너뜀",
     "noMessage": "이 PC에 원본 정보 없음"
+  },
+  "text": {
+    "title": "설치 로그",
+    "back": "뒤로",
+    "lines": "{count}줄",
+    "previousProblem": "이전 문제",
+    "nextProblem": "다음 문제",
+    "follow": "새 줄 따라가기",
+    "empty": "표시할 설치 로그가 없습니다",
+    "fileEmpty": "빈 파일입니다",
+    "failure": {
+      "unreadable": "파일을 읽지 못했습니다"
+    },
+    "notice": {
+      "noMore": "더 이상 없음",
+      "replaced": "파일이 새로 만들어져 처음부터 다시 읽음"
+    },
+    "cut": "앞에서부터 {count}줄만 표시",
+    "code": "{code}: {text}",
+    "known": {
+      "cbs": "CBS 로그",
+      "dism": "DISM 로그",
+      "setupAct": "Windows 설치 로그",
+      "setupErr": "Windows 설치 오류 로그",
+      "setupApi": "장치 드라이버 설치 로그",
+      "unattendGc": "무인 설치 로그",
+      "blueBox": "업그레이드 로그",
+      "setupApiSetup": "Windows 설치 중 장치 로그"
+    }
   }
 }

@@ -4,7 +4,7 @@ use super::reader::{Decoder, Handle, code, failure};
 use super::{Event, Failure};
 use crate::util::{OwnedHandle, wide};
 use std::sync::atomic::{AtomicBool, Ordering};
-use windows::Win32::Foundation::{ERROR_NO_MORE_ITEMS, ERROR_TIMEOUT};
+use windows::Win32::Foundation::{ERROR_INVALID_OPERATION, ERROR_NO_MORE_ITEMS, ERROR_TIMEOUT};
 use windows::Win32::System::EventLog::*;
 use windows::Win32::System::Threading::{CreateEventW, ResetEvent, WaitForSingleObject};
 use windows::core::PCWSTR;
@@ -13,6 +13,13 @@ use windows::core::PCWSTR;
 const LOOK_MS: u32 = 300;
 /// Events handed over at once.
 const BATCH: usize = 64;
+
+/// Whether an `EvtNext` error means no more events are waiting.
+fn no_more(code: u32, returned: u32) -> bool {
+    code == ERROR_NO_MORE_ITEMS.0
+        || code == ERROR_TIMEOUT.0
+        || (code == ERROR_INVALID_OPERATION.0 && returned == 0)
+}
 
 /// Hands over the events written to `channel` from now on, newest first in each
 /// batch, until `cancel` is set. Blocks its thread.
@@ -65,7 +72,7 @@ pub fn follow(
                     let events = handles.iter().rev().filter_map(|h| decoder.event(h));
                     batch(events.collect());
                 }
-                Err(error) if [ERROR_NO_MORE_ITEMS.0, ERROR_TIMEOUT.0].contains(&code(&error)) => {
+                Err(error) if no_more(code(&error), returned) => {
                     break;
                 }
                 Err(error) => return Err(failure(&error)),
@@ -77,9 +84,30 @@ pub fn follow(
 
 #[cfg(test)]
 mod tests {
-    use super::follow;
+    use super::{follow, no_more};
     use crate::event_log::Failure;
-    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    #[test]
+    fn evt_next_no_more_errors_end_the_read_only_without_handles() {
+        assert!(no_more(4317, 0));
+        assert!(!no_more(4317, 1));
+        assert!(no_more(259, 0));
+        assert!(no_more(1460, 0));
+        assert!(!no_more(5, 0));
+    }
+
+    #[test]
+    fn following_application_ends_after_cancel() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let thread_cancel = cancel.clone();
+        let thread = std::thread::spawn(move || follow("Application", "*", &thread_cancel, |_| {}));
+        std::thread::sleep(Duration::from_millis(900));
+        cancel.store(true, Ordering::Relaxed);
+        assert_eq!(thread.join().expect("follow thread"), Ok(()));
+    }
 
     #[test]
     fn a_cancelled_follow_ends_and_a_missing_log_says_so() {

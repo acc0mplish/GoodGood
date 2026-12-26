@@ -1142,6 +1142,10 @@ impl Desktop {
             self.query = query.into();
             self.search
                 .update(cx, |s, cx| s.set_value(query.to_owned(), window, cx));
+            if self.page == "logs" {
+                self.logs.conditions.query = query.into();
+                self.logs_recompute(cx);
+            }
             self.rebuild_rows(false, cx);
         }
         if let Some(index) = control["selectRow"].as_u64()

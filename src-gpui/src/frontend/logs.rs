@@ -115,6 +115,7 @@ pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) latest: Option<i64>,
     pub(in crate::frontend) more: bool,
     pub(in crate::frontend) failures: Vec<(String, Failure)>,
+    pub(in crate::frontend) live_failures: Vec<(String, Failure)>,
     pub(in crate::frontend) reading: bool,
     pub(in crate::frontend) selected: Option<usize>,
     pub(in crate::frontend) tab: Tab,
@@ -156,6 +157,7 @@ impl Default for LogsState {
             latest: None,
             more: false,
             failures: Vec::new(),
+            live_failures: Vec::new(),
             reading: false,
             selected: None,
             tab: Tab::default(),
@@ -206,6 +208,7 @@ impl LogsState {
     fn stop_live(&mut self) {
         self.live.stop();
         self.live.failure = None;
+        self.live_failures.clear();
     }
     fn stop_live_for(&mut self, action: &LogsAction) {
         if stops_live(action) {
@@ -421,6 +424,21 @@ fn push_unique<T: PartialEq>(list: &mut Vec<T>, value: T) {
         list.push(value);
     }
 }
+/// Records a failed live channel; true once every channel has failed.
+fn live_failed(
+    failures: &mut Vec<(String, Failure)>,
+    channels: &[String],
+    channel: String,
+    failure: Failure,
+) -> bool {
+    if !failures.iter().any(|(name, _)| name == &channel) {
+        failures.push((channel, failure));
+    }
+    !channels.is_empty()
+        && channels
+            .iter()
+            .all(|wanted| failures.iter().any(|(name, _)| name == wanted))
+}
 fn only(conditions: &mut model::Conditions, tag: model::Tag) {
     if let model::Tag::Zoom(from, to) = tag {
         conditions.zoom = Some((from, to));
@@ -485,6 +503,7 @@ impl Desktop {
     pub(in crate::frontend) fn logs_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.logs.live.stop();
         self.logs.live.failure = None;
+        self.logs.live_failures.clear();
         self.logs.older = false;
         if let Some(crate::admin::Continue::Logs(period)) = self.options.next {
             self.options.next = None;
@@ -601,6 +620,7 @@ impl Desktop {
         self.logs.next_events = None;
         let had_found = self.logs.search.clear();
         self.logs.live.failure = None;
+        self.logs.live_failures.clear();
         let _ = self.logs.live.take_anchor();
         if had_found {
             self.logs_recompute(cx);
@@ -820,10 +840,12 @@ impl Desktop {
     }
     fn logs_live_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let cancel = Arc::new(AtomicBool::new(false));
+        self.logs.live_failures.clear();
         let session = self.logs.live.start(cancel.clone());
+        let channels = self.logs.channels.clone();
         let (sender, receiver) = smol::channel::unbounded();
-        live::subscribe(self.logs.channels.clone(), session, cancel, sender);
-        self.logs_spawn_live(receiver, session, window, cx);
+        live::subscribe(channels.clone(), session, cancel, sender);
+        self.logs_spawn_live(receiver, session, channels, window, cx);
     }
     fn logs_live_stop(&mut self) {
         self.logs.stop_live();
@@ -832,6 +854,7 @@ impl Desktop {
         &mut self,
         receiver: smol::channel::Receiver<live::LiveMessage>,
         session: u64,
+        channels: Vec<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -920,21 +943,28 @@ impl Desktop {
                         }
                     }
                     live::LiveMessage::Failed(msg_session, channel, failure) => {
-                        if msg_session == session {
-                            let _ = this.update_in(cx, |this, _, cx| {
-                                if !live::accepted(
-                                    this.logs.live.session,
-                                    this.logs.live.on,
-                                    session,
-                                ) {
-                                    return;
-                                }
-                                this.logs.live.stop();
-                                this.logs.live.failure = Some((channel, failure));
-                                cx.notify();
-                            });
+                        if msg_session != session {
+                            return;
                         }
-                        return;
+                        let alive = this.update_in(cx, |this, _, cx| {
+                            if !live::accepted(this.logs.live.session, this.logs.live.on, session) {
+                                return false;
+                            }
+                            let all = live_failed(
+                                &mut this.logs.live_failures,
+                                &channels,
+                                channel,
+                                failure,
+                            );
+                            if all {
+                                this.logs.live.stop();
+                            }
+                            cx.notify();
+                            !all
+                        });
+                        if !matches!(alive, Ok(true)) {
+                            return;
+                        }
                     }
                 }
             }
@@ -1520,10 +1550,10 @@ mod tests {
     use super::model::{Period, Shown, View};
     use super::{
         LogsAction, LogsState, Signal, TextRefresh, Waited, accept_result, closes_file, key_at,
-        key_in, key_loading, key_of, older_end, reselect, security_hidden, security_hidden_in,
-        shown_text, shown_text_in, text_refresh, wanted_keys,
+        key_in, key_loading, key_of, live_failed, older_end, reselect, security_hidden,
+        security_hidden_in, shown_text, shown_text_in, text_refresh, wanted_keys,
     };
-    use goodgood_core::event_log::{Event, Level, known, related};
+    use goodgood_core::event_log::{Event, Failure, Level, known, related};
     use std::collections::HashMap;
     use std::path::Path;
     use std::sync::Arc;
@@ -1540,6 +1570,23 @@ mod tests {
             data: "".into(),
         }
     }
+    #[test]
+    fn live_failures_keep_other_channels_running_until_all_fail() {
+        let channels = vec!["System".to_owned(), "Application".to_owned()];
+        let mut failures = Vec::new();
+        let first = live_failed(&mut failures, &channels, "System".into(), Failure::Denied);
+        assert!(!first);
+        assert_eq!(failures, [("System".to_owned(), Failure::Denied)]);
+        let second = live_failed(
+            &mut failures,
+            &channels,
+            "Application".into(),
+            Failure::Missing,
+        );
+        assert!(second);
+        assert_eq!(failures.len(), 2);
+    }
+
     #[test]
     fn a_closed_channel_ends_the_answer_loop() {
         assert!(Waited::from_signal(None).ends());

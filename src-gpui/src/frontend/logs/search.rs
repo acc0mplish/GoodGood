@@ -54,7 +54,8 @@ pub(super) fn targets(
         .0
         .unwrap_or_else(|| events.iter().map(|e| e.time).min().unwrap_or(to));
     let window = conditions.zoom.unwrap_or((from, to));
-    let mut parsed = query::parse(&conditions.query, &list::KEYS);
+    let full = query::parse(&conditions.query, &list::KEYS);
+    let mut parsed = full.clone();
     parsed.text.clear();
     let mut security = false;
     let mut candidates: Vec<(i64, Key)> = Vec::new();
@@ -66,7 +67,8 @@ pub(super) fn targets(
                 .is_none_or(|(_, related)| related.admits(event))
             && model::kind_on(conditions, event)
             && model::in_view(event.time, from, to, window)
-            && list::found(&parsed, event, &names);
+            && list::found(&parsed, event, &names)
+            && (full.text.is_empty() || !list::found(&full, event, &names));
         if !passes {
             continue;
         }
@@ -305,6 +307,29 @@ mod tests {
         );
         assert!(out.security);
         assert_eq!(out.keys, [super::super::io::key(Some(file), &events[0])]);
+    }
+
+    #[test]
+    fn body_search_skips_events_already_shown_and_counts_the_rest() {
+        let mut visible = event("System", 1, 10);
+        visible.data = "needle in data".into();
+        let events = [visible, event("System", 2, 20)];
+        let conditions = Conditions {
+            query: "needle".into(),
+            ..Conditions::default()
+        };
+        let out = targets(&events, &conditions, (Some(0), 100), None, |_| {
+            String::new()
+        });
+        let key = super::super::io::key(None, &events[1]);
+        assert_eq!(out.keys, vec![key.clone()]);
+        let mut state = SearchState::default();
+        let messages = goodgood_core::event_log::messages::Messages::new(|_, _| {});
+        let batch = state.begin(1, conditions, "needle".into(), out, messages);
+        assert_eq!(batch, Some(vec![key.clone()]));
+        let answer = goodgood_core::event_log::messages::Answer::Text(Some("needle body".into()));
+        assert!(matches!(state.accept(&key, &answer), super::Step::Done));
+        assert_eq!(state.outcome(), Some(Finished::Found(1)));
     }
 
     #[test]

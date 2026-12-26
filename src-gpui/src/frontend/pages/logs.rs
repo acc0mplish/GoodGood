@@ -118,9 +118,7 @@ mod helpers {
             Failure::Denied => label("logs.failure.denied"),
             Failure::Missing => label("logs.failure.missing"),
             Failure::Query => label("logs.failure.query"),
-            Failure::Other(code) => {
-                tr!("logs.failure.other", code = theme::count(f64::from(*code)))
-            }
+            Failure::Other(code) => tr!("logs.failure.other", code = *code),
         }
     }
 
@@ -239,7 +237,10 @@ impl Desktop {
         let wide = window.viewport_size().width >= px(WIDE_MIN);
         let tags = self.logs.conditions.tags();
         let mut failures = self.logs.failures.clone();
-        if let Some(failure) = &self.logs.live.failure {
+        failures.extend(self.logs.live_failures.iter().cloned());
+        if let Some(failure) = &self.logs.live.failure
+            && self.logs.live_failures.is_empty()
+        {
             failures.push(failure.clone());
         }
         let security_denied =
@@ -1013,7 +1014,7 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::helpers::{
-        ChannelLabel, channel_label, channel_label_for, one_line, security_denied,
+        ChannelLabel, channel_label, channel_label_for, failure_text, one_line, security_denied,
     };
     use goodgood_core::event_log::Failure;
 
@@ -1052,6 +1053,13 @@ mod tests {
             channel_label_for(false, false, &both),
             ChannelLabel::Channels(Some(0))
         );
+    }
+
+    #[test]
+    fn failure_codes_have_no_digit_separators() {
+        let text = failure_text(&Failure::Other(4317));
+        assert!(text.contains("4317"), "{text}");
+        assert!(!text.contains("4,317"), "{text}");
     }
 
     #[test]

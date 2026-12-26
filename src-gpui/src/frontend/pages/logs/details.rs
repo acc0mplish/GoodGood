@@ -7,6 +7,7 @@ use goodgood_core::event_log::detail::Detail;
 use gpui_kit::base::SelectableText;
 
 const PREVIEW_LINES: usize = 6;
+const FIELD_VALUE_LIMIT: usize = 200;
 
 fn chosen_event(state: &LogsState) -> Option<&Event> {
     let row = state.selected?;
@@ -89,9 +90,9 @@ fn reasons(event: &Event, detail: &Detail) -> Vec<(String, String)> {
 }
 
 fn code_kind(name: &str) -> Option<Kind> {
-    match name {
-        "Status" | "SubStatus" => Some(Kind::NtStatus),
-        "errorCode" | "HResult" => Some(Kind::Hresult),
+    match name.to_ascii_lowercase().as_str() {
+        "status" | "substatus" => Some(Kind::NtStatus),
+        "errorcode" | "hresult" | "hr" => Some(Kind::Hresult),
         _ => None,
     }
 }
@@ -108,9 +109,22 @@ fn code_explanations(detail: &Detail) -> Vec<(String, String, Option<String>)> {
     out
 }
 
+fn short_field(value: &str) -> String {
+    if value.chars().count() <= FIELD_VALUE_LIMIT {
+        return value.to_owned();
+    }
+    let head: String = value.chars().take(FIELD_VALUE_LIMIT).collect();
+    format!("{head}…")
+}
+
 fn preview(message: &str) -> String {
-    let lines: Vec<&str> = message.lines().take(PREVIEW_LINES).collect();
-    lines.join("\n")
+    message
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .take(PREVIEW_LINES)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn message_missing(detail: &Detail) -> String {
@@ -138,7 +152,11 @@ fn selectable(id: &str, value: impl ToString) -> AnyElement {
 }
 
 fn copy_line(name: &str, value: &str) -> String {
-    format!("{name}: {value}")
+    if name.is_empty() {
+        value.to_owned()
+    } else {
+        format!("{name}: {value}")
+    }
 }
 
 fn summary_copy(event: &Event, detail: &Detail) -> String {
@@ -198,12 +216,10 @@ fn text_section(glyph: &str, title: String, text: String, p: &Palette) -> AnyEle
 
 fn fields_section(detail: &Detail, p: &Palette) -> AnyElement {
     let title = label("logs.details.fields");
-    section("GaugeIcon", title, fields_list(detail, p), p)
+    section("ListIcon", title, fields_list(detail, p), p)
 }
 
 fn fact_row(name: &str, value: &str, p: &Palette) -> AnyElement {
-    let label = div().w(px(96.)).flex_shrink_0().text_color(p.muted);
-    let label = label.child(name.to_owned());
     let cell = div().flex_1().min_w_0().text_color(p.ink);
     let cell = cell.child(value.to_owned());
     let row = div()
@@ -211,13 +227,18 @@ fn fact_row(name: &str, value: &str, p: &Palette) -> AnyElement {
         .items_start()
         .gap(px(8.))
         .text_size(theme::font(12.));
+    if name.is_empty() {
+        return row.child(cell).into_any_element();
+    }
+    let label = div().w(px(96.)).flex_shrink_0().text_color(p.muted);
+    let label = label.child(name.to_owned());
     row.child(label).child(cell).into_any_element()
 }
 
 fn fields_list(detail: &Detail, p: &Palette) -> AnyElement {
     let mut list = div().flex().flex_col().gap(px(6.));
     for (name, value) in &detail.fields {
-        list = list.child(fact_row(name, value, p));
+        list = list.child(fact_row(name, &short_field(value), p));
     }
     list.into_any_element()
 }
@@ -453,7 +474,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{PREVIEW_LINES, code_kind, preview};
+    use super::{PREVIEW_LINES, code_kind, copy_line, preview, short_field};
     use goodgood_core::event_log::codes::Kind;
 
     #[test]
@@ -467,5 +488,39 @@ mod tests {
             .map(|line| format!("{line}\n"))
             .collect();
         assert_eq!(preview(&text).lines().count(), PREVIEW_LINES);
+    }
+
+    #[test]
+    fn code_kind_ignores_case() {
+        for name in ["Status", "status", "SubStatus", "SUBSTATUS"] {
+            assert_eq!(code_kind(name), Some(Kind::NtStatus));
+        }
+        let hr = ["errorCode", "ErrorCode", "HResult", "hresult", "hr", "HR"];
+        for name in hr {
+            assert_eq!(code_kind(name), Some(Kind::Hresult));
+        }
+        assert_eq!(code_kind("param"), None);
+    }
+
+    #[test]
+    fn field_values_are_cut_to_two_hundred_characters_for_display() {
+        let exact = "a".repeat(200);
+        assert_eq!(short_field(&exact), exact);
+        let long = "가".repeat(201);
+        assert_eq!(short_field(&long), format!("{}…", "가".repeat(200)));
+    }
+
+    #[test]
+    fn copy_omits_the_name_of_empty_fields() {
+        let long = format!("{}x", "가".repeat(200));
+        assert_eq!(copy_line("", &long), long);
+        assert_eq!(copy_line("Name", "value"), "Name: value");
+    }
+
+    #[test]
+    fn preview_trims_lines_and_drops_blanks() {
+        let text = "  first  \n\n\tsecond\t\n   \nthird\nfourth\nfifth\nsixth\nseventh\n";
+        assert_eq!(preview(text), "first\nsecond\nthird\nfourth\nfifth\nsixth");
+        assert_eq!(preview("  \n\n  "), "");
     }
 }

@@ -65,7 +65,7 @@ type Rows = HashMap<usize, String>;
 type Opened = Result<(Index, Format, usize), files::Access>;
 type ReadyLines = Result<Vec<(usize, String)>, files::Access>;
 type Found = Result<Option<usize>, files::Access>;
-type Refresh = Result<(Growth, usize), files::Access>;
+type Refresh = Result<(Growth, usize, Option<Format>), files::Access>;
 #[derive(Default)]
 pub(in crate::frontend) struct TextState {
     pub(in crate::frontend) entries: Vec<files::Entry>,
@@ -175,7 +175,14 @@ fn find_line(
 fn refresh_index(index: &Arc<Mutex<Index>>, cancel: &AtomicBool) -> Refresh {
     let mut guard = index.lock().map_err(|_| files::Access::Unreadable)?;
     let growth = guard.refresh(cancel).map_err(io_access)?;
-    Ok((growth, guard.len()))
+    let total = guard.len();
+    let format = if matches!(&growth, Growth::Replaced) {
+        let head = guard.lines(0..FORMAT_LINES).map_err(io_access)?;
+        Some(line::detect(head.iter().map(String::as_str)))
+    } else {
+        None
+    };
+    Ok((growth, total, format))
 }
 impl TextState {
     fn reset(&mut self, path: Option<PathBuf>, busy: bool) {
@@ -238,18 +245,27 @@ impl TextState {
             Ok(lines) => {
                 let visible = self.visible.clone().unwrap_or(0..0);
                 install_rows(&mut self.rows, lines, visible);
+                self.reading.finish();
             }
-            Err(failure) => self.failure = Some(failure),
+            Err(failure) => {
+                self.failure = Some(failure);
+                self.reading = RequestQueue::default();
+            }
         }
-        self.reading.finish();
         true
     }
     fn request(&mut self, range: Span) -> bool {
         self.visible = Some(range.clone());
-        if self.index.is_none() {
+        if self.index.is_none() || self.failure.is_some() {
             return false;
         }
         self.reading.submit(missing(range, self.lines, &self.rows))
+    }
+    fn resume(&mut self) -> bool {
+        let Some(range) = self.visible.clone() else {
+            return false;
+        };
+        self.request(range)
     }
     fn apply_find(&mut self, generation: u64, result: Found) -> bool {
         if self.generation != generation {
@@ -270,7 +286,7 @@ impl TextState {
         if self.generation != generation {
             return None;
         }
-        let (growth, total) = match outcome {
+        let (growth, total, format) = match outcome {
             Ok(change) => change,
             Err(failure) => {
                 self.failure = Some(failure);
@@ -279,7 +295,13 @@ impl TextState {
         };
         let failed = self.failure.take().is_some();
         match growth {
-            Growth::Same => failed.then_some(false),
+            Growth::Same => {
+                if failed {
+                    Some(self.resume())
+                } else {
+                    None
+                }
+            }
             Growth::Added(added) => {
                 let old_total = self.lines;
                 let target = if self.follow && self.follow_run == run {
@@ -287,25 +309,31 @@ impl TextState {
                 } else {
                     None
                 };
+                let last = old_total.checked_sub(1);
+                if let Some(last) = last {
+                    self.rows.remove(&last);
+                }
                 self.lines = old_total.saturating_add(added);
                 if let Some(target) = target {
                     self.scroll.scroll_to_item(target, ScrollStrategy::Bottom);
                     self.visible = Some(target..target.saturating_add(1));
                 }
-                Some(false)
+                let reread = last.is_some_and(|last| {
+                    self.visible
+                        .as_ref()
+                        .is_some_and(|range| range.contains(&last))
+                });
+                Some((failed || reread) && self.resume())
             }
             Growth::Replaced => {
                 self.lines = total;
-                self.format = None;
+                self.format = format;
                 self.rows.clear();
                 self.selected = None;
                 self.notice = Some(Notice::Replaced);
                 self.generation = self.generation.wrapping_add(1);
                 self.reading = RequestQueue::default();
-                if let Some(range) = self.visible.clone() {
-                    let _ = self.reading.submit(missing(range, self.lines, &self.rows));
-                }
-                Some(self.reading.active.is_some())
+                Some(self.resume())
             }
         }
     }
@@ -357,7 +385,6 @@ impl Desktop {
         }
     }
     fn text_entries(&mut self, cx: &mut Context<Self>) {
-        let generation = self.logs.text.generation;
         text_background(
             cx,
             move || {
@@ -366,10 +393,8 @@ impl Desktop {
                     .unwrap_or_default()
             },
             move |this, entries, cx| {
-                if this.logs.text.generation == generation {
-                    this.logs.text.entries = entries;
-                    cx.notify();
-                }
+                this.logs.text.entries = entries;
+                cx.notify();
             },
         );
     }
@@ -481,9 +506,44 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::super::model::step;
-    use super::{MOST_ROWS, NEAR, RequestQueue, TextState, follow_target, install_rows, missing};
+    use super::{
+        MOST_ROWS, NEAR, RequestQueue, TextState, follow_target, install_rows, missing, open_file,
+        refresh_index,
+    };
+    use goodgood_core::text_log::files::Access;
+    use goodgood_core::text_log::index::Growth;
     use std::collections::HashMap;
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    fn opened(content: &str) -> (TextState, u64, PathBuf) {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "gg-text-{}-{}.log",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::write(&path, content).unwrap();
+        let mut state = TextState::default();
+        let (generation, cancel) = state.begin_open(path.clone());
+        assert!(state.apply_open(generation, open_file(&path, &cancel)));
+        (state, generation, path)
+    }
+    #[test]
+    fn failed_read_waits_for_refresh_before_reading_again() {
+        let (mut state, generation, path) = opened("a\nb\n");
+        assert!(state.apply_lines(generation, Err(Access::Unreadable)) && state.failure.is_some());
+        assert!(!state.request(0..2) && state.reading.active.is_none());
+        let read = state.apply_refresh(generation, 0, Ok((Growth::Same, 2, None)));
+        assert_eq!(read, Some(true));
+        assert!(
+            state.failure.is_none() && state.reading.active == Some(missing(0..2, 2, &state.rows))
+        );
+        assert!(state.apply_lines(generation, Err(Access::Unreadable)));
+        let (next, cancel) = state.begin_open(path.clone());
+        assert!(state.apply_open(next, open_file(&path, &cancel)) && state.request(0..2));
+        assert_eq!(state.reading.active, Some(missing(0..2, 2, &state.rows)));
+        let _ = std::fs::remove_file(path);
+    }
     #[test]
     fn results_from_another_generation_are_discarded() {
         let mut state = TextState::default();
@@ -559,5 +619,54 @@ mod tests {
         assert_eq!(step(3, Some(2), 1), Some(2));
         assert_eq!(step(3, Some(0), 1), Some(1));
         assert_eq!(step(3, Some(2), -1), Some(1));
+    }
+    #[test]
+    fn added_content_drops_and_rereads_the_old_last_line_when_visible() {
+        let (mut state, generation, path) = opened("a\nb\n");
+        state.rows = [(0, "a".into()), (1, "b".into())].into_iter().collect();
+        assert!(!state.request(0..2));
+        let read = state.apply_refresh(generation, 0, Ok((Growth::Added(0), 2, None)));
+        assert!(read == Some(true) && !state.rows.contains_key(&1));
+        assert_eq!(state.reading.active, Some(missing(0..2, 2, &state.rows)));
+        state.reading = RequestQueue::default();
+        state.rows.insert(1, "b".into());
+        state.visible = Some(0..1);
+        let read = state.apply_refresh(generation, 0, Ok((Growth::Added(0), 2, None)));
+        assert_eq!(read, Some(false));
+        assert!(!state.rows.contains_key(&1) && state.reading.active.is_none());
+        let _ = std::fs::remove_file(path);
+    }
+    #[test]
+    fn replaced_refresh_restores_the_detected_format() {
+        let (mut state, generation, path) = opened("first\nsecond\n");
+        std::fs::write(&path, "third\n").unwrap();
+        let index = state.index.clone().unwrap();
+        let cancel = state.cancel.clone();
+        let (growth, total, format) = refresh_index(&index, &cancel).unwrap();
+        assert!(matches!(&growth, Growth::Replaced) && total == 1 && format.is_some());
+        let read = state.apply_refresh(generation, 0, Ok((growth, total, format)));
+        assert_eq!(read, Some(false));
+        assert!(state.format.is_some());
+        let _ = std::fs::remove_file(path);
+    }
+    #[test]
+    fn requested_window_stays_under_the_row_cap_while_reading() {
+        let visible = 10_000..10_040;
+        assert!(visible.len() + 2 * NEAR < MOST_ROWS);
+        let total = 50_000;
+        let mut rows: HashMap<usize, String> =
+            (0..MOST_ROWS).map(|line| (line, String::new())).collect();
+        let request = missing(visible.clone(), total, &rows);
+        let mut queue = RequestQueue::default();
+        assert!(queue.submit(request.clone()) && !queue.submit(request.clone()));
+        assert_eq!(queue.active, Some(request.clone()));
+        let lines: Vec<(usize, String)> = request
+            .iter()
+            .flat_map(|range| range.clone().map(|line| (line, String::new())))
+            .collect();
+        assert!(lines.len() < MOST_ROWS);
+        install_rows(&mut rows, lines, visible.clone());
+        assert!(missing(visible, total, &rows).is_empty());
+        assert_eq!(rows.len(), MOST_ROWS);
     }
 }

@@ -9,6 +9,7 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 mod model;
+mod text;
 const THROTTLE: Duration = Duration::from_millis(250);
 const WAIT: Duration = Duration::from_secs(1);
 const MOST_TEXTS: usize = 4_000;
@@ -81,6 +82,8 @@ pub(in crate::frontend) struct LogsState {
     session: u64,
     last_range: Option<(usize, usize)>,
     compute: u64,
+    #[allow(dead_code)] // The text view keeps its state here.
+    pub(in crate::frontend) text: text::TextState,
 }
 impl Default for LogsState {
     fn default() -> Self {
@@ -110,6 +113,7 @@ impl Default for LogsState {
             session: 0,
             last_range: None,
             compute: 0,
+            text: text::TextState::default(),
         }
     }
 }

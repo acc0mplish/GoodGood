@@ -135,12 +135,12 @@
     "known": {
       "cbs": "Journal CBS",
       "dism": "Journal DISM",
-      "setupAct": "Journal d’activité de l’installation",
-      "setupErr": "Journal des erreurs d’installation",
-      "setupApi": "Journal d’installation des périphériques",
+      "setupAct": "Journal d’installation de Windows",
+      "setupErr": "Journal des erreurs d’installation de Windows",
+      "setupApi": "Journal d’installation des pilotes de périphériques",
       "unattendGc": "Journal d’installation sans surveillance",
       "blueBox": "Journal de mise à niveau",
-      "setupApiSetup": "Journal des périphériques d’installation"
+      "setupApiSetup": "Journal des périphériques pendant l’installation de Windows"
     }
   }
 }

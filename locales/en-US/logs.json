@@ -135,12 +135,12 @@
     "known": {
       "cbs": "CBS log",
       "dism": "DISM log",
-      "setupAct": "Setup activity log",
-      "setupErr": "Setup error log",
-      "setupApi": "Device installation log",
+      "setupAct": "Windows installation log",
+      "setupErr": "Windows installation error log",
+      "setupApi": "Device driver installation log",
       "unattendGc": "Unattended setup log",
       "blueBox": "Upgrade log",
-      "setupApiSetup": "Setup device log"
+      "setupApiSetup": "Device log during Windows installation"
     }
   }
 }

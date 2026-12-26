@@ -135,12 +135,12 @@
     "known": {
       "cbs": "CBS-Protokoll",
       "dism": "DISM-Protokoll",
-      "setupAct": "Setup-Aktivitätsprotokoll",
-      "setupErr": "Setup-Fehlerprotokoll",
-      "setupApi": "Geräteinstallationsprotokoll",
+      "setupAct": "Windows-Installationsprotokoll",
+      "setupErr": "Windows-Installationsfehlerprotokoll",
+      "setupApi": "Protokoll der Gerätetreiberinstallation",
       "unattendGc": "Protokoll der unbeaufsichtigten Installation",
       "blueBox": "Upgradeprotokoll",
-      "setupApiSetup": "Setup-Geräteprotokoll"
+      "setupApiSetup": "Geräteprotokoll während der Windows-Installation"
     }
   }
 }

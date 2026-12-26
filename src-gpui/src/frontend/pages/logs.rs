@@ -61,6 +61,20 @@ mod helpers {
         }
     }
 
+    #[derive(Debug, PartialEq, Eq)]
+    pub(super) enum ChannelLabel {
+        TextLog,
+        Channels(Option<usize>),
+    }
+
+    pub(super) fn channel_label(text_open: bool, channels: &[String]) -> ChannelLabel {
+        if text_open {
+            ChannelLabel::TextLog
+        } else {
+            ChannelLabel::Channels(channel_choice(channels))
+        }
+    }
+
     pub(super) fn channels_text(channels: &[String]) -> String {
         match channel_choice(channels) {
             Some(0) => label("logs.channels.both"),
@@ -263,7 +277,7 @@ impl Desktop {
     ) -> AnyElement {
         let p = self.palette;
         let channels = &self.logs.channels;
-        let chosen = channel_choice(channels);
+        let pick = channel_label(self.logs.text_open, channels);
         let options = [
             (
                 "logs.channels.both",
@@ -278,13 +292,18 @@ impl Desktop {
             .enumerate()
             .map(|(i, (name, list))| {
                 let action = Action::Logs(LogsAction::Channels(list));
-                MenuItem::new(label(name), action).checked(chosen == Some(i))
+                let checked = pick == ChannelLabel::Channels(Some(i));
+                MenuItem::new(label(name), action).checked(checked)
             })
             .collect();
         let install = MenuItem::new(label("logs.text.title"), Action::Logs(LogsAction::TextOpen));
         items.push(MenuItem::separator());
         items.push(install.checked(self.logs.text_open));
-        let channel_dd = self.drop_down("logs-channels", channels_text(channels), items, cx);
+        let button = match &pick {
+            ChannelLabel::TextLog => label("logs.text.title"),
+            ChannelLabel::Channels(_) => channels_text(channels),
+        };
+        let channel_dd = self.drop_down("logs-channels", button, items, cx);
         if self.logs.text_open {
             let row = div()
                 .flex()
@@ -747,7 +766,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::helpers::one_line;
+    use super::helpers::{ChannelLabel, channel_label, one_line};
 
     #[test]
     fn joins_lines_and_trims_whitespace() {
@@ -763,5 +782,15 @@ mod tests {
         let line = one_line(&text);
         assert_eq!(line.chars().count(), 300);
         assert!(line.chars().all(|ch| ch == '가'));
+    }
+
+    #[test]
+    fn the_install_log_is_the_only_choice_selected_when_open() {
+        let both = vec!["System".to_owned(), "Application".to_owned()];
+        assert_eq!(channel_label(true, &both), ChannelLabel::TextLog);
+        assert_eq!(channel_label(false, &both), ChannelLabel::Channels(Some(0)));
+        let none: Vec<String> = Vec::new();
+        assert_eq!(channel_label(false, &none), ChannelLabel::Channels(None));
+        assert_eq!(channel_label(true, &none), ChannelLabel::TextLog);
     }
 }

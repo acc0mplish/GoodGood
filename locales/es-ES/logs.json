@@ -135,12 +135,12 @@
     "known": {
       "cbs": "Registro de CBS",
       "dism": "Registro de DISM",
-      "setupAct": "Registro de actividad de instalación",
-      "setupErr": "Registro de errores de instalación",
-      "setupApi": "Registro de instalación de dispositivos",
+      "setupAct": "Registro de instalación de Windows",
+      "setupErr": "Registro de errores de instalación de Windows",
+      "setupApi": "Registro de instalación de controladores de dispositivos",
       "unattendGc": "Registro de instalación desatendida",
       "blueBox": "Registro de actualización",
-      "setupApiSetup": "Registro de dispositivos de instalación"
+      "setupApiSetup": "Registro de dispositivos durante la instalación de Windows"
     }
   }
 }

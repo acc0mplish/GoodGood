@@ -135,12 +135,12 @@
     "known": {
       "cbs": "CBS 로그",
       "dism": "DISM 로그",
-      "setupAct": "설치 작업 로그",
-      "setupErr": "설치 오류 로그",
-      "setupApi": "장치 설치 로그",
+      "setupAct": "Windows 설치 로그",
+      "setupErr": "Windows 설치 오류 로그",
+      "setupApi": "장치 드라이버 설치 로그",
       "unattendGc": "무인 설치 로그",
       "blueBox": "업그레이드 로그",
-      "setupApiSetup": "설치 장치 로그"
+      "setupApiSetup": "Windows 설치 중 장치 로그"
     }
   }
 }

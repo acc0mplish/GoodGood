@@ -261,6 +261,19 @@ fn row_count(view: model::View, shown: &model::Shown) -> usize {
         model::View::All => shown.rows.len(),
     }
 }
+#[derive(Debug, PartialEq, Eq)]
+enum TextRefresh {
+    None,
+    List,
+    File,
+}
+fn text_refresh(text_open: bool, file: bool) -> TextRefresh {
+    match (text_open, file) {
+        (false, _) => TextRefresh::None,
+        (true, false) => TextRefresh::List,
+        (true, true) => TextRefresh::File,
+    }
+}
 fn reselect(
     view: model::View,
     events: &[Event],
@@ -747,8 +760,20 @@ impl Desktop {
                 self.logs_start(window, cx);
             }
             LogsAction::Refresh => {
-                self.logs.range = self.logs.period.range(now_ms());
-                self.logs_start(window, cx);
+                match text_refresh(self.logs.text_open, self.logs.text.path.is_some()) {
+                    TextRefresh::List => {
+                        self.text_action(text::TextAction::Entries, window, cx);
+                    }
+                    TextRefresh::File => {
+                        if let Some(path) = self.logs.text.path.clone() {
+                            self.text_action(text::TextAction::Open(path), window, cx);
+                        }
+                    }
+                    TextRefresh::None => {
+                        self.logs.range = self.logs.period.range(now_ms());
+                        self.logs_start(window, cx);
+                    }
+                }
             }
             LogsAction::Cancel => {
                 self.logs.cancel.store(true, Ordering::Relaxed);
@@ -877,8 +902,8 @@ impl Desktop {
 mod tests {
     use super::model::{Shown, View};
     use super::{
-        LogsState, Signal, Waited, accept_result, key_at, key_of, older_end, reselect,
-        security_hidden, shown_text, wanted_keys,
+        LogsState, Signal, TextRefresh, Waited, accept_result, key_at, key_of, older_end, reselect,
+        security_hidden, shown_text, text_refresh, wanted_keys,
     };
     use goodgood_core::event_log::{Event, Level};
     use std::collections::HashMap;
@@ -944,6 +969,13 @@ mod tests {
         assert!(accept_result(3, 3, 7, 7));
         assert!(!accept_result(4, 3, 7, 7));
         assert!(!accept_result(3, 3, 8, 7));
+    }
+    #[test]
+    fn refresh_reloads_the_install_log_view_being_shown() {
+        assert_eq!(text_refresh(false, false), TextRefresh::None);
+        assert_eq!(text_refresh(false, true), TextRefresh::None);
+        assert_eq!(text_refresh(true, false), TextRefresh::List);
+        assert_eq!(text_refresh(true, true), TextRefresh::File);
     }
     #[test]
     fn pending_events_are_chosen_until_applied() {

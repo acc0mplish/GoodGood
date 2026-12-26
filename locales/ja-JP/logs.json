@@ -135,12 +135,12 @@
     "known": {
       "cbs": "CBS ログ",
       "dism": "DISM ログ",
-      "setupAct": "セットアップ動作ログ",
-      "setupErr": "セットアップ エラー ログ",
-      "setupApi": "デバイス インストール ログ",
+      "setupAct": "Windows インストール ログ",
+      "setupErr": "Windows インストール エラー ログ",
+      "setupApi": "デバイス ドライバー インストール ログ",
       "unattendGc": "無人セットアップ ログ",
       "blueBox": "アップグレード ログ",
-      "setupApiSetup": "セットアップ デバイス ログ"
+      "setupApiSetup": "Windows インストール中のデバイス ログ"
     }
   }
 }

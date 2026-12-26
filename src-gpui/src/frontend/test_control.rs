@@ -1100,6 +1100,10 @@ impl Desktop {
         if control["audit"] == "run" {
             self.act(Action::Audit(audit::AuditAction::Run), window, cx);
         }
+        // A saved event log, opened without the native file dialog.
+        if let Some(path) = control["logsFile"].as_str() {
+            self.logs_file_open(path.into(), window, cx);
+        }
         if let Some(view) = control["networkView"].as_str() {
             self.act(Action::NetworkView(view.into()), window, cx);
         }

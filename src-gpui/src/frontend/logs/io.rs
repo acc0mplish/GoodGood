@@ -133,7 +133,12 @@ impl Desktop {
         self.logs_spawn_command("logs_pick_open", json!({}), window, cx);
     }
 
-    fn logs_file_open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::frontend) fn logs_file_open(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.logs.open_file(path);
         self.logs.text_open = false;
         self.logs.text.close();

@@ -63,6 +63,17 @@ pub(in crate::frontend) fn is_partial(outcome: &Outcome) -> bool {
     outcome.more || outcome.cancelled || outcome.stopped.is_some()
 }
 
+/// The content of a recent key event: security logs hide account subjects.
+pub(in crate::frontend) fn recent_text(channel: &str, name: &str, subject: Option<&str>) -> String {
+    if super::is_security(channel) {
+        return name.to_owned();
+    }
+    match subject {
+        Some(subject) => format!("{name} · {subject}"),
+        None => name.to_owned(),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::frontend) struct ChannelRead {
     pub(in crate::frontend) channel: String,
@@ -92,7 +103,7 @@ impl Card {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::frontend) struct Retention {
-    pub(in crate::frontend) channels: Vec<(String, Result<Option<i64>, Failure>)>,
+    pub(in crate::frontend) channels: Vec<(String, Result<Option<i64>, Failure>, bool)>,
     pub(in crate::frontend) short: bool,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -113,14 +124,14 @@ pub(in crate::frontend) fn summarize(reads: &[ChannelRead], range: (Option<i64>,
     let mut security_denied = false;
     let mut short = false;
     for read in reads {
-        channels.push((read.channel.clone(), read.oldest));
+        let channel_short = match (range.0, read.oldest) {
+            (Some(from), Ok(Some(oldest))) => oldest > from,
+            _ => false,
+        };
+        short |= channel_short;
+        channels.push((read.channel.clone(), read.oldest, channel_short));
         if read.channel.eq_ignore_ascii_case("Security") && read.outcome == Err(Failure::Denied) {
             security_denied = true;
-        }
-        if let (Some(from), Ok(Some(oldest))) = (range.0, read.oldest) {
-            if oldest > from {
-                short = true;
-            }
         }
         if read.outcome.is_ok() {
             for event in &read.events {
@@ -130,7 +141,7 @@ pub(in crate::frontend) fn summarize(reads: &[ChannelRead], range: (Option<i64>,
             }
         }
     }
-    recent.sort_by(|a, b| b.time.cmp(&a.time));
+    recent.sort_by_key(|event| std::cmp::Reverse(event.time));
     recent.truncate(10);
     let retention = Retention { channels, short };
     Summary {
@@ -250,7 +261,7 @@ pub(in crate::frontend) fn read_all(from: Option<i64>, to: i64, cancel: &AtomicB
 #[cfg(test)]
 mod tests {
     use super::super::model;
-    use super::{Card, ChannelRead, Summary, is_partial, summarize, topic_conditions};
+    use super::{Card, ChannelRead, Summary, is_partial, recent_text, summarize, topic_conditions};
     use goodgood_core::event_log::known::{self, Topic};
     use goodgood_core::event_log::reader::Outcome;
     use goodgood_core::event_log::{Audit, Event, Failure, Level};
@@ -288,15 +299,14 @@ mod tests {
         }
     }
     fn denied(ch: &str) -> ChannelRead {
-        let failure = Err(Failure::Denied);
         ChannelRead {
             channel: ch.into(),
             events: vec![],
-            outcome: failure,
-            oldest: failure,
+            outcome: Err(Failure::Denied),
+            oldest: Err(Failure::Denied),
         }
     }
-    fn card_for<'a>(s: &'a Summary, t: Topic) -> &'a Card {
+    fn card_for(s: &Summary, t: Topic) -> &Card {
         s.cards.iter().find(|c| c.topic == t).expect("topic card")
     }
     fn counts(c: &Card) -> (usize, usize, Option<i64>) {
@@ -330,7 +340,8 @@ mod tests {
             read("System", vec![cleared], out(1), Some(400)),
             empty("Application"),
         ];
-        let card = card_for(&summarize(&reads, (Some(100), 1000)), Topic::LogCleared);
+        let summary = summarize(&reads, (Some(100), 1000));
+        let card = card_for(&summary, Topic::LogCleared);
         assert_eq!(counts(card), (1, 0, Some(500)));
         assert_eq!(card.unread, vec!["Security".to_string()]);
         assert!(card.clipped);
@@ -353,7 +364,8 @@ mod tests {
                 read("System", vec![stopped], code, Some(0)),
                 empty("Application"),
             ];
-            let card = card_for(&summarize(&reads, (Some(100), 1000)), Topic::ServiceStopped);
+            let summary = summarize(&reads, (Some(100), 1000));
+            let card = card_for(&summary, Topic::ServiceStopped);
             assert!(is_partial(&code) && card.partial && card.incomplete());
             assert_eq!(card.range, Some((600, 1000)));
         }
@@ -368,7 +380,8 @@ mod tests {
             read("System", events, out(4), Some(0)),
             empty("Application"),
         ];
-        let card = card_for(&summarize(&reads, (Some(0), 1000)), Topic::ServiceStopped);
+        let summary = summarize(&reads, (Some(0), 1000));
+        let card = card_for(&summary, Topic::ServiceStopped);
         assert_eq!(counts(card), (4, 2, Some(300)));
         let reads = vec![
             read("Security", vec![], out(0), Some(500)),
@@ -383,6 +396,33 @@ mod tests {
             Some((500, 1000))
         );
         assert!(!summarize(&reads, (None, 1000)).retention.short);
+    }
+
+    #[test]
+    fn security_events_show_only_their_name_and_other_events_add_the_subject() {
+        assert_eq!(recent_text("Security", "name", Some("account")), "name");
+        assert_eq!(recent_text("security", "name", Some("account")), "name");
+        assert_eq!(
+            recent_text("System", "name", Some("Spooler")),
+            "name · Spooler"
+        );
+        assert_eq!(recent_text("System", "name", None), "name");
+    }
+
+    #[test]
+    fn retention_marks_only_channels_shorter_than_the_chosen_period() {
+        let reads = vec![
+            read("Security", vec![], out(0), Some(500)),
+            read("System", vec![], out(0), Some(50)),
+            read("Application", vec![], out(0), Some(100)),
+        ];
+        let summary = summarize(&reads, (Some(100), 1000));
+        assert!(summary.retention.short);
+        let rows = summary.retention.channels.as_slice();
+        assert!(matches!(rows, [(_, _, true), (_, _, false), (_, _, false)]));
+        let all = summarize(&reads, (None, 1000));
+        assert!(!all.retention.short);
+        assert!(all.retention.channels.iter().all(|(_, _, short)| !*short));
     }
 
     #[test]

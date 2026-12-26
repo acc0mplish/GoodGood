@@ -19,6 +19,7 @@
     "denied": "Administratorrechte erforderlich",
     "banner": "Mit Standardberechtigungen geöffnet. Anmeldefehler, Kontosperrungen und das Löschen des Sicherheitsprotokolls sind nur mit Administratorrechten sichtbar.",
     "elevate": "Als Administrator öffnen",
+    "pick": "Protokoll wählen",
     "recent": "Aktuelle wichtige Ereignisse",
     "kind": "Art",
     "subjects": "Ziele {count}",
@@ -81,6 +82,7 @@
     "denied": "Administratorrechte erforderlich",
     "missing": "Protokoll nicht gefunden",
     "query": "Mit diesen Bedingungen kann das Protokoll nicht gelesen werden",
+    "read": "Protokoll konnte nicht gelesen werden",
     "other": "Protokoll konnte nicht gelesen werden (Fehler {code})"
   },
   "file": {

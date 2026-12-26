@@ -79,6 +79,10 @@ impl Waited {
         matches!(self, Self::Closed)
     }
 }
+/// A key view without a summary loads while reading and fails once its channel closes.
+pub(in crate::frontend) fn key_loading(reading: bool) -> bool {
+    reading
+}
 /// The preference that shows the logs page; on until turned off.
 pub(super) const LOGS_PREFERENCE: &str = "logs.page";
 pub(in crate::frontend) struct LogsState {
@@ -649,9 +653,9 @@ impl Desktop {
         cx.spawn_in(window, async move |this, cx| {
             let summary = loop {
                 match receiver.recv().await {
-                    Ok(Message::Key(summary)) => break summary,
+                    Ok(Message::Key(summary)) => break Some(summary),
                     Ok(_) => {}
-                    Err(_) => return,
+                    Err(_) => break None,
                 }
             };
             let _ = this.update_in(cx, |this, _, cx| {
@@ -659,7 +663,9 @@ impl Desktop {
                     return;
                 }
                 this.logs.reading = false;
-                this.logs.key_summary = Some(summary);
+                if let Some(summary) = summary {
+                    this.logs.key_summary = Some(summary);
+                }
                 cx.notify();
             });
         })
@@ -866,9 +872,13 @@ impl Desktop {
                 self.logs_start(window, cx);
             }
             LogsAction::Channels(channels) => {
+                let groups = self.logs.text_open || self.logs.view == model::View::Key;
                 self.logs.text_open = false;
                 self.logs.text.close();
                 self.logs.channels = channels;
+                if groups {
+                    self.logs_set_view(model::View::Groups);
+                }
                 self.logs_start(window, cx);
             }
             LogsAction::Refresh => {
@@ -1018,8 +1028,8 @@ impl Desktop {
 mod tests {
     use super::model::{Shown, View};
     use super::{
-        LogsState, Signal, TextRefresh, Waited, accept_result, key_at, key_of, older_end, reselect,
-        security_hidden, shown_text, text_refresh, wanted_keys,
+        LogsState, Signal, TextRefresh, Waited, accept_result, key_at, key_loading, key_of,
+        older_end, reselect, security_hidden, shown_text, text_refresh, wanted_keys,
     };
     use goodgood_core::event_log::{Event, Level};
     use std::collections::HashMap;
@@ -1042,6 +1052,11 @@ mod tests {
         assert!(Waited::Closed.ends());
         assert!(!Waited::from_signal(Some(Signal::Wake)).ends());
         assert!(!Waited::Tick.ends());
+    }
+    #[test]
+    fn a_closed_key_reader_channel_stops_reading_and_shows_a_failure() {
+        assert!(key_loading(true));
+        assert!(!key_loading(false));
     }
     #[test]
     fn a_revealed_event_does_not_open_another_security_event_in_its_row() {

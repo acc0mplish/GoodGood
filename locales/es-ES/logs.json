@@ -19,6 +19,7 @@
     "denied": "Se requieren permisos de administrador",
     "banner": "Se abrió con permisos estándar. Los errores de inicio de sesión, los bloqueos de cuenta y el borrado del registro de seguridad requieren permisos de administrador para verse.",
     "elevate": "Abrir como administrador",
+    "pick": "Elegir registro",
     "recent": "Eventos clave recientes",
     "kind": "Tipo",
     "subjects": "Destinos {count}",
@@ -81,6 +82,7 @@
     "denied": "Se requieren permisos de administrador",
     "missing": "No se encontró el registro",
     "query": "No se puede leer el registro con estas condiciones",
+    "read": "No se pudo leer el registro",
     "other": "No se pudo leer el registro (error {code})"
   },
   "file": {

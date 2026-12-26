@@ -19,6 +19,7 @@
     "denied": "Administrator rights required",
     "banner": "Opened with standard permissions. Logon failures, account lockouts, and clearing the security log require administrator rights to view.",
     "elevate": "Open as administrator",
+    "pick": "Choose log",
     "recent": "Recent key events",
     "kind": "Type",
     "subjects": "Targets {count}",
@@ -81,6 +82,7 @@
     "denied": "Administrator rights required",
     "missing": "Log not found",
     "query": "Cannot read the log with these conditions",
+    "read": "Could not read the log",
     "other": "Could not read the log (error {code})"
   },
   "file": {

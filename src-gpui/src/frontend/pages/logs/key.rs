@@ -1,6 +1,7 @@
 //! The key events view: cards, log retention and recent key events.
 use super::*;
 use crate::frontend::logs::key as key_model;
+use crate::frontend::logs::key_loading;
 
 const THREE_COLUMNS: f32 = 1200.;
 const TWO_COLUMNS: f32 = 900.;
@@ -15,19 +16,25 @@ impl Desktop {
         let p = self.palette;
         let filter = self.logs_filter(self.logs.reading, &self.logs.shown, cx);
         let Some(summary) = self.logs.key_summary.clone() else {
-            let mut loading = div()
+            let mut blank = div()
                 .flex_1()
                 .flex()
                 .flex_col()
                 .items_center()
                 .justify_center();
-            loading = loading
-                .gap(px(10.))
-                .text_color(p.muted)
-                .child(self.spinner(20., p.accent));
-            loading = loading.child(label("logs.loading"));
-            let mut page = div().size_full().min_h_0().flex().flex_col();
-            return page.child(filter).child(loading).into_any_element();
+            blank = if key_loading(self.logs.reading) {
+                blank
+                    .gap(px(10.))
+                    .text_color(p.muted)
+                    .child(self.spinner(20., p.accent))
+                    .child(label("logs.loading"))
+            } else {
+                blank
+                    .text_color(p.caution)
+                    .child(label("logs.failure.read"))
+            };
+            let page = div().size_full().min_h_0().flex().flex_col();
+            return page.child(filter).child(blank).into_any_element();
         };
         let width = window.viewport_size().width;
         let columns = if width >= px(THREE_COLUMNS) {
@@ -102,8 +109,11 @@ impl Desktop {
         match &card.value {
             Ok(c) => {
                 body = body.child(note(theme::count(c.count as f64), p.ink, 24.));
-                let subjects = tr!("logs.key.subjects", count = theme::count(c.subjects as f64));
-                body = body.child(note(subjects, p.muted, 12.));
+                if c.subjects > 0 {
+                    let subjects =
+                        tr!("logs.key.subjects", count = theme::count(c.subjects as f64));
+                    body = body.child(note(subjects, p.muted, 12.));
+                }
                 if let Some(t) = c.last {
                     let last = tr!("logs.key.last", time = short_time(t));
                     body = body.child(note(last, p.muted, 12.));
@@ -178,14 +188,14 @@ impl Desktop {
                 .child(label("logs.key.retention")),
         );
         body = body.child(head);
-        for (channel, oldest) in &retention.channels {
+        for (channel, oldest, short) in &retention.channels {
             let value = match oldest {
                 Ok(Some(t)) => short_time(*t),
                 Ok(None) => label("logs.key.noEvents"),
                 Err(Failure::Denied) => label("logs.key.denied"),
                 Err(f) => failure_text(f),
             };
-            let color = if retention.short { p.caution } else { p.ink };
+            let color = if *short { p.caution } else { p.ink };
             let mut row = div()
                 .flex()
                 .items_center()
@@ -267,12 +277,10 @@ impl Desktop {
             let kind = known::topic(event)
                 .map(|t| label(&format!("logEvents.topic.{}", t.key())))
                 .unwrap_or_default();
-            let content = match known::subject(event) {
-                Some(s) => s.to_owned(),
-                None => known::key(event)
-                    .map(|k| label(&format!("logEvents.name.{k}")))
-                    .unwrap_or_else(|| event.id.to_string()),
-            };
+            let name = known::key(event)
+                .map(|k| label(&format!("logEvents.name.{k}")))
+                .unwrap_or_else(|| event.id.to_string());
+            let content = key_model::recent_text(&event.channel, &name, known::subject(event));
             let mut row = div().id(("logs-key-recent", index)).h(px(ROW_HEIGHT));
             row = row
                 .flex()

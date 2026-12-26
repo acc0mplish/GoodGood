@@ -19,6 +19,7 @@
     "denied": "Droits d’administrateur requis",
     "banner": "Ouvert avec des droits standards. Les échecs d’ouverture de session, les verrouillages de compte et l’effacement du journal de sécurité nécessitent des droits d’administrateur pour être consultés.",
     "elevate": "Ouvrir en tant qu’administrateur",
+    "pick": "Choisir un journal",
     "recent": "Événements clés récents",
     "kind": "Type",
     "subjects": "Cibles {count}",
@@ -81,6 +82,7 @@
     "denied": "Droits d’administrateur requis",
     "missing": "Journal introuvable",
     "query": "Impossible de lire le journal avec ces conditions",
+    "read": "Impossible de lire le journal",
     "other": "Impossible de lire le journal (erreur {code})"
   },
   "file": {

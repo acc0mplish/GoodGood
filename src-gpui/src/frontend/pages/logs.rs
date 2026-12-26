@@ -65,6 +65,7 @@ mod helpers {
     #[derive(Debug, PartialEq, Eq)]
     pub(super) enum ChannelLabel {
         TextLog,
+        Key,
         Channels(Option<usize>),
     }
 
@@ -73,6 +74,14 @@ mod helpers {
             ChannelLabel::TextLog
         } else {
             ChannelLabel::Channels(channel_choice(channels))
+        }
+    }
+
+    pub(super) fn channel_label_for(open: bool, key: bool, channels: &[String]) -> ChannelLabel {
+        if key && !open {
+            ChannelLabel::Key
+        } else {
+            channel_label(open, channels)
         }
     }
 
@@ -288,7 +297,11 @@ impl Desktop {
     ) -> AnyElement {
         let p = self.palette;
         let channels = &self.logs.channels;
-        let pick = channel_label(self.logs.text_open, channels);
+        let pick = channel_label_for(
+            self.logs.text_open,
+            self.logs.view == model::View::Key,
+            channels,
+        );
         let options = [
             (
                 "logs.channels.both",
@@ -312,6 +325,7 @@ impl Desktop {
         items.push(install.checked(self.logs.text_open));
         let button = match &pick {
             ChannelLabel::TextLog => label("logs.text.title"),
+            ChannelLabel::Key => label("logs.key.pick"),
             ChannelLabel::Channels(_) => channels_text(channels),
         };
         let channel_dd = self.drop_down("logs-channels", button, items, cx);
@@ -355,11 +369,17 @@ impl Desktop {
         };
         let period_dd = self.drop_down("logs-period", period_text, items, cx);
         if self.logs.view == model::View::Key {
-            let mut row = div().flex().items_center().px(px(12.)).py(px(8.));
+            let row = div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .px(px(12.))
+                .py(px(8.));
             return row
                 .border_b_1()
                 .border_color(p.stroke)
                 .child(period_dd)
+                .child(channel_dd)
                 .into_any_element();
         }
         let count_button = |id: String,
@@ -816,7 +836,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::helpers::{ChannelLabel, channel_label, one_line};
+    use super::helpers::{ChannelLabel, channel_label, channel_label_for, one_line};
 
     #[test]
     fn joins_lines_and_trims_whitespace() {
@@ -842,5 +862,16 @@ mod tests {
         let none: Vec<String> = Vec::new();
         assert_eq!(channel_label(false, &none), ChannelLabel::Channels(None));
         assert_eq!(channel_label(true, &none), ChannelLabel::TextLog);
+    }
+
+    #[test]
+    fn the_key_view_offers_to_pick_a_log_without_checking_a_channel() {
+        let both = vec!["System".to_owned(), "Application".to_owned()];
+        assert_eq!(channel_label_for(false, true, &both), ChannelLabel::Key);
+        assert_eq!(channel_label_for(true, true, &both), ChannelLabel::TextLog);
+        assert_eq!(
+            channel_label_for(false, false, &both),
+            ChannelLabel::Channels(Some(0))
+        );
     }
 }

@@ -1,6 +1,9 @@
 {
   "search": "Поиск по журналам",
-  "empty": "Нет событий для отображения",
+  "empty": "Нет событий, соответствующих условиям", "loading": "Чтение", "clear": "Очистить условия", "clearAll": "Очистить всё", "removeTag": "Удалить тег", "refresh": "Обновить", "count": "{shown} из {total} событий", "securityHint": "Показано в сведениях",
+  "view": { "groups": "С группировкой", "all": "Все события" }, "channels": { "both": "Система и приложение" }, "level": { "critical": "Критический", "error": "Ошибка", "warning": "Предупреждение", "information": "Информация", "verbose": "Подробный", "failure": "Сбой", "success": "Успех" },
+  "channel": { "System": "Система", "Application": "Приложение", "Security": "Безопасность" }, "period": { "day": "24 часа", "week": "7 дней", "month": "30 дней", "all": "Все" }, "column": { "time": "Время", "content": "Содержимое", "source": "Источник", "id": "ID" },
+  "more": { "latest": "Последние {count} событий, до {time}", "older": "Показать предыдущие {count} событий" }, "tag": { "id": "ID {value}", "idRange": "ID {from}–{to}", "withoutId": "Без ID {value}", "provider": "Источник {name}", "withoutProvider": "Без источника {name}", "zoom": "Период {from}–{to}" }, "failure": { "denied": "Требуются права администратора", "missing": "Журнал не найден", "query": "Не удаётся прочитать журнал с этими условиями", "other": "Не удалось прочитать журнал (ошибка {code})" },
   "file": {
     "openTitle": "Открыть файл журнала событий",
     "saveCsvTitle": "Сохранить как CSV",

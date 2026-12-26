@@ -8,7 +8,7 @@ use goodgood_core::event_log::{
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
-mod model;
+pub(in crate::frontend) mod model;
 const THROTTLE: Duration = Duration::from_millis(250);
 const WAIT: Duration = Duration::from_secs(1);
 const MOST_TEXTS: usize = 4_000;
@@ -70,7 +70,6 @@ pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) revealed: bool,
     pub(in crate::frontend) texts: HashMap<Key, Option<String>>,
     pub(in crate::frontend) detail: Option<(Key, Result<Detail, Failure>)>,
-    #[allow(dead_code)] // The page view draws the list with it.
     pub(in crate::frontend) scroll: UniformListScrollHandle,
     pub(in crate::frontend) generation: u64,
     pub(in crate::frontend) cancel: Arc<AtomicBool>,
@@ -169,7 +168,7 @@ fn shown_text<'a>(
     }
     texts.get(&key)?.as_deref()
 }
-fn search_names<'a>(events: impl IntoIterator<Item = &'a Event>) -> HashMap<String, String> {
+fn search_names(channels: &[String]) -> HashMap<String, String> {
     const KINDS: [&str; 7] = [
         "critical",
         "error",
@@ -184,19 +183,11 @@ fn search_names<'a>(events: impl IntoIterator<Item = &'a Event>) -> HashMap<Stri
         let key = format!("logs.level.{kind}");
         names.insert(kind.to_string(), label(&key).to_lowercase());
     }
-    for event in events {
-        let channel = event.channel.as_ref();
-        if names.contains_key(channel) {
-            continue;
-        }
+    for channel in channels {
         let key = format!("logs.channel.{channel}");
         let text = label(&key);
-        let shown = if text == key {
-            channel.to_string()
-        } else {
-            text
-        };
-        names.insert(channel.to_string(), shown.to_lowercase());
+        let shown = if text == key { channel.clone() } else { text };
+        names.insert(channel.clone(), shown.to_lowercase());
     }
     names
 }
@@ -320,6 +311,7 @@ impl Desktop {
             };
             self.logs.channels = vec!["Security".into()];
         }
+        self.logs.conditions.query = self.query.clone();
         self.logs.range = self.logs.period.range(now_ms());
         self.logs.session = self.logs.session.wrapping_add(1);
         let (sender, receiver) = smol::channel::unbounded();
@@ -483,20 +475,21 @@ impl Desktop {
                 }
                 last = Some(Instant::now());
                 let snap = this.update_in(cx, |this, _, _| {
-                    (this.logs.generation == generation)
-                        .then(|| (this.logs.conditions.clone(), this.logs.range))
+                    (this.logs.generation == generation).then(|| {
+                        (
+                            this.logs.conditions.clone(),
+                            this.logs.range,
+                            this.logs.channels.clone(),
+                        )
+                    })
                 });
-                let Ok(Some((conditions, range))) = snap else {
+                let Ok(Some((conditions, range, channels))) = snap else {
                     return;
                 };
                 let check = conditions.clone();
                 let old = base.clone();
                 let moved = std::mem::take(&mut batches);
-                let names = search_names(
-                    old.iter()
-                        .flat_map(|list| list.iter())
-                        .chain(moved.iter().flatten()),
-                );
+                let names = search_names(&channels);
                 let compute = cx.background_executor().spawn(async move {
                     let mut lists = old.map_or_else(Vec::new, |old| vec![(*old).clone()]);
                     lists.extend(moved);
@@ -580,7 +573,7 @@ impl Desktop {
         let events = self.logs.events.clone();
         let conditions = self.logs.conditions.clone();
         let range = self.logs.range;
-        let names = search_names(events.iter());
+        let names = search_names(&self.logs.channels);
         let task = cx.background_executor().spawn(async move {
             model::shown(&events, &conditions, range, |name| {
                 names
@@ -714,7 +707,6 @@ impl Desktop {
             LogsAction::Reveal => self.logs.revealed = true,
         }
     }
-    #[allow(dead_code)] // Called by the page view as rows are drawn.
     pub(in crate::frontend) fn logs_visible(&mut self, rows: Range<usize>) {
         if self.logs.messages.is_none() {
             return;
@@ -735,7 +727,6 @@ impl Desktop {
             let _ = wake.try_send(Signal::Wake);
         }
     }
-    #[allow(dead_code)] // Called by the page view for each shown event.
     pub(in crate::frontend) fn logs_text<'a>(&'a self, event: &Event) -> Option<&'a str> {
         let revealed = if self.logs.revealed {
             self.logs.selected_event().map(key_of)

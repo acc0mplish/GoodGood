@@ -555,6 +555,7 @@ impl Desktop {
             .child(widgets::logo(24.))
             .child(goodgood_app::config::app_title())
             .children(self.audit_views(cx))
+            .children(self.logs_views(cx))
             .on_prepaint(track_title(0, self.toolbar_regions.clone(), owner.clone()));
         let rescan = self.audit_rescan(window, cx);
         let rescan_width = rescan.as_ref().map_or(px(0.), |(_, width)| *width);
@@ -564,6 +565,8 @@ impl Desktop {
         let rescan_width = rescan_width + review.as_ref().map_or(px(0.), |(_, width)| *width);
         let evidence = self.audit_evidence_button(window, cx);
         let rescan_width = rescan_width + evidence.as_ref().map_or(px(0.), |(_, width)| *width);
+        let refresh = self.logs_refresh(window, cx);
+        let rescan_width = rescan_width + refresh.as_ref().map_or(px(0.), |(_, width)| *width);
         let mut toolbar = div()
             .relative()
             .w_full()
@@ -612,6 +615,9 @@ impl Desktop {
                             }))
                             .children(evidence.map(|(button, _)| {
                                 div().flex_shrink_0().pl(px(8.)).occlude().child(button)
+                            }))
+                            .children(refresh.map(|(button, _)| {
+                                div().ml_auto().flex_shrink_0().occlude().child(button)
                             }))
                             .map(|row| {
                                 #[cfg(feature = "remediation")]
@@ -804,6 +810,48 @@ impl Desktop {
             )
             .disabled(running || changing)
             .when(running || changing, |b| b.opacity(0.6));
+        Some((button, width))
+    }
+    /// The logs page's view switch, beside the brand.
+    fn logs_views(&self, cx: &Context<Self>) -> Option<Div> {
+        if self.page != "logs" {
+            return None;
+        }
+        let views = [
+            (
+                label("logs.view.groups"),
+                Some("AppsIcon"),
+                Action::Logs(logs::LogsAction::View(logs::model::View::Groups)),
+                self.logs.view == logs::model::View::Groups,
+            ),
+            (
+                label("logs.view.all"),
+                Some("ListIcon"),
+                Action::Logs(logs::LogsAction::View(logs::model::View::All)),
+                self.logs.view == logs::model::View::All,
+            ),
+        ]
+        .into_iter()
+        .collect();
+        Some(div().occlude().child(self.segments("logs-view", views, cx)))
+    }
+    /// The logs page's "refresh" at the end of the title row, and the room it
+    /// takes from the search box.
+    fn logs_refresh(&self, window: &Window, cx: &Context<Self>) -> Option<(Button, Pixels)> {
+        if self.page != "logs" {
+            return None;
+        }
+        let text = label("logs.refresh");
+        let width = theme::text_width(&text, cx.theme().font_size, window, cx).ceil()
+            + px(16. + 6. + 2. * 12. + 2. + 8.);
+        let button = self.tool_button(
+            "logs-refresh",
+            text,
+            Some("RefreshIcon"),
+            Action::Logs(logs::LogsAction::Refresh),
+            false,
+            cx,
+        );
         Some((button, width))
     }
     /// The page bar: `leading` (the tabs, or the page's name), a stretch that

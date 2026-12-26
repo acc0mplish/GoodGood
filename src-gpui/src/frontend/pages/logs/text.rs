@@ -30,6 +30,26 @@ fn columns(format: Format, line: &str) -> Columns {
     }
 }
 
+/// Shortens leading spaces and tabs for the table without changing the source line.
+fn reduce_indent(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text.chars();
+    let mut kept = 0;
+    for ch in rest.by_ref() {
+        if ch == ' ' || ch == '\t' {
+            if kept < 4 {
+                out.push(' ');
+                kept += 1;
+            }
+        } else {
+            out.push(ch);
+            break;
+        }
+    }
+    out.extend(rest);
+    out
+}
+
 fn find_codes(text: &str) -> Vec<String> {
     let bytes = text.as_bytes();
     let mut out = Vec::new();
@@ -175,7 +195,7 @@ impl Desktop {
             .into_any_element()
     }
 
-    fn text_head(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn text_head(&self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
         let state = &self.logs.text;
         let Some(path) = state.path.as_ref() else {
@@ -199,15 +219,15 @@ impl Desktop {
         let next = self.text_problem_button(true, cx);
         let follow_label = label("logs.text.follow");
         let follow_text = note(follow_label.clone(), p.muted);
-        let follow = self.toggle(
-            "logs-text-follow",
-            follow_label,
-            state.follow,
-            false,
-            |this, on, window, cx| this.text_action(TextAction::Follow(on), window, cx),
-            window,
-            cx,
-        );
+        let follow = state.follow;
+        let follow_switch = gpui_kit::component::switch::Switch::new(ElementId::Name(
+            SharedString::from("logs-text-follow"),
+        ))
+        .checked(follow)
+        .accessibility_label(follow_label)
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.text_action(TextAction::Follow(!follow), window, cx)
+        }));
         let mut row = div()
             .flex()
             .items_center()
@@ -235,7 +255,7 @@ impl Desktop {
             .child(prev)
             .child(next)
             .child(follow_text)
-            .child(follow)
+            .child(follow_switch)
             .into_any_element()
     }
 
@@ -385,7 +405,8 @@ impl Desktop {
                         let error = cols.severity == Some(Severity::Error);
                         let ink = if error { p.danger } else { p.ink };
                         let text_cell = div().flex_1().min_w_0().truncate();
-                        let text_cell = text_cell.child(text_box(cols.content, 12., ink));
+                        let content = reduce_indent(&cols.content);
+                        let text_cell = text_cell.child(text_box(content, 12., ink));
                         row.child(icon_cell).child(time_cell).child(text_cell)
                     })
                     .collect::<Vec<_>>()
@@ -444,8 +465,18 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{columns, find_codes, text_owns_key};
+    use super::{columns, find_codes, reduce_indent, text_owns_key};
     use goodgood_core::text_log::line::{Format, Severity};
+
+    #[test]
+    fn table_rows_keep_at_most_four_indent_columns() {
+        assert_eq!(reduce_indent("plain"), "plain");
+        assert_eq!(reduce_indent("  two"), "  two");
+        assert_eq!(reduce_indent("      six"), "    six");
+        assert_eq!(reduce_indent("\t\tbody"), "  body");
+        assert_eq!(reduce_indent(" \t \t \tbody"), "    body");
+        assert_eq!(reduce_indent(""), "");
+    }
 
     #[test]
     fn columns_split_parsed_plain_and_blank_lines() {

@@ -10,8 +10,25 @@
   "countGroups": "{shown} sur {total} événements, {groups} groupes",
   "securityHint": "Visible dans les détails",
   "view": {
+    "key": "Événements clés",
     "groups": "Groupé",
     "all": "Tous les événements"
+  },
+  "key": {
+    "retention": "Conservation des journaux",
+    "denied": "Droits d’administrateur requis",
+    "banner": "Ouvert avec des droits standards. Les échecs d’ouverture de session, les verrouillages de compte et l’effacement du journal de sécurité nécessitent des droits d’administrateur pour être consultés.",
+    "elevate": "Ouvrir en tant qu’administrateur",
+    "pick": "Choisir un journal",
+    "recent": "Événements clés récents",
+    "kind": "Type",
+    "subjects": "Cibles {count}",
+    "last": "Dernière fois {time}",
+    "unread": "Canaux non lus : {channels}",
+    "partial": "Lecture partielle",
+    "readRange": "Plage lue {from}–{to}",
+    "short": "Plus court que la période choisie",
+    "noEvents": "Aucun événement"
   },
   "channels": {
     "both": "Système et application"
@@ -65,6 +82,7 @@
     "denied": "Droits d’administrateur requis",
     "missing": "Journal introuvable",
     "query": "Impossible de lire le journal avec ces conditions",
+    "read": "Impossible de lire le journal",
     "other": "Impossible de lire le journal (erreur {code})"
   },
   "file": {
@@ -148,12 +166,12 @@
     "known": {
       "cbs": "Journal CBS",
       "dism": "Journal DISM",
-      "setupAct": "Journal d’activité de l’installation",
-      "setupErr": "Journal des erreurs d’installation",
-      "setupApi": "Journal d’installation des périphériques",
+      "setupAct": "Journal d’installation de Windows",
+      "setupErr": "Journal des erreurs d’installation de Windows",
+      "setupApi": "Journal d’installation des pilotes de périphériques",
       "unattendGc": "Journal d’installation sans surveillance",
       "blueBox": "Journal de mise à niveau",
-      "setupApiSetup": "Journal des périphériques d’installation"
+      "setupApiSetup": "Journal des périphériques pendant l’installation de Windows"
     }
   }
 }

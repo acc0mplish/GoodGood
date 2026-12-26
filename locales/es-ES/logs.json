@@ -10,8 +10,25 @@
   "countGroups": "{shown} de {total} eventos, {groups} grupos",
   "securityHint": "Se muestra en los detalles",
   "view": {
+    "key": "Eventos clave",
     "groups": "Agrupado",
     "all": "Todos los eventos"
+  },
+  "key": {
+    "retention": "Retención de registros",
+    "denied": "Se requieren permisos de administrador",
+    "banner": "Se abrió con permisos estándar. Los errores de inicio de sesión, los bloqueos de cuenta y el borrado del registro de seguridad requieren permisos de administrador para verse.",
+    "elevate": "Abrir como administrador",
+    "pick": "Elegir registro",
+    "recent": "Eventos clave recientes",
+    "kind": "Tipo",
+    "subjects": "Destinos {count}",
+    "last": "Última vez {time}",
+    "unread": "Canales no leídos: {channels}",
+    "partial": "Leído parcialmente",
+    "readRange": "Rango leído {from}–{to}",
+    "short": "Más corto que el período elegido",
+    "noEvents": "Sin eventos"
   },
   "channels": {
     "both": "Sistema y aplicación"
@@ -65,6 +82,7 @@
     "denied": "Se requieren permisos de administrador",
     "missing": "No se encontró el registro",
     "query": "No se puede leer el registro con estas condiciones",
+    "read": "No se pudo leer el registro",
     "other": "No se pudo leer el registro (error {code})"
   },
   "file": {
@@ -148,12 +166,12 @@
     "known": {
       "cbs": "Registro de CBS",
       "dism": "Registro de DISM",
-      "setupAct": "Registro de actividad de instalación",
-      "setupErr": "Registro de errores de instalación",
-      "setupApi": "Registro de instalación de dispositivos",
+      "setupAct": "Registro de instalación de Windows",
+      "setupErr": "Registro de errores de instalación de Windows",
+      "setupApi": "Registro de instalación de controladores de dispositivos",
       "unattendGc": "Registro de instalación desatendida",
       "blueBox": "Registro de actualización",
-      "setupApiSetup": "Registro de dispositivos de instalación"
+      "setupApiSetup": "Registro de dispositivos durante la instalación de Windows"
     }
   }
 }

@@ -10,8 +10,25 @@
   "countGroups": "{shown} von {total} Ereignissen, {groups} Gruppen",
   "securityHint": "Wird in den Details angezeigt",
   "view": {
+    "key": "Wichtige Ereignisse",
     "groups": "Gruppiert",
     "all": "Alle Ereignisse"
+  },
+  "key": {
+    "retention": "Aufbewahrung der Protokolle",
+    "denied": "Administratorrechte erforderlich",
+    "banner": "Mit Standardberechtigungen geöffnet. Anmeldefehler, Kontosperrungen und das Löschen des Sicherheitsprotokolls sind nur mit Administratorrechten sichtbar.",
+    "elevate": "Als Administrator öffnen",
+    "pick": "Protokoll wählen",
+    "recent": "Aktuelle wichtige Ereignisse",
+    "kind": "Art",
+    "subjects": "Ziele {count}",
+    "last": "Letzte Zeit {time}",
+    "unread": "Nicht gelesene Kanäle: {channels}",
+    "partial": "Teilweise gelesen",
+    "readRange": "Gelesener Bereich {from}–{to}",
+    "short": "Kürzer als der ausgewählte Zeitraum",
+    "noEvents": "Keine Ereignisse"
   },
   "channels": {
     "both": "System und Anwendung"
@@ -65,6 +82,7 @@
     "denied": "Administratorrechte erforderlich",
     "missing": "Protokoll nicht gefunden",
     "query": "Mit diesen Bedingungen kann das Protokoll nicht gelesen werden",
+    "read": "Protokoll konnte nicht gelesen werden",
     "other": "Protokoll konnte nicht gelesen werden (Fehler {code})"
   },
   "file": {
@@ -148,12 +166,12 @@
     "known": {
       "cbs": "CBS-Protokoll",
       "dism": "DISM-Protokoll",
-      "setupAct": "Setup-Aktivitätsprotokoll",
-      "setupErr": "Setup-Fehlerprotokoll",
-      "setupApi": "Geräteinstallationsprotokoll",
+      "setupAct": "Windows-Installationsprotokoll",
+      "setupErr": "Windows-Installationsfehlerprotokoll",
+      "setupApi": "Protokoll der Gerätetreiberinstallation",
       "unattendGc": "Protokoll der unbeaufsichtigten Installation",
       "blueBox": "Upgradeprotokoll",
-      "setupApiSetup": "Setup-Geräteprotokoll"
+      "setupApiSetup": "Geräteprotokoll während der Windows-Installation"
     }
   }
 }

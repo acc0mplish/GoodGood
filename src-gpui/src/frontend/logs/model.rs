@@ -8,6 +8,7 @@ const DAY_MS: i64 = 86_400_000;
 const BARS: usize = 48;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::frontend) enum View {
+    Key,
     Groups,
     All,
 }

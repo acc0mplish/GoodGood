@@ -580,7 +580,7 @@ fn cell(value: &str) -> String {
     format!("\"{guard}{}\"", value.replace('"', "\"\""))
 }
 
-pub(super) fn push_row(out: &mut String, values: &[String]) {
+pub(crate) fn push_row(out: &mut String, values: &[String]) {
     let row = values.iter().map(|value| cell(value)).collect::<Vec<_>>();
     out.push_str(&row.join(","));
     out.push_str("\r\n");

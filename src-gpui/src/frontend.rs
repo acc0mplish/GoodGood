@@ -16,6 +16,8 @@ mod icon_motion;
 mod inline;
 mod layout;
 mod lists;
+#[allow(dead_code)] // Filled in with the page.
+mod logs;
 mod menus;
 mod model;
 mod monitors;

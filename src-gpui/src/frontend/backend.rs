@@ -608,6 +608,9 @@ impl Desktop {
         self.check_welcome(window, cx);
         if self.first_frame {
             self.audit_continue(window, cx);
+            if self.page == "logs" && self.logs.messages.is_none() {
+                self.logs_open(window, cx);
+            }
         }
         if changed {
             cx.notify();
@@ -1017,6 +1020,7 @@ impl Desktop {
                 if !PAGES.iter().any(|p| p.0 == page) || !self.optional_pages().shows(&page) {
                     return;
                 }
+                let was_logs = self.page == "logs";
                 if self.page != page {
                     self.close_program_picker();
                     self.page_epoch = self.page_epoch.wrapping_add(1);
@@ -1036,6 +1040,11 @@ impl Desktop {
                 // Sensitive values are shown only until the page is left.
                 self.audit.revealed = None;
                 self.page = page;
+                if was_logs && self.page != "logs" {
+                    self.logs_leave();
+                } else if !was_logs && self.page == "logs" {
+                    self.logs_open(window, cx);
+                }
                 let saved = self.sorts.get(&self.page).cloned().unwrap_or_else(|| {
                     if self.page == "processes" {
                         let sort: Value = self.prefs.get("sort", json!({"key":"cpu","desc":true}));
@@ -1420,6 +1429,7 @@ impl Desktop {
                 );
             }
             Action::Audit(action) => self.audit_action(action, window, cx),
+            Action::Logs(action) => self.logs_action(action, window, cx),
             Action::CloseOverlay => self.close_overlay(window, cx),
             Action::Confirm => self.confirm_dialog(window, cx),
         }

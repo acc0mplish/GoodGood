@@ -70,6 +70,7 @@ pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) revealed: bool,
     pub(in crate::frontend) texts: HashMap<Key, Option<String>>,
     pub(in crate::frontend) detail: Option<(Key, Result<Detail, Failure>)>,
+    #[allow(dead_code)] // The page view draws the list with it.
     pub(in crate::frontend) scroll: UniformListScrollHandle,
     pub(in crate::frontend) generation: u64,
     pub(in crate::frontend) cancel: Arc<AtomicBool>,
@@ -160,12 +161,44 @@ fn key_of(event: &Event) -> Key {
 fn shown_text<'a>(
     texts: &'a HashMap<Key, Option<String>>,
     event: &Event,
-    revealed: bool,
+    revealed: Option<&Key>,
 ) -> Option<&'a str> {
-    if &*event.channel == "Security" && !revealed {
+    let key = key_of(event);
+    if &*event.channel == "Security" && revealed != Some(&key) {
         return None;
     }
-    texts.get(&key_of(event))?.as_deref()
+    texts.get(&key)?.as_deref()
+}
+fn search_names<'a>(events: impl IntoIterator<Item = &'a Event>) -> HashMap<String, String> {
+    const KINDS: [&str; 7] = [
+        "critical",
+        "error",
+        "warning",
+        "information",
+        "verbose",
+        "failure",
+        "success",
+    ];
+    let mut names = HashMap::new();
+    for kind in KINDS {
+        let key = format!("logs.level.{kind}");
+        names.insert(kind.to_string(), label(&key).to_lowercase());
+    }
+    for event in events {
+        let channel = event.channel.as_ref();
+        if names.contains_key(channel) {
+            continue;
+        }
+        let key = format!("logs.channel.{channel}");
+        let text = label(&key);
+        let shown = if text == key {
+            channel.to_string()
+        } else {
+            text
+        };
+        names.insert(channel.to_string(), shown.to_lowercase());
+    }
+    names
 }
 fn row_event_index(view: model::View, shown: &model::Shown, row: usize) -> Option<usize> {
     match view {
@@ -277,6 +310,16 @@ impl Desktop {
         cx.notify();
     }
     pub(in crate::frontend) fn logs_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(crate::admin::Continue::Logs(period)) = self.options.next {
+            self.options.next = None;
+            self.logs.period = match period {
+                crate::admin::LogPeriod::Day => model::Period::Day,
+                crate::admin::LogPeriod::Week => model::Period::Week,
+                crate::admin::LogPeriod::Month => model::Period::Month,
+                crate::admin::LogPeriod::All => model::Period::All,
+            };
+            self.logs.channels = vec!["Security".into()];
+        }
         self.logs.range = self.logs.period.range(now_ms());
         self.logs.session = self.logs.session.wrapping_add(1);
         let (sender, receiver) = smol::channel::unbounded();
@@ -317,8 +360,8 @@ impl Desktop {
             let mut waiting = false;
             loop {
                 let next = if waiting {
-                    let mut recv = std::pin::pin!(receiver.recv());
-                    let mut tick = std::pin::pin!(cx.background_executor().timer(WAIT));
+                    let recv = std::pin::pin!(receiver.recv());
+                    let tick = std::pin::pin!(cx.background_executor().timer(WAIT));
                     match futures_util::future::select(recv, tick).await {
                         futures_util::future::Either::Left((result, _)) => result.ok(),
                         futures_util::future::Either::Right((_, _)) => {
@@ -449,11 +492,21 @@ impl Desktop {
                 let check = conditions.clone();
                 let old = base.clone();
                 let moved = std::mem::take(&mut batches);
+                let names = search_names(
+                    old.iter()
+                        .flat_map(|list| list.iter())
+                        .chain(moved.iter().flatten()),
+                );
                 let compute = cx.background_executor().spawn(async move {
                     let mut lists = old.map_or_else(Vec::new, |old| vec![(*old).clone()]);
                     lists.extend(moved);
                     let (events, dropped) = model::merge(lists, reader::MOST);
-                    let shown = model::shown(&events, &conditions, range, |n| n.to_lowercase());
+                    let shown = model::shown(&events, &conditions, range, |name| {
+                        names
+                            .get(name)
+                            .cloned()
+                            .unwrap_or_else(|| name.to_lowercase())
+                    });
                     (events, shown, dropped)
                 });
                 let (events, shown, dropped) = compute.await;
@@ -527,9 +580,15 @@ impl Desktop {
         let events = self.logs.events.clone();
         let conditions = self.logs.conditions.clone();
         let range = self.logs.range;
-        let task = cx
-            .background_executor()
-            .spawn(async move { model::shown(&events, &conditions, range, |n| n.to_lowercase()) });
+        let names = search_names(events.iter());
+        let task = cx.background_executor().spawn(async move {
+            model::shown(&events, &conditions, range, |name| {
+                names
+                    .get(name)
+                    .cloned()
+                    .unwrap_or_else(|| name.to_lowercase())
+            })
+        });
         cx.spawn(async move |this, cx| {
             let shown = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -652,7 +711,7 @@ impl Desktop {
                 self.logs_recompute(cx);
             }
             LogsAction::Tab(tab) => self.logs.tab = tab,
-            LogsAction::Reveal => self.logs.revealed = !self.logs.revealed,
+            LogsAction::Reveal => self.logs.revealed = true,
         }
     }
     #[allow(dead_code)] // Called by the page view as rows are drawn.
@@ -678,7 +737,12 @@ impl Desktop {
     }
     #[allow(dead_code)] // Called by the page view for each shown event.
     pub(in crate::frontend) fn logs_text<'a>(&'a self, event: &Event) -> Option<&'a str> {
-        shown_text(&self.logs.texts, event, self.logs.revealed)
+        let revealed = if self.logs.revealed {
+            self.logs.selected_event().map(key_of)
+        } else {
+            None
+        };
+        shown_text(&self.logs.texts, event, revealed.as_ref())
     }
     #[allow(dead_code)] // Called by the page view for the selected detail.
     pub(in crate::frontend) fn logs_detail(&self) -> Option<&Detail> {
@@ -687,7 +751,7 @@ impl Desktop {
         }
         let event = self.logs.selected_event()?;
         let (key, result) = self.logs.detail.as_ref()?;
-        let same = matches!(&key.source, Source::Channel(c) if &**c == &*event.channel);
+        let same = matches!(&key.source, Source::Channel(c) if **c == *event.channel);
         if !same || key.record != event.record || key.provider != event.provider {
             return None;
         }
@@ -727,8 +791,10 @@ mod tests {
     #[test]
     fn selection_follows_the_same_event_and_clears_when_it_is_gone() {
         let events = [event("System", 10), event("Security", 10)];
-        let mut shown = Shown::default();
-        shown.rows = vec![1, 0];
+        let shown = Shown {
+            rows: vec![1, 0],
+            ..Shown::default()
+        };
         let find = |key| reselect(View::All, &events, &shown, key);
         assert_eq!(find(Some(("System", 10))), Some(1));
         assert_eq!(find(Some(("Security", 10))), Some(0));
@@ -746,12 +812,23 @@ mod tests {
     #[test]
     fn security_text_is_withheld_until_revealed() {
         let private = event("Security", 10);
+        let other_security = event("Security", 11);
         let other = event("System", 11);
         let mut texts = HashMap::new();
         texts.insert(key_of(&private), Some("secret".into()));
+        texts.insert(key_of(&other_security), Some("hidden".into()));
         texts.insert(key_of(&other), Some("public".into()));
-        assert_eq!(shown_text(&texts, &private, false), None);
-        assert_eq!(shown_text(&texts, &private, true), Some("secret"));
-        assert_eq!(shown_text(&texts, &other, false), Some("public"));
+        let revealed = key_of(&private);
+        assert_eq!(shown_text(&texts, &private, None), None);
+        assert_eq!(
+            shown_text(&texts, &private, Some(&revealed)),
+            Some("secret")
+        );
+        assert_eq!(shown_text(&texts, &other_security, Some(&revealed)), None);
+        assert_eq!(
+            shown_text(&texts, &other_security, Some(&key_of(&other_security))),
+            Some("hidden")
+        );
+        assert_eq!(shown_text(&texts, &other, None), Some("public"));
     }
 }

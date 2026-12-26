@@ -16,7 +16,6 @@ mod icon_motion;
 mod inline;
 mod layout;
 mod lists;
-#[allow(dead_code)] // Filled in with the page.
 mod logs;
 mod menus;
 mod model;
@@ -183,6 +182,9 @@ enum Action {
     NetworkView(String),
     /// The security audit page's controls.
     Audit(audit::AuditAction),
+    /// The logs page's controls.
+    #[allow(dead_code)] // The page view issues this action.
+    Logs(logs::LogsAction),
     /// Captured traffic controls: start or stop, clear, CA, selection, copy.
     Traffic(String, Value),
     /// Text to copy and the locale key naming it in the confirmation.
@@ -511,6 +513,8 @@ struct Desktop {
     settings_section: String,
     /// The security audit page's view, filters and errors (`audit`).
     audit: audit::AuditState,
+    /// The logs page's view, filters and errors (`logs`).
+    logs: logs::LogsState,
     /// The tray's open flyouts (`tray`).
     tray: tray::Flyouts,
     /// The desktop monitor's window (`monitors`).
@@ -733,6 +737,7 @@ impl Desktop {
             history_hover: None,
             settings_section: "language".into(),
             audit: audit::AuditState::default(),
+            logs: logs::LogsState::default(),
             tray: tray::Flyouts::default(),
             monitors: monitors::Monitors::default(),
             ui_scale: appearance::SCALE.load(&prefs),
@@ -753,6 +758,10 @@ impl Desktop {
                         if !this.query.trim().is_empty() {
                             this.audit.items = true;
                         }
+                    }
+                    if this.page == "logs" {
+                        this.logs.conditions.query = this.query.clone();
+                        this.logs_recompute(cx);
                     }
                     this.rebuild_rows(false, cx);
                     cx.notify();

@@ -13,6 +13,7 @@ pub mod list;
 pub mod live;
 pub mod messages;
 pub mod reader;
+pub mod related;
 pub mod xml;
 
 use std::path::PathBuf;

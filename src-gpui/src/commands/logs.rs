@@ -2,15 +2,16 @@
 //! logs. Paths, channel names, queries and contents are never logged.
 
 use std::fs;
-use std::io;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use goodgood_core::{
-    audit::report,
     event_log::{Failure, Source, channels},
     tr,
 };
 use serde::Serialize;
+
+const TEMPORARY_TRIES: u32 = 1000;
 
 /// What came of choosing a file and writing it.
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -84,6 +85,58 @@ fn export_failure(failure: Failure) -> Saved {
     }
 }
 
+/// A temporary name beside the target; both writers try these in order.
+fn temporary(target: &Path, attempt: u32) -> Option<PathBuf> {
+    let name = target.file_name()?;
+    Some(target.with_file_name(format!(
+        "{}.{}-{}.tmp",
+        name.to_string_lossy(),
+        std::process::id(),
+        attempt
+    )))
+}
+
+/// Writes to a new temporary beside the target and syncs it.
+fn write_temporary(target: &Path, content: &[u8]) -> io::Result<PathBuf> {
+    for attempt in 0..TEMPORARY_TRIES {
+        let Some(path) = temporary(target, attempt) else {
+            break;
+        };
+        let opened = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path);
+        let mut file = match opened {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        };
+        let written = file.write_all(content).and_then(|()| file.sync_all());
+        drop(file);
+        if let Err(error) = written {
+            let _ = fs::remove_file(&path);
+            return Err(error);
+        }
+        return Ok(path);
+    }
+    Err(io::Error::from(io::ErrorKind::AlreadyExists))
+}
+
+/// Replaces the target only after the new contents are safely written.
+fn replace(target: &Path, content: &[u8]) -> Saved {
+    let temporary = match write_temporary(target, content) {
+        Ok(temporary) => temporary,
+        Err(error) => return io_failure(&error),
+    };
+    if let Err(error) = fs::rename(&temporary, target) {
+        let _ = fs::remove_file(&temporary);
+        return io_failure(&error);
+    }
+    Saved::Saved {
+        path: target.display().to_string(),
+    }
+}
+
 /// Writes through a temporary file beside the target, because Event Log
 /// cannot write into a file that exists.
 fn export_to(source: &Source, target: &Path, query: &str) -> Saved {
@@ -92,14 +145,12 @@ fn export_to(source: &Source, target: &Path, query: &str) -> Saved {
     {
         return failed("sameFile", None);
     }
-    let Some(name) = target.file_name() else {
+    let Some(temporary) = (0..TEMPORARY_TRIES)
+        .filter_map(|attempt| temporary(target, attempt))
+        .find(|path| !path.exists())
+    else {
         return failed("other", None);
     };
-    let temporary = target.with_file_name(format!(
-        "{}{}.tmp.evtx",
-        name.to_string_lossy(),
-        std::process::id()
-    ));
     if let Err(failure) = channels::export(source, query, &temporary) {
         let _ = fs::remove_file(&temporary);
         return export_failure(failure);
@@ -148,12 +199,7 @@ pub(super) fn save_csv(name: String, content: String) -> Saved {
     else {
         return finish(Saved::Cancelled);
     };
-    let outcome = match report::save(&target, &content, true) {
-        Ok(()) => Saved::Saved {
-            path: target.display().to_string(),
-        },
-        Err(error) => io_failure(&error),
-    };
+    let outcome = replace(&target, content.as_bytes());
     finish(outcome)
 }
 
@@ -181,7 +227,7 @@ pub(super) fn save_evtx(
 
 #[cfg(test)]
 mod tests {
-    use super::{Saved, clean_name, export_to, source_of};
+    use super::{Saved, clean_name, export_to, replace, source_of, temporary};
     use goodgood_core::event_log::{Level, Source, reader};
     use std::ffi::OsString;
     use std::path::PathBuf;
@@ -215,6 +261,36 @@ mod tests {
         );
         assert_eq!(clean_name(&"x".repeat(150)), "x".repeat(100));
         assert_eq!(clean_name(""), "log");
+    }
+
+    #[test]
+    fn a_failed_save_keeps_the_original_and_leaves_no_temporary() {
+        let dir = scratch("failed");
+        let target = dir.0.join("saved.csv");
+        std::fs::create_dir(&target).unwrap();
+        std::fs::write(target.join("keep"), b"original").unwrap();
+        assert!(matches!(replace(&target, b"new"), Saved::Failed { .. }));
+        assert_eq!(std::fs::read(target.join("keep")).unwrap(), b"original");
+        assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1);
+
+        let blocker = dir.0.join("blocker");
+        std::fs::write(&blocker, b"original").unwrap();
+        let outcome = replace(&blocker.join("saved.csv"), b"new");
+        assert!(matches!(outcome, Saved::Failed { .. }));
+        assert_eq!(std::fs::read(&blocker).unwrap(), b"original");
+        assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn an_existing_temporary_is_kept_and_another_number_is_used() {
+        let dir = scratch("existing");
+        let target = dir.0.join("saved.csv");
+        std::fs::write(&target, b"old").unwrap();
+        let used = temporary(&target, 0).unwrap();
+        std::fs::write(&used, b"other").unwrap();
+        assert!(matches!(replace(&target, b"new"), Saved::Saved { .. }));
+        assert_eq!(std::fs::read(&used).unwrap(), b"other");
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
     }
 
     #[test]

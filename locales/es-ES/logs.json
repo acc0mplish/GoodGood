@@ -1,6 +1,9 @@
 {
   "search": "Buscar en los registros",
-  "empty": "No hay eventos que mostrar",
+  "empty": "No hay eventos que coincidan con las condiciones", "loading": "Leyendo", "clear": "Borrar condiciones", "clearAll": "Borrar todo", "removeTag": "Quitar etiqueta", "refresh": "Actualizar", "count": "{shown} de {total} eventos", "securityHint": "Se muestra en los detalles",
+  "view": { "groups": "Agrupado", "all": "Todos los eventos" }, "channels": { "both": "Sistema y aplicación" }, "level": { "critical": "Crítico", "error": "Error", "warning": "Advertencia", "information": "Información", "verbose": "Detallado", "failure": "Fallo", "success": "Éxito" },
+  "channel": { "System": "Sistema", "Application": "Aplicación", "Security": "Seguridad" }, "period": { "day": "24 horas", "week": "7 días", "month": "30 días", "all": "Todo" }, "column": { "time": "Hora", "content": "Mensaje", "source": "Origen", "id": "ID" },
+  "more": { "latest": "Últimos {count} eventos, hasta {time}", "older": "Ver los {count} eventos anteriores" }, "tag": { "id": "ID {value}", "idRange": "ID {from}–{to}", "withoutId": "ID {value} excluido", "provider": "Origen {name}", "withoutProvider": "Origen {name} excluido", "zoom": "Período {from}–{to}" }, "failure": { "denied": "Se requieren permisos de administrador", "missing": "No se encontró el registro", "query": "No se puede leer el registro con estas condiciones", "other": "No se pudo leer el registro (error {code})" },
   "file": {
     "openTitle": "Abrir archivo de registro de eventos",
     "saveCsvTitle": "Guardar como CSV",

@@ -133,6 +133,7 @@ product_icons! {
     "NavSideIcon" => PanelLeft,
     "NavTopIcon" => PanelTop,
     "WarningIcon" => TriangleAlert,
+    "CriticalIcon" => OctagonAlert,
     "CheckIcon" => Check,
     "PointerIcon" => MousePointer2,
     "ColumnsIcon" => Columns3,

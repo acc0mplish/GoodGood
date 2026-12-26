@@ -1,6 +1,65 @@
 {
   "search": "Protokolle durchsuchen",
-  "empty": "Keine Ereignisse zum Anzeigen",
+  "empty": "Keine Ereignisse entsprechen den Bedingungen",
+  "loading": "Wird gelesen",
+  "clear": "Bedingungen löschen",
+  "clearAll": "Alle löschen",
+  "removeTag": "Tag entfernen",
+  "refresh": "Aktualisieren",
+  "count": "{shown} von {total} Ereignissen",
+  "countGroups": "{shown} von {total} Ereignissen, {groups} Gruppen",
+  "securityHint": "Wird in den Details angezeigt",
+  "view": {
+    "groups": "Gruppiert",
+    "all": "Alle Ereignisse"
+  },
+  "channels": {
+    "both": "System und Anwendung"
+  },
+  "level": {
+    "critical": "Kritisch",
+    "error": "Fehler",
+    "warning": "Warnung",
+    "information": "Information",
+    "verbose": "Ausführlich",
+    "failure": "Fehlschlag",
+    "success": "Erfolg"
+  },
+  "channel": {
+    "System": "System",
+    "Application": "Anwendung",
+    "Security": "Sicherheit"
+  },
+  "period": {
+    "day": "24 Stunden",
+    "week": "7 Tage",
+    "month": "30 Tage",
+    "all": "Alle"
+  },
+  "column": {
+    "time": "Zeit",
+    "content": "Inhalt",
+    "source": "Quelle",
+    "id": "ID"
+  },
+  "more": {
+    "latest": "Neueste {count} Ereignisse, bis {time}",
+    "older": "Vorherige {count} Ereignisse anzeigen"
+  },
+  "tag": {
+    "id": "ID {value}",
+    "idRange": "ID {from}–{to}",
+    "withoutId": "ID {value} ausgeschlossen",
+    "provider": "Quelle {name}",
+    "withoutProvider": "Quelle {name} ausgeschlossen",
+    "zoom": "Zeitraum {from}–{to}"
+  },
+  "failure": {
+    "denied": "Administratorrechte erforderlich",
+    "missing": "Protokoll nicht gefunden",
+    "query": "Mit diesen Bedingungen kann das Protokoll nicht gelesen werden",
+    "other": "Protokoll konnte nicht gelesen werden (Fehler {code})"
+  },
   "file": {
     "openTitle": "Ereignisprotokolldatei öffnen",
     "saveCsvTitle": "Als CSV speichern",

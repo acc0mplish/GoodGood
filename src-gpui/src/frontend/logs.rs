@@ -8,7 +8,7 @@ use goodgood_core::event_log::{
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
-mod model;
+pub(in crate::frontend) mod model;
 mod text;
 const THROTTLE: Duration = Duration::from_millis(250);
 const WAIT: Duration = Duration::from_secs(1);
@@ -53,6 +53,24 @@ enum Signal {
     Answer(Key, Answer),
     Wake,
 }
+/// One wait of the answer loop: a message, the check timer, or a closed channel.
+enum Waited {
+    Signal(Signal),
+    Tick,
+    Closed,
+}
+impl Waited {
+    fn from_signal(signal: Option<Signal>) -> Self {
+        match signal {
+            Some(signal) => Self::Signal(signal),
+            None => Self::Closed,
+        }
+    }
+    /// A closed channel finishes the loop, waiting or not.
+    fn ends(&self) -> bool {
+        matches!(self, Self::Closed)
+    }
+}
 /// The preference that shows the logs page; on until turned off.
 pub(super) const LOGS_PREFERENCE: &str = "logs.page";
 pub(in crate::frontend) struct LogsState {
@@ -68,10 +86,9 @@ pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) reading: bool,
     pub(in crate::frontend) selected: Option<usize>,
     pub(in crate::frontend) tab: Tab,
-    pub(in crate::frontend) revealed: bool,
+    pub(in crate::frontend) revealed: Option<Key>,
     pub(in crate::frontend) texts: HashMap<Key, Option<String>>,
     pub(in crate::frontend) detail: Option<(Key, Result<Detail, Failure>)>,
-    #[allow(dead_code)] // The page view draws the list with it.
     pub(in crate::frontend) scroll: UniformListScrollHandle,
     pub(in crate::frontend) generation: u64,
     pub(in crate::frontend) cancel: Arc<AtomicBool>,
@@ -100,7 +117,7 @@ impl Default for LogsState {
             reading: false,
             selected: None,
             tab: Tab::default(),
-            revealed: false,
+            revealed: None,
             texts: HashMap::new(),
             detail: None,
             scroll: UniformListScrollHandle::new(),
@@ -123,7 +140,7 @@ impl LogsState {
             .get(row_event_index(self.view, &self.shown, self.selected?)?)
     }
     fn selected_key(&self) -> Option<(Arc<str>, u64)> {
-        self.selected_event().map(|e| (e.channel.clone(), e.record))
+        key_at(self.view, &self.events, &self.shown, self.selected?)
     }
     fn awaiting(&self) -> bool {
         !self.pending.is_empty() || self.pending_full.is_some()
@@ -162,18 +179,36 @@ fn key_of(event: &Event) -> Key {
         provider: event.provider.clone(),
     }
 }
+fn is_security(channel: &str) -> bool {
+    channel.eq_ignore_ascii_case("Security")
+}
+fn security_hidden(revealed: Option<&Key>, event: &Event) -> bool {
+    is_security(&event.channel) && revealed != Some(&key_of(event))
+}
 fn shown_text<'a>(
     texts: &'a HashMap<Key, Option<String>>,
     event: &Event,
     revealed: Option<&Key>,
 ) -> Option<&'a str> {
     let key = key_of(event);
-    if &*event.channel == "Security" && revealed != Some(&key) {
+    if security_hidden(revealed, event) {
         return None;
     }
     texts.get(&key)?.as_deref()
 }
-fn search_names<'a>(events: impl IntoIterator<Item = &'a Event>) -> HashMap<String, String> {
+fn older_end(oldest: i64, to: i64) -> i64 {
+    oldest.min(to.saturating_sub(1))
+}
+fn key_at(
+    view: model::View,
+    events: &[Event],
+    shown: &model::Shown,
+    row: usize,
+) -> Option<(Arc<str>, u64)> {
+    let event = events.get(row_event_index(view, shown, row)?)?;
+    Some((event.channel.clone(), event.record))
+}
+fn search_names(channels: &[String]) -> HashMap<String, String> {
     const KINDS: [&str; 7] = [
         "critical",
         "error",
@@ -188,19 +223,11 @@ fn search_names<'a>(events: impl IntoIterator<Item = &'a Event>) -> HashMap<Stri
         let key = format!("logs.level.{kind}");
         names.insert(kind.to_string(), label(&key).to_lowercase());
     }
-    for event in events {
-        let channel = event.channel.as_ref();
-        if names.contains_key(channel) {
-            continue;
-        }
+    for channel in channels {
         let key = format!("logs.channel.{channel}");
         let text = label(&key);
-        let shown = if text == key {
-            channel.to_string()
-        } else {
-            text
-        };
-        names.insert(channel.to_string(), shown.to_lowercase());
+        let shown = if text == key { channel.clone() } else { text };
+        names.insert(channel.clone(), shown.to_lowercase());
     }
     names
 }
@@ -324,6 +351,7 @@ impl Desktop {
             };
             self.logs.channels = vec!["Security".into()];
         }
+        self.logs.conditions.query = self.query.clone();
         self.logs.range = self.logs.period.range(now_ms());
         self.logs.session = self.logs.session.wrapping_add(1);
         let (sender, receiver) = smol::channel::unbounded();
@@ -363,47 +391,53 @@ impl Desktop {
         cx.spawn_in(window, async move |this, cx| {
             let mut waiting = false;
             loop {
-                let next = if waiting {
+                let step = if waiting {
                     let recv = std::pin::pin!(receiver.recv());
                     let tick = std::pin::pin!(cx.background_executor().timer(WAIT));
                     match futures_util::future::select(recv, tick).await {
-                        futures_util::future::Either::Left((result, _)) => result.ok(),
-                        futures_util::future::Either::Right((_, _)) => {
-                            let alive = this.update_in(cx, |this, _, _| {
-                                if this.logs.session != session {
-                                    return false;
-                                }
-                                if let Some(messages) = &this.logs.messages {
-                                    messages.check();
-                                }
-                                true
-                            });
-                            if !matches!(alive, Ok(true)) {
-                                return;
-                            }
-                            None
+                        futures_util::future::Either::Left((result, _)) => {
+                            Waited::from_signal(result.ok())
                         }
+                        futures_util::future::Either::Right((_, _)) => Waited::Tick,
                     }
                 } else {
-                    receiver.recv().await.ok()
+                    Waited::from_signal(receiver.recv().await.ok())
                 };
-                if let Some(signal) = next {
-                    let state = this.update_in(cx, |this, _, cx| {
-                        if this.logs.session != session {
-                            return None;
-                        }
-                        if let Signal::Answer(key, answer) = signal {
-                            this.logs.accept_answer(key, answer);
-                            cx.notify();
-                        }
-                        Some(this.logs.awaiting())
-                    });
-                    match state {
-                        Ok(Some(awaiting)) => waiting = awaiting,
-                        _ => return,
-                    }
-                } else if !waiting {
+                if step.ends() {
                     return;
+                }
+                match step {
+                    Waited::Closed => {}
+                    Waited::Tick => {
+                        let alive = this.update_in(cx, |this, _, _| {
+                            if this.logs.session != session {
+                                return false;
+                            }
+                            if let Some(messages) = &this.logs.messages {
+                                messages.check();
+                            }
+                            true
+                        });
+                        if !matches!(alive, Ok(true)) {
+                            return;
+                        }
+                    }
+                    Waited::Signal(signal) => {
+                        let state = this.update_in(cx, |this, _, cx| {
+                            if this.logs.session != session {
+                                return None;
+                            }
+                            if let Signal::Answer(key, answer) = signal {
+                                this.logs.accept_answer(key, answer);
+                                cx.notify();
+                            }
+                            Some(this.logs.awaiting())
+                        });
+                        match state {
+                            Ok(Some(awaiting)) => waiting = awaiting,
+                            _ => return,
+                        }
+                    }
                 }
             }
         })
@@ -487,20 +521,21 @@ impl Desktop {
                 }
                 last = Some(Instant::now());
                 let snap = this.update_in(cx, |this, _, _| {
-                    (this.logs.generation == generation)
-                        .then(|| (this.logs.conditions.clone(), this.logs.range))
+                    (this.logs.generation == generation).then(|| {
+                        (
+                            this.logs.conditions.clone(),
+                            this.logs.range,
+                            this.logs.channels.clone(),
+                        )
+                    })
                 });
-                let Ok(Some((conditions, range))) = snap else {
+                let Ok(Some((conditions, range, channels))) = snap else {
                     return;
                 };
                 let check = conditions.clone();
                 let old = base.clone();
                 let moved = std::mem::take(&mut batches);
-                let names = search_names(
-                    old.iter()
-                        .flat_map(|list| list.iter())
-                        .chain(moved.iter().flatten()),
-                );
+                let names = search_names(&channels);
                 let compute = cx.background_executor().spawn(async move {
                     let mut lists = old.map_or_else(Vec::new, |old| vec![(*old).clone()]);
                     lists.extend(moved);
@@ -521,13 +556,13 @@ impl Desktop {
                         return false;
                     }
                     this.logs.compute = this.logs.compute.wrapping_add(1);
-                    this.logs.events = state;
                     this.logs.more |= more || dropped;
                     this.logs.failures = failures.clone();
                     this.logs.reading = !done;
-                    this.logs_set_shown(Arc::new(shown));
-                    if this.logs.conditions != check {
-                        this.logs_recompute(cx);
+                    if this.logs.conditions == check {
+                        this.logs_set_data(state, Arc::new(shown));
+                    } else {
+                        this.logs_recompute_from(state, cx);
                     }
                     cx.notify();
                     true
@@ -548,7 +583,7 @@ impl Desktop {
         if old != self.logs.selected_key() {
             self.logs.detail = None;
             self.logs.pending_full = None;
-            self.logs.revealed = false;
+            self.logs.revealed = None;
         }
     }
     fn logs_selection(&mut self, old: Option<(Arc<str>, u64)>) {
@@ -562,8 +597,9 @@ impl Desktop {
         });
         self.logs_clear_selection(old);
     }
-    fn logs_set_shown(&mut self, shown: Arc<model::Shown>) {
+    fn logs_set_data(&mut self, events: Arc<Vec<Event>>, shown: Arc<model::Shown>) {
         let old = self.logs.selected_key();
+        self.logs.events = events;
         self.logs.shown = shown;
         self.logs.last_range = None;
         self.logs_selection(old);
@@ -578,15 +614,19 @@ impl Desktop {
         self.logs_selection(old);
     }
     pub(in crate::frontend) fn logs_recompute(&mut self, cx: &mut Context<Self>) {
+        let events = self.logs.events.clone();
+        self.logs_recompute_from(events, cx);
+    }
+    fn logs_recompute_from(&mut self, events: Arc<Vec<Event>>, cx: &mut Context<Self>) {
         self.logs.compute = self.logs.compute.wrapping_add(1);
         let token = self.logs.compute;
         let generation = self.logs.generation;
-        let events = self.logs.events.clone();
         let conditions = self.logs.conditions.clone();
         let range = self.logs.range;
-        let names = search_names(events.iter());
+        let names = search_names(&self.logs.channels);
+        let data = events.clone();
         let task = cx.background_executor().spawn(async move {
-            model::shown(&events, &conditions, range, |name| {
+            model::shown(&data, &conditions, range, |name| {
                 names
                     .get(name)
                     .cloned()
@@ -597,7 +637,7 @@ impl Desktop {
             let shown = task.await;
             let _ = this.update(cx, |this, cx| {
                 if accept_result(this.logs.generation, generation, this.logs.compute, token) {
-                    this.logs_set_shown(Arc::new(shown));
+                    this.logs_set_data(events, Arc::new(shown));
                     cx.notify();
                 }
             });
@@ -663,7 +703,7 @@ impl Desktop {
                 if !self.logs.more || self.logs.range.0.is_some_and(|from| oldest < from) {
                     return;
                 }
-                self.logs.range.1 = oldest;
+                self.logs.range.1 = older_end(oldest, self.logs.range.1);
                 self.logs_start(window, cx);
             }
             LogsAction::Level(level) => self.logs_change(cx, |c| c.toggle_level(level)),
@@ -715,10 +755,11 @@ impl Desktop {
                 self.logs_recompute(cx);
             }
             LogsAction::Tab(tab) => self.logs.tab = tab,
-            LogsAction::Reveal => self.logs.revealed = true,
+            LogsAction::Reveal => {
+                self.logs.revealed = self.logs.selected_event().map(key_of);
+            }
         }
     }
-    #[allow(dead_code)] // Called by the page view as rows are drawn.
     pub(in crate::frontend) fn logs_visible(&mut self, rows: Range<usize>) {
         if self.logs.messages.is_none() {
             return;
@@ -739,14 +780,8 @@ impl Desktop {
             let _ = wake.try_send(Signal::Wake);
         }
     }
-    #[allow(dead_code)] // Called by the page view for each shown event.
     pub(in crate::frontend) fn logs_text<'a>(&'a self, event: &Event) -> Option<&'a str> {
-        let revealed = if self.logs.revealed {
-            self.logs.selected_event().map(key_of)
-        } else {
-            None
-        };
-        shown_text(&self.logs.texts, event, revealed.as_ref())
+        shown_text(&self.logs.texts, event, self.logs.revealed.as_ref())
     }
     #[allow(dead_code)] // Called by the page view for the selected detail.
     pub(in crate::frontend) fn logs_detail(&self) -> Option<&Detail> {
@@ -754,9 +789,9 @@ impl Desktop {
             return None;
         }
         let event = self.logs.selected_event()?;
+        let event_key = key_of(event);
         let (key, result) = self.logs.detail.as_ref()?;
-        let same = matches!(&key.source, Source::Channel(c) if **c == *event.channel);
-        if !same || key.record != event.record || key.provider != event.provider {
+        if key != &event_key {
             return None;
         }
         result.as_ref().ok()
@@ -765,13 +800,16 @@ impl Desktop {
     pub(in crate::frontend) fn logs_hidden(&self) -> bool {
         self.logs
             .selected_event()
-            .is_some_and(|event| &*event.channel == "Security" && !self.logs.revealed)
+            .is_some_and(|event| security_hidden(self.logs.revealed.as_ref(), event))
     }
 }
 #[cfg(test)]
 mod tests {
     use super::model::{Shown, View};
-    use super::{accept_result, key_of, reselect, shown_text, wanted_keys};
+    use super::{
+        Signal, Waited, accept_result, key_at, key_of, older_end, reselect, security_hidden,
+        shown_text, wanted_keys,
+    };
     use goodgood_core::event_log::{Event, Level};
     use std::collections::HashMap;
     fn event(channel: &str, record: u64) -> Event {
@@ -785,6 +823,50 @@ mod tests {
             provider: "Disk".into(),
             data: "".into(),
         }
+    }
+    #[test]
+    fn a_closed_channel_ends_the_answer_loop() {
+        assert!(Waited::from_signal(None).ends());
+        assert!(Waited::Closed.ends());
+        assert!(!Waited::from_signal(Some(Signal::Wake)).ends());
+        assert!(!Waited::Tick.ends());
+    }
+    #[test]
+    fn a_revealed_event_does_not_open_another_security_event_in_its_row() {
+        let old = event("Security", 10);
+        let next = event("Security", 11);
+        let before = [old.clone()];
+        let after = [next.clone()];
+        let row = Shown {
+            rows: vec![0],
+            ..Shown::default()
+        };
+        let old_key = key_at(View::All, &before, &row, 0);
+        assert_eq!(
+            old_key.as_ref().map(|(c, r)| (&**c, *r)),
+            Some(("Security", 10))
+        );
+        let moved = old_key
+            .as_ref()
+            .and_then(|(c, r)| reselect(View::All, &after, &row, Some((&**c, *r))));
+        assert_eq!(moved, None);
+        let mut texts = HashMap::new();
+        texts.insert(key_of(&next), Some("body".into()));
+        assert_eq!(shown_text(&texts, &next, Some(&key_of(&old))), None);
+    }
+    #[test]
+    fn the_next_range_ends_before_the_current_end_when_oldest_reaches_it() {
+        assert_eq!(older_end(100, 200), 100);
+        assert_eq!(older_end(200, 200), 199);
+        assert_eq!(older_end(300, 200), 199);
+    }
+    #[test]
+    fn a_lowercase_security_channel_withholds_its_text() {
+        let private = event("security", 10);
+        let mut texts = HashMap::new();
+        texts.insert(key_of(&private), Some("secret".into()));
+        assert!(security_hidden(None, &private));
+        assert_eq!(shown_text(&texts, &private, None), None);
     }
     #[test]
     fn late_generations_are_discarded() {

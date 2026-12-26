@@ -98,6 +98,7 @@ pub(in crate::frontend) struct LogsState {
     session: u64,
     last_range: Option<(usize, usize)>,
     compute: u64,
+    next_events: Option<Arc<Vec<Event>>>,
 }
 impl Default for LogsState {
     fn default() -> Self {
@@ -127,10 +128,22 @@ impl Default for LogsState {
             session: 0,
             last_range: None,
             compute: 0,
+            next_events: None,
         }
     }
 }
 impl LogsState {
+    fn events_to_recompute(&self) -> Arc<Vec<Event>> {
+        self.next_events
+            .clone()
+            .unwrap_or_else(|| self.events.clone())
+    }
+    fn set_data(&mut self, events: Arc<Vec<Event>>, shown: Arc<model::Shown>) {
+        self.events = events;
+        self.shown = shown;
+        self.last_range = None;
+        self.next_events = None;
+    }
     fn selected_event(&self) -> Option<&Event> {
         self.events
             .get(row_event_index(self.view, &self.shown, self.selected?)?)
@@ -175,7 +188,7 @@ fn key_of(event: &Event) -> Key {
         provider: event.provider.clone(),
     }
 }
-fn is_security(channel: &str) -> bool {
+pub(in crate::frontend) fn is_security(channel: &str) -> bool {
     channel.eq_ignore_ascii_case("Security")
 }
 fn security_hidden(revealed: Option<&Key>, event: &Event) -> bool {
@@ -374,6 +387,7 @@ impl Desktop {
             tab,
             generation,
             session,
+            next_events: None,
             ..Default::default()
         };
     }
@@ -450,6 +464,7 @@ impl Desktop {
         self.logs.failures.clear();
         self.logs.pending.clear();
         self.logs.last_range = None;
+        self.logs.next_events = None;
         let (from, to) = self.logs.range;
         let filter = Filter {
             from,
@@ -558,7 +573,8 @@ impl Desktop {
                     if this.logs.conditions == check {
                         this.logs_set_data(state, Arc::new(shown));
                     } else {
-                        this.logs_recompute_from(state, cx);
+                        this.logs.next_events = Some(state);
+                        this.logs_recompute(cx);
                     }
                     cx.notify();
                     true
@@ -595,9 +611,7 @@ impl Desktop {
     }
     fn logs_set_data(&mut self, events: Arc<Vec<Event>>, shown: Arc<model::Shown>) {
         let old = self.logs.selected_key();
-        self.logs.events = events;
-        self.logs.shown = shown;
-        self.logs.last_range = None;
+        self.logs.set_data(events, shown);
         self.logs_selection(old);
     }
     fn logs_set_view(&mut self, view: model::View) {
@@ -610,7 +624,7 @@ impl Desktop {
         self.logs_selection(old);
     }
     pub(in crate::frontend) fn logs_recompute(&mut self, cx: &mut Context<Self>) {
-        let events = self.logs.events.clone();
+        let events = self.logs.events_to_recompute();
         self.logs_recompute_from(events, cx);
     }
     fn logs_recompute_from(&mut self, events: Arc<Vec<Event>>, cx: &mut Context<Self>) {
@@ -691,6 +705,9 @@ impl Desktop {
                 self.logs.cancel.store(true, Ordering::Relaxed);
                 self.logs.generation = self.logs.generation.wrapping_add(1);
                 self.logs.reading = false;
+                if self.logs.next_events.is_some() {
+                    self.logs_recompute(cx);
+                }
             }
             LogsAction::Older => {
                 let Some(oldest) = self.logs.events.iter().map(|event| event.time).min() else {
@@ -803,11 +820,12 @@ impl Desktop {
 mod tests {
     use super::model::{Shown, View};
     use super::{
-        Signal, Waited, accept_result, key_at, key_of, older_end, reselect, security_hidden,
-        shown_text, wanted_keys,
+        LogsState, Signal, Waited, accept_result, key_at, key_of, older_end, reselect,
+        security_hidden, shown_text, wanted_keys,
     };
     use goodgood_core::event_log::{Event, Level};
     use std::collections::HashMap;
+    use std::sync::Arc;
     fn event(channel: &str, record: u64) -> Event {
         Event {
             record,
@@ -869,6 +887,22 @@ mod tests {
         assert!(accept_result(3, 3, 7, 7));
         assert!(!accept_result(4, 3, 7, 7));
         assert!(!accept_result(3, 3, 8, 7));
+    }
+    #[test]
+    fn pending_events_are_chosen_until_applied() {
+        let old = Arc::new(vec![event("System", 10)]);
+        let new = Arc::new(vec![event("System", 11)]);
+        let mut state = LogsState {
+            events: old.clone(),
+            ..Default::default()
+        };
+        assert!(Arc::ptr_eq(&state.events_to_recompute(), &old));
+        state.next_events = Some(new.clone());
+        assert!(Arc::ptr_eq(&state.events_to_recompute(), &new));
+        state.set_data(new.clone(), Arc::new(Shown::default()));
+        assert!(state.next_events.is_none());
+        assert!(Arc::ptr_eq(&state.events, &new));
+        assert!(Arc::ptr_eq(&state.events_to_recompute(), &new));
     }
     #[test]
     fn selection_follows_the_same_event_and_clears_when_it_is_gone() {

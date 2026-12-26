@@ -1,7 +1,7 @@
 //! The logs page: its filter row, condition tags and all-events table.
 mod details;
 mod groups;
-use super::super::logs::{LogsAction, model};
+use super::super::logs::{LogsAction, is_security, model};
 use super::*;
 use goodgood_core::event_log::list::Tally;
 use goodgood_core::event_log::reader::MOST;
@@ -46,7 +46,7 @@ mod helpers {
         let key = (
             has("System"),
             has("Application"),
-            has("Security"),
+            channels.iter().any(|c| is_security(c)),
             channels.len(),
         );
         match key {
@@ -144,7 +144,7 @@ mod helpers {
     }
 
     pub(super) fn content(this: &Desktop, event: &Event) -> (String, bool) {
-        if &*event.channel == "Security" {
+        if is_security(&event.channel) {
             return security_content(event);
         }
         if let Some(text) = this.logs_text(event) {
@@ -339,7 +339,7 @@ impl Desktop {
         };
         let tally = shown.tally;
         let mut buttons: Vec<Button> = Vec::new();
-        if self.logs.channels.iter().any(|c| c.as_str() == "Security") {
+        if self.logs.channels.iter().any(|c| is_security(c)) {
             for (kind, glyph, color, audit, count) in [
                 (
                     "failure",

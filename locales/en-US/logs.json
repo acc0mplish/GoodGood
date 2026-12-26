@@ -10,8 +10,24 @@
   "countGroups": "{shown} of {total} events, {groups} groups",
   "securityHint": "Shown in details",
   "view": {
+    "key": "Key events",
     "groups": "Grouped",
     "all": "All events"
+  },
+  "key": {
+    "retention": "Log retention",
+    "denied": "Administrator rights required",
+    "banner": "Opened with standard permissions. Logon failures, account lockouts, and clearing the security log require administrator rights to view.",
+    "elevate": "Open as administrator",
+    "recent": "Recent key events",
+    "kind": "Type",
+    "subjects": "Targets {count}",
+    "last": "Last time {time}",
+    "unread": "Unread channels: {channels}",
+    "partial": "Partially read",
+    "readRange": "Read range {from}–{to}",
+    "short": "Shorter than the selected period",
+    "noEvents": "No events"
   },
   "channels": {
     "both": "System and Application"

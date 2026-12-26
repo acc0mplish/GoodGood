@@ -10,8 +10,24 @@
   "countGroups": "{shown} de {total} eventos, {groups} grupos",
   "securityHint": "Se muestra en los detalles",
   "view": {
+    "key": "Eventos clave",
     "groups": "Agrupado",
     "all": "Todos los eventos"
+  },
+  "key": {
+    "retention": "Retención de registros",
+    "denied": "Se requieren permisos de administrador",
+    "banner": "Se abrió con permisos estándar. Los errores de inicio de sesión, los bloqueos de cuenta y el borrado del registro de seguridad requieren permisos de administrador para verse.",
+    "elevate": "Abrir como administrador",
+    "recent": "Eventos clave recientes",
+    "kind": "Tipo",
+    "subjects": "Destinos {count}",
+    "last": "Última vez {time}",
+    "unread": "Canales no leídos: {channels}",
+    "partial": "Leído parcialmente",
+    "readRange": "Rango leído {from}–{to}",
+    "short": "Más corto que el período elegido",
+    "noEvents": "Sin eventos"
   },
   "channels": {
     "both": "Sistema y aplicación"

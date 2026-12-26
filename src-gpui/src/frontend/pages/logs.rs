@@ -1,6 +1,7 @@
 //! The logs page: its filter row, condition tags and all-events table.
 mod details;
 mod groups;
+mod key;
 use super::super::logs::{LogsAction, is_security, model};
 use super::*;
 use goodgood_core::event_log::list::Tally;
@@ -186,6 +187,9 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if self.logs.view == model::View::Key {
+            return self.logs_key_view(window, cx);
+        }
         let p = self.palette;
         let shown = self.logs.shown.clone();
         let events = self.logs.events.clone();
@@ -194,9 +198,16 @@ impl Desktop {
         let wide = window.viewport_size().width >= px(WIDE_MIN);
         let tags = self.logs.conditions.tags();
         let failures = self.logs.failures.clone();
+        let security_denied = !self.logs.channels.is_empty()
+            && self.logs.channels.iter().all(|c| is_security(c))
+            && failures
+                .iter()
+                .any(|(channel, failure)| is_security(channel) && *failure == Failure::Denied);
         let filter = self.logs_filter(pending, &shown, cx);
         let bar = groups::bars(self, window, cx);
-        let body = if rows == 0 {
+        let body = if security_denied {
+            self.logs_denied(p, cx)
+        } else if rows == 0 {
             self.logs_empty(pending, cx)
         } else if self.logs.view == model::View::All {
             self.logs_all_rows(&events, &shown, wide, cx)
@@ -305,6 +316,14 @@ impl Desktop {
             }
         };
         let period_dd = self.drop_down("logs-period", period_text, items, cx);
+        if self.logs.view == model::View::Key {
+            let mut row = div().flex().items_center().px(px(12.)).py(px(8.));
+            return row
+                .border_b_1()
+                .border_color(p.stroke)
+                .child(period_dd)
+                .into_any_element();
+        }
         let count_button = |id: String,
                             glyph: &'static str,
                             color: Hsla,
@@ -410,6 +429,7 @@ impl Desktop {
                 shown = theme::count(shown.rows.len() as f64),
                 groups = theme::count(shown.groups.len() as f64)
             ),
+            model::View::Key => String::new(),
         });
         let mut row = div().flex().flex_wrap().items_center().gap(px(8.));
         row = row
@@ -695,6 +715,36 @@ impl Desktop {
             .min_h_0()
             .child(list)
             .child(scrollbar::scrollbar("logs-scrollbar", &base, p.dark))
+            .into_any_element()
+    }
+
+    fn logs_elevate_button(&self, id: &'static str, cx: &mut Context<Self>) -> Button {
+        let button = self.btn(
+            id,
+            label("logs.key.elevate"),
+            Some("ShieldIcon"),
+            Tone::Accent,
+        );
+        button
+            .flex_shrink_0()
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.act(Action::Logs(LogsAction::Elevate), window, cx)
+            }))
+    }
+
+    fn logs_denied(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let mut box_ = div()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center();
+        box_ = box_
+            .gap(px(10.))
+            .text_color(p.muted)
+            .child(icon("LockIcon", p.caution).size(px(24.)));
+        box_ = box_.child(label("logs.failure.denied"));
+        box_.child(self.logs_elevate_button("logs-denied-elevate", cx))
             .into_any_element()
     }
 

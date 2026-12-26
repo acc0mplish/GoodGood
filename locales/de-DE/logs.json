@@ -10,8 +10,24 @@
   "countGroups": "{shown} von {total} Ereignissen, {groups} Gruppen",
   "securityHint": "Wird in den Details angezeigt",
   "view": {
+    "key": "Wichtige Ereignisse",
     "groups": "Gruppiert",
     "all": "Alle Ereignisse"
+  },
+  "key": {
+    "retention": "Aufbewahrung der Protokolle",
+    "denied": "Administratorrechte erforderlich",
+    "banner": "Mit Standardberechtigungen geöffnet. Anmeldefehler, Kontosperrungen und das Löschen des Sicherheitsprotokolls sind nur mit Administratorrechten sichtbar.",
+    "elevate": "Als Administrator öffnen",
+    "recent": "Aktuelle wichtige Ereignisse",
+    "kind": "Art",
+    "subjects": "Ziele {count}",
+    "last": "Letzte Zeit {time}",
+    "unread": "Nicht gelesene Kanäle: {channels}",
+    "partial": "Teilweise gelesen",
+    "readRange": "Gelesener Bereich {from}–{to}",
+    "short": "Kürzer als der ausgewählte Zeitraum",
+    "noEvents": "Keine Ereignisse"
   },
   "channels": {
     "both": "System und Anwendung"

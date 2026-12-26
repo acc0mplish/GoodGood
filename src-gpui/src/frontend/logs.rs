@@ -4,11 +4,12 @@ use goodgood_core::event_log::detail::{Detail, Key};
 use goodgood_core::event_log::messages::{Answer, Messages};
 use goodgood_core::event_log::related::Related;
 use goodgood_core::event_log::{
-    Audit, Event, Failure, Filter, Level, Source, filter::xpath, reader,
+    Audit, Event, Failure, Filter, Level, Source, filter::xpath, known, reader,
 };
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+pub(in crate::frontend) mod key;
 pub(in crate::frontend) mod model;
 mod text;
 const THROTTLE: Duration = Duration::from_millis(250);
@@ -37,6 +38,9 @@ pub(super) enum LogsAction {
     OpenGroup(usize),
     Tab(Tab),
     Reveal,
+    KeyTopic(known::Topic),
+    KeyRecent(usize),
+    Elevate,
 }
 #[allow(dead_code)] // The page view chooses a tab.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -50,6 +54,7 @@ enum Message {
     Batch(usize, Vec<Event>),
     Done(String, reader::Outcome),
     Failed(String, Failure),
+    Key(key::Summary),
 }
 enum Signal {
     Answer(Key, Answer),
@@ -91,6 +96,7 @@ pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) revealed: Option<Key>,
     pub(in crate::frontend) texts: HashMap<Key, Option<String>>,
     pub(in crate::frontend) detail: Option<(Key, Result<Detail, Failure>)>,
+    pub(in crate::frontend) key_summary: Option<key::Summary>,
     pub(in crate::frontend) scroll: UniformListScrollHandle,
     pub(in crate::frontend) generation: u64,
     pub(in crate::frontend) cancel: Arc<AtomicBool>,
@@ -100,6 +106,7 @@ pub(in crate::frontend) struct LogsState {
     wake: Option<smol::channel::Sender<Signal>>,
     session: u64,
     last_range: Option<(usize, usize)>,
+    pending_select: Option<(String, u64)>,
     compute: u64,
     next_events: Option<Arc<Vec<Event>>>,
     #[allow(dead_code)] // The text view keeps its state here.
@@ -108,7 +115,7 @@ pub(in crate::frontend) struct LogsState {
 impl Default for LogsState {
     fn default() -> Self {
         Self {
-            view: model::View::Groups,
+            view: model::View::Key,
             period: model::Period::Week,
             channels: DEFAULT_CHANNELS.iter().map(|name| (*name).into()).collect(),
             conditions: model::Conditions::default(),
@@ -123,6 +130,7 @@ impl Default for LogsState {
             revealed: None,
             texts: HashMap::new(),
             detail: None,
+            key_summary: None,
             scroll: UniformListScrollHandle::new(),
             generation: 0,
             cancel: Arc::new(AtomicBool::new(false)),
@@ -132,6 +140,7 @@ impl Default for LogsState {
             wake: None,
             session: 0,
             last_range: None,
+            pending_select: None,
             compute: 0,
             next_events: None,
             text: text::TextState::default(),
@@ -250,12 +259,14 @@ fn row_event_index(view: model::View, shown: &model::Shown, row: usize) -> Optio
     match view {
         model::View::Groups => shown.groups.get(row).map(|group| group.newest),
         model::View::All => shown.rows.get(row).copied(),
+        model::View::Key => None,
     }
 }
 fn row_count(view: model::View, shown: &model::Shown) -> usize {
     match view {
         model::View::Groups => shown.groups.len(),
         model::View::All => shown.rows.len(),
+        model::View::Key => 0,
     }
 }
 fn reselect(
@@ -365,6 +376,7 @@ impl Desktop {
                 crate::admin::LogPeriod::All => model::Period::All,
             };
             self.logs.channels = vec!["Security".into()];
+            self.logs.view = model::View::All;
         }
         self.logs.conditions.query = self.query.clone();
         self.logs.range = self.logs.period.range(now_ms());
@@ -471,6 +483,18 @@ impl Desktop {
         self.logs.pending.clear();
         self.logs.last_range = None;
         self.logs.next_events = None;
+        if self.logs.view == model::View::Key {
+            self.logs.key_summary = None;
+            let (from, to) = self.logs.range;
+            let (sender, receiver) = smol::channel::unbounded::<Message>();
+            std::thread::spawn(move || {
+                let summary = key::read_all(from, to, &cancel);
+                let _ = sender.try_send(Message::Key(summary));
+            });
+            self.logs_spawn_key_reader(receiver, generation, window, cx);
+            cx.notify();
+            return;
+        }
         let (from, to) = self.logs.range;
         let filter = Filter {
             from,
@@ -530,6 +554,7 @@ impl Desktop {
                         failures.push((channel, failure));
                         left = left.saturating_sub(1);
                     }
+                    Ok(Message::Key(_)) => {}
                     Err(_) => {}
                 }
                 let done = closed || left == 0;
@@ -597,6 +622,32 @@ impl Desktop {
         })
         .detach();
     }
+    fn logs_spawn_key_reader(
+        &mut self,
+        receiver: smol::channel::Receiver<Message>,
+        generation: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            let summary = loop {
+                match receiver.recv().await {
+                    Ok(Message::Key(summary)) => break summary,
+                    Ok(_) => {}
+                    Err(_) => return,
+                }
+            };
+            let _ = this.update_in(cx, |this, _, cx| {
+                if this.logs.generation != generation {
+                    return;
+                }
+                this.logs.reading = false;
+                this.logs.key_summary = Some(summary);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
     fn logs_clear_selection(&mut self, old: Option<(Arc<str>, u64)>) {
         if old != self.logs.selected_key() {
             self.logs.detail = None;
@@ -619,6 +670,22 @@ impl Desktop {
         let old = self.logs.selected_key();
         self.logs.set_data(events, shown);
         self.logs_selection(old);
+        let pending = self
+            .logs
+            .pending_select
+            .as_ref()
+            .and_then(|(channel, record)| {
+                reselect(
+                    self.logs.view,
+                    &self.logs.events,
+                    &self.logs.shown,
+                    Some((&**channel, *record)),
+                )
+            });
+        if let Some(row) = pending {
+            self.logs.pending_select = None;
+            self.logs_select(Some(row));
+        }
     }
     fn logs_set_view(&mut self, view: model::View) {
         if self.logs.view == view {
@@ -721,6 +788,45 @@ impl Desktop {
             }
         }
     }
+    fn logs_open_topic(&mut self, t: known::Topic, w: &mut Window, c: &mut Context<Self>) {
+        let (channels, conditions) = key::topic_conditions(t);
+        self.logs.view = model::View::All;
+        self.logs.channels = channels;
+        self.logs.conditions = conditions;
+        self.logs.selected = None;
+        self.logs.detail = None;
+        self.logs.pending_full = None;
+        self.logs.revealed = None;
+        self.logs.pending_select = None;
+        self.logs_start(w, c);
+        c.notify();
+    }
+    fn logs_open_recent(&mut self, i: usize, w: &mut Window, c: &mut Context<Self>) {
+        let event = self
+            .logs
+            .key_summary
+            .as_ref()
+            .and_then(|s| s.recent.get(i))
+            .cloned();
+        let Some(event) = event else {
+            return;
+        };
+        let Some(topic) = known::topic(&event) else {
+            return;
+        };
+        self.logs_open_topic(topic, w, c);
+        self.logs.pending_select = Some((event.channel.to_string(), event.record));
+    }
+    fn logs_elevate(&mut self, w: &mut Window, c: &mut Context<Self>) {
+        let period = match self.logs.period {
+            model::Period::Day => "day",
+            model::Period::Week => "week",
+            model::Period::Month => "month",
+            model::Period::All | model::Period::Custom(..) => "all",
+        };
+        let args = serde_json::json!({ "period": period });
+        self.request("logs_elevate", args, None, w, c);
+    }
     pub(in crate::frontend) fn logs_action(
         &mut self,
         action: LogsAction,
@@ -728,7 +834,13 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         match action {
-            LogsAction::View(view) => self.logs_set_view(view),
+            LogsAction::View(view) => {
+                let was_key = self.logs.view == model::View::Key;
+                self.logs_set_view(view);
+                if was_key != (self.logs.view == model::View::Key) {
+                    self.logs_start(window, cx);
+                }
+            }
             LogsAction::Period(period) => {
                 self.logs.period = period;
                 self.logs.range = period.range(now_ms());
@@ -791,6 +903,7 @@ impl Desktop {
                         self.logs.shown.groups.iter().map(|g| g.newest).collect()
                     }
                     model::View::All => self.logs.shown.rows.clone(),
+                    model::View::Key => Vec::new(),
                 };
                 if let Some(row) =
                     model::next_error(&self.logs.events, &rows, self.logs.selected, forward)
@@ -815,6 +928,9 @@ impl Desktop {
             LogsAction::Reveal => {
                 self.logs.revealed = self.logs.selected_event().map(key_of);
             }
+            LogsAction::KeyTopic(topic) => self.logs_open_topic(topic, window, cx),
+            LogsAction::KeyRecent(index) => self.logs_open_recent(index, window, cx),
+            LogsAction::Elevate => self.logs_elevate(window, cx),
         }
     }
     pub(in crate::frontend) fn logs_visible(&mut self, rows: Range<usize>) {

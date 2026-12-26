@@ -14,6 +14,7 @@ fn chosen_event(state: &LogsState) -> Option<&Event> {
     let index = match state.view {
         model::View::Groups => state.shown.groups.get(row)?.newest,
         model::View::All => *state.shown.rows.get(row)?,
+        model::View::Key => return None,
     };
     state.events.get(index)
 }

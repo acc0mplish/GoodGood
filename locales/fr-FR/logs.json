@@ -10,8 +10,24 @@
   "countGroups": "{shown} sur {total} événements, {groups} groupes",
   "securityHint": "Visible dans les détails",
   "view": {
+    "key": "Événements clés",
     "groups": "Groupé",
     "all": "Tous les événements"
+  },
+  "key": {
+    "retention": "Conservation des journaux",
+    "denied": "Droits d’administrateur requis",
+    "banner": "Ouvert avec des droits standards. Les échecs d’ouverture de session, les verrouillages de compte et l’effacement du journal de sécurité nécessitent des droits d’administrateur pour être consultés.",
+    "elevate": "Ouvrir en tant qu’administrateur",
+    "recent": "Événements clés récents",
+    "kind": "Type",
+    "subjects": "Cibles {count}",
+    "last": "Dernière fois {time}",
+    "unread": "Canaux non lus : {channels}",
+    "partial": "Lecture partielle",
+    "readRange": "Plage lue {from}–{to}",
+    "short": "Plus court que la période choisie",
+    "noEvents": "Aucun événement"
   },
   "channels": {
     "both": "Système et application"

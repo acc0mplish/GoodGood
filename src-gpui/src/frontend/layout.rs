@@ -26,6 +26,8 @@ const SEARCH_HINT: &str = "Ctrl+F";
 /// The search box's share of the window's width, between its placeholder's
 /// width and `searchWidth`.
 const SEARCH_SHARE: f32 = 0.3;
+/// Below this width the logs view switch shows icons only.
+const VIEW_WIDE: f32 = 1200.;
 /// The refresh rates on offer, in milliseconds.
 const INTERVALS: [u64; 4] = [500, 1000, 2000, 5000];
 /// Where a menu opens from its control.
@@ -555,7 +557,7 @@ impl Desktop {
             .child(widgets::logo(24.))
             .child(goodgood_app::config::app_title())
             .children(self.audit_views(cx))
-            .children(self.logs_views(cx))
+            .children(self.logs_views(window, cx))
             .on_prepaint(track_title(0, self.toolbar_regions.clone(), owner.clone()));
         let rescan = self.audit_rescan(window, cx);
         let rescan_width = rescan.as_ref().map_or(px(0.), |(_, width)| *width);
@@ -813,27 +815,83 @@ impl Desktop {
         Some((button, width))
     }
     /// The logs page's view switch, beside the brand.
-    fn logs_views(&self, cx: &Context<Self>) -> Option<Div> {
+    fn logs_views(&self, window: &Window, cx: &Context<Self>) -> Option<Div> {
         if self.page != "logs" {
             return None;
         }
         let views = [
             (
-                label("logs.view.groups"),
-                Some("AppsIcon"),
-                Action::Logs(logs::LogsAction::View(logs::model::View::Groups)),
-                self.logs.view == logs::model::View::Groups,
+                "key",
+                "logs.view.key",
+                "SparkleIcon",
+                logs::model::View::Key,
             ),
             (
-                label("logs.view.all"),
-                Some("ListIcon"),
-                Action::Logs(logs::LogsAction::View(logs::model::View::All)),
-                self.logs.view == logs::model::View::All,
+                "groups",
+                "logs.view.groups",
+                "AppsIcon",
+                logs::model::View::Groups,
             ),
-        ]
-        .into_iter()
-        .collect();
-        Some(div().occlude().child(self.segments("logs-view", views, cx)))
+            ("all", "logs.view.all", "ListIcon", logs::model::View::All),
+        ];
+        if window.viewport_size().width < px(VIEW_WIDE) {
+            let p = self.palette;
+            let mut track = div().relative().flex().items_center().gap(px(2.)).p(px(2.));
+            track = track
+                .flex_shrink_0()
+                .border_1()
+                .border_color(p.stroke)
+                .rounded(px(6.))
+                .bg(p.layer);
+            for (id, key, glyph, view) in views {
+                let chosen = self.logs.view == view;
+                let text = label(key);
+                let tip = text.clone();
+                let color = if chosen { p.ink } else { p.muted };
+                let control = SharedString::from(format!("logs-view-icon-{id}"));
+                let mut button = Button::new(control.clone());
+                button = button
+                    .h(px(26.))
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(4.));
+                button = button
+                    .text_color(color)
+                    .when(chosen, |b| b.bg(p.control_checked));
+                button = button.when(!chosen, move |b| {
+                    b.hover(move |s| s.bg(p.hover).text_color(p.ink))
+                });
+                button =
+                    button.tooltip(move |window, cx| widgets::tooltip(tip.clone(), window, cx));
+                button = button.role(Role::Tab).accessibility_label(text);
+                button = button.child(self.moving_icon(&control, glyph, Some(color), None));
+                button = button.when(!chosen, |b| b.child(self.icon_probe(&control)));
+                button = button.on_click(cx.listener(move |this, _, window, cx| {
+                    this.act(Action::Logs(logs::LogsAction::View(view)), window, cx)
+                }));
+                button = button.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+                track = track.child(button);
+            }
+            return Some(div().occlude().child(track));
+        }
+        let choices = views
+            .into_iter()
+            .map(|(_, key, glyph, view)| {
+                (
+                    label(key),
+                    Some(glyph),
+                    Action::Logs(logs::LogsAction::View(view)),
+                    self.logs.view == view,
+                )
+            })
+            .collect();
+        Some(
+            div()
+                .occlude()
+                .child(self.segments("logs-view", choices, cx)),
+        )
     }
     /// The logs page's "refresh" at the end of the title row, and the room it
     /// takes from the search box.

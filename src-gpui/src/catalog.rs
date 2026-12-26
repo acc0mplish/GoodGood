@@ -20,6 +20,7 @@ pub fn register() {
                     "fileLock",
                     "format",
                     "history",
+                    "logEvents",
                     "logs",
                     "onboarding",
                     "performance",

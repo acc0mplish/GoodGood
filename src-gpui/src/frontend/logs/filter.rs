@@ -1,73 +1,115 @@
 //! Parsing for the log filter dialog and the search help list.
 use goodgood_core::event_log::list;
-#[rustfmt::skip]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::frontend) enum IdError { Number, Range }
-#[rustfmt::skip]
+pub(in crate::frontend) enum IdError {
+    Number,
+    Range,
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::frontend) enum DateError { Format, Missing, Reversed }
-#[rustfmt::skip]
+pub(in crate::frontend) enum DateError {
+    Format,
+    Missing,
+    Reversed,
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::frontend) enum HelpChoice { Key(&'static str), Value(&'static str, String) }
-#[rustfmt::skip]
+pub(in crate::frontend) enum HelpChoice {
+    Key(&'static str),
+    Value(&'static str, String),
+}
 pub(in crate::frontend) type IdFilter = (Vec<(u16, u16)>, Vec<u16>);
 
 /// Parses the ID field: comma separated IDs and ranges, `-` excludes.
-#[rustfmt::skip]
 pub(in crate::frontend) fn parse_ids(text: &str) -> Result<IdFilter, IdError> {
     let (mut ids, mut without) = (Vec::new(), Vec::new());
-    for part in text.split(',').map(str::trim).filter(|part| !part.is_empty()) {
+    for part in text
+        .split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+    {
         let (exclude, body) = match part.strip_prefix('-') {
-            Some(rest) => (true, rest.trim()), None => (false, part),
+            Some(rest) => (true, rest.trim()),
+            None => (false, part),
         };
-        if body.is_empty() { return Err(IdError::Number); }
+        if body.is_empty() {
+            return Err(IdError::Number);
+        }
         let (start, end) = match body.split_once('-') {
             Some((low, high)) => {
-                if high.contains('-') { return Err(IdError::Number); }
+                if high.contains('-') {
+                    return Err(IdError::Number);
+                }
                 let (low, high) = (id_number(low.trim())?, id_number(high.trim())?);
-                if low > high { return Err(IdError::Range); }
+                if low > high {
+                    return Err(IdError::Range);
+                }
                 (low, high)
             }
-            None => { let id = id_number(body)?; (id, id) }
+            None => {
+                let id = id_number(body)?;
+                (id, id)
+            }
         };
         if exclude {
             for value in u32::from(start)..=u32::from(end) {
-                if let Ok(id) = u16::try_from(value) && !without.contains(&id) { without.push(id); }
+                if let Ok(id) = u16::try_from(value)
+                    && !without.contains(&id)
+                {
+                    without.push(id);
+                }
             }
-        } else if !ids.contains(&(start, end)) { ids.push((start, end)); }
+        } else if !ids.contains(&(start, end)) {
+            ids.push((start, end));
+        }
     }
     Ok((ids, without))
 }
 
-#[rustfmt::skip]
 fn id_number(text: &str) -> Result<u16, IdError> {
-    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) { return Err(IdError::Number); }
-    text.parse::<u32>().ok().and_then(|v| u16::try_from(v).ok()).ok_or(IdError::Number)
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(IdError::Number);
+    }
+    text.parse::<u32>()
+        .ok()
+        .and_then(|v| u16::try_from(v).ok())
+        .ok_or(IdError::Number)
 }
 
-#[rustfmt::skip]
 pub(in crate::frontend) fn format_ids(ids: &[(u16, u16)], without: &[u16]) -> String {
-    let mut parts: Vec<String> = ids.iter()
-        .map(|&(a, b)| if a == b { a.to_string() } else { format!("{a}-{b}") }).collect();
+    let mut parts: Vec<String> = ids
+        .iter()
+        .map(|&(a, b)| {
+            if a == b {
+                a.to_string()
+            } else {
+                format!("{a}-{b}")
+            }
+        })
+        .collect();
     parts.extend(without.iter().map(|id| format!("-{id}")));
     parts.join(", ")
 }
 
-#[rustfmt::skip]
 fn digits(text: &str, width: usize) -> Option<u32> {
-    if text.len() == width && text.bytes().all(|b| b.is_ascii_digit()) { text.parse().ok() } else { None }
+    if text.len() == width && text.bytes().all(|b| b.is_ascii_digit()) {
+        text.parse().ok()
+    } else {
+        None
+    }
 }
 
-#[rustfmt::skip]
 fn local_offset(seconds: i64) -> i32 {
-    time::OffsetDateTime::from_unix_timestamp(seconds).ok()
+    time::OffsetDateTime::from_unix_timestamp(seconds)
+        .ok()
         .and_then(|value| time::UtcOffset::local_offset_at(value).ok())
         .map_or(0, |offset| offset.whole_seconds())
 }
 
-#[rustfmt::skip]
 fn resolve_local(naive: i64) -> i64 {
-    let mut offsets = vec![local_offset(naive - 86_400), local_offset(naive), local_offset(naive + 86_400)];
+    let mut offsets = vec![
+        local_offset(naive - 86_400),
+        local_offset(naive),
+        local_offset(naive + 86_400),
+    ];
     offsets.sort_unstable();
     offsets.dedup();
     let (mut exact, mut after): (Option<i64>, Option<(i64, i64)>) = (None, None);
@@ -85,7 +127,6 @@ fn resolve_local(naive: i64) -> i64 {
 }
 
 /// Reads a local `YYYY-MM-DD HH:MM`; times missing to DST move forward.
-#[rustfmt::skip]
 pub(in crate::frontend) fn parse_date(text: &str) -> Result<i64, DateError> {
     let (date, clock) = text.trim().split_once(' ').ok_or(DateError::Format)?;
     let (year, rest) = date.split_once('-').ok_or(DateError::Format)?;
@@ -96,64 +137,100 @@ pub(in crate::frontend) fn parse_date(text: &str) -> Result<i64, DateError> {
     let day = digits(day, 2).ok_or(DateError::Format)?;
     let hour = digits(hour, 2).ok_or(DateError::Format)?;
     let minute = digits(minute, 2).ok_or(DateError::Format)?;
-    let month = u8::try_from(month).ok().and_then(|v| time::Month::try_from(v).ok()).ok_or(DateError::Missing)?;
+    let month = u8::try_from(month)
+        .ok()
+        .and_then(|v| time::Month::try_from(v).ok())
+        .ok_or(DateError::Missing)?;
     let day = u8::try_from(day).map_err(|_| DateError::Missing)?;
-    let date = time::Date::from_calendar_date(year as i32, month, day).map_err(|_| DateError::Missing)?;
+    let date =
+        time::Date::from_calendar_date(year as i32, month, day).map_err(|_| DateError::Missing)?;
     let hour = u8::try_from(hour).map_err(|_| DateError::Missing)?;
     let minute = u8::try_from(minute).map_err(|_| DateError::Missing)?;
     let clock = time::Time::from_hms(hour, minute, 0).map_err(|_| DateError::Missing)?;
-    let naive = time::PrimitiveDateTime::new(date, clock).assume_utc().unix_timestamp();
+    let naive = time::PrimitiveDateTime::new(date, clock)
+        .assume_utc()
+        .unix_timestamp();
     Ok(resolve_local(naive) * 1000)
 }
 
-#[rustfmt::skip]
 pub(in crate::frontend) fn format_local(ms: i64) -> String {
-    let Ok(value) = time::OffsetDateTime::from_unix_timestamp(ms.div_euclid(1000)) else { return String::new(); };
+    let Ok(value) = time::OffsetDateTime::from_unix_timestamp(ms.div_euclid(1000)) else {
+        return String::new();
+    };
     let offset = time::UtcOffset::local_offset_at(value).unwrap_or(time::UtcOffset::UTC);
     let local = value.to_offset(offset);
-    format!("{:04}-{:02}-{:02} {:02}:{:02}", local.year(), u8::from(local.month()), local.day(), local.hour(), local.minute())
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}",
+        local.year(),
+        u8::from(local.month()),
+        local.day(),
+        local.hour(),
+        local.minute()
+    )
 }
 
-#[rustfmt::skip]
 pub(in crate::frontend) fn validate_period(from: i64, to: i64) -> Result<(), DateError> {
-    if from > to { Err(DateError::Reversed) } else { Ok(()) }
+    if from > to {
+        Err(DateError::Reversed)
+    } else {
+        Ok(())
+    }
 }
 
 const FREQUENT: [&str; 2] = ["Setup", "ForwardedEvents"];
 
 /// Frequent logs that this computer has, beyond the three always listed.
-#[rustfmt::skip]
 pub(in crate::frontend) fn frequent_channels(available: &[String]) -> Vec<&'static str> {
-    FREQUENT.into_iter().filter(|name| available.iter().any(|c| c.eq_ignore_ascii_case(name))).collect()
+    FREQUENT
+        .into_iter()
+        .filter(|name| available.iter().any(|c| c.eq_ignore_ascii_case(name)))
+        .collect()
 }
 
-#[rustfmt::skip]
-const LEVELS: [&str; 7] = ["critical", "error", "warning", "information", "verbose", "failure", "success"];
+const LEVELS: [&str; 7] = [
+    "critical",
+    "error",
+    "warning",
+    "information",
+    "verbose",
+    "failure",
+    "success",
+];
 
-#[rustfmt::skip]
 pub(in crate::frontend) fn help_key_description(key: &str) -> Option<&'static str> {
     Some(match key {
-        "id" => "logs.help.id", "source" => "logs.help.source",
-        "level" => "logs.help.level", "channel" => "logs.help.channel", _ => return None,
+        "id" => "logs.help.id",
+        "source" => "logs.help.source",
+        "level" => "logs.help.level",
+        "channel" => "logs.help.channel",
+        _ => return None,
     })
 }
 
-#[rustfmt::skip]
 fn token_start(query: &str) -> usize {
-    query.char_indices().rev().find(|(_, ch)| ch.is_whitespace())
+    query
+        .char_indices()
+        .rev()
+        .find(|(_, ch)| ch.is_whitespace())
         .map_or(0, |(at, ch)| at + ch.len_utf8())
 }
 
-#[rustfmt::skip]
 pub(in crate::frontend) fn help_choices(query: &str, channels: &[String]) -> Vec<HelpChoice> {
     let token = &query[token_start(query)..];
-    let body = token.strip_prefix('-').or_else(|| token.strip_prefix('!')).unwrap_or(token);
+    let body = token
+        .strip_prefix('-')
+        .or_else(|| token.strip_prefix('!'))
+        .unwrap_or(token);
     let mut out = Vec::new();
     if let Some((key, value)) = body.split_once(':') {
         let (key, value) = (key.to_ascii_lowercase(), value.to_lowercase());
-        if !list::KEYS.contains(&key.as_str()) { return out; }
+        if !list::KEYS.contains(&key.as_str()) {
+            return out;
+        }
         let values: Vec<&str> = match key.as_str() {
-            "level" => LEVELS.to_vec(), "channel" => channels.iter().map(String::as_str).collect(), _ => Vec::new(),
+            "level" => LEVELS.to_vec(),
+            "channel" => channels.iter().map(String::as_str).collect(),
+            _ => Vec::new(),
         };
         for name in values {
             if name.to_lowercase().starts_with(&value) {
@@ -165,16 +242,20 @@ pub(in crate::frontend) fn help_choices(query: &str, channels: &[String]) -> Vec
     }
     let prefix = body.to_lowercase();
     for &key in &list::KEYS {
-        if help_key_description(key).is_some() && key.starts_with(&prefix) { out.push(HelpChoice::Key(key)); }
+        if help_key_description(key).is_some() && key.starts_with(&prefix) {
+            out.push(HelpChoice::Key(key));
+        }
     }
     out
 }
 
-#[rustfmt::skip]
 pub(in crate::frontend) fn insert_help(query: &str, choice: &HelpChoice) -> String {
     let start = token_start(query);
     let token = &query[start..];
-    let sign = match token.chars().next() { Some(ch) if ch == '-' || ch == '!' => &token[..ch.len_utf8()], _ => "" };
+    let sign = match token.chars().next() {
+        Some(ch) if ch == '-' || ch == '!' => &token[..ch.len_utf8()],
+        _ => "",
+    };
     let text = match choice {
         HelpChoice::Key(key) => format!("{sign}{key}:"),
         HelpChoice::Value(key, value) => format!("{sign}{key}:{value} "),
@@ -183,15 +264,19 @@ pub(in crate::frontend) fn insert_help(query: &str, choice: &HelpChoice) -> Stri
 }
 
 #[cfg(test)]
-#[rustfmt::skip]
 mod tests {
-    use super::{DateError, HelpChoice, IdError, format_ids, format_local, help_choices, insert_help, parse_date, parse_ids, validate_period};
+    use super::{
+        DateError, HelpChoice, IdError, format_ids, format_local, help_choices, insert_help,
+        parse_date, parse_ids, validate_period,
+    };
     use goodgood_core::event_log::list;
-    #[rustfmt::skip]
     #[test]
     fn ids_parse_and_report_bad_values() {
         assert_eq!(parse_ids("4625"), Ok((vec![(4625, 4625)], vec![])));
-        assert_eq!(parse_ids("4625, 4740"), Ok((vec![(4625, 4625), (4740, 4740)], vec![])));
+        assert_eq!(
+            parse_ids("4625, 4740"),
+            Ok((vec![(4625, 4625), (4740, 4740)], vec![]))
+        );
         assert_eq!(parse_ids("7000-7046"), Ok((vec![(7000, 7046)], vec![])));
         assert_eq!(parse_ids("-7036, 10"), Ok((vec![(10, 10)], vec![7036])));
         assert_eq!(parse_ids(" "), Ok((vec![], vec![])));
@@ -200,7 +285,6 @@ mod tests {
         assert_eq!(parse_ids("abc"), Err(IdError::Number));
         assert_eq!(format_ids(&[(7, 9), (10, 10)], &[7036]), "7-9, 10, -7036");
     }
-    #[rustfmt::skip]
     #[test]
     fn dates_parse_round_trip_or_fail() {
         let ms = parse_date("2026-12-26 09:00").expect("datetime");
@@ -212,11 +296,15 @@ mod tests {
         assert_eq!(validate_period(ms, later), Ok(()));
         assert_eq!(validate_period(later, ms), Err(DateError::Reversed));
     }
-    #[rustfmt::skip]
     #[test]
     fn search_help_lists_only_known_keys_and_filters_them() {
-        let keys: Vec<&str> = help_choices("", &[]).iter()
-            .filter_map(|c| match c { HelpChoice::Key(k) => Some(*k), _ => None }).collect();
+        let keys: Vec<&str> = help_choices("", &[])
+            .iter()
+            .filter_map(|c| match c {
+                HelpChoice::Key(k) => Some(*k),
+                _ => None,
+            })
+            .collect();
         assert_eq!(keys, list::KEYS);
         assert_eq!(help_choices("lev", &[]), [HelpChoice::Key("level")]);
         assert_eq!(help_choices("id", &[]), [HelpChoice::Key("id")]);
@@ -224,16 +312,24 @@ mod tests {
         assert!(help_choices("id:", &[]).is_empty());
         assert_eq!(help_choices("level:", &[]).len(), 7);
         assert!(help_choices("level:", &[]).contains(&HelpChoice::Value("level", "error".into())));
-        assert_eq!(help_choices("level:er", &[]), [HelpChoice::Value("level", "error".into())]);
+        assert_eq!(
+            help_choices("level:er", &[]),
+            [HelpChoice::Value("level", "error".into())]
+        );
         let channels = vec!["System".to_owned(), "Application".to_owned()];
-        assert_eq!(help_choices("channel:sy", &channels), [HelpChoice::Value("channel", "System".into())]);
+        assert_eq!(
+            help_choices("channel:sy", &channels),
+            [HelpChoice::Value("channel", "System".into())]
+        );
     }
-    #[rustfmt::skip]
     #[test]
     fn choosing_help_replaces_the_word() {
         assert_eq!(insert_help("", &HelpChoice::Key("id")), "id:");
         assert_eq!(insert_help("lev", &HelpChoice::Key("level")), "level:");
-        assert_eq!(insert_help("disk level:", &HelpChoice::Value("level", "error".into())), "disk level:error ");
+        assert_eq!(
+            insert_help("disk level:", &HelpChoice::Value("level", "error".into())),
+            "disk level:error "
+        );
         assert_eq!(insert_help("-le", &HelpChoice::Key("level")), "-level:");
     }
 }

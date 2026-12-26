@@ -250,7 +250,6 @@ pub(super) fn bars(this: &Desktop, window: &mut Window, cx: &mut Context<Desktop
     )
 }
 
-#[rustfmt::skip]
 pub(super) fn list(this: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) -> Div {
     let p = this.palette;
     let wide = window.viewport_size().width >= px(WIDE_MIN);
@@ -337,7 +336,12 @@ pub(super) fn list(this: &mut Desktop, window: &mut Window, cx: &mut Context<Des
                         .child(group.id.to_string());
                     let selected = chosen == Some(index);
                     let click = owner.clone();
-                    let (menu_owner, menu_provider, menu_id, menu_time) = (owner.clone(), group.provider.to_string(), group.id, group.last);
+                    let (menu_owner, menu_provider, menu_id, menu_time) = (
+                        owner.clone(),
+                        group.provider.to_string(),
+                        group.id,
+                        group.last,
+                    );
                     let mut row = div()
                         .id(("logs-group-row", index))
                         .w_full()
@@ -367,13 +371,26 @@ pub(super) fn list(this: &mut Desktop, window: &mut Window, cx: &mut Context<Des
                                 });
                             }
                         })
-                        .on_mouse_down(MouseButton::Right, move |mouse: &MouseDownEvent, window, cx| {
-                            cx.stop_propagation();
-                            if let Some(view) = menu_owner.upgrade() {
-                                let provider = menu_provider.clone();
-                                view.update(cx, |this, cx| this.logs_open_row_menu(menu_id, provider, menu_time, Some(index), mouse.position, window, cx));
-                            }
-                        });
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            move |mouse: &MouseDownEvent, window, cx| {
+                                cx.stop_propagation();
+                                if let Some(view) = menu_owner.upgrade() {
+                                    let provider = menu_provider.clone();
+                                    view.update(cx, |this, cx| {
+                                        this.logs_open_row_menu(
+                                            menu_id,
+                                            provider,
+                                            menu_time,
+                                            Some(index),
+                                            mouse.position,
+                                            window,
+                                            cx,
+                                        )
+                                    });
+                                }
+                            },
+                        );
                     row = row
                         .child(icon_cell.child(icon(glyph, color).size(px(15.))))
                         .child(content_cell)

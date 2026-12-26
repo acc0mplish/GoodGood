@@ -1,9 +1,12 @@
 //! What the logs page shows, worked out from the events it holds.
 #![allow(dead_code)] // The logs page uses these as it is built.
+use goodgood_core::event_log::detail::Key;
 use goodgood_core::event_log::list::{self, Bin, Group, Tally};
 use goodgood_core::event_log::related::Related;
 use goodgood_core::event_log::{Audit, Event, Filter, Level};
 use goodgood_core::query;
+use std::collections::HashSet;
+use std::path::Path;
 const DAY_MS: i64 = 86_400_000;
 const BARS: usize = 48;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,7 +103,9 @@ pub(in crate::frontend) fn shown(
     events: &[Event],
     conditions: &Conditions,
     range: (Option<i64>, i64),
+    file: Option<&Path>,
     names: impl Fn(&str) -> String,
+    found: &HashSet<Key>,
 ) -> Shown {
     let to = range.1;
     let from = range
@@ -117,7 +122,8 @@ pub(in crate::frontend) fn shown(
                     .related
                     .as_ref()
                     .is_none_or(|(_, related)| related.admits(event))
-                && list::found(&parsed, event, &names)
+                && (list::found(&parsed, event, &names)
+                    || (!found.is_empty() && found.contains(&super::io::key(file, event))))
         })
         .collect();
     let mut out = Shown {
@@ -146,11 +152,11 @@ pub(in crate::frontend) fn shown(
     out
 }
 
-fn in_view(time: i64, from: i64, to: i64, window: (i64, i64)) -> bool {
+pub(in crate::frontend) fn in_view(time: i64, from: i64, to: i64, window: (i64, i64)) -> bool {
     time >= from && time <= to && time >= window.0 && time <= window.1
 }
 
-fn kind_on(conditions: &Conditions, event: &Event) -> bool {
+pub(in crate::frontend) fn kind_on(conditions: &Conditions, event: &Event) -> bool {
     match event.audit {
         Some(audit) => conditions.audits.contains(&audit),
         None => conditions.levels.contains(&event.level),
@@ -297,10 +303,16 @@ impl Conditions {
         toggle(&mut self.audits, audit);
     }
 
-    #[rustfmt::skip]
     pub(in crate::frontend) fn around(&mut self, time: i64) {
-        self.levels = vec![Level::Critical, Level::Error, Level::Warning, Level::Information, Level::Verbose];
-        self.audits = vec![Audit::Failure, Audit::Success]; self.narrow = Filter::default();
+        self.levels = vec![
+            Level::Critical,
+            Level::Error,
+            Level::Warning,
+            Level::Information,
+            Level::Verbose,
+        ];
+        self.audits = vec![Audit::Failure, Audit::Success];
+        self.narrow = Filter::default();
         self.zoom = Some((time.saturating_sub(300_000), time.saturating_add(300_000)));
     }
 }
@@ -318,8 +330,10 @@ mod tests {
     use super::{
         Conditions, Period, Shown, Tag, drag_range, merge, next_error, query_range, shown, step,
     };
+    use goodgood_core::event_log::detail::Key;
     use goodgood_core::event_log::related;
-    use goodgood_core::event_log::{Audit, Event, Level};
+    use goodgood_core::event_log::{Audit, Event, Level, Source};
+    use std::collections::HashSet;
     fn event(id: u16, level: Level, time: i64) -> Event {
         Event {
             record: 1,
@@ -355,7 +369,74 @@ mod tests {
         }
     }
     fn view(events: &[Event], conditions: &Conditions, range: (Option<i64>, i64)) -> Shown {
-        shown(events, conditions, range, |_| String::new())
+        shown(
+            events,
+            conditions,
+            range,
+            None,
+            |_| String::new(),
+            &HashSet::new(),
+        )
+    }
+    fn key(event: &Event) -> Key {
+        Key {
+            source: Source::Channel(event.channel.to_string()),
+            record: event.record,
+            provider: event.provider.clone(),
+        }
+    }
+    #[test]
+    fn shown_adds_events_found_by_body_without_passing_query_text() {
+        let events = [
+            Event {
+                record: 7,
+                data: "no words here".into(),
+                ..event(1, Level::Error, 10)
+            },
+            Event {
+                record: 8,
+                data: "hidden phrase".into(),
+                ..event(2, Level::Error, 20)
+            },
+        ];
+        let conditions = Conditions {
+            query: "needle".into(),
+            ..Default::default()
+        };
+        let mut found = HashSet::new();
+        found.insert(key(&events[0]));
+        let out = shown(
+            &events,
+            &conditions,
+            (Some(0), 100),
+            None,
+            |_| String::new(),
+            &found,
+        );
+        assert_eq!(out.rows, [0]);
+        assert!(
+            shown(
+                &events,
+                &conditions,
+                (Some(0), 100),
+                None,
+                |_| String::new(),
+                &HashSet::new()
+            )
+            .rows
+            .is_empty()
+        );
+        let file = std::path::Path::new("saved.evtx");
+        let found = HashSet::from([super::super::io::key(Some(file), &events[0])]);
+        let rows = shown(
+            &events,
+            &conditions,
+            (Some(0), 100),
+            Some(file),
+            |_| String::new(),
+            &found,
+        );
+        assert_eq!(rows.rows, [0]);
     }
     #[test]
     fn turning_off_every_level_leaves_the_tally() {
@@ -648,12 +729,18 @@ mod tests {
         );
     }
     #[test]
-    #[rustfmt::skip]
     fn around_widens_five_minutes_and_enables_every_kind() {
         use goodgood_core::event_log::{Audit, Filter};
-        let mut c = Conditions::default(); c.narrow.ids.push((1, 2)); c.narrow.without_providers.push("Disk".into()); c.zoom = Some((0, 1));
+        let mut c = Conditions::default();
+        c.narrow.ids.push((1, 2));
+        c.narrow.without_providers.push("Disk".into());
+        c.zoom = Some((0, 1));
         c.around(600_000);
-        assert_eq!(c.levels.len(), 5); assert_eq!(c.audits, [Audit::Failure, Audit::Success]); assert_eq!(c.narrow, Filter::default()); assert_eq!(c.zoom, Some((300_000, 900_000)));
-        c.around(i64::MIN); assert_eq!(c.zoom, Some((i64::MIN, i64::MIN + 300_000)));
+        assert_eq!(c.levels.len(), 5);
+        assert_eq!(c.audits, [Audit::Failure, Audit::Success]);
+        assert_eq!(c.narrow, Filter::default());
+        assert_eq!(c.zoom, Some((300_000, 900_000)));
+        c.around(i64::MIN);
+        assert_eq!(c.zoom, Some((i64::MIN, i64::MIN + 300_000)));
     }
 }

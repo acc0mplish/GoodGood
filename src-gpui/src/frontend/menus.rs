@@ -387,16 +387,36 @@ impl Desktop {
         cx.notify();
     }
 
-    #[rustfmt::skip]
-    pub(in crate::frontend) fn help_menu_open(&self) -> bool { self.popup.as_ref().is_some_and(|popup| popup.help) }
-    #[rustfmt::skip]
-    pub(in crate::frontend) fn open_logs_help_at(&mut self, items: Vec<MenuItem>, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_popup_at(items, at, window, cx); if let Some(popup) = &mut self.popup { popup.help = true; } cx.notify();
+    pub(in crate::frontend) fn help_menu_open(&self) -> bool {
+        self.popup.as_ref().is_some_and(|popup| popup.help)
     }
-    #[rustfmt::skip]
+    pub(in crate::frontend) fn open_logs_help_at(
+        &mut self,
+        items: Vec<MenuItem>,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_popup_at(items, at, window, cx);
+        if let Some(popup) = &mut self.popup {
+            popup.help = true;
+        }
+        cx.notify();
+    }
     pub(in crate::frontend) fn set_help_items(&mut self, items: Vec<MenuItem>) {
-        let items = tidy(items); let first = enabled(&items).next().map_or(MenuFocus::None, MenuFocus::Top);
-        if let Some(popup) = &mut self.popup && popup.help { popup.items = items; popup.focus = first; popup.hovered = None; popup.sub = None; popup.sub_leaving = None; }
+        let items = tidy(items);
+        let first = enabled(&items)
+            .next()
+            .map_or(MenuFocus::None, MenuFocus::Top);
+        if let Some(popup) = &mut self.popup
+            && popup.help
+        {
+            popup.items = items;
+            popup.focus = first;
+            popup.hovered = None;
+            popup.sub = None;
+            popup.sub_leaving = None;
+        }
     }
     /// Marks the open menu as dropping from the control `anchor`.
     pub(in crate::frontend) fn anchor_menu(&mut self, anchor: &str) {
@@ -642,17 +662,31 @@ impl Desktop {
 
     /// Keys while a menu is open; it takes them all, as the interface's menu
     /// blocked the window's shortcuts.
-    #[rustfmt::skip]
     pub(in crate::frontend) fn menu_key(
         &mut self,
         key: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((help, in_sub)) = self.popup.as_ref().map(|popup| (popup.help, popup.in_sub())) else { return; };
-        if help && key == "escape" { self.logs_help_dismiss(cx); self.close_menu(window, cx); self.search.update(cx, |state, cx| state.focus(window, cx)); return; }
-        if help && self.logs_help_key(key, window, cx) { return; }
-        let Some(popup) = &mut self.popup else { return; };
+        let Some((help, in_sub)) = self
+            .popup
+            .as_ref()
+            .map(|popup| (popup.help, popup.in_sub()))
+        else {
+            return;
+        };
+        if help && key == "escape" {
+            self.logs_help_dismiss(cx);
+            self.close_menu(window, cx);
+            self.search.update(cx, |state, cx| state.focus(window, cx));
+            return;
+        }
+        if help && self.logs_help_key(key, window, cx) {
+            return;
+        }
+        let Some(popup) = &mut self.popup else {
+            return;
+        };
         match key {
             "escape" if in_sub => {
                 popup.timer = None;

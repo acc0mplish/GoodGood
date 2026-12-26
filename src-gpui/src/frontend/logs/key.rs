@@ -505,9 +505,14 @@ mod tests {
                     .iter()
                     .all(|e| { channels.iter().any(|c| c.as_str() == e.channel.as_ref()) })
             );
-            let shown = model::shown(&topic_events, &conditions, (Some(0), 1000), |n| {
-                n.to_lowercase()
-            });
+            let shown = model::shown(
+                &topic_events,
+                &conditions,
+                (Some(0), 1000),
+                None,
+                |n| n.to_lowercase(),
+                &std::collections::HashSet::new(),
+            );
             assert_eq!(shown.rows.len(), topic_events.len(), "{topic:?}");
         }
     }

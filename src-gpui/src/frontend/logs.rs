@@ -13,7 +13,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub(in crate::frontend) mod filter;
 mod io;
 pub(in crate::frontend) mod key;
+pub(in crate::frontend) mod live;
 pub(in crate::frontend) mod model;
+pub(in crate::frontend) mod search;
 pub(in crate::frontend) mod text;
 const THROTTLE: Duration = Duration::from_millis(250);
 const WAIT: Duration = Duration::from_secs(1);
@@ -41,6 +43,10 @@ pub(super) enum LogsAction {
     OpenGroup(usize),
     Tab(Tab),
     Reveal,
+    Live(bool),
+    JumpTop,
+    FindBodies,
+    CancelFind,
     KeyTopic(known::Topic),
     KeyRecent(usize),
     Elevate,
@@ -74,6 +80,11 @@ enum Signal {
     Answer(Key, Answer),
     Wake,
 }
+struct SearchSignal {
+    session: u64,
+    key: Key,
+    answer: Answer,
+}
 /// One wait of the answer loop: a message, the check timer, or a closed channel.
 enum Waited {
     Signal(Signal),
@@ -98,7 +109,6 @@ pub(in crate::frontend) fn key_loading(reading: bool) -> bool {
 }
 /// The preference that shows the logs page; on until turned off.
 pub(super) const LOGS_PREFERENCE: &str = "logs.page";
-#[rustfmt::skip]
 pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) view: model::View,
     pub(in crate::frontend) period: model::Period,
@@ -123,6 +133,9 @@ pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) generation: u64,
     pub(in crate::frontend) cancel: Arc<AtomicBool>,
     pub(in crate::frontend) messages: Option<Messages>,
+    pub(in crate::frontend) live: live::LiveState,
+    pub(in crate::frontend) search: search::SearchState,
+    pub(in crate::frontend) older: bool,
     pending: HashSet<Key>,
     pending_full: Option<Key>,
     wake: Option<smol::channel::Sender<Signal>>,
@@ -134,12 +147,14 @@ pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) text_open: bool,
     #[allow(dead_code)] // The text view keeps its state here.
     pub(in crate::frontend) text: text::TextState,
-    pub(in crate::frontend) filter_open: bool, pub(in crate::frontend) filter_providers: Vec<String>,
-    pub(in crate::frontend) filter_errors: [Option<&'static str>; 3], pub(in crate::frontend) help_closed: bool,
-    pub(in crate::frontend) help_query: String, pub(in crate::frontend) available_channels: Option<Vec<String>>,
+    pub(in crate::frontend) filter_open: bool,
+    pub(in crate::frontend) filter_providers: Vec<String>,
+    pub(in crate::frontend) filter_errors: [Option<&'static str>; 3],
+    pub(in crate::frontend) help_closed: bool,
+    pub(in crate::frontend) help_query: String,
+    pub(in crate::frontend) available_channels: Option<Vec<String>>,
     help_sub: Option<Subscription>,
 }
-#[rustfmt::skip]
 impl Default for LogsState {
     fn default() -> Self {
         Self {
@@ -166,6 +181,9 @@ impl Default for LogsState {
             generation: 0,
             cancel: Arc::new(AtomicBool::new(false)),
             messages: None,
+            live: live::LiveState::default(),
+            search: search::SearchState::default(),
+            older: false,
             pending: HashSet::new(),
             pending_full: None,
             wake: None,
@@ -176,8 +194,13 @@ impl Default for LogsState {
             next_events: None,
             text_open: false,
             text: text::TextState::default(),
-            filter_open: false, filter_providers: Vec::new(), filter_errors: [None; 3],
-            help_closed: false, help_query: String::new(), available_channels: None, help_sub: None,
+            filter_open: false,
+            filter_providers: Vec::new(),
+            filter_errors: [None; 3],
+            help_closed: false,
+            help_query: String::new(),
+            available_channels: None,
+            help_sub: None,
         }
     }
 }
@@ -187,11 +210,28 @@ impl LogsState {
             .clone()
             .unwrap_or_else(|| self.events.clone())
     }
+    fn has_newer_pending(&self, events: &Arc<Vec<Event>>) -> bool {
+        self.next_events
+            .as_ref()
+            .is_some_and(|next| !Arc::ptr_eq(next, events))
+    }
     fn set_data(&mut self, events: Arc<Vec<Event>>, shown: Arc<model::Shown>) {
+        let same = !self.has_newer_pending(&events);
         self.events = events;
         self.shown = shown;
         self.last_range = None;
-        self.next_events = None;
+        if same {
+            self.next_events = None;
+        }
+    }
+    fn stop_live(&mut self) {
+        self.live.stop();
+        self.live.failure = None;
+    }
+    fn stop_live_for(&mut self, action: &LogsAction) {
+        if stops_live(action) {
+            self.stop_live();
+        }
     }
     fn selected_event(&self) -> Option<&Event> {
         self.events
@@ -327,6 +367,24 @@ fn closes_file(action: &LogsAction) -> bool {
             | LogsAction::TextOpen
     )
 }
+/// Actions that change what live updates would mean turn them off first.
+fn stops_live(action: &LogsAction) -> bool {
+    matches!(
+        action,
+        LogsAction::View(model::View::Key)
+            | LogsAction::Period(_)
+            | LogsAction::Channels(_)
+            | LogsAction::Older
+            | LogsAction::Related(..)
+            | LogsAction::Zoom(Some(_))
+            | LogsAction::Only(model::Tag::Zoom(..))
+            | LogsAction::TextOpen
+            | LogsAction::OpenFile
+            | LogsAction::CloseFile
+            | LogsAction::KeyTopic(_)
+            | LogsAction::KeyRecent(_)
+    )
+}
 #[derive(Debug, PartialEq, Eq)]
 enum TextRefresh {
     None,
@@ -445,8 +503,10 @@ impl Desktop {
         }
         cx.notify();
     }
-    #[rustfmt::skip]
     pub(in crate::frontend) fn logs_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.logs.live.stop();
+        self.logs.live.failure = None;
+        self.logs.older = false;
         if let Some(crate::admin::Continue::Logs(period)) = self.options.next {
             self.options.next = None;
             self.logs.period = match period {
@@ -468,17 +528,27 @@ impl Desktop {
         }));
         self.logs.wake = Some(sender);
         let search = self.search.clone();
-        self.logs.help_sub = Some(cx.observe_in(&search, window, |this, _, window, cx| this.logs_help_sync(window, cx)));
-        let channels = cx.background_executor().spawn(async { goodgood_core::event_log::channels::channels().unwrap_or_default() });
+        self.logs.help_sub = Some(cx.observe_in(&search, window, |this, _, window, cx| {
+            this.logs_help_sync(window, cx)
+        }));
+        let channels = cx
+            .background_executor()
+            .spawn(async { goodgood_core::event_log::channels::channels().unwrap_or_default() });
         cx.spawn(async move |this, cx| {
             let list = channels.await;
-            let _ = this.update(cx, |this, cx| { this.logs.available_channels = Some(list); cx.notify(); });
-        }).detach();
+            let _ = this.update(cx, |this, cx| {
+                this.logs.available_channels = Some(list);
+                cx.notify();
+            });
+        })
+        .detach();
         self.logs_spawn_answers(receiver, self.logs.session, window, cx);
         self.logs_start(window, cx);
     }
     pub(in crate::frontend) fn logs_leave(&mut self) {
         self.logs.cancel.store(true, Ordering::Relaxed);
+        self.logs.live.stop();
+        let _ = self.logs.search.clear();
         self.logs.text.close();
         self.logs = std::mem::take(&mut self.logs).left();
     }
@@ -565,6 +635,12 @@ impl Desktop {
         self.logs.pending.clear();
         self.logs.last_range = None;
         self.logs.next_events = None;
+        let had_found = self.logs.search.clear();
+        self.logs.live.failure = None;
+        let _ = self.logs.live.take_anchor();
+        if had_found {
+            self.logs_recompute(cx);
+        }
         if self.logs.view == model::View::Key {
             self.logs.key_summary = None;
             let (from, to) = self.logs.range;
@@ -684,12 +760,14 @@ impl Desktop {
                         this.logs.conditions.clone(),
                         this.logs.range,
                         this.logs.channels.clone(),
+                        this.logs.file.clone(),
+                        this.logs.search.found.clone(),
                     ))
                 });
-                let Ok(Some((conditions, range, channels))) = snap else {
+                let Ok(Some((conditions, range, channels, file, found))) = snap else {
                     return;
                 };
-                let check = conditions.clone();
+                let check = (conditions.clone(), found.clone());
                 let old = base.clone();
                 let moved = std::mem::take(&mut batches);
                 let names = search_names(&channels);
@@ -697,12 +775,19 @@ impl Desktop {
                     let mut lists = old.map_or_else(Vec::new, |old| vec![(*old).clone()]);
                     lists.extend(moved);
                     let (events, dropped) = model::merge(lists, reader::MOST);
-                    let shown = model::shown(&events, &conditions, range, |name| {
-                        names
-                            .get(name)
-                            .cloned()
-                            .unwrap_or_else(|| name.to_lowercase())
-                    });
+                    let shown = model::shown(
+                        &events,
+                        &conditions,
+                        range,
+                        file.as_deref(),
+                        |name| {
+                            names
+                                .get(name)
+                                .cloned()
+                                .unwrap_or_else(|| name.to_lowercase())
+                        },
+                        &found,
+                    );
                     (events, shown, dropped)
                 });
                 let (events, shown, dropped) = compute.await;
@@ -716,8 +801,12 @@ impl Desktop {
                     this.logs.more |= more || dropped;
                     this.logs.failures = failures.clone();
                     this.logs.reading = !done;
-                    if this.logs.conditions == check {
+                    if this.logs.conditions == check.0 && this.logs.search.found == check.1 {
+                        let pending = this.logs.has_newer_pending(&state);
                         this.logs_set_data(state, Arc::new(shown));
+                        if pending {
+                            this.logs_recompute(cx);
+                        }
                     } else {
                         this.logs.next_events = Some(state);
                         this.logs_recompute(cx);
@@ -765,6 +854,241 @@ impl Desktop {
         })
         .detach();
     }
+    fn logs_live_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let session = self.logs.live.start(cancel.clone());
+        let (sender, receiver) = smol::channel::unbounded();
+        live::subscribe(self.logs.channels.clone(), session, cancel, sender);
+        self.logs_spawn_live(receiver, session, window, cx);
+    }
+    fn logs_live_stop(&mut self) {
+        self.logs.stop_live();
+    }
+    fn logs_spawn_live(
+        &mut self,
+        receiver: smol::channel::Receiver<live::LiveMessage>,
+        session: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            let mut pending: Vec<Event> = Vec::new();
+            let mut last: Option<Instant> = None;
+            loop {
+                let wait = if pending.is_empty() {
+                    None
+                } else {
+                    Some(last.map_or(Duration::ZERO, |at: Instant| {
+                        live::THROTTLE.saturating_sub(at.elapsed())
+                    }))
+                };
+                if wait.is_some_and(|wait| wait.is_zero()) {
+                    let snap = this.update_in(cx, |this, _, _| {
+                        if !live::accepted(this.logs.live.session, this.logs.live.on, session) {
+                            return None;
+                        }
+                        Some((!this.logs.reading).then(|| this.logs.events_to_recompute()))
+                    });
+                    let Ok(snap) = snap else { return };
+                    let Some(ready) = snap else { return };
+                    let Some(old) = ready else {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(100))
+                            .await;
+                        continue;
+                    };
+                    let moved = std::mem::take(&mut pending);
+                    last = Some(Instant::now());
+                    let compute = cx
+                        .background_executor()
+                        .spawn(async move { live::merge_live(old, moved, reader::MOST) });
+                    let (events, added, newest) = compute.await;
+                    let state = Arc::new(events);
+                    let kept = this.update_in(cx, |this, _, cx| {
+                        if !live::accepted(this.logs.live.session, this.logs.live.on, session) {
+                            return false;
+                        }
+                        if let Some(time) = newest
+                            && time > this.logs.range.1
+                        {
+                            this.logs.range.1 = time;
+                        }
+                        let auto = this.logs.selected.is_none() && this.logs.live.at_top;
+                        if added > 0 {
+                            if auto {
+                                this.logs.live.new_events = 0;
+                            } else {
+                                this.logs.live.keep_position();
+                                this.logs.live.new_events =
+                                    this.logs.live.new_events.saturating_add(added);
+                            }
+                        }
+                        this.logs.next_events = Some(state);
+                        this.logs_recompute(cx);
+                        cx.notify();
+                        true
+                    });
+                    if !matches!(kept, Ok(true)) {
+                        return;
+                    }
+                    continue;
+                }
+                let step = match wait {
+                    None => match receiver.recv().await {
+                        Ok(message) => Some(message),
+                        Err(_) => return,
+                    },
+                    Some(wait) => {
+                        let recv = std::pin::pin!(receiver.recv());
+                        let tick = std::pin::pin!(cx.background_executor().timer(wait));
+                        match futures_util::future::select(recv, tick).await {
+                            futures_util::future::Either::Left((Ok(message), _)) => Some(message),
+                            futures_util::future::Either::Left((Err(_), _)) => return,
+                            futures_util::future::Either::Right(_) => None,
+                        }
+                    }
+                };
+                let Some(message) = step else { continue };
+                match message {
+                    live::LiveMessage::Batch(msg_session, events) => {
+                        if msg_session == session {
+                            pending.extend(events);
+                        }
+                    }
+                    live::LiveMessage::Failed(msg_session, channel, failure) => {
+                        if msg_session == session {
+                            let _ = this.update_in(cx, |this, _, cx| {
+                                if !live::accepted(
+                                    this.logs.live.session,
+                                    this.logs.live.on,
+                                    session,
+                                ) {
+                                    return;
+                                }
+                                this.logs.live.stop();
+                                this.logs.live.failure = Some((channel, failure));
+                                cx.notify();
+                            });
+                        }
+                        return;
+                    }
+                }
+            }
+        })
+        .detach();
+    }
+    fn logs_find_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(query_text) = search::words(&self.logs.conditions.query) else {
+            return;
+        };
+        let names = search_names(&self.logs.channels);
+        let plan = search::targets(
+            &self.logs.events,
+            &self.logs.conditions,
+            self.logs.range,
+            self.logs.file.as_deref(),
+            |name| {
+                names
+                    .get(name)
+                    .cloned()
+                    .unwrap_or_else(|| name.to_lowercase())
+            },
+        );
+        let _ = self.logs.search.clear();
+        let session = self.logs.search.next_session();
+        let (sender, receiver) = smol::channel::unbounded::<SearchSignal>();
+        let messages = Messages::new(move |key, answer| {
+            let _ = sender.try_send(SearchSignal {
+                session,
+                key,
+                answer,
+            });
+        });
+        let batch = self.logs.search.begin(
+            session,
+            self.logs.conditions.clone(),
+            query_text,
+            plan,
+            messages,
+        );
+        if let Some(batch) = batch {
+            if let Some(messages) = &self.logs.search.messages {
+                messages.texts(batch);
+            }
+            self.logs_spawn_search_answers(receiver, session, window, cx);
+        }
+        cx.notify();
+    }
+    fn logs_spawn_search_answers(
+        &mut self,
+        receiver: smol::channel::Receiver<SearchSignal>,
+        session: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            let mut last_check = Instant::now();
+            loop {
+                let wait = WAIT.saturating_sub(last_check.elapsed());
+                let recv = std::pin::pin!(receiver.recv());
+                let tick = std::pin::pin!(cx.background_executor().timer(wait));
+                let signal = match futures_util::future::select(recv, tick).await {
+                    futures_util::future::Either::Left((Ok(signal), _)) => Some(signal),
+                    futures_util::future::Either::Left((Err(_), _)) => return,
+                    futures_util::future::Either::Right(_) => None,
+                };
+                let Some(signal) = signal else {
+                    last_check = Instant::now();
+                    let alive = this.update_in(cx, |this, _, _| {
+                        if this.logs.search.session != session {
+                            return false;
+                        }
+                        if let Some(messages) = &this.logs.search.messages {
+                            messages.check();
+                        }
+                        true
+                    });
+                    if !matches!(alive, Ok(true)) {
+                        return;
+                    }
+                    continue;
+                };
+                if signal.session != session {
+                    continue;
+                }
+                let keep = this.update_in(cx, |this, _, cx| {
+                    if this.logs.search.session != session {
+                        return false;
+                    }
+                    let step = this.logs.search.accept(&signal.key, &signal.answer);
+                    let done = matches!(step, search::Step::Done);
+                    let mut changed = false;
+                    match step {
+                        search::Step::Wait => {}
+                        search::Step::Ask(keys) => {
+                            if let Some(messages) = &this.logs.search.messages {
+                                messages.texts(keys);
+                            }
+                            changed = this.logs.search.take_changed();
+                        }
+                        search::Step::Done => {
+                            this.logs.search.messages = None;
+                            changed = this.logs.search.take_changed();
+                        }
+                    }
+                    if changed {
+                        this.logs_recompute(cx);
+                    }
+                    cx.notify();
+                    !done
+                });
+                if !matches!(keep, Ok(true)) {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
     fn logs_clear_selection(&mut self, old: Option<(Arc<str>, u64)>) {
         if old != self.logs.selected_key() {
             self.logs.detail = None;
@@ -785,6 +1109,7 @@ impl Desktop {
     }
     fn logs_set_data(&mut self, events: Arc<Vec<Event>>, shown: Arc<model::Shown>) {
         let old = self.logs.selected_key();
+        let anchor = self.logs.live.take_anchor();
         self.logs.set_data(events, shown);
         self.logs_selection(old);
         let pending = self
@@ -803,6 +1128,16 @@ impl Desktop {
             self.logs.pending_select = None;
             self.logs_select(Some(row));
         }
+        if let Some((channel, record)) = anchor
+            && let Some(row) = reselect(
+                self.logs.view,
+                &self.logs.events,
+                &self.logs.shown,
+                Some((&*channel, record)),
+            )
+        {
+            self.logs.scroll.scroll_to_item(row, ScrollStrategy::Top);
+        }
     }
     fn logs_set_view(&mut self, view: model::View) {
         if self.logs.view == view {
@@ -814,6 +1149,7 @@ impl Desktop {
         self.logs_selection(old);
     }
     pub(in crate::frontend) fn logs_recompute(&mut self, cx: &mut Context<Self>) {
+        let _ = self.logs.search.clear_if_changed(&self.logs.conditions);
         let events = self.logs.events_to_recompute();
         self.logs_recompute_from(events, cx);
     }
@@ -824,28 +1160,44 @@ impl Desktop {
         let conditions = self.logs.conditions.clone();
         let range = self.logs.range;
         let names = search_names(&self.logs.channels);
+        let found = self.logs.search.found.clone();
+        let file = self.logs.file.clone();
         let data = events.clone();
         let task = cx.background_executor().spawn(async move {
-            model::shown(&data, &conditions, range, |name| {
-                names
-                    .get(name)
-                    .cloned()
-                    .unwrap_or_else(|| name.to_lowercase())
-            })
+            model::shown(
+                &data,
+                &conditions,
+                range,
+                file.as_deref(),
+                |name| {
+                    names
+                        .get(name)
+                        .cloned()
+                        .unwrap_or_else(|| name.to_lowercase())
+                },
+                &found,
+            )
         });
         cx.spawn(async move |this, cx| {
             let shown = task.await;
             let _ = this.update(cx, |this, cx| {
                 if accept_result(this.logs.generation, generation, this.logs.compute, token) {
+                    let pending = this.logs.has_newer_pending(&events);
                     this.logs_set_data(events, Arc::new(shown));
+                    if pending {
+                        this.logs_recompute(cx);
+                    }
                     cx.notify();
                 }
             });
         })
         .detach();
     }
-    #[rustfmt::skip]
-    pub(in crate::frontend) fn logs_change(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut model::Conditions)) {
+    pub(in crate::frontend) fn logs_change(
+        &mut self,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut model::Conditions),
+    ) {
         change(&mut self.logs.conditions);
         self.logs_recompute(cx);
     }
@@ -892,6 +1244,8 @@ impl Desktop {
         self.logs.period = model::Period::Month;
         self.logs.channels = channels;
         self.logs.conditions = model::Conditions::for_related(name, related);
+        self.logs_live_stop();
+        self.logs.older = false;
         if self.page == "logs" {
             self.query.clear();
             self.search.update(cx, |s, cx| s.set_value("", window, cx));
@@ -957,6 +1311,7 @@ impl Desktop {
         if closes_file(&action) {
             self.logs_drop_file(window, cx);
         }
+        self.logs.stop_live_for(&action);
         match action {
             LogsAction::View(view) => {
                 if self.logs.file.is_some() && view == model::View::Key {
@@ -969,11 +1324,13 @@ impl Desktop {
                 }
             }
             LogsAction::Period(period) => {
+                self.logs_live_stop();
                 self.logs.period = period;
                 self.logs_sync_range();
                 self.logs_start(window, cx);
             }
             LogsAction::Channels(channels) => {
+                self.logs_live_stop();
                 let groups = self.logs.text_open || self.logs.view == model::View::Key;
                 self.logs.text_open = false;
                 self.logs.text.close();
@@ -1016,6 +1373,7 @@ impl Desktop {
                     return;
                 }
                 self.logs.range.1 = older_end(oldest, self.logs.range.1);
+                self.logs_live_stop();
                 self.logs_start(window, cx);
             }
             LogsAction::Level(level) => self.logs_change(cx, |c| c.toggle_level(level)),
@@ -1037,7 +1395,12 @@ impl Desktop {
             LogsAction::Related(name, related) => {
                 self.logs_related(name, related, window, cx);
             }
-            LogsAction::Zoom(range) => self.logs_change(cx, |c| c.zoom = range),
+            LogsAction::Zoom(range) => {
+                if range.is_some() {
+                    self.logs_live_stop();
+                }
+                self.logs_change(cx, |c| c.zoom = range);
+            }
             LogsAction::Select(row) => self.logs_select(row),
             LogsAction::Move(by) => {
                 let len = row_count(self.logs.view, &self.logs.shown);
@@ -1078,6 +1441,37 @@ impl Desktop {
                     .selected_event()
                     .map(|event| key_in(file.as_deref(), event));
             }
+            LogsAction::Live(on) => {
+                if on {
+                    let blocked = live::reason(
+                        self.logs.file.as_deref(),
+                        self.logs.period,
+                        self.logs.conditions.zoom,
+                        self.logs.older,
+                    );
+                    if blocked.is_none() {
+                        self.logs_live_start(window, cx);
+                        self.logs_start(window, cx);
+                    }
+                } else {
+                    self.logs_live_stop();
+                    cx.notify();
+                }
+            }
+            LogsAction::JumpTop => {
+                let _ = self.logs.live.take_anchor();
+                self.logs.live.new_events = 0;
+                self.logs.live.at_top = true;
+                self.logs.scroll.scroll_to_item(0, ScrollStrategy::Top);
+            }
+            LogsAction::FindBodies => self.logs_find_start(window, cx),
+            LogsAction::CancelFind => {
+                let had = self.logs.search.clear();
+                if had {
+                    self.logs_recompute(cx);
+                }
+                cx.notify();
+            }
             LogsAction::KeyTopic(topic) => self.logs_open_topic(topic, window, cx),
             LogsAction::KeyRecent(index) => self.logs_open_recent(index, window, cx),
             LogsAction::Elevate => self.logs_elevate(window, cx),
@@ -1099,6 +1493,18 @@ impl Desktop {
         }
     }
     pub(in crate::frontend) fn logs_visible(&mut self, rows: Range<usize>) {
+        let at_top = rows.start == 0;
+        self.logs.live.at_top = at_top;
+        if at_top && self.logs.selected.is_none() {
+            self.logs.live.new_events = 0;
+        }
+        let key = key_at(
+            self.logs.view,
+            &self.logs.events,
+            &self.logs.shown,
+            rows.start,
+        );
+        self.logs.live.see_top(key);
         if self.logs.messages.is_none() {
             return;
         }
@@ -1167,6 +1573,7 @@ mod tests {
     use std::collections::HashMap;
     use std::path::Path;
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     fn event(channel: &str, record: u64) -> Event {
         Event {
             record,
@@ -1327,5 +1734,43 @@ mod tests {
         assert!(!closes_file(&LogsAction::Period(Period::Day)));
         assert!(!closes_file(&LogsAction::Refresh));
         assert!(!closes_file(&LogsAction::View(View::All)));
+    }
+    #[test]
+    fn actions_that_change_the_view_stop_live_and_cancel_its_thread() {
+        let actions = [
+            LogsAction::View(View::Key),
+            LogsAction::Period(Period::Day),
+            LogsAction::Channels(vec!["System".into()]),
+            LogsAction::Zoom(Some((1, 2))),
+            LogsAction::TextOpen,
+            LogsAction::OpenFile,
+            LogsAction::CloseFile,
+        ];
+        let mut state = LogsState::default();
+        for action in &actions {
+            let cancel = Arc::new(AtomicBool::new(false));
+            state.live.start(cancel.clone());
+            state.stop_live_for(action);
+            assert!(!state.live.on, "{action:?}");
+            assert!(cancel.load(Ordering::Relaxed), "{action:?}");
+        }
+        state.live.start(Arc::new(AtomicBool::new(false)));
+        state.stop_live_for(&LogsAction::View(View::Key));
+        state.stop_live_for(&LogsAction::View(View::All));
+        assert!(!state.live.on);
+    }
+    #[test]
+    fn a_recompute_keeps_a_newer_live_batch_pending() {
+        let old = Arc::new(vec![event("System", 10)]);
+        let newer = Arc::new(vec![event("System", 11)]);
+        let mut state = LogsState {
+            events: old.clone(),
+            next_events: Some(newer.clone()),
+            ..Default::default()
+        };
+        state.set_data(old, Arc::new(Shown::default()));
+        assert!(matches!(state.next_events.as_ref(), Some(next) if Arc::ptr_eq(next, &newer)));
+        state.set_data(newer.clone(), Arc::new(Shown::default()));
+        assert!(state.next_events.is_none());
     }
 }

@@ -39,7 +39,10 @@ impl Key {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Detail {
-    /// `None` when this computer lacks the provider's texts.
+    /// The message was left out on request; `message` is `None` for that
+    /// reason, not because this computer lacks the provider's texts.
+    pub skipped: bool,
+    /// `None` when skipped or this computer lacks the provider's texts.
     pub message: Option<String>,
     pub xml: String,
     /// Names and values as the event carries them.
@@ -84,6 +87,7 @@ impl Details {
         let event = find(key)?;
         let xml = render_xml(&event)?;
         Ok(Detail {
+            skipped: skip,
             message: if skip {
                 None
             } else {
@@ -210,7 +214,10 @@ fn find(key: &Key) -> Result<Handle, Failure> {
         && !channel.contains(['\'', '<', '&'])
         && let Some(event) = seek(key, channel)
     {
-        return checked(key, event);
+        let xml = render_xml(&event)?;
+        if record_id(&xml) == Some(key.record) {
+            return Ok(event);
+        }
     }
     let query = format!("*[System[(EventRecordID={})]]", key.record);
     let results = open(&key.source, &query, false)?;

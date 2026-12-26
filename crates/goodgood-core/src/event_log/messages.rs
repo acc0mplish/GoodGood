@@ -7,13 +7,16 @@
 use super::Failure;
 use super::detail::{Detail, Details, Key};
 use std::collections::HashSet;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 /// How long a provider may take for one message.
 const PATIENCE: Duration = Duration::from_secs(4);
 /// Most abandoned threads left stuck in a provider call at once.
 const MOST_STUCK: usize = 4;
+/// Abandoned provider threads still stuck, shared by every page.
+static STUCK: LazyLock<Arc<AtomicUsize>> = LazyLock::new(|| Arc::new(AtomicUsize::new(0)));
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Answer {
@@ -37,13 +40,20 @@ struct State {
     /// Incremented whenever `texts` replaces the screen's requests.
     screen: u64,
     /// The request being read, with the screen it came from.
-    busy: Option<(Key, bool, u64, Instant)>,
+    busy: Option<Busy>,
     given_up: HashSet<Arc<str>>,
     closed: bool,
     /// The thread failed to start; the next call tries once more.
     stopped: bool,
-    /// Abandoned threads still stuck in a provider call.
-    stuck: usize,
+}
+
+struct Busy {
+    key: Key,
+    full: bool,
+    screen: u64,
+    since: Instant,
+    /// Set once this request's thread is counted among the stuck.
+    counted: Arc<AtomicBool>,
 }
 
 struct Shared {
@@ -51,6 +61,7 @@ struct Shared {
     wake: Condvar,
     reply: Reply,
     read: Reader,
+    stuck: Arc<AtomicUsize>,
 }
 
 impl Shared {
@@ -65,15 +76,16 @@ pub struct Messages {
 
 impl Messages {
     pub fn new(reply: impl Fn(Key, Answer) + Send + Sync + 'static) -> Self {
-        Self::with(Box::new(reply), Box::new(read))
+        Self::with(Box::new(reply), Box::new(read), STUCK.clone())
     }
 
-    fn with(reply: Reply, read: Reader) -> Self {
+    fn with(reply: Reply, read: Reader, stuck: Arc<AtomicUsize>) -> Self {
         let shared = Arc::new(Shared {
             state: Mutex::default(),
             wake: Condvar::new(),
             reply,
             read,
+            stuck,
         });
         if !start(&shared, 0) {
             shared.state().stopped = true;
@@ -126,23 +138,23 @@ impl Messages {
 
     fn give_up(&self, patience: Duration) {
         let mut state = self.shared.state();
-        let Some((key, full, screen, since)) = state.busy.take() else {
+        let Some(busy) = state.busy.take() else {
             return;
         };
-        if since.elapsed() < patience {
-            state.busy = Some((key, full, screen, since));
+        if busy.since.elapsed() < patience {
+            state.busy = Some(busy);
             return;
         }
         log::warn!("event provider gave no message in time; it is skipped");
-        state.given_up.insert(key.provider.clone());
+        state.given_up.insert(busy.key.provider.clone());
         // Asked again, it is answered without the provider's text. A request
         // already on the new screen or dropped from it is not put back.
-        if !full && state.screen == screen && !state.texts.contains(&key) {
-            state.texts.push(key);
-        } else if full && state.full.is_none() {
-            state.full = Some(key);
+        if !busy.full && state.screen == busy.screen && !state.texts.contains(&busy.key) {
+            state.texts.push(busy.key);
+        } else if busy.full && state.full.is_none() {
+            state.full = Some(busy.key);
         }
-        state.stuck += 1;
+        count(&busy.counted, &self.shared.stuck);
         state.generation += 1;
         let generation = state.generation;
         drop(state);
@@ -154,8 +166,19 @@ impl Messages {
 
 impl Drop for Messages {
     fn drop(&mut self) {
-        self.shared.state().closed = true;
+        let mut state = self.shared.state();
+        state.closed = true;
+        if let Some(busy) = &state.busy {
+            count(&busy.counted, &self.shared.stuck);
+        }
+        drop(state);
         self.shared.wake.notify_all();
+    }
+}
+
+fn count(counted: &AtomicBool, stuck: &AtomicUsize) {
+    if !counted.swap(true, Ordering::Relaxed) {
+        stuck.fetch_add(1, Ordering::Relaxed);
     }
 }
 
@@ -186,18 +209,49 @@ fn start(shared: &Arc<Shared>, generation: u64) -> bool {
     }
 }
 
-fn finish(state: &mut State, generation: u64) {
-    if state.generation != generation {
-        state.stuck = state.stuck.saturating_sub(1);
+struct Count {
+    counted: Arc<AtomicBool>,
+    stuck: Arc<AtomicUsize>,
+}
+
+impl Drop for Count {
+    fn drop(&mut self) {
+        if self.counted.swap(false, Ordering::Relaxed) {
+            self.stuck.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+}
+
+struct Stop<'a> {
+    shared: &'a Shared,
+    generation: u64,
+    armed: bool,
+}
+
+impl Drop for Stop<'_> {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let mut state = self.shared.state();
+        if state.generation == self.generation {
+            state.stopped = true;
+            state.busy = None;
+        }
     }
 }
 
 fn work(shared: &Shared, generation: u64) {
     let mut details = Details::default();
+    let mut stop = Stop {
+        shared,
+        generation,
+        armed: true,
+    };
     let mut state = shared.state();
     loop {
         if state.closed || state.generation != generation {
-            finish(&mut state, generation);
+            stop.armed = false;
             return;
         }
         let (key, full) = if let Some(key) = state.full.take() {
@@ -211,18 +265,39 @@ fn work(shared: &Shared, generation: u64) {
                 .unwrap_or_else(PoisonError::into_inner);
             continue;
         };
-        let skip = state.stuck >= MOST_STUCK || state.given_up.contains(&key.provider);
-        state.busy = Some((key.clone(), full, state.screen, Instant::now()));
+        let skip = shared.stuck.load(Ordering::Relaxed) >= MOST_STUCK
+            || state.given_up.contains(&key.provider);
+        let counted = Arc::new(AtomicBool::new(false));
+        state.busy = Some(Busy {
+            key: key.clone(),
+            full,
+            screen: state.screen,
+            since: Instant::now(),
+            counted: counted.clone(),
+        });
         drop(state);
+        let count = Count {
+            counted,
+            stuck: shared.stuck.clone(),
+        };
         let answer = (shared.read)(&mut details, &key, full, skip);
         state = shared.state();
-        // Given up meanwhile: another thread has answered in its place.
+        // Given up or closed meanwhile.
         if state.closed || state.generation != generation {
-            finish(&mut state, generation);
+            stop.armed = false;
             return;
         }
         state.busy = None;
         drop(state);
+        drop(count);
+        // Checked once more right before replying.
+        {
+            let state = shared.state();
+            if state.closed || state.generation != generation {
+                stop.armed = false;
+                return;
+            }
+        }
         (shared.reply)(key, answer);
         state = shared.state();
     }
@@ -230,11 +305,41 @@ fn work(shared: &Shared, generation: u64) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Answer, Messages};
+    use super::{Answer, Messages, Reader, STUCK};
     use crate::event_log::Source;
-    use crate::event_log::detail::Key;
+    use crate::event_log::detail::{Details, Key};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::mpsc::{Receiver, channel};
-    use std::time::Duration;
+    use std::sync::{Arc, Condvar, Mutex, PoisonError};
+    use std::time::{Duration, Instant};
+
+    type Gate = Arc<(Mutex<bool>, Condvar)>;
+    type Gated = (Reader, Receiver<()>, Gate);
+
+    /// A reader that says when it starts and waits until the test releases it.
+    fn gated_reader() -> Gated {
+        let (started, started_at) = channel();
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let reader_gate = gate.clone();
+        let read: Reader = Box::new(
+            move |_: &mut Details, _: &Key, _: bool, _: bool| -> Answer {
+                let _ = started.send(());
+                let (lock, wake) = &*reader_gate;
+                let mut released = lock.lock().unwrap_or_else(PoisonError::into_inner);
+                while !*released {
+                    released = wake.wait(released).unwrap_or_else(PoisonError::into_inner);
+                }
+                Answer::Text(Some("made".into()))
+            },
+        );
+        (read, started_at, gate)
+    }
+
+    fn release(gate: &Gate) {
+        let (lock, wake) = &**gate;
+        *lock.lock().unwrap_or_else(PoisonError::into_inner) = true;
+        wake.notify_all();
+    }
 
     fn key(provider: &str, record: u64) -> Key {
         Key {
@@ -257,6 +362,7 @@ mod tests {
                 }
                 Answer::Text((!skip).then(|| "made".into()))
             }),
+            Arc::new(AtomicUsize::new(0)),
         );
         (messages, receive)
     }
@@ -335,11 +441,101 @@ mod tests {
                 Ok((record, Answer::Text(None)))
             );
         }
-        assert_eq!(messages.shared.state().stuck, 4);
+        assert_eq!(messages.shared.stuck.load(Ordering::Relaxed), 4);
         messages.texts(vec![key("stuck5", 5)]);
         assert_eq!(
             receive.recv_timeout(Duration::from_secs(20)),
             Ok((5, Answer::Text(None)))
+        );
+    }
+
+    #[test]
+    fn messages_new_shares_one_stuck_count() {
+        let a = Messages::new(|_, _| {});
+        let b = Messages::new(|_, _| {});
+        let c = Messages::new(|_, _| {});
+        assert!(Arc::ptr_eq(&a.shared.stuck, &*STUCK));
+        assert!(Arc::ptr_eq(&b.shared.stuck, &*STUCK));
+        assert!(Arc::ptr_eq(&c.shared.stuck, &*STUCK));
+        drop(a);
+        drop(b);
+        drop(c);
+        let d = Messages::new(|_, _| {});
+        assert!(Arc::ptr_eq(&d.shared.stuck, &*STUCK));
+    }
+
+    #[test]
+    fn a_stuck_thread_that_returns_is_no_longer_counted() {
+        let (send, _receive) = channel();
+        let (reader, started, gate) = gated_reader();
+        let messages = Messages::with(
+            Box::new(move |key: Key, answer: Answer| {
+                let _ = send.send((key.record, answer));
+            }),
+            reader,
+            Arc::new(AtomicUsize::new(0)),
+        );
+        messages.texts(vec![key("stuck", 1)]);
+        started.recv_timeout(Duration::from_secs(20)).unwrap();
+        messages.give_up(Duration::ZERO);
+        assert_eq!(messages.shared.stuck.load(Ordering::Relaxed), 1);
+        release(&gate);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while messages.shared.stuck.load(Ordering::Relaxed) != 0 {
+            assert!(Instant::now() < deadline, "the stuck thread did not return");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn dropping_messages_stops_answers_in_flight() {
+        let (send, receive) = channel();
+        let (reader, started, gate) = gated_reader();
+        let messages = Messages::with(
+            Box::new(move |key: Key, answer: Answer| {
+                let _ = send.send((key.record, answer));
+            }),
+            reader,
+            Arc::new(AtomicUsize::new(0)),
+        );
+        let stuck = messages.shared.stuck.clone();
+        messages.texts(vec![key("fine", 1)]);
+        started.recv_timeout(Duration::from_secs(20)).unwrap();
+        drop(messages);
+        assert_eq!(stuck.load(Ordering::Relaxed), 1);
+        release(&gate);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while stuck.load(Ordering::Relaxed) != 0 {
+            assert!(Instant::now() < deadline, "the thread did not return");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(receive.recv_timeout(Duration::from_millis(200)).is_err());
+    }
+
+    #[test]
+    fn a_panicking_reply_does_not_stop_the_next_request() {
+        let (send, receive) = channel();
+        let first = Arc::new(AtomicBool::new(false));
+        let messages = Messages::with(
+            Box::new(move |key: Key, answer: Answer| {
+                if !first.swap(true, Ordering::Relaxed) {
+                    panic!("test reply panic");
+                }
+                let _ = send.send((key.record, answer));
+            }),
+            Box::new(|_, _, _, _| Answer::Text(Some("made".into()))),
+            Arc::new(AtomicUsize::new(0)),
+        );
+        messages.texts(vec![key("fine", 1)]);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !messages.shared.state().stopped {
+            assert!(Instant::now() < deadline, "the thread did not stop");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        messages.texts(vec![key("fine", 2)]);
+        assert_eq!(
+            receive.recv_timeout(Duration::from_secs(20)),
+            Ok((2, Answer::Text(Some("made".into()))))
         );
     }
 }

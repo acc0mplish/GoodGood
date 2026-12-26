@@ -193,6 +193,17 @@ enum Part<'a> {
     Empty,
 }
 
+/// Turns one decoded value, apart from Windows' variant, into its part.
+fn part<'a>(text: Option<&'a [u16]>, number: Option<u64>, hex: bool) -> Part<'a> {
+    if let Some(units) = text {
+        Part::Text(units)
+    } else if let Some(value) = number {
+        Part::Number { value, hex }
+    } else {
+        Part::Empty
+    }
+}
+
 /// Joins one part per value into lines, cut to a bounded length.
 fn join_data<'a>(parts: impl Iterator<Item = Part<'a>>) -> Box<str> {
     let mut out = String::new();
@@ -200,26 +211,32 @@ fn join_data<'a>(parts: impl Iterator<Item = Part<'a>>) -> Box<str> {
     for (index, part) in parts.enumerate() {
         // Empty values keep their line: a line's place says which value it is.
         if index > 0 {
+            if room == 0 {
+                break;
+            }
             out.push('\n');
+            room -= 1;
         }
         match part {
             Part::Text(units) => {
                 let take = units.len().min(room);
-                let part = units.get(..take).unwrap_or_default();
+                let shown = units.get(..take).unwrap_or_default();
                 out.extend(
-                    char::decode_utf16(part.iter().copied())
+                    char::decode_utf16(shown.iter().copied())
                         .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
                         .map(|c| if c == '\n' { ' ' } else { c }),
                 );
                 room -= take;
             }
             Part::Number { value, hex } => {
-                use std::fmt::Write;
-                let _ = if hex {
-                    write!(out, "{value:#x}")
+                let formatted = if hex {
+                    format!("{value:#x}")
                 } else {
-                    write!(out, "{value}")
+                    value.to_string()
                 };
+                let take = formatted.chars().count().min(room);
+                out.extend(formatted.chars().take(take));
+                room -= take;
             }
             Part::Empty => {}
         }
@@ -233,14 +250,8 @@ fn join_data<'a>(parts: impl Iterator<Item = Part<'a>>) -> Box<str> {
 /// An event's values, one per line, cut to a bounded length.
 fn data(values: &[EVT_VARIANT]) -> Box<str> {
     join_data(values.iter().map(|value| {
-        if let Some(units) = text(value) {
-            Part::Text(units)
-        } else if let Some(number) = number(value) {
-            let hex = [EvtVarTypeHexInt32.0, EvtVarTypeHexInt64.0].contains(&kind(value));
-            Part::Number { value: number, hex }
-        } else {
-            Part::Empty
-        }
+        let hex = [EvtVarTypeHexInt32.0, EvtVarTypeHexInt64.0].contains(&kind(value));
+        part(text(value), number(value), hex)
     }))
 }
 
@@ -344,7 +355,7 @@ pub fn read(
             .take(room)
             .filter_map(|handle| decoder.event(handle))
             .collect();
-        outcome.count += handles.len().min(room);
+        outcome.count += events.len();
         batch(events);
         if handles.len() > room {
             outcome.more = true;
@@ -374,7 +385,7 @@ pub fn oldest(source: &Source) -> Result<Option<i64>, Failure> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MOST_DATA, Outcome, Part, join_data, oldest, read};
+    use super::{MOST_DATA, Outcome, Part, join_data, oldest, part, read};
     use crate::event_log::{Event, Failure, Filter, Level, Source, filter::xpath};
     use std::sync::atomic::AtomicBool;
 
@@ -467,6 +478,25 @@ mod tests {
         let out = join_data(cut.into_iter());
         assert_eq!(out.chars().count(), MOST_DATA);
         assert!(out.chars().all(|c| c == 'x'));
+    }
+
+    #[test]
+    fn empty_values_and_empty_strings_keep_their_lines() {
+        let empty: [u16; 0] = [];
+        let parts = [
+            part(Some(&empty), None, false),
+            part(None, None, false),
+            part(Some(&empty), None, false),
+        ];
+        assert_eq!(join_data(parts.into_iter()).as_ref(), "\n\n");
+    }
+
+    #[test]
+    fn many_numbers_stay_within_the_length() {
+        let parts = (0..MOST_DATA + 10).map(|_| part(None, Some(u64::MAX), false));
+        let out = join_data(parts);
+        assert_eq!(out.len(), MOST_DATA);
+        assert!(out.bytes().all(|b| b.is_ascii_digit() || b == b'\n'));
     }
 
     #[test]

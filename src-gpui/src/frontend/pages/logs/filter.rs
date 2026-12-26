@@ -86,24 +86,6 @@ fn row_menu(id: u16, provider: &str, time: i64, group: Option<usize>) -> Vec<Men
 }
 
 impl Desktop {
-    pub(in crate::frontend) fn logs_with_filter(
-        &self,
-        view: AnyElement,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        if !self.logs.filter_open {
-            return view;
-        }
-        div()
-            .relative()
-            .size_full()
-            .min_h_0()
-            .child(view)
-            .child(self.logs_filter_dialog(window, cx))
-            .into_any_element()
-    }
-
     pub(in crate::frontend) fn logs_open_filter(
         &mut self,
         window: &mut Window,
@@ -308,7 +290,7 @@ impl Desktop {
 
     pub(in crate::frontend) fn logs_filter_dialog(
         &self,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = self.palette;
@@ -361,12 +343,24 @@ impl Desktop {
                 cx,
             ));
         let choices = top_providers(&self.logs.events, &self.logs.filter_providers);
+        let scroll =
+            window.use_keyed_state("logs-filter-sources-scroll", cx, |_, _| ScrollHandle::new());
+        let scroll = scroll.read(cx).clone();
         let mut list = div()
             .id("logs-filter-sources")
             .flex()
             .flex_col()
             .max_h(px(150.))
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .p(px(4.))
+            .pr(px(4. + scrollbar::SIZE))
+            .border_1()
+            .border_color(p.stroke)
+            .rounded(px(8.))
+            .text_size(theme::font(13.))
+            .line_height(relative(1.4))
+            .on_scroll(|_, _, cx| cx.stop_propagation());
         if choices.is_empty() {
             list = list.child(
                 div()
@@ -386,9 +380,11 @@ impl Desktop {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .h(px(28.))
+                    .h(px(30.))
                     .px(px(8.))
                     .rounded(px(4.))
+                    .text_size(theme::font(13.))
+                    .line_height(relative(1.4))
                     .role(Role::CheckBox)
                     .aria_toggled(if selected {
                         Toggled::True
@@ -414,8 +410,13 @@ impl Desktop {
                     })),
             );
         }
+        list = list.child(scrollbar::scrollbar(
+            "logs-filter-sources-scrollbar",
+            &scroll,
+            p.dark,
+        ));
         let cancel = self
-            .btn_small(
+            .btn(
                 "logs-filter-cancel",
                 label("common.cancel"),
                 None,
@@ -426,7 +427,7 @@ impl Desktop {
                 this.act(Action::Logs(LogsAction::FilterClose), window, cx)
             }));
         let apply = self
-            .btn_small(
+            .btn(
                 "logs-filter-apply",
                 label("logs.filterDialog.apply"),
                 None,
@@ -450,10 +451,11 @@ impl Desktop {
             .flex_col()
             .gap(px(12.))
             .p(px(16.))
-            .rounded(px(10.))
+            .rounded(px(8.))
             .border_1()
             .border_color(p.stroke_strong)
-            .bg(p.layer_strong)
+            .bg(widgets::solid(p.flyout))
+            .shadow(widgets::flyout_shadow(p.dark))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let key = event.keystroke.key.as_str();
@@ -487,20 +489,43 @@ impl Desktop {
                     .child(cancel)
                     .child(apply),
             );
+        let scrim = theme::token("scrim", p.dark);
+        let toolbar = theme::dimension("toolbarHeight");
         div()
             .id("logs-filter-overlay")
             .absolute()
             .inset_0()
-            .occlude()
             .flex()
             .items_center()
             .justify_center()
-            .bg(theme::token("scrim", p.dark).opacity(0.45))
+            // Blocks hover and clicks below, while keeping title bar control
+            // areas visible to the window's hit test for drag and captions.
+            .block_mouse_except_scroll()
+            .on_scroll(|_, _, cx| cx.stop_propagation())
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
+                    cx.stop_propagation();
                     this.act(Action::Logs(LogsAction::FilterClose), window, cx)
                 }),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right(crate::frontend::dialogs::captions_width())
+                    .h(toolbar)
+                    .bg(scrim),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top(toolbar)
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .bg(scrim),
             )
             .child(card)
             .into_any_element()
@@ -593,11 +618,21 @@ impl Desktop {
                         .id(("logs-help-row", index))
                         .flex()
                         .items_center()
-                        .px(px(8.))
+                        .h(px(30.))
+                        .px(px(10.))
+                        .rounded(px(4.))
+                        .whitespace_nowrap()
                         .when(selected == Some(index), |d| d.bg(p.hover))
+                        .hover(move |s| s.bg(p.hover))
                         .child(item.label)
                         .when_some(item.detail, |d, detail| {
-                            d.child(div().ml_auto().text_color(p.faint).child(detail))
+                            d.child(
+                                div()
+                                    .ml_auto()
+                                    .text_size(theme::font(12.))
+                                    .text_color(p.muted)
+                                    .child(detail),
+                            )
                         })
                         .on_mouse_down(
                             MouseButton::Left,
@@ -612,7 +647,13 @@ impl Desktop {
             .w(width)
             .p(px(4.))
             .border_1()
+            .border_color(p.stroke_strong)
+            .rounded(px(8.))
             .bg(widgets::solid(p.flyout))
+            .shadow(widgets::flyout_shadow(p.dark))
+            .text_size(theme::font(13.))
+            .line_height(relative(1.4))
+            .text_color(p.ink)
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 window.prevent_default();

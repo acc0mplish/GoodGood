@@ -225,12 +225,10 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if self.logs.text_open {
-            let view = self.logs_text_view(window, cx);
-            return self.logs_with_filter(view, window, cx);
+            return self.logs_text_view(window, cx);
         }
         if self.logs.view == model::View::Key {
-            let view = self.logs_key_view(window, cx);
-            return self.logs_with_filter(view, window, cx);
+            return self.logs_key_view(window, cx);
         }
         let p = self.palette;
         let shown = self.logs.shown.clone();
@@ -329,8 +327,7 @@ impl Desktop {
         {
             page = page.child(self.logs_failures(&failures, p));
         }
-        let content = page
-            .children(bar)
+        page.children(bar)
             .child(
                 div()
                     .flex_1()
@@ -343,8 +340,7 @@ impl Desktop {
                     .child(card)
                     .when_some(details, |d, details| d.child(pane(details))),
             )
-            .into_any_element();
-        self.logs_with_filter(content, window, cx)
+            .into_any_element()
     }
 
     fn logs_filter(
@@ -443,16 +439,40 @@ impl Desktop {
         ));
         let period_text = io::period_text(self.logs.period, file);
         let period_dd = self.drop_down("logs-period", period_text, items, cx);
-        let filter_button = self
-            .btn_small(
-                "logs-filter-open",
-                label("logs.filter"),
-                Some("FilterIcon"),
-                Tone::Plain,
-            )
+        let narrow = &self.logs.conditions.narrow;
+        let filter_active = !narrow.ids.is_empty()
+            || !narrow.without_ids.is_empty()
+            || !narrow.providers.is_empty()
+            || !narrow.without_providers.is_empty()
+            || matches!(self.logs.period, model::Period::Custom(..));
+        let filter_button = Button::new(SharedString::from("logs-filter-open"))
+            .h(px(30.))
+            .px(px(9.))
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .rounded(px(4.))
+            .border_1()
+            .border_color(if filter_active {
+                p.accent.opacity(0.5)
+            } else {
+                p.stroke
+            })
+            .bg(if filter_active {
+                p.accent.opacity(0.12)
+            } else {
+                p.control_face
+            })
+            .text_size(theme::font(12.))
+            .text_color(if filter_active { p.ink } else { p.muted })
+            .hover(move |s| s.bg(p.control_hover).text_color(p.ink))
+            .accessibility_label(label("logs.filter"))
+            .child(icon("FilterIcon", if filter_active { p.accent } else { p.muted }).size(px(14.)))
+            .child(label("logs.filter"))
             .on_click(cx.listener(|this, _, window, cx| {
                 this.act(Action::Logs(LogsAction::OpenFilter), window, cx)
-            }));
+            }))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         if self.logs.view == model::View::Key {
             let row = div()
                 .flex()

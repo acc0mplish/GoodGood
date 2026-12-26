@@ -432,7 +432,7 @@ impl Desktop {
 
     fn logs_tags(&self, tags: &[model::Tag], p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let mut row = div().flex().flex_wrap().items_center().gap(px(6.));
-        row = row.px(px(12.));
+        row = row.px(px(12.)).mt(px(8.));
         for (index, tag) in tags.iter().enumerate() {
             let x = Button::new(SharedString::from(format!("logs-tag-{index}")));
             let x = x
@@ -502,6 +502,7 @@ impl Desktop {
                 )
                 .child(
                     fixed(GROUP_COUNT_WIDTH)
+                        .pr(px(12.))
                         .text_right()
                         .child(label("logs.column.count")),
                 );

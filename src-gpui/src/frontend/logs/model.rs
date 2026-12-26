@@ -96,7 +96,15 @@ pub(in crate::frontend) fn shown(
         })
         .collect();
     let mut out = Shown {
-        bins: list::bins(passed.iter().map(|(_, event)| *event), from, to, BARS),
+        bins: list::bins(
+            passed
+                .iter()
+                .filter(|(_, event)| kind_on(conditions, event))
+                .map(|(_, event)| *event),
+            from,
+            to,
+            BARS,
+        ),
         from,
         to,
         ..Shown::default()
@@ -332,7 +340,55 @@ mod tests {
         let after = view(&events, &conditions, (None, 100));
         assert!(after.rows.is_empty());
         assert_eq!(after.tally, tally);
-        assert_eq!(after.bins, before.bins);
+        assert!(
+            after
+                .bins
+                .iter()
+                .all(|bin| bin.iter().all(|&count| count == 0))
+        );
+    }
+    #[test]
+    fn bars_leave_out_disabled_kinds_and_ignore_zoom() {
+        let events = [
+            event(1, Level::Error, 10),
+            event(2, Level::Information, 20),
+            event(3, Level::Warning, 90),
+            audit(4, Audit::Success, 30),
+            audit(5, Audit::Failure, 80),
+        ];
+        let range = (Some(0), 100);
+        let total = |shown: &Shown| {
+            shown
+                .bins
+                .iter()
+                .map(|bin| bin.iter().copied().sum::<u32>())
+                .sum::<u32>()
+        };
+        let conditions = Conditions::default();
+        let wide = view(&events, &conditions, range);
+        assert_eq!(total(&wide), 3);
+        let with_info = Conditions {
+            levels: vec![
+                Level::Critical,
+                Level::Error,
+                Level::Warning,
+                Level::Information,
+            ],
+            ..conditions.clone()
+        };
+        assert_eq!(total(&view(&events, &with_info, range)), 4);
+        let with_success = Conditions {
+            audits: vec![Audit::Failure, Audit::Success],
+            ..conditions.clone()
+        };
+        assert_eq!(total(&view(&events, &with_success, range)), 4);
+        let zoomed = Conditions {
+            zoom: Some((0, 50)),
+            ..conditions
+        };
+        let zoomed = view(&events, &zoomed, range);
+        assert_eq!(wide.bins, zoomed.bins);
+        assert_eq!(total(&zoomed), 3);
     }
     #[test]
     fn audits_are_judged_only_by_audit_result() {

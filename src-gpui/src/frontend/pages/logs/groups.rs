@@ -112,6 +112,10 @@ fn draw_bars(
     }
 }
 
+fn zoom_from_drag(from: i64, to: i64, a: f32, b: f32) -> Option<(i64, i64)> {
+    model::drag_range(from, to, a, b)
+}
+
 fn finish_drag(
     drag: &Entity<BarDrag>,
     owner: &WeakEntity<Desktop>,
@@ -130,12 +134,14 @@ fn finish_drag(
     let Some((a, b)) = points else {
         return;
     };
-    let range = model::drag_range(from, to, a, b);
+    let Some(range) = zoom_from_drag(from, to, a, b) else {
+        return;
+    };
     let Some(desktop) = owner.upgrade() else {
         return;
     };
     desktop.update(cx, |this, cx| {
-        this.act(Action::Logs(LogsAction::Zoom(range)), window, cx);
+        this.act(Action::Logs(LogsAction::Zoom(Some(range))), window, cx);
     });
 }
 
@@ -151,19 +157,20 @@ pub(super) fn bars(this: &Desktop, window: &mut Window, cx: &mut Context<Desktop
     let desktop = cx.entity().downgrade();
     let owner_id = cx.entity_id();
     let area = canvas(
-        |_, _, _| {},
-        move |bounds, _, window, cx| {
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |bounds, hitbox, window, cx| {
             let overlay = {
                 let state = drag.read(cx);
                 state.active.then_some((state.start, state.current))
             };
             draw_bars(bounds, &bins, &p, overlay, window);
             let down = drag.clone();
-            window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
-                if phase != DispatchPhase::Capture || event.button != MouseButton::Left {
-                    return;
-                }
-                if !bounds.contains(&event.position) {
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                if phase != DispatchPhase::Capture
+                    || event.button != MouseButton::Left
+                    || !hitbox.is_hovered(window)
+                    || crate::frontend::menus::in_the_way(cx)
+                {
                     return;
                 }
                 let at = fraction(bounds, event.position.x);
@@ -214,13 +221,28 @@ pub(super) fn bars(this: &Desktop, window: &mut Window, cx: &mut Context<Desktop
     .size_full();
     Some(
         div()
-            .relative()
             .flex_shrink_0()
-            .h(px(BAR_HEIGHT))
+            .flex()
+            .flex_col()
             .mx(px(12.))
             .mt(px(8.))
-            .cursor_crosshair()
-            .child(area),
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .h(px(BAR_HEIGHT))
+                    .cursor_crosshair()
+                    .child(area),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .text_size(theme::font(11.))
+                    .text_color(p.faint)
+                    .child(short_time(from))
+                    .child(short_time(to)),
+            ),
     )
 }
 
@@ -286,10 +308,11 @@ pub(super) fn list(this: &mut Desktop, window: &mut Window, cx: &mut Context<Des
                     let count_cell = div()
                         .w(px(GROUP_COUNT_WIDTH))
                         .flex_shrink_0()
+                        .pr(px(12.))
                         .text_right()
                         .font_features(tabular.clone())
                         .child(theme::count(group.count as f64));
-                    let trend_cell = trend_canvas(group.trend, p.muted);
+                    let trend_cell = trend_canvas(group.trend, color);
                     let last_cell = div()
                         .w(px(TIME_WIDTH))
                         .flex_shrink_0()
@@ -359,4 +382,16 @@ pub(super) fn list(this: &mut Desktop, window: &mut Window, cx: &mut Context<Des
         .min_h_0()
         .child(list)
         .child(scrollbar::scrollbar("logs-scrollbar", &base, p.dark))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::zoom_from_drag;
+
+    #[test]
+    fn a_click_or_short_drag_changes_no_zoom() {
+        assert_eq!(zoom_from_drag(0, 1000, 0.5, 0.5), None);
+        assert_eq!(zoom_from_drag(0, 1000, 0.5, 0.504), None);
+        assert_eq!(zoom_from_drag(0, 1000, 0.8, 0.2), Some((200, 800)));
+    }
 }

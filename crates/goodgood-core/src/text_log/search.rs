@@ -40,37 +40,44 @@ pub fn next(
         if cancel.load(Ordering::Relaxed) {
             return Err(io::ErrorKind::Interrupted.into());
         }
-        let (start, end) = if forward {
-            (pos, pos.saturating_add(BATCH).min(total))
+        if forward {
+            let start = pos;
+            let end = pos.saturating_add(BATCH).min(total);
+            let lines = index.lines(start..end)?;
+            if lines.is_empty() {
+                pos = pos.saturating_add(1);
+                continue;
+            }
+            if let Some(offset) = lines.iter().position(|line| hit(line)) {
+                return Ok(Some(start.saturating_add(offset)));
+            }
+            pos = start.saturating_add(lines.len());
         } else {
-            (pos.saturating_sub(BATCH), pos)
-        };
-        let lines = index.lines(start..end)?;
-        if lines.is_empty() {
-            pos = if forward {
-                pos.saturating_add(1)
-            } else {
-                pos.saturating_sub(1)
-            };
-            continue;
-        }
-        let mut found = None;
-        for (offset, line) in lines.iter().enumerate() {
-            if hit(line) {
-                found = Some(offset);
-                if forward {
+            let end = pos;
+            let start = end.saturating_sub(BATCH);
+            let mut cursor = start;
+            let mut found = None;
+            while cursor < end {
+                let lines = index.lines(cursor..end)?;
+                if lines.is_empty() {
                     break;
                 }
+                for (offset, line) in lines.iter().enumerate() {
+                    if hit(line) {
+                        found = Some(cursor.saturating_add(offset));
+                    }
+                }
+                cursor = cursor.saturating_add(lines.len());
             }
+            if let Some(found) = found {
+                return Ok(Some(found));
+            }
+            pos = if cursor > start {
+                start
+            } else {
+                end.saturating_sub(1)
+            };
         }
-        if let Some(offset) = found {
-            return Ok(Some(start.saturating_add(offset)));
-        }
-        pos = if forward {
-            start.saturating_add(lines.len())
-        } else {
-            start
-        };
     }
     Ok(None)
 }
@@ -158,6 +165,25 @@ mod tests {
         let temp = Temp::new("plain", &log());
         assert_eq!(temp.ask(Format::Plain, 0, true, Want::Problem), None);
         assert_eq!(temp.ask(Format::Plain, 1499, false, Want::Problem), None);
+    }
+    #[test]
+    fn backward_search_covers_lines_over_budget() {
+        let mut text = String::new();
+        for number in 0..300 {
+            let level = if matches!(number, 280 | 290) {
+                "Error"
+            } else {
+                "Info"
+            };
+            let prefix = format!("2026-12-25 08:00:01, {level} CBS line {number} ");
+            text.push_str(&prefix);
+            let pad = (60usize * 1024).saturating_sub(prefix.len());
+            text.push_str(&"a".repeat(pad));
+            text.push('\n');
+        }
+        let temp = Temp::new("budget", &text);
+        let found = temp.ask(Format::Servicing, 300, false, Want::Problem);
+        assert_eq!(found, Some(290));
     }
     #[test]
     fn cancel_interrupts_batches() {

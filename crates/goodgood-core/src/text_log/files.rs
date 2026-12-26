@@ -3,7 +3,7 @@ use std::fs::File;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
-use windows::Win32::System::SystemInformation::GetWindowsDirectoryW;
+use windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Known {
     Cbs,
@@ -63,6 +63,9 @@ fn access(path: &Path) -> Access {
     }
 }
 pub fn list(windows: &Path) -> Vec<Entry> {
+    if !windows.is_absolute() {
+        return Vec::new();
+    }
     FILES
         .iter()
         .map(|&(known, parts)| {
@@ -79,30 +82,30 @@ pub fn list(windows: &Path) -> Vec<Entry> {
         })
         .collect()
 }
-pub fn windows_dir() -> PathBuf {
+pub fn windows_dir() -> Option<PathBuf> {
     let mut buffer = vec![0u16; 260];
     // SAFETY: buffer is writable and sized for the path returned by the API.
-    let mut len = unsafe { GetWindowsDirectoryW(Some(&mut buffer)) } as usize;
+    let mut len = unsafe { GetSystemWindowsDirectoryW(Some(&mut buffer)) } as usize;
     if len >= buffer.len() && len < 32_768 {
         buffer.resize(len + 1, 0);
         // SAFETY: buffer was resized for the length reported by the first call.
-        len = unsafe { GetWindowsDirectoryW(Some(&mut buffer)) } as usize;
+        len = unsafe { GetSystemWindowsDirectoryW(Some(&mut buffer)) } as usize;
     }
-    buffer
-        .get(..len)
-        .filter(|_| len > 0)
-        .map(|wide| PathBuf::from(String::from_utf16_lossy(wide)))
-        .unwrap_or_default()
+    let wide = buffer.get(..len)?;
+    if wide.is_empty() {
+        return None;
+    }
+    Some(PathBuf::from(String::from_utf16_lossy(wide)))
 }
 #[cfg(test)]
 mod tests {
     use super::{
         Access,
         Known::{self, Cbs, Dism, SetupAct, SetupApi, SetupErr},
-        list,
+        list, windows_dir,
     };
     use std::fs;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     struct Dir(PathBuf);
     impl Dir {
         fn new(name: &str) -> Self {
@@ -133,5 +136,15 @@ mod tests {
         }
         let keys: Vec<&str> = order.iter().map(|known| known.key()).collect();
         assert_eq!(keys, ["cbs", "dism", "setupAct", "setupErr", "setupApi"]);
+    }
+    #[test]
+    fn relative_windows_folder_lists_nothing() {
+        assert!(list(Path::new("relative")).is_empty());
+        assert!(list(Path::new("")).is_empty());
+    }
+    #[test]
+    fn windows_dir_is_absolute() {
+        let dir = windows_dir().unwrap();
+        assert!(dir.is_absolute());
     }
 }

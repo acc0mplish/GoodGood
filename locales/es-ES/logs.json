@@ -7,6 +7,7 @@
   "removeTag": "Quitar etiqueta",
   "refresh": "Actualizar",
   "count": "{shown} de {total} eventos",
+  "countGroups": "{shown} de {total} eventos, {groups} grupos",
   "securityHint": "Se muestra en los detalles",
   "view": {
     "groups": "Agrupado",

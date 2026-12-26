@@ -7,6 +7,7 @@
   "removeTag": "タグを削除",
   "refresh": "更新",
   "count": "{total}件中{shown}件",
+  "countGroups": "{total}件中{shown}件、{groups}グループ",
   "securityHint": "詳細で表示",
   "view": {
     "groups": "まとめて表示",

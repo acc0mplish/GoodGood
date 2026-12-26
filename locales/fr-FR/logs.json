@@ -7,6 +7,7 @@
   "removeTag": "Supprimer l’étiquette",
   "refresh": "Actualiser",
   "count": "{shown} sur {total} événements",
+  "countGroups": "{shown} sur {total} événements, {groups} groupes",
   "securityHint": "Visible dans les détails",
   "view": {
     "groups": "Groupé",

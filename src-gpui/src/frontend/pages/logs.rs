@@ -116,21 +116,44 @@ mod helpers {
         }
     }
 
+    pub(super) fn one_line(text: &str) -> String {
+        const LIMIT: usize = 300;
+        let mut out = String::new();
+        let mut count = 0;
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            if count > 0 {
+                if count + 1 >= LIMIT {
+                    break;
+                }
+                out.push(' ');
+                count += 1;
+            }
+            for ch in line.chars().take(LIMIT - count) {
+                out.push(ch);
+                count += 1;
+            }
+            if count == LIMIT {
+                break;
+            }
+        }
+        out
+    }
+
     pub(super) fn content(this: &Desktop, event: &Event) -> (String, bool) {
         if &*event.channel == "Security" {
             return security_content(event);
         }
-        if let Some(text) = this.logs_text(event)
-            && let Some(first) = text.lines().next().map(str::trim).filter(|l| !l.is_empty())
-        {
-            return (first.to_owned(), false);
+        if let Some(text) = this.logs_text(event) {
+            let line = one_line(text);
+            if !line.is_empty() {
+                return (line, false);
+            }
         }
-        let data = event
-            .data
-            .split('\n')
-            .map(str::trim)
-            .filter(|l| !l.is_empty());
-        (data.collect::<Vec<_>>().join(" · "), true)
+        (one_line(&event.data), true)
     }
 
     pub(super) fn tag_name(tag: &model::Tag) -> String {
@@ -213,6 +236,7 @@ impl Desktop {
                     .flex()
                     .gap(px(8.))
                     .mx(px(12.))
+                    .mt(px(8.))
                     .mb(px(12.))
                     .child(card)
                     .when_some(details, |d, details| d.child(pane(details))),
@@ -367,13 +391,18 @@ impl Desktop {
             }
         }
         let total = tally_total(&tally);
-        let rows = rows_shown(self.logs.view, shown);
-        let summary = (!pending).then(|| {
-            tr!(
+        let summary = (!pending).then(|| match self.logs.view {
+            model::View::All => tr!(
                 "logs.count",
                 total = theme::count(total as f64),
-                shown = theme::count(rows as f64)
-            )
+                shown = theme::count(shown.rows.len() as f64)
+            ),
+            model::View::Groups => tr!(
+                "logs.countGroups",
+                total = theme::count(total as f64),
+                shown = theme::count(shown.rows.len() as f64),
+                groups = theme::count(shown.groups.len() as f64)
+            ),
         });
         let mut row = div().flex().flex_wrap().items_center().gap(px(8.));
         row = row
@@ -396,7 +425,7 @@ impl Desktop {
 
     fn logs_tags(&self, tags: &[model::Tag], p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let mut row = div().flex().flex_wrap().items_center().gap(px(6.));
-        row = row.px(px(12.)).pb(px(8.));
+        row = row.px(px(12.));
         for (index, tag) in tags.iter().enumerate() {
             let x = Button::new(SharedString::from(format!("logs-tag-{index}")));
             let x = x
@@ -470,7 +499,7 @@ impl Desktop {
     }
 
     fn logs_failures(&self, failures: &[(String, Failure)], p: Palette) -> AnyElement {
-        let mut box_ = div().flex().flex_col().gap(px(4.)).px(px(12.)).pb(px(8.));
+        let mut box_ = div().flex().flex_col().gap(px(4.)).px(px(12.));
         box_ = box_.text_size(theme::font(12.)).text_color(p.ink);
         for (channel, failure) in failures {
             let mark = icon("WarningIcon", p.danger).size(px(14.)).flex_shrink_0();
@@ -549,7 +578,7 @@ impl Desktop {
                             .read_with(&*cx, |t, _| content(t, event))
                             .unwrap_or_default();
                         let source = if multi {
-                            format!("{} · {}", event.channel, event.provider)
+                            format!("{} · {}", channel_name(&event.channel), event.provider)
                         } else {
                             event.provider.to_string()
                         };
@@ -574,6 +603,7 @@ impl Desktop {
                         let id_cell = div()
                             .w(px(ID_WIDTH))
                             .flex_shrink_0()
+                            .min_w_0()
                             .truncate()
                             .text_right()
                             .text_color(p.muted)
@@ -581,6 +611,7 @@ impl Desktop {
                             .child(event.id.to_string());
                         let mut row = div()
                             .id(("logs-row", index))
+                            .w_full()
                             .h(px(ROW_HEIGHT))
                             .flex()
                             .items_center()
@@ -598,6 +629,7 @@ impl Desktop {
                                 div()
                                     .w(px(SOURCE_WIDTH))
                                     .flex_shrink_0()
+                                    .min_w_0()
                                     .truncate()
                                     .text_color(p.muted)
                                     .child(source),
@@ -644,5 +676,26 @@ impl Desktop {
             .child(div().flex_1().min_w_0().truncate().child(latest))
             .child(older)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::helpers::one_line;
+
+    #[test]
+    fn joins_lines_and_trims_whitespace() {
+        assert_eq!(one_line("first\n\nsecond\n  \nthird"), "first second third");
+        assert_eq!(one_line("  first  \n\t second "), "first second");
+        assert_eq!(one_line(""), "");
+        assert_eq!(one_line("\n \n\t"), "");
+    }
+
+    #[test]
+    fn stops_at_three_hundred_chars() {
+        let text = "가".repeat(320);
+        let line = one_line(&text);
+        assert_eq!(line.chars().count(), 300);
+        assert!(line.chars().all(|ch| ch == '가'));
     }
 }

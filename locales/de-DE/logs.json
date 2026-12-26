@@ -7,6 +7,7 @@
   "removeTag": "Tag entfernen",
   "refresh": "Aktualisieren",
   "count": "{shown} von {total} Ereignissen",
+  "countGroups": "{shown} von {total} Ereignissen, {groups} Gruppen",
   "securityHint": "Wird in den Details angezeigt",
   "view": {
     "groups": "Gruppiert",

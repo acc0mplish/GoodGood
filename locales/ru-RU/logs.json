@@ -7,6 +7,7 @@
   "removeTag": "Удалить тег",
   "refresh": "Обновить",
   "count": "{shown} из {total} событий",
+  "countGroups": "{shown} из {total} событий, групп: {groups}",
   "securityHint": "Показано в сведениях",
   "view": {
     "groups": "С группировкой",

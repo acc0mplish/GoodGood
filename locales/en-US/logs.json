@@ -7,6 +7,7 @@
   "removeTag": "Remove tag",
   "refresh": "Refresh",
   "count": "{shown} of {total} events",
+  "countGroups": "{shown} of {total} events, {groups} groups",
   "securityHint": "Shown in details",
   "view": {
     "groups": "Grouped",

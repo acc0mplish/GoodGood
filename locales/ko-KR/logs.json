@@ -7,6 +7,7 @@
   "removeTag": "태그 지우기",
   "refresh": "새로 고침",
   "count": "{total}건 중 {shown}건",
+  "countGroups": "{total}건 중 {shown}건, {groups}묶음",
   "securityHint": "세부 정보에서 표시",
   "view": {
     "groups": "묶어 보기",

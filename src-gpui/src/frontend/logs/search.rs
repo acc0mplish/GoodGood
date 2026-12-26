@@ -1,12 +1,13 @@
 //! Whole-body search: targets, batching around a separate Messages worker.
 use super::model::{self, Conditions};
-use super::{is_security, key_of};
+use super::{io, is_security};
 use goodgood_core::event_log::Event;
 use goodgood_core::event_log::detail::Key;
 use goodgood_core::event_log::list;
 use goodgood_core::event_log::messages::{Answer, Messages};
 use goodgood_core::query;
 use std::collections::HashSet;
+use std::path::Path;
 
 /// Events asked about at once.
 pub(super) const BATCH: usize = 40;
@@ -30,6 +31,7 @@ pub(super) fn targets(
     events: &[Event],
     conditions: &Conditions,
     range: (Option<i64>, i64),
+    file: Option<&Path>,
     names: impl Fn(&str) -> String,
 ) -> Targets {
     let to = range.1;
@@ -57,7 +59,7 @@ pub(super) fn targets(
             security = true;
             continue;
         }
-        candidates.push((event.time, key_of(event)));
+        candidates.push((event.time, io::key(file, event)));
     }
     candidates.sort_by_key(|item| std::cmp::Reverse(item.0));
     let capped = candidates.len() > MOST;
@@ -199,7 +201,7 @@ impl SearchState {
 
 #[cfg(test)]
 mod tests {
-    use super::{Conditions, MOST, SearchState, key_of, targets, words};
+    use super::{Conditions, MOST, SearchState, targets, words};
     use goodgood_core::event_log::{Event, Level, Source};
     use std::collections::HashSet;
 
@@ -233,9 +235,13 @@ mod tests {
         for record in 0..=(MOST as u64) {
             events.push(event("Application", record + 10, record as i64 + 3));
         }
-        let out = targets(&events, &Conditions::default(), (Some(0), i64::MAX), |_| {
-            String::new()
-        });
+        let out = targets(
+            &events,
+            &Conditions::default(),
+            (Some(0), i64::MAX),
+            None,
+            |_| String::new(),
+        );
         assert!(out.security);
         assert!(out.capped);
         assert_eq!(out.keys.len(), MOST);
@@ -254,7 +260,7 @@ mod tests {
         let conditions = Conditions::default();
         let mut state = SearchState {
             conditions: Some(conditions.clone()),
-            found: HashSet::from([key_of(&event("System", 1, 1))]),
+            found: HashSet::from([super::super::io::key(None, &event("System", 1, 1))]),
             ..SearchState::default()
         };
         assert!(!state.clear_if_changed(&conditions));

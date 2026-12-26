@@ -26,6 +26,12 @@ const SEARCH_HINT: &str = "Ctrl+F";
 /// The search box's share of the window's width, between its placeholder's
 /// width and `searchWidth`.
 const SEARCH_SHARE: f32 = 0.3;
+/// Below this width the logs view switch shows icons only.
+const VIEW_WIDE: f32 = 1200.;
+/// Which logs title controls a view shows: open, export and refresh.
+fn logs_buttons(view: logs::model::View, text_open: bool, file: bool) -> (bool, bool, bool) {
+    (true, !text_open && view != logs::model::View::Key, !file)
+}
 /// The refresh rates on offer, in milliseconds.
 const INTERVALS: [u64; 4] = [500, 1000, 2000, 5000];
 /// Where a menu opens from its control.
@@ -555,7 +561,7 @@ impl Desktop {
             .child(widgets::logo(24.))
             .child(goodgood_app::config::app_title())
             .children(self.audit_views(cx))
-            .children(self.logs_views(cx))
+            .children(self.logs_views(window, cx))
             .on_prepaint(track_title(0, self.toolbar_regions.clone(), owner.clone()));
         let rescan = self.audit_rescan(window, cx);
         let rescan_width = rescan.as_ref().map_or(px(0.), |(_, width)| *width);
@@ -565,8 +571,9 @@ impl Desktop {
         let rescan_width = rescan_width + review.as_ref().map_or(px(0.), |(_, width)| *width);
         let evidence = self.audit_evidence_button(window, cx);
         let rescan_width = rescan_width + evidence.as_ref().map_or(px(0.), |(_, width)| *width);
-        let refresh = self.logs_refresh(window, cx);
-        let rescan_width = rescan_width + refresh.as_ref().map_or(px(0.), |(_, width)| *width);
+        let logs_controls = self.logs_title_controls(window, cx);
+        let rescan_width =
+            rescan_width + logs_controls.as_ref().map_or(px(0.), |(_, width)| *width);
         let mut toolbar = div()
             .relative()
             .w_full()
@@ -616,8 +623,8 @@ impl Desktop {
                             .children(evidence.map(|(button, _)| {
                                 div().flex_shrink_0().pl(px(8.)).occlude().child(button)
                             }))
-                            .children(refresh.map(|(button, _)| {
-                                div().ml_auto().flex_shrink_0().occlude().child(button)
+                            .children(logs_controls.map(|(controls, _)| {
+                                div().ml_auto().flex_shrink_0().occlude().child(controls)
                             }))
                             .map(|row| {
                                 #[cfg(feature = "remediation")]
@@ -822,46 +829,217 @@ impl Desktop {
         Some((button, width))
     }
     /// The logs page's view switch, beside the brand.
-    fn logs_views(&self, cx: &Context<Self>) -> Option<Div> {
+    fn logs_views(&self, window: &Window, cx: &Context<Self>) -> Option<Div> {
         if self.page != "logs" || self.logs.text_open {
             return None;
         }
-        let views = [
+        let mut views = vec![
             (
-                label("logs.view.groups"),
-                Some("AppsIcon"),
-                Action::Logs(logs::LogsAction::View(logs::model::View::Groups)),
-                self.logs.view == logs::model::View::Groups,
+                "key",
+                "logs.view.key",
+                "SparkleIcon",
+                logs::model::View::Key,
             ),
             (
-                label("logs.view.all"),
-                Some("ListIcon"),
-                Action::Logs(logs::LogsAction::View(logs::model::View::All)),
-                self.logs.view == logs::model::View::All,
+                "groups",
+                "logs.view.groups",
+                "AppsIcon",
+                logs::model::View::Groups,
             ),
-        ]
-        .into_iter()
-        .collect();
-        Some(div().occlude().child(self.segments("logs-view", views, cx)))
+            ("all", "logs.view.all", "ListIcon", logs::model::View::All),
+        ];
+        if self.logs.file.is_some() {
+            views.retain(|(_, _, _, view)| *view != logs::model::View::Key);
+        }
+        if window.viewport_size().width < px(VIEW_WIDE) {
+            let p = self.palette;
+            let mut track = div().relative().flex().items_center().gap(px(2.)).p(px(2.));
+            track = track
+                .flex_shrink_0()
+                .border_1()
+                .border_color(p.stroke)
+                .rounded(px(6.))
+                .bg(p.layer);
+            for (id, key, glyph, view) in views.iter().copied() {
+                let chosen = self.logs.view == view;
+                let text = label(key);
+                let tip = text.clone();
+                let color = if chosen { p.ink } else { p.muted };
+                let control = SharedString::from(format!("logs-view-icon-{id}"));
+                let mut button = Button::new(control.clone());
+                button = button
+                    .h(px(26.))
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(4.));
+                button = button
+                    .text_color(color)
+                    .when(chosen, |b| b.bg(p.control_checked));
+                button = button.when(!chosen, move |b| {
+                    b.hover(move |s| s.bg(p.hover).text_color(p.ink))
+                });
+                button =
+                    button.tooltip(move |window, cx| widgets::tooltip(tip.clone(), window, cx));
+                button = button.role(Role::Tab).accessibility_label(text);
+                button = button.child(self.moving_icon(&control, glyph, Some(color), None));
+                button = button.when(!chosen, |b| b.child(self.icon_probe(&control)));
+                button = button.on_click(cx.listener(move |this, _, window, cx| {
+                    this.act(Action::Logs(logs::LogsAction::View(view)), window, cx)
+                }));
+                button = button.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+                track = track.child(button);
+            }
+            return Some(div().occlude().child(track));
+        }
+        let choices = views
+            .into_iter()
+            .map(|(_, key, glyph, view)| {
+                (
+                    label(key),
+                    Some(glyph),
+                    Action::Logs(logs::LogsAction::View(view)),
+                    self.logs.view == view,
+                )
+            })
+            .collect();
+        Some(
+            div()
+                .occlude()
+                .child(self.segments("logs-view", choices, cx)),
+        )
     }
-    /// The logs page's "refresh" at the end of the title row, and the room it
-    /// takes from the search box.
-    fn logs_refresh(&self, window: &Window, cx: &Context<Self>) -> Option<(Button, Pixels)> {
+    /// The logs page's open, export and refresh controls at the end of the
+    /// title row, and the room they take from the search box.
+    fn logs_title_controls(&self, window: &Window, cx: &Context<Self>) -> Option<(Div, Pixels)> {
         if self.page != "logs" {
             return None;
         }
-        let text = label("logs.refresh");
-        let width = theme::text_width(&text, cx.theme().font_size, window, cx).ceil()
-            + px(16. + 6. + 2. * 12. + 2. + 8.);
-        let button = self.tool_button(
-            "logs-refresh",
-            text,
-            Some("RefreshIcon"),
-            Action::Logs(logs::LogsAction::Refresh),
-            false,
-            cx,
+        let p = self.palette;
+        let wide = window.viewport_size().width >= px(1200.);
+        let width_of = |text: &str, extra: f32| {
+            theme::text_width(text, cx.theme().font_size, window, cx).ceil()
+                + px(16. + 6. + 2. * 12. + 2. + extra + 8.)
+        };
+        let open_text = label("logs.file.open");
+        let open_width = if wide {
+            width_of(&open_text, 0.)
+        } else {
+            px(32. + 8.)
+        };
+        let open = self
+            .tool_button(
+                "logs-open-file",
+                if wide {
+                    open_text.clone()
+                } else {
+                    String::new()
+                },
+                Some("OpenFolderIcon"),
+                Action::Logs(logs::LogsAction::OpenFile),
+                false,
+                cx,
+            )
+            .accessibility_label(open_text.clone());
+        let open = if wide {
+            open
+        } else {
+            open.tooltip(move |window, cx| widgets::tooltip(open_text.clone(), window, cx))
+        };
+        let export_text = label("logs.file.export");
+        let export_tip = export_text.clone();
+        let export_width = if wide {
+            width_of(&export_text, 24.)
+        } else {
+            px(32. + 8.)
+        };
+        let export = self
+            .tool_face(
+                "logs-export",
+                if wide {
+                    export_text.clone()
+                } else {
+                    String::new()
+                },
+                Some("SaveFolderIcon"),
+                false,
+            )
+            .accessibility_label(export_text)
+            .when(wide, |button| {
+                button.child(icon("ChevronDown", p.muted).size(px(14.)).mr(px(-4.)))
+            })
+            .on_click(cx.listener(|this, _, window, cx| this.logs_export_menu(window, cx)));
+        let export = if wide {
+            export
+        } else {
+            export.tooltip(move |window, cx| widgets::tooltip(export_tip.clone(), window, cx))
+        };
+        let (show_open, show_export, show_refresh) = logs_buttons(
+            self.logs.view,
+            self.logs.text_open,
+            self.logs.file.is_some(),
         );
-        Some((button, width))
+        let mut row = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .flex_shrink_0()
+            .child(open);
+        let mut width = if show_open { open_width } else { px(0.) };
+        if show_export {
+            row = row.child(
+                div()
+                    .relative()
+                    .flex_shrink_0()
+                    .child(export)
+                    .child(anchor_probe("logs-export", self.ui.anchors.clone())),
+            );
+            width += export_width;
+        }
+        if show_refresh {
+            let text = label("logs.refresh");
+            let refresh_width = if wide {
+                width_of(&text, 0.)
+            } else {
+                px(32. + 8.)
+            };
+            let button = self
+                .tool_button(
+                    "logs-refresh",
+                    if wide { text.clone() } else { String::new() },
+                    Some("RefreshIcon"),
+                    Action::Logs(logs::LogsAction::Refresh),
+                    false,
+                    cx,
+                )
+                .accessibility_label(text.clone());
+            let button = if wide {
+                button
+            } else {
+                button.tooltip(move |window, cx| widgets::tooltip(text.clone(), window, cx))
+            };
+            row = row.child(button);
+            width += refresh_width;
+        }
+        Some((row, width))
+    }
+    fn logs_export_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let can_evtx = self.logs_can_save_evtx();
+        let items = vec![
+            MenuItem::new(
+                label("logs.file.saveCsv"),
+                Action::Logs(logs::LogsAction::SaveCsv),
+            )
+            .icon("DocumentIcon"),
+            MenuItem::new(
+                label("logs.file.saveEvtx"),
+                Action::Logs(logs::LogsAction::SaveEvtx),
+            )
+            .icon("SaveFolderIcon")
+            .disabled(!can_evtx),
+        ];
+        self.open_anchored(items, "logs-export", Side::Below, window, cx);
     }
     /// The page bar: `leading` (the tabs, or the page's name), a stretch that
     /// drags the window, the page's own controls and "More". At the last
@@ -2209,5 +2387,19 @@ pub(in crate::frontend) fn status_uptime(seconds: f64) -> String {
         tr!("format.uptime.hours", hours = hours, minutes = minutes)
     } else {
         tr!("format.uptime.minutes", minutes = minutes, seconds = s % 60)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::logs_buttons;
+    use crate::frontend::logs::model::View;
+
+    #[test]
+    fn logs_title_controls_hide_export_on_key_and_text_views() {
+        assert_eq!(logs_buttons(View::All, false, false), (true, true, true));
+        assert_eq!(logs_buttons(View::Key, false, false), (true, false, true));
+        assert_eq!(logs_buttons(View::All, true, false), (true, false, true));
+        assert_eq!(logs_buttons(View::Groups, false, true), (true, true, false));
     }
 }

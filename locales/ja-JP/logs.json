@@ -10,8 +10,25 @@
   "countGroups": "{total}件中{shown}件、{groups}グループ",
   "securityHint": "詳細で表示",
   "view": {
+    "key": "主要なイベント",
     "groups": "まとめて表示",
     "all": "すべて表示"
+  },
+  "key": {
+    "retention": "ログの保持期間",
+    "denied": "管理者権限が必要",
+    "banner": "標準権限で開きました。ログオン失敗、アカウント ロックアウト、セキュリティ ログの消去は管理者権限で開くと表示できます。",
+    "elevate": "管理者権限で開く",
+    "pick": "ログを選ぶ",
+    "recent": "最近の主要なイベント",
+    "kind": "種類",
+    "subjects": "対象 {count}",
+    "last": "最終時刻 {time}",
+    "unread": "読み込めなかったチャネル: {channels}",
+    "partial": "一部のみ読み込み",
+    "readRange": "読み込んだ範囲 {from}–{to}",
+    "short": "選択した期間より短い",
+    "noEvents": "イベントなし"
   },
   "channels": {
     "both": "システムとアプリケーション"
@@ -65,6 +82,7 @@
     "denied": "管理者権限が必要です",
     "missing": "ログが見つかりません",
     "query": "この条件ではログを読み込めません",
+    "read": "ログを読み込めませんでした",
     "other": "ログを読み込めませんでした（エラー {code}）"
   },
   "file": {
@@ -73,13 +91,26 @@
     "saveEvtxTitle": "イベントログファイルとして保存",
     "evtxFilter": "イベントログファイル",
     "csvFilter": "CSVファイル",
+    "open": "開く",
+    "export": "エクスポート",
+    "saveCsv": "CSVとして保存",
+    "saveEvtx": "イベントログファイルとして保存 (.evtx)",
+    "save": "保存",
+    "confirmOriginal": "アカウントとアドレスを含め、元のまま保存します。",
+    "confirmSearchIgnored": "検索語は適用されません。",
+    "saved": "保存しました",
+    "banner": "ファイル {name} を表示しています。この PC の現在のログではありません。",
+    "count": "{count}件のイベント",
+    "return": "この PC のログに戻る",
+    "periodAll": "ファイル全体",
     "error": {
       "denied": "保存する権限がありません",
       "missing": "ログまたはファイルが見つかりません",
       "query": "この条件では保存できません",
       "sameFile": "開いているファイルには保存できません",
       "invalid": "保存するログを1つだけ選択する必要があります",
-      "other": "保存できませんでした（エラー {code}）"
+      "other": "保存できませんでした（エラー {code}）",
+      "unknown": "保存できませんでした"
     }
   },
   "details": {

@@ -116,6 +116,10 @@ fn zoom_from_drag(from: i64, to: i64, a: f32, b: f32) -> Option<(i64, i64)> {
     model::drag_range(from, to, a, b)
 }
 
+fn bins_lit(bins: &[Bin]) -> bool {
+    bins.iter().any(|bin| bin.iter().any(|&value| value > 0))
+}
+
 fn finish_drag(
     drag: &Entity<BarDrag>,
     owner: &WeakEntity<Desktop>,
@@ -147,7 +151,7 @@ fn finish_drag(
 
 pub(super) fn bars(this: &Desktop, window: &mut Window, cx: &mut Context<Desktop>) -> Option<Div> {
     let shown = &this.logs.shown;
-    if shown.bins.is_empty() {
+    if !bins_lit(&shown.bins) {
         return None;
     }
     let bins = shown.bins.clone();
@@ -386,12 +390,21 @@ pub(super) fn list(this: &mut Desktop, window: &mut Window, cx: &mut Context<Des
 
 #[cfg(test)]
 mod tests {
-    use super::zoom_from_drag;
+    use super::{bins_lit, zoom_from_drag};
 
     #[test]
     fn a_click_or_short_drag_changes_no_zoom() {
         assert_eq!(zoom_from_drag(0, 1000, 0.5, 0.5), None);
         assert_eq!(zoom_from_drag(0, 1000, 0.5, 0.504), None);
         assert_eq!(zoom_from_drag(0, 1000, 0.8, 0.2), Some((200, 800)));
+    }
+
+    #[test]
+    fn all_zero_bins_draw_no_time_bar() {
+        assert!(!bins_lit(&[]));
+        assert!(!bins_lit(&[[0, 0, 0], [0, 0, 0]]));
+        assert!(bins_lit(&[[0, 0, 0], [1, 0, 0]]));
+        assert!(bins_lit(&[[0, 2, 0]]));
+        assert!(bins_lit(&[[0, 0, 3]]));
     }
 }

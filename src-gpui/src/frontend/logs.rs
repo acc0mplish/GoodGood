@@ -4,11 +4,14 @@ use goodgood_core::event_log::detail::{Detail, Key};
 use goodgood_core::event_log::messages::{Answer, Messages};
 use goodgood_core::event_log::related::Related;
 use goodgood_core::event_log::{
-    Audit, Event, Failure, Filter, Level, Source, filter::xpath, reader,
+    Audit, Event, Failure, Filter, Level, Source, filter::xpath, known, reader,
 };
 use std::ops::Range;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+mod io;
+pub(in crate::frontend) mod key;
 pub(in crate::frontend) mod live;
 pub(in crate::frontend) mod model;
 pub(in crate::frontend) mod search;
@@ -39,11 +42,18 @@ pub(super) enum LogsAction {
     OpenGroup(usize),
     Tab(Tab),
     Reveal,
-    TextOpen,
     Live(bool),
     JumpTop,
     FindBodies,
     CancelFind,
+    KeyTopic(known::Topic),
+    KeyRecent(usize),
+    Elevate,
+    TextOpen,
+    OpenFile,
+    CloseFile,
+    SaveCsv,
+    SaveEvtx,
 }
 #[allow(dead_code)] // The page view chooses a tab.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -57,15 +67,11 @@ enum Message {
     Batch(usize, Vec<Event>),
     Done(String, reader::Outcome),
     Failed(String, Failure),
+    Key(key::Summary),
 }
 enum Signal {
     Answer(Key, Answer),
     Wake,
-}
-struct SearchSignal {
-    session: u64,
-    key: Key,
-    answer: Answer,
 }
 /// One wait of the answer loop: a message, the check timer, or a closed channel.
 enum Waited {
@@ -85,6 +91,10 @@ impl Waited {
         matches!(self, Self::Closed)
     }
 }
+/// A key view without a summary loads while reading and fails once its channel closes.
+pub(in crate::frontend) fn key_loading(reading: bool) -> bool {
+    reading
+}
 /// The preference that shows the logs page; on until turned off.
 pub(super) const LOGS_PREFERENCE: &str = "logs.page";
 pub(in crate::frontend) struct LogsState {
@@ -92,9 +102,12 @@ pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) period: model::Period,
     pub(in crate::frontend) channels: Vec<String>,
     pub(in crate::frontend) conditions: model::Conditions,
+    pub(in crate::frontend) file: Option<PathBuf>,
+    pub(in crate::frontend) saved: Option<model::SavedView>,
     pub(in crate::frontend) events: Arc<Vec<Event>>,
     pub(in crate::frontend) shown: Arc<model::Shown>,
     pub(in crate::frontend) range: (Option<i64>, i64),
+    pub(in crate::frontend) latest: Option<i64>,
     pub(in crate::frontend) more: bool,
     pub(in crate::frontend) failures: Vec<(String, Failure)>,
     pub(in crate::frontend) reading: bool,
@@ -103,6 +116,7 @@ pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) revealed: Option<Key>,
     pub(in crate::frontend) texts: HashMap<Key, Option<String>>,
     pub(in crate::frontend) detail: Option<(Key, Result<Detail, Failure>)>,
+    pub(in crate::frontend) key_summary: Option<key::Summary>,
     pub(in crate::frontend) scroll: UniformListScrollHandle,
     pub(in crate::frontend) generation: u64,
     pub(in crate::frontend) cancel: Arc<AtomicBool>,
@@ -115,6 +129,7 @@ pub(in crate::frontend) struct LogsState {
     wake: Option<smol::channel::Sender<Signal>>,
     session: u64,
     last_range: Option<(usize, usize)>,
+    pending_select: Option<(String, u64)>,
     compute: u64,
     next_events: Option<Arc<Vec<Event>>>,
     pub(in crate::frontend) text_open: bool,
@@ -124,13 +139,16 @@ pub(in crate::frontend) struct LogsState {
 impl Default for LogsState {
     fn default() -> Self {
         Self {
-            view: model::View::Groups,
+            view: model::View::Key,
             period: model::Period::Week,
             channels: DEFAULT_CHANNELS.iter().map(|name| (*name).into()).collect(),
             conditions: model::Conditions::default(),
+            file: None,
+            saved: None,
             events: Arc::new(Vec::new()),
             shown: Arc::new(model::Shown::default()),
             range: (None, 0),
+            latest: None,
             more: false,
             failures: Vec::new(),
             reading: false,
@@ -139,6 +157,7 @@ impl Default for LogsState {
             revealed: None,
             texts: HashMap::new(),
             detail: None,
+            key_summary: None,
             scroll: UniformListScrollHandle::new(),
             generation: 0,
             cancel: Arc::new(AtomicBool::new(false)),
@@ -151,6 +170,7 @@ impl Default for LogsState {
             wake: None,
             session: 0,
             last_range: None,
+            pending_select: None,
             compute: 0,
             next_events: None,
             text_open: false,
@@ -207,29 +227,42 @@ fn now_ms() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_millis() as i64)
 }
+fn key_in(file: Option<&Path>, event: &Event) -> Key {
+    io::key(file, event)
+}
+#[cfg(test)]
 fn key_of(event: &Event) -> Key {
-    Key {
-        source: Source::Channel(event.channel.to_string()),
-        record: event.record,
-        provider: event.provider.clone(),
-    }
+    key_in(None, event)
 }
 pub(in crate::frontend) fn is_security(channel: &str) -> bool {
     channel.eq_ignore_ascii_case("Security")
 }
-fn security_hidden(revealed: Option<&Key>, event: &Event) -> bool {
-    is_security(&event.channel) && revealed != Some(&key_of(event))
+fn security_hidden_in(file: Option<&Path>, revealed: Option<&Key>, event: &Event) -> bool {
+    is_security(&event.channel) && revealed != Some(&key_in(file, event))
 }
+#[cfg(test)]
+fn security_hidden(revealed: Option<&Key>, event: &Event) -> bool {
+    security_hidden_in(None, revealed, event)
+}
+fn shown_text_in<'a>(
+    file: Option<&Path>,
+    texts: &'a HashMap<Key, Option<String>>,
+    event: &Event,
+    revealed: Option<&Key>,
+) -> Option<&'a str> {
+    let key = key_in(file, event);
+    if security_hidden_in(file, revealed, event) {
+        return None;
+    }
+    texts.get(&key)?.as_deref()
+}
+#[cfg(test)]
 fn shown_text<'a>(
     texts: &'a HashMap<Key, Option<String>>,
     event: &Event,
     revealed: Option<&Key>,
 ) -> Option<&'a str> {
-    let key = key_of(event);
-    if security_hidden(revealed, event) {
-        return None;
-    }
-    texts.get(&key)?.as_deref()
+    shown_text_in(None, texts, event, revealed)
 }
 fn older_end(oldest: i64, to: i64) -> i64 {
     oldest.min(to.saturating_sub(1))
@@ -270,13 +303,26 @@ fn row_event_index(view: model::View, shown: &model::Shown, row: usize) -> Optio
     match view {
         model::View::Groups => shown.groups.get(row).map(|group| group.newest),
         model::View::All => shown.rows.get(row).copied(),
+        model::View::Key => None,
     }
 }
 fn row_count(view: model::View, shown: &model::Shown) -> usize {
     match view {
         model::View::Groups => shown.groups.len(),
         model::View::All => shown.rows.len(),
+        model::View::Key => 0,
     }
+}
+/// Actions that leave the file view close the file before choosing their own view.
+fn closes_file(action: &LogsAction) -> bool {
+    matches!(
+        action,
+        LogsAction::Channels(_)
+            | LogsAction::Related(..)
+            | LogsAction::KeyTopic(_)
+            | LogsAction::KeyRecent(_)
+            | LogsAction::TextOpen
+    )
 }
 #[derive(Debug, PartialEq, Eq)]
 enum TextRefresh {
@@ -304,7 +350,8 @@ fn reselect(
             .is_some_and(|event| &*event.channel == channel && event.record == record)
     })
 }
-fn wanted_keys(
+fn wanted_keys_in(
+    file: Option<&Path>,
     events: &[Event],
     rows: impl Iterator<Item = usize>,
     texts: &HashMap<Key, Option<String>>,
@@ -314,12 +361,20 @@ fn wanted_keys(
         let Some(event) = events.get(index) else {
             continue;
         };
-        let key = key_of(event);
+        let key = key_in(file, event);
         if !texts.contains_key(&key) && !keys.contains(&key) {
             keys.push(key);
         }
     }
     keys
+}
+#[cfg(test)]
+fn wanted_keys(
+    events: &[Event],
+    rows: impl Iterator<Item = usize>,
+    texts: &HashMap<Key, Option<String>>,
+) -> Vec<Key> {
+    wanted_keys_in(None, events, rows, texts)
 }
 fn push_unique<T: PartialEq>(list: &mut Vec<T>, value: T) {
     if !list.contains(&value) {
@@ -340,17 +395,16 @@ fn only(conditions: &mut model::Conditions, tag: model::Tag) {
         model::Tag::Zoom(..) | model::Tag::Related(_) => {}
     }
 }
-fn read_channels(
-    channels: Vec<String>,
+fn read_sources(
+    sources: Vec<(String, Source)>,
     query: String,
     cancel: Arc<AtomicBool>,
     sender: smol::channel::Sender<Message>,
 ) {
-    for (index, channel) in channels.into_iter().enumerate() {
+    for (index, (name, source)) in sources.into_iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
             break;
         }
-        let source = Source::Channel(channel.clone());
         let batches = sender.clone();
         let result = reader::read(&source, &query, reader::MOST, &cancel, |events| {
             if !events.is_empty() {
@@ -359,10 +413,10 @@ fn read_channels(
         });
         match result {
             Ok(outcome) => {
-                let _ = sender.try_send(Message::Done(channel, outcome));
+                let _ = sender.try_send(Message::Done(name, outcome));
             }
             Err(failure) => {
-                let _ = sender.try_send(Message::Failed(channel, failure));
+                let _ = sender.try_send(Message::Failed(name, failure));
             }
         }
     }
@@ -401,9 +455,10 @@ impl Desktop {
                 crate::admin::LogPeriod::All => model::Period::All,
             };
             self.logs.channels = vec!["Security".into()];
+            self.logs.view = model::View::All;
         }
         self.logs.conditions.query = self.query.clone();
-        self.logs.range = self.logs.period.range(now_ms());
+        self.logs_sync_range();
         self.logs.session = self.logs.session.wrapping_add(1);
         let (sender, receiver) = smol::channel::unbounded();
         let reply = sender.clone();
@@ -417,24 +472,9 @@ impl Desktop {
     pub(in crate::frontend) fn logs_leave(&mut self) {
         self.logs.cancel.store(true, Ordering::Relaxed);
         self.logs.live.stop();
-        self.logs.search.clear();
+        let _ = self.logs.search.clear();
         self.logs.text.close();
-        let (view, period, tab) = (self.logs.view, self.logs.period, self.logs.tab);
-        let channels = std::mem::take(&mut self.logs.channels);
-        let conditions = std::mem::take(&mut self.logs.conditions);
-        let generation = self.logs.generation.wrapping_add(1);
-        let session = self.logs.session.wrapping_add(1);
-        self.logs = LogsState {
-            view,
-            period,
-            channels,
-            conditions,
-            tab,
-            generation,
-            session,
-            next_events: None,
-            ..Default::default()
-        };
+        self.logs = std::mem::take(&mut self.logs).left();
     }
     fn logs_spawn_answers(
         &mut self,
@@ -498,6 +538,15 @@ impl Desktop {
         })
         .detach();
     }
+    fn logs_sync_range(&mut self) {
+        let now = now_ms();
+        let anchor = if self.logs.file.is_some() {
+            self.logs.latest.unwrap_or(now)
+        } else {
+            now
+        };
+        self.logs.range = self.logs.period.range(anchor);
+    }
     fn logs_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.logs.cancel.store(true, Ordering::Relaxed);
         let cancel = Arc::new(AtomicBool::new(false));
@@ -516,19 +565,50 @@ impl Desktop {
         if had_found {
             self.logs_recompute(cx);
         }
-        let (from, to) = self.logs.range;
+        if self.logs.view == model::View::Key {
+            self.logs.key_summary = None;
+            let (from, to) = self.logs.range;
+            let (sender, receiver) = smol::channel::unbounded::<Message>();
+            std::thread::spawn(move || {
+                let summary = key::read_all(from, to, &cancel);
+                let _ = sender.try_send(Message::Key(summary));
+            });
+            self.logs_spawn_key_reader(receiver, generation, window, cx);
+            cx.notify();
+            return;
+        }
+        let (from, to) = model::query_range(
+            self.logs.period,
+            self.logs.range,
+            self.logs.file.is_some(),
+            self.logs.latest,
+        );
         let filter = Filter {
             from,
-            to: Some(to),
+            to,
             ..Filter::default()
         };
-        let channels = self.logs.channels.clone();
+        let sources: Vec<(String, Source)> = match &self.logs.file {
+            Some(path) => {
+                let name = path.file_name().map_or_else(
+                    || path.to_string_lossy().into_owned(),
+                    |name| name.to_string_lossy().into_owned(),
+                );
+                vec![(name, io::source(Some(path), ""))]
+            }
+            None => self
+                .logs
+                .channels
+                .iter()
+                .map(|channel| (channel.clone(), io::source(None, channel)))
+                .collect(),
+        };
         let query = match xpath(&filter) {
             Ok(query) => query,
             Err(_) => {
-                self.logs.failures = channels
+                self.logs.failures = sources
                     .into_iter()
-                    .map(|name| (name, Failure::Query))
+                    .map(|(name, _)| (name, Failure::Query))
                     .collect();
                 self.logs.reading = false;
                 cx.notify();
@@ -536,8 +616,8 @@ impl Desktop {
             }
         };
         let (sender, receiver) = smol::channel::unbounded::<Message>();
-        let count = channels.len();
-        std::thread::spawn(move || read_channels(channels, query, cancel, sender));
+        let count = sources.len();
+        std::thread::spawn(move || read_sources(sources, query, cancel, sender));
         self.logs_spawn_reader(receiver, count, generation, window, cx);
         cx.notify();
     }
@@ -555,11 +635,15 @@ impl Desktop {
             let mut failures: Vec<(String, Failure)> = Vec::new();
             let (mut more, mut left) = (false, count);
             let mut last: Option<Instant> = None;
+            let mut latest: Option<i64> = None;
             loop {
                 let received = receiver.recv().await;
                 let closed = received.is_err();
                 match received {
                     Ok(Message::Batch(index, events)) => {
+                        if let Some(newest) = events.iter().map(|event| event.time).max() {
+                            latest = Some(latest.map_or(newest, |old| old.max(newest)));
+                        }
                         if let Some(list) = batches.get_mut(index) {
                             list.extend(events);
                         }
@@ -575,6 +659,7 @@ impl Desktop {
                         failures.push((channel, failure));
                         left = left.saturating_sub(1);
                     }
+                    Ok(Message::Key(_)) => {}
                     Err(_) => {}
                 }
                 let done = closed || left == 0;
@@ -583,14 +668,24 @@ impl Desktop {
                 }
                 last = Some(Instant::now());
                 let snap = this.update_in(cx, |this, _, _| {
-                    (this.logs.generation == generation).then(|| {
-                        (
-                            this.logs.conditions.clone(),
-                            this.logs.range,
-                            this.logs.channels.clone(),
-                            this.logs.search.found.clone(),
-                        )
-                    })
+                    if this.logs.generation != generation {
+                        return None;
+                    }
+                    if this.logs.file.is_some()
+                        && let Some(newest) = latest
+                    {
+                        let before = this.logs.latest;
+                        this.logs.latest = Some(before.map_or(newest, |old| old.max(newest)));
+                        if this.logs.latest != before {
+                            this.logs_sync_range();
+                        }
+                    }
+                    Some((
+                        this.logs.conditions.clone(),
+                        this.logs.range,
+                        this.logs.channels.clone(),
+                        this.logs.search.found.clone(),
+                    ))
                 });
                 let Ok(Some((conditions, range, channels, found))) = snap else {
                     return;
@@ -646,6 +741,34 @@ impl Desktop {
                     break;
                 }
             }
+        })
+        .detach();
+    }
+    fn logs_spawn_key_reader(
+        &mut self,
+        receiver: smol::channel::Receiver<Message>,
+        generation: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            let summary = loop {
+                match receiver.recv().await {
+                    Ok(Message::Key(summary)) => break Some(summary),
+                    Ok(_) => {}
+                    Err(_) => break None,
+                }
+            };
+            let _ = this.update_in(cx, |this, _, cx| {
+                if this.logs.generation != generation {
+                    return;
+                }
+                this.logs.reading = false;
+                if let Some(summary) = summary {
+                    this.logs.key_summary = Some(summary);
+                }
+                cx.notify();
+            });
         })
         .detach();
     }
@@ -782,6 +905,7 @@ impl Desktop {
             &self.logs.events,
             &self.logs.conditions,
             self.logs.range,
+            self.logs.file.as_deref(),
             |name| {
                 names
                     .get(name)
@@ -907,6 +1031,22 @@ impl Desktop {
         let anchor = self.logs.live.take_anchor();
         self.logs.set_data(events, shown);
         self.logs_selection(old);
+        let pending = self
+            .logs
+            .pending_select
+            .as_ref()
+            .and_then(|(channel, record)| {
+                reselect(
+                    self.logs.view,
+                    &self.logs.events,
+                    &self.logs.shown,
+                    Some((&**channel, *record)),
+                )
+            });
+        if let Some(row) = pending {
+            self.logs.pending_select = None;
+            self.logs_select(Some(row));
+        }
         if let Some((channel, record)) = anchor
             && let Some(row) = reselect(
                 self.logs.view,
@@ -980,7 +1120,7 @@ impl Desktop {
         let Some(event) = self.logs.selected_event() else {
             return;
         };
-        let key = key_of(event);
+        let key = key_in(self.logs.file.as_deref(), event);
         if self.logs.messages.is_none() || self.logs.pending_full.as_ref() == Some(&key) {
             return;
         }
@@ -1018,7 +1158,7 @@ impl Desktop {
         if self.page == "logs" {
             self.query.clear();
             self.search.update(cx, |s, cx| s.set_value("", window, cx));
-            self.logs.range = self.logs.period.range(now_ms());
+            self.logs_sync_range();
             self.logs_start(window, cx);
         } else {
             let old_page = self.page.clone();
@@ -1031,26 +1171,82 @@ impl Desktop {
             }
         }
     }
+    fn logs_open_topic(&mut self, t: known::Topic, w: &mut Window, c: &mut Context<Self>) {
+        let (channels, conditions) = key::topic_conditions(t);
+        self.logs.view = model::View::All;
+        self.logs.channels = channels;
+        self.logs.conditions = conditions;
+        self.logs.selected = None;
+        self.logs.detail = None;
+        self.logs.pending_full = None;
+        self.logs.revealed = None;
+        self.logs.pending_select = None;
+        self.logs_sync_range();
+        self.logs_start(w, c);
+        c.notify();
+    }
+    fn logs_open_recent(&mut self, i: usize, w: &mut Window, c: &mut Context<Self>) {
+        let event = self
+            .logs
+            .key_summary
+            .as_ref()
+            .and_then(|s| s.recent.get(i))
+            .cloned();
+        let Some(event) = event else {
+            return;
+        };
+        let Some(topic) = known::topic(&event) else {
+            return;
+        };
+        self.logs_open_topic(topic, w, c);
+        self.logs.pending_select = Some((event.channel.to_string(), event.record));
+    }
+    fn logs_elevate(&mut self, w: &mut Window, c: &mut Context<Self>) {
+        let period = match self.logs.period {
+            model::Period::Day => "day",
+            model::Period::Week => "week",
+            model::Period::Month => "month",
+            model::Period::All | model::Period::Custom(..) => "all",
+        };
+        let args = serde_json::json!({ "period": period });
+        self.request("logs_elevate", args, None, w, c);
+    }
     pub(in crate::frontend) fn logs_action(
         &mut self,
         action: LogsAction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if closes_file(&action) {
+            self.logs_drop_file(window, cx);
+        }
         match action {
-            LogsAction::View(view) => self.logs_set_view(view),
+            LogsAction::View(view) => {
+                if self.logs.file.is_some() && view == model::View::Key {
+                    return;
+                }
+                let was_key = self.logs.view == model::View::Key;
+                self.logs_set_view(view);
+                if was_key != (self.logs.view == model::View::Key) {
+                    self.logs_start(window, cx);
+                }
+            }
             LogsAction::Period(period) => {
                 self.logs_live_stop();
                 self.logs.period = period;
-                self.logs.range = period.range(now_ms());
-                self.logs.older = false;
+                self.logs_sync_range();
                 self.logs_start(window, cx);
             }
             LogsAction::Channels(channels) => {
                 self.logs_live_stop();
+                let groups = self.logs.text_open || self.logs.view == model::View::Key;
                 self.logs.text_open = false;
                 self.logs.text.close();
                 self.logs.channels = channels;
+                if groups {
+                    self.logs_set_view(model::View::Groups);
+                }
+                self.logs_sync_range();
                 self.logs_start(window, cx);
             }
             LogsAction::Refresh => {
@@ -1064,8 +1260,7 @@ impl Desktop {
                         }
                     }
                     TextRefresh::None => {
-                        self.logs.range = self.logs.period.range(now_ms());
-                        self.logs.older = false;
+                        self.logs_sync_range();
                         self.logs_start(window, cx);
                     }
                 }
@@ -1087,7 +1282,6 @@ impl Desktop {
                 }
                 self.logs.range.1 = older_end(oldest, self.logs.range.1);
                 self.logs_live_stop();
-                self.logs.older = true;
                 self.logs_start(window, cx);
             }
             LogsAction::Level(level) => self.logs_change(cx, |c| c.toggle_level(level)),
@@ -1126,6 +1320,7 @@ impl Desktop {
                         self.logs.shown.groups.iter().map(|g| g.newest).collect()
                     }
                     model::View::All => self.logs.shown.rows.clone(),
+                    model::View::Key => Vec::new(),
                 };
                 if let Some(row) =
                     model::next_error(&self.logs.events, &rows, self.logs.selected, forward)
@@ -1148,12 +1343,11 @@ impl Desktop {
             }
             LogsAction::Tab(tab) => self.logs.tab = tab,
             LogsAction::Reveal => {
-                self.logs.revealed = self.logs.selected_event().map(key_of);
-            }
-            LogsAction::TextOpen => {
-                self.logs.text_open = true;
-                self.logs.text.close();
-                self.text_action(text::TextAction::Entries, window, cx);
+                let file = self.logs.file.clone();
+                self.logs.revealed = self
+                    .logs
+                    .selected_event()
+                    .map(|event| key_in(file.as_deref(), event));
             }
             LogsAction::Live(on) => {
                 if on {
@@ -1186,6 +1380,18 @@ impl Desktop {
                 }
                 cx.notify();
             }
+            LogsAction::KeyTopic(topic) => self.logs_open_topic(topic, window, cx),
+            LogsAction::KeyRecent(index) => self.logs_open_recent(index, window, cx),
+            LogsAction::Elevate => self.logs_elevate(window, cx),
+            LogsAction::TextOpen => {
+                self.logs.text_open = true;
+                self.logs.text.close();
+                self.text_action(text::TextAction::Entries, window, cx);
+            }
+            LogsAction::OpenFile => self.logs_pick_open(window, cx),
+            LogsAction::CloseFile => self.logs_close_file(window, cx),
+            LogsAction::SaveCsv => self.logs_save_csv(window, cx),
+            LogsAction::SaveEvtx => self.logs_save_evtx(window, cx),
         }
     }
     pub(in crate::frontend) fn logs_visible(&mut self, rows: Range<usize>) {
@@ -1210,7 +1416,12 @@ impl Desktop {
         }
         let positions =
             rows.filter_map(|row| row_event_index(self.logs.view, &self.logs.shown, row));
-        let keys = wanted_keys(&self.logs.events, positions, &self.logs.texts);
+        let keys = wanted_keys_in(
+            self.logs.file.as_deref(),
+            &self.logs.events,
+            positions,
+            &self.logs.texts,
+        );
         self.logs.pending = keys.iter().cloned().collect();
         self.logs.last_range = Some(range);
         if let Some(messages) = &self.logs.messages {
@@ -1221,7 +1432,12 @@ impl Desktop {
         }
     }
     pub(in crate::frontend) fn logs_text<'a>(&'a self, event: &Event) -> Option<&'a str> {
-        shown_text(&self.logs.texts, event, self.logs.revealed.as_ref())
+        shown_text_in(
+            self.logs.file.as_deref(),
+            &self.logs.texts,
+            event,
+            self.logs.revealed.as_ref(),
+        )
     }
     #[allow(dead_code)] // Called by the page view for the selected detail.
     pub(in crate::frontend) fn logs_detail(&self) -> Option<&Detail> {
@@ -1229,7 +1445,7 @@ impl Desktop {
             return None;
         }
         let event = self.logs.selected_event()?;
-        let event_key = key_of(event);
+        let event_key = key_in(self.logs.file.as_deref(), event);
         let (key, result) = self.logs.detail.as_ref()?;
         if key != &event_key {
             return None;
@@ -1238,20 +1454,26 @@ impl Desktop {
     }
     #[allow(dead_code)] // Called by the page view to show why a body is hidden.
     pub(in crate::frontend) fn logs_hidden(&self) -> bool {
-        self.logs
-            .selected_event()
-            .is_some_and(|event| security_hidden(self.logs.revealed.as_ref(), event))
+        self.logs.selected_event().is_some_and(|event| {
+            security_hidden_in(
+                self.logs.file.as_deref(),
+                self.logs.revealed.as_ref(),
+                event,
+            )
+        })
     }
 }
 #[cfg(test)]
 mod tests {
-    use super::model::{Shown, View};
+    use super::model::{Period, Shown, View};
     use super::{
-        LogsState, Signal, TextRefresh, Waited, accept_result, key_at, key_of, older_end, reselect,
-        security_hidden, shown_text, text_refresh, wanted_keys,
+        LogsAction, LogsState, Signal, TextRefresh, Waited, accept_result, closes_file, key_at,
+        key_in, key_loading, key_of, older_end, reselect, security_hidden, security_hidden_in,
+        shown_text, shown_text_in, text_refresh, wanted_keys,
     };
-    use goodgood_core::event_log::{Event, Level};
+    use goodgood_core::event_log::{Event, Level, known, related};
     use std::collections::HashMap;
+    use std::path::Path;
     use std::sync::Arc;
     fn event(channel: &str, record: u64) -> Event {
         Event {
@@ -1271,6 +1493,11 @@ mod tests {
         assert!(Waited::Closed.ends());
         assert!(!Waited::from_signal(Some(Signal::Wake)).ends());
         assert!(!Waited::Tick.ends());
+    }
+    #[test]
+    fn a_closed_key_reader_channel_stops_reading_and_shows_a_failure() {
+        assert!(key_loading(true));
+        assert!(!key_loading(false));
     }
     #[test]
     fn a_revealed_event_does_not_open_another_security_event_in_its_row() {
@@ -1380,5 +1607,33 @@ mod tests {
             Some("hidden")
         );
         assert_eq!(shown_text(&texts, &other, None), Some("public"));
+    }
+    #[test]
+    fn a_security_event_in_a_file_uses_the_file_key_and_is_withheld() {
+        let private = event("Security", 10);
+        let file = Path::new("saved.evtx");
+        let mut texts = HashMap::new();
+        texts.insert(key_in(Some(file), &private), Some("secret".into()));
+        assert!(security_hidden_in(Some(file), None, &private));
+        assert_eq!(shown_text_in(Some(file), &texts, &private, None), None);
+        let channel_key = key_in(None, &private);
+        assert!(security_hidden_in(Some(file), Some(&channel_key), &private));
+        let revealed = key_in(Some(file), &private);
+        assert_eq!(
+            shown_text_in(Some(file), &texts, &private, Some(&revealed)),
+            Some("secret")
+        );
+    }
+    #[test]
+    fn actions_that_leave_the_file_view_close_the_file() {
+        let related = related::service("Print").expect("related");
+        assert!(closes_file(&LogsAction::Channels(vec!["System".into()])));
+        assert!(closes_file(&LogsAction::Related("Print".into(), related)));
+        assert!(closes_file(&LogsAction::KeyTopic(known::Topic::LogCleared)));
+        assert!(closes_file(&LogsAction::KeyRecent(0)));
+        assert!(closes_file(&LogsAction::TextOpen));
+        assert!(!closes_file(&LogsAction::Period(Period::Day)));
+        assert!(!closes_file(&LogsAction::Refresh));
+        assert!(!closes_file(&LogsAction::View(View::All)));
     }
 }

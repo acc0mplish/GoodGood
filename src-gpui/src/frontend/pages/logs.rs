@@ -1,6 +1,8 @@
 //! The logs page: its filter row, condition tags and all-events table.
 mod details;
 mod groups;
+mod io;
+mod key;
 mod text;
 use super::super::logs::{LogsAction, is_security, live, model, search};
 use super::*;
@@ -64,6 +66,7 @@ mod helpers {
     #[derive(Debug, PartialEq, Eq)]
     pub(super) enum ChannelLabel {
         TextLog,
+        Key,
         Channels(Option<usize>),
     }
 
@@ -73,6 +76,27 @@ mod helpers {
         } else {
             ChannelLabel::Channels(channel_choice(channels))
         }
+    }
+
+    pub(super) fn channel_label_for(open: bool, key: bool, channels: &[String]) -> ChannelLabel {
+        if key && !open {
+            ChannelLabel::Key
+        } else {
+            channel_label(open, channels)
+        }
+    }
+
+    pub(super) fn security_denied(
+        file: bool,
+        channels: &[String],
+        failures: &[(String, Failure)],
+    ) -> bool {
+        !file
+            && !channels.is_empty()
+            && channels.iter().all(|c| is_security(c))
+            && failures
+                .iter()
+                .any(|(c, f)| is_security(c) && *f == Failure::Denied)
     }
 
     pub(super) fn channels_text(channels: &[String]) -> String {
@@ -204,6 +228,9 @@ impl Desktop {
         if self.logs.text_open {
             return self.logs_text_view(window, cx);
         }
+        if self.logs.view == model::View::Key {
+            return self.logs_key_view(window, cx);
+        }
         let p = self.palette;
         let shown = self.logs.shown.clone();
         let events = self.logs.events.clone();
@@ -215,9 +242,19 @@ impl Desktop {
         if let Some(failure) = &self.logs.live.failure {
             failures.push(failure.clone());
         }
+        let security_denied =
+            security_denied(self.logs.file.is_some(), &self.logs.channels, &failures);
         let filter = self.logs_filter(pending, &shown, cx);
-        let bar = groups::bars(self, window, cx);
-        let body = if rows == 0 {
+        let bar = if security_denied {
+            None
+        } else {
+            groups::bars(self, window, cx)
+        };
+        let body = if self.logs.file.is_some() && events.is_empty() && !failures.is_empty() {
+            self.logs_file_failure(&failures)
+        } else if security_denied {
+            self.logs_denied(p, cx)
+        } else if rows == 0 {
             self.logs_empty(pending, cx)
         } else if self.logs.view == model::View::All {
             self.logs_all_rows(&events, &shown, wide, cx)
@@ -258,7 +295,10 @@ impl Desktop {
                     .child(jump),
             );
         }
-        card = card.child(self.logs_header(p, wide)).child(body);
+        if !security_denied {
+            card = card.child(self.logs_header(p, wide));
+        }
+        card = card.child(body);
         if self.logs.more {
             card = card.child(self.logs_more(p, &shown, cx));
         }
@@ -272,11 +312,17 @@ impl Desktop {
                 .border_color(p.stroke)
                 .child(details)
         };
-        let mut page = div().size_full().min_h_0().flex().flex_col().child(filter);
+        let banner = self.logs_file_banner(&shown, cx);
+        let mut page = div().size_full().min_h_0().flex().flex_col();
+        page = page.when_some(banner, |page, banner| page.child(banner));
+        page = page.child(filter);
         if !tags.is_empty() {
             page = page.child(self.logs_tags(&tags, p, cx));
         }
-        if !failures.is_empty() {
+        if !failures.is_empty()
+            && !security_denied
+            && (self.logs.file.is_none() || !events.is_empty())
+        {
             page = page.child(self.logs_failures(&failures, p));
         }
         page.children(bar)
@@ -303,7 +349,11 @@ impl Desktop {
     ) -> AnyElement {
         let p = self.palette;
         let channels = &self.logs.channels;
-        let pick = channel_label(self.logs.text_open, channels);
+        let pick = channel_label_for(
+            self.logs.text_open,
+            self.logs.view == model::View::Key,
+            channels,
+        );
         let options = [
             (
                 "logs.channels.both",
@@ -327,9 +377,14 @@ impl Desktop {
         items.push(install.checked(self.logs.text_open));
         let button = match &pick {
             ChannelLabel::TextLog => label("logs.text.title"),
+            ChannelLabel::Key => label("logs.key.pick"),
             ChannelLabel::Channels(_) => channels_text(channels),
         };
-        let channel_dd = self.drop_down("logs-channels", button, items, cx);
+        let channel_dd = if self.logs.file.is_some() {
+            None
+        } else {
+            Some(self.drop_down("logs-channels", button, items, cx))
+        };
         if self.logs.text_open {
             let row = div()
                 .flex()
@@ -340,8 +395,9 @@ impl Desktop {
                 .py(px(8.))
                 .border_b_1()
                 .border_color(p.stroke);
-            return row.child(channel_dd).into_any_element();
+            return row.children(channel_dd).into_any_element();
         }
+        let file = self.logs.file.is_some();
         let periods = [
             ("logs.period.day", model::Period::Day),
             ("logs.period.week", model::Period::Week),
@@ -351,24 +407,31 @@ impl Desktop {
         let items = periods
             .into_iter()
             .map(|(name, period)| {
+                let name = if file && period == model::Period::All {
+                    label("logs.file.periodAll")
+                } else {
+                    label(name)
+                };
                 let action = Action::Logs(LogsAction::Period(period));
-                MenuItem::new(label(name), action).checked(self.logs.period == period)
+                MenuItem::new(name, action).checked(self.logs.period == period)
             })
             .collect();
-        let period_text = match self.logs.period {
-            model::Period::Day => label("logs.period.day"),
-            model::Period::Week => label("logs.period.week"),
-            model::Period::Month => label("logs.period.month"),
-            model::Period::All => label("logs.period.all"),
-            model::Period::Custom(from, to) => {
-                tr!(
-                    "logs.tag.zoom",
-                    from = short_time(from),
-                    to = short_time(to)
-                )
-            }
-        };
+        let period_text = io::period_text(self.logs.period, file);
         let period_dd = self.drop_down("logs-period", period_text, items, cx);
+        if self.logs.view == model::View::Key {
+            let row = div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .px(px(12.))
+                .py(px(8.));
+            return row
+                .border_b_1()
+                .border_color(p.stroke)
+                .children(channel_dd)
+                .child(period_dd)
+                .into_any_element();
+        }
         let live_on = self.logs.live.on;
         let live_blocked = live::blocked(
             self.logs.text_open,
@@ -520,6 +583,7 @@ impl Desktop {
                 shown = theme::count(shown.rows.len() as f64),
                 groups = theme::count(shown.groups.len() as f64)
             ),
+            model::View::Key => String::new(),
         });
         let mut right = div()
             .ml_auto()
@@ -704,7 +768,7 @@ impl Desktop {
     }
 
     fn logs_failures(&self, failures: &[(String, Failure)], p: Palette) -> AnyElement {
-        let mut box_ = div().flex().flex_col().gap(px(4.)).px(px(12.));
+        let mut box_ = div().flex().flex_col().gap(px(4.)).px(px(12.)).mt(px(8.));
         box_ = box_.text_size(theme::font(12.)).text_color(p.ink);
         for (channel, failure) in failures {
             let mark = icon("WarningIcon", p.danger).size(px(14.)).flex_shrink_0();
@@ -875,6 +939,36 @@ impl Desktop {
             .into_any_element()
     }
 
+    fn logs_elevate_button(&self, id: &'static str, cx: &mut Context<Self>) -> Button {
+        let button = self.btn(
+            id,
+            label("logs.key.elevate"),
+            Some("ShieldIcon"),
+            Tone::Accent,
+        );
+        button
+            .flex_shrink_0()
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.act(Action::Logs(LogsAction::Elevate), window, cx)
+            }))
+    }
+
+    fn logs_denied(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let mut box_ = div()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center();
+        box_ = box_
+            .gap(px(10.))
+            .text_color(p.muted)
+            .child(icon("LockIcon", p.caution).size(px(24.)));
+        box_ = box_.child(label("logs.failure.denied"));
+        box_.child(self.logs_elevate_button("logs-denied-elevate", cx))
+            .into_any_element()
+    }
+
     fn logs_more(&self, p: Palette, shown: &model::Shown, cx: &mut Context<Self>) -> AnyElement {
         let count = theme::count(MOST as f64);
         let latest = tr!(
@@ -904,7 +998,10 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::helpers::{ChannelLabel, channel_label, one_line};
+    use super::helpers::{
+        ChannelLabel, channel_label, channel_label_for, one_line, security_denied,
+    };
+    use goodgood_core::event_log::Failure;
 
     #[test]
     fn joins_lines_and_trims_whitespace() {
@@ -930,5 +1027,26 @@ mod tests {
         let none: Vec<String> = Vec::new();
         assert_eq!(channel_label(false, &none), ChannelLabel::Channels(None));
         assert_eq!(channel_label(true, &none), ChannelLabel::TextLog);
+    }
+
+    #[test]
+    fn the_key_view_offers_to_pick_a_log_without_checking_a_channel() {
+        let both = vec!["System".to_owned(), "Application".to_owned()];
+        assert_eq!(channel_label_for(false, true, &both), ChannelLabel::Key);
+        assert_eq!(channel_label_for(true, true, &both), ChannelLabel::TextLog);
+        assert_eq!(
+            channel_label_for(false, false, &both),
+            ChannelLabel::Channels(Some(0))
+        );
+    }
+
+    #[test]
+    fn a_file_or_empty_channels_never_shows_security_denied() {
+        let channels = vec!["Security".to_owned()];
+        let failures = vec![("Security".to_owned(), Failure::Denied)];
+        assert!(security_denied(false, &channels, &failures));
+        assert!(!security_denied(true, &channels, &failures));
+        assert!(!security_denied(false, &[], &failures));
+        assert!(!security_denied(false, &channels, &[]));
     }
 }

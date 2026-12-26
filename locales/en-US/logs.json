@@ -10,8 +10,25 @@
   "countGroups": "{shown} of {total} events, {groups} groups",
   "securityHint": "Shown in details",
   "view": {
+    "key": "Key events",
     "groups": "Grouped",
     "all": "All events"
+  },
+  "key": {
+    "retention": "Log retention",
+    "denied": "Administrator rights required",
+    "banner": "Opened with standard permissions. Logon failures, account lockouts, and clearing the security log require administrator rights to view.",
+    "elevate": "Open as administrator",
+    "pick": "Choose log",
+    "recent": "Recent key events",
+    "kind": "Type",
+    "subjects": "Targets {count}",
+    "last": "Last time {time}",
+    "unread": "Unread channels: {channels}",
+    "partial": "Partially read",
+    "readRange": "Read range {from}–{to}",
+    "short": "Shorter than the selected period",
+    "noEvents": "No events"
   },
   "channels": {
     "both": "System and Application"
@@ -65,6 +82,7 @@
     "denied": "Administrator rights required",
     "missing": "Log not found",
     "query": "Cannot read the log with these conditions",
+    "read": "Could not read the log",
     "other": "Could not read the log (error {code})"
   },
   "file": {
@@ -73,13 +91,26 @@
     "saveEvtxTitle": "Save as event log file",
     "evtxFilter": "Event log files",
     "csvFilter": "CSV files",
+    "open": "Open",
+    "export": "Export",
+    "saveCsv": "Save as CSV",
+    "saveEvtx": "Save as event log file (.evtx)",
+    "save": "Save",
+    "confirmOriginal": "The original is saved as is, including accounts and addresses.",
+    "confirmSearchIgnored": "The search text is not applied.",
+    "saved": "Saved",
+    "banner": "Viewing the file {name}. This is not the current log of this PC.",
+    "count": "{count} events",
+    "return": "Return to this PC's logs",
+    "periodAll": "Whole file",
     "error": {
       "denied": "No permission to save",
       "missing": "Couldn't find the log or file",
       "query": "Cannot save with this condition",
       "sameFile": "Cannot save over the open file",
       "invalid": "Choose exactly one log to save",
-      "other": "Could not save (error {code})"
+      "other": "Could not save (error {code})",
+      "unknown": "Could not save"
     }
   },
   "details": {

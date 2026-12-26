@@ -10,8 +10,25 @@
   "countGroups": "{shown} de {total} eventos, {groups} grupos",
   "securityHint": "Se muestra en los detalles",
   "view": {
+    "key": "Eventos clave",
     "groups": "Agrupado",
     "all": "Todos los eventos"
+  },
+  "key": {
+    "retention": "Retención de registros",
+    "denied": "Se requieren permisos de administrador",
+    "banner": "Se abrió con permisos estándar. Los errores de inicio de sesión, los bloqueos de cuenta y el borrado del registro de seguridad requieren permisos de administrador para verse.",
+    "elevate": "Abrir como administrador",
+    "pick": "Elegir registro",
+    "recent": "Eventos clave recientes",
+    "kind": "Tipo",
+    "subjects": "Destinos {count}",
+    "last": "Última vez {time}",
+    "unread": "Canales no leídos: {channels}",
+    "partial": "Leído parcialmente",
+    "readRange": "Rango leído {from}–{to}",
+    "short": "Más corto que el período elegido",
+    "noEvents": "Sin eventos"
   },
   "channels": {
     "both": "Sistema y aplicación"
@@ -65,6 +82,7 @@
     "denied": "Se requieren permisos de administrador",
     "missing": "No se encontró el registro",
     "query": "No se puede leer el registro con estas condiciones",
+    "read": "No se pudo leer el registro",
     "other": "No se pudo leer el registro (error {code})"
   },
   "file": {
@@ -73,13 +91,26 @@
     "saveEvtxTitle": "Guardar como archivo de registro de eventos",
     "evtxFilter": "Archivos de registro de eventos",
     "csvFilter": "Archivos CSV",
+    "open": "Abrir",
+    "export": "Exportar",
+    "saveCsv": "Guardar como CSV",
+    "saveEvtx": "Guardar como archivo de registro de eventos (.evtx)",
+    "save": "Guardar",
+    "confirmOriginal": "Se guarda el original tal cual, incluidas las cuentas y direcciones.",
+    "confirmSearchIgnored": "El texto de búsqueda no se aplica.",
+    "saved": "Guardado",
+    "banner": "Viendo el archivo {name}. No es el registro actual de este PC.",
+    "count": "{count} eventos",
+    "return": "Volver a los registros de este PC",
+    "periodAll": "Archivo completo",
     "error": {
       "denied": "No hay permiso para guardar",
       "missing": "No se encontró el registro ni el archivo",
       "query": "No se puede guardar con esta condición",
       "sameFile": "No se puede guardar sobre el archivo abierto",
       "invalid": "Debe elegir un solo registro para guardar",
-      "other": "No se pudo guardar (error {code})"
+      "other": "No se pudo guardar (error {code})",
+      "unknown": "No se pudo guardar"
     }
   },
   "details": {

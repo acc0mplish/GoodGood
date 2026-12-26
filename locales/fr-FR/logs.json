@@ -9,6 +9,41 @@
   "count": "{shown} sur {total} événements",
   "countGroups": "{shown} sur {total} événements, {groups} groupes",
   "securityHint": "Visible dans les détails",
+  "filter": "Filtre",
+  "filterDialog": {
+    "title": "Filtrer les journaux",
+    "id": "ID",
+    "idHint": "4625, 4740, 7000-7046, -7036",
+    "sources": "Choisir des sources",
+    "noSources": "Aucune source dans les événements lus",
+    "start": "Début",
+    "end": "Fin",
+    "dateHint": "YYYY-MM-DD HH:MM",
+    "apply": "Appliquer",
+    "error": {
+      "idNumber": "Un ID doit être un nombre compris entre 0 et 65535.",
+      "idRange": "La première valeur d’une plage ne doit pas dépasser la dernière.",
+      "dateFormat": "Saisissez la date et l’heure au format YYYY-MM-DD HH:MM.",
+      "dateMissing": "Cette date ou heure n’existe pas.",
+      "dateReversed": "Le début est postérieur à la fin.",
+      "dateBoth": "Saisissez à la fois un début et une fin."
+    }
+  },
+  "menu": {
+    "onlyId": "Uniquement cet ID",
+    "withoutId": "Exclure cet ID",
+    "onlyProvider": "Uniquement cette source",
+    "withoutProvider": "Exclure cette source",
+    "around": "Événements dans les 5 minutes",
+    "copyId": "Copier l’ID",
+    "openGroup": "Afficher les événements de ce groupe"
+  },
+  "help": {
+    "id": "Rechercher par ID d’événement",
+    "source": "Rechercher par nom de source",
+    "level": "Rechercher par niveau ou résultat d’audit",
+    "channel": "Rechercher par canal"
+  },
   "view": {
     "key": "Événements clés",
     "groups": "Groupé",
@@ -45,9 +80,12 @@
   "channel": {
     "System": "Système",
     "Application": "Application",
-    "Security": "Sécurité"
+    "Security": "Sécurité",
+    "Setup": "Installation",
+    "ForwardedEvents": "Événements transférés"
   },
   "period": {
+    "custom": "Plage personnalisée",
     "day": "24 heures",
     "week": "7 jours",
     "month": "30 jours",

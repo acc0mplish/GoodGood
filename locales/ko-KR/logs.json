@@ -9,6 +9,41 @@
   "count": "{total}건 중 {shown}건",
   "countGroups": "{total}건 중 {shown}건, {groups}묶음",
   "securityHint": "세부 정보에서 표시",
+  "filter": "필터",
+  "filterDialog": {
+    "title": "로그 필터",
+    "id": "ID",
+    "idHint": "4625, 4740, 7000-7046, -7036",
+    "sources": "원본 고르기",
+    "noSources": "읽은 이벤트에 원본이 없습니다",
+    "start": "기간의 시작",
+    "end": "기간의 끝",
+    "dateHint": "YYYY-MM-DD HH:MM",
+    "apply": "적용",
+    "error": {
+      "idNumber": "ID는 0에서 65535 사이의 숫자여야 합니다.",
+      "idRange": "범위는 앞의 값이 뒤의 값보다 크지 않아야 합니다.",
+      "dateFormat": "날짜와 시각은 YYYY-MM-DD HH:MM 형식으로 적어야 합니다.",
+      "dateMissing": "없는 날짜나 시각입니다.",
+      "dateReversed": "시작이 끝보다 늦습니다.",
+      "dateBoth": "시작과 끝을 모두 적어야 합니다."
+    }
+  },
+  "menu": {
+    "onlyId": "이 ID만",
+    "withoutId": "이 ID 제외",
+    "onlyProvider": "이 원본만",
+    "withoutProvider": "이 원본 제외",
+    "around": "앞뒤 5분의 이벤트",
+    "copyId": "ID 복사",
+    "openGroup": "이 묶음의 이벤트 보기"
+  },
+  "help": {
+    "id": "이벤트 ID로 찾기",
+    "source": "원본 이름으로 찾기",
+    "level": "수준이나 감사 결과로 찾기",
+    "channel": "채널로 찾기"
+  },
   "view": {
     "key": "주요 이벤트",
     "groups": "묶어 보기",
@@ -45,9 +80,12 @@
   "channel": {
     "System": "시스템",
     "Application": "애플리케이션",
-    "Security": "보안"
+    "Security": "보안",
+    "Setup": "설치",
+    "ForwardedEvents": "전달된 이벤트"
   },
   "period": {
+    "custom": "직접 지정",
     "day": "24시간",
     "week": "7일",
     "month": "30일",

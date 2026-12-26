@@ -9,6 +9,41 @@
   "count": "{shown} von {total} Ereignissen",
   "countGroups": "{shown} von {total} Ereignissen, {groups} Gruppen",
   "securityHint": "Wird in den Details angezeigt",
+  "filter": "Filter",
+  "filterDialog": {
+    "title": "Protokoll filtern",
+    "id": "ID",
+    "idHint": "4625, 4740, 7000-7046, -7036",
+    "sources": "Quellen auswählen",
+    "noSources": "Keine Quellen in den gelesenen Ereignissen",
+    "start": "Beginn",
+    "end": "Ende",
+    "dateHint": "YYYY-MM-DD HH:MM",
+    "apply": "Anwenden",
+    "error": {
+      "idNumber": "Eine ID muss eine Zahl von 0 bis 65535 sein.",
+      "idRange": "Der erste Wert eines Bereichs darf nicht größer als der letzte sein.",
+      "dateFormat": "Geben Sie Datum und Uhrzeit im Format YYYY-MM-DD HH:MM ein.",
+      "dateMissing": "Dieses Datum oder diese Uhrzeit existiert nicht.",
+      "dateReversed": "Der Beginn liegt nach dem Ende.",
+      "dateBoth": "Geben Sie sowohl Beginn als auch Ende ein."
+    }
+  },
+  "menu": {
+    "onlyId": "Nur diese ID",
+    "withoutId": "Diese ID ausschließen",
+    "onlyProvider": "Nur diese Quelle",
+    "withoutProvider": "Diese Quelle ausschließen",
+    "around": "Ereignisse im Umkreis von 5 Minuten",
+    "copyId": "ID kopieren",
+    "openGroup": "Ereignisse dieser Gruppe anzeigen"
+  },
+  "help": {
+    "id": "Nach Ereignis-ID suchen",
+    "source": "Nach Quellennamen suchen",
+    "level": "Nach Ebene oder Prüfungsergebnis suchen",
+    "channel": "Nach Kanal suchen"
+  },
   "view": {
     "key": "Wichtige Ereignisse",
     "groups": "Gruppiert",
@@ -45,9 +80,12 @@
   "channel": {
     "System": "System",
     "Application": "Anwendung",
-    "Security": "Sicherheit"
+    "Security": "Sicherheit",
+    "Setup": "Installation",
+    "ForwardedEvents": "Weitergeleitete Ereignisse"
   },
   "period": {
+    "custom": "Eigener Zeitraum",
     "day": "24 Stunden",
     "week": "7 Tage",
     "month": "30 Tage",

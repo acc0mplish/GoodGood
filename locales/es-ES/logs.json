@@ -9,6 +9,41 @@
   "count": "{shown} de {total} eventos",
   "countGroups": "{shown} de {total} eventos, {groups} grupos",
   "securityHint": "Se muestra en los detalles",
+  "filter": "Filtro",
+  "filterDialog": {
+    "title": "Filtrar registros",
+    "id": "ID",
+    "idHint": "4625, 4740, 7000-7046, -7036",
+    "sources": "Elegir orígenes",
+    "noSources": "No hay orígenes en los eventos leídos",
+    "start": "Inicio",
+    "end": "Fin",
+    "dateHint": "YYYY-MM-DD HH:MM",
+    "apply": "Aplicar",
+    "error": {
+      "idNumber": "El ID debe ser un número entre 0 y 65535.",
+      "idRange": "El primer valor del intervalo no debe ser mayor que el último.",
+      "dateFormat": "Escriba la fecha y la hora como YYYY-MM-DD HH:MM.",
+      "dateMissing": "Esa fecha u hora no existe.",
+      "dateReversed": "El inicio es posterior al fin.",
+      "dateBoth": "Escriba tanto el inicio como el fin."
+    }
+  },
+  "menu": {
+    "onlyId": "Solo este ID",
+    "withoutId": "Excluir este ID",
+    "onlyProvider": "Solo este origen",
+    "withoutProvider": "Excluir este origen",
+    "around": "Eventos en 5 minutos alrededor",
+    "copyId": "Copiar ID",
+    "openGroup": "Ver los eventos de este grupo"
+  },
+  "help": {
+    "id": "Buscar por ID de evento",
+    "source": "Buscar por nombre de origen",
+    "level": "Buscar por nivel o resultado de auditoría",
+    "channel": "Buscar por canal"
+  },
   "view": {
     "key": "Eventos clave",
     "groups": "Agrupado",
@@ -45,9 +80,12 @@
   "channel": {
     "System": "Sistema",
     "Application": "Aplicación",
-    "Security": "Seguridad"
+    "Security": "Seguridad",
+    "Setup": "Instalación",
+    "ForwardedEvents": "Eventos reenviados"
   },
   "period": {
+    "custom": "Personalizado",
     "day": "24 horas",
     "week": "7 días",
     "month": "30 días",

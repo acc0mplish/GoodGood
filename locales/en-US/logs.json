@@ -9,6 +9,41 @@
   "count": "{shown} of {total} events",
   "countGroups": "{shown} of {total} events, {groups} groups",
   "securityHint": "Shown in details",
+  "filter": "Filter",
+  "filterDialog": {
+    "title": "Filter logs",
+    "id": "ID",
+    "idHint": "4625, 4740, 7000-7046, -7036",
+    "sources": "Choose sources",
+    "noSources": "No sources in the events read",
+    "start": "Start",
+    "end": "End",
+    "dateHint": "YYYY-MM-DD HH:MM",
+    "apply": "Apply",
+    "error": {
+      "idNumber": "An ID must be a number from 0 to 65535.",
+      "idRange": "A range's first value must not be greater than its last.",
+      "dateFormat": "Enter the date and time as YYYY-MM-DD HH:MM.",
+      "dateMissing": "That date or time does not exist.",
+      "dateReversed": "The start is later than the end.",
+      "dateBoth": "Enter both a start and an end."
+    }
+  },
+  "menu": {
+    "onlyId": "Only this ID",
+    "withoutId": "Exclude this ID",
+    "onlyProvider": "Only this source",
+    "withoutProvider": "Exclude this source",
+    "around": "Events within 5 minutes",
+    "copyId": "Copy ID",
+    "openGroup": "Show this group's events"
+  },
+  "help": {
+    "id": "Search by event ID",
+    "source": "Search by source name",
+    "level": "Search by level or audit result",
+    "channel": "Search by channel"
+  },
   "view": {
     "key": "Key events",
     "groups": "Grouped",
@@ -45,9 +80,12 @@
   "channel": {
     "System": "System",
     "Application": "Application",
-    "Security": "Security"
+    "Security": "Security",
+    "Setup": "Setup",
+    "ForwardedEvents": "Forwarded Events"
   },
   "period": {
+    "custom": "Custom range",
     "day": "24 hours",
     "week": "7 days",
     "month": "30 days",

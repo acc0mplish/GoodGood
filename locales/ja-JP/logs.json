@@ -9,6 +9,41 @@
   "count": "{total}件中{shown}件",
   "countGroups": "{total}件中{shown}件、{groups}グループ",
   "securityHint": "詳細で表示",
+  "filter": "フィルター",
+  "filterDialog": {
+    "title": "ログをフィルター",
+    "id": "ID",
+    "idHint": "4625, 4740, 7000-7046, -7036",
+    "sources": "ソースを選択",
+    "noSources": "読み込んだイベントにソースがありません",
+    "start": "開始",
+    "end": "終了",
+    "dateHint": "YYYY-MM-DD HH:MM",
+    "apply": "適用",
+    "error": {
+      "idNumber": "ID は 0 から 65535 の数値にしてください。",
+      "idRange": "範囲の先頭の値は末尾の値以下にしてください。",
+      "dateFormat": "日付と時刻は YYYY-MM-DD HH:MM の形式で入力してください。",
+      "dateMissing": "存在しない日付または時刻です。",
+      "dateReversed": "開始が終了より後になっています。",
+      "dateBoth": "開始と終了の両方を入力してください。"
+    }
+  },
+  "menu": {
+    "onlyId": "この ID のみ",
+    "withoutId": "この ID を除外",
+    "onlyProvider": "このソースのみ",
+    "withoutProvider": "このソースを除外",
+    "around": "前後 5 分のイベント",
+    "copyId": "ID をコピー",
+    "openGroup": "このグループのイベントを表示"
+  },
+  "help": {
+    "id": "イベント ID で検索",
+    "source": "ソース名で検索",
+    "level": "レベルまたは監査結果で検索",
+    "channel": "チャネルで検索"
+  },
   "view": {
     "key": "主要なイベント",
     "groups": "まとめて表示",
@@ -45,9 +80,12 @@
   "channel": {
     "System": "システム",
     "Application": "アプリケーション",
-    "Security": "セキュリティ"
+    "Security": "セキュリティ",
+    "Setup": "セットアップ",
+    "ForwardedEvents": "転送されたイベント"
   },
   "period": {
+    "custom": "直接指定",
     "day": "24時間",
     "week": "7日",
     "month": "30日",

@@ -10,6 +10,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+pub(in crate::frontend) mod filter;
 mod io;
 pub(in crate::frontend) mod key;
 pub(in crate::frontend) mod model;
@@ -48,6 +49,12 @@ pub(super) enum LogsAction {
     CloseFile,
     SaveCsv,
     SaveEvtx,
+    OpenFilter,
+    FilterProvider(String),
+    FilterApply,
+    FilterClose,
+    Around(i64),
+    HelpPick(filter::HelpChoice),
 }
 #[allow(dead_code)] // The page view chooses a tab.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -91,6 +98,7 @@ pub(in crate::frontend) fn key_loading(reading: bool) -> bool {
 }
 /// The preference that shows the logs page; on until turned off.
 pub(super) const LOGS_PREFERENCE: &str = "logs.page";
+#[rustfmt::skip]
 pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) view: model::View,
     pub(in crate::frontend) period: model::Period,
@@ -126,7 +134,12 @@ pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) text_open: bool,
     #[allow(dead_code)] // The text view keeps its state here.
     pub(in crate::frontend) text: text::TextState,
+    pub(in crate::frontend) filter_open: bool, pub(in crate::frontend) filter_providers: Vec<String>,
+    pub(in crate::frontend) filter_errors: [Option<&'static str>; 3], pub(in crate::frontend) help_closed: bool,
+    pub(in crate::frontend) help_query: String, pub(in crate::frontend) available_channels: Option<Vec<String>>,
+    help_sub: Option<Subscription>,
 }
+#[rustfmt::skip]
 impl Default for LogsState {
     fn default() -> Self {
         Self {
@@ -163,6 +176,8 @@ impl Default for LogsState {
             next_events: None,
             text_open: false,
             text: text::TextState::default(),
+            filter_open: false, filter_providers: Vec::new(), filter_errors: [None; 3],
+            help_closed: false, help_query: String::new(), available_channels: None, help_sub: None,
         }
     }
 }
@@ -430,6 +445,7 @@ impl Desktop {
         }
         cx.notify();
     }
+    #[rustfmt::skip]
     pub(in crate::frontend) fn logs_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(crate::admin::Continue::Logs(period)) = self.options.next {
             self.options.next = None;
@@ -451,6 +467,13 @@ impl Desktop {
             let _ = reply.try_send(Signal::Answer(key, answer));
         }));
         self.logs.wake = Some(sender);
+        let search = self.search.clone();
+        self.logs.help_sub = Some(cx.observe_in(&search, window, |this, _, window, cx| this.logs_help_sync(window, cx)));
+        let channels = cx.background_executor().spawn(async { goodgood_core::event_log::channels::channels().unwrap_or_default() });
+        cx.spawn(async move |this, cx| {
+            let list = channels.await;
+            let _ = this.update(cx, |this, cx| { this.logs.available_channels = Some(list); cx.notify(); });
+        }).detach();
         self.logs_spawn_answers(receiver, self.logs.session, window, cx);
         self.logs_start(window, cx);
     }
@@ -521,7 +544,7 @@ impl Desktop {
         })
         .detach();
     }
-    fn logs_sync_range(&mut self) {
+    pub(in crate::frontend) fn logs_sync_range(&mut self) {
         let now = now_ms();
         let anchor = if self.logs.file.is_some() {
             self.logs.latest.unwrap_or(now)
@@ -530,7 +553,7 @@ impl Desktop {
         };
         self.logs.range = self.logs.period.range(anchor);
     }
-    fn logs_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::frontend) fn logs_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.logs.cancel.store(true, Ordering::Relaxed);
         let cancel = Arc::new(AtomicBool::new(false));
         self.logs.cancel = cancel.clone();
@@ -821,7 +844,8 @@ impl Desktop {
         })
         .detach();
     }
-    fn logs_change(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut model::Conditions)) {
+    #[rustfmt::skip]
+    pub(in crate::frontend) fn logs_change(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut model::Conditions)) {
         change(&mut self.logs.conditions);
         self.logs_recompute(cx);
     }
@@ -1066,6 +1090,12 @@ impl Desktop {
             LogsAction::CloseFile => self.logs_close_file(window, cx),
             LogsAction::SaveCsv => self.logs_save_csv(window, cx),
             LogsAction::SaveEvtx => self.logs_save_evtx(window, cx),
+            LogsAction::OpenFilter => self.logs_open_filter(window, cx),
+            LogsAction::FilterProvider(name) => self.logs_toggle_provider(name, cx),
+            LogsAction::FilterApply => self.logs_apply_filter(window, cx),
+            LogsAction::FilterClose => self.logs_close_filter(cx),
+            LogsAction::Around(time) => self.logs_change(cx, |c| c.around(time)),
+            LogsAction::HelpPick(choice) => self.logs_help_pick(choice, window, cx),
         }
     }
     pub(in crate::frontend) fn logs_visible(&mut self, rows: Range<usize>) {

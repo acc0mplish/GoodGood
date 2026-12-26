@@ -78,7 +78,7 @@ pub fn groups(events: &[Event], groups: &[Group], text: Text, time: Time) -> Str
 }
 
 fn subject(channel: &str, subject: Option<&str>) -> String {
-    if channel == "Security" {
+    if channel.eq_ignore_ascii_case("Security") {
         return String::new();
     }
     subject.map(visible).unwrap_or_default()
@@ -182,6 +182,23 @@ mod tests {
         assert!(!out.contains("alice"));
         let mut secured = group(0, 0, Some("alice"));
         secured.channel = "Security".into();
+        let groups = csv_groups(&[service("x", 1)], &[secured], &text, &time);
+        assert!(groups.ends_with(",\"\",\"2\",\"1\",\"20\"\r\n"));
+        assert!(!groups.contains("alice"));
+    }
+    #[test]
+    fn a_lowercase_security_channel_never_shows_a_subject() {
+        let event = Event {
+            time: 1,
+            level: Level::Information,
+            audit: Some(Audit::Failure),
+            ..sample("security", AUDITING, 4625, "alice")
+        };
+        let out = csv_events(&[event], &[0], &text, &time);
+        assert!(out.ends_with(",\"4625\",\"1\",\"\",\"\"\r\n"));
+        assert!(!out.contains("alice"));
+        let mut secured = group(0, 0, Some("alice"));
+        secured.channel = "security".into();
         let groups = csv_groups(&[service("x", 1)], &[secured], &text, &time);
         assert!(groups.ends_with(",\"\",\"2\",\"1\",\"20\"\r\n"));
         assert!(!groups.contains("alice"));

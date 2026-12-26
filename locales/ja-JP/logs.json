@@ -113,5 +113,34 @@
     "denied": "このイベントを読むには管理者権限が必要です。",
     "skipped": "メッセージを作成するプログラムが応答しなかったためスキップしました",
     "noMessage": "このコンピューターに元の情報がありません"
+  },
+  "text": {
+    "title": "インストール ログ",
+    "back": "戻る",
+    "lines": "{count} 行",
+    "previousProblem": "前の問題",
+    "nextProblem": "次の問題",
+    "follow": "新しい行を追う",
+    "empty": "表示するインストール ログがありません",
+    "fileEmpty": "ファイルは空です",
+    "failure": {
+      "unreadable": "ファイルを読み込めませんでした"
+    },
+    "notice": {
+      "noMore": "これ以上一致はありません",
+      "replaced": "ファイルが新しく作成されたため最初から読み込みます"
+    },
+    "cut": "先頭の {count} 行のみ表示",
+    "code": "{code}: {text}",
+    "known": {
+      "cbs": "CBS ログ",
+      "dism": "DISM ログ",
+      "setupAct": "セットアップ動作ログ",
+      "setupErr": "セットアップ エラー ログ",
+      "setupApi": "デバイス インストール ログ",
+      "unattendGc": "無人セットアップ ログ",
+      "blueBox": "アップグレード ログ",
+      "setupApiSetup": "セットアップ デバイス ログ"
+    }
   }
 }

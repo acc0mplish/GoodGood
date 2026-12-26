@@ -113,5 +113,34 @@
     "denied": "Zum Lesen dieses Ereignisses sind Administratorrechte erforderlich.",
     "skipped": "Übersprungen, weil das Programm zur Meldungserstellung nicht geantwortet hat",
     "noMessage": "Auf diesem PC sind keine Meldungsinformationen vorhanden"
+  },
+  "text": {
+    "title": "Installationsprotokolle",
+    "back": "Zurück",
+    "lines": "{count} Zeilen",
+    "previousProblem": "Vorheriges Problem",
+    "nextProblem": "Nächstes Problem",
+    "follow": "Neue Zeilen folgen",
+    "empty": "Keine Installationsprotokolle anzuzeigen",
+    "fileEmpty": "Die Datei ist leer",
+    "failure": {
+      "unreadable": "Die Datei konnte nicht gelesen werden"
+    },
+    "notice": {
+      "noMore": "Keine weiteren Übereinstimmungen",
+      "replaced": "Die Datei wurde neu erstellt; Lesen beginnt von vorn"
+    },
+    "cut": "Nur die ersten {count} Zeilen werden angezeigt",
+    "code": "{code}: {text}",
+    "known": {
+      "cbs": "CBS-Protokoll",
+      "dism": "DISM-Protokoll",
+      "setupAct": "Setup-Aktivitätsprotokoll",
+      "setupErr": "Setup-Fehlerprotokoll",
+      "setupApi": "Geräteinstallationsprotokoll",
+      "unattendGc": "Protokoll der unbeaufsichtigten Installation",
+      "blueBox": "Upgradeprotokoll",
+      "setupApiSetup": "Setup-Geräteprotokoll"
+    }
   }
 }

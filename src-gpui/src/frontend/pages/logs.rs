@@ -1,6 +1,7 @@
 //! The logs page: its filter row, condition tags and all-events table.
 mod details;
 mod groups;
+mod text;
 use super::super::logs::{LogsAction, is_security, model};
 use super::*;
 use goodgood_core::event_log::list::Tally;
@@ -186,6 +187,9 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if self.logs.text_open {
+            return self.logs_text_view(window, cx);
+        }
         let p = self.palette;
         let shown = self.logs.shown.clone();
         let events = self.logs.events.clone();
@@ -269,7 +273,7 @@ impl Desktop {
             ("logs.channel.Application", vec!["Application".to_owned()]),
             ("logs.channel.Security", vec!["Security".to_owned()]),
         ];
-        let items = options
+        let mut items: Vec<MenuItem> = options
             .into_iter()
             .enumerate()
             .map(|(i, (name, list))| {
@@ -277,7 +281,22 @@ impl Desktop {
                 MenuItem::new(label(name), action).checked(chosen == Some(i))
             })
             .collect();
+        let install = MenuItem::new(label("logs.text.title"), Action::Logs(LogsAction::TextOpen));
+        items.push(MenuItem::separator());
+        items.push(install.checked(self.logs.text_open));
         let channel_dd = self.drop_down("logs-channels", channels_text(channels), items, cx);
+        if self.logs.text_open {
+            let row = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(8.))
+                .px(px(12.))
+                .py(px(8.))
+                .border_b_1()
+                .border_color(p.stroke);
+            return row.child(channel_dd).into_any_element();
+        }
         let periods = [
             ("logs.period.day", model::Period::Day),
             ("logs.period.week", model::Period::Week),

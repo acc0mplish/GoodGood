@@ -74,6 +74,7 @@ pub(in crate::frontend) struct TextState {
     pub(in crate::frontend) format: Option<Format>,
     pub(in crate::frontend) rows: Rows,
     pub(in crate::frontend) lines: usize,
+    pub(in crate::frontend) cut: bool,
     pub(in crate::frontend) selected: Option<usize>,
     pub(in crate::frontend) follow: bool,
     follow_run: u64,
@@ -191,6 +192,7 @@ impl TextState {
         self.format = None;
         self.rows.clear();
         self.lines = 0;
+        self.cut = false;
         self.selected = None;
         self.follow = false;
         self.busy = busy;
@@ -211,7 +213,7 @@ impl TextState {
     fn begin_open(&mut self, path: PathBuf) -> (u64, Arc<AtomicBool>) {
         self.advance(Some(path), true)
     }
-    fn close(&mut self) {
+    pub(in crate::frontend) fn close(&mut self) {
         let _ = self.advance(None, false);
     }
     fn apply_open(&mut self, generation: u64, result: Opened) -> bool {
@@ -220,6 +222,7 @@ impl TextState {
         }
         match result {
             Ok((index, format, lines)) => {
+                self.cut = index.cut();
                 self.index = Some(Arc::new(Mutex::new(index)));
                 self.format = Some(format);
                 self.lines = lines;
@@ -327,6 +330,11 @@ impl TextState {
             }
             Growth::Replaced => {
                 self.lines = total;
+                self.cut = self
+                    .index
+                    .as_ref()
+                    .and_then(|index| index.lock().ok())
+                    .is_some_and(|index| index.cut());
                 self.format = format;
                 self.rows.clear();
                 self.selected = None;
@@ -372,6 +380,9 @@ impl Desktop {
             TextAction::Move(by) => {
                 let state = &mut self.logs.text;
                 state.selected = super::model::step(state.lines, state.selected, by);
+                if let Some(row) = state.selected {
+                    state.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+                }
                 cx.notify();
             }
             TextAction::Find { problem, forward } => self.text_find(problem, forward, cx),
@@ -385,6 +396,8 @@ impl Desktop {
         }
     }
     fn text_entries(&mut self, cx: &mut Context<Self>) {
+        self.logs.text.busy = true;
+        cx.notify();
         text_background(
             cx,
             move || {
@@ -394,6 +407,7 @@ impl Desktop {
             },
             move |this, entries, cx| {
                 this.logs.text.entries = entries;
+                this.logs.text.busy = false;
                 cx.notify();
             },
         );

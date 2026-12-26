@@ -1543,6 +1543,16 @@ impl Desktop {
                 return;
             }
         }
+        let ours = self.page == "logs" && self.logs.text_open;
+        let text_key =
+            matches!(key, "f3" | "enter") || (!searching && matches!(key, "up" | "down"));
+        if ours && text_key {
+            if !matches!(key, "enter" | "f3") || (!m.control && !m.alt) {
+                self.text_key(key, searching, m.shift, window, cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
         if searching {
             if key == "down" && self.page == "network" && self.network_view == "traffic" {
                 if self.move_traffic_selection("down", window, cx) {

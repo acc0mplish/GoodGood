@@ -1,11 +1,260 @@
 //! The logs page: what it has read and what its controls do.
 use super::*;
-
+use goodgood_core::event_log::detail::{Detail, Key};
+use goodgood_core::event_log::messages::{Answer, Messages};
+use goodgood_core::event_log::{
+    Audit, Event, Failure, Filter, Level, Source, filter::xpath, reader,
+};
+use std::ops::Range;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 mod model;
-
+const THROTTLE: Duration = Duration::from_millis(250);
+const WAIT: Duration = Duration::from_secs(1);
+const MOST_TEXTS: usize = 4_000;
+pub(super) const DEFAULT_CHANNELS: [&str; 2] = ["System", "Application"];
+#[allow(dead_code)] // The page view issues these actions.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum LogsAction {
+    View(model::View),
+    Period(model::Period),
+    Channels(Vec<String>),
+    Refresh,
+    Cancel,
+    Older,
+    Level(Level),
+    Audit(Audit),
+    Only(model::Tag),
+    RemoveTag(usize),
+    Clear,
+    Zoom(Option<(i64, i64)>),
+    Select(Option<usize>),
+    Move(isize),
+    NextError(bool),
+    OpenGroup(usize),
+    Tab(Tab),
+    Reveal,
+}
+#[allow(dead_code)] // The page view chooses a tab.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Tab {
+    #[default]
+    Summary,
+    Original,
+    Xml,
+}
+enum Message {
+    Batch(usize, Vec<Event>),
+    Done(String, reader::Outcome),
+    Failed(String, Failure),
+}
+enum Signal {
+    Answer(Key, Answer),
+    Wake,
+}
 /// The preference that shows the logs page; on until turned off.
 pub(super) const LOGS_PREFERENCE: &str = "logs.page";
-
+pub(in crate::frontend) struct LogsState {
+    pub(in crate::frontend) view: model::View,
+    pub(in crate::frontend) period: model::Period,
+    pub(in crate::frontend) channels: Vec<String>,
+    pub(in crate::frontend) conditions: model::Conditions,
+    pub(in crate::frontend) events: Arc<Vec<Event>>,
+    pub(in crate::frontend) shown: Arc<model::Shown>,
+    pub(in crate::frontend) range: (Option<i64>, i64),
+    pub(in crate::frontend) more: bool,
+    pub(in crate::frontend) failures: Vec<(String, Failure)>,
+    pub(in crate::frontend) reading: bool,
+    pub(in crate::frontend) selected: Option<usize>,
+    pub(in crate::frontend) tab: Tab,
+    pub(in crate::frontend) revealed: bool,
+    pub(in crate::frontend) texts: HashMap<Key, Option<String>>,
+    pub(in crate::frontend) detail: Option<(Key, Result<Detail, Failure>)>,
+    pub(in crate::frontend) scroll: UniformListScrollHandle,
+    pub(in crate::frontend) generation: u64,
+    pub(in crate::frontend) cancel: Arc<AtomicBool>,
+    pub(in crate::frontend) messages: Option<Messages>,
+    pending: HashSet<Key>,
+    pending_full: Option<Key>,
+    wake: Option<smol::channel::Sender<Signal>>,
+    session: u64,
+    last_range: Option<(usize, usize)>,
+    compute: u64,
+}
+impl Default for LogsState {
+    fn default() -> Self {
+        Self {
+            view: model::View::Groups,
+            period: model::Period::Week,
+            channels: DEFAULT_CHANNELS.iter().map(|name| (*name).into()).collect(),
+            conditions: model::Conditions::default(),
+            events: Arc::new(Vec::new()),
+            shown: Arc::new(model::Shown::default()),
+            range: (None, 0),
+            more: false,
+            failures: Vec::new(),
+            reading: false,
+            selected: None,
+            tab: Tab::default(),
+            revealed: false,
+            texts: HashMap::new(),
+            detail: None,
+            scroll: UniformListScrollHandle::new(),
+            generation: 0,
+            cancel: Arc::new(AtomicBool::new(false)),
+            messages: None,
+            pending: HashSet::new(),
+            pending_full: None,
+            wake: None,
+            session: 0,
+            last_range: None,
+            compute: 0,
+        }
+    }
+}
+impl LogsState {
+    fn selected_event(&self) -> Option<&Event> {
+        self.events
+            .get(row_event_index(self.view, &self.shown, self.selected?)?)
+    }
+    fn selected_key(&self) -> Option<(Arc<str>, u64)> {
+        self.selected_event().map(|e| (e.channel.clone(), e.record))
+    }
+    fn awaiting(&self) -> bool {
+        !self.pending.is_empty() || self.pending_full.is_some()
+    }
+    fn accept_answer(&mut self, key: Key, answer: Answer) {
+        match answer {
+            Answer::Text(text) => {
+                self.pending.remove(&key);
+                if self.texts.len() >= MOST_TEXTS {
+                    self.texts.clear();
+                    self.last_range = None;
+                }
+                self.texts.insert(key, text);
+            }
+            Answer::Full(result) => {
+                if self.pending_full.as_ref() == Some(&key) {
+                    self.pending_full = None;
+                    self.detail = Some((key, result));
+                }
+            }
+        }
+    }
+}
+fn accept_result(generation: u64, expected: u64, compute: u64, expected_compute: u64) -> bool {
+    generation == expected && compute == expected_compute
+}
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as i64)
+}
+fn key_of(event: &Event) -> Key {
+    Key {
+        source: Source::Channel(event.channel.to_string()),
+        record: event.record,
+        provider: event.provider.clone(),
+    }
+}
+fn shown_text<'a>(
+    texts: &'a HashMap<Key, Option<String>>,
+    event: &Event,
+    revealed: bool,
+) -> Option<&'a str> {
+    if &*event.channel == "Security" && !revealed {
+        return None;
+    }
+    texts.get(&key_of(event))?.as_deref()
+}
+fn row_event_index(view: model::View, shown: &model::Shown, row: usize) -> Option<usize> {
+    match view {
+        model::View::Groups => shown.groups.get(row).map(|group| group.newest),
+        model::View::All => shown.rows.get(row).copied(),
+    }
+}
+fn row_count(view: model::View, shown: &model::Shown) -> usize {
+    match view {
+        model::View::Groups => shown.groups.len(),
+        model::View::All => shown.rows.len(),
+    }
+}
+fn reselect(
+    view: model::View,
+    events: &[Event],
+    shown: &model::Shown,
+    key: Option<(&str, u64)>,
+) -> Option<usize> {
+    let (channel, record) = key?;
+    (0..row_count(view, shown)).find(|&row| {
+        row_event_index(view, shown, row)
+            .and_then(|index| events.get(index))
+            .is_some_and(|event| &*event.channel == channel && event.record == record)
+    })
+}
+fn wanted_keys(
+    events: &[Event],
+    rows: impl Iterator<Item = usize>,
+    texts: &HashMap<Key, Option<String>>,
+) -> Vec<Key> {
+    let mut keys: Vec<Key> = Vec::new();
+    for index in rows {
+        let Some(event) = events.get(index) else {
+            continue;
+        };
+        let key = key_of(event);
+        if !texts.contains_key(&key) && !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    keys
+}
+fn push_unique<T: PartialEq>(list: &mut Vec<T>, value: T) {
+    if !list.contains(&value) {
+        list.push(value);
+    }
+}
+fn only(conditions: &mut model::Conditions, tag: model::Tag) {
+    if let model::Tag::Zoom(from, to) = tag {
+        conditions.zoom = Some((from, to));
+        return;
+    }
+    let narrow = &mut conditions.narrow;
+    match tag {
+        model::Tag::Id(a, b) => push_unique(&mut narrow.ids, (a, b)),
+        model::Tag::WithoutId(id) => push_unique(&mut narrow.without_ids, id),
+        model::Tag::Provider(name) => push_unique(&mut narrow.providers, name),
+        model::Tag::WithoutProvider(name) => push_unique(&mut narrow.without_providers, name),
+        model::Tag::Zoom(..) => {}
+    }
+}
+fn read_channels(
+    channels: Vec<String>,
+    query: String,
+    cancel: Arc<AtomicBool>,
+    sender: smol::channel::Sender<Message>,
+) {
+    for (index, channel) in channels.into_iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let source = Source::Channel(channel.clone());
+        let batches = sender.clone();
+        let result = reader::read(&source, &query, reader::MOST, &cancel, |events| {
+            if !events.is_empty() {
+                let _ = batches.try_send(Message::Batch(index, events));
+            }
+        });
+        match result {
+            Ok(outcome) => {
+                let _ = sender.try_send(Message::Done(channel, outcome));
+            }
+            Err(failure) => {
+                let _ = sender.try_send(Message::Failed(channel, failure));
+            }
+        }
+    }
+}
 impl Desktop {
     /// Whether the logs page is turned on (`logs.page`, on until turned off).
     pub(in crate::frontend) fn logs_enabled(&self) -> bool {
@@ -19,9 +268,490 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         self.prefs.set(LOGS_PREFERENCE, on);
-        if !on && self.page == "logs" {
-            self.act(Action::Page(PAGES[0].0.into()), window, cx);
+        if !on {
+            self.logs_leave();
+            if self.page == "logs" {
+                self.act(Action::Page(PAGES[0].0.into()), window, cx);
+            }
         }
         cx.notify();
+    }
+    pub(in crate::frontend) fn logs_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.logs.range = self.logs.period.range(now_ms());
+        self.logs.session = self.logs.session.wrapping_add(1);
+        let (sender, receiver) = smol::channel::unbounded();
+        let reply = sender.clone();
+        self.logs.messages = Some(Messages::new(move |key, answer| {
+            let _ = reply.try_send(Signal::Answer(key, answer));
+        }));
+        self.logs.wake = Some(sender);
+        self.logs_spawn_answers(receiver, self.logs.session, window, cx);
+        self.logs_start(window, cx);
+    }
+    pub(in crate::frontend) fn logs_leave(&mut self) {
+        self.logs.cancel.store(true, Ordering::Relaxed);
+        let (view, period, tab) = (self.logs.view, self.logs.period, self.logs.tab);
+        let channels = std::mem::take(&mut self.logs.channels);
+        let conditions = std::mem::take(&mut self.logs.conditions);
+        let generation = self.logs.generation.wrapping_add(1);
+        let session = self.logs.session.wrapping_add(1);
+        self.logs = LogsState {
+            view,
+            period,
+            channels,
+            conditions,
+            tab,
+            generation,
+            session,
+            ..Default::default()
+        };
+    }
+    fn logs_spawn_answers(
+        &mut self,
+        receiver: smol::channel::Receiver<Signal>,
+        session: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            let mut waiting = false;
+            loop {
+                let next = if waiting {
+                    let mut recv = std::pin::pin!(receiver.recv());
+                    let mut tick = std::pin::pin!(cx.background_executor().timer(WAIT));
+                    match futures_util::future::select(recv, tick).await {
+                        futures_util::future::Either::Left((result, _)) => result.ok(),
+                        futures_util::future::Either::Right((_, _)) => {
+                            let alive = this.update_in(cx, |this, _, _| {
+                                if this.logs.session != session {
+                                    return false;
+                                }
+                                if let Some(messages) = &this.logs.messages {
+                                    messages.check();
+                                }
+                                true
+                            });
+                            if !matches!(alive, Ok(true)) {
+                                return;
+                            }
+                            None
+                        }
+                    }
+                } else {
+                    receiver.recv().await.ok()
+                };
+                if let Some(signal) = next {
+                    let state = this.update_in(cx, |this, _, cx| {
+                        if this.logs.session != session {
+                            return None;
+                        }
+                        if let Signal::Answer(key, answer) = signal {
+                            this.logs.accept_answer(key, answer);
+                            cx.notify();
+                        }
+                        Some(this.logs.awaiting())
+                    });
+                    match state {
+                        Ok(Some(awaiting)) => waiting = awaiting,
+                        _ => return,
+                    }
+                } else if !waiting {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+    fn logs_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.logs.cancel.store(true, Ordering::Relaxed);
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.logs.cancel = cancel.clone();
+        self.logs.generation = self.logs.generation.wrapping_add(1);
+        let generation = self.logs.generation;
+        self.logs.reading = true;
+        self.logs.more = false;
+        self.logs.failures.clear();
+        self.logs.pending.clear();
+        self.logs.last_range = None;
+        let (from, to) = self.logs.range;
+        let filter = Filter {
+            from,
+            to: Some(to),
+            ..Filter::default()
+        };
+        let channels = self.logs.channels.clone();
+        let query = match xpath(&filter) {
+            Ok(query) => query,
+            Err(_) => {
+                self.logs.failures = channels
+                    .into_iter()
+                    .map(|name| (name, Failure::Query))
+                    .collect();
+                self.logs.reading = false;
+                cx.notify();
+                return;
+            }
+        };
+        let (sender, receiver) = smol::channel::unbounded::<Message>();
+        let count = channels.len();
+        std::thread::spawn(move || read_channels(channels, query, cancel, sender));
+        self.logs_spawn_reader(receiver, count, generation, window, cx);
+        cx.notify();
+    }
+    fn logs_spawn_reader(
+        &mut self,
+        receiver: smol::channel::Receiver<Message>,
+        count: usize,
+        generation: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            let mut batches: Vec<Vec<Event>> = vec![Vec::new(); count];
+            let mut base: Option<Arc<Vec<Event>>> = None;
+            let mut failures: Vec<(String, Failure)> = Vec::new();
+            let (mut more, mut left) = (false, count);
+            let mut last: Option<Instant> = None;
+            loop {
+                let received = receiver.recv().await;
+                let closed = received.is_err();
+                match received {
+                    Ok(Message::Batch(index, events)) => {
+                        if let Some(list) = batches.get_mut(index) {
+                            list.extend(events);
+                        }
+                    }
+                    Ok(Message::Done(channel, outcome)) => {
+                        more |= outcome.more;
+                        if let Some(code) = outcome.stopped {
+                            failures.push((channel, Failure::Other(code)));
+                        }
+                        left = left.saturating_sub(1);
+                    }
+                    Ok(Message::Failed(channel, failure)) => {
+                        failures.push((channel, failure));
+                        left = left.saturating_sub(1);
+                    }
+                    Err(_) => {}
+                }
+                let done = closed || left == 0;
+                if !done && last.is_some_and(|at: Instant| at.elapsed() < THROTTLE) {
+                    continue;
+                }
+                last = Some(Instant::now());
+                let snap = this.update_in(cx, |this, _, _| {
+                    (this.logs.generation == generation)
+                        .then(|| (this.logs.conditions.clone(), this.logs.range))
+                });
+                let Ok(Some((conditions, range))) = snap else {
+                    return;
+                };
+                let check = conditions.clone();
+                let old = base.clone();
+                let moved = std::mem::take(&mut batches);
+                let compute = cx.background_executor().spawn(async move {
+                    let mut lists = old.map_or_else(Vec::new, |old| vec![(*old).clone()]);
+                    lists.extend(moved);
+                    let (events, dropped) = model::merge(lists, reader::MOST);
+                    let shown = model::shown(&events, &conditions, range, |n| n.to_lowercase());
+                    (events, shown, dropped)
+                });
+                let (events, shown, dropped) = compute.await;
+                let events = Arc::new(events);
+                let state = events.clone();
+                let kept = this.update_in(cx, |this, _, cx| {
+                    if this.logs.generation != generation {
+                        return false;
+                    }
+                    this.logs.compute = this.logs.compute.wrapping_add(1);
+                    this.logs.events = state;
+                    this.logs.more |= more || dropped;
+                    this.logs.failures = failures.clone();
+                    this.logs.reading = !done;
+                    this.logs_set_shown(Arc::new(shown));
+                    if this.logs.conditions != check {
+                        this.logs_recompute(cx);
+                    }
+                    cx.notify();
+                    true
+                });
+                if !matches!(kept, Ok(true)) {
+                    return;
+                }
+                base = Some(events);
+                batches = vec![Vec::new(); count];
+                if done {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+    fn logs_clear_selection(&mut self, old: Option<(Arc<str>, u64)>) {
+        if old != self.logs.selected_key() {
+            self.logs.detail = None;
+            self.logs.pending_full = None;
+            self.logs.revealed = false;
+        }
+    }
+    fn logs_selection(&mut self, old: Option<(Arc<str>, u64)>) {
+        self.logs.selected = old.as_ref().and_then(|(channel, record)| {
+            reselect(
+                self.logs.view,
+                &self.logs.events,
+                &self.logs.shown,
+                Some((&**channel, *record)),
+            )
+        });
+        self.logs_clear_selection(old);
+    }
+    fn logs_set_shown(&mut self, shown: Arc<model::Shown>) {
+        let old = self.logs.selected_key();
+        self.logs.shown = shown;
+        self.logs.last_range = None;
+        self.logs_selection(old);
+    }
+    fn logs_set_view(&mut self, view: model::View) {
+        if self.logs.view == view {
+            return;
+        }
+        let old = self.logs.selected_key();
+        self.logs.view = view;
+        self.logs.last_range = None;
+        self.logs_selection(old);
+    }
+    pub(in crate::frontend) fn logs_recompute(&mut self, cx: &mut Context<Self>) {
+        self.logs.compute = self.logs.compute.wrapping_add(1);
+        let token = self.logs.compute;
+        let generation = self.logs.generation;
+        let events = self.logs.events.clone();
+        let conditions = self.logs.conditions.clone();
+        let range = self.logs.range;
+        let task = cx
+            .background_executor()
+            .spawn(async move { model::shown(&events, &conditions, range, |n| n.to_lowercase()) });
+        cx.spawn(async move |this, cx| {
+            let shown = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if accept_result(this.logs.generation, generation, this.logs.compute, token) {
+                    this.logs_set_shown(Arc::new(shown));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+    fn logs_change(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut model::Conditions)) {
+        change(&mut self.logs.conditions);
+        self.logs_recompute(cx);
+    }
+    fn logs_select(&mut self, row: Option<usize>) {
+        let old = self.logs.selected_key();
+        self.logs.selected = row.filter(|&row| row < row_count(self.logs.view, &self.logs.shown));
+        self.logs_clear_selection(old);
+        if self.logs.selected.is_none() || self.logs.detail.is_some() {
+            return;
+        }
+        let Some(event) = self.logs.selected_event() else {
+            return;
+        };
+        let key = key_of(event);
+        if self.logs.messages.is_none() || self.logs.pending_full.as_ref() == Some(&key) {
+            return;
+        }
+        self.logs.pending_full = Some(key.clone());
+        if let Some(messages) = &self.logs.messages {
+            messages.full(key);
+        }
+        if let Some(wake) = &self.logs.wake {
+            let _ = wake.try_send(Signal::Wake);
+        }
+    }
+    pub(in crate::frontend) fn logs_action(
+        &mut self,
+        action: LogsAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match action {
+            LogsAction::View(view) => self.logs_set_view(view),
+            LogsAction::Period(period) => {
+                self.logs.period = period;
+                self.logs.range = period.range(now_ms());
+                self.logs_start(window, cx);
+            }
+            LogsAction::Channels(channels) => {
+                self.logs.channels = channels;
+                self.logs_start(window, cx);
+            }
+            LogsAction::Refresh => {
+                self.logs.range = self.logs.period.range(now_ms());
+                self.logs_start(window, cx);
+            }
+            LogsAction::Cancel => {
+                self.logs.cancel.store(true, Ordering::Relaxed);
+                self.logs.generation = self.logs.generation.wrapping_add(1);
+                self.logs.reading = false;
+            }
+            LogsAction::Older => {
+                let Some(oldest) = self.logs.events.iter().map(|event| event.time).min() else {
+                    return;
+                };
+                if !self.logs.more || self.logs.range.0.is_some_and(|from| oldest < from) {
+                    return;
+                }
+                self.logs.range.1 = oldest;
+                self.logs_start(window, cx);
+            }
+            LogsAction::Level(level) => self.logs_change(cx, |c| c.toggle_level(level)),
+            LogsAction::Audit(audit) => self.logs_change(cx, |c| c.toggle_audit(audit)),
+            LogsAction::Only(tag) => self.logs_change(cx, |c| only(c, tag)),
+            LogsAction::RemoveTag(index) => {
+                let tags = self.logs.conditions.tags();
+                if let Some(tag) = tags.get(index).cloned() {
+                    self.logs_change(cx, |c| c.remove(&tag));
+                }
+            }
+            LogsAction::Clear => {
+                self.logs_change(cx, |c| c.clear());
+                if self.page == "logs" {
+                    self.query.clear();
+                    self.search.update(cx, |s, cx| s.set_value("", window, cx));
+                }
+            }
+            LogsAction::Zoom(range) => self.logs_change(cx, |c| c.zoom = range),
+            LogsAction::Select(row) => self.logs_select(row),
+            LogsAction::Move(by) => {
+                let len = row_count(self.logs.view, &self.logs.shown);
+                self.logs_select(model::step(len, self.logs.selected, by));
+            }
+            LogsAction::NextError(forward) => {
+                let rows = match self.logs.view {
+                    model::View::Groups => {
+                        self.logs.shown.groups.iter().map(|g| g.newest).collect()
+                    }
+                    model::View::All => self.logs.shown.rows.clone(),
+                };
+                if let Some(row) =
+                    model::next_error(&self.logs.events, &rows, self.logs.selected, forward)
+                {
+                    self.logs_select(Some(row));
+                }
+            }
+            LogsAction::OpenGroup(row) => {
+                if self.logs.view != model::View::Groups {
+                    return;
+                }
+                let Some(group) = self.logs.shown.groups.get(row) else {
+                    return;
+                };
+                let (id, provider) = (group.id, group.provider.to_string());
+                push_unique(&mut self.logs.conditions.narrow.ids, (id, id));
+                push_unique(&mut self.logs.conditions.narrow.providers, provider);
+                self.logs_set_view(model::View::All);
+                self.logs_recompute(cx);
+            }
+            LogsAction::Tab(tab) => self.logs.tab = tab,
+            LogsAction::Reveal => self.logs.revealed = !self.logs.revealed,
+        }
+    }
+    #[allow(dead_code)] // Called by the page view as rows are drawn.
+    pub(in crate::frontend) fn logs_visible(&mut self, rows: Range<usize>) {
+        if self.logs.messages.is_none() {
+            return;
+        }
+        let range = (rows.start, rows.end);
+        if self.logs.last_range == Some(range) {
+            return;
+        }
+        let positions =
+            rows.filter_map(|row| row_event_index(self.logs.view, &self.logs.shown, row));
+        let keys = wanted_keys(&self.logs.events, positions, &self.logs.texts);
+        self.logs.pending = keys.iter().cloned().collect();
+        self.logs.last_range = Some(range);
+        if let Some(messages) = &self.logs.messages {
+            messages.texts(keys);
+        }
+        if let Some(wake) = &self.logs.wake {
+            let _ = wake.try_send(Signal::Wake);
+        }
+    }
+    #[allow(dead_code)] // Called by the page view for each shown event.
+    pub(in crate::frontend) fn logs_text<'a>(&'a self, event: &Event) -> Option<&'a str> {
+        shown_text(&self.logs.texts, event, self.logs.revealed)
+    }
+    #[allow(dead_code)] // Called by the page view for the selected detail.
+    pub(in crate::frontend) fn logs_detail(&self) -> Option<&Detail> {
+        if self.logs_hidden() {
+            return None;
+        }
+        let event = self.logs.selected_event()?;
+        let (key, result) = self.logs.detail.as_ref()?;
+        let same = matches!(&key.source, Source::Channel(c) if &**c == &*event.channel);
+        if !same || key.record != event.record || key.provider != event.provider {
+            return None;
+        }
+        result.as_ref().ok()
+    }
+    #[allow(dead_code)] // Called by the page view to show why a body is hidden.
+    pub(in crate::frontend) fn logs_hidden(&self) -> bool {
+        self.logs
+            .selected_event()
+            .is_some_and(|event| &*event.channel == "Security" && !self.logs.revealed)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::model::{Shown, View};
+    use super::{accept_result, key_of, reselect, shown_text, wanted_keys};
+    use goodgood_core::event_log::{Event, Level};
+    use std::collections::HashMap;
+    fn event(channel: &str, record: u64) -> Event {
+        Event {
+            record,
+            time: 1,
+            id: 1,
+            level: Level::Error,
+            audit: None,
+            channel: channel.into(),
+            provider: "Disk".into(),
+            data: "".into(),
+        }
+    }
+    #[test]
+    fn late_generations_are_discarded() {
+        assert!(accept_result(3, 3, 7, 7));
+        assert!(!accept_result(4, 3, 7, 7));
+        assert!(!accept_result(3, 3, 8, 7));
+    }
+    #[test]
+    fn selection_follows_the_same_event_and_clears_when_it_is_gone() {
+        let events = [event("System", 10), event("Security", 10)];
+        let mut shown = Shown::default();
+        shown.rows = vec![1, 0];
+        let find = |key| reselect(View::All, &events, &shown, key);
+        assert_eq!(find(Some(("System", 10))), Some(1));
+        assert_eq!(find(Some(("Security", 10))), Some(0));
+        assert_eq!(find(Some(("System", 11))), None);
+        assert_eq!(find(None), None);
+    }
+    #[test]
+    fn texts_already_held_are_not_asked_for_again() {
+        let events = [event("System", 10), event("System", 11)];
+        let mut texts = HashMap::new();
+        texts.insert(key_of(&events[0]), Some("known".into()));
+        let keys = wanted_keys(&events, [0, 1, 1].into_iter(), &texts);
+        assert_eq!(keys, [key_of(&events[1])]);
+    }
+    #[test]
+    fn security_text_is_withheld_until_revealed() {
+        let private = event("Security", 10);
+        let other = event("System", 11);
+        let mut texts = HashMap::new();
+        texts.insert(key_of(&private), Some("secret".into()));
+        texts.insert(key_of(&other), Some("public".into()));
+        assert_eq!(shown_text(&texts, &private, false), None);
+        assert_eq!(shown_text(&texts, &private, true), Some("secret"));
+        assert_eq!(shown_text(&texts, &other, false), Some("public"));
     }
 }

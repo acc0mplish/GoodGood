@@ -90,6 +90,10 @@
     "saveCsvTitle": "Enregistrer au format CSV",
     "saveEvtxTitle": "Enregistrer comme fichier journal d’événements",
     "evtxFilter": "Fichiers journaux d’événements",
+    "openLogsFilter": "Fichiers journaux",
+    "openEvtxFilter": "Journaux d’événements",
+    "openTextFilter": "Journaux texte",
+    "openAnyFilter": "Tous les fichiers",
     "csvFilter": "Fichiers CSV",
     "open": "Ouvrir",
     "export": "Exporter",
@@ -174,7 +178,8 @@
     "empty": "Aucun journal d’installation à afficher",
     "fileEmpty": "Le fichier est vide",
     "failure": {
-      "unreadable": "Impossible de lire le fichier"
+      "unreadable": "Impossible de lire le fichier",
+      "notText": "Ce n’est pas un fichier texte"
     },
     "notice": {
       "noMore": "Aucune autre correspondance",

@@ -90,6 +90,10 @@
     "saveCsvTitle": "Guardar como CSV",
     "saveEvtxTitle": "Guardar como archivo de registro de eventos",
     "evtxFilter": "Archivos de registro de eventos",
+    "openLogsFilter": "Archivos de registro",
+    "openEvtxFilter": "Registros de eventos",
+    "openTextFilter": "Registros de texto",
+    "openAnyFilter": "Todos los archivos",
     "csvFilter": "Archivos CSV",
     "open": "Abrir",
     "export": "Exportar",
@@ -174,7 +178,8 @@
     "empty": "No hay registros de instalación para mostrar",
     "fileEmpty": "El archivo está vacío",
     "failure": {
-      "unreadable": "No se pudo leer el archivo"
+      "unreadable": "No se pudo leer el archivo",
+      "notText": "No es un archivo de texto"
     },
     "notice": {
       "noMore": "No hay más coincidencias",

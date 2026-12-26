@@ -90,6 +90,10 @@
     "saveCsvTitle": "CSVとして保存",
     "saveEvtxTitle": "イベントログファイルとして保存",
     "evtxFilter": "イベントログファイル",
+    "openLogsFilter": "ログファイル",
+    "openEvtxFilter": "イベントログ",
+    "openTextFilter": "テキストログ",
+    "openAnyFilter": "すべてのファイル",
     "csvFilter": "CSVファイル",
     "open": "開く",
     "export": "エクスポート",
@@ -174,7 +178,8 @@
     "empty": "表示するインストール ログがありません",
     "fileEmpty": "ファイルは空です",
     "failure": {
-      "unreadable": "ファイルを読み込めませんでした"
+      "unreadable": "ファイルを読み込めませんでした",
+      "notText": "テキストファイルではありません"
     },
     "notice": {
       "noMore": "これ以上一致はありません",

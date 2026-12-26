@@ -180,11 +180,14 @@ fn finish(outcome: Saved) -> Saved {
     outcome
 }
 
-/// Picks an `.evtx` file, or None when the dialog is cancelled.
+/// Picks an event or text log file, or None when the dialog is cancelled.
 pub(super) fn pick_open() -> Option<String> {
     rfd::FileDialog::new()
         .set_title(tr!("logs.file.openTitle"))
-        .add_filter(tr!("logs.file.evtxFilter"), &["evtx"])
+        .add_filter(tr!("logs.file.openLogsFilter"), &["evtx", "log", "txt"])
+        .add_filter(tr!("logs.file.openEvtxFilter"), &["evtx"])
+        .add_filter(tr!("logs.file.openTextFilter"), &["log", "txt"])
+        .add_filter(tr!("logs.file.openAnyFilter"), &["*"])
         .pick_file()
         .map(|path| path.to_string_lossy().into_owned())
 }

@@ -90,6 +90,10 @@
     "saveCsvTitle": "Als CSV speichern",
     "saveEvtxTitle": "Als Ereignisprotokolldatei speichern",
     "evtxFilter": "Ereignisprotokolldateien",
+    "openLogsFilter": "Protokolldateien",
+    "openEvtxFilter": "Ereignisprotokolle",
+    "openTextFilter": "Textprotokolle",
+    "openAnyFilter": "Alle Dateien",
     "csvFilter": "CSV-Dateien",
     "open": "Öffnen",
     "export": "Exportieren",
@@ -174,7 +178,8 @@
     "empty": "Keine Installationsprotokolle anzuzeigen",
     "fileEmpty": "Die Datei ist leer",
     "failure": {
-      "unreadable": "Die Datei konnte nicht gelesen werden"
+      "unreadable": "Die Datei konnte nicht gelesen werden",
+      "notText": "Keine Textdatei"
     },
     "notice": {
       "noMore": "Keine weiteren Übereinstimmungen",

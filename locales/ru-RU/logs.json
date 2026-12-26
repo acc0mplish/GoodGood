@@ -90,6 +90,10 @@
     "saveCsvTitle": "Сохранить как CSV",
     "saveEvtxTitle": "Сохранить как файл журнала событий",
     "evtxFilter": "Файлы журналов событий",
+    "openLogsFilter": "Файлы журналов",
+    "openEvtxFilter": "Журналы событий",
+    "openTextFilter": "Текстовые журналы",
+    "openAnyFilter": "Все файлы",
     "csvFilter": "Файлы CSV",
     "open": "Открыть",
     "export": "Экспорт",
@@ -174,7 +178,8 @@
     "empty": "Нет журналов установки для отображения",
     "fileEmpty": "Файл пуст",
     "failure": {
-      "unreadable": "Не удалось прочитать файл"
+      "unreadable": "Не удалось прочитать файл",
+      "notText": "Это не текстовый файл"
     },
     "notice": {
       "noMore": "Больше совпадений нет",

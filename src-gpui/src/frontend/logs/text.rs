@@ -7,7 +7,8 @@ use goodgood_core::text_log::line::{self, Format};
 use goodgood_core::text_log::search;
 use gpui_kit::*;
 use std::collections::HashMap;
-use std::io::ErrorKind;
+use std::fs::File;
+use std::io::{self, ErrorKind, Read as _};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,6 +19,8 @@ const MOST_ROWS: usize = 5_000;
 const FORMAT_LINES: usize = 50;
 const FOLLOW_EVERY: Duration = Duration::from_secs(1);
 const COPY_WHAT: &str = "shell.more.rowCopied";
+const MOST_RECENT: usize = 5;
+const BINARY_HEAD: usize = 4 * 1024;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::frontend) enum TextAction {
     Entries,
@@ -62,13 +65,30 @@ impl RequestQueue {
 type Span = Range<usize>;
 type Spans = Vec<Span>;
 type Rows = HashMap<usize, String>;
-type Opened = Result<(Index, Format, usize), files::Access>;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::frontend) enum TextFailure {
+    Denied,
+    Missing,
+    Unreadable,
+    NotText,
+}
+impl From<files::Access> for TextFailure {
+    fn from(access: files::Access) -> Self {
+        match access {
+            files::Access::Denied => Self::Denied,
+            files::Access::Missing => Self::Missing,
+            files::Access::Unreadable | files::Access::Ready { .. } => Self::Unreadable,
+        }
+    }
+}
+type Opened = Result<(Index, Format, usize), TextFailure>;
 type ReadyLines = Result<Vec<(usize, String)>, files::Access>;
 type Found = Result<Option<usize>, files::Access>;
 type Refresh = Result<(Growth, usize, Option<Format>), files::Access>;
 #[derive(Default)]
 pub(in crate::frontend) struct TextState {
     pub(in crate::frontend) entries: Vec<files::Entry>,
+    pub(in crate::frontend) recent: Vec<PathBuf>,
     pub(in crate::frontend) path: Option<PathBuf>,
     index: Option<Arc<Mutex<Index>>>,
     pub(in crate::frontend) format: Option<Format>,
@@ -79,7 +99,7 @@ pub(in crate::frontend) struct TextState {
     pub(in crate::frontend) follow: bool,
     follow_run: u64,
     pub(in crate::frontend) busy: bool,
-    pub(in crate::frontend) failure: Option<files::Access>,
+    pub(in crate::frontend) failure: Option<TextFailure>,
     pub(in crate::frontend) notice: Option<Notice>,
     generation: u64,
     cancel: Arc<AtomicBool>,
@@ -131,7 +151,43 @@ fn follow_target(visible: Option<&Span>, old_total: usize, added: usize) -> Opti
     }
     old_total.saturating_add(added).checked_sub(1)
 }
-fn io_access(error: std::io::Error) -> files::Access {
+fn remember_recent(recent: &mut Vec<PathBuf>, path: PathBuf) {
+    recent.retain(|existing| existing != &path);
+    recent.insert(0, path);
+    recent.truncate(MOST_RECENT);
+}
+fn looks_binary(head: &[u8]) -> bool {
+    let utf16 = head.starts_with(&[0xFF, 0xFE]) || head.starts_with(&[0xFE, 0xFF]);
+    !utf16 && head.contains(&0)
+}
+#[cfg(windows)]
+fn is_disk_file(file: &File) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{FILE_TYPE_DISK, GetFileType};
+    // SAFETY: the file handle stays open for this call.
+    unsafe { GetFileType(HANDLE(file.as_raw_handle())) == FILE_TYPE_DISK }
+}
+#[cfg(not(windows))]
+fn is_disk_file(file: &File) -> bool {
+    file.metadata().is_ok_and(|meta| meta.is_file())
+}
+fn read_head(path: &Path) -> Result<Vec<u8>, TextFailure> {
+    let meta = std::fs::metadata(path).map_err(|error| TextFailure::from(io_access(error)))?;
+    if !meta.is_file() {
+        return Err(TextFailure::Unreadable);
+    }
+    let file = File::open(path).map_err(|error| TextFailure::from(io_access(error)))?;
+    if !is_disk_file(&file) {
+        return Err(TextFailure::Unreadable);
+    }
+    let mut head = Vec::with_capacity(BINARY_HEAD);
+    file.take(BINARY_HEAD as u64)
+        .read_to_end(&mut head)
+        .map_err(|error| TextFailure::from(io_access(error)))?;
+    Ok(head)
+}
+fn io_access(error: io::Error) -> files::Access {
     match error.kind() {
         ErrorKind::PermissionDenied => files::Access::Denied,
         ErrorKind::NotFound => files::Access::Missing,
@@ -139,8 +195,17 @@ fn io_access(error: std::io::Error) -> files::Access {
     }
 }
 fn open_file(path: &Path, cancel: &AtomicBool) -> Opened {
-    let index = Index::open(path, cancel).map_err(io_access)?;
-    let head = index.lines(0..FORMAT_LINES).map_err(io_access)?;
+    let prefix = read_head(path)?;
+    if looks_binary(&prefix) {
+        return Err(TextFailure::NotText);
+    }
+    let index = Index::open(path, cancel)
+        .map_err(io_access)
+        .map_err(TextFailure::from)?;
+    let head = index
+        .lines(0..FORMAT_LINES)
+        .map_err(io_access)
+        .map_err(TextFailure::from)?;
     let format = line::detect(head.iter().map(String::as_str));
     let lines = index.len();
     Ok((index, format, lines))
@@ -213,6 +278,9 @@ impl TextState {
     fn begin_open(&mut self, path: PathBuf) -> (u64, Arc<AtomicBool>) {
         self.advance(Some(path), true)
     }
+    pub(in crate::frontend) fn remember(&mut self, path: PathBuf) {
+        remember_recent(&mut self.recent, path);
+    }
     pub(in crate::frontend) fn close(&mut self) {
         let _ = self.advance(None, false);
     }
@@ -251,7 +319,7 @@ impl TextState {
                 self.reading.finish();
             }
             Err(failure) => {
-                self.failure = Some(failure);
+                self.failure = Some(failure.into());
                 self.reading = RequestQueue::default();
             }
         }
@@ -281,7 +349,7 @@ impl TextState {
                 self.scroll.scroll_to_item(row, ScrollStrategy::Center);
             }
             Ok(None) => self.notice = Some(Notice::NoMore),
-            Err(failure) => self.failure = Some(failure),
+            Err(failure) => self.failure = Some(failure.into()),
         }
         true
     }
@@ -292,7 +360,7 @@ impl TextState {
         let (growth, total, format) = match outcome {
             Ok(change) => change,
             Err(failure) => {
-                self.failure = Some(failure);
+                self.failure = Some(failure.into());
                 return Some(false);
             }
         };
@@ -412,7 +480,7 @@ impl Desktop {
             },
         );
     }
-    fn text_open(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    pub(in crate::frontend) fn text_open(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let (generation, cancel) = self.logs.text.begin_open(path.clone());
         text_background(
             cx,
@@ -521,13 +589,13 @@ impl Desktop {
 mod tests {
     use super::super::model::step;
     use super::{
-        MOST_ROWS, NEAR, RequestQueue, TextState, follow_target, install_rows, missing, open_file,
-        refresh_index,
+        MOST_ROWS, NEAR, RequestQueue, TextState, follow_target, install_rows, looks_binary,
+        missing, open_file, refresh_index, remember_recent,
     };
     use goodgood_core::text_log::files::Access;
     use goodgood_core::text_log::index::Growth;
     use std::collections::HashMap;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
     fn opened(content: &str) -> (TextState, u64, PathBuf) {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -682,5 +750,42 @@ mod tests {
         install_rows(&mut rows, lines, visible.clone());
         assert!(missing(visible, total, &rows).is_empty());
         assert_eq!(rows.len(), MOST_ROWS);
+    }
+    #[test]
+    fn recent_files_keep_five_newest_without_duplicates() {
+        let mut recent = Vec::new();
+        for index in 0..6 {
+            remember_recent(&mut recent, PathBuf::from(format!("log{index}.txt")));
+        }
+        let names: Vec<_> = recent
+            .iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            ["log5.txt", "log4.txt", "log3.txt", "log2.txt", "log1.txt"]
+        );
+        remember_recent(&mut recent, PathBuf::from("log3.txt"));
+        assert_eq!(recent.len(), 5);
+        assert_eq!(
+            recent.first().map(PathBuf::as_path),
+            Some(Path::new("log3.txt"))
+        );
+        assert_eq!(
+            recent
+                .iter()
+                .filter(|path| path.as_path() == Path::new("log3.txt"))
+                .count(),
+            1
+        );
+    }
+    #[test]
+    fn binary_detection_treats_utf16_as_text() {
+        assert!(!looks_binary(b"plain text\n"));
+        assert!(!looks_binary(b""));
+        assert!(looks_binary(b"header\0payload"));
+        assert!(!looks_binary(&[0xFF, 0xFE, b'a', 0, b'\n', 0]));
+        assert!(!looks_binary(&[0xFE, 0xFF, 0, b'a', 0, b'\n']));
+        assert!(looks_binary(&[0xEF, 0xBB, 0xBF, b'a', 0]));
     }
 }

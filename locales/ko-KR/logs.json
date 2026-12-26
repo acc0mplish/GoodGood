@@ -90,6 +90,10 @@
     "saveCsvTitle": "CSV로 저장",
     "saveEvtxTitle": "이벤트 로그 파일로 저장",
     "evtxFilter": "이벤트 로그 파일",
+    "openLogsFilter": "로그 파일",
+    "openEvtxFilter": "이벤트 로그",
+    "openTextFilter": "텍스트 로그",
+    "openAnyFilter": "모든 파일",
     "csvFilter": "CSV 파일",
     "open": "열기",
     "export": "내보내기",
@@ -174,7 +178,8 @@
     "empty": "표시할 설치 로그가 없습니다",
     "fileEmpty": "빈 파일입니다",
     "failure": {
-      "unreadable": "파일을 읽지 못했습니다"
+      "unreadable": "파일을 읽지 못했습니다",
+      "notText": "텍스트 파일이 아닙니다"
     },
     "notice": {
       "noMore": "더 이상 없음",

@@ -1,7 +1,7 @@
 //! Installation logs: known files, their lines and the selected line's detail.
 use super::helpers::short_time;
 use super::*;
-use crate::frontend::logs::text::{Notice, TextAction};
+use crate::frontend::logs::text::{Notice, TextAction, TextFailure};
 use goodgood_core::event_log::codes::{self, Kind};
 use goodgood_core::text_log::files::Access;
 use goodgood_core::text_log::line::{self, Format, Severity};
@@ -48,6 +48,66 @@ fn reduce_indent(text: &str) -> String {
     }
     out.extend(rest);
     out
+}
+
+fn origin_of(spans: &[(usize, usize, usize, usize)], byte: usize) -> Option<(usize, usize)> {
+    let index = spans.partition_point(|&(low_start, _, _, _)| low_start <= byte);
+    let &(low_start, low_end, start, end) = spans.get(index.checked_sub(1)?)?;
+    (low_start <= byte && byte < low_end).then_some((start, end))
+}
+
+/// Byte ranges of every case-insensitive match of `query` in `line`.
+fn highlight_ranges(line: &str, query: &str) -> Vec<Range<usize>> {
+    if query.is_empty() || line.is_empty() {
+        return Vec::new();
+    }
+    let needle: String = query.chars().flat_map(char::to_lowercase).collect();
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    let mut lowered = String::with_capacity(line.len());
+    let mut spans = Vec::new();
+    for (start, ch) in line.char_indices() {
+        let low_start = lowered.len();
+        lowered.extend(ch.to_lowercase());
+        spans.push((low_start, lowered.len(), start, start + ch.len_utf8()));
+    }
+    let mut ranges: Vec<Range<usize>> = Vec::new();
+    let mut from = 0;
+    while let Some(rest) = lowered.get(from..) {
+        let Some(offset) = rest.find(&needle) else {
+            break;
+        };
+        let Some(start) = from.checked_add(offset) else {
+            break;
+        };
+        let Some(end) = start.checked_add(needle.len()) else {
+            break;
+        };
+        let Some((orig_start, _)) = origin_of(&spans, start) else {
+            break;
+        };
+        let Some((_, orig_end)) = end.checked_sub(1).and_then(|last| origin_of(&spans, last))
+        else {
+            break;
+        };
+        match ranges.last_mut() {
+            Some(last) if orig_start < last.end => last.end = last.end.max(orig_end),
+            _ => ranges.push(orig_start..orig_end),
+        }
+        from = end;
+    }
+    ranges
+}
+
+fn highlighted(text: String, query: &str, p: &Palette) -> StyledText {
+    let style = HighlightStyle {
+        background_color: Some(p.accent.opacity(0.35)),
+        ..Default::default()
+    };
+    let ranges = highlight_ranges(&text, query);
+    StyledText::new(SharedString::from(text))
+        .with_highlights(ranges.into_iter().map(|range| (range, style)))
 }
 
 fn find_codes(text: &str) -> Vec<String> {
@@ -97,11 +157,20 @@ fn access_text(access: &Access) -> Option<String> {
     }
 }
 
+fn failure_text(failure: &TextFailure) -> String {
+    match failure {
+        TextFailure::Denied => label("logs.failure.denied"),
+        TextFailure::Missing => label("logs.failure.missing"),
+        TextFailure::Unreadable => label("logs.text.failure.unreadable"),
+        TextFailure::NotText => label("logs.text.failure.notText"),
+    }
+}
+
 fn text_owns_key(page: &str, open: bool, searching: bool, key: &str) -> bool {
     page == "logs" && open && !searching && matches!(key, "up" | "down")
 }
 
-fn text_box(text: impl Into<SharedString> + IntoElement, size: f32, color: Hsla) -> Div {
+fn text_box(text: impl IntoElement, size: f32, color: Hsla) -> Div {
     let box_ = div().text_size(theme::font(size));
     box_.text_color(color).child(text)
 }
@@ -175,9 +244,7 @@ impl Desktop {
         }
         let state = &self.logs.text;
         let message = if let Some(failure) = &state.failure {
-            let text =
-                access_text(failure).unwrap_or_else(|| label("logs.text.failure.unreadable"));
-            Some(text)
+            Some(failure_text(failure))
         } else if state.busy {
             Some(label("logs.loading"))
         } else if state.lines == 0 {
@@ -278,13 +345,14 @@ impl Desktop {
     fn text_list_view(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
         let state = &self.logs.text;
-        if state.busy && state.entries.is_empty() {
+        if state.busy && state.entries.is_empty() && state.recent.is_empty() {
             return centered(label("logs.loading"), p);
         }
-        let has_any = state
-            .entries
-            .iter()
-            .any(|entry| !matches!(entry.access, Access::Missing));
+        let has_any = !state.recent.is_empty()
+            || state
+                .entries
+                .iter()
+                .any(|entry| !matches!(entry.access, Access::Missing));
         if !has_any {
             return centered(label("logs.text.empty"), p);
         }
@@ -292,6 +360,36 @@ impl Desktop {
         let list = div().id("logs-text-files").flex_1().min_h_0();
         let list = list.overflow_y_scroll().flex().flex_col();
         let mut list = list.p(px(8.)).gap(px(4.));
+        for (index, path) in state.recent.iter().enumerate() {
+            let target = path.clone();
+            let click = owner.clone();
+            let full = path.display().to_string();
+            let name = path
+                .file_name()
+                .map(|part| part.to_string_lossy().into_owned())
+                .unwrap_or_else(|| full.clone());
+            let row = div()
+                .id(("logs-text-recent", index))
+                .flex()
+                .items_center()
+                .gap(px(12.));
+            let row = row
+                .px(px(10.))
+                .py(px(8.))
+                .rounded(px(4.))
+                .cursor_pointer()
+                .hover(move |s| s.bg(p.hover))
+                .tooltip(move |window, cx| widgets::tooltip(full.clone(), window, cx))
+                .on_click(move |_, window, cx| {
+                    if let Some(view) = click.upgrade() {
+                        let action = TextAction::Open(target.clone());
+                        view.update(cx, |this, cx| this.text_action(action, window, cx));
+                    }
+                });
+            let name = text_box(name, 12., p.ink).font_weight(theme::LABEL_WEIGHT);
+            let info = div().flex_1().min_w_0().flex().flex_col();
+            list = list.child(row.child(info.child(name)));
+        }
         let shown = state
             .entries
             .iter()
@@ -349,6 +447,7 @@ impl Desktop {
         let p = self.palette;
         let format = self.logs.text.format.unwrap_or(Format::Plain);
         let chosen = self.logs.text.selected;
+        let query = self.query.clone();
         let owner = cx.entity().downgrade();
         let base = self.logs.text.scroll.0.borrow().base_handle.clone();
         let total = self.logs.text.lines;
@@ -401,11 +500,13 @@ impl Desktop {
                             icon_cell.child(icon(glyph, color).size(px(15.)))
                         };
                         let time_cell = div().w(px(TIME_WIDTH)).flex_shrink_0().truncate();
-                        let time_cell = time_cell.child(text_box(cols.time, 12., p.muted));
+                        let time = highlighted(cols.time, &query, &p);
+                        let time_cell = time_cell.child(text_box(time, 12., p.muted));
                         let error = cols.severity == Some(Severity::Error);
                         let ink = if error { p.danger } else { p.ink };
                         let text_cell = div().flex_1().min_w_0().truncate();
                         let content = reduce_indent(&cols.content);
+                        let content = highlighted(content, &query, &p);
                         let text_cell = text_cell.child(text_box(content, 12., ink));
                         row.child(icon_cell).child(time_cell).child(text_cell)
                     })
@@ -465,7 +566,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{columns, find_codes, reduce_indent, text_owns_key};
+    use super::{columns, find_codes, highlight_ranges, reduce_indent, text_owns_key};
     use goodgood_core::text_log::line::{Format, Severity};
 
     #[test]
@@ -516,5 +617,59 @@ mod tests {
         assert!(owns("logs", true, false, "up") && owns("logs", true, false, "down"));
         assert!(!owns("logs", false, false, "up") && !owns("logs", true, true, "up"));
         assert!(!owns("logs", true, false, "enter") && !owns("audit", true, false, "down"));
+    }
+
+    #[test]
+    fn highlights_korean_text_on_char_boundaries() {
+        let line = "설치 로그 시작: 로그";
+        let ranges = highlight_ranges(line, "로그");
+        assert_eq!(ranges.len(), 2);
+        for range in ranges {
+            assert!(line.is_char_boundary(range.start));
+            assert!(line.is_char_boundary(range.end));
+            assert_eq!(line.get(range), Some("로그"));
+        }
+    }
+
+    #[test]
+    fn highlights_case_insensitive_matches() {
+        let line = "Error: FAILED";
+        assert_eq!(highlight_ranges(line, "error"), vec![0..5]);
+        assert_eq!(highlight_ranges(line, "failed"), vec![7..13]);
+        assert!(highlight_ranges(line, "missing").is_empty());
+    }
+
+    #[test]
+    fn highlight_ranges_do_not_overlap() {
+        let ranges = highlight_ranges("aaaa", "aa");
+        assert_eq!(ranges, vec![0..2, 2..4]);
+        for pair in ranges.windows(2) {
+            assert!(pair[0].end <= pair[1].start);
+        }
+        assert_eq!(highlight_ranges("aaaaa", "aa"), vec![0..2, 2..4]);
+    }
+
+    #[test]
+    fn highlight_survives_lowercase_length_changes() {
+        let line = "İİ";
+        let lowered = highlight_ranges(line, "i");
+        assert_eq!(lowered.len(), 2);
+        for range in &lowered {
+            assert!(line.is_char_boundary(range.start) && line.is_char_boundary(range.end));
+        }
+        let exact = highlight_ranges(line, "İ");
+        assert_eq!(exact.len(), 2);
+        for range in exact {
+            assert_eq!(line.get(range), Some("İ"));
+        }
+        let single = highlight_ranges("İstanbul", "i");
+        assert_eq!(single, vec![0..2]);
+    }
+
+    #[test]
+    fn empty_query_highlights_nothing() {
+        assert!(highlight_ranges("any line", "").is_empty());
+        assert!(highlight_ranges("", "line").is_empty());
+        assert!(highlight_ranges("abc", "").is_empty());
     }
 }

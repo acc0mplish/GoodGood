@@ -90,6 +90,10 @@
     "saveCsvTitle": "Save as CSV",
     "saveEvtxTitle": "Save as event log file",
     "evtxFilter": "Event log files",
+    "openLogsFilter": "Log files",
+    "openEvtxFilter": "Event logs",
+    "openTextFilter": "Text logs",
+    "openAnyFilter": "All files",
     "csvFilter": "CSV files",
     "open": "Open",
     "export": "Export",
@@ -174,7 +178,8 @@
     "empty": "No installation logs to show",
     "fileEmpty": "The file is empty",
     "failure": {
-      "unreadable": "Could not read the file"
+      "unreadable": "Could not read the file",
+      "notText": "Not a text file"
     },
     "notice": {
       "noMore": "No more matches",

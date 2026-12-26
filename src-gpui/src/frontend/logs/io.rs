@@ -70,7 +70,8 @@ impl LogsState {
         let conditions = std::mem::take(&mut self.conditions);
         let generation = self.generation.wrapping_add(1);
         let session = self.session.wrapping_add(1);
-        Self {
+        let recent = std::mem::take(&mut self.text.recent);
+        let mut fresh = Self {
             view,
             period,
             channels,
@@ -79,7 +80,9 @@ impl LogsState {
             generation,
             session,
             ..Default::default()
-        }
+        };
+        fresh.text.recent = recent;
+        fresh
     }
 
     pub(in crate::frontend) fn source(&self, channel: &str) -> Source {
@@ -97,6 +100,13 @@ pub(super) fn source(file: Option<&Path>, channel: &str) -> Source {
 
 pub(super) fn key(file: Option<&Path>, event: &Event) -> Key {
     Key::of(&source(file, &event.channel), event)
+}
+
+/// Event log files are chosen by extension, ignoring case; other files are text logs.
+fn is_event_log(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("evtx"))
 }
 
 /// A `.evtx` export needs one channel, or the open file itself.
@@ -137,12 +147,21 @@ impl Desktop {
         self.logs_spawn_command("logs_pick_open", json!({}), window, cx);
     }
 
+    /// Opens an event log file over the page or a text log in the installation log view.
     pub(in crate::frontend) fn logs_file_open(
         &mut self,
         path: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if is_event_log(&path) {
+            self.logs_event_file_open(path, window, cx);
+        } else {
+            self.logs_text_file_open(path, window, cx);
+        }
+    }
+
+    fn logs_event_file_open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.logs.open_file(path);
         self.logs.text_open = false;
         self.logs.text.close();
@@ -151,6 +170,14 @@ impl Desktop {
             .update(cx, |search, cx| search.set_value("", window, cx));
         self.logs_sync_range();
         self.logs_start(window, cx);
+    }
+
+    fn logs_text_file_open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.logs_drop_file(window, cx);
+        self.logs.text_open = true;
+        self.logs.text.close();
+        self.logs.text.remember(path.clone());
+        self.text_open(path, cx);
     }
 
     /// Closes an open file before another action sets its own view and conditions.
@@ -371,7 +398,7 @@ fn csv_time(ms: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{can_save_evtx, export_query};
+    use super::{can_save_evtx, export_query, is_event_log};
     use crate::frontend::logs::LogsState;
     use crate::frontend::logs::model::{Conditions, Period, View};
     use goodgood_core::event_log::Level;
@@ -455,6 +482,17 @@ mod tests {
         assert!(can_save_evtx(None, &system));
         assert!(!can_save_evtx(None, &two));
         assert!(!can_save_evtx(None, &[]));
+    }
+
+    #[test]
+    fn file_extension_decides_event_log_or_text_ignoring_case() {
+        assert!(is_event_log(Path::new("saved.evtx")));
+        assert!(is_event_log(Path::new(r"C:\logs\SAVED.EVTX")));
+        assert!(is_event_log(Path::new("Saved.EvTx")));
+        assert!(!is_event_log(Path::new("saved.log")));
+        assert!(!is_event_log(Path::new("saved.txt")));
+        assert!(!is_event_log(Path::new("saved")));
+        assert!(!is_event_log(Path::new("saved.evtx.log")));
     }
 
     #[test]

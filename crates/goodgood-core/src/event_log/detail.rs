@@ -39,7 +39,10 @@ impl Key {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Detail {
-    /// `None` when this computer lacks the provider's texts.
+    /// The message was left out on request; `message` is `None` for that
+    /// reason, not because this computer lacks the provider's texts.
+    pub skipped: bool,
+    /// `None` when skipped or this computer lacks the provider's texts.
     pub message: Option<String>,
     pub xml: String,
     /// Names and values as the event carries them.
@@ -84,6 +87,7 @@ impl Details {
         let event = find(key)?;
         let xml = render_xml(&event)?;
         Ok(Detail {
+            skipped: skip,
             message: if skip {
                 None
             } else {
@@ -93,7 +97,7 @@ impl Details {
                 .into_iter()
                 .map(|(name, value)| (visible(&name), visible(&value)))
                 .collect(),
-            computer: xml::computer(&xml).unwrap_or_default(),
+            computer: visible(&xml::computer(&xml).unwrap_or_default()),
             xml: visible(&xml),
         })
     }
@@ -210,12 +214,31 @@ fn find(key: &Key) -> Result<Handle, Failure> {
         && !channel.contains(['\'', '<', '&'])
         && let Some(event) = seek(key, channel)
     {
-        return Ok(event);
+        let xml = render_xml(&event)?;
+        if record_id(&xml) == Some(key.record) {
+            return Ok(event);
+        }
     }
     let query = format!("*[System[(EventRecordID={})]]", key.record);
     let results = open(&key.source, &query, false)?;
     let mut found = next(&results, &mut 1).map_err(Failure::Other)?;
-    found.pop().ok_or(Failure::Missing)
+    let event = found.pop().ok_or(Failure::Missing)?;
+    checked(key, event)
+}
+
+/// Confirms the found event is the record the key names.
+fn checked(key: &Key, event: Handle) -> Result<Handle, Failure> {
+    let xml = render_xml(&event)?;
+    if record_id(&xml) != Some(key.record) {
+        return Err(Failure::Missing);
+    }
+    Ok(event)
+}
+
+fn record_id(xml: &str) -> Option<u64> {
+    let rest = xml.split_once("<EventRecordID>")?.1;
+    let (value, _) = rest.split_once("</EventRecordID>")?;
+    value.trim().parse().ok()
 }
 
 fn seek(key: &Key, channel: &str) -> Option<Handle> {

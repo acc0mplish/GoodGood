@@ -48,12 +48,16 @@ impl Filter {
             && self.to.is_none_or(|to| event.time <= to)
     }
 
-    /// Whether the event has a level or audit result the filter asks for. An
-    /// audit is told by its result: Windows writes all of them as information.
+    /// Whether the event has a level or audit result the filter asks for. With
+    /// both empty everything passes; otherwise an audit needs its result and
+    /// another event needs its level, even when the other list is empty.
     pub fn admits_kind(&self, event: &Event) -> bool {
+        if self.levels.is_empty() && self.audits.is_empty() {
+            return true;
+        }
         match event.audit {
-            Some(audit) => self.audits.is_empty() || self.audits.contains(&audit),
-            None => self.levels.is_empty() || self.levels.contains(&event.level),
+            Some(audit) => self.audits.contains(&audit),
+            None => self.levels.contains(&event.level),
         }
     }
 }
@@ -268,6 +272,51 @@ mod tests {
         };
         assert!(!errors.admits_kind(&failed));
         assert!(errors.admits_kind(&event(1, Level::Error, 1)));
+    }
+
+    #[test]
+    fn kind_admits_levels_and_audits_by_the_same_rule() {
+        let error = event(1, Level::Error, 1);
+        let warning = event(1, Level::Warning, 1);
+        let failed = Event {
+            audit: Some(Audit::Failure),
+            ..event(1, Level::Error, 1)
+        };
+        let success = Event {
+            audit: Some(Audit::Success),
+            ..event(1, Level::Error, 1)
+        };
+        let none = Filter::default();
+        assert!(none.admits_kind(&error));
+        assert!(none.admits_kind(&failed));
+        assert!(none.admits_kind(&success));
+
+        let levels_only = Filter {
+            levels: vec![Level::Error],
+            ..Filter::default()
+        };
+        assert!(levels_only.admits_kind(&error));
+        assert!(!levels_only.admits_kind(&warning));
+        assert!(!levels_only.admits_kind(&failed));
+        assert!(!levels_only.admits_kind(&success));
+
+        let audits_only = Filter {
+            audits: vec![Audit::Failure],
+            ..Filter::default()
+        };
+        assert!(!audits_only.admits_kind(&error));
+        assert!(audits_only.admits_kind(&failed));
+        assert!(!audits_only.admits_kind(&success));
+
+        let both = Filter {
+            levels: vec![Level::Error],
+            audits: vec![Audit::Failure],
+            ..Filter::default()
+        };
+        assert!(both.admits_kind(&error));
+        assert!(!both.admits_kind(&warning));
+        assert!(both.admits_kind(&failed));
+        assert!(!both.admits_kind(&success));
     }
 
     #[test]

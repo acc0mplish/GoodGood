@@ -123,6 +123,39 @@ fn combine_package(
     frame
 }
 
+/// Detects a pause in polling shorter than the reader's idle lease by a gap
+/// clearly longer than the established cadence, so counter baselines do not
+/// span a sleep.
+#[derive(Default)]
+pub(super) struct ReadGap {
+    last: Option<Instant>,
+    expected: Option<Duration>,
+}
+
+impl ReadGap {
+    pub fn pause(&mut self, now: Instant) -> bool {
+        let pause = match (self.last, self.expected) {
+            (Some(last), Some(expected)) => {
+                let gap = now.saturating_duration_since(last);
+                let threshold = expected.mul_f64(1.25).max(Duration::from_millis(750));
+                let pause = gap > threshold;
+                self.expected = Some(gap);
+                pause
+            }
+            (Some(last), None) => {
+                self.expected = Some(now.saturating_duration_since(last));
+                false
+            }
+            (None, _) => {
+                self.expected = None;
+                false
+            }
+        };
+        self.last = Some(now);
+        pause
+    }
+}
+
 #[derive(Default)]
 struct NativeSource {
     reader: Option<cpu::CpuReader>,
@@ -131,11 +164,13 @@ struct NativeSource {
     state: SensorState,
     package_only: bool,
     affinity: Option<cpu::Affinity>,
+    gap: ReadGap,
 }
 
 impl crate::snapshot::Source for NativeSource {
     type Value = CpuSensors;
     fn read(&mut self) -> CpuSensors {
+        let paused = self.gap.pause(Instant::now());
         if self.package_only && self.affinity.is_none() {
             self.affinity = cpu::Affinity::set(0, 0);
             if self.affinity.is_none() {
@@ -165,6 +200,9 @@ impl crate::snapshot::Source for NativeSource {
                 Err(state) => self.state = state,
             }
         }
+        if paused && let Some(reader) = &mut self.reader {
+            reader.reset_baselines();
+        }
         self.reader
             .as_mut()
             .map(|reader| {
@@ -181,6 +219,7 @@ impl crate::snapshot::Source for NativeSource {
         self.attempt = None;
         self.state = SensorState::Pending;
         self.affinity = None;
+        self.gap = ReadGap::default();
     }
 }
 
@@ -394,6 +433,25 @@ impl SensorClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_read_gap_shorter_than_the_idle_lease_is_still_detected() {
+        let start = Instant::now();
+        let mut gap = ReadGap::default();
+        assert!(!gap.pause(start));
+        assert!(!gap.pause(start + Duration::from_millis(500)));
+        assert!(!gap.pause(start + Duration::from_millis(1000)));
+        // A ten-second pause is well under the 15 s idle lease but abnormal
+        // against the 500 ms cadence.
+        assert!(gap.pause(start + Duration::from_secs(11)));
+        // After the resume, the first normal cadence is a new baseline, not a
+        // second pause.
+        assert!(!gap.pause(start + Duration::from_millis(11_500)));
+        assert!(!gap.pause(start + Duration::from_millis(12_000)));
+        // A slower chosen cadence after a change resets once and then settles.
+        assert!(gap.pause(start + Duration::from_millis(17_000)));
+        assert!(!gap.pause(start + Duration::from_millis(22_000)));
+    }
 
     #[test]
     fn slow_per_core_reads_do_not_delay_fresh_package_data() {

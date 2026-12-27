@@ -186,7 +186,11 @@ impl Standby {
                 self.suspended = false;
                 recheck = true;
             }
-            Event::Recheck => recheck = true,
+            Event::Recheck => {
+                // A timer tick or window activation proves the machine is awake.
+                self.suspended = false;
+                recheck = true;
+            }
             Event::Closed => {
                 self.display = DisplayState::Unknown;
                 self.session = SessionState::Unknown;
@@ -350,6 +354,62 @@ mod tests {
         assert!(state.apply(Event::Suspend).paused);
         let transition = state.apply(Event::Resume);
         assert!(!transition.paused && transition.query_session);
+    }
+
+    #[test]
+    fn recheck_clears_a_missed_resume_and_unknown_display_keeps_sampling() {
+        let mut state = Standby::new(true);
+        state.apply(Event::Display(DisplayState::On));
+        state.apply(Event::Session(SessionState::Console));
+        assert!(state.apply(Event::Suspend).paused);
+        // A recovery check proves the machine is awake even without a resume.
+        let transition = state.apply(Event::Recheck);
+        assert!(!transition.paused && transition.changed && transition.query_session);
+        assert!(!state.inputs().suspended);
+        // Still inside a display-off standby: clearing suspend keeps it paused.
+        state.apply(Event::Display(DisplayState::Off));
+        assert!(state.apply(Event::Suspend).paused);
+        let transition = state.apply(Event::Recheck);
+        assert!(transition.paused && !transition.changed && transition.query_session);
+        assert!(!state.inputs().suspended);
+        // Re-registration delivers the same state once and does not recheck again.
+        assert_eq!(
+            state.apply(Event::Display(DisplayState::Off)),
+            Transition {
+                paused: true,
+                changed: false,
+                query_session: false,
+            }
+        );
+        // A failed re-registration leaves the display unknown so sampling runs.
+        let transition = state.apply(Event::Display(DisplayState::Unknown));
+        assert_eq!(
+            transition,
+            Transition {
+                paused: false,
+                changed: true,
+                query_session: false,
+            }
+        );
+        // The next recheck tries the session and display again.
+        let transition = state.apply(Event::Recheck);
+        assert_eq!(
+            transition,
+            Transition {
+                paused: false,
+                changed: false,
+                query_session: true,
+            }
+        );
+    }
+
+    #[test]
+    fn a_conventional_desktop_recheck_also_clears_suspend() {
+        let mut state = Standby::new(false);
+        assert!(state.apply(Event::Suspend).paused);
+        let transition = state.apply(Event::Recheck);
+        assert!(!transition.paused && transition.changed && transition.query_session);
+        assert!(!state.inputs().suspended);
     }
 
     #[test]

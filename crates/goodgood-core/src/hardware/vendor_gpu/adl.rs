@@ -146,6 +146,9 @@ impl Adl {
         }
     }
 
+    /// ADL PMLog power is instantaneous; there is no delta baseline to clear.
+    pub fn reset_baselines(&mut self) {}
+
     pub fn sample(&mut self) -> Vec<(Pci, Reading)> {
         self.adapters
             .iter()

@@ -77,6 +77,11 @@ impl Reader {
         }
     }
 
+    pub fn reset_baselines(&mut self) {
+        self.gt_activity.0 = None;
+        self.media_activity.0 = None;
+    }
+
     pub fn sample(&mut self, frame: &mut CpuSensors) {
         if !self.supported {
             return;

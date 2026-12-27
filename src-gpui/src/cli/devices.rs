@@ -1,0 +1,427 @@
+//! `--cli devices`: the device list as console text, the save struct as JSON,
+//! or a CSV/HTML report file. No elevation, service or window is needed.
+
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use goodgood_core::devices::{
+    export::{self, Options, Report},
+    inventory,
+};
+use goodgood_core::{i18n, tr};
+use serde_json::json;
+
+use super::{CliError, local_time, value, write_json, write_text};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OutputFormat {
+    Csv,
+    Html,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Command {
+    Show { json: bool, all: bool },
+    Save(Save),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Save {
+    json: bool,
+    all: bool,
+    out: PathBuf,
+    overwrite: bool,
+}
+
+pub(super) fn cmd_devices(
+    args: &[String],
+    json: bool,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    match parse(args, json)? {
+        Command::Show { json, all } => {
+            let inventory = inventory::read();
+            let report = export::build(&inventory, all, now_ms());
+            show(&report, json, local_time(now_ms()), out)
+        }
+        Command::Save(request) => save(&request, out),
+    }
+}
+
+/// Parsed in full before the device list is read.
+fn parse(args: &[String], mut json: bool) -> Result<Command, CliError> {
+    let mut all = false;
+    let mut out = None;
+    let mut overwrite = false;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--json" => {
+                json = true;
+                index += 1;
+            }
+            "--all" => {
+                all = true;
+                index += 1;
+            }
+            "--out" => {
+                let given = value(args, &mut index, "--out")?;
+                if given.is_empty() {
+                    return Err(invalid("--out", given));
+                }
+                out = Some(PathBuf::from(given));
+            }
+            "--overwrite" => {
+                overwrite = true;
+                index += 1;
+            }
+            other => return Err(CliError::usage(tr!("cli.unknownOption", option = other))),
+        }
+    }
+    match out {
+        Some(out) => Ok(Command::Save(Save {
+            json,
+            all,
+            out,
+            overwrite,
+        })),
+        None => Ok(Command::Show { json, all }),
+    }
+}
+
+fn invalid(option: &str, given: &str) -> CliError {
+    CliError::usage(tr!("cli.invalidValue", option = option, value = given))
+}
+
+fn format_of(path: &Path) -> OutputFormat {
+    match path.extension().and_then(|extension| extension.to_str()) {
+        Some(extension) if extension.eq_ignore_ascii_case("csv") => OutputFormat::Csv,
+        _ => OutputFormat::Html,
+    }
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis().min(i64::MAX as u128) as i64)
+        .unwrap_or(0)
+}
+
+fn show(
+    report: &Report,
+    json: bool,
+    created_at: Option<String>,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    if json {
+        return write_json(out, &export::json(report));
+    }
+    let options = Options { created_at };
+    let rendered = export::text(report, &i18n::text, &options);
+    out.write_all(rendered.as_bytes())
+        .map_err(|error| CliError::runtime(error.to_string()))
+}
+
+fn save(request: &Save, out: &mut dyn Write) -> Result<(), CliError> {
+    // Checked before reading the device list, which can take a moment;
+    // `export::save` still refuses if the file appears meanwhile.
+    if !request.overwrite && request.out.exists() {
+        return Err(exists(&request.out));
+    }
+    let inventory = inventory::read();
+    let report = export::build(&inventory, request.all, now_ms());
+    save_report(request, &report, local_time(now_ms()), out)
+}
+
+fn save_report(
+    request: &Save,
+    report: &Report,
+    created_at: Option<String>,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    let format = format_of(&request.out);
+    let options = Options { created_at };
+    let contents = match format {
+        OutputFormat::Csv => export::csv(report, &i18n::text, &options),
+        OutputFormat::Html => export::html(report, &i18n::text, &options),
+    };
+    export::save(&request.out, &contents, request.overwrite).map_err(|error| {
+        if error.kind() == io::ErrorKind::AlreadyExists && !request.overwrite {
+            exists(&request.out)
+        } else {
+            CliError::runtime(tr!(
+                "cli.devices.writeFailed",
+                path = request.out.display().to_string(),
+                error = error.to_string()
+            ))
+        }
+    })?;
+    let path = request.out.display().to_string();
+    if request.json {
+        return write_json(
+            out,
+            &json!({
+                "out": path,
+                "format": match format {
+                    OutputFormat::Csv => "csv",
+                    OutputFormat::Html => "html",
+                },
+                "includeSoftware": request.all,
+                "summary": report.summary,
+            }),
+        );
+    }
+    write_text(out, &tr!("cli.devices.saved", path = path))
+}
+
+fn exists(path: &Path) -> CliError {
+    CliError::runtime(tr!("cli.devices.exists", path = path.display().to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use goodgood_core::{
+        devices::{
+            DeviceBus, DeviceKind,
+            export::{
+                BiosReport, BoardReport, DeviceReport, ProcessorReport, Report, Summary,
+                SystemReport,
+            },
+            judge::Outcome,
+        },
+        i18n::Locale,
+    };
+
+    use super::*;
+    use crate::cli::ErrorKind;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|arg| (*arg).to_owned()).collect()
+    }
+
+    fn sample() -> Report {
+        Report {
+            created_at: 0,
+            summary: Summary {
+                total: 2,
+                included: 2,
+                excluded_software: 0,
+                software: 0,
+                problems: 0,
+                slow: 1,
+                disabled: 0,
+            },
+            links: goodgood_core::devices::LinkReadStatus::Complete,
+            system: SystemReport {
+                board: BoardReport {
+                    manufacturer: Some("Contoso".to_owned()),
+                    product: Some("Board".to_owned()),
+                    version: None,
+                },
+                bios: BiosReport {
+                    manufacturer: None,
+                    version: None,
+                    release_date: None,
+                },
+                processor: ProcessorReport {
+                    manufacturer: None,
+                    name: Some("Example CPU".to_owned()),
+                    socket: None,
+                    cores: 8,
+                    threads: 16,
+                    base_mhz: 3000,
+                    max_mhz: 0,
+                },
+                memory_modules: Vec::new(),
+                virtual_machine: None,
+            },
+            devices: vec![
+                DeviceReport {
+                    kind: DeviceKind::Storage,
+                    bus: DeviceBus::Usb,
+                    software: false,
+                    manufacturer: Some("Contoso".to_owned()),
+                    model: Some("<Slow Disk>".to_owned()),
+                    current_speed: Some(goodgood_core::devices::LinkSpeed::Usb { mbps: 480 }),
+                    maximum_speed: Some(goodgood_core::devices::LinkSpeed::Usb { mbps: 5_000 }),
+                    port_maximum: None,
+                    problem_code: Some(0),
+                    problem: None,
+                    judgment: Some(goodgood_core::devices::judge::Judgment {
+                        outcome: Outcome::Problem,
+                        reason: goodgood_core::devices::judge::Reason::UsbCauseUnknown,
+                    }),
+                    driver_version: Some("1.0".to_owned()),
+                    driver_date: Some("2024-01-01".to_owned()),
+                    driver_provider: Some("Contoso".to_owned()),
+                    hardware_id: Some("USB\\VID_045E&PID_0825".to_owned()),
+                },
+                DeviceReport {
+                    kind: DeviceKind::Earbuds,
+                    bus: DeviceBus::Bluetooth,
+                    software: false,
+                    manufacturer: None,
+                    model: None,
+                    current_speed: None,
+                    maximum_speed: None,
+                    port_maximum: None,
+                    problem_code: Some(0),
+                    problem: None,
+                    judgment: None,
+                    driver_version: None,
+                    driver_date: None,
+                    driver_provider: None,
+                    hardware_id: None,
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn options_parse_and_wrong_arguments_are_usage_errors() {
+        assert_eq!(
+            parse(&[], false).unwrap(),
+            Command::Show {
+                json: false,
+                all: false
+            }
+        );
+        assert_eq!(
+            parse(&args(&["--json", "--all"]), false).unwrap(),
+            Command::Show {
+                json: true,
+                all: true
+            }
+        );
+        let Command::Save(save) = parse(
+            &args(&["--out", "devices.CSV", "--all", "--overwrite"]),
+            false,
+        )
+        .unwrap() else {
+            panic!("expected a save request");
+        };
+        assert_eq!(save.out, PathBuf::from("devices.CSV"));
+        assert!(save.all && save.overwrite && !save.json);
+        assert_eq!(format_of(Path::new("devices.CSV")), OutputFormat::Csv);
+        assert_eq!(format_of(Path::new("devices.html")), OutputFormat::Html);
+        assert_eq!(format_of(Path::new("devices.txt")), OutputFormat::Html);
+
+        for wrong in [&["--out"][..], &["--out", ""], &["--unknown"]] {
+            let error = parse(&args(wrong), false).expect_err("usage error");
+            assert_eq!(error.kind, ErrorKind::Usage, "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn text_and_json_output_use_the_save_struct_without_private_fields() {
+        crate::catalog::register();
+        let report = sample();
+        let mut text = Vec::new();
+        show(&report, false, Some("2026-12-28".to_owned()), &mut text).unwrap();
+        let text = String::from_utf8(text).unwrap();
+        assert!(text.contains(&i18n::text("devicesReport.summary")));
+        assert!(text.contains("<Slow Disk>"));
+        assert!(text.contains("2026-12-28"));
+        assert!(!text.contains("displayName") && !text.contains("instanceId"));
+        assert!(!text.contains("Hong"));
+
+        let mut json_out = Vec::new();
+        show(&report, true, None, &mut json_out).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&json_out).unwrap();
+        assert_eq!(value["summary"]["slow"], 1);
+        assert_eq!(value["devices"][0]["kind"], "storage");
+        assert!(value["devices"][0].get("displayName").is_none());
+        assert!(value["devices"][0].get("instanceId").is_none());
+    }
+
+    #[test]
+    fn saving_picks_the_format_and_keeps_existing_files_unless_asked() {
+        crate::catalog::register();
+        let directory =
+            std::env::temp_dir().join(format!("goodgood-cli-devices-{}", std::process::id()));
+        fs::create_dir_all(&directory).unwrap();
+        let report = sample();
+        let csv_path = directory.join("devices.csv");
+        let mut out = Vec::new();
+        save_report(
+            &Save {
+                json: false,
+                all: false,
+                out: csv_path.clone(),
+                overwrite: false,
+            },
+            &report,
+            Some("2026-12-28".to_owned()),
+            &mut out,
+        )
+        .unwrap();
+        let saved = fs::read_to_string(&csv_path).unwrap();
+        assert!(saved.starts_with('\u{feff}'));
+        assert!(saved.contains(&i18n::text("devicesReport.createdAt")));
+        let html_path = directory.join("devices.html");
+        let mut out = Vec::new();
+        save_report(
+            &Save {
+                json: true,
+                all: true,
+                out: html_path.clone(),
+                overwrite: false,
+            },
+            &report,
+            Some("2026-12-28".to_owned()),
+            &mut out,
+        )
+        .unwrap();
+        let confirmation: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(confirmation["format"], "html");
+        assert_eq!(confirmation["includeSoftware"], true);
+        let page = fs::read_to_string(&html_path).unwrap();
+        assert!(page.starts_with("<!doctype html>"));
+        assert!(page.contains("&lt;Slow Disk&gt;"));
+
+        let mut out = Vec::new();
+        let error = save_report(
+            &Save {
+                json: false,
+                all: false,
+                out: csv_path.clone(),
+                overwrite: false,
+            },
+            &report,
+            None,
+            &mut out,
+        )
+        .unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Runtime);
+        save_report(
+            &Save {
+                json: false,
+                all: false,
+                out: csv_path.clone(),
+                overwrite: true,
+            },
+            &report,
+            None,
+            &mut out,
+        )
+        .unwrap();
+        fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn every_cli_devices_key_is_in_every_catalog() {
+        crate::catalog::register();
+        for locale in Locale::ALL {
+            for key in [
+                "cli.devices.exists",
+                "cli.devices.saved",
+                "cli.devices.writeFailed",
+            ] {
+                assert_ne!(i18n::text_in(locale, key), key, "{locale:?}: {key}");
+            }
+        }
+    }
+}

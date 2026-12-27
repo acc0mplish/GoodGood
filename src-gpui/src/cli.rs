@@ -22,6 +22,7 @@ use goodgood_service::{Operation, Reply, Routed};
 use serde_json::{Value, json};
 
 mod audit;
+mod devices;
 mod settings;
 pub(crate) use audit::local_time;
 
@@ -170,6 +171,7 @@ fn run_with(args: &[String], out: &mut dyn Write) -> Result<(), CliError> {
         "connections" | "netstat" => cmd_connections(rest, json, out),
         "startup" => cmd_startup(rest, json, out),
         "audit" => audit::cmd_audit(rest, json, out),
+        "devices" => devices::cmd_devices(rest, json, out),
         "settings" => settings::cmd_settings(rest, json, out),
         "kill" => cmd_kill(rest, json, out),
         other => Err(CliError::usage(tr!("cli.unknownCommand", command = other))),

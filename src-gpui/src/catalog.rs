@@ -18,6 +18,7 @@ pub fn register() {
                     "containers",
                     "details",
                     "devices",
+                    "devicesReport",
                     "fileLock",
                     "format",
                     "history",

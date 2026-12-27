@@ -1,0 +1,162 @@
+{
+  "problem": {
+    "1": {
+      "meaning": "Dieses Gerät ist nicht richtig konfiguriert.",
+      "check": "Prüfen Sie, ob das Gerät richtig angeschlossen ist, und installieren Sie den neuesten Treiber über Windows Update oder vom Hersteller."
+    },
+    "3": {
+      "meaning": "Der Treiber ist möglicherweise beschädigt, oder dem System fehlt Arbeitsspeicher oder es fehlen andere Ressourcen.",
+      "check": "Prüfen Sie den verfügbaren Arbeitsspeicher und die Ressourcen und installieren Sie den Treiber über Windows Update oder vom Hersteller."
+    },
+    "10": {
+      "meaning": "Dieses Gerät kann nicht gestartet werden.",
+      "check": "Prüfen Sie Anschluss und Stromversorgung des Geräts, installieren Sie den Treiber über Windows Update oder vom Hersteller und starten Sie den Computer neu."
+    },
+    "12": {
+      "meaning": "Diesem Gerät stehen nicht genügend freie Ressourcen zur Verfügung.",
+      "check": "Prüfen Sie, ob Ressourcen mit einem anderen Gerät geteilt werden, und trennen Sie nicht benötigte Geräte vorübergehend ab oder prüfen Sie die BIOS-Einstellungen."
+    },
+    "14": {
+      "meaning": "Dieses Gerät funktioniert erst richtig, nachdem der Computer neu gestartet wurde.",
+      "check": "Starten Sie den Computer neu und prüfen Sie dann den Status dieses Geräts."
+    },
+    "16": {
+      "meaning": "Windows konnte nicht alle Ressourcen dieses Geräts ermitteln.",
+      "check": "Prüfen Sie die Ressourceneinstellungen des Geräts und ob BIOS- oder UEFI-Firmware und Treiber aktuell sind."
+    },
+    "18": {
+      "meaning": "Die Treiber für dieses Gerät müssen neu installiert werden.",
+      "check": "Installieren Sie den Treiber für dieses Gerät über Windows Update oder das Installationsprogramm des Herstellers."
+    },
+    "19": {
+      "meaning": "Die Konfigurationsinformationen für dieses Gerät sind unvollständig oder beschädigt.",
+      "check": "Prüfen Sie kürzlich angeschlossene oder installierte Geräte und Programme und ob das Problem nach einem Neustart weiterhin besteht."
+    },
+    "21": {
+      "meaning": "Windows entfernt dieses Gerät.",
+      "check": "Warten Sie kurz und prüfen Sie, ob das Gerät verschwindet; falls es bleibt, starten Sie den Computer neu."
+    },
+    "22": {
+      "meaning": "Der Benutzer hat dieses Gerät deaktiviert.",
+      "check": "Prüfen Sie im Geräte-Manager, ob dieses Gerät wieder aktiviert werden soll."
+    },
+    "24": {
+      "meaning": "Dieses Gerät ist nicht vorhanden, funktioniert nicht richtig oder nicht alle Treiber sind installiert.",
+      "check": "Prüfen Sie, ob das Gerät mit dem Computer verbunden ist, und installieren Sie den Treiber über Windows Update oder vom Hersteller."
+    },
+    "28": {
+      "meaning": "Die Treiber für dieses Gerät sind nicht installiert.",
+      "check": "Installieren Sie den Treiber über Windows Update oder das Installationsprogramm des Herstellers."
+    },
+    "29": {
+      "meaning": "Das Gerät ist deaktiviert, weil die Firmware die benötigten Ressourcen nicht bereitgestellt hat.",
+      "check": "Prüfen Sie in den BIOS- oder UEFI-Einstellungen, ob das Gerät oder der Steckplatz aktiviert ist."
+    },
+    "31": {
+      "meaning": "Windows kann die für dieses Gerät benötigten Treiber nicht laden.",
+      "check": "Installieren Sie einen kompatiblen Treiber über Windows Update oder vom Hersteller und starten Sie den Computer neu."
+    },
+    "32": {
+      "meaning": "Der Treiberdienst für dieses Gerät ist deaktiviert.",
+      "check": "Prüfen Sie den Status des Treiberdiensts dieses Geräts im Geräte-Manager und in der Liste der Dienste."
+    },
+    "33": {
+      "meaning": "Windows kann nicht ermitteln, welche Ressourcen dieses Gerät benötigt.",
+      "check": "Prüfen Sie die vom Gerät gemeldeten Ressourceninformationen, die BIOS- oder UEFI-Firmware und den Treiber."
+    },
+    "34": {
+      "meaning": "Windows kann die Einstellungen für dieses Gerät nicht ermitteln.",
+      "check": "Prüfen Sie, ob die BIOS- oder UEFI-Einstellungen automatisch bleiben, und aktualisieren Sie Firmware und Treiber."
+    },
+    "35": {
+      "meaning": "Die Systemfirmware des Computers enthält nicht genügend Informationen, um dieses Gerät zu konfigurieren und zu verwenden.",
+      "check": "Prüfen Sie, ob ein BIOS- oder UEFI-Update für das Mainboard verfügbar ist, und ob dieses Gerät in diesem Steckplatz und mit dieser Firmware unterstützt wird."
+    },
+    "36": {
+      "meaning": "Dieses Gerät fordert einen PCI-Interrupt an, ist aber für einen ISA-Interrupt konfiguriert.",
+      "check": "Prüfen Sie die PCI-Interrupt-Einstellungen und den Steckplatz des Geräts in den BIOS- oder UEFI-Einstellungen."
+    },
+    "37": {
+      "meaning": "Windows kann den Gerätetreiber für dieses Gerät nicht initialisieren.",
+      "check": "Prüfen Sie, ob der Treiber mit der Windows-Version kompatibel ist, und installieren Sie den neuesten Treiber über Windows Update oder vom Hersteller."
+    },
+    "38": {
+      "meaning": "Ein früherer Treiber befindet sich noch im Arbeitsspeicher, daher kann der neue nicht geladen werden.",
+      "check": "Starten Sie den Computer neu und prüfen Sie, ob das Gerät normal funktioniert."
+    },
+    "39": {
+      "meaning": "Windows kann den Treiber nicht laden, weil er beschädigt oder nicht vorhanden sein kann.",
+      "check": "Installieren Sie den Treiber über Windows Update oder das Installationsprogramm des Herstellers."
+    },
+    "40": {
+      "meaning": "Windows kann nicht auf die Hardware zugreifen, weil die Gerätedienstinformationen fehlen oder falsch sind.",
+      "check": "Prüfen Sie Windows Update und die Treiberinstallation und installieren Sie den Treiber erneut, wenn das Betriebssystem repariert wurde."
+    },
+    "41": {
+      "meaning": "Der Treiber wurde geladen, aber Windows findet das angeschlossene Hardwaregerät nicht.",
+      "check": "Prüfen Sie Anschluss und Stromversorgung des Geräts und suchen Sie im Geräte-Manager nach geänderter Hardware."
+    },
+    "42": {
+      "meaning": "Windows kann den Treiber nicht laden, weil bereits ein doppeltes Gerät ausgeführt wird.",
+      "check": "Prüfen Sie, ob dasselbe Gerät doppelt erkannt oder zweimal angeschlossen ist."
+    },
+    "43": {
+      "meaning": "Windows hat dieses Gerät beendet, weil es Probleme gemeldet hat.",
+      "check": "Prüfen Sie Anschluss und Stromversorgung des Geräts, aktualisieren Sie Treiber und Firmware und starten Sie den Computer neu."
+    },
+    "44": {
+      "meaning": "Eine Anwendung oder ein Dienst hat dieses Hardwaregerät beendet.",
+      "check": "Prüfen Sie, welches Programm oder welcher Dienst das Gerät beendet hat, und prüfen Sie den Gerätestatus nach einem Neustart."
+    },
+    "45": {
+      "meaning": "Dieses Gerät ist derzeit nicht mit dem Computer verbunden.",
+      "check": "Prüfen Sie Anschluss und Stromversorgung des Geräts und suchen Sie im Geräte-Manager nach geänderter Hardware."
+    },
+    "46": {
+      "meaning": "Windows kann nicht auf dieses Gerät zugreifen, weil das Betriebssystem herunterfährt.",
+      "check": "Starten Sie den Computer neu und prüfen Sie, ob das Gerät normal funktioniert."
+    },
+    "47": {
+      "meaning": "Dieses Gerät wurde für sicheres Entfernen vorbereitet, aber noch nicht vom Computer getrennt.",
+      "check": "Trennen Sie das Gerät vom Computer und prüfen Sie den Anschluss, wenn Sie es wieder verwenden."
+    },
+    "48": {
+      "meaning": "Windows hat den Start der Software dieses Geräts wegen eines bekannten Kompatibilitätsproblems blockiert.",
+      "check": "Prüfen Sie Windows Update und den kompatiblen Treiber des Herstellers."
+    },
+    "49": {
+      "meaning": "Der Speicher für Systemeinstellungen ist zu groß, als dass Windows neue Geräte starten könnte.",
+      "check": "Prüfen Sie Windows Update und den Speicher für Systemeinstellungen."
+    },
+    "50": {
+      "meaning": "Windows konnte nicht alle Eigenschaften für dieses Gerät anwenden.",
+      "check": "Halten Sie Windows und den Treiber aktuell, schließen Sie das Gerät erneut an und prüfen Sie es erneut."
+    },
+    "51": {
+      "meaning": "Dieses Gerät wartet auf den Start eines anderen Geräts.",
+      "check": "Prüfen Sie Status und Anschluss der Geräte, von denen dieses Gerät abhängt, und starten Sie den Computer neu."
+    },
+    "52": {
+      "meaning": "Windows kann die digitale Signatur der für dieses Gerät erforderlichen Treiber nicht überprüfen.",
+      "check": "Installieren Sie den neuesten vom Hersteller signierten Treiber und prüfen Sie, ob Datum und Uhrzeit des Systems korrekt sind."
+    },
+    "unknown": "Keine Beschreibung"
+  },
+  "memory": {
+    "note": {
+      "baseSpeed": "Läuft mit {speed} MT/s, der Grundgeschwindigkeit von {kind}. XMP- und EXPO-Angaben sind in Windows nicht sichtbar und werden daher nur zur Orientierung angezeigt.",
+      "belowRated": "Läuft mit {configured} MT/s und damit unter der SMBIOS-Angabe von {rated} MT/s. Die Anzahl der Module oder die Grenzen des Prozessors können dafür verantwortlich sein; bei einem Server mit allen belegten Steckplätzen kann das normal sein."
+    }
+  },
+  "virtualMachine": {
+    "label": "Virtuelle Maschine",
+    "hyperV": "Hyper-V",
+    "vmware": "VMware",
+    "virtualBox": "VirtualBox",
+    "kvm": "KVM",
+    "qemu": "QEMU",
+    "xen": "Xen",
+    "parallels": "Parallels",
+    "unknown": "Unbekannter Hypervisor"
+  }
+}

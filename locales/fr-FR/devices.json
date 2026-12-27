@@ -1,0 +1,162 @@
+{
+  "problem": {
+    "1": {
+      "meaning": "Cet appareil n'est pas correctement configuré.",
+      "check": "Vérifiez que l'appareil est correctement connecté, puis installez le pilote le plus récent via Windows Update ou auprès du fabricant."
+    },
+    "3": {
+      "meaning": "Le pilote est peut-être endommagé, ou le système manque de mémoire ou d'autres ressources.",
+      "check": "Vérifiez la mémoire et les ressources disponibles, puis installez le pilote via Windows Update ou auprès du fabricant."
+    },
+    "10": {
+      "meaning": "Cet appareil ne peut pas démarrer.",
+      "check": "Vérifiez la connexion et l'alimentation de l'appareil, installez le pilote via Windows Update ou auprès du fabricant, puis redémarrez l'ordinateur."
+    },
+    "12": {
+      "meaning": "Cet appareil ne dispose pas de suffisamment de ressources libres.",
+      "check": "Vérifiez si des ressources sont partagées avec un autre appareil, déconnectez temporairement les appareils inutiles ou consultez les paramètres du BIOS."
+    },
+    "14": {
+      "meaning": "Cet appareil ne fonctionnera correctement qu'après le redémarrage de l'ordinateur.",
+      "check": "Redémarrez l'ordinateur, puis vérifiez l'état de cet appareil."
+    },
+    "16": {
+      "meaning": "Windows n'a pas pu identifier toutes les ressources utilisées par cet appareil.",
+      "check": "Vérifiez les paramètres de ressources de l'appareil et assurez-vous que le micrologiciel du BIOS ou de l'UEFI et le pilote sont à jour."
+    },
+    "18": {
+      "meaning": "Les pilotes de cet appareil doivent être réinstallés.",
+      "check": "Installez le pilote de cet appareil via Windows Update ou le programme d'installation du fabricant."
+    },
+    "19": {
+      "meaning": "Les informations de configuration de cet appareil sont incomplètes ou endommagées.",
+      "check": "Vérifiez les appareils et programmes récemment connectés ou installés, et voyez si le problème persiste après le redémarrage de l'ordinateur."
+    },
+    "21": {
+      "meaning": "Windows supprime cet appareil.",
+      "check": "Attendez un instant et vérifiez si l'appareil disparaît ; s'il reste présent, redémarrez l'ordinateur."
+    },
+    "22": {
+      "meaning": "L'utilisateur a désactivé cet appareil.",
+      "check": "Vérifiez dans le Gestionnaire de périphériques s'il faut réactiver cet appareil."
+    },
+    "24": {
+      "meaning": "Cet appareil n'est pas présent, ne fonctionne pas correctement ou n'a pas tous ses pilotes installés.",
+      "check": "Vérifiez que l'appareil est connecté à l'ordinateur, puis installez le pilote via Windows Update ou auprès du fabricant."
+    },
+    "28": {
+      "meaning": "Les pilotes de cet appareil ne sont pas installés.",
+      "check": "Installez le pilote via Windows Update ou le programme d'installation du fabricant."
+    },
+    "29": {
+      "meaning": "L'appareil est désactivé car le micrologiciel ne lui a pas fourni les ressources requises.",
+      "check": "Vérifiez dans les paramètres du BIOS ou de l'UEFI que l'appareil ou l'emplacement est activé."
+    },
+    "31": {
+      "meaning": "Windows ne peut pas charger les pilotes requis pour cet appareil.",
+      "check": "Installez un pilote compatible via Windows Update ou auprès du fabricant, puis redémarrez l'ordinateur."
+    },
+    "32": {
+      "meaning": "Le service de pilote de cet appareil est désactivé.",
+      "check": "Vérifiez l'état du service de pilote de cet appareil dans le Gestionnaire de périphériques et la liste des services."
+    },
+    "33": {
+      "meaning": "Windows ne peut pas déterminer les ressources requises par cet appareil.",
+      "check": "Vérifiez les informations de ressources signalées par l'appareil, le micrologiciel du BIOS ou de l'UEFI et le pilote."
+    },
+    "34": {
+      "meaning": "Windows ne peut pas déterminer les paramètres de cet appareil.",
+      "check": "Vérifiez que les paramètres du BIOS ou de l'UEFI restent automatiques, puis mettez à jour le micrologiciel et le pilote."
+    },
+    "35": {
+      "meaning": "Le micrologiciel système de l'ordinateur ne contient pas assez d'informations pour configurer et utiliser cet appareil.",
+      "check": "Vérifiez s'il existe une mise à jour du BIOS ou de l'UEFI de la carte mère et si cet appareil est pris en charge dans cet emplacement et avec ce micrologiciel."
+    },
+    "36": {
+      "meaning": "Cet appareil demande une interruption PCI mais est configuré pour une interruption ISA.",
+      "check": "Vérifiez les paramètres d'interruption PCI et l'emplacement auquel l'appareil est connecté dans les paramètres du BIOS ou de l'UEFI."
+    },
+    "37": {
+      "meaning": "Windows ne peut pas initialiser le pilote de l'appareil.",
+      "check": "Vérifiez que le pilote est compatible avec la version de Windows et installez le pilote le plus récent via Windows Update ou auprès du fabricant."
+    },
+    "38": {
+      "meaning": "Un pilote précédent est toujours en mémoire, le nouveau pilote ne peut donc pas être chargé.",
+      "check": "Redémarrez l'ordinateur, puis vérifiez si l'appareil fonctionne normalement."
+    },
+    "39": {
+      "meaning": "Windows ne peut pas charger le pilote car il est peut-être endommagé ou absent.",
+      "check": "Installez le pilote via Windows Update ou le programme d'installation du fabricant."
+    },
+    "40": {
+      "meaning": "Windows ne peut pas accéder au matériel car les informations du service d'appareil sont absentes ou incorrectes.",
+      "check": "Vérifiez Windows Update et l'installation du pilote, et réinstallez le pilote si le système d'exploitation a été réparé."
+    },
+    "41": {
+      "meaning": "Le pilote a été chargé, mais Windows ne trouve pas l'appareil matériel connecté.",
+      "check": "Vérifiez la connexion et l'alimentation de l'appareil, puis recherchez les modifications matérielles dans le Gestionnaire de périphériques."
+    },
+    "42": {
+      "meaning": "Windows ne peut pas charger le pilote car un appareil en double est déjà en cours d'exécution.",
+      "check": "Vérifiez si le même appareil est reconnu deux fois ou connecté deux fois."
+    },
+    "43": {
+      "meaning": "Windows a arrêté cet appareil car il a signalé des problèmes.",
+      "check": "Vérifiez la connexion et l'alimentation de l'appareil, mettez à jour le pilote et le micrologiciel, puis redémarrez l'ordinateur."
+    },
+    "44": {
+      "meaning": "Une application ou un service a arrêté cet appareil matériel.",
+      "check": "Vérifiez quel programme ou service a arrêté l'appareil, puis vérifiez l'état de l'appareil après le redémarrage de l'ordinateur."
+    },
+    "45": {
+      "meaning": "Cet appareil n'est actuellement pas connecté à l'ordinateur.",
+      "check": "Vérifiez la connexion et l'alimentation de l'appareil, puis recherchez les modifications matérielles dans le Gestionnaire de périphériques."
+    },
+    "46": {
+      "meaning": "Windows ne peut pas accéder à cet appareil car le système d'exploitation est en cours d'arrêt.",
+      "check": "Redémarrez l'ordinateur, puis vérifiez si l'appareil fonctionne normalement."
+    },
+    "47": {
+      "meaning": "Cet appareil est prêt pour un retrait sécurisé, mais n'a pas encore été retiré de l'ordinateur.",
+      "check": "Déconnectez l'appareil de l'ordinateur et vérifiez la connexion lorsque vous le réutilisez."
+    },
+    "48": {
+      "meaning": "Windows a bloqué le démarrage du logiciel de cet appareil en raison d'un problème de compatibilité connu.",
+      "check": "Vérifiez Windows Update et le pilote compatible fourni par le fabricant."
+    },
+    "49": {
+      "meaning": "Le stockage des paramètres système est trop volumineux pour que Windows démarre de nouveaux appareils.",
+      "check": "Vérifiez Windows Update et le stockage des paramètres système."
+    },
+    "50": {
+      "meaning": "Windows n'a pas pu appliquer toutes les propriétés de cet appareil.",
+      "check": "Maintenez Windows et le pilote à jour, reconnectez l'appareil, puis vérifiez de nouveau."
+    },
+    "51": {
+      "meaning": "Cet appareil attend le démarrage d'un autre appareil.",
+      "check": "Vérifiez l'état et la connexion des appareils dont dépend cet appareil, puis redémarrez l'ordinateur."
+    },
+    "52": {
+      "meaning": "Windows ne peut pas vérifier la signature numérique des pilotes requis pour cet appareil.",
+      "check": "Installez le pilote le plus récent signé par le fabricant et vérifiez que la date et l'heure du système sont correctes."
+    },
+    "unknown": "Aucune description"
+  },
+  "memory": {
+    "note": {
+      "baseSpeed": "Fonctionne à {speed} MT/s, la vitesse de base de {kind}. Windows ne voit pas les vitesses XMP et EXPO ; elles sont donc indiquées à titre de référence.",
+      "belowRated": "Fonctionne à {configured} MT/s, en dessous de la vitesse SMBIOS de {rated} MT/s. Le nombre de modules ou les limites du processeur peuvent l'expliquer, et cela peut être normal sur un serveur dont tous les emplacements sont occupés."
+    }
+  },
+  "virtualMachine": {
+    "label": "Machine virtuelle",
+    "hyperV": "Hyper-V",
+    "vmware": "VMware",
+    "virtualBox": "VirtualBox",
+    "kvm": "KVM",
+    "qemu": "QEMU",
+    "xen": "Xen",
+    "parallels": "Parallels",
+    "unknown": "Hyperviseur inconnu"
+  }
+}

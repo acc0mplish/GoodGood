@@ -13,6 +13,7 @@ pub mod collector;
 pub mod connections;
 mod cpu;
 pub mod details;
+pub mod device_problems;
 pub mod diagnostics;
 pub mod disk_process;
 pub mod docker;

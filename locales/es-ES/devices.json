@@ -1,0 +1,162 @@
+{
+  "problem": {
+    "1": {
+      "meaning": "Este dispositivo no está configurado correctamente.",
+      "check": "Compruebe que el dispositivo esté conectado correctamente e instale el controlador más reciente desde Windows Update o el fabricante."
+    },
+    "3": {
+      "meaning": "El controlador puede estar dañado o el sistema puede tener poca memoria u otros recursos.",
+      "check": "Compruebe la memoria y los recursos disponibles e instale el controlador desde Windows Update o el fabricante."
+    },
+    "10": {
+      "meaning": "Este dispositivo no puede iniciarse.",
+      "check": "Compruebe la conexión y la alimentación del dispositivo, instale el controlador desde Windows Update o el fabricante y reinicie el equipo."
+    },
+    "12": {
+      "meaning": "Este dispositivo no tiene suficientes recursos disponibles.",
+      "check": "Compruebe si comparte recursos con otro dispositivo y desconecte temporalmente los dispositivos innecesarios o revise la configuración del BIOS."
+    },
+    "14": {
+      "meaning": "Este dispositivo no funcionará correctamente hasta que se reinicie el equipo.",
+      "check": "Reinicie el equipo y compruebe el estado de este dispositivo."
+    },
+    "16": {
+      "meaning": "Windows no pudo identificar todos los recursos que usa este dispositivo.",
+      "check": "Compruebe la configuración de recursos del dispositivo y asegúrese de que el firmware del BIOS o UEFI y el controlador estén actualizados."
+    },
+    "18": {
+      "meaning": "Es necesario volver a instalar los controladores de este dispositivo.",
+      "check": "Instale el controlador de este dispositivo mediante Windows Update o el instalador del fabricante."
+    },
+    "19": {
+      "meaning": "La información de configuración de este dispositivo está incompleta o dañada.",
+      "check": "Compruebe los dispositivos y programas conectados o instalados recientemente y vea si el problema continúa después de reiniciar el equipo."
+    },
+    "21": {
+      "meaning": "Windows está quitando este dispositivo.",
+      "check": "Espere un momento y compruebe si el dispositivo desaparece; si permanece, reinicie el equipo."
+    },
+    "22": {
+      "meaning": "El usuario deshabilitó este dispositivo.",
+      "check": "Compruebe en el Administrador de dispositivos si desea habilitar de nuevo este dispositivo."
+    },
+    "24": {
+      "meaning": "Este dispositivo no está presente, no funciona correctamente o no tiene instalados todos sus controladores.",
+      "check": "Compruebe que el dispositivo esté conectado al equipo e instale el controlador desde Windows Update o el fabricante."
+    },
+    "28": {
+      "meaning": "Los controladores de este dispositivo no están instalados.",
+      "check": "Instale el controlador mediante Windows Update o el instalador del fabricante."
+    },
+    "29": {
+      "meaning": "El dispositivo está deshabilitado porque el firmware no le proporcionó los recursos necesarios.",
+      "check": "Compruebe en la configuración del BIOS o UEFI que el dispositivo o la ranura estén habilitados."
+    },
+    "31": {
+      "meaning": "Windows no puede cargar los controladores necesarios para este dispositivo.",
+      "check": "Instale un controlador compatible desde Windows Update o el fabricante y reinicie el equipo."
+    },
+    "32": {
+      "meaning": "El servicio de controlador de este dispositivo está deshabilitado.",
+      "check": "Compruebe el estado del servicio de controlador de este dispositivo en el Administrador de dispositivos y en la lista de servicios."
+    },
+    "33": {
+      "meaning": "Windows no puede determinar qué recursos necesita este dispositivo.",
+      "check": "Compruebe la información de recursos que informa el dispositivo, el firmware del BIOS o UEFI y el controlador."
+    },
+    "34": {
+      "meaning": "Windows no puede determinar la configuración de este dispositivo.",
+      "check": "Compruebe que la configuración del BIOS o UEFI se mantenga automática y actualice el firmware y el controlador."
+    },
+    "35": {
+      "meaning": "El firmware del sistema del equipo no incluye suficiente información para configurar y usar este dispositivo.",
+      "check": "Compruebe si hay una actualización de BIOS o UEFI de la placa base y verifique que este dispositivo sea compatible con esa ranura y firmware."
+    },
+    "36": {
+      "meaning": "Este dispositivo solicita una interrupción PCI pero está configurado para una interrupción ISA.",
+      "check": "Compruebe la configuración de interrupciones PCI y la ranura a la que está conectado el dispositivo en la configuración del BIOS o UEFI."
+    },
+    "37": {
+      "meaning": "Windows no puede inicializar el controlador del dispositivo de este dispositivo.",
+      "check": "Compruebe que el controlador sea compatible con la versión de Windows e instale el más reciente desde Windows Update o el fabricante."
+    },
+    "38": {
+      "meaning": "Un controlador anterior sigue en memoria, por lo que el nuevo no se puede cargar.",
+      "check": "Reinicie el equipo y compruebe si el dispositivo funciona correctamente."
+    },
+    "39": {
+      "meaning": "Windows no puede cargar el controlador porque puede estar dañado o faltar.",
+      "check": "Instale el controlador mediante Windows Update o el instalador del fabricante."
+    },
+    "40": {
+      "meaning": "Windows no puede acceder al hardware porque falta o es incorrecta la información del servicio del dispositivo.",
+      "check": "Compruebe Windows Update y la instalación del controlador, y vuelva a instalar el controlador si se reparó el sistema operativo."
+    },
+    "41": {
+      "meaning": "El controlador se cargó, pero Windows no encuentra el dispositivo de hardware conectado.",
+      "check": "Compruebe la conexión y la alimentación del dispositivo y busque cambios de hardware en el Administrador de dispositivos."
+    },
+    "42": {
+      "meaning": "Windows no puede cargar el controlador porque ya se está ejecutando un dispositivo duplicado.",
+      "check": "Compruebe si el mismo dispositivo se reconoce dos veces o está conectado dos veces."
+    },
+    "43": {
+      "meaning": "Windows detuvo este dispositivo porque informó de problemas.",
+      "check": "Compruebe la conexión y la alimentación del dispositivo, actualice el controlador y el firmware y reinicie el equipo."
+    },
+    "44": {
+      "meaning": "Una aplicación o un servicio detuvo este dispositivo de hardware.",
+      "check": "Compruebe qué programa o servicio detuvo el dispositivo y revise su estado después de reiniciar el equipo."
+    },
+    "45": {
+      "meaning": "Este dispositivo no está conectado actualmente al equipo.",
+      "check": "Compruebe la conexión y la alimentación del dispositivo y busque cambios de hardware en el Administrador de dispositivos."
+    },
+    "46": {
+      "meaning": "Windows no puede acceder a este dispositivo porque el sistema operativo se está apagando.",
+      "check": "Reinicie el equipo y compruebe si el dispositivo funciona correctamente."
+    },
+    "47": {
+      "meaning": "Este dispositivo está preparado para la extracción segura, pero aún no se ha quitado del equipo.",
+      "check": "Desconecte el dispositivo del equipo y compruebe la conexión cuando lo vuelva a usar."
+    },
+    "48": {
+      "meaning": "Windows bloqueó el inicio del software de este dispositivo por un problema de compatibilidad conocido.",
+      "check": "Compruebe Windows Update y el controlador compatible que ofrece el fabricante."
+    },
+    "49": {
+      "meaning": "El almacenamiento de configuración del sistema es demasiado grande para que Windows inicie nuevos dispositivos.",
+      "check": "Compruebe Windows Update y el almacenamiento de configuración del sistema."
+    },
+    "50": {
+      "meaning": "Windows no pudo aplicar todas las propiedades de este dispositivo.",
+      "check": "Mantenga Windows y el controlador actualizados, vuelva a conectar el dispositivo y compruebe de nuevo."
+    },
+    "51": {
+      "meaning": "Este dispositivo está esperando a que se inicie otro dispositivo.",
+      "check": "Compruebe el estado y la conexión de los dispositivos de los que depende este dispositivo y reinicie el equipo."
+    },
+    "52": {
+      "meaning": "Windows no puede verificar la firma digital de los controladores necesarios para este dispositivo.",
+      "check": "Instale el controlador más reciente firmado por el fabricante y compruebe que la fecha y la hora del sistema sean correctas."
+    },
+    "unknown": "Sin descripción"
+  },
+  "memory": {
+    "note": {
+      "baseSpeed": "Funciona a {speed} MT/s, la velocidad base de {kind}. Windows no puede ver las velocidades XMP ni EXPO, por lo que se muestra como referencia.",
+      "belowRated": "Funciona a {configured} MT/s, por debajo de la velocidad SMBIOS de {rated} MT/s. Puede deberse al número de módulos o a los límites del procesador, y es normal en un servidor con todas las ranuras ocupadas."
+    }
+  },
+  "virtualMachine": {
+    "label": "Máquina virtual",
+    "hyperV": "Hyper-V",
+    "vmware": "VMware",
+    "virtualBox": "VirtualBox",
+    "kvm": "KVM",
+    "qemu": "QEMU",
+    "xen": "Xen",
+    "parallels": "Parallels",
+    "unknown": "Hipervisor desconocido"
+  }
+}

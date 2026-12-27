@@ -8,6 +8,10 @@
       "meaning": "Le pilote est peut-être endommagé, ou le système manque de mémoire ou d'autres ressources.",
       "check": "Vérifiez la mémoire et les ressources disponibles, puis installez le pilote via Windows Update ou auprès du fabricant."
     },
+    "9": {
+      "meaning": "Windows n’a pas pu identifier ce périphérique, car son numéro d’identification matérielle n’est pas valide.",
+      "check": "Le matériel ou son pilote est peut-être défectueux. Contactez le fabricant du périphérique."
+    },
     "10": {
       "meaning": "Cet appareil ne peut pas démarrer.",
       "check": "Vérifiez la connexion et l'alimentation de l'appareil, installez le pilote via Windows Update ou auprès du fabricant, puis redémarrez l'ordinateur."
@@ -97,8 +101,8 @@
       "check": "Vérifiez la connexion et l'alimentation de l'appareil, puis recherchez les modifications matérielles dans le Gestionnaire de périphériques."
     },
     "42": {
-      "meaning": "Windows ne peut pas charger le pilote car un appareil en double est déjà en cours d'exécution.",
-      "check": "Vérifiez si le même appareil est reconnu deux fois ou connecté deux fois."
+      "meaning": "Le pilote n’a pas pu être chargé, car un périphérique identique fonctionne déjà dans le système.",
+      "check": "Redémarrez l’ordinateur, puis vérifiez à nouveau le périphérique."
     },
     "43": {
       "meaning": "Windows a arrêté cet appareil car il a signalé des problèmes.",
@@ -117,16 +121,16 @@
       "check": "Redémarrez l'ordinateur, puis vérifiez si l'appareil fonctionne normalement."
     },
     "47": {
-      "meaning": "Cet appareil est prêt pour un retrait sécurisé, mais n'a pas encore été retiré de l'ordinateur.",
-      "check": "Déconnectez l'appareil de l'ordinateur et vérifiez la connexion lorsque vous le réutilisez."
+      "meaning": "Le périphérique est prêt à être retiré en toute sécurité, mais n’a pas encore été débranché.",
+      "check": "Débranchez le périphérique, puis rebranchez-le. Si le problème persiste, redémarrez l’ordinateur."
     },
     "48": {
       "meaning": "Windows a bloqué le démarrage du logiciel de cet appareil en raison d'un problème de compatibilité connu.",
       "check": "Vérifiez Windows Update et le pilote compatible fourni par le fabricant."
     },
     "49": {
-      "meaning": "Le stockage des paramètres système est trop volumineux pour que Windows démarre de nouveaux appareils.",
-      "check": "Vérifiez Windows Update et le stockage des paramètres système."
+      "meaning": "Windows n’a pas pu démarrer de nouveaux périphériques, car le registre système dépasse sa taille limite.",
+      "check": "Affichez les périphériques cachés dans le Gestionnaire de périphériques et recherchez ceux qui ne sont plus utilisés."
     },
     "50": {
       "meaning": "Windows n'a pas pu appliquer toutes les propriétés de cet appareil.",
@@ -139,6 +143,14 @@
     "52": {
       "meaning": "Windows ne peut pas vérifier la signature numérique des pilotes requis pour cet appareil.",
       "check": "Installez le pilote le plus récent signé par le fabricant et vérifiez que la date et l'heure du système sont correctes."
+    },
+    "53": {
+      "meaning": "Le périphérique est réservé au débogueur du noyau Windows pendant cette session de démarrage.",
+      "check": "Si cet ordinateur n’est pas en cours de débogage, désactivez le débogage du noyau dans les paramètres de démarrage."
+    },
+    "54": {
+      "meaning": "Le périphérique est défaillant et est en cours de réinitialisation.",
+      "check": "Patientez un instant. Si l’état ne change pas, redémarrez l’ordinateur."
     },
     "unknown": "Aucune description"
   },

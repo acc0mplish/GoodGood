@@ -8,6 +8,10 @@
       "meaning": "El controlador puede estar dañado o el sistema puede tener poca memoria u otros recursos.",
       "check": "Compruebe la memoria y los recursos disponibles e instale el controlador desde Windows Update o el fabricante."
     },
+    "9": {
+      "meaning": "Windows no pudo identificar este dispositivo porque su número de identificación de hardware no es válido.",
+      "check": "El hardware o su controlador pueden ser defectuosos. Póngase en contacto con el fabricante del dispositivo."
+    },
     "10": {
       "meaning": "Este dispositivo no puede iniciarse.",
       "check": "Compruebe la conexión y la alimentación del dispositivo, instale el controlador desde Windows Update o el fabricante y reinicie el equipo."
@@ -97,8 +101,8 @@
       "check": "Compruebe la conexión y la alimentación del dispositivo y busque cambios de hardware en el Administrador de dispositivos."
     },
     "42": {
-      "meaning": "Windows no puede cargar el controlador porque ya se está ejecutando un dispositivo duplicado.",
-      "check": "Compruebe si el mismo dispositivo se reconoce dos veces o está conectado dos veces."
+      "meaning": "No se pudo cargar el controlador porque ya hay un dispositivo duplicado en funcionamiento en el sistema.",
+      "check": "Reinicie el equipo y vuelva a comprobar el dispositivo."
     },
     "43": {
       "meaning": "Windows detuvo este dispositivo porque informó de problemas.",
@@ -117,16 +121,16 @@
       "check": "Reinicie el equipo y compruebe si el dispositivo funciona correctamente."
     },
     "47": {
-      "meaning": "Este dispositivo está preparado para la extracción segura, pero aún no se ha quitado del equipo.",
-      "check": "Desconecte el dispositivo del equipo y compruebe la conexión cuando lo vuelva a usar."
+      "meaning": "El dispositivo se preparó para la extracción segura, pero aún no se ha desconectado.",
+      "check": "Desconecte el dispositivo y vuelva a conectarlo. Si el problema continúa, reinicie el equipo."
     },
     "48": {
       "meaning": "Windows bloqueó el inicio del software de este dispositivo por un problema de compatibilidad conocido.",
       "check": "Compruebe Windows Update y el controlador compatible que ofrece el fabricante."
     },
     "49": {
-      "meaning": "El almacenamiento de configuración del sistema es demasiado grande para que Windows inicie nuevos dispositivos.",
-      "check": "Compruebe Windows Update y el almacenamiento de configuración del sistema."
+      "meaning": "Windows no pudo iniciar dispositivos nuevos porque el registro del sistema supera su límite de tamaño.",
+      "check": "Muestre los dispositivos ocultos en el Administrador de dispositivos y busque los que ya no se usan."
     },
     "50": {
       "meaning": "Windows no pudo aplicar todas las propiedades de este dispositivo.",
@@ -139,6 +143,14 @@
     "52": {
       "meaning": "Windows no puede verificar la firma digital de los controladores necesarios para este dispositivo.",
       "check": "Instale el controlador más reciente firmado por el fabricante y compruebe que la fecha y la hora del sistema sean correctas."
+    },
+    "53": {
+      "meaning": "El dispositivo está reservado para el depurador del kernel de Windows durante esta sesión de arranque.",
+      "check": "Si este equipo no se está depurando, desactive la depuración del kernel en la configuración de arranque."
+    },
+    "54": {
+      "meaning": "El dispositivo ha fallado y se está restableciendo.",
+      "check": "Espere un momento. Si el estado no cambia, reinicie el equipo."
     },
     "unknown": "Sin descripción"
   },

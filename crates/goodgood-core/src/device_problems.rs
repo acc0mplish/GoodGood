@@ -64,6 +64,11 @@ const PROBLEMS: &[Entry] = &[
         check_key: "devices.problem.3.check",
     },
     Entry {
+        code: 9,
+        meaning_key: "devices.problem.9.meaning",
+        check_key: "devices.problem.9.check",
+    },
+    Entry {
         code: 10,
         meaning_key: "devices.problem.10.meaning",
         check_key: "devices.problem.10.check",
@@ -228,6 +233,16 @@ const PROBLEMS: &[Entry] = &[
         meaning_key: "devices.problem.52.meaning",
         check_key: "devices.problem.52.check",
     },
+    Entry {
+        code: 53,
+        meaning_key: "devices.problem.53.meaning",
+        check_key: "devices.problem.53.check",
+    },
+    Entry {
+        code: 54,
+        meaning_key: "devices.problem.54.meaning",
+        check_key: "devices.problem.54.check",
+    },
 ];
 
 /// Description for a problem code, or `None` when the Microsoft document
@@ -248,9 +263,9 @@ pub fn describe(code: u32) -> Option<Problem> {
 mod tests {
     use super::*;
 
-    const DOCUMENTED: [u32; 35] = [
-        1, 3, 10, 12, 14, 16, 18, 19, 21, 22, 24, 28, 29, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-        41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52,
+    const DOCUMENTED: [u32; 38] = [
+        1, 3, 9, 10, 12, 14, 16, 18, 19, 21, 22, 24, 28, 29, 31, 32, 33, 34, 35, 36, 37, 38, 39,
+        40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54,
     ];
 
     #[test]
@@ -269,7 +284,7 @@ mod tests {
 
     #[test]
     fn undocumented_codes_return_none() {
-        for code in [0, 2, 4, 15, 17, 20, 23, 25, 26, 27, 30, 53, 54, 55, 56, 999] {
+        for code in [0, 2, 4, 15, 17, 20, 23, 25, 26, 27, 30, 55, 56, 999] {
             assert!(describe(code).is_none(), "code {code}");
         }
     }

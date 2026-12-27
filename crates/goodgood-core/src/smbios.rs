@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Upstream: Plugged (https://github.com/TriptoAfsin/plugged), commit ff614fd,
-// `smbios.rs` and the memory speed rules of `notes.rs` (reference copies in
-// target/ref/). Modified for GoodGood on 2026-12-28: the parser is a pure
+// `smbios.rs` and the memory speed rules of `notes.rs`. Modified for GoodGood on 2026-12-28: the parser is a pure
 // function over raw bytes, reads no serial numbers, asset tags or system UUID,
 // extracts the fields GoodGood shows, and combines SMBIOS identity with CPUID
 // hypervisor information for virtual machine detection.
@@ -185,12 +184,11 @@ impl Hypervisor {
     pub fn current() -> Self {
         use std::arch::x86_64::__cpuid;
         let present = __cpuid(1).ecx & (1 << 31) != 0;
-        if !present || __cpuid(0).eax < 0x4000_0000 {
-            return Self {
-                present,
-                vendor: [0; 12],
-            };
+        if !present {
+            return Self::default();
         }
+        // Hypervisor leaves have their own range: leaf 0 reports only the
+        // highest basic leaf, so it says nothing about 4000_0000h.
         let leaf = __cpuid(0x4000_0000);
         let mut vendor = [0u8; 12];
         vendor[0..4].copy_from_slice(&leaf.ebx.to_le_bytes());
@@ -652,7 +650,10 @@ fn smbios_vm_kind(smbios: &Smbios) -> Option<VmKind> {
     {
         return Some(VmKind::Qemu);
     }
-    if all.contains("xen") {
+    if all
+        .split(|character: char| !character.is_alphanumeric())
+        .any(|word| word == "xen")
+    {
         return Some(VmKind::Xen);
     }
     if all.contains("virtual machine")
@@ -774,6 +775,10 @@ fn clean(value: &str) -> String {
     if lower.is_empty()
         || lower.contains("o.e.m")
         || lower.starts_with("default string")
+        || matches!(
+            lower.as_str(),
+            "system manufacturer" | "system product name" | "system version"
+        )
         || lower == "unknown"
         || lower == "not specified"
         || lower == "none"
@@ -1287,6 +1292,23 @@ mod tests {
         assert_eq!(
             detect_virtual_machine(&Smbios::default(), hypervisor(b"Microsoft Hv")),
             Some(VmKind::Unknown)
+        );
+    }
+
+    #[test]
+    fn a_present_hypervisor_reports_its_signature() {
+        let current = Hypervisor::current();
+        assert!(!current.present || current.vendor != [0; 12]);
+    }
+
+    #[test]
+    fn a_product_name_containing_xen_is_not_a_virtual_machine() {
+        let smbios = dmi("Contoso", "Xenon Workstation");
+        assert_eq!(detect_virtual_machine(&smbios, Hypervisor::default()), None);
+        let guest = dmi("Xen", "HVM domU");
+        assert_eq!(
+            detect_virtual_machine(&guest, Hypervisor::default()),
+            Some(VmKind::Xen)
         );
     }
 

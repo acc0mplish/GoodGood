@@ -8,6 +8,10 @@
       "meaning": "The driver may be corrupted, or the system may be low on memory or other resources.",
       "check": "Check available memory and resources, and install the driver from Windows Update or the manufacturer."
     },
+    "9": {
+      "meaning": "Windows could not identify this device because its hardware identification number is not valid.",
+      "check": "The hardware or its driver may be defective. Contact the device manufacturer."
+    },
     "10": {
       "meaning": "This device cannot start.",
       "check": "Check the device connection and power, install the driver from Windows Update or the manufacturer, and then restart the computer."
@@ -97,8 +101,8 @@
       "check": "Check the device connection and power, and scan for hardware changes in Device Manager."
     },
     "42": {
-      "meaning": "Windows cannot load the driver because a duplicate device is already running.",
-      "check": "Check whether the same device is recognized twice or connected twice."
+      "meaning": "The driver could not be loaded because a duplicate device is already running in the system.",
+      "check": "Restart the computer, then check the device again."
     },
     "43": {
       "meaning": "Windows stopped this device because it reported problems.",
@@ -117,16 +121,16 @@
       "check": "Restart the computer, then check whether the device works normally."
     },
     "47": {
-      "meaning": "This device is prepared for safe removal but has not been removed from the computer.",
-      "check": "Disconnect the device from the computer, and check the connection when using it again."
+      "meaning": "This device was prepared for safe removal but has not been unplugged yet.",
+      "check": "Unplug the device and plug it in again. If the problem remains, restart the computer."
     },
     "48": {
       "meaning": "Windows has blocked this device's software from starting because of a known compatibility problem.",
       "check": "Check Windows Update and the compatible driver provided by the manufacturer."
     },
     "49": {
-      "meaning": "The system settings storage is too large for Windows to start new devices.",
-      "check": "Check Windows Update and the system settings storage."
+      "meaning": "Windows could not start new devices because the system registry hive exceeds its size limit.",
+      "check": "Show hidden devices in Device Manager and look for devices that are no longer used."
     },
     "50": {
       "meaning": "Windows could not apply all properties for this device.",
@@ -139,6 +143,14 @@
     "52": {
       "meaning": "Windows cannot verify the digital signature of the drivers required for this device.",
       "check": "Install the latest driver signed by the manufacturer, and check that the system date and time are correct."
+    },
+    "53": {
+      "meaning": "This device is reserved for the Windows kernel debugger during this boot session.",
+      "check": "If this computer is not being debugged, turn off kernel debugging in the boot settings."
+    },
+    "54": {
+      "meaning": "This device has failed and is being reset.",
+      "check": "Wait a moment. If the state does not change, restart the computer."
     },
     "unknown": "No description"
   },

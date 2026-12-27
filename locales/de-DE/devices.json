@@ -8,6 +8,10 @@
       "meaning": "Der Treiber ist möglicherweise beschädigt, oder dem System fehlt Arbeitsspeicher oder es fehlen andere Ressourcen.",
       "check": "Prüfen Sie den verfügbaren Arbeitsspeicher und die Ressourcen und installieren Sie den Treiber über Windows Update oder vom Hersteller."
     },
+    "9": {
+      "meaning": "Windows konnte dieses Gerät nicht identifizieren, weil seine Hardware-Identifikationsnummer ungültig ist.",
+      "check": "Möglicherweise ist die Hardware oder der Treiber defekt. Wenden Sie sich an den Gerätehersteller."
+    },
     "10": {
       "meaning": "Dieses Gerät kann nicht gestartet werden.",
       "check": "Prüfen Sie Anschluss und Stromversorgung des Geräts, installieren Sie den Treiber über Windows Update oder vom Hersteller und starten Sie den Computer neu."
@@ -97,8 +101,8 @@
       "check": "Prüfen Sie Anschluss und Stromversorgung des Geräts und suchen Sie im Geräte-Manager nach geänderter Hardware."
     },
     "42": {
-      "meaning": "Windows kann den Treiber nicht laden, weil bereits ein doppeltes Gerät ausgeführt wird.",
-      "check": "Prüfen Sie, ob dasselbe Gerät doppelt erkannt oder zweimal angeschlossen ist."
+      "meaning": "Der Treiber konnte nicht geladen werden, weil im System bereits ein identisches Gerät ausgeführt wird.",
+      "check": "Starten Sie den Computer neu und prüfen Sie das Gerät erneut."
     },
     "43": {
       "meaning": "Windows hat dieses Gerät beendet, weil es Probleme gemeldet hat.",
@@ -117,16 +121,16 @@
       "check": "Starten Sie den Computer neu und prüfen Sie, ob das Gerät normal funktioniert."
     },
     "47": {
-      "meaning": "Dieses Gerät wurde für sicheres Entfernen vorbereitet, aber noch nicht vom Computer getrennt.",
-      "check": "Trennen Sie das Gerät vom Computer und prüfen Sie den Anschluss, wenn Sie es wieder verwenden."
+      "meaning": "Das Gerät wurde zum sicheren Entfernen vorbereitet, aber noch nicht getrennt.",
+      "check": "Trennen Sie das Gerät und schließen Sie es wieder an. Besteht das Problem weiterhin, starten Sie den Computer neu."
     },
     "48": {
       "meaning": "Windows hat den Start der Software dieses Geräts wegen eines bekannten Kompatibilitätsproblems blockiert.",
       "check": "Prüfen Sie Windows Update und den kompatiblen Treiber des Herstellers."
     },
     "49": {
-      "meaning": "Der Speicher für Systemeinstellungen ist zu groß, als dass Windows neue Geräte starten könnte.",
-      "check": "Prüfen Sie Windows Update und den Speicher für Systemeinstellungen."
+      "meaning": "Windows konnte keine neuen Geräte starten, weil die Systemregistrierung ihre Größenbeschränkung überschreitet.",
+      "check": "Blenden Sie im Geräte-Manager ausgeblendete Geräte ein und suchen Sie nach nicht mehr verwendeten Geräten."
     },
     "50": {
       "meaning": "Windows konnte nicht alle Eigenschaften für dieses Gerät anwenden.",
@@ -139,6 +143,14 @@
     "52": {
       "meaning": "Windows kann die digitale Signatur der für dieses Gerät erforderlichen Treiber nicht überprüfen.",
       "check": "Installieren Sie den neuesten vom Hersteller signierten Treiber und prüfen Sie, ob Datum und Uhrzeit des Systems korrekt sind."
+    },
+    "53": {
+      "meaning": "Das Gerät ist während dieser Startsitzung für den Windows-Kerneldebugger reserviert.",
+      "check": "Wird dieser Computer nicht debuggt, deaktivieren Sie das Kerneldebugging in den Starteinstellungen."
+    },
+    "54": {
+      "meaning": "Das Gerät ist ausgefallen und wird zurückgesetzt.",
+      "check": "Warten Sie einen Moment. Ändert sich der Status nicht, starten Sie den Computer neu."
     },
     "unknown": "Keine Beschreibung"
   },

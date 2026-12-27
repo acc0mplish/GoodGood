@@ -3341,7 +3341,7 @@ impl Desktop {
                             .flex()
                             .items_center()
                             .gap_1()
-                            .child(div().min_w_0().truncate().child(address))
+                            .child(div().min_w_0().child(address))
                             .child(
                                 Button::new(SharedString::from(format!("{id}-copy-{index}")))
                                     .size(px(20.))

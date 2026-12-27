@@ -8,6 +8,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS};
+use windows::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_EXPAND_SZ,
     REG_MULTI_SZ, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW,
@@ -59,6 +60,16 @@ pub(super) fn is_location(location: &str) -> bool {
     ADVANCED_LOCATIONS.contains(&location)
 }
 
+/// Whether the time limit still leaves room for a check at `now`.
+fn before_deadline(deadline: Instant, now: Instant) -> bool {
+    now < deadline
+}
+
+/// Whether another item may still be gathered at `now`.
+fn within_budget(deadline: Instant, now: Instant, used: usize) -> bool {
+    before_deadline(deadline, now) && used < MAX_ITEMS
+}
+
 /// Reading stops at this many items or when the time limit passes, so a
 /// machine with a very large registry branch still shows what was gathered.
 struct Budget {
@@ -75,15 +86,19 @@ impl Budget {
     }
 
     fn remaining(&self) -> usize {
-        if Instant::now() >= self.deadline {
+        if self.expired() {
             0
         } else {
             MAX_ITEMS.saturating_sub(self.used)
         }
     }
 
+    fn expired(&self) -> bool {
+        !before_deadline(self.deadline, Instant::now())
+    }
+
     fn exhausted(&self) -> bool {
-        self.remaining() == 0
+        !within_budget(self.deadline, Instant::now(), self.used)
     }
 
     fn allow(&mut self) -> bool {
@@ -98,6 +113,39 @@ impl Budget {
     fn add(&mut self, count: usize) {
         self.used = self.used.saturating_add(count);
     }
+}
+
+/// Whether `path` names a location on another machine, given a check for
+/// mapped drives. Reads and checks nothing itself.
+fn is_network_path(path: &str, mut remote_drive: impl FnMut(char) -> bool) -> bool {
+    let normalized = path.trim().trim_matches('"').replace('/', "\\");
+    if normalized.starts_with(r"\\") {
+        if normalized
+            .get(..8)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(r"\\?\UNC\"))
+        {
+            return true;
+        }
+        return !normalized.starts_with(r"\\?\") && !normalized.starts_with(r"\\.\");
+    }
+    let bytes = normalized.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return remote_drive(bytes[0].to_ascii_uppercase() as char);
+    }
+    false
+}
+
+/// Whether a drive letter is a mapped network drive, remembered for this pass.
+fn remote_drive(letter: char, cache: &mut HashMap<char, bool>) -> bool {
+    if let Some(remote) = cache.get(&letter) {
+        return *remote;
+    }
+    let root = wide(&format!("{letter}:\\"));
+    // `DRIVE_REMOTE` from winbase.h.
+    const DRIVE_REMOTE: u32 = 4;
+    let remote = unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) == DRIVE_REMOTE };
+    cache.insert(letter, remote);
+    remote
 }
 
 struct Key(HKEY);
@@ -135,11 +183,11 @@ fn open_subkey(parent: &Key, name: &str) -> Option<Key> {
     (result == ERROR_SUCCESS).then_some(Key(key))
 }
 
-fn subkeys(key: &Key) -> Vec<String> {
+fn subkeys(key: &Key, budget: &Budget) -> Vec<String> {
     let mut names = Vec::new();
     let mut buffer = vec![0u16; 512];
     for index in 0..MAX_SUBKEYS as u32 {
-        if names.len() >= MAX_SUBKEYS {
+        if names.len() >= MAX_SUBKEYS || budget.exhausted() {
             break;
         }
         let mut len = buffer.len() as u32;
@@ -305,13 +353,13 @@ fn read_number(key: &Key, name: &str) -> Option<String> {
     None
 }
 
-fn enum_string_values(key: &Key) -> Vec<(String, String)> {
+fn enum_string_values(key: &Key, budget: &Budget) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut name = vec![0u16; 16384];
     let mut data = vec![0u16; 32 * 1024];
     let mut failures = 0;
     let mut index = 0u32;
-    while out.len() < MAX_VALUES && index < (MAX_VALUES as u32) * 2 {
+    while out.len() < MAX_VALUES && index < (MAX_VALUES as u32) * 2 && !budget.exhausted() {
         let mut name_len = name.len() as u32;
         let mut len = (data.len() * 2) as u32;
         let mut kind = 0u32;
@@ -447,7 +495,7 @@ pub(super) fn list() -> Vec<StartupItem> {
     let mut budget = Budget::new();
     let mut entries = Vec::new();
     collect_sources(&system_root, &mut budget, &mut entries);
-    finish(entries)
+    finish(entries, &mut budget)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -462,21 +510,28 @@ struct AdvancedEntry {
     machine: bool,
 }
 
-fn finish(entries: Vec<AdvancedEntry>) -> Vec<StartupItem> {
+fn finish(entries: Vec<AdvancedEntry>, budget: &mut Budget) -> Vec<StartupItem> {
+    let mut remote_drives = HashMap::new();
     entries
         .into_iter()
         .map(|entry| {
-            let exists = entry
-                .path
-                .as_deref()
-                .is_some_and(|path| Path::new(path).is_file());
-            let (publisher, description) = match entry.path.as_deref().filter(|_| exists) {
-                Some(path) => {
-                    let info = version_info(path);
-                    (info.company, info.description)
+            let mut exists = false;
+            let (mut publisher, mut description): (Option<String>, Option<String>) = (None, None);
+            if let Some(path) = entry.path.as_deref() {
+                let network =
+                    is_network_path(path, |letter| remote_drive(letter, &mut remote_drives));
+                if network || budget.expired() {
+                    // An unchecked target is not reported as missing.
+                    exists = true;
+                } else if Path::new(path).is_file() {
+                    exists = true;
+                    if !budget.expired() {
+                        let info = version_info(path);
+                        publisher = info.company;
+                        description = info.description;
+                    }
                 }
-                None => (None, None),
-            };
+            }
             let name = if entry.name.is_empty() {
                 display_name(
                     &entry.entry,
@@ -521,7 +576,7 @@ fn read_run_once(
     let Some(key) = open(root, path) else {
         return;
     };
-    for (entry, value) in enum_string_values(&key) {
+    for (entry, value) in enum_string_values(&key, budget) {
         if budget.exhausted() {
             break;
         }
@@ -655,7 +710,7 @@ fn read_ifeo(out: &mut Vec<AdvancedEntry>, budget: &mut Budget) {
     let Some(key) = open(HKEY_LOCAL_MACHINE, IFEO) else {
         return;
     };
-    for image in subkeys(&key) {
+    for image in subkeys(&key, budget) {
         if budget.exhausted() {
             break;
         }
@@ -750,12 +805,12 @@ fn read_shell_execute_hooks(out: &mut Vec<AdvancedEntry>, budget: &mut Budget) {
     let Some(key) = open(HKEY_LOCAL_MACHINE, SHELL_EXECUTE_HOOKS) else {
         return;
     };
-    let mut candidates: Vec<RawClsid> = enum_string_values(&key)
+    let mut candidates: Vec<RawClsid> = enum_string_values(&key, budget)
         .into_iter()
         .map(|(entry, value)| RawClsid { entry, value })
         .collect();
-    for name in subkeys(&key) {
-        if candidates.len() >= MAX_SUBKEYS * 2 {
+    for name in subkeys(&key, budget) {
+        if candidates.len() >= MAX_SUBKEYS * 2 || budget.exhausted() {
             break;
         }
         let Some(sub) = open_subkey(&key, &name) else {
@@ -765,14 +820,14 @@ fn read_shell_execute_hooks(out: &mut Vec<AdvancedEntry>, budget: &mut Budget) {
         candidates.push(RawClsid { entry: name, value });
     }
     let mut cache = HashMap::new();
-    let mut lookup = |clsid: &str| lookup_clsid_dll(clsid, &mut cache);
+    let mut lookup = |clsid: &str, budget: &mut Budget| lookup_clsid_dll(clsid, &mut cache, budget);
     let entries = build_clsid_entries(
         "shellExecuteHooks",
         &candidates,
         false,
         true,
         &mut lookup,
-        budget.remaining(),
+        budget,
     );
     budget.add(entries.len());
     out.extend(entries);
@@ -783,7 +838,10 @@ fn read_shell_icon_overlays(out: &mut Vec<AdvancedEntry>, budget: &mut Budget) {
         return;
     };
     let mut candidates = Vec::new();
-    for name in subkeys(&key) {
+    for name in subkeys(&key, budget) {
+        if budget.exhausted() {
+            break;
+        }
         let Some(sub) = open_subkey(&key, &name) else {
             continue;
         };
@@ -791,14 +849,14 @@ fn read_shell_icon_overlays(out: &mut Vec<AdvancedEntry>, budget: &mut Budget) {
         candidates.push(RawClsid { entry: name, value });
     }
     let mut cache = HashMap::new();
-    let mut lookup = |clsid: &str| lookup_clsid_dll(clsid, &mut cache);
+    let mut lookup = |clsid: &str, budget: &mut Budget| lookup_clsid_dll(clsid, &mut cache, budget);
     let entries = build_clsid_entries(
         "shellIconOverlay",
         &candidates,
         true,
         true,
         &mut lookup,
-        budget.remaining(),
+        budget,
     );
     budget.add(entries.len());
     out.extend(entries);
@@ -808,7 +866,7 @@ fn read_browser_helper_objects(out: &mut Vec<AdvancedEntry>, budget: &mut Budget
     let Some(key) = open(HKEY_LOCAL_MACHINE, BROWSER_HELPER_OBJECTS) else {
         return;
     };
-    let candidates: Vec<RawClsid> = subkeys(&key)
+    let candidates: Vec<RawClsid> = subkeys(&key, budget)
         .into_iter()
         .map(|name| RawClsid {
             value: name.clone(),
@@ -816,14 +874,14 @@ fn read_browser_helper_objects(out: &mut Vec<AdvancedEntry>, budget: &mut Budget
         })
         .collect();
     let mut cache = HashMap::new();
-    let mut lookup = |clsid: &str| lookup_clsid_dll(clsid, &mut cache);
+    let mut lookup = |clsid: &str, budget: &mut Budget| lookup_clsid_dll(clsid, &mut cache, budget);
     let entries = build_clsid_entries(
         "browserHelpers",
         &candidates,
         false,
         true,
         &mut lookup,
-        budget.remaining(),
+        budget,
     );
     budget.add(entries.len());
     out.extend(entries);
@@ -862,10 +920,11 @@ fn parse_clsid(raw: &str) -> Option<String> {
 
 fn resolve_clsid(
     candidate: &RawClsid,
-    lookup: &mut dyn FnMut(&str) -> Option<String>,
+    lookup: &mut dyn FnMut(&str, &mut Budget) -> Option<String>,
+    budget: &mut Budget,
 ) -> Option<ResolvedClsid> {
     let clsid = parse_clsid(&candidate.entry).or_else(|| parse_clsid(&candidate.value))?;
-    let dll = lookup(&clsid)
+    let dll = lookup(&clsid, budget)
         .map(|value| value.trim().trim_matches('"').trim().to_owned())
         .filter(|value| !value.is_empty());
     Some(ResolvedClsid { clsid, dll })
@@ -883,12 +942,16 @@ fn build_clsid_entries(
     candidates: &[RawClsid],
     overlay_names: bool,
     machine: bool,
-    lookup: &mut dyn FnMut(&str) -> Option<String>,
-    limit: usize,
+    lookup: &mut dyn FnMut(&str, &mut Budget) -> Option<String>,
+    budget: &mut Budget,
 ) -> Vec<AdvancedEntry> {
     let mut out = Vec::new();
+    let limit = budget.remaining();
     for candidate in candidates.iter().take(limit) {
-        let Some(resolved) = resolve_clsid(candidate, lookup) else {
+        if budget.exhausted() {
+            break;
+        }
+        let Some(resolved) = resolve_clsid(candidate, lookup, budget) else {
             continue;
         };
         let command = resolved
@@ -914,20 +977,33 @@ fn build_clsid_entries(
     out
 }
 
-fn lookup_clsid_dll(clsid: &str, cache: &mut HashMap<String, Option<String>>) -> Option<String> {
+fn lookup_clsid_dll(
+    clsid: &str,
+    cache: &mut HashMap<String, Option<String>>,
+    budget: &Budget,
+) -> Option<String> {
     if let Some(dll) = cache.get(clsid) {
         return dll.clone();
     }
-    let dll = read_inproc_server(clsid);
+    if budget.expired() {
+        return None;
+    }
+    let dll = read_inproc_server(clsid, budget);
     cache.insert(clsid.to_owned(), dll.clone());
     dll
 }
 
-fn read_inproc_server(clsid: &str) -> Option<String> {
+fn read_inproc_server(clsid: &str, budget: &Budget) -> Option<String> {
+    if budget.expired() {
+        return None;
+    }
     let path = format!(r"CLSID\{clsid}\InprocServer32");
     let dll = open(HKEY_CLASSES_ROOT, &path)
         .and_then(|key| read_single(&key, ""))
         .or_else(|| {
+            if budget.expired() {
+                return None;
+            }
             let path = format!(r"SOFTWARE\Classes\WOW6432Node\CLSID\{clsid}\InprocServer32");
             open(HKEY_LOCAL_MACHINE, &path).and_then(|key| read_single(&key, ""))
         })?;
@@ -1056,7 +1132,7 @@ mod tests {
             },
         ];
         let mut asked = Vec::new();
-        let mut lookup = |clsid: &str| {
+        let mut lookup = |clsid: &str, _budget: &mut Budget| {
             asked.push(clsid.to_owned());
             match clsid {
                 c if c == first => Some(r"C:\Fake\hook.dll".into()),
@@ -1064,7 +1140,9 @@ mod tests {
                 _ => None,
             }
         };
-        let entries = build_clsid_entries("test", &candidates, false, true, &mut lookup, 10);
+        let mut budget = Budget::new();
+        let entries =
+            build_clsid_entries("test", &candidates, false, true, &mut lookup, &mut budget);
         assert_eq!(asked, [first, second, missing]);
         assert_eq!(entries.len(), 3);
         // Shell extensions have no Windows default to differ from.
@@ -1084,8 +1162,11 @@ mod tests {
             entry: "OneDrive1".into(),
             value: second.to_owned(),
         }];
-        let mut lookup = |clsid: &str| (clsid == second).then(|| r"C:\Fake\overlay.dll".into());
-        let entries = build_clsid_entries("test", &overlay, true, true, &mut lookup, 10);
+        let mut lookup = |clsid: &str, _budget: &mut Budget| {
+            (clsid == second).then(|| r"C:\Fake\overlay.dll".into())
+        };
+        let mut budget = Budget::new();
+        let entries = build_clsid_entries("test", &overlay, true, true, &mut lookup, &mut budget);
         assert_eq!(entries[0].name, "OneDrive1");
         assert_eq!(entries[0].command, r"C:\Fake\overlay.dll");
         // The candidate limit bounds the work.
@@ -1095,9 +1176,90 @@ mod tests {
                 value: String::new(),
             })
             .collect();
-        let mut lookup = |_clsid: &str| Some(r"C:\Fake\hook.dll".into());
-        let entries = build_clsid_entries("test", &many, false, true, &mut lookup, 8);
+        let mut lookup = |_clsid: &str, _budget: &mut Budget| Some(r"C:\Fake\hook.dll".into());
+        let mut budget = Budget::new();
+        budget.used = MAX_ITEMS - 8;
+        let entries = build_clsid_entries("test", &many, false, true, &mut lookup, &mut budget);
         assert_eq!(entries.len(), 8);
+    }
+
+    #[test]
+    fn budget_stops_at_the_deadline_or_item_limit() {
+        let base = Instant::now();
+        let deadline = base + TIME_LIMIT;
+        assert!(before_deadline(deadline, base));
+        assert!(before_deadline(
+            deadline,
+            deadline - Duration::from_nanos(1)
+        ));
+        assert!(!before_deadline(deadline, deadline));
+        assert!(!before_deadline(
+            deadline,
+            deadline + Duration::from_millis(1)
+        ));
+        assert!(within_budget(deadline, base, 0));
+        assert!(within_budget(deadline, base, MAX_ITEMS - 1));
+        assert!(!within_budget(deadline, base, MAX_ITEMS));
+        assert!(!within_budget(deadline, deadline, 0));
+    }
+
+    #[test]
+    fn network_paths_are_recognized_without_touching_drives() {
+        let remote = |letter: char| letter == 'Z';
+        for path in [
+            r"\\server\share\app.exe",
+            "//server/share/app.exe",
+            r"\\?\UNC\server\share\app.exe",
+            r"\\?\unc\server\share\app.exe",
+            r"z:\tools\app.exe",
+            r"Z:relative.exe",
+        ] {
+            assert!(is_network_path(path, remote), "{path}");
+        }
+        for path in [
+            r"C:\Windows\notepad.exe",
+            r"c:/windows/notepad.exe",
+            r"\\?\C:\Windows\notepad.exe",
+            r"\\.\pipe\app",
+            r"relative\app.exe",
+            "",
+        ] {
+            assert!(!is_network_path(path, remote), "{path}");
+        }
+        assert!(!is_network_path(r"C:\apps\app.exe", |_| false));
+    }
+
+    #[test]
+    fn unchecked_targets_are_not_reported_as_missing() {
+        let entry = |path: &str| AdvancedEntry {
+            location: "shellExecuteHooks",
+            entry: "test".into(),
+            name: "test".into(),
+            command: "test".into(),
+            path: Some(path.into()),
+            is_default: None,
+            machine: true,
+        };
+        // A network path is left unchecked and is not reported as missing.
+        let mut budget = Budget::new();
+        let items = finish(vec![entry(r"\\server\share\missing.exe")], &mut budget);
+        assert!(items[0].exists);
+        assert!(items[0].publisher.is_none());
+        assert!(items[0].description.is_none());
+        // A local path checked before the deadline still reports absence.
+        let missing = std::env::temp_dir().join(format!(
+            "goodgood-advanced-missing-{}.exe",
+            std::process::id()
+        ));
+        let missing = missing.to_string_lossy().into_owned();
+        let mut budget = Budget::new();
+        let items = finish(vec![entry(&missing)], &mut budget);
+        assert!(!items[0].exists);
+        // Once the deadline passes, the file is left unchecked, not missing.
+        let mut budget = Budget::new();
+        budget.deadline = Instant::now();
+        let items = finish(vec![entry(&missing)], &mut budget);
+        assert!(items[0].exists);
     }
 
     #[test]

@@ -793,7 +793,7 @@ impl HistoryRecorder {
             fs::create_dir_all(&self.dir)?;
             prune(&self.dir, day);
             let path = day_path(&self.dir, day);
-            let opened = read_locked(&path, || open_day(&self.dir, day))?;
+            let opened = write_locked(&path, || open_day(&self.dir, day))?;
             self.file = Some(opened);
         }
         let file = self.file.as_mut().expect("opened above");
@@ -875,7 +875,7 @@ impl HistoryRecorder {
         // One write and flush per frame, so readers and crashes see whole frames.
         let path = day_path(&self.dir, day);
         let file = self.file.as_mut().expect("opened above");
-        read_locked(&path, || {
+        write_locked(&path, || {
             let out = file.out.as_mut().expect("day file open");
             out.write_all(&buf)?;
             out.flush()
@@ -938,7 +938,7 @@ fn day_number(name: &str) -> Option<i64> {
 
 /// Opens a day file for appending: validates what is there (cutting off a
 /// torn last record) and reloads its name table. Must be called under the
-/// path's read lock. A file still pending deletion was cleared, so recording
+/// path's write lock. A file still pending deletion was cleared, so recording
 /// restarts it empty and cancels the scheduled deletion.
 fn open_day(dir: &Path, day: i64) -> io::Result<DayFile> {
     let path = day_path(dir, day);
@@ -1268,7 +1268,8 @@ fn parse(
 }
 
 fn entries(raw: &[u8], names: &[String], format: Format) -> Vec<HistoryProcess> {
-    raw.chunks_exact(format.entry_size())
+    let mut processes: Vec<HistoryProcess> = raw
+        .chunks_exact(format.entry_size())
         .map(|e| {
             let u32_at = |i: usize| u32::from_le_bytes(e[i..i + 4].try_into().unwrap());
             let f32_at = |i: usize| f32::from_le_bytes(e[i..i + 4].try_into().unwrap());
@@ -1293,7 +1294,18 @@ fn entries(raw: &[u8], names: &[String], format: Format) -> Vec<HistoryProcess> 
                 },
             }
         })
-        .collect()
+        .collect();
+    // v2 and v3 have no per-entry measurement flag: a frame whose process
+    // network values are all zero was written without a network measurement.
+    if format != Format::V4
+        && !processes.is_empty()
+        && processes.iter().all(|process| process.net == Some(0))
+    {
+        for process in &mut processes {
+            process.net = None;
+        }
+    }
+    processes
 }
 
 /// Day files in the folder, oldest first, excluding files pending deletion.
@@ -1546,19 +1558,14 @@ fn utc_iso(ms: i64) -> String {
     )
 }
 
-/// Streams one file through the parser without loading a whole day.
+/// Streams one day's file bytes through the parser.
 fn stream_day(
-    path: &Path,
+    bytes: &[u8],
     from: i64,
     to: i64,
     mut on_frame: impl FnMut(&HistoryPoint, Vec<HistoryProcess>) -> io::Result<()>,
 ) -> io::Result<()> {
-    let file = match File::open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error),
-    };
-    let mut reader = BufReader::with_capacity(64 * 1024, file);
+    let mut reader = BufReader::new(bytes);
     let mut magic = [0u8; 5];
     match reader.read_exact(&mut magic) {
         Ok(()) => {}
@@ -1706,8 +1713,9 @@ fn process_export_row(out: &mut String, time: &str, process: &HistoryProcess) {
 }
 
 /// Writes the system and process tables of frames in `[from, to]` as CSV,
-/// one header and one UTF-8 BOM per output. Day files are streamed one at a
-/// time under their history read lock, so recording is never blocked.
+/// one header and one UTF-8 BOM per output. Each day file is read under its
+/// history read lock, then streamed outside the lock so output never blocks
+/// recording.
 pub fn export_csv(
     dir: &Path,
     from: i64,
@@ -1730,19 +1738,22 @@ pub fn export_csv(
         if is_pending_delete(&path) {
             continue;
         }
-        read_locked(&path, || {
-            stream_day(&path, from, to, |point, entries| {
-                system_export_row(&mut system_row, point);
-                systems.write_all(system_row.as_bytes())?;
-                system_row.clear();
-                let time = utc_iso(point.ts);
-                for process in &entries {
-                    process_export_row(&mut process_row, &time, process);
-                    processes.write_all(process_row.as_bytes())?;
-                    process_row.clear();
-                }
-                Ok(())
-            })
+        let bytes = match read_locked(&path, || fs::read(&path)) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        stream_day(&bytes, from, to, |point, entries| {
+            system_export_row(&mut system_row, point);
+            systems.write_all(system_row.as_bytes())?;
+            system_row.clear();
+            let time = utc_iso(point.ts);
+            for process in &entries {
+                process_export_row(&mut process_row, &time, process);
+                processes.write_all(process_row.as_bytes())?;
+                process_row.clear();
+            }
+            Ok(())
         })?;
     }
     Ok(())
@@ -1988,8 +1999,54 @@ mod tests {
         assert!(fs::read(&path).unwrap().starts_with(V3_MAGIC));
         let appended = moment(&dir, base + FRAME_MS).unwrap();
         assert_eq!(appended.processes[0].create_time, Some(1));
-        assert_eq!(appended.processes[0].net, Some(0));
+        // An all-zero v3 frame has no measurement flag, so it reads as unmeasured.
+        assert_eq!(appended.processes[0].net, None);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn legacy_history_reads_all_zero_network_as_unmeasured() {
+        for (tag, format) in [("v2", Format::V2), ("v3", Format::V3)] {
+            let dir = temp_dir(&format!("legacy-net-{tag}"));
+            let base = 20_737 * DAY_MS;
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(day_path(&dir, 20_737), format.magic()).unwrap();
+            let mut unmeasured = proc(1, "unmeasured.exe", 30., 1024);
+            unmeasured.net_sent = None;
+            unmeasured.net_received = None;
+            let mut rec = HistoryRecorder::new(dir.clone());
+            for i in 0..6 {
+                rec.record(&snapshot(base + i * 1000, 5., vec![unmeasured.clone()]));
+            }
+            drop(rec);
+            let frame = moment(&dir, base).unwrap();
+            assert_eq!(frame.processes.len(), 1, "{tag}");
+            assert_eq!(frame.processes[0].net, None, "{tag}");
+
+            // Any nonzero process keeps the zeros in that frame measured.
+            let mut zero = proc(1, "zero.exe", 30., 1024);
+            zero.net_sent = Some(0);
+            zero.net_received = Some(0);
+            let mut busy = proc(2, "busy.exe", 40., 1024);
+            busy.net_sent = Some(100);
+            busy.net_received = Some(200);
+            let next = base + FRAME_MS;
+            let mut rec = HistoryRecorder::new(dir.clone());
+            for i in 0..6 {
+                rec.record(&snapshot(
+                    next + i * 1000,
+                    5.,
+                    vec![zero.clone(), busy.clone()],
+                ));
+            }
+            drop(rec);
+            let frame = moment(&dir, next).unwrap();
+            let zero = frame.processes.iter().find(|p| p.pid == 1).unwrap();
+            let busy = frame.processes.iter().find(|p| p.pid == 2).unwrap();
+            assert_eq!(zero.net, Some(0), "{tag}");
+            assert_eq!(busy.net, Some(300), "{tag}");
+            let _ = fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]
@@ -2201,6 +2258,50 @@ mod tests {
                 .contains("2026-10-11T00:00:00Z")
         );
         drop(rec);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn recording_waits_for_readers_so_frames_are_never_seen_partial() {
+        use std::sync::mpsc;
+        let dir = temp_dir("write-lock");
+        let base = 20_737 * DAY_MS;
+        let mut rec = HistoryRecorder::new(dir.clone());
+        for i in 0..6 {
+            rec.record(&snapshot(
+                base + i * 1000,
+                5.,
+                vec![proc(1, "a.exe", 10., 1024)],
+            ));
+        }
+        let path = day_path(&dir, 20_737);
+        let lock = file_lock(&path);
+        let guard = lock.read().unwrap();
+        let (started_tx, started_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+        let writer = std::thread::spawn(move || {
+            started_tx.send(()).unwrap();
+            for i in 6..12 {
+                rec.record(&snapshot(
+                    base + i * 1000,
+                    6.,
+                    vec![proc(2, "b.exe", 12., 1024)],
+                ));
+            }
+            drop(rec);
+            done_tx.send(()).unwrap();
+        });
+        started_rx.recv().unwrap();
+        assert!(
+            done_rx.recv_timeout(Duration::from_millis(400)).is_err(),
+            "recording wrote under a shared read lock"
+        );
+        drop(guard);
+        drop(lock);
+        writer.join().unwrap();
+        done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        let frame = moment(&dir, base + 5_000).unwrap();
+        assert_eq!(frame.processes[0].name, "b.exe");
         let _ = fs::remove_dir_all(&dir);
     }
 

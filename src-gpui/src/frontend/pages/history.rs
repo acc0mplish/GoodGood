@@ -218,6 +218,17 @@ fn span_of(range: &str) -> i64 {
         .unwrap_or(&RANGES[0])
         .1
 }
+/// The window an export covers: the answered window when it belongs to the
+/// chosen range, otherwise the newest window of that range at `now`.
+fn export_window(window: Option<&Value>, range: &str, now: i64) -> (i64, i64) {
+    if let Some(window) = window
+        && window["range"] == json!(range)
+        && let (Some(from), Some(to)) = (window["from"].as_i64(), window["to"].as_i64())
+    {
+        return (from, to);
+    }
+    (now - span_of(range), now)
+}
 /// How often a range moves on to the present: 10 s to 5 min, coarser views less often.
 fn refresh_every(span: i64) -> i64 {
     (span / 360).clamp(10_000, 5 * MINUTE)
@@ -417,14 +428,11 @@ impl Desktop {
         if std::mem::replace(&mut self.history_exporting, true) {
             return;
         }
-        let (from, to) = self
-            .data
-            .get("historyWindow")
-            .and_then(|window| Some((window["from"].as_i64()?, window["to"].as_i64()?)))
-            .unwrap_or_else(|| {
-                let now = now_ms();
-                (now - self.history_span(), now)
-            });
+        let (from, to) = export_window(
+            self.data.get("historyWindow"),
+            &self.history_range,
+            now_ms(),
+        );
         let host = self.host.clone();
         let (sender, receiver) = smol::channel::unbounded::<Result<Value, Value>>();
         std::thread::spawn(move || {
@@ -559,6 +567,9 @@ impl Desktop {
         let (Some(from), Some(to)) = (args["from"].as_i64(), args["to"].as_i64()) else {
             return;
         };
+        if let Some(window) = self.data.get_mut("historyWindow") {
+            window["range"] = args["range"].clone();
+        }
         let cursor = kept(self.history_cursor, from, to).filter(|_| {
             self.data
                 .get("historySelection")
@@ -1686,8 +1697,9 @@ fn history_table(records: &[Value]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        DAY, EXPORT, HOUR, MINUTE, bucket_of, frame_at, history_table, joins, kept, plan_load,
-        point_at, recorded_target, refresh_every, selected_frame, selected_point, span_of, stepped,
+        DAY, EXPORT, HOUR, MINUTE, bucket_of, export_window, frame_at, history_table, joins, kept,
+        plan_load, point_at, recorded_target, refresh_every, selected_frame, selected_point,
+        span_of, stepped,
     };
     use super::{MOMENT, moment_table};
     use serde_json::{Value, json};
@@ -1891,6 +1903,33 @@ mod tests {
         assert_eq!(every, [10_000, MINUTE, 4 * MINUTE, 5 * MINUTE]);
         // An unknown range reads as the first.
         assert_eq!(span_of("2h"), HOUR);
+    }
+
+    #[test]
+    fn export_uses_the_chosen_ranges_window_even_before_its_answer() {
+        let hour = json!({"range": "1h", "from": NOW - HOUR, "to": NOW, "buckets": 600});
+        assert_eq!(
+            export_window(Some(&hour), "1h", NOW + 1_000),
+            (NOW - HOUR, NOW)
+        );
+        // Right after choosing another range the previous answer is still on
+        // screen; the export covers the chosen range's newest window instead.
+        assert_eq!(
+            export_window(Some(&hour), "6h", NOW + 2_000),
+            (NOW + 2_000 - 6 * HOUR, NOW + 2_000)
+        );
+        assert_eq!(
+            export_window(None, "24h", NOW + 3_000),
+            (NOW + 3_000 - DAY, NOW + 3_000)
+        );
+        let week = json!({"range": "7d", "from": NOW - 7 * DAY, "to": NOW, "buckets": 600});
+        assert_eq!(
+            export_window(Some(&week), "7d", NOW + 4_000),
+            (NOW - 7 * DAY, NOW)
+        );
+        // A window tagged with another range is ignored.
+        let other = json!({"range": "6h", "from": NOW - 6 * HOUR, "to": NOW});
+        assert_eq!(export_window(Some(&other), "1h", NOW), (NOW - HOUR, NOW));
     }
 
     #[test]

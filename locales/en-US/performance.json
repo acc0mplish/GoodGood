@@ -381,6 +381,13 @@
     "bytes": "{count} bytes",
     "interface": "Interface",
     "bus": {
+      "atapi": "ATAPI",
+      "1394": "IEEE 1394",
+      "ssa": "SSA",
+      "fibre": "Fibre Channel",
+      "iscsi": "iSCSI",
+      "scm": "SCM",
+      "ufs": "UFS",
       "virtual": "Virtual disk",
       "spaces": "Storage Spaces",
       "other": "Other"

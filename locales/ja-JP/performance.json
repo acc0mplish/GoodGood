@@ -379,6 +379,13 @@
     },
     "interface": "インターフェース",
     "bus": {
+      "atapi": "ATAPI",
+      "1394": "IEEE 1394",
+      "ssa": "SSA",
+      "fibre": "ファイバー チャネル",
+      "iscsi": "iSCSI",
+      "scm": "SCM",
+      "ufs": "UFS",
       "virtual": "仮想ディスク",
       "spaces": "記憶域スペース",
       "other": "その他"

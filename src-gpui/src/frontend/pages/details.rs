@@ -2494,14 +2494,19 @@ fn link_speed(bits_per_second: f64) -> String {
 /// Media and bus of a disk: "SSD (NVMe)".
 fn disk_kind(info: &Value) -> String {
     let bus = match text(info, "bus") {
-        "nvme" => "NVMe",
-        "usb" => "USB",
-        "sata" => "SATA",
-        "ata" => "ATA",
-        "scsi" => "SCSI",
-        "sas" => "SAS",
-        "raid" => "RAID",
-        _ => "",
+        "nvme" => "NVMe".into(),
+        "usb" => "USB".into(),
+        "sata" => "SATA".into(),
+        "ata" => "ATA".into(),
+        "scsi" => "SCSI".into(),
+        "sas" => "SAS".into(),
+        "raid" => "RAID".into(),
+        "sd" => "SD".into(),
+        "mmc" => "MMC".into(),
+        bus @ ("atapi" | "1394" | "ssa" | "fibre" | "iscsi" | "scm" | "ufs") => {
+            label(&format!("performance.disk.bus.{bus}"))
+        }
+        _ => String::new(),
     };
     let media = match info["ssd"].as_bool() {
         Some(true) => "SSD".to_owned(),
@@ -2525,7 +2530,9 @@ fn disk_kind(info: &Value) -> String {
 #[cfg(test)]
 mod tests {
     // Named imports keep the glob-imported GPUI `test` macro out of scope.
-    use super::{GB, MB, bit_rate, byte_rate, capacity, cpu_time, disk_kind, joined, link_speed};
+    use super::{
+        GB, MB, bit_rate, byte_rate, capacity, cpu_time, disk_kind, joined, label, link_speed,
+    };
     use crate::regional;
     use serde_json::json;
 
@@ -2556,6 +2563,19 @@ mod tests {
         assert_eq!(
             disk_kind(&json!({"bus":"nvme","ssd":true,"removable":false})),
             "SSD (NVMe)"
+        );
+        let iscsi = label("performance.disk.bus.iscsi");
+        assert_eq!(
+            disk_kind(&json!({"bus":"iscsi","ssd":true,"removable":false})),
+            format!("SSD ({iscsi})")
+        );
+        assert_eq!(
+            disk_kind(&json!({"bus":"iscsi","ssd":false,"removable":false})),
+            format!("HDD ({iscsi})")
+        );
+        assert_eq!(
+            disk_kind(&json!({"bus":"iscsi","ssd":null,"removable":false})),
+            format!("({iscsi})")
         );
         assert_eq!(joined(["a".into(), String::new(), "b".into()]), "a · b");
     }

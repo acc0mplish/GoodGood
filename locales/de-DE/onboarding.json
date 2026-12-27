@@ -72,7 +72,7 @@
       "control": "Windows-Dienste steuern und Netzwerkverbindungen schließen",
       "sensors": "Zugriff auf Kernelsensoren bereitstellen; der Treiber wird separat aktiviert"
     },
-    "risk": "Die Berechtigung gilt für das aktuelle Windows-Konto. Jedes unter diesem Konto ausgeführte Programm kann diese Funktionen nutzen und erhält damit einen Teil der Administratorrechte. Den Dienst nur für ein selbst genutztes Konto installieren.",
+    "risk": "Die Berechtigung gilt für das aktuelle Windows-Konto, und der Dienst akzeptiert nur Anforderungen von GoodGood-Programmen, die seiner Build-Version entsprechen. Den Dienst nur für ein selbst genutztes Konto installieren.",
     "later": "Die Installation erfordert Administratorrechte. Der Dienst kann später unter Einstellungen → Berechtigungen installiert oder deinstalliert werden.",
     "replace": "In den nächsten Schritten können Kernelsensoren und die Task-Manager-Ersetzung eingerichtet werden.",
     "manage": "Details anzeigen oder den Dienst aktualisieren bzw. neu installieren unter Einstellungen → Berechtigungen.",

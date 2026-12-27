@@ -4,6 +4,7 @@
 pub mod admin;
 mod background;
 mod cleanup;
+mod client_image;
 mod diagnostics;
 mod disk;
 pub mod driver;
@@ -203,9 +204,9 @@ pub fn request(operation: Operation) -> Result<Option<Reply>, String> {
 pub enum Routed {
     /// No service runs for this account: the host acts with its own rights.
     Absent,
-    /// The service speaks another protocol and refused the operation without
-    /// running it: the host may act with its own rights; where those fall
-    /// short, the service needs an update.
+    /// The service rejected the protocol or client image without running it:
+    /// the host may act with its own rights; where those fall short, the
+    /// service needs an update.
     Outdated,
     Replied(Box<Reply>),
 }
@@ -218,7 +219,7 @@ pub fn route(operation: Operation) -> Result<Routed, String> {
     };
     match pipe::request(PIPE_NAME, pid, operation) {
         Ok(reply) => Ok(Routed::Replied(Box::new(reply))),
-        Err(util::INCOMPATIBLE) => Ok(Routed::Outdated),
+        Err(util::INCOMPATIBLE | util::CLIENT_MISMATCH) => Ok(Routed::Outdated),
         Err(e) => Err(util::message(e)),
     }
 }
@@ -237,6 +238,8 @@ pub fn status_issue(status: &ServiceStatus) -> Option<std::borrow::Cow<'static, 
         None
     } else if error == util::message(util::INCOMPATIBLE) {
         Some("incompatible protocol".into())
+    } else if error == util::message(util::CLIENT_MISMATCH) {
+        Some("client image mismatch".into())
     } else if error == util::message(1460) {
         Some("timeout".into())
     } else {
@@ -266,6 +269,10 @@ mod tests {
         assert_eq!(
             issue(Some(util::message(util::INCOMPATIBLE))).as_deref(),
             Some("incompatible protocol")
+        );
+        assert_eq!(
+            issue(Some(util::message(util::CLIENT_MISMATCH))).as_deref(),
+            Some("client image mismatch")
         );
         assert_eq!(issue(Some(util::message(1460))).as_deref(), Some("timeout"));
         assert_eq!(

@@ -24,7 +24,8 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::Win32::System::Pipes::{GetNamedPipeClientProcessId, ImpersonateNamedPipeClient};
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetCurrentThread, OpenProcessToken, OpenThreadToken,
+    GetCurrentProcess, GetCurrentThread, OpenProcess, OpenProcessToken, OpenThreadToken,
+    PROCESS_QUERY_INFORMATION, PROCESS_SYNCHRONIZE,
 };
 use windows::core::{PCWSTR, PWSTR};
 
@@ -194,6 +195,62 @@ pub(crate) fn sandboxed(token: HANDLE) -> Result<bool> {
     Ok(app_container != 0)
 }
 
+fn integrity(token: HANDLE) -> Result<u32> {
+    let mut data = [0u64; 64];
+    let mut size = 0;
+    unsafe {
+        GetTokenInformation(
+            token,
+            TokenIntegrityLevel,
+            Some(data.as_mut_ptr().cast()),
+            std::mem::size_of_val(&data) as u32,
+            &mut size,
+        )
+    }
+    .map_err(win)?;
+    let sid = unsafe { (*data.as_ptr().cast::<TOKEN_MANDATORY_LABEL>()).Label.Sid };
+    let count = unsafe { *GetSidSubAuthorityCount(sid) };
+    if count == 0 {
+        return Err(5);
+    }
+    Ok(unsafe { *GetSidSubAuthority(sid, u32::from(count) - 1) })
+}
+
+fn unconfined_level(sandboxed: bool, integrity: u32) -> bool {
+    !sandboxed && integrity >= 0x2000
+}
+
+/// Not sandboxed and at medium integrity or above: what the owner's pipes
+/// accept on either end.
+fn unconfined(token: HANDLE) -> Result<bool> {
+    Ok(unconfined_level(sandboxed(token)?, integrity(token)?))
+}
+
+/// Whether a token is the owner's, not sandboxed, at medium integrity or
+/// above.
+pub(crate) fn owners_peer(token: HANDLE, owner: &str) -> Result<bool> {
+    Ok(token_user(token)? == owner && unconfined(token)?)
+}
+
+/// Pin the connecting process before queueing it and check its own token
+/// here. The sender's token is checked again in `authenticate` after reading
+/// the frame. Low-integrity and sandboxed processes are turned away before
+/// they can hold a worker slot.
+pub(crate) fn client_process(pipe: HANDLE, owner: &str) -> Result<(u32, Handle)> {
+    let mut pid = 0;
+    unsafe { GetNamedPipeClientProcessId(pipe, &mut pid) }.map_err(win)?;
+    let process = Handle(
+        unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SYNCHRONIZE, false, pid) }
+            .map_err(win)?,
+    );
+    let mut token = HANDLE::default();
+    unsafe { OpenProcessToken(process.0, TOKEN_QUERY, &mut token) }.map_err(win)?;
+    if !owners_peer(Handle(token).0, owner)? {
+        return Err(5);
+    }
+    Ok((pid, process))
+}
+
 /// Identification-only impersonation is enough to read the token. Always
 /// revert before executing an operation, including every error path.
 pub fn authenticate(pipe: HANDLE, owner: &str) -> Result<u32> {
@@ -203,24 +260,7 @@ pub fn authenticate(pipe: HANDLE, owner: &str) -> Result<u32> {
         unsafe { OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, true, &mut token) }
             .map_err(win)?;
         let token = Handle(token);
-        if token_user(token.0)? != owner || sandboxed(token.0)? {
-            return Err(5);
-        }
-        let mut data = [0u64; 64];
-        let mut size = 0;
-        unsafe {
-            GetTokenInformation(
-                token.0,
-                TokenIntegrityLevel,
-                Some(data.as_mut_ptr().cast()),
-                std::mem::size_of_val(&data) as u32,
-                &mut size,
-            )
-        }
-        .map_err(win)?;
-        let sid = unsafe { (*data.as_ptr().cast::<TOKEN_MANDATORY_LABEL>()).Label.Sid };
-        let count = unsafe { *GetSidSubAuthorityCount(sid) };
-        if count == 0 || unsafe { *GetSidSubAuthority(sid, u32::from(count) - 1) } < 0x2000 {
+        if token_user(token.0)? != owner || !unconfined(token.0)? {
             return Err(5);
         }
         let mut pid = 0;
@@ -754,6 +794,81 @@ mod tests {
         }
     }
 
+    /// A copy of this process's token at low integrity, as a browser sandbox
+    /// or another low-integrity program of the account runs with. Starting a
+    /// process with it needs no privilege.
+    pub(crate) fn low_integrity_token() -> Handle {
+        use windows::Win32::Security::{
+            DuplicateTokenEx, GetLengthSid, SID_AND_ATTRIBUTES, SecurityImpersonation,
+            SetTokenInformation, TOKEN_ADJUST_DEFAULT, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE,
+            TokenPrimary,
+        };
+        use windows::Win32::System::SystemServices::SE_GROUP_INTEGRITY;
+        let access = TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY | TOKEN_ADJUST_DEFAULT;
+        let mut own = HANDLE::default();
+        unsafe { OpenProcessToken(GetCurrentProcess(), access, &mut own) }.unwrap();
+        let own = Handle(own);
+        let mut low = HANDLE::default();
+        unsafe {
+            DuplicateTokenEx(
+                own.0,
+                access,
+                None,
+                SecurityImpersonation,
+                TokenPrimary,
+                &mut low,
+            )
+        }
+        .unwrap();
+        let low = Handle(low);
+        let mut sid = PSID::default();
+        unsafe { ConvertStringSidToSidW(PCWSTR(wide("S-1-16-4096").as_ptr()), &mut sid) }.unwrap();
+        let label = TOKEN_MANDATORY_LABEL {
+            Label: SID_AND_ATTRIBUTES {
+                Sid: sid,
+                Attributes: SE_GROUP_INTEGRITY as u32,
+            },
+        };
+        let lowered = unsafe {
+            SetTokenInformation(
+                low.0,
+                TokenIntegrityLevel,
+                (&raw const label).cast(),
+                size_of::<TOKEN_MANDATORY_LABEL>() as u32 + GetLengthSid(sid),
+            )
+        };
+        unsafe {
+            let _ = LocalFree(Some(HLOCAL(sid.0)));
+        }
+        lowered.unwrap();
+        low
+    }
+
+    #[test]
+    fn confined_or_unverifiable_clients_are_turned_away() {
+        let mut own = HANDLE::default();
+        unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut own) }.unwrap();
+        let own = Handle(own);
+        let owner = current_sid().unwrap();
+        assert!(unconfined(own.0).unwrap());
+        assert!(owners_peer(own.0, &owner).unwrap());
+        let low = low_integrity_token();
+        assert!(!unconfined(low.0).unwrap());
+        assert!(!owners_peer(low.0, &owner).unwrap());
+        assert!(client_process(HANDLE::default(), &owner).is_err());
+        for (sandboxed, integrity, expected) in [
+            (false, 0x2000, true),
+            (false, 0x1000, false),
+            (true, 0x3000, false),
+        ] {
+            assert_eq!(
+                unconfined_level(sandboxed, integrity),
+                expected,
+                "{sandboxed} {integrity:#x}"
+            );
+        }
+    }
+
     #[test]
     fn restricted_tokens_count_as_sandboxed() {
         use windows::Win32::Security::{
@@ -807,6 +922,7 @@ mod tests {
         .unwrap();
         let restricted = Handle(restricted);
         assert!(sandboxed(restricted.0).unwrap());
+        assert!(!unconfined(restricted.0).unwrap());
     }
     #[test]
     fn only_a_folder_closed_to_everyone_but_the_system_and_administrators_keeps_values() {

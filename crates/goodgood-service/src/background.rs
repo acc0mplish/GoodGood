@@ -104,7 +104,7 @@ impl Executor for ServiceExecutor {
             Ok(reply) => reply,
             // Nothing ran. The next refresh reports a local executor, so the
             // engine checks every process again.
-            Err(crate::util::INCOMPATIBLE) => {
+            Err(crate::util::INCOMPATIBLE | crate::util::CLIENT_MISMATCH) => {
                 self.outdated = Some(server);
                 self.route = Ok(None);
                 return rules::apply_rule(rule, affinity, pid, created);

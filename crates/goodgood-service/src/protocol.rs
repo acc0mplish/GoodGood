@@ -136,6 +136,11 @@ pub enum Reply {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sensor_driver_version: Option<u32>,
     },
+    /// The service refused the request before running it. An equal protocol
+    /// means the client executable did not match the service build.
+    ProtocolMismatch {
+        protocol: u32,
+    },
     Done,
     Network(Option<crate::NetworkFrame>),
     Disk(Option<goodgood_core::disk_process::DiskSnapshot>),

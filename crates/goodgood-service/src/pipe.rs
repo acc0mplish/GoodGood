@@ -1,5 +1,5 @@
 use std::sync::{
-    Arc, Mutex,
+    Arc, Condvar, Mutex,
     atomic::{AtomicUsize, Ordering},
     mpsc,
 };
@@ -27,13 +27,16 @@ use windows::core::PCWSTR;
 
 use crate::protocol::{Context, MAX_FRAME, MAX_REPLY, Operation, Reply, Request, execute};
 use crate::security;
-use crate::util::{Handle, INCOMPATIBLE, Result, wide, win};
+use crate::util::{CLIENT_MISMATCH, Handle, INCOMPATIBLE, Result, wide, win};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 /// For the Ping that asks a service which dropped a request for its protocol.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 const CLIENTS: usize = 8;
+/// Upper bound to wait for in-flight IPC workers during service stop so a
+/// stuck kernel IOCTL cannot exceed SCM's 30 s stop timeout.
+const STOP_WORKER_WAIT: Duration = Duration::from_secs(8);
 
 trait Frame: Serialize + DeserializeOwned {
     const LIMIT: usize;
@@ -164,9 +167,9 @@ pub fn request(name: &str, expected_pid: u32, operation: Operation) -> Result<Re
     request_with_timeout(name, expected_pid, operation, REQUEST_TIMEOUT)
 }
 
-/// `Err(INCOMPATIBLE)` for anything but Ping means the service speaks another
-/// protocol and did not run `operation`: services never run a request of
-/// another protocol (handle_client), so the caller may run it itself.
+/// `Err(INCOMPATIBLE)` or `Err(CLIENT_MISMATCH)` for anything but Ping means
+/// the service refused the protocol or the client executable before running
+/// `operation`: the caller may run it itself.
 pub(crate) fn request_with_timeout(
     name: &str,
     expected_pid: u32,
@@ -197,6 +200,7 @@ pub(crate) fn request_with_timeout(
         Err(e @ (109 | 232 | 233)) if probe => {
             match exchange(name, &process, expected_pid, Operation::Ping, PROBE_TIMEOUT) {
                 Err(INCOMPATIBLE) => Err(INCOMPATIBLE),
+                Err(CLIENT_MISMATCH) => Err(CLIENT_MISMATCH),
                 _ => Err(e),
             }
         }
@@ -242,6 +246,21 @@ fn exchange(
         "service pipe receive reply",
         receive(pipe.0, None, deadline),
     )?;
+    if let Reply::ProtocolMismatch { protocol } = &reply {
+        return if *protocol == crate::PROTOCOL {
+            goodgood_core::diagnostics::warn(
+                "service client image mismatch",
+                format!("protocol={protocol}"),
+            );
+            Err(CLIENT_MISMATCH)
+        } else {
+            goodgood_core::diagnostics::warn(
+                "service protocol mismatch",
+                format!("expected={}; actual={protocol}", crate::PROTOCOL),
+            );
+            Err(INCOMPATIBLE)
+        };
+    }
     if let Reply::Pong { protocol, .. } = &reply
         && *protocol != crate::PROTOCOL
     {
@@ -347,18 +366,28 @@ fn serve_with_descriptor(
     context: Arc<Context>,
     ready: impl FnOnce(),
 ) -> Result<()> {
+    let clients = crate::client_image::Clients::new()?;
     let mut listener = create(name, descriptor, true)?;
     let active = Arc::new(AtomicUsize::new(0));
     let (tx, rx) = mpsc::sync_channel::<ActiveClient>(CLIENTS);
+    let remaining = Arc::new((Mutex::new(CLIENTS), Condvar::new()));
     let worker_stop = stop.clone();
-    let workers = spawn_workers(CLIENTS, rx, move |client: ActiveClient| {
-        let _ = handle_client(
-            client.pipe.as_ref().unwrap().0,
-            &owner,
-            worker_stop.0,
-            &context,
-        );
-    })?;
+    let worker_owner = owner.clone();
+    let workers = spawn_workers(
+        CLIENTS,
+        rx,
+        remaining.clone(),
+        move |client: ActiveClient| {
+            let _ = handle_client(
+                client.pipe.0,
+                &worker_owner,
+                client.peer,
+                &clients,
+                worker_stop.0,
+                &context,
+            );
+        },
+    )?;
     ready();
     let result = (|| loop {
         if unsafe { WaitForSingleObject(stop.0, 0) } == WAIT_OBJECT_0 {
@@ -398,51 +427,105 @@ fn serve_with_descriptor(
             disconnect(listener.0)?;
             continue;
         }
+        // Pin the connecting process and check its own token before taking a
+        // worker slot: a confined process that only reads the pipe must not
+        // hold a slot for the read timeout.
+        let Ok(peer) = security::client_process(listener.0, &owner) else {
+            disconnect(listener.0)?;
+            continue;
+        };
         // Create the next listener before handing off the connected instance;
         // there is never a gap in which another process can claim the pipe name.
         let next = create(name, descriptor, false)?;
         let client = std::mem::replace(&mut listener, next);
         active.fetch_add(1, Ordering::AcqRel);
         tx.try_send(ActiveClient {
-            pipe: Some(client),
-            active: active.clone(),
+            pipe: client,
+            peer,
+            _slot: Slot(active.clone()),
         })
         .map_err(|_| 31u32)?;
     })();
     drop(listener);
     drop(tx);
-    for worker in workers {
-        let _ = worker.join();
+    let (lock, cv) = &*remaining;
+    let deadline = Instant::now() + STOP_WORKER_WAIT;
+    let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    while *guard > 0 {
+        let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
+            break;
+        };
+        let (next, _) = cv
+            .wait_timeout(guard, rem)
+            .unwrap_or_else(|e| e.into_inner());
+        guard = next;
+    }
+    let stuck = *guard;
+    drop(guard);
+    if stuck == 0 {
+        for worker in workers {
+            let _ = worker.join();
+        }
+    } else {
+        goodgood_core::diagnostics::warn(
+            "service stop",
+            format!(
+                "detaching {stuck} IPC worker(s) still blocked after {} ms",
+                STOP_WORKER_WAIT.as_millis()
+            ),
+        );
+        for worker in workers {
+            if worker.is_finished() {
+                let _ = worker.join();
+            }
+        }
     }
     result
 }
 
 struct ActiveClient {
-    pipe: Option<Handle>,
-    active: Arc<AtomicUsize>,
+    // Drop in declaration order: close the instance before returning its slot.
+    pipe: Handle,
+    peer: (u32, Handle),
+    _slot: Slot,
 }
 
-impl Drop for ActiveClient {
+struct Slot(Arc<AtomicUsize>);
+
+impl Drop for Slot {
     fn drop(&mut self) {
-        // Close the server endpoint before making its instance slot available.
-        drop(self.pipe.take());
-        self.active.fetch_sub(1, Ordering::Release);
+        self.0.fetch_sub(1, Ordering::Release);
+    }
+}
+
+struct WorkerExit(Arc<(Mutex<usize>, Condvar)>);
+
+impl Drop for WorkerExit {
+    fn drop(&mut self) {
+        let (lock, cv) = &*self.0;
+        let mut count = lock.lock().unwrap_or_else(|e| e.into_inner());
+        *count = count.saturating_sub(1);
+        if *count == 0 {
+            cv.notify_all();
+        }
     }
 }
 
 fn spawn_workers<T: Send + 'static>(
     count: usize,
     rx: mpsc::Receiver<T>,
+    remaining: Arc<(Mutex<usize>, Condvar)>,
     run: impl Fn(T) + Send + Sync + 'static,
 ) -> Result<Vec<std::thread::JoinHandle<()>>> {
     let rx = Arc::new(Mutex::new(rx));
     let run = Arc::new(run);
     (0..count)
         .map(|_| {
-            let (rx, run) = (rx.clone(), run.clone());
+            let (rx, run, remaining) = (rx.clone(), run.clone(), remaining.clone());
             std::thread::Builder::new()
                 .name("goodgood-service-ipc".into())
                 .spawn(move || {
+                    let _exit = WorkerExit(remaining);
                     loop {
                         let work = rx.lock().unwrap().recv();
                         let Ok(work) = work else {
@@ -456,15 +539,39 @@ fn spawn_workers<T: Send + 'static>(
         .collect()
 }
 
-fn handle_client(pipe: HANDLE, owner: &str, stop: HANDLE, context: &Context) -> Result<()> {
+fn handle_client(
+    pipe: HANDLE,
+    owner: &str,
+    peer: (u32, Handle),
+    clients: &crate::client_image::Clients,
+    stop: HANDLE,
+    context: &Context,
+) -> Result<()> {
     let request: Request = receive(pipe, Some(stop), Instant::now() + READ_TIMEOUT)?;
     let pid = security::authenticate(pipe, owner)?;
+    if pid != peer.0 {
+        return Err(5);
+    }
     // Never run a request of another protocol. A host that finds the pipe
     // closed without a reply asks with a Ping and, hearing another protocol,
     // runs the request itself (request_with_timeout, since 0.2.0): running it
     // here as well, say to serve older hosts, would run it twice.
     if request.protocol != crate::PROTOCOL && !matches!(request.operation, Operation::Ping) {
         return Err(INCOMPATIBLE);
+    }
+    // Even Ping must pass the image check before it can read diagnostics. A
+    // refusal before dispatch lets the host use local rights and offer an
+    // update; the equal protocol distinguishes it from a protocol mismatch.
+    if !clients.accepts(peer.1.0)? {
+        let _ = send(
+            pipe,
+            &Reply::ProtocolMismatch {
+                protocol: crate::PROTOCOL,
+            },
+            Some(stop),
+            Instant::now() + READ_TIMEOUT,
+        );
+        return Err(CLIENT_MISMATCH);
     }
     if unsafe { WaitForSingleObject(stop, 0) } == WAIT_OBJECT_0 {
         return Err(995);
@@ -499,7 +606,8 @@ pub(crate) mod tests {
         let teardown = Mutex::new(Some(DelayedExit(entered, gate)));
         let (tx, rx) = mpsc::sync_channel(8);
         let (answered, replies) = mpsc::channel();
-        let workers = spawn_workers(1, rx, move |()| {
+        let remaining = Arc::new((Mutex::new(1), Condvar::new()));
+        let workers = spawn_workers(1, rx, remaining, move |()| {
             EXIT.with(|exit| {
                 if exit.borrow().is_none() {
                     *exit.borrow_mut() = teardown.lock().unwrap().take();
@@ -661,7 +769,16 @@ pub(crate) mod tests {
             .unwrap();
         }
         let stop = event().unwrap();
-        handle_client(server.0, &owner, stop.0, &Context::testing()).unwrap();
+        let peer = security::client_process(server.0, &owner).unwrap();
+        handle_client(
+            server.0,
+            &owner,
+            peer,
+            &crate::client_image::Clients::new().unwrap(),
+            stop.0,
+            &Context::testing(),
+        )
+        .unwrap();
         assert!(matches!(
             client.join().unwrap().unwrap(),
             Reply::Pong { .. }

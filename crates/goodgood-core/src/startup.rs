@@ -1,14 +1,20 @@
-//! Programs that start at logon: Run keys, Startup folders and packaged tasks.
-//! Each source retains its own identity and Windows enabled/disabled state.
+//! Programs that start at logon, boot or on a schedule: Run keys, Startup
+//! folders, packaged startup tasks and non-system scheduled tasks. Each source
+//! retains its own identity and Windows enabled/disabled state.
 
 mod packaged;
+mod scheduled;
 
+use std::io::ErrorKind;
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 
 use serde::Serialize;
 use windows::Win32::Foundation::{
-    ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, FILETIME, MAX_PATH, WIN32_ERROR,
+    ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, FILETIME, MAX_PATH,
+    WIN32_ERROR,
 };
+use windows::Win32::Storage::FileSystem::{DELETE, FILE_FLAG_OPEN_REPARSE_POINT};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
     IPersistFile, STGM_READ,
@@ -17,10 +23,13 @@ use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE, REG_BINARY,
     REG_EXPAND_SZ, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegCreateKeyExW,
-    RegEnumValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+    RegDeleteValueW, RegEnumValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
 };
 use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
-use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+use windows::Win32::UI::Shell::{
+    FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOCONFIRMMKDIR, FOF_NOERRORUI, FOF_SILENT,
+    IShellLinkW, SHFILEOPSTRUCTW, SHFileOperationW, ShellLink,
+};
 use windows::core::{Interface, PCWSTR, PWSTR};
 
 use crate::actions::ActionError;
@@ -84,6 +93,16 @@ const LOCATIONS: &[Location] = &[
     },
 ];
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TriggerInfo {
+    /// `boot`, `logon`, `time`, `daily`, `weekly` or `monthly`.
+    pub kind: &'static str,
+    /// Local wall-clock time (`HH:MM`) when the trigger names one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartupItem {
@@ -95,8 +114,13 @@ pub struct StartupItem {
     pub command: String,
     /// Executable the command runs, when it could be resolved.
     pub path: Option<String>,
-    /// Run key, Startup folder or `package`.
+    /// Run key, Startup folder, `package` or a scheduled task location.
     pub location: &'static str,
+    /// Trigger kinds of a scheduled task, with local times where known;
+    /// empty for Run keys, Startup folders and packaged startup tasks.
+    pub triggers: Vec<TriggerInfo>,
+    /// Number of actions besides the first executable action of a scheduled task.
+    pub extra_actions: u32,
     /// Applies to all users (needs administrator rights to change).
     pub machine: bool,
     pub enabled: bool,
@@ -107,6 +131,18 @@ pub struct StartupItem {
     pub publisher: Option<String>,
     pub description: Option<String>,
     pub icon: Option<u32>,
+}
+
+/// Locations of scheduled tasks, as opposed to Run keys, Startup folders and
+/// packaged startup tasks.
+const TASK_LOCATIONS: [&str; 4] = ["userTask", "commonTask", "systemTask", "otherTask"];
+
+/// Whether the entry an ID names (`<location>|<name>`, as `set_enabled` and
+/// `delete` route it) is a scheduled task. A task's own security settings
+/// decide who may change or delete it, not file or registry permissions.
+pub fn is_task_id(id: &str) -> bool {
+    id.split_once('|')
+        .is_some_and(|(location, _)| TASK_LOCATIONS.contains(&location))
 }
 
 /// Leaves the COM apartment this call entered, so a shared thread pool thread
@@ -192,6 +228,8 @@ pub fn list(meta: &MetaStore) -> Vec<StartupItem> {
                 command,
                 path,
                 location: loc.id,
+                triggers: Vec::new(),
+                extra_actions: 0,
                 machine: loc.root == HKEY_LOCAL_MACHINE,
                 enabled,
                 blocked: None,
@@ -203,6 +241,7 @@ pub fn list(meta: &MetaStore) -> Vec<StartupItem> {
         }
     }
     out.extend(packaged::list(meta));
+    out.extend(scheduled::list(meta));
     out
 }
 
@@ -546,6 +585,9 @@ pub fn set_enabled(id: &str, enabled: bool) -> Result<(), ActionError> {
     if loc_id == "package" {
         return packaged::set_enabled(name, enabled);
     }
+    if scheduled::is_task_location(loc_id) {
+        return scheduled::set_enabled(name, enabled);
+    }
     let loc = LOCATIONS
         .iter()
         .find(|l| l.id == loc_id)
@@ -587,6 +629,150 @@ pub fn set_enabled(id: &str, enabled: bool) -> Result<(), ActionError> {
             crate::diagnostics::windows_failure("startup RegSetValueExW", error)
         })?;
     Ok(())
+}
+
+/// Deletes an entry: its Run key value, its file in a Startup folder (to the
+/// Recycle Bin), or its Task Scheduler registration. Packaged tasks belong to
+/// their app and are not deleted.
+pub fn delete(id: &str) -> Result<(), ActionError> {
+    let (loc_id, name) = id.split_once('|').ok_or(ActionError::NotFound)?;
+    if loc_id == "package" {
+        return Err(ActionError::Refused);
+    }
+    if scheduled::is_task_location(loc_id) {
+        return scheduled::delete(name);
+    }
+    let loc = LOCATIONS
+        .iter()
+        .find(|l| l.id == loc_id)
+        .ok_or(ActionError::NotFound)?;
+    match (loc.key, loc.folder) {
+        (Some(key), _) => delete_value(loc.root, key, name)?,
+        (None, Some((var, rel))) => {
+            let base = std::env::var(var).map_err(|_| ActionError::NotFound)?;
+            remove_file(&Path::new(&base).join(rel), name, true)?;
+        }
+        _ => return Err(ActionError::NotFound),
+    }
+    forget_switch(loc.root, loc.approved, name);
+    Ok(())
+}
+
+/// A failed registry call as the action's error: a key or value not there
+/// is gone already.
+fn registry_error(event: &'static str, result: WIN32_ERROR) -> ActionError {
+    if result == ERROR_FILE_NOT_FOUND {
+        return ActionError::NotFound;
+    }
+    let error = windows::core::Error::from(result.to_hresult());
+    crate::diagnostics::windows_failure(event, &error);
+    error.into()
+}
+
+fn delete_value(root: HKEY, path: &str, name: &str) -> Result<(), ActionError> {
+    let path = wide(path);
+    let mut key = HKEY::default();
+    let opened =
+        unsafe { RegOpenKeyExW(root, PCWSTR(path.as_ptr()), None, KEY_SET_VALUE, &mut key) };
+    if opened != ERROR_SUCCESS {
+        return Err(registry_error("startup delete RegOpenKeyExW", opened));
+    }
+    let key = Key(key);
+    let value = wide(name);
+    let deleted = unsafe { RegDeleteValueW(key.0, PCWSTR(value.as_ptr())) };
+    if deleted != ERROR_SUCCESS {
+        return Err(registry_error("startup RegDeleteValueW", deleted));
+    }
+    Ok(())
+}
+
+/// Takes away the switch Windows keeps for an entry deleted, so that one
+/// added later under the name starts enabled. Failing to is only logged:
+/// the entry itself is gone.
+fn forget_switch(root: HKEY, approved: &str, name: &str) {
+    let path = wide(&format!(r"{APPROVED}\{approved}"));
+    let mut key = HKEY::default();
+    if unsafe { RegOpenKeyExW(root, PCWSTR(path.as_ptr()), None, KEY_SET_VALUE, &mut key) }
+        != ERROR_SUCCESS
+    {
+        return;
+    }
+    let key = Key(key);
+    let value = wide(name);
+    let result = unsafe { RegDeleteValueW(key.0, PCWSTR(value.as_ptr())) };
+    if result != ERROR_SUCCESS && result != ERROR_FILE_NOT_FOUND {
+        crate::diagnostics::warn(
+            "startup forget switch RegDeleteValueW",
+            crate::diagnostics::code(result.0),
+        );
+    }
+}
+
+/// Deletes the file `name` in `folder`, to the Recycle Bin with `recycle`,
+/// asking and showing nothing. Only a plain name in the folder itself goes.
+fn remove_file(folder: &Path, name: &str, recycle: bool) -> Result<(), ActionError> {
+    if matches!(name, "" | "." | "..") || name.contains(['\\', '/', ':', '\0']) {
+        return Err(ActionError::Refused);
+    }
+    let path = folder.join(name);
+    if !path.is_file() {
+        return Err(ActionError::NotFound);
+    }
+    // Check the caller's delete access on the directory entry itself before
+    // handing it to the Shell. Release the handle before the recycle operation.
+    if let Err(error) = std::fs::File::options()
+        .access_mode(DELETE.0)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(&path)
+    {
+        crate::diagnostics::file_failure("startup open for deletion", &path, &error);
+        return Err(match error.kind() {
+            ErrorKind::PermissionDenied => ActionError::AccessDenied,
+            ErrorKind::NotFound => ActionError::NotFound,
+            _ => ActionError::Os(error.to_string()),
+        });
+    }
+    // The paths, each ended by a NUL, and the list by another.
+    let mut from = wide(&path.to_string_lossy());
+    from.push(0);
+    let silent = FOF_SILENT | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_NOCONFIRMMKDIR;
+    let flags = if recycle {
+        silent | FOF_ALLOWUNDO
+    } else {
+        silent
+    };
+    let mut operation = SHFILEOPSTRUCTW {
+        wFunc: FO_DELETE,
+        pFrom: PCWSTR(from.as_ptr()),
+        fFlags: flags.0 as u16,
+        ..Default::default()
+    };
+    let code = unsafe { SHFileOperationW(&mut operation) };
+    if code == 0 && !operation.fAnyOperationsAborted.as_bool() {
+        return Ok(());
+    }
+    crate::diagnostics::warn(
+        "startup SHFileOperationW",
+        format!(
+            "{}; aborted={}; recycle={recycle}",
+            crate::diagnostics::code(code as u32),
+            operation.fAnyOperationsAborted.as_bool()
+        ),
+    );
+    Err(shell_error(code as u32))
+}
+
+/// What `SHFileOperationW` returned, as the action's error: a Win32 code,
+/// or for the common causes one of the shell's own (`DE_*`, 0x71 and up).
+fn shell_error(code: u32) -> ActionError {
+    match code {
+        // DE_ACCESSDENIEDSRC
+        5 | 0x78 => ActionError::AccessDenied,
+        // DE_INVALIDFILES
+        2 | 3 | 0x7C => ActionError::NotFound,
+        1..0x71 => windows::core::Error::from(WIN32_ERROR(code).to_hresult()).into(),
+        _ => ActionError::Os(format!("SHFileOperationW 0x{code:08X}")),
+    }
 }
 
 #[cfg(test)]
@@ -911,5 +1097,65 @@ mod tests {
             display_name("Missing app", false, Some(" "), None),
             "Missing app"
         );
+    }
+
+    #[test]
+    fn a_task_id_is_told_by_the_location_the_actions_route_by() {
+        for location in TASK_LOCATIONS {
+            let id = format!(r"{location}|\Contoso\Updater");
+            assert!(is_task_id(&id), "{id}");
+            assert!(scheduled::is_task_location(id.split_once('|').unwrap().0));
+        }
+        for id in [
+            "hkcuRun|Updater",
+            "userFolder|Updater.lnk",
+            "package|Contoso.Updater_8wekyb3d8bbwe|Updater",
+            "Updater|userTask",
+            "userTask",
+        ] {
+            assert!(!is_task_id(id), "{id}");
+        }
+    }
+
+    #[test]
+    fn deleting_a_value_leaves_it_gone_and_ignores_nothing() {
+        let key = TestKey::new();
+        key.set("before", "before.exe");
+        delete_value(HKEY_CURRENT_USER, &key.0, "before").expect("deleted");
+        assert!(matches!(
+            delete_value(HKEY_CURRENT_USER, &key.0, "before"),
+            Err(ActionError::NotFound)
+        ));
+        assert!(matches!(
+            delete("package|Contoso!Start"),
+            Err(ActionError::Refused)
+        ));
+        assert!(matches!(delete("nowhere|name"), Err(ActionError::NotFound)));
+        assert!(matches!(delete("no separator"), Err(ActionError::NotFound)));
+        // Refused before any COM call: system tasks are neither changed nor deleted.
+        assert!(matches!(
+            delete(r"userTask|\Microsoft\Windows\Defrag\ScheduledDefrag"),
+            Err(ActionError::Refused)
+        ));
+    }
+
+    #[test]
+    fn a_startup_file_goes_and_only_by_its_own_name() {
+        let folder = std::env::temp_dir().join(unique("goodgood startup delete "));
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("Test app.lnk"), []).unwrap();
+        remove_file(&folder, "Test app.lnk", false).expect("deleted");
+        assert!(!folder.join("Test app.lnk").exists());
+        assert!(matches!(
+            remove_file(&folder, "Test app.lnk", false),
+            Err(ActionError::NotFound)
+        ));
+        for bad in ["", ".", "..", r"sub\file.lnk", "a/b.lnk", "x:y"] {
+            assert!(matches!(
+                remove_file(&folder, bad, false),
+                Err(ActionError::Refused)
+            ));
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 }

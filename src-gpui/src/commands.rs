@@ -262,6 +262,8 @@ impl DumpCancel {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             state = guard;
         }
+        // Several exit paths call this in turn: only the first one waits.
+        state.active = false;
     }
 }
 
@@ -2868,6 +2870,10 @@ mod dump_tests {
         control.begin();
         let started = Instant::now();
         control.shutdown(Duration::from_millis(50));
+        assert!(started.elapsed() < Duration::from_secs(1));
+        // The next exit path does not wait again.
+        let started = Instant::now();
+        control.shutdown(Duration::from_secs(5));
         assert!(started.elapsed() < Duration::from_secs(1));
     }
 }

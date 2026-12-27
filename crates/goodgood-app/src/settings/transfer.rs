@@ -51,7 +51,6 @@ pub const ALLOWED_PREFERENCES: &[&str] = &[
     "hideSystem.processes",
     "hideSystem.network",
     "collapsedSections",
-    "collapsedUsers",
     "groupByUser",
     "holdOrderOnHover",
     "netUnit",
@@ -72,7 +71,6 @@ pub const ALLOWED_PREFERENCES: &[&str] = &[
     "connections.directionFilter",
     "connections.scopeFilter",
     "connections.filter",
-    "perfDevice",
     "cpuMode",
     "cpuPage",
     "diskPage",
@@ -81,14 +79,10 @@ pub const ALLOWED_PREFERENCES: &[&str] = &[
     "gpuEngines",
     "gpuLayout",
     "gpuEngineShare",
-    "perfHiddenDevices",
-    "perfDeviceOrder",
-    "perfDiskOrder",
     "overviewHardwareVisible",
     "overviewTipsExpanded",
     "trafficGuide",
     "trafficGrouped",
-    "trafficPort",
     "audit.evidenceMark",
     "star.remind",
     "notice.trayRate",
@@ -123,6 +117,13 @@ pub const EXCLUDED_PREFERENCES: &[&str] = &[
     "updateDismissed",
     "star.shown",
     "portable.noticed",
+    // Account names, and devices by serial number or adapter ID.
+    "collapsedUsers",
+    "perfDevice",
+    "perfHiddenDevices",
+    "perfDeviceOrder",
+    "perfDiskOrder",
+    "trafficPort",
 ];
 
 /// Whether an interface preference belongs in the portable file.
@@ -827,6 +828,18 @@ mod tests {
             ("update.from".to_owned(), json!("1.0.0")),
             ("star.shown".to_owned(), json!("2026-12-10")),
             ("window".to_owned(), json!({"rect": [0, 0, 800, 600]})),
+            (
+                "collapsedUsers".to_owned(),
+                json!(["user:contoso\\someone"]),
+            ),
+            (
+                "perfHiddenDevices".to_owned(),
+                json!(["bat:pack|contoso-serial"]),
+            ),
+            (
+                "perfDeviceOrder".to_owned(),
+                json!(["bat:pack|contoso-serial"]),
+            ),
             ("processColumns".to_owned(), json!({"selected": ["name"]})),
             (
                 "tableSort.services".to_owned(),
@@ -889,6 +902,9 @@ mod tests {
             "update.from",
             "star.shown",
             "window",
+            "collapsedUsers",
+            "perfHiddenDevices",
+            "perfDeviceOrder",
         ] {
             assert!(!prefs.contains_key(key), "leaked preference {key}");
         }

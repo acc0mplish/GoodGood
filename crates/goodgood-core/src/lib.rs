@@ -40,6 +40,7 @@ pub mod rules;
 pub mod services;
 pub mod sessions;
 pub mod signatures;
+pub mod smbios;
 pub mod standby;
 pub mod startup;
 pub mod system;

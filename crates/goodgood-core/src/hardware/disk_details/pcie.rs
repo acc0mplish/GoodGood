@@ -4,12 +4,11 @@ use std::mem::{offset_of, size_of};
 
 use serde::{Deserialize, Serialize};
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
-    CM_Get_DevNode_PropertyW, CM_Get_Device_IDW, CM_Get_Parent, CR_SUCCESS, DIGCF_DEVICEINTERFACE,
-    DIGCF_PRESENT, HDEVINFO, SP_DEVICE_INTERFACE_DATA, SP_DEVICE_INTERFACE_DETAIL_DATA_W,
-    SP_DEVINFO_DATA, SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInterfaces,
-    SetupDiGetClassDevsW, SetupDiGetDeviceInterfaceDetailW,
+    CM_Get_Device_IDW, CM_Get_Parent, CR_SUCCESS, DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, HDEVINFO,
+    SP_DEVICE_INTERFACE_DATA, SP_DEVICE_INTERFACE_DETAIL_DATA_W, SP_DEVINFO_DATA,
+    SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsW,
+    SetupDiGetDeviceInterfaceDetailW,
 };
-use windows::Win32::Devices::Properties::{DEVPROP_TYPE_STRING, DEVPROP_TYPE_UINT32, DEVPROPTYPE};
 use windows::Win32::Foundation::DEVPROPKEY;
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
@@ -17,6 +16,7 @@ use windows::Win32::Storage::FileSystem::{
 use windows::Win32::System::Ioctl::IOCTL_STORAGE_GET_DEVICE_NUMBER;
 use windows::core::{GUID, PCWSTR};
 
+use crate::devices::property;
 use crate::util::{AlignedBuf, OwnedHandle};
 
 const DISK_INTERFACE: GUID = GUID::from_u128(0x53f56307_b6bf_11d0_94f2_00a0c91efb8b);
@@ -83,7 +83,7 @@ pub(super) fn query(index: u32) -> Option<PcieLink> {
 pub(super) fn controller_service(index: u32) -> Option<String> {
     let mut node = disk_node(index)?;
     for _ in 0..16 {
-        if let Some(service) = string_property(node, &DEVICE_SERVICE)
+        if let Some(service) = property::string_lossy(node, &DEVICE_SERVICE)
             && !service.is_empty()
             && !service.eq_ignore_ascii_case("disk")
             && !service.eq_ignore_ascii_case("partmgr")
@@ -99,50 +99,12 @@ pub(super) fn controller_service(index: u32) -> Option<String> {
     None
 }
 
-fn string_property(node: u32, key: &DEVPROPKEY) -> Option<String> {
-    let mut bytes = vec![0u8; 1024];
-    let mut size = bytes.len() as u32;
-    let mut kind = DEVPROPTYPE::default();
-    let status = unsafe {
-        CM_Get_DevNode_PropertyW(node, key, &mut kind, Some(bytes.as_mut_ptr()), &mut size, 0)
-    };
-    if status != CR_SUCCESS || kind != DEVPROP_TYPE_STRING || size as usize > bytes.len() {
-        return None;
-    }
-    bytes.truncate(size as usize);
-    let (pairs, rest) = bytes.as_chunks::<2>();
-    if !rest.is_empty() {
-        return None;
-    }
-    let wide = pairs
-        .iter()
-        .map(|pair| u16::from_le_bytes(*pair))
-        .collect::<Vec<_>>();
-    let end = wide.iter().position(|&c| c == 0).unwrap_or(wide.len());
-    let text = String::from_utf16_lossy(&wide[..end]);
-    (!text.is_empty()).then_some(text)
-}
-
 fn property(node: u32, pid: u32) -> Option<u32> {
     let key = DEVPROPKEY {
         fmtid: PCI_PROPERTIES,
         pid,
     };
-    let mut value = [0u8; 4];
-    let mut size = value.len() as u32;
-    let mut kind = DEVPROPTYPE::default();
-    let status = unsafe {
-        CM_Get_DevNode_PropertyW(
-            node,
-            &key,
-            &mut kind,
-            Some(value.as_mut_ptr()),
-            &mut size,
-            0,
-        )
-    };
-    (status == CR_SUCCESS && size == 4 && kind == DEVPROP_TYPE_UINT32)
-        .then(|| u32::from_le_bytes(value))
+    property::u32(node, &key)
 }
 
 fn rate(generation: Option<u32>, lanes: Option<u32>) -> Option<PcieLinkRate> {

@@ -5,18 +5,16 @@ use serde::Serialize;
 use windows::Win32::{
     Devices::{
         DeviceAndDriverInstallation::{
-            CM_Get_DevNode_PropertyW, CR_SUCCESS, DIGCF_PRESENT, GUID_DEVCLASS_DISPLAY, HDEVINFO,
-            SP_DEVINFO_DATA, SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo,
-            SetupDiGetClassDevsW,
+            DIGCF_PRESENT, GUID_DEVCLASS_DISPLAY, HDEVINFO, SP_DEVINFO_DATA,
+            SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo, SetupDiGetClassDevsW,
         },
         Display::DEVPKEY_Device_AdapterLuid,
         Properties::{
             DEVPKEY_Device_DriverDate, DEVPKEY_Device_DriverVersion, DEVPROP_TYPE_BINARY,
-            DEVPROP_TYPE_FILETIME, DEVPROP_TYPE_INT64, DEVPROP_TYPE_STRING, DEVPROP_TYPE_UINT64,
-            DEVPROPTYPE,
+            DEVPROP_TYPE_INT64, DEVPROP_TYPE_UINT64, DEVPROPTYPE,
         },
     },
-    Foundation::{DEVPROPKEY, FILETIME, HMODULE, LUID, SYSTEMTIME},
+    Foundation::{DEVPROPKEY, HMODULE, LUID},
     Graphics::{
         Direct3D::{
             D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL, D3D_FEATURE_LEVEL_9_1,
@@ -28,10 +26,11 @@ use windows::Win32::{
         Direct3D12::{D3D12CreateDevice, ID3D12Device},
         Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory4},
     },
-    System::Time::FileTimeToSystemTime,
 };
 
 use windows::core::GUID;
+
+use crate::devices::property;
 
 // Native display-stack LUID property, also used by DXGI diagnostic tools:
 // https://github.com/fastfetch-cli/fastfetch/blob/dev/src/detection/gpu/gpu_windows.c
@@ -178,34 +177,17 @@ fn drivers() -> HashMap<u64, Driver> {
         let luid = [&DISPLAY_ADAPTER_LUID, &DEVPKEY_Device_AdapterLuid]
             .into_iter()
             .find_map(|key| {
-                property(device.DevInst, key).and_then(|(kind, bytes)| adapter_luid(kind, &bytes))
+                property::bytes(device.DevInst, key)
+                    .and_then(|(kind, bytes)| adapter_luid(kind, &bytes))
             });
         let Some(luid) = luid else {
             continue;
         };
-        let version = property(device.DevInst, &DEVPKEY_Device_DriverVersion)
-            .filter(|(kind, _)| *kind == DEVPROP_TYPE_STRING)
-            .and_then(|(_, data)| string(&data));
-        let date = property(device.DevInst, &DEVPKEY_Device_DriverDate)
-            .filter(|(kind, _)| *kind == DEVPROP_TYPE_FILETIME)
-            .and_then(|(_, data)| date(&data));
+        let version = property::string(device.DevInst, &DEVPKEY_Device_DriverVersion);
+        let date = property::date(device.DevInst, &DEVPKEY_Device_DriverDate);
         drivers.entry(luid).or_insert(Driver { version, date });
     }
     drivers
-}
-
-fn property(node: u32, key: &DEVPROPKEY) -> Option<(DEVPROPTYPE, Vec<u8>)> {
-    let mut bytes = vec![0; 4096];
-    let mut size = bytes.len() as u32;
-    let mut kind = DEVPROPTYPE::default();
-    let status = unsafe {
-        CM_Get_DevNode_PropertyW(node, key, &mut kind, Some(bytes.as_mut_ptr()), &mut size, 0)
-    };
-    if status != CR_SUCCESS || size as usize > bytes.len() {
-        return None;
-    }
-    bytes.truncate(size as usize);
-    Some((kind, bytes))
 }
 
 fn adapter_luid(kind: DEVPROPTYPE, bytes: &[u8]) -> Option<u64> {
@@ -220,37 +202,14 @@ fn adapter_luid(kind: DEVPROPTYPE, bytes: &[u8]) -> Option<u64> {
     (luid != 0).then_some(luid)
 }
 
+#[cfg(test)]
 fn string(bytes: &[u8]) -> Option<String> {
-    let (pairs, rest) = bytes.as_chunks::<2>();
-    if !rest.is_empty() {
-        return None;
-    }
-    let words = pairs
-        .iter()
-        .copied()
-        .map(u16::from_le_bytes)
-        .collect::<Vec<_>>();
-    let end = words.iter().position(|word| *word == 0)?;
-    let value = String::from_utf16(&words[..end]).ok()?.trim().to_owned();
-    (!value.is_empty()).then_some(value)
+    property::decode_string(bytes)
 }
 
+#[cfg(test)]
 fn date(bytes: &[u8]) -> Option<String> {
-    let ticks = u64::from_le_bytes(bytes.try_into().ok()?);
-    if ticks == 0 || ticks == u64::MAX {
-        return None;
-    }
-    let filetime = FILETIME {
-        dwLowDateTime: ticks as u32,
-        dwHighDateTime: (ticks >> 32) as u32,
-    };
-    let mut date = SYSTEMTIME::default();
-    // Driver INF dates are calendar dates in UTC, never shifted to local time.
-    unsafe { FileTimeToSystemTime(&filetime, &mut date) }.ok()?;
-    Some(format!(
-        "{:04}-{:02}-{:02}",
-        date.wYear, date.wMonth, date.wDay
-    ))
+    property::decode_date(bytes)
 }
 
 #[cfg(test)]

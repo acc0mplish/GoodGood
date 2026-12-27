@@ -1,25 +1,36 @@
 //! Fills device link speeds from the PCIe and USB collectors.
 //!
 //! USB connections are matched to devices only by driver key, and a device is
-//! never given values from a connection that does not match. Split-hub
-//! connections that share a driver key are paired only when the port connector
-//! properties confirm they are companions; otherwise the pairing is marked
-//! unconfirmed so the judgment can decline to decide.
+//! never given values from a connection that does not match.
+//!
+//! A USB 3.x connector is two hub ports, one for 2.0 and one for 3.x, and a 3.x
+//! hub plugged into it shows up as a device on each. The 2.0 half reports that
+//! it could run faster, so the companion port tells it apart from a 3.x device
+//! that really fell back to 2.0. When the companion cannot be read the link is
+//! marked unconfirmed and the judgment declines to decide.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use crate::hardware::disk_details::PcieLink;
 
-use super::usb::{self, CollectedHub};
+use super::usb::{self, CollectedHub, HubPort};
 use super::{DeviceBus, DeviceLink, LinkReadStatus, LinkSpeed, Node, UsbPairing};
 
 pub(crate) fn apply(nodes: &mut [Node]) -> LinkReadStatus {
     for node in nodes.iter_mut() {
-        if node.bus == DeviceBus::Pcie {
+        if node.bus == DeviceBus::Pcie || is_nvme_disk(&node.instance_id) {
             node.link = read_pcie_link(node.devinst);
         }
     }
     apply_usb(nodes)
+}
+
+/// Whether a disk sits on its own NVMe controller, whose PCIe link is the
+/// disk's. A SATA disk's controller link is shared and says nothing about it.
+fn is_nvme_disk(instance_id: &str) -> bool {
+    instance_id
+        .to_ascii_uppercase()
+        .starts_with(r"SCSI\DISK&VEN_NVME")
 }
 
 fn read_pcie_link(devinst: u32) -> Option<DeviceLink> {
@@ -49,7 +60,7 @@ fn apply_usb(nodes: &mut [Node]) -> LinkReadStatus {
         return LinkReadStatus::Complete;
     }
     let (hubs, status) = usb::collect_hubs();
-    let resolved = resolve_usb(build_candidates(hubs));
+    let resolved = resolve_usb(&hubs);
     for node in nodes.iter_mut() {
         if node.bus != DeviceBus::Usb {
             continue;
@@ -64,33 +75,6 @@ fn apply_usb(nodes: &mut [Node]) -> LinkReadStatus {
     status
 }
 
-#[derive(Clone, Debug)]
-struct UsbCandidate {
-    hub: String,
-    port: u32,
-    key: String,
-    current: Option<LinkSpeed>,
-    maximum: Option<LinkSpeed>,
-    port_maximum: Option<LinkSpeed>,
-    companion_port: Option<u32>,
-    companion_hub: Option<String>,
-}
-
-impl UsbCandidate {
-    fn points_to(&self, other: &Self) -> bool {
-        let Some(port) = self.companion_port else {
-            return false;
-        };
-        if port != other.port {
-            return false;
-        }
-        let Some(hub) = self.companion_hub.as_deref() else {
-            return false;
-        };
-        normalize_hub(hub) == normalize_hub(&other.hub)
-    }
-}
-
 fn normalize_hub(value: &str) -> String {
     let trimmed = value.trim().trim_end_matches('\0').to_ascii_lowercase();
     let without_prefix = trimmed
@@ -100,233 +84,224 @@ fn normalize_hub(value: &str) -> String {
     without_prefix.trim_start_matches('\\').to_owned()
 }
 
-fn build_candidates(hubs: Vec<CollectedHub>) -> Vec<UsbCandidate> {
-    let mut out = Vec::new();
-    for CollectedHub { interface, hub } in hubs {
-        for port in hub.ports {
-            let Some(connection) = port.connection else {
-                continue;
-            };
-            let Some(key) = connection.driver_key else {
-                continue;
-            };
-            if key.is_empty() {
-                continue;
-            }
-            let (companion_port, companion_hub) = match port.connector {
-                Some(connector) => (connector.companion_port, connector.companion_hub),
-                None => (None, None),
-            };
-            let port_maximum = port
-                .protocols
-                .and_then(usb::port_max_mbps)
-                .map(LinkSpeed::usb);
-            out.push(UsbCandidate {
-                hub: interface.clone(),
-                port: port.index,
-                key,
-                current: connection.speed_mbps.map(LinkSpeed::usb),
-                maximum: connection.maximum_mbps.map(LinkSpeed::usb),
-                port_maximum,
-                companion_port,
-                companion_hub,
-            });
-        }
-    }
-    out
+/// What is known of the port that shares a connector with this one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Companion {
+    /// The hub answered and names no companion.
+    None,
+    /// Nothing is connected on the companion; its protocols are known.
+    Empty(Option<u32>),
+    /// The other half of the same device is connected there.
+    InUse,
+    /// The hub did not say, or the companion's hub was not read.
+    Unknown,
 }
 
-fn current_mbps(candidate: &UsbCandidate) -> u32 {
-    match candidate.current {
-        Some(LinkSpeed::Usb { mbps }) => mbps,
-        _ => 0,
-    }
-}
-
-fn maximum_mbps(candidate: &UsbCandidate) -> u32 {
-    match candidate.maximum {
-        Some(LinkSpeed::Usb { mbps }) => mbps,
-        _ => 0,
-    }
-}
-
-fn pick_faster(group: Vec<UsbCandidate>) -> UsbCandidate {
-    let mut chosen: Option<UsbCandidate> = None;
-    for candidate in group {
-        let replace = chosen.as_ref().is_none_or(|current| {
-            (current_mbps(&candidate), maximum_mbps(&candidate))
-                > (current_mbps(current), maximum_mbps(current))
-        });
-        if replace {
-            chosen = Some(candidate);
-        }
-    }
-    chosen.expect("a group has at least one candidate")
-}
-
-fn make_link(candidate: &UsbCandidate, pairing: UsbPairing) -> Option<DeviceLink> {
-    if candidate.current.is_none() && candidate.maximum.is_none() {
-        return None;
-    }
-    Some(DeviceLink {
-        current: candidate.current,
-        maximum: candidate.maximum,
-        port_maximum: candidate.port_maximum,
-        usb_pairing: Some(pairing),
-    })
-}
-
-fn resolve_usb(candidates: Vec<UsbCandidate>) -> HashMap<String, DeviceLink> {
-    let mut groups: BTreeMap<String, Vec<UsbCandidate>> = BTreeMap::new();
-    for candidate in candidates {
-        groups
-            .entry(candidate.key.to_ascii_lowercase())
-            .or_default()
-            .push(candidate);
-    }
-    let mut resolved = HashMap::new();
-    for (key, mut group) in groups {
-        let (chosen, pairing) = match group.len() {
-            1 => (group.pop().expect("length one group"), UsbPairing::Single),
-            2 => {
-                let paired = group[0].points_to(&group[1]) || group[1].points_to(&group[0]);
-                if paired {
-                    (pick_faster(group), UsbPairing::Paired)
-                } else {
-                    (pick_faster(group), UsbPairing::Unconfirmed)
-                }
-            }
-            _ => (pick_faster(group), UsbPairing::Unconfirmed),
+fn companion_of(port: &HubPort, ports: &HashMap<(String, u32), (Option<u32>, bool)>) -> Companion {
+    let Some(connector) = &port.connector else {
+        return Companion::Unknown;
+    };
+    let (Some(index), Some(hub)) = (connector.companion_port, &connector.companion_hub) else {
+        return if connector.companion_port.is_none() {
+            Companion::None
+        } else {
+            Companion::Unknown
         };
-        if let Some(link) = make_link(&chosen, pairing) {
-            resolved.insert(key, link);
-        }
+    };
+    match ports.get(&(normalize_hub(hub), index)) {
+        Some((_, true)) => Companion::InUse,
+        Some((protocols, false)) => Companion::Empty(*protocols),
+        None => Companion::Unknown,
+    }
+}
+
+/// The link of one connected port.
+fn usb_link(
+    current: u32,
+    maximum: u32,
+    protocols: Option<u32>,
+    companion: Companion,
+) -> DeviceLink {
+    let own = protocols.unwrap_or(0);
+    let (maximum, protocols, pairing) = match companion {
+        // The 2.0 half of a 3.x device runs as fast as that half can.
+        Companion::InUse => (current, own, UsbPairing::Paired),
+        Companion::Empty(Some(other)) => (maximum, own | other, UsbPairing::Single),
+        Companion::None => (maximum, own, UsbPairing::Single),
+        // Whether this connector also carries 3.x is not known.
+        Companion::Empty(None) | Companion::Unknown => (maximum, own, UsbPairing::Unconfirmed),
+    };
+    DeviceLink {
+        current: Some(LinkSpeed::usb(current)),
+        maximum: Some(LinkSpeed::usb(maximum)),
+        port_maximum: usb::port_max_mbps(protocols).map(LinkSpeed::usb),
+        usb_pairing: Some(pairing),
+    }
+}
+
+/// Links by lowercase driver key. A key reported twice belongs to no one device.
+fn resolve_usb(hubs: &[CollectedHub]) -> HashMap<String, DeviceLink> {
+    let ports: HashMap<(String, u32), (Option<u32>, bool)> = hubs
+        .iter()
+        .flat_map(|collected| {
+            let hub = normalize_hub(&collected.interface);
+            collected.hub.ports.iter().map(move |port| {
+                (
+                    (hub.clone(), port.index),
+                    (port.protocols, port.connection.is_some()),
+                )
+            })
+        })
+        .collect();
+    let mut resolved: HashMap<String, Option<DeviceLink>> = HashMap::new();
+    for port in hubs.iter().flat_map(|collected| &collected.hub.ports) {
+        let Some(connection) = &port.connection else {
+            continue;
+        };
+        let (Some(key), Some(current), Some(maximum)) = (
+            &connection.driver_key,
+            connection.speed_mbps,
+            connection.maximum_mbps,
+        ) else {
+            continue;
+        };
+        let link = usb_link(current, maximum, port.protocols, companion_of(port, &ports));
+        resolved
+            .entry(key.to_ascii_lowercase())
+            .and_modify(|known| *known = None)
+            .or_insert(Some(link));
     }
     resolved
+        .into_iter()
+        .filter_map(|(key, link)| Some((key, link?)))
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::devices::usb::{Connection, Hub, HubPort, PortConnector};
+    use crate::devices::judge::{Outcome, Reason, UsbInput, judge_usb};
+    use crate::devices::usb::{Connection, Hub, PortConnector};
     use crate::hardware::disk_details::PcieLinkRate;
 
-    fn usb_speed(mbps: u32) -> Option<LinkSpeed> {
-        Some(LinkSpeed::Usb { mbps })
+    /// A port as (index, protocols, companion, connected key with speeds).
+    fn port(
+        index: u32,
+        protocols: u32,
+        companion: Option<(u32, &str)>,
+        connected: Option<(&str, u32, u32)>,
+    ) -> HubPort {
+        HubPort {
+            index,
+            protocols: Some(protocols),
+            connector: Some(PortConnector {
+                user_connectable: true,
+                type_c: false,
+                companion_port: companion.map(|(port, _)| port),
+                companion_hub: companion.map(|(_, hub)| hub.to_owned()),
+            }),
+            connection: connected.map(|(key, current, maximum)| Connection {
+                speed_mbps: Some(current),
+                maximum_mbps: Some(maximum),
+                is_hub: false,
+                driver_key: Some(key.to_owned()),
+            }),
+        }
     }
 
-    fn candidate(key: &str, hub: &str, port: u32, current: u32, maximum: u32) -> UsbCandidate {
-        UsbCandidate {
-            hub: hub.to_owned(),
-            port,
-            key: key.to_owned(),
-            current: usb_speed(current),
-            maximum: usb_speed(maximum),
-            port_maximum: usb_speed(5_000),
-            companion_port: None,
-            companion_hub: None,
+    fn root(ports: Vec<HubPort>) -> CollectedHub {
+        CollectedHub {
+            interface: r"\\?\usb#root_hub30#1".into(),
+            hub: Hub { ports },
+        }
+    }
+
+    const ROOT: &str = r"\??\USB#ROOT_HUB30#1";
+
+    fn judged(hubs: &[CollectedHub], key: &str) -> Option<(Outcome, Reason)> {
+        let link = resolve_usb(hubs).get(key).copied();
+        judge_usb(&UsbInput { name: "", link }).map(|found| (found.outcome, found.reason))
+    }
+
+    #[test]
+    fn the_2_0_half_of_a_3x_hub_is_not_slow() {
+        // As read from a real PC: port 1 (2.0) and port 5 (3.x) are one connector.
+        let hubs = [root(vec![
+            port(1, 0x3, Some((5, ROOT)), Some(("LOW", 480, 5_000))),
+            port(5, 0x4, Some((1, ROOT)), Some(("HIGH", 5_000, 5_000))),
+        ])];
+        assert_eq!(judged(&hubs, "low"), None);
+        assert_eq!(judged(&hubs, "high"), None);
+        let low = resolve_usb(&hubs)["low"];
+        assert_eq!(low.usb_pairing, Some(UsbPairing::Paired));
+        assert_eq!(low.maximum, Some(LinkSpeed::Usb { mbps: 480 }));
+    }
+
+    #[test]
+    fn a_3x_device_at_2_0_speed_is_slow_and_the_port_is_named_only_when_known() {
+        // The connector carries 3.x, so the port is not the limit.
+        let hubs = [root(vec![
+            port(1, 0x3, Some((5, ROOT)), Some(("DISK", 480, 5_000))),
+            port(5, 0x4, Some((1, ROOT)), None),
+        ])];
+        assert_eq!(
+            judged(&hubs, "disk"),
+            Some((Outcome::Problem, Reason::UsbCauseUnknown))
+        );
+        // A connector with 2.0 only.
+        let hubs = [root(vec![port(9, 0x3, None, Some(("DISK", 480, 5_000)))])];
+        assert_eq!(
+            judged(&hubs, "disk"),
+            Some((Outcome::Problem, Reason::UsbPortLimit))
+        );
+    }
+
+    #[test]
+    fn an_unread_companion_leaves_the_link_unjudged() {
+        let elsewhere = [root(vec![port(
+            1,
+            0x3,
+            Some((5, "usb#other")),
+            Some(("DISK", 480, 5_000)),
+        )])];
+        let mut silent = port(1, 0x3, None, Some(("DISK", 480, 5_000)));
+        silent.connector = None;
+        for hubs in [elsewhere, [root(vec![silent])]] {
+            assert_eq!(
+                judged(&hubs, "disk"),
+                Some((Outcome::NotJudged, Reason::UsbSplitHubUnconfirmed))
+            );
         }
     }
 
     #[test]
-    fn single_connection_attaches_only_to_its_exact_driver_key() {
-        let resolved = resolve_usb(vec![candidate("KEY_A", "hub1", 1, 480, 480)]);
-        let link = resolved.get("key_a").copied().unwrap();
-        assert_eq!(link.current, usb_speed(480));
-        assert_eq!(link.maximum, usb_speed(480));
-        assert_eq!(link.port_maximum, usb_speed(5_000));
-        assert_eq!(link.usb_pairing, Some(UsbPairing::Single));
-        assert!(!resolved.contains_key("key_b"));
+    fn a_device_at_its_own_speed_needs_no_companion() {
+        let mut keyboard = port(4, 0x3, None, Some(("KEYS", 12, 12)));
+        keyboard.connector = None;
+        assert_eq!(judged(&[root(vec![keyboard])], "keys"), None);
     }
 
     #[test]
-    fn split_hub_companions_are_paired_and_the_faster_side_is_used() {
-        let mut low = candidate("KEY", "\\\\?\\HUB-2", 1, 480, 480);
-        low.companion_port = Some(1);
-        low.companion_hub = Some("\\\\?\\hub-3".into());
-        let mut high = candidate("KEY", "\\\\?\\HUB-3", 1, 5_000, 5_000);
-        high.port_maximum = usb_speed(5_000);
-        let resolved = resolve_usb(vec![low, high]);
-        let link = resolved.get("key").copied().unwrap();
-        assert_eq!(link.current, usb_speed(5_000));
-        assert_eq!(link.usb_pairing, Some(UsbPairing::Paired));
-        // A companion pointing at the wrong port does not confirm the pair.
-        let mut low = candidate("KEY", "\\\\?\\HUB-2", 1, 480, 480);
-        low.companion_port = Some(2);
-        low.companion_hub = Some("\\\\?\\hub-3".into());
-        let high = candidate("KEY", "\\\\?\\HUB-3", 1, 5_000, 5_000);
-        let resolved = resolve_usb(vec![low, high]);
-        assert_eq!(
-            resolved.get("key").unwrap().usb_pairing,
-            Some(UsbPairing::Unconfirmed)
-        );
+    fn only_an_exact_and_unique_driver_key_gets_a_link() {
+        let hubs = [root(vec![
+            port(1, 0x3, None, Some(("TWICE", 480, 480))),
+            port(2, 0x3, None, Some(("TWICE", 12, 12))),
+            port(3, 0x3, None, Some(("Once", 480, 480))),
+        ])];
+        let resolved = resolve_usb(&hubs);
+        assert!(resolved.contains_key("once"));
+        assert!(!resolved.contains_key("twice"));
     }
 
     #[test]
-    fn unconfirmed_split_hub_keeps_values_but_marks_pairing() {
-        let low = candidate("KEY", "hub2", 1, 480, 480);
-        let high = candidate("KEY", "hub3", 2, 5_000, 5_000);
-        let resolved = resolve_usb(vec![low, high.clone()]);
-        let link = resolved.get("key").copied().unwrap();
-        assert_eq!(link.current, usb_speed(5_000));
-        assert_eq!(link.usb_pairing, Some(UsbPairing::Unconfirmed));
-        // A third connection for one key is also unconfirmed.
-        let extra = candidate("KEY", "hub4", 3, 480, 480);
-        let resolved = resolve_usb(vec![extra, candidate("KEY", "hub2", 1, 480, 480), high]);
-        assert_eq!(
-            resolved.get("key").unwrap().usb_pairing,
-            Some(UsbPairing::Unconfirmed)
-        );
-    }
-
-    #[test]
-    fn connections_without_reported_speeds_are_not_attached() {
-        let mut missing = candidate("KEY", "hub", 1, 0, 0);
-        missing.current = None;
-        missing.maximum = None;
-        let resolved = resolve_usb(vec![missing]);
-        assert!(!resolved.contains_key("key"));
-    }
-
-    #[test]
-    fn hub_ports_become_candidates_with_connector_companions() {
-        let hubs = vec![CollectedHub {
-            interface: "\\\\?\\hub-3".into(),
-            hub: Hub {
-                ports: vec![
-                    HubPort {
-                        index: 1,
-                        protocols: Some(7),
-                        connector: Some(PortConnector {
-                            user_connectable: true,
-                            type_c: false,
-                            companion_port: Some(2),
-                            companion_hub: Some("\\\\?\\HUB-2".into()),
-                        }),
-                        connection: Some(Connection {
-                            speed_mbps: Some(5_000),
-                            maximum_mbps: Some(5_000),
-                            is_hub: false,
-                            driver_key: Some("USB\\KEY".into()),
-                        }),
-                    },
-                    HubPort {
-                        index: 2,
-                        protocols: Some(4),
-                        connector: None,
-                        connection: None,
-                    },
-                ],
-            },
-        }];
-        let candidates = build_candidates(hubs);
-        assert_eq!(candidates.len(), 1);
-        let candidate = &candidates[0];
-        assert_eq!(candidate.key, "USB\\KEY");
-        assert_eq!(candidate.current, usb_speed(5_000));
-        assert_eq!(candidate.port_maximum, usb_speed(5_000));
-        assert_eq!(candidate.companion_port, Some(2));
-        assert_eq!(candidate.companion_hub.as_deref(), Some("\\\\?\\HUB-2"));
+    fn only_nvme_disks_take_their_controllers_link() {
+        assert!(is_nvme_disk(
+            r"SCSI\Disk&Ven_NVMe&Prod_Example\5&1&0&000000"
+        ));
+        assert!(!is_nvme_disk(
+            r"SCSI\Disk&Ven_ATA&Prod_Example\4&1&0&000000"
+        ));
+        assert!(!is_nvme_disk(r"USBSTOR\Disk&Ven_NVMe\1"));
     }
 
     #[test]

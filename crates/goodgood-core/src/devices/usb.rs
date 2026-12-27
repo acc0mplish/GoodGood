@@ -66,7 +66,11 @@ const DRIVER_KEY_BYTES: usize = 8 + 2 * MAX_DRIVER_KEY_CHARS;
 /// Longest wait for all hubs of one list read before a slow one is skipped.
 pub(crate) const HUB_TIMEOUT: Duration = Duration::from_millis(100);
 
-const SUPER_PLUS_OR_HIGHER: u32 = 1 << 1;
+// USB_NODE_CONNECTION_INFORMATION_EX_V2_FLAGS (usbioctl.h).
+const OPERATING_AT_SUPER: u32 = 1 << 0;
+const SUPER_CAPABLE: u32 = 1 << 1;
+const OPERATING_AT_SUPER_PLUS: u32 = 1 << 2;
+const SUPER_PLUS_CAPABLE: u32 = 1 << 3;
 
 #[derive(Clone, Debug)]
 pub(crate) struct CollectedHub {
@@ -103,7 +107,7 @@ pub(crate) struct PortConnector {
 pub(crate) struct Connection {
     /// Operating speed in Mbps, capped at the 10,000 "10 Gbps or faster" value.
     pub speed_mbps: Option<u32>,
-    /// Maximum speed reported by the device's USB version, capped likewise.
+    /// Fastest speed Windows says the device supports, capped likewise.
     pub maximum_mbps: Option<u32>,
     #[allow(dead_code)]
     pub is_hub: bool,
@@ -120,7 +124,6 @@ struct V2Info {
 #[derive(Clone, Copy, Debug)]
 struct ConnectionRaw {
     speed: u8,
-    bcd_usb: u16,
     is_hub: bool,
 }
 
@@ -159,7 +162,7 @@ fn parse_v2(bytes: &[u8]) -> Option<V2Info> {
 
 fn parse_connection_ex(bytes: &[u8]) -> Option<ConnectionRaw> {
     // USB_NODE_CONNECTION_INFORMATION_EX (packed): ConnectionIndex @0,
-    // DeviceDescriptor @4 (bLength @4, bcdUSB @6), Speed @23, DeviceIsHub @24,
+    // DeviceDescriptor @4 (bLength @4), Speed @23, DeviceIsHub @24,
     // NumberOfOpenPipes @27, ConnectionStatus @31, PipeList @35.
     if bytes.len() < CONNECTION_EX_BASE || bytes[4] != 18 {
         return None;
@@ -177,7 +180,6 @@ fn parse_connection_ex(bytes: &[u8]) -> Option<ConnectionRaw> {
     }
     Some(ConnectionRaw {
         speed,
-        bcd_usb: u16_at(bytes, 6),
         is_hub: bytes[24] != 0,
     })
 }
@@ -246,29 +248,38 @@ fn parse_port_connector(bytes: &[u8]) -> Option<PortConnector> {
     })
 }
 
-/// Operating speed from the hub's reported speed value and V2 flags.
+/// Operating speed from the hub's reported speed value and V2 flags. Hubs leave
+/// a SuperSpeed connection at the high-speed value in the older structure, so
+/// the flags decide first.
 pub(crate) fn reported_speed_mbps(speed: u8, flags: u32) -> Option<u32> {
+    if flags & OPERATING_AT_SUPER_PLUS != 0 {
+        return Some(10_000);
+    }
+    if flags & OPERATING_AT_SUPER != 0 {
+        return Some(5_000);
+    }
     match speed {
-        // USB_DEVICE_SPEED: 0 low (1.5 Mbps, stored as 1), 1 full, 2 high,
-        // 3 super. Windows marks 10 Gbps or faster with the SuperSpeedPlus bit.
+        // USB_DEVICE_SPEED: 0 low (1.5 Mbps, stored as 1), 1 full, 2 high, 3 super.
         0 => Some(1),
         1 => Some(12),
         2 => Some(480),
-        3 if flags & SUPER_PLUS_OR_HIGHER != 0 => Some(10_000),
         3 => Some(5_000),
         _ => None,
     }
 }
 
-/// Device maximum speed from its reported USB version, never above the map's
-/// 5 Gbps / 10 Gbps-or-faster limits. USB 1.x stays at the operating speed
-/// because the version does not distinguish Low from Full Speed.
-pub(crate) fn maximum_speed_mbps(bcd_usb: Option<u16>, current: Option<u32>) -> Option<u32> {
+/// Fastest speed Windows reports for the device. Only SuperSpeed support is
+/// reported: the USB version in the descriptor is not a speed (most mice and
+/// keyboards declare 2.0 and run at 12 Mbps by design), so any other device
+/// counts as running at its own speed.
+pub(crate) fn maximum_speed_mbps(flags: u32, current: Option<u32>) -> Option<u32> {
     let current = current?;
-    let reported = match bcd_usb? {
-        version if version >= 0x0300 => 5_000,
-        version if version >= 0x0200 => 480,
-        _ => current,
+    let reported = if flags & SUPER_PLUS_CAPABLE != 0 {
+        10_000
+    } else if flags & SUPER_CAPABLE != 0 {
+        5_000
+    } else {
+        current
     };
     Some(reported.max(current))
 }
@@ -351,7 +362,7 @@ fn read_connection(handle: &OwnedHandle, index: u32, flags: u32) -> Option<Conne
     let got = ioctl(handle, GET_NODE_CONNECTION_INFORMATION_EX, &mut buffer)?;
     let raw = parse_connection_ex(&buffer[..got])?;
     let speed_mbps = reported_speed_mbps(raw.speed, flags);
-    let maximum_mbps = maximum_speed_mbps(Some(raw.bcd_usb), speed_mbps);
+    let maximum_mbps = maximum_speed_mbps(flags, speed_mbps);
     Some(Connection {
         speed_mbps,
         maximum_mbps,
@@ -704,20 +715,23 @@ mod tests {
         assert_eq!(reported_speed_mbps(1, 0), Some(12));
         assert_eq!(reported_speed_mbps(2, 0), Some(480));
         assert_eq!(reported_speed_mbps(3, 0), Some(5_000));
-        assert_eq!(reported_speed_mbps(3, SUPER_PLUS_OR_HIGHER), Some(10_000));
+        // Values a USB 3.2 hub reported on a real PC: the old field says 2.
+        assert_eq!(reported_speed_mbps(2, 0x3), Some(5_000));
+        assert_eq!(reported_speed_mbps(2, 0xf), Some(10_000));
+        // Capable of SuperSpeed but running at 480 Mbps.
+        assert_eq!(reported_speed_mbps(2, 0x2), Some(480));
         assert_eq!(reported_speed_mbps(4, 0), None);
     }
 
     #[test]
-    fn maximum_speed_follows_device_version_and_never_drops_below_current() {
-        assert_eq!(maximum_speed_mbps(Some(0x0320), Some(480)), Some(5_000));
-        assert_eq!(maximum_speed_mbps(Some(0x0300), Some(10_000)), Some(10_000));
-        assert_eq!(maximum_speed_mbps(Some(0x0200), Some(480)), Some(480));
-        assert_eq!(maximum_speed_mbps(Some(0x0200), Some(12)), Some(480));
-        assert_eq!(maximum_speed_mbps(Some(0x0110), Some(1)), Some(1));
-        assert_eq!(maximum_speed_mbps(Some(0x0110), Some(12)), Some(12));
-        assert_eq!(maximum_speed_mbps(None, Some(480)), None);
-        assert_eq!(maximum_speed_mbps(Some(0x0200), None), None);
+    fn only_reported_superspeed_support_raises_the_maximum() {
+        assert_eq!(maximum_speed_mbps(0x2, Some(480)), Some(5_000));
+        assert_eq!(maximum_speed_mbps(0xa, Some(480)), Some(10_000));
+        assert_eq!(maximum_speed_mbps(0xb, Some(5_000)), Some(10_000));
+        assert_eq!(maximum_speed_mbps(0x3, Some(5_000)), Some(5_000));
+        // A keyboard at 12 Mbps is as fast as it gets.
+        assert_eq!(maximum_speed_mbps(0, Some(12)), Some(12));
+        assert_eq!(maximum_speed_mbps(0x2, None), None);
     }
 
     #[test]
@@ -752,12 +766,10 @@ mod tests {
     fn connection_ex_requires_full_header_and_connected_status() {
         let mut bytes = vec![0u8; CONNECTION_EX_BASE];
         bytes[4] = 18;
-        bytes[6..8].copy_from_slice(&0x0200u16.to_le_bytes());
         bytes[23] = 2; // high speed
         bytes[31..35].copy_from_slice(&1u32.to_le_bytes());
         let raw = parse_connection_ex(&bytes).unwrap();
         assert_eq!(raw.speed, 2);
-        assert_eq!(raw.bcd_usb, 0x0200);
         assert!(!raw.is_hub);
         assert!(parse_connection_ex(&bytes[..CONNECTION_EX_BASE - 1]).is_none());
         bytes[31..35].copy_from_slice(&0u32.to_le_bytes());
@@ -778,10 +790,10 @@ mod tests {
         let mut v2 = [0u8; V2_BYTES];
         v2[4..8].copy_from_slice(&16u32.to_le_bytes());
         v2[8..12].copy_from_slice(&7u32.to_le_bytes());
-        v2[12..16].copy_from_slice(&SUPER_PLUS_OR_HIGHER.to_le_bytes());
+        v2[12..16].copy_from_slice(&OPERATING_AT_SUPER.to_le_bytes());
         let parsed = parse_v2(&v2).unwrap();
         assert_eq!(parsed.protocols, 7);
-        assert_eq!(parsed.flags, SUPER_PLUS_OR_HIGHER);
+        assert_eq!(parsed.flags, OPERATING_AT_SUPER);
         assert!(parse_v2(&v2[..15]).is_none());
         v2[4..8].copy_from_slice(&8u32.to_le_bytes());
         assert!(parse_v2(&v2).is_none());

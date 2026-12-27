@@ -146,20 +146,21 @@ pub struct DeviceLink {
     /// tells 1.1, 2.0 and 3.x support, so the 3.x value stays at 5,000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port_maximum: Option<LinkSpeed>,
-    /// USB only: whether split-hub connections were confirmed as one device.
+    /// USB only: what is known of the port sharing this device's connector.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usb_pairing: Option<UsbPairing>,
 }
 
-/// How USB connections that share a driver key were resolved.
+/// A USB 3.x connector is a 2.0 port and a 3.x port. This says what was found
+/// on the other one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum UsbPairing {
-    /// One connection for the device.
+    /// Nothing else is connected there, or the connector has one port.
     Single,
-    /// The 2.0 and 3.x sides were confirmed as companions.
+    /// The other half of the same device: this is one side of a 3.x hub.
     Paired,
-    /// Several connections share the driver key but their pairing is unconfirmed.
+    /// It could not be read, so a slower speed may only be one half's.
     Unconfirmed,
 }
 

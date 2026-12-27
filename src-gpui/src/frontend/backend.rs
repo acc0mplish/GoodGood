@@ -145,6 +145,10 @@ impl Desktop {
             self.audit_arrived(result, window, cx);
             return;
         }
+        if pending.command == "list_devices" {
+            self.devices_arrived(result, window, cx);
+            return;
+        }
         // The reports are dropped by now; nothing is left to show.
         if pending.command == "audit_forget" {
             return;
@@ -498,6 +502,7 @@ impl Desktop {
                 "goodgood-taskmgr-ready" => {
                     self.request("task_manager_ready", json!({}), None, window, cx)
                 }
+                "devices-changed" => self.devices_changed(window, cx),
                 "dump-progress" => self.dump_progress(&event.value, window, cx),
                 "test-control" => self.test_control(&event.value, window, cx),
                 _ => {}
@@ -653,6 +658,7 @@ impl Desktop {
                 | "network"
                 | "containers"
                 | "audit"
+                | "devices"
                 | "logs"
                 | "components"
                 | "about"
@@ -785,6 +791,7 @@ impl Desktop {
             containers: self.containers_enabled(),
             audit: self.audit_enabled(),
             logs: self.logs_enabled(),
+            devices: self.devices_enabled(),
         }
     }
     /// How often the visible page re-reads its list.
@@ -921,6 +928,7 @@ impl Desktop {
             "network" => "connections.search",
             "containers" => "containers.search",
             "audit" => "auditPage.search",
+            "devices" => "devicesPage.search",
             "logs" => "logs.search",
             _ => "shell.search.processes",
         }
@@ -1063,6 +1071,7 @@ impl Desktop {
                     return;
                 }
                 let was_logs = self.page == "logs";
+                let was_devices = self.page == "devices";
                 if self.page != page {
                     self.close_program_picker();
                     self.page_epoch = self.page_epoch.wrapping_add(1);
@@ -1087,6 +1096,9 @@ impl Desktop {
                 } else if !was_logs && self.page == "logs" {
                     self.logs_open(window, cx);
                 }
+                if was_devices && self.page != "devices" {
+                    self.devices_leave();
+                }
                 let saved = self.sorts.get(&self.page).cloned().unwrap_or_else(|| {
                     if self.page == "processes" {
                         let sort: Value = self.prefs.get("sort", json!({"key":"cpu","desc":true}));
@@ -1106,6 +1118,9 @@ impl Desktop {
                 self.sync_signature_checks();
                 self.horizontal = 0.;
                 self.drop_menu(cx);
+                if !was_devices && self.page == "devices" {
+                    self.devices_open(window, cx);
+                }
                 // The network page shows its last rows when they were built for
                 // how it shows them now, without building thousands of rows
                 // while it enters; newer ones replace them after the entrance.
@@ -1477,6 +1492,7 @@ impl Desktop {
                 );
             }
             Action::Audit(action) => self.audit_action(action, window, cx),
+            Action::Devices(action) => self.devices_action(action, window, cx),
             Action::Logs(action) => self.logs_action(action, window, cx),
             Action::CloseOverlay => self.close_overlay(window, cx),
             Action::Confirm => self.confirm_dialog(window, cx),
@@ -1703,7 +1719,7 @@ impl Desktop {
         }
         let list_page = matches!(
             self.page.as_str(),
-            "processes" | "services" | "startup" | "network" | "containers"
+            "processes" | "services" | "startup" | "network" | "containers" | "devices"
         ) || (self.page == "audit" && self.audit.items);
         let selected = self
             .selected
@@ -1944,7 +1960,7 @@ enum SearchPlace {
 fn search_place(page: &str, text_log: bool) -> SearchPlace {
     match page {
         "logs" if text_log => SearchPlace::TextLogSearch,
-        "logs" | "audit" => SearchPlace::PageSearch,
+        "logs" | "audit" | "devices" => SearchPlace::PageSearch,
         _ => SearchPlace::ProcessPage,
     }
 }
@@ -2017,6 +2033,7 @@ mod tests {
         assert_eq!(search_place("processes", false), SearchPlace::ProcessPage);
         assert_eq!(search_place("services", false), SearchPlace::ProcessPage);
         assert_eq!(search_place("audit", false), SearchPlace::PageSearch);
+        assert_eq!(search_place("devices", false), SearchPlace::PageSearch);
         assert_eq!(search_place("logs", false), SearchPlace::PageSearch);
         assert_eq!(search_place("logs", true), SearchPlace::TextLogSearch);
     }

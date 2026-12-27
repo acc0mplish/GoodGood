@@ -1,0 +1,840 @@
+//! The devices page's views: the read states, summary figures, filters, the
+//! table with its right-hand details pane, and the footer with the last read
+//! time and the refresh button.
+use super::super::devices::{
+    BUSES, CATEGORIES, DeviceFilter, DevicesAction, STATUS_FILTERS, bus_key, category_icon,
+    category_key, hardware_id_copy, link_speed_text, problem_code_text, problem_description,
+    status_look,
+};
+use super::*;
+use crate::commands::devices::DeviceView;
+use widgets::ButtonExt;
+use widgets::Tone;
+
+const PANE_MIN: f32 = 240.;
+const PANE_SHARE: f32 = 0.32;
+
+fn status_pill(status: &str, problem_code: Option<u32>, p: &Palette) -> Div {
+    let (name, color) = status_look(status, p);
+    let text = if status == "problem"
+        && let Some(code) = problem_code
+    {
+        problem_code_text(code)
+    } else {
+        label(&format!("devicesPage.status.{status}"))
+    };
+    div()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap(px(4.))
+        .px(px(7.))
+        .border_1()
+        .border_color(color.opacity(0.35))
+        .bg(color.opacity(0.12))
+        .rounded_full()
+        .whitespace_nowrap()
+        .child(icon(name, color).size(px(13.)))
+        .child(text)
+}
+
+fn with_icon(name: &str, color: Hsla, text: String) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .min_w_0()
+        .child(icon(name, color).size(px(14.)).flex_shrink_0())
+        .child(div().min_w_0().truncate().child(text))
+}
+
+fn icon_tile(name: &str, color: Hsla, side: f32) -> Div {
+    div()
+        .size(px(side))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(side / 4.))
+        .bg(color.opacity(0.14))
+        .child(icon(name, color).size(px((side * 0.55).round())))
+}
+
+fn member_status(member: &DeviceView) -> &'static str {
+    match member.problem_code {
+        Some(0) => "normal",
+        Some(22) => "disabled",
+        Some(_) => "problem",
+        None => "unknown",
+    }
+}
+
+fn member_name(member: &DeviceView) -> String {
+    member
+        .display_name
+        .clone()
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| {
+            member
+                .description
+                .clone()
+                .filter(|value| !value.trim().is_empty())
+        })
+        .unwrap_or_else(|| label("devicesPage.unnamed"))
+}
+
+fn filter_name(prefix: &str, choice: &str) -> String {
+    if choice == "all" {
+        label("devicesPage.filter.all")
+    } else if choice == "slow" {
+        label("devicesPage.filter.slow")
+    } else {
+        label(&format!("{prefix}.{choice}"))
+    }
+}
+
+impl Desktop {
+    pub(in crate::frontend) fn devices_pane_width(&self, window: &Window) -> f32 {
+        let side = if self.nav_top {
+            0.
+        } else {
+            self.side_nav_width()
+        };
+        let content = f32::from(window.viewport_size().width) - side;
+        (content * PANE_SHARE).clamp(PANE_MIN, f32::from(theme::dimension("detailsWidth")))
+    }
+
+    fn devices_card(&self) -> Div {
+        div()
+            .border_1()
+            .border_color(self.palette.stroke)
+            .rounded(px(8.))
+            .bg(self.palette.layer)
+    }
+
+    pub(in crate::frontend) fn devices_view(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if !self.devices.loaded {
+            return self.devices_read_state(cx);
+        }
+        let banner = self.devices_banner(cx);
+        let card = self
+            .devices_card()
+            .flex_1()
+            .min_h_0()
+            .mx(px(12.))
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .child(self.devices_head(window, cx))
+            .child(self.devices_main(window, cx));
+        let page = div()
+            .size_full()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .children(banner)
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .mx(px(12.))
+                    .child(self.devices_figures(cx)),
+            )
+            .child(card)
+            .child(self.devices_footer(window, cx));
+        page.into_any_element()
+    }
+
+    /// The first read, a read failure and a read that did not finish within
+    /// the timeout, each with its own state.
+    fn devices_read_state(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let mut column = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(12.))
+            .max_w(px(520.))
+            .text_center();
+        if self.devices.failed && !self.devices.unresponsive {
+            column = column
+                .child(icon_tile("WarningIcon", p.danger, 64.))
+                .child(
+                    div()
+                        .text_color(p.danger)
+                        .child(label("devicesPage.failed")),
+                )
+                .child(
+                    self.btn(
+                        "devices-retry-state",
+                        label("devicesPage.refresh"),
+                        Some("RefreshIcon"),
+                        Tone::Plain,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.act(Action::Devices(DevicesAction::Refresh), window, cx)
+                    })),
+                );
+        } else if self.devices.unresponsive {
+            let pending = self
+                .pending
+                .values()
+                .any(|pending| pending.command == "list_devices");
+            column = column
+                .child(icon_tile("TimerIcon", p.caution, 64.))
+                .child(self.spinner(20., p.caution))
+                .child(label("devicesPage.unresponsive"))
+                .child(
+                    self.btn(
+                        "devices-retry-unresponsive",
+                        label("devicesPage.refresh"),
+                        Some("RefreshIcon"),
+                        Tone::Plain,
+                    )
+                    .inert_dimmed(pending)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.act(Action::Devices(DevicesAction::Refresh), window, cx)
+                    })),
+                );
+        } else {
+            column = column
+                .child(self.spinner(20., p.accent))
+                .child(label("devicesPage.loading"));
+        }
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .px(px(24.))
+            .child(column)
+            .into_any_element()
+    }
+
+    fn devices_banner(&mut self, _cx: &mut Context<Self>) -> Option<AnyElement> {
+        let p = self.palette;
+        let (name, color, message) = if self.devices.unresponsive {
+            ("TimerIcon", p.caution, label("devicesPage.unresponsive"))
+        } else if self.devices.failed {
+            ("WarningIcon", p.danger, label("devicesPage.failed"))
+        } else {
+            return None;
+        };
+        let pending = self
+            .pending
+            .values()
+            .any(|pending| pending.command == "list_devices");
+        Some(
+            div()
+                .flex_shrink_0()
+                .mx(px(12.))
+                .px(px(12.))
+                .py(px(7.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .border_1()
+                .border_color(color.opacity(0.5))
+                .rounded(px(6.))
+                .bg(color.opacity(0.08))
+                .child(icon(name, color).size(px(16.)))
+                .child(div().flex_1().min_w_0().child(message))
+                .when(pending, |d| d.child(self.spinner(12., color)))
+                .into_any_element(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn devices_figure(
+        &mut self,
+        id: &'static str,
+        glyph: &str,
+        color: Hsla,
+        title: String,
+        figure: String,
+        note: String,
+        action: Option<DevicesAction>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = self.palette;
+        let body = div()
+            .w_full()
+            .px(px(16.))
+            .py(px(12.))
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.))
+                    .child(div().min_w_0().text_color(p.muted).child(title.clone()))
+                    .child(icon_tile(glyph, color, 28.)),
+            )
+            .child(
+                div()
+                    .text_size(theme::font(30.))
+                    .font_weight(theme::LABEL_WEIGHT)
+                    .child(figure),
+            )
+            .child(
+                div()
+                    .text_size(theme::font(12.))
+                    .text_color(p.muted)
+                    .child(note),
+            );
+        match action {
+            Some(action) => Button::new(id)
+                .relative()
+                .flex_1()
+                .min_w(px(200.))
+                .flex()
+                .flex_col()
+                .items_stretch()
+                .rounded(px(8.))
+                .border_1()
+                .border_color(p.stroke)
+                .bg(p.layer)
+                .hover(move |s| s.bg(p.hover))
+                .accessibility_label(title.clone())
+                .child(body)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.act(Action::Devices(action.clone()), window, cx)
+                }))
+                .into_any_element(),
+            None => self
+                .devices_card()
+                .flex_1()
+                .min_w(px(200.))
+                .child(body)
+                .into_any_element(),
+        }
+    }
+
+    fn devices_figures(&mut self, cx: &mut Context<Self>) -> Div {
+        let p = self.palette;
+        let count = |value: usize| theme::count(value as f64);
+        div()
+            .flex()
+            .flex_wrap()
+            .gap(px(12.))
+            .child(self.devices_figure(
+                "devices-figure-all",
+                "KernelIcon",
+                p.accent,
+                label("devicesPage.figure.devices"),
+                count(self.devices.device_count()),
+                tr!(
+                    "devicesPage.figure.devnodeNote",
+                    count = self.devices.devnode_count()
+                ),
+                None,
+                cx,
+            ))
+            .child(self.devices_figure(
+                "devices-figure-problem",
+                "WarningIcon",
+                p.danger,
+                label("devicesPage.figure.problems"),
+                count(self.devices.problem_count()),
+                label("devicesPage.figure.problemNote"),
+                Some(DevicesAction::OnlyStatus("problem")),
+                cx,
+            ))
+            .child(self.devices_figure(
+                "devices-figure-slow",
+                "TimerIcon",
+                p.caution,
+                label("devicesPage.figure.slow"),
+                count(self.devices.slow_count()),
+                label("devicesPage.figure.slowNote"),
+                Some(DevicesAction::OnlyStatus("slow")),
+                cx,
+            ))
+    }
+
+    fn devices_head(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let p = self.palette;
+        let filters = [
+            (
+                "devices-filter-kind",
+                DeviceFilter::Kind,
+                self.devices.kind.as_str(),
+                &CATEGORIES[..],
+                "devicesPage.filter.kind",
+                "devicesPage.category",
+                "devicesPage.category.all",
+            ),
+            (
+                "devices-filter-bus",
+                DeviceFilter::Bus,
+                self.devices.bus.as_str(),
+                &BUSES[..],
+                "devicesPage.filter.connection",
+                "devicesPage.connection",
+                "devicesPage.connection.all",
+            ),
+            (
+                "devices-filter-status",
+                DeviceFilter::Status,
+                self.devices.status.as_str(),
+                &STATUS_FILTERS[..],
+                "devicesPage.filter.status",
+                "devicesPage.status",
+                "devicesPage.status.all",
+            ),
+        ];
+        let mut row = div()
+            .flex_shrink_0()
+            .px(px(12.))
+            .py(px(8.))
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.))
+            .border_b_1()
+            .border_color(p.stroke)
+            .child(div().font_weight(theme::LABEL_WEIGHT).child(tr!(
+                "devicesPage.itemCount",
+                shown = self.rows.len(),
+                total = self.devices.groups.len()
+            )))
+            .child(div().flex_1());
+        for (id, kind, chosen, choices, title_key, prefix, all_prefix) in filters {
+            let items = choices
+                .iter()
+                .map(|choice| {
+                    let name = if *choice == "all" {
+                        label(all_prefix)
+                    } else {
+                        filter_name(prefix, choice)
+                    };
+                    MenuItem::new(name, Action::Devices(DevicesAction::Filter(kind, choice)))
+                        .checked(*choice == chosen)
+                })
+                .collect();
+            let current = if chosen == "all" {
+                label(all_prefix)
+            } else if chosen == "slow" {
+                label("devicesPage.filter.slow")
+            } else {
+                label(&format!("{prefix}.{chosen}"))
+            };
+            let text = tr!(
+                "devicesPage.filter.button",
+                name = label(title_key),
+                value = current
+            );
+            row = row.child(self.drop_down(id, text, items, cx));
+        }
+        let hidden = self.devices.hidden_software();
+        let toggle = self.toggle(
+            "devices-show-software",
+            label("devicesPage.showSoftware"),
+            self.devices.show_software,
+            false,
+            |this, on, window, cx| {
+                this.act(
+                    Action::Devices(DevicesAction::ToggleSoftware(on)),
+                    window,
+                    cx,
+                );
+            },
+            window,
+            cx,
+        );
+        row.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(
+                    div()
+                        .text_color(p.muted)
+                        .child(label("devicesPage.showSoftware")),
+                )
+                .child(toggle)
+                .when(!self.devices.show_software && hidden > 0, |d| {
+                    d.child(
+                        div()
+                            .text_color(p.muted)
+                            .child(tr!("devicesPage.softwareHidden", count = hidden)),
+                    )
+                }),
+        )
+    }
+
+    fn devices_main(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let p = self.palette;
+        let table = self.table_view(window, cx);
+        let width = self.devices_pane_width(window);
+        let details = self.devices_details(cx);
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(div().flex_1().min_h_0().child(table)),
+            )
+            .child(
+                div()
+                    .w(px(width))
+                    .flex_shrink_0()
+                    .h_full()
+                    .min_h_0()
+                    .border_l_1()
+                    .border_color(p.stroke)
+                    .child(details),
+            )
+    }
+
+    fn devices_details(&self, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let selected = self
+            .selected
+            .get("devices")
+            .filter(|key| self.rows.iter().any(|row| &row.key == *key));
+        let Some(group) = selected.and_then(|key| self.devices.group(key)) else {
+            return div()
+                .size_full()
+                .p(px(16.))
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(10.))
+                .text_center()
+                .text_color(p.muted)
+                .child(icon_tile("PointerIcon", p.muted, 40.))
+                .child(label("devicesPage.detail.empty"))
+                .into_any_element();
+        };
+        let category = label(&format!(
+            "devicesPage.category.{}",
+            category_key(group.category)
+        ));
+        let section = |name: &str, title: &str, body: AnyElement| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(3.))
+                .child(
+                    with_icon(name, p.muted, label(title))
+                        .text_size(theme::font(12.))
+                        .text_color(p.muted),
+                )
+                .child(body)
+        };
+        let paragraph = |value: String| div().child(value).into_any_element();
+        let mut column = div().p(px(16.)).flex().flex_col().gap(px(14.)).child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_size(theme::font(12.))
+                        .text_color(p.muted)
+                        .child(
+                            icon(category_icon(category_key(group.category)), p.muted)
+                                .size(px(14.)),
+                        )
+                        .child(category),
+                )
+                .child(
+                    div()
+                        .text_size(theme::font(16.))
+                        .font_weight(theme::LABEL_WEIGHT)
+                        .child(group.name.clone()),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(7.))
+                        .child(status_pill(
+                            group.status.key(),
+                            group.problem_codes.first().copied(),
+                            &p,
+                        ))
+                        .when(group.slow, |d| {
+                            d.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .text_color(p.caution)
+                                    .child(icon("TimerIcon", p.caution).size(px(13.)))
+                                    .child(label("devicesPage.detail.slowTitle")),
+                            )
+                        }),
+                ),
+        );
+        if group.problem {
+            let mut list = div().flex().flex_col().gap(px(6.));
+            for code in &group.problem_codes {
+                let description = problem_description(*code)
+                    .unwrap_or_else(|| label("devicesPage.problem.noDescription"));
+                list = list.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .text_color(p.danger)
+                                .font_weight(theme::LABEL_WEIGHT)
+                                .child(problem_code_text(*code)),
+                        )
+                        .child(div().text_color(p.muted).child(description)),
+                );
+            }
+            column = column.child(section(
+                "WarningIcon",
+                "devicesPage.detail.problem",
+                list.into_any_element(),
+            ));
+        }
+        if group.disabled {
+            column = column.child(section(
+                "InfoIcon",
+                "devicesPage.detail.problem",
+                paragraph(label("devicesPage.detail.disabled")),
+            ));
+        }
+        if group.slow {
+            column = column.child(section(
+                "TimerIcon",
+                "devicesPage.detail.slowTitle",
+                paragraph(label("devicesPage.detail.slow")),
+            ));
+        }
+        let link = group.link;
+        let connection = div()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .child(tr!(
+                "devicesPage.detail.bus",
+                value = label(&format!("devicesPage.connection.{}", bus_key(group.bus)))
+            ))
+            .child(tr!(
+                "devicesPage.detail.current",
+                value = link_speed_text(link.and_then(|link| link.current))
+            ))
+            .child(tr!(
+                "devicesPage.detail.maximum",
+                value = link_speed_text(link.and_then(|link| link.maximum))
+            ))
+            .when(group.software, |d| {
+                d.child(label("devicesPage.detail.software"))
+            });
+        column = column.child(section(
+            "NetworkIcon",
+            "devicesPage.detail.connection",
+            connection.into_any_element(),
+        ));
+        if group.members.len() > 1 {
+            let mut members = div().flex().flex_col().gap(px(4.));
+            for member in &group.members {
+                let status = member_status(member);
+                let (name, color) = status_look(status, &p);
+                let status_text = if status == "problem"
+                    && let Some(code) = member.problem_code
+                {
+                    problem_code_text(code)
+                } else {
+                    label(&format!("devicesPage.status.{status}"))
+                };
+                members = members.child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(6.))
+                        .child(icon(name, color).size(px(14.)).flex_shrink_0())
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .child(member_name(member))
+                                .child(
+                                    div()
+                                        .text_size(theme::font(12.))
+                                        .text_color(p.muted)
+                                        .child(status_text),
+                                ),
+                        ),
+                );
+            }
+            column = column.child(section(
+                "ListIcon",
+                "devicesPage.detail.grouped",
+                members.into_any_element(),
+            ));
+        }
+        let driver = group
+            .members
+            .get(group.representative)
+            .and_then(|member| member.driver.as_ref())
+            .or_else(|| {
+                group
+                    .members
+                    .iter()
+                    .find_map(|member| member.driver.as_ref())
+            });
+        let missing = label("format.missing");
+        let driver_body = if let Some(driver) = driver {
+            let mut body = div().flex().flex_col().gap(px(2.));
+            for (title, value) in [
+                ("devicesPage.detail.driverName", driver.service.clone()),
+                ("devicesPage.detail.driverVersion", driver.version.clone()),
+                ("devicesPage.detail.driverDate", driver.date.clone()),
+                ("devicesPage.detail.driverProvider", driver.provider.clone()),
+                ("devicesPage.detail.driverInf", driver.inf.clone()),
+            ] {
+                body = body.child(tr!(
+                    "devicesPage.detail.field",
+                    name = label(title),
+                    value = value.unwrap_or_else(|| missing.clone())
+                ));
+            }
+            body.into_any_element()
+        } else {
+            paragraph(label("devicesPage.detail.noDriver"))
+        };
+        column = column.child(section(
+            "ComponentsIcon",
+            "devicesPage.detail.driver",
+            driver_body,
+        ));
+        let hardware_id = hardware_id_copy(group);
+        let hardware_body = div().flex().flex_col().gap(px(6.)).child(
+            div().font_family(theme::mono_font(cx)).child(
+                hardware_id
+                    .clone()
+                    .unwrap_or_else(|| label("devicesPage.detail.noHardwareId")),
+            ),
+        );
+        column = column.child(section(
+            "ChipIcon",
+            "devicesPage.detail.hardwareId",
+            hardware_body.into_any_element(),
+        ));
+        let actions = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.))
+            .child(
+                self.btn(
+                    "devices-copy-hardware-id",
+                    label("devicesPage.detail.copyHardwareId"),
+                    Some("CopyIcon"),
+                    Tone::Plain,
+                )
+                .inert_dimmed(hardware_id.is_none())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if let Some(text) = hardware_id.clone() {
+                        this.act(
+                            Action::Copy(text, "devicesPage.copyWhat.hardwareId"),
+                            window,
+                            cx,
+                        );
+                    }
+                })),
+            )
+            .child(
+                self.btn(
+                    "devices-open-manager",
+                    label("devicesPage.detail.openDeviceManager"),
+                    Some("ExternalLinkIcon"),
+                    Tone::Plain,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.act(
+                        Action::Invoke("open_device_manager".into(), json!({})),
+                        window,
+                        cx,
+                    );
+                })),
+            );
+        column = column.child(actions);
+        let scroll = scrollbar::fresh_handle("devices-details", group.group as u64);
+        div()
+            .id("devices-details")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .child(column)
+            .child(scrollbar::scrollbar(
+                "devices-details-scrollbar",
+                &scroll,
+                p.dark,
+            ))
+            .into_any_element()
+    }
+
+    fn devices_footer(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let p = self.palette;
+        let pending = self
+            .pending
+            .values()
+            .any(|pending| pending.command == "list_devices");
+        let summary = tr!(
+            "devicesPage.footer.summary",
+            devices = self.devices.groups.len(),
+            devnodes = self.devices.devnode_count(),
+            hidden = self.devices.hidden_software()
+        );
+        let read = self
+            .devices
+            .read_at
+            .map(|at| tr!("devicesPage.readAt", time = date_time(at as f64)))
+            .unwrap_or_default();
+        let refresh_text = label("devicesPage.refresh");
+        div()
+            .flex_shrink_0()
+            .px(px(16.))
+            .flex()
+            .items_center()
+            .gap(px(16.))
+            .text_size(theme::font(12.))
+            .text_color(p.muted)
+            .child(div().min_w_0().truncate().child(summary))
+            .when(!read.is_empty(), |d| {
+                d.child(div().whitespace_nowrap().child(read))
+            })
+            .child(div().flex_1())
+            .when(pending, |d| d.child(self.spinner(12., p.accent)))
+            .child(
+                self.btn(
+                    "devices-refresh",
+                    refresh_text.clone(),
+                    Some("RefreshIcon"),
+                    Tone::Plain,
+                )
+                .inert_dimmed(pending)
+                .accessibility_label(refresh_text)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.act(Action::Devices(DevicesAction::Refresh), window, cx)
+                })),
+            )
+    }
+}

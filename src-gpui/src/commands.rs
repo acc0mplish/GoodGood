@@ -36,6 +36,7 @@ use crate::updater::{self, UpdateStatus};
 use crate::{AppState, HistoryDir, Latest, shell};
 
 pub(crate) mod autostart;
+pub(crate) mod devices;
 pub(crate) mod evidence;
 pub(crate) mod history;
 pub(crate) mod logs;

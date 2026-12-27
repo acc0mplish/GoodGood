@@ -1,0 +1,124 @@
+{
+  "search": "Search name, manufacturer or hardware ID",
+  "loading": "Reading devices…",
+  "failed": "Devices could not be read.",
+  "unresponsive": "The device list is not responding.",
+  "empty": "No devices are connected.",
+  "noMatch": "No device matches.",
+  "clearFilter": "Clear filters",
+  "refresh": "Read again",
+  "readAt": "Last read {time}",
+  "unnamed": "Unnamed device",
+  "showSoftware": "Show software devices",
+  "softwareHidden": "Software devices hidden: {count}",
+  "itemCount": "Devices: {shown} of {total}",
+  "footer": {
+    "summary": "Devices: {devices} · Devnodes: {devnodes} · Software devices hidden: {hidden}"
+  },
+  "figure": {
+    "devices": "Devices",
+    "problems": "Problems",
+    "slow": "Slow links",
+    "devnodeNote": "Devnodes in total: {count}",
+    "problemNote": "Devices with a problem code",
+    "slowNote": "Devices linked below their maximum speed"
+  },
+  "filter": {
+    "kind": "Category",
+    "connection": "Connection",
+    "status": "Status",
+    "all": "All",
+    "slow": "Slow links",
+    "button": "{name}: {value}"
+  },
+  "status": {
+    "all": "All",
+    "problem": "Problem",
+    "disabled": "Disabled",
+    "normal": "Working",
+    "unknown": "Unknown",
+    "problemCode": "Problem code {code}"
+  },
+  "category": {
+    "all": "All",
+    "system": "System",
+    "memory": "Memory",
+    "storage": "Storage",
+    "graphics": "Graphics",
+    "usb": "USB",
+    "network": "Network",
+    "audio": "Audio",
+    "input": "Input",
+    "bluetooth": "Bluetooth",
+    "other": "Other"
+  },
+  "connection": {
+    "all": "All",
+    "system": "System",
+    "memory": "Memory",
+    "usb": "USB",
+    "pcie": "PCIe",
+    "storage": "Storage",
+    "bluetooth": "Bluetooth",
+    "display": "Display",
+    "audio": "Audio",
+    "network": "Network",
+    "other": "Other"
+  },
+  "link": {
+    "notReported": "Not reported",
+    "pcie": "PCIe {generation}.0 x{lanes}",
+    "gbps": "{speed} Gbps",
+    "mbps": "{speed} Mbps",
+    "usbAtLeast10": "10 Gbps or faster"
+  },
+  "column": {
+    "name": "Device",
+    "category": "Category",
+    "connection": "Connection",
+    "current": "Current speed",
+    "maximum": "Maximum speed",
+    "status": "Status"
+  },
+  "menu": {
+    "copyHardwareId": "Copy hardware ID",
+    "openDeviceManager": "Open Device Manager"
+  },
+  "copyWhat": {
+    "hardwareId": "hardware ID"
+  },
+  "copy": {
+    "description": "Driver description",
+    "manufacturer": "Manufacturer",
+    "hardwareId": "Hardware ID"
+  },
+  "problem": {
+    "noDescription": "No description"
+  },
+  "openFailed": "Could not open Device Manager ({code}).",
+  "detail": {
+    "empty": "Select a device to see its connection, driver and hardware ID.",
+    "problem": "Problem",
+    "disabled": "The user disabled this device.",
+    "slowTitle": "Slow link",
+    "slow": "Linked below its maximum speed. Check the port and cable.",
+    "connection": "Connection",
+    "bus": "Connection: {value}",
+    "current": "Current speed: {value}",
+    "maximum": "Maximum speed: {value}",
+    "software": "Software device",
+    "grouped": "Grouped items",
+    "driver": "Driver",
+    "driverName": "Driver",
+    "driverVersion": "Version",
+    "driverDate": "Date",
+    "driverProvider": "Provider",
+    "driverInf": "INF",
+    "field": "{name}: {value}",
+    "noDriver": "Driver information could not be read.",
+    "noHardwareId": "No hardware ID",
+    "hardwareId": "Hardware ID",
+    "copyHardwareId": "Copy hardware ID",
+    "openDeviceManager": "Open Device Manager"
+  }
+}

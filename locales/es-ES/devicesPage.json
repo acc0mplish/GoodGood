@@ -1,0 +1,124 @@
+{
+  "search": "Buscar nombre, fabricante o ID de hardware",
+  "loading": "Leyendo dispositivos…",
+  "failed": "No se pudieron leer los dispositivos.",
+  "unresponsive": "La lista de dispositivos no responde.",
+  "empty": "No hay dispositivos conectados.",
+  "noMatch": "Ningún dispositivo coincide.",
+  "clearFilter": "Borrar filtros",
+  "refresh": "Volver a leer",
+  "readAt": "Última lectura: {time}",
+  "unnamed": "Dispositivo sin nombre",
+  "showSoftware": "Mostrar dispositivos de software",
+  "softwareHidden": "Dispositivos de software ocultos: {count}",
+  "itemCount": "Dispositivos: {shown} de {total}",
+  "footer": {
+    "summary": "Dispositivos: {devices} · Nodos de dispositivo: {devnodes} · Dispositivos de software ocultos: {hidden}"
+  },
+  "figure": {
+    "devices": "Dispositivos",
+    "problems": "Problemas",
+    "slow": "Conexiones lentas",
+    "devnodeNote": "Nodos de dispositivo en total: {count}",
+    "problemNote": "Dispositivos con código de problema",
+    "slowNote": "Dispositivos conectados por debajo de su velocidad máxima"
+  },
+  "filter": {
+    "kind": "Categoría",
+    "connection": "Conexión",
+    "status": "Estado",
+    "all": "Todos",
+    "slow": "Conexiones lentas",
+    "button": "{name}: {value}"
+  },
+  "status": {
+    "all": "Todos",
+    "problem": "Problema",
+    "disabled": "Deshabilitado",
+    "normal": "Correcto",
+    "unknown": "Desconocido",
+    "problemCode": "Código de problema {code}"
+  },
+  "category": {
+    "all": "Todos",
+    "system": "Sistema",
+    "memory": "Memoria",
+    "storage": "Almacenamiento",
+    "graphics": "Gráficos",
+    "usb": "USB",
+    "network": "Red",
+    "audio": "Audio",
+    "input": "Entrada",
+    "bluetooth": "Bluetooth",
+    "other": "Otros"
+  },
+  "connection": {
+    "all": "Todos",
+    "system": "Sistema",
+    "memory": "Memoria",
+    "usb": "USB",
+    "pcie": "PCIe",
+    "storage": "Almacenamiento",
+    "bluetooth": "Bluetooth",
+    "display": "Pantalla",
+    "audio": "Audio",
+    "network": "Red",
+    "other": "Otros"
+  },
+  "link": {
+    "notReported": "No informado",
+    "pcie": "PCIe {generation}.0 x{lanes}",
+    "gbps": "{speed} Gbps",
+    "mbps": "{speed} Mbps",
+    "usbAtLeast10": "10 Gbps o más"
+  },
+  "column": {
+    "name": "Dispositivo",
+    "category": "Categoría",
+    "connection": "Conexión",
+    "current": "Velocidad actual",
+    "maximum": "Velocidad máxima",
+    "status": "Estado"
+  },
+  "menu": {
+    "copyHardwareId": "Copiar ID de hardware",
+    "openDeviceManager": "Abrir el Administrador de dispositivos"
+  },
+  "copyWhat": {
+    "hardwareId": "ID de hardware"
+  },
+  "copy": {
+    "description": "Descripción del controlador",
+    "manufacturer": "Fabricante",
+    "hardwareId": "ID de hardware"
+  },
+  "problem": {
+    "noDescription": "Sin descripción"
+  },
+  "openFailed": "No se pudo abrir el Administrador de dispositivos ({code}).",
+  "detail": {
+    "empty": "Seleccione un dispositivo para ver su conexión, controlador e ID de hardware.",
+    "problem": "Problema",
+    "disabled": "El usuario deshabilitó este dispositivo.",
+    "slowTitle": "Conexión lenta",
+    "slow": "Conectado por debajo de su velocidad máxima. Compruebe el puerto y el cable.",
+    "connection": "Conexión",
+    "bus": "Conexión: {value}",
+    "current": "Velocidad actual: {value}",
+    "maximum": "Velocidad máxima: {value}",
+    "software": "Dispositivo de software",
+    "grouped": "Elementos agrupados",
+    "driver": "Controlador",
+    "driverName": "Controlador",
+    "driverVersion": "Versión",
+    "driverDate": "Fecha",
+    "driverProvider": "Proveedor",
+    "driverInf": "INF",
+    "field": "{name}: {value}",
+    "noDriver": "No se pudo leer la información del controlador.",
+    "noHardwareId": "Sin ID de hardware",
+    "hardwareId": "ID de hardware",
+    "copyHardwareId": "Copiar ID de hardware",
+    "openDeviceManager": "Abrir el Administrador de dispositivos"
+  }
+}

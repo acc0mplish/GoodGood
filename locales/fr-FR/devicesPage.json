@@ -1,0 +1,124 @@
+{
+  "search": "Rechercher un nom, un fabricant ou un ID matériel",
+  "loading": "Lecture des appareils…",
+  "failed": "Les appareils n’ont pas pu être lus.",
+  "unresponsive": "La liste des appareils ne répond pas.",
+  "empty": "Aucun appareil n’est connecté.",
+  "noMatch": "Aucun appareil ne correspond.",
+  "clearFilter": "Effacer les filtres",
+  "refresh": "Relire",
+  "readAt": "Dernière lecture {time}",
+  "unnamed": "Appareil sans nom",
+  "showSoftware": "Afficher les appareils logiciels",
+  "softwareHidden": "Appareils logiciels masqués : {count}",
+  "itemCount": "Appareils : {shown} sur {total}",
+  "footer": {
+    "summary": "Appareils : {devices} · Nœuds d’appareil : {devnodes} · Appareils logiciels masqués : {hidden}"
+  },
+  "figure": {
+    "devices": "Appareils",
+    "problems": "Problèmes",
+    "slow": "Liaisons lentes",
+    "devnodeNote": "Nœuds d’appareil au total : {count}",
+    "problemNote": "Appareils avec un code de problème",
+    "slowNote": "Appareils connectés sous leur vitesse maximale"
+  },
+  "filter": {
+    "kind": "Catégorie",
+    "connection": "Connexion",
+    "status": "État",
+    "all": "Tous",
+    "slow": "Liaisons lentes",
+    "button": "{name} : {value}"
+  },
+  "status": {
+    "all": "Tous",
+    "problem": "Problème",
+    "disabled": "Désactivé",
+    "normal": "Correct",
+    "unknown": "Inconnu",
+    "problemCode": "Code de problème {code}"
+  },
+  "category": {
+    "all": "Tous",
+    "system": "Système",
+    "memory": "Mémoire",
+    "storage": "Stockage",
+    "graphics": "Graphique",
+    "usb": "USB",
+    "network": "Réseau",
+    "audio": "Audio",
+    "input": "Entrée",
+    "bluetooth": "Bluetooth",
+    "other": "Autre"
+  },
+  "connection": {
+    "all": "Tous",
+    "system": "Système",
+    "memory": "Mémoire",
+    "usb": "USB",
+    "pcie": "PCIe",
+    "storage": "Stockage",
+    "bluetooth": "Bluetooth",
+    "display": "Écran",
+    "audio": "Audio",
+    "network": "Réseau",
+    "other": "Autre"
+  },
+  "link": {
+    "notReported": "Non signalé",
+    "pcie": "PCIe {generation}.0 x{lanes}",
+    "gbps": "{speed} Gbps",
+    "mbps": "{speed} Mbps",
+    "usbAtLeast10": "10 Gbps ou plus"
+  },
+  "column": {
+    "name": "Appareil",
+    "category": "Catégorie",
+    "connection": "Connexion",
+    "current": "Vitesse actuelle",
+    "maximum": "Vitesse maximale",
+    "status": "État"
+  },
+  "menu": {
+    "copyHardwareId": "Copier l’ID matériel",
+    "openDeviceManager": "Ouvrir le Gestionnaire de périphériques"
+  },
+  "copyWhat": {
+    "hardwareId": "ID matériel"
+  },
+  "copy": {
+    "description": "Description du pilote",
+    "manufacturer": "Fabricant",
+    "hardwareId": "ID matériel"
+  },
+  "problem": {
+    "noDescription": "Aucune description"
+  },
+  "openFailed": "Le Gestionnaire de périphériques n’a pas pu être ouvert ({code}).",
+  "detail": {
+    "empty": "Sélectionnez un appareil pour voir sa connexion, son pilote et son ID matériel.",
+    "problem": "Problème",
+    "disabled": "L’utilisateur a désactivé cet appareil.",
+    "slowTitle": "Liaison lente",
+    "slow": "Connecté sous sa vitesse maximale. Vérifiez le port et le câble.",
+    "connection": "Connexion",
+    "bus": "Connexion : {value}",
+    "current": "Vitesse actuelle : {value}",
+    "maximum": "Vitesse maximale : {value}",
+    "software": "Appareil logiciel",
+    "grouped": "Éléments regroupés",
+    "driver": "Pilote",
+    "driverName": "Pilote",
+    "driverVersion": "Version",
+    "driverDate": "Date",
+    "driverProvider": "Fournisseur",
+    "driverInf": "INF",
+    "field": "{name} : {value}",
+    "noDriver": "Les informations du pilote n’ont pas pu être lues.",
+    "noHardwareId": "Aucun ID matériel",
+    "hardwareId": "ID matériel",
+    "copyHardwareId": "Copier l’ID matériel",
+    "openDeviceManager": "Ouvrir le Gestionnaire de périphériques"
+  }
+}

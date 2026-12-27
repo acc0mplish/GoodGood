@@ -52,6 +52,11 @@
     "desc": "Affiche les journaux d’événements Windows en lecture seule.",
     "tip": "Les journaux sont lus uniquement tant que la page est ouverte, sans les effacer ni modifier de réglage. Leur contenu ne quitte pas cet ordinateur."
   },
+  "devices": {
+    "title": "Page des appareils",
+    "desc": "Affiche les appareils connectés et les problèmes de pilote en lecture seule.",
+    "tip": "Les appareils sont lus uniquement tant que la page est ouverte, sans jamais les modifier. Les noms d’appareils et les ID d’instance ne sont écrits ni dans les journaux, ni dans les réglages, ni dans les fichiers enregistrés."
+  },
   "language": {
     "title": "Langue d’affichage",
     "desc": "S’applique immédiatement. « Comme Windows » suit la langue d’affichage.",

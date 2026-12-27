@@ -52,6 +52,11 @@
     "desc": "Zeigt Windows-Ereignisprotokolle auf einer schreibgeschützten Seite.",
     "tip": "Liest Protokolle nur bei geöffneter Seite und löscht weder Protokolle noch ändert Einstellungen. Inhalte verlassen diesen Computer nicht."
   },
+  "devices": {
+    "title": "Seite „Geräte“",
+    "desc": "Zeigt verbundene Geräte und Treiberprobleme auf einer schreibgeschützten Seite.",
+    "tip": "Liest nur bei geöffneter Seite und ändert kein Gerät. Gerätenamen und Instanz-IDs werden nicht in Protokollen, Einstellungen oder gespeicherten Dateien festgehalten."
+  },
   "language": {
     "title": "Anzeigesprache",
     "desc": "Gilt sofort. „Wie Windows“ übernimmt die Anzeigesprache.",

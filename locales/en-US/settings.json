@@ -52,6 +52,11 @@
     "desc": "Shows Windows event logs on a read-only page.",
     "tip": "Reads logs only while the page is open and never clears logs or changes settings. Log contents are not sent off this computer."
   },
+  "devices": {
+    "title": "Devices page",
+    "desc": "Shows connected devices and driver problems on a read-only page.",
+    "tip": "Reads only while the page is open and never changes a device. Device names and instance IDs are not written to logs, settings or saved files."
+  },
   "language": {
     "title": "Display language",
     "desc": "Applies at once. “Same as Windows” follows the display language.",

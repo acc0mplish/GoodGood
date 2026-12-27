@@ -1100,6 +1100,14 @@ impl Desktop {
         if control["audit"] == "run" {
             self.act(Action::Audit(audit::AuditAction::Run), window, cx);
         }
+        // Selects an audit item by number, showing the items view.
+        if let Some(id) = control["auditItem"].as_str() {
+            self.act(
+                Action::Audit(audit::AuditAction::Item(id.to_owned())),
+                window,
+                cx,
+            );
+        }
         // A saved event log, opened without the native file dialog.
         if let Some(path) = control["logsFile"].as_str() {
             self.logs_file_open(path.into(), window, cx);
@@ -1165,6 +1173,12 @@ impl Desktop {
         // What a right press on that row does; `pointer` presses on it for real.
         if let Some(index) = control["rowMenu"].as_u64() {
             self.open_row_menu(index as usize, window, cx);
+        }
+        // Opens the row menu of the audit item with this number.
+        if let Some(id) = control["auditRowMenu"].as_str()
+            && let Some(index) = self.rows.iter().position(|row| row.key == id)
+        {
+            self.open_row_menu(index, window, cx);
         }
         if control["dismiss"].as_bool() == Some(true) {
             self.act(Action::CloseOverlay, window, cx);

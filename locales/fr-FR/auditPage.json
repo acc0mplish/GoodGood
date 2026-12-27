@@ -147,6 +147,19 @@
     "lastTitle": "Rétablir les valeurs d’avant le dernier correctif",
     "lastBody": "Rétablit seulement les points qui viennent d’être appliqués ({items}). Une valeur non enregistrée, comme un mot de passe supprimé, n’est pas restaurée. La vérification est ensuite relancée."
   },
+  "remedy": {
+    "section": "Correctif",
+    "apply": "Appliquer le correctif…",
+    "policy": "Fichier de stratégie requis",
+    "guide": "Suivre la méthode de correction ci-dessus.",
+    "administrator": "Vérification en administrateur requise",
+    "manual": "Confirmation du responsable requise",
+    "busy": "Vérification, correction, capture ou enregistrement en cours"
+  },
+  "menu": {
+    "copyItem": "Copier le numéro et le nom du point",
+    "copyWhat": "numéro et nom du point"
+  },
   "evidence": {
     "button": "Enregistrer les preuves…",
     "title": "Enregistrer les preuves",

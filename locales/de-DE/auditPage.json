@@ -146,6 +146,19 @@
     "lastTitle": "Eben angewendete Behebungen rückgängig machen",
     "lastBody": "Macht nur die eben angewendeten Punkte rückgängig ({items}). Nicht Gespeichertes wie ein gelöschtes Kennwort wird nicht wiederhergestellt. Danach wird erneut geprüft."
   },
+  "remedy": {
+    "section": "Behebung",
+    "apply": "Behebung anwenden…",
+    "policy": "Richtliniendatei erforderlich",
+    "guide": "Der oben beschriebenen Behebungsmethode folgen.",
+    "administrator": "Prüfung als Administrator erforderlich",
+    "manual": "Bestätigung durch den Verantwortlichen erforderlich",
+    "busy": "Prüfung, Behebung, Aufnahme oder Speicherung läuft"
+  },
+  "menu": {
+    "copyItem": "Nummer und Namen des Punktes kopieren",
+    "copyWhat": "Nummer und Name des Punktes"
+  },
   "evidence": {
     "button": "Nachweise speichern…",
     "title": "Nachweise speichern",

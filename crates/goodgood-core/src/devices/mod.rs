@@ -15,6 +15,7 @@ mod links;
 mod notify;
 pub mod ports;
 pub(crate) mod property;
+pub mod removal;
 mod text;
 pub mod tree;
 mod usb;

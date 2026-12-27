@@ -369,6 +369,13 @@
     "bytes": "{count}바이트",
     "interface": "인터페이스",
     "bus": {
+      "atapi": "ATAPI",
+      "1394": "IEEE 1394",
+      "ssa": "SSA",
+      "fibre": "파이버 채널",
+      "iscsi": "iSCSI",
+      "scm": "SCM",
+      "ufs": "UFS",
       "virtual": "가상 디스크",
       "spaces": "저장소 공간",
       "other": "기타"

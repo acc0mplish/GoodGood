@@ -416,14 +416,19 @@ fn disk_title(info: &Value) -> String {
 /// A disk's medium and bus, e.g. "SSD (NVMe)".
 fn disk_kind(info: &Value) -> String {
     let bus = match text(info, "bus") {
-        "nvme" => "NVMe",
-        "usb" => "USB",
-        "sata" => "SATA",
-        "ata" => "ATA",
-        "scsi" => "SCSI",
-        "sas" => "SAS",
-        "raid" => "RAID",
-        _ => "",
+        "nvme" => "NVMe".into(),
+        "usb" => "USB".into(),
+        "sata" => "SATA".into(),
+        "ata" => "ATA".into(),
+        "scsi" => "SCSI".into(),
+        "sas" => "SAS".into(),
+        "raid" => "RAID".into(),
+        "sd" => "SD".into(),
+        "mmc" => "MMC".into(),
+        bus @ ("atapi" | "1394" | "ssa" | "fibre" | "iscsi" | "scm" | "ufs") => {
+            label(&format!("performance.disk.bus.{bus}"))
+        }
+        _ => String::new(),
     };
     let media = match info["ssd"].as_bool() {
         Some(true) => "SSD".into(),
@@ -3654,8 +3659,25 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{StatsLayout, cpu_power, stats_layout};
+    use super::{StatsLayout, cpu_power, disk_kind, label, stats_layout};
     use serde_json::json;
+
+    #[test]
+    fn iscsi_bus_is_shown_without_inventing_an_unknown_media_kind() {
+        let iscsi = label("performance.disk.bus.iscsi");
+        assert_eq!(
+            disk_kind(&json!({"bus": "iscsi", "ssd": true, "removable": false})),
+            format!("SSD ({iscsi})")
+        );
+        assert_eq!(
+            disk_kind(&json!({"bus": "iscsi", "ssd": false, "removable": false})),
+            format!("HDD ({iscsi})")
+        );
+        assert_eq!(
+            disk_kind(&json!({"bus": "iscsi", "ssd": null, "removable": false})),
+            format!("({iscsi})")
+        );
+    }
 
     #[test]
     fn the_cpu_shows_one_power_figure() {

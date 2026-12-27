@@ -174,7 +174,9 @@ fn interface(bus: &str) -> String {
         "raid" => "RAID".into(),
         "sd" => "SD".into(),
         "mmc" => "MMC".into(),
-        "virtual" | "spaces" => label(&format!("performance.disk.bus.{bus}")),
+        "virtual" | "spaces" | "atapi" | "1394" | "ssa" | "fibre" | "iscsi" | "scm" | "ufs" => {
+            label(&format!("performance.disk.bus.{bus}"))
+        }
         "" => missing(),
         _ => label("performance.disk.bus.other"),
     }
@@ -1392,9 +1394,14 @@ mod tests {
     // Not a glob: GPUI's own `test` attribute would shadow the standard one.
     use super::{
         Arrangement, Condition, Sheet, Value, arrange, assess, attributes, balance, grouped,
-        identity_text, link, sector, temperature_condition,
+        identity_text, interface, label, link, sector, temperature_condition,
     };
     use serde_json::json;
+
+    #[test]
+    fn iscsi_bus_has_its_interface_name() {
+        assert_eq!(interface("iscsi"), label("performance.disk.bus.iscsi"));
+    }
 
     #[test]
     fn manufacturer_serial_precedes_namespace_and_bridge_identity() {

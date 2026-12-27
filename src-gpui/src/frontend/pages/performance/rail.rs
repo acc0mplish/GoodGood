@@ -234,6 +234,16 @@ fn field<'a>(info: &'a Value, name: &str) -> &'a str {
     info[name].as_str().unwrap_or_default()
 }
 
+/// Bus component of a persisted disk key. Keep newly named buses under the
+/// former catch-all bus name so existing monitor readings and rail
+/// preferences match.
+fn disk_key_bus(bus: &str) -> &str {
+    match bus {
+        "atapi" | "1394" | "ssa" | "fibre" | "iscsi" | "scm" | "ufs" => "other",
+        _ => bus,
+    }
+}
+
 /// What a hidden device is remembered by. Not its place in the list, its
 /// drive number or its adapter LUID: those change when it is plugged in
 /// again, when another device comes before it or when Windows restarts.
@@ -241,7 +251,7 @@ pub(in crate::frontend) fn stable_key(kind: &str, info: &Value) -> String {
     match kind {
         "disk" => format!(
             "disk:{}|{}|{}",
-            field(info, "bus"),
+            disk_key_bus(field(info, "bus")),
             field(info, "model"),
             info["size"].as_u64().unwrap_or(0)
         ),
@@ -684,6 +694,13 @@ mod tests {
         // The drive number and its letters follow the order of plugging in.
         assert_eq!(stable_key("disk", &disk(2)), stable_key("disk", &disk(5)));
         assert_eq!(stable_key("disk", &disk(2)), "disk:usb|Portable SSD|1000");
+        let iscsi = json!({"index": 2, "model": "SYNOLOGY Storage", "size": 4398046511104u64, "bus": "iscsi"});
+        assert_eq!(
+            stable_key("disk", &iscsi),
+            "disk:other|SYNOLOGY Storage|4398046511104"
+        );
+        let fibre = json!({"index": 3, "model": "SAN Volume", "size": 1000, "bus": "fibre"});
+        assert_eq!(stable_key("disk", &fibre), "disk:other|SAN Volume|1000");
         let nic = |luid: &str, name: &str| json!({"id": luid, "name": name, "description": "Tunnel Adapter"});
         // A virtual adapter gets a new LUID each time it is created.
         assert_eq!(

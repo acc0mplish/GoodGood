@@ -98,6 +98,8 @@
   "noMatch": "一致するスタートアップ アプリがありません",
   "summary": "{total} 件中 {enabled} 件が有効",
   "note": "無効化には タスク マネージャーのスタートアップ アプリと同じスイッチが使用され、元に戻すことができます。すべてのユーザーのアイテムには管理者権限が必要です。",
+  "advancedSummary": "{total} 件中 {changed} 件が既定値と異なります",
+  "advancedNote": "詳細な場所は読み取り専用です。既定値と異なることは、悪意のある項目であることを意味しません。",
   "default": "既定値",
   "notDefault": "既定値と異なる",
   "goodgoodTaskManager": "GoodGood のタスク マネージャー代替"

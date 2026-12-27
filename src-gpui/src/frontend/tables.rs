@@ -894,11 +894,7 @@ fn cell_labels(kind: CellKind) -> (&'static str, &'static [&'static str], f32) {
 fn cell_samples(page: &str, key: &str) -> Vec<String> {
     match (page, key) {
         ("containers", "created") => pages::date_time_samples(),
-        ("startup", "enabled") => vec![
-            label("startup.default"),
-            label("startup.notDefault"),
-            label("startup.unavailable"),
-        ],
+        ("startup", "enabled") => vec![label("startup.default"), label("startup.notDefault")],
         _ => Vec::new(),
     }
 }

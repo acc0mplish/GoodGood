@@ -98,6 +98,8 @@
   "noMatch": "No hay aplicaciones coincidentes",
   "summary": "Habilitados: {enabled} de {total}",
   "note": "La desactivación utiliza el mismo interruptor que las aplicaciones de inicio en Administrador de tareas y se puede deshacer. Los elementos para todos los usuarios necesitan derechos de administrador.",
+  "advancedSummary": "Distintos del valor predeterminado: {changed} de {total}",
+  "advancedNote": "Las ubicaciones avanzadas son de solo lectura. Que un elemento difiera del valor predeterminado no significa que sea malicioso.",
   "default": "Predeterminado",
   "notDefault": "Difiere del valor predeterminado",
   "goodgoodTaskManager": "Reemplazo del Administrador de tareas de GoodGood"

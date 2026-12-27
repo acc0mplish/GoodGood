@@ -98,6 +98,8 @@
   "noMatch": "Aucune application correspondante",
   "summary": "Activés : {enabled} sur {total}",
   "note": "La désactivation utilise le même commutateur que les applications de démarrage dans Gestionnaire des tâches et peut être annulée. Les éléments destinés à tous les utilisateurs nécessitent des droits d’administrateur.",
+  "advancedSummary": "Différents de la valeur par défaut : {changed} sur {total}",
+  "advancedNote": "Les emplacements avancés sont en lecture seule. Une différence avec la valeur par défaut ne signifie pas qu’un élément est malveillant.",
   "default": "Par défaut",
   "notDefault": "Diffère de la valeur par défaut",
   "goodgoodTaskManager": "Remplacement du Gestionnaire des tâches par GoodGood"

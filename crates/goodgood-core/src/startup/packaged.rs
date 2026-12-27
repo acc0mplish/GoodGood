@@ -597,6 +597,9 @@ mod tests {
 
     #[test]
     fn packaged_tasks_keep_distinct_ids_and_inherit_the_application_executable() {
+        // Tests on other threads leave the process's last apartment while this
+        // one activates objects, which fails until it has closed.
+        let _keep = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() }.unwrap();
         let _apartment = Apartment::new();
         let xml = "\u{feff}<?xml version=\"1.0\" encoding=\"utf-8\"?>
         <Package xmlns=\"http://schemas.microsoft.com/appx/manifest/foundation/windows10\"

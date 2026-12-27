@@ -704,15 +704,13 @@ fn read_boot_execute(out: &mut Vec<AdvancedEntry>, budget: &mut Budget) {
         return;
     }
     let command = limit_text(parts.join(" ").trim().to_owned());
-    let path = (!command.is_empty())
-        .then(|| exe_from_command(&command))
-        .flatten();
     out.push(AdvancedEntry {
         location: "bootExecute",
         entry: "BootExecute".into(),
         name: "BootExecute".into(),
         command,
-        path,
+        // The entries are native programs named without a path.
+        path: None,
         is_default: Some(boot_execute_is_default(&parts)),
         machine: true,
     });
@@ -898,7 +896,8 @@ fn build_clsid_entries(
             .clone()
             .unwrap_or_else(|| resolved.clsid.clone());
         let name = if overlay_names {
-            candidate.entry.clone()
+            // Leading spaces only move an overlay up the registration order.
+            candidate.entry.trim().to_owned()
         } else {
             clsid_display_name(&candidate.entry, resolved.dll.as_deref())
         };
@@ -971,8 +970,9 @@ fn boot_execute_is_default(parts: &[String]) -> bool {
 fn lsa_packages_are_default(name: &str, parts: &[String]) -> bool {
     let actual: Vec<String> = parts
         .iter()
-        .filter(|part| !part.trim().is_empty())
-        .map(|part| part.trim().to_lowercase())
+        // Windows itself ships Security Packages as a pair of quotes.
+        .map(|part| part.trim().trim_matches('"').to_lowercase())
+        .filter(|part| !part.is_empty())
         .collect();
     // Windows Server adds its own rassfm next to scecli.
     if name == "Notification Packages" && actual.len() == 2 {
@@ -1156,6 +1156,10 @@ mod tests {
             &["scecli".into(), "scecli".into()]
         ));
         assert!(lsa_packages_are_default("Security Packages", &[]));
+        assert!(lsa_packages_are_default(
+            "Security Packages",
+            &["\"\"".into()]
+        ));
         assert!(!lsa_packages_are_default(
             "Security Packages",
             &["fake".into()]

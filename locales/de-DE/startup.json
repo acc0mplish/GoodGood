@@ -98,6 +98,8 @@
   "noMatch": "Keine passenden Autostart-Apps",
   "summary": "{enabled} von {total} aktiviert",
   "note": "Das Deaktivieren verwendet denselben Schalter wie Start-Apps in Task-Manager und kann rückgängig gemacht werden. Elemente für alle Benutzer benötigen Administratorrechte.",
+  "advancedSummary": "{changed} von {total} weichen vom Standard ab",
+  "advancedNote": "Erweiterte Speicherorte sind schreibgeschützt. Eine Abweichung vom Standard bedeutet nicht, dass ein Element schädlich ist.",
   "default": "Standard",
   "notDefault": "Weicht vom Standard ab",
   "goodgoodTaskManager": "GoodGood-Task-Manager-Ersetzung"

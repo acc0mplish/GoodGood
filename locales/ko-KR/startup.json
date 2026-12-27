@@ -98,6 +98,8 @@
   "noMatch": "일치하는 시작 프로그램이 없습니다",
   "summary": "{total}개 중 {enabled}개 사용",
   "note": "사용 안 함으로 설정할 때는 작업 관리자의 시작 프로그램과 같은 스위치를 사용하므로 언제든 되돌릴 수 있습니다. 모든 사용자 항목을 변경하려면 관리자 권한이 필요합니다.",
+  "advancedSummary": "{total}개 중 {changed}개가 기본값과 다름",
+  "advancedNote": "고급 위치는 읽기 전용입니다. 기본값과 다르다는 표시가 악성 프로그램을 뜻하지는 않습니다.",
   "default": "기본값",
   "notDefault": "기본값과 다름",
   "goodgoodTaskManager": "GoodGood 작업 관리자 대체"

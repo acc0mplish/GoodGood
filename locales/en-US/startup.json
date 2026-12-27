@@ -98,6 +98,8 @@
   "noMatch": "No matching startup apps",
   "summary": "{enabled} of {total} enabled",
   "note": "Disabling uses the same switch as Startup apps in Task Manager and can be undone. Items for all users need administrator rights.",
+  "advancedSummary": "{changed} of {total} differ from the default",
+  "advancedNote": "Advanced locations are read-only. Differing from the default does not mean an item is malicious.",
   "default": "Default",
   "notDefault": "Differs from default",
   "goodgoodTaskManager": "GoodGood Task Manager replacement"

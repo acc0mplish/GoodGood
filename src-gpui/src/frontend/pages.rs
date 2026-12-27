@@ -256,11 +256,30 @@ impl Desktop {
                             .filter(|row| row.section.is_none())
                             .map(|row| &row.raw)
                             .collect();
-                        let enabled = items.iter().filter(|s| boolean(s, "enabled")).count();
-                        Some((
-                            tr!("startup.summary", enabled = enabled, total = items.len()),
-                            label("startup.note"),
-                        ))
+                        if self
+                            .filters
+                            .get("startup.locationFilter")
+                            .is_some_and(|choice| choice == "advanced")
+                        {
+                            let changed = items
+                                .iter()
+                                .filter(|s| s["isDefault"].as_bool() == Some(false))
+                                .count();
+                            Some((
+                                tr!(
+                                    "startup.advancedSummary",
+                                    changed = changed,
+                                    total = items.len()
+                                ),
+                                label("startup.advancedNote"),
+                            ))
+                        } else {
+                            let enabled = items.iter().filter(|s| boolean(s, "enabled")).count();
+                            Some((
+                                tr!("startup.summary", enabled = enabled, total = items.len()),
+                                label("startup.note"),
+                            ))
+                        }
                     }
                     _ => None,
                 };

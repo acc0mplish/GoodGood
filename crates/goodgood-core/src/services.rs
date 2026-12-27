@@ -223,7 +223,7 @@ impl ServiceCatalog {
             display_name: config
                 .display_name
                 .clone()
-                .or_else(|| unsafe { pwstr(e.lpDisplayName) })
+                .or_else(|| unsafe { pwstr(e.lpDisplayName) }.and_then(readable))
                 .unwrap_or_else(|| name.clone()),
             kind,
             description: config.description.clone(),
@@ -387,11 +387,13 @@ fn query_config(scm: &Handle, name: &str) -> Option<Config> {
 
     if let Some(buf) = query_config2(&svc, SERVICE_CONFIG_DESCRIPTION) {
         let d = unsafe { &*(buf.as_ptr() as *const SERVICE_DESCRIPTIONW) };
-        config.description = unsafe { pwstr(d.lpDescription) }.map(Into::into);
+        config.description = unsafe { pwstr(d.lpDescription) }
+            .and_then(readable)
+            .map(Into::into);
     }
     if let Some(key) = registry_key(name) {
-        config.display_name = mui_string(&key, "DisplayName");
-        if let Some(d) = mui_string(&key, "Description") {
+        config.display_name = mui_string(&key, "DisplayName").and_then(readable);
+        if let Some(d) = mui_string(&key, "Description").and_then(readable) {
             config.description = Some(d.into());
         }
     }
@@ -434,6 +436,19 @@ fn registry_key(name: &str) -> Option<RegKey> {
 
 /// Reads a registry string, resolving `@file.dll,-id` references in the
 /// caller's UI language.
+/// An indirect string (`@file,-id;fallback`) that Windows could not load
+/// leaves only its fallback worth showing, when it has one.
+fn readable(text: String) -> Option<String> {
+    let indirect = text.strip_prefix('@').filter(|rest| rest.contains(",-"));
+    match indirect {
+        Some(rest) => rest
+            .split_once(';')
+            .map(|(_, fallback)| fallback.trim().to_owned())
+            .filter(|fallback| !fallback.is_empty()),
+        None => Some(text),
+    }
+}
+
 fn mui_string(key: &RegKey, value: &str) -> Option<String> {
     let v = wide(value);
     let mut buf = vec![0u16; 2048];
@@ -557,6 +572,19 @@ fn resolve_image_path(raw: &str, system_root: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unloaded_indirect_strings_fall_back_to_their_text_or_nothing() {
+        let read = |text: &str| readable(text.to_owned());
+        assert_eq!(read("Print Spooler").as_deref(), Some("Print Spooler"));
+        assert_eq!(
+            read("@todo.dll,-100;Example Protocol").as_deref(),
+            Some("Example Protocol")
+        );
+        assert_eq!(read(r"@%SystemRoot%\System32\drivers\x.sys,-1"), None);
+        assert_eq!(read("@todo.dll,-100; "), None);
+        assert_eq!(read("@home sync").as_deref(), Some("@home sync"));
+    }
 
     #[test]
     fn drivers_are_told_from_services_and_kernel_from_file_system() {

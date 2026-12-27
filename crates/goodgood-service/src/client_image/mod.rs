@@ -33,6 +33,21 @@ use windows::core::PWSTR;
 
 use crate::util::{Handle, Result, io, win};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ImageError {
+    NotLocal,
+    Code(u32),
+}
+
+impl ImageError {
+    fn code(self) -> u32 {
+        match self {
+            Self::NotLocal => 5,
+            Self::Code(code) => code,
+        }
+    }
+}
+
 /// Use the native image name, never a path supplied in the request. Avoid
 /// DOS-device translation, network access, streams and directory traversal.
 fn local_image(name: &str) -> bool {
@@ -54,6 +69,28 @@ fn local_image(name: &str) -> bool {
             .is_some_and(|s| s.eq_ignore_ascii_case(b".exe"))
 }
 
+/// A native image path on a local volume can be opened and pinned; other
+/// paths, such as a mapped network share, may change after verification.
+fn local_only(name: &str) -> std::result::Result<(), ImageError> {
+    if local_image(name) {
+        Ok(())
+    } else {
+        Err(ImageError::NotLocal)
+    }
+}
+
+/// Maps the result of opening the mapped image to the client verdict. A
+/// client running from a network volume is refused like a different image, so
+/// the service sends the mismatch reply and the host classifies it as
+/// `CLIENT_MISMATCH`. Other failures fail closed without that reply.
+fn refusal<T>(result: std::result::Result<T, ImageError>) -> Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(ImageError::NotLocal) => Ok(None),
+        Err(ImageError::Code(code)) => Err(code),
+    }
+}
+
 /// ProcessImageFileMapping (44) compares an input file handle with the
 /// executable backing the process. A replaced image must never authenticate
 /// on the strength of the replacement's bytes.
@@ -72,7 +109,7 @@ fn mapped(process: HANDLE, mut file: HANDLE) -> bool {
 
 /// Opens the executable the process actually maps at its native image path
 /// without following a reparse point, and verifies the handle backs it.
-fn image(process: HANDLE) -> Result<File> {
+fn image(process: HANDLE) -> std::result::Result<File, ImageError> {
     let mut buffer = vec![0u16; 32768];
     let mut len = buffer.len() as u32;
     unsafe {
@@ -83,11 +120,10 @@ fn image(process: HANDLE) -> Result<File> {
             &mut len,
         )
     }
-    .map_err(win)?;
-    let bytes = u16::try_from(len * 2).map_err(|_| 5u32)?;
-    if !local_image(&String::from_utf16(&buffer[..len as usize]).map_err(|_| 5u32)?) {
-        return Err(5);
-    }
+    .map_err(|error| ImageError::Code(win(error)))?;
+    let bytes = u16::try_from(len * 2).map_err(|_| ImageError::Code(5))?;
+    let name = String::from_utf16(&buffer[..len as usize]).map_err(|_| ImageError::Code(5))?;
+    local_only(&name)?;
     let mut name = UNICODE_STRING {
         Length: bytes,
         MaximumLength: bytes,
@@ -119,11 +155,11 @@ fn image(process: HANDLE) -> Result<File> {
         )
     };
     if status.0 != 0 {
-        return Err(5);
+        return Err(ImageError::Code(5));
     }
     let file = unsafe { File::from_raw_handle(handle.0) };
     if !mapped(process, handle) {
-        return Err(5);
+        return Err(ImageError::Code(5));
     }
     Ok(file)
 }
@@ -160,7 +196,7 @@ enum Build {
 
 impl Build {
     fn current() -> Result<Self> {
-        Self::from_service(image(unsafe { GetCurrentProcess() })?)
+        Self::from_service(image(unsafe { GetCurrentProcess() }).map_err(ImageError::code)?)
     }
 
     fn from_service(mut file: File) -> Result<Self> {
@@ -197,7 +233,10 @@ impl Build {
     }
 
     fn matches_process(&self, process: HANDLE) -> Result<bool> {
-        self.matches(image(process)?)
+        let Some(file) = refusal(image(process))? else {
+            return Ok(false);
+        };
+        self.matches(file)
     }
 }
 
@@ -368,6 +407,16 @@ mod tests {
         ] {
             assert!(!local_image(name), "{name}");
         }
+    }
+
+    #[test]
+    fn a_network_image_path_is_refused_like_a_different_image() {
+        let network = r"\Device\Mup\server\share\goodgood.exe";
+        assert_eq!(local_only(network), Err(ImageError::NotLocal));
+        assert_eq!(refusal(local_only(network)), Ok(None));
+        let local = r"\Device\HarddiskVolume1\GoodGood\goodgood.exe";
+        assert_eq!(refusal(local_only(local)), Ok(Some(())));
+        assert_eq!(refusal::<()>(Err(ImageError::Code(5))), Err(5));
     }
 
     #[test]

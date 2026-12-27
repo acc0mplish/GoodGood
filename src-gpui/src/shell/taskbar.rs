@@ -45,6 +45,8 @@ pub(crate) const MESSAGE: u32 = WM_APP + 83;
 const CHANGED: u32 = WM_APP + 1;
 /// The monitor goes.
 const CLOSE: u32 = WM_APP + 2;
+/// Modern Standby paused or resumed.
+const POWER_CHANGED: u32 = WM_APP + 3;
 /// How often the taskbar's geometry and the shell's window are checked.
 const CHECK: Duration = Duration::from_millis(500);
 const TIMER: usize = 1;
@@ -172,6 +174,12 @@ impl Monitor {
         self.shared.post(CHANGED);
     }
 
+    /// Stops the periodic check and drawing while Modern Standby is paused and
+    /// refreshes at once when sampling resumes.
+    pub fn power_changed(&self) {
+        self.shared.post(POWER_CHANGED);
+    }
+
     /// Takes the monitor off the taskbar, waiting at most `wait` for it.
     pub fn close(&self, wait: Duration) {
         self.update(|state| state.closed = true);
@@ -285,7 +293,6 @@ fn run(shared: Arc<Shared>, main: HWND, test: bool) {
             MSGFLT_ALLOW,
             None,
         );
-        SetTimer(Some(control), TIMER, CHECK.as_millis() as u32, None);
     }
     shared.control.store(control.0 as isize, Ordering::Release);
     WORKER.with(|worker| {
@@ -311,7 +318,7 @@ fn run(shared: Arc<Shared>, main: HWND, test: bool) {
     });
     // Closed before the control window existed to hear it.
     if !shared.state.lock().unwrap().closed {
-        with_worker(|worker| worker.refresh());
+        with_worker(|worker| worker.power_changed(control));
         let mut message = MSG::default();
         while unsafe { GetMessageW(&mut message, None, 0, 0) }.as_bool() {
             unsafe {
@@ -342,6 +349,10 @@ unsafe extern "system" fn control_procedure(
     l: LPARAM,
 ) -> LRESULT {
     match message {
+        POWER_CHANGED => {
+            with_worker(|worker| worker.power_changed(hwnd));
+            LRESULT(0)
+        }
         CHANGED | WM_TIMER => {
             with_worker(|worker| worker.refresh());
             LRESULT(0)
@@ -351,20 +362,18 @@ unsafe extern "system" fn control_procedure(
             LRESULT(0)
         }
         WM_SETTINGCHANGE | WM_DISPLAYCHANGE => {
-            with_worker(|worker| {
-                worker.light = super::taskbar_light();
-                worker.image.clear();
-                worker.refresh();
-            });
+            with_worker(Worker::shell_changed);
             LRESULT(0)
         }
         _ if message != 0 && message == super::taskbar_created_message() => {
             // The shell restarted: its taskbar is a new window.
-            with_worker(|worker| {
-                worker.detach();
-                worker.sought = None;
-                worker.refresh();
-            });
+            if goodgood_core::standby::active().is_some() {
+                with_worker(|worker| {
+                    worker.detach();
+                    worker.sought = None;
+                    worker.refresh();
+                });
+            }
             LRESULT(0)
         }
         _ => unsafe { DefWindowProcW(hwnd, message, w, l) },
@@ -630,9 +639,37 @@ impl Worker {
         }
     }
 
+    fn power_changed(&mut self, control: HWND) {
+        if goodgood_core::standby::active().is_none() {
+            unsafe {
+                let _ = KillTimer(Some(control), TIMER);
+            }
+        } else {
+            unsafe {
+                SetTimer(Some(control), TIMER, CHECK.as_millis() as u32, None);
+            }
+            self.shell_changed();
+        }
+    }
+
+    fn shell_changed(&mut self) {
+        if goodgood_core::standby::active().is_none() {
+            return;
+        }
+        self.light = super::taskbar_light();
+        self.layout = Layout::default();
+        self.image.clear();
+        self.placed = None;
+        self.sought = None;
+        self.refresh();
+    }
+
     /// Lays the monitor out, places it and draws it as the state, the
     /// taskbar and the pointer now are.
     fn refresh(&mut self) {
+        if goodgood_core::standby::active().is_none() {
+            return;
+        }
         let state = self.shared.state.lock().unwrap().clone();
         if state.closed {
             return;

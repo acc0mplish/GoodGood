@@ -19,6 +19,7 @@ mod memory_pressure;
 mod native_runtime;
 mod packaging;
 mod platform;
+mod power;
 mod regional;
 mod sampler;
 mod settings;

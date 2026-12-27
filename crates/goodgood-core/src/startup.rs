@@ -8,8 +8,8 @@ use std::path::Path;
 use serde::Serialize;
 use windows::Win32::Foundation::{ERROR_SUCCESS, FILETIME, MAX_PATH};
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, IPersistFile,
-    STGM_READ,
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+    IPersistFile, STGM_READ,
 };
 use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
 use windows::Win32::System::Registry::{
@@ -105,6 +105,24 @@ pub struct StartupItem {
     pub publisher: Option<String>,
     pub description: Option<String>,
     pub icon: Option<u32>,
+}
+
+/// Leaves the COM apartment this call entered, so a shared thread pool thread
+/// does not stay in the MTA after its work is done.
+struct Apartment(bool);
+
+impl Apartment {
+    fn new() -> Self {
+        Self(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok())
+    }
+}
+
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe { CoUninitialize() };
+        }
+    }
 }
 
 /// Closes a registry key on drop.
@@ -334,9 +352,10 @@ fn exe_from_command(command: &str) -> Option<String> {
 
 /// Target and arguments of a `.lnk` shortcut.
 fn resolve_shortcut(path: &str) -> Option<(String, String)> {
+    // Fine on any thread: MTA if nobody initialized COM here yet. Dropped last,
+    // after the shell link objects above are released.
+    let _apartment = Apartment::new();
     unsafe {
-        // Fine on any thread: MTA if nobody initialized COM here yet.
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
         let file: IPersistFile = link.cast().ok()?;
         let w = wide(path);
@@ -422,6 +441,24 @@ pub fn set_enabled(id: &str, enabled: bool) -> Result<(), ActionError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Resolving a shortcut leaves COM on its thread as it was.
+    #[test]
+    fn resolving_a_shortcut_leaves_no_apartment_behind() {
+        use windows::Win32::System::Com::{
+            COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize,
+        };
+        std::thread::spawn(|| {
+            assert!(resolve_shortcut(r"C:\GoodGood-test-missing.lnk").is_none());
+            let entered = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+            assert!(entered.is_ok(), "{entered:?}");
+            if entered.is_ok() {
+                unsafe { CoUninitialize() };
+            }
+        })
+        .join()
+        .unwrap();
+    }
 
     #[test]
     fn startup_names_prefer_program_metadata_without_losing_shortcut_names() {

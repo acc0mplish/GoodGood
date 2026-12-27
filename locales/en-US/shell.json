@@ -112,7 +112,7 @@
   "portable": {
     "title": "This is the portable version",
     "body": "It has no in-app updates, no Start menu shortcut or uninstall entry, and doesn't update the privileged service or Task Manager replacement along with GoodGood. The installed version is recommended for everyday use; current settings and history are kept.",
-    "website": "Download from the website",
+    "releases": "View all releases",
     "github": "Download from GitHub"
   }
 }

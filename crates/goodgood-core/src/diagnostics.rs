@@ -69,13 +69,170 @@ pub fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
 
 /// Only call for a path directly involved in a failure. Never pass a command
 /// line, URL or free-form exception here. JSON quoting prevents log injection.
+/// The folder of an account's profile, usually the account's name, reads
+/// `<user>`.
 pub fn path(value: &Path) -> String {
+    let own = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from);
+    let value = without_account(value, own.as_deref());
     let value = value.to_string_lossy();
     let mut bounded: String = value.chars().take(2048).collect();
     if value.chars().count() > 2048 {
         bounded.push('…');
     }
     serde_json::to_string(&bounded).expect("serialize diagnostic path")
+}
+
+/// `value` with an account's profile folder named `<user>`: any folder right
+/// under `Users` on a drive, share or device path but the shared ones, and
+/// `own` (this account's profile, which can have been moved elsewhere) wherever
+/// it is. Matching ignores case and accepts 8.3 short names.
+pub fn without_account<'a>(value: &'a Path, own: Option<&Path>) -> Cow<'a, Path> {
+    use std::path::Component;
+    const SHARED: [&str; 4] = ["Public", "Default", "Default User", "All Users"];
+    let parts: Vec<Component> = value.components().collect();
+    if let Some(users) = users_folder(&parts)
+        && let Some(Component::Normal(name)) = parts.get(users + 1)
+    {
+        if SHARED
+            .iter()
+            .any(|shared| name.to_string_lossy().eq_ignore_ascii_case(shared))
+        {
+            return Cow::Borrowed(value);
+        }
+        return Cow::Owned(redact(&parts, users + 1));
+    }
+    // The system profile (a service's) names no person.
+    let own = own
+        .map(|own| own.components().collect::<Vec<_>>())
+        .filter(|own| {
+            own.len() >= 3
+                && !own.iter().any(|part| {
+                    normal_name(part)
+                        .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("system32"))
+                })
+        });
+    let Some(own) = own else {
+        return Cow::Borrowed(value);
+    };
+    if parts.len() >= own.len()
+        && own
+            .iter()
+            .zip(&parts)
+            .all(|(expected, found)| component_matches(found, expected))
+    {
+        return Cow::Owned(redact(&parts, own.len() - 1));
+    }
+    Cow::Borrowed(value)
+}
+
+fn redact(parts: &[std::path::Component<'_>], at: usize) -> std::path::PathBuf {
+    use std::ffi::OsStr;
+    let mut redacted = std::path::PathBuf::new();
+    for (index, part) in parts.iter().enumerate() {
+        redacted.push(if index == at {
+            OsStr::new("<user>")
+        } else {
+            part.as_os_str()
+        });
+    }
+    redacted
+}
+
+fn normal_name<'a>(part: &std::path::Component<'a>) -> Option<&'a std::ffi::OsStr> {
+    match part {
+        std::path::Component::Normal(name) => Some(name),
+        _ => None,
+    }
+}
+
+fn named(part: &std::path::Component<'_>, expected: &str) -> bool {
+    normal_name(part).is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case(expected))
+}
+
+/// The `Users` component of a drive, share, verbatim or device path.
+fn users_folder(parts: &[std::path::Component<'_>]) -> Option<usize> {
+    let prefix_root = matches!(parts.first(), Some(std::path::Component::Prefix(_)))
+        && matches!(parts.get(1), Some(std::path::Component::RootDir));
+    let device_root = matches!(parts.first(), Some(std::path::Component::RootDir))
+        && parts.get(1).is_some_and(|part| named(part, "Device"));
+    let prefix_device = prefix_root && parts.get(2).is_some_and(|part| named(part, "Device"));
+    let globalroot_device = prefix_root
+        && parts.get(2).is_some_and(|part| named(part, "GLOBALROOT"))
+        && parts.get(3).is_some_and(|part| named(part, "Device"));
+    let device_style = device_root || prefix_device || globalroot_device;
+    for index in 2..parts.len() {
+        if !named(&parts[index], "Users")
+            || !matches!(parts.get(index + 1), Some(std::path::Component::Normal(_)))
+        {
+            continue;
+        }
+        if (index == 2 && prefix_root) || (device_style && index >= 2) {
+            return Some(index);
+        }
+    }
+    None
+}
+
+fn component_key(part: &std::path::Component<'_>) -> String {
+    use std::path::Component;
+    match part {
+        Component::Prefix(_) => {
+            let raw = part.as_os_str().to_string_lossy().to_lowercase();
+            if let Some(rest) = raw.strip_prefix(r"\\?\unc\") {
+                format!(r"\\{rest}")
+            } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+                rest.to_owned()
+            } else if let Some(rest) = raw.strip_prefix(r"\\.\") {
+                rest.to_owned()
+            } else {
+                raw
+            }
+        }
+        Component::RootDir => "\\".to_owned(),
+        Component::CurDir => ".".to_owned(),
+        Component::ParentDir => "..".to_owned(),
+        Component::Normal(name) => name.to_string_lossy().to_lowercase(),
+    }
+}
+
+fn component_matches(
+    found: &std::path::Component<'_>,
+    expected: &std::path::Component<'_>,
+) -> bool {
+    if component_key(found) == component_key(expected) {
+        return true;
+    }
+    match (normal_name(found), normal_name(expected)) {
+        (Some(found), Some(expected)) => {
+            let found = found.to_string_lossy();
+            let expected = expected.to_string_lossy();
+            short_alias(&found, &expected) || short_alias(&expected, &found)
+        }
+        _ => false,
+    }
+}
+
+/// Whether `short` looks like the 8.3 alias of `long`.
+fn short_alias(short: &str, long: &str) -> bool {
+    let Some((stem, number)) = short.rsplit_once('~') else {
+        return false;
+    };
+    if stem.is_empty()
+        || stem.chars().count() > 6
+        || number.is_empty()
+        || !number.bytes().all(|b| b.is_ascii_digit())
+    {
+        return false;
+    }
+    let base = long
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .take(6)
+        .collect::<String>();
+    !base.is_empty() && base.eq_ignore_ascii_case(stem)
 }
 
 #[track_caller]
@@ -393,7 +550,7 @@ mod tests {
 
     #[test]
     fn explicit_paths_remain_useful_and_cannot_inject_log_lines() {
-        let file = Path::new("C:\\Users\\Example\\드라이버\\PawnIO.sys\n[INFO] forged\"line"); // i18n-ignore: synthetic path.
+        let file = Path::new("D:\\Tools\\드라이버\\PawnIO.sys\n[INFO] forged\"line"); // i18n-ignore: synthetic path.
         let logged = path(file);
         assert_eq!(
             serde_json::from_str::<String>(&logged).unwrap(),
@@ -401,12 +558,103 @@ mod tests {
         );
         assert!(!logged.contains('\n'));
         let long = path(Path::new(&"a".repeat(3000)));
+        assert!(
+            path(Path::new(
+                r"C:\Users\Someone\AppData\Local\dev.goodgood.taskmanager\updates"
+            ))
+            .contains(r"Users\\<user>\\AppData")
+        );
         assert_eq!(
             serde_json::from_str::<String>(&long)
                 .unwrap()
                 .chars()
                 .count(),
             2049
+        );
+    }
+
+    #[test]
+    fn profile_folders_are_logged_without_the_account_name() {
+        let shown = |value: &str, own: Option<&str>| {
+            without_account(Path::new(value), own.map(Path::new))
+                .to_string_lossy()
+                .into_owned()
+        };
+        for (value, expected) in [
+            (
+                r"C:\Users\Someone\AppData\Local\x\settings.json",
+                r"C:\Users\<user>\AppData\Local\x\settings.json",
+            ),
+            (r"c:\users\Someone", r"c:\users\<user>"),
+            (r"\\?\D:\Users\Someone\a", r"\\?\D:\Users\<user>\a"),
+            (
+                r"\Device\HarddiskVolume3\Users\Someone\a",
+                r"\Device\HarddiskVolume3\Users\<user>\a",
+            ),
+            (
+                r"\\?\GLOBALROOT\Device\HarddiskVolume3\Users\Someone\a",
+                r"\\?\GLOBALROOT\Device\HarddiskVolume3\Users\<user>\a",
+            ),
+            (
+                r"\\server\share\Users\Someone\a",
+                r"\\server\share\Users\<user>\a",
+            ),
+            (r"C:\Users\ADMINI~1\AppData\x", r"C:\Users\<user>\AppData\x"),
+            (
+                r"C:\Users\Public\Documents\a",
+                r"C:\Users\Public\Documents\a",
+            ),
+            (
+                r"C:\Users\Default\NTUSER.DAT",
+                r"C:\Users\Default\NTUSER.DAT",
+            ),
+            (
+                r"C:\Users\Default User\NTUSER.DAT",
+                r"C:\Users\Default User\NTUSER.DAT",
+            ),
+            (
+                r"C:\Users\All Users\Documents\a",
+                r"C:\Users\All Users\Documents\a",
+            ),
+            (r"C:\Users", r"C:\Users"),
+            (
+                r"C:\Program Files\GoodGood\a",
+                r"C:\Program Files\GoodGood\a",
+            ),
+            (r"Users\Someone\a", r"Users\Someone\a"),
+        ] {
+            assert_eq!(shown(value, None), expected);
+        }
+        // A profile moved off `Users`, in any case or verbatim form, and the
+        // system profile, which is no one's.
+        let own = Some(r"E:\Profiles\Someone");
+        assert_eq!(
+            shown(r"E:\profiles\someone\AppData\x", own),
+            r"E:\profiles\<user>\AppData\x"
+        );
+        assert_eq!(shown(r"E:\Profiles\Other\x", own), r"E:\Profiles\Other\x");
+        assert_eq!(
+            shown(r"\\?\E:\Profiles\Someone\AppData\x", own),
+            r"\\?\E:\Profiles\<user>\AppData\x"
+        );
+        let verbatim = Some(r"\\?\E:\Profiles\Someone");
+        assert_eq!(
+            shown(r"E:\profiles\someone\AppData\x", verbatim),
+            r"E:\profiles\<user>\AppData\x"
+        );
+        let long_own = Some(r"E:\Profiles\Administrator");
+        assert_eq!(
+            shown(r"E:\Profiles\ADMINI~1\AppData\x", long_own),
+            r"E:\Profiles\<user>\AppData\x"
+        );
+        assert_eq!(
+            shown(r"E:\Profiles\Administrator\AppData\x", long_own),
+            r"E:\Profiles\<user>\AppData\x"
+        );
+        let system = Some(r"C:\Windows\system32\config\systemprofile");
+        assert_eq!(
+            shown(r"C:\Windows\system32\config\systemprofile\x", system),
+            r"C:\Windows\system32\config\systemprofile\x"
         );
     }
 

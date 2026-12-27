@@ -406,6 +406,97 @@ mod tests {
     }
 
     #[test]
+    fn every_layout_field_ends_within_its_table() {
+        let raw: serde_json::Value =
+            serde_json::from_str(include_str!("../../../vendor/cpu-layouts/amd-smu.json")).unwrap();
+        let entries = raw.as_array().unwrap();
+        assert_eq!(entries.len(), layouts().len());
+        for entry in entries {
+            let version = entry["version"].as_u64().unwrap() as u32;
+            let bytes = entry["bytes"].as_u64().unwrap() as usize;
+            for name in [
+                "fclk",
+                "uclk",
+                "mclk",
+                "soc_voltage",
+                "vddp",
+                "vddg_iod",
+                "vddg_ccd",
+                "cores_power",
+                "misc_voltage",
+            ] {
+                let Some(offset) = entry.get(name) else {
+                    continue;
+                };
+                let offset = offset.as_i64().unwrap();
+                assert!(
+                    offset == -1
+                        || (offset >= 0 && offset % 4 == 0 && offset as usize + 4 <= bytes),
+                    "{version:x} {name} {offset}"
+                );
+            }
+            let svi3 = entry["svi3"].as_i64().unwrap();
+            let stride = entry["stride"].as_i64().unwrap();
+            let rails = entry["rails"].as_i64().unwrap();
+            if svi3 >= 0 {
+                assert!(matches!(rails, 2..=4), "{version:x} rails={rails}");
+                let width = match stride {
+                    16 => 12,
+                    20 => 20,
+                    other => panic!("{version:x} stride={other}"),
+                };
+                let end = svi3 as usize + (rails as usize - 1) * stride as usize + width;
+                assert!(
+                    svi3 % 4 == 0 && end <= bytes,
+                    "{version:x} svi3={svi3} stride={stride} rails={rails}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn decoded_fields_lie_inside_their_table() {
+        for (version, last_index) in [
+            (0x540004, 540),
+            (0x621202, 596),
+            (0x380805, 127),
+            (0x240903, 115),
+            (0x1e0004, 111),
+            (0x620205, 428),
+            (0x620105, 364),
+            (0x380905, 251),
+        ] {
+            let layout = layouts().iter().find(|l| l.version == version).unwrap();
+            assert!(
+                (last_index + 1) * 4 <= layout.bytes,
+                "{version:x} index={last_index} bytes={}",
+                layout.bytes
+            );
+        }
+    }
+
+    #[test]
+    fn corrected_table_sizes_match_the_published_layouts() {
+        for (version, bytes) in [
+            (0x1e0001, 1384),
+            (0x1e0003, 1400),
+            (0x2d0903, 1428),
+            (0x370000, 1940),
+            (0x370001, 2180),
+            (0x370002, 2188),
+            (0x370003, 2220),
+            (0x370004, 2220),
+            (0x400001, 2320),
+            (0x540004, 2236),
+            (0x5d0009, 3412),
+            (0x5d000b, 3412),
+        ] {
+            let layout = layouts().iter().find(|l| l.version == version).unwrap();
+            assert_eq!(layout.bytes, bytes, "{version:x}");
+        }
+    }
+
+    #[test]
     fn zen5_svi3_separates_measured_voltage_vid_current_and_temperature() {
         let layout = layouts().iter().find(|l| l.version == 0x621202).unwrap();
         let mut table = vec![f32::NAN; layout.bytes.div_ceil(4)];

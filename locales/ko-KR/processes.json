@@ -116,6 +116,10 @@
       "label": "파일 버전",
       "title": "실행 파일 버전 정보의 파일 버전."
     },
+    "signature": {
+      "label": "서명",
+      "title": "실행 파일의 디지털 서명 상태입니다. 오프라인으로 확인하며, 서명이 없다고 악성인 것은 아닙니다."
+    },
     "architecture": {
       "label": "아키텍처",
       "title": "프로세스가 실행되는 프로세서 아키텍처."
@@ -292,6 +296,10 @@
     "suspend": "프로세스 일시 중단",
     "resume": "프로세스 다시 시작",
     "addRule": "규칙 추가",
+    "createDump": "메모리 덤프 만들기",
+    "dumpSelf": "GoodGood 자신",
+    "dumpSystem": "핵심 시스템 프로세스",
+    "dumpCredentials": "보안 자격 증명 포함",
     "copyPid": "PID 복사",
     "showConnections": "연결 보기",
     "showServices": "서비스 보기",
@@ -354,5 +362,22 @@
     "virtualAliases": "가상 메모리 가상 바이트 주소 예약"
   },
   "basePriorityBetween": "우선 순위 클래스가 아닙니다. Windows가 일부 시스템 프로세스에 이 기본 우선 순위를 직접 부여하며, {below}와 {above} 사이의 값입니다.",
-  "basePriorityCustom": "우선 순위 클래스가 아닙니다. Windows가 일부 시스템 프로세스에 이 기본 우선 순위를 직접 부여합니다."
+  "basePriorityCustom": "우선 순위 클래스가 아닙니다. Windows가 일부 시스템 프로세스에 이 기본 우선 순위를 직접 부여합니다.",
+  "signature": {
+    "checking": "확인 중",
+    "checkingHint": "실행 파일의 디지털 서명을 확인하는 중입니다.",
+    "verified": "유효함",
+    "verifiedHint": "디지털 서명이 유효합니다. 오프라인으로 확인하며 인증서 해지 여부는 조회하지 않습니다.",
+    "unsigned": "서명 없음",
+    "unsignedHint": "서명이 없다고 악성인 것은 아닙니다.",
+    "invalidReason": "유효하지 않음: {reason}",
+    "modified": "변조됨",
+    "untrusted": "신뢰할 수 없음",
+    "expired": "만료됨",
+    "invalid": "손상됨",
+    "unconfirmed": "확인되지 않음",
+    "unconfirmedHint": "서명에 쓰인 인증서 체인이 이 컴퓨터에 없어 확인하지 못했습니다.",
+    "unknown": "확인할 수 없음",
+    "unknownHint": "파일을 읽지 못했거나 시스템 카탈로그를 조회하지 못해 서명을 확인하지 못했습니다."
+  }
 }

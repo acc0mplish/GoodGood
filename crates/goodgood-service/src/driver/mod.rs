@@ -1352,7 +1352,8 @@ mod tests {
         assert!(result.is_err());
         let line = trace.summary(&Err(FOREIGN_DRIVER));
         assert!(line.contains("image location policy") && line.contains("outside supported roots"));
-        assert!(line.contains("Private Person") && line.contains("Secret Folder"));
+        assert!(!line.contains("Private Person"));
+        assert!(line.contains("<user>") && line.contains("Secret Folder"));
         assert!(line.contains("image_path="));
         let mut trace = Inspection::default();
         assert!(

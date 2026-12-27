@@ -158,5 +158,32 @@
     "name": "nombre",
     "version": "número de versión",
     "commandLine": "línea de comandos"
+  },
+  "dump": {
+    "title": "Crear un volcado de memoria de {name}",
+    "body": "Guarda toda la memoria del proceso PID {pid} en un archivo.",
+    "warning": "El volcado puede contener contraseñas y contenido de documentos. Guarde el archivo en un lugar seguro.",
+    "expectedSize": "Tamaño estimado",
+    "freeSpace": "Espacio libre",
+    "folder": "Carpeta de guardado",
+    "chooseFolder": "Elegir ubicación de guardado",
+    "loading": "Comprobando el espacio libre.",
+    "insufficient": "El espacio libre es menor que el tamaño estimado más el margen. Elija otra carpeta.",
+    "writing": "Creando el volcado de memoria de {name}.",
+    "progress": "{written} / {total}",
+    "cancelling": "Cancelando.",
+    "done": "Se creó el volcado de memoria de {name}.",
+    "cancelled": "Se canceló el volcado de memoria.",
+    "openFolder": "Abrir carpeta",
+    "error": {
+      "accessDenied": "No se pudo crear el volcado de memoria de {name}: acceso denegado. El proceso está protegido o requiere derechos de administrador.",
+      "notFound": "El proceso {name} ya ha finalizado.",
+      "ownProcess": "GoodGood no puede volcar su propio proceso.",
+      "systemProcess": "{name} es un proceso del sistema esencial y no se vuelca.",
+      "credentials": "{name} contiene credenciales de seguridad y no se vuelca.",
+      "insufficientSpace": "No hay suficiente espacio libre, por lo que no se inició el volcado de memoria.",
+      "cancelled": "Se canceló el volcado de memoria.",
+      "os": "No se pudo crear el volcado de memoria de {name}: {error}"
+    }
   }
 }

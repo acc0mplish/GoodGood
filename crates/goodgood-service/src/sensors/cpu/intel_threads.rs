@@ -34,6 +34,7 @@ impl Readers {
                             reader: None,
                             affinity: None,
                             attempt: None,
+                            gap: Default::default(),
                         },
                     ),
                 ))
@@ -97,11 +98,13 @@ struct Source {
     reader: Option<(Module, Telemetry)>,
     affinity: Option<Affinity>,
     attempt: Option<Instant>,
+    gap: super::super::ReadGap,
 }
 
 impl crate::snapshot::Source for Source {
     type Value = Option<CpuCoreSensors>;
     fn read(&mut self) -> Self::Value {
+        let paused = self.gap.pause(Instant::now());
         if self.reader.is_none() {
             if self
                 .attempt
@@ -123,6 +126,9 @@ impl crate::snapshot::Source for Source {
             self.reader = Some((module, telemetry));
         }
         let (module, telemetry) = self.reader.as_mut()?;
+        if paused {
+            telemetry.reset_baselines();
+        }
         let mut frame = CpuSensors::default();
         telemetry.sample_cores(module, self.id, &mut frame, Instant::now(), None);
         frame.cores.into_iter().next()
@@ -131,6 +137,7 @@ impl crate::snapshot::Source for Source {
         self.reader = None;
         self.affinity = None;
         self.attempt = None;
+        self.gap = Default::default();
     }
 }
 

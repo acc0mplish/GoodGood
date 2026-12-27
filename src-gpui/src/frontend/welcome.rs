@@ -572,12 +572,12 @@ impl Desktop {
     }
 
     /// The first step's note on a portable copy: what it lacks beside the
-    /// installed version, and the two places to download the installer from.
+    /// installed version, and the two places on GitHub to download from.
     fn onboarding_portable(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
         let mut downloads = div().flex().flex_wrap().gap(px(8.)).mt(px(4.));
         for (id, command) in [
-            ("website", "open_download_page"),
+            ("releases", "open_download_page"),
             ("github", "open_latest_release"),
         ] {
             downloads = downloads.child(

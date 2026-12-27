@@ -5,11 +5,23 @@
     "hklmRun32": "레지스트리(모든 사용자, 32비트)",
     "userFolder": "시작 프로그램 폴더(현재 사용자)",
     "commonFolder": "시작 프로그램 폴더(모든 사용자)",
-    "package": "앱 패키지(현재 사용자)"
+    "package": "앱 패키지(현재 사용자)",
+    "userTask": "예약된 작업",
+    "commonTask": "예약된 작업",
+    "systemTask": "예약된 작업",
+    "otherTask": "예약된 작업"
+  },
+  "locationFilter": {
+    "all": "전체",
+    "registry": "레지스트리",
+    "folder": "시작 프로그램 폴더",
+    "package": "앱 패키지",
+    "task": "예약된 작업"
   },
   "menu": {
     "copyCommand": "명령 복사",
-    "copyPublisher": "게시자 복사"
+    "copyPublisher": "게시자 복사",
+    "delete": "삭제"
   },
   "copied": {
     "command": "명령",
@@ -18,15 +30,50 @@
   "search": "이름, 게시자 또는 명령 검색",
   "column": {
     "publisher": "게시자",
-    "location": "위치"
+    "location": "위치",
+    "trigger": "트리거"
   },
+  "trigger": {
+    "boot": "시작 시",
+    "logon": "로그온 시",
+    "time": "한 번 {time}",
+    "timePlain": "한 번",
+    "daily": "매일 {time}",
+    "dailyPlain": "매일",
+    "weekly": "매주 {time}",
+    "weeklyPlain": "매주",
+    "monthly": "매월 {time}",
+    "monthlyPlain": "매월"
+  },
+  "moreActions": "외 {count}개",
   "missing": {
     "label": "파일 없음",
     "title": "이 명령이 가리키는 프로그램이 더 이상 존재하지 않습니다. 이 항목은 사용 안 함으로 설정할 수 있습니다"
   },
   "toggle": {
     "enable": "{name} 사용",
-    "disable": "{name} 사용 안 함"
+    "disable": "{name} 사용 안 함",
+    "error": {
+      "accessDenied": "시작 항목 {name}을(를) 변경하지 못했습니다: 액세스가 거부되었습니다. 모든 사용자 항목은 관리자 권한이 필요합니다.",
+      "taskAccessDenied": "예약된 작업 {name}을(를) 변경하지 못했습니다: 권한이 없습니다. 관리자 권한으로 실행한 뒤 다시 시도하십시오.",
+      "taskAccessDeniedElevated": "예약된 작업 {name}을(를) 변경하지 못했습니다. 관리자 권한으로 실행 중에도 작업 스케줄러가 거부했습니다.",
+      "notFound": "시작 항목 {name}을(를) 찾지 못했습니다.",
+      "refused": "시작 항목 {name}은(는) 변경할 수 없습니다."
+    }
+  },
+  "delete": {
+    "title": "시작 항목 {name}을(를) 삭제할까요?",
+    "registry": "{location} 항목 “{entry}”을(를) 삭제합니다. 되돌릴 수 없습니다.",
+    "file": "시작 프로그램 폴더에서 “{entry}”을(를) 휴지통으로 보냅니다.",
+    "task": "예약된 작업 “{entry}”을(를) 작업 스케줄러에서 삭제합니다.",
+    "package": "앱 패키지의 시작 작업은 앱과 함께 관리하므로 여기서는 삭제할 수 없습니다.",
+    "error": {
+      "accessDenied": "시작 항목 {name}을(를) 삭제하지 못했습니다: 액세스가 거부되었습니다. 모든 사용자 항목은 관리자 권한이 필요합니다.",
+      "taskAccessDenied": "예약된 작업 {name}을(를) 삭제하지 못했습니다: 권한이 없습니다. 관리자 권한으로 실행한 뒤 다시 시도하십시오.",
+      "taskAccessDeniedElevated": "예약된 작업 {name}을(를) 삭제하지 못했습니다. 관리자 권한으로 실행 중에도 작업 스케줄러가 거부했습니다.",
+      "notFound": "시작 항목 {name}을(를) 찾지 못했습니다.",
+      "refused": "시작 항목 {name}은(는) 삭제할 수 없습니다."
+    }
   },
   "blocked": {
     "managed": "이 앱은 이 시작 작업을 수동으로 변경할 수 없습니다.",

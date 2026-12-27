@@ -19,6 +19,7 @@ mod memory_pressure;
 mod native_runtime;
 mod packaging;
 mod platform;
+mod power;
 mod regional;
 mod sampler;
 mod settings;
@@ -46,6 +47,17 @@ use std::{
 static TASKMGR_COMPLETED: AtomicBool = AtomicBool::new(false);
 static NETWORK_OWNED: AtomicBool = AtomicBool::new(false);
 static NETWORK_SESSION: OnceLock<String> = OnceLock::new();
+/// The name of the network ETW session. Such names are the machine's, while
+/// GoodGood runs once in each logon session: without the session in the name,
+/// two elevated instances would each take the other's for one left behind by a
+/// crash (`net_process`) and stop it. Old names without a session number are
+/// left to Windows until the next restart.
+fn network_session_name(product: &str, identifier: &str, logon_session: Option<u32>) -> String {
+    match logon_session {
+        Some(session) => format!("{product} Network ({identifier}; session {session})"),
+        None => format!("{product} Network ({identifier})"),
+    }
+}
 pub(crate) fn stop_network_session() {
     if NETWORK_OWNED.swap(false, Ordering::AcqRel)
         && let Some(session) = NETWORK_SESSION.get()
@@ -71,6 +83,11 @@ pub struct AppState {
     elevated: bool,
     task_manager_start: bool,
     meta: Arc<MetaStore>,
+    signatures: Arc<goodgood_core::SignatureStore>,
+    /// Whether signatures may be checked in the background: not in a test
+    /// instance, which would read the desktop's programs beside every check.
+    signature_checks: bool,
+    dump_cancel: commands::DumpCancel,
     services: ServiceCatalog,
     rules: Arc<RuleRunner>,
     traffic: goodgood_app::traffic::Traffic,
@@ -169,10 +186,10 @@ pub fn run() -> anyhow::Result<()> {
             && options.height > 0.,
         "invalid window dimensions"
     );
-    let _ = NETWORK_SESSION.set(format!(
-        "{} Network ({})",
+    let _ = NETWORK_SESSION.set(network_session_name(
         goodgood_app::config::product_name(),
-        options.identifier
+        &options.identifier,
+        platform::logon_session(),
     ));
     if let Some(code) = goodgood_service::admin::run_mode(&options.identifier) {
         std::process::exit(code);
@@ -220,6 +237,15 @@ pub fn run() -> anyhow::Result<()> {
     );
     let elevated = goodgood_core::privilege::is_elevated();
     diagnostics::log_environment(elevated);
+    if let Err(session) = platform::require_interactive_desktop() {
+        log::error!(
+            "cannot start desktop interface: window station is not interactive; session={}; station_flags={}",
+            session.session_label(),
+            session.station_flags_label(),
+        );
+        log::logger().flush();
+        return Err(anyhow::anyhow!("{session}"));
+    }
     if !options.test {
         diagnostics::log_privileged_state();
     }
@@ -230,6 +256,14 @@ pub fn run() -> anyhow::Result<()> {
         }
     }
     let meta = goodgood_core::diagnostics::startup_phase("host.metadata", MetaStore::new);
+    // A fixture's programs are made up: there is nothing to check.
+    let signatures = if options.fixture.is_some() {
+        goodgood_core::SignatureStore::inactive()
+    } else {
+        goodgood_core::SignatureStore::new()
+    };
+    let signature_checks = !options.test
+        || std::env::var_os("GOODGOOD_TEST_SIGNATURES").is_some_and(|value| value == "1");
     let rules = Arc::new(RuleRunner::spawn(elevated));
     // The guard must read the marker (and set the sampler hold) before the
     // sampler thread builds its disk collector.
@@ -256,12 +290,14 @@ pub fn run() -> anyhow::Result<()> {
         Sampler::spawn(
             {
                 let meta = meta.clone();
+                let signatures = signatures.clone();
                 let test = options.test;
                 move || {
                     let mut collector =
                         goodgood_core::diagnostics::startup_phase("collector.construct", || {
                             Collector::new(meta)
                         });
+                    collector.set_signatures(signatures);
                     if !test {
                         let owned = collector.enable_process_network(
                             NETWORK_SESSION.get().expect("network identity initialized"),
@@ -283,6 +319,9 @@ pub fn run() -> anyhow::Result<()> {
         elevated,
         task_manager_start,
         meta,
+        signatures,
+        signature_checks,
+        dump_cancel: commands::DumpCancel::default(),
         services: ServiceCatalog::default(),
         rules,
         traffic,
@@ -296,6 +335,7 @@ pub fn run() -> anyhow::Result<()> {
     let history = local_data.join("history");
     if !options.test {
         goodgood_core::history::prune_expired(&history);
+        goodgood_core::history::start_compression(history.clone());
     }
     leftovers::remove_webview_data(local_data);
     host.manage(HistoryDir(history.clone()));
@@ -357,9 +397,42 @@ pub fn run() -> anyhow::Result<()> {
     let output = goodgood_core::diagnostics::startup_phase("graphics.event-loop", || {
         frontend::run(host.clone(), options)
     });
+    commands::shutdown_dump(host.state::<AppState>());
     shell::shutdown(&host);
     instance::shutdown(&host);
     release_power_rules();
     stop_network_session();
     output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::network_session_name;
+
+    /// Two users signed in at once may both run GoodGood as administrator; each
+    /// start stops only the ETW session it finds under its own name.
+    #[test]
+    fn each_logon_session_has_a_network_session_name_of_its_own() {
+        let name = |session| network_session_name("GoodGood", "dev.goodgood.taskmanager", session);
+        assert_ne!(name(Some(1)), name(Some(2)));
+        assert_ne!(name(Some(1)), name(Some(11)));
+        assert_ne!(name(Some(1)), name(None));
+        assert_eq!(name(Some(2)), name(Some(2)), "a restart finds its leftover");
+        assert_ne!(
+            name(Some(1)),
+            network_session_name("GoodGood", "dev.goodgood.taskmanager.test.x", Some(1))
+        );
+        // ETW logger names may have at most 1024 characters; identifiers are at
+        // most 128, and the rest of the name is fixed.
+        let longest = network_session_name(
+            goodgood_app::config::product_name(),
+            &"a".repeat(128),
+            Some(u32::MAX),
+        );
+        assert!(
+            longest.encode_utf16().count() < 1024,
+            "{} chars",
+            longest.encode_utf16().count()
+        );
+    }
 }

@@ -17,7 +17,7 @@ use windows::Win32::Security::{
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{
-    CreateMutexExW, GetCurrentProcess, OpenProcess, OpenProcessToken,
+    CreateMutexExW, GetCurrentProcess, OpenMutexW, OpenProcess, OpenProcessToken,
     PROCESS_QUERY_LIMITED_INFORMATION, ReleaseMutex, SYNCHRONIZATION_SYNCHRONIZE,
     WaitForSingleObject,
 };
@@ -131,6 +131,27 @@ fn failure(id: &str, operation: &'static str, error: Error, started: Instant) ->
 
 pub(crate) fn acquire(id: &str, args: &[String]) -> std::result::Result<Option<Owner>, Failure> {
     acquire_with_timeout(id, args, Duration::from_secs(12))
+}
+
+/// Whether an instance with `id` currently holds the single-instance mutex.
+/// An abandoned or unheld mutex is not a running instance; opening and, if
+/// free, briefly taking and releasing it does not disturb a running app.
+pub(crate) fn is_running(id: &str) -> bool {
+    let name = wide(&format!("{id}-sim"));
+    let Ok(handle) =
+        (unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, PCWSTR(name.as_ptr())) })
+    else {
+        return false;
+    };
+    let handle = Handle(handle);
+    match unsafe { WaitForSingleObject(handle.0, 0) } {
+        WAIT_TIMEOUT => true,
+        WAIT_OBJECT_0 | WAIT_ABANDONED => {
+            let _ = unsafe { ReleaseMutex(handle.0) };
+            false
+        }
+        _ => false,
+    }
 }
 
 fn acquire_with_timeout(
@@ -399,6 +420,7 @@ pub(crate) fn shutdown(app: &Host) {
 mod tests {
     use super::*;
     use windows::Win32::System::Threading::CreateMutexW;
+
     fn name() -> String {
         format!(
             "goodgood-instance-test-{}-{:?}",
@@ -406,6 +428,27 @@ mod tests {
             std::time::SystemTime::now()
         )
     }
+    #[test]
+    fn a_held_mutex_reports_a_running_instance_without_stealing_it() {
+        let id = name();
+        let (ready, wait) = std::sync::mpsc::channel();
+        let (release, done) = std::sync::mpsc::channel();
+        let holder_id = id.clone();
+        let holder = std::thread::spawn(move || {
+            let named = wide(&format!("{holder_id}-sim"));
+            let held = Handle(unsafe { CreateMutexW(None, true, PCWSTR(named.as_ptr())) }.unwrap());
+            ready.send(()).unwrap();
+            done.recv().unwrap();
+            drop(held);
+        });
+        wait.recv().unwrap();
+        assert!(is_running(&id));
+        assert!(is_running(&id));
+        release.send(()).unwrap();
+        holder.join().unwrap();
+        assert!(!is_running(&id));
+    }
+
     #[test]
     fn abandoned_owner_is_recovered_even_while_an_old_handle_keeps_the_name_alive() {
         let id = name();

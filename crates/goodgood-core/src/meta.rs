@@ -13,7 +13,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::Storage::FileSystem::{
     FILE_FLAGS_AND_ATTRIBUTES, GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::SystemInformation::GetWindowsDirectoryW;
 use windows::Win32::UI::Shell::{
     SHDefExtractIconW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW,
@@ -273,11 +273,26 @@ impl MetaStore {
     }
 }
 
+/// Leaves the COM apartment this worker thread entered when the thread ends.
+struct Apartment(bool);
+
+impl Apartment {
+    fn new() -> Self {
+        Self(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok())
+    }
+}
+
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
 fn worker(store: Weak<MetaStore>, rx: Receiver<String>) {
     // SHGetFileInfo requires COM on the calling thread.
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-    }
+    let _apartment = Apartment::new();
     let system_root = windows_directory();
     while let Ok(path) = rx.recv() {
         let version = version_info(&path);
@@ -291,9 +306,7 @@ fn worker(store: Weak<MetaStore>, rx: Receiver<String>) {
 
 fn app_worker(store: Weak<MetaStore>, rx: Receiver<Identity>) {
     // The shell's Applications folder requires COM on the calling thread.
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-    }
+    let _apartment = Apartment::new();
     while let Ok(identity) = rx.recv() {
         let app = package::resolve(&identity);
         match store.upgrade() {
@@ -575,6 +588,24 @@ fn encode_png(w: u32, h: u32, rgba: &[u8]) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod category_tests {
     use super::*;
+
+    /// A worker thread's apartment is left when its guard is released.
+    #[test]
+    fn metadata_worker_apartment_is_released() {
+        use windows::Win32::System::Com::{
+            COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize,
+        };
+        std::thread::spawn(|| {
+            drop(Apartment::new());
+            let entered = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+            assert!(entered.is_ok(), "{entered:?}");
+            if entered.is_ok() {
+                unsafe { CoUninitialize() };
+            }
+        })
+        .join()
+        .unwrap();
+    }
 
     #[test]
     fn version_strings_stop_before_adjacent_resource_data() {

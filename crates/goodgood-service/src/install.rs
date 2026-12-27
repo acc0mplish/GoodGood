@@ -23,7 +23,7 @@ use windows::Win32::UI::Shell::{
     SHELLEXECUTEINFOW, SHGetKnownFolderPath, ShellExecuteExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
-use windows::core::{PCWSTR, PWSTR};
+use windows::core::{BOOL, PCWSTR, PWSTR};
 
 use crate::security;
 use crate::util::{
@@ -283,7 +283,10 @@ fn note_ping(status: &mut ServiceStatus, ping: Result<crate::Reply>) {
         Ok(_) => crate::util::INCOMPATIBLE,
         Err(e) => e,
     };
-    status.incompatible = code == crate::util::INCOMPATIBLE;
+    status.incompatible = matches!(
+        code,
+        crate::util::INCOMPATIBLE | crate::util::CLIENT_MISMATCH
+    );
     status.error_code = Some(code);
     status.error = Some(message(code));
 }
@@ -426,6 +429,119 @@ fn set_binary(service: &Service, path: &Path) -> Result<()> {
     )
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FailureStep {
+    Restart { delay_ms: u32 },
+    NoAction,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FailurePolicy {
+    pub reset_period_secs: u32,
+    pub steps: [FailureStep; 4],
+    pub on_non_crash: bool,
+}
+
+/// Restart after an unexpected exit three times with growing pauses, then do
+/// nothing until the daily reset period passes. The trailing no-action step
+/// ends the sequence because the SCM repeats the last action forever. Clean
+/// stops exit with zero and are not counted as failures.
+pub(crate) fn failure_policy() -> FailurePolicy {
+    FailurePolicy {
+        reset_period_secs: 86_400,
+        steps: [
+            FailureStep::Restart { delay_ms: 5_000 },
+            FailureStep::Restart { delay_ms: 15_000 },
+            FailureStep::Restart { delay_ms: 60_000 },
+            FailureStep::NoAction,
+        ],
+        on_non_crash: true,
+    }
+}
+
+/// Writes the failure actions to the registration. A refused policy leaves
+/// the service running without it, so it is only recorded.
+fn write_failure_actions(service: &Service) {
+    let policy = failure_policy();
+    let mut actions: Vec<SC_ACTION> = policy
+        .steps
+        .iter()
+        .map(|step| match step {
+            FailureStep::Restart { delay_ms } => SC_ACTION {
+                Type: SC_ACTION_RESTART,
+                Delay: *delay_ms,
+            },
+            FailureStep::NoAction => SC_ACTION {
+                Type: SC_ACTION_NONE,
+                Delay: 0,
+            },
+        })
+        .collect();
+    let failure = SERVICE_FAILURE_ACTIONSW {
+        dwResetPeriod: policy.reset_period_secs,
+        lpRebootMsg: PWSTR(std::ptr::null_mut()),
+        lpCommand: PWSTR(std::ptr::null_mut()),
+        cActions: actions.len() as u32,
+        lpsaActions: actions.as_mut_ptr(),
+    };
+    let result = unsafe {
+        ChangeServiceConfig2W(
+            service.0,
+            SERVICE_CONFIG_FAILURE_ACTIONS,
+            Some((&failure as *const SERVICE_FAILURE_ACTIONSW).cast()),
+        )
+    };
+    if let Err(error) = result {
+        goodgood_core::diagnostics::warn(
+            "service ChangeServiceConfig2W",
+            goodgood_core::diagnostics::code(win(error)),
+        );
+    }
+    let flag = SERVICE_FAILURE_ACTIONS_FLAG {
+        fFailureActionsOnNonCrashFailures: BOOL::from(policy.on_non_crash),
+    };
+    let result = unsafe {
+        ChangeServiceConfig2W(
+            service.0,
+            SERVICE_CONFIG_FAILURE_ACTIONS_FLAG,
+            Some((&flag as *const SERVICE_FAILURE_ACTIONS_FLAG).cast()),
+        )
+    };
+    if let Err(error) = result {
+        goodgood_core::diagnostics::warn(
+            "service ChangeServiceConfig2W",
+            goodgood_core::diagnostics::code(win(error)),
+        );
+    }
+}
+
+/// Removes the failure actions before an update or removal stops the previous
+/// service, so it cannot be restarted while its image is being replaced or
+/// deleted. Zero actions with a pointer removes the array and reset period;
+/// a null pointer would leave both in place.
+fn clear_failure_actions(service: &Service) -> Result<()> {
+    let mut none = [SC_ACTION {
+        Type: SC_ACTION_NONE,
+        Delay: 0,
+    }];
+    let failure = SERVICE_FAILURE_ACTIONSW {
+        dwResetPeriod: 0,
+        lpRebootMsg: PWSTR(std::ptr::null_mut()),
+        lpCommand: PWSTR(std::ptr::null_mut()),
+        cActions: 0,
+        lpsaActions: none.as_mut_ptr(),
+    };
+    let result = unsafe {
+        ChangeServiceConfig2W(
+            service.0,
+            SERVICE_CONFIG_FAILURE_ACTIONS,
+            Some((&failure as *const SERVICE_FAILURE_ACTIONSW).cast()),
+        )
+    }
+    .map_err(win);
+    crate::util::stage("service ChangeServiceConfig2W", result)
+}
+
 fn copy_binary(dir: &Path) -> Result<PathBuf> {
     crate::util::file_stage("service executable copy", dir, copy_binary_inner(dir))
 }
@@ -500,16 +616,28 @@ fn install_or_update(
     let new = copy_binary(dir)?;
     let result = (|| {
         if let Some(service) = existing {
-            stop(service)?;
-            if let Err(e) = set_binary(service, &new).and_then(|_| start(service)) {
+            clear_failure_actions(service)?;
+            let updated = stop(service)
+                .and_then(|_| set_binary(service, &new))
+                .and_then(|_| start(service));
+            if let Err(e) = updated {
                 // Do not delete the new binary unless rollback actually succeeds.
-                stop(service)?;
-                set_binary(service, old.as_ref().ok_or(FOREIGN_SERVICE)?)?;
+                let rolled_back = (|| -> Result<()> {
+                    stop(service)?;
+                    set_binary(service, old.as_ref().ok_or(FOREIGN_SERVICE)?)?;
+                    Ok(())
+                })();
+                rolled_back?;
+                // Re-enable failure actions only after the previous binary is
+                // back in place; otherwise a failed rollback could restart the
+                // failed new binary.
+                write_failure_actions(service);
                 if was_running {
                     start(service)?;
                 }
                 return Err(e);
             }
+            write_failure_actions(service);
         } else {
             if !dir.join(OWNER_FILE).exists() {
                 use std::io::Write;
@@ -562,6 +690,7 @@ fn install_or_update(
                     Some((&desc as *const SERVICE_DESCRIPTIONW).cast()),
                 );
             }
+            write_failure_actions(&service);
             if let Err(e) = start(&service) {
                 stop(&service)?;
                 unsafe { DeleteService(service.0) }.map_err(win)?;
@@ -709,23 +838,37 @@ fn uninstall() -> Result<()> {
         crate::taskmgr::restore().map_err(|_| crate::taskmgr::maintenance_error(&dir))?;
     }
     if let Some(service) = existing {
+        // Clearing failures is logged by clear_failure_actions; removal
+        // continues because the registration is deleted anyway.
+        let _ = clear_failure_actions(&service);
         stop(&service)?;
         unsafe { DeleteService(service.0) }.map_err(win)?;
     }
     if let Some(directory) = crate::cleanup::Directory::open(&dir)? {
-        if let Some(image) = image {
-            directory.remove_file(
-                image
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .ok_or(87u32)?,
-            )?;
-        }
-        directory.remove_file(OWNER_FILE)?;
+        remove_service_files(&directory, image.as_deref())?;
         drop(lock);
         drop(pins);
         directory.remove_file(LOCK_FILE)?;
         directory.remove_empty()?;
+    }
+    Ok(())
+}
+
+/// Removes every known file in the service folder except the lock, which the
+/// caller still holds open. Sensor probe records go with the service so a
+/// later installation starts with a clean folder and no stale skip state.
+fn remove_service_files(directory: &crate::cleanup::Directory, image: Option<&Path>) -> Result<()> {
+    if let Some(image) = image {
+        directory.remove_file(
+            image
+                .file_name()
+                .and_then(|name| name.to_str())
+                .ok_or(87u32)?,
+        )?;
+    }
+    directory.remove_file(OWNER_FILE)?;
+    for name in crate::sensors::guard::FILES {
+        directory.remove_file(name)?;
     }
     Ok(())
 }
@@ -911,11 +1054,59 @@ mod tests {
             assert!(status.version.is_none());
         }
 
+        // The protocol matches but the client executable does not: the same
+        // update flow applies.
+        let denied = pinged(Err(crate::util::CLIENT_MISMATCH));
+        assert!(denied.incompatible);
+        assert_eq!(denied.error, Some(message(crate::util::CLIENT_MISMATCH)));
+        assert!(denied.version.is_none());
+
         // A broken pipe or a timeout may pass: still an error, not incompatible.
         for code in [109, 1460] {
             let status = pinged(Err(code));
             assert!(!status.incompatible);
             assert_eq!(status.error, Some(message(code)));
         }
+    }
+
+    #[test]
+    fn uninstall_removes_sensor_probe_records_and_leaves_the_folder_empty() {
+        let root = std::env::temp_dir().join(format!(
+            "goodgood-uninstall-{}",
+            crate::taskmgr::id().unwrap()
+        ));
+        let dir = root.join("runtime");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&dir).unwrap();
+        let image = "goodgood-service-123-456.exe";
+        for name in [image, OWNER_FILE, LOCK_FILE] {
+            fs::write(dir.join(name), b"service").unwrap();
+        }
+        for name in crate::sensors::guard::FILES {
+            fs::write(dir.join(name), b"{}").unwrap();
+        }
+        let pinned = crate::cleanup::Directory::open(&dir).unwrap().unwrap();
+        remove_service_files(&pinned, Some(Path::new(image))).unwrap();
+        pinned.remove_file(LOCK_FILE).unwrap();
+        assert!(pinned.names(|_| true).unwrap().is_empty());
+        pinned.remove_empty().unwrap();
+        assert!(!dir.exists());
+        fs::remove_dir(&root).unwrap();
+    }
+
+    #[test]
+    fn failure_policy_restarts_three_times_then_stops_and_resets_daily() {
+        let policy = failure_policy();
+        assert_eq!(policy.reset_period_secs, 86_400);
+        assert_eq!(
+            policy.steps,
+            [
+                FailureStep::Restart { delay_ms: 5_000 },
+                FailureStep::Restart { delay_ms: 15_000 },
+                FailureStep::Restart { delay_ms: 60_000 },
+                FailureStep::NoAction,
+            ]
+        );
+        assert!(policy.on_non_crash);
     }
 }

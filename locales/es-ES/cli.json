@@ -1,5 +1,5 @@
 {
-  "usage": "Uso: goodgood --cli [--json] [--locale idioma] comando [opciones]\n\nComandos:\n  system                         Resumen del sistema (CPU, memoria, confirmación, procesos, subprocesos, identificadores, tiempo activo)\n  processes, ps                  Lista de procesos\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       Lista de servicios\n      --state running|stopped|all  --filter TEXT\n  service nombre start|stop|restart\n  service nombre start-type auto|autoDelayed|manual|disabled\n  connections, netstat           Conexiones TCP/UDP\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        Lista de inicio\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     Finalizar un proceso\n  audit                          Análisis de vulnerabilidades KISA 2026 (solo lectura)\n      --profile server|pc  --only vulnerable\n  audit report --out PATH        Guardar los resultados en un archivo\n      --profile server|pc  --format html|json|csv  --asset-id ID  --include-sensitive  --overwrite\n  audit evidence --out CARPETA   Guardar una carpeta de evidencias para entregar (imagen por elemento, tabla, informes, SHA-256)\n      --before report.json  --attach W-01=screen.png  --profile server|pc  --asset-id ID  --include-sensitive\n      --capture  captura y adjunta también las ventanas de configuración de Windows\n      --logs  guarda también el resumen de registros relacionados de los últimos 30 días (desactivado de forma predeterminada)\n      --mark title|watermark|none  muestra el nombre del equipo y la hora en las imágenes (predeterminado: title)\n  version                        Versión\n\nOpciones globales:\n  --json                         Mostrar los resultados como JSON\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  Idioma de salida",
+  "usage": "Uso: goodgood --cli [--json] [--locale idioma] comando [opciones]\n\nComandos:\n  system                         Resumen del sistema (CPU, memoria, confirmación, procesos, subprocesos, identificadores, tiempo activo)\n  processes, ps                  Lista de procesos\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       Lista de servicios\n      --state running|stopped|all  --filter TEXT\n  service nombre start|stop|restart\n  service nombre start-type auto|autoDelayed|manual|disabled\n  connections, netstat           Conexiones TCP/UDP\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        Lista de inicio\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     Finalizar un proceso\n  audit                          Análisis de vulnerabilidades KISA 2026 (solo lectura)\n      --profile server|pc  --only vulnerable\n  audit report --out PATH        Guardar los resultados en un archivo\n      --profile server|pc  --format html|json|csv  --asset-id ID  --include-sensitive  --overwrite\n  audit evidence --out CARPETA   Guardar una carpeta de evidencias para entregar (imagen por elemento, tabla, informes, SHA-256)\n      --before report.json  --attach W-01=screen.png  --profile server|pc  --asset-id ID  --include-sensitive\n      --capture  captura y adjunta también las ventanas de configuración de Windows\n      --logs  guarda también el resumen de registros relacionados de los últimos 30 días (desactivado de forma predeterminada)\n      --mark title|watermark|none  muestra el nombre del equipo y la hora en las imágenes (predeterminado: title)\n  settings export|import ARCHIVO Exportar o importar la configuración\n  version                        Versión\n\nOpciones globales:\n  --json                         Mostrar los resultados como JSON\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  Idioma de salida",
   "version": "GoodGood {version}",
   "unknownCommand": "Comando desconocido: {command}",
   "unknownOption": "Opción desconocida: {option}",
@@ -11,6 +11,26 @@
   "killedTree": "Se finalizaron {terminated} procesos del árbol; {failed} fallaron.",
   "serviceDone": "Se completó la operación del servicio {name}.",
   "startupDone": "Se estableció el elemento de inicio {id} en {state}.",
+  "settings": {
+    "exported": "Configuración exportada: {path}",
+    "imported": "Configuración importada. Ajustes cambiados: {settings}, preferencias de interfaz: {preferences}.",
+    "importedRules": "Reglas de proceso importadas: {count}",
+    "importedUnknown": "Claves desconocidas ignoradas: {count}",
+    "pathRequired": "settings export|import necesita una ruta de archivo.",
+    "actionRequired": "Especifique export o import después de settings.",
+    "unknownAction": "Acción de settings desconocida: {action}",
+    "appRunning": "GoodGood está en ejecución, así que no se importó la configuración. Cierre la app e inténtelo de nuevo.",
+    "noConfigDir": "No se encontró la carpeta de configuración.",
+    "hotkeyInvalid": "El atajo no es válido y no se importó nada.",
+    "error": {
+      "tooLarge": "El archivo de configuración es demasiado grande (máximo 1 MiB).",
+      "notGoodGoodSettings": "No es un archivo de configuración de GoodGood.",
+      "newerVersion": "El archivo usa un formato más nuevo (versión de formato {version}).",
+      "corrupt": "El archivo de configuración está dañado.",
+      "io": "No se pudo leer o escribir el archivo de configuración: {error}",
+      "rollbackFailed": "No se pudo guardar la configuración y tampoco se pudieron restaurar las preferencias de interfaz."
+    }
+  },
   "accessDenied": "Acceso denegado. Ejecute como administrador o utilice el servicio privilegiado.",
   "serviceOutdated": "La versión del servicio privilegiado no es compatible. Actualice el servicio.",
   "system": {

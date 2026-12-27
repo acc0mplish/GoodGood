@@ -6,6 +6,8 @@ pub const UNSAFE_PATH: u32 = 0x2000_0001;
 pub const OTHER_OWNER: u32 = 0x2000_0002;
 pub const INCOMPATIBLE: u32 = 0x2000_0003;
 pub const FOREIGN_SERVICE: u32 = 0x2000_0004;
+/// The service understood the protocol but rejected this client image before dispatch.
+pub const CLIENT_MISMATCH: u32 = 0x2000_000D;
 /// The task manager replacement held up a service update or removal: GoodGood's
 /// own value is not restored yet.
 pub const TASK_MANAGER_ACTIVE: u32 = 0x2000_0005;
@@ -22,6 +24,7 @@ pub fn message(code: u32) -> String {
         UNSAFE_PATH => tr!("service.unsafePath"),
         OTHER_OWNER => tr!("service.otherOwner"),
         INCOMPATIBLE => tr!("service.incompatible"),
+        CLIENT_MISMATCH => tr!("service.clientMismatch"),
         FOREIGN_SERVICE => tr!("service.foreignService"),
         TASK_MANAGER_ACTIVE => tr!("service.taskManagerActive"),
         TASK_MANAGER_CONFLICT => tr!("service.taskManagerConflict"),

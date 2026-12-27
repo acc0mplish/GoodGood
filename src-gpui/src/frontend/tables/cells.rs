@@ -171,6 +171,7 @@ impl CellSpec {
             CellKind::Dim
             | CellKind::ServicePid
             | CellKind::StartupLocation
+            | CellKind::StartupTrigger
             | CellKind::ProcessText
             | CellKind::Pid
             | CellKind::Identifier => {
@@ -184,6 +185,10 @@ impl CellSpec {
                     "disabled" => Some(p.io),
                     _ => None,
                 };
+            }
+            CellKind::Signature => {
+                spec.truncate = true;
+                spec.hint_area = HintArea::Text;
             }
             _ => {
                 spec.hint_area = HintArea::Whole;
@@ -341,6 +346,7 @@ impl NativeTable {
                 | CellKind::Protocol
                 | CellKind::AuditGrade
                 | CellKind::AuditStatus
+                | CellKind::Signature
         );
         if column > 0 && (row.section.is_some() || !marked) {
             let spec = self.cell_values.get(row_index, row, field);
@@ -373,29 +379,31 @@ impl NativeTable {
                 let enabled = boolean(&row.raw, "enabled");
                 let blocked = !row.raw["blocked"].is_null();
                 let id = row.raw["id"].clone();
+                let item_name = text(&row.raw, "name").to_owned();
                 let switch =
                     gpui_kit::component::switch::Switch::new(("startup-toggle", row_index))
                         .checked(enabled)
                         .disabled(blocked)
                         .small()
                         .accessibility_label(if enabled {
-                            tr!("startup.toggle.disable", name = text(&row.raw, "name"))
+                            tr!("startup.toggle.disable", name = &item_name)
                         } else {
-                            tr!("startup.toggle.enable", name = text(&row.raw, "name"))
+                            tr!("startup.toggle.enable", name = &item_name)
                         })
                         .on_click(move |_, window, cx| {
                             let owner = owner.clone();
                             let id = id.clone();
+                            let item_name = item_name.clone();
                             window.defer(cx, move |window, cx| {
                                 let _ = owner.update(cx, |this, cx| {
                                     this.act(
-                                        Action::Invoke(
-                                            "set_startup_enabled".into(),
-                                            json!({"id": id, "enabled": !enabled}),
-                                        ),
-                                        window,
-                                        cx,
-                                    )
+                                Action::Invoke(
+                                    "set_startup_enabled".into(),
+                                    json!({"id": id, "name": item_name, "enabled": !enabled}),
+                                ),
+                                window,
+                                cx,
+                            )
                                 });
                             });
                         });
@@ -481,6 +489,24 @@ impl NativeTable {
                     .when(boolean(&row.raw, "ipv6"), |d| {
                         d.child(tag("v6", p.stroke_strong, p.muted))
                     });
+            }
+            CellKind::Signature => {
+                let shown = crate::frontend::signatures::cell(row);
+                let state =
+                    crate::frontend::signatures::from_process(&row.raw).map(|info| info.state);
+                let color = match state {
+                    Some(state) if state.invalid() => p.io,
+                    Some(state) if state.verified() => p.ink,
+                    Some(_) => p.muted,
+                    None => p.faint,
+                };
+                element = element
+                    .gap(px(6.))
+                    .child(icon(shown.icon, color).size(px(12.)).flex_shrink_0())
+                    .child(value);
+                if let Some(hint) = shown.hint {
+                    element = self.hinted(element, row, field.key, hint);
+                }
             }
             // Every other kind is text (`text_cell`).
             _ => element = element.child(value),
@@ -697,6 +723,7 @@ impl NativeTable {
                 Some(text(raw, field.key).to_owned()).filter(|hint| !hint.is_empty())
             }
             // What the cell shows, localized levels included.
+            ("processes", "signature") => crate::frontend::signatures::cell(row).hint,
             ("processes", _) if field.kind == CellKind::ProcessText => row
                 .column_text(field.key)
                 .map(|value| columns::shown(field.key, value).into_owned()),

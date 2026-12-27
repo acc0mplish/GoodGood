@@ -389,7 +389,9 @@ fn install_inner(id: &str, sid: &str, enable: bool, maintenance: bool) -> Result
         // any inconsistency and repair can complete it with explicit consent.
         return result;
     }
-    sweep(&dir, Some(&record.image));
+    if let Ok(Some(pinned)) = crate::cleanup::Directory::open(&dir) {
+        sweep(&pinned, Some(&record.image));
+    }
     if same_account {
         // The grant is committed. Optional shortcut/compatibility migration
         // failures must not report that the working authorization failed.
@@ -438,7 +440,7 @@ fn revoke(dir: &Path, mut remove_task: impl FnMut() -> Result<()>) -> Result<()>
     // a trusted record, leave every copy to the next grant or the uninstaller;
     // a running copy stays until a later management operation.
     if let Ok(launch) = read_launch(dir) {
-        sweep(dir, Some(&launch.image));
+        sweep(&directory, Some(&launch.image));
     }
     Ok(())
 }
@@ -521,16 +523,13 @@ pub fn launcher_mode() -> Option<i32> {
         .unwrap_or(0) as i32,
     )
 }
-fn sweep(dir: &Path, keep: Option<&str>) {
-    if let Ok(files) = fs::read_dir(dir) {
-        for file in files.flatten() {
-            if let Some(name) = file.file_name().to_str()
-                && image_name(name)
-                && Some(name) != keep
-            {
-                let _ = fs::remove_file(file.path());
-            }
-        }
+/// Deletes the administrator copies in `dir` but `keep`, unless they still run:
+/// by name in that pinned folder, never along its path again.
+fn sweep(dir: &crate::cleanup::Directory, keep: Option<&str>) {
+    let stale =
+        |name: &str| image_name(name) && !keep.is_some_and(|keep| keep.eq_ignore_ascii_case(name));
+    for name in dir.names(stale).unwrap_or_default() {
+        let _ = dir.remove_file(&name);
     }
 }
 fn replace(from: &Path, to: &Path) -> Result<()> {
@@ -761,12 +760,8 @@ fn remove_runtime_files(dir: &Path) -> Result<()> {
     let Some(directory) = crate::cleanup::Directory::open(dir)? else {
         return Ok(());
     };
-    for file in fs::read_dir(dir).map_err(io)? {
-        let file = file.map_err(io)?;
-        if file.file_name().to_str().is_some_and(runtime_file) {
-            // Never recurse into an unexpected directory or follow a link.
-            directory.remove_file(&file.file_name().to_string_lossy())?;
-        }
+    for name in directory.names(runtime_file)? {
+        directory.remove_file(&name)?;
     }
     Ok(())
 }
@@ -917,5 +912,39 @@ mod tests {
         remove_runtime_files(&dir).unwrap();
         remove_runtime_files(&dir).unwrap();
         fs::remove_dir(dir).unwrap();
+    }
+    #[test]
+    fn stale_copies_are_removed_only_inside_the_pinned_folder() {
+        let root = std::env::temp_dir().join(format!("goodgood-sweep-{}", guid().unwrap()));
+        let dir = root.join("runtime");
+        let other = root.join("other");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&dir).unwrap();
+        fs::create_dir(&other).unwrap();
+        let stale = format!("goodgood-admin-{}.exe", guid().unwrap());
+        let keep = format!("goodgood-admin-{}.exe", guid().unwrap());
+        fs::write(other.join(&stale), b"keep").unwrap();
+        fs::write(dir.join(&stale), b"old").unwrap();
+        fs::write(dir.join(&keep), b"current").unwrap();
+
+        let pinned = crate::cleanup::Directory::open(&dir).unwrap().unwrap();
+        sweep(&pinned, Some(&keep));
+        assert!(!dir.join(&stale).exists());
+        assert!(dir.join(&keep).exists());
+
+        // The owner empties the pinned folder and makes it a junction to
+        // another folder that holds a stale copy under the same name.
+        fs::remove_file(dir.join(&keep)).unwrap();
+        drop(pinned);
+        fs::write(dir.join(&stale), b"old").unwrap();
+        let pinned = crate::cleanup::Directory::open(&dir).unwrap().unwrap();
+        fs::remove_file(dir.join(&stale)).unwrap();
+        crate::cleanup::tests::junction(&dir, &other);
+        sweep(&pinned, Some(&keep));
+        assert_eq!(fs::read(other.join(&stale)).unwrap(), b"keep");
+        pinned.remove_empty().unwrap();
+        fs::remove_file(other.join(&stale)).unwrap();
+        fs::remove_dir(other).unwrap();
+        fs::remove_dir(root).unwrap();
     }
 }

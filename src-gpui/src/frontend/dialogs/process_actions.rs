@@ -828,3 +828,487 @@ impl Desktop {
             )
     }
 }
+
+impl Desktop {
+    /// Asks for the target's estimated size and the default folder's space.
+    pub(super) fn dump_prepare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(modal) = self.modal.as_ref().filter(|modal| modal.kind == "dump") else {
+            return;
+        };
+        let pid = modal.args["pid"].clone();
+        let create_time = modal.args["createTime"].clone();
+        self.request(
+            "dump_info",
+            json!({"pid":pid,"createTime":create_time,"folder":Value::Null}),
+            None,
+            window,
+            cx,
+        );
+        window.refresh();
+        cx.notify();
+    }
+
+    /// Opens the folder picker for the dump's destination.
+    pub(super) fn dump_pick_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ready = self
+            .modal
+            .as_ref()
+            .filter(|modal| modal.kind == "dump")
+            .is_some_and(|modal| {
+                !boolean(&modal.args, "running") && modal.args["info"].is_object()
+            });
+        if !ready || self.ui.busy.contains("pick") {
+            return;
+        }
+        self.ui.busy.insert("pick".into());
+        self.request("pick_path", json!({"folder":true}), None, window, cx);
+        window.refresh();
+        cx.notify();
+    }
+
+    /// The destination folder was picked: check its room before starting.
+    pub(super) fn dump_picked(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let request = {
+            let Some(modal) = self.modal.as_mut().filter(|modal| modal.kind == "dump") else {
+                return;
+            };
+            if boolean(&modal.args, "running") {
+                return;
+            }
+            modal.args["folder"] = json!(path);
+            modal.args["picked"] = json!(true);
+            modal.args["info"] = Value::Null;
+            modal.error = None;
+            json!({
+                "pid": modal.args["pid"],
+                "createTime": modal.args["createTime"],
+                "folder": path,
+            })
+        };
+        self.request("dump_info", request, None, window, cx);
+        window.refresh();
+        cx.notify();
+    }
+
+    /// The size and room came back: show them, and start once a picked folder
+    /// has room.
+    pub(super) fn dump_info_done(
+        &mut self,
+        value: &Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let start = {
+            let Some(modal) = self.modal.as_mut().filter(|modal| modal.kind == "dump") else {
+                return;
+            };
+            if boolean(&modal.args, "running")
+                || value["pid"] != modal.args["pid"]
+                || value["createTime"] != modal.args["createTime"]
+            {
+                return;
+            }
+            if let Some(folder) = modal.args["folder"].as_str()
+                && value["folder"].as_str() != Some(folder)
+            {
+                return;
+            }
+            modal.args["info"] = value.clone();
+            let sufficient = boolean(value, "sufficient");
+            modal.error = (!sufficient).then(|| label("actions.dump.insufficient"));
+            (sufficient && boolean(&modal.args, "picked")).then_some(modal.id)
+        };
+        if let Some(id) = start {
+            self.dump_begin(id, window, cx);
+        } else {
+            window.refresh();
+            cx.notify();
+        }
+    }
+
+    fn dump_begin(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let request = {
+            let Some(modal) = self
+                .modal
+                .as_mut()
+                .filter(|modal| modal.id == id && modal.kind == "dump")
+            else {
+                return;
+            };
+            if boolean(&modal.args, "running") {
+                return;
+            }
+            let folder = text(&modal.args, "folder").to_owned();
+            if folder.is_empty() {
+                return;
+            }
+            let expected = modal.args["info"]["expected"].clone();
+            modal.args["running"] = json!(true);
+            modal.args["cancelling"] = json!(false);
+            modal.args["progress"] = json!({"written":0,"total":expected});
+            modal.error = None;
+            json!({
+                "pid": modal.args["pid"],
+                "createTime": modal.args["createTime"],
+                "folder": folder,
+                "name": modal.args["name"],
+            })
+        };
+        crate::commands::begin_dump(self.host.state::<crate::AppState>());
+        self.request("create_dump", request, None, window, cx);
+        window.refresh();
+        cx.notify();
+    }
+
+    /// Reports the written size while the dump runs.
+    pub(in crate::frontend) fn dump_progress(
+        &mut self,
+        value: &Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut changed = false;
+        if let Some(modal) = self
+            .modal
+            .as_mut()
+            .filter(|modal| modal.kind == "dump" && boolean(&modal.args, "running"))
+            && modal.args["pid"] == value["pid"]
+            && modal.args["createTime"] == value["createTime"]
+        {
+            modal.args["progress"] = json!({"written": value["written"], "total": value["total"]});
+            changed = true;
+        }
+        if changed {
+            window.refresh();
+            cx.notify();
+        }
+    }
+
+    /// Asks the running dump to cancel; its partial file is removed.
+    pub(in crate::frontend) fn dump_cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut cancel = false;
+        if let Some(modal) = self
+            .modal
+            .as_mut()
+            .filter(|modal| modal.kind == "dump" && boolean(&modal.args, "running"))
+            && !boolean(&modal.args, "cancelling")
+        {
+            modal.args["cancelling"] = json!(true);
+            cancel = true;
+        }
+        if cancel {
+            crate::commands::cancel_dump(self.host.state::<crate::AppState>());
+        }
+        window.refresh();
+        cx.notify();
+    }
+
+    /// The dump ended: say where it went with a button to show it, or that
+    /// it was cancelled.
+    pub(super) fn dump_finished(
+        &mut self,
+        value: &Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let name = self
+            .modal
+            .as_ref()
+            .filter(|modal| modal.kind == "dump")
+            .map(|modal| text(&modal.args, "name").to_owned())
+            .unwrap_or_default();
+        if let Some(path) = value.as_str() {
+            self.close_overlay(window, cx);
+            let reveal = path.to_owned();
+            self.toast_with(
+                ToastKind::Success,
+                tr!("actions.dump.done", name = name),
+                15000,
+                vec![(
+                    label("actions.dump.openFolder"),
+                    Rc::new(
+                        move |this: &mut Desktop,
+                              window: &mut Window,
+                              cx: &mut Context<Desktop>| {
+                            this.request(
+                                "reveal_in_explorer",
+                                json!({"path": reveal}),
+                                None,
+                                window,
+                                cx,
+                            );
+                        },
+                    ),
+                )],
+            );
+        } else {
+            self.close_overlay(window, cx);
+            self.notify_toast(ToastKind::Info, label("actions.dump.cancelled"));
+        }
+        window.refresh();
+        cx.notify();
+    }
+
+    pub(super) fn dump_failed(
+        &mut self,
+        message: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .modal
+            .as_ref()
+            .is_some_and(|modal| modal.kind == "dump")
+        {
+            self.close_overlay(window, cx);
+        }
+        self.notify_toast(ToastKind::Error, message);
+        window.refresh();
+        cx.notify();
+    }
+
+    pub(super) fn dump_info_failed(
+        &mut self,
+        args: &Value,
+        message: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(modal) = self.modal.as_mut().filter(|modal| modal.kind == "dump")
+            && dump_info_failure_matches(&modal.args, args)
+        {
+            modal.error = Some(message);
+            window.refresh();
+            cx.notify();
+        }
+    }
+
+    pub(super) fn dump_dialog(
+        &self,
+        dialog: Dialog,
+        modal: &Modal,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Dialog {
+        let p = self.palette;
+        let id = modal.id;
+        let running = boolean(&modal.args, "running");
+        let cancelling = boolean(&modal.args, "cancelling");
+        let name = text(&modal.args, "name");
+        let pid = modal.args["pid"].clone();
+        let info = &modal.args["info"];
+        let folder = modal.args["folder"]
+            .as_str()
+            .or_else(|| info["folder"].as_str())
+            .unwrap_or("");
+        let mut content = div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(self.dialog_title(modal.title.clone()))
+            .child(
+                div()
+                    .text_size(theme::font(12.))
+                    .line_height(relative(1.5))
+                    .text_color(p.muted)
+                    .child(tr!("actions.dump.body", pid = pid)),
+            );
+        if running {
+            content = content.child(
+                div()
+                    .font_weight(theme::LABEL_WEIGHT)
+                    .child(tr!("actions.dump.writing", name = name)),
+            );
+            let progress = &modal.args["progress"];
+            let written = number(progress, "written").max(0.) as u64;
+            let total = number(progress, "total").max(0.) as u64;
+            let fraction = (total > 0).then(|| (written as f32 / total as f32).clamp(0., 1.));
+            content = content.child(self.progress_bar(fraction, cx));
+            if total > 0 {
+                content =
+                    content.child(div().text_size(theme::font(12.)).text_color(p.muted).child(
+                        tr!(
+                            "actions.dump.progress",
+                            written = theme::bytes(written as f64, false),
+                            total = theme::bytes(total as f64, false)
+                        ),
+                    ));
+            }
+            if cancelling {
+                content = content.child(
+                    div()
+                        .text_size(theme::font(12.))
+                        .text_color(p.muted)
+                        .child(label("actions.dump.cancelling")),
+                );
+            }
+        } else {
+            let missing = label("format.missing");
+            let expected = info
+                .as_object()
+                .map(|_| theme::bytes(number(info, "expected"), false))
+                .unwrap_or_else(|| missing.clone());
+            let available = info
+                .as_object()
+                .map(|_| theme::bytes(number(info, "available"), false))
+                .unwrap_or_else(|| missing.clone());
+            let fact = |label: String, value: String, tone: Option<Hsla>| {
+                div()
+                    .flex()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .w(px(110.))
+                            .flex_shrink_0()
+                            .text_color(p.muted)
+                            .child(label),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(tone.unwrap_or(p.ink))
+                            .child(value),
+                    )
+            };
+            let short = info.is_object() && !boolean(info, "sufficient");
+            content = content
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(5.))
+                        .child(fact(label("actions.dump.expectedSize"), expected, None))
+                        .child(fact(label("actions.dump.folder"), folder.to_owned(), None))
+                        .child(fact(
+                            label("actions.dump.freeSpace"),
+                            available,
+                            short.then_some(p.io),
+                        )),
+                )
+                .child(
+                    div()
+                        .px(px(12.))
+                        .py(px(10.))
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(p.stroke)
+                        .bg(p.layer_strong)
+                        .flex()
+                        .items_start()
+                        .gap(px(8.))
+                        .child(icon("WarningIcon", p.io).size(px(14.)).flex_shrink_0())
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(theme::font(12.))
+                                .line_height(relative(1.5))
+                                .text_color(p.muted)
+                                .child(label("actions.dump.warning")),
+                        ),
+                );
+            if info.is_null() && modal.error.is_none() {
+                content = content.child(
+                    div()
+                        .text_size(theme::font(12.))
+                        .text_color(p.muted)
+                        .child(label("actions.dump.loading")),
+                );
+            }
+            if let Some(error) = modal.error.clone() {
+                content = content.child(
+                    div()
+                        .text_size(theme::font(12.))
+                        .text_color(p.danger)
+                        .child(error),
+                );
+            }
+        }
+        let footer = if running {
+            self.dialog_footer().child(
+                self.btn(
+                    format!("modal-{id}-cancel-dump"),
+                    label("common.cancel"),
+                    None,
+                    Tone::Plain,
+                )
+                .min_w(px(96.))
+                .track_focus(&self.primary_focus(id, cx))
+                .inert(cancelling)
+                .on_click(cx.listener(|this, _, window, cx| this.dump_cancel(window, cx))),
+            )
+        } else {
+            let ready = info.is_object();
+            self.dialog_footer()
+                .child(
+                    self.btn(
+                        format!("modal-{id}-cancel"),
+                        label("common.cancel"),
+                        None,
+                        Tone::Plain,
+                    )
+                    .min_w(px(96.))
+                    .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
+                )
+                .child(
+                    self.btn(
+                        format!("modal-{id}-pick"),
+                        label("actions.dump.chooseFolder"),
+                        None,
+                        Tone::Accent,
+                    )
+                    .min_w(px(120.))
+                    .track_focus(&self.primary_focus(id, cx))
+                    .inert(!ready || self.ui.busy.contains("pick"))
+                    .on_click(cx.listener(|this, _, window, cx| this.dump_pick_folder(window, cx))),
+                )
+        };
+        dialog
+            .child(
+                self.dialog_body(id).child(
+                    div()
+                        .pt(px(22.))
+                        .px(px(24.))
+                        .pb(px(20.))
+                        .flex()
+                        .flex_col()
+                        .child(content),
+                ),
+            )
+            .footer(self.measure(id, 1).child(footer))
+    }
+}
+
+/// Whether a failed `dump_info` request was sent for the dialog's current
+/// process instance and folder; a late failure from another dialog or an
+/// earlier folder is ignored.
+fn dump_info_failure_matches(modal_args: &Value, request: &Value) -> bool {
+    modal_args["pid"] == request["pid"]
+        && modal_args["createTime"] == request["createTime"]
+        && modal_args["folder"] == request["folder"]
+}
+
+#[cfg(test)]
+mod tests {
+    // Named imports keep the glob-imported GPUI `test` macro out of scope.
+    use super::dump_info_failure_matches;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn a_late_dump_info_failure_does_not_reach_another_process() {
+        let a = json!({"pid":100,"createTime":1,"folder":Value::Null});
+        let b = json!({"pid":200,"createTime":2});
+        assert!(!dump_info_failure_matches(&b, &a));
+        // The same process with an earlier folder does not take a picked
+        // folder's failure either.
+        let picked = json!({"pid":100,"createTime":1,"folder":"C:\\dumps"});
+        assert!(!dump_info_failure_matches(&picked, &a));
+        assert!(dump_info_failure_matches(&a, &a));
+        assert!(dump_info_failure_matches(
+            &b,
+            &json!({"pid":200,"createTime":2,"folder":Value::Null})
+        ));
+    }
+}

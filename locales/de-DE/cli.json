@@ -1,5 +1,5 @@
 {
-  "usage": "Aufruf: goodgood --cli [--json] [--locale Sprache] Befehl [Optionen]\n\nBefehle:\n  system                         Systemübersicht (CPU, Speicher, Zusicherung, Prozesse, Threads, Handles, Laufzeit)\n  processes, ps                  Prozessliste\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       Dienstliste\n      --state running|stopped|all  --filter TEXT\n  service Name start|stop|restart\n  service Name start-type auto|autoDelayed|manual|disabled\n  connections, netstat           TCP/UDP-Verbindungen\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        Autostartliste\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     Prozess beenden\n  audit                          Schwachstellenprüfung KISA 2026 (nur Lesen)\n      --profile server|pc  --only vulnerable\n  audit report --out PATH        Prüfergebnisse in eine Datei speichern\n      --profile server|pc  --format html|json|csv  --asset-id ID  --include-sensitive  --overwrite\n  audit evidence --out ORDNER    Nachweisordner zum Einreichen speichern (Bild je Punkt, Tabelle, Berichte, SHA-256)\n      --before report.json  --attach W-01=screen.png  --profile server|pc  --asset-id ID  --include-sensitive\n      --capture  auch die Windows-Einstellungsfenster aufnehmen und anhängen\n      --logs  speichert zusätzlich die Zusammenfassung der zugehörigen Protokolle der letzten 30 Tage (standardmäßig aus)\n      --mark title|watermark|none  Computername und Zeit auf Bildern anzeigen (Standard: title)\n  version                        Version\n\nGlobale Optionen:\n  --json                         Ergebnisse als JSON ausgeben\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  Ausgabesprache",
+  "usage": "Aufruf: goodgood --cli [--json] [--locale Sprache] Befehl [Optionen]\n\nBefehle:\n  system                         Systemübersicht (CPU, Speicher, Zusicherung, Prozesse, Threads, Handles, Laufzeit)\n  processes, ps                  Prozessliste\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       Dienstliste\n      --state running|stopped|all  --filter TEXT\n  service Name start|stop|restart\n  service Name start-type auto|autoDelayed|manual|disabled\n  connections, netstat           TCP/UDP-Verbindungen\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        Autostartliste\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     Prozess beenden\n  audit                          Schwachstellenprüfung KISA 2026 (nur Lesen)\n      --profile server|pc  --only vulnerable\n  audit report --out PATH        Prüfergebnisse in eine Datei speichern\n      --profile server|pc  --format html|json|csv  --asset-id ID  --include-sensitive  --overwrite\n  audit evidence --out ORDNER    Nachweisordner zum Einreichen speichern (Bild je Punkt, Tabelle, Berichte, SHA-256)\n      --before report.json  --attach W-01=screen.png  --profile server|pc  --asset-id ID  --include-sensitive\n      --capture  auch die Windows-Einstellungsfenster aufnehmen und anhängen\n      --logs  speichert zusätzlich die Zusammenfassung der zugehörigen Protokolle der letzten 30 Tage (standardmäßig aus)\n      --mark title|watermark|none  Computername und Zeit auf Bildern anzeigen (Standard: title)\n  settings export|import DATEI   Einstellungen exportieren oder importieren\n  version                        Version\n\nGlobale Optionen:\n  --json                         Ergebnisse als JSON ausgeben\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  Ausgabesprache",
   "version": "GoodGood {version}",
   "unknownCommand": "Unbekannter Befehl: {command}",
   "unknownOption": "Unbekannte Option: {option}",
@@ -11,6 +11,26 @@
   "killedTree": "{terminated} Prozesse in der Struktur beendet; {failed} fehlgeschlagen.",
   "serviceDone": "Der Dienstvorgang für {name} wurde abgeschlossen.",
   "startupDone": "Autostarteintrag {id} wurde auf {state} gesetzt.",
+  "settings": {
+    "exported": "Einstellungen exportiert: {path}",
+    "imported": "Einstellungen importiert. Geänderte Einstellungen: {settings}, Oberflächenvoreinstellungen: {preferences}.",
+    "importedRules": "Importierte Prozessregeln: {count}",
+    "importedUnknown": "Ignorierte unbekannte Schlüssel: {count}",
+    "pathRequired": "settings export|import braucht einen Dateipfad.",
+    "actionRequired": "Geben Sie nach settings export oder import an.",
+    "unknownAction": "Unbekannte settings-Aktion: {action}",
+    "appRunning": "GoodGood läuft, daher wurden die Einstellungen nicht importiert. Beenden Sie die App und versuchen Sie es erneut.",
+    "noConfigDir": "Der Einstellungsordner wurde nicht gefunden.",
+    "hotkeyInvalid": "Die Tastenkombination ist ungültig, daher wurde nichts importiert.",
+    "error": {
+      "tooLarge": "Die Einstellungsdatei ist zu groß (höchstens 1 MiB).",
+      "notGoodGoodSettings": "Das ist keine GoodGood-Einstellungsdatei.",
+      "newerVersion": "Die Datei nutzt ein neueres Format (Formatversion {version}).",
+      "corrupt": "Die Einstellungsdatei ist beschädigt.",
+      "io": "Die Einstellungsdatei konnte nicht gelesen oder geschrieben werden: {error}",
+      "rollbackFailed": "Die Einstellungen konnten nicht gespeichert und die Oberflächenvoreinstellungen auch nicht wiederhergestellt werden."
+    }
+  },
   "accessDenied": "Zugriff verweigert. Als Administrator ausführen oder den privilegierten Dienst verwenden.",
   "serviceOutdated": "Die Version des privilegierten Diensts ist nicht kompatibel. Aktualisieren Sie den Dienst.",
   "system": {

@@ -1125,7 +1125,7 @@ impl Desktop {
                         }),
                         Action::Invoke(
                             "set_startup_enabled".into(),
-                            json!({"id":raw["id"],"enabled":!boolean(raw,"enabled")}),
+                            json!({"id":raw["id"],"name":text(raw,"name"),"enabled":!boolean(raw,"enabled")}),
                         ),
                     )
                     .disabled(!raw["blocked"].is_null()),
@@ -1170,6 +1170,17 @@ impl Desktop {
         // A container and an audit item have nothing to pin or note on.
         if !matches!(self.page.as_str(), "processes" | "containers" | "audit") {
             items.extend(self.mark_menu(row));
+        }
+        if self.page == "startup" {
+            items.push(MenuItem::separator());
+            items.push(
+                MenuItem::new(
+                    label("startup.menu.delete"),
+                    Action::Dialog("deleteStartup".into(), row.raw.clone()),
+                )
+                .icon("TrashIcon")
+                .disabled(text(&row.raw, "location") == "package"),
+            );
         }
         items
     }
@@ -1340,6 +1351,37 @@ impl Desktop {
             label("processes.menu.addRule"),
             Action::Dialog("ruleScope".into(), json!({"name":text(&row.raw,"name")})),
         ));
+        // A memory dump of one process, refused for GoodGood itself and the
+        // core system processes.
+        if !group
+            && identity_ready
+            && let Some(member) = row.members.first()
+        {
+            let pid = member["pid"].as_u64().unwrap_or(0) as u32;
+            let image = text(member, "name");
+            let refusal = goodgood_core::dump::refused(pid, image, std::process::id());
+            let mut dump = MenuItem::new(
+                label("processes.menu.createDump"),
+                Action::Dialog(
+                    "dump".into(),
+                    json!({
+                        "pid": member["pid"],
+                        "createTime": member["createTime"],
+                        "name": row.title,
+                    }),
+                ),
+            )
+            .icon("DocumentIcon")
+            .disabled(refusal.is_some());
+            if let Some(refusal) = refusal {
+                dump = dump.detail(label(match refusal {
+                    goodgood_core::dump::Refusal::OwnProcess => "processes.menu.dumpSelf",
+                    goodgood_core::dump::Refusal::System => "processes.menu.dumpSystem",
+                    goodgood_core::dump::Refusal::Credentials => "processes.menu.dumpCredentials",
+                }));
+            }
+            items.push(dump);
+        }
         items.push(MenuItem::separator());
         if row.expandable && self.view != "tree" {
             items.push(MenuItem::new(

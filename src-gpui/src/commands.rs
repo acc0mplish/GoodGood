@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::os::windows::process::CommandExt;
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex, atomic::AtomicBool};
+use std::time::{Duration, Instant};
 
 use crate::native_runtime::State;
 
@@ -171,6 +172,206 @@ pub fn set_paused(state: State<'_, AppState>, paused: bool) {
 
 pub fn process_details(pid: u32, path: Option<String>) -> ProcessDetails {
     details::query(pid, path.as_deref())
+}
+
+/// Checks a program file's signature, on the caller's worker thread.
+pub fn check_signature(
+    state: State<'_, AppState>,
+    path: String,
+) -> goodgood_core::signatures::Signature {
+    (*state.signatures.check(&path)).clone()
+}
+
+/// Whether the programs that processes run have their signatures checked in
+/// the background.
+pub fn set_signature_checks(state: State<'_, AppState>, enabled: bool) {
+    state
+        .signatures
+        .set_enabled(enabled && state.signature_checks);
+}
+
+/// Cancellation and completion of the memory dump being written.
+///
+/// The interface creates a fresh flag before it asks for a dump, so a cancel
+/// pressed before the worker starts is kept. On a normal exit the quit
+/// handler cancels the current dump and waits briefly for its partial file
+/// to be removed.
+#[derive(Default)]
+pub struct DumpCancel {
+    state: Mutex<DumpCancelState>,
+    finished: Condvar,
+}
+
+#[derive(Default)]
+struct DumpCancelState {
+    flag: Option<Arc<AtomicBool>>,
+    /// Whether a dump was asked for and has not reported that it finished.
+    active: bool,
+}
+
+impl DumpCancel {
+    fn lock(&self) -> std::sync::MutexGuard<'_, DumpCancelState> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Starts a new dump with a fresh, uncancelled flag.
+    fn begin(&self) -> Arc<AtomicBool> {
+        let mut state = self.lock();
+        let flag = Arc::new(AtomicBool::new(false));
+        state.flag = Some(flag.clone());
+        state.active = true;
+        flag
+    }
+
+    /// The cancellation flag of the current dump.
+    fn flag(&self) -> Arc<AtomicBool> {
+        self.lock()
+            .flag
+            .get_or_insert_with(|| Arc::new(AtomicBool::new(false)))
+            .clone()
+    }
+
+    fn cancel(&self) {
+        if let Some(flag) = &self.lock().flag {
+            flag.store(true, std::sync::atomic::Ordering::Release);
+        }
+    }
+
+    fn finish(&self) {
+        let mut state = self.lock();
+        state.active = false;
+        self.finished.notify_all();
+    }
+
+    /// Cancels the current dump and waits up to `timeout` for its worker to
+    /// clean up.
+    fn shutdown(&self, timeout: Duration) {
+        self.cancel();
+        let deadline = Instant::now() + timeout;
+        let mut state = self.lock();
+        while state.active {
+            let now = Instant::now();
+            if now >= deadline {
+                break;
+            }
+            let (guard, _) = self
+                .finished
+                .wait_timeout(state, deadline - now)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state = guard;
+        }
+        // Several exit paths call this in turn: only the first one waits.
+        state.active = false;
+    }
+}
+
+/// Marks the dump finished when its worker leaves `create_dump`.
+struct DumpGuard<'a>(&'a DumpCancel);
+
+impl Drop for DumpGuard<'_> {
+    fn drop(&mut self) {
+        self.0.finish();
+    }
+}
+
+/// Creates the cancellation flag for a new dump before the interface sends
+/// `create_dump`, so a cancel pressed meanwhile is not overwritten.
+pub fn begin_dump(state: State<'_, AppState>) {
+    let _ = state.dump_cancel.begin();
+}
+
+/// Cancels the current dump on a normal exit and waits at most two seconds
+/// for its partial file to be removed.
+pub fn shutdown_dump(state: State<'_, AppState>) {
+    state.dump_cancel.shutdown(Duration::from_secs(2));
+}
+
+/// The size a memory dump is expected to take and the room on the chosen
+/// folder's volume.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DumpInfo {
+    pid: u32,
+    create_time: i64,
+    folder: String,
+    expected: u64,
+    available: u64,
+    required: u64,
+    sufficient: bool,
+}
+
+/// Prepares a memory dump: the target's estimated size and the destination
+/// volume's free space. `folder` defaults to the temporary folder.
+pub fn dump_info(
+    pid: u32,
+    create_time: i64,
+    folder: Option<String>,
+) -> Result<DumpInfo, goodgood_core::dump::DumpError> {
+    let folder = folder.unwrap_or_else(|| std::env::temp_dir().to_string_lossy().into_owned());
+    let expected = goodgood_core::dump::estimate(pid, create_time)?;
+    let available = goodgood_core::dump::free_space(std::path::Path::new(&folder))?;
+    let required = goodgood_core::dump::required_space(expected);
+    Ok(DumpInfo {
+        pid,
+        create_time,
+        folder,
+        expected,
+        available,
+        required,
+        sufficient: available >= required,
+    })
+}
+
+/// Writes a full memory dump of a process instance into `folder`. Returns
+/// the file's path, or None when cancelled.
+pub fn create_dump(
+    app: crate::native_runtime::Host,
+    state: State<'_, AppState>,
+    pid: u32,
+    create_time: i64,
+    folder: String,
+) -> Result<Option<String>, goodgood_core::dump::DumpError> {
+    use std::sync::atomic::Ordering;
+    let control = &state.dump_cancel;
+    let cancel = control.flag();
+    let _finished = DumpGuard(control);
+    let mut last = None;
+    let result = goodgood_core::dump::create_in(
+        std::path::Path::new(&folder),
+        pid,
+        create_time,
+        &mut |progress| {
+            if cancel.load(Ordering::Acquire) {
+                return false;
+            }
+            let now = Instant::now();
+            if last.is_none_or(|at: Instant| now.duration_since(at) >= Duration::from_millis(100)) {
+                last = Some(now);
+                let _ = app.emit(
+                    "dump-progress",
+                    serde_json::json!({
+                        "pid": pid,
+                        "createTime": create_time,
+                        "written": progress.written,
+                        "total": progress.total,
+                    }),
+                );
+            }
+            true
+        },
+    );
+    match result {
+        Ok(path) => Ok(Some(path.to_string_lossy().into_owned())),
+        Err(goodgood_core::dump::DumpError::Cancelled) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// Asks the memory dump being written to stop; its partial file is removed.
+pub fn cancel_dump(state: State<'_, AppState>) {
+    state.dump_cancel.cancel();
 }
 
 /// One tab (`threads`, `handles`, `modules` or `memory`) of the process
@@ -799,6 +1000,194 @@ pub fn set_rules(
 
 pub fn rule_stats(state: State<'_, AppState>) -> HashMap<String, RuleStats> {
     state.rules.stats()
+}
+
+/// Exports the current settings and interface preferences to a JSON file
+/// chosen with the save dialog (or `path` when given). Returns whether a file
+/// was written.
+pub fn export_settings(
+    app: crate::native_runtime::Host,
+    preferences: serde_json::Value,
+    path: Option<String>,
+) -> Result<bool, String> {
+    let preferences: goodgood_app::preferences::Preferences =
+        serde_json::from_value(preferences).map_err(|_| "io".to_owned())?;
+    let path = match path {
+        Some(path) => std::path::PathBuf::from(path),
+        None => {
+            let Some(path) = rfd::FileDialog::new()
+                .set_title(tr!("settings.importExport.exportTitle"))
+                .add_filter(tr!("settings.importExport.filter"), &["json"])
+                .set_file_name("goodgood-settings.json")
+                .save_file()
+            else {
+                return Ok(false);
+            };
+            path
+        }
+    };
+    let settings = app.state::<SettingsStore>().get();
+    let bytes = goodgood_app::settings::transfer::export(
+        &settings,
+        &preferences,
+        env!("GOODGOOD_VERSION"),
+        &goodgood_app::settings::transfer::format_exported_at(
+            goodgood_app::settings::transfer::now_unix_secs(),
+        ),
+    )
+    .map_err(|_| "corrupt".to_owned())?;
+    goodgood_app::settings::transfer::write_file(&path, &bytes)
+        .map_err(|error| error.code().to_owned())?;
+    log::info!("settings exported; bytes={}", bytes.len());
+    Ok(true)
+}
+
+/// The settings file read and validated by the preview, kept until the
+/// confirmation is answered so applying never reads the file again.
+struct PendingImport {
+    imported: goodgood_app::settings::transfer::ImportedConfig,
+}
+
+static PENDING_IMPORT: std::sync::Mutex<Option<PendingImport>> = std::sync::Mutex::new(None);
+
+fn validate_import_file(
+    path: &std::path::Path,
+) -> Result<goodgood_app::settings::transfer::ImportedConfig, String> {
+    let mut imported = goodgood_app::settings::transfer::read_file(path)
+        .map_err(|error| error.code().to_owned())?;
+    crate::settings::check_imported_hotkey(&mut imported.settings).map_err(str::to_owned)?;
+    Ok(imported)
+}
+
+/// Reads and validates `path` into `slot`, discarding whatever was there.
+fn stage_import(
+    slot: &mut Option<PendingImport>,
+    path: &std::path::Path,
+) -> Result<goodgood_app::settings::transfer::ImportedConfig, String> {
+    *slot = None;
+    let imported = validate_import_file(path)?;
+    *slot = Some(PendingImport {
+        imported: imported.clone(),
+    });
+    Ok(imported)
+}
+
+fn take_pending_import(
+    slot: &mut Option<PendingImport>,
+) -> Option<goodgood_app::settings::transfer::ImportedConfig> {
+    slot.take().map(|pending| pending.imported)
+}
+
+/// Lets the user pick a settings file and describes what importing it would
+/// change without changing anything.
+pub fn pick_settings_import(
+    app: crate::native_runtime::Host,
+    preferences: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let preferences: goodgood_app::preferences::Preferences =
+        serde_json::from_value(preferences).map_err(|_| "io".to_owned())?;
+    *PENDING_IMPORT.lock().unwrap() = None;
+    let Some(path) = rfd::FileDialog::new()
+        .set_title(tr!("settings.importExport.importTitle"))
+        .add_filter(tr!("settings.importExport.filter"), &["json"])
+        .pick_file()
+    else {
+        return Ok(serde_json::json!({"cancelled": true}));
+    };
+    let imported = {
+        let mut slot = PENDING_IMPORT.lock().unwrap();
+        stage_import(&mut slot, &path)?
+    };
+    let local = app.state::<SettingsStore>().get();
+    let plan = goodgood_app::settings::transfer::plan(&imported, &local, &preferences);
+    let update_changes = goodgood_app::settings::transfer::update_changes(&plan.settings, &local);
+    Ok(serde_json::json!({
+        "cancelled": false,
+        "appVersion": plan.app_version,
+        "exportedAt": plan.exported_at,
+        "changedSettings": plan.changed_settings,
+        "changedPreferences": plan.changed_preferences,
+        "rules": plan.rules,
+        "unknownKeys": plan.unknown_keys,
+        "updateChanges": update_changes,
+    }))
+}
+
+/// Applies the settings file whose preview was confirmed over the local
+/// machine's excluded settings, saves it, and applies each setting that takes
+/// effect at once. Returns the merged settings view and preferences for the
+/// interface to write to its preference file.
+pub fn apply_settings_import(
+    app: crate::native_runtime::Host,
+    state: State<'_, AppState>,
+    dir: State<'_, HistoryDir>,
+    preferences: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let imported = take_pending_import(&mut PENDING_IMPORT.lock().unwrap());
+    let preferences: goodgood_app::preferences::Preferences =
+        serde_json::from_value(preferences).map_err(|_| "io".to_owned())?;
+    let Some(imported) = imported else {
+        return Err("io".into());
+    };
+    let store = app.state::<SettingsStore>();
+    let local = store.get();
+    let mut plan = goodgood_app::settings::transfer::plan(&imported, &local, &preferences);
+    crate::settings::check_imported_hotkey(&mut plan.settings).map_err(str::to_owned)?;
+    let preferences_path = app
+        .path()
+        .app_config_dir()
+        .map_err(|_| "io".to_owned())?
+        .join("preferences.json");
+    goodgood_app::settings::transfer::save_import(
+        &preferences_path,
+        &plan,
+        &preferences,
+        |saved| store.update(|current| *current = saved.clone()).map(|_| ()),
+    )
+    .map_err(|error| match error {
+        goodgood_app::settings::transfer::ImportSaveError::Rollback => "rollbackFailed",
+        _ => "io",
+    })?;
+    let saved = plan.settings.clone();
+    // Immediate effects only: no privilege action and no network request is
+    // started here (a changed channel just forgets a saved download). They
+    // wait until both files are saved.
+    crate::catalog::set_locale(saved.language.resolve());
+    crate::shell::apply_language(&app);
+    crate::shell::apply_theme(&app, saved.theme);
+    log::info!(
+        "hardware acceleration set; enabled={}",
+        saved.hardware_acceleration
+    );
+    gpui_kit::gpui::set_windows_software_rendering(!saved.hardware_acceleration);
+    state.sampler.send(saved.background_intervals());
+    state
+        .sampler
+        .send(Control::SetHistoryDir(saved.history.then(|| dir.0.clone())));
+    state.rules.set_events_persist(saved.history);
+    state.rules.set_rules(saved.rules.clone());
+    state.sampler.send(Control::Refresh);
+    crate::shell::apply_tray(&saved);
+    crate::shell::apply_taskbar_monitor(&app, &saved.taskbar_monitor);
+    crate::hotkey::apply_saved(&app);
+    if local.update_channel != saved.update_channel {
+        updater::reset(&app);
+    }
+    log::info!(
+        "settings imported; changed_settings={}; changed_preferences={}; rules={}; unknown_keys={}",
+        plan.changed_settings,
+        plan.changed_preferences,
+        plan.rules,
+        plan.unknown_keys
+    );
+    Ok(serde_json::json!({
+        "view": settings_view(&app),
+        "preferences": plan.preferences,
+        "changedSettings": plan.changed_settings,
+        "changedPreferences": plan.changed_preferences,
+        "rules": plan.rules,
+        "unknownKeys": plan.unknown_keys,
+    }))
 }
 
 /// What the rules would do to the programs running now, without doing it:
@@ -1636,60 +2025,48 @@ pub fn open_repository() -> Result<(), String> {
     crate::shell::open_url(updater::REPO)
 }
 
-/// The website's page at `path` in the language `locale`: Korean at the
-/// root, every other language under its own folder.
-fn website_page(homepage: &str, locale: goodgood_core::i18n::Locale, path: &str) -> String {
-    use goodgood_core::i18n::Locale;
-    let folder = match locale {
-        Locale::KoKr => "",
-        Locale::EnUs => "/en",
-        Locale::EsEs => "/es",
-        Locale::DeDe => "/de",
-        Locale::JaJp => "/ja",
-        Locale::FrFr => "/fr",
-        Locale::RuRu => "/ru",
-    };
-    format!("{}{folder}{path}", homepage.trim_end_matches('/'))
-}
-
-fn homepage() -> &'static str {
-    goodgood_app::config::manifest()["homepage"]
-        .as_str()
-        .expect("project homepage")
-}
-
-/// Opens the website's download page in the interface language: where a
-/// portable copy is sent for the installer.
+/// Opens the GitHub Releases list, where portable copies download installers.
 pub fn open_download_page() -> Result<(), String> {
-    crate::shell::open_url(&website_page(
-        homepage(),
-        goodgood_core::i18n::locale(),
-        "/download/",
-    ))
+    crate::shell::open_url(&format!("{}/releases", updater::REPO))
+}
+
+/// The repository's changelog file for the interface language.
+fn changelog_file(locale: goodgood_core::i18n::Locale) -> &'static str {
+    use goodgood_core::i18n::Locale;
+    match locale {
+        Locale::KoKr => "ko-KR.md",
+        Locale::EnUs => "en-US.md",
+        Locale::EsEs => "es-ES.md",
+        Locale::DeDe => "de-DE.md",
+        Locale::JaJp => "ja-JP.md",
+        Locale::FrFr => "fr-FR.md",
+        Locale::RuRu => "ru-RU.md",
+    }
 }
 
 /// The address of one of the pages the About page's link cards lead to, by
 /// the name the interface gives it; `None` for any other name, so the
 /// interface can only open these.
-fn project_page(homepage: &str, locale: goodgood_core::i18n::Locale, page: &str) -> Option<String> {
+fn project_page(locale: goodgood_core::i18n::Locale, page: &str) -> Option<String> {
     let repository = updater::REPO;
     Some(match page {
-        "download" => website_page(homepage, locale, "/download/"),
-        "changelog" => website_page(homepage, locale, "/changelog/"),
-        // The guide is written in Korean alone; the website's own
-        // navigation links it from every language.
-        "guide" => format!("{}/docs/guide/", homepage.trim_end_matches('/')),
+        "download" => format!("{repository}/releases/latest"),
+        "changelog" => format!(
+            "{repository}/blob/main/changelog/{}",
+            changelog_file(locale)
+        ),
+        // The guide is written in Korean alone; every language opens it.
+        "guide" => format!("{repository}/blob/main/docs/guide/README.md"),
         // The issue forms, with the questions forum and the guide among them.
         "issues" => format!("{repository}/issues/new/choose"),
         "discussions" => format!("{repository}/discussions"),
-        "releases" => format!("{repository}/releases"),
         _ => return None,
     })
 }
 
 /// Opens one of the project's pages named by `project_page`.
 pub fn open_project_page(page: String) -> Result<(), String> {
-    let url = project_page(homepage(), goodgood_core::i18n::locale(), &page)
+    let url = project_page(goodgood_core::i18n::locale(), &page)
         .ok_or_else(|| format!("unknown project page {page}"))?;
     crate::shell::open_url(&url)
 }
@@ -1783,6 +2160,10 @@ pub fn set_startup_enabled(id: String, enabled: bool) -> Result<(), ActionError>
         "local",
         startup::set_enabled(&id, enabled),
     )
+}
+
+pub fn delete_startup_item(id: String) -> Result<(), ActionError> {
+    action_result("delete startup item", "local", startup::delete(&id))
 }
 
 // ---- Connections ----------------------------------------------------------------
@@ -2207,54 +2588,87 @@ mod tests {
     }
 
     #[test]
-    fn the_download_page_follows_the_interface_language() {
-        use goodgood_core::i18n::Locale;
-        // The website keeps Korean at its root.
-        assert_eq!(
-            website_page("https://goodgoodtask.com", Locale::KoKr, "/download/"),
-            "https://goodgoodtask.com/download/"
-        );
-        assert_eq!(
-            website_page("https://goodgoodtask.com/", Locale::JaJp, "/download/"),
-            "https://goodgoodtask.com/ja/download/"
-        );
-        // Every other language has a folder of its own, named apart.
-        let pages = Locale::ALL
-            .iter()
-            .map(|locale| website_page("https://goodgoodtask.com", *locale, "/download/"))
-            .collect::<std::collections::HashSet<_>>();
-        assert_eq!(pages.len(), Locale::ALL.len());
-        assert!(pages.contains("https://goodgoodtask.com/en/download/"));
-    }
-
-    #[test]
     fn the_link_cards_open_only_their_own_pages() {
         use goodgood_core::i18n::Locale;
-        let page = |locale, name| project_page("https://goodgoodtask.com/", locale, name);
+        let page = |locale, name| project_page(locale, name);
+        let repository = updater::REPO;
+        let expected = format!("{repository}/blob/main/changelog/en-US.md");
         assert_eq!(
             page(Locale::EnUs, "changelog").as_deref(),
-            Some("https://goodgoodtask.com/en/changelog/")
+            Some(expected.as_str())
         );
+        // Every interface language has its own translated changelog file.
+        let changelogs = Locale::ALL
+            .iter()
+            .map(|locale| page(*locale, "changelog").expect("changelog"))
+            .collect::<std::collections::HashSet<_>>();
+        assert_eq!(changelogs.len(), Locale::ALL.len());
         assert_eq!(
             page(Locale::KoKr, "download").as_deref(),
-            Some("https://goodgoodtask.com/download/")
+            Some(format!("{repository}/releases/latest").as_str())
         );
         // The guide has one language: every interface opens the same page.
         assert_eq!(page(Locale::JaJp, "guide"), page(Locale::KoKr, "guide"));
         assert_eq!(
             page(Locale::KoKr, "guide").as_deref(),
-            Some("https://goodgoodtask.com/docs/guide/")
+            Some(format!("{repository}/blob/main/docs/guide/README.md").as_str())
         );
-        for name in ["issues", "discussions", "releases"] {
+        for name in ["issues", "discussions"] {
             let address = page(Locale::DeDe, name).expect("repository page");
-            assert!(
-                address.starts_with(&format!("{}/", updater::REPO)),
-                "{address}"
-            );
+            assert!(address.starts_with(&format!("{repository}/")), "{address}");
         }
         // Nothing else, so a request cannot name an address of its own.
         assert_eq!(page(Locale::KoKr, "https://example.com"), None);
         assert_eq!(page(Locale::KoKr, ""), None);
+    }
+
+    #[test]
+    fn applying_a_settings_import_uses_the_previewed_content_after_the_file_changes() {
+        let directory = std::env::temp_dir().join(format!(
+            "goodgood-import-stage-{}-{}",
+            std::process::id(),
+            goodgood_app::settings::transfer::now_unix_secs()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("settings.json");
+        let write = |theme: &str| {
+            let file = format!(
+                r#"{{"format":"goodgood-settings","formatVersion":1,"settings":{{"theme":"{theme}"}},"preferences":{{}}}}"#
+            );
+            std::fs::write(&path, file).unwrap();
+        };
+        write("dark");
+        let mut slot = None;
+        let previewed = stage_import(&mut slot, &path).unwrap();
+        assert_eq!(previewed.settings.theme, crate::settings::Theme::Dark);
+
+        // The file changes while the confirmation box is open: the content
+        // read and validated by the preview is what gets applied.
+        write("light");
+        let staged = take_pending_import(&mut slot).unwrap();
+        let plan = goodgood_app::settings::transfer::plan(
+            &staged,
+            &goodgood_app::settings::Settings::default(),
+            &goodgood_app::preferences::Preferences::new(),
+        );
+        assert_eq!(plan.settings.theme, crate::settings::Theme::Dark);
+        assert!(take_pending_import(&mut slot).is_none());
+
+        // Choosing another file replaces the pending one; cancelling or
+        // failing the picker leaves nothing pending.
+        stage_import(&mut slot, &path).unwrap();
+        write("light");
+        stage_import(&mut slot, &path).unwrap();
+        assert_eq!(
+            take_pending_import(&mut slot).unwrap().settings.theme,
+            crate::settings::Theme::Light
+        );
+        stage_import(&mut slot, &path).unwrap();
+        let bad = directory.join("bad.json");
+        std::fs::write(&bad, b"{not json").unwrap();
+        assert!(stage_import(&mut slot, &bad).is_err());
+        assert!(take_pending_import(&mut slot).is_none());
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }
 
@@ -2395,5 +2809,71 @@ mod guard_tests {
         }));
         assert!(outcome.is_err());
         assert!(marker.exists());
+    }
+}
+
+#[cfg(test)]
+mod dump_tests {
+    use super::DumpCancel;
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_cancel_before_the_dump_worker_starts_is_kept() {
+        let control = DumpCancel::default();
+        let started = control.begin();
+        // The interface presses cancel before the worker has read the flag.
+        control.cancel();
+        // The worker takes the same flag without clearing it.
+        let worker = control.flag();
+        assert!(Arc::ptr_eq(&started, &worker));
+        assert!(worker.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn a_new_dump_does_not_inherit_the_previous_cancel() {
+        let control = DumpCancel::default();
+        let first = control.begin();
+        control.cancel();
+        assert!(first.load(Ordering::Acquire));
+        let second = control.begin();
+        assert!(!Arc::ptr_eq(&first, &second));
+        assert!(!second.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn shutdown_cancels_a_running_dump_and_waits_for_it() {
+        let control = Arc::new(DumpCancel::default());
+        let flag = control.begin();
+        let seen = flag.clone();
+        let worker = control.clone();
+        let handle = thread::spawn(move || {
+            while !seen.load(Ordering::Acquire) {
+                thread::sleep(Duration::from_millis(5));
+            }
+            thread::sleep(Duration::from_millis(20));
+            worker.finish();
+        });
+        let started = Instant::now();
+        control.shutdown(Duration::from_secs(2));
+        let elapsed = started.elapsed();
+        handle.join().unwrap();
+        assert!(flag.load(Ordering::Acquire));
+        assert!(elapsed < Duration::from_secs(1), "{elapsed:?}");
+    }
+
+    #[test]
+    fn shutdown_waits_no_longer_than_its_timeout() {
+        let control = DumpCancel::default();
+        control.begin();
+        let started = Instant::now();
+        control.shutdown(Duration::from_millis(50));
+        assert!(started.elapsed() < Duration::from_secs(1));
+        // The next exit path does not wait again.
+        let started = Instant::now();
+        control.shutdown(Duration::from_secs(5));
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 }

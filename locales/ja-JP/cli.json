@@ -1,5 +1,5 @@
 {
-  "usage": "使用法: goodgood --cli [--json] [--locale 言語] コマンド [オプション]\n\nコマンド:\n  system                         システム概要(CPU、メモリ、コミット、プロセス、スレッド、ハンドル、稼働時間)\n  processes, ps                  プロセス一覧\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       サービス一覧\n      --state running|stopped|all  --filter TEXT\n  service 名前 start|stop|restart\n  service 名前 start-type auto|autoDelayed|manual|disabled\n  connections, netstat           TCP/UDP 接続\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        スタートアップ一覧\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     プロセスを終了\n  audit                          KISA 2026 脆弱性点検（読み取り専用）\n      --profile server|pc  --only vulnerable\n  audit report --out PATH        点検結果をファイルに保存\n      --profile server|pc  --format html|json|csv  --asset-id ID  --include-sensitive  --overwrite\n  audit evidence --out フォルダー     提出用の証跡フォルダーを保存(項目別の画像、表、レポート、SHA-256)\n      --before report.json  --attach W-01=screen.png  --profile server|pc  --asset-id ID  --include-sensitive\n      --capture  Windows の設定画面も撮影して添付\n      --logs  直近 30 日の関連ログの概要も保存(既定では無効)\n      --mark title|watermark|none  画像にコンピューター名と時刻を表示(既定値 title)\n  version                        バージョン\n\nグローバル オプション:\n  --json                         結果を JSON で出力\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  出力言語",
+  "usage": "使用法: goodgood --cli [--json] [--locale 言語] コマンド [オプション]\n\nコマンド:\n  system                         システム概要(CPU、メモリ、コミット、プロセス、スレッド、ハンドル、稼働時間)\n  processes, ps                  プロセス一覧\n      --sort cpu|mem|pid|ppid|name|io|threads|handles  --limit N  --filter TEXT  --pid PID\n  services                       サービス一覧\n      --state running|stopped|all  --filter TEXT\n  service 名前 start|stop|restart\n  service 名前 start-type auto|autoDelayed|manual|disabled\n  connections, netstat           TCP/UDP 接続\n      --state STATE  --pid PID  --port PORT  --protocol tcp|tcp6|udp|udp6|ipv4|ipv6  --filter TEXT\n  startup                        スタートアップ一覧\n      --state enabled|disabled|all  --filter TEXT\n  startup enable|disable ID\n  kill PID [--tree] [--force]     プロセスを終了\n  audit                          KISA 2026 脆弱性点検（読み取り専用）\n      --profile server|pc  --only vulnerable\n  audit report --out PATH        点検結果をファイルに保存\n      --profile server|pc  --format html|json|csv  --asset-id ID  --include-sensitive  --overwrite\n  audit evidence --out フォルダー     提出用の証跡フォルダーを保存(項目別の画像、表、レポート、SHA-256)\n      --before report.json  --attach W-01=screen.png  --profile server|pc  --asset-id ID  --include-sensitive\n      --capture  Windows の設定画面も撮影して添付\n      --logs  直近 30 日の関連ログの概要も保存(既定では無効)\n      --mark title|watermark|none  画像にコンピューター名と時刻を表示(既定値 title)\n  settings export|import ファイル    設定をエクスポートまたはインポート\n  version                        バージョン\n\nグローバル オプション:\n  --json                         結果を JSON で出力\n  --locale ko-KR|en-US|es-ES|de-DE|ja-JP|fr-FR|ru-RU  出力言語",
   "version": "GoodGood {version}",
   "unknownCommand": "不明なコマンド: {command}",
   "unknownOption": "不明なオプション: {option}",
@@ -11,6 +11,26 @@
   "killedTree": "プロセス ツリーで {terminated} 個を終了し、{failed} 個を終了できませんでした。",
   "serviceDone": "サービス {name} の操作を完了しました。",
   "startupDone": "スタートアップ項目 {id} を {state} に設定しました。",
+  "settings": {
+    "exported": "設定をエクスポートしました: {path}",
+    "imported": "設定をインポートしました。変更した設定: {settings}、画面の基本設定: {preferences}。",
+    "importedRules": "インポートしたプロセス ルール: {count}",
+    "importedUnknown": "無視した不明なキー: {count}",
+    "pathRequired": "settings export|import にはファイル パスが必要です。",
+    "actionRequired": "settings の後に export または import を指定します。",
+    "unknownAction": "不明な settings 操作: {action}",
+    "appRunning": "GoodGood が実行中のためインポートしませんでした。アプリを終了してから再実行してください。",
+    "noConfigDir": "設定フォルダーが見つかりません。",
+    "hotkeyInvalid": "ショートカットが無効なため、何もインポートしませんでした。",
+    "error": {
+      "tooLarge": "設定ファイルが大きすぎます（最大 1 MiB）。",
+      "notGoodGoodSettings": "GoodGood の設定ファイルではありません。",
+      "newerVersion": "このバージョンより新しい形式です（形式バージョン {version}）。",
+      "corrupt": "設定ファイルが壊れています。",
+      "io": "設定ファイルを読み書きできませんでした: {error}",
+      "rollbackFailed": "設定を保存できず、画面の基本設定も元に戻せませんでした。"
+    }
+  },
   "accessDenied": "アクセスが拒否されました。管理者として実行するか、権限のあるサービスを使用してください。",
   "serviceOutdated": "権限のあるサービスのバージョンが互換性ありません。サービスを更新してください。",
   "system": {

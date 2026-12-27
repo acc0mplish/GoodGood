@@ -120,6 +120,10 @@
       "label": "ファイル バージョン",
       "title": "実行ファイルのバージョン情報に記載されたファイル バージョンです。"
     },
+    "signature": {
+      "label": "署名",
+      "title": "実行ファイルのデジタル署名の状態です。オフラインで確認し、署名がなくても悪意があるとは限りません。"
+    },
     "architecture": {
       "label": "アーキテクチャ",
       "title": "プロセスが実行されているプロセッサ アーキテクチャです。"
@@ -300,6 +304,10 @@
     "suspend": "プロセスの中断",
     "resume": "プロセスの再開",
     "addRule": "ルールを追加",
+    "createDump": "メモリ ダンプの作成",
+    "dumpSelf": "GoodGood 自身",
+    "dumpSystem": "中核システム プロセス",
+    "dumpCredentials": "セキュリティ資格情報を含む",
     "copyPid": "PIDをコピー",
     "showConnections": "接続を表示",
     "showServices": "サービスを表示",
@@ -362,5 +370,22 @@
     "virtualAliases": "仮想メモリ 仮想バイト アドレス予約"
   },
   "basePriorityBetween": "優先度クラスではありません。Windows が一部のシステム プロセスに直接設定する基本優先度で、{below} と {above} の間です。",
-  "basePriorityCustom": "優先度クラスではありません。Windows が一部のシステム プロセスに直接設定する基本優先度です。"
+  "basePriorityCustom": "優先度クラスではありません。Windows が一部のシステム プロセスに直接設定する基本優先度です。",
+  "signature": {
+    "checking": "確認中",
+    "checkingHint": "実行ファイルのデジタル署名を確認しています。",
+    "verified": "有効",
+    "verifiedHint": "デジタル署名は有効です。オフラインで確認し、証明書の失効状態は照会しません。",
+    "unsigned": "署名なし",
+    "unsignedHint": "署名がなくても悪意があるとは限りません。",
+    "invalidReason": "無効: {reason}",
+    "modified": "改変",
+    "untrusted": "信頼されていない",
+    "expired": "期限切れ",
+    "invalid": "破損",
+    "unconfirmed": "未確認",
+    "unconfirmedHint": "署名の証明書チェーンがこのコンピューターにないため確認できませんでした。",
+    "unknown": "確認できません",
+    "unknownHint": "ファイルまたはシステム カタログを読み取れなかったため、署名を確認できませんでした。"
+  }
 }

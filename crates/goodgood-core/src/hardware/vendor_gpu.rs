@@ -5,6 +5,7 @@
 mod adl;
 mod igcl;
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -46,6 +47,8 @@ type Cache = Arc<Mutex<Option<(Instant, Vec<(Pci, Reading)>)>>>;
 pub(super) struct VendorGpu {
     tx: mpsc::SyncSender<()>,
     cache: Cache,
+    /// Bumped on reset so the worker drops its energy-counter baselines.
+    generation: Arc<AtomicU64>,
 }
 
 impl VendorGpu {
@@ -54,6 +57,7 @@ impl VendorGpu {
         Self {
             tx,
             cache: Arc::default(),
+            generation: Arc::default(),
         }
     }
 
@@ -61,13 +65,30 @@ impl VendorGpu {
         let (tx, rx) = mpsc::sync_channel(1);
         let cache: Cache = Arc::default();
         let output = cache.clone();
+        let generation: Arc<AtomicU64> = Arc::default();
+        let reset_token = generation.clone();
         let _ = std::thread::Builder::new()
             .name("goodgood-gpu-sensors".into())
             .spawn(move || {
                 let mut amd = crate::diagnostics::startup_phase("vendor.adl", adl::Adl::load);
                 let mut intel = crate::diagnostics::startup_phase("vendor.igcl", igcl::Igcl::load);
                 let mut last: Option<Instant> = None;
+                let mut seen_generation = 0u64;
                 while rx.recv().is_ok() {
+                    let Some(epoch) = crate::standby::active() else {
+                        continue;
+                    };
+                    let current_generation = reset_token.load(Ordering::Acquire);
+                    if current_generation != seen_generation {
+                        if let Some(amd) = &mut amd {
+                            amd.reset_baselines();
+                        }
+                        if let Some(intel) = &mut intel {
+                            intel.reset_baselines();
+                        }
+                        last = None;
+                        seen_generation = current_generation;
+                    }
                     if last.is_some_and(|at| at.elapsed() < Duration::from_millis(500)) {
                         continue;
                     }
@@ -80,12 +101,41 @@ impl VendorGpu {
                     if let Some(intel) = &mut intel {
                         readings.extend(intel.sample());
                     }
-                    if let Ok(mut cache) = output.lock() {
+                    let finished_generation = reset_token.load(Ordering::Acquire);
+                    if finished_generation != seen_generation {
+                        // A reset crossed this sample; drop it and its baselines.
+                        if let Some(amd) = &mut amd {
+                            amd.reset_baselines();
+                        }
+                        if let Some(intel) = &mut intel {
+                            intel.reset_baselines();
+                        }
+                        last = None;
+                        seen_generation = finished_generation;
+                        continue;
+                    }
+                    if epoch.current()
+                        && let Ok(mut cache) = output.lock()
+                        && reset_token.load(Ordering::Acquire) == seen_generation
+                    {
                         *cache = Some((started, readings));
                     }
                 }
             });
-        Self { tx, cache }
+        Self {
+            tx,
+            cache,
+            generation,
+        }
+    }
+
+    /// Forgets readings and energy-counter baselines taken before Modern
+    /// Standby, so the first sample back has no power averaged across sleep.
+    pub fn reset(&self) {
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        if let Ok(mut cache) = self.cache.lock() {
+            *cache = None;
+        }
     }
 
     pub fn sample(&self, interval: Duration) -> Vec<(Pci, Reading)> {
@@ -162,6 +212,16 @@ fn energy_watts(previous: &mut Option<(u64, u64)>, energy: u64, time: u64) -> Op
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reset_clears_the_cache_and_signals_the_worker() {
+        let gpu = VendorGpu::inactive();
+        *gpu.cache.lock().unwrap() = Some((Instant::now(), Vec::new()));
+        let before = gpu.generation.load(Ordering::Acquire);
+        gpu.reset();
+        assert!(gpu.cache.lock().unwrap().is_none());
+        assert_eq!(gpu.generation.load(Ordering::Acquire), before + 1);
+    }
 
     #[test]
     fn energy_deltas_use_device_time_and_discard_resets() {

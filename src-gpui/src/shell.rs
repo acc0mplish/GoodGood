@@ -775,6 +775,21 @@ pub fn shutdown(_app: &Host) {
         worker.shutdown(std::time::Duration::from_millis(100));
     }
 }
+
+/// Applies a Modern Standby pause to the sampler and the shell workers.
+pub(crate) fn apply_standby(paused: bool) {
+    if let Some(app) = HOST.get() {
+        app.state::<crate::AppState>()
+            .sampler
+            .send(Control::Standby(paused));
+    }
+    if let Some(worker) = TRAY.lock().unwrap().as_ref() {
+        worker.set_standby(paused);
+    }
+    if let Some(monitor) = TASKBAR.lock().unwrap().as_ref() {
+        monitor.power_changed();
+    }
+}
 /// Puts the taskbar monitor on the taskbar, takes it off, or moves it, as
 /// its settings say. A test instance (`--test`) puts it on a stand-in
 /// taskbar of its own and never touches the shell's.

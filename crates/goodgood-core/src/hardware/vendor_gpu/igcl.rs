@@ -138,6 +138,14 @@ unsafe fn enumerate(query: Enum, parent: Handle) -> Option<Vec<Handle>> {
 }
 
 impl Igcl {
+    /// Clears the previous energy counter values so the first reading after
+    /// Modern Standby does not average power across the sleep.
+    pub fn reset_baselines(&mut self) {
+        for device in &mut self.devices {
+            device.reset_baselines();
+        }
+    }
+
     pub fn load() -> Option<Self> {
         let library = Library::load(w!("ControlLib.dll"))?;
         // ControlLib registers an ETW provider that neither ctlClose nor its
@@ -235,6 +243,15 @@ impl Igcl {
             .iter_mut()
             .map(|device| (device.pci, self.queries.sample(device, now)))
             .collect()
+    }
+}
+
+impl Device {
+    fn reset_baselines(&mut self) {
+        self.previous = None;
+        if let Some(domain) = &mut self.domain {
+            domain.previous = None;
+        }
     }
 }
 
@@ -358,6 +375,63 @@ mod tests {
         assert_eq!((reading.watts, reading.limit), (Some(25.0), Some(75.0)));
         assert!(matches!(reading.source, Some(GpuPowerSource::Igcl)));
         assert_eq!(reading.temperature, None);
+    }
+
+    #[test]
+    fn reset_baselines_discards_the_sleep_interval() {
+        use std::time::Duration;
+
+        unsafe extern "C" fn energy(handle: Handle, output: *mut Energy) -> i32 {
+            let counters = unsafe { &mut *handle.cast::<(u64, u64)>() };
+            counters.0 += 25_000_000;
+            counters.1 += 1_000_000;
+            let output = unsafe { &mut *output };
+            output.energy = counters.0;
+            output.timestamp = counters.1;
+            0
+        }
+        let queries = Queries {
+            energy: Some(energy),
+            ..Default::default()
+        };
+        let mut counters = (0u64, 0u64);
+        let mut device = Device {
+            pci: (0, 2, 0),
+            handle: std::ptr::null_mut(),
+            domain: Some(Domain {
+                handle: (&raw mut counters).cast(),
+                previous: None,
+                energy_query: Retry::default(),
+                limits_query: Retry::default(),
+            }),
+            telemetry_query: Retry::default(),
+            telemetry_version: 1,
+            previous: Some((10.0, 100.0)),
+        };
+        let now = Instant::now();
+        assert_eq!(queries.sample(&mut device, now).watts, None);
+        assert_eq!(
+            queries
+                .sample(&mut device, now + Duration::from_secs(1))
+                .watts,
+            Some(25.0)
+        );
+        // A short sleep left the previous energy values in the device; after a
+        // reset the first sample is only a baseline, not an average over sleep.
+        device.previous = Some((10.0, 100.0));
+        device.reset_baselines();
+        assert_eq!(
+            queries
+                .sample(&mut device, now + Duration::from_secs(11))
+                .watts,
+            None
+        );
+        assert_eq!(
+            queries
+                .sample(&mut device, now + Duration::from_secs(12))
+                .watts,
+            Some(25.0)
+        );
     }
 
     #[test]

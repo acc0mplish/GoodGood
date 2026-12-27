@@ -60,7 +60,12 @@
     "resources": "Ресурсы",
     "location": "Расположение файла",
     "commandLine": "Командная строка",
-    "version": "Версия файла"
+    "version": "Версия файла",
+    "signature": "Цифровая подпись"
+  },
+  "signature": {
+    "signer": "Подписант",
+    "claimed": "Имя, указанное в подписи"
   },
   "parent": "Родительский процесс",
   "parentLink": "{name} ({pid})",

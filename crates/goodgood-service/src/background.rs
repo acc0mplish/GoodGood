@@ -104,7 +104,7 @@ impl Executor for ServiceExecutor {
             Ok(reply) => reply,
             // Nothing ran. The next refresh reports a local executor, so the
             // engine checks every process again.
-            Err(crate::util::INCOMPATIBLE) => {
+            Err(crate::util::INCOMPATIBLE | crate::util::CLIENT_MISMATCH) => {
                 self.outdated = Some(server);
                 self.route = Ok(None);
                 return rules::apply_rule(rule, affinity, pid, created);
@@ -651,9 +651,11 @@ impl NetworkClient {
             .name("goodgood-network-client".into())
             .spawn(move || {
                 while rx.recv().is_ok() {
-                    let frame = read().map(Arc::new);
+                    let Some(frame) = goodgood_core::standby::read(&mut read) else {
+                        continue;
+                    };
                     *shared.lock().unwrap() = CachedNetwork {
-                        frame,
+                        frame: frame.map(Arc::new),
                         received: Some(Instant::now()),
                     };
                 }
@@ -666,6 +668,14 @@ impl NetworkClient {
             rates: Rates::default(),
             last_cache: CachedNetwork::default(),
         }
+    }
+
+    /// Forgets rates and cached frames taken before Modern Standby, so the
+    /// first sample back does not average network traffic across the sleep.
+    pub fn reset_baselines(&mut self) {
+        self.rates = Rates::default();
+        self.last_cache = CachedNetwork::default();
+        *self.cache.lock().unwrap_or_else(|p| p.into_inner()) = CachedNetwork::default();
     }
 
     /// Called only by the sampler; this never performs IPC or waits for it.
@@ -905,6 +915,7 @@ mod tests {
             description: None,
             company: None,
             version: None,
+            signature: None,
             facts: Default::default(),
             icon: None,
             web_view: None,

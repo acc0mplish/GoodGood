@@ -22,6 +22,7 @@ use goodgood_service::{Operation, Reply, Routed};
 use serde_json::{Value, json};
 
 mod audit;
+mod settings;
 pub(crate) use audit::local_time;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -169,6 +170,7 @@ fn run_with(args: &[String], out: &mut dyn Write) -> Result<(), CliError> {
         "connections" | "netstat" => cmd_connections(rest, json, out),
         "startup" => cmd_startup(rest, json, out),
         "audit" => audit::cmd_audit(rest, json, out),
+        "settings" => settings::cmd_settings(rest, json, out),
         "kill" => cmd_kill(rest, json, out),
         other => Err(CliError::usage(tr!("cli.unknownCommand", command = other))),
     }
@@ -1575,6 +1577,8 @@ mod tests {
             command: "tool.exe".to_owned(),
             path: None,
             location: "hkcuRun",
+            triggers: Vec::new(),
+            extra_actions: 0,
             machine: false,
             enabled,
             blocked: None,

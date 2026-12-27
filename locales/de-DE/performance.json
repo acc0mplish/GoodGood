@@ -384,6 +384,13 @@
     },
     "interface": "Schnittstelle",
     "bus": {
+      "atapi": "ATAPI",
+      "1394": "IEEE 1394",
+      "ssa": "SSA",
+      "fibre": "Fibre Channel",
+      "iscsi": "iSCSI",
+      "scm": "SCM",
+      "ufs": "UFS",
       "virtual": "Virtuelle Festplatte",
       "spaces": "Speicherplätze",
       "other": "Sonstiges"

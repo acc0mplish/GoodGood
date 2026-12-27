@@ -43,10 +43,54 @@ const CONTENT: f32 = 780.;
 const NARROW: f32 = 900.;
 /// Cards step to two columns when the area beside the section list is at
 /// least this wide. A maximized window reaches it at common scale factors
-/// (below 150% on a 1920 px display); the default window stays in one
+/// (up to 150% on a 1920 px display); the default window stays in one
 /// column. The crossing also depends on the section list's measured rail
 /// width, so it lands a little differently per language.
-const TWO_COL_CONTENT: f32 = 1080.;
+const TWO_COL_CONTENT: f32 = 940.;
+/// The cards' widest area in two columns: each cell then is about as wide as
+/// a description's one line needs.
+const TWO_COL_MAX: f32 = 1240.;
+/// How a card wants to sit in the grid: simple toggle, choice or number
+/// cards pair in two columns; status cards span both columns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CardWidth {
+    Simple,
+    Full,
+}
+/// Where a card lands after arranging a section's cards.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CardSpan {
+    Half,
+    Full,
+}
+/// Arranges a section's cards in reading order: simple cards pair up in two
+/// columns when the grid has two, full cards always span it, and an unpaired
+/// simple card widens to the whole row. The list is the cards actually shown
+/// (including conditional ones), so pairs stay right when a card is absent.
+fn arrange_cards(widths: &[CardWidth], two_col: bool) -> Vec<CardSpan> {
+    if !two_col {
+        return vec![CardSpan::Full; widths.len()];
+    }
+    let mut spans = Vec::with_capacity(widths.len());
+    let mut index = 0;
+    while index < widths.len() {
+        if widths[index] == CardWidth::Full {
+            spans.push(CardSpan::Full);
+            index += 1;
+            continue;
+        }
+        let start = index;
+        while index < widths.len() && widths[index] == CardWidth::Simple {
+            index += 1;
+        }
+        let run = index - start;
+        for offset in 0..run {
+            let half = offset % 2 == 1 || offset + 1 < run;
+            spans.push(if half { CardSpan::Half } else { CardSpan::Full });
+        }
+    }
+    spans
+}
 const RULE_PRIORITIES: [&str; 6] = [
     "realtime",
     "high",
@@ -239,7 +283,53 @@ impl Desktop {
         controls: Vec<AnyElement>,
         two_col: bool,
     ) -> AnyElement {
-        self.setting_with(id, glyph, title, desc, error, controls, two_col, false)
+        self.setting_with(
+            id, glyph, title, desc, error, controls, two_col, false, None,
+        )
+    }
+
+    /// The information icon of a card: a keyboard-focusable hint that shows
+    /// the extra details kept out of the one-line description.
+    fn setting_info(&self, id: &str, accessible: String, tip: String) -> AnyElement {
+        let p = self.palette;
+        div()
+            .id(SharedString::from(format!("setting-{id}-info")))
+            .tab_index(0)
+            .role(Role::Button)
+            .aria_label(accessible)
+            .aria_description(tip.clone())
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .size(px(18.))
+            .rounded_full()
+            .hover(move |s| s.bg(p.hover))
+            .focus_visible(move |s| s.border_1().border_color(p.accent))
+            .tooltip(move |window, cx| {
+                widgets::wrapping_tooltip(tip.clone().into(), px(360.), window, cx)
+            })
+            .child(icon("InfoIcon", p.muted).size(px(14.)))
+            .into_any_element()
+    }
+
+    /// A card with a tooltip in its information icon; the accessible name
+    /// carries the card's title and the tooltip text is its description.
+    #[allow(clippy::too_many_arguments)]
+    fn setting_with_hint(
+        &self,
+        id: &str,
+        glyph: AnyElement,
+        title: impl IntoElement,
+        desc: Option<AnyElement>,
+        info: Option<(String, String)>,
+        error: Option<String>,
+        controls: Vec<AnyElement>,
+        two_col: bool,
+    ) -> AnyElement {
+        self.setting_with(
+            id, glyph, title, desc, error, controls, two_col, false, info,
+        )
     }
 
     /// A full-width card whose controls go on a line of their own, and wrap,
@@ -253,7 +343,7 @@ impl Desktop {
         error: Option<String>,
         controls: Vec<AnyElement>,
     ) -> AnyElement {
-        self.setting_with(id, glyph, title, desc, error, controls, false, true)
+        self.setting_with(id, glyph, title, desc, error, controls, false, true, None)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -267,6 +357,7 @@ impl Desktop {
         controls: Vec<AnyElement>,
         two_col: bool,
         wrap: bool,
+        info: Option<(String, String)>,
     ) -> AnyElement {
         let p = self.palette;
         let tint = self.located_tint(id);
@@ -300,10 +391,19 @@ impl Desktop {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .when(wrap, |d| d.min_w(px(220.)))
+                    .when(wrap, |d| d.min_w(px(170.)))
                     .flex()
                     .flex_col()
-                    .child(div().child(title))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .child(div().min_w_0().child(title))
+                            .when_some(info.clone(), |d, (accessible, tip)| {
+                                d.child(self.setting_info(id, accessible, tip))
+                            }),
+                    )
                     .when_some(desc, |d, desc| {
                         d.child(
                             div()
@@ -337,6 +437,7 @@ impl Desktop {
             .into_any_element()
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::frontend) fn setting_text(
         &self,
         id: &str,
@@ -357,6 +458,55 @@ impl Desktop {
         )
     }
 
+    /// A card with wide controls (choices with long labels): their controls
+    /// drop below the text instead of squeezing its title in a narrow cell.
+    pub(in crate::frontend) fn setting_text_wrapping(
+        &self,
+        id: &str,
+        glyph: &str,
+        title: &str,
+        desc: &str,
+        controls: Vec<AnyElement>,
+    ) -> AnyElement {
+        self.setting_with(
+            id,
+            self.glyph(glyph),
+            label(title),
+            Some(label(desc).into_any_element()),
+            None,
+            controls,
+            false,
+            true,
+            None,
+        )
+    }
+
+    /// A setting card with its description's extra details in a tooltip on an
+    /// information icon.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::frontend) fn setting_text_hinted(
+        &self,
+        id: &str,
+        glyph: &str,
+        title: &str,
+        desc: &str,
+        tip: &str,
+        controls: Vec<AnyElement>,
+        two_col: bool,
+    ) -> AnyElement {
+        let accessible = format!("{}: {}", label(title), label("settings.info"));
+        self.setting_with_hint(
+            id,
+            self.glyph(glyph),
+            label(title),
+            Some(label(desc).into_any_element()),
+            Some((accessible, label(tip))),
+            None,
+            controls,
+            two_col,
+        )
+    }
+
     /// One feature, one card (FeatureCard): what it is and its state on top;
     /// below a divider, what it reports beside what can be done.
     #[allow(clippy::too_many_arguments)]
@@ -366,6 +516,7 @@ impl Desktop {
         glyph: &str,
         title: String,
         desc: String,
+        hint: Option<(String, String)>,
         state: String,
         tone: &str,
         note: AnyElement,
@@ -400,7 +551,16 @@ impl Desktop {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .child(title)
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .child(div().min_w_0().child(title))
+                                    .when_some(hint, |d, (accessible, tip)| {
+                                        d.child(self.setting_info(id, accessible, tip))
+                                    }),
+                            )
                             .child(
                                 div()
                                     .mt(px(2.))
@@ -631,11 +791,12 @@ impl Desktop {
             },
             cx,
         );
-        self.setting_text(
+        self.setting_text_hinted(
             "trayPage",
             "AppIcon",
             "settings.startup.trayPage.title",
             "settings.startup.trayPage.desc",
+            "settings.startup.trayPage.tip",
             vec![select],
             false,
         )
@@ -980,10 +1141,10 @@ impl Desktop {
         // at the previous width and the text wrapped back and forth).
         let threshold = NARROW + (rail_width - MIN_RAIL);
         let narrow = width <= threshold;
-        let layout = rail_width + GAP + CONTENT;
         let lead = if narrow { 0. } else { rail_width + GAP };
         // Two columns only where the cards keep their width beside the list.
         let two_col = !narrow && width - lead >= TWO_COL_CONTENT;
+        let layout = rail_width + GAP + if two_col { TWO_COL_MAX } else { CONTENT };
         // One column of the page's width at most `layout`, 4 px in from its
         // sides and centred: the sections, and the list over them.
         let column = || div().w_full().max_w(px(layout));
@@ -1174,105 +1335,129 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = self.palette;
-        let mut cards: Vec<AnyElement> = vec![];
+        let mut cards: Vec<(CardWidth, AnyElement)> = vec![];
         match section {
             "language" => {
-                cards.push(self.setting_text(
-                    "language",
-                    "GlobeIcon",
-                    "settings.language.title",
-                    "settings.language.desc",
-                    vec![self.language_select("settings-language", cx)],
-                    false,
+                cards.push((
+                    CardWidth::Simple,
+                    self.setting_text(
+                        "language",
+                        "GlobeIcon",
+                        "settings.language.title",
+                        "settings.language.desc",
+                        vec![self.language_select("settings-language", cx)],
+                        false,
+                    ),
                 ));
                 let themes = ["system", "light", "dark"]
                     .map(|value| (value, label(&format!("settings.theme.{value}"))));
-                cards.push(self.setting_text(
-                    "theme",
-                    "ThemeIcon",
-                    "settings.theme.title",
-                    "settings.theme.desc",
-                    vec![self.setting_choices(
+                cards.push((
+                    CardWidth::Simple,
+                    self.setting_text_wrapping(
                         "theme",
-                        text(settings, "theme"),
-                        &themes,
-                        Some("set_theme"),
-                        cx,
-                    )],
-                    false,
+                        "ThemeIcon",
+                        "settings.theme.title",
+                        "settings.theme.desc",
+                        vec![self.setting_choices(
+                            "theme",
+                            text(settings, "theme"),
+                            &themes,
+                            Some("set_theme"),
+                            cx,
+                        )],
+                    ),
                 ));
                 let positions = [("side", "NavSideIcon"), ("top", "NavTopIcon")];
-                cards.push(self.setting_text(
-                    "navigation",
-                    if self.nav_top {
-                        "NavTopIcon"
-                    } else {
-                        "NavSideIcon"
-                    },
-                    "settings.navigation.title",
-                    "settings.navigation.desc",
-                    vec![self.segments(
-                        "setting-navPosition",
-                        positions
-                            .into_iter()
-                            .map(|(value, glyph)| {
-                                (
-                                    label(&format!("settings.navigation.{value}")),
-                                    Some(glyph),
-                                    Action::Preference("navPosition".into(), json!(value)),
-                                    (value == "top") == self.nav_top,
-                                )
-                            })
-                            .collect(),
+                cards.push((
+                    CardWidth::Simple,
+                    self.setting_text_wrapping(
+                        "navigation",
+                        if self.nav_top {
+                            "NavTopIcon"
+                        } else {
+                            "NavSideIcon"
+                        },
+                        "settings.navigation.title",
+                        "settings.navigation.desc",
+                        vec![
+                            self.segments(
+                                "setting-navPosition",
+                                positions
+                                    .into_iter()
+                                    .map(|(value, glyph)| {
+                                        (
+                                            label(&format!("settings.navigation.{value}")),
+                                            Some(glyph),
+                                            Action::Preference("navPosition".into(), json!(value)),
+                                            (value == "top") == self.nav_top,
+                                        )
+                                    })
+                                    .collect(),
+                                cx,
+                            ),
+                        ],
+                    ),
+                ));
+                cards.push((
+                    CardWidth::Simple,
+                    self.appearance_setting(
+                        &appearance::SCALE,
+                        "ui-scale",
+                        "InterfaceScaleIcon",
+                        "settings.appearance.scaleTitle",
+                        "settings.appearance.scaleDesc",
+                        "%",
+                        false,
+                        window,
                         cx,
-                    )],
-                    false,
+                    ),
                 ));
-                cards.push(self.appearance_setting(
-                    &appearance::SCALE,
-                    "ui-scale",
-                    "InterfaceScaleIcon",
-                    "settings.appearance.scaleTitle",
-                    "settings.appearance.scaleDesc",
-                    "%",
-                    false,
-                    window,
-                    cx,
+                cards.push((
+                    CardWidth::Simple,
+                    self.appearance_setting(
+                        &appearance::FONT_SIZE,
+                        "font-size",
+                        "FontSizeIcon",
+                        "settings.appearance.fontTitle",
+                        "settings.appearance.fontDesc",
+                        "px",
+                        false,
+                        window,
+                        cx,
+                    ),
                 ));
-                cards.push(self.appearance_setting(
-                    &appearance::FONT_SIZE,
-                    "font-size",
-                    "FontSizeIcon",
-                    "settings.appearance.fontTitle",
-                    "settings.appearance.fontDesc",
-                    "px",
-                    false,
-                    window,
-                    cx,
+                cards.push((
+                    CardWidth::Simple,
+                    self.setting_text(
+                        "vitalsMode",
+                        "GaugeIcon",
+                        "settings.vitals.title",
+                        "settings.vitals.desc",
+                        vec![self.vitals_mode_setting(cx)],
+                        false,
+                    ),
                 ));
-                cards.push(self.setting_text(
-                    "vitalsMode",
-                    "GaugeIcon",
-                    "settings.vitals.title",
-                    "settings.vitals.desc",
-                    vec![self.vitals_mode_setting(cx)],
-                    false,
+                cards.push((
+                    CardWidth::Simple,
+                    self.setting_text(
+                        "processVisibility",
+                        "EyeOffIcon",
+                        "settings.visibility.title",
+                        "settings.visibility.desc",
+                        vec![self.visibility_editor_button(cx)],
+                        false,
+                    ),
                 ));
-                cards.push(self.setting_text(
-                    "processVisibility",
-                    "EyeOffIcon",
-                    "settings.visibility.title",
-                    "settings.visibility.desc",
-                    vec![self.visibility_editor_button(cx)],
-                    false,
-                ));
-                cards.push(self.setting_text(
-                    "groupByUser",
-                    "UsersIcon",
-                    "settings.userGroups.title",
-                    "settings.userGroups.desc",
-                    vec![self.user_grouping_setting(cx)],
-                    false,
+                cards.push((
+                    CardWidth::Simple,
+                    self.setting_text(
+                        "groupByUser",
+                        "UsersIcon",
+                        "settings.userGroups.title",
+                        "settings.userGroups.desc",
+                        vec![self.user_grouping_setting(cx)],
+                        false,
+                    ),
                 ));
                 let hold = self.toggle(
                     "holdOrder",
@@ -1285,13 +1470,16 @@ impl Desktop {
                     window,
                     cx,
                 );
-                cards.push(self.setting_text(
-                    "holdOrder",
-                    "OrderIcon",
-                    "settings.holdOrder.title",
-                    "settings.holdOrder.desc",
-                    vec![hold],
-                    false,
+                cards.push((
+                    CardWidth::Simple,
+                    self.setting_text(
+                        "holdOrder",
+                        "OrderIcon",
+                        "settings.holdOrder.title",
+                        "settings.holdOrder.desc",
+                        vec![hold],
+                        false,
+                    ),
                 ));
                 // Off until turned on: nothing is asked of Docker before.
                 let containers = self.toggle(
@@ -1305,13 +1493,17 @@ impl Desktop {
                     window,
                     cx,
                 );
-                cards.push(self.setting_text(
-                    "containersPage",
-                    "ContainerIcon",
-                    "settings.containers.title",
-                    "settings.containers.desc",
-                    vec![containers],
-                    false,
+                cards.push((
+                    CardWidth::Simple,
+                    self.setting_text_hinted(
+                        "containersPage",
+                        "ContainerIcon",
+                        "settings.containers.title",
+                        "settings.containers.desc",
+                        "settings.containers.tip",
+                        vec![containers],
+                        false,
+                    ),
                 ));
                 // On until turned off; showing the page runs no check.
                 let audit = self.toggle(
@@ -1325,13 +1517,17 @@ impl Desktop {
                     window,
                     cx,
                 );
-                cards.push(self.setting_text(
-                    "auditPage",
-                    "ShieldCheckIcon",
-                    "settings.audit.title",
-                    "settings.audit.desc",
-                    vec![audit],
-                    false,
+                cards.push((
+                    CardWidth::Simple,
+                    self.setting_text_hinted(
+                        "auditPage",
+                        "ShieldCheckIcon",
+                        "settings.audit.title",
+                        "settings.audit.desc",
+                        "settings.audit.tip",
+                        vec![audit],
+                        false,
+                    ),
                 ));
                 // On until turned off; logs are read only while the page is open.
                 let logs = self.toggle(
@@ -1345,13 +1541,17 @@ impl Desktop {
                     window,
                     cx,
                 );
-                cards.push(self.setting_text(
-                    "logsPage",
-                    "NotesIcon",
-                    "settings.logs.title",
-                    "settings.logs.desc",
-                    vec![logs],
-                    false,
+                cards.push((
+                    CardWidth::Simple,
+                    self.setting_text_hinted(
+                        "logsPage",
+                        "NotesIcon",
+                        "settings.logs.title",
+                        "settings.logs.desc",
+                        "settings.logs.tip",
+                        vec![logs],
+                        false,
+                    ),
                 ));
             }
             "startup" => {
@@ -1363,20 +1563,24 @@ impl Desktop {
                     window,
                     cx,
                 );
-                cards.push(self.setting_text(
-                    "autostart",
-                    "PowerIcon",
-                    "settings.startup.autostart.title",
-                    "settings.startup.autostart.desc",
-                    vec![autostart],
-                    false,
+                cards.push((
+                    CardWidth::Simple,
+                    self.setting_text_hinted(
+                        "autostart",
+                        "PowerIcon",
+                        "settings.startup.autostart.title",
+                        "settings.startup.autostart.desc",
+                        "settings.startup.autostart.tip",
+                        vec![autostart],
+                        false,
+                    ),
                 ));
-                cards.push(self.start_page_setting(cx));
+                cards.push((CardWidth::Simple, self.start_page_setting(cx)));
                 // The tray's settings are on the Components page.
-                cards.push(self.components_link(cx));
+                cards.push((CardWidth::Full, self.components_link(cx)));
             }
             "hotkey" => {
-                cards.push(self.hotkey_card(settings, window, cx));
+                cards.push((CardWidth::Full, self.hotkey_card(settings, window, cx)));
                 let view = self
                     .btn(
                         "shortcuts",
@@ -1388,20 +1592,23 @@ impl Desktop {
                         this.open_dialog("shortcuts", json!({}), window, cx)
                     }))
                     .into_any_element();
-                cards.push(self.setting_text(
-                    "shortcuts",
-                    "KeyboardIcon",
-                    "settings.shortcuts.title",
-                    "settings.shortcuts.desc",
-                    vec![view],
-                    false,
+                cards.push((
+                    CardWidth::Full,
+                    self.setting_text(
+                        "shortcuts",
+                        "KeyboardIcon",
+                        "settings.shortcuts.title",
+                        "settings.shortcuts.desc",
+                        vec![view],
+                        false,
+                    ),
                 ));
             }
             "privilege" => {
-                cards.push(self.administrator_card(false, window, cx));
-                cards.push(self.service_card(cx));
-                cards.push(self.sensors_card(settings, window, cx));
-                cards.push(self.task_manager_card(cx));
+                cards.push((CardWidth::Full, self.administrator_card(false, window, cx)));
+                cards.push((CardWidth::Full, self.service_card(cx)));
+                cards.push((CardWidth::Full, self.sensors_card(settings, window, cx)));
+                cards.push((CardWidth::Full, self.task_manager_card(cx)));
             }
             "motion" => {
                 let window_motion = self.toggle(
@@ -1420,31 +1627,39 @@ impl Desktop {
                     window,
                     cx,
                 );
-                cards.push(self.setting_text(
-                    "windowMotion",
-                    "AppIcon",
-                    "settings.motion.window.title",
-                    "settings.motion.window.desc",
-                    vec![window_motion],
-                    false,
+                cards.push((
+                    CardWidth::Simple,
+                    self.setting_text(
+                        "windowMotion",
+                        "AppIcon",
+                        "settings.motion.window.title",
+                        "settings.motion.window.desc",
+                        vec![window_motion],
+                        false,
+                    ),
                 ));
                 let motion = self.motion_toggle("ui-motion", window, cx);
-                cards.push(self.setting_text(
-                    "uiMotion",
-                    "SparkleIcon",
-                    "settings.motion.ui.title",
-                    "settings.motion.ui.desc",
-                    vec![motion],
-                    false,
+                cards.push((
+                    CardWidth::Simple,
+                    self.setting_text(
+                        "uiMotion",
+                        "SparkleIcon",
+                        "settings.motion.ui.title",
+                        "settings.motion.ui.desc",
+                        vec![motion],
+                        false,
+                    ),
                 ));
                 let chart = self.chart_select("chart-mode", window, cx);
-                cards.push(self.setting_text(
-                    "chartMode",
-                    "PulseIcon",
-                    "settings.motion.chart.title",
-                    "settings.motion.chart.desc",
-                    vec![chart],
-                    false,
+                cards.push((
+                    CardWidth::Simple,
+                    self.setting_text_wrapping(
+                        "chartMode",
+                        "PulseIcon",
+                        "settings.motion.chart.title",
+                        "settings.motion.chart.desc",
+                        vec![chart],
+                    ),
                 ));
                 let acceleration = self.toggle(
                     "hardwareAcceleration",
@@ -1464,13 +1679,16 @@ impl Desktop {
                     window,
                     cx,
                 );
-                cards.push(self.setting_text(
-                    "hardwareAcceleration",
-                    "GpuIcon",
-                    "settings.motion.acceleration.title",
-                    "settings.motion.acceleration.desc",
-                    vec![acceleration],
-                    false,
+                cards.push((
+                    CardWidth::Simple,
+                    self.setting_text(
+                        "hardwareAcceleration",
+                        "GpuIcon",
+                        "settings.motion.acceleration.title",
+                        "settings.motion.acceleration.desc",
+                        vec![acceleration],
+                        false,
+                    ),
                 ));
             }
             "data" => self.data_cards(settings, &mut cards, window, cx),
@@ -1478,6 +1696,24 @@ impl Desktop {
             "update" => self.update_cards(settings, &mut cards, window, cx),
             _ => {}
         }
+        let widths = cards.iter().map(|(width, _)| *width).collect::<Vec<_>>();
+        let spans = arrange_cards(&widths, two_col);
+        let placed = cards
+            .into_iter()
+            .zip(spans)
+            .map(|((_, card), span)| {
+                div()
+                    .when(span == CardSpan::Half, |d| d.col_span(1))
+                    .when(span == CardSpan::Full, |d| d.col_span_full())
+                    .min_w_0()
+                    // A grid of one cell stretches the card to the cell's
+                    // width and to the height of its neighbour.
+                    .grid()
+                    .grid_cols(1)
+                    .child(card)
+                    .into_any_element()
+            })
+            .collect::<Vec<_>>();
         div()
             .id(SharedString::from(format!("settings-{section}")))
             .w_full()
@@ -1498,7 +1734,7 @@ impl Desktop {
                     .text_color(p.ink)
                     .child(label(&format!("settings.sections.{section}"))),
             )
-            .children(cards)
+            .children(placed)
             .into_any_element()
     }
 
@@ -1613,6 +1849,14 @@ impl Desktop {
             "ShieldIcon",
             label("common.privilegedService"),
             label("settings.privilege.desc"),
+            Some((
+                format!(
+                    "{}: {}",
+                    label("common.privilegedService"),
+                    label("settings.info")
+                ),
+                label("settings.privilege.tip"),
+            )),
             state,
             tone,
             label("settings.privilege.statusDesc").into_any_element(),
@@ -1728,7 +1972,7 @@ impl Desktop {
             window,
             cx,
         );
-        self.setting(
+        self.setting_with_hint(
             "kernelSensors",
             self.glyph("BoltIcon"),
             label("settings.sensors.title"),
@@ -1740,6 +1984,14 @@ impl Desktop {
                     .child(div().text_color(p.muted).child(status))
                     .into_any_element(),
             ),
+            Some((
+                format!(
+                    "{}: {}",
+                    label("settings.sensors.title"),
+                    label("settings.info")
+                ),
+                label("settings.sensors.tip"),
+            )),
             self.ui.errors.get("sensors").cloned(),
             vec![driver, switch],
             false,
@@ -1881,6 +2133,7 @@ impl Desktop {
             "KeyboardIcon",
             label("settings.taskManager.title"),
             label("settings.taskManager.desc"),
+            None,
             state,
             tone,
             note.into_any_element(),
@@ -2011,6 +2264,7 @@ impl Desktop {
             "ShieldIcon",
             label("settings.administrator.title"),
             label("settings.administrator.desc"),
+            None,
             label(view.state),
             view.tone,
             note,
@@ -2050,7 +2304,7 @@ impl Desktop {
     fn data_cards(
         &mut self,
         settings: &Value,
-        cards: &mut Vec<AnyElement>,
+        cards: &mut Vec<(CardWidth, AnyElement)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -2073,23 +2327,29 @@ impl Desktop {
             move |this, index, window, cx| this.act(Action::Interval(intervals[index]), window, cx),
             cx,
         );
-        cards.push(self.setting_text(
-            "interval",
-            "TimerIcon",
-            "shell.interval.label",
-            "settings.data.intervalDesc",
-            vec![interval],
-            false,
+        cards.push((
+            CardWidth::Simple,
+            self.setting_text(
+                "interval",
+                "TimerIcon",
+                "shell.interval.label",
+                "settings.data.intervalDesc",
+                vec![interval],
+                false,
+            ),
         ));
         // The tray's interval is on the Components page.
         let select = self.background_select("settings", "minimized", cx);
-        cards.push(self.setting_text(
-            "minimizedInterval",
-            "MinimizeIcon",
-            "settings.data.minimized.title",
-            "settings.data.minimized.desc",
-            vec![select],
-            false,
+        cards.push((
+            CardWidth::Simple,
+            self.setting_text(
+                "minimizedInterval",
+                "MinimizeIcon",
+                "settings.data.minimized.title",
+                "settings.data.minimized.desc",
+                vec![select],
+                false,
+            ),
         ));
         let minutes = self.release_hidden_minutes();
         let release = self.select(
@@ -2114,13 +2374,16 @@ impl Desktop {
             },
             cx,
         );
-        cards.push(self.setting_text(
-            "releaseHidden",
-            "MemoryIcon",
-            "settings.data.releaseHidden.title",
-            "settings.data.releaseHidden.desc",
-            vec![release],
-            false,
+        cards.push((
+            CardWidth::Simple,
+            self.setting_text(
+                "releaseHidden",
+                "MemoryIcon",
+                "settings.data.releaseHidden.title",
+                "settings.data.releaseHidden.desc",
+                vec![release],
+                false,
+            ),
         ));
         let unit = self.prefs.get::<String>("netUnit", "bytes".into());
         let units = self.segments(
@@ -2141,13 +2404,16 @@ impl Desktop {
             ],
             cx,
         );
-        cards.push(self.setting_text(
-            "netUnit",
-            "TransferIcon",
-            "settings.data.netUnit.title",
-            "settings.data.netUnit.desc",
-            vec![units],
-            false,
+        cards.push((
+            CardWidth::Simple,
+            self.setting_text(
+                "netUnit",
+                "TransferIcon",
+                "settings.data.netUnit.title",
+                "settings.data.netUnit.desc",
+                vec![units],
+                false,
+            ),
         ));
         let history = boolean(settings, "history");
         let toggle = self.setting_toggle(
@@ -2158,17 +2424,20 @@ impl Desktop {
             window,
             cx,
         );
-        cards.push(self.setting_text(
-            "history",
-            "HistoryIcon",
-            "settings.data.history.title",
-            if history {
-                "settings.data.history.on"
-            } else {
-                "settings.data.history.off"
-            },
-            vec![toggle],
-            true,
+        cards.push((
+            CardWidth::Simple,
+            self.setting_text(
+                "history",
+                "HistoryIcon",
+                "settings.data.history.title",
+                if history {
+                    "settings.data.history.on"
+                } else {
+                    "settings.data.history.off"
+                },
+                vec![toggle],
+                false,
+            ),
         ));
         let usage = self.data.get("historyUsage").cloned();
         let bytes = usage.as_ref().map(|u| number(u, "bytes")).unwrap_or(0.);
@@ -2198,15 +2467,208 @@ impl Desktop {
             .inert(clearing || bytes <= 0.)
             .on_click(cx.listener(|this, _, window, cx| this.clear_history(window, cx)))
             .into_any_element();
-        cards.push(self.setting(
-            "savedHistory",
-            self.glyph("StorageIcon"),
-            label("settings.data.history.saved"),
-            Some(usage_text.into_any_element()),
-            None,
-            vec![clear],
-            true,
+        cards.push((
+            CardWidth::Full,
+            self.setting(
+                "savedHistory",
+                self.glyph("StorageIcon"),
+                label("settings.data.history.saved"),
+                Some(usage_text.into_any_element()),
+                None,
+                vec![clear],
+                false,
+            ),
         ));
+        let transfer_busy = self.ui.busy.contains("settingsTransfer");
+        let export = self
+            .btn(
+                "settings-export",
+                label("settings.importExport.export"),
+                Some("SaveFolderIcon"),
+                Tone::Plain,
+            )
+            .inert(transfer_busy)
+            .on_click(cx.listener(|this, _, window, cx| this.begin_settings_export(window, cx)))
+            .into_any_element();
+        let import = self
+            .btn(
+                "settings-import",
+                label("settings.importExport.import"),
+                Some("OpenFolderIcon"),
+                Tone::Plain,
+            )
+            .inert(transfer_busy)
+            .on_click(cx.listener(|this, _, window, cx| this.begin_settings_import(window, cx)))
+            .into_any_element();
+        cards.push((
+            CardWidth::Full,
+            self.setting_text(
+                "importExport",
+                "TransferIcon",
+                "settings.importExport.title",
+                "settings.importExport.desc",
+                vec![export, import],
+                false,
+            ),
+        ));
+    }
+
+    fn settings_preferences_json(&self) -> Value {
+        serde_json::to_value(self.prefs.values()).unwrap_or_else(|_| json!({}))
+    }
+
+    fn begin_settings_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ui.busy.contains("settingsTransfer") {
+            return;
+        }
+        if self.options.fixture.is_none() {
+            self.ui.busy.insert("settingsTransfer".into());
+        }
+        self.request(
+            "export_settings",
+            json!({"preferences": self.settings_preferences_json()}),
+            None,
+            window,
+            cx,
+        );
+        cx.notify();
+    }
+
+    fn begin_settings_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ui.busy.contains("settingsTransfer") {
+            return;
+        }
+        if self.options.fixture.is_none() {
+            self.ui.busy.insert("settingsTransfer".into());
+        }
+        self.request(
+            "pick_settings_import",
+            json!({"preferences": self.settings_preferences_json()}),
+            None,
+            window,
+            cx,
+        );
+        cx.notify();
+    }
+
+    /// The confirmation before an import: how many settings and interface
+    /// preferences would change, with the rules and any keys it ignores.
+    fn settings_import_prompt(
+        &mut self,
+        preview: &Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if boolean(preview, "cancelled") {
+            return;
+        }
+        let changed_settings = number(preview, "changedSettings") as u64;
+        let changed_preferences = number(preview, "changedPreferences") as u64;
+        let rules = number(preview, "rules") as u64;
+        let unknown = number(preview, "unknownKeys") as u64;
+        let mut body = tr!(
+            "settings.importExport.confirmBody",
+            settings = changed_settings,
+            preferences = changed_preferences
+        );
+        if let Some(version) = preview["appVersion"].as_str().filter(|v| !v.is_empty()) {
+            body.push('\n');
+            body.push_str(&tr!(
+                "settings.importExport.confirmVersion",
+                version = version
+            ));
+        }
+        let update = &preview["updateChanges"];
+        let mut update_fields = Vec::new();
+        if boolean(update, "channel") {
+            update_fields.push(label("settings.importExport.confirmUpdateChannel"));
+        }
+        if boolean(update, "route") {
+            update_fields.push(label("settings.importExport.confirmUpdateRoute"));
+        }
+        if boolean(update, "proxyChanged") {
+            if let Some(host) = update["proxyHost"].as_str().filter(|h| !h.is_empty()) {
+                update_fields.push(tr!(
+                    "settings.importExport.confirmUpdateProxyHost",
+                    host = host
+                ));
+            } else {
+                update_fields.push(label("settings.importExport.confirmUpdateProxy"));
+            }
+        }
+        if !update_fields.is_empty() {
+            body.push('\n');
+            body.push_str(&tr!(
+                "settings.importExport.confirmUpdate",
+                fields = update_fields.join(", ")
+            ));
+        }
+        if rules > 0 {
+            body.push('\n');
+            body.push_str(&tr!("settings.importExport.confirmRules", count = rules));
+        }
+        if unknown > 0 {
+            body.push('\n');
+            body.push_str(&tr!(
+                "settings.importExport.confirmUnknown",
+                count = unknown
+            ));
+        }
+        let preferences = self.settings_preferences_json();
+        self.ask(
+            label("settings.importExport.confirmTitle"),
+            body,
+            label("settings.importExport.confirmAccept"),
+            false,
+            move |this, window, cx| {
+                if this.ui.busy.contains("settingsTransfer") || this.options.fixture.is_some() {
+                    return;
+                }
+                this.ui.busy.insert("settingsTransfer".into());
+                this.request(
+                    "apply_settings_import",
+                    json!({"preferences": preferences.clone()}),
+                    None,
+                    window,
+                    cx,
+                );
+                cx.notify();
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// Applies the parts of imported preferences that take effect at once;
+    /// the rest is read when its view next loads.
+    fn settings_import_applied(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ui_scale = appearance::SCALE.load(&self.prefs);
+        self.font_size = appearance::FONT_SIZE.load(&self.prefs);
+        appearance::apply_font_size(self.font_size);
+        let scale = self.ui_scale;
+        window.defer(cx, move |window, cx| {
+            appearance::apply_scale(scale, window, cx)
+        });
+        self.nav_top = self.prefs.get::<String>("navPosition", "top".into()) != "side";
+        self.nav_expanded = self.prefs.get("navExpanded", false);
+        self.nav_width = Self::clamp_nav_width(self.prefs.get("navWidth", layout::NAV_WIDTH));
+        self.details_mode = DetailsMode::parse(&self.prefs.get("detailsPanel", Value::Bool(true)));
+        self.apply_motion(cx);
+        let pages = self.optional_pages();
+        if !pages.shows(&self.page) {
+            self.act(Action::Page(PAGES[0].0.into()), window, cx);
+        }
+        self.rebuild_rows(self.holds_order(), cx);
+        self.set_theme(self.palette.dark, window, cx);
+        self.sync_monitors(cx);
+        self.refresh_tray(cx);
+        cx.notify();
+    }
+
+    fn transfer_error_text(code: &str, fallback: &str) -> String {
+        let key = format!("settings.importExport.errors.{code}");
+        let text = label(&key);
+        if text == key { label(fallback) } else { text }
     }
 
     pub(in crate::frontend) fn clear_history(
@@ -2737,7 +3199,7 @@ impl Desktop {
     fn rule_cards(
         &mut self,
         settings: &Value,
-        cards: &mut Vec<AnyElement>,
+        cards: &mut Vec<(CardWidth, AnyElement)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -2770,13 +3232,16 @@ impl Desktop {
             }))
             .into_any_element(),
         );
-        cards.push(self.setting_wrapping(
-            "rules",
-            self.glyph("BoltIcon"),
-            label("settings.rules.title"),
-            Some(label("settings.rules.desc").into_any_element()),
-            self.ui.errors.get("ruleDraft").cloned(),
-            controls,
+        cards.push((
+            CardWidth::Full,
+            self.setting_wrapping(
+                "rules",
+                self.glyph("BoltIcon"),
+                label("settings.rules.title"),
+                Some(label("settings.rules.desc").into_any_element()),
+                self.ui.errors.get("ruleDraft").cloned(),
+                controls,
+            ),
         ));
         let stats = self.data.get("ruleStats").cloned().unwrap_or(Value::Null);
         let power_schemes = self
@@ -3104,17 +3569,20 @@ impl Desktop {
                 overlap,
                 controls,
             );
-            cards.push(if focused {
-                div()
-                    .col_span_full()
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(p.accent)
-                    .child(card)
-                    .into_any_element()
-            } else {
-                card
-            });
+            cards.push((
+                CardWidth::Full,
+                if focused {
+                    div()
+                        .col_span_full()
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(p.accent)
+                        .child(card)
+                        .into_any_element()
+                } else {
+                    card
+                },
+            ));
         }
     }
 
@@ -3152,7 +3620,7 @@ impl Desktop {
     fn update_cards(
         &mut self,
         settings: &Value,
-        cards: &mut Vec<AnyElement>,
+        cards: &mut Vec<(CardWidth, AnyElement)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -3287,7 +3755,8 @@ impl Desktop {
                 self.progress_bar((total > 0.).then(|| (received / total).min(1.) as f32), cx),
             )
         });
-        cards.push(
+        cards.push((
+            CardWidth::Full,
             self.setting(
                 "update",
                 self.glyph("UpdateIcon"),
@@ -3310,7 +3779,7 @@ impl Desktop {
                 controls,
                 false,
             ),
-        );
+        ));
         let auto = self.toggle(
             "update-auto",
             label("settings.update.auto.title"),
@@ -3320,13 +3789,16 @@ impl Desktop {
             window,
             cx,
         );
-        cards.push(self.setting_text(
-            "updateCheck",
-            "TimerIcon",
-            "settings.update.auto.title",
-            "settings.update.auto.desc",
-            vec![auto],
-            true,
+        cards.push((
+            CardWidth::Simple,
+            self.setting_text(
+                "updateCheck",
+                "TimerIcon",
+                "settings.update.auto.title",
+                "settings.update.auto.desc",
+                vec![auto],
+                false,
+            ),
         ));
         // The star reminder pairs with the auto check: half cards come in
         // adjacent pairs, a lone one would leave its neighbour cell empty.
@@ -3339,13 +3811,16 @@ impl Desktop {
             window,
             cx,
         );
-        cards.push(self.setting_text(
-            "starReminder",
-            "StarIcon",
-            "settings.update.star.title",
-            "settings.update.star.desc",
-            vec![star],
-            true,
+        cards.push((
+            CardWidth::Simple,
+            self.setting_text(
+                "starReminder",
+                "StarIcon",
+                "settings.update.star.title",
+                "settings.update.star.desc",
+                vec![star],
+                false,
+            ),
         ));
         let view = self
             .btn(
@@ -3366,13 +3841,16 @@ impl Desktop {
             window,
             cx,
         );
-        cards.push(self.setting_text(
-            "whatsNew",
-            "NotesIcon",
-            "settings.update.whatsNew.title",
-            "settings.update.whatsNew.desc",
-            vec![view, whats_new],
-            false,
+        cards.push((
+            CardWidth::Full,
+            self.setting_text(
+                "whatsNew",
+                "NotesIcon",
+                "settings.update.whatsNew.title",
+                "settings.update.whatsNew.desc",
+                vec![view, whats_new],
+                false,
+            ),
         ));
         let channels = ["stable", "beta"];
         let channel = text(settings, "updateChannel").to_owned();
@@ -3390,13 +3868,16 @@ impl Desktop {
             },
             cx,
         );
-        cards.push(self.setting_text(
-            "updateChannel",
-            "SparkleIcon",
-            "settings.update.channel.label",
-            "settings.update.channel.desc",
-            vec![channel_select],
-            false,
+        cards.push((
+            CardWidth::Simple,
+            self.setting_text(
+                "updateChannel",
+                "SparkleIcon",
+                "settings.update.channel.label",
+                "settings.update.channel.desc",
+                vec![channel_select],
+                false,
+            ),
         ));
         let routes = ["auto", "direct", "proxy"];
         let route = text(settings, "updateRoute").to_owned();
@@ -3414,13 +3895,17 @@ impl Desktop {
             },
             cx,
         );
-        cards.push(self.setting_text(
-            "updateRoute",
-            "GlobeIcon",
-            "settings.update.route.label",
-            "settings.update.route.desc",
-            vec![route_select],
-            false,
+        cards.push((
+            CardWidth::Simple,
+            self.setting_text_hinted(
+                "updateRoute",
+                "GlobeIcon",
+                "settings.update.route.label",
+                "settings.update.route.desc",
+                "settings.update.route.tip",
+                vec![route_select],
+                false,
+            ),
         ));
         if route != "direct" {
             let proxy = text(settings, "updateProxy").to_owned();
@@ -3466,17 +3951,20 @@ impl Desktop {
                 },
                 cx,
             );
-            cards.push(self.setting_text(
-                "updateProxy",
-                "TransferIcon",
-                "settings.update.proxy.label",
-                if route == "auto" {
-                    "settings.update.proxy.fallback"
-                } else {
-                    "settings.update.proxy.only"
-                },
-                vec![proxy_select],
-                false,
+            cards.push((
+                CardWidth::Simple,
+                self.setting_text(
+                    "updateProxy",
+                    "TransferIcon",
+                    "settings.update.proxy.label",
+                    if route == "auto" {
+                        "settings.update.proxy.fallback"
+                    } else {
+                        "settings.update.proxy.only"
+                    },
+                    vec![proxy_select],
+                    false,
+                ),
             ));
             if custom {
                 let initial = self.ui.proxy_draft.clone().unwrap_or_else(|| proxy.clone());
@@ -3514,13 +4002,16 @@ impl Desktop {
                         ),
                     )
                     .into_any_element();
-                cards.push(self.setting_text(
-                    "customProxy",
-                    "GlobeIcon",
-                    "settings.update.custom.title",
-                    "settings.update.custom.desc",
-                    vec![form],
-                    false,
+                cards.push((
+                    CardWidth::Full,
+                    self.setting_text(
+                        "customProxy",
+                        "GlobeIcon",
+                        "settings.update.custom.title",
+                        "settings.update.custom.desc",
+                        vec![form],
+                        false,
+                    ),
                 ));
             }
         }
@@ -4215,6 +4706,38 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         match command {
+            "export_settings" => {
+                self.ui.busy.remove("settingsTransfer");
+                if value.as_bool() == Some(true) {
+                    self.notify_toast(ToastKind::Success, label("settings.importExport.exported"));
+                }
+            }
+            "pick_settings_import" => {
+                self.ui.busy.remove("settingsTransfer");
+                self.settings_import_prompt(value, window, cx);
+            }
+            "apply_settings_import" => {
+                self.ui.busy.remove("settingsTransfer");
+                self.data.insert("settings".into(), value["view"].clone());
+                let theme: crate::settings::Theme =
+                    serde_json::from_value(value["view"]["theme"].clone()).unwrap_or_default();
+                let preferences: goodgood_app::preferences::Preferences =
+                    serde_json::from_value(value["preferences"].clone()).unwrap_or_default();
+                let saved = self.prefs.replace(preferences).is_ok();
+                self.settings_import_applied(window, cx);
+                self.set_theme(crate::platform::is_dark(theme), window, cx);
+                if saved {
+                    self.notify_toast(ToastKind::Success, label("settings.importExport.imported"));
+                } else {
+                    self.notify_toast(
+                        ToastKind::Error,
+                        Self::transfer_error_text(
+                            "io",
+                            "settings.importExport.errors.importFailed",
+                        ),
+                    );
+                }
+            }
             "manage_privileged_service" => {
                 self.ui.busy.remove("privilege");
                 self.data.insert("privilege".into(), value.clone());
@@ -4330,6 +4853,16 @@ impl Desktop {
     ) -> bool {
         let wrapped = |key: &str| goodgood_core::i18n::format(key, &[("error", &message)]);
         match command {
+            "export_settings" | "pick_settings_import" | "apply_settings_import" => {
+                self.ui.busy.remove("settingsTransfer");
+                let code = error.as_str().unwrap_or("io");
+                let fallback = if command == "export_settings" {
+                    "settings.importExport.errors.exportFailed"
+                } else {
+                    "settings.importExport.errors.importFailed"
+                };
+                self.notify_toast(ToastKind::Error, Self::transfer_error_text(code, fallback));
+            }
             "manage_privileged_service" => {
                 self.ui.busy.remove("privilege");
                 self.ui.errors.remove("privilegeAction");
@@ -4905,8 +5438,57 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{AdministratorView, administrator_view};
+    use super::{AdministratorView, CardSpan, CardWidth, administrator_view, arrange_cards};
     use serde_json::{Value, json};
+
+    #[test]
+    fn cards_pair_in_order_without_leaving_empty_cells() {
+        use CardSpan::{Full, Half};
+        use CardWidth::{Full as FullCard, Simple};
+        let arrange = |cards: &[CardWidth]| arrange_cards(cards, true);
+        assert!(arrange(&[]).is_empty());
+        // A lone simple card takes the whole row.
+        assert_eq!(arrange(&[Simple]), [Full]);
+        // Two simple cards share one row.
+        assert_eq!(arrange(&[Simple, Simple]), [Half, Half]);
+        // Three simple cards: a pair and a full-width remainder.
+        assert_eq!(arrange(&[Simple, Simple, Simple]), [Half, Half, Full]);
+        // A full card breaks the pairing; order is kept.
+        assert_eq!(
+            arrange(&[Simple, FullCard, Simple, Simple, Simple, FullCard, Simple]),
+            [Full, Full, Half, Half, Full, Full, Full]
+        );
+        // Switching to one column widens every card.
+        assert_eq!(
+            arrange_cards(&[Simple, Simple, FullCard], false),
+            [Full, Full, Full]
+        );
+        // No run of simple cards ever leaves an unpaired half cell.
+        for mask in 0u32..1 << 8 {
+            let cards = (0..8)
+                .map(|bit| {
+                    if mask & (1 << bit) == 0 {
+                        Simple
+                    } else {
+                        FullCard
+                    }
+                })
+                .collect::<Vec<_>>();
+            let spans = arrange(&cards);
+            assert_eq!(spans.len(), cards.len());
+            for (index, span) in spans.iter().enumerate() {
+                if *span == Half {
+                    let paired = index
+                        .checked_sub(1)
+                        .is_some_and(|prev| spans[prev] == Half && cards[prev] == Simple)
+                        || (spans.get(index + 1) == Some(&Half)
+                            && cards.get(index + 1) == Some(&Simple));
+                    assert!(paired, "unpaired half at {index} in {spans:?}");
+                    assert_eq!(cards[index], Simple);
+                }
+            }
+        }
+    }
 
     fn status(enabled: bool, ready: bool, elevated: bool, error: Option<&str>) -> Value {
         json!({

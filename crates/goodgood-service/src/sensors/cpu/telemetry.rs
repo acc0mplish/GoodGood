@@ -138,6 +138,18 @@ impl Telemetry {
         result
     }
 
+    pub fn reset_baselines(&mut self) {
+        for counter in &mut self.energy {
+            counter.reset();
+        }
+        for core in &mut self.cores {
+            core.energy.reset();
+            for thread in &mut core.threads {
+                thread.clock.reset();
+            }
+        }
+    }
+
     pub fn resolve_smu_mapping(&mut self, module: &Module) {
         if !self.vermeer_mapping_pending
             || self

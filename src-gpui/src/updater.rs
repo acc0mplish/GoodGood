@@ -481,18 +481,13 @@ fn sources(route: UpdateRoute, proxy: &str) -> Vec<ReleaseSource> {
 
 /// Checks that a proxy prefix is an https URL the GitHub URL can follow.
 pub fn normalize_proxy(proxy: &str) -> Result<String, String> {
-    let proxy = proxy.trim();
-    let url = Url::parse(proxy).map_err(|_| tr!("updater.proxyInvalid"))?;
-    if url.scheme() != "https" || url.host_str().is_none() {
-        return Err(tr!("updater.proxyNotHttps"));
-    }
-    if url.query().is_some() || url.fragment().is_some() {
-        return Err(tr!("updater.proxyQuery"));
-    }
-    Ok(if proxy.ends_with('/') {
-        proxy.to_string()
-    } else {
-        format!("{proxy}/")
+    goodgood_app::config::normalize_proxy(proxy).map_err(|error| {
+        use goodgood_app::config::ProxyError;
+        match error {
+            ProxyError::Invalid => tr!("updater.proxyInvalid"),
+            ProxyError::NotHttps => tr!("updater.proxyNotHttps"),
+            ProxyError::Query => tr!("updater.proxyQuery"),
+        }
     })
 }
 
@@ -1255,6 +1250,7 @@ fn launch(app: &Host, ready: &Ready) -> Failure {
     }
     drop(file);
     // std::process::exit skips RunEvent::Exit.
+    crate::commands::shutdown_dump(app.state::<crate::AppState>());
     crate::window_state::flush();
     crate::release_power_rules();
     crate::stop_network_session();

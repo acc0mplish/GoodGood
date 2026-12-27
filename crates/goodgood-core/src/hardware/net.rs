@@ -67,6 +67,13 @@ impl NicTracker {
         }
     }
 
+    /// Drops the previous byte counters so the first sample after Modern
+    /// Standby reports no rate averaged across the sleep.
+    pub fn reset_baselines(&mut self) {
+        self.prev.clear();
+        self.last = None;
+    }
+
     pub fn sample(&mut self) -> Vec<NicStats> {
         let now = Instant::now();
         let secs = self.last.map(|t| now.duration_since(t).as_secs_f64());

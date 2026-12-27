@@ -604,6 +604,21 @@ pub fn resume(app: &Host) -> bool {
         .restore(&mut System, saved.as_deref())
 }
 
+/// Registers the saved hotkey as settings import left it: off when disabled,
+/// otherwise the imported combination; a taken one shows as the card's error.
+pub fn apply_saved(app: &Host) {
+    let saved = saved_hotkey(&app.state::<SettingsStore>());
+    let state = app.state::<HotkeyState>();
+    let changed = state
+        .0
+        .lock()
+        .unwrap()
+        .restore(&mut System, saved.as_deref());
+    if changed {
+        let _ = app.emit(CHANGED_EVENT, ());
+    }
+}
+
 /// Ends a suspension the page left behind when the window hides.
 pub fn resume_if_suspended(app: &Host) {
     let suspended = app.state::<HotkeyState>().0.lock().unwrap().suspended;

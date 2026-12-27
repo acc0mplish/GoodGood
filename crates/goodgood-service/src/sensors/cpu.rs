@@ -310,6 +310,14 @@ impl CpuReader {
         })
     }
 
+    /// Drops accumulated counter baselines after a pause in polling, so the
+    /// first sample back does not average energy or clock deltas over it.
+    pub fn reset_baselines(&mut self) {
+        self.energy.reset();
+        self.telemetry.reset_baselines();
+        self.igpu.reset_baselines();
+    }
+
     pub fn sample(&mut self) -> CpuSensors {
         let started = Instant::now();
         let mut frame = CpuSensors::default();

@@ -2,6 +2,8 @@
 
 GoodGood 창은 Windows 데스크톱과 DirectX 11 장치가 있어야 하지만, Windows Server Core처럼 데스크톱 경험과 GPU가 없는 환경에서는 같은 실행 파일을 `--cli`로 실행해 콘솔에서 사용합니다. 이 모드는 창, 알림 영역, 바로 가기, 단일 인스턴스 잠금, DirectX 장치를 만들지 않고 명령 하나를 실행한 뒤 종료합니다.
 
+창 모드 GUI는 대화형 데스크톱 세션의 보이는 창 스테이션(`WSF_VISIBLE`)이 필요합니다. 서비스나 OpenSSH, 비대화형 예약 작업처럼 창 스테이션이 보이지 않는 세션에서 창 모드로 실행하면 수집을 시작하기 전에 이를 확인해 세션 번호와 창 스테이션 플래그를 진단 로그와 표준 오류에 남기고 0이 아닌 코드로 끝납니다. 이 환경에서는 `--cli`를 사용합니다. 주 창 생성이 다른 이유로 실패해도 수집 세션 중지 같은 정리를 거쳐 오류로 끝납니다.
+
 ```powershell
 goodgood.exe --cli system
 goodgood.exe --cli processes --sort cpu --limit 20
@@ -31,6 +33,8 @@ goodgood.exe --cli --json processes --filter svchost
 | `audit` | KISA 2026 Windows 취약점 점검을 실행해 요약과 항목 표를 출력합니다. `--profile server\|pc`(생략하면 Windows 종류에 따라 선택), `--only vulnerable`. [보안 점검](#보안-점검)을 참고합니다. |
 | `audit report --out <경로>` | 점검 결과를 파일로 저장합니다. `--format html\|json\|csv`, `--asset-id <값>`, `--include-sensitive`, `--overwrite`, `--profile server\|pc` |
 | `audit evidence --out <폴더>` | 제출용 증적 폴더를 저장합니다. `--before <이전 report.json>`, `--attach <번호>=<PNG 파일>`(여러 번 지정 가능), `--capture`, `--logs`, `--mark title\|watermark\|none`, `--asset-id <값>`, `--include-sensitive`, `--profile server\|pc`. [증적 폴더](#증적-폴더)를 참고합니다. |
+| `settings export <파일>` | 현재 설정과 화면 기본 설정을 설정 파일 JSON로 내보냅니다. [설정 내보내기와 가져오기](#설정-내보내기와-가져오기)를 참고합니다. |
+| `settings import <파일>` | 설정 파일을 확인해 이 계정의 설정과 화면 기본 설정에 적용합니다. |
 | `version` | 버전을 출력합니다. |
 
 프로세스와 kill은 같은 프로세스 인스턴스인지 확인하기 위해 수집한 생성 시간을 함께 사용하므로, PID가 재사용된 뒤 다른 프로세스를 끝내지 않습니다. 서비스 제어와 프로세스 종료는 창의 호스트와 같이 권한 있는 서비스가 실행 중이면 그 서비스를 거치고, 없으면 현재 계정 권한으로 실행합니다.
@@ -78,6 +82,19 @@ goodgood.exe --cli audit evidence --out C:\evidence\srv01-after --asset-id SRV01
 - 폴더는 새로 만들거나 비어 있어야 하며, 새로 만들 때는 상위 폴더가 있어야 합니다. 저장에 실패하면 만든 파일을 지웁니다.
 - `SHA256SUMS.txt`는 만든 뒤 파일이 바뀌었는지 확인하는 용도입니다. 파일을 바꿀 수 있는 사람은 이 파일도 바꿀 수 있으므로, 저장할 때 출력되는 `SHA256SUMS.txt`의 SHA-256을 제출 문서 등 다른 곳에 따로 적어 둡니다.
 
+## 설정 내보내기와 가져오기
+
+```powershell
+goodgood.exe --cli settings export C:\deploy\goodgood-settings.json
+goodgood.exe --cli settings import C:\deploy\goodgood-settings.json
+```
+
+여러 PC에 같은 설정을 배포할 때 씁니다. 파일 형식과 담는 항목, 가져오기 규칙은 [설정](settings.md#설정-내보내기가져오기)의 “설정 내보내기·가져오기” 절과 같습니다. 설정 파일은 `%APPDATA%\<식별자>\settings.json`과 `preferences.json`을 읽어 만들며, 가져오기는 형식과 크기(최대 1 MiB), 프록시 주소, 바로 가기 조합을 확인한 뒤 화면 기본 설정 파일과 설정 파일을 차례로 바꿉니다. 설정 저장에 실패하면 화면 기본 설정을 되돌리고 되돌리지 못하면 오류로 알립니다. 형식이 틀리거나 손상된 파일은 아무것도 바꾸지 않습니다.
+
+- 가져오기는 앱이 실행 중이면 거부하고 이유를 출력합니다. 실행 중인 앱은 메모리의 설정을 다음 저장 때 다시 덮어쓰므로 앱을 종료한 뒤 실행합니다. 내보내기는 앱 설정 파일을 원자적으로 읽으므로 실행 중에도 할 수 있습니다.
+- 이 컴퓨터의 제외 항목(온보딩·지난 버전 상태, 커널 센서, 창 위치, 실행했던 프로그램 목록)과 화면 기본 설정 허용 목록 밖의 키는 그대로 두며, 꺼져 있던 커널 센서와 자동 업데이트 확인은 가져오기만으로 켜지지 않습니다.
+- `--json`은 `exported`, `path`, `bytes` 또는 `imported`, `changedSettings`, `changedPreferences`, `rules`, `unknownKeys`를 한 줄로 출력합니다. 사람이 읽는 출력은 바뀐 설정 수, 화면 기본 설정 수, 함께 가져온 규칙 수, 무시한 알 수 없는 항목 수를 알립니다.
+
 ## 출력과 종료 코드
 
 - 사람이 읽는 표는 UTF-8로 출력하며, 콘솔에 연결된 경우 코드 페이지를 프로세스 실행 동안 UTF-8로 바꾼 뒤 원래대로 복원합니다.
@@ -87,4 +104,4 @@ goodgood.exe --cli audit evidence --out C:\evidence\srv01-after --asset-id SRV01
 
 ## GUI와의 차이
 
-CLI는 서버 운영과 자동화를 위한 읽기 위주 명령, 보안 점검, 프로세스·서비스 제어만 제공합니다. 창 기반 기능인 성능 곡선, 기록, 트래픽 프록시, 컨테이너, 규칙, 업데이트, 알림 영역은 포함하지 않습니다. GPU 없는 Windows Server의 GUI 실행은 Desktop Experience와 WARP가 필요하며 [하드웨어 데이터](hardware-data.md#시스템-호환-범위)를 참고합니다.
+CLI는 서버 운영과 자동화를 위한 읽기 위주 명령, 보안 점검, 프로세스·서비스 제어와 설정 파일 배포(`settings export`·`import`)를 제공합니다. 창 기반 기능인 성능 곡선, 기록, 트래픽 프록시, 컨테이너, 규칙, 업데이트, 알림 영역은 포함하지 않습니다. GPU 없는 Windows Server의 GUI 실행은 Desktop Experience와 WARP가 필요하며 [하드웨어 데이터](hardware-data.md#시스템-호환-범위)를 참고합니다.

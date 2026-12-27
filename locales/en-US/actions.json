@@ -145,5 +145,32 @@
     "name": "name",
     "version": "version number",
     "commandLine": "command line"
+  },
+  "dump": {
+    "title": "Create a memory dump of {name}",
+    "body": "Saves the full memory of process PID {pid} to a file.",
+    "warning": "The dump may contain passwords and document contents. Keep the file in a safe place.",
+    "expectedSize": "Estimated size",
+    "freeSpace": "Free space",
+    "folder": "Save folder",
+    "chooseFolder": "Choose save location",
+    "loading": "Checking free space.",
+    "insufficient": "Free space is smaller than the estimated size plus the margin. Choose another folder.",
+    "writing": "Creating a memory dump of {name}.",
+    "progress": "{written} / {total}",
+    "cancelling": "Cancelling.",
+    "done": "Created a memory dump of {name}.",
+    "cancelled": "Cancelled the memory dump.",
+    "openFolder": "Open folder",
+    "error": {
+      "accessDenied": "Could not create a memory dump of {name}: access denied. The process is protected or requires administrator rights.",
+      "notFound": "The {name} process has already exited.",
+      "ownProcess": "GoodGood cannot dump its own process.",
+      "systemProcess": "{name} is a core system process and is not dumped.",
+      "credentials": "{name} contains security credentials and is not dumped.",
+      "insufficientSpace": "Not enough free space, so the memory dump was not started.",
+      "cancelled": "Cancelled the memory dump.",
+      "os": "Could not create a memory dump of {name}: {error}"
+    }
   }
 }

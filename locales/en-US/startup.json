@@ -5,11 +5,23 @@
     "hklmRun32": "Registry (all users, 32-bit)",
     "userFolder": "Startup folder (current user)",
     "commonFolder": "Startup folder (all users)",
-    "package": "App package (current user)"
+    "package": "App package (current user)",
+    "userTask": "Scheduled task",
+    "commonTask": "Scheduled task",
+    "systemTask": "Scheduled task",
+    "otherTask": "Scheduled task"
+  },
+  "locationFilter": {
+    "all": "All",
+    "registry": "Registry",
+    "folder": "Startup folder",
+    "package": "App package",
+    "task": "Scheduled task"
   },
   "menu": {
     "copyCommand": "Copy command",
-    "copyPublisher": "Copy publisher"
+    "copyPublisher": "Copy publisher",
+    "delete": "Delete"
   },
   "copied": {
     "command": "command",
@@ -18,15 +30,50 @@
   "search": "Search name, publisher or command",
   "column": {
     "publisher": "Publisher",
-    "location": "Location"
+    "location": "Location",
+    "trigger": "Trigger"
   },
+  "trigger": {
+    "boot": "At startup",
+    "logon": "At sign-in",
+    "time": "Once at {time}",
+    "timePlain": "Once",
+    "daily": "Daily at {time}",
+    "dailyPlain": "Daily",
+    "weekly": "Weekly at {time}",
+    "weeklyPlain": "Weekly",
+    "monthly": "Monthly at {time}",
+    "monthlyPlain": "Monthly"
+  },
+  "moreActions": "{count} more",
   "missing": {
     "label": "File missing",
     "title": "The program this command points to no longer exists; this item can be disabled"
   },
   "toggle": {
     "enable": "Enable {name}",
-    "disable": "Disable {name}"
+    "disable": "Disable {name}",
+    "error": {
+      "accessDenied": "Couldn't change startup item {name}: access denied. Items for all users need administrator rights.",
+      "taskAccessDenied": "Couldn't change scheduled task {name}: permission denied. Run GoodGood as administrator and try again.",
+      "taskAccessDeniedElevated": "Couldn't change scheduled task {name}. Task Scheduler refused the change even while GoodGood ran as administrator.",
+      "notFound": "Startup item {name} was not found.",
+      "refused": "Startup item {name} can't be changed."
+    }
+  },
+  "delete": {
+    "title": "Delete startup item {name}?",
+    "registry": "Delete the {location} entry “{entry}”. This cannot be undone.",
+    "file": "Move “{entry}” from the Startup folder to the Recycle Bin.",
+    "task": "Delete scheduled task “{entry}” from Task Scheduler.",
+    "package": "This app package's startup task is managed with its app and can't be deleted here.",
+    "error": {
+      "accessDenied": "Couldn't delete startup item {name}: access denied. Items for all users need administrator rights.",
+      "taskAccessDenied": "Couldn't delete scheduled task {name}: permission denied. Run GoodGood as administrator and try again.",
+      "taskAccessDeniedElevated": "Couldn't delete scheduled task {name}. Task Scheduler refused the deletion even while GoodGood ran as administrator.",
+      "notFound": "Startup item {name} was not found.",
+      "refused": "Startup item {name} can't be deleted."
+    }
   },
   "blocked": {
     "managed": "This app does not allow manual changes to this startup task.",

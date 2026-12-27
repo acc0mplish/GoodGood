@@ -284,6 +284,7 @@ impl Desktop {
             self.rebuild_rows(false, cx);
         }
         self.prefs.set(PREFERENCE, preferences);
+        self.sync_signature_checks();
         // Automatic widths turned on measure the open list from the start.
         self.refresh_width_rows(None, cx);
         cx.notify();

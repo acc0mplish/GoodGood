@@ -22,6 +22,7 @@ pub(super) enum Format {
     Duration,
     Timestamp,
     Boolean,
+    Signature,
 }
 
 #[derive(Clone, Copy)]
@@ -61,6 +62,7 @@ pub(super) const DEFINITIONS: &[Definition] = &[
     column("description", "general", Text, 220., false),
     column("company", "general", Text, 200., false),
     column("version", "general", Text, 130., false),
+    column("signature", "general", Signature, 180., false),
     column("architecture", "general", Text, 110., false),
     column("elevated", "general", Boolean, 90., false),
     column("commandLine", "general", Text, 360., false),
@@ -282,6 +284,11 @@ impl Preferences {
         }
     }
 
+    /// Whether the signatures of all the programs are shown in a column.
+    pub(super) fn shows_signatures(&self) -> bool {
+        self.selected.iter().any(|key| key == "signature")
+    }
+
     pub(super) fn visible(&self, sources: Sources) -> Vec<&'static Definition> {
         self.ordered_selected()
             .into_iter()
@@ -377,12 +384,15 @@ mod tests {
 
     #[test]
     fn selection_keeps_name_and_rejects_unknown_duplicate_and_invalid_widths() {
-        let preferences = Preferences::parse(
+        let mut preferences = Preferences::parse(
             &json!({"selected":["gpu","unknown","pid","gpu","name"],"autoWidth":false,"widths":{"gpu":98,"pid":-1,"unknown":150,"name":2000},
                 "overrides":{"cpu":90,"name":20}}),
         );
         assert_eq!(preferences.selected, ["name", "gpu", "pid"]);
         assert!(!preferences.auto_width);
+        assert!(!preferences.shows_signatures());
+        preferences.set_selected("signature", true);
+        assert!(preferences.shows_signatures());
         assert_eq!(preferences.widths.len(), 1);
         assert_eq!(preferences.widths["gpu"], 98.);
         // Automatic widths off: the saved widths apply, not the overrides.

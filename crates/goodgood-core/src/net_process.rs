@@ -5,8 +5,12 @@
 //!
 //! ETW sessions outlive the process that started them, so a session left by an
 //! earlier run is stopped before a new one starts, and `stop_session` lets the
-//! host stop it on exit. Each build of the host passes its own session name, so
-//! a development build never stops an installed one's session.
+//! host stop it on exit. Each build of the host passes its own session name, and
+//! the host adds its logon session number to it, so instances in different
+//! logon sessions never stop each other's session and a leftover is cleaned
+//! only by the next start in the same logon session. Sessions under the old name
+//! without a logon session number are left alone until Windows restarts. ETW
+//! logger names hold at most 1024 characters.
 
 mod flush;
 
@@ -257,6 +261,14 @@ impl NetworkTracker {
         })
     }
 
+    /// Discards the previous byte baseline and drains bytes accumulated while
+    /// sampling was paused, so the first sample after Modern Standby reports
+    /// no rate averaged across the sleep.
+    pub fn reset_baselines(&mut self) {
+        self.rates = RateWindow::default();
+        let _ = std::mem::take(&mut *self.totals.lock().unwrap());
+    }
+
     /// Apply a complete network measurement, retaining it between faster UI
     /// samples. Process identity prevents reuse of a previous PID's reading.
     pub fn apply_rates(&mut self, processes: &mut [crate::process::ProcessRow]) {
@@ -385,7 +397,8 @@ impl Properties {
     }
 
     fn new(session_name: &str) -> Self {
-        // Room for the longest name ETW may copy back (1024 characters).
+        // Room for the longest name ETW may copy back (1024 characters, including
+        // the terminator).
         let name_room = (session_name.encode_utf16().count() + 1).max(1024) * 2;
         let size = size_of::<EVENT_TRACE_PROPERTIES>() + name_room;
         let mut buf = AlignedBuf::with_capacity(size);

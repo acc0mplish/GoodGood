@@ -51,7 +51,12 @@
     "resources": "リソース",
     "location": "ファイルの場所",
     "commandLine": "コマンドライン",
-    "version": "ファイルバージョン"
+    "version": "ファイルバージョン",
+    "signature": "デジタル署名"
+  },
+  "signature": {
+    "signer": "署名者",
+    "claimed": "署名に記録された名前"
   },
   "parent": "親プロセス",
   "parentLink": "{name}（{pid}）",

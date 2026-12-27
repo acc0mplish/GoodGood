@@ -1,0 +1,174 @@
+{
+  "problem": {
+    "1": {
+      "meaning": "This device is not configured correctly.",
+      "check": "Check that the device is connected properly, and install the latest driver from Windows Update or the manufacturer."
+    },
+    "3": {
+      "meaning": "The driver may be corrupted, or the system may be low on memory or other resources.",
+      "check": "Check available memory and resources, and install the driver from Windows Update or the manufacturer."
+    },
+    "9": {
+      "meaning": "Windows could not identify this device because its hardware identification number is not valid.",
+      "check": "The hardware or its driver may be defective. Contact the device manufacturer."
+    },
+    "10": {
+      "meaning": "This device cannot start.",
+      "check": "Check the device connection and power, install the driver from Windows Update or the manufacturer, and then restart the computer."
+    },
+    "12": {
+      "meaning": "This device does not have enough free resources.",
+      "check": "Check for resources shared with another device, and temporarily disconnect unnecessary devices or review the BIOS settings."
+    },
+    "14": {
+      "meaning": "This device cannot work properly until the computer restarts.",
+      "check": "Restart the computer, then check the status of this device."
+    },
+    "16": {
+      "meaning": "Windows could not identify all resources used by this device.",
+      "check": "Check the device resource settings and make sure the BIOS or UEFI firmware and driver are up to date."
+    },
+    "18": {
+      "meaning": "The drivers for this device need to be reinstalled.",
+      "check": "Install the driver for this device through Windows Update or the manufacturer installer."
+    },
+    "19": {
+      "meaning": "The configuration information for this device is incomplete or damaged.",
+      "check": "Check devices and programs installed or connected recently, and see whether the problem remains after restarting the computer."
+    },
+    "21": {
+      "meaning": "Windows is removing this device.",
+      "check": "Wait a moment and check whether the device disappears; if it remains, restart the computer."
+    },
+    "22": {
+      "meaning": "The user disabled this device.",
+      "check": "Check in Device Manager whether to enable this device again."
+    },
+    "24": {
+      "meaning": "This device is not present, is not working properly, or does not have all its drivers installed.",
+      "check": "Check that the device is connected to the computer, and install the driver from Windows Update or the manufacturer."
+    },
+    "28": {
+      "meaning": "The drivers for this device are not installed.",
+      "check": "Install the driver through Windows Update or the manufacturer installer."
+    },
+    "29": {
+      "meaning": "The device is disabled because the firmware did not provide the required resources.",
+      "check": "Check in the BIOS or UEFI settings that the device or slot is enabled."
+    },
+    "31": {
+      "meaning": "Windows cannot load the drivers required for this device.",
+      "check": "Install a compatible driver from Windows Update or the manufacturer, and restart the computer."
+    },
+    "32": {
+      "meaning": "The driver service for this device is disabled.",
+      "check": "Check the status of this device driver service in Device Manager and the services list."
+    },
+    "33": {
+      "meaning": "Windows cannot determine which resources this device requires.",
+      "check": "Check the resource information reported by the device, the BIOS or UEFI firmware, and the driver."
+    },
+    "34": {
+      "meaning": "Windows cannot determine the settings for this device.",
+      "check": "Check that the BIOS or UEFI settings are kept automatic, and update the firmware and driver."
+    },
+    "35": {
+      "meaning": "The computer's system firmware does not include enough information to configure and use this device.",
+      "check": "Check for a motherboard BIOS or UEFI update, and verify that this device is supported in that slot and firmware."
+    },
+    "36": {
+      "meaning": "This device requests a PCI interrupt but is configured for an ISA interrupt.",
+      "check": "Check the PCI interrupt settings and the slot the device is connected to in the BIOS or UEFI settings."
+    },
+    "37": {
+      "meaning": "Windows cannot initialize the device driver for this device.",
+      "check": "Check that the driver is compatible with the Windows version, and install the latest driver from Windows Update or the manufacturer."
+    },
+    "38": {
+      "meaning": "A previous driver is still in memory, so the new driver cannot load.",
+      "check": "Restart the computer, then check whether the device works normally."
+    },
+    "39": {
+      "meaning": "Windows cannot load the driver because it may be corrupted or missing.",
+      "check": "Install the driver through Windows Update or the manufacturer installer."
+    },
+    "40": {
+      "meaning": "Windows cannot access the hardware because device service information is missing or incorrect.",
+      "check": "Check Windows Update and the driver installation, and reinstall the driver if the operating system was repaired."
+    },
+    "41": {
+      "meaning": "The driver loaded, but Windows cannot find the connected hardware device.",
+      "check": "Check the device connection and power, and scan for hardware changes in Device Manager."
+    },
+    "42": {
+      "meaning": "The driver could not be loaded because a duplicate device is already running in the system.",
+      "check": "Restart the computer, then check the device again."
+    },
+    "43": {
+      "meaning": "Windows stopped this device because it reported problems.",
+      "check": "Check the device connection and power, update the driver and firmware, and then restart the computer."
+    },
+    "44": {
+      "meaning": "An application or service stopped this hardware device.",
+      "check": "Check which program or service stopped the device, and check the device status after restarting the computer."
+    },
+    "45": {
+      "meaning": "This device is not currently connected to the computer.",
+      "check": "Check the device connection and power, then scan for hardware changes in Device Manager."
+    },
+    "46": {
+      "meaning": "Windows cannot access this device because the operating system is shutting down.",
+      "check": "Restart the computer, then check whether the device works normally."
+    },
+    "47": {
+      "meaning": "This device was prepared for safe removal but has not been unplugged yet.",
+      "check": "Unplug the device and plug it in again. If the problem remains, restart the computer."
+    },
+    "48": {
+      "meaning": "Windows has blocked this device's software from starting because of a known compatibility problem.",
+      "check": "Check Windows Update and the compatible driver provided by the manufacturer."
+    },
+    "49": {
+      "meaning": "Windows could not start new devices because the system registry hive exceeds its size limit.",
+      "check": "Show hidden devices in Device Manager and look for devices that are no longer used."
+    },
+    "50": {
+      "meaning": "Windows could not apply all properties for this device.",
+      "check": "Keep Windows and the driver up to date, reconnect the device, and check again."
+    },
+    "51": {
+      "meaning": "This device is waiting for another device to start.",
+      "check": "Check the status and connection of the devices this device depends on, and restart the computer."
+    },
+    "52": {
+      "meaning": "Windows cannot verify the digital signature of the drivers required for this device.",
+      "check": "Install the latest driver signed by the manufacturer, and check that the system date and time are correct."
+    },
+    "53": {
+      "meaning": "This device is reserved for the Windows kernel debugger during this boot session.",
+      "check": "If this computer is not being debugged, turn off kernel debugging in the boot settings."
+    },
+    "54": {
+      "meaning": "This device has failed and is being reset.",
+      "check": "Wait a moment. If the state does not change, restart the computer."
+    },
+    "unknown": "No description"
+  },
+  "memory": {
+    "note": {
+      "baseSpeed": "Running at {speed} MT/s, the base speed of {kind}. XMP and EXPO ratings are not visible to Windows, so this is shown for reference.",
+      "belowRated": "Running at {configured} MT/s, below the SMBIOS rating of {rated} MT/s. The number of modules or the processor limits may explain this, and it can be normal on a server with all slots populated."
+    }
+  },
+  "virtualMachine": {
+    "label": "Virtual machine",
+    "hyperV": "Hyper-V",
+    "vmware": "VMware",
+    "virtualBox": "VirtualBox",
+    "kvm": "KVM",
+    "qemu": "QEMU",
+    "xen": "Xen",
+    "parallels": "Parallels",
+    "unknown": "Unknown hypervisor"
+  }
+}

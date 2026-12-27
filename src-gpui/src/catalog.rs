@@ -17,6 +17,7 @@ pub fn register() {
                     "connections",
                     "containers",
                     "details",
+                    "devices",
                     "fileLock",
                     "format",
                     "history",

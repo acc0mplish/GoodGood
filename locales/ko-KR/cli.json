@@ -27,7 +27,8 @@
       "notGoodGoodSettings": "GoodGood 설정 파일이 아닙니다.",
       "newerVersion": "이 버전보다 새로운 형식의 설정 파일입니다(형식 버전 {version}).",
       "corrupt": "설정 파일이 손상되었습니다.",
-      "io": "설정 파일을 읽거나 쓰지 못했습니다: {error}"
+      "io": "설정 파일을 읽거나 쓰지 못했습니다: {error}",
+      "rollbackFailed": "설정을 저장하지 못했고 화면 기본 설정도 되돌리지 못했습니다."
     }
   },
   "accessDenied": "액세스가 거부되었습니다. 관리자 권한으로 실행하거나 권한 있는 서비스를 사용하십시오.",

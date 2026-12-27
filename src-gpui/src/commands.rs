@@ -1040,6 +1040,42 @@ pub fn export_settings(
     Ok(true)
 }
 
+/// The settings file read and validated by the preview, kept until the
+/// confirmation is answered so applying never reads the file again.
+struct PendingImport {
+    imported: goodgood_app::settings::transfer::ImportedConfig,
+}
+
+static PENDING_IMPORT: std::sync::Mutex<Option<PendingImport>> = std::sync::Mutex::new(None);
+
+fn validate_import_file(
+    path: &std::path::Path,
+) -> Result<goodgood_app::settings::transfer::ImportedConfig, String> {
+    let mut imported = goodgood_app::settings::transfer::read_file(path)
+        .map_err(|error| error.code().to_owned())?;
+    crate::settings::check_imported_hotkey(&mut imported.settings).map_err(str::to_owned)?;
+    Ok(imported)
+}
+
+/// Reads and validates `path` into `slot`, discarding whatever was there.
+fn stage_import(
+    slot: &mut Option<PendingImport>,
+    path: &std::path::Path,
+) -> Result<goodgood_app::settings::transfer::ImportedConfig, String> {
+    *slot = None;
+    let imported = validate_import_file(path)?;
+    *slot = Some(PendingImport {
+        imported: imported.clone(),
+    });
+    Ok(imported)
+}
+
+fn take_pending_import(
+    slot: &mut Option<PendingImport>,
+) -> Option<goodgood_app::settings::transfer::ImportedConfig> {
+    slot.take().map(|pending| pending.imported)
+}
+
 /// Lets the user pick a settings file and describes what importing it would
 /// change without changing anything.
 pub fn pick_settings_import(
@@ -1048,6 +1084,7 @@ pub fn pick_settings_import(
 ) -> Result<serde_json::Value, String> {
     let preferences: goodgood_app::preferences::Preferences =
         serde_json::from_value(preferences).map_err(|_| "io".to_owned())?;
+    *PENDING_IMPORT.lock().unwrap() = None;
     let Some(path) = rfd::FileDialog::new()
         .set_title(tr!("settings.importExport.importTitle"))
         .add_filter(tr!("settings.importExport.filter"), &["json"])
@@ -1055,11 +1092,13 @@ pub fn pick_settings_import(
     else {
         return Ok(serde_json::json!({"cancelled": true}));
     };
-    let mut imported = goodgood_app::settings::transfer::read_file(&path)
-        .map_err(|error| error.code().to_owned())?;
-    crate::settings::check_imported_hotkey(&mut imported.settings).map_err(str::to_owned)?;
+    let imported = {
+        let mut slot = PENDING_IMPORT.lock().unwrap();
+        stage_import(&mut slot, &path)?
+    };
     let local = app.state::<SettingsStore>().get();
     let plan = goodgood_app::settings::transfer::plan(&imported, &local, &preferences);
+    let update_changes = goodgood_app::settings::transfer::update_changes(&plan.settings, &local);
     Ok(serde_json::json!({
         "cancelled": false,
         "path": path.to_string_lossy(),
@@ -1069,34 +1108,50 @@ pub fn pick_settings_import(
         "changedPreferences": plan.changed_preferences,
         "rules": plan.rules,
         "unknownKeys": plan.unknown_keys,
+        "updateChanges": update_changes,
     }))
 }
 
-/// Applies an imported settings file over the local machine's excluded
-/// settings, saves it, and applies each setting that takes effect at once.
-/// Returns the merged settings view and preferences for the interface to
-/// write to its preference file.
+/// Applies the settings file whose preview was confirmed over the local
+/// machine's excluded settings, saves it, and applies each setting that takes
+/// effect at once. Returns the merged settings view and preferences for the
+/// interface to write to its preference file.
 pub fn apply_settings_import(
     app: crate::native_runtime::Host,
     state: State<'_, AppState>,
     dir: State<'_, HistoryDir>,
-    path: String,
+    _path: String,
     preferences: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
+    let imported = take_pending_import(&mut PENDING_IMPORT.lock().unwrap());
     let preferences: goodgood_app::preferences::Preferences =
         serde_json::from_value(preferences).map_err(|_| "io".to_owned())?;
-    let mut imported = goodgood_app::settings::transfer::read_file(std::path::Path::new(&path))
-        .map_err(|error| error.code().to_owned())?;
-    crate::settings::check_imported_hotkey(&mut imported.settings).map_err(str::to_owned)?;
+    let Some(imported) = imported else {
+        return Err("io".into());
+    };
     let store = app.state::<SettingsStore>();
     let local = store.get();
     let mut plan = goodgood_app::settings::transfer::plan(&imported, &local, &preferences);
     crate::settings::check_imported_hotkey(&mut plan.settings).map_err(str::to_owned)?;
-    let saved = store
-        .update(|current| *current = plan.settings.clone())
-        .map_err(|_| "io".to_owned())?;
+    let preferences_path = app
+        .path()
+        .app_config_dir()
+        .map_err(|_| "io".to_owned())?
+        .join("preferences.json");
+    goodgood_app::settings::transfer::save_import(
+        &preferences_path,
+        &plan,
+        &preferences,
+        |saved| store.update(|current| *current = saved.clone()).map(|_| ()),
+    )
+    .map_err(|error| match error {
+        goodgood_app::settings::transfer::ImportSaveError::Rollback => "rollbackFailed",
+        _ => "io",
+    })?;
+    let saved = plan.settings.clone();
     // Immediate effects only: no privilege action and no network request is
-    // started here (a changed channel just forgets a saved download).
+    // started here (a changed channel just forgets a saved download). They
+    // wait until both files are saved.
     crate::catalog::set_locale(saved.language.resolve());
     crate::shell::apply_language(&app);
     crate::shell::apply_theme(&app, saved.theme);
@@ -2565,6 +2620,55 @@ mod tests {
         // Nothing else, so a request cannot name an address of its own.
         assert_eq!(page(Locale::KoKr, "https://example.com"), None);
         assert_eq!(page(Locale::KoKr, ""), None);
+    }
+
+    #[test]
+    fn applying_a_settings_import_uses_the_previewed_content_after_the_file_changes() {
+        let directory = std::env::temp_dir().join(format!(
+            "goodgood-import-stage-{}-{}",
+            std::process::id(),
+            goodgood_app::settings::transfer::now_unix_secs()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("settings.json");
+        let write = |theme: &str| {
+            let file = format!(
+                r#"{{"format":"goodgood-settings","formatVersion":1,"settings":{{"theme":"{theme}"}},"preferences":{{}}}}"#
+            );
+            std::fs::write(&path, file).unwrap();
+        };
+        write("dark");
+        let mut slot = None;
+        let previewed = stage_import(&mut slot, &path).unwrap();
+        assert_eq!(previewed.settings.theme, crate::settings::Theme::Dark);
+
+        // The file changes while the confirmation box is open: the content
+        // read and validated by the preview is what gets applied.
+        write("light");
+        let staged = take_pending_import(&mut slot).unwrap();
+        let plan = goodgood_app::settings::transfer::plan(
+            &staged,
+            &goodgood_app::settings::Settings::default(),
+            &goodgood_app::preferences::Preferences::new(),
+        );
+        assert_eq!(plan.settings.theme, crate::settings::Theme::Dark);
+        assert!(take_pending_import(&mut slot).is_none());
+
+        // Choosing another file replaces the pending one; cancelling or
+        // failing the picker leaves nothing pending.
+        stage_import(&mut slot, &path).unwrap();
+        write("light");
+        stage_import(&mut slot, &path).unwrap();
+        assert_eq!(
+            take_pending_import(&mut slot).unwrap().settings.theme,
+            crate::settings::Theme::Light
+        );
+        stage_import(&mut slot, &path).unwrap();
+        let bad = directory.join("bad.json");
+        std::fs::write(&bad, b"{not json").unwrap();
+        assert!(stage_import(&mut slot, &bad).is_err());
+        assert!(take_pending_import(&mut slot).is_none());
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }
 

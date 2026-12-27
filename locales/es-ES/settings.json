@@ -315,8 +315,13 @@
     "confirmTitle": "¿Importar la configuración?",
     "confirmBody": "Esto reemplaza {settings} ajustes y {preferences} preferencias de interfaz.",
     "confirmVersion": "Versión de la app en el archivo: {version}",
-    "confirmRules": "También importa {count} reglas de proceso.",
+    "confirmRules": "También importa {count} reglas de proceso, que se aplican al instante a los procesos en ejecución.",
     "confirmUnknown": "Ignora {count} claves desconocidas.",
+    "confirmUpdate": "También cambian los ajustes de actualización: {fields}.",
+    "confirmUpdateChannel": "canal",
+    "confirmUpdateRoute": "origen de descarga",
+    "confirmUpdateProxy": "proxy",
+    "confirmUpdateProxyHost": "proxy {host}",
     "confirmAccept": "Importar",
     "errors": {
       "tooLarge": "El archivo de configuración es demasiado grande (máximo 1 MiB).",
@@ -329,7 +334,8 @@
       "proxyNotHttps": "La dirección del proxy debe usar https.",
       "proxyQuery": "La dirección del proxy no debe tener consulta ni fragmento.",
       "exportFailed": "No se pudo exportar la configuración.",
-      "importFailed": "No se pudo importar la configuración."
+      "importFailed": "No se pudo importar la configuración.",
+      "rollbackFailed": "No se pudo guardar la configuración y tampoco se pudieron restaurar las preferencias de interfaz."
     }
   },
   "rules": {

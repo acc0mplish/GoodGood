@@ -27,7 +27,8 @@
       "notGoodGoodSettings": "Ce n’est pas un fichier de paramètres GoodGood.",
       "newerVersion": "Ce fichier utilise un format plus récent (version de format {version}).",
       "corrupt": "Le fichier de paramètres est endommagé.",
-      "io": "Impossible de lire ou d’écrire le fichier de paramètres : {error}"
+      "io": "Impossible de lire ou d’écrire le fichier de paramètres : {error}",
+      "rollbackFailed": "Impossible d’enregistrer les paramètres, et les préférences d’interface n’ont pas pu être rétablies."
     }
   },
   "accessDenied": "Accès refusé. Exécutez en tant qu’administrateur ou utilisez le service privilégié.",

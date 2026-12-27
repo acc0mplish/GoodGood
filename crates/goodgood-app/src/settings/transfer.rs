@@ -25,8 +25,114 @@ pub const MAX_BYTES: u64 = 1024 * 1024;
 /// them; it travels with the history, not the configuration.
 pub const HISTORY_KINDS: &str = "history.kinds";
 
-/// Preferences learned from local runs or recent history and kept local.
-const LOCAL_PREFERENCES: [&str; 2] = [HISTORY_KINDS, "historyPeak"];
+/// Interface preferences that travel with the configuration file. Only these
+/// screen settings are exported and imported; every other key stays on the
+/// computer that wrote it.
+pub const ALLOWED_PREFERENCES: &[&str] = &[
+    "uiScale",
+    "fontSize",
+    "navPosition",
+    "navExpanded",
+    "navWidth",
+    "detailsPanel",
+    "detailsWidth",
+    "perfSideWidth",
+    "trafficDetailWidth",
+    "view",
+    "networkView",
+    "sort",
+    "tableSort.services",
+    "tableSort.startup",
+    "tableSort.containers",
+    "tableSort.network",
+    "interval",
+    "processColumns",
+    "processVisibility",
+    "hideSystem.processes",
+    "hideSystem.network",
+    "collapsedSections",
+    "collapsedUsers",
+    "groupByUser",
+    "holdOrderOnHover",
+    "netUnit",
+    "motion.ui",
+    "motion.window",
+    "motion.charts",
+    "motion.chartMode",
+    "startPage",
+    "trayPage",
+    "vitalsMode",
+    "memory.releaseHidden",
+    "containers.page",
+    "audit.page",
+    "logs.page",
+    "services.filter",
+    "startup.locationFilter",
+    "connections.protocolFilter",
+    "connections.directionFilter",
+    "connections.scopeFilter",
+    "connections.filter",
+    "perfDevice",
+    "cpuMode",
+    "cpuPage",
+    "diskPage",
+    "coreFilter",
+    "cpuKernelTime",
+    "gpuEngines",
+    "gpuLayout",
+    "gpuEngineShare",
+    "perfHiddenDevices",
+    "perfDeviceOrder",
+    "perfDiskOrder",
+    "overviewHardwareVisible",
+    "overviewTipsExpanded",
+    "trafficGuide",
+    "trafficGrouped",
+    "trafficPort",
+    "audit.evidenceMark",
+    "star.remind",
+    "notice.trayRate",
+    "notice.minimizedRate",
+];
+
+/// Preferences that stay local: paths, watched or pinned targets, recent
+/// selections and searches, window placement and history data. A file key
+/// here is ignored silently on import instead of being counted as unknown.
+pub const EXCLUDED_PREFERENCES: &[&str] = &[
+    "window",
+    "page",
+    "settingsSection",
+    "auditBefore",
+    "watchProcess",
+    HISTORY_KINDS,
+    "historyPeak",
+    "historyRange",
+    "historyMetric",
+    "tableSort.history",
+    "rowMarks.processes",
+    "rowMarks.services",
+    "rowMarks.startup",
+    "rowMarks.network",
+    "rowMarks.connections",
+    "rowMarks.containers",
+    "rowMarks.history",
+    "rowMarks.audit",
+    "rowMarks.logs",
+    "update.from",
+    "update.announced",
+    "updateDismissed",
+    "star.shown",
+    "portable.noticed",
+];
+
+/// Whether an interface preference belongs in the portable file.
+pub fn portable_preference(key: &str) -> bool {
+    ALLOWED_PREFERENCES.contains(&key)
+}
+
+fn excluded_preference(key: &str) -> bool {
+    EXCLUDED_PREFERENCES.contains(&key)
+}
 
 /// Settings fields that travel with the configuration, in file order.
 const ALLOWED_SETTINGS: [&str; 20] = [
@@ -134,6 +240,69 @@ pub struct ImportPlan {
     pub unknown_keys: usize,
 }
 
+/// The update settings an import changes, for the confirmation box. The proxy
+/// is reduced to its host name so a confirmation never shows its path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateChanges {
+    pub channel: bool,
+    pub route: bool,
+    pub proxy_changed: bool,
+    pub proxy_host: Option<String>,
+}
+
+impl UpdateChanges {
+    pub fn any(&self) -> bool {
+        self.channel || self.route || self.proxy_changed
+    }
+}
+
+/// Compares the update check settings after an import with the local ones.
+pub fn update_changes(after: &Settings, before: &Settings) -> UpdateChanges {
+    let proxy_changed = after.update_proxy != before.update_proxy;
+    let proxy_host = proxy_changed
+        .then(|| {
+            url::Url::parse(&after.update_proxy)
+                .ok()
+                .and_then(|url| url.host_str().map(str::to_owned))
+        })
+        .flatten();
+    UpdateChanges {
+        channel: after.update_channel != before.update_channel,
+        route: after.update_route != before.update_route,
+        proxy_changed,
+        proxy_host,
+    }
+}
+
+/// Why saving an imported configuration did not finish.
+#[derive(Debug)]
+pub enum ImportSaveError {
+    Preferences(std::io::Error),
+    Settings(std::io::Error),
+    Rollback,
+}
+
+/// Saves an import's interface preferences first and then its settings. When
+/// the settings write fails, the earlier preferences are put back; if that
+/// also fails the caller is told so instead of the rollback failing silently.
+pub fn save_import(
+    preferences_path: &Path,
+    plan: &ImportPlan,
+    local_preferences: &Preferences,
+    save_settings: impl FnOnce(&Settings) -> std::io::Result<()>,
+) -> Result<(), ImportSaveError> {
+    crate::preferences::replace(preferences_path, &plan.preferences)
+        .map_err(ImportSaveError::Preferences)?;
+    if let Err(error) = save_settings(&plan.settings) {
+        return match crate::preferences::replace(preferences_path, local_preferences) {
+            Ok(()) => Err(ImportSaveError::Settings(error)),
+            Err(_) => Err(ImportSaveError::Rollback),
+        };
+    }
+    Ok(())
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ExportedFile<'a> {
@@ -239,10 +408,16 @@ fn portable_settings_value(settings: &Settings) -> serde_json::Result<Value> {
         let value = match key {
             "desktopMonitor" => filter_object(value, &ALLOWED_DESKTOP_MONITOR),
             "taskbarMonitor" => filter_object(value, &ALLOWED_TASKBAR_MONITOR),
-            "updateProxy" => value.as_str().map_or_else(
-                || value.clone(),
-                |proxy| Value::String(strip_proxy_credentials(proxy)),
-            ),
+            "updateProxy" => {
+                let Some(proxy) = value.as_str() else {
+                    continue;
+                };
+                let stripped = strip_proxy_credentials(proxy);
+                match normalize_proxy(&stripped) {
+                    Ok(proxy) => Value::String(proxy),
+                    Err(_) => continue,
+                }
+            }
             _ => value.clone(),
         };
         portable.insert(key.to_owned(), value);
@@ -253,7 +428,7 @@ fn portable_settings_value(settings: &Settings) -> serde_json::Result<Value> {
 fn portable_preferences(preferences: &Preferences) -> Preferences {
     preferences
         .iter()
-        .filter(|(key, _)| valid_key(key) && !LOCAL_PREFERENCES.contains(&key.as_str()))
+        .filter(|(key, _)| valid_key(key) && portable_preference(key))
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect()
 }
@@ -306,14 +481,16 @@ fn parse_settings(raw: &Value, unknown: &mut usize) -> Result<Settings, Transfer
     Ok(settings)
 }
 
-fn parse_preferences(raw: &Value) -> Result<Preferences, TransferError> {
+fn parse_preferences(raw: &Value, unknown: &mut usize) -> Result<Preferences, TransferError> {
     let Some(object) = raw.as_object() else {
         return Err(TransferError::Corrupt);
     };
     let mut preferences = Preferences::new();
     for (key, value) in object {
-        if valid_key(key) {
+        if valid_key(key) && portable_preference(key) {
             preferences.insert(key.clone(), value.clone());
+        } else if valid_key(key) && !excluded_preference(key) {
+            *unknown += 1;
         }
     }
     Ok(preferences)
@@ -371,7 +548,7 @@ pub fn parse(bytes: &[u8]) -> Result<ImportedConfig, TransferError> {
     let Some(preferences_value) = root.get("preferences") else {
         return Err(TransferError::Corrupt);
     };
-    let preferences = parse_preferences(preferences_value)?;
+    let preferences = parse_preferences(preferences_value, &mut unknown_keys)?;
     Ok(ImportedConfig {
         app_version,
         exported_at,
@@ -487,17 +664,19 @@ pub fn merge_settings(imported: &Settings, local: &Settings) -> Settings {
     merged
 }
 
-/// Combines imported preferences with those learned on this computer.
+/// Combines imported preferences with the local ones that do not travel.
+/// Portable preferences omitted from the file return to their defaults; keys
+/// outside the allow-list (paths, watched targets, history and so on) stay.
 pub fn merge_preferences(imported: &Preferences, local: &Preferences) -> Preferences {
-    let mut merged = imported.clone();
-    for key in LOCAL_PREFERENCES {
-        match local.get(key) {
-            Some(value) => {
-                merged.insert(key.to_owned(), value.clone());
-            }
-            None => {
-                merged.remove(key);
-            }
+    let mut merged = Preferences::new();
+    for (key, value) in local {
+        if !portable_preference(key) {
+            merged.insert(key.clone(), value.clone());
+        }
+    }
+    for key in ALLOWED_PREFERENCES {
+        if let Some(value) = imported.get(*key) {
+            merged.insert((*key).to_owned(), value.clone());
         }
     }
     merged
@@ -569,7 +748,7 @@ pub fn plan(
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use goodgood_core::i18n::Locale;
     use goodgood_core::rules::ProcessRule;
@@ -636,6 +815,30 @@ mod tests {
             ("historyPeak".to_owned(), json!(1_700_000)),
             ("navPosition".to_owned(), json!("side")),
             ("".to_owned(), json!("dropped")),
+            ("auditBefore".to_owned(), json!("C:/Users/me/report.json")),
+            ("watchProcess".to_owned(), json!({"name": "contoso.exe"})),
+            ("page".to_owned(), json!("settings")),
+            ("settingsSection".to_owned(), json!("data")),
+            (
+                "rowMarks.services".to_owned(),
+                json!({"svc": {"note": "x"}}),
+            ),
+            ("historyRange".to_owned(), json!("6h")),
+            ("update.from".to_owned(), json!("1.0.0")),
+            ("star.shown".to_owned(), json!("2026-12-10")),
+            ("window".to_owned(), json!({"rect": [0, 0, 800, 600]})),
+            ("processColumns".to_owned(), json!({"selected": ["name"]})),
+            (
+                "tableSort.services".to_owned(),
+                json!({"id": "name", "desc": false}),
+            ),
+            ("netUnit".to_owned(), json!("bits")),
+            ("collapsedSections".to_owned(), json!(["apps"])),
+            ("containers.page".to_owned(), json!(true)),
+            (
+                "processVisibility".to_owned(),
+                json!({"keep": ["a.exe"], "hide": []}),
+            ),
         ]);
         let bytes = export(&settings, &preferences, "2099.1.0", "2026-12-10T04:00:00Z").unwrap();
         let raw: Value = serde_json::from_slice(&bytes).unwrap();
@@ -654,18 +857,106 @@ mod tests {
         assert_eq!(exported["theme"], "dark");
         assert_eq!(exported["closeToTray"], false);
         assert_eq!(exported["updateProxy"], "https://proxy.example/gh/");
-        assert!(!String::from_utf8_lossy(&bytes).contains("secret"));
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(!text.contains("secret"));
         assert!(exported["desktopMonitor"].get("position").is_none());
         assert_eq!(exported["desktopMonitor"]["enabled"], true);
         assert_eq!(exported["desktopMonitor"]["opacity"], 80);
         assert_eq!(exported["taskbarMonitor"]["style"], "figures");
         assert_eq!(exported["taskbarMonitor"]["place"], "start");
         let prefs = raw["preferences"].as_object().unwrap();
-        assert_eq!(prefs.len(), 1);
-        assert_eq!(prefs["navPosition"], "side");
-        assert!(!String::from_utf8_lossy(&bytes).contains("historyPeak"));
-        assert!(!String::from_utf8_lossy(&bytes).contains("contoso"));
+        assert_eq!(prefs.len(), 7, "{prefs:?}");
+        for key in [
+            "navPosition",
+            "processColumns",
+            "tableSort.services",
+            "netUnit",
+            "collapsedSections",
+            "containers.page",
+            "processVisibility",
+        ] {
+            assert!(prefs.contains_key(key), "missing preference {key}");
+        }
+        for key in [
+            "history.kinds",
+            "historyPeak",
+            "auditBefore",
+            "watchProcess",
+            "page",
+            "settingsSection",
+            "rowMarks.services",
+            "historyRange",
+            "update.from",
+            "star.shown",
+            "window",
+        ] {
+            assert!(!prefs.contains_key(key), "leaked preference {key}");
+        }
+        assert!(!text.contains("historyPeak"));
+        assert!(!text.contains("contoso"));
         let _ = Metric::Cpu;
+    }
+
+    #[test]
+    fn export_omits_an_update_proxy_that_is_not_a_valid_url() {
+        for bad in [
+            "",
+            "not a url",
+            "http://proxy.example/",
+            "https://p.example/?x=1",
+        ] {
+            let settings = Settings {
+                update_proxy: bad.into(),
+                ..Settings::default()
+            };
+            let bytes = export(
+                &settings,
+                &Preferences::new(),
+                "1.0.0",
+                "2026-12-10T04:00:00Z",
+            )
+            .unwrap();
+            let raw: Value = serde_json::from_slice(&bytes).unwrap();
+            assert!(
+                raw["settings"].get("updateProxy").is_none(),
+                "exported {bad}"
+            );
+        }
+        // A valid proxy still travels without its credentials and normalized.
+        let settings = Settings {
+            update_proxy: "https://user:secret@proxy.example/gh".into(),
+            ..Settings::default()
+        };
+        let bytes = export(
+            &settings,
+            &Preferences::new(),
+            "1.0.0",
+            "2026-12-10T04:00:00Z",
+        )
+        .unwrap();
+        let raw: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(raw["settings"]["updateProxy"], "https://proxy.example/gh/");
+    }
+
+    #[test]
+    fn update_changes_names_the_proxy_by_host_only() {
+        let before = Settings::default();
+        let mut after = before.clone();
+        assert!(!update_changes(&after, &before).any());
+        after.update_channel = UpdateChannel::Beta;
+        after.update_route = crate::settings::UpdateRoute::Proxy;
+        after.update_proxy = "https://user:secret@proxy.example/private/path/".into();
+        let changes = update_changes(&after, &before);
+        assert!(changes.channel);
+        assert!(changes.route);
+        assert!(changes.proxy_changed);
+        assert_eq!(changes.proxy_host.as_deref(), Some("proxy.example"));
+        assert!(changes.any());
+        // Turning the proxy off still reports the change, without a host.
+        after.update_proxy = String::new();
+        let changes = update_changes(&after, &before);
+        assert!(changes.proxy_changed);
+        assert_eq!(changes.proxy_host, None);
     }
 
     #[test]
@@ -680,6 +971,13 @@ mod tests {
             (HISTORY_KINDS.to_owned(), json!({"apps": ["contoso.exe"]})),
             ("historyPeak".to_owned(), json!(1_700_000)),
             ("navPosition".to_owned(), json!("top")),
+            ("page".to_owned(), json!("settings")),
+            ("auditBefore".to_owned(), json!("C:/Users/me/report.json")),
+            ("watchProcess".to_owned(), json!({"name": "contoso.exe"})),
+            (
+                "rowMarks.services".to_owned(),
+                json!({"svc": {"note": "x"}}),
+            ),
         ]);
         let file = json!({
             "format": FORMAT_NAME,
@@ -699,12 +997,18 @@ mod tests {
             "preferences": {
                 "navPosition": "left",
                 "history.kinds": {"apps": ["other.exe"]},
+                "auditBefore": "C:/other/report.json",
+                "page": "history",
                 "futurePreference": 3
             }
         });
         let imported = parse(&serde_json::to_vec(&file).unwrap()).unwrap();
-        assert_eq!(imported.unknown_keys, 2);
+        assert_eq!(imported.unknown_keys, 3);
         assert_eq!(imported.rules(), 1);
+        assert_eq!(imported.preferences["navPosition"], "left");
+        assert!(!imported.preferences.contains_key("futurePreference"));
+        assert!(!imported.preferences.contains_key("auditBefore"));
+        assert!(!imported.preferences.contains_key("page"));
         let planned = plan(&imported, &local, &preferences);
         assert_eq!(planned.settings.theme, Theme::Light);
         // Local-only fields stay.
@@ -720,16 +1024,27 @@ mod tests {
         assert_eq!(planned.settings.rules[0].name, "game.exe");
         assert!(!planned.settings.desktop_monitor.enabled);
         assert_eq!(planned.settings.desktop_monitor.opacity, 100);
-        // Local learned preference survives; other imported prefs apply.
+        // Local-only preferences survive; portable imported ones apply; keys
+        // outside the allow-list in the file are ignored.
         assert_eq!(planned.preferences["navPosition"], "left");
         assert_eq!(
             planned.preferences[HISTORY_KINDS]["apps"],
             json!(["contoso.exe"])
         );
         assert_eq!(planned.preferences["historyPeak"], 1_700_000);
-        assert_eq!(planned.preferences["futurePreference"], 3);
+        assert_eq!(planned.preferences["page"], "settings");
+        assert_eq!(
+            planned.preferences["auditBefore"],
+            "C:/Users/me/report.json"
+        );
+        assert_eq!(
+            planned.preferences["watchProcess"],
+            json!({"name": "contoso.exe"})
+        );
+        assert_eq!(planned.preferences["rowMarks.services"]["svc"]["note"], "x");
+        assert!(!planned.preferences.contains_key("futurePreference"));
         assert_eq!(planned.rules, 1);
-        assert_eq!(planned.unknown_keys, 2);
+        assert_eq!(planned.unknown_keys, 3);
         assert!(planned.changed_settings > 0 && planned.changed_preferences > 0);
 
         // With the check on locally, the file may keep it on or turn it off.
@@ -905,8 +1220,8 @@ mod tests {
             ("navPosition".to_owned(), json!("side")),
             ("uiScale".to_owned(), json!(115)),
             (
-                "tableSort.processes".to_owned(),
-                json!({"key":"cpu","desc":true}),
+                "tableSort.services".to_owned(),
+                json!({"id":"name","desc":true}),
             ),
             (
                 "processVisibility".to_owned(),
@@ -940,5 +1255,343 @@ mod tests {
         assert_eq!(plan.preferences[HISTORY_KINDS], json!({"apps":[]}));
         assert!(plan.changed_settings > 0);
         assert_eq!(plan.changed_preferences, 4);
+    }
+
+    #[test]
+    fn save_import_writes_preferences_first_and_puts_them_back_when_settings_fail() {
+        let directory = scratch("save-order");
+        let preferences_path = directory.join("preferences.json");
+        let local = BTreeMap::from([("navPosition".to_owned(), json!("top"))]);
+        crate::preferences::replace(&preferences_path, &local).unwrap();
+        let plan = ImportPlan {
+            app_version: None,
+            exported_at: None,
+            settings: Settings::default(),
+            preferences: BTreeMap::from([("navPosition".to_owned(), json!("side"))]),
+            changed_settings: 0,
+            changed_preferences: 1,
+            rules: 0,
+            unknown_keys: 0,
+        };
+        let during = preferences_path.clone();
+        let error = save_import(&preferences_path, &plan, &local, move |_| {
+            assert_eq!(
+                crate::preferences::load(&during).unwrap()["navPosition"],
+                "side"
+            );
+            Err(std::io::Error::other("settings write failed"))
+        })
+        .unwrap_err();
+        assert!(matches!(error, ImportSaveError::Settings(_)));
+        assert_eq!(crate::preferences::load(&preferences_path).unwrap(), local);
+
+        // A failed preferences write leaves the settings untouched.
+        let mut saved_settings = false;
+        let error = save_import(&directory, &plan, &local, |_| {
+            saved_settings = true;
+            Ok(())
+        })
+        .unwrap_err();
+        assert!(matches!(error, ImportSaveError::Preferences(_)));
+        assert!(!saved_settings);
+
+        // When the rollback itself fails the caller is told.
+        let blocked = preferences_path.clone();
+        let error = save_import(&preferences_path, &plan, &local, move |_| {
+            std::fs::remove_file(&blocked).unwrap();
+            std::fs::create_dir(&blocked).unwrap();
+            Err(std::io::Error::other("settings write failed"))
+        })
+        .unwrap_err();
+        assert!(matches!(error, ImportSaveError::Rollback));
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    fn source_files(directory: &Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                source_files(&path, out);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    fn parse_string_arg(bytes: &[u8], mut at: usize) -> Option<(String, usize)> {
+        while at < bytes.len() && bytes[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        if bytes.get(at) != Some(&b'"') {
+            return None;
+        }
+        at += 1;
+        let mut value = String::new();
+        while at < bytes.len() {
+            match bytes[at] {
+                b'"' => return Some((value, at + 1)),
+                b'\\' => {
+                    at += 1;
+                    if at < bytes.len() {
+                        value.push(bytes[at] as char);
+                        at += 1;
+                    }
+                }
+                byte => {
+                    value.push(byte as char);
+                    at += 1;
+                }
+            }
+        }
+        None
+    }
+
+    fn constants(text: &str) -> Vec<(String, String)> {
+        let mut found = Vec::new();
+        for line in text.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed
+                .strip_prefix("const ")
+                .or_else(|| trimmed.split(" const ").nth(1))
+            {
+                let Some((name, tail)) = rest.split_once(':') else {
+                    continue;
+                };
+                let name = name.trim();
+                let Some((_, value)) = tail.split_once("= \"") else {
+                    continue;
+                };
+                let Some((value, _)) = value.split_once('"') else {
+                    continue;
+                };
+                if !name.is_empty() && !value.is_empty() {
+                    found.push((name.to_owned(), value.to_owned()));
+                }
+            }
+        }
+        found
+    }
+
+    fn should_skip_prefix(bytes: &[u8], at: usize) -> bool {
+        at > 0
+            && (bytes[at - 1].is_ascii_alphanumeric()
+                || bytes[at - 1] == b'_'
+                || bytes[at - 1] == b':')
+    }
+
+    /// Every literal preference key in the interface source must be in the
+    /// allow or exclude list, so adding a preference without classifying it
+    /// is caught by this test.
+    #[test]
+    fn preference_keys_used_in_the_code_are_allowed_or_excluded() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src-gpui/src");
+        let mut files = Vec::new();
+        source_files(&root, &mut files);
+        assert!(
+            !files.is_empty(),
+            "source tree missing at {}",
+            root.display()
+        );
+        let mut global_consts: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut texts = Vec::new();
+        for path in &files {
+            let text = std::fs::read_to_string(path).unwrap();
+            for (name, value) in constants(&text) {
+                global_consts.entry(name).or_default().push(value);
+            }
+            texts.push((path.clone(), text));
+        }
+        let resolve = |local: &BTreeMap<String, String>, name: &str| -> Option<String> {
+            if let Some(value) = local.get(name) {
+                return Some(value.clone());
+            }
+            let values = global_consts.get(name)?;
+            let first = values.first()?;
+            values.iter().all(|v| v == first).then(|| first.clone())
+        };
+        let mut used: BTreeMap<String, String> = BTreeMap::new();
+        let mut record = |key: String, where_: &str| {
+            used.entry(key).or_insert_with(|| where_.to_owned());
+        };
+        for (path, text) in &texts {
+            let where_ = path.strip_prefix(&root).unwrap().to_string_lossy();
+            let local: BTreeMap<String, String> = constants(text).into_iter().collect();
+            let bytes = text.as_bytes();
+            // `prefs.get(...)` and `prefs.set(...)`, with literal or constant keys.
+            let mut from = 0;
+            while let Some(offset) = text[from..].find("prefs.") {
+                let start = from + offset + "prefs.".len();
+                from = start;
+                if !text[start..].starts_with("get") && !text[start..].starts_with("set") {
+                    continue;
+                }
+                let mut at = start + 3;
+                if text[at..].starts_with("::<") {
+                    let mut depth = 0usize;
+                    let mut cursor = at + 2;
+                    while cursor < bytes.len() {
+                        match bytes[cursor] {
+                            b'<' => depth += 1,
+                            b'>' => {
+                                depth = depth.saturating_sub(1);
+                                if depth == 0 {
+                                    cursor += 1;
+                                    break;
+                                }
+                            }
+                            _ => {}
+                        }
+                        cursor += 1;
+                    }
+                    at = cursor;
+                }
+                while at < bytes.len() && bytes[at].is_ascii_whitespace() {
+                    at += 1;
+                }
+                if bytes.get(at) != Some(&b'(') {
+                    continue;
+                }
+                at += 1;
+                while at < bytes.len() && bytes[at].is_ascii_whitespace() {
+                    at += 1;
+                }
+                if bytes.get(at) == Some(&b'&') {
+                    at += 1;
+                    while at < bytes.len() && bytes[at].is_ascii_whitespace() {
+                        at += 1;
+                    }
+                }
+                if let Some((literal, _)) = parse_string_arg(bytes, at) {
+                    record(literal, &where_);
+                    continue;
+                }
+                let ident_start = at;
+                while at < bytes.len()
+                    && (bytes[at].is_ascii_alphanumeric() || bytes[at] == b'_' || bytes[at] == b':')
+                {
+                    at += 1;
+                }
+                let ident = &text[ident_start..at];
+                if ident.is_empty() {
+                    continue;
+                }
+                while at < bytes.len() && bytes[at].is_ascii_whitespace() {
+                    at += 1;
+                }
+                if bytes.get(at) == Some(&b'(') {
+                    continue;
+                }
+                let name = ident.rsplit("::").next().unwrap_or(ident);
+                if let Some(value) = resolve(&local, name) {
+                    record(value, &where_);
+                }
+            }
+            // Action and preference names passed as string literals, and the
+            // column filter preferences declared as fields.
+            for needle in ["preference(", "Preference(", "preference:"] {
+                let mut from = 0;
+                while let Some(offset) = text[from..].find(needle) {
+                    let at = from + offset;
+                    from = at + needle.len();
+                    if needle == "preference(" && should_skip_prefix(bytes, at) {
+                        continue;
+                    }
+                    let mut cursor = at + needle.len();
+                    while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+                        cursor += 1;
+                    }
+                    if let Some((literal, _)) = parse_string_arg(bytes, cursor) {
+                        record(literal, &where_);
+                    }
+                }
+            }
+            if where_.ends_with("appearance.rs") {
+                let mut from = 0;
+                while let Some(offset) = text[from..].find("key: \"") {
+                    let at = from + offset + "key: \"".len();
+                    from = at;
+                    if let Some((literal, _)) = parse_string_arg(bytes, at) {
+                        record(literal, &where_);
+                    }
+                }
+            }
+        }
+        // Keys built at runtime from the page or table names.
+        for key in [
+            "hideSystem.processes",
+            "hideSystem.network",
+            "tableSort.services",
+            "tableSort.startup",
+            "tableSort.containers",
+            "tableSort.network",
+            "tableSort.history",
+            "rowMarks.processes",
+            "rowMarks.services",
+            "rowMarks.startup",
+            "rowMarks.network",
+            "rowMarks.connections",
+            "rowMarks.containers",
+            "rowMarks.history",
+            "rowMarks.audit",
+            "rowMarks.logs",
+            "notice.trayRate",
+            "notice.minimizedRate",
+            HISTORY_KINDS,
+        ] {
+            assert!(
+                portable_preference(key) || excluded_preference(key),
+                "dynamic preference {key} is classified nowhere"
+            );
+        }
+        for key in ["auditBefore", "watchProcess", HISTORY_KINDS] {
+            assert!(excluded_preference(key), "{key} must stay local");
+        }
+        // Actions that only drive an effect and are not stored preferences.
+        let action_only = [
+            "auditPage",
+            "clearSearch",
+            "columnsCategory",
+            "containersPage",
+            "copyHistory",
+            "copyList",
+            "copyMoment",
+            "deleteNote",
+            "fitProcessColumn",
+            "finishOnboarding",
+            "goToService",
+            "historyLatest",
+            "inspectTab",
+            "logsPage",
+            "openDetails",
+            "pin",
+            "processColumnsAutoWidth",
+            "processColumnsFullWidth",
+            "processColumnsReset",
+            "processSort",
+            "refreshDiskDetails",
+            "revealProcess",
+            "toggleProcessColumn",
+            "uiMotion",
+            "updateChannel",
+            "updateCheck",
+            "updateRoute",
+            "windowMotion",
+        ];
+        let mut missing = Vec::new();
+        for (key, where_) in &used {
+            if !portable_preference(key)
+                && !excluded_preference(key)
+                && !action_only.contains(&key.as_str())
+            {
+                missing.push(format!("{key} ({where_})"));
+            }
+        }
+        assert!(missing.is_empty(), "unclassified preferences: {missing:?}");
+        for key in ALLOWED_PREFERENCES {
+            assert!(
+                !EXCLUDED_PREFERENCES.contains(key),
+                "{key} is in both lists"
+            );
+        }
     }
 }

@@ -315,8 +315,13 @@
     "confirmTitle": "Importer les paramètres ?",
     "confirmBody": "Cela remplace {settings} réglages et {preferences} préférences d’interface.",
     "confirmVersion": "Version de l’app du fichier : {version}",
-    "confirmRules": "Importe aussi {count} règles de processus.",
+    "confirmRules": "Importe aussi {count} règles de processus, appliquées immédiatement aux processus en cours.",
     "confirmUnknown": "Ignore {count} clés inconnues.",
+    "confirmUpdate": "Les réglages de mise à jour changent aussi : {fields}.",
+    "confirmUpdateChannel": "canal",
+    "confirmUpdateRoute": "source de téléchargement",
+    "confirmUpdateProxy": "proxy",
+    "confirmUpdateProxyHost": "proxy {host}",
     "confirmAccept": "Importer",
     "errors": {
       "tooLarge": "Le fichier de paramètres est trop volumineux (1 MiB au plus).",
@@ -329,7 +334,8 @@
       "proxyNotHttps": "L’adresse du proxy doit utiliser https.",
       "proxyQuery": "L’adresse du proxy ne doit pas avoir de requête ni de fragment.",
       "exportFailed": "Impossible d’exporter les paramètres.",
-      "importFailed": "Impossible d’importer les paramètres."
+      "importFailed": "Impossible d’importer les paramètres.",
+      "rollbackFailed": "Impossible d’enregistrer les paramètres, et les préférences d’interface n’ont pas pu être rétablies."
     }
   },
   "rules": {

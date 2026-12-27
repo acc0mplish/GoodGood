@@ -315,8 +315,13 @@
     "confirmTitle": "Einstellungen importieren?",
     "confirmBody": "Dies ersetzt {settings} Einstellungen und {preferences} Oberflächenvoreinstellungen.",
     "confirmVersion": "App-Version der Datei: {version}",
-    "confirmRules": "Es werden auch {count} Prozessregeln importiert.",
+    "confirmRules": "Es werden auch {count} Prozessregeln importiert; sie gelten sofort für laufende Prozesse.",
     "confirmUnknown": "{count} unbekannte Schlüssel werden ignoriert.",
+    "confirmUpdate": "Auch die Update-Einstellungen ändern sich: {fields}.",
+    "confirmUpdateChannel": "Kanal",
+    "confirmUpdateRoute": "Downloadquelle",
+    "confirmUpdateProxy": "Proxy",
+    "confirmUpdateProxyHost": "Proxy {host}",
     "confirmAccept": "Importieren",
     "errors": {
       "tooLarge": "Die Einstellungsdatei ist zu groß (höchstens 1 MiB).",
@@ -329,7 +334,8 @@
       "proxyNotHttps": "Die Proxy-Adresse muss https verwenden.",
       "proxyQuery": "Die Proxy-Adresse darf keine Abfrage und kein Fragment haben.",
       "exportFailed": "Einstellungen konnten nicht exportiert werden.",
-      "importFailed": "Einstellungen konnten nicht importiert werden."
+      "importFailed": "Einstellungen konnten nicht importiert werden.",
+      "rollbackFailed": "Die Einstellungen konnten nicht gespeichert und die Oberflächenvoreinstellungen auch nicht wiederhergestellt werden."
     }
   },
   "rules": {

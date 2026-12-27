@@ -27,7 +27,8 @@
       "notGoodGoodSettings": "Das ist keine GoodGood-Einstellungsdatei.",
       "newerVersion": "Die Datei nutzt ein neueres Format (Formatversion {version}).",
       "corrupt": "Die Einstellungsdatei ist beschädigt.",
-      "io": "Die Einstellungsdatei konnte nicht gelesen oder geschrieben werden: {error}"
+      "io": "Die Einstellungsdatei konnte nicht gelesen oder geschrieben werden: {error}",
+      "rollbackFailed": "Die Einstellungen konnten nicht gespeichert und die Oberflächenvoreinstellungen auch nicht wiederhergestellt werden."
     }
   },
   "accessDenied": "Zugriff verweigert. Als Administrator ausführen oder den privilegierten Dienst verwenden.",

@@ -21,6 +21,15 @@
     "running": "Wird ausgeführt",
     "stopped": "Beendet"
   },
+  "kind": {
+    "service": "Dienst",
+    "kernelDriver": "Kerntreiber",
+    "fileSystemDriver": "Dateisystemtreiber"
+  },
+  "kindFilter": {
+    "all": "Dienste und Treiber",
+    "drivers": "Treiber"
+  },
   "search": "Nach Dienstname, Beschreibung oder PID suchen",
   "control": {
     "start": "Dienst starten",
@@ -43,7 +52,9 @@
   },
   "column": {
     "display": "Dienst",
+    "kind": "Typ",
     "startType": "Starttyp",
+    "path": "Dateipfad",
     "description": "Beschreibung"
   },
   "loading": "Dienste werden gelesen…",

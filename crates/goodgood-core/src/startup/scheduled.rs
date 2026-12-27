@@ -439,6 +439,8 @@ fn inspect_task(
         publisher,
         description,
         icon,
+        advanced: false,
+        is_default: None,
     })
 }
 

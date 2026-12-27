@@ -1492,6 +1492,7 @@ mod tests {
         let service = |name: &str, state: &'static str| ServiceInfo {
             name: name.to_owned(),
             display_name: name.to_owned(),
+            kind: "service",
             description: None,
             state,
             start_type: Some("auto"),
@@ -1586,6 +1587,8 @@ mod tests {
             publisher: None,
             description: None,
             icon: None,
+            advanced: false,
+            is_default: None,
         };
         let mut items = vec![item(true), item(false)];
         super::filter_startup(&mut items, Some(false), Some("tool"));

@@ -2089,8 +2089,25 @@ pub fn open_log_dir(app: crate::native_runtime::Host) -> Result<(), String> {
 
 // ---- Services -----------------------------------------------------------------
 
-pub fn list_services(state: State<'_, AppState>) -> Result<Vec<ServiceInfo>, ActionError> {
-    action_result("list Windows services", "local", state.services.list())
+pub fn list_services(
+    state: State<'_, AppState>,
+    drivers: bool,
+) -> Result<Vec<ServiceInfo>, ActionError> {
+    action_result(
+        "list Windows services",
+        "local",
+        state.services.list_with(drivers),
+    )
+}
+
+/// Drivers are read-only. Refuse a known driver before asking the privileged
+/// service or the SCM; the catalog checks the service type again for requests
+/// that arrive before any list.
+fn mutable_service_kind(kind: Option<&str>) -> Result<(), ActionError> {
+    match kind {
+        Some("kernelDriver" | "fileSystemDriver") => Err(ActionError::Refused),
+        _ => Ok(()),
+    }
 }
 
 pub fn control_service(
@@ -2098,6 +2115,7 @@ pub fn control_service(
     name: String,
     action: ServiceAction,
 ) -> Result<(), ActionError> {
+    mutable_service_kind(state.services.known_kind(&name))?;
     let result = privileged(
         &state,
         Operation::ControlService {
@@ -2120,6 +2138,7 @@ pub fn set_service_start_type(
     name: String,
     start_type: StartType,
 ) -> Result<(), ActionError> {
+    mutable_service_kind(state.services.known_kind(&name))?;
     privileged(
         &state,
         Operation::ServiceStartType {
@@ -2584,6 +2603,38 @@ mod tests {
         assert!(matches!(
             settle(replied, done, || unreachable!("acted locally")),
             Err(ActionError::AccessDenied)
+        ));
+    }
+
+    #[test]
+    fn drivers_are_refused_before_privileged_service_control() {
+        for driver in ["kernelDriver", "fileSystemDriver"] {
+            assert!(matches!(
+                mutable_service_kind(Some(driver)),
+                Err(ActionError::Refused)
+            ));
+        }
+        assert!(mutable_service_kind(Some("service")).is_ok());
+        assert!(mutable_service_kind(None).is_ok());
+    }
+
+    #[test]
+    fn advanced_startup_commands_refuse_toggling_and_deleting() {
+        assert!(matches!(
+            set_startup_enabled("hklmWinlogon|Shell".into(), false),
+            Err(ActionError::Refused)
+        ));
+        assert!(matches!(
+            set_startup_enabled("hkcuRunOnce|Updater".into(), true),
+            Err(ActionError::Refused)
+        ));
+        assert!(matches!(
+            delete_startup_item("ifeoDebugger|taskmgr.exe".into()),
+            Err(ActionError::Refused)
+        ));
+        assert!(matches!(
+            delete_startup_item("bootExecute|BootExecute".into()),
+            Err(ActionError::Refused)
         ));
     }
 

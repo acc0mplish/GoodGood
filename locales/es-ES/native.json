@@ -35,7 +35,8 @@
   "startup": {
     "managed": "Esta aplicación no permite cambios manuales en esta tarea de inicio.",
     "unavailable": "No se pudo confirmar el estado de esta tarea de inicio. No se realizaron cambios.",
-    "changed": "El estado del elemento de inicio ha cambiado. Actualice y vuelva a intentarlo."
+    "changed": "El estado del elemento de inicio ha cambiado. Actualice y vuelva a intentarlo.",
+    "goodgoodTaskManager": "Reemplazo del Administrador de tareas de GoodGood"
   },
   "host": {
     "desktopShellTerminate": "El Explorador que gestiona el escritorio no se puede finalizar directamente. Utilice «Reiniciar».",

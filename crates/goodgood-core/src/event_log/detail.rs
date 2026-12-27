@@ -74,9 +74,36 @@ pub fn visible(text: &str) -> Cow<'_, str> {
     Cow::Owned(text.chars().map(|c| visible_char(c).unwrap_or(c)).collect())
 }
 
+/// Drops the direction marks Windows puts around dates in message text, so
+/// dates stay readable; marks elsewhere are left for `visible`.
+fn without_date_marks(text: &str) -> Cow<'_, str> {
+    if !text.contains(['\u{200e}', '\u{200f}']) {
+        return Cow::Borrowed(text);
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let is_mark = |c: char| matches!(c, '\u{200e}' | '\u{200f}');
+    let mut out = String::with_capacity(text.len());
+    for (at, &c) in chars.iter().enumerate() {
+        if is_mark(c) {
+            let before = chars[..at].iter().rev().copied().find(|&c| !is_mark(c));
+            let after = chars[at + 1..].iter().copied().find(|&c| !is_mark(c));
+            let joins = match after {
+                Some(n) if n.is_ascii_digit() => !before.is_some_and(char::is_alphabetic),
+                Some('-' | '/' | '.' | ':') => before.is_some_and(|c| c.is_ascii_digit()),
+                _ => false,
+            };
+            if joins {
+                continue;
+            }
+        }
+        out.push(c);
+    }
+    Cow::Owned(out)
+}
+
 fn tidy(units: &[u16]) -> String {
     let text = from_wide(&units[..units.len().min(MOST_TEXT)]).replace("\r\n", "\n");
-    visible(text.trim_end()).into_owned()
+    visible(&without_date_marks(text.trim_end())).into_owned()
 }
 
 /// Reads single events, keeping the providers' texts open between them.
@@ -316,6 +343,32 @@ mod tests {
         let hidden = visible("a\u{202e}b\u{7}\n\tc");
         assert!(matches!(hidden, Cow::Owned(_)) && hidden.as_ref() == "a\u{fffd}b\u{2407}\n\tc");
         assert!(matches!(visible("plain 한글\n\ttext"), Cow::Borrowed(_)));
+    }
+
+    fn tidy_text(text: &str) -> String {
+        super::tidy(&text.encode_utf16().collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn date_marks_in_a_message_are_dropped() {
+        let date = "\u{200e}2026\u{200e}-\u{200e}12\u{200e}-\u{200e}27T01:30:40.603959000Z";
+        assert_eq!(tidy_text(date), "2026-12-27T01:30:40.603959000Z");
+        assert_eq!(
+            tidy_text(&format!("1 - {date} 로그가 기록되었습니다.")),
+            "1 - 2026-12-27T01:30:40.603959000Z 로그가 기록되었습니다."
+        );
+    }
+
+    #[test]
+    fn other_marks_are_still_visible() {
+        assert_eq!(
+            tidy_text("report\u{200e}.exe a\u{202e}b"),
+            "report\u{fffd}.exe a\u{fffd}b"
+        );
+        assert!(matches!(
+            super::without_date_marks("plain"),
+            Cow::Borrowed("plain")
+        ));
     }
 
     #[test]

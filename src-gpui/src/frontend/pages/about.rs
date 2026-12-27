@@ -196,7 +196,10 @@ impl Desktop {
                     } else {
                         "settings.about.standard"
                     })))
-                    .child(line(format!("© 2026 {}", env!("CARGO_PKG_AUTHORS")))),
+                    .child(line(format!(
+                        "© 2026 Argus contributors, {}",
+                        env!("CARGO_PKG_AUTHORS")
+                    ))),
             )
             .child(
                 div()

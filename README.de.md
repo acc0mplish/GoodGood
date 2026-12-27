@@ -218,5 +218,5 @@ GoodGood ist insgesamt freie Software unter der [GNU Affero General Public Licen
 
 <div align="center">
 <br>
-<sub>GoodGood · Task-Manager für Windows · © 2026 GoodGood contributors</sub>
+<sub>GoodGood · Task-Manager für Windows · © 2026 Argus contributors, GoodGood contributors</sub>
 </div>

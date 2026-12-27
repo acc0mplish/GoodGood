@@ -1510,7 +1510,7 @@ export function About({
             </div>
             <p>빠르고 현대적이며 정보가 풍부한 Windows 작업 관리자입니다.</p>
             <span>관리자로 실행 중입니다.</span>
-            <span>© 2026 GoodGood contributors</span>
+            <span>© 2026 Argus contributors, GoodGood contributors</span>
           </div>
           <div className="a-setting-controls">
             <Button onClick={() => onSay("데모 창에서는 업데이트 내용을 표시하지 않습니다. 웹사이트의 ‘변경 기록’ 페이지에서 확인하십시오.")}>새로운 기능</Button>

@@ -65,7 +65,7 @@ export function Footer({ lang = "ko" }: { lang?: Language }) {
         ))}
       </nav>
       <p className="footer-fine">
-        © GoodGood contributors ·
+        © Argus contributors, GoodGood contributors ·
         <a href={site.contact ? "mailto:contact@example.com" : repo + "/issues"}>{t.contact}</a>
       </p>
     </footer>

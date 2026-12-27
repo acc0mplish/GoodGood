@@ -201,5 +201,5 @@ GoodGood 전체는 [GNU Affero General Public License](LICENSE) 버전 3 또는 
 
 <div align="center">
 <br>
-<sub>GoodGood · Task manager for Windows · © 2026 GoodGood contributors</sub>
+<sub>GoodGood · Task manager for Windows · © 2026 Argus contributors, GoodGood contributors</sub>
 </div>

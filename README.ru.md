@@ -218,5 +218,5 @@ GoodGood целиком распространяется как свободно
 
 <div align="center">
 <br>
-<sub>GoodGood · Диспетчер задач для Windows · © 2026 GoodGood contributors</sub>
+<sub>GoodGood · Диспетчер задач для Windows · © 2026 Argus contributors, GoodGood contributors</sub>
 </div>

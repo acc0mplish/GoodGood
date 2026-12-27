@@ -218,5 +218,5 @@ GoodGood en su conjunto es software libre distribuido bajo la [GNU Affero Genera
 
 <div align="center">
 <br>
-<sub>GoodGood · Administrador de tareas para Windows · © 2026 GoodGood contributors</sub>
+<sub>GoodGood · Administrador de tareas para Windows · © 2026 Argus contributors, GoodGood contributors</sub>
 </div>

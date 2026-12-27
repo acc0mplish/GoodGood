@@ -218,5 +218,5 @@ L’ensemble de GoodGood est un logiciel libre distribué sous la [GNU Affero Ge
 
 <div align="center">
 <br>
-<sub>GoodGood · Gestionnaire de tâches pour Windows · © 2026 GoodGood contributors</sub>
+<sub>GoodGood · Gestionnaire de tâches pour Windows · © 2026 Argus contributors, GoodGood contributors</sub>
 </div>

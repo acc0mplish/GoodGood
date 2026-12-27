@@ -218,5 +218,5 @@ GoodGood 全体は [GNU Affero General Public License](LICENSE) バージョン 
 
 <div align="center">
 <br>
-<sub>GoodGood · Windows 用タスク マネージャー · © 2026 GoodGood contributors</sub>
+<sub>GoodGood · Windows 用タスク マネージャー · © 2026 Argus contributors, GoodGood contributors</sub>
 </div>

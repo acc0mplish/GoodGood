@@ -214,6 +214,12 @@ fn split_command(
     Ok((file, command[end..].trim_start()))
 }
 
+/// Only a standard GoodGood needs the UAC prompt. An elevated one passes its
+/// own token on with "open", which folders and documents also accept.
+fn uac_required(elevated: bool, process_elevated: bool) -> bool {
+    elevated && !process_elevated
+}
+
 fn activate(owner: usize, command: &str, elevated: bool) -> Result<(), TaskError> {
     if !valid(command) {
         return Err(TaskError::code("validate", 87));
@@ -254,11 +260,16 @@ fn activate(owner: usize, command: &str, elevated: bool) -> Result<(), TaskError
     let file = wide(file);
     let arguments = wide(arguments);
     let directory = directory.map(|p| wide(&p));
+    let verb = if uac_required(elevated, goodgood_core::privilege::is_elevated()) {
+        w!("runas")
+    } else {
+        w!("open")
+    };
     let mut info = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOASYNC | SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI,
         hwnd: HWND(owner as *mut _),
-        lpVerb: if elevated { w!("runas") } else { w!("open") },
+        lpVerb: verb,
         lpFile: PCWSTR(file.as_ptr()),
         lpParameters: PCWSTR(arguments.as_ptr()),
         lpDirectory: directory
@@ -840,6 +851,15 @@ mod tests {
         ] {
             assert!(split_command(bad, |_| None).is_err());
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_a_standard_goodgood_asks_for_elevation() {
+        assert!(uac_required(true, false));
+        assert!(!uac_required(true, true));
+        assert!(!uac_required(false, false));
+        assert!(!uac_required(false, true));
     }
 
     #[test]

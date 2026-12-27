@@ -18,8 +18,8 @@ use serde::Serialize;
 use windows::Win32::Foundation::{ERROR_SUCCESS, MAX_PATH};
 use windows::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, IPersistFile,
-    STGM_READ,
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+    IPersistFile, STGM_READ,
 };
 use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
 use windows::Win32::System::Registry::{
@@ -398,21 +398,44 @@ fn app_paths(found: &mut Vec<AppCandidate>) {
     }
 }
 
+/// Leaves the COM apartment this call entered once the shell link is released.
+struct Apartment(bool);
+
+impl Apartment {
+    fn new() -> Self {
+        Self(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok())
+    }
+}
+
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
 /// One shell link object, loaded with one shortcut after another.
 struct ShortcutReader {
     link: IShellLinkW,
     file: IPersistFile,
+    /// Declared last so both interfaces are released before COM goes.
+    _apartment: Apartment,
 }
 
 impl ShortcutReader {
     fn new() -> Option<Self> {
         unsafe {
             // Fine on any thread: multithreaded if nobody initialized COM here.
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let apartment = Apartment::new();
             let link: IShellLinkW =
                 CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
             let file: IPersistFile = link.cast().ok()?;
-            Some(Self { link, file })
+            Some(Self {
+                link,
+                file,
+                _apartment: apartment,
+            })
         }
     }
 
@@ -545,5 +568,29 @@ fn describe_bare_names(apps: &mut [AppCandidate], limit: usize) {
         {
             app.name = description;
         }
+    }
+}
+
+#[cfg(test)]
+mod com_tests {
+    use super::*;
+
+    /// Reading shortcuts leaves COM on its thread as it was.
+    #[test]
+    fn shortcut_reading_leaves_no_apartment_behind() {
+        use windows::Win32::System::Com::{
+            COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize,
+        };
+        std::thread::spawn(|| {
+            let reader = ShortcutReader::new();
+            drop(reader);
+            let entered = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+            assert!(entered.is_ok(), "{entered:?}");
+            if entered.is_ok() {
+                unsafe { CoUninitialize() };
+            }
+        })
+        .join()
+        .unwrap();
     }
 }

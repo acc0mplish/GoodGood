@@ -19,6 +19,7 @@ export const H = 260;
 const SC = "'PingFang SC','Microsoft YaHei UI','Microsoft YaHei','Noto Sans CJK SC','Noto Sans SC'";
 const KR = "'Malgun Gothic','맑은 고딕','Apple SD Gothic Neo','Noto Sans KR','Noto Sans CJK KR'";
 const JA = "'Hiragino Sans','Yu Gothic UI','Meiryo UI','Meiryo','Noto Sans CJK JP','Noto Sans JP'";
+const MONO = "'Cascadia Mono','Cascadia Code','Consolas','Liberation Mono',monospace";
 
 // One entry per README. `comma`: decimal comma, as Windows formats figures in
 // that region. `explorer` is how Task Manager names explorer.exe there;
@@ -33,12 +34,50 @@ export const languages = [
   { lang: "ru", locale: "ru-RU", cjk: SC, comma: true, explorer: "Проводник", report: "Квартальный отчёт" },
 ];
 export const themes = ["light", "dark"];
-export const demos = ["processes", "performance", "history", "files", "rules", "ports"];
+export const demos = ["audit", "evidence", "logs", "traffic", "processes", "performance", "history", "files", "rules", "ports"];
 export const demoPath = (id, lang, theme) => `docs/images/features/${id}-${lang}-${theme}.svg`;
 
 // Every locale string the demos use, as "file:key.path".
 export const KEYS = [
-  ...["processes", "performance", "services", "startup", "network", "history"].map((k) => `shell:page.${k}`),
+  ...["processes", "performance", "services", "startup", "network", "audit", "logs", "history"].map((k) => `shell:page.${k}`),
+  "auditPage:figure.compliance",
+  "auditPage:figure.check",
+  "auditPage:byArea",
+  "auditPage:column.id",
+  "auditPage:column.title",
+  "auditPage:column.severity",
+  "auditPage:column.status",
+  "auditPage:detail.heading",
+  "auditPage:detail.criterion",
+  "auditPage:evidence.title",
+  "auditPage:evidence.assetId",
+  "auditPage:evidence.assetIdHint",
+  "auditPage:evidence.mark",
+  "auditPage:evidence.marks.titleBar",
+  "auditPage:evidence.marks.watermark",
+  "auditPage:evidence.marks.none",
+  "auditPage:evidence.save",
+  "auditPage:evidence.saved",
+  ...["account", "service", "patch", "log", "security"].map((k) => `audit:area.${k}`),
+  ...["good", "vulnerable", "manual", "notApplicable"].map((k) => `audit:status.${k}`),
+  ...["high", "medium", "low"].map((k) => `audit:severity.${k}`),
+  ...["W-04", "W-09", "W-17", "W-42", "W-57"].map((k) => `audit:items.${k}.title`),
+  "audit:items.W-04.criterion",
+  "audit:fact.lockoutThreshold",
+  ...["key", "groups", "all"].map((k) => `logs:view.${k}`),
+  "logs:level.error",
+  "logs:level.warning",
+  ...["time", "content", "source", "id"].map((k) => `logs:column.${k}`),
+  "logs:details.reason",
+  "logs:details.logonType",
+  ...["logonFailed", "lockedOut", "logCleared", "serviceStopped", "serviceInstalled", "appFailed"].map((k) => `logEvents:topic.${k}`),
+  ...["4625", "4740", "1102", "7034"].map((k) => `logEvents:name.${k}`),
+  "logEvents:reason.badPassword",
+  "logEvents:logonType.network",
+  ...["connections", "traffic"].map((k) => `connections:view.${k}`),
+  "connections:traffic.running",
+  ...["method", "url", "status", "duration", "waterfall"].map((k) => `connections:traffic.column.${k}`),
+  ...["request", "response"].map((k) => `connections:traffic.tab.${k}`),
   "shell:viewMode.apps.label",
   "shell:viewMode.tree.label",
   "shell:viewMode.list.label",
@@ -130,7 +169,10 @@ function tokens(palette, mode) {
     ink2: t["ink-2"],
     ink3: t["ink-3"],
     accent: t.accent,
+    onAccent: t["on-accent"],
     danger: t.danger,
+    good: t.good,
+    caution: t.caution,
     cpu: t.cpu,
     cpuE: t["cpu-e"],
     mem: t.mem,
@@ -206,12 +248,13 @@ class Motion {
 
 // --- Drawing helpers ---------------------------------------------------------
 
-function text(x, y, s, { size = 12, fill, weight, anchor, opacity, cls } = {}) {
+function text(x, y, s, { size = 12, fill, weight, anchor, opacity, cls, mono } = {}) {
   const a = [`x="${n(x)}"`, `y="${n(y)}"`, `font-size="${size}"`, `fill="${fill}"`];
   if (weight) a.push(`font-weight="${weight}"`);
   if (anchor) a.push(`text-anchor="${anchor}"`);
   if (opacity != null) a.push(`opacity="${opacity}"`);
   if (cls) a.push(`class="${cls}"`);
+  if (mono) a.push(`style="font-family:${MONO}"`);
   return `<text ${a.join(" ")}>${esc(s)}</text>`;
 }
 
@@ -363,18 +406,21 @@ function context({ lang, theme, palette, strings, measure }) {
   return { L, family, t: tokens(palette, theme), w, tr, fit, ftext, num, monthDay };
 }
 
-// The window frame and the page tabs; `active` indexes the six pages. Long
-// languages first tighten the gaps and the type, then drop tabs after the
-// active one, then before it.
-function chrome(c, active) {
+// The window frame and the page tabs in the app's order; `active` is the tab
+// key. Long languages first tighten the gaps and the type, then drop tabs
+// after the active one, then before it; the active tab always stays.
+const PAGES = ["processes", "performance", "services", "startup", "network", "audit", "logs", "history"];
+function chrome(c, activeKey) {
   const { t, w, tr } = c;
-  let tabs = ["processes", "performance", "services", "startup", "network", "history"].map((k, i) => ({ i, label: tr(`shell:page.${k}`) }));
+  const active = PAGES.indexOf(activeKey);
+  if (active < 0) throw Error(`unknown page ${activeKey}`);
+  let tabs = PAGES.map((k, i) => ({ i, label: tr(`shell:page.${k}`) }));
   let size = 12.5;
   let gap = 20;
   const span = () => tabs.reduce((s, it) => s + w(it.label, size, 600), 0) + gap * (tabs.length - 1);
   while (span() > W - 36 && gap > 14) gap -= 2;
   while (span() > W - 36 && size > 11.5) size -= 0.5;
-  while (span() > W - 36) {
+  while (span() > W - 36 && tabs.length > 1) {
     const after = tabs.findLastIndex((it) => it.i > active);
     tabs.splice(after >= 0 ? after : tabs.findLastIndex((it) => it.i !== active), 1);
   }
@@ -503,12 +549,91 @@ function typing(c, m, x, y, word, start, step, until) {
   return out.join("");
 }
 
+// Small state glyphs for the security audit and event log views, drawn from
+// plain shapes in a status colour.
+function logGlyph(kind, x, y, color, t) {
+  const at = `transform="translate(${n(x)} ${n(y)})"`;
+  const on = t.dark ? "#14151a" : "#ffffff";
+  const ring = (inner) => `<g ${at}><circle cx="8" cy="8" r="7" fill="${color}"/>${inner}</g>`;
+  switch (kind) {
+    case "good":
+      return ring(tick(3, 2.5, on, 1.6));
+    case "vulnerable":
+      return ring(`<path d="M5 5l6 6M11 5l-6 6" stroke="${on}" stroke-width="1.6" stroke-linecap="round"/>`);
+    case "manual":
+      return ring(`<text x="8" y="11.4" font-size="10" font-weight="700" fill="${on}" text-anchor="middle">?</text>`);
+    case "na":
+      return `<g ${at}><circle cx="8" cy="8" r="6.5" fill="none" stroke="${color}" stroke-width="1.5"/><path d="M5 8h6" stroke="${color}" stroke-width="1.5" stroke-linecap="round"/></g>`;
+    case "lock":
+      return `<g ${at} fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7.5" width="9" height="6.5" rx="1.5"/><path d="M5.5 7.5V5.5a2.5 2.5 0 0 1 5 0v2"/></g>`;
+    case "user":
+      return `<g ${at} fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="5.5" r="2.7"/><path d="M3.2 13.5c.6-2.7 2.4-4 4.8-4s4.2 1.3 4.8 4"/></g>`;
+    case "trash":
+      return `<g ${at} fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h10M6.5 5V3.5h3V5M4.5 5l.6 8h5.8l.6-8M6.8 7.5v3.5M9.2 7.5v3.5"/></g>`;
+    case "stop":
+      return `<g ${at}><rect x="3.5" y="3.5" width="9" height="9" rx="1.8" fill="${color}"/></g>`;
+    case "download":
+      return `<g ${at} fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v7M5 7l3 3 3-3M3 12.5h10"/></g>`;
+    case "end":
+      return ring(`<path d="M5.2 5.2l5.6 5.6M10.8 5.2l-5.6 5.6" stroke="${on}" stroke-width="1.6" stroke-linecap="round"/>`);
+    default:
+      return ring("");
+  }
+}
+
+// A rounded result badge ending at `right`, centred on `cy`.
+function statusPill(c, right, cy, key, maxW = 88) {
+  const { t, tr, w, fit } = c;
+  const color = key === "vulnerable" ? t.danger : key === "good" ? t.good : key === "manual" ? t.caution : t.ink3;
+  const kind = key === "vulnerable" ? "end" : key === "good" ? "good" : key === "manual" ? "manual" : "na";
+  const f = fit(tr(`audit:status.${key}`), maxW - 29, 10.5, 9.5, 600);
+  const tw = w(f.text, f.size, 600);
+  const pw = tw + 29;
+  const x = right - pw;
+  const y = cy - 9;
+  const svg =
+    rect(x, y, pw, 18, { rx: 9, fill: color, opacity: 0.14 }) +
+    rect(x + 0.5, y + 0.5, pw - 1, 17, { rx: 8.5, stroke: color, sw: 1 }) +
+    `<g transform="translate(${n(x + 7)} ${n(cy - 5)}) scale(.625)">${logGlyph(kind, 0, 0, color, t)}</g>` +
+    text(x + 21, cy + 3.7, f.text, { size: f.size, fill: color, weight: 600 });
+  return { svg, x, w: pw };
+}
+
+// The five vulnerable audit items as a table, starting at row top `y0`.
+const AUDIT_ITEMS = [
+  ["W-04", "high"],
+  ["W-09", "high"],
+  ["W-17", "medium"],
+  ["W-42", "medium"],
+  ["W-57", "low"],
+];
+function auditItemList(c, y0, rh, highlight = "") {
+  const { t, tr } = c;
+  const out = [];
+  out.push(c.ftext(22, y0 - 12, tr("auditPage:column.id"), 34, { size: 11, min: 9.5, fill: t.ink2 }));
+  out.push(c.ftext(62, y0 - 12, tr("auditPage:column.title"), 200, { size: 11, min: 9.5, fill: t.ink2 }));
+  out.push(c.ftext(272, y0 - 12, tr("auditPage:column.severity"), 52, { size: 11, min: 9.5, fill: t.ink2 }));
+  out.push(c.ftext(420, y0 - 12, tr("auditPage:column.status"), 80, { size: 11, min: 9.5, fill: t.ink2, anchor: "end" }));
+  out.push(`<path d="M20 ${n(y0 - 6)}H420" stroke="${t.stroke}"/>`);
+  if (highlight) out.push(highlight);
+  for (const [i, [id, sev]] of AUDIT_ITEMS.entries()) {
+    const top = y0 + i * rh;
+    const by = top + rh / 2 + 4;
+    const sevColor = sev === "high" ? t.danger : sev === "medium" ? t.caution : t.ink2;
+    out.push(text(22, by, id, { size: 10.5, fill: t.ink2 }));
+    out.push(c.ftext(62, by, tr(`audit:items.${id}.title`), 200, { size: 11.5, min: 9.5, fill: t.ink }));
+    out.push(c.ftext(272, by, tr(`audit:severity.${sev}`), 52, { size: 11, min: 9.5, fill: sevColor }));
+    out.push(statusPill(c, 420, top + rh / 2, "vulnerable", 88).svg);
+  }
+  return out.join("");
+}
+
 // --- Scenes -----------------------------------------------------------------
 
 // Processes: the apps view, then the process tree, then a search.
 function processes(c, m) {
   const { t, tr, w, L } = c;
-  const p = [chrome(c, 0)];
+  const p = [chrome(c, "processes")];
   const views = segments(c, 12, 38, [tr("shell:viewMode.apps.label"), tr("shell:viewMode.tree.label"), tr("shell:viewMode.list.label")], { size: 11.5 });
   p.push(views.frame, segLabels(c, views, 38));
   const appsOn = m.cls([
@@ -598,7 +723,7 @@ function processes(c, m) {
 // Performance: the device list and the CPU's cores, curves always moving.
 function performance(c, m) {
   const { t, tr, w, fit, num } = c;
-  const p = [chrome(c, 1)];
+  const p = [chrome(c, "performance")];
   const P = 8;
   const devices = [
     ["CPU", num("41%  3.94 GHz"), t.cpu, periodic(32, 1, 40, 22)],
@@ -664,7 +789,7 @@ function performance(c, m) {
 // History: click two moments on the seven-day curves.
 function history(c, m) {
   const { t, tr, w, num, monthDay } = c;
-  const p = [chrome(c, 5)];
+  const p = [chrome(c, "history")];
   const ranges = segments(c, 12, 38, [tr("history:range.hours", { count: 1 }), tr("history:range.hours", { count: 6 }), tr("history:range.days", { count: 1 }), tr("history:range.days", { count: 7 })]);
   p.push(ranges.frame, segLabels(c, ranges, 38), segChecked(c, ranges, 3, 38));
   // Seven days, half-hour points.
@@ -780,7 +905,7 @@ function history(c, m) {
 // Files: drag a spreadsheet onto the window, see who holds it, end one.
 function files(c, m) {
   const { t, tr, w, fit, L } = c;
-  const p = [chrome(c, 0)];
+  const p = [chrome(c, "processes")];
   p.push(columnHeads(c, 50, [[18, tr("processes:column.name.label"), 200], [330, tr("processes:column.cpu.label"), 50, "end"], [420, tr("processes:column.mem.label"), 82, "end"]]));
   const rows = [
     ["folder", L.explorer, "explorer.exe", "0.2%", "167.5 MB"],
@@ -904,7 +1029,7 @@ function files(c, m) {
 // Rules: lower a process's priority, then turn on Efficiency mode.
 function rules(c, m) {
   const { t, tr, w, L } = c;
-  const p = [chrome(c, 0)];
+  const p = [chrome(c, "processes")];
   p.push(columnHeads(c, 50, [[18, tr("processes:column.name.label"), 200], [330, tr("processes:column.cpu.label"), 50, "end"], [420, tr("processes:column.mem.label"), 82, "end"]]));
   p.push(rect(8, 58, 424, 28, { rx: 4, fill: t.hoverStrong, cls: m.shown([[1.4, 3.4], [5.1, 6.1]]) }));
   const rows = [
@@ -993,7 +1118,7 @@ function rules(c, m) {
 // Ports: search 8080, find who listens and who is connected, close one.
 function ports(c, m) {
   const { t, tr, w } = c;
-  const p = [chrome(c, 4)];
+  const p = [chrome(c, "network")];
   let filters = segments(c, 0, 38, [...["all", "listen", "established"].map((k) => tr(`connections:filter.${k}.label`)), tr("connections:protocolFilter.udp")], { right: 428 });
   if (filters.w > 230) filters = segments(c, 0, 38, filters.items.map((it) => it.label), { right: 428, size: 10 });
   p.push(filters.frame, segLabels(c, filters, 38), segChecked(c, filters, 0, 38));
@@ -1111,11 +1236,376 @@ function ports(c, m) {
   return p.join("");
 }
 
-// Loop lengths and start offsets: the six tiles share a page, so their
-// pointers move at different moments.
+// Security audit: the overview grows its area bars, then a press on the
+// vulnerable card lists the items and picking W-04 shows its facts.
+function audit(c, m) {
+  const { t, tr, w, fit, num } = c;
+  const p = [chrome(c, "audit")];
+  // Overview (resting frame): three figures, then the five areas.
+  const cards = [
+    { color: t.good, kind: "good", title: tr("auditPage:figure.compliance"), value: num("61.0%") },
+    { color: t.danger, kind: "vulnerable", title: tr("audit:status.vulnerable"), value: "16" },
+    { color: t.caution, kind: "manual", title: tr("auditPage:figure.check"), value: "7" },
+  ];
+  const cardW = (W - 24 - 16) / 3;
+  const overview = [];
+  cards.forEach((cd, i) => {
+    const x = 12 + i * (cardW + 8);
+    overview.push(rect(x, 38, cardW, 58, { rx: 6, fill: t.layer, stroke: t.stroke }));
+    overview.push(rect(x + 10, 46, 18, 18, { rx: 5, fill: cd.color, opacity: 0.16 }));
+    overview.push(`<g transform="translate(${n(x + 13)} ${n(48.5)}) scale(.75)">${logGlyph(cd.kind, 0, 0, cd.color, t)}</g>`);
+    overview.push(c.ftext(x + 10, 58, cd.title, cardW - 20 - 24, { size: 10.5, min: 9.5, fill: t.ink2 }));
+    overview.push(c.ftext(x + 10, 86, cd.value, cardW - 20, { size: 24, min: 18, weight: 600, fill: t.ink }));
+  });
+  // Areas card with legend and stacked bars.
+  overview.push(rect(12, 104, 416, 146, { rx: 6, fill: t.layer, stroke: t.stroke }));
+  overview.push(c.ftext(22, 121, tr("auditPage:byArea"), 220, { size: 12, min: 10.5, weight: 600, fill: t.ink }));
+  const statuses = ["good", "vulnerable", "manual", "notApplicable"];
+  const colors = [t.good, t.danger, t.caution, t.ink3];
+  const legendGap = 10;
+  const labelMax = (400 - statuses.length * 12 - (statuses.length - 1) * legendGap) / statuses.length;
+  let lx = 20;
+  statuses.forEach((k, i) => {
+    overview.push(rect(lx, 128.5, 8, 8, { rx: 2, fill: colors[i] }));
+    const f = fit(tr(`audit:status.${k}`), labelMax, 9.5, 9.5);
+    overview.push(text(lx + 12, 136.5, f.text, { size: f.size, fill: t.ink2 }));
+    lx += 12 + w(f.text, f.size) + legendGap;
+  });
+  const areas = [
+    ["account", [7, 5, 1, 1]],
+    ["service", [11, 6, 4, 2]],
+    ["patch", [1, 0, 0, 1]],
+    ["log", [1, 2, 1, 0]],
+    ["security", [16, 3, 1, 1]],
+  ];
+  const BARX = 152;
+  const BARW = 268;
+  areas.forEach(([area, vals], i) => {
+    const top = 146 + i * 20;
+    const cy = top + 10;
+    const total = vals.reduce((a, b) => a + b, 0);
+    const applicable = total - vals[3];
+    const pct = total > 0 && applicable > 0 ? num(((vals[0] / applicable) * 100).toFixed(1) + "%") : "—";
+    overview.push(c.ftext(22, cy + 4, tr(`audit:area.${area}`), 92, { size: 11, min: 9.5, fill: t.ink }));
+    overview.push(text(142, cy + 4, pct, { size: 10.5, fill: t.ink2, anchor: "end" }));
+    const parts = vals.filter((v) => v > 0).length;
+    const usable = BARW - 2 * Math.max(0, parts - 1);
+    const grow = m.cls([[0.12 + i * 0.06, { sx: 0 }, "out"], [0.72 + i * 0.06, { sx: 1 }]], "left");
+    let bx = BARX;
+    const segs = [];
+    vals.forEach((v, k) => {
+      if (!v) return;
+      const sw = (usable * v) / total;
+      segs.push(rect(bx, cy - 4, sw, 8, { rx: 2, fill: colors[k] }));
+      bx += sw + 2;
+    });
+    overview.push(group(grow, segs.join("")));
+  });
+  const overviewCls = m.cls([[0, { o: 1 }], [3.15, { o: 1 }, "out"], [3.35, { o: 0 }], [8.95, { o: 0 }, "out"], [9.15, { o: 1 }]]);
+  p.push(group(overviewCls, overview.join("")));
+  // Items view after pressing the vulnerable card.
+  const itemsCls = m.cls([[3.2, { o: 0 }, "out"], [3.4, { o: 1 }], [8.75, { o: 1 }, "out"], [8.95, { o: 0 }]]);
+  const items = [rect(12, 38, 416, 212, { rx: 8, fill: t.layer, stroke: t.stroke })];
+  const hi = rect(16, 67, 408, 21, { rx: 4, fill: t.hoverStrong, cls: m.shown([[5.2, 8.75]], 0.08) });
+  items.push(auditItemList(c, 68, 23, hi));
+  const detailCls = m.cls([[5.2, { o: 0 }, "out"], [5.35, { o: 1 }], [8.7, { o: 1 }, "out"], [8.85, { o: 0 }]]);
+  const detail = [];
+  detail.push(rect(12, 190, 416, 56, { rx: 6, fill: t.layerStrong, stroke: t.stroke }));
+  detail.push(
+    c.ftext(
+      24,
+      207,
+      tr("auditPage:detail.heading", { id: "W-04", severity: tr("audit:severity.high"), area: tr("audit:area.account") }),
+      392,
+      { size: 10, min: 9.5, fill: t.ink2 },
+    ),
+  );
+  const factF = fit(tr("audit:fact.lockoutThreshold"), 280, 11, 9.5);
+  detail.push(text(24, 223, factF.text, { size: factF.size, fill: t.ink2 }));
+  detail.push(text(24 + w(factF.text, factF.size) + 8, 223, "0", { size: 11.5, weight: 600, fill: t.danger }));
+  const critLabel = tr("auditPage:detail.criterion");
+  const critW = w(critLabel, 10);
+  detail.push(text(24, 239, critLabel, { size: 10, fill: t.ink2 }));
+  detail.push(c.ftext(24 + critW + 8, 239, tr("audit:items.W-04.criterion"), 392 - critW - 8, { size: 10, min: 9.5, fill: t.ink }));
+  items.push(group(detailCls, detail.join(""), { rest: 0 }));
+  p.push(group(itemsCls, items.join(""), { rest: 0 }));
+  // Pointer: press the vulnerable card, then pick W-04.
+  const cardX = 12 + (cardW + 8) + cardW / 2;
+  p.push(ripple(m, 3.0, cardX, 68, t.danger), ripple(m, 5.2, 140, 79.5, t.ink2));
+  p.push(pointer(m, [[0.3, 320, 244], [2.8, cardX, 68], [3.25, cardX, 68], [4.95, 140, 79.5], [5.6, 140, 79.5], [6.5, 390, 244]], 7.2));
+  return p.join("");
+}
+
+// Evidence: the save dialog over the audit list; the watermark is chosen,
+// shown on the previews, and the save ends in a file-count toast.
+function evidence(c, m) {
+  const { t, tr, w, fit } = c;
+  const p = [chrome(c, "audit")];
+  // The item list behind the dialog.
+  const back = [rect(12, 38, 416, 212, { rx: 8, fill: t.layer, stroke: t.stroke })];
+  back.push(auditItemList(c, 68, 23));
+  p.push(back.join(""));
+  p.push(rect(1, 1, W - 2, H - 2, { rx: 9.5, fill: t.scrim }));
+  // Dialog.
+  const d = [];
+  d.push(rect(22, 14, 396, 236, { rx: 10, fill: t.shadow, opacity: 0.35 }));
+  d.push(rect(24, 12, 392, 234, { rx: 8, fill: t.flyout, stroke: t.strokeStrong }));
+  d.push(c.ftext(40, 36, tr("auditPage:evidence.title"), 320, { size: 14, min: 12, weight: 600, fill: t.ink }));
+  d.push(`<path d="M391 27l8 8M399 27l-8 8" stroke="${t.ink2}" stroke-width="1.2" stroke-linecap="round"/>`);
+  d.push(c.ftext(40, 58, tr("auditPage:evidence.assetId"), 360, { size: 11, min: 10, fill: t.ink2 }));
+  d.push(rect(40, 64, 360, 26, { rx: 4, fill: t.control, stroke: t.stroke }));
+  const hintCls = m.cls([[0, { o: 1 }], [0.65, { o: 1 }, "out"], [0.8, { o: 0 }], [9.15, { o: 0 }, "out"], [9.4, { o: 1 }]]);
+  d.push(c.ftext(50, 81, tr("auditPage:evidence.assetIdHint"), 340, { size: 11, min: 9.5, fill: t.ink3, cls: hintCls, opacity: 0 }));
+  d.push(typing(c, m, 50, 81, "SRV-WEB01", 0.7, 0.1, 9.2));
+  d.push(text(40, 107, tr("auditPage:evidence.mark"), { size: 11, fill: t.ink2 }));
+  const marks = ["titleBar", "watermark", "none"].map((k) => tr(`auditPage:evidence.marks.${k}`));
+  let seg = segments(c, 40, 112, marks, { size: 11 });
+  if (seg.w > 360) seg = segments(c, 40, 112, marks, { size: 10 });
+  if (seg.w > 360) seg = segments(c, 40, 112, marks, { size: 9.5 });
+  d.push(seg.frame, segLabels(c, seg, 112));
+  const titleCls = m.cls([[0, { o: 1 }], [2.1, { o: 1 }, "out"], [2.25, { o: 0 }], [9.35, { o: 0 }, "out"], [9.55, { o: 1 }]]);
+  const waterCls = m.cls([[2.1, { o: 0 }, "out"], [2.25, { o: 1 }], [9.35, { o: 1 }, "out"], [9.55, { o: 0 }]]);
+  d.push(segChecked(c, seg, 0, 112, titleCls, 0), segChecked(c, seg, 1, 112, waterCls, 1));
+  // Two small Windows window previews.
+  const preview = (x, variant) => {
+    const y = 146;
+    const pw = 175;
+    const ph = 64;
+    const out = [rect(x, y, pw, ph, { rx: 4, fill: t.win, stroke: t.strokeStrong })];
+    out.push(rect(x + 0.5, y + 0.5, pw - 1, 12, { fill: t.hoverStrong }));
+    out.push(rect(x + pw - 18, y + 4, 5, 5, { rx: 1, fill: t.ink3, opacity: 0.7 }));
+    out.push(rect(x + pw - 27, y + 4, 5, 5, { rx: 1, fill: t.ink3, opacity: 0.5 }));
+    if (variant === 0) {
+      out.push(rect(x + 8, y + 18, 42, 4, { rx: 2, fill: t.ink3, opacity: 0.55 }));
+      for (let r = 0; r < 4; r++) {
+        out.push(rect(x + 8, y + 28 + r * 8, 68, 4, { rx: 2, fill: t.strokeStrong }));
+        out.push(rect(x + 90, y + 28 + r * 8, 74, 4, { rx: 2, fill: t.ink3, opacity: r === 1 ? 0.35 : 0.2 }));
+      }
+    } else {
+      out.push(rect(x + 8, y + 18, 52, 4, { rx: 2, fill: t.ink3, opacity: 0.55 }));
+      out.push(rect(x + 8, y + 27, pw - 16, 10, { rx: 2, fill: t.hoverStrong }));
+      out.push(rect(x + 11, y + 30, 40, 4, { rx: 2, fill: t.ink3, opacity: 0.4 }));
+      for (let r = 0; r < 2; r++) {
+        out.push(rect(x + 8, y + 43 + r * 8, pw - 16, 4, { rx: 2, fill: t.strokeStrong }));
+        out.push(rect(x + 8, y + 43 + r * 8, 30 + r * 22, 4, { rx: 2, fill: t.ink3, opacity: 0.25 }));
+      }
+    }
+    return out.join("");
+  };
+  d.push(preview(40, 0), preview(225, 1));
+  // Watermark over the preview area; visible at rest and after choosing it.
+  const wmCls = m.cls([[2.2, { o: 0 }, "out"], [2.45, { o: 1 }], [9.2, { o: 1 }, "out"], [9.45, { o: 0 }]]);
+  d.push(
+    `<svg x="40" y="146" width="360" height="64" overflow="hidden"><g class="${wmCls}"><text x="180" y="36" transform="rotate(-10 180 36)" text-anchor="middle" font-size="10" font-weight="600" fill="${t.ink}" opacity="0.45">SRV-WEB01 · W-04 · 2026-12-27 10:30</text></g></svg>`,
+  );
+  // Save button.
+  const saveF = fit(tr("auditPage:evidence.save"), 220, 11, 9.5, 600);
+  const bw = Math.max(96, w(saveF.text, saveF.size, 600) + 28);
+  const bx = 400 - bw;
+  const by = 218;
+  d.push(rect(bx, by, bw, 24, { rx: 4, fill: t.accent }));
+  d.push(text(bx + bw / 2, by + 16, saveF.text, { size: saveF.size, weight: 600, fill: t.onAccent, anchor: "middle" }));
+  p.push(d.join(""));
+  // Saved toast after pressing save.
+  p.push(toast(c, 216, tr("auditPage:evidence.saved", { count: 142 }), m.shown([[4.3, 7.7]], 0.2)));
+  // Pointer: choose the watermark, then save.
+  const wmMid = seg.items[1].mid;
+  const saveX = bx + bw / 2;
+  p.push(ripple(m, 2.2, wmMid, 125, t.ink2), ripple(m, 4.2, saveX, by + 12, t.accent));
+  p.push(pointer(m, [[0.3, 350, 246], [1.5, wmMid, 125], [2.6, wmMid, 125], [3.4, saveX, by + 12], [4.6, saveX, by + 12], [5.6, 356, 242]], 6.0));
+  return p.join("");
+}
+
+// Logs: the key-event cards, then the all-events table with its chart and the
+// selected event's details.
+function logs(c, m) {
+  const { t, tr, w, fit } = c;
+  const p = [chrome(c, "logs")];
+  let views = segments(c, 12, 38, [tr("logs:view.key"), tr("logs:view.groups"), tr("logs:view.all")], { size: 11 });
+  if (views.w > 300) views = segments(c, 12, 38, views.items.map((it) => it.label), { size: 10 });
+  p.push(views.frame, segLabels(c, views, 38));
+  const keyCheckCls = m.cls([[0, { o: 1 }], [2.55, { o: 1 }, "out"], [2.72, { o: 0 }], [9.25, { o: 0 }, "out"], [9.45, { o: 1 }]]);
+  const allCheckCls = m.cls([[0, { o: 0 }], [2.72, { o: 0 }, "out"], [2.9, { o: 1 }], [9.1, { o: 1 }, "out"], [9.3, { o: 0 }]]);
+  p.push(segChecked(c, views, 0, 38, keyCheckCls, 0), segChecked(c, views, 2, 38, allCheckCls, 1));
+  // Key cards (hidden at rest, shown at the start of the loop).
+  const keyCls = m.cls([[0, { o: 1 }], [2.55, { o: 1 }, "out"], [2.75, { o: 0 }], [9.25, { o: 0 }, "out"], [9.45, { o: 1 }]]);
+  const cards = [
+    ["logonFailed", "24", "lock", t.danger, true],
+    ["lockedOut", "2", "user", t.caution, true],
+    ["logCleared", "0", "trash", t.ink3, false],
+    ["serviceStopped", "3", "stop", t.danger, true],
+    ["serviceInstalled", "1", "download", t.accent, true],
+    ["appFailed", "5", "end", t.danger, true],
+  ];
+  const CW = (416 - 16) / 3;
+  const CH = 84;
+  const keyBody = [];
+  cards.forEach(([topic, count, kind, color, lit], i) => {
+    const x = 12 + (i % 3) * (CW + 8);
+    const y = 74 + Math.floor(i / 3) * (CH + 8);
+    keyBody.push(rect(x, y, CW, CH, { rx: 8, fill: t.layer, stroke: t.stroke }));
+    if (i === 0) keyBody.push(rect(x, y, CW, CH, { rx: 8, fill: t.hoverStrong, cls: m.shown([[1.75, 2.45]], 0.08) }));
+    keyBody.push(logGlyph(kind, x + 10, y + 12, color, t));
+    keyBody.push(c.ftext(x + 32, y + 24, tr(`logEvents:topic.${topic}`), CW - 42, { size: 11, min: 9.5, weight: 600, fill: lit ? t.ink : t.ink2 }));
+    keyBody.push(text(x + 10, y + 60, count, { size: 24, weight: 600, fill: lit ? t.ink : t.ink3 }));
+  });
+  p.push(group(keyCls, keyBody.join(""), { rest: 0 }));
+  // All view (resting frame): seven-day chart, four events, and details on the right.
+  const allCls = m.cls([[0, { o: 0 }], [2.75, { o: 0 }, "out"], [2.95, { o: 1 }], [9.1, { o: 1 }, "out"], [9.3, { o: 0 }]]);
+  const all = [];
+  all.push(rect(12, 70, 416, 46, { rx: 6, fill: t.layer, stroke: t.stroke }));
+  // Legend: error and warning colours with their names.
+  let lx = 22;
+  for (const [label, color] of [[tr("logs:level.error"), t.danger], [tr("logs:level.warning"), t.caution]]) {
+    all.push(rect(lx, 75.5, 7, 7, { rx: 2, fill: color }));
+    const f = fit(label, 120, 9.5, 9.5);
+    all.push(text(lx + 11, 83.5, f.text, { size: f.size, fill: t.ink2 }));
+    lx += 11 + w(f.text, f.size) + 12;
+  }
+  const days = [[3, 1], [1, 2], [0, 1], [5, 2], [8, 3], [12, 4], [24, 3]];
+  const maxDay = Math.max(...days.map(([e, wn]) => e + wn));
+  const slot = 392 / 7;
+  days.forEach(([err, warn], d) => {
+    const bx = 22 + d * slot + (slot - 22) / 2;
+    let by = 111;
+    const warnH = (warn / maxDay) * 20;
+    const errH = (err / maxDay) * 20;
+    if (warnH > 0) {
+      all.push(rect(bx, by - warnH, 22, warnH, { fill: t.caution }));
+      by -= warnH;
+    }
+    if (errH > 0) all.push(rect(bx, by - errH, 22, errH, { fill: t.danger }));
+  });
+  // Events table.
+  all.push(rect(12, 122, 284, 126, { rx: 6, fill: t.layer, stroke: t.stroke }));
+  all.push(c.ftext(34, 133, tr("logs:column.time"), 84, { size: 10, min: 9.5, fill: t.ink2 }));
+  all.push(c.ftext(124, 133, tr("logs:column.content"), 76, { size: 10, min: 9.5, fill: t.ink2 }));
+  all.push(c.ftext(206, 133, tr("logs:column.source"), 58, { size: 10, min: 9.5, fill: t.ink2 }));
+  all.push(c.ftext(292, 133, tr("logs:column.id"), 26, { size: 10, min: 9.5, fill: t.ink2, anchor: "end" }));
+  all.push(`<path d="M18 137H290" stroke="${t.stroke}"/>`);
+  const rowSel = m.cls([[0, { o: 0 }], [4.45, { o: 0 }, "out"], [4.6, { o: 1 }], [9.1, { o: 1 }, "out"], [9.3, { o: 0 }]]);
+  all.push(rect(16, 139, 276, 25, { rx: 4, fill: t.hoverStrong, cls: rowSel }));
+  const events = [
+    [4625, "12-26 09:12:04", "Microsoft-Windows-Security-Auditing", "lock", t.danger],
+    [4740, "12-26 09:14:22", "Microsoft-Windows-Security-Auditing", "user", t.caution],
+    [1102, "12-26 10:02:41", "Microsoft-Windows-Eventlog", "trash", t.caution],
+    [7034, "12-26 11:37:08", "Service Control Manager", "stop", t.danger],
+  ];
+  events.forEach(([id, time, source, kind, color], i) => {
+    const top = 140 + i * 26;
+    const by = top + 17;
+    all.push(logGlyph(kind, 16, top + 5, color, t));
+    all.push(text(34, by, time, { size: 9.5, fill: t.ink2 }));
+    all.push(c.ftext(124, by, tr(`logEvents:name.${id}`), 76, { size: 11, min: 9.5, fill: t.ink }));
+    all.push(c.ftext(206, by, source, 58, { size: 10, min: 9.5, fill: t.ink2 }));
+    all.push(text(292, by, String(id), { size: 10.5, fill: t.ink2, anchor: "end" }));
+  });
+  // Details pane sliding in on the right once the event is picked.
+  all.push(rect(302, 122, 126, 126, { rx: 6, fill: t.layer, stroke: t.stroke }));
+  const detailCls = m.cls([[0, { o: 0, x: 10 }], [4.42, { o: 0, x: 10 }, "out"], [4.7, { o: 1, x: 0 }], [9.1, { o: 1, x: 0 }, "out"], [9.3, { o: 0, x: 10 }]]);
+  const detail = [];
+  detail.push(logGlyph("lock", 312, 131, t.danger, t));
+  detail.push(c.ftext(312, 160, tr("logEvents:name.4625"), 106, { size: 11, min: 9.5, weight: 600, fill: t.ink }));
+  detail.push(c.ftext(312, 180, tr("logs:details.reason"), 106, { size: 10, min: 9.5, fill: t.ink2 }));
+  detail.push(c.ftext(312, 194, tr("logEvents:reason.badPassword"), 106, { size: 10.5, min: 9.5, fill: t.ink }));
+  detail.push(c.ftext(312, 214, tr("logs:details.logonType"), 106, { size: 10, min: 9.5, fill: t.ink2 }));
+  detail.push(c.ftext(312, 228, tr("logEvents:logonType.network"), 106, { size: 10.5, min: 9.5, fill: t.ink }));
+  all.push(group(detailCls, detail.join("")));
+  p.push(group(allCls, all.join("")));
+  // Pointer: press the logon-failed card, then the first event row.
+  const cardX = 12 + CW / 2;
+  p.push(ripple(m, 2.35, cardX, 116, t.ink2), ripple(m, 4.5, 140, 153, t.ink2));
+  p.push(pointer(m, [[0.3, 330, 244], [2.1, cardX, 116], [2.75, cardX, 116], [4.2, 140, 153], [5.1, 140, 153], [6.2, 390, 244]], 6.2));
+  return p.join("");
+}
+
+// Traffic: five requests stream in above the proxy's status, and picking the
+// 401 shows the response body.
+function traffic(c, m) {
+  const { t, tr, w, fit } = c;
+  const p = [chrome(c, "network")];
+  const view = segments(c, 12, 38, [tr("connections:view.connections"), tr("connections:view.traffic")], { size: 11 });
+  p.push(view.frame, segLabels(c, view, 38), segChecked(c, view, 1, 38));
+  // Running proxy status.
+  const addr = "127.0.0.1:8080";
+  const addrSize = 10;
+  const addrW = w(addr, addrSize);
+  const addrRight = 428;
+  p.push(text(addrRight, 55, addr, { size: addrSize, fill: t.ink, anchor: "end" }));
+  const runF = fit(tr("connections:traffic.running"), Math.max(30, addrRight - addrW - 8 - (view.x + view.w + 10) - 12), 10.5, 9.5);
+  const runW = w(runF.text, runF.size);
+  const runRight = addrRight - addrW - 8;
+  p.push(`<circle cx="${n(runRight - runW - 7)}" cy="51.5" r="3" fill="${t.good}"/>`);
+  p.push(text(runRight, 55, runF.text, { size: runF.size, fill: t.ink2, anchor: "end" }));
+  p.push(
+    columnHeads(c, 80, [
+      [20, tr("connections:traffic.column.method"), 42],
+      [66, tr("connections:traffic.column.url"), 150],
+      [254, tr("connections:traffic.column.status"), 28, "end"],
+      [302, tr("connections:traffic.column.duration"), 42, "end"],
+      [310, tr("connections:traffic.column.waterfall"), 110],
+    ]),
+  );
+  const rows = [
+    ["GET", "example.com/", "200", "48 ms", 48],
+    ["GET", "example.com/app.js", "200", "112 ms", 112],
+    ["POST", "api.example.com/login", "401", "86 ms", 86],
+    ["GET", "api.example.com/items?page=2", "200", "203 ms", 203],
+    ["GET", "img.example.org/logo.png", "404", "31 ms", 31],
+  ];
+  const Y0 = 84;
+  const RH = 20;
+  const selCls = m.cls([[0, { o: 0 }], [4.35, { o: 0 }, "out"], [4.5, { o: 1 }], [9.0, { o: 1 }, "out"], [9.2, { o: 0 }]]);
+  p.push(rect(16, Y0 + 2 * RH, 408, RH, { rx: 4, fill: t.hoverStrong, cls: selCls }));
+  rows.forEach(([method, url, status, dur, ms], i) => {
+    const top = Y0 + i * RH;
+    const by = top + 14;
+    const start = 0.3 + i * 0.5;
+    const color = status.startsWith("2") ? t.net : t.danger;
+    const rowCls = m.cls([[0, { o: 0 }], [start - 0.15, { o: 0 }, "out"], [start, { o: 1 }], [9.0, { o: 1 }, "out"], [9.25, { o: 0 }]]);
+    const growCls = m.cls([[start + 0.05, { sx: 0 }, "out"], [start + 0.45, { sx: 1 }]], "left");
+    const bw = Math.max(4, (ms / 203) * 110);
+    const line = [];
+    line.push(c.ftext(20, by, method, 42, { size: 10, min: 9.5, weight: 600, fill: t.ink }));
+    line.push(c.ftext(66, by, url, 150, { size: 10.5, min: 9.5, fill: t.ink }));
+    line.push(text(254, by, status, { size: 10, weight: 600, fill: color, anchor: "end" }));
+    line.push(text(302, by, dur, { size: 9.5, fill: t.ink2, anchor: "end" }));
+    line.push(rect(310, top + 7, 110, 6, { rx: 3, fill: t.hoverStrong }));
+    line.push(`<g class="${growCls}">${rect(310, top + 7, bw, 6, { rx: 3, fill: t.accent, opacity: 0.55 })}</g>`);
+    p.push(group(rowCls, line.join("")));
+  });
+  // Selected exchange's response body below the list.
+  p.push(rect(12, 190, 416, 60, { rx: 6, fill: t.layer, stroke: t.stroke }));
+  const detailCls = m.cls([[0, { o: 0, y: 6 }], [4.4, { o: 0, y: 6 }, "out"], [4.7, { o: 1, y: 0 }], [9.0, { o: 1, y: 0 }, "out"], [9.25, { o: 0, y: 6 }]]);
+  const detail = [];
+  let tx = 20;
+  for (const [k, on] of [["request", false], ["response", true]]) {
+    const label = tr(`connections:traffic.tab.${k}`);
+    const f = fit(label, 110, 10, 9.5, 600);
+    const tw = Math.max(36, w(f.text, f.size, 600) + 18);
+    if (on) detail.push(rect(tx, 194, tw, 18, { rx: 4, fill: t.checked, stroke: t.stroke }));
+    detail.push(text(tx + tw / 2, 206.5, f.text, { size: f.size, weight: on ? 600 : undefined, fill: on ? t.ink : t.ink2, anchor: "middle" }));
+    tx += tw + 4;
+  }
+  ["{", '"error": "invalid_token"', "}"].forEach((line, i) => {
+    detail.push(text(i === 1 ? 36 : 28, 224 + i * 11, line, { size: 9.5, fill: t.ink, mono: true }));
+  });
+  p.push(group(detailCls, detail.join("")));
+  // Pointer: pick the 401 request.
+  p.push(ripple(m, 4.35, 140, 134, t.ink2));
+  p.push(pointer(m, [[3.2, 330, 244], [4.1, 140, 134], [5.0, 140, 134], [5.9, 370, 244]], 5.9));
+  return p.join("");
+}
+
+// Loop lengths and start offsets: the tiles share a page, so their pointers
+// move at different moments.
 const SCENES = {
+  audit: { draw: audit, dur: 10, phase: 0 },
+  evidence: { draw: evidence, dur: 10, phase: 2.3 },
+  logs: { draw: logs, dur: 10, phase: 4.1 },
+  traffic: { draw: traffic, dur: 10, phase: 6.2 },
   processes: { draw: processes, dur: 10, phase: 0 },
-  performance: { draw: performance, dur: 8, phase: 0 },
+  performance: { draw: performance, dur: 8, phase: 2.9 },
   history: { draw: history, dur: 10, phase: 3.2 },
   files: { draw: files, dur: 10, phase: 6.1 },
   rules: { draw: rules, dur: 9, phase: 4.6 },
@@ -1136,6 +1626,14 @@ function title(id, c) {
       return tr("fileLock:title");
     case "rules":
       return `${tr("processes:menu.setPriority")} · ${tr("common:efficiencyMode")}`;
+    case "audit":
+      return tr("shell:page.audit");
+    case "evidence":
+      return tr("auditPage:evidence.title");
+    case "logs":
+      return tr("shell:page.logs");
+    case "traffic":
+      return tr("connections:view.traffic");
     default:
       return tr("shell:page.network");
   }

@@ -28,6 +28,28 @@ test("every demo draws in every README language from the locale strings, within 
   }
 });
 
+test("the demos are in README order, and the new ones rest on their key frames in readable type", () => {
+  assert.deepEqual(demos, ["audit", "evidence", "logs", "traffic", "processes", "performance", "history", "files", "rules", "ports"]);
+  const added = ["audit", "evidence", "logs", "traffic"];
+  for (const { lang, locale } of languages) {
+    const s = strings(locale);
+    for (const id of added)
+      for (const theme of themes) {
+        const svg = featureDemo({ id, lang, theme, palette, strings: s, measure });
+        for (const [, size] of svg.matchAll(/font-size="([\d.]+)"/g))
+          assert.ok(Number(size) >= 9.5, `${id} ${lang} ${theme} uses font-size ${size}`);
+      }
+  }
+  const ko = strings("ko-KR");
+  const rest = (id) => featureDemo({ id, lang: "ko", theme: "light", palette, strings: ko, measure });
+  assert.match(rest("audit"), /61\.0%/);
+  assert.match(rest("audit"), /W-04/);
+  assert.match(rest("evidence"), /SRV-WEB01 · W-04 · 2026-12-27 10:30/);
+  assert.match(rest("logs"), /실패 이유/);
+  assert.match(rest("logs"), /암호가 틀렸습니다/);
+  assert.match(rest("traffic"), /invalid_token/);
+});
+
 test("each README shows the demos of its own language, and the files exist", () => {
   const files = { ko: "README.md", en: "README.en.md", es: "README.es.md", de: "README.de.md", ja: "README.ja.md", fr: "README.fr.md", ru: "README.ru.md" };
   for (const { lang } of languages) {

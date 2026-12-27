@@ -1179,17 +1179,24 @@ impl Desktop {
                 RemedyOffer::Hidden => None,
                 RemedyOffer::Ready => {
                     let item = id.to_owned();
+                    // In a row, or the column stretches it to its full width.
                     Some(
-                        self.btn_small(
-                            "audit-remedy",
-                            label("auditPage.remedy.apply"),
-                            Some("RemedyIcon"),
-                            Tone::Plain,
-                        )
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.audit_remedy_open(item.clone(), window, cx)
-                        }))
-                        .into_any_element(),
+                        div()
+                            .flex()
+                            .child(
+                                self.btn_small(
+                                    "audit-remedy",
+                                    label("auditPage.remedy.apply"),
+                                    Some("RemedyIcon"),
+                                    Tone::Plain,
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, window, cx| {
+                                        this.audit_remedy_open(item.clone(), window, cx)
+                                    },
+                                )),
+                            )
+                            .into_any_element(),
                     )
                 }
                 RemedyOffer::Blocked(reason) => Some(

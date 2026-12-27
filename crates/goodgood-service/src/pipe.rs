@@ -562,7 +562,7 @@ fn handle_client(
     // Even Ping must pass the image check before it can read diagnostics. A
     // refusal before dispatch lets the host use local rights and offer an
     // update; the equal protocol distinguishes it from a protocol mismatch.
-    if !clients.accepts(peer.1.0)? {
+    if !clients.accepts(pid, peer.1)? {
         let _ = send(
             pipe,
             &Reply::ProtocolMismatch {

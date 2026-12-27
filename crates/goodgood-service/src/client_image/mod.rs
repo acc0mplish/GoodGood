@@ -9,7 +9,7 @@ mod development;
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::Read;
-use std::os::windows::io::{AsRawHandle, FromRawHandle};
+use std::os::windows::io::FromRawHandle;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use sha2::{Digest, Sha256};
@@ -18,10 +18,12 @@ use windows::Wdk::Storage::FileSystem::{
     FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_SYNCHRONOUS_IO_NONALERT, NtCreateFile,
 };
 use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessImageFileMapping};
-use windows::Win32::Foundation::{HANDLE, OBJ_DONT_REPARSE, UNICODE_STRING, WAIT_TIMEOUT};
+use windows::Win32::Foundation::{
+    CompareObjectHandles, HANDLE, OBJ_DONT_REPARSE, UNICODE_STRING, WAIT_TIMEOUT,
+};
 use windows::Win32::Storage::FileSystem::{
-    BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_NORMAL, FILE_EXECUTE, FILE_READ_ATTRIBUTES,
-    FILE_READ_DATA, FILE_SHARE_DELETE, FILE_SHARE_READ, GetFileInformationByHandle, SYNCHRONIZE,
+    FILE_ATTRIBUTE_NORMAL, FILE_EXECUTE, FILE_READ_ATTRIBUTES, FILE_READ_DATA, FILE_SHARE_DELETE,
+    FILE_SHARE_READ, SYNCHRONIZE,
 };
 use windows::Win32::System::IO::IO_STATUS_BLOCK;
 use windows::Win32::System::Threading::{
@@ -29,7 +31,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::PWSTR;
 
-use crate::util::{Result, io, win};
+use crate::util::{Handle, Result, io, win};
 
 /// Use the native image name, never a path supplied in the request. Avoid
 /// DOS-device translation, network access, streams and directory traversal.
@@ -68,37 +70,9 @@ fn mapped(process: HANDLE, mut file: HANDLE) -> bool {
     }
 }
 
-/// File identity and modification facts used as the verification cache key.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct FileStamp {
-    volume: u32,
-    index: u64,
-    len: u64,
-    modified: u64,
-}
-
-impl FileStamp {
-    fn from_info(info: &BY_HANDLE_FILE_INFORMATION) -> Self {
-        Self {
-            volume: info.dwVolumeSerialNumber,
-            index: (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
-            len: (u64::from(info.nFileSizeHigh) << 32) | u64::from(info.nFileSizeLow),
-            modified: (u64::from(info.ftLastWriteTime.dwHighDateTime) << 32)
-                | u64::from(info.ftLastWriteTime.dwLowDateTime),
-        }
-    }
-
-    fn from_file(file: &File) -> Result<Self> {
-        let handle = HANDLE(file.as_raw_handle());
-        let mut info = BY_HANDLE_FILE_INFORMATION::default();
-        unsafe { GetFileInformationByHandle(handle, &mut info) }.map_err(win)?;
-        Ok(Self::from_info(&info))
-    }
-}
-
 /// Opens the executable the process actually maps at its native image path
 /// without following a reparse point, and verifies the handle backs it.
-fn image(process: HANDLE) -> Result<(File, FileStamp)> {
+fn image(process: HANDLE) -> Result<File> {
     let mut buffer = vec![0u16; 32768];
     let mut len = buffer.len() as u32;
     unsafe {
@@ -151,8 +125,7 @@ fn image(process: HANDLE) -> Result<(File, FileStamp)> {
     if !mapped(process, handle) {
         return Err(5);
     }
-    let stamp = FileStamp::from_file(&file)?;
-    Ok((file, stamp))
+    Ok(file)
 }
 
 fn digest(mut file: impl Read) -> Result<[u8; 32]> {
@@ -187,8 +160,7 @@ enum Build {
 
 impl Build {
     fn current() -> Result<Self> {
-        let (file, _) = image(unsafe { GetCurrentProcess() })?;
-        Self::from_service(file)
+        Self::from_service(image(unsafe { GetCurrentProcess() })?)
     }
 
     fn from_service(mut file: File) -> Result<Self> {
@@ -198,40 +170,40 @@ impl Build {
         if let Some(session) = development::Session::installed(&mut file)? {
             return Ok(Self::Watcher(session));
         }
-        let stamp = FileStamp::from_file(&file)?;
+        let len = file.metadata().map_err(io)?.len();
         Ok(Self::Exact {
-            len: stamp.len,
+            len,
             digest: digest(file)?,
         })
     }
 
-    fn matches(&self, file: File, stamp: &FileStamp) -> Result<bool> {
+    fn matches(&self, file: File) -> Result<bool> {
         match self {
             Self::Exact {
                 len,
                 digest: expected,
             } => {
-                let actual = if stamp.len == *len {
+                let file_len = file.metadata().map_err(io)?.len();
+                let actual = if file_len == *len {
                     Some(digest(file)?)
                 } else {
                     None
                 };
-                Ok(image_matches(stamp.len, actual, *len, *expected))
+                Ok(image_matches(file_len, actual, *len, *expected))
             }
             #[cfg(debug_assertions)]
             Self::Watcher(session) => session.matches(file),
         }
     }
 
-    #[cfg(test)]
     fn matches_process(&self, process: HANDLE) -> Result<bool> {
-        let (file, stamp) = image(process)?;
-        self.matches(file, &stamp)
+        self.matches(image(process)?)
     }
 }
 
 struct Entry {
-    stamp: FileStamp,
+    pid: u32,
+    process: Handle,
     verified: OnceLock<Result<bool>>,
 }
 
@@ -239,9 +211,11 @@ fn alive(process: HANDLE) -> bool {
     unsafe { WaitForSingleObject(process, 0) == WAIT_TIMEOUT }
 }
 
-/// Shared by all workers for one service lifetime. The expensive digest or
-/// signature check is cached by the executable file's identity and modified
-/// time. Each connection still authenticates both tokens independently.
+/// Shared by all workers for one service lifetime. Only the image check is
+/// cached, per running process instance: file metadata can be made to look
+/// unchanged by in-place edits, while a running process maps one image file
+/// for its whole lifetime. Each connection still authenticates both tokens
+/// independently.
 pub(crate) struct Clients {
     build: Build,
     entries: Mutex<VecDeque<Arc<Entry>>>,
@@ -259,10 +233,15 @@ impl Clients {
         })
     }
 
-    fn entry(&self, stamp: FileStamp) -> Arc<Entry> {
+    fn entry(&self, pid: u32, process: Handle) -> Arc<Entry> {
         const LIMIT: usize = 32;
         let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(index) = entries.iter().position(|e| e.stamp == stamp) {
+        // Drop entries of processes that already ended so their process
+        // objects are not kept alive by this service.
+        entries.retain(|e| alive(e.process.0));
+        if let Some(index) = entries.iter().position(|e| {
+            e.pid == pid && unsafe { CompareObjectHandles(e.process.0, process.0).as_bool() }
+        }) {
             let entry = entries.remove(index).unwrap();
             entries.push_back(entry.clone());
             return entry;
@@ -271,7 +250,8 @@ impl Clients {
             entries.pop_front();
         }
         let entry = Arc::new(Entry {
-            stamp,
+            pid,
+            process,
             verified: OnceLock::new(),
         });
         entries.push_back(entry.clone());
@@ -279,22 +259,15 @@ impl Clients {
     }
 
     /// Whether `process` maps an executable matching the service image.
-    pub(crate) fn accepts(&self, process: HANDLE) -> Result<bool> {
-        if !alive(process) {
-            return Err(5);
-        }
-        let (file, stamp) = image(process)?;
-        let entry = self.entry(stamp);
-        // Concurrent first samples of one file share one read. No I/O under
-        // the cache lock.
+    pub(crate) fn accepts(&self, pid: u32, process: Handle) -> Result<bool> {
+        let entry = self.entry(pid, process);
+        // Concurrent first samples of one process share one check. No I/O
+        // under the cache lock.
         let verified = entry.verified.get_or_init(|| {
             #[cfg(test)]
             self.checks
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            if !alive(process) {
-                return Err(5);
-            }
-            self.build.matches(file, &stamp)
+            self.build.matches_process(entry.process.0)
         });
         if verified.is_err() {
             // Retry transient file failures on the next request.
@@ -303,7 +276,9 @@ impl Clients {
                 .unwrap_or_else(|e| e.into_inner())
                 .retain(|e| !Arc::ptr_eq(e, &entry));
         }
-        if !alive(process) {
+        // Only an actual mismatch is a sticky compatibility failure in the
+        // host. An unreadable image or an exited process fails closed.
+        if !alive(entry.process.0) {
             return Err(5);
         }
         *verified
@@ -313,12 +288,18 @@ impl Clients {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs::{self, OpenOptions};
+    use std::io::{Read, Seek, SeekFrom, Write};
+    use std::os::windows::io::AsRawHandle;
     use std::os::windows::process::CommandExt;
+    use std::path::Path;
     use std::sync::atomic::Ordering;
     use std::time::Instant;
     use windows::Win32::System::Threading::{
         OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_SYNCHRONIZE,
     };
+
+    const CHILD_ENV: &str = "GOODGOOD_CLIENT_IMAGE_CHILD";
 
     fn open(pid: u32) -> HANDLE {
         unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SYNCHRONIZE, false, pid) }.unwrap()
@@ -342,6 +323,34 @@ mod tests {
                 .spawn()
                 .unwrap(),
         )
+    }
+
+    fn same_image_child(exe: &Path) -> Child {
+        Child(
+            std::process::Command::new(exe)
+                .args([
+                    "--exact",
+                    "client_image::tests::blocking_child",
+                    "--nocapture",
+                    "--test-threads=1",
+                ])
+                .env(CHILD_ENV, "1")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .creation_flags(0x08000000)
+                .spawn()
+                .unwrap(),
+        )
+    }
+
+    #[test]
+    fn blocking_child() {
+        if std::env::var_os(CHILD_ENV).is_none() {
+            return;
+        }
+        let mut byte = [0u8; 1];
+        let _ = std::io::stdin().read(&mut byte);
     }
 
     #[test]
@@ -371,40 +380,9 @@ mod tests {
     }
 
     #[test]
-    fn stamp_includes_file_identity_length_and_modification_time() {
-        let base = BY_HANDLE_FILE_INFORMATION {
-            dwVolumeSerialNumber: 1,
-            nFileIndexHigh: 2,
-            nFileIndexLow: 3,
-            nFileSizeHigh: 0,
-            nFileSizeLow: 4,
-            ftLastWriteTime: windows::Win32::Foundation::FILETIME {
-                dwLowDateTime: 5,
-                dwHighDateTime: 0,
-            },
-            ..Default::default()
-        };
-        let original = FileStamp::from_info(&base);
-        let mut volume = base;
-        volume.dwVolumeSerialNumber = 2;
-        assert_ne!(FileStamp::from_info(&volume), original);
-        let mut index = base;
-        index.nFileIndexLow = 9;
-        assert_ne!(FileStamp::from_info(&index), original);
-        let mut len = base;
-        len.nFileSizeLow = 9;
-        assert_ne!(FileStamp::from_info(&len), original);
-        let mut modified = base;
-        modified.ftLastWriteTime.dwHighDateTime = 1;
-        assert_ne!(FileStamp::from_info(&modified), original);
-        assert_eq!(FileStamp::from_info(&base), original);
-    }
-
-    #[test]
     fn the_mapped_image_and_exact_bytes_are_required() {
-        use std::os::windows::io::AsRawHandle;
         let process = unsafe { GetCurrentProcess() };
-        let (file, _) = image(process).unwrap();
+        let file = image(process).unwrap();
         let own = HANDLE(file.as_raw_handle());
         assert!(mapped(process, own));
         let other = child();
@@ -421,7 +399,7 @@ mod tests {
     }
 
     #[test]
-    fn foreign_programs_are_rejected_and_checks_are_cached_by_file() {
+    fn one_check_per_process_instance_and_never_pid_alone() {
         let clients = Clients::new().unwrap();
         let pid = std::process::id();
         let barrier = std::sync::Barrier::new(8);
@@ -431,29 +409,100 @@ mod tests {
                 scope.spawn(|| {
                     let handle = open(pid);
                     barrier.wait();
-                    assert!(clients.accepts(handle).unwrap());
+                    assert!(clients.accepts(pid, Handle(handle)).unwrap());
                 });
             }
         });
         let first = start.elapsed();
         let start = Instant::now();
         for _ in 0..100 {
-            assert!(clients.accepts(open(pid)).unwrap());
+            assert!(clients.accepts(pid, Handle(open(pid))).unwrap());
         }
         println!(
-            "first wave={first:?}, 100 warm image checks={:?}",
+            "first wave={first:?}, 100 warm process checks={:?}",
             start.elapsed()
         );
         assert_eq!(clients.checks.load(Ordering::Relaxed), 1);
 
         let mut other = child();
         let foreign = open(other.0.id());
-        assert!(!clients.accepts(foreign).unwrap());
+        // The same numeric PID alone is not enough: a different process
+        // object is checked again, and its foreign image is rejected.
+        assert!(!clients.accepts(pid, Handle(foreign)).unwrap());
         assert_eq!(clients.checks.load(Ordering::Relaxed), 2);
         other.0.kill().unwrap();
         other.0.wait().unwrap();
-        // A held handle of an exited process is not accepted after reuse.
-        assert!(clients.accepts(open(pid)).unwrap());
+        // The ended process's entry is dropped on the next connection.
+        assert!(clients.accepts(pid, Handle(open(pid))).unwrap());
+        assert_eq!(clients.entries.lock().unwrap().len(), 1);
         assert_eq!(clients.checks.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn another_process_running_the_same_image_is_checked_again() {
+        let clients = Clients::new().unwrap();
+        let own = std::process::id();
+        assert!(clients.accepts(own, Handle(open(own))).unwrap());
+        assert_eq!(clients.checks.load(Ordering::Relaxed), 1);
+
+        let child = same_image_child(&std::env::current_exe().unwrap());
+        let pid = child.0.id();
+        assert!(clients.accepts(pid, Handle(open(pid))).unwrap());
+        assert_eq!(clients.checks.load(Ordering::Relaxed), 2);
+        drop(child);
+        assert!(clients.accepts(own, Handle(open(own))).unwrap());
+        assert_eq!(clients.entries.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_same_size_same_time_in_place_replacement_is_checked_for_a_new_process() {
+        let root =
+            std::env::temp_dir().join(format!("goodgood-image-{}", crate::taskmgr::id().unwrap()));
+        fs::create_dir(&root).unwrap();
+        let copy = root.join("goodgood-copy.exe");
+        fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
+        let original = fs::metadata(&copy).unwrap();
+        let len = original.len();
+        let modified = original.modified().unwrap();
+        let clients = Clients::new().unwrap();
+
+        let first = same_image_child(&copy);
+        let pid = first.0.id();
+        assert!(clients.accepts(pid, Handle(open(pid))).unwrap());
+        assert_eq!(clients.checks.load(Ordering::Relaxed), 1);
+        drop(first);
+
+        // Change the copy in place: same file number, same length, and the
+        // original modification time restored.
+        {
+            let mut file = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&copy)
+                .unwrap();
+            let mut header = [0u8; 0x100];
+            file.read_exact(&mut header).unwrap();
+            let e_lfanew = u32::from_le_bytes(header[0x3C..0x40].try_into().unwrap()) as usize;
+            let offset = if e_lfanew > 0x48 { e_lfanew - 8 } else { 0x40 };
+            file.seek(SeekFrom::Start(offset as u64)).unwrap();
+            let mut byte = [0u8; 1];
+            file.read_exact(&mut byte).unwrap();
+            byte[0] ^= 1;
+            file.seek(SeekFrom::Start(offset as u64)).unwrap();
+            file.write_all(&byte).unwrap();
+            file.sync_all().unwrap();
+            file.set_modified(modified).unwrap();
+        }
+        let changed = fs::metadata(&copy).unwrap();
+        assert_eq!(changed.len(), len);
+        assert_eq!(changed.modified().unwrap(), modified);
+
+        let second = same_image_child(&copy);
+        let pid = second.0.id();
+        assert!(!clients.accepts(pid, Handle(open(pid))).unwrap());
+        assert_eq!(clients.checks.load(Ordering::Relaxed), 2);
+        drop(second);
+        fs::remove_file(&copy).unwrap();
+        fs::remove_dir(&root).unwrap();
     }
 }

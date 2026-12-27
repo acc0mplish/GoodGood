@@ -1101,7 +1101,6 @@ pub fn pick_settings_import(
     let update_changes = goodgood_app::settings::transfer::update_changes(&plan.settings, &local);
     Ok(serde_json::json!({
         "cancelled": false,
-        "path": path.to_string_lossy(),
         "appVersion": plan.app_version,
         "exportedAt": plan.exported_at,
         "changedSettings": plan.changed_settings,
@@ -1120,7 +1119,6 @@ pub fn apply_settings_import(
     app: crate::native_runtime::Host,
     state: State<'_, AppState>,
     dir: State<'_, HistoryDir>,
-    _path: String,
     preferences: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     let imported = take_pending_import(&mut PENDING_IMPORT.lock().unwrap());

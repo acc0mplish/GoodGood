@@ -2562,9 +2562,6 @@ impl Desktop {
         if boolean(preview, "cancelled") {
             return;
         }
-        let Some(path) = preview["path"].as_str().map(str::to_owned) else {
-            return;
-        };
         let changed_settings = number(preview, "changedSettings") as u64;
         let changed_preferences = number(preview, "changedPreferences") as u64;
         let rules = number(preview, "rules") as u64;
@@ -2630,10 +2627,7 @@ impl Desktop {
                 this.ui.busy.insert("settingsTransfer".into());
                 this.request(
                     "apply_settings_import",
-                    json!({
-                        "path": path.clone(),
-                        "preferences": preferences.clone(),
-                    }),
+                    json!({"preferences": preferences.clone()}),
                     None,
                     window,
                     cx,

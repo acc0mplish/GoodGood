@@ -86,6 +86,14 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             );
             Ok(Value::Null)
         }
+        "begin_dump" => {
+            crate::commands::begin_dump(host.state());
+            Ok(Value::Null)
+        }
+        "shutdown_dump" => {
+            crate::commands::shutdown_dump(host.state());
+            Ok(Value::Null)
+        }
         "dump_info" => crate::commands::dump_info(
             argument::<u32>(&args, "pid")?,
             argument::<i64>(&args, "createTime")?,
@@ -327,7 +335,6 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             host.clone(),
             host.state(),
             host.state(),
-            argument::<String>(&args, "path")?,
             argument::<serde_json::Value>(&args, "preferences")?,
         )
         .map(|value| serde_json::to_value(value).expect("serializable command response"))

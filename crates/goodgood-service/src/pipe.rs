@@ -418,8 +418,10 @@ fn serve_with_descriptor(
             disconnect(listener.0)?;
             continue;
         }
-        // Pin the connecting process before handing the connection to a worker.
-        let Ok(peer) = security::client_process(listener.0) else {
+        // Pin the connecting process and check its own token before taking a
+        // worker slot: a confined process that only reads the pipe must not
+        // hold a slot for the read timeout.
+        let Ok(peer) = security::client_process(listener.0, &owner) else {
             disconnect(listener.0)?;
             continue;
         };
@@ -713,7 +715,7 @@ pub(crate) mod tests {
             .unwrap();
         }
         let stop = event().unwrap();
-        let peer = security::client_process(server.0).unwrap();
+        let peer = security::client_process(server.0, &owner).unwrap();
         handle_client(
             server.0,
             &owner,

@@ -102,9 +102,10 @@ pub struct ProcessRow {
     /// Resident GPU memory, bytes; absent while the provider cannot report it.
     pub gpu_dedicated: Option<u64>,
     pub gpu_shared: Option<u64>,
-    /// Network bytes per second, when per-process traffic is measured (ETW).
-    pub net_sent: u64,
-    pub net_received: u64,
+    /// Network bytes per second while per-process traffic is measured; absent
+    /// until the traffic source has a baseline for this instance.
+    pub net_sent: Option<u64>,
+    pub net_received: Option<u64>,
     pub threads: u32,
     pub handles: u32,
     pub session_id: u32,
@@ -580,8 +581,8 @@ impl ProcessTracker {
                 gpu_engines: Vec::new(),
                 gpu_dedicated: None,
                 gpu_shared: None,
-                net_sent: 0,
-                net_received: 0,
+                net_sent: None,
+                net_received: None,
                 threads: p.number_of_threads,
                 handles: p.handle_count,
                 session_id: p.session_id,

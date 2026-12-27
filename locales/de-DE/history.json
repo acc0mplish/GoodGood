@@ -21,6 +21,20 @@
     "average": "Mittel {value}%"
   },
   "export": {
+    "button": "Exportieren",
+    "systemTitle": "Systemverlauf als CSV speichern",
+    "processTitle": "Prozessverlauf als CSV speichern",
+    "csvFilter": "CSV-Datei",
+    "systemFile": "goodgood-history-system.csv",
+    "processFile": "goodgood-history-process.csv",
+    "saved": "Der Verlauf wurde exportiert.",
+    "error": {
+      "denied": "Keine Berechtigung zum Speichern.",
+      "invalid": "Der Exportzeitraum ist ungültig.",
+      "sameFile": "Beide Dateien haben denselben Pfad. Speichern Sie unter einem anderen Namen.",
+      "other": "Speichern nicht möglich (Fehler {code}).",
+      "unknown": "Speichern nicht möglich."
+    },
     "copy": "Verlauf kopieren",
     "copied": "Verlauf",
     "time": "Zeit",

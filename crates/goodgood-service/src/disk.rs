@@ -271,6 +271,7 @@ mod tests {
             processes: Vec::new(),
             sessions: Vec::new(),
             process_network: false,
+            local_network: Default::default(),
         };
         client.enrich(&mut snapshot, Duration::from_secs(1));
         wait_entered.recv_timeout(Duration::from_secs(2)).unwrap();
@@ -316,8 +317,8 @@ mod tests {
             gpu_engines: Vec::new(),
             gpu_dedicated: Some(0),
             gpu_shared: Some(0),
-            net_sent: 0,
-            net_received: 0,
+            net_sent: None,
+            net_received: None,
             threads: 1,
             handles: 1,
             session_id: 1,
@@ -340,6 +341,7 @@ mod tests {
             processes,
             sessions: Vec::new(),
             process_network: false,
+            local_network: Default::default(),
         }
     }
 

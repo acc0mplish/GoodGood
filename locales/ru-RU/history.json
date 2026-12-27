@@ -25,6 +25,20 @@
     "average": "Среднее {value}%"
   },
   "export": {
+    "button": "Экспорт",
+    "systemTitle": "Сохранить системную историю в CSV",
+    "processTitle": "Сохранить историю процессов в CSV",
+    "csvFilter": "Файл CSV",
+    "systemFile": "goodgood-history-system.csv",
+    "processFile": "goodgood-history-process.csv",
+    "saved": "История экспортирована.",
+    "error": {
+      "denied": "Нет прав на сохранение.",
+      "invalid": "Недопустимый период экспорта.",
+      "sameFile": "Оба файла имеют одинаковый путь. Сохраните под другим именем.",
+      "other": "Не удалось сохранить (ошибка {code}).",
+      "unknown": "Не удалось сохранить."
+    },
     "copy": "Копировать историю",
     "copied": "историю",
     "time": "Время",

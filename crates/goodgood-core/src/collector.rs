@@ -4,17 +4,44 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::app_windows;
 use crate::diagnostics::{sample_phase, startup_phase};
 use crate::gpu_process::{GpuEngineUsage, GpuProcessTracker};
 use crate::hardware::{Hardware, HardwareTracker};
 use crate::meta::MetaStore;
-use crate::net_process::NetworkTracker;
+use crate::net_process::{LocalTrace, NetworkFailure, NetworkRetry, NetworkTracker, StartError};
 use crate::process::{ProcessRow, ProcessTracker};
 use crate::sessions::{LogonSession, SessionTracker};
 use crate::system::{SystemStats, SystemTracker};
+
+/// Local ETW collection state. The privileged service can supply readings
+/// independently, so `process_network` says whether readings are shown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NetworkState {
+    #[default]
+    Unknown,
+    Starting,
+    Running,
+    AccessDenied,
+    NoSlots,
+    EventLoss,
+    Other,
+}
+
+impl From<NetworkFailure> for NetworkState {
+    fn from(reason: NetworkFailure) -> Self {
+        match reason {
+            NetworkFailure::AccessDenied => Self::AccessDenied,
+            NetworkFailure::SystemLoggersFull
+            | NetworkFailure::SessionsFull
+            | NetworkFailure::ProviderLimit => Self::NoSlots,
+            NetworkFailure::Other(_) => Self::Other,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,6 +57,138 @@ pub struct Snapshot {
     pub sessions: Vec<LogonSession>,
     /// Per-process network traffic is measured, locally or by the service.
     pub process_network: bool,
+    /// Local ETW state; the service can supply readings while this is not Running.
+    pub local_network: NetworkState,
+}
+
+struct LocalNetwork<T = NetworkTracker> {
+    tracker: Option<T>,
+    state: NetworkState,
+    elevated: bool,
+    name: String,
+    ownership: Option<fn(bool)>,
+    retry: NetworkRetry,
+    retry_quota: bool,
+    restart_at: Option<Instant>,
+    started_at: Option<Instant>,
+    restarts: u32,
+}
+
+impl<T: LocalTrace> LocalNetwork<T> {
+    const MAX_RESTARTS: u32 = 5;
+
+    fn new() -> Self {
+        Self {
+            tracker: None,
+            state: NetworkState::Unknown,
+            elevated: false,
+            name: String::new(),
+            ownership: None,
+            retry: NetworkRetry::default(),
+            retry_quota: false,
+            restart_at: None,
+            started_at: None,
+            restarts: 0,
+        }
+    }
+
+    fn defer(&mut self, name: &str, elevated: bool, ownership: fn(bool)) {
+        if self.state == NetworkState::Unknown {
+            self.name = name.to_owned();
+            self.elevated = elevated;
+            self.ownership = Some(ownership);
+            self.state = NetworkState::Starting;
+        }
+    }
+
+    fn start(
+        &mut self,
+        now: Instant,
+        factory: impl FnOnce(&str) -> Result<T, StartError>,
+    ) -> Result<(), NetworkFailure> {
+        self.restart_at = None;
+        self.retry_quota = false;
+        match self.retry.start_local_with(&self.name, now, factory) {
+            Ok(tracker) => {
+                self.tracker = Some(tracker);
+                self.started_at = Some(now);
+                self.state = NetworkState::Running;
+                if let Some(owned) = self.ownership {
+                    owned(true);
+                }
+                Ok(())
+            }
+            Err(reason) => {
+                self.state = reason.into();
+                self.retry_quota = reason.is_quota() && self.restarts < Self::MAX_RESTARTS;
+                if !reason.is_quota()
+                    && reason != NetworkFailure::AccessDenied
+                    && (1..Self::MAX_RESTARTS).contains(&self.restarts)
+                {
+                    self.restart_at = Some(now + Duration::from_secs(60));
+                }
+                Err(reason)
+            }
+        }
+    }
+
+    fn poll(&mut self, now: Instant, factory: impl FnOnce(&str) -> Result<T, StartError>) {
+        let initial = self.tracker.is_none() && self.state == NetworkState::Starting;
+        let restart = self.restart_at.is_some_and(|due| now >= due);
+        let quota = self.retry_quota && self.retry.due(now);
+        if !initial && !restart && !quota {
+            return;
+        }
+        // Initial quota retries have no cap. Once a consumer has stopped, a
+        // failed restart still counts against the cap if it hits a quota.
+        if restart || self.restarts > 0 {
+            self.restarts += 1;
+        }
+        let _ = self.start(now, factory);
+    }
+
+    fn sample(&mut self, processes: &mut [ProcessRow], now: Instant) -> bool {
+        let alive = self
+            .tracker
+            .as_mut()
+            .map(|tracker| tracker.sample(processes));
+        match alive {
+            Some(true) => {
+                let loss = self.tracker.as_ref().is_some_and(LocalTrace::loss_active);
+                self.state = if loss {
+                    NetworkState::EventLoss
+                } else {
+                    NetworkState::Running
+                };
+                if self.restarts > 0
+                    && self
+                        .started_at
+                        .is_some_and(|at| now.duration_since(at) >= Duration::from_secs(600))
+                {
+                    self.restarts = 0;
+                }
+                true
+            }
+            Some(false) => {
+                self.tracker = None;
+                self.state = NetworkState::Other;
+                if let Some(owned) = self.ownership {
+                    owned(false);
+                }
+                self.started_at = None;
+                if self.restarts < Self::MAX_RESTARTS {
+                    let seconds = match self.restarts {
+                        0 => 10,
+                        1 => 30,
+                        _ => 60,
+                    };
+                    self.restart_at = Some(now + Duration::from_secs(seconds));
+                }
+                false
+            }
+            None => self.elevated && self.state == NetworkState::Starting,
+        }
+    }
 }
 
 pub struct Collector {
@@ -41,7 +200,7 @@ pub struct Collector {
     gpu_processes: Option<GpuProcessTracker>,
     /// When the GPUs were last enumerated again.
     gpus_enumerated: Option<Instant>,
-    network: Option<NetworkTracker>,
+    network: LocalNetwork,
     /// `GPU 0 - 3D` labels by adapter LUID and engine, shared by every process.
     engine_labels: HashMap<(u64, Arc<str>), Arc<str>>,
     engine_ids: HashMap<(u64, u32, u32), Arc<str>>,
@@ -76,7 +235,7 @@ impl Collector {
             hardware,
             gpu_processes,
             gpus_enumerated: None,
-            network: None,
+            network: LocalNetwork::new(),
             engine_labels: HashMap::new(),
             engine_ids: HashMap::new(),
             seq: 0,
@@ -88,13 +247,29 @@ impl Collector {
         self.processes.set_signatures(store);
     }
 
-    /// Starts measuring per-process network traffic under the given ETW
-    /// session name; false without the rights to start a trace session.
+    /// Standalone probes start the reader immediately.
     pub fn enable_process_network(&mut self, session_name: &str) -> bool {
-        if self.network.is_none() {
-            self.network = NetworkTracker::start(session_name);
+        if self.network.tracker.is_some() {
+            return true;
         }
-        self.network.is_some()
+        self.network.name = session_name.to_owned();
+        self.network.elevated = crate::privilege::is_elevated();
+        self.network
+            .start(Instant::now(), NetworkTracker::try_start)
+            .is_ok()
+    }
+
+    /// Reserve the local decision until the sampler publishes its first snapshot.
+    pub fn defer_process_network(&mut self, name: &str, elevated: bool, ownership: fn(bool)) {
+        self.network.defer(name, elevated, ownership);
+    }
+
+    /// Retry local collection when its schedule is due; independent of service coverage.
+    pub fn poll_process_network(&mut self) -> NetworkState {
+        if crate::standby::active().is_some() {
+            self.network.poll(Instant::now(), NetworkTracker::try_start);
+        }
+        self.network.state
     }
 
     /// Discards every rate baseline after sampling has been paused through
@@ -107,7 +282,7 @@ impl Collector {
         if let Some(gpu_processes) = &mut self.gpu_processes {
             gpu_processes.reset_baselines();
         }
-        if let Some(network) = &mut self.network {
+        if let Some(network) = &mut self.network.tracker {
             network.reset_baselines();
         }
         self.gpus_enumerated = None;
@@ -126,16 +301,10 @@ impl Collector {
             self.attach_gpu_usage(&mut processes, &mut hardware)
         });
         self.follow_gpu_changes();
-        if self
-            .network
-            .as_ref()
-            .is_some_and(|network| !network.is_active())
-        {
-            self.network = None;
-        }
-        if let Some(network) = &mut self.network {
-            network.apply_rates(&mut processes);
-        }
+        let (process_network, local_network) = {
+            let visible = self.network.sample(&mut processes, Instant::now());
+            (visible, self.network.state)
+        };
 
         let sessions = sample_phase("sessions", || self.sessions.sample());
 
@@ -168,7 +337,8 @@ impl Collector {
             hardware,
             processes,
             sessions,
-            process_network: self.network.is_some(),
+            process_network,
+            local_network,
         }
     }
 
@@ -286,6 +456,213 @@ impl Collector {
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod network_tests {
+    use super::*;
+    use crate::net_process::Stage;
+
+    struct FakeTrace {
+        alive: bool,
+        loss: bool,
+    }
+
+    impl LocalTrace for FakeTrace {
+        fn source_name(&self) -> &'static str {
+            "test"
+        }
+
+        fn sample(&mut self, _: &mut [ProcessRow]) -> bool {
+            self.alive
+        }
+
+        fn loss_active(&self) -> bool {
+            self.loss
+        }
+    }
+
+    fn pending(elevated: bool) -> LocalNetwork<FakeTrace> {
+        let mut network = LocalNetwork::new();
+        network.defer("test", elevated, |_| {});
+        network
+    }
+
+    fn failure(code: u32) -> StartError {
+        StartError {
+            system: (Stage::StartSystem, 1450),
+            manifest: (Stage::EnableProvider, code),
+        }
+    }
+
+    fn unexpected(_: &str) -> Result<FakeTrace, StartError> {
+        panic!("unexpected local start")
+    }
+
+    fn running() -> FakeTrace {
+        FakeTrace {
+            alive: true,
+            loss: false,
+        }
+    }
+
+    #[test]
+    fn first_snapshot_keeps_the_network_column_only_when_elevated() {
+        let now = Instant::now();
+        for elevated in [false, true] {
+            let mut local = pending(elevated);
+            assert_eq!(local.state, NetworkState::Starting);
+            assert_eq!(local.sample(&mut [], now), elevated);
+            assert_eq!(local.state, NetworkState::Starting);
+        }
+    }
+
+    #[test]
+    fn access_denied_hides_the_column_and_ends_local_attempts() {
+        let now = Instant::now();
+        for elevated in [true, false] {
+            let mut local = pending(elevated);
+            local.poll(now, |_| Err(failure(5)));
+            assert!(!local.sample(&mut [], now));
+            assert_eq!(local.state, NetworkState::AccessDenied);
+            local.poll(now + Duration::from_secs(3600), unexpected);
+        }
+    }
+
+    #[test]
+    fn quota_failures_back_off_and_resume_when_slots_return() {
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        for elevated in [false, true] {
+            let mut local = pending(elevated);
+            for seconds in [0, 30, 90, 210, 510, 1110] {
+                if seconds > 0 {
+                    local.poll(at(seconds - 1), unexpected);
+                }
+                let mut attempted = false;
+                local.poll(at(seconds), |_| {
+                    attempted = true;
+                    Err(failure(1450))
+                });
+                assert!(attempted);
+                assert_eq!(local.state, NetworkState::NoSlots);
+            }
+            local.poll(at(1709), unexpected);
+            local.poll(at(1710), |_| Ok(running()));
+            assert_eq!(local.state, NetworkState::Running);
+            assert!(local.sample(&mut [], at(1710)));
+            local.poll(at(3600), unexpected);
+        }
+    }
+
+    #[test]
+    fn stopped_consumers_restart_at_most_five_times() {
+        let mut now = Instant::now();
+        let mut local = pending(true);
+        local.poll(now, |_| {
+            Ok(FakeTrace {
+                alive: false,
+                loss: false,
+            })
+        });
+        for delay in [10, 30, 60, 60, 60] {
+            assert!(!local.sample(&mut [], now));
+            assert_eq!(local.state, NetworkState::Other);
+            now += Duration::from_secs(delay);
+            local.poll(now - Duration::from_millis(1), unexpected);
+            local.poll(now, |_| {
+                Ok(FakeTrace {
+                    alive: false,
+                    loss: false,
+                })
+            });
+            assert_eq!(local.state, NetworkState::Running);
+        }
+        assert!(!local.sample(&mut [], now));
+        assert_eq!(local.state, NetworkState::Other);
+        local.poll(now + Duration::from_secs(3600), unexpected);
+    }
+
+    #[test]
+    fn restart_failures_are_bounded_and_access_denied_ends_restarts() {
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        for (code, attempts, state) in [
+            (5, &[10][..], NetworkState::AccessDenied),
+            (87, &[10, 70, 130, 190, 250], NetworkState::Other),
+            (1450, &[10, 40, 100, 220, 520], NetworkState::NoSlots),
+        ] {
+            let mut local = pending(true);
+            local.poll(start, |_| {
+                Ok(FakeTrace {
+                    alive: false,
+                    loss: false,
+                })
+            });
+            assert!(!local.sample(&mut [], start));
+            for &seconds in attempts {
+                local.poll(at(seconds - 1), unexpected);
+                local.poll(at(seconds), |_| Err(failure(code)));
+                assert_eq!(local.state, state);
+            }
+            assert_eq!(local.restarts as usize, attempts.len());
+            local.poll(at(3600), unexpected);
+        }
+    }
+
+    #[test]
+    fn event_loss_only_shows_while_the_tracker_reports_continuing_loss() {
+        let now = Instant::now();
+        let mut local = pending(true);
+        local.poll(now, |_| {
+            Ok(FakeTrace {
+                alive: true,
+                loss: true,
+            })
+        });
+        assert!(local.sample(&mut [], now));
+        assert_eq!(local.state, NetworkState::EventLoss);
+        local.tracker.as_mut().unwrap().loss = false;
+        assert!(local.sample(&mut [], now));
+        assert_eq!(local.state, NetworkState::Running);
+    }
+
+    #[test]
+    fn healthy_session_restores_the_short_restart_delay() {
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        let mut local = pending(true);
+        local.poll(start, |_| {
+            Ok(FakeTrace {
+                alive: false,
+                loss: false,
+            })
+        });
+        assert!(!local.sample(&mut [], start));
+        local.poll(at(10), |_| Ok(running()));
+        assert!(local.sample(&mut [], at(610)));
+        local.tracker.as_mut().unwrap().alive = false;
+        assert!(!local.sample(&mut [], at(611)));
+        local.poll(at(620), unexpected);
+        local.poll(at(621), |_| Ok(running()));
+        assert_eq!(local.state, NetworkState::Running);
+    }
+
+    #[test]
+    fn collection_state_serializes_by_category() {
+        assert_eq!(
+            serde_json::to_value(NetworkState::NoSlots).unwrap(),
+            serde_json::json!("noSlots")
+        );
+        assert_eq!(
+            serde_json::to_value(NetworkState::EventLoss).unwrap(),
+            serde_json::json!("eventLoss")
+        );
+        assert_eq!(
+            serde_json::to_value(NetworkState::default()).unwrap(),
+            serde_json::json!("unknown")
+        );
     }
 }
 

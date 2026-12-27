@@ -449,6 +449,12 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             serde_json::to_value(crate::commands::history_usage(host.state()))
                 .expect("serializable command response"),
         ),
+        "history_export" => Ok(serde_json::to_value(crate::commands::history_export(
+            host.state(),
+            argument::<i64>(&args, "from")?,
+            argument::<i64>(&args, "to")?,
+        ))
+        .expect("serializable command response")),
         "watch_process" => crate::commands::watch_process(
             host.state(),
             host.state(),

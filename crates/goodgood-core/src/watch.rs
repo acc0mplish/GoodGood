@@ -596,6 +596,7 @@ mod tests {
             hardware: Default::default(),
             sessions: Vec::new(),
             process_network: false,
+            local_network: Default::default(),
             processes: vec![ProcessRow {
                 pid: view.pid,
                 create_time: view.create_time,

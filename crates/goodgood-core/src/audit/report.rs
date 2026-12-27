@@ -572,7 +572,7 @@ fn csv_rows(report: &Report, text: Text, options: &Options, history: &[HistoryEn
 }
 
 /// Quotes a cell, and marks one a spreadsheet would run as a formula as text.
-fn cell(value: &str) -> String {
+pub(crate) fn cell(value: &str) -> String {
     let formula = value.starts_with([
         '=', '+', '-', '@', '\t', '\r', '\n', '\u{ff1d}', '\u{ff0b}', '\u{ff0d}', '\u{ff20}',
     ]);

@@ -610,7 +610,14 @@ impl Row {
                 .members
                 .iter()
                 .filter(|p| number(p, "createTime") >= 0.)
-                .map(|p| number(p, "netReceived") + number(p, "netSent"))
+                .filter_map(|p| {
+                    let sent = process_metric(p, "netSent");
+                    let received = process_metric(p, "netReceived");
+                    match (sent, received) {
+                        (None, None) => None,
+                        (sent, received) => Some(sent.unwrap_or(0.) + received.unwrap_or(0.)),
+                    }
+                })
                 .reduce(|sum, value| sum + value);
         }
         if key == "gpu"
@@ -2710,6 +2717,14 @@ mod tests {
         assert_eq!(rows[0].metric("cpu"), Some(40.));
         assert_eq!(rows[0].metric("mem"), Some(1500.));
         assert_eq!(rows[0].metric("net"), Some(1500.));
+        // A missing network reading is not zero, including for a single row.
+        let unmeasured = vec![
+            json!({"pid":3,"ppid":9,"createTime":3,"name":"app.exe","netSent":null,"netReceived":null}),
+        ];
+        let row = Row::process(unmeasured[0].clone(), 0);
+        assert_eq!(row.metric("net"), None);
+        let rows = rows_of(&unmeasured, "apps", "", "cpu", true, &HashMap::new());
+        assert_eq!(rows[0].metric("net"), None);
 
         let mut timeline = Timeline::new();
         for (index, stale) in [false, true, false].into_iter().enumerate() {

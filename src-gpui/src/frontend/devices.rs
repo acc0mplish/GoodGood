@@ -171,6 +171,23 @@ fn representative_index(members: &[DeviceView]) -> usize {
         .map_or(0, |(index, _)| index)
 }
 
+/// A row key that stays with the device when others come and go; the group
+/// number is only its place in one read. Instance IDs can hold a serial number,
+/// so the key is a digest that means nothing outside this run.
+fn group_key(members: &[DeviceView]) -> String {
+    use std::hash::{BuildHasher, RandomState};
+    static RUN: std::sync::OnceLock<RandomState> = std::sync::OnceLock::new();
+    let first = members
+        .iter()
+        .map(|member| member.instance_id.to_ascii_lowercase())
+        .min()
+        .unwrap_or_default();
+    format!(
+        "device:{:016x}",
+        RUN.get_or_init(RandomState::new).hash_one(first)
+    )
+}
+
 /// The best name a group's devnodes offer: the chosen node's display name,
 /// otherwise its description, otherwise its public hardware ID.
 fn representative_name(members: &[DeviceView], primary: usize) -> Option<String> {
@@ -338,7 +355,7 @@ impl DeviceGroup {
             .or(first_manufacturer);
         let hardware_id = primary.hardware_id.clone().or(first_hardware_id);
         Self {
-            key: format!("group:{group}"),
+            key: group_key(&members),
             group,
             name: representative_name(&members, representative)
                 .unwrap_or_else(|| label("devicesPage.unnamed")),
@@ -988,7 +1005,7 @@ mod tests {
             kind,
             bus,
             display_name: None,
-            instance_id: String::new(),
+            instance_id: format!(r"TEST\\DEVICE\\{group}"),
             manufacturer: None,
             description: None,
             hardware_id: None,
@@ -1023,6 +1040,20 @@ mod tests {
     }
 
     #[test]
+    fn a_row_keeps_its_key_when_another_device_arrives() {
+        let mut mouse = device(1, DeviceKind::Mouse, DeviceBus::Usb);
+        mouse.instance_id = r"USB\VID_0001&PID_0002\SERIAL42".into();
+        let before = group_devices(std::slice::from_ref(&mouse));
+        // The next read numbers the groups anew.
+        let arrived = device(1, DeviceKind::Storage, DeviceBus::Usb);
+        mouse.group = 2;
+        let after = group_devices(&[arrived, mouse]);
+        assert_eq!(before[0].key, after[1].key);
+        assert_ne!(after[0].key, after[1].key);
+        assert!(!before[0].key.contains("SERIAL42"));
+    }
+
+    #[test]
     fn problem_codes_decide_status_and_disabled_is_not_a_problem() {
         let mut missing = device(1, DeviceKind::Unknown, DeviceBus::Pcie);
         missing.problem_code = Some(28);
@@ -1053,6 +1084,8 @@ mod tests {
         let usb = |current, maximum| DeviceLink {
             current: Some(LinkSpeed::Usb { mbps: current }),
             maximum: Some(LinkSpeed::Usb { mbps: maximum }),
+            port_maximum: None,
+            usb_pairing: None,
         };
         let pcie = |current, maximum| DeviceLink {
             current: Some(LinkSpeed::Pcie {
@@ -1063,12 +1096,16 @@ mod tests {
                 generation: maximum,
                 lanes: 16,
             }),
+            port_maximum: None,
+            usb_pairing: None,
         };
         assert!(link_is_slow(&usb(5_000, 10_000)));
         assert!(!link_is_slow(&usb(10_000, 10_000)));
         assert!(!link_is_slow(&DeviceLink {
             current: Some(LinkSpeed::Usb { mbps: 5_000 }),
             maximum: None,
+            port_maximum: None,
+            usb_pairing: None,
         }));
         assert!(!link_is_slow(&pcie(4, 4)));
         assert!(link_is_slow(&pcie(3, 4)));
@@ -1251,6 +1288,7 @@ mod tests {
         let mut state = super::DeviceState::default();
         state.install(vec![normal, problem, disabled, software]);
         let source = state.row_values();
+        let key = |group| super::group_key(&[device(group, DeviceKind::Other, DeviceBus::Other)]);
         let run = |query: &str, filters: &[(&'static str, &'static str)], sort: &str| {
             let spec = ListSpec {
                 page: "devices".into(),
@@ -1272,21 +1310,21 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let listed = run("", &[("software", "hide")], "name");
-        assert_eq!(listed[0], "group:2", "problems sort first");
-        assert!(!listed.contains(&"group:4".to_string()));
+        assert_eq!(listed[0], key(2), "problems sort first");
+        assert!(!listed.contains(&key(4)));
         assert_eq!(run("", &[("software", "show")], "name").len(), 4);
-        assert_eq!(run("4444", &[("software", "hide")], "name"), ["group:2"]);
+        assert_eq!(run("4444", &[("software", "hide")], "name"), [key(2)]);
         assert_eq!(
             run("", &[("status", "problem"), ("software", "hide")], "name"),
-            ["group:2"]
+            [key(2)]
         );
         assert_eq!(
             run("", &[("status", "disabled"), ("software", "hide")], "name"),
-            ["group:3"]
+            [key(3)]
         );
         assert_eq!(
             run("", &[("kind", "storage"), ("software", "hide")], "name"),
-            ["group:2"]
+            [key(2)]
         );
         assert_eq!(
             run("", &[("bus", "usb"), ("software", "hide")], "name").len(),

@@ -7,16 +7,13 @@
 //! names stay out of the list copy and the hardware ID copy built by the
 //! frontend.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard};
 
-use goodgood_core::devices::{self, Device, DeviceBus, DeviceKind, DeviceLink, DriverInfo};
+use goodgood_core::devices::{
+    self, Device, DeviceBus, DeviceKind, DeviceLink, DeviceWatchStop, DriverInfo,
+};
 use serde::{Deserialize, Serialize};
 use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
-
-/// How often the watch thread checks the stop flag between change waits.
-const WATCH_POLL: Duration = Duration::from_millis(100);
 
 /// One devnode as the screen receives it, with its private display text.
 #[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -118,71 +115,68 @@ pub(crate) fn open_device_manager(host: crate::native_runtime::Host) -> Result<(
         .map_err(|error| goodgood_core::tr!("devicesPage.openFailed", code = error.code))
 }
 
+/// One subscription: whether it was told to stop, and how to end its wait once
+/// Windows has accepted it.
+#[derive(Default)]
 struct Watch {
-    stop: Arc<AtomicBool>,
-    alive: Arc<AtomicBool>,
+    stopped: bool,
+    stop: Option<DeviceWatchStop>,
 }
 
-impl Watch {
-    fn is_running(&self) -> bool {
-        self.alive.load(Ordering::Acquire) && !self.stop.load(Ordering::Acquire)
-    }
+type SharedWatch = Arc<Mutex<Watch>>;
+
+static WATCH: Mutex<Option<SharedWatch>> = Mutex::new(None);
+
+fn locked<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(|error| error.into_inner())
 }
 
-static WATCH: Mutex<Option<Watch>> = Mutex::new(None);
-
-/// Starts the single device change subscription. The thread owns the
-/// subscription and unregisters it on its own thread, so stopping never blocks
-/// the screen thread.
+/// Starts the single device change subscription. The thread sleeps until
+/// Windows reports a change and unregisters on its own, so stopping never
+/// blocks the screen thread.
 pub(crate) fn watch_devices(host: crate::native_runtime::Host) -> Result<(), String> {
-    let mut slot = WATCH.lock().unwrap_or_else(|error| error.into_inner());
-    if slot.as_ref().is_some_and(Watch::is_running) {
+    let mut slot = locked(&WATCH);
+    if slot.is_some() {
         return Ok(());
     }
-    let stop = Arc::new(AtomicBool::new(false));
-    let alive = Arc::new(AtomicBool::new(true));
-    let thread_stop = stop.clone();
-    let thread_alive = alive.clone();
-    let spawn = std::thread::Builder::new()
+    let watch = SharedWatch::default();
+    let own = watch.clone();
+    std::thread::Builder::new()
         .name("goodgood-device-watch-ui".into())
         .spawn(move || {
-            let Some(watch) = devices::DeviceWatch::subscribe() else {
-                thread_alive.store(false, Ordering::Release);
+            let Some(devices) = devices::DeviceWatch::subscribe() else {
+                // Another visit to the page tries again.
+                locked(&WATCH).take_if(|current| Arc::ptr_eq(current, &own));
                 return;
             };
-            while !thread_stop.load(Ordering::Acquire) {
-                if watch.changed_timeout(WATCH_POLL) {
-                    if thread_stop.load(Ordering::Acquire) {
-                        break;
-                    }
-                    let _ = host.emit("devices-changed", serde_json::json!({}));
+            {
+                let mut state = locked(&own);
+                if state.stopped {
+                    return;
                 }
+                state.stop = Some(devices.stopper());
             }
-            drop(watch);
-            thread_alive.store(false, Ordering::Release);
-        });
-    if spawn.is_err() {
-        return Err("watchFailed".into());
-    }
-    *slot = Some(Watch { stop, alive });
+            while devices.changed() {
+                if locked(&own).stopped {
+                    return;
+                }
+                let _ = host.emit("devices-changed", serde_json::json!({}));
+            }
+        })
+        .map_err(|_| "watchFailed".to_owned())?;
+    *slot = Some(watch);
     Ok(())
 }
 
-/// Signals the watch thread to stop and return its subscription; it does not
-/// wait for the thread.
+/// Tells the watch thread to end its subscription; it does not wait for it.
 pub(crate) fn stop_watch() {
-    let watch = WATCH
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .take();
-    if let Some(watch) = watch {
-        watch.stop.store(true, Ordering::Release);
+    if let Some(watch) = locked(&WATCH).take() {
+        let mut state = locked(&watch);
+        state.stopped = true;
+        if let Some(stop) = &state.stop {
+            stop.stop();
+        }
     }
-}
-
-pub(crate) fn stop_devices_watch() -> Result<(), String> {
-    stop_watch();
-    Ok(())
 }
 
 #[cfg(test)]

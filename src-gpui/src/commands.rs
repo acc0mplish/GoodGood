@@ -1254,6 +1254,25 @@ pub fn list_containers(state: State<'_, DockerState>) -> ContainerView {
     state.read()
 }
 
+/// Every present device, for the devices page.
+pub fn list_devices() -> Result<Vec<devices::DeviceView>, String> {
+    devices::list_devices()
+}
+
+/// Opens Windows Device Manager with standard rights.
+pub fn open_device_manager(app: crate::native_runtime::Host) -> Result<(), String> {
+    devices::open_device_manager(app)
+}
+
+/// Follows device arrivals and removals until `stop_devices_watch`.
+pub fn watch_devices(app: crate::native_runtime::Host) -> Result<(), String> {
+    devices::watch_devices(app)
+}
+
+pub fn stop_devices_watch() {
+    devices::stop_watch();
+}
+
 /// One read-only security audit (`goodgood_core::audit`), run when the user
 /// presses the button and never polled. Not in the interface-thread list in
 /// `frontend/backend.rs`, so it runs on its own thread.

@@ -119,6 +119,16 @@ pub struct DeviceWatch {
     thread: Option<JoinHandle<()>>,
 }
 
+/// Ends a [`DeviceWatch`]'s wait from another thread without waiting for it.
+#[derive(Clone)]
+pub struct DeviceWatchStop(Arc<Shared>);
+
+impl DeviceWatchStop {
+    pub fn stop(&self) {
+        self.0.stop();
+    }
+}
+
 // SAFETY: the registration handle is only passed to CM_Unregister_Notification
 // in Drop, and all shared state is synchronized.
 unsafe impl Send for DeviceWatch {}
@@ -170,6 +180,11 @@ impl DeviceWatch {
             shared,
             thread: Some(thread),
         })
+    }
+
+    /// A handle that makes [`DeviceWatch::changed`] return `false`.
+    pub fn stopper(&self) -> DeviceWatchStop {
+        DeviceWatchStop(self.shared.clone())
     }
 
     /// Blocks until a coalesced change is ready. Returns `false` after the
@@ -339,6 +354,15 @@ mod tests {
         assert!(wait_ready(&shared, Duration::from_secs(2)));
         shared.stop();
         thread.join().unwrap();
+    }
+
+    #[test]
+    fn a_stopped_watch_ends_a_blocked_wait() {
+        let watch = DeviceWatch::subscribe().expect("device notification registration");
+        let stop = watch.stopper();
+        let waiter = thread::spawn(move || while watch.changed() {});
+        stop.stop();
+        waiter.join().unwrap();
     }
 
     #[test]

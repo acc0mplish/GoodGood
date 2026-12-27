@@ -27,7 +27,7 @@ use windows::Win32::Foundation::DEVPROPKEY;
 use windows::core::{GUID, PCWSTR};
 
 use self::classify::{KindNode, bus_for, classify, is_software_enumerator};
-pub use self::notify::DeviceWatch;
+pub use self::notify::{DeviceWatch, DeviceWatchStop};
 pub use self::text::PrivateText;
 use self::text::{clean_id, clean_text, public_hardware_id};
 

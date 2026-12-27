@@ -204,21 +204,35 @@ fn session_event(code: u32) -> Option<SessionState> {
     })
 }
 
+/// Whether a recheck has to ask for the display state again: while paused, or
+/// when an earlier registration failed.
+fn display_stale() -> bool {
+    let paused = STATE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|listener| listener.applied_paused);
+    let (session, display) = REGISTRATION.replace((false, None));
+    REGISTRATION.set((session, display));
+    paused || display.is_none()
+}
+
 fn apply(hwnd: HWND, event: Event) {
+    // Ask Windows for the live display state; without a registration the
+    // state is unknown, which keeps sampling running until the next check.
+    // This comes before STATE is locked: Windows may send the state to this
+    // window while registering, which enters `apply` again on this thread.
+    let display_lost = matches!(event, Event::Recheck) && display_stale() && !refresh_display(hwnd);
     let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(listener) = state.as_mut() else {
         return;
     };
-    // Ask Windows for the live display state; without a registration the
-    // state is unknown, which keeps sampling running until the next check.
-    let mut transition = if matches!(event, Event::Recheck) && !refresh_display(hwnd) {
+    if display_lost {
         let _ = listener
             .machine
             .apply(Event::Display(DisplayState::Unknown));
-        listener.machine.apply(event)
-    } else {
-        listener.machine.apply(event)
-    };
+    }
+    let mut transition = listener.machine.apply(event);
     if transition.query_session {
         let session = query_session();
         transition = listener.machine.apply(Event::Session(session));

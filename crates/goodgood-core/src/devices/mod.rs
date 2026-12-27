@@ -216,11 +216,6 @@ pub struct Device {
     #[serde(skip)]
     pub display_name: Option<PrivateText>,
     pub manufacturer: Option<String>,
-    /// Product or model string reported by the bus only, without the driver
-    /// description fallback. Safe to write for Bluetooth devices, whose
-    /// driver description can be a name the user gave.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model: Option<String>,
     /// Product or model string from the bus, otherwise the driver description.
     pub description: Option<String>,
     /// Public identifier reduced to the manufacturer and product number only.
@@ -323,7 +318,6 @@ struct Node {
     enumerator: String,
     container: Option<String>,
     display_name: Option<PrivateText>,
-    model: Option<String>,
     description: Option<String>,
     manufacturer: Option<String>,
     hardware_id: Option<String>,
@@ -402,7 +396,7 @@ fn read_node(instance_id: String) -> Option<Node> {
         .map(PrivateText::new);
     let model = property::string(devinst, &BUS_REPORTED_DESC).and_then(|value| clean_text(&value));
     let driver_desc = property::string(devinst, &DEVICE_DESC).and_then(|value| clean_text(&value));
-    let description = model.clone().or(driver_desc);
+    let description = model.or(driver_desc);
     let manufacturer =
         property::string(devinst, &MANUFACTURER).and_then(|value| clean_text(&value));
     let hardware_id =
@@ -426,7 +420,6 @@ fn read_node(instance_id: String) -> Option<Node> {
         enumerator,
         container,
         display_name,
-        model,
         description,
         manufacturer,
         hardware_id,
@@ -544,7 +537,6 @@ fn into_device(node: Node) -> Device {
         bus: node.bus,
         display_name: node.display_name,
         manufacturer: node.manufacturer,
-        model: node.model,
         description: node.description,
         hardware_id: node.hardware_id,
         parent: node.parent,
@@ -574,7 +566,6 @@ mod tests {
             bus: DeviceBus::Usb,
             display_name: Some(PrivateText::new("Jane's Mouse".to_owned())),
             manufacturer: Some("Contoso".to_owned()),
-            model: Some("USB Mouse".to_owned()),
             description: Some("USB Mouse".to_owned()),
             hardware_id: Some(r"USB\VID_045E&PID_0825".to_owned()),
             parent: Some(PrivateText::new(

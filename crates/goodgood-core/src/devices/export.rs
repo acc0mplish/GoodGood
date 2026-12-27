@@ -3,7 +3,8 @@
 //! The report types here carry only values safe to hand around: they have no
 //! field for the computer name, user names, serial numbers, Bluetooth
 //! addresses, instance IDs or user-given device names. Bluetooth devices keep
-//! only their kind and bus-reported model. Wording comes from the caller's
+//! only their kind: every text they report can be a name someone gave them.
+//! Wording comes from the caller's
 //! lookup, and CSV/HTML cell handling is shared with `audit::report`.
 
 use std::fmt::Write as _;
@@ -16,7 +17,7 @@ use crate::device_problems::NO_PROBLEM;
 use crate::smbios::{MemorySpeedNote, Smbios, VmKind};
 
 use super::inventory::{self, Inventory, ListedDevice};
-use super::judge::{Judgment, Outcome};
+use super::judge::{Judgment, Outcome, Reason};
 use super::{DeviceBus, DeviceKind, DriverInfo, LinkReadStatus, LinkSpeed};
 
 /// Overrides for the rendered report. Without `created_at` the report writes
@@ -108,8 +109,8 @@ pub struct DeviceReport {
     pub bus: DeviceBus,
     pub software: bool,
     pub manufacturer: Option<String>,
-    /// Model or driver description; Bluetooth devices carry the bus-reported
-    /// model only.
+    /// Model or driver description; absent for Bluetooth devices, which report
+    /// the name their owner gave them here as well.
     pub model: Option<String>,
     pub current_speed: Option<LinkSpeed>,
     pub maximum_speed: Option<LinkSpeed>,
@@ -169,7 +170,7 @@ fn device_report(listed: &ListedDevice) -> DeviceReport {
     let device = &listed.device;
     let bluetooth = device.bus == DeviceBus::Bluetooth;
     let model = if bluetooth {
-        device.model.clone()
+        None
     } else {
         device.description.clone()
     };
@@ -416,20 +417,22 @@ fn status_reason(device: &DeviceReport, text: Text) -> (String, String) {
         };
         return (status, problem_reason(problem, text));
     }
-    if let Some(judgment) = device.judgment {
-        let status = match judgment.outcome {
-            Outcome::Problem => label(text, "status.slow"),
-            Outcome::Note => label(text, "status.note"),
-            Outcome::NotJudged => label(text, "status.notJudged"),
-        };
-        return (status, judgment_reason(judgment, text));
-    }
+    // A device that works is normal whether or not its speed could be judged;
+    // most never report one, which the speed columns already say.
     let status = if device.problem_code == Some(NO_PROBLEM) {
         label(text, "status.normal")
     } else {
         not_reported(text)
     };
-    (status, not_reported(text))
+    match device.judgment {
+        Some(judgment) if judgment.outcome == Outcome::Problem => {
+            (label(text, "status.slow"), judgment_reason(judgment, text))
+        }
+        Some(judgment) if judgment.reason != Reason::LinkNotReported => {
+            (status, judgment_reason(judgment, text))
+        }
+        _ => (status, String::new()),
+    }
 }
 
 fn notices(report: &Report, text: Text) -> Vec<String> {
@@ -758,62 +761,39 @@ pub fn json(report: &Report) -> serde_json::Value {
 
 // ---- console text ------------------------------------------------------------
 
-fn width(value: &str) -> usize {
-    value.chars().count()
+/// Console output: the lines above the table, the table for the caller to
+/// align, and why each listed device is marked. Like the other formats it never
+/// includes user-given names, serials or addresses.
+pub struct Console {
+    pub before: String,
+    pub headers: Vec<String>,
+    pub rows: Vec<Vec<String>>,
+    pub after: String,
 }
 
-fn text_table(headers: &[String], rows: &[Vec<String>]) -> String {
-    let columns = headers.len();
-    let mut widths: Vec<usize> = headers.iter().map(|header| width(header)).collect();
-    for row in rows {
-        for (index, cell) in row.iter().enumerate().take(columns) {
-            widths[index] = widths[index].max(width(cell));
-        }
-    }
-    let line = |cells: &[String]| {
-        let mut line = String::new();
-        for (index, cell) in cells.iter().enumerate().take(columns) {
-            if index > 0 {
-                line.push_str("  ");
-            }
-            line.push_str(cell);
-            let padding = widths[index].saturating_sub(width(cell));
-            line.extend(std::iter::repeat_n(' ', padding));
-        }
-        line.trim_end().to_owned()
-    };
-    let mut out = line(headers);
-    out.push('\n');
-    for row in rows {
-        out.push_str(&line(row));
-        out.push('\n');
-    }
-    out
-}
-
-/// Console output: the summary and the device table as aligned text. Like the
-/// other formats it never includes user-given names, serials or addresses.
-pub fn text(report: &Report, text: Text, options: &Options) -> String {
-    let mut out = String::new();
+pub fn console(report: &Report, text: Text, options: &Options) -> Console {
+    let mut before = String::new();
     let _ = writeln!(
-        out,
+        before,
         "{}: {}",
         label(text, "createdAt"),
         created_text(report, options)
     );
-    let counts = summary_pairs(report, text)
-        .into_iter()
-        .map(|(name, value)| format!("{name}: {value}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let _ = writeln!(out, "{}: {counts}", label(text, "summary"));
+    for (name, value) in summary_pairs(report, text) {
+        let _ = writeln!(before, "{name}: {value}");
+    }
     for notice in notices(report, text) {
-        let _ = writeln!(out, "{notice}");
+        let _ = writeln!(before, "{notice}");
     }
     if let Some(vm) = report.system.virtual_machine {
-        let _ = writeln!(out, "{}: {}", label(text, "virtualMachine"), text(vm.key()));
+        let _ = writeln!(
+            before,
+            "{}: {}",
+            label(text, "virtualMachine"),
+            text(vm.key())
+        );
     }
-    let headers: Vec<String> = [
+    let headers = [
         "column.kind",
         "column.manufacturer",
         "column.model",
@@ -821,29 +801,36 @@ pub fn text(report: &Report, text: Text, options: &Options) -> String {
         "column.currentSpeed",
         "column.maximumSpeed",
         "column.status",
-        "column.reason",
     ]
     .map(|name| label(text, name))
     .to_vec();
-    let rows: Vec<Vec<String>> = report
-        .devices
-        .iter()
-        .map(|device| {
-            let (status, reason) = status_reason(device, text);
-            vec![
-                kind_text(device.kind, text),
-                optional(device.manufacturer.as_deref(), text),
-                optional(device.model.as_deref(), text),
-                bus_text(device.bus, text),
-                optional_speed(device.current_speed, text),
-                optional_speed(device.maximum_speed, text),
-                status,
-                reason,
-            ]
-        })
-        .collect();
-    out.push_str(&text_table(&headers, &rows));
-    out
+    let mut rows = Vec::new();
+    let mut after = String::new();
+    for device in &report.devices {
+        let (status, reason) = status_reason(device, text);
+        let kind = kind_text(device.kind, text);
+        // One line each, so the table stays readable.
+        let line = |value: &str| value.split_whitespace().collect::<Vec<_>>().join(" ");
+        let model = line(&optional(device.model.as_deref(), text));
+        if !reason.is_empty() {
+            let _ = writeln!(after, "[{status}] {kind}, {model}: {reason}");
+        }
+        rows.push(vec![
+            kind,
+            line(&optional(device.manufacturer.as_deref(), text)),
+            model,
+            bus_text(device.bus, text),
+            optional_speed(device.current_speed, text),
+            optional_speed(device.maximum_speed, text),
+            status,
+        ]);
+    }
+    Console {
+        before,
+        headers,
+        rows,
+        after,
+    }
 }
 
 /// Writes a rendered report through the audit report's save rules: an
@@ -862,6 +849,16 @@ mod tests {
     use crate::devices::{Device, DeviceLink, DeviceList, PrivateText, UsbPairing};
     use crate::smbios::{MemoryModule, Smbios, System};
 
+    fn console_text(report: &Report, text: Text, options: &Options) -> String {
+        let console = console(report, text, options);
+        let mut out = console.before;
+        for row in std::iter::once(&console.headers).chain(&console.rows) {
+            out.push_str(&row.join("  "));
+            out.push('\n');
+        }
+        out + &console.after
+    }
+
     fn sample_device(
         kind: DeviceKind,
         bus: DeviceBus,
@@ -875,7 +872,6 @@ mod tests {
             bus,
             display_name: Some(PrivateText::new("Hong의 이어폰".to_owned())),
             manufacturer: Some("Contoso".to_owned()),
-            model: Some(description.to_owned()),
             description: Some(description.to_owned()),
             hardware_id: Some("USB\\VID_045E&PID_0825".to_owned()),
             parent: Some(PrivateText::new(
@@ -903,7 +899,6 @@ mod tests {
             Some(0),
             false,
         );
-        bluetooth.model = None;
         bluetooth.instance_id = PrivateText::new(
             "BTHENUM\\{0000110b-0000-1000-8000-00805f9b34fb}_VID&0001000f_PID&0000\\8&1&0&001122334455".to_owned(),
         );
@@ -1065,7 +1060,7 @@ mod tests {
             csv(&report, &identity, &Options::default()),
             html(&report, &identity, &Options::default()),
             json(&report).to_string(),
-            text(&report, &identity, &Options::default()),
+            console_text(&report, &identity, &Options::default()),
         ] {
             for hidden in [
                 "Hong",
@@ -1100,9 +1095,9 @@ mod tests {
         let all = build(&inventory, true, 0);
         assert_eq!(all.summary.excluded_software, 0);
         assert_eq!(all.summary.included, 5);
-        let default_text = text(&default, &identity, &Options::default());
+        let default_text = console_text(&default, &identity, &Options::default());
         assert!(!default_text.contains("Hidden software"));
-        let all_text = text(&all, &identity, &Options::default());
+        let all_text = console_text(&all, &identity, &Options::default());
         assert!(all_text.contains("Hidden software"));
         let page = html(&default, &identity, &Options::default());
         assert!(page.contains("devicesReport.excludedSoftware"));
@@ -1124,7 +1119,7 @@ mod tests {
         assert!(page.contains("devicesReport.excludedSoftware"));
         let sheet = csv(&report, &identity, &Options::default());
         assert!(sheet.contains("devicesReport.linksPartial"));
-        let rows = text(&report, &identity, &Options::default());
+        let rows = console_text(&report, &identity, &Options::default());
         assert!(rows.contains("devicesReport.linksPartial"));
         let disabled = report
             .devices
@@ -1148,7 +1143,7 @@ mod tests {
         let sheet = csv(&report, &identity, &Options::default());
         assert!(page.contains("devicesReport.notReported"));
         assert!(sheet.contains("devicesReport.notReported"));
-        let rows = text(&report, &identity, &Options::default());
+        let rows = console_text(&report, &identity, &Options::default());
         assert!(rows.contains("devicesReport.notReported"));
     }
 
@@ -1203,7 +1198,7 @@ mod tests {
         for format in [
             csv(&report, &record, &Options::default()),
             html(&report, &record, &Options::default()),
-            text(&report, &record, &Options::default()),
+            console_text(&report, &record, &Options::default()),
         ] {
             assert!(!format.is_empty());
         }
@@ -1364,7 +1359,7 @@ mod tests {
         };
         let _ = csv(&report, &record, &Options::default());
         let _ = html(&report, &record, &Options::default());
-        let _ = text(&report, &record, &Options::default());
+        let _ = console_text(&report, &record, &Options::default());
         let keys = used.into_inner();
         for locale in [
             "ko-KR", "en-US", "es-ES", "de-DE", "ja-JP", "fr-FR", "ru-RU",

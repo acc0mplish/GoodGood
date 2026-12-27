@@ -12,7 +12,7 @@ use goodgood_core::devices::{
 use goodgood_core::{i18n, tr};
 use serde_json::json;
 
-use super::{CliError, local_time, value, write_json, write_text};
+use super::{CliError, local_time, table, value, write_json, write_text};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OutputFormat {
@@ -118,9 +118,12 @@ fn show(
         return write_json(out, &export::json(report));
     }
     let options = Options { created_at };
-    let rendered = export::text(report, &i18n::text, &options);
-    out.write_all(rendered.as_bytes())
-        .map_err(|error| CliError::runtime(error.to_string()))
+    let console = export::console(report, &i18n::text, &options);
+    let table = table(&console.headers, &console.rows);
+    write_text(
+        out,
+        format!("{}\n{table}\n{}", console.before, console.after).trim_end(),
+    )
 }
 
 fn save(request: &Save, out: &mut dyn Write) -> Result<(), CliError> {
@@ -322,7 +325,7 @@ mod tests {
         let mut text = Vec::new();
         show(&report, false, Some("2026-12-28".to_owned()), &mut text).unwrap();
         let text = String::from_utf8(text).unwrap();
-        assert!(text.contains(&i18n::text("devicesReport.summary")));
+        assert!(text.contains(&i18n::text("devicesReport.counts.total")));
         assert!(text.contains("<Slow Disk>"));
         assert!(text.contains("2026-12-28"));
         assert!(!text.contains("displayName") && !text.contains("instanceId"));

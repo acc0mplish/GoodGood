@@ -528,7 +528,6 @@ mod tests {
             bus,
             display_name: None,
             manufacturer: None,
-            model: None,
             description: None,
             hardware_id: None,
             parent: None,

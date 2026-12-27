@@ -107,7 +107,7 @@ pub fn build(list: DeviceList, smbios: Smbios, virtual_machine: Option<VmKind>) 
     let mut devices: Vec<ListedDevice> = list
         .devices
         .into_iter()
-        .map(|device| listed(device, &smbios, virtual_machine))
+        .map(|device| listed(device, virtual_machine))
         .collect();
     devices.sort_by(|a, b| {
         sort_rank(a)
@@ -134,7 +134,7 @@ pub fn build(list: DeviceList, smbios: Smbios, virtual_machine: Option<VmKind>) 
     }
 }
 
-fn listed(device: Device, smbios: &Smbios, virtual_machine: Option<VmKind>) -> ListedDevice {
+fn listed(device: Device, virtual_machine: Option<VmKind>) -> ListedDevice {
     let problem = device.problem_code.and_then(problem_info);
     let wireless = device
         .description
@@ -147,7 +147,6 @@ fn listed(device: Device, smbios: &Smbios, virtual_machine: Option<VmKind>) -> L
         virtual_machine: virtual_machine.is_some(),
     };
     let judgment = judge::judge_device(&device, &context);
-    let _ = smbios;
     ListedDevice {
         device,
         problem,
@@ -228,7 +227,6 @@ fn sort_name(device: &ListedDevice) -> String {
         .device
         .description
         .as_deref()
-        .or(device.device.model.as_deref())
         .unwrap_or("")
         .to_lowercase()
 }
@@ -317,7 +315,6 @@ mod tests {
             bus,
             display_name: Some(PrivateText::new("Hong의 이어폰".to_owned())),
             manufacturer: Some("Contoso".to_owned()),
-            model: None,
             description: Some(description.to_owned()),
             hardware_id: Some("USB\\VID_045E&PID_0825".to_owned()),
             parent: Some(PrivateText::new(

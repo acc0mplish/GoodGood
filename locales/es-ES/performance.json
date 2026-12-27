@@ -389,6 +389,13 @@
     },
     "interface": "Interfaz",
     "bus": {
+      "atapi": "ATAPI",
+      "1394": "IEEE 1394",
+      "ssa": "SSA",
+      "fibre": "Canal de fibra",
+      "iscsi": "iSCSI",
+      "scm": "SCM",
+      "ufs": "UFS",
       "virtual": "Disco virtual",
       "spaces": "Espacios de almacenamiento",
       "other": "Otro"

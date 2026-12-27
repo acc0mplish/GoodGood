@@ -1902,8 +1902,12 @@ fn is_function_key(key: &str) -> bool {
         .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
 }
 fn dialog_text_key(key: &str, control: bool, alt: bool, platform: bool) -> bool {
-    if alt || platform {
+    if platform || (alt && !control) {
         return false;
+    }
+    if alt {
+        // AltGr arrives as Ctrl+Alt; keep it typing text but not function keys.
+        return !is_function_key(key);
     }
     match control {
         true => {
@@ -1978,5 +1982,14 @@ mod tests {
         assert_eq!(key("c", true, false, true), LogsDialogKey::Text);
         assert_eq!(key("f", true, false, true), LogsDialogKey::Blocked);
         assert_eq!(key("f5", false, false, true), LogsDialogKey::Blocked);
+        let alt =
+            |key, control, alt, typing| logs_dialog_key(key, control, alt, false, false, typing);
+        assert_eq!(alt("q", true, true, true), LogsDialogKey::Text, "altgr+q");
+        assert_eq!(alt("q", false, true, true), LogsDialogKey::Blocked, "alt+q");
+        assert_eq!(
+            alt("f5", true, true, true),
+            LogsDialogKey::Blocked,
+            "altgr+f5"
+        );
     }
 }

@@ -176,7 +176,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.logs_close_dialogs();
+        self.logs_close_dialogs(window, cx);
         if is_event_log(&path) {
             self.logs_event_file_open(path, window, cx);
         } else {

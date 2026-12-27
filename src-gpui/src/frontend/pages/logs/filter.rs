@@ -104,10 +104,16 @@ impl Desktop {
         self.page == "logs" && (self.logs.filter_open || self.logs.other_open)
     }
 
-    pub(in crate::frontend) fn logs_close_dialogs(&mut self) {
-        self.logs.filter_open = false;
-        self.logs.other_open = false;
-        self.logs.other_input = None;
+    pub(in crate::frontend) fn logs_close_dialogs(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.logs.filter_open {
+            self.logs_close_filter(window, cx);
+        } else if self.logs.other_open {
+            self.logs_close_other(window, cx);
+        }
     }
 
     pub(in crate::frontend) fn logs_open_filter(
@@ -322,16 +328,17 @@ impl Desktop {
 
     pub(in crate::frontend) fn logs_filter_typing(&self, window: &Window, cx: &App) -> bool {
         let key_view = self.logs.view == model::View::Key;
-        [
-            "logsFilterId",
-            "logsFilterStart",
-            "logsFilterEnd",
-            "logsChannelSearch",
-        ]
-        .into_iter()
-        .filter(|key| !key_view || *key != "logsFilterId")
-        .filter_map(|key| self.forms.get(key))
-        .any(|input| input.read(cx).focus_handle(cx).is_focused(window))
+        let keys: &[&str] = if self.logs.other_open {
+            &["logsChannelSearch"]
+        } else if self.logs.filter_open {
+            &["logsFilterId", "logsFilterStart", "logsFilterEnd"]
+        } else {
+            return false;
+        };
+        keys.iter()
+            .filter(|key| !key_view || **key != "logsFilterId")
+            .filter_map(|key| self.forms.get(*key))
+            .any(|input| input.read(cx).focus_handle(cx).is_focused(window))
     }
 
     pub(in crate::frontend) fn logs_filter_dialog(

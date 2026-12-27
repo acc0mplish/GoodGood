@@ -1444,7 +1444,7 @@ impl Desktop {
         if !self.logs_enabled() {
             self.prefs.set(LOGS_PREFERENCE, true);
         }
-        self.logs_close_dialogs();
+        self.logs_close_dialogs(window, cx);
         self.logs.text_open = false;
         self.logs.text.close();
         let channels = related
@@ -1473,7 +1473,7 @@ impl Desktop {
         }
     }
     fn logs_open_topic(&mut self, t: known::Topic, w: &mut Window, c: &mut Context<Self>) {
-        self.logs_close_dialogs();
+        self.logs_close_dialogs(w, c);
         let (channels, conditions) = key::topic_conditions(t);
         self.logs.view = model::View::All;
         self.logs.channels = channels;
@@ -1722,7 +1722,7 @@ impl Desktop {
             LogsAction::KeyRecent(index) => self.logs_open_recent(index, window, cx),
             LogsAction::Elevate(key) => self.logs_elevate(key, window, cx),
             LogsAction::TextOpen => {
-                self.logs_close_dialogs();
+                self.logs_close_dialogs(window, cx);
                 if self.logs.search.clear() {
                     self.logs_recompute(cx);
                 }

@@ -87,7 +87,7 @@ pub struct AppState {
     /// Whether signatures may be checked in the background: not in a test
     /// instance, which would read the desktop's programs beside every check.
     signature_checks: bool,
-    dump_cancel: Arc<AtomicBool>,
+    dump_cancel: commands::DumpCancel,
     services: ServiceCatalog,
     rules: Arc<RuleRunner>,
     traffic: goodgood_app::traffic::Traffic,
@@ -321,7 +321,7 @@ pub fn run() -> anyhow::Result<()> {
         meta,
         signatures,
         signature_checks,
-        dump_cancel: Arc::new(AtomicBool::new(false)),
+        dump_cancel: commands::DumpCancel::default(),
         services: ServiceCatalog::default(),
         rules,
         traffic,
@@ -397,6 +397,7 @@ pub fn run() -> anyhow::Result<()> {
     let output = goodgood_core::diagnostics::startup_phase("graphics.event-loop", || {
         frontend::run(host.clone(), options)
     });
+    commands::shutdown_dump(host.state::<AppState>());
     shell::shutdown(&host);
     instance::shutdown(&host);
     release_power_rules();

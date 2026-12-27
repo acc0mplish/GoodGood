@@ -1259,12 +1259,16 @@ pub fn run_audit() -> goodgood_core::audit::Report {
     let generation = evidence::generation();
     let report = goodgood_core::audit::run(None);
     evidence::keep(generation, &report);
+    #[cfg(feature = "remediation")]
+    remedy::remember(&report);
     report
 }
 
 /// Drops the reports kept for the evidence folder: the page was turned off.
 pub fn audit_forget() {
     evidence::forget();
+    #[cfg(feature = "remediation")]
+    remedy::forget();
 }
 
 /// Screenshots for one item, chosen in a native dialog and checked at once.
@@ -1434,6 +1438,17 @@ mod remedy {
     /// values again and not the whole check. The elevated run checks afresh and
     /// compares the plans.
     static CHECKED: Mutex<Option<Report>> = Mutex::new(None);
+
+    /// Keeps the report of the page's check, so a review opened afterwards
+    /// plans from the values the page shows and not an earlier check.
+    pub(super) fn remember(report: &Report) {
+        *CHECKED.lock().unwrap_or_else(PoisonError::into_inner) = Some(report.clone());
+    }
+
+    /// Drops the kept report when the page is turned off.
+    pub(super) fn forget() {
+        *CHECKED.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
 
     pub(super) fn plan(items: Option<Vec<String>>) -> Value {
         let checked = || CHECKED.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1667,15 +1682,58 @@ mod remedy {
 
     #[cfg(test)]
     mod tests {
-        use super::{Ran, apply_arguments, ending, offered, rollback_arguments, unread, view};
+        use super::{
+            Ran, apply_arguments, ending, forget, offered, remember, rollback_arguments, unread,
+            view,
+        };
         use goodgood_core::audit::remedy::{
             Change, Kind, Setting, Target,
             plan::{Edit, Effect, Plan, Skip, Skipped, Step},
         };
-        use goodgood_core::audit::{Finding, Status};
+        use goodgood_core::audit::{
+            Domain, Finding, OsInfo, Profile, Report, SCHEMA, STANDARD, Status, Summary,
+        };
 
         fn items(ids: &[&str]) -> Vec<String> {
             ids.iter().map(|id| id.to_string()).collect()
+        }
+
+        fn report(checked_at: i64) -> Report {
+            let findings = vec![Finding::new("PC-02", Status::Good)];
+            Report {
+                schema: SCHEMA,
+                standard: STANDARD,
+                profile: Profile::Pc,
+                os: OsInfo {
+                    name: String::new(),
+                    build: 0,
+                    revision: 0,
+                    server_core: false,
+                },
+                domain: Domain::Standalone,
+                elevated: false,
+                checked_at,
+                duration_ms: 0,
+                summary: Summary::of(&findings),
+                findings,
+            }
+        }
+
+        #[test]
+        fn audit_plan_remember_keeps_the_latest_check_and_forget_drops_it() {
+            let checked = || {
+                super::CHECKED
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .map(|r| r.checked_at)
+            };
+            remember(&report(10));
+            assert_eq!(checked(), Some(10));
+            remember(&report(20));
+            assert_eq!(checked(), Some(20));
+            forget();
+            assert_eq!(checked(), None);
         }
 
         #[test]

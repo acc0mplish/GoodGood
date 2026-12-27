@@ -4,6 +4,8 @@ use super::super::audit::{
     AREAS, AuditAction, FilterKind, Filters, SEVERITIES, STATUSES, Stats, area_icon, finding,
     first_to_fix, grade_icon, severity_icon, status_look,
 };
+#[cfg(feature = "remediation")]
+use super::super::audit::{RemedyOffer, remedy_state};
 use super::*;
 use goodgood_core::audit::{Summary, catalog};
 use goodgood_core::event_log::related;
@@ -1170,6 +1172,54 @@ impl Desktop {
             "auditPage.evidence.attachments",
             evidence.into_any_element(),
         ));
+        #[cfg(feature = "remediation")]
+        {
+            let state = remedy_state(id, status, self.audit_remedy_busy());
+            let body = match state {
+                RemedyOffer::Hidden => None,
+                RemedyOffer::Ready => {
+                    let item = id.to_owned();
+                    Some(
+                        self.btn_small(
+                            "audit-remedy",
+                            label("auditPage.remedy.apply"),
+                            Some("RemedyIcon"),
+                            Tone::Plain,
+                        )
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.audit_remedy_open(item.clone(), window, cx)
+                        }))
+                        .into_any_element(),
+                    )
+                }
+                RemedyOffer::Blocked(reason) => Some(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            self.btn_small(
+                                "audit-remedy",
+                                label("auditPage.remedy.apply"),
+                                Some("RemedyIcon"),
+                                Tone::Plain,
+                            )
+                            .inert_dimmed(true),
+                        )
+                        .child(
+                            div()
+                                .text_size(theme::font(12.))
+                                .text_color(p.caution)
+                                .child(label(reason.key())),
+                        )
+                        .into_any_element(),
+                ),
+            };
+            if let Some(body) = body {
+                column = column.child(section("RemedyIcon", "auditPage.remedy.section", body));
+            }
+        }
         let scroll = scrollbar::fresh_handle(
             "audit-details",
             catalog::items(goodgood_core::audit::Profile::Server)

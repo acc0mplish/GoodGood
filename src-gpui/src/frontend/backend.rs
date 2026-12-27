@@ -1709,6 +1709,16 @@ impl Desktop {
             .selected
             .get(&self.page)
             .and_then(|key| self.rows.iter().position(|r| &r.key == key));
+        if list_page
+            && !m.control
+            && !m.alt
+            && (key == "menu" || (key == "f10" && m.shift))
+            && let Some(index) = selected
+        {
+            self.open_row_menu(index, window, cx);
+            cx.stop_propagation();
+            return;
+        }
         if list_page && matches!(key, "up" | "down" | "home" | "end" | "pageup" | "pagedown") {
             let last = self.rows.len().saturating_sub(1);
             // A page is the rows that fit, less one.

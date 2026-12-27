@@ -624,7 +624,7 @@ impl Desktop {
                 "rulePreview" => self.rule_preview_prepare(&args),
                 "ruleEvents" => self.rule_events_prepare(window, cx),
                 #[cfg(feature = "remediation")]
-                "auditReview" => self.audit_review_prepare(),
+                "auditReview" => self.audit_review_prepare(&args),
                 "auditEvidence" => self.audit_evidence_prepare(window, cx),
                 _ => {}
             }

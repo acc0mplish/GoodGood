@@ -1018,6 +1018,13 @@ impl Desktop {
             .children(rows)
     }
 }
+/// Selects the row a right press opened a menu on. A right press on the
+/// selected row keeps it selected; `true` when another row was selected.
+fn select_right_clicked(selected: &mut HashMap<String, String>, page: &str, key: &str) -> bool {
+    let changed = selected.get(page).is_none_or(|current| current != key);
+    selected.insert(page.to_owned(), key.to_owned());
+    changed
+}
 /// Task Manager's order, highest first.
 const PRIORITIES: [&str; 6] = [
     "realtime",
@@ -1079,15 +1086,14 @@ impl Desktop {
         }
         if row.section.is_none() {
             // As a selection by click: revealed audit values are hidden again.
-            if self.selected.get(&self.page) != Some(&row.key) {
+            if select_right_clicked(&mut self.selected, &self.page, &row.key) {
                 self.audit.revealed = None;
             }
-            self.selected.insert(self.page.clone(), row.key.clone());
         } else if row.user.is_none() {
             return;
         }
         let items = self.row_menu(&row);
-        // A row without commands (an audit item) is only selected.
+        // A row without commands is only selected.
         if !items.is_empty() {
             self.open_popup(items, window, cx);
         }
@@ -1165,6 +1171,7 @@ impl Desktop {
             }
             "network" => self.connection_menu(row),
             "containers" => self.container_menu(row),
+            "audit" => self.audit_menu(row),
             _ => vec![],
         };
         // A container and an audit item have nothing to pin or note on.
@@ -1183,6 +1190,65 @@ impl Desktop {
                 .disabled(text(&row.raw, "location") == "package" || read_only),
             );
         }
+        items
+    }
+    fn audit_menu(&self, row: &Row) -> Vec<MenuItem> {
+        let raw = &row.raw;
+        let id = text(raw, "id");
+        let mut items = Vec::new();
+        #[cfg(feature = "remediation")]
+        {
+            use super::audit::{AuditAction, RemedyOffer, remedy_state};
+            let state = remedy_state(id, text(raw, "statusKey"), self.audit_remedy_busy());
+            match state {
+                RemedyOffer::Hidden => {}
+                RemedyOffer::Ready => items.push(
+                    MenuItem::new(
+                        label("auditPage.remedy.apply"),
+                        Action::Audit(AuditAction::Remedy(id.to_owned())),
+                    )
+                    .icon("RemedyIcon"),
+                ),
+                RemedyOffer::Blocked(reason) => items.push(
+                    MenuItem::new(
+                        label("auditPage.remedy.apply"),
+                        Action::Audit(AuditAction::Remedy(id.to_owned())),
+                    )
+                    .icon("RemedyIcon")
+                    .disabled(true)
+                    .detail(label(reason.key())),
+                ),
+            }
+        }
+        items.push(
+            MenuItem::new(
+                label("auditPage.evidence.attach"),
+                Action::Audit(super::audit::AuditAction::Attach(id.to_owned())),
+            )
+            .icon("AttachImageIcon"),
+        );
+        if let Some(related) = related::audit(id) {
+            items.push(
+                MenuItem::new(
+                    label("logs.related.open"),
+                    Action::Logs(super::logs::LogsAction::Related(id.to_owned(), related)),
+                )
+                .icon("NotesIcon"),
+            );
+        }
+        let title = text(raw, "title");
+        let copy = if title.is_empty() {
+            id.to_owned()
+        } else {
+            format!("{id} {title}")
+        };
+        items.push(
+            MenuItem::new(
+                label("auditPage.menu.copyItem"),
+                Action::Copy(copy, "auditPage.menu.copyWhat"),
+            )
+            .icon("CopyIcon"),
+        );
         items
     }
     fn process_menu(&self, row: &Row) -> Vec<MenuItem> {
@@ -1816,13 +1882,28 @@ fn related_process(image: &str) -> Option<(String, Related)> {
 mod tests {
     // Named imports keep the glob-imported GPUI `test` macro out of scope.
     use super::{
-        Action, MenuItem, menu_origin, related_pids, related_process, submenu_origin, tidy,
+        Action, MenuItem, menu_origin, related_pids, related_process, select_right_clicked,
+        submenu_origin, tidy,
     };
     use gpui_kit::{point, px, size};
     use serde_json::json;
+    use std::collections::HashMap;
 
     fn item(label: &str) -> MenuItem {
         MenuItem::new(label, Action::CloseOverlay)
+    }
+
+    #[test]
+    fn a_right_press_selects_an_audit_item_and_keeps_it_selected() {
+        let mut selected = HashMap::new();
+        selected.insert("audit".to_owned(), "W-10".to_owned());
+        // Pressing the selected row again does not clear it as a click may.
+        assert!(!select_right_clicked(&mut selected, "audit", "W-10"));
+        assert_eq!(selected["audit"], "W-10");
+        assert!(select_right_clicked(&mut selected, "audit", "W-04"));
+        assert_eq!(selected["audit"], "W-04");
+        assert!(!select_right_clicked(&mut selected, "audit", "W-04"));
+        assert_eq!(selected["audit"], "W-04");
     }
 
     #[test]

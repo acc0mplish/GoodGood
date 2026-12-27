@@ -157,6 +157,76 @@ pub(super) enum AuditAction {
     Item(String),
     /// Shows or hides the sensitive values of the selected item.
     Reveal,
+    /// Opens the review dialog for this item alone.
+    #[cfg(feature = "remediation")]
+    Remedy(String),
+}
+
+/// Items whose values a program cannot decide: only a policy file gives them.
+#[cfg(any(feature = "remediation", test))]
+pub(super) const NEEDS_POLICY: [&str; 4] = ["W-18", "PC-05", "W-41", "W-57"];
+
+/// Why an item cannot be remedied from the page now.
+#[cfg(any(feature = "remediation", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RemedyBlock {
+    Busy,
+    Policy,
+    Guide,
+    Administrator,
+    Manual,
+}
+
+#[cfg(any(feature = "remediation", test))]
+impl RemedyBlock {
+    /// The locale key of the reason shown beside the button and in the menu.
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            Self::Busy => "auditPage.remedy.busy",
+            Self::Policy => "auditPage.remedy.policy",
+            Self::Guide => "auditPage.remedy.guide",
+            Self::Administrator => "auditPage.remedy.administrator",
+            Self::Manual => "auditPage.remedy.manual",
+        }
+    }
+}
+
+/// What the item's menu entry and details button offer.
+#[cfg(any(feature = "remediation", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RemedyOffer {
+    Hidden,
+    Ready,
+    Blocked(RemedyBlock),
+}
+
+/// Whether an item can be opened in the review dialog, and why not. Good and
+/// not-applicable items show nothing; every other item is blocked while a
+/// check, change, capture or evidence save is running, and otherwise follows
+/// its result and grade.
+#[cfg(any(feature = "remediation", test))]
+pub(super) fn remedy_state(id: &str, status: &str, busy: bool) -> RemedyOffer {
+    if matches!(status, "good" | "notApplicable") {
+        return RemedyOffer::Hidden;
+    }
+    if busy {
+        return RemedyOffer::Blocked(RemedyBlock::Busy);
+    }
+    match status {
+        "unreadable" => RemedyOffer::Blocked(RemedyBlock::Administrator),
+        "manual" => RemedyOffer::Blocked(RemedyBlock::Manual),
+        "vulnerable" => {
+            if NEEDS_POLICY.contains(&id) {
+                return RemedyOffer::Blocked(RemedyBlock::Policy);
+            }
+            match catalog::find(id).map(|item| item.grade) {
+                Some(Grade::Auto | Grade::Approve) => RemedyOffer::Ready,
+                Some(Grade::Impact | Grade::Guide) => RemedyOffer::Blocked(RemedyBlock::Guide),
+                None => RemedyOffer::Hidden,
+            }
+        }
+        _ => RemedyOffer::Hidden,
+    }
 }
 
 /// A report's rows and their counts, shared with the frame that draws them.
@@ -463,6 +533,11 @@ impl Desktop {
                 self.audit_attach_pick(item, window, cx);
                 return;
             }
+            #[cfg(feature = "remediation")]
+            AuditAction::Remedy(item) => {
+                self.audit_remedy_open(item, window, cx);
+                return;
+            }
             AuditAction::View(items) => self.audit.items = items,
             AuditAction::Filter(kind, choice) => match kind {
                 FilterKind::Status => self.audit.filters.status = choice,
@@ -516,7 +591,7 @@ impl Desktop {
 mod tests {
     // Named imports keep the glob-imported GPUI `test` macro out of scope.
     use super::super::lists::{ListSpec, list_rows};
-    use super::{Filters, Stats, first_to_fix, item_rows};
+    use super::{Filters, RemedyBlock, RemedyOffer, Stats, first_to_fix, item_rows, remedy_state};
     use goodgood_core::i18n::Locale;
     use serde_json::{Value, json};
     use std::collections::HashMap;
@@ -617,5 +692,70 @@ mod tests {
         assert_eq!(by_result[..4], ["W-04", "W-10", "W-42", "W-63"]);
         assert_eq!(by_result[4..], ["W-01", "W-02", "W-19"]);
         assert_eq!(found(Filters::default(), "", "severity", true)[0], "W-42");
+    }
+
+    #[test]
+    fn remedy_availability_covers_every_result_grade_and_busy_state() {
+        for (block, key) in [
+            (RemedyBlock::Busy, "auditPage.remedy.busy"),
+            (RemedyBlock::Policy, "auditPage.remedy.policy"),
+            (RemedyBlock::Guide, "auditPage.remedy.guide"),
+            (RemedyBlock::Administrator, "auditPage.remedy.administrator"),
+            (RemedyBlock::Manual, "auditPage.remedy.manual"),
+        ] {
+            assert_eq!(block.key(), key);
+        }
+        // Auto, approve, impact and guidance grades, plus every item that
+        // needs a policy file.
+        let grades = [
+            ("W-10", RemedyOffer::Ready),
+            ("W-04", RemedyOffer::Ready),
+            ("W-11", RemedyOffer::Blocked(RemedyBlock::Guide)),
+            ("W-01", RemedyOffer::Blocked(RemedyBlock::Guide)),
+            ("W-18", RemedyOffer::Blocked(RemedyBlock::Policy)),
+            ("PC-05", RemedyOffer::Blocked(RemedyBlock::Policy)),
+            ("W-41", RemedyOffer::Blocked(RemedyBlock::Policy)),
+            ("W-57", RemedyOffer::Blocked(RemedyBlock::Policy)),
+        ];
+        for (id, vulnerable) in grades {
+            // Good and not applicable hide the entry, even while busy.
+            for busy in [false, true] {
+                assert_eq!(remedy_state(id, "good", busy), RemedyOffer::Hidden);
+                assert_eq!(remedy_state(id, "notApplicable", busy), RemedyOffer::Hidden);
+            }
+            // Busy takes precedence over every shown reason.
+            assert_eq!(
+                remedy_state(id, "vulnerable", true),
+                RemedyOffer::Blocked(RemedyBlock::Busy)
+            );
+            assert_eq!(
+                remedy_state(id, "idle", true),
+                RemedyOffer::Blocked(RemedyBlock::Busy)
+            );
+            for busy in [false, true] {
+                assert_eq!(
+                    remedy_state(id, "unreadable", busy),
+                    if busy {
+                        RemedyOffer::Blocked(RemedyBlock::Busy)
+                    } else {
+                        RemedyOffer::Blocked(RemedyBlock::Administrator)
+                    }
+                );
+                assert_eq!(
+                    remedy_state(id, "manual", busy),
+                    if busy {
+                        RemedyOffer::Blocked(RemedyBlock::Busy)
+                    } else {
+                        RemedyOffer::Blocked(RemedyBlock::Manual)
+                    }
+                );
+            }
+            assert_eq!(remedy_state(id, "vulnerable", false), vulnerable);
+        }
+        assert_eq!(
+            remedy_state("unknown", "vulnerable", false),
+            RemedyOffer::Hidden
+        );
+        assert_eq!(remedy_state("unknown", "idle", false), RemedyOffer::Hidden);
     }
 }

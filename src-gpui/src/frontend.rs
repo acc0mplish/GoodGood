@@ -927,6 +927,9 @@ impl Desktop {
     }
 }
 pub fn run(host: Host, options: Options) -> anyhow::Result<()> {
+    let open_error: Arc<std::sync::Mutex<Option<anyhow::Error>>> =
+        Arc::new(std::sync::Mutex::new(None));
+    let run_open_error = open_error.clone();
     gpui_kit::application()
         .with_assets(assets::Assets)
         .run(move |cx| {
@@ -969,7 +972,7 @@ pub fn run(host: Host, options: Options) -> anyhow::Result<()> {
                 ..TitleBar::window_options()
             };
             let owner = host.clone();
-            gpui_kit::open_window(opts, cx, move |window, cx| {
+            if let Err(error) = gpui_kit::open_window(opts, cx, move |window, cx| {
                 window.set_window_title(&goodgood_app::config::app_title());
                 let mut prefs = prefs::Prefs::load(
                     host.path()
@@ -1025,14 +1028,16 @@ pub fn run(host: Host, options: Options) -> anyhow::Result<()> {
                     hundred,
                     scrim,
                 })
-            })
-            .inspect_err(|error| {
+            }) {
                 goodgood_core::diagnostics::warn(
                     "native window creation",
                     goodgood_core::diagnostics::error_chain(error.as_ref()),
                 );
-            })
-            .expect("create native window");
+                *run_open_error.lock().unwrap_or_else(|e| e.into_inner()) = Some(error);
+                owner.exit(1);
+                cx.quit();
+                return;
+            }
             cx.on_app_quit(move |_| {
                 owner.exit(0);
                 // Windows session end (log off, shutdown, Restart Manager) runs these
@@ -1041,10 +1046,17 @@ pub fn run(host: Host, options: Options) -> anyhow::Result<()> {
                 crate::window_state::flush();
                 // Preferences are written in the background: finish before exit.
                 prefs::flush(Duration::from_secs(2));
+                // At the end of the Windows session the process may end before
+                // the end of `run`. A network session left then has a name no
+                // later logon looks for.
+                crate::stop_network_session();
                 async {}
             })
             .detach();
         });
+    if let Some(error) = open_error.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        return Err(error.context("create native window"));
+    }
     Ok(())
 }
 /// Writes the interface preferences still queued (they are saved in the

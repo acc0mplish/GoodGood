@@ -144,6 +144,13 @@ impl SystemTracker {
         self.precise_idle_fraction
     }
 
+    /// Drops the previous CPU counters so the first sample after Modern
+    /// Standby has no rate averaged across the sleep.
+    pub fn reset_baselines(&mut self) {
+        self.previous.clear();
+        self.precise_idle_fraction = None;
+    }
+
     fn update_cpu(&mut self, readings: Readings) -> SystemStats {
         let mut stats = SystemStats::default();
         let mut next = BTreeMap::new();
@@ -652,6 +659,25 @@ mod tests {
         ]);
         assert_eq!(result.cores, [None, None, None]);
     }
+    #[test]
+    fn reset_baselines_does_not_average_cpu_across_modern_standby() {
+        let mut tracker = SystemTracker {
+            logical_cpus: 1,
+            previous: BTreeMap::new(),
+            precise_idle_fraction: None,
+        };
+        tracker.update_cpu(vec![((0, 0), Some(times(0, 0, 0)))]);
+        // After a long sleep the counters advanced far; the sleep interval
+        // must be a baseline, not an average shown as the first sample back.
+        tracker.reset_baselines();
+        let first = tracker.update_cpu(vec![((0, 0), Some(times(9000, 5000, 5000)))]);
+        assert_eq!(first.cpu, 0.);
+        assert_eq!(first.cores, [None]);
+        assert_eq!(tracker.precise_idle_fraction(), None);
+        let second = tracker.update_cpu(vec![((0, 0), Some(times(9010, 5050, 5050)))]);
+        assert_eq!(second.cores, [Some(90.)]);
+    }
+
     #[test]
     fn native_query_covers_all_local_processors_and_rejects_invalid_group() {
         let readings = read_cores();

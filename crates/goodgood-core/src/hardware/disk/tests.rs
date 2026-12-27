@@ -420,6 +420,33 @@ fn single_interface_entries(index: u32) -> Vec<discovery::InterfaceEntry> {
 }
 
 #[test]
+fn standby_reset_baseline_reaches_each_disk_worker_before_the_next_sample() {
+    let resets = Arc::new(AtomicUsize::new(0));
+    let resets_factory = resets.clone();
+    let info = (*disk(42).info).clone();
+    let timings = fast_timings();
+    let mut tracker = DiskTracker::with_sources(
+        Box::new(FakeTopology {
+            interfaces: Arc::new(Mutex::new(single_interface_entries(42))),
+            dos: Arc::new(Mutex::new(vec![])),
+            scans: Arc::new(AtomicUsize::new(0)),
+            factory: Box::new(move |_| {
+                let mut ops = MockOps::simple(info.clone());
+                ops.baseline_resets = resets_factory.clone();
+                Box::new(ops)
+            }),
+        }),
+        empty_volumes(timings),
+        timings,
+    );
+    assert_eq!(tracker.sample().len(), 1);
+    assert_eq!(resets.load(Ordering::SeqCst), 0);
+    tracker.reset_baselines();
+    assert_eq!(tracker.sample().len(), 1);
+    assert_eq!(resets.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn enumeration_pauses_during_query_remove_and_retirement_drops_the_disk() {
     use windows::Win32::Devices::DeviceAndDriverInstallation::{
         CM_NOTIFY_ACTION_DEVICEQUERYREMOVE, CM_NOTIFY_ACTION_DEVICEREMOVEPENDING,

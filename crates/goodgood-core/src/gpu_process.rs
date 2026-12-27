@@ -90,6 +90,8 @@ pub struct GpuProcessTracker {
     names: HashMap<String, Arc<str>>,
     memory_available: [bool; 2],
     memory: [MemoryReadings; 3],
+    /// The next collection only re-establishes the utilization baseline.
+    baseline_only: bool,
 }
 
 // PDH handles are process-wide; the sampler uses them from one thread at a time.
@@ -128,7 +130,14 @@ impl GpuProcessTracker {
             names: HashMap::new(),
             memory_available: [false; 2],
             memory: Default::default(),
+            baseline_only: false,
         })
+    }
+
+    /// Discards the PDH utilization baseline so the first sample after Modern
+    /// Standby does not average GPU usage over the sleep.
+    pub fn reset_baselines(&mut self) {
+        self.baseline_only = true;
     }
 
     /// GPU usage of every process that has any, by PID.
@@ -137,6 +146,9 @@ impl GpuProcessTracker {
         self.memory_available = [false; 2];
         self.unknown.clear();
         if !self.query.collect() {
+            return out;
+        }
+        if std::mem::replace(&mut self.baseline_only, false) {
             return out;
         }
         let (buf, names, adapters, unknown) = (

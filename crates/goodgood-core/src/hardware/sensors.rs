@@ -87,6 +87,8 @@ pub(crate) struct Sensors {
     zones_precise: bool,
     energy: Option<PDH_HCOUNTER>,
     idle: [Option<PDH_HCOUNTER>; 3],
+    /// The next collection only re-establishes the rate baselines.
+    baseline_only: bool,
 }
 
 // PDH handles are process-wide; the sampler uses them from one thread at a time.
@@ -127,12 +129,22 @@ impl Sensors {
             zones_precise,
             energy,
             idle,
+            baseline_only: false,
         })
+    }
+
+    /// Discards the previous PDH rate baseline so the first sample after
+    /// Modern Standby does not average the energy meter over the sleep.
+    pub fn reset_baselines(&mut self) {
+        self.baseline_only = true;
     }
 
     pub fn sample(&mut self) -> SensorSample {
         let mut out = SensorSample::default();
         if !self.query.collect() {
+            return out;
+        }
+        if std::mem::replace(&mut self.baseline_only, false) {
             return out;
         }
         let actual = self

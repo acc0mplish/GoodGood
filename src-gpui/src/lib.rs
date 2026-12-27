@@ -46,6 +46,17 @@ use std::{
 static TASKMGR_COMPLETED: AtomicBool = AtomicBool::new(false);
 static NETWORK_OWNED: AtomicBool = AtomicBool::new(false);
 static NETWORK_SESSION: OnceLock<String> = OnceLock::new();
+/// The name of the network ETW session. Such names are the machine's, while
+/// GoodGood runs once in each logon session: without the session in the name,
+/// two elevated instances would each take the other's for one left behind by a
+/// crash (`net_process`) and stop it. Old names without a session number are
+/// left to Windows until the next restart.
+fn network_session_name(product: &str, identifier: &str, logon_session: Option<u32>) -> String {
+    match logon_session {
+        Some(session) => format!("{product} Network ({identifier}; session {session})"),
+        None => format!("{product} Network ({identifier})"),
+    }
+}
 pub(crate) fn stop_network_session() {
     if NETWORK_OWNED.swap(false, Ordering::AcqRel)
         && let Some(session) = NETWORK_SESSION.get()
@@ -169,10 +180,10 @@ pub fn run() -> anyhow::Result<()> {
             && options.height > 0.,
         "invalid window dimensions"
     );
-    let _ = NETWORK_SESSION.set(format!(
-        "{} Network ({})",
+    let _ = NETWORK_SESSION.set(network_session_name(
         goodgood_app::config::product_name(),
-        options.identifier
+        &options.identifier,
+        platform::logon_session(),
     ));
     if let Some(code) = goodgood_service::admin::run_mode(&options.identifier) {
         std::process::exit(code);
@@ -371,4 +382,36 @@ pub fn run() -> anyhow::Result<()> {
     release_power_rules();
     stop_network_session();
     output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::network_session_name;
+
+    /// Two users signed in at once may both run GoodGood as administrator; each
+    /// start stops only the ETW session it finds under its own name.
+    #[test]
+    fn each_logon_session_has_a_network_session_name_of_its_own() {
+        let name = |session| network_session_name("GoodGood", "dev.goodgood.taskmanager", session);
+        assert_ne!(name(Some(1)), name(Some(2)));
+        assert_ne!(name(Some(1)), name(Some(11)));
+        assert_ne!(name(Some(1)), name(None));
+        assert_eq!(name(Some(2)), name(Some(2)), "a restart finds its leftover");
+        assert_ne!(
+            name(Some(1)),
+            network_session_name("GoodGood", "dev.goodgood.taskmanager.test.x", Some(1))
+        );
+        // ETW logger names may have at most 1024 characters; identifiers are at
+        // most 128, and the rest of the name is fixed.
+        let longest = network_session_name(
+            goodgood_app::config::product_name(),
+            &"a".repeat(128),
+            Some(u32::MAX),
+        );
+        assert!(
+            longest.encode_utf16().count() < 1024,
+            "{} chars",
+            longest.encode_utf16().count()
+        );
+    }
 }

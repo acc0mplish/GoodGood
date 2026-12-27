@@ -1046,6 +1046,10 @@ pub fn run(host: Host, options: Options) -> anyhow::Result<()> {
                 crate::window_state::flush();
                 // Preferences are written in the background: finish before exit.
                 prefs::flush(Duration::from_secs(2));
+                // At the end of the Windows session the process may end before
+                // the end of `run`. A network session left then has a name no
+                // later logon looks for.
+                crate::stop_network_session();
                 async {}
             })
             .detach();

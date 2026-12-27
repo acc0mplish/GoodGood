@@ -9,6 +9,7 @@
 //! include names or IDs.
 
 mod classify;
+pub mod judge;
 mod links;
 mod notify;
 pub(crate) mod property;

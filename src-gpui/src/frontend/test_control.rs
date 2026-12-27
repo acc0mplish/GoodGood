@@ -1100,6 +1100,59 @@ impl Desktop {
         if control["audit"] == "run" {
             self.act(Action::Audit(audit::AuditAction::Run), window, cx);
         }
+        // Device read and watch states for layout tests: refresh, a change
+        // signal, or the failure and timeout views.
+        if let Some(action) = control["devices"].as_str() {
+            match action {
+                "refresh" => self.act(Action::Devices(devices::DevicesAction::Refresh), window, cx),
+                "changed" => self.devices_changed(window, cx),
+                "fail" => {
+                    self.devices.failed = true;
+                    self.devices.unresponsive = false;
+                    self.devices.read_started = None;
+                    cx.notify();
+                }
+                "unresponsive" => {
+                    self.devices.unresponsive = true;
+                    cx.notify();
+                }
+                _ => {}
+            }
+        }
+        if let Some(label) = control["dumpDevices"].as_str() {
+            let groups: Vec<Value> = self
+                .devices
+                .groups
+                .iter()
+                .map(|group| {
+                    json!({
+                        "key": group.key,
+                        "name": group.name,
+                        "category": devices::category_key(group.category),
+                        "connection": devices::bus_key(group.bus),
+                        "status": group.status.key(),
+                        "problem": group.problem,
+                        "slow": group.slow,
+                        "software": group.software,
+                        "members": group.members.len(),
+                    })
+                })
+                .collect();
+            println!(
+                "{}",
+                json!({
+                    "event": "devices",
+                    "label": label,
+                    "loaded": self.devices.loaded,
+                    "failed": self.devices.failed,
+                    "unresponsive": self.devices.unresponsive,
+                    "hiddenSoftware": self.devices.hidden_software(),
+                    "devnodes": self.devices.devnode_count(),
+                    "groups": groups,
+                    "rows": self.rows.len(),
+                })
+            );
+        }
         // A saved event log, opened without the native file dialog.
         if let Some(path) = control["logsFile"].as_str() {
             self.logs_file_open(path.into(), window, cx);

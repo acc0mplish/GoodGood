@@ -52,6 +52,11 @@
     "desc": "Muestra los registros de eventos de Windows en una página de solo lectura.",
     "tip": "Lee los registros solo mientras la página está abierta y no los borra ni cambia la configuración. El contenido no sale de este equipo."
   },
+  "devices": {
+    "title": "Página de dispositivos",
+    "desc": "Muestra los dispositivos conectados y los problemas de controlador en una página de solo lectura.",
+    "tip": "Lee solo mientras la página está abierta y no cambia ningún dispositivo. Los nombres de dispositivos y los ID de instancia no se guardan en registros, configuración ni archivos guardados."
+  },
   "language": {
     "title": "Idioma de la interfaz",
     "desc": "Se aplica al instante. «Igual que Windows» sigue el idioma de visualización.",

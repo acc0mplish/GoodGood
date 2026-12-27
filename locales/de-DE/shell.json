@@ -11,6 +11,7 @@
     "services": "Dienste",
     "startup": "Autostart",
     "network": "Verbindungen",
+    "devices": "Geräte",
     "containers": "Container",
     "audit": "Sicherheitsprüfung",
     "logs": "Protokolle",

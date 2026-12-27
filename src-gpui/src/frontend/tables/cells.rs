@@ -142,11 +142,26 @@ impl CellSpec {
             | CellKind::ContainerState
             | CellKind::Protocol
             | CellKind::AuditGrade
-            | CellKind::AuditStatus => return spec,
+            | CellKind::AuditStatus
+            | CellKind::DeviceStatus => return spec,
             CellKind::AuditText | CellKind::AuditDim => {
                 spec.truncate = true;
                 spec.hint_area = HintArea::Text;
                 if field.kind == CellKind::AuditDim {
+                    spec.color = Some(p.faint);
+                }
+            }
+            CellKind::DeviceKind | CellKind::DeviceBus => {
+                spec.truncate = true;
+                spec.hint_area = HintArea::Text;
+                if field.kind == CellKind::DeviceBus {
+                    spec.color = Some(p.faint);
+                }
+            }
+            CellKind::DeviceLink => {
+                spec.truncate = true;
+                spec.hint_area = HintArea::Text;
+                if row.raw["link"][field.key].is_null() {
                     spec.color = Some(p.faint);
                 }
             }
@@ -347,6 +362,7 @@ impl NativeTable {
                 | CellKind::Protocol
                 | CellKind::AuditGrade
                 | CellKind::AuditStatus
+                | CellKind::DeviceStatus
                 | CellKind::Signature
         );
         if column > 0 && (row.section.is_some() || !marked) {
@@ -486,6 +502,15 @@ impl NativeTable {
             CellKind::AuditStatus => {
                 let (name, color) =
                     crate::frontend::audit::status_look(text(&row.raw, "statusKey"), p);
+                element = element.child(
+                    pill(color.opacity(0.35), color.opacity(0.12))
+                        .child(theme::icon(name, color).size(px(13.)))
+                        .child(value),
+                );
+            }
+            CellKind::DeviceStatus => {
+                let (name, color) =
+                    crate::frontend::devices::status_look(text(&row.raw, "statusKey"), p);
                 element = element.child(
                     pill(color.opacity(0.35), color.opacity(0.12))
                         .child(theme::icon(name, color).size(px(13.)))

@@ -396,6 +396,9 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
                         !advanced && startup_location_group(text(raw, "location")) == choice
                     }
                 }
+                column if page == "devices" => {
+                    super::devices::DeviceState::filter_matches(raw, column, choice)
+                }
                 column => text(raw, column) == choice,
             })
         })
@@ -424,6 +427,12 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
                     let id = text(raw, "id").to_owned();
                     (id.clone(), id, None)
                 }
+                // A device row is one physical device, keyed by its group.
+                "devices" => (
+                    text(raw, "key").to_owned(),
+                    text(raw, "name").to_owned(),
+                    None,
+                ),
                 "network" => {
                     let key = connection_key(raw);
                     let process = owner(raw);
@@ -484,6 +493,23 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
                             || contains(&label(&format!("containers.state.{}", text(raw, "state"))))
                     }
                     "audit" => contains(text(raw, "id")) || contains(text(raw, "title")),
+                    "devices" => {
+                        let category =
+                            label(&format!("devicesPage.category.{}", text(raw, "kindKey")));
+                        let connection =
+                            label(&format!("devicesPage.connection.{}", text(raw, "busKey")));
+                        let status =
+                            label(&format!("devicesPage.status.{}", text(raw, "statusKey")));
+                        number_query
+                            .is_some_and(|number| raw["problemCode"].as_u64() == Some(number))
+                            || contains(text(raw, "name"))
+                            || contains(text(raw, "description"))
+                            || contains(text(raw, "manufacturer"))
+                            || contains(text(raw, "hardwareId"))
+                            || contains(&category)
+                            || contains(&connection)
+                            || contains(&status)
+                    }
                     "startup" => {
                         contains(text(raw, "name"))
                             || contains(text(raw, "entry"))
@@ -599,6 +625,10 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
         }
     });
     let mut rows: Vec<Row> = ordered.into_iter().map(|(_, row)| row).collect();
+    // Problem devices stay at the top whatever the chosen column sorts by.
+    if page == "devices" {
+        rows.sort_by_key(|row| !boolean(&row.raw, "problem"));
+    }
     rows.sort_by_key(|row| !row.pinned);
     rows
 }
@@ -652,10 +682,10 @@ impl Desktop {
                 self.queries.get(page).cloned().unwrap_or_default()
             },
             // The audit page's filters are its own, not in column headers.
-            filters: if page == "audit" {
-                self.audit.filters.list()
-            } else {
-                super::tables::column_filters(page)
+            filters: match page {
+                "audit" => self.audit.filters.list(),
+                "devices" => self.devices.filters(),
+                _ => super::tables::column_filters(page)
                     .iter()
                     .filter_map(|filter| {
                         let choice = self
@@ -665,7 +695,7 @@ impl Desktop {
                             .unwrap_or(filter.default_choice);
                         (choice != "all").then(|| (filter.column, choice.to_owned()))
                     })
-                    .collect()
+                    .collect(),
             },
             sort: if page == self.page {
                 self.sort.clone()

@@ -57,6 +57,11 @@ enum CellKind {
     AuditDim,
     AuditGrade,
     AuditStatus,
+    /// A device's category, connection, speed and status.
+    DeviceKind,
+    DeviceBus,
+    DeviceLink,
+    DeviceStatus,
 }
 /// A CSS grid track from the tables: a fixed width or `minmax(min, fr)`.
 #[derive(Clone, Copy, PartialEq)]
@@ -244,6 +249,39 @@ fn fields(page: &str, sources: columns::Sources, _available: f32) -> Vec<Field> 
             ),
         ],
         // The number first: it is how the guide names an item.
+        "devices" => vec![
+            ("name", "devicesPage.column.name", Name, Flex(220., 1.6)),
+            (
+                "kind",
+                "devicesPage.column.category",
+                DeviceKind,
+                Fixed(112.),
+            ),
+            (
+                "bus",
+                "devicesPage.column.connection",
+                DeviceBus,
+                Fixed(104.),
+            ),
+            (
+                "current",
+                "devicesPage.column.current",
+                DeviceLink,
+                Fixed(120.),
+            ),
+            (
+                "maximum",
+                "devicesPage.column.maximum",
+                DeviceLink,
+                Fixed(120.),
+            ),
+            (
+                "status",
+                "devicesPage.column.status",
+                DeviceStatus,
+                Fixed(132.),
+            ),
+        ],
         "audit" => vec![
             ("id", "auditPage.column.id", Name, Fixed(72.)),
             ("title", "auditPage.column.title", AuditText, Flex(180., 1.)),
@@ -406,6 +444,38 @@ fn cell(row: &Row, field: &Field) -> String {
         CellKind::AuditText | CellKind::AuditDim | CellKind::AuditGrade | CellKind::AuditStatus => {
             let value = text(raw, &format!("{}Key", field.key));
             label(&format!("audit.{}.{value}", field.key))
+        }
+        CellKind::DeviceKind => {
+            let key = text(raw, "kindKey");
+            if key.is_empty() {
+                missing()
+            } else {
+                label(&format!("devicesPage.category.{key}"))
+            }
+        }
+        CellKind::DeviceBus => {
+            let key = text(raw, "busKey");
+            if key.is_empty() {
+                missing()
+            } else {
+                label(&format!("devicesPage.connection.{key}"))
+            }
+        }
+        CellKind::DeviceLink => super::devices::link_speed_text(super::devices::parse_link_speed(
+            &raw["link"][field.key],
+        )),
+        CellKind::DeviceStatus => {
+            let status = text(raw, "statusKey");
+            if status == "problem" {
+                raw["problemCode"].as_u64().map_or_else(
+                    || label("devicesPage.status.problem"),
+                    |code| super::devices::problem_code_text(code as u32),
+                )
+            } else if status.is_empty() {
+                missing()
+            } else {
+                label(&format!("devicesPage.status.{status}"))
+            }
         }
         CellKind::ContainerState => label(&format!("containers.state.{}", text(raw, "state"))),
         CellKind::Name => row.title.clone(),
@@ -884,6 +954,9 @@ fn cell_labels(kind: CellKind) -> (&'static str, &'static [&'static str], f32) {
         // The pill's padding, border and icon.
         CellKind::AuditGrade => ("audit.grade", &super::audit::GRADES, 32.),
         CellKind::AuditStatus => ("audit.status", &super::audit::STATUSES, 34.),
+        CellKind::DeviceKind => ("devicesPage.category", &super::devices::CATEGORIES, 0.),
+        CellKind::DeviceBus => ("devicesPage.connection", &super::devices::BUSES, 0.),
+        CellKind::DeviceStatus => ("devicesPage.status", &super::devices::STATUSES, 34.),
         _ => ("", &[], 0.),
     }
 }
@@ -895,6 +968,14 @@ fn cell_samples(page: &str, key: &str) -> Vec<String> {
     match (page, key) {
         ("containers", "created") => pages::date_time_samples(),
         ("startup", "enabled") => vec![label("startup.default"), label("startup.notDefault")],
+        ("devices", "current" | "maximum") => vec![
+            label("devicesPage.link.notReported"),
+            tr!("devicesPage.link.pcie", generation = 4, lanes = 16),
+            tr!("devicesPage.link.gbps", speed = 5),
+            tr!("devicesPage.link.mbps", speed = 480),
+            label("devicesPage.link.usbAtLeast10"),
+        ],
+        ("devices", "status") => vec![tr!("devicesPage.status.problemCode", code = 28)],
         _ => Vec::new(),
     }
 }
@@ -2099,6 +2180,10 @@ impl Desktop {
                         items = self.audit_rows();
                         Some(items.as_slice())
                     }
+                    "devices" => {
+                        items = self.devices.row_values();
+                        Some(items.as_slice())
+                    }
                     _ => None,
                 };
                 lists::list_rows(&spec, source.unwrap_or_default(), &HashMap::new())
@@ -2506,6 +2591,8 @@ impl Desktop {
                 self.details_display_width(window)
             } else if self.page == "audit" {
                 self.audit_pane_width(window)
+            } else if self.page == "devices" {
+                self.devices_pane_width(window)
             } else {
                 0.
             })
@@ -2642,6 +2729,12 @@ impl Desktop {
         if page == "audit" {
             self.audit.filters = Default::default();
         }
+        if page == "devices" {
+            self.devices.kind = "all".into();
+            self.devices.bus = "all".into();
+            self.devices.status = "all".into();
+            self.devices.show_software = true;
+        }
         for filter in column_filters(page) {
             self.filters
                 .insert(filter.preference, filter.default_choice.into());
@@ -2653,7 +2746,7 @@ impl Desktop {
     pub(in crate::frontend) fn list_copyable(&self) -> bool {
         matches!(
             self.page.as_str(),
-            "processes" | "services" | "startup" | "network" | "containers"
+            "processes" | "services" | "startup" | "network" | "containers" | "devices"
         ) && self.rows.iter().any(|row| row.section.is_none())
     }
     /// The current list page's columns as the table shows them, and whether
@@ -2675,6 +2768,9 @@ impl Desktop {
         if !self.list_copyable() {
             return None;
         }
+        if self.page == "devices" {
+            return self.devices_copy_list();
+        }
         let (fields, bits) = self.copy_fields();
         let header = fields.iter().map(|field| field.label.clone());
         let rows = self
@@ -2694,6 +2790,9 @@ impl Desktop {
     pub(in crate::frontend) fn selected_row_text(&self) -> Option<String> {
         if !self.list_copyable() {
             return None;
+        }
+        if self.page == "devices" {
+            return self.devices_copy_selected();
         }
         let key = self.selected.get(&self.page)?;
         let row = self
@@ -2988,6 +3087,7 @@ impl Desktop {
             "startup" => (label("startup.noMatch"), None),
             "containers" => self.containers_empty(),
             "audit" => self.audit_empty(),
+            "devices" => self.devices_empty(),
             "network" if self.connections.as_deref().is_none_or(Value::is_null) => {
                 (label("connections.loading"), None)
             }
@@ -3017,6 +3117,7 @@ pub(super) fn initial_sort(page: &str) -> (String, bool) {
         "network" => ("localPort".into(), false),
         "history" => ("cpu".into(), true),
         "audit" => ("id".into(), false),
+        "devices" => ("status".into(), false),
         _ => ("name".into(), false),
     }
 }
@@ -3079,6 +3180,17 @@ fn sort_columns(page: &str) -> Option<SortColumns> {
                 ("remotePort", "rport"),
                 ("service", "service"),
                 ("state", "state"),
+            ],
+        ),
+        "devices" => (
+            "devices",
+            &[
+                ("name", "name"),
+                ("kind", "kind"),
+                ("bus", "bus"),
+                ("current", "current"),
+                ("maximum", "maximum"),
+                ("status", "status"),
             ],
         ),
         "history" => (
@@ -3367,7 +3479,14 @@ mod tests {
             restore_sort("startup", &json!({"id":"state","desc":true})),
             Some(("enabled".into(), true))
         );
-        for page in ["services", "startup", "network", "containers", "history"] {
+        for page in [
+            "services",
+            "startup",
+            "network",
+            "containers",
+            "history",
+            "devices",
+        ] {
             let (table, columns) = sort_columns(page).unwrap();
             for (field, _) in columns {
                 let (key, value) = sort_preference(page, field, true).unwrap();
@@ -3456,6 +3575,7 @@ mod tests {
         assert!(!sortable("services", "description"));
         assert!(!sortable("startup", "command"));
         assert!(sortable("services", "startType") && sortable("processes", "threads"));
+        assert!(sortable("devices", "status"));
         assert_eq!(sort_preference("services", "description", false), None);
         // The interface's validator: unsortable or unknown columns and malformed
         // values give way to the default order.

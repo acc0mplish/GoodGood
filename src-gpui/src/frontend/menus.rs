@@ -1165,10 +1165,14 @@ impl Desktop {
             }
             "network" => self.connection_menu(row),
             "containers" => self.container_menu(row),
+            "devices" => self.device_row_menu(row),
             _ => vec![],
         };
-        // A container and an audit item have nothing to pin or note on.
-        if !matches!(self.page.as_str(), "processes" | "containers" | "audit") {
+        // A container, a device and an audit item have nothing to pin or note on.
+        if !matches!(
+            self.page.as_str(),
+            "processes" | "containers" | "audit" | "devices"
+        ) {
             items.extend(self.mark_menu(row));
         }
         if self.page == "startup" {

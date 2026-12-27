@@ -1553,6 +1553,30 @@ impl Desktop {
                         false,
                     ),
                 ));
+                // On until turned off; reads only while the page is open.
+                let devices = self.toggle(
+                    "devicesPage",
+                    label("settings.devices.title"),
+                    self.devices_enabled(),
+                    false,
+                    |this, on, window, cx| {
+                        this.preference("devicesPage", json!(on), window, cx);
+                    },
+                    window,
+                    cx,
+                );
+                cards.push((
+                    CardWidth::Simple,
+                    self.setting_text_hinted(
+                        "devicesPage",
+                        "KernelIcon",
+                        "settings.devices.title",
+                        "settings.devices.desc",
+                        "settings.devices.tip",
+                        vec![devices],
+                        false,
+                    ),
+                ));
             }
             "startup" => {
                 let autostart = self.setting_toggle(

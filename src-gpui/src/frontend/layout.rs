@@ -1345,7 +1345,7 @@ impl Desktop {
         // frame, and the copy then holds the rows as they are at the click.
         if matches!(
             self.page.as_str(),
-            "processes" | "services" | "startup" | "network" | "containers"
+            "processes" | "services" | "startup" | "network" | "containers" | "devices"
         ) {
             items.push(
                 MenuItem::new(
@@ -1503,7 +1503,7 @@ impl Desktop {
     pub(in crate::frontend) fn has_search(&self) -> bool {
         matches!(
             self.page.as_str(),
-            "processes" | "services" | "startup" | "network" | "containers" | "logs"
+            "processes" | "services" | "startup" | "network" | "containers" | "devices" | "logs"
         ) || (self.page == "audit" && self.audit_report().is_some())
     }
     /// Pages with controls of their own in the page bar (`.page-controls`).

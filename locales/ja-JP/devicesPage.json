@@ -1,0 +1,124 @@
+{
+  "search": "名前、製造元、ハードウェア ID を検索",
+  "loading": "デバイスを読み込み中…",
+  "failed": "デバイスを読み込めませんでした。",
+  "unresponsive": "デバイス一覧が応答していません。",
+  "empty": "接続されているデバイスはありません。",
+  "noMatch": "条件に一致するデバイスはありません。",
+  "clearFilter": "フィルターをクリア",
+  "refresh": "再読み込み",
+  "readAt": "最終読み込み {time}",
+  "unnamed": "名前のないデバイス",
+  "showSoftware": "ソフトウェア デバイスを表示",
+  "softwareHidden": "非表示のソフトウェア デバイス {count} 件",
+  "itemCount": "デバイス {shown} / 全 {total} 件",
+  "footer": {
+    "summary": "デバイス {devices} 件 · 全 devnode {devnodes} 件 · 非表示のソフトウェア デバイス {hidden} 件"
+  },
+  "figure": {
+    "devices": "デバイス",
+    "problems": "問題",
+    "slow": "低速リンク",
+    "devnodeNote": "全 devnode {count} 件",
+    "problemNote": "問題コードがあるデバイス",
+    "slowNote": "最大速度より低速で接続されたデバイス"
+  },
+  "filter": {
+    "kind": "種類",
+    "connection": "接続",
+    "status": "状態",
+    "all": "すべて",
+    "slow": "低速リンク",
+    "button": "{name}: {value}"
+  },
+  "status": {
+    "all": "すべて",
+    "problem": "問題",
+    "disabled": "無効",
+    "normal": "正常",
+    "unknown": "不明",
+    "problemCode": "問題コード {code}"
+  },
+  "category": {
+    "all": "すべて",
+    "system": "システム",
+    "memory": "メモリ",
+    "storage": "ストレージ",
+    "graphics": "グラフィック",
+    "usb": "USB",
+    "network": "ネットワーク",
+    "audio": "オーディオ",
+    "input": "入力",
+    "bluetooth": "Bluetooth",
+    "other": "その他"
+  },
+  "connection": {
+    "all": "すべて",
+    "system": "システム",
+    "memory": "メモリ",
+    "usb": "USB",
+    "pcie": "PCIe",
+    "storage": "ストレージ",
+    "bluetooth": "Bluetooth",
+    "display": "ディスプレイ",
+    "audio": "オーディオ",
+    "network": "ネットワーク",
+    "other": "その他"
+  },
+  "link": {
+    "notReported": "報告なし",
+    "pcie": "PCIe {generation}.0 x{lanes}",
+    "gbps": "{speed} Gbps",
+    "mbps": "{speed} Mbps",
+    "usbAtLeast10": "10 Gbps 以上"
+  },
+  "column": {
+    "name": "デバイス",
+    "category": "種類",
+    "connection": "接続",
+    "current": "現在の速度",
+    "maximum": "最大速度",
+    "status": "状態"
+  },
+  "menu": {
+    "copyHardwareId": "ハードウェア ID をコピー",
+    "openDeviceManager": "デバイス マネージャーを開く"
+  },
+  "copyWhat": {
+    "hardwareId": "ハードウェア ID"
+  },
+  "copy": {
+    "description": "ドライバーの説明",
+    "manufacturer": "製造元",
+    "hardwareId": "ハードウェア ID"
+  },
+  "problem": {
+    "noDescription": "説明なし"
+  },
+  "openFailed": "デバイス マネージャーを開けませんでした ({code})。",
+  "detail": {
+    "empty": "デバイスを選択すると、接続、ドライバー、ハードウェア ID が表示されます。",
+    "problem": "問題",
+    "disabled": "ユーザーがこのデバイスを無効にしています。",
+    "slowTitle": "低速リンク",
+    "slow": "最大速度より低速で接続されています。ポートとケーブルを確認します。",
+    "connection": "接続",
+    "bus": "接続: {value}",
+    "current": "現在の速度: {value}",
+    "maximum": "最大速度: {value}",
+    "software": "ソフトウェア デバイス",
+    "grouped": "グループ化された項目",
+    "driver": "ドライバー",
+    "driverName": "ドライバー",
+    "driverVersion": "バージョン",
+    "driverDate": "日付",
+    "driverProvider": "提供元",
+    "driverInf": "INF",
+    "field": "{name}: {value}",
+    "noDriver": "ドライバー情報を読み込めませんでした。",
+    "noHardwareId": "ハードウェア ID なし",
+    "hardwareId": "ハードウェア ID",
+    "copyHardwareId": "ハードウェア ID をコピー",
+    "openDeviceManager": "デバイス マネージャーを開く"
+  }
+}

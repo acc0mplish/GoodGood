@@ -122,6 +122,10 @@
       "label": "Dateiversion",
       "title": "Dateiversion aus den Versionsinformationen der ausführbaren Datei."
     },
+    "signature": {
+      "label": "Signatur",
+      "title": "Status der digitalen Signatur der ausführbaren Datei. Wird offline geprüft; eine Datei ohne Signatur ist nicht unbedingt schädlich."
+    },
     "architecture": {
       "label": "Architektur",
       "title": "Prozessorarchitektur, als die der Prozess ausgeführt wird."
@@ -366,5 +370,22 @@
     "virtualAliases": "Virtueller Speicher virtuelle Bytes Adressreservierung"
   },
   "basePriorityBetween": "Keine Prioritätsklasse. Windows gibt manchen Systemprozessen diese Basispriorität direkt; sie liegt zwischen {below} und {above}.",
-  "basePriorityCustom": "Keine Prioritätsklasse. Windows gibt manchen Systemprozessen diese Basispriorität direkt."
+  "basePriorityCustom": "Keine Prioritätsklasse. Windows gibt manchen Systemprozessen diese Basispriorität direkt.",
+  "signature": {
+    "checking": "Wird geprüft",
+    "checkingHint": "Die digitale Signatur der ausführbaren Datei wird geprüft.",
+    "verified": "Gültig",
+    "verifiedHint": "Die digitale Signatur ist gültig. Wird offline geprüft; der Zertifikatswiderruf wird nicht abgefragt.",
+    "unsigned": "Nicht signiert",
+    "unsignedHint": "Eine Datei ohne Signatur ist nicht unbedingt schädlich.",
+    "invalidReason": "Ungültig: {reason}",
+    "modified": "Geändert",
+    "untrusted": "Nicht vertrauenswürdig",
+    "expired": "Abgelaufen",
+    "invalid": "Beschädigt",
+    "unconfirmed": "Nicht bestätigt",
+    "unconfirmedHint": "Die Zertifikatskette der Signatur befindet sich nicht auf diesem Computer und konnte daher nicht geprüft werden.",
+    "unknown": "Unbekannt",
+    "unknownHint": "Die Signatur konnte nicht geprüft werden, weil die Datei oder die Systemkataloge nicht gelesen werden konnten."
+  }
 }

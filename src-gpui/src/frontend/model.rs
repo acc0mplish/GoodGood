@@ -274,6 +274,7 @@ const PROCESS_QUALIFIERS: &[&str] = &[
     "virt",
     "peak",
     "gmem",
+    "signature",
 ];
 
 /// A process's text values for a condition key, lowercase.
@@ -309,6 +310,7 @@ fn qualifier_texts(p: &Value, key: &str) -> Vec<String> {
             ]
         }
         "elevated" | "suspended" => yes_no(key),
+        "signature" => super::signatures::qualifier_tokens(p),
         // The category the name sort files it under.
         "type" => {
             let kind = if boolean(p, "appWindow") {
@@ -923,6 +925,18 @@ fn compare_rows(a: &Row, b: &Row, sort: &str, descending: bool) -> Ordering {
     let order = match sort {
         "name" => direct(by_name()),
         "pid" => direct(pid(a).cmp(&pid(b))),
+        "signature" => match (
+            super::signatures::row_rank(a),
+            super::signatures::row_rank(b),
+        ) {
+            (Some((pa, sa)), Some((pb, sb))) => {
+                direct(pa.cmp(&pb).then_with(|| collation::compare(&sa, &sb)))
+            }
+            (None, None) => Ordering::Equal,
+            (None, _) => Ordering::Greater,
+            (_, None) => Ordering::Less,
+        }
+        .then_with(by_name),
         key if columns::definition(key)
             .is_some_and(|column| column.format == columns::Format::Text) =>
         {

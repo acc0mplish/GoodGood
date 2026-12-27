@@ -124,6 +124,10 @@
       "label": "Versión del archivo",
       "title": "Versión del archivo según la información de versión del ejecutable."
     },
+    "signature": {
+      "label": "Firma",
+      "title": "Estado de la firma digital del archivo ejecutable. Se comprueba sin conexión; un archivo sin firma no es necesariamente malicioso."
+    },
     "architecture": {
       "label": "Arquitectura",
       "title": "Arquitectura de procesador con la que se ejecuta el proceso."
@@ -370,5 +374,22 @@
     "virtualAliases": "memoria virtual bytes virtuales reserva de direcciones"
   },
   "basePriorityBetween": "No es una clase de prioridad. Windows asigna esta prioridad base directamente a algunos procesos del sistema; está entre {below} y {above}.",
-  "basePriorityCustom": "No es una clase de prioridad. Windows asigna esta prioridad base directamente a algunos procesos del sistema."
+  "basePriorityCustom": "No es una clase de prioridad. Windows asigna esta prioridad base directamente a algunos procesos del sistema.",
+  "signature": {
+    "checking": "Comprobando",
+    "checkingHint": "Comprobando la firma digital del archivo ejecutable.",
+    "verified": "Válida",
+    "verifiedHint": "La firma digital es válida. Se comprueba sin conexión; no se consulta la revocación de certificados.",
+    "unsigned": "Sin firma",
+    "unsignedHint": "Que un archivo no tenga firma no significa que sea malicioso.",
+    "invalidReason": "No válida: {reason}",
+    "modified": "Modificada",
+    "untrusted": "No confiable",
+    "expired": "Caducada",
+    "invalid": "Dañada",
+    "unconfirmed": "Sin confirmar",
+    "unconfirmedHint": "La cadena de certificados de la firma no está en este equipo, por lo que no se pudo verificar.",
+    "unknown": "Desconocida",
+    "unknownHint": "No se pudo comprobar la firma porque no se pudo leer el archivo ni consultar los catálogos del sistema."
+  }
 }

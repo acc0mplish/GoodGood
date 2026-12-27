@@ -1061,6 +1061,7 @@ impl Desktop {
                 self.query = self.queries.get(&self.page).cloned().unwrap_or_default();
                 self.search
                     .update(cx, |s, cx| s.set_value(self.query.clone(), window, cx));
+                self.sync_signature_checks();
                 self.horizontal = 0.;
                 self.drop_menu(cx);
                 // The network page shows its last rows when they were built for
@@ -1170,6 +1171,11 @@ impl Desktop {
             }
             Action::Details(mode) => {
                 self.set_details_mode(mode.unwrap_or(self.details_mode.next()));
+                if self.details_shown()
+                    && let Some(key) = self.selected.get("processes").cloned()
+                {
+                    self.details_track(&key, window, cx);
+                }
             }
             Action::Pause => {
                 self.paused = !self.paused;

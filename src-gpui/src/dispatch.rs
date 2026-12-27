@@ -74,6 +74,18 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             argument::<Option<String>>(&args, "path")?,
         ))
         .expect("serializable command response")),
+        "check_signature" => Ok(serde_json::to_value(crate::commands::check_signature(
+            host.state(),
+            argument::<String>(&args, "path")?,
+        ))
+        .expect("serializable command response")),
+        "set_signature_checks" => {
+            crate::commands::set_signature_checks(
+                host.state(),
+                argument::<bool>(&args, "enabled")?,
+            );
+            Ok(Value::Null)
+        }
         "inspect_process" => Ok(serde_json::to_value(crate::commands::inspect_process(
             argument::<u32>(&args, "pid")?,
             argument::<i64>(&args, "createTime")?,

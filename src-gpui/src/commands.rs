@@ -173,6 +173,22 @@ pub fn process_details(pid: u32, path: Option<String>) -> ProcessDetails {
     details::query(pid, path.as_deref())
 }
 
+/// Checks a program file's signature, on the caller's worker thread.
+pub fn check_signature(
+    state: State<'_, AppState>,
+    path: String,
+) -> goodgood_core::signatures::Signature {
+    (*state.signatures.check(&path)).clone()
+}
+
+/// Whether the programs that processes run have their signatures checked in
+/// the background.
+pub fn set_signature_checks(state: State<'_, AppState>, enabled: bool) {
+    state
+        .signatures
+        .set_enabled(enabled && state.signature_checks);
+}
+
 /// One tab (`threads`, `handles`, `modules` or `memory`) of the process
 /// inspection dialog, read now. It runs on a request thread and with GoodGood's
 /// own rights: what cannot be opened comes back as an access state, never as an

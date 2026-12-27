@@ -152,12 +152,61 @@
       "meaning": "This device has failed and is being reset.",
       "check": "Wait a moment. If the state does not change, restart the computer."
     },
-    "unknown": "No description"
+    "unknown": "No description",
+    "unknownCheck": "Check the status and error code of this device in Device Manager."
   },
   "memory": {
     "note": {
       "baseSpeed": "Running at {speed} MT/s, the base speed of {kind}. XMP and EXPO ratings are not visible to Windows, so this is shown for reference.",
-      "belowRated": "Running at {configured} MT/s, below the SMBIOS rating of {rated} MT/s. The number of modules or the processor limits may explain this, and it can be normal on a server with all slots populated."
+      "baseSpeedCheck": "Check in the BIOS settings whether an XMP or EXPO profile is enabled. Windows cannot see rated profiles, so this is shown for reference.",
+      "belowRated": "Running at {configured} MT/s, below the SMBIOS rating of {rated} MT/s. The number of modules or the processor limits may explain this, and it can be normal on a server with all slots populated.",
+      "belowRatedCheck": "Check the number of memory modules, the slot layout, and the memory speed supported by the processor. This can be normal on a server with all slots populated."
+    }
+  },
+  "reason": {
+    "pcieSlowerLink": {
+      "meaning": "This device is running at a lower PCIe generation or narrower width than its supported link.",
+      "check": "Check the link generation and lane count of the device and slot, and whether moving it to another slot changes the result."
+    },
+    "idleLinkGeneration": {
+      "meaning": "The graphics or network card appears to have lowered only the PCIe generation while idle.",
+      "check": "Check the link under load. With the same lane width, this is shown for reference."
+    },
+    "integratedGraphics": {
+      "meaning": "This is processor integrated graphics, so it is excluded from PCIe slot and lane calculations.",
+      "check": "Check the hardware ID and location of this graphics device in Device Manager."
+    },
+    "wifiSingleLane": {
+      "meaning": "A wireless card running on one lane at PCIe 3.0 or newer is shown for reference.",
+      "check": "Check the slot and antenna configuration of the wireless card. One lane at PCIe 3.0 or newer can be a normal configuration."
+    },
+    "usbSplitHubUnconfirmed": {
+      "meaning": "The 2.0 and 3.x ports of the USB 3.x connector could not be confirmed as a pair, so the speed is not judged.",
+      "check": "Read the hub again and check the state of the other port on the same connector."
+    },
+    "usbPortLimit": {
+      "meaning": "This device supports USB 3.x, but the connected port reports support only up to 2.0.",
+      "check": "Connect it to a port that supports USB 3.x, or check the specifications of the hub and port."
+    },
+    "usbCauseUnknown": {
+      "meaning": "This device is connected slower than it supports, but the cause is unknown.",
+      "check": "Try another port or another cable to narrow down the cause. Windows cannot distinguish cables, so do not assume the cable is the cause."
+    },
+    "linkNotReported": {
+      "meaning": "This device did not report its current and supported link speeds, so it is not judged.",
+      "check": "Check the device connection information and driver in Device Manager. A missing value is not treated as a problem."
+    },
+    "linkIncomplete": {
+      "meaning": "Only one of the current and supported speeds was reported, so it is not judged.",
+      "check": "Read the device again or check the driver to see whether both values are reported."
+    },
+    "virtualMachine": {
+      "meaning": "This machine is detected as a virtual machine, so PCIe and memory speeds are not judged.",
+      "check": "Check the virtual hardware settings of the virtual machine. A physical PC with virtualization-based security is not treated as a virtual machine."
+    },
+    "insufficientEvidence": {
+      "meaning": "The reported link values do not fit the judgment rules, so it is not judged.",
+      "check": "Check that the speed, generation, and lane values reported by the device and port are correct."
     }
   },
   "virtualMachine": {

@@ -152,12 +152,61 @@
       "meaning": "Das Gerät ist ausgefallen und wird zurückgesetzt.",
       "check": "Warten Sie einen Moment. Ändert sich der Status nicht, starten Sie den Computer neu."
     },
-    "unknown": "Keine Beschreibung"
+    "unknown": "Keine Beschreibung",
+    "unknownCheck": "Prüfen Sie den Status und den Fehlercode dieses Geräts im Geräte-Manager."
   },
   "memory": {
     "note": {
       "baseSpeed": "Läuft mit {speed} MT/s, der Grundgeschwindigkeit von {kind}. XMP- und EXPO-Angaben sind in Windows nicht sichtbar und werden daher nur zur Orientierung angezeigt.",
-      "belowRated": "Läuft mit {configured} MT/s und damit unter der SMBIOS-Angabe von {rated} MT/s. Die Anzahl der Module oder die Grenzen des Prozessors können dafür verantwortlich sein; bei einem Server mit allen belegten Steckplätzen kann das normal sein."
+      "baseSpeedCheck": "Prüfen Sie in den BIOS-Einstellungen, ob ein XMP- oder EXPO-Profil aktiviert ist. Windows erkennt keine Nennprofile, daher dient diese Angabe nur zur Orientierung.",
+      "belowRated": "Läuft mit {configured} MT/s und damit unter der SMBIOS-Angabe von {rated} MT/s. Die Anzahl der Module oder die Grenzen des Prozessors können dafür verantwortlich sein; bei einem Server mit allen belegten Steckplätzen kann das normal sein.",
+      "belowRatedCheck": "Prüfen Sie die Anzahl der Speichermodule, die Steckplatzbelegung und die vom Prozessor unterstützte Speichergeschwindigkeit. Bei einem Server mit allen belegten Steckplätzen kann das normal sein."
+    }
+  },
+  "reason": {
+    "pcieSlowerLink": {
+      "meaning": "Dieses Gerät läuft mit einer niedrigeren PCIe-Generation oder schmaleren Anbindung als seine unterstützte Verbindung.",
+      "check": "Prüfen Sie PCIe-Generation und Lane-Anzahl von Gerät und Steckplatz und ob ein anderer Steckplatz das Ergebnis ändert."
+    },
+    "idleLinkGeneration": {
+      "meaning": "Die Grafik- oder Netzwerkkarte scheint im Leerlauf nur die PCIe-Generation abgesenkt zu haben.",
+      "check": "Prüfen Sie die Verbindung unter Last. Bei gleicher Lane-Breite wird dies nur zur Orientierung angezeigt."
+    },
+    "integratedGraphics": {
+      "meaning": "Dies ist integrierte Prozessorgrafik und wird daher nicht bei PCIe-Steckplatz und Lanes gezählt.",
+      "check": "Prüfen Sie Hardware-ID und Standort dieses Grafikgeräts im Geräte-Manager."
+    },
+    "wifiSingleLane": {
+      "meaning": "Eine WLAN-Karte mit einer Lane ab PCIe 3.0 wird zur Orientierung angezeigt.",
+      "check": "Prüfen Sie Steckplatz und Antennenkonfiguration der WLAN-Karte. Eine Lane ab PCIe 3.0 kann eine normale Konfiguration sein."
+    },
+    "usbSplitHubUnconfirmed": {
+      "meaning": "Die 2.0- und 3.x-Anschlüsse des USB-3.x-Steckers konnten nicht als Paar bestätigt werden, daher wird die Geschwindigkeit nicht beurteilt.",
+      "check": "Lesen Sie den Hub erneut ein und prüfen Sie den Zustand des anderen Anschlusses am selben Stecker."
+    },
+    "usbPortLimit": {
+      "meaning": "Dieses Gerät unterstützt USB 3.x, aber der verbundene Anschluss meldet nur Unterstützung bis 2.0.",
+      "check": "Verbinden Sie es mit einem USB-3.x-fähigen Anschluss oder prüfen Sie die Spezifikationen von Hub und Anschluss."
+    },
+    "usbCauseUnknown": {
+      "meaning": "Dieses Gerät ist langsamer verbunden als es unterstützt, die Ursache ist jedoch unbekannt.",
+      "check": "Testen Sie einen anderen Anschluss oder ein anderes Kabel, um die Ursache einzugrenzen. Windows kann Kabel nicht unterscheiden, daher sollte das Kabel nicht vorschnell als Ursache gelten."
+    },
+    "linkNotReported": {
+      "meaning": "Dieses Gerät hat aktuelle und unterstützte Verbindungsgeschwindigkeit nicht gemeldet, daher wird es nicht beurteilt.",
+      "check": "Prüfen Sie die Verbindungsinformationen und den Treiber des Geräts im Geräte-Manager. Ein fehlender Wert gilt nicht als Problem."
+    },
+    "linkIncomplete": {
+      "meaning": "Nur eine der beiden Geschwindigkeiten wurde gemeldet, daher wird es nicht beurteilt.",
+      "check": "Lesen Sie das Gerät erneut ein oder prüfen Sie den Treiber, ob beide Werte gemeldet werden."
+    },
+    "virtualMachine": {
+      "meaning": "Dieser Computer wurde als virtuelle Maschine erkannt, daher werden PCIe- und Speichergeschwindigkeiten nicht beurteilt.",
+      "check": "Prüfen Sie die virtuellen Hardwareeinstellungen der virtuellen Maschine. Ein physischer PC mit virtualisierungsbasierter Sicherheit gilt nicht als virtuelle Maschine."
+    },
+    "insufficientEvidence": {
+      "meaning": "Die gemeldeten Verbindungswerte passen nicht zu den Regeln, daher wird es nicht beurteilt.",
+      "check": "Prüfen Sie, ob die von Gerät und Anschluss gemeldeten Werte für Geschwindigkeit, Generation und Lanes korrekt sind."
     }
   },
   "virtualMachine": {

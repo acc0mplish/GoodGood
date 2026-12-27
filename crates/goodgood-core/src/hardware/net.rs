@@ -9,8 +9,9 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use windows::Win32::NetworkManagement::IpHelper::{
-    FreeMibTable, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses,
-    GetIfTable2, IP_ADAPTER_ADDRESSES_LH, MIB_IF_ROW2, MIB_IF_TABLE2,
+    FreeMibTable, GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_MULTICAST,
+    GET_ADAPTERS_ADDRESSES_FLAGS, GetAdaptersAddresses, GetIfTable2, IP_ADAPTER_ADDRESSES_LH,
+    MIB_IF_ROW2, MIB_IF_TABLE2,
 };
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows::Win32::Networking::WinSock::{AF_INET, AF_INET6, AF_UNSPEC};
@@ -18,6 +19,10 @@ use windows::Win32::Networking::WinSock::{AF_INET, AF_INET6, AF_UNSPEC};
 use crate::util::{AlignedBuf, from_wide};
 
 const ADDRESS_REFRESH: Duration = Duration::from_secs(10);
+/// Windows leaves the gateway list empty unless it is asked for.
+const ADDRESS_FLAGS: GET_ADAPTERS_ADDRESSES_FLAGS = GET_ADAPTERS_ADDRESSES_FLAGS(
+    GAA_FLAG_SKIP_ANYCAST.0 | GAA_FLAG_SKIP_MULTICAST.0 | GAA_FLAG_INCLUDE_GATEWAYS.0,
+);
 const IF_TYPE_ETHERNET: u32 = 6;
 const IF_TYPE_LOOPBACK: u32 = 24;
 const IF_TYPE_WIFI: u32 = 71;
@@ -196,9 +201,8 @@ enum IpAddress {
 /// Addresses, gateways and DNS servers per interface LUID, all from one
 /// `GetAdaptersAddresses` call.
 fn adapter_addresses() -> HashMap<u64, AddressSet> {
-    let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST;
     adapter_addresses_with_query(|buffer, size| unsafe {
-        GetAdaptersAddresses(AF_UNSPEC.0 as u32, flags, None, Some(buffer), size)
+        GetAdaptersAddresses(AF_UNSPEC.0 as u32, ADDRESS_FLAGS, None, Some(buffer), size)
     })
 }
 
@@ -404,6 +408,14 @@ mod tests {
             }
             pointer
         }
+    }
+
+    #[test]
+    fn gateways_are_requested() {
+        assert_ne!(
+            super::ADDRESS_FLAGS.0 & super::GAA_FLAG_INCLUDE_GATEWAYS.0,
+            0
+        );
     }
 
     #[test]

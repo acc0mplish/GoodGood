@@ -1492,6 +1492,7 @@ mod tests {
         let service = |name: &str, state: &'static str| ServiceInfo {
             name: name.to_owned(),
             display_name: name.to_owned(),
+            kind: "service",
             description: None,
             state,
             start_type: Some("auto"),

@@ -10,7 +10,7 @@
 
 `process_icons`는 현재 스냅숏 기준으로 프로그램과 WebView2 호스트의 아이콘을 유지하며, 표, 세부 정보 창과 규칙 인터페이스가 같은 이미지를 공유합니다. 스냅숏을 교체하면 만료된 아이콘을 GPUI 디코딩 캐시와 창 텍스처 아틀라스에서 함께 제거해 GPU 페이지가 회수할 수 있게 하고, 일시 중지 상태에서는 원래 스냅숏의 PNG를 계속 보유합니다.
 
-인터페이스 환경 설정은 메모리에서 즉시 적용되고 백그라운드 스레드가 디스크에 기록하며, 종료 전에 기록을 마칩니다. `tableSort.<표>`는 표별 정렬을, `services.filter`와 `connections.filter`는 서비스와 연결의 상태별 필터를, `connections.protocolFilter`는 연결의 프로토콜별 필터를 저장합니다.
+인터페이스 환경 설정은 메모리에서 즉시 적용되고 백그라운드 스레드가 디스크에 기록하며, 종료 전에 기록을 마칩니다. `tableSort.<표>`는 표별 정렬을, `services.filter`와 `connections.filter`는 서비스와 연결의 상태별 필터를, `services.kindFilter`는 서비스·드라이버 종류 필터를(기본값은 서비스만), `connections.protocolFilter`는 연결의 프로토콜별 필터를 저장합니다. 서비스 종류 필터가 드라이버를 요구할 때만 `list_services`가 드라이버를 조회하게 요청합니다.
 
 컨테이너 페이지(`frontend/containers.rs`)는 환경 설정 `containers.page`(기본값 꺼짐, 잘못된 값은 꺼짐으로 읽음)가 켜져 있을 때만 탐색 `PAGES`에 나타나고, 꺼진 동안에는 `list_containers`를 호출하지 않습니다. Ctrl+숫자는 `PAGES`의 위치가 아니라 별도의 `SHORTCUT_PAGES` 순서를 쓰므로 컨테이너 페이지를 끼워 넣어도 기록, 구성 요소, 설정, 정보의 키는 바뀌지 않습니다. 목록은 창이 보이고 이 페이지가 열려 있는 동안 3초마다 읽고(요청이 끝나지 않았으면 겹쳐 보내지 않음) 다른 페이지로 옮기면 읽은 행을 버립니다. 행의 키는 컨테이너의 전체 ID이며 열은 이름, 상태, CPU, 메모리, 네트워크 수신·송신, 블록 읽기·쓰기, 프로세스 수, 이미지, 생성 시각입니다. 이름과 이미지 열은 가변 폭, 수치 열은 고정 폭이며 현재 언어의 머리글에 맞춰 넓어집니다. 엔진 상태(`ready`, `notFound`, `accessDenied`, `timeout`, `unsupportedEndpoint`, `unsupportedVersion`, `error`)는 빈 표 메시지와 바닥글로 알립니다.
 

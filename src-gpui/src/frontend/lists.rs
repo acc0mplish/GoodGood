@@ -232,6 +232,22 @@ fn startup_location_group(location: &str) -> &'static str {
     }
 }
 
+/// Whether a service row is a driver rather than a Win32 service.
+pub(super) fn service_is_driver(raw: &Value) -> bool {
+    let kind = text(raw, "kind");
+    kind == "kernelDriver" || kind == "fileSystemDriver"
+}
+
+/// Whether a service kind filter choice needs drivers enumerated at all.
+fn services_kind_wants_drivers(choice: Option<&str>) -> bool {
+    matches!(choice, Some("drivers" | "all"))
+}
+
+fn service_kind_of(raw: &Value) -> &str {
+    let kind = text(raw, "kind");
+    if kind.is_empty() { "service" } else { kind }
+}
+
 /// A derived network label and its localized spelling, for search and sorting.
 fn connection_label_texts(kind: &str, raw: &Value) -> Vec<String> {
     let value = text(raw, kind);
@@ -353,6 +369,11 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
                     text(raw, "protocol") == protocol && boolean(raw, "ipv6") == ipv6
                 }
                 "state" if network => connection_state_matches(text(raw, "state"), choice),
+                "kind" if page == "services" => match choice.as_str() {
+                    "services" => service_kind_of(raw) == "service",
+                    "drivers" => service_is_driver(raw),
+                    _ => service_kind_of(raw) == choice,
+                },
                 "location" if page == "startup" => {
                     startup_location_group(text(raw, "location")) == choice
                 }
@@ -596,6 +617,11 @@ impl Desktop {
         self.connections_read = self.connections_read.wrapping_add(1);
         true
     }
+    /// Whether the services page's kind filter asks for drivers, which are
+    /// enumerated only then.
+    pub(in crate::frontend) fn services_show_drivers(&self) -> bool {
+        services_kind_wants_drivers(self.filters.get("services.kindFilter").map(String::as_str))
+    }
     /// What a list page's rows are shown with.
     pub(in crate::frontend) fn list_spec(&self, page: &str, first: &'static str) -> ListSpec {
         ListSpec {
@@ -613,8 +639,12 @@ impl Desktop {
                 super::tables::column_filters(page)
                     .iter()
                     .filter_map(|filter| {
-                        let choice = self.filters.get(filter.preference)?;
-                        (choice != "all").then(|| (filter.column, choice.clone()))
+                        let choice = self
+                            .filters
+                            .get(filter.preference)
+                            .map(String::as_str)
+                            .unwrap_or(filter.default_choice);
+                        (choice != "all").then(|| (filter.column, choice.to_owned()))
                     })
                     .collect()
             },
@@ -811,7 +841,9 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     // Not the glob: the frontend's imports bring GPUI's own `test` attribute.
-    use super::{ListSpec, Row, list_rows, owners};
+    use super::{
+        ListSpec, Row, list_rows, owners, service_is_driver, services_kind_wants_drivers,
+    };
     use serde_json::{Value, json};
     use std::collections::HashMap;
 
@@ -1216,5 +1248,43 @@ mod tests {
         assert_eq!(shown("folder"), ["Kiosk", "Note"]);
         assert_eq!(shown("package"), ["Contoso"]);
         assert_eq!(shown("task"), ["Agent", "AllLogon", "Guest", "Sync"]);
+    }
+
+    #[test]
+    fn service_kind_filter_shows_services_by_default_and_drivers_only_when_asked() {
+        let source = vec![
+            json!({"name":"Spooler","displayName":"Print Spooler","kind":"service","state":"running"}),
+            json!({"name":"Legacy","displayName":"Legacy service","state":"running"}),
+            json!({"name":"disk","displayName":"Disk Driver","kind":"kernelDriver","state":"running"}),
+            json!({"name":"ntfs","displayName":"NTFS","kind":"fileSystemDriver","state":"running"}),
+        ];
+        let shown = |page: &str, filters: &[(&'static str, &str)]| {
+            let mut list = spec("name", false, "", json!({}));
+            list.page = page.into();
+            list.filters = filters
+                .iter()
+                .map(|(column, choice)| (*column, (*choice).to_owned()))
+                .collect();
+            let mut names: Vec<_> = list_rows(&list, &source, &HashMap::new())
+                .into_iter()
+                .map(|row| row.title)
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(
+            shown("services", &[("kind", "services")]),
+            ["Legacy service", "Print Spooler"]
+        );
+        assert_eq!(
+            shown("services", &[("kind", "drivers")]),
+            ["Disk Driver", "NTFS"]
+        );
+        assert!(service_is_driver(&source[2]) && service_is_driver(&source[3]));
+        assert!(!service_is_driver(&source[0]) && !service_is_driver(&source[1]));
+        assert!(!services_kind_wants_drivers(None));
+        assert!(!services_kind_wants_drivers(Some("services")));
+        assert!(services_kind_wants_drivers(Some("drivers")));
+        assert!(services_kind_wants_drivers(Some("all")));
     }
 }

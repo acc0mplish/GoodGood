@@ -526,9 +526,11 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         "open_log_dir" => crate::commands::open_log_dir(host.clone())
             .map(|value| serde_json::to_value(value).expect("serializable command response"))
             .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
-        "list_services" => crate::commands::list_services(host.state())
-            .map(|value| serde_json::to_value(value).expect("serializable command response"))
-            .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "list_services" => {
+            crate::commands::list_services(host.state(), argument::<bool>(&args, "drivers")?)
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
         "control_service" => crate::commands::control_service(
             host.state(),
             argument::<String>(&args, "name")?,

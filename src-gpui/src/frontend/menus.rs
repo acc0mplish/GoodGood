@@ -1526,37 +1526,41 @@ impl Desktop {
             .or_else(|| command.split_whitespace().next())
             .filter(|binary| !binary.is_empty());
         let current = text(raw, "startType");
-        let mut items = vec![
-            MenuItem::new(label("common.start"), control("start"))
-                .icon("PlayIcon")
-                .disabled(state == "running" || pending),
-            MenuItem::new(label("common.stop"), control("stop"))
-                .icon("StopIcon")
-                .disabled(!boolean(raw, "canStop") || pending),
-            MenuItem::new(label("common.restart"), control("restart"))
-                .icon("RestartIcon")
-                .disabled(!boolean(raw, "canStop") || pending),
-            MenuItem::separator(),
-        ];
-        for start_type in ["auto", "autoDelayed", "manual", "disabled"] {
-            items.push(
-                MenuItem::new(
-                    // `type` is a keyword, so the placeholder is passed by name.
-                    goodgood_core::i18n::format(
-                        "services.menu.startType",
-                        &[(
-                            "type",
-                            &label(&format!("services.startType.{start_type}"))
-                                as &dyn std::fmt::Display,
-                        )],
-                    ),
-                    Action::Invoke(
-                        "set_service_start_type".into(),
-                        json!({"name":name,"startType":start_type}),
-                    ),
-                )
-                .checked(current == start_type),
-            );
+        let driver = super::lists::service_is_driver(raw);
+        let mut items = Vec::new();
+        if !driver {
+            items.extend([
+                MenuItem::new(label("common.start"), control("start"))
+                    .icon("PlayIcon")
+                    .disabled(state == "running" || pending),
+                MenuItem::new(label("common.stop"), control("stop"))
+                    .icon("StopIcon")
+                    .disabled(!boolean(raw, "canStop") || pending),
+                MenuItem::new(label("common.restart"), control("restart"))
+                    .icon("RestartIcon")
+                    .disabled(!boolean(raw, "canStop") || pending),
+                MenuItem::separator(),
+            ]);
+            for start_type in ["auto", "autoDelayed", "manual", "disabled"] {
+                items.push(
+                    MenuItem::new(
+                        // `type` is a keyword, so the placeholder is passed by name.
+                        goodgood_core::i18n::format(
+                            "services.menu.startType",
+                            &[(
+                                "type",
+                                &label(&format!("services.startType.{start_type}"))
+                                    as &dyn std::fmt::Display,
+                            )],
+                        ),
+                        Action::Invoke(
+                            "set_service_start_type".into(),
+                            json!({"name":name,"startType":start_type}),
+                        ),
+                    )
+                    .checked(current == start_type),
+                );
+            }
         }
         let pid = raw["pid"].as_u64().unwrap_or(0);
         items.extend([

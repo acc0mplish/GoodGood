@@ -17,7 +17,7 @@ impl Desktop {
         if cache.is_some_and(|key| {
             self.pending
                 .values()
-                .any(|p| p.cache.as_deref() == Some(key))
+                .any(|p| p.cache.as_deref() == Some(key) && (key != "services" || p.args == args))
         }) {
             return;
         }
@@ -133,6 +133,11 @@ impl Desktop {
         // dropped: the names in it are not kept.
         if pending.command == "list_containers"
             && (self.page != "containers" || !self.containers_enabled())
+        {
+            return;
+        }
+        if pending.command == "list_services"
+            && pending.args["drivers"].as_bool().unwrap_or(false) != self.services_show_drivers()
         {
             return;
         }
@@ -841,10 +846,11 @@ impl Desktop {
             return;
         }
         self.prefetched = true;
-        for (command, cache) in [
-            ("list_services", "services"),
-            ("list_startup", "startup"),
-            ("list_connections", "connections"),
+        let drivers = self.services_show_drivers();
+        for (command, args, cache) in [
+            ("list_services", json!({"drivers": drivers}), "services"),
+            ("list_startup", json!({}), "startup"),
+            ("list_connections", json!({}), "connections"),
         ] {
             let read = if cache == "connections" {
                 self.connections.is_some()
@@ -852,7 +858,7 @@ impl Desktop {
                 self.data.contains_key(cache)
             };
             if !read {
-                self.request(command, json!({}), Some(cache), window, cx);
+                self.request(command, args, Some(cache), window, cx);
             }
         }
     }
@@ -860,9 +866,25 @@ impl Desktop {
         match self.page.as_str() {
             "processes" => {
                 self.request("desktop_shell", json!({}), Some("desktopShell"), window, cx);
-                self.request("list_services", json!({}), Some("services"), window, cx);
+                let drivers = self.services_show_drivers();
+                self.request(
+                    "list_services",
+                    json!({"drivers": drivers}),
+                    Some("services"),
+                    window,
+                    cx,
+                );
             }
-            "services" => self.request("list_services", json!({}), Some("services"), window, cx),
+            "services" => {
+                let drivers = self.services_show_drivers();
+                self.request(
+                    "list_services",
+                    json!({"drivers": drivers}),
+                    Some("services"),
+                    window,
+                    cx,
+                );
+            }
             "startup" => self.request("list_startup", json!({}), Some("startup"), window, cx),
             "network" if self.network_view == "traffic" => self.request(
                 "traffic_snapshot",

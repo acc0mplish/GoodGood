@@ -21,6 +21,15 @@
     "running": "En cours d’exécution",
     "stopped": "Arrêté"
   },
+  "kind": {
+    "service": "Service",
+    "kernelDriver": "Pilote noyau",
+    "fileSystemDriver": "Pilote de système de fichiers"
+  },
+  "kindFilter": {
+    "all": "Services et pilotes",
+    "drivers": "Pilotes"
+  },
   "search": "Rechercher un nom, une description ou PID",
   "control": {
     "start": "Démarrer le service",
@@ -43,7 +52,9 @@
   },
   "column": {
     "display": "Service",
+    "kind": "Type",
     "startType": "Type de démarrage",
+    "path": "Chemin du fichier",
     "description": "Description"
   },
   "loading": "Lecture des services…",

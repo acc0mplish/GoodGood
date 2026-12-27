@@ -21,6 +21,15 @@
     "running": "Running",
     "stopped": "Stopped"
   },
+  "kind": {
+    "service": "Service",
+    "kernelDriver": "Kernel driver",
+    "fileSystemDriver": "File system driver"
+  },
+  "kindFilter": {
+    "all": "Services and drivers",
+    "drivers": "Drivers"
+  },
   "search": "Search name, description or PID",
   "control": {
     "start": "Start service",
@@ -43,7 +52,9 @@
   },
   "column": {
     "display": "Service",
+    "kind": "Type",
     "startType": "Startup type",
+    "path": "File path",
     "description": "Description"
   },
   "loading": "Reading services…",

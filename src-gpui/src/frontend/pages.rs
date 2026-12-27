@@ -234,7 +234,12 @@ impl Desktop {
                 let footer = match self.page.as_str() {
                     "containers" => self.containers_footer(),
                     "services" => {
-                        let items = self.data.get("services").map(values).unwrap_or_default();
+                        let items: Vec<&Value> = self
+                            .rows
+                            .iter()
+                            .filter(|row| row.section.is_none())
+                            .map(|row| &row.raw)
+                            .collect();
                         let running = items
                             .iter()
                             .filter(|s| text(s, "state") == "running")
@@ -298,7 +303,7 @@ impl Desktop {
             .filters
             .get(filter.preference)
             .map(String::as_str)
-            .unwrap_or("all");
+            .unwrap_or(filter.default_choice);
         filter
             .choices
             .iter()
@@ -753,6 +758,16 @@ impl Desktop {
             }
             _ if key.starts_with("filter.") => {
                 self.set_filter(&key[7..], value.as_str().unwrap_or("all"), cx);
+                if key == "filter.services.kindFilter" {
+                    let drivers = self.services_show_drivers();
+                    self.request(
+                        "list_services",
+                        json!({"drivers": drivers}),
+                        Some("services"),
+                        window,
+                        cx,
+                    );
+                }
                 cx.notify();
                 return;
             }

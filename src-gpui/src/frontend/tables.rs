@@ -34,6 +34,7 @@ enum CellKind {
     ConnectionDirection,
     ConnectionScope,
     ServiceState,
+    ServiceKind,
     StartType,
     Enabled,
     StartupLocation,
@@ -115,6 +116,7 @@ fn fields(page: &str, sources: columns::Sources, _available: f32) -> Vec<Field> 
                 Flex(220., 1.3),
             ),
             ("name", "common.name", Dim, Flex(110., 0.6)),
+            ("kind", "services.column.kind", ServiceKind, Fixed(140.)),
             ("pid", "processes.column.pid.label", ServicePid, Fixed(72.)),
             ("state", "common.status", ServiceState, Fixed(104.)),
             (
@@ -123,11 +125,12 @@ fn fields(page: &str, sources: columns::Sources, _available: f32) -> Vec<Field> 
                 StartType,
                 Fixed(160.),
             ),
+            ("path", "services.column.path", MonoDim, Flex(200., 1.2)),
             (
                 "description",
                 "services.column.description",
                 Dim,
-                Flex(200., 1.6),
+                Flex(200., 1.3),
             ),
         ],
         "startup" => vec![
@@ -503,6 +506,13 @@ fn cell(row: &Row, field: &Field) -> String {
             .map(|v| theme::bytes(v, true))
             .unwrap_or_else(missing),
         CellKind::ServiceState => label(&format!("services.state.{}", text(raw, "state"))),
+        CellKind::ServiceKind => {
+            let kind = text(raw, "kind");
+            label(&format!(
+                "services.kind.{}",
+                if kind.is_empty() { "service" } else { kind }
+            ))
+        }
         CellKind::StartType => {
             if raw["startType"].is_null() {
                 missing()
@@ -801,6 +811,11 @@ fn cell_labels(kind: CellKind) -> (&'static str, &'static [&'static str], f32) {
                 "continuePending",
             ],
             14.,
+        ),
+        CellKind::ServiceKind => (
+            "services.kind",
+            &["service", "kernelDriver", "fileSystemDriver"],
+            0.,
         ),
         CellKind::StartType => (
             "services.startType",
@@ -2602,19 +2617,24 @@ impl Desktop {
         let Some(filter) = all_filters().find(|filter| filter.preference == preference) else {
             return;
         };
-        let choice = if filter.offers(choice) { choice } else { "all" };
+        let choice = if filter.offers(choice) {
+            choice
+        } else {
+            filter.default_choice
+        };
         self.filters.insert(filter.preference, choice.into());
         self.prefs.set(filter.preference, choice);
         self.rebuild_rows(false, cx);
     }
-    /// Sets every column filter of `page`'s list back to "all".
+    /// Sets every column filter of `page`'s list back to its default.
     pub(in crate::frontend) fn clear_filters(&mut self, page: &str, cx: &mut Context<Self>) {
         if page == "audit" {
             self.audit.filters = Default::default();
         }
         for filter in column_filters(page) {
-            self.filters.insert(filter.preference, "all".into());
-            self.prefs.set(filter.preference, "all");
+            self.filters
+                .insert(filter.preference, filter.default_choice.into());
+            self.prefs.set(filter.preference, filter.default_choice);
         }
         self.rebuild_rows(false, cx);
     }
@@ -2994,9 +3014,11 @@ fn sort_columns(page: &str) -> Option<SortColumns> {
             &[
                 ("displayName", "display"),
                 ("name", "name"),
+                ("kind", "kind"),
                 ("pid", "pid"),
                 ("state", "state"),
                 ("startType", "start"),
+                ("path", "path"),
             ],
         ),
         "startup" => (
@@ -3101,6 +3123,8 @@ pub(super) fn sort_preference(page: &str, key: &str, descending: bool) -> Option
 pub(super) struct ColumnFilter {
     pub column: &'static str,
     pub preference: &'static str,
+    /// The choice in force when none is saved; usually "all".
+    pub default_choice: &'static str,
     /// The first choice, "all", leaves the list whole.
     pub choices: &'static [(&'static str, &'static str)],
 }
@@ -3113,18 +3137,32 @@ impl ColumnFilter {
         format!("{COLUMN_FILTER}.{}", self.column)
     }
 }
-const SERVICE_FILTERS: &[ColumnFilter] = &[ColumnFilter {
-    column: "state",
-    preference: "services.filter",
-    choices: &[
-        ("all", "services.filter.all"),
-        ("running", "services.filter.running"),
-        ("stopped", "services.filter.stopped"),
-    ],
-}];
+const SERVICE_FILTERS: &[ColumnFilter] = &[
+    ColumnFilter {
+        column: "state",
+        preference: "services.filter",
+        default_choice: "all",
+        choices: &[
+            ("all", "services.filter.all"),
+            ("running", "services.filter.running"),
+            ("stopped", "services.filter.stopped"),
+        ],
+    },
+    ColumnFilter {
+        column: "kind",
+        preference: "services.kindFilter",
+        default_choice: "services",
+        choices: &[
+            ("services", "services.kind.service"),
+            ("drivers", "services.kindFilter.drivers"),
+            ("all", "services.kindFilter.all"),
+        ],
+    },
+];
 const STARTUP_FILTERS: &[ColumnFilter] = &[ColumnFilter {
     column: "location",
     preference: "startup.locationFilter",
+    default_choice: "all",
     choices: &[
         ("all", "startup.locationFilter.all"),
         ("registry", "startup.locationFilter.registry"),
@@ -3138,6 +3176,7 @@ const CONNECTION_FILTERS: &[ColumnFilter] = &[
     ColumnFilter {
         column: "protocol",
         preference: "connections.protocolFilter",
+        default_choice: "all",
         choices: &[
             ("all", "connections.filter.all.label"),
             ("tcp", "connections.protocolFilter.tcp"),
@@ -3149,6 +3188,7 @@ const CONNECTION_FILTERS: &[ColumnFilter] = &[
     ColumnFilter {
         column: "direction",
         preference: "connections.directionFilter",
+        default_choice: "all",
         choices: &[
             ("all", "connections.filter.all.label"),
             ("listen", "connections.direction.listen"),
@@ -3161,6 +3201,7 @@ const CONNECTION_FILTERS: &[ColumnFilter] = &[
     ColumnFilter {
         column: "scope",
         preference: "connections.scopeFilter",
+        default_choice: "all",
         choices: &[
             ("all", "connections.filter.all.label"),
             ("any", "connections.scope.any"),
@@ -3172,6 +3213,7 @@ const CONNECTION_FILTERS: &[ColumnFilter] = &[
     ColumnFilter {
         column: "state",
         preference: "connections.filter",
+        default_choice: "all",
         choices: &[
             ("all", "connections.filter.all.label"),
             ("listen", "connections.filter.listen.label"),
@@ -3212,8 +3254,13 @@ pub(super) const COLUMN_FILTER: &str = "column-filter";
 pub(super) fn saved_filters(prefs: &prefs::Prefs) -> HashMap<&'static str, String> {
     all_filters()
         .filter_map(|filter| {
-            let saved = prefs.get::<String>(filter.preference, "all".into());
-            (saved != "all" && filter.offers(&saved)).then_some((filter.preference, saved))
+            let saved = prefs.get::<String>(filter.preference, filter.default_choice.into());
+            let saved = if filter.offers(&saved) {
+                saved
+            } else {
+                filter.default_choice.to_owned()
+            };
+            (filter.default_choice != "all" || saved != "all").then_some((filter.preference, saved))
         })
         .collect()
 }
@@ -3432,6 +3479,10 @@ mod tests {
                 .get("connections.protocolFilter")
                 .map(String::as_str),
             Some("tcp6")
+        );
+        assert_eq!(
+            filters.get("services.kindFilter").map(String::as_str),
+            Some("services")
         );
         assert!(!filters.contains_key("connections.filter"));
     }

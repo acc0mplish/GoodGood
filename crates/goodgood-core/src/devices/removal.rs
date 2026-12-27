@@ -73,7 +73,10 @@ impl IdentifierKey {
     }
 
     /// SHA-256 of the random key followed by the instance ID, in lowercase hex.
+    /// Enumeration and arrival notifications spell the same ID in different
+    /// case, so case is ignored.
     pub fn identify(&self, instance_id: &str) -> Option<String> {
+        let instance_id = instance_id.to_ascii_lowercase();
         let mut input = Vec::with_capacity(self.0.len() + instance_id.len());
         input.extend_from_slice(&self.0);
         input.extend_from_slice(instance_id.as_bytes());
@@ -168,6 +171,25 @@ fn removal_policy(devinst: u32) -> Option<u32> {
         .or_else(|| property::u32(devinst, &DEVPKEY_Device_RemovalPolicyDefault))
 }
 
+/// Vendor and product as the disk reports them in its instance ID. The serial
+/// number is in a later part that is not read.
+fn reported_model(instance_id: &str) -> Option<String> {
+    let device = instance_id.split('\\').nth(1)?.to_ascii_uppercase();
+    let part = |prefix: &str| {
+        device
+            .split('&')
+            .find_map(|token| token.strip_prefix(prefix))
+            .map(|value| value.replace('_', " ").trim().to_owned())
+            .filter(|value| !value.is_empty())
+    };
+    let product = part("PROD_")?;
+    let model = match part("VEN_") {
+        Some(vendor) => format!("{vendor} {product}"),
+        None => product,
+    };
+    text::clean_text(&model)
+}
+
 /// Driver-reported model, never the user-given friendly name.
 fn driver_model(devinst: u32) -> Option<String> {
     property::string(devinst, &super::BUS_REPORTED_DESC)
@@ -194,6 +216,7 @@ struct HandleSlot {
 
 struct HandleContext {
     id: String,
+    generation: u64,
     slot: Arc<HandleSlot>,
     commands: Sender<Command>,
 }
@@ -203,7 +226,7 @@ enum Command {
     InterfaceRemoval(String),
     RemovalRequested { id: String },
     RemovalCanceled { id: String },
-    HandleGone { id: String },
+    HandleGone { id: String, generation: u64 },
     SleepEnter,
     SleepResume,
     Shutdown,
@@ -211,6 +234,8 @@ enum Command {
 
 struct DeviceEntry {
     id: String,
+    /// Which arrival this is, so a late event of an earlier one is ignored.
+    generation: u64,
     path: String,
     interface_key: String,
     model: Option<String>,
@@ -248,6 +273,7 @@ fn close_slot(slot: &Arc<HandleSlot>) {
 fn register_device_handle(
     path: &str,
     id: &str,
+    generation: u64,
     commands: &Sender<Command>,
     existing: Option<Arc<HandleSlot>>,
 ) -> Result<(Arc<HandleSlot>, HCMNOTIFICATION, *mut HandleContext), u32> {
@@ -267,6 +293,7 @@ fn register_device_handle(
     };
     let context = Box::into_raw(Box::new(HandleContext {
         id: id.to_owned(),
+        generation,
         slot: Arc::clone(&slot),
         commands: commands.clone(),
     }));
@@ -402,6 +429,7 @@ unsafe extern "system" fn on_handle_event(
             close_slot(&context.slot);
             let _ = context.commands.send(Command::HandleGone {
                 id: context.id.clone(),
+                generation: context.generation,
             });
         }
         _ => {}
@@ -501,6 +529,7 @@ struct WorkerState {
     commands: Sender<Command>,
     devices: HashMap<String, DeviceEntry>,
     paths: HashMap<String, String>,
+    next_generation: u64,
 }
 
 impl WorkerState {
@@ -536,12 +565,16 @@ impl WorkerState {
         let Some(id) = self.key.identify(&instance_id) else {
             return;
         };
-        let model = driver_model(devinst);
+        // The driver only says "Disk drive" for most disks.
+        let model = reported_model(&instance_id).or_else(|| driver_model(devinst));
         if self.devices.contains_key(&id) {
             self.paths.insert(key_string, id);
             return;
         }
-        let registered = match register_device_handle(&path, &id, &self.commands, None) {
+        self.next_generation += 1;
+        let generation = self.next_generation;
+        let registered = match register_device_handle(&path, &id, generation, &self.commands, None)
+        {
             Ok((slot, notification, context)) => Some((slot, notification, context)),
             Err(code) => {
                 crate::diagnostics::warn(
@@ -560,6 +593,7 @@ impl WorkerState {
             id.clone(),
             DeviceEntry {
                 id: id.clone(),
+                generation,
                 path,
                 interface_key: key_string,
                 model: model.clone(),
@@ -601,6 +635,7 @@ impl WorkerState {
         // returned or will return promptly without waiting on this thread.
         let mut previous = DeviceEntry {
             id: entry.id.clone(),
+            generation: entry.generation,
             path: String::new(),
             interface_key: String::new(),
             model: None,
@@ -611,7 +646,13 @@ impl WorkerState {
         unregister_entry(&mut previous);
         let path = entry.path.clone();
         let model = entry.model.clone();
-        let rearmed = register_device_handle(&path, id, &self.commands, entry.slot.take());
+        let rearmed = register_device_handle(
+            &path,
+            id,
+            entry.generation,
+            &self.commands,
+            entry.slot.take(),
+        );
         match rearmed {
             Ok((slot, notification, context)) => {
                 entry.slot = Some(slot);
@@ -679,6 +720,7 @@ fn run_worker(
         commands,
         devices: HashMap::new(),
         paths: HashMap::new(),
+        next_generation: 0,
     };
     for path in present_disk_interfaces() {
         let now = now_ms();
@@ -714,8 +756,14 @@ fn run_worker(
                 state.apply(Input::RemovalRequested { id }, now);
             }
             Command::RemovalCanceled { id } => state.removal_canceled(&id, now),
-            Command::HandleGone { id } => {
-                state.remove_device(&id, now);
+            Command::HandleGone { id, generation } => {
+                if state
+                    .devices
+                    .get(&id)
+                    .is_some_and(|entry| entry.generation == generation)
+                {
+                    state.remove_device(&id, now);
+                }
             }
             Command::SleepEnter => state.apply(Input::SleepEnter, now),
             Command::SleepResume => state.apply(Input::SleepResume, now),
@@ -862,6 +910,20 @@ mod tests {
     }
 
     #[test]
+    fn the_model_comes_from_vendor_and_product_without_the_serial() {
+        assert_eq!(
+            reported_model(r"usbstor\disk&ven_test&prod_example_ssd&rev_1.00\serial123&0")
+                .as_deref(),
+            Some("TEST EXAMPLE SSD")
+        );
+        assert_eq!(
+            reported_model(r"SCSI\Disk&Ven_&Prod_Example\4&1").as_deref(),
+            Some("EXAMPLE")
+        );
+        assert_eq!(reported_model(r"SD\DISK\serial123"), None);
+    }
+
+    #[test]
     fn external_devices_follow_policy_or_external_bus() {
         assert!(!is_external(Some(1), r"USBSTOR\Disk&Ven_Example"));
         assert!(is_external(Some(2), r"SCSI\Disk&Ven_Example"));
@@ -881,6 +943,7 @@ mod tests {
         let first = key.identify(instance).unwrap();
         let second = key.identify(instance).unwrap();
         assert_eq!(first, second);
+        assert_eq!(key.identify(&instance.to_ascii_lowercase()).unwrap(), first);
         assert_eq!(first.len(), 64);
         assert!(!first.contains("SERIAL123"));
         assert!(!first.contains("USBSTOR"));

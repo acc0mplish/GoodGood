@@ -32,21 +32,21 @@ pub struct DeviceTree {
     pub nodes: Vec<TreeNode>,
 }
 
-/// Builds the display tree from the input list. With `hide_software`, software
-/// devices are omitted and their visible children are moved to the nearest
-/// visible ancestor.
-pub fn build(devices: &[Device], hide_software: bool) -> DeviceTree {
+/// Builds the display tree from the input list. Devices for which `hidden` is
+/// true are omitted and their visible children are moved to the nearest visible
+/// ancestor.
+pub fn build(devices: &[&Device], hidden: impl Fn(usize) -> bool) -> DeviceTree {
     let count = devices.len();
     if count == 0 {
         return DeviceTree::default();
     }
 
     // The first device wins when an instance ID is somehow repeated.
-    let mut by_id: HashMap<&str, usize> = HashMap::with_capacity(count);
+    let mut by_id: HashMap<String, usize> = HashMap::with_capacity(count);
     for (index, device) in devices.iter().enumerate() {
         let id = device.instance_id.as_str();
         if !id.is_empty() {
-            by_id.entry(id).or_insert(index);
+            by_id.entry(id.to_ascii_lowercase()).or_insert(index);
         }
     }
 
@@ -57,7 +57,7 @@ pub fn build(devices: &[Device], hide_software: bool) -> DeviceTree {
             device
                 .parent
                 .as_ref()
-                .and_then(|id| by_id.get(id.as_str()).copied())
+                .and_then(|id| by_id.get(&id.as_str().to_ascii_lowercase()).copied())
                 .filter(|&parent| parent != index)
         })
         .collect();
@@ -91,10 +91,7 @@ pub fn build(devices: &[Device], hide_software: bool) -> DeviceTree {
         }
     }
 
-    let visible: Vec<bool> = devices
-        .iter()
-        .map(|device| !hide_software || !device.software)
-        .collect();
+    let visible: Vec<bool> = (0..count).map(|index| !hidden(index)).collect();
 
     // Nearest visible ancestor for each visible device.
     let mut visible_parent: Vec<Option<usize>> = vec![None; count];
@@ -204,6 +201,11 @@ mod tests {
             driver: None,
             link: None,
         }
+    }
+
+    fn build(devices: &[Device], hide_software: bool) -> DeviceTree {
+        let list: Vec<&Device> = devices.iter().collect();
+        super::build(&list, |index| hide_software && devices[index].software)
     }
 
     fn order(tree: &DeviceTree) -> Vec<usize> {

@@ -24,6 +24,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
 
@@ -31,6 +32,10 @@ use super::DeviceKind;
 
 /// Longest absence still counted as a dropout when the device returns.
 pub const WINDOW_MS: i64 = 60_000;
+
+/// How long after waking a disappearance still belongs to the sleep: Windows
+/// restarts USB devices then, and each one leaves and returns.
+pub const RESUME_GRACE_MS: i64 = 30_000;
 
 /// How long a dropout record is kept in the file.
 pub const RETENTION_MS: i64 = 30 * 24 * 60 * 60 * 1000;
@@ -108,6 +113,7 @@ struct Tracked {
 pub struct DropoutTracker {
     entries: HashMap<String, Tracked>,
     sleeping: bool,
+    resumed_at: Option<i64>,
 }
 
 impl DropoutTracker {
@@ -178,6 +184,7 @@ impl DropoutTracker {
             }
             Input::SleepResume => {
                 self.sleeping = false;
+                self.resumed_at = Some(now_ms);
                 self.drop_gone();
                 None
             }
@@ -229,11 +236,15 @@ impl DropoutTracker {
     }
 
     fn disappeared(&mut self, id: &str, now_ms: i64) {
+        let around_sleep = self.sleeping
+            || self
+                .resumed_at
+                .is_some_and(|at| (0..=RESUME_GRACE_MS).contains(&now_ms.saturating_sub(at)));
         let should_remove = match self.entries.get_mut(id) {
             Some(entry) => match &mut entry.presence {
                 Presence::Gone { .. } => false,
                 Presence::Present { removal_requested } => {
-                    if *removal_requested || !entry.registered || self.sleeping {
+                    if *removal_requested || !entry.registered || around_sleep {
                         true
                     } else {
                         entry.presence = Presence::Gone { at: now_ms };
@@ -254,6 +265,16 @@ impl DropoutTracker {
 pub struct DropoutStore {
     folder: PathBuf,
     path: PathBuf,
+}
+
+/// Rewriting reads the file first, so deleting it in between would bring the
+/// deleted records back.
+static FILE_ACCESS: Mutex<()> = Mutex::new(());
+
+fn file_access() -> MutexGuard<'static, ()> {
+    FILE_ACCESS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
 }
 
 fn valid_record(record: &DropoutRecord) -> bool {
@@ -343,6 +364,7 @@ impl DropoutStore {
     /// Removes records older than 30 days and beyond the cap, rewriting the
     /// file atomically when it exists.
     pub fn retain(&self, now_ms: i64) -> io::Result<Vec<DropoutRecord>> {
+        let _access = file_access();
         let kept = retain_recent(read_records(&self.path), now_ms);
         if self.path.exists() {
             write_atomic(&self.path, &kept)?;
@@ -353,6 +375,7 @@ impl DropoutStore {
     /// Adds a record, removes expired records and extra old records, and
     /// replaces the file through a temporary file and rename.
     pub fn append(&self, record: &DropoutRecord, now_ms: i64) -> io::Result<Vec<DropoutRecord>> {
+        let _access = file_access();
         let mut records = read_records(&self.path);
         records.push(record.clone());
         let kept = retain_recent(records, now_ms);
@@ -368,6 +391,7 @@ impl DropoutStore {
 
 /// Deletes the record file under `folder`, ignoring a missing file.
 pub fn delete_records(folder: &Path) -> io::Result<()> {
+    let _access = file_access();
     let path = folder.join(FILE_NAME);
     match fs::remove_file(&path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
@@ -467,10 +491,15 @@ mod tests {
         assert!(arrived(&mut tracker, "before", 310).is_none());
         assert!(arrived(&mut tracker, "during", 320).is_none());
 
-        // A real dropout after resume still counts.
+        // Windows restarting the device just after waking does not count.
         arrived(&mut tracker, "after", 400);
         disappeared(&mut tracker, "after", 500);
-        assert!(arrived(&mut tracker, "after", 550).is_some());
+        assert!(arrived(&mut tracker, "after", 550).is_none());
+
+        // A real dropout later still counts.
+        let later = 300 + RESUME_GRACE_MS + 1;
+        disappeared(&mut tracker, "after", later);
+        assert!(arrived(&mut tracker, "after", later + 50).is_some());
     }
 
     #[test]

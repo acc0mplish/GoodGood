@@ -59,6 +59,10 @@ trait ConfigIo {
     fn read(&self, register: u8) -> Option<u8>;
     fn write(&self, register: u8, value: u8) -> bool;
     fn port(&self, port: u16, value: u8) -> bool;
+    /// A register pair, high byte first, such as the chip ID at 0x20.
+    fn word(&self, register: u8) -> Option<u16>;
+    /// Lets the module reach the monitoring I/O space named in configuration.
+    fn find_bars(&self) -> bool;
 }
 impl ConfigIo for Module {
     fn read(&self, register: u8) -> Option<u8> {
@@ -70,30 +74,68 @@ impl ConfigIo for Module {
     fn port(&self, port: u16, value: u8) -> bool {
         write_port(self, port, value)
     }
+    fn word(&self, register: u8) -> Option<u16> {
+        self.read(b"ioctl_superio_inw", &[register as u64])
+            .map(|v| v as u16)
+    }
+    fn find_bars(&self) -> bool {
+        self.call(b"ioctl_find_bars", &[], &mut [])
+    }
+}
+
+/// Whether `id` is an ITE chip ID (IT86xx or IT87xx).
+fn ite_id(id: u16) -> bool {
+    matches!(id >> 8, 0x86 | 0x87)
+}
+
+/// Whether an ITE chip on the selected port answers its ID without a key:
+/// the firmware left it in configuration mode. IT8790E, IT8792E/IT8795E and
+/// early IT87952E are left so, and entering or leaving configuration mode on
+/// them hangs some boards (Linux `it87`, `FEAT_NOCONF`).
+fn left_in_configuration(io: &dyn ConfigIo) -> bool {
+    io.word(0x20).is_some_and(ite_id)
 }
 
 struct Config<'a> {
     io: &'a dyn ConfigIo,
     port: u16,
+    /// Whether this session sent the key, and so leaves configuration mode
+    /// at its end. A chip found in configuration mode is left in it.
+    keyed: bool,
     ldn: Option<u8>,
     options: Option<u8>,
     finished: bool,
 }
 impl<'a> Config<'a> {
     fn enter(io: &'a dyn ConfigIo, port: u16) -> Option<Self> {
+        Self::open(io, port, true)
+    }
+    /// A session on a chip already in configuration mode: no key is sent
+    /// and the chip stays in configuration mode afterwards.
+    fn attach(io: &'a dyn ConfigIo, port: u16) -> Option<Self> {
+        Self::open(io, port, false)
+    }
+    fn open(io: &'a dyn ConfigIo, port: u16, keyed: bool) -> Option<Self> {
         let mut value = Self {
             io,
             port,
+            keyed,
             ldn: None,
             options: None,
             finished: false,
         };
-        if !io.port(port, 0x87) || !io.port(port, 0x87) {
+        if !value.enter_mode() {
             return None;
         }
         value.ldn = io.read(0x07);
         value.ldn?;
         Some(value)
+    }
+    fn enter_mode(&self) -> bool {
+        if !self.keyed {
+            return true;
+        }
+        self.io.port(self.port, 0x87) && self.io.port(self.port, 0x87)
     }
     fn unlock(&mut self) -> Option<()> {
         if !self.io.write(0x07, 0x0b) {
@@ -107,12 +149,14 @@ impl<'a> Config<'a> {
         Some(())
     }
     fn exit_mode(&self) -> bool {
+        if !self.keyed {
+            return true;
+        }
         self.io.port(self.port, 0xaa)
     }
     fn finish(&mut self) -> bool {
         // Re-enter because hardware-monitor reads happen outside configuration mode.
-        let mut ok = self.io.port(self.port, 0x87);
-        ok &= self.io.port(self.port, 0x87);
+        let mut ok = self.enter_mode();
         if let Some(options) = self.options {
             ok &= self.io.write(0x07, 0x0b);
             ok &= self.io.write(0x28, options);
@@ -206,30 +250,10 @@ fn detect() -> Option<Chip> {
         if !module.call(b"ioctl_select_slot", &[slot], &mut []) {
             continue;
         }
-        let Some(mut config) = Config::enter(&module, port) else {
-            continue;
-        };
-        let result = (|| {
-            let id = module.read(b"ioctl_superio_inw", &[0x20])? as u16;
-            let (name, fans) = chip_profile(id)?;
-            if !module.call(b"ioctl_find_bars", &[], &mut []) || !write_config(&module, 0x07, 0x0b)
-            {
-                return None;
-            }
-            let base = module.read(b"ioctl_superio_inw", &[0x60])? as u16;
-            let confirm = module.read(b"ioctl_superio_inw", &[0x60])? as u16;
-            if base != confirm
-                || !(0x100..=0xfff0).contains(&base)
-                || base & 7 != 0
-                || (0xcf8..=0xcff).contains(&base)
-            {
-                return None;
-            }
-            Some((base, name, fans))
-        })();
-        let restored = config.finish();
-        drop(config);
-        if let Some((base, name, fans)) = result.filter(|_| restored) {
+        // An ITE chip already answering in configuration mode is attached
+        // without a key and left in configuration mode; only Nuvoton profiles
+        // are supported here, so it never gets an enter or exit sequence.
+        if let Some((base, name, fans)) = detect_nuvoton(&module, port) {
             return Some(Chip {
                 module,
                 port,
@@ -242,6 +266,41 @@ fn detect() -> Option<Chip> {
         }
     }
     None
+}
+
+/// The monitoring base, name and fan count of a supported Nuvoton chip on
+/// `port`. As Linux `it87` does, the ID is read before any key: a chip that
+/// already answers is attached and stays in configuration mode; only one that
+/// does not answer is sent the key and leaves configuration mode again.
+fn detect_nuvoton(io: &dyn ConfigIo, port: u16) -> Option<(u16, &'static str, usize)> {
+    let mut config = if left_in_configuration(io) {
+        Config::attach(io, port)?
+    } else {
+        Config::enter(io, port)?
+    };
+    let result = (|| {
+        let id = io.word(0x20)?;
+        let (name, fans) = chip_profile(id)?;
+        if !io.find_bars() || !io.write(0x07, 0x0b) {
+            return None;
+        }
+        Some((base_address(io)?, name, fans))
+    })();
+    let restored = config.finish();
+    drop(config);
+    result.filter(|_| restored)
+}
+
+/// A monitoring base address read twice from configuration space: aligned to
+/// its 8-port window and clear of the fixed and PCI configuration ports.
+fn base_address(io: &dyn ConfigIo) -> Option<u16> {
+    let base = io.word(0x60)?;
+    let confirm = io.word(0x60)?;
+    (base == confirm
+        && (0x100..=0xfff0).contains(&base)
+        && base & 7 == 0
+        && !(0xcf8..=0xcff).contains(&base))
+    .then_some(base)
 }
 
 fn chip_profile(id: u16) -> Option<(&'static str, usize)> {
@@ -442,6 +501,121 @@ mod tests {
             self.last_port.set(value);
             true
         }
+        fn word(&self, _: u8) -> Option<u16> {
+            None
+        }
+        fn find_bars(&self) -> bool {
+            true
+        }
+    }
+
+    /// A Super I/O chip that records every port and configuration write. It
+    /// answers in configuration space only in configuration mode, which two
+    /// 0x87 bytes open and 0xaa closes.
+    struct SuperIo {
+        id: u16,
+        configuring: std::cell::Cell<bool>,
+        pending_87: std::cell::Cell<bool>,
+        ldn: std::cell::Cell<u8>,
+        log: std::cell::RefCell<Vec<(&'static str, u8, u8)>>,
+    }
+    impl SuperIo {
+        fn new(id: u16, configuring: bool) -> Self {
+            Self {
+                id,
+                configuring: std::cell::Cell::new(configuring),
+                pending_87: std::cell::Cell::new(false),
+                ldn: std::cell::Cell::new(2),
+                log: std::cell::RefCell::default(),
+            }
+        }
+        fn ports(&self) -> Vec<(u8, u8)> {
+            self.log
+                .borrow()
+                .iter()
+                .filter(|(kind, ..)| *kind == "port")
+                .map(|&(_, port, value)| (port, value))
+                .collect()
+        }
+    }
+    impl ConfigIo for SuperIo {
+        fn read(&self, register: u8) -> Option<u8> {
+            if !self.configuring.get() {
+                return Some(0xff);
+            }
+            match register {
+                7 => Some(self.ldn.get()),
+                _ => None,
+            }
+        }
+        fn write(&self, register: u8, value: u8) -> bool {
+            self.log.borrow_mut().push(("config", register, value));
+            if self.configuring.get() && register == 7 {
+                self.ldn.set(value);
+            }
+            true
+        }
+        fn port(&self, port: u16, value: u8) -> bool {
+            self.log.borrow_mut().push(("port", port as u8, value));
+            match value {
+                0x87 => {
+                    if self.pending_87.replace(false) {
+                        self.configuring.set(true);
+                    } else {
+                        self.pending_87.set(true);
+                    }
+                }
+                0xaa => {
+                    self.configuring.set(false);
+                    self.pending_87.set(false);
+                }
+                _ => {}
+            }
+            true
+        }
+        fn word(&self, register: u8) -> Option<u16> {
+            Some(match (self.configuring.get(), register) {
+                (true, 0x20) => self.id,
+                (true, 0x60) => 0x290,
+                _ => 0xffff,
+            })
+        }
+        fn find_bars(&self) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn a_chip_left_in_configuration_mode_gets_no_key_or_exit() {
+        // IT8790E, IT8792E/IT8795E and early IT87952E answer without a key.
+        for id in [0x8790, 0x8733, 0x8695] {
+            let io = SuperIo::new(id, true);
+            assert_eq!(detect_nuvoton(&io, 0x4e), None);
+            assert!(io.ports().is_empty(), "{id:#x} {:?}", io.log.borrow());
+            assert!(io.configuring.get());
+            assert_eq!(io.ldn.get(), 2);
+        }
+    }
+
+    #[test]
+    fn only_ite_ids_count_as_left_in_configuration_mode() {
+        for id in [0x8733, 0x8790, 0x8695, 0x8728, 0x8620] {
+            assert!(ite_id(id), "{id:#x}");
+        }
+        for id in [0xffff, 0x0000, 0xd802, 0xc803] {
+            assert!(!ite_id(id), "{id:#x}");
+        }
+    }
+
+    #[test]
+    fn a_closed_chip_is_entered_detected_and_left_again() {
+        let io = SuperIo::new(0xc560, false);
+        assert_eq!(detect_nuvoton(&io, 0x2e), Some((0x290, "NCT6779D", 5)));
+        let ports = io.ports();
+        assert_eq!(ports[..2], [(0x2e, 0x87), (0x2e, 0x87)]);
+        assert_eq!(ports.last(), Some(&(0x2e, 0xaa)));
+        assert!(!io.configuring.get());
+        assert_eq!(io.ldn.get(), 2);
     }
     #[test]
     fn restores_monitor_access_latch_and_logical_device_on_success_and_failure() {

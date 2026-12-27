@@ -1048,15 +1048,15 @@ pub fn run(host: Host, options: Options) -> anyhow::Result<()> {
                 // Stop a memory dump and briefly wait for its partial file to be
                 // removed before the process ends.
                 crate::commands::shutdown_dump(owner.state::<crate::AppState>());
-                // Windows session end (log off, shutdown, Restart Manager) runs these
-                // handlers and then ends the process without returning to `run`.
+                // Windows session end (log off, shutdown, Restart Manager) runs
+                // these handlers synchronously before the message loop exits.
                 crate::release_power_rules();
                 crate::window_state::flush();
                 // Preferences are written in the background: finish before exit.
                 prefs::flush(Duration::from_secs(2));
                 // At the end of the Windows session the process may end before
-                // the end of `run`. A network session left then has a name no
-                // later logon looks for.
+                // the platform closes its windows. A network session left then
+                // has a name no later logon looks for.
                 crate::stop_network_session();
                 async {}
             })

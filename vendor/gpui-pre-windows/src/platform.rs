@@ -84,6 +84,10 @@ mod recovery_tests;
 #[cfg(test)]
 mod idle_tests;
 
+#[path = "window_shutdown.rs"]
+mod window_shutdown;
+pub(crate) use window_shutdown::destroy_window;
+
 fn for_each_recovery_window(
     windows: &RwLock<SmallVec<[TrackedWindow; 4]>>,
     mut notify: impl FnMut(&TrackedWindow),
@@ -120,6 +124,7 @@ impl TrackedWindow {
 
 pub struct WindowsPlatform {
     inner: Rc<WindowsPlatformInner>,
+    windows_closed: Cell<bool>,
     raw_window_handles: Arc<RwLock<SmallVec<[TrackedWindow; 4]>>>,
     /// The windowing mode to start in, applied when `run` starts. Windowed when unset.
     initial_windowing: RefCell<Option<WindowingRequest>>,
@@ -254,11 +259,44 @@ impl Drop for PowerRequest {
     }
 }
 
+struct StartupCleanup {
+    ole_initialized: bool,
+    hwnd: Option<HWND>,
+}
+
+impl StartupCleanup {
+    fn new() -> Self {
+        Self {
+            ole_initialized: true,
+            hwnd: None,
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.ole_initialized = false;
+        self.hwnd = None;
+    }
+}
+
+impl Drop for StartupCleanup {
+    fn drop(&mut self) {
+        unsafe {
+            if let Some(hwnd) = self.hwnd.take() {
+                DestroyWindow(hwnd).log_err();
+            }
+            if self.ole_initialized {
+                OleUninitialize();
+            }
+        }
+    }
+}
+
 impl WindowsPlatform {
     pub fn new(headless: bool) -> Result<Self> {
         unsafe {
             OleInitialize(None).context("unable to initialize Windows OLE")?;
         }
+        let mut startup = StartupCleanup::new();
         // A platform that can become windowed needs the real text system from the start: the app
         // keeps the one it's created with.
         let text_system: Arc<dyn PlatformTextSystem> = if !headless {
@@ -304,6 +342,8 @@ impl WindowsPlatform {
                 Some(&raw const context as *const _),
             )
         };
+        let handle = result?;
+        startup.hwnd = Some(handle);
         let inner = context
             .inner
             .take()
@@ -320,7 +360,6 @@ impl WindowsPlatform {
             .dispatcher
             .take()
             .context("CreateWindowExW did not run correctly")?;
-        let handle = result?;
 
         let disable_direct_composition = std::env::var(DISABLE_DIRECT_COMPOSITION)
             .is_ok_and(|value| value == "true" || value == "1");
@@ -341,8 +380,10 @@ impl WindowsPlatform {
             HICON::default()
         };
 
+        startup.disarm();
         Ok(Self {
             inner,
+            windows_closed: Cell::new(false),
             handle,
             raw_window_handles,
             initial_windowing: RefCell::new(None),
@@ -693,12 +734,8 @@ impl Platform for WindowsPlatform {
             }
         }
 
-        self.inner.with_callback(
-            |callbacks| &callbacks.quit,
-            |callback| {
-                callback();
-            },
-        );
+        self.inner.state.callbacks.quit_application();
+        self.shutdown_windows();
     }
 
     fn quit(&self) {
@@ -1418,19 +1455,10 @@ impl WindowsPlatformInner {
     }
 
     fn handle_end_session(&self) -> Option<isize> {
-        let mut shutdown_completed = false;
-        self.with_callback(
-            |callbacks| &callbacks.quit,
-            |callback| shutdown_completed = callback(),
-        );
+        // Save synchronously while Windows still gives us the opportunity.
+        // Leave through run() so native windows and OLE shut down too.
+        self.state.callbacks.quit_application();
         log::logger().flush();
-        if shutdown_completed {
-            std::process::exit(0);
-        }
-
-        // Shutdown couldn't run synchronously, since the AppCell is already borrowed.
-        // Windows may terminate the application as soon as we return from this handler, but if we post a WM_QUIT message now,
-        // we may get to gracefully shut down the app before we're terminated by the OS.
         unsafe { PostQuitMessage(0) };
         Some(0)
     }
@@ -1441,10 +1469,13 @@ impl WindowsPlatformInner {
             return false;
         };
         let mut lock = all_windows.write();
-        let index = lock
+        // A failed creation can destroy its HWND before it was registered.
+        let Some(index) = lock
             .iter()
             .position(|handle| handle.as_raw() == target_window)
-            .unwrap();
+        else {
+            return false;
+        };
         lock.remove(index);
 
         lock.is_empty()
@@ -1599,23 +1630,8 @@ unsafe fn power_saving_status(lparam: LPARAM) -> Option<bool> {
 
 impl Drop for WindowsPlatform {
     fn drop(&mut self) {
-        if let Some(stop) = self.vsync_stop.borrow_mut().take() {
-            stop.store(true, Ordering::Release);
-            self.inner.state.frame_wake.wake();
-        }
-        unsafe {
-            if let Some(notification) = self.suspend_resume_notification.borrow_mut().take() {
-                // SAFETY: notification was returned by RegisterSuspendResumeNotification.
-                UnregisterSuspendResumeNotification(notification).log_err();
-            }
-            if let Some(notification) = self.power_saving_notification.borrow_mut().take() {
-                UnregisterPowerSettingNotification(notification).log_err();
-            }
-            DestroyWindow(self.handle)
-                .context("Destroying platform window")
-                .log_err();
-            OleUninitialize();
-        }
+        self.shutdown_windows();
+        unsafe { OleUninitialize() };
     }
 }
 

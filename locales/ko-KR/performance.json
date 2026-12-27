@@ -497,6 +497,11 @@
     "linkSpeed": "링크 속도",
     "ipv4": "IPv4 주소",
     "ipv6": "IPv6 주소",
+    "ipv4Gateway": "IPv4 기본 게이트웨이",
+    "ipv6Gateway": "IPv6 기본 게이트웨이",
+    "dns": "DNS 서버",
+    "copyAddress": "주소 복사",
+    "copiedAddress": "주소",
     "mac": "물리적 주소"
   },
   "gpu": {

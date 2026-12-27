@@ -86,9 +86,9 @@ struct ImportSummary {
 }
 
 /// Applies `source` to `config`, keeping the machine-local fields and the
-/// preferences learned on this computer. Nothing is written when the file or
+/// preferences that stay on this computer. Nothing is written when the file or
 /// its hotkey is invalid; the preference replacement is put back if saving
-/// the settings fails.
+/// the settings fails, and a failed put-back is reported.
 fn import_dir(config: &Path, source: &Path) -> Result<ImportSummary, CliError> {
     let imported = read_import(source)?;
     let settings_path = config.join("settings.json");
@@ -98,11 +98,18 @@ fn import_dir(config: &Path, source: &Path) -> Result<ImportSummary, CliError> {
     let local_preferences: Preferences =
         goodgood_app::preferences::load(&preferences_path).unwrap_or_default();
     let plan = transfer::plan(&imported, &local_settings, &local_preferences);
-    goodgood_app::preferences::replace(&preferences_path, &plan.preferences).map_err(io_error)?;
-    if let Err(error) = store.update(|current| *current = plan.settings.clone()) {
-        let _ = goodgood_app::preferences::replace(&preferences_path, &local_preferences);
-        return Err(io_error(error));
-    }
+    transfer::save_import(&preferences_path, &plan, &local_preferences, |settings| {
+        store
+            .update(|current| *current = settings.clone())
+            .map(|_| ())
+    })
+    .map_err(|error| match error {
+        transfer::ImportSaveError::Preferences(error)
+        | transfer::ImportSaveError::Settings(error) => io_error(error),
+        transfer::ImportSaveError::Rollback => {
+            CliError::runtime(tr!("cli.settings.error.rollbackFailed"))
+        }
+    })?;
     Ok(ImportSummary {
         changed_settings: plan.changed_settings,
         changed_preferences: plan.changed_preferences,
@@ -367,6 +374,37 @@ mod tests {
         .unwrap_err();
         assert!(!error.message.is_empty());
         let _ = config;
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_settings_write_failure_puts_the_preferences_back() {
+        let root = scratch("rollback");
+        let config = root.join("config");
+        std::fs::create_dir_all(&config).unwrap();
+        // A directory where settings.json should be makes the settings write fail.
+        std::fs::create_dir(config.join("settings.json")).unwrap();
+        let preferences = Preferences::from([
+            ("navPosition".to_owned(), json!("top")),
+            ("auditBefore".to_owned(), json!("C:/Users/me/report.json")),
+        ]);
+        goodgood_app::preferences::replace(&config.join("preferences.json"), &preferences).unwrap();
+        let before = std::fs::read(config.join("preferences.json")).unwrap();
+        let file = root.join("settings.json");
+        std::fs::write(
+            &file,
+            br#"{"format":"goodgood-settings","formatVersion":1,"settings":{"theme":"dark"},"preferences":{"navPosition":"side"}}"#,
+        )
+        .unwrap();
+        assert!(import_dir(&config, &file).is_err());
+        assert_eq!(
+            std::fs::read(config.join("preferences.json")).unwrap(),
+            before
+        );
+        assert_eq!(
+            goodgood_app::preferences::load(&config.join("preferences.json")).unwrap(),
+            preferences
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 }

@@ -315,8 +315,13 @@
     "confirmTitle": "설정을 가져올까요?",
     "confirmBody": "설정 {settings}개와 화면 기본 설정 {preferences}개를 바꿉니다.",
     "confirmVersion": "파일 앱 버전: {version}",
-    "confirmRules": "프로세스 규칙 {count}개도 함께 가져옵니다.",
+    "confirmRules": "프로세스 규칙 {count}개도 함께 가져오며 적용 즉시 실행 중인 프로세스에 반영됩니다.",
     "confirmUnknown": "알 수 없는 항목 {count}개는 무시합니다.",
+    "confirmUpdate": "업데이트 확인 설정도 바뀝니다: {fields}.",
+    "confirmUpdateChannel": "채널",
+    "confirmUpdateRoute": "경로",
+    "confirmUpdateProxy": "프록시",
+    "confirmUpdateProxyHost": "프록시 {host}",
     "confirmAccept": "가져오기",
     "errors": {
       "tooLarge": "설정 파일이 너무 큽니다(최대 1 MiB).",
@@ -329,7 +334,8 @@
       "proxyNotHttps": "프록시 주소는 https를 사용해야 합니다.",
       "proxyQuery": "프록시 주소에는 쿼리나 조각이 없어야 합니다.",
       "exportFailed": "설정을 내보내지 못했습니다.",
-      "importFailed": "설정을 가져오지 못했습니다."
+      "importFailed": "설정을 가져오지 못했습니다.",
+      "rollbackFailed": "설정을 저장하지 못했고 화면 기본 설정도 되돌리지 못했습니다."
     }
   },
   "rules": {

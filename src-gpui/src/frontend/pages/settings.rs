@@ -2581,6 +2581,31 @@ impl Desktop {
                 version = version
             ));
         }
+        let update = &preview["updateChanges"];
+        let mut update_fields = Vec::new();
+        if boolean(update, "channel") {
+            update_fields.push(label("settings.importExport.confirmUpdateChannel"));
+        }
+        if boolean(update, "route") {
+            update_fields.push(label("settings.importExport.confirmUpdateRoute"));
+        }
+        if boolean(update, "proxyChanged") {
+            if let Some(host) = update["proxyHost"].as_str().filter(|h| !h.is_empty()) {
+                update_fields.push(tr!(
+                    "settings.importExport.confirmUpdateProxyHost",
+                    host = host
+                ));
+            } else {
+                update_fields.push(label("settings.importExport.confirmUpdateProxy"));
+            }
+        }
+        if !update_fields.is_empty() {
+            body.push('\n');
+            body.push_str(&tr!(
+                "settings.importExport.confirmUpdate",
+                fields = update_fields.join(", ")
+            ));
+        }
         if rules > 0 {
             body.push('\n');
             body.push_str(&tr!("settings.importExport.confirmRules", count = rules));

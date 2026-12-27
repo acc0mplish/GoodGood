@@ -27,7 +27,8 @@
       "notGoodGoodSettings": "This is not a GoodGood settings file.",
       "newerVersion": "This settings file uses a newer format (format version {version}).",
       "corrupt": "The settings file is damaged.",
-      "io": "Couldn't read or write the settings file: {error}"
+      "io": "Couldn't read or write the settings file: {error}",
+      "rollbackFailed": "Couldn't save the settings, and the interface preferences couldn't be restored either."
     }
   },
   "accessDenied": "Access denied. Run as administrator or use the privileged service.",

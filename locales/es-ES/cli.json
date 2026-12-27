@@ -27,7 +27,8 @@
       "notGoodGoodSettings": "No es un archivo de configuración de GoodGood.",
       "newerVersion": "El archivo usa un formato más nuevo (versión de formato {version}).",
       "corrupt": "El archivo de configuración está dañado.",
-      "io": "No se pudo leer o escribir el archivo de configuración: {error}"
+      "io": "No se pudo leer o escribir el archivo de configuración: {error}",
+      "rollbackFailed": "No se pudo guardar la configuración y tampoco se pudieron restaurar las preferencias de interfaz."
     }
   },
   "accessDenied": "Acceso denegado. Ejecute como administrador o utilice el servicio privilegiado.",

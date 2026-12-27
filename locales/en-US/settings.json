@@ -315,8 +315,13 @@
     "confirmTitle": "Import settings?",
     "confirmBody": "This replaces {settings} settings and {preferences} interface preferences.",
     "confirmVersion": "File app version: {version}",
-    "confirmRules": "It also imports {count} process rules.",
+    "confirmRules": "It also imports {count} process rules, which apply to running processes at once.",
     "confirmUnknown": "It ignores {count} unknown keys.",
+    "confirmUpdate": "Update check settings also change: {fields}.",
+    "confirmUpdateChannel": "channel",
+    "confirmUpdateRoute": "download source",
+    "confirmUpdateProxy": "proxy",
+    "confirmUpdateProxyHost": "proxy {host}",
     "confirmAccept": "Import",
     "errors": {
       "tooLarge": "The settings file is too large (1 MiB at most).",
@@ -329,7 +334,8 @@
       "proxyNotHttps": "The proxy address must use https.",
       "proxyQuery": "The proxy address must not have a query or fragment.",
       "exportFailed": "Couldn't export settings.",
-      "importFailed": "Couldn't import settings."
+      "importFailed": "Couldn't import settings.",
+      "rollbackFailed": "Couldn't save the settings, and the interface preferences couldn't be restored either."
     }
   },
   "rules": {

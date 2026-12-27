@@ -148,6 +148,10 @@ struct Adapter {
     node_3d: Option<u32>,
     /// PCI bus and device number.
     pci: Option<Pci>,
+    /// Whether the adapter has a fan whose speed its driver reports: true once
+    /// it has turned, else what NVML answered. None while neither is known.
+    has_fan: Option<bool>,
+    fan_count_query: Retry,
 }
 
 pub(crate) struct GpuTracker {
@@ -334,13 +338,14 @@ impl GpuTracker {
                     }
                 }
 
+                let mut rpm = None;
                 if let Some(perf) = a.perf_query.query(now, || {
                     let mut perf = D3DKMT_ADAPTER_PERFDATA::default();
                     query_info(a.handle, KMTQAITYPE_ADAPTERPERFDATA, &mut perf).then_some(perf)
                 }) {
                     stats.temperature =
                         (perf.Temperature > 0).then(|| perf.Temperature as f32 / 10.0);
-                    stats.fan_rpm = (perf.FanRPM > 0).then_some(perf.FanRPM);
+                    rpm = Some(perf.FanRPM);
                     stats.power = (perf.Power > 0).then(|| perf.Power as f32 / 10.0);
                     stats.memory_clock_mhz = mhz(perf.MemoryFrequency);
                 }
@@ -351,6 +356,14 @@ impl GpuTracker {
                     if let Some(util) = nvml.utilization(bus, device, function) {
                         stats.include_usage(util, GpuUtilSource::Nvml);
                     }
+                    if rpm == Some(0) && a.has_fan.is_none() {
+                        a.has_fan = a
+                            .fan_count_query
+                            .query(now, || nvml.has_fan(bus, device, function));
+                    }
+                }
+                if let Some(rpm) = rpm {
+                    stats.fan_rpm = fan_rpm(rpm, &mut a.has_fan);
                 }
                 if let Some(node) = a.node_3d
                     && let Some(perf) = a.node_perf_query.query(now, || {
@@ -624,6 +637,8 @@ fn describe(a: &D3DKMT_ADAPTERINFO, metadata: &mut metadata::Metadata) -> Option
         perf_query: Retry::default(),
         node_perf_query: Retry::default(),
         pci,
+        has_fan: None,
+        fan_count_query: Retry::default(),
     })
 }
 
@@ -640,6 +655,23 @@ fn memory_layout(groups: Option<&D3DKMT_SEGMENTGROUPSIZEINFO>) -> GpuMemoryLayou
             GpuMemoryLayout::Unified
         }
         _ => GpuMemoryLayout::Discrete,
+    }
+}
+
+/// Tachometer speed in RPM. Mobile GPUs whose fans belong to the laptop EC can
+/// expose `0xFFFF` (`65_535`) or `u32::MAX` in `D3DKMT_ADAPTER_PERFDATA.FanRPM`.
+/// Zero is a stopped fan on an adapter known to have one; on any other it may
+/// as well be a driver that does not report the speed. A fan that turns is
+/// known from then on.
+#[cfg(any(windows, test))]
+fn fan_rpm(rpm: u32, has_fan: &mut Option<bool>) -> Option<u32> {
+    match rpm {
+        0 => (*has_fan == Some(true)).then_some(0),
+        1..=20_000 => {
+            *has_fan = Some(true);
+            Some(rpm)
+        }
+        _ => None,
     }
 }
 
@@ -986,6 +1018,23 @@ mod tests {
             integrated_sensors: None,
         }
     }
+    #[test]
+    fn a_stopped_fan_reads_zero_only_on_an_adapter_known_to_have_one() {
+        assert_eq!(fan_rpm(0, &mut Some(true)), Some(0));
+        for mut has_fan in [None, Some(false)] {
+            let before = has_fan;
+            assert_eq!(fan_rpm(0, &mut has_fan), None);
+            assert_eq!(fan_rpm(u16::MAX as u32, &mut has_fan), None);
+            assert_eq!(has_fan, before);
+            // Once it has turned, it reads zero at rest.
+            assert_eq!(fan_rpm(1_200, &mut has_fan), Some(1_200));
+            assert_eq!(fan_rpm(0, &mut has_fan), Some(0));
+            // An invalid speed does not make it unknown again.
+            assert_eq!(fan_rpm(u32::MAX, &mut has_fan), None);
+            assert_eq!(fan_rpm(0, &mut has_fan), Some(0));
+        }
+    }
+
     #[test]
     fn process_and_driver_activity_cover_missing_compute_load_without_faking_engine_data() {
         let mut g = stats();

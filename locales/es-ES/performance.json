@@ -517,6 +517,11 @@
     "linkSpeed": "Velocidad de enlace",
     "ipv4": "Dirección IPv4",
     "ipv6": "Dirección IPv6",
+    "ipv4Gateway": "Puerta de enlace IPv4 predeterminada",
+    "ipv6Gateway": "Puerta de enlace IPv6 predeterminada",
+    "dns": "Servidores DNS",
+    "copyAddress": "Copiar dirección",
+    "copiedAddress": "Dirección",
     "mac": "Dirección física"
   },
   "gpu": {

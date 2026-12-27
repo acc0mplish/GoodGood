@@ -2812,6 +2812,24 @@ mod tests {
             ]
         );
     }
+    #[test]
+    fn a_stopped_gpu_fan_is_recorded_as_zero_and_an_unknown_fan_keeps_its_gap() {
+        let mut timeline = Timeline::new();
+        for (index, fan) in [json!(0), json!(null), json!(900)].into_iter().enumerate() {
+            timeline.push(
+                &json!({
+                    "timestamp": (index + 1) * 1000,
+                    "hardware": {"gpus": [{"info": {"id": "gpu-1"}, "fanRpm": fan}]}
+                }),
+                1000.,
+            );
+        }
+        let points = timeline.points("hardware.gpus.gpu-1.fanRpm").unwrap();
+        assert_eq!(
+            points.iter().map(|point| point.1).collect::<Vec<_>>(),
+            [Some(0.), None, Some(900.)]
+        );
+    }
     /// A two-user machine: alice (the interface's user) in session 1, bob
     /// disconnected in session 2, the services in session 0.
     fn two_users() -> Vec<Value> {

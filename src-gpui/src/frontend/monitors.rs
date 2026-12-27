@@ -556,9 +556,7 @@ pub(in crate::frontend) fn gauges(
                     gpu => watts(gpu.and_then(|gpu| gpu["boardPower"].as_f64())),
                 },
                 Metric::GpuFan => {
-                    let rpm = gpu
-                        .and_then(|gpu| gpu["fanRpm"].as_u64())
-                        .filter(|rpm| *rpm > 0);
+                    let rpm = gpu.and_then(|gpu| gpu["fanRpm"].as_u64());
                     single(
                         rpm.map(|rpm| format!("{rpm} RPM")),
                         "8888 RPM".into(),
@@ -1611,6 +1609,19 @@ mod tests {
 
     fn texts(gauge: &Gauge) -> Vec<String> {
         gauge.parts.iter().map(|part| part.text.clone()).collect()
+    }
+
+    #[test]
+    fn a_gpu_fan_at_rest_reads_zero_while_an_unknown_fan_stays_missing() {
+        let read = |fan: serde_json::Value| {
+            let sample = json!({
+                "hardware": {"gpus": [{"info": {"id": "1", "dedicatedTotal": 1}, "fanRpm": fan}]}
+            });
+            texts(&gauges(&sample, &plain(&[Metric::GpuFan]), false)[0])[0].clone()
+        };
+        assert_eq!(read(json!(0)), "0 RPM");
+        assert_eq!(read(json!(null)), label("format.missing"));
+        assert_eq!(read(json!(1200)), "1200 RPM");
     }
 
     #[test]

@@ -160,7 +160,7 @@ fn checksum(data: &[u8]) -> u8 {
 fn smart_sector(data: &[u8]) -> Option<&[u8]> {
     let data = sector(data)?;
     let revision = u16::from_le_bytes([data[0], data[1]]);
-    (revision != 0 && revision != u16::MAX && checksum(data) == 0).then_some(data)
+    (revision != u16::MAX && checksum(data) == 0).then_some(data)
 }
 
 #[cfg(test)]
@@ -198,6 +198,43 @@ mod tests {
         sector[14] = 5;
         seal(&mut sector);
         assert!(attributes(&sector).is_none());
+    }
+
+    #[test]
+    fn smart_accepts_checked_zero_revision_and_rejects_empty_sectors() {
+        let mut sector = [0; 512];
+        sector[2..14].copy_from_slice(&[194, 2, 0, 73, 50, 27, 0, 0, 0, 0, 0, 0]);
+        seal(&mut sector);
+        let mut rows = attributes(&sector).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, 194);
+        assert_eq!(rows[0].raw[0], 27);
+
+        let mut limits = [0; 512];
+        limits[2..4].copy_from_slice(&[194, 0]);
+        seal(&mut limits);
+        thresholds(&limits, &mut rows).unwrap();
+        assert_eq!(rows[0].threshold, Some(0));
+        assert!(!rows[0].failing);
+
+        // An all-zero sector also sums to zero; it is not a SMART sector.
+        assert!(attributes(&[0; 512]).is_none());
+        let mut rows = vec![AtaAttribute {
+            id: 194,
+            flags: 0,
+            current: 1,
+            worst: 1,
+            threshold: None,
+            raw: [0; 6],
+            failing: false,
+        }];
+        assert!(thresholds(&[0; 512], &mut rows).is_none());
+
+        let mut reserved = [0; 512];
+        reserved[0..2].copy_from_slice(&u16::MAX.to_le_bytes());
+        reserved[2] = 194;
+        seal(&mut reserved);
+        assert!(attributes(&reserved).is_none());
     }
 
     #[test]

@@ -507,6 +507,11 @@
     "linkSpeed": "リンク速度",
     "ipv4": "IPv4アドレス",
     "ipv6": "IPv6アドレス",
+    "ipv4Gateway": "IPv4既定ゲートウェイ",
+    "ipv6Gateway": "IPv6既定ゲートウェイ",
+    "dns": "DNSサーバー",
+    "copyAddress": "アドレスをコピー",
+    "copiedAddress": "アドレス",
     "mac": "物理アドレス"
   },
   "gpu": {

@@ -522,6 +522,11 @@
     "linkSpeed": "Скорость соединения",
     "ipv4": "Адрес IPv4",
     "ipv6": "Адрес IPv6",
+    "ipv4Gateway": "Основной шлюз IPv4",
+    "ipv6Gateway": "Основной шлюз IPv6",
+    "dns": "DNS-серверы",
+    "copyAddress": "Копировать адрес",
+    "copiedAddress": "Адрес",
     "mac": "Физический адрес"
   },
   "gpu": {

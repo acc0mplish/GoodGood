@@ -15,6 +15,8 @@ use windows::core::{PCSTR, s, w};
 type Device = *mut c_void;
 type Return = i32;
 const SUCCESS: Return = 0;
+/// `NVML_ERROR_NOT_SUPPORTED`.
+const NOT_SUPPORTED: Return = 3;
 
 /// `nvmlPciInfo_t` as filled by `nvmlDeviceGetPciInfo_v3`.
 #[repr(C)]
@@ -42,6 +44,7 @@ pub(crate) struct Nvml {
     power_usage: Query,
     power_limit: Query,
     utilization: Option<UtilizationQuery>,
+    fan_count: Option<Query>,
     /// PCI bus and device number of each GPU NVML manages.
     devices: Vec<(u32, u32, u32, Device)>,
 }
@@ -74,6 +77,7 @@ impl Nvml {
             let power_usage: Query = export(module, s!("nvmlDeviceGetPowerUsage"))?;
             let power_limit: Query = export(module, s!("nvmlDeviceGetEnforcedPowerLimit"))?;
             let utilization = export(module, s!("nvmlDeviceGetUtilizationRates"));
+            let fan_count = export(module, s!("nvmlDeviceGetNumFans"));
             // Initialized for the rest of the process; NVML is never shut down.
             if startup_native("nvml.init", 0, 0, || init()) != SUCCESS {
                 return None;
@@ -112,6 +116,7 @@ impl Nvml {
                 power_usage,
                 power_limit,
                 utilization,
+                fan_count,
                 devices,
             })
         }
@@ -143,6 +148,28 @@ impl Nvml {
         ) == SUCCESS
             && value.gpu <= 100)
             .then_some(value.gpu as f32)
+    }
+
+    /// Whether the board has fans of its own: without any, NVML counts none or
+    /// calls the query unsupported. None when the driver does not answer.
+    pub fn has_fan(&self, bus: u32, device: u32, function: u32) -> Option<bool> {
+        let query = self.fan_count?;
+        let &(_, _, _, handle) = self
+            .devices
+            .iter()
+            .find(|&&(b, d, f, _)| (b, d, f) == (bus, device, function))?;
+        let mut fans = 0;
+        let status = startup_native(
+            "nvml.fan-count",
+            pci_key(bus, device, function),
+            0,
+            || unsafe { query(handle, &mut fans) },
+        );
+        match status {
+            SUCCESS => Some(fans > 0),
+            NOT_SUPPORTED => Some(false),
+            _ => None,
+        }
     }
 
     /// Board power draw and the limit the driver enforces, in watts.
@@ -190,12 +217,22 @@ mod tests {
         }
         SUCCESS
     }
+    unsafe extern "C" fn fans(device: Device, out: *mut u32) -> Return {
+        // From 900 on, a status instead of a count.
+        let value = device as usize;
+        if value >= 900 {
+            return (value - 900) as Return;
+        }
+        unsafe { *out = value as u32 };
+        SUCCESS
+    }
     #[test]
-    fn driver_utilization_is_optional_bounded_and_matched_by_pci_address() {
+    fn driver_utilization_and_fans_are_optional_bounded_and_matched_by_pci_address() {
         let mut nvml = Nvml {
             power_usage: unavailable,
             power_limit: unavailable,
             utilization: Some(sample),
+            fan_count: Some(fans),
             devices: vec![(1, 0, 0, 100usize as Device)],
         };
         assert_eq!(nvml.utilization(1, 0, 0), Some(100.0));
@@ -208,5 +245,20 @@ mod tests {
         }
         nvml.utilization = None;
         assert_eq!(nvml.utilization(1, 0, 0), None);
+
+        const UNKNOWN: Return = 999;
+        for (fans, has_fan) in [
+            (0, Some(false)),
+            (2, Some(true)),
+            // A board without fans, which is an answer; any other error is not.
+            (900 + NOT_SUPPORTED, Some(false)),
+            (900 + UNKNOWN, None),
+        ] {
+            nvml.devices[0].3 = fans as usize as Device;
+            assert_eq!(nvml.has_fan(1, 0, 0), has_fan);
+        }
+        assert_eq!(nvml.has_fan(2, 0, 0), None);
+        nvml.fan_count = None;
+        assert_eq!(nvml.has_fan(1, 0, 0), None);
     }
 }

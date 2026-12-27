@@ -239,7 +239,53 @@ impl Desktop {
         controls: Vec<AnyElement>,
         two_col: bool,
     ) -> AnyElement {
-        self.setting_with(id, glyph, title, desc, error, controls, two_col, false)
+        self.setting_with(
+            id, glyph, title, desc, error, controls, two_col, false, None,
+        )
+    }
+
+    /// The information icon of a card: a keyboard-focusable hint that shows
+    /// the extra details kept out of the one-line description.
+    fn setting_info(&self, id: &str, accessible: String, tip: String) -> AnyElement {
+        let p = self.palette;
+        div()
+            .id(SharedString::from(format!("setting-{id}-info")))
+            .tab_index(0)
+            .role(Role::Button)
+            .aria_label(accessible)
+            .aria_description(tip.clone())
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .size(px(18.))
+            .rounded_full()
+            .hover(move |s| s.bg(p.hover))
+            .focus_visible(move |s| s.border_1().border_color(p.accent))
+            .tooltip(move |window, cx| {
+                widgets::wrapping_tooltip(tip.clone().into(), px(360.), window, cx)
+            })
+            .child(icon("InfoIcon", p.muted).size(px(14.)))
+            .into_any_element()
+    }
+
+    /// A card with a tooltip in its information icon; the accessible name
+    /// carries the card's title and the tooltip text is its description.
+    #[allow(clippy::too_many_arguments)]
+    fn setting_with_hint(
+        &self,
+        id: &str,
+        glyph: AnyElement,
+        title: impl IntoElement,
+        desc: Option<AnyElement>,
+        info: Option<(String, String)>,
+        error: Option<String>,
+        controls: Vec<AnyElement>,
+        two_col: bool,
+    ) -> AnyElement {
+        self.setting_with(
+            id, glyph, title, desc, error, controls, two_col, false, info,
+        )
     }
 
     /// A full-width card whose controls go on a line of their own, and wrap,
@@ -253,7 +299,7 @@ impl Desktop {
         error: Option<String>,
         controls: Vec<AnyElement>,
     ) -> AnyElement {
-        self.setting_with(id, glyph, title, desc, error, controls, false, true)
+        self.setting_with(id, glyph, title, desc, error, controls, false, true, None)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -267,6 +313,7 @@ impl Desktop {
         controls: Vec<AnyElement>,
         two_col: bool,
         wrap: bool,
+        info: Option<(String, String)>,
     ) -> AnyElement {
         let p = self.palette;
         let tint = self.located_tint(id);
@@ -303,7 +350,16 @@ impl Desktop {
                     .when(wrap, |d| d.min_w(px(220.)))
                     .flex()
                     .flex_col()
-                    .child(div().child(title))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .child(div().min_w_0().child(title))
+                            .when_some(info.clone(), |d, (accessible, tip)| {
+                                d.child(self.setting_info(id, accessible, tip))
+                            }),
+                    )
                     .when_some(desc, |d, desc| {
                         d.child(
                             div()
@@ -337,6 +393,7 @@ impl Desktop {
             .into_any_element()
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::frontend) fn setting_text(
         &self,
         id: &str,
@@ -357,6 +414,32 @@ impl Desktop {
         )
     }
 
+    /// A setting card with its description's extra details in a tooltip on an
+    /// information icon.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::frontend) fn setting_text_hinted(
+        &self,
+        id: &str,
+        glyph: &str,
+        title: &str,
+        desc: &str,
+        tip: &str,
+        controls: Vec<AnyElement>,
+        two_col: bool,
+    ) -> AnyElement {
+        let accessible = format!("{}: {}", label(title), label("settings.info"));
+        self.setting_with_hint(
+            id,
+            self.glyph(glyph),
+            label(title),
+            Some(label(desc).into_any_element()),
+            Some((accessible, label(tip))),
+            None,
+            controls,
+            two_col,
+        )
+    }
+
     /// One feature, one card (FeatureCard): what it is and its state on top;
     /// below a divider, what it reports beside what can be done.
     #[allow(clippy::too_many_arguments)]
@@ -366,6 +449,7 @@ impl Desktop {
         glyph: &str,
         title: String,
         desc: String,
+        hint: Option<(String, String)>,
         state: String,
         tone: &str,
         note: AnyElement,
@@ -400,7 +484,16 @@ impl Desktop {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .child(title)
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .child(div().min_w_0().child(title))
+                                    .when_some(hint, |d, (accessible, tip)| {
+                                        d.child(self.setting_info(id, accessible, tip))
+                                    }),
+                            )
                             .child(
                                 div()
                                     .mt(px(2.))
@@ -631,11 +724,12 @@ impl Desktop {
             },
             cx,
         );
-        self.setting_text(
+        self.setting_text_hinted(
             "trayPage",
             "AppIcon",
             "settings.startup.trayPage.title",
             "settings.startup.trayPage.desc",
+            "settings.startup.trayPage.tip",
             vec![select],
             false,
         )
@@ -1305,11 +1399,12 @@ impl Desktop {
                     window,
                     cx,
                 );
-                cards.push(self.setting_text(
+                cards.push(self.setting_text_hinted(
                     "containersPage",
                     "ContainerIcon",
                     "settings.containers.title",
                     "settings.containers.desc",
+                    "settings.containers.tip",
                     vec![containers],
                     false,
                 ));
@@ -1325,11 +1420,12 @@ impl Desktop {
                     window,
                     cx,
                 );
-                cards.push(self.setting_text(
+                cards.push(self.setting_text_hinted(
                     "auditPage",
                     "ShieldCheckIcon",
                     "settings.audit.title",
                     "settings.audit.desc",
+                    "settings.audit.tip",
                     vec![audit],
                     false,
                 ));
@@ -1345,11 +1441,12 @@ impl Desktop {
                     window,
                     cx,
                 );
-                cards.push(self.setting_text(
+                cards.push(self.setting_text_hinted(
                     "logsPage",
                     "NotesIcon",
                     "settings.logs.title",
                     "settings.logs.desc",
+                    "settings.logs.tip",
                     vec![logs],
                     false,
                 ));
@@ -1363,11 +1460,12 @@ impl Desktop {
                     window,
                     cx,
                 );
-                cards.push(self.setting_text(
+                cards.push(self.setting_text_hinted(
                     "autostart",
                     "PowerIcon",
                     "settings.startup.autostart.title",
                     "settings.startup.autostart.desc",
+                    "settings.startup.autostart.tip",
                     vec![autostart],
                     false,
                 ));
@@ -1613,6 +1711,14 @@ impl Desktop {
             "ShieldIcon",
             label("common.privilegedService"),
             label("settings.privilege.desc"),
+            Some((
+                format!(
+                    "{}: {}",
+                    label("common.privilegedService"),
+                    label("settings.info")
+                ),
+                label("settings.privilege.tip"),
+            )),
             state,
             tone,
             label("settings.privilege.statusDesc").into_any_element(),
@@ -1728,7 +1834,7 @@ impl Desktop {
             window,
             cx,
         );
-        self.setting(
+        self.setting_with_hint(
             "kernelSensors",
             self.glyph("BoltIcon"),
             label("settings.sensors.title"),
@@ -1740,6 +1846,14 @@ impl Desktop {
                     .child(div().text_color(p.muted).child(status))
                     .into_any_element(),
             ),
+            Some((
+                format!(
+                    "{}: {}",
+                    label("settings.sensors.title"),
+                    label("settings.info")
+                ),
+                label("settings.sensors.tip"),
+            )),
             self.ui.errors.get("sensors").cloned(),
             vec![driver, switch],
             false,
@@ -1881,6 +1995,7 @@ impl Desktop {
             "KeyboardIcon",
             label("settings.taskManager.title"),
             label("settings.taskManager.desc"),
+            None,
             state,
             tone,
             note.into_any_element(),
@@ -2011,6 +2126,7 @@ impl Desktop {
             "ShieldIcon",
             label("settings.administrator.title"),
             label("settings.administrator.desc"),
+            None,
             label(view.state),
             view.tone,
             note,
@@ -3414,11 +3530,12 @@ impl Desktop {
             },
             cx,
         );
-        cards.push(self.setting_text(
+        cards.push(self.setting_text_hinted(
             "updateRoute",
             "GlobeIcon",
             "settings.update.route.label",
             "settings.update.route.desc",
+            "settings.update.route.tip",
             vec![route_select],
             false,
         ));

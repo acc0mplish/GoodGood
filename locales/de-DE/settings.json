@@ -1,4 +1,5 @@
 {
+  "info": "Details",
   "sections": {
     "language": "Sprache und Aussehen",
     "startup": "Autostart und Infobereich",
@@ -27,35 +28,38 @@
   },
   "userGroups": {
     "title": "Prozesse nach Benutzer gruppieren",
-    "desc": "Gruppiert Prozesse nach Benutzer; automatisch erst ab zwei angemeldeten Benutzern.",
+    "desc": "Automatisch wird nur ab zwei angemeldeten Benutzern gruppiert.",
     "auto": "Automatisch",
     "on": "Immer gruppieren",
     "off": "Nie gruppieren"
   },
   "holdOrder": {
     "title": "Sortierung beim Daraufzeigen anhalten",
-    "desc": "Bleibt der Zeiger über der Liste, behalten Zeilen ihren Platz und Werte werden aktualisiert."
+    "desc": "Zeilen bleiben an ihrem Platz, Werte aktualisieren beim Daraufzeigen."
   },
   "containers": {
     "title": "Seite „Container“ anzeigen",
-    "desc": "Schaltet eine Seite ein, die Docker-Container schreibgeschützt auflistet. GoodGood verbindet sich nur mit der Engine, solange die Seite geöffnet ist, und steuert nie einen Container. Namen und Images verlassen diesen Computer nicht."
+    "desc": "Zeigt Docker-Container auf einer schreibgeschützten Seite.",
+    "tip": "Verbindet sich nur mit der Engine, solange die Seite geöffnet ist, und steuert nie einen Container. Namen und Images verlassen diesen Computer nicht."
   },
   "audit": {
     "title": "Seite „Sicherheitsprüfung“",
-    "desc": "Aktiviert die Seite für die Windows-Schwachstellenprüfung nach KISA 2026. Die Prüfung liest nur und läuft ausschließlich beim Klick auf die Schaltfläche; das Aktivieren der Seite prüft nichts und ändert keine Einstellung. Ergebnisse werden weder auf dem Datenträger gespeichert noch von diesem Computer gesendet."
+    "desc": "Zeigt die Seite zur KISA-2026-Schwachstellenprüfung.",
+    "tip": "Die Prüfung liest nur und läuft nur beim Klick auf die Schaltfläche; das Aktivieren prüft nichts und ändert keine Einstellung. Ergebnisse werden weder gespeichert noch gesendet."
   },
   "logs": {
     "title": "Seite „Protokolle“",
-    "desc": "Schaltet eine Seite ein, die Windows-Ereignisprotokolle schreibgeschützt anzeigt. Protokolle werden nur gelesen, solange die Seite geöffnet ist; die Seite löscht keine Protokolle und ändert keine Einstellung. Protokollinhalte verlassen diesen Computer nicht."
+    "desc": "Zeigt Windows-Ereignisprotokolle auf einer schreibgeschützten Seite.",
+    "tip": "Liest Protokolle nur bei geöffneter Seite und löscht weder Protokolle noch ändert Einstellungen. Inhalte verlassen diesen Computer nicht."
   },
   "language": {
     "title": "Anzeigesprache",
-    "desc": "Gilt sofort. „Wie Windows“ übernimmt die Windows-Anzeigesprache.",
+    "desc": "Gilt sofort. „Wie Windows“ übernimmt die Anzeigesprache.",
     "error": "Die Sprache konnte nicht geändert werden: {error}"
   },
   "theme": {
     "title": "Design",
-    "desc": "„Wie Windows“ übernimmt den Windows-App-Modus und wechselt mit ihm.",
+    "desc": "„Wie Windows“ übernimmt den Windows-App-Modus.",
     "system": "Wie Windows",
     "light": "Hell",
     "dark": "Dunkel",
@@ -63,35 +67,37 @@
   },
   "navigation": {
     "title": "Navigationsposition",
-    "desc": "Die ☰-Schaltfläche erweitert den Seitenbereich; die obere Navigation zeigt Registerkarten.",
+    "desc": "Die ☰-Schaltfläche erweitert die Seite; oben erscheinen Registerkarten.",
     "side": "Seitlich",
     "top": "Oben"
   },
   "startup": {
     "autostart": {
       "title": "Bei Windows-Anmeldung starten",
-      "desc": "Startet im Infobereich. Das Fenster lässt sich über die Tastenkombination oder das Symbol im Infobereich öffnen.",
+      "desc": "Startet bei der Anmeldung ruhig im Infobereich.",
+      "tip": "Öffnen Sie das Fenster per Tastenkombination oder Klick auf das Symbol im Infobereich.",
       "error": "Die Starteinstellung konnte nicht geändert werden: {error}"
     },
     "startPage": {
       "title": "Standardseite",
-      "desc": "Die Seite, die angezeigt wird, wenn das Fenster nach dem Start von GoodGood zum ersten Mal geöffnet wird."
+      "desc": "Seite, die beim ersten Öffnen nach dem Start angezeigt wird."
     },
     "trayPage": {
       "title": "Aus dem Infobereich öffnen",
-      "desc": "Gilt beim erneuten Öffnen über den Infobereich oder eine Tastenkombination. Beim Wiederherstellen eines minimierten Fensters bleibt die aktuelle Seite erhalten.",
+      "desc": "Seite beim erneuten Öffnen über Infobereich oder Tastenkombination.",
+      "tip": "Beim Wiederherstellen eines minimierten Fensters bleibt die aktuelle Seite.",
       "current": "Aktuelle Seite beibehalten",
       "default": "Standardseite öffnen"
     },
     "closeToTray": {
       "title": "Beim Schließen im Infobereich behalten",
-      "desc": "GoodGood läuft weiter und öffnet sich schnell wieder; Verlauf und Regeln bleiben aktiv.",
+      "desc": "Läuft weiter, damit Verlauf und Regeln aktiv bleiben.",
       "error": "Die Einstellung konnte nicht gespeichert werden: {error}"
     }
   },
   "shortcuts": {
     "title": "Tastenkombinationen",
-    "desc": "Tastenkombinationen für Seitenwechsel, das Anhalten der Datenaktualisierung und Prozessaktionen anzeigen.",
+    "desc": "Alle Tastenkombinationen anzeigen.",
     "view": "Tastenkombinationen anzeigen",
     "scope": "Tastenkombinationen für häufige Aktionen, Seitennavigation und Listen.",
     "global": "Global",
@@ -125,7 +131,7 @@
   },
   "hotkey": {
     "title": "GoodGood ein- oder ausblenden",
-    "desc": "Funktioniert in den meisten Programmen. Meist ein Modifikator plus eine normale Taste.",
+    "desc": "Globale Tastenkombination, die in den meisten Programmen wirkt.",
     "help": "Drücken Sie eine Tastenkombination und lassen Sie sie wieder los, um sie zu speichern. Esc bricht ab; Mit der Rücktaste wird die Tastenkombination deaktiviert.",
     "recording": "Drücken Sie eine neue Tastenkombination…",
     "change": "Ändern",
@@ -169,8 +175,9 @@
     }
   },
   "privilege": {
-    "desc": "Ermöglicht einem Standardbenutzer privilegierte Aufgaben wie die Verwaltung von Systemprozessen. Installation und Deinstallation erfordern Administratorrechte.",
-    "statusDesc": "Verbindet sich automatisch mit dem Dienst; jede Regel zeigt ihr Ergebnis darunter.",
+    "desc": "Standardbenutzer können Systemprozesse und andere privilegierte Aufgaben verwalten.",
+    "tip": "Installation und Deinstallation erfordern Administratorrechte.",
+    "statusDesc": "Verbindet sich im Betrieb automatisch mit dem Dienst.",
     "state": {
       "busy": "Warten auf Administratorberechtigung oder Arbeiten am Dienst…",
       "checking": "Dienststatus wird überprüft…",
@@ -204,7 +211,7 @@
   },
   "taskManager": {
     "title": "Task-Manager ersetzen",
-    "desc": "Öffnet GoodGood über Task-Manager-Tastenkombinationen wie Strg+Umschalt+Esc.",
+    "desc": "Task-Manager-Tastenkombinationen wie Strg+Umschalt+Esc öffnen GoodGood.",
     "confirm": {
       "title": "Task-Manager ersetzen?",
       "body": "Strg+Umschalt+Esc und andere Task-Manager-Aufrufe öffnen GoodGood. Die Änderung gilt für den gesamten PC; andere Konten öffnen weiterhin den Windows-Task-Manager. Die Aktivierung erfordert eine Administratorfreigabe. Schlägt der Start fehl, wird versucht, den Windows-Task-Manager zu öffnen. Bewahren Sie das unabhängige Wiederherstellungsprogramm auf, damit die Wiederherstellung auch ohne Oberfläche oder Dienst möglich bleibt."
@@ -233,15 +240,15 @@
   "motion": {
     "window": {
       "title": "Fensterübergänge",
-      "desc": "Sanftes Ein- und Ausblenden beim Anzeigen, Ausblenden, Minimieren oder Wiederherstellen."
+      "desc": "Blendet das Fenster beim Anzeigen, Verbergen, Minimieren oder Wiederherstellen ein und aus."
     },
     "ui": {
       "title": "Oberflächenanimationen",
-      "desc": "Seiten- und Dialogübergänge, bewegliche Auswahlmarkierung und Symbolanimationen."
+      "desc": "Animiert Seitenwechsel, Auswahlbewegung und Symbole."
     },
     "chart": {
       "title": "Diagrammanimationen",
-      "desc": "Höhere Bildraten machen Diagramme flüssiger, kosten aber Ressourcen.",
+      "desc": "Höhere Bildraten sind flüssiger, kosten aber mehr Ressourcen.",
       "fluid": "Flüssig ({fps} fps)",
       "balanced": "Ausgewogen ({fps} fps)",
       "pixel": "Energiesparend (Pixelschritte)",
@@ -249,37 +256,37 @@
     },
     "acceleration": {
       "title": "Hardwarebeschleunigung",
-      "desc": "Aus gezeichnet die CPU. Nützlich, wenn das Bild bei ausgelasteter GPU ruckelt.",
+      "desc": "Aus zeichnet mit der CPU und entlastet die GPU.",
       "error": "Die Hardwarebeschleunigung konnte nicht geändert werden: {error}"
     }
   },
   "data": {
-    "intervalDesc": "Kürzere Intervalle ergeben feinere Diagramme, führen aber dazu, dass GoodGood selbst mehr Ressourcen verbraucht.",
+    "intervalDesc": "Kürzere Intervalle liefern feinere Daten, kosten aber mehr Ressourcen.",
     "minimized": {
       "title": "Intervall bei minimiertem Fenster",
-      "desc": "Erfassungsintervall bei minimiertem Fenster; längere Intervalle kosten weniger im Hintergrund."
+      "desc": "Erfassungsintervall beim Minimieren; länger kostet weniger."
     },
     "tray": {
       "title": "Intervall im Infobereich",
-      "desc": "Erfassungsintervall im Infobereich; längere Intervalle kosten weniger im Hintergrund."
+      "desc": "Erfassungsintervall im Infobereich; länger kostet weniger."
     },
     "background": {
       "error": "Das Aktualisierungsintervall konnte nicht gespeichert werden: {error}"
     },
     "releaseHidden": {
       "title": "Speicher bei ausgeblendetem Fenster freigeben",
-      "desc": "Nach dieser Zeit verborgen werden Diagrammbilder freigegeben und Speicher an Windows zurückgegeben.",
+      "desc": "Gibt Speicher nach dieser Zeit im Verborgenen an Windows zurück.",
       "option": "Nach {minutes} Min.",
       "never": "Nie"
     },
     "netUnit": {
       "title": "Einheit der Netzwerkgeschwindigkeit",
-      "desc": "Bytes richten sich nach Speichergeschwindigkeiten, Bits nach Leitungs- und Tarif-Einheiten."
+      "desc": "Bytes nutzen Speichereinheiten, Bits Leitungs- und Tarifeinheiten."
     },
     "history": {
       "title": "Verlauf aufzeichnen",
-      "on": "Zeichnet alle 5 Sekunden die Nutzung auf; Daten bleiben 7 Tage auf diesem PC.",
-      "off": "Aus. Vorhandene Datensätze verfallen nach 7 Tagen oder können jetzt gelöscht werden.",
+      "on": "Zeichnet alle 5 Sekunden auf und behält Daten 7 Tage.",
+      "off": "Aus. Vorhandene Daten verfallen nach 7 Tagen oder lassen sich jetzt löschen.",
       "error": "Die Verlaufseinstellung konnte nicht geändert werden: {error}",
       "saved": "Gespeicherter Verlauf",
       "counting": "Berechnung…",
@@ -366,7 +373,7 @@
     },
     "dialog": {
       "title": "Prozessoren für {name} auswählen",
-      "desc": "Prozesse laufen nur auf den ausgewählten logischen Prozessoren. Es kann jeweils nur eine Prozessorgruppe gewählt werden.",
+      "desc": "Läuft nur auf gewählten Prozessoren, jeweils aus einer Gruppe.",
       "group": "Prozessorgruppe {group}",
       "selected": {
         "one": "{count} Prozessor ausgewählt",
@@ -406,7 +413,7 @@
       "open": "Vorschau",
       "label": "Vorschau der Regel für {name}",
       "title": "Regelvorschau für {name}",
-      "desc": "Berechnet, was diese Regel bei den jetzt laufenden Programmen bewirken würde. Es wird nichts geändert.",
+      "desc": "Berechnet, was die Regel bei laufenden Prozessen bewirkt. Nichts wird geändert.",
       "estimate": "Dies sind Schätzungen. Das Ergebnis kann je nach Prozesszustand und Berechtigungen bei der tatsächlichen Anwendung abweichen.",
       "refresh": "Neu berechnen",
       "loading": "Wird berechnet …",
@@ -458,7 +465,7 @@
     "events": {
       "open": "Regelereignisse",
       "title": "Regelereignisse",
-      "desc": "Was die Regeln mit Prozessen getan haben, neueste zuerst. Gespeichert werden nur der Programmname und die Ergebnisart; Pfade, Befehlszeilen und Benutzernamen werden nie aufgezeichnet.",
+      "desc": "Zeigt Ergebnisse neueste zuerst; Pfade, Befehlszeilen und Benutzernamen werden nicht aufgezeichnet.",
       "search": "Nach Regelname oder PID suchen",
       "loading": "Ereignisse werden gelesen …",
       "failed": "Die Ereignisse konnten nicht gelesen werden: {error}",
@@ -541,35 +548,36 @@
     "check": "Nach Updates suchen",
     "auto": {
       "title": "Automatisch nach Updates suchen",
-      "desc": "Prüft etwa 1 Minute nach dem Start und einmal täglich; Download im Hintergrund."
+      "desc": "Prüft 1 Minute nach dem Start und täglich, lädt im Hintergrund herunter."
     },
     "whatsNew": {
       "title": "Neuerungen nach dem Update anzeigen",
-      "desc": "Zeigt die Änderungen einmal pro Version beim ersten Öffnen nach einem Update.",
+      "desc": "Zeigt Änderungen einmal pro Version beim ersten Öffnen nach einem Update.",
       "view": "Änderungen dieser Version anzeigen"
     },
     "channel": {
       "label": "Updatekanal",
-      "desc": "Beta erhält Funktionen früher, ist aber möglicherweise weniger stabil.",
+      "desc": "Beta erhält Funktionen früher, ist aber womöglich weniger stabil.",
       "stable": "Stabil",
       "beta": "Beta"
     },
     "route": {
       "label": "Downloadquelle",
-      "desc": "Der GitHub-Proxy wird von Dritten betrieben und sieht die IP dieses PC und heruntergeladene Dateien.",
+      "desc": "Legt fest, wie Update-Anfragen GitHub erreichen.",
+      "tip": "Der GitHub-Proxy wird von Dritten betrieben und sieht die IP dieses PCs und heruntergeladene Dateien.",
       "auto": "Automatisch (GitHub, dann Proxys)",
       "direct": "Nur GitHub",
       "proxy": "Nur über GitHub-Proxy"
     },
     "proxy": {
       "label": "GitHub-Proxy",
-      "fallback": "Ist GitHub nicht erreichbar, wird dieser und dann der integrierte Proxy versucht.",
-      "only": "Alle Update-Anfragen laufen über diesen Proxy.",
+      "fallback": "Ist GitHub nicht erreichbar, folgen dieser Proxy und die eingebauten.",
+      "only": "Sendet alle Update-Anfragen über diesen Proxy.",
       "custom": "Benutzerdefiniert…"
     },
     "custom": {
       "title": "Benutzerdefinierter Proxy",
-      "desc": "Präfix vor GitHub-URLs. https ist erforderlich.",
+      "desc": "Ein https-Präfix vor GitHub-URLs.",
       "label": "Benutzerdefinierte Proxy-URL",
       "save": "Speichern"
     },
@@ -651,7 +659,8 @@
   },
   "sensors": {
     "title": "Kernelsensoren",
-    "desc": "Prüft PawnIO und installiert nötigenfalls den offiziellen Treiber. Zuerst den privilegierten Dienst installieren.",
+    "desc": "Liest Hardwaresensoren zusätzlich zu den Windows-Sensoren.",
+    "tip": "Prüft PawnIO und installiert den offiziellen Treiber, falls nötig. Zuerst den privilegierten Dienst installieren.",
     "off": "Aus; Windows-Sensoren bleiben verfügbar.",
     "driver": "PawnIO-Website",
     "preparing": "Der Treiber wird vorbereitet. Die Administratorfreigabe abschließen."
@@ -673,9 +682,9 @@
   },
   "appearance": {
     "scaleTitle": "Oberflächenskalierung",
-    "scaleDesc": "Passt Text-, Symbol- und Steuerelementgrößen von 80 % auf 150 % an.",
+    "scaleDesc": "Passt Text, Symbole und Steuerelemente auf 80 %–150 % an.",
     "fontTitle": "Schriftgröße",
-    "fontDesc": "Basisgröße 11–20 px; Überschriften und Nebentexte passen sich proportional an.",
+    "fontDesc": "Setzt die Basisschrift auf 11–20 px; Überschriften und Nebentexte skalieren mit.",
     "reset": "Zurücksetzen",
     "saveFailed": "Schnittstelleneinstellungen konnten nicht gespeichert werden. Überprüfen Sie, ob der Konfigurationsordner beschreibbar ist."
   }

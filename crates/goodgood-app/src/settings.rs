@@ -774,6 +774,125 @@ fn write_with_stage(path: &Path, bytes: &[u8], stage: &mut &'static str) -> std:
 mod tests {
     use super::*;
 
+    /// Card descriptions stay short enough for one line in their cells; the
+    /// extra details live in tooltips.
+    #[test]
+    fn settings_card_descriptions_fit_their_limits() {
+        use serde_json::Value;
+        const CATALOGS: [(&str, &str, usize); 7] = [
+            (
+                "ko-KR",
+                include_str!("../../../locales/ko-KR/settings.json"),
+                45,
+            ),
+            (
+                "en-US",
+                include_str!("../../../locales/en-US/settings.json"),
+                90,
+            ),
+            (
+                "es-ES",
+                include_str!("../../../locales/es-ES/settings.json"),
+                110,
+            ),
+            (
+                "de-DE",
+                include_str!("../../../locales/de-DE/settings.json"),
+                110,
+            ),
+            (
+                "ja-JP",
+                include_str!("../../../locales/ja-JP/settings.json"),
+                110,
+            ),
+            (
+                "fr-FR",
+                include_str!("../../../locales/fr-FR/settings.json"),
+                110,
+            ),
+            (
+                "ru-RU",
+                include_str!("../../../locales/ru-RU/settings.json"),
+                110,
+            ),
+        ];
+        const CARD_KEYS: [&str; 46] = [
+            "vitals.desc",
+            "visibility.desc",
+            "userGroups.desc",
+            "holdOrder.desc",
+            "containers.desc",
+            "audit.desc",
+            "logs.desc",
+            "language.desc",
+            "theme.desc",
+            "navigation.desc",
+            "startup.autostart.desc",
+            "startup.startPage.desc",
+            "startup.trayPage.desc",
+            "startup.closeToTray.desc",
+            "shortcuts.desc",
+            "hotkey.desc",
+            "privilege.desc",
+            "privilege.statusDesc",
+            "taskManager.desc",
+            "motion.window.desc",
+            "motion.ui.desc",
+            "motion.chart.desc",
+            "motion.acceleration.desc",
+            "data.intervalDesc",
+            "data.minimized.desc",
+            "data.tray.desc",
+            "data.releaseHidden.desc",
+            "data.netUnit.desc",
+            "data.history.on",
+            "data.history.off",
+            "rules.desc",
+            "rules.dialog.desc",
+            "rules.preview.desc",
+            "rules.events.desc",
+            "update.auto.desc",
+            "update.whatsNew.desc",
+            "update.channel.desc",
+            "update.route.desc",
+            "update.proxy.fallback",
+            "update.proxy.only",
+            "update.custom.desc",
+            "update.star.desc",
+            "sensors.desc",
+            "administrator.desc",
+            "appearance.scaleDesc",
+            "appearance.fontDesc",
+        ];
+        let value_at = |node: &Value, path: &str| -> Option<Value> {
+            let mut current = node;
+            for part in path.split('.') {
+                current = current.get(part)?;
+            }
+            Some(current.clone())
+        };
+        let mut errors = vec![];
+        for (locale, source, cap) in CATALOGS {
+            let data: Value = serde_json::from_str(source).unwrap();
+            for key in CARD_KEYS {
+                let Some(Value::String(text)) = value_at(&data, key) else {
+                    errors.push(format!("{locale} {key} missing"));
+                    continue;
+                };
+                if text.chars().count() > cap {
+                    errors.push(format!(
+                        "{locale} {key}: {} chars > {cap}",
+                        text.chars().count()
+                    ));
+                }
+            }
+            if !matches!(value_at(&data, "info"), Some(Value::String(_))) {
+                errors.push(format!("{locale} info missing"));
+            }
+        }
+        assert!(errors.is_empty(), "{}", errors.join("\n"));
+    }
+
     #[test]
     fn failed_save_does_not_enable_kernel_sensors_in_memory() {
         let id = unsafe { windows::Win32::System::Com::CoCreateGuid() }.unwrap();

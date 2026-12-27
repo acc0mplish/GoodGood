@@ -1,4 +1,5 @@
 {
+  "info": "Detalles",
   "sections": {
     "language": "Idioma y apariencia",
     "startup": "Inicio y bandeja",
@@ -27,35 +28,38 @@
   },
   "userGroups": {
     "title": "Agrupar procesos por usuario",
-    "desc": "Agrupa los procesos por usuario; el automático solo con dos o más usuarios.",
+    "desc": "El modo automático agrupa solo con dos o más usuarios.",
     "auto": "Automático",
     "on": "Agrupar siempre",
     "off": "No agrupar nunca"
   },
   "holdOrder": {
     "title": "Pausar la ordenación al señalar",
-    "desc": "Con el puntero sobre la lista, las filas conservan su posición y los valores se actualizan."
+    "desc": "Mantiene las filas en su sitio y actualiza los valores al pasar el puntero."
   },
   "containers": {
     "title": "Mostrar la página Contenedores",
-    "desc": "Activa una página que muestra los contenedores de Docker en modo de solo lectura. GoodGood se conecta al motor solo mientras la página está abierta y nunca controla un contenedor. Los nombres y las imágenes no salen de este equipo."
+    "desc": "Muestra los contenedores Docker en una página de solo lectura.",
+    "tip": "Se conecta al motor solo mientras la página está abierta y nunca controla un contenedor. Los nombres y las imágenes no salen de este equipo."
   },
   "audit": {
     "title": "Página de auditoría de seguridad",
-    "desc": "Activa la página de auditoría de vulnerabilidades de Windows KISA 2026. La comprobación es de solo lectura y se ejecuta solo al pulsar su botón; activar la página no comprueba nada ni cambia la configuración. Los resultados no se guardan en disco ni salen de este equipo."
+    "desc": "Muestra la página de auditoría de vulnerabilidades KISA 2026.",
+    "tip": "La comprobación es de solo lectura y se ejecuta solo al pulsar su botón; activar la página no comprueba nada ni cambia la configuración. Los resultados no se guardan en disco ni salen de este equipo."
   },
   "logs": {
     "title": "Página de registros",
-    "desc": "Activa una página que muestra los registros de eventos de Windows en modo de solo lectura. Los registros se leen solo mientras la página está abierta y no borra registros ni cambia la configuración. El contenido de los registros no sale de este equipo."
+    "desc": "Muestra los registros de eventos de Windows en una página de solo lectura.",
+    "tip": "Lee los registros solo mientras la página está abierta y no los borra ni cambia la configuración. El contenido no sale de este equipo."
   },
   "language": {
     "title": "Idioma de la interfaz",
-    "desc": "Se aplica al instante. «Igual que Windows» sigue el idioma de visualización de Windows.",
+    "desc": "Se aplica al instante. «Igual que Windows» sigue el idioma de visualización.",
     "error": "No se pudo cambiar el idioma: {error}"
   },
   "theme": {
     "title": "Tema",
-    "desc": "«Igual que Windows» sigue el modo de aplicaciones de Windows y cambia con él.",
+    "desc": "«Igual que Windows» sigue el modo de aplicaciones de Windows.",
     "system": "Igual que Windows",
     "light": "Claro",
     "dark": "Oscuro",
@@ -63,35 +67,37 @@
   },
   "navigation": {
     "title": "Posición de navegación",
-    "desc": "El botón ☰ expande el panel lateral; la navegación superior muestra pestañas.",
+    "desc": "El botón ☰ expande el panel lateral; la navegación superior usa pestañas.",
     "side": "Lateral",
     "top": "Superior"
   },
   "startup": {
     "autostart": {
       "title": "Iniciar al iniciar sesión en Windows",
-      "desc": "Se inicia en la bandeja del sistema. Abra la ventana con el atajo de teclado o el icono de la bandeja.",
+      "desc": "Se inicia en la bandeja del sistema al iniciar sesión.",
+      "tip": "Abra la ventana con el atajo de teclado o el icono de la bandeja.",
       "error": "No se pudo cambiar la configuración de inicio: {error}"
     },
     "startPage": {
       "title": "Página predeterminada",
-      "desc": "La página que se muestra cuando se abre la ventana por primera vez después de que se inicia GoodGood."
+      "desc": "Se muestra al abrir la ventana por primera vez tras iniciar GoodGood."
     },
     "trayPage": {
       "title": "Reabrir desde la bandeja",
-      "desc": "Se aplica al volver a abrir la ventana desde la bandeja o con un atajo de teclado. Al restaurarla tras minimizarla, se conserva la página actual.",
+      "desc": "Página que se muestra al reabrir desde la bandeja o un atajo.",
+      "tip": "Restaurar una ventana minimizada conserva la página actual.",
       "current": "Mantener página actual",
       "default": "Abrir página predeterminada"
     },
     "closeToTray": {
       "title": "Mantener en la bandeja al cerrar",
-      "desc": "Mantiene GoodGood en ejecución para reabrirlo rápido; el historial y las reglas siguen activos.",
+      "desc": "Sigue en ejecución para que historial y reglas sigan activos.",
       "error": "No se pudo guardar la configuración: {error}"
     }
   },
   "shortcuts": {
     "title": "Atajos de teclado",
-    "desc": "Consultar los atajos para cambiar de página, pausar la actualización y realizar operaciones sobre procesos.",
+    "desc": "Consulte todos los atajos de teclado.",
     "view": "Ver atajos",
     "scope": "Atajos para operaciones habituales, navegación y listas.",
     "global": "Global",
@@ -125,7 +131,7 @@
   },
   "hotkey": {
     "title": "Mostrar u ocultar GoodGood",
-    "desc": "Funciona en la mayoría de los programas. Suele ser un modificador y una tecla normal.",
+    "desc": "Atajo global que funciona en la mayoría de los programas.",
     "help": "Pulse y suelte una combinación de teclas para guardarla. Esc cancela; Backspace desactiva el atajo.",
     "recording": "Presione una nueva combinación de teclas…",
     "change": "Cambiar",
@@ -169,8 +175,9 @@
     }
   },
   "privilege": {
-    "desc": "Permite a un usuario estándar realizar tareas con privilegios, como gestionar procesos del sistema. Instalar y quitar requieren permisos de administrador.",
-    "statusDesc": "Se conecta al servicio automáticamente; cada regla muestra su resultado debajo.",
+    "desc": "Permite a un usuario estándar gestionar procesos del sistema y otras tareas con privilegios.",
+    "tip": "Instalar y quitar requieren permisos de administrador.",
+    "statusDesc": "Se conecta al servicio automáticamente mientras se ejecuta.",
     "state": {
       "busy": "Esperando permiso de administrador o trabajando en el servicio…",
       "checking": "Comprobando el estado del servicio…",
@@ -237,11 +244,11 @@
     },
     "ui": {
       "title": "Animaciones de la interfaz",
-      "desc": "Transiciones de páginas y diálogos, selección móvil y animación de iconos."
+      "desc": "Anima transiciones de páginas, selección e iconos."
     },
     "chart": {
       "title": "Animaciones de los gráficos",
-      "desc": "Más fotogramas por segundo dan gráficos más fluidos pero usan más recursos.",
+      "desc": "Más fotogramas dan gráficos más fluidos pero usan más recursos.",
       "fluid": "Fluida ({fps} fps)",
       "balanced": "Equilibrada ({fps} fps)",
       "pixel": "Ahorro de energía (pasos de píxel)",
@@ -249,37 +256,37 @@
     },
     "acceleration": {
       "title": "Aceleración por hardware",
-      "desc": "Desactivada dibuja la CPU. Úsela si la imagen se entrecorta con la GPU ocupada.",
+      "desc": "Desactivada dibuja con la CPU para reducir el uso de la GPU.",
       "error": "No se pudo cambiar la aceleración por hardware: {error}"
     }
   },
   "data": {
-    "intervalDesc": "Los intervalos más cortos proporcionan gráficos más finos pero hacen que el propio GoodGood utilice más recursos.",
+    "intervalDesc": "Intervalos más cortos dan datos más finos pero usan más recursos.",
     "minimized": {
       "title": "Actualización al minimizar",
-      "desc": "Intervalo de muestreo al minimizar; un intervalo mayor reduce el coste en segundo plano."
+      "desc": "Intervalo de muestreo al minimizar; uno mayor cuesta menos."
     },
     "tray": {
       "title": "Actualización en la bandeja",
-      "desc": "Intervalo de muestreo oculto en la bandeja; un intervalo mayor reduce el coste en segundo plano."
+      "desc": "Intervalo de muestreo en la bandeja; uno mayor cuesta menos."
     },
     "background": {
       "error": "No se pudo guardar la frecuencia de actualización: {error}"
     },
     "releaseHidden": {
       "title": "Liberar memoria al ocultar la ventana",
-      "desc": "Pasado este tiempo oculto, libera las imágenes de los gráficos y devuelve la memoria a Windows.",
+      "desc": "Devuelve la memoria a Windows tras este tiempo oculto.",
       "option": "Tras {minutes} min",
       "never": "Nunca"
     },
     "netUnit": {
       "title": "Unidad de velocidad de red",
-      "desc": "Los bytes siguen las unidades de velocidad de disco; los bits, las del enlace y la tarifa."
+      "desc": "Bytes usan unidades de disco; bits, las de enlace y tarifa."
     },
     "history": {
       "title": "Registrar historial",
-      "on": "Registra el uso cada 5 segundos; los datos se guardan 7 días en este equipo.",
-      "off": "Desactivado. Los registros existentes caducan después de 7 días y también pueden borrarse ahora.",
+      "on": "Registra el uso cada 5 segundos y lo guarda 7 días.",
+      "off": "Desactivado. Los datos existentes caducan en 7 días o se pueden borrar ahora.",
       "error": "No se pudo cambiar la configuración del historial: {error}",
       "saved": "Historial guardado",
       "counting": "Calculando…",
@@ -368,7 +375,7 @@
     },
     "dialog": {
       "title": "Elegir procesadores de {name}",
-      "desc": "Los procesos solo se ejecutan en los procesadores lógicos elegidos. Solo puede elegir procesadores de un grupo de procesadores a la vez.",
+      "desc": "Solo se ejecuta en los procesadores elegidos, de un solo grupo.",
       "group": "Grupo de procesadores {group}",
       "selected": {
         "one": "{count} procesador seleccionado",
@@ -413,7 +420,7 @@
       "open": "Vista previa",
       "label": "Vista previa de la regla de {name}",
       "title": "Vista previa de la regla de {name}",
-      "desc": "Calcula qué haría esta regla con los programas que se están ejecutando ahora. No se cambia nada.",
+      "desc": "Calcula qué haría esta regla con los procesos actuales. No cambia nada.",
       "estimate": "Son estimaciones. El resultado puede variar según el estado y los permisos del proceso al aplicar la regla.",
       "refresh": "Volver a calcular",
       "loading": "Calculando…",
@@ -466,7 +473,7 @@
     "events": {
       "open": "Eventos de reglas",
       "title": "Eventos de reglas",
-      "desc": "Lo que hicieron las reglas con los procesos, de más reciente a más antiguo. Solo se conservan el nombre del programa y el tipo de resultado; nunca se registran rutas, líneas de comandos ni nombres de usuario.",
+      "desc": "Muestra los resultados más recientes; no registra rutas, comandos ni usuarios.",
       "search": "Buscar por nombre de regla o PID",
       "loading": "Leyendo eventos…",
       "failed": "No se pudieron leer los eventos: {error}",
@@ -551,11 +558,11 @@
     "check": "Buscar actualizaciones",
     "auto": {
       "title": "Buscar actualizaciones automáticamente",
-      "desc": "Comprueba 1 minuto después del inicio y una vez al día; descarga en segundo plano."
+      "desc": "Comprueba al minuto de iniciar y una vez al día, descargando en segundo plano."
     },
     "whatsNew": {
       "title": "Mostrar novedades después de actualizar",
-      "desc": "Muestra los cambios una vez por versión al abrir la ventana tras actualizar.",
+      "desc": "Muestra los cambios una vez por versión al primer inicio tras actualizar.",
       "view": "Ver cambios de esta versión"
     },
     "channel": {
@@ -566,26 +573,27 @@
     },
     "route": {
       "label": "Origen de descarga",
-      "desc": "El proxy de GitHub lo opera un tercero y puede ver la IP de este PC y los archivos descargados.",
+      "desc": "Elige cómo llegan las solicitudes de actualización a GitHub.",
+      "tip": "El proxy de GitHub lo opera un tercero y puede ver la IP de este PC y los archivos descargados.",
       "auto": "Automático (GitHub, luego proxies)",
       "direct": "GitHub solamente",
       "proxy": "Solo mediante proxy de GitHub"
     },
     "proxy": {
       "label": "Proxy de GitHub",
-      "fallback": "Si GitHub no está disponible, prueba este proxy y luego el integrado.",
-      "only": "Todas las solicitudes de actualización pasan por este proxy.",
+      "fallback": "Si GitHub no responde, prueba este proxy y luego los integrados.",
+      "only": "Envía todas las solicitudes de actualización por este proxy.",
       "custom": "Personalizado…"
     },
     "custom": {
       "title": "Proxy personalizado",
-      "desc": "Prefijo que se antepone a las URL de GitHub. Debe usar https.",
+      "desc": "Prefijo https que se antepone a las URL de GitHub.",
       "label": "Dirección del proxy personalizado",
       "save": "Guardar"
     },
     "star": {
       "title": "Recordatorio de estrella",
-      "desc": "Muestra la tarjeta de estrella una vez al día; se apaga si elige no recibir avisos."
+      "desc": "Muestra una tarjeta de estrella al día; se apaga si rechaza los avisos."
     }
   },
   "about": {
@@ -661,7 +669,8 @@
   },
   "sensors": {
     "title": "Sensores del kernel",
-    "desc": "Comprueba PawnIO e instala el controlador oficial si falta. Instale antes el servicio privilegiado.",
+    "desc": "Lee sensores de hardware además de los de Windows.",
+    "tip": "Comprueba PawnIO e instala el controlador oficial si falta. Instale antes el servicio privilegiado.",
     "off": "Desactivados; se siguen utilizando los sensores de Windows.",
     "driver": "Sitio web de PawnIO",
     "preparing": "Preparando el controlador. Complete la solicitud de administrador."
@@ -683,9 +692,9 @@
   },
   "appearance": {
     "scaleTitle": "Escala de la interfaz",
-    "scaleDesc": "Ajusta el tamaño de texto, iconos y controles del 80 % al 150 %.",
+    "scaleDesc": "Ajusta texto, iconos y controles del 80 % al 150 %.",
     "fontTitle": "Tamaño de fuente",
-    "fontDesc": "El tamaño base es 11–20 px; títulos y texto secundario se ajustan en proporción.",
+    "fontDesc": "Define la letra base entre 11 y 20 px; títulos y textos secundarios se ajustan.",
     "reset": "Restablecer",
     "saveFailed": "No se pudieron guardar las preferencias de la interfaz. Compruebe que se pueda escribir en la carpeta de configuración."
   }

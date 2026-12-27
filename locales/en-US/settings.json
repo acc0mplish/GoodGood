@@ -1,4 +1,5 @@
 {
+  "info": "Details",
   "sections": {
     "language": "Language and appearance",
     "startup": "Startup and tray",
@@ -16,7 +17,7 @@
   "refreshStatus": "Refresh status",
   "vitals": {
     "title": "Process overview band",
-    "desc": "Automatic mode collapses the overview when space is short and reserves 10 rows.",
+    "desc": "Automatic folds the overview when space is short and reserves 10 rows.",
     "auto": "Automatic",
     "show": "Always show",
     "hide": "Hidden"
@@ -27,35 +28,38 @@
   },
   "userGroups": {
     "title": "Group processes by user",
-    "desc": "Groups processes by user. Automatic applies only with two or more users.",
+    "desc": "Automatic groups only when two or more users are signed in.",
     "auto": "Automatic",
     "on": "Always group",
     "off": "Never group"
   },
   "holdOrder": {
     "title": "Pause sorting while hovering",
-    "desc": "While the pointer is over the list, rows keep their place and readings update."
+    "desc": "Keeps rows in place and updates readings while hovering."
   },
   "containers": {
     "title": "Show the Containers page",
-    "desc": "Turns on a page that lists Docker containers, read-only. GoodGood connects to the engine only while the page is open and never controls a container. Names and images do not leave this computer."
+    "desc": "Shows Docker containers on a read-only page.",
+    "tip": "Connects to the engine only while the page is open and never controls a container. Names and images do not leave this computer."
   },
   "audit": {
     "title": "Security audit page",
-    "desc": "Turns on the KISA 2026 Windows vulnerability audit page. A check runs read-only and only when its button is pressed; turning the page on neither runs a check nor changes a setting. Results are not saved to disk or sent off this computer."
+    "desc": "Shows the KISA 2026 Windows vulnerability audit page.",
+    "tip": "A check runs read-only only when its button is pressed; turning the page on neither checks nor changes settings. Results are not saved to disk or sent off this computer."
   },
   "logs": {
     "title": "Logs page",
-    "desc": "Turns on a page that shows Windows event logs read-only. Logs are read only while the page is open, and it neither clears logs nor changes settings. Log contents are not sent off this computer."
+    "desc": "Shows Windows event logs on a read-only page.",
+    "tip": "Reads logs only while the page is open and never clears logs or changes settings. Log contents are not sent off this computer."
   },
   "language": {
     "title": "Display language",
-    "desc": "Applies at once. “Same as Windows” follows the Windows display language.",
+    "desc": "Applies at once. “Same as Windows” follows the display language.",
     "error": "Couldn't change the language: {error}"
   },
   "theme": {
     "title": "Theme",
-    "desc": "“Same as Windows” follows the Windows app mode and switches with it.",
+    "desc": "“Same as Windows” follows the Windows app mode.",
     "system": "Same as Windows",
     "light": "Light",
     "dark": "Dark",
@@ -63,35 +67,37 @@
   },
   "navigation": {
     "title": "Navigation position",
-    "desc": "The ☰ button expands the side pane; top navigation shows page tabs.",
+    "desc": "The ☰ button expands the side pane; top navigation uses page tabs.",
     "side": "Side",
     "top": "Top"
   },
   "startup": {
     "autostart": {
       "title": "Start when signing in to Windows",
-      "desc": "Starts quietly in the system tray. Open the window with the keyboard shortcut or by clicking the tray icon.",
+      "desc": "Starts quietly in the system tray when you sign in.",
+      "tip": "Open the window with the keyboard shortcut or by clicking the tray icon.",
       "error": "Couldn't change the startup setting: {error}"
     },
     "startPage": {
       "title": "Default page",
-      "desc": "The page shown when the window first opens after GoodGood starts."
+      "desc": "Shown when the window first opens after GoodGood starts."
     },
     "trayPage": {
       "title": "Reopen from tray",
-      "desc": "Applies when reopening through the tray or a shortcut. Restoring a minimized window keeps the current page.",
+      "desc": "The page shown when reopening from the tray or a shortcut.",
+      "tip": "Restoring a minimized window keeps the current page.",
       "current": "Keep current page",
       "default": "Open default page"
     },
     "closeToTray": {
       "title": "Keep in the system tray when closed",
-      "desc": "Keeps GoodGood running so it reopens quickly; history and rules keep working.",
+      "desc": "Keeps running so history and rules keep working.",
       "error": "Couldn't save the setting: {error}"
     }
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",
-    "desc": "View shortcuts for navigation, pausing updates, process actions and more.",
+    "desc": "View all keyboard shortcuts.",
     "view": "View shortcuts",
     "scope": "Everyday actions, navigation and list shortcuts.",
     "global": "Global",
@@ -125,7 +131,7 @@
   },
   "hotkey": {
     "title": "Show or hide GoodGood",
-    "desc": "Works in most programs. Usually a modifier plus one ordinary key.",
+    "desc": "A global shortcut that works in most programs.",
     "help": "Press and release a key combination to save it. Esc cancels; Backspace turns the shortcut off.",
     "recording": "Press a new key combination…",
     "change": "Change",
@@ -169,8 +175,9 @@
     }
   },
   "privilege": {
-    "desc": "Lets a standard user perform privileged tasks such as managing system processes. Installing and removing require administrator permission.",
-    "statusDesc": "Connects to the service automatically; each rule shows its result below.",
+    "desc": "Lets a standard user manage system processes and other privileged tasks.",
+    "tip": "Installing and removing require administrator permission.",
+    "statusDesc": "Connects to the service automatically while running.",
     "state": {
       "busy": "Waiting for administrator permission or working on the service…",
       "checking": "Checking service status…",
@@ -237,11 +244,11 @@
     },
     "ui": {
       "title": "Interface animations",
-      "desc": "Page and dialog transitions, selection movement and icon animations."
+      "desc": "Animates page transitions, selection movement and icons."
     },
     "chart": {
       "title": "Chart animations",
-      "desc": "Higher frame rates make charts smoother but use more resources.",
+      "desc": "Higher frame rates are smoother but use more resources.",
       "fluid": "Smooth ({fps} fps)",
       "balanced": "Balanced ({fps} fps)",
       "pixel": "Power saving (pixel steps)",
@@ -249,37 +256,37 @@
     },
     "acceleration": {
       "title": "Hardware acceleration",
-      "desc": "When off, the CPU draws. Use if the screen stutters while the GPU is busy.",
+      "desc": "Off draws with the CPU to reduce GPU load.",
       "error": "Couldn't change hardware acceleration: {error}"
     }
   },
   "data": {
-    "intervalDesc": "Shorter intervals give finer charts but make GoodGood itself use more resources.",
+    "intervalDesc": "Shorter intervals give finer data but use more resources.",
     "minimized": {
       "title": "Refresh rate while minimized",
-      "desc": "Sampling interval while minimized; longer intervals cost less in the background."
+      "desc": "Sampling interval while minimized; longer costs less."
     },
     "tray": {
       "title": "Refresh rate in the tray",
-      "desc": "Sampling interval while hidden in the tray; longer intervals cost less in the background."
+      "desc": "Sampling interval in the tray; longer costs less."
     },
     "background": {
       "error": "Couldn't save the refresh rate: {error}"
     },
     "releaseHidden": {
       "title": "Free memory when hidden",
-      "desc": "After this time hidden, chart images are freed and memory returned to Windows.",
+      "desc": "Returns memory to Windows after this time hidden.",
       "option": "After {minutes} min",
       "never": "Never"
     },
     "netUnit": {
       "title": "Network speed unit",
-      "desc": "Bytes match storage speed units; bits match link speeds and data plans."
+      "desc": "Bytes match storage units; bits match link and plan units."
     },
     "history": {
       "title": "Record history",
-      "on": "Records usage every 5 seconds; data stays on this PC for 7 days.",
-      "off": "Off. Existing records expire after 7 days, or can be cleared now.",
+      "on": "Records usage every 5 seconds and keeps it for 7 days.",
+      "off": "Off. Existing records expire in 7 days or can be cleared now.",
       "error": "Couldn't change the history setting: {error}",
       "saved": "Saved history",
       "counting": "Calculating…",
@@ -366,7 +373,7 @@
     },
     "dialog": {
       "title": "Choose processors for {name}",
-      "desc": "Processes run only on the logical processors you choose. You can choose processors from one processor group at a time.",
+      "desc": "Runs only on chosen processors, from one processor group at a time.",
       "group": "Processor group {group}",
       "selected": {
         "one": "{count} processor selected",
@@ -406,7 +413,7 @@
       "open": "Preview",
       "label": "Preview the rule for {name}",
       "title": "Rule preview for {name}",
-      "desc": "Works out what this rule would do to the programs running now. Nothing is changed.",
+      "desc": "Calculates what this rule would do to running processes. Nothing changes.",
       "estimate": "These are estimates. The result can differ with the process state and permissions when the rule is really applied.",
       "refresh": "Recalculate",
       "loading": "Calculating…",
@@ -458,7 +465,7 @@
     "events": {
       "open": "Rule events",
       "title": "Rule events",
-      "desc": "What the rules did to processes, newest first. Only the program name and the kind of result are kept; paths, command lines and user names are never recorded.",
+      "desc": "Shows applied results newest first; paths, command lines and user names are not recorded.",
       "search": "Search by rule name or PID",
       "loading": "Reading events…",
       "failed": "Couldn’t read the events: {error}",
@@ -541,7 +548,7 @@
     "check": "Check for updates",
     "auto": {
       "title": "Check for updates automatically",
-      "desc": "Checks about 1 minute after startup and once a day; downloads in the background."
+      "desc": "Checks 1 minute after start and once a day, downloading in the background."
     },
     "whatsNew": {
       "title": "Show what's new after updating",
@@ -556,26 +563,27 @@
     },
     "route": {
       "label": "Download source",
-      "desc": "The GitHub proxy is run by a third party and can see this PC's IP and downloaded files.",
+      "desc": "Chooses how update requests reach GitHub.",
+      "tip": "The GitHub proxy is run by a third party and can see this PC's IP and downloaded files.",
       "auto": "Automatic (GitHub, then proxies)",
       "direct": "GitHub only",
       "proxy": "GitHub proxy only"
     },
     "proxy": {
       "label": "GitHub proxy",
-      "fallback": "If GitHub is unavailable, this proxy is tried, then the built-in one.",
-      "only": "All update requests go through this proxy.",
+      "fallback": "If GitHub is unreachable, tries this proxy, then the built-in ones.",
+      "only": "Sends all update requests through this proxy.",
       "custom": "Custom…"
     },
     "custom": {
       "title": "Custom proxy",
-      "desc": "A prefix added before GitHub URLs. Must use https.",
+      "desc": "An https prefix added before GitHub URLs.",
       "label": "Custom proxy URL",
       "save": "Save"
     },
     "star": {
       "title": "Star reminder",
-      "desc": "Shows the star request card once a day; turns off if you decline reminders."
+      "desc": "Shows a star card once a day; turns off if reminders are declined."
     }
   },
   "about": {
@@ -651,7 +659,8 @@
   },
   "sensors": {
     "title": "Kernel sensors",
-    "desc": "Checks PawnIO and installs the official driver if missing. Install the privileged service first.",
+    "desc": "Reads hardware sensors beyond Windows sensors.",
+    "tip": "Checks PawnIO and installs the official driver if missing. Install the privileged service first.",
     "off": "Off; Windows sensors remain available.",
     "driver": "PawnIO website",
     "preparing": "Preparing the driver. Complete the administrator prompt."
@@ -675,7 +684,7 @@
     "scaleTitle": "Interface scale",
     "scaleDesc": "Adjusts text, icon and control sizes from 80% to 150%.",
     "fontTitle": "Font size",
-    "fontDesc": "Base font size is 11–20 px; headings and secondary text scale with it.",
+    "fontDesc": "Sets base font size from 11–20 px; headings and secondary text scale with it.",
     "reset": "Reset",
     "saveFailed": "Could not save interface preferences. Check that the configuration folder is writable."
   }

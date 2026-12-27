@@ -1,4 +1,5 @@
 {
+  "info": "Détails",
   "sections": {
     "language": "Langue et apparence",
     "startup": "Démarrage et zone de notification",
@@ -27,35 +28,38 @@
   },
   "userGroups": {
     "title": "Grouper les processus par utilisateur",
-    "desc": "Regroupe les processus par utilisateur ; automatique dès deux utilisateurs connectés.",
+    "desc": "Le mode automatique groupe seulement à partir de deux utilisateurs.",
     "auto": "Automatique",
     "on": "Toujours grouper",
     "off": "Ne jamais grouper"
   },
   "holdOrder": {
     "title": "Suspendre le tri au survol",
-    "desc": "Pointeur sur la liste : les lignes gardent leur place et les valeurs s’actualisent."
+    "desc": "Maintient les lignes en place et actualise les valeurs au survol."
   },
   "containers": {
     "title": "Afficher la page Conteneurs",
-    "desc": "Active une page qui liste les conteneurs Docker en lecture seule. GoodGood ne se connecte au moteur que lorsque la page est ouverte et ne contrôle jamais un conteneur. Les noms et les images ne quittent pas cet ordinateur."
+    "desc": "Affiche les conteneurs Docker sur une page en lecture seule.",
+    "tip": "Ne se connecte au moteur que lorsque la page est ouverte et ne contrôle jamais un conteneur. Les noms et les images ne quittent pas cet ordinateur."
   },
   "audit": {
     "title": "Page d’audit de sécurité",
-    "desc": "Active la page d’audit des vulnérabilités Windows KISA 2026. La vérification est en lecture seule et ne s’exécute qu’au clic sur son bouton ; activer la page ne vérifie rien et ne modifie aucun réglage. Les résultats ne sont ni enregistrés sur le disque ni envoyés hors de cet ordinateur."
+    "desc": "Affiche la page d’audit des vulnérabilités KISA 2026.",
+    "tip": "La vérification est en lecture seule et ne s’exécute qu’au clic sur son bouton ; activer la page ne vérifie rien et ne modifie aucun réglage. Les résultats ne sont ni enregistrés ni envoyés."
   },
   "logs": {
     "title": "Page des journaux",
-    "desc": "Active une page qui affiche les journaux d’événements Windows en lecture seule. Les journaux sont lus uniquement tant que la page est ouverte, et la page ne les efface pas et ne modifie aucun réglage. Le contenu des journaux ne quitte pas cet ordinateur."
+    "desc": "Affiche les journaux d’événements Windows en lecture seule.",
+    "tip": "Les journaux sont lus uniquement tant que la page est ouverte, sans les effacer ni modifier de réglage. Leur contenu ne quitte pas cet ordinateur."
   },
   "language": {
     "title": "Langue d’affichage",
-    "desc": "S’applique immédiatement. « Comme Windows » suit la langue d’affichage de Windows.",
+    "desc": "S’applique immédiatement. « Comme Windows » suit la langue d’affichage.",
     "error": "Impossible de changer la langue : {error}"
   },
   "theme": {
     "title": "Thème",
-    "desc": "« Comme Windows » suit le mode des applications Windows et bascule avec lui.",
+    "desc": "« Comme Windows » suit le mode des applications Windows.",
     "system": "Comme Windows",
     "light": "Clair",
     "dark": "Sombre",
@@ -63,35 +67,37 @@
   },
   "navigation": {
     "title": "Position de navigation",
-    "desc": "Le bouton ☰ déploie le volet latéral ; la navigation supérieure montre des onglets.",
+    "desc": "Le bouton ☰ déploie le volet latéral ; la navigation supérieure utilise des onglets.",
     "side": "Latérale",
     "top": "En haut"
   },
   "startup": {
     "autostart": {
       "title": "Lancer à l’ouverture de session Windows",
-      "desc": "Démarre dans la zone de notification. Ouvrez la fenêtre avec le raccourci clavier ou l’icône de notification.",
+      "desc": "Démarre discrètement dans la zone de notification à l’ouverture de session.",
+      "tip": "Ouvrez la fenêtre avec le raccourci clavier ou l’icône de notification.",
       "error": "Impossible de modifier le paramètre de démarrage : {error}"
     },
     "startPage": {
       "title": "Page par défaut",
-      "desc": "La page affichée lorsque la fenêtre s’ouvre pour la première fois après le démarrage d’GoodGood."
+      "desc": "Page affichée à la première ouverture de la fenêtre après le démarrage."
     },
     "trayPage": {
       "title": "Réouverture depuis la zone de notification",
-      "desc": "S’applique à la réouverture depuis la zone de notification ou avec un raccourci clavier. La restauration d’une fenêtre réduite conserve la page actuelle.",
+      "desc": "Page affichée à la réouverture depuis la zone de notification ou un raccourci.",
+      "tip": "Le rétablissement d’une fenêtre réduite conserve la page actuelle.",
       "current": "Conserver la page actuelle",
       "default": "Ouvrir la page par défaut"
     },
     "closeToTray": {
       "title": "Conserver dans la zone de notification à la fermeture",
-      "desc": "GoodGood reste actif pour se rouvrir vite ; l’historique et les règles continuent.",
+      "desc": "Reste actif pour que l’historique et les règles continuent.",
       "error": "Impossible d’enregistrer le paramètre : {error}"
     }
   },
   "shortcuts": {
     "title": "Raccourcis clavier",
-    "desc": "Afficher les raccourcis de navigation, de suspension de l’actualisation et de gestion des processus.",
+    "desc": "Afficher tous les raccourcis clavier.",
     "view": "Voir les raccourcis",
     "scope": "Actions quotidiennes, raccourcis de navigation et de liste.",
     "global": "Global",
@@ -125,7 +131,7 @@
   },
   "hotkey": {
     "title": "Afficher ou masquer GoodGood",
-    "desc": "Fonctionne dans la plupart des programmes. Souvent un modificateur et une touche ordinaire.",
+    "desc": "Raccourci global qui fonctionne dans la plupart des programmes.",
     "help": "Appuyez et relâchez une combinaison de touches pour l’enregistrer. Esc annule ; Retour arrière désactive le raccourci.",
     "recording": "Appuyez sur une nouvelle combinaison de touches…",
     "change": "Modifier",
@@ -169,8 +175,9 @@
     }
   },
   "privilege": {
-    "desc": "Permet à un utilisateur standard de gérer les processus système et autres tâches privilégiées. Installation et suppression exigent des droits d’administrateur.",
-    "statusDesc": "Se connecte automatiquement au service ; chaque règle affiche son résultat en dessous.",
+    "desc": "Permet à un utilisateur standard de gérer les processus système et autres tâches privilégiées.",
+    "tip": "L’installation et la suppression exigent des droits d’administrateur.",
+    "statusDesc": "Se connecte automatiquement au service pendant l’exécution.",
     "state": {
       "busy": "En attente de l’autorisation de l’administrateur ou travail sur le service…",
       "checking": "Vérification de l’état du service…",
@@ -233,15 +240,15 @@
   "motion": {
     "window": {
       "title": "Transitions de fenêtres",
-      "desc": "Estompe la fenêtre lors de son affichage, masquage, réduction ou restauration."
+      "desc": "Estompe la fenêtre à l’affichage, au masquage, à la réduction ou au rétablissement."
     },
     "ui": {
       "title": "Animations de l’interface",
-      "desc": "Transitions de pages et dialogues, marqueur de sélection mobile, animations des icônes."
+      "desc": "Anime transitions de pages, déplacement de sélection et icônes."
     },
     "chart": {
       "title": "Animations des graphiques",
-      "desc": "Une fréquence d’images plus élevée fluidifie les graphiques mais consomme plus de ressources.",
+      "desc": "Plus d’images par seconde rendent les graphiques plus fluides mais coûtent plus.",
       "fluid": "Fluide ({fps} fps)",
       "balanced": "Équilibré ({fps} fps)",
       "pixel": "Économie d’énergie (pas de pixel)",
@@ -249,37 +256,37 @@
     },
     "acceleration": {
       "title": "Accélération matérielle",
-      "desc": "Si désactivé, le CPU dessine. À utiliser si l’image saccade quand le GPU est saturé.",
+      "desc": "Désactivé, le CPU dessine pour réduire la charge du GPU.",
       "error": "Impossible de changer l’accélération matérielle : {error}"
     }
   },
   "data": {
-    "intervalDesc": "Des intervalles plus courts donnent des graphiques plus fins mais font que GoodGood lui-même utilise plus de ressources.",
+    "intervalDesc": "Des intervalles plus courts donnent des données plus fines mais coûtent plus.",
     "minimized": {
       "title": "Actualisation lorsque la fenêtre est réduite",
-      "desc": "Intervalle de collecte pendant la réduction. Un intervalle long réduit le coût en arrière-plan."
+      "desc": "Intervalle de collecte pendant la réduction ; plus long coûte moins."
     },
     "tray": {
       "title": "Actualisation dans la zone de notification",
-      "desc": "Intervalle de collecte pendant le masquage. Un intervalle long réduit le coût en arrière-plan."
+      "desc": "Intervalle de collecte dans la zone de notification ; plus long coûte moins."
     },
     "background": {
       "error": "Impossible d’enregistrer le taux de rafraîchissement : {error}"
     },
     "releaseHidden": {
       "title": "Libérer la mémoire lorsque la fenêtre est masquée",
-      "desc": "Après ce temps masqué, les images des graphiques sont libérées et la mémoire rendue à Windows.",
+      "desc": "Rend la mémoire à Windows après ce temps masqué.",
       "option": "Après {minutes} min",
       "never": "Jamais"
     },
     "netUnit": {
       "title": "Unité de vitesse réseau",
-      "desc": "Les octets suivent les unités de vitesse de stockage ; les bits, les vitesses de liaison et les forfaits."
+      "desc": "Les octets suivent les unités de stockage, les bits celles du lien et du forfait."
     },
     "history": {
       "title": "Enregistrer l’historique",
-      "on": "Enregistre l’utilisation toutes les 5 secondes ; les données restent sur ce PC pendant 7 jours.",
-      "off": "Désactivé. Les enregistrements existants expirent après 7 jours ou peuvent être effacés maintenant.",
+      "on": "Enregistre l’utilisation toutes les 5 secondes et la garde 7 jours.",
+      "off": "Désactivé. Les enregistrements expirent en 7 jours ou peuvent être effacés.",
       "error": "Impossible de modifier le paramètre d’historique : {error}",
       "saved": "Historique enregistré",
       "counting": "Calcul…",
@@ -297,7 +304,7 @@
   },
   "rules": {
     "title": "Définir la priorité, le mode d’efficacité, l’affinité processeur, le plan d’alimentation ou la veille pendant l’exécution des programmes",
-    "desc": "Les règles enregistrées s’appliquent immédiatement aux processus en cours d’exécution.",
+    "desc": "Les règles enregistrées s’appliquent immédiatement aux processus en cours.",
     "placeholder": "Nom du programme, par ex. chrome.exe",
     "add": "Ajouter",
     "exists": "Une règle pour {name} existe déjà.",
@@ -368,7 +375,7 @@
     },
     "dialog": {
       "title": "Choisir les processeurs pour {name}",
-      "desc": "Les processus ne s’exécutent que sur les processeurs logiques choisis. Vous ne pouvez choisir qu’un seul groupe de processeurs à la fois.",
+      "desc": "Ne s’exécute que sur les processeurs choisis, d’un seul groupe.",
       "group": "Groupe de processeurs {group}",
       "selected": {
         "one": "{count} processeur sélectionné",
@@ -413,7 +420,7 @@
       "open": "Aperçu",
       "label": "Aperçu de la règle pour {name}",
       "title": "Aperçu de la règle pour {name}",
-      "desc": "Calcule ce que cette règle ferait aux programmes en cours d’exécution. Rien n’est modifié.",
+      "desc": "Calcule l’effet de cette règle sur les processus en cours. Rien n’est modifié.",
       "estimate": "Ces résultats sont des estimations. Ils peuvent différer selon l’état du processus et les autorisations lors de l’application réelle.",
       "refresh": "Recalculer",
       "loading": "Calcul en cours…",
@@ -466,7 +473,7 @@
     "events": {
       "open": "Événements des règles",
       "title": "Événements des règles",
-      "desc": "Ce que les règles ont fait aux processus, du plus récent au plus ancien. Seuls le nom du programme et le type de résultat sont conservés ; les chemins, lignes de commande et noms d’utilisateur ne sont jamais enregistrés.",
+      "desc": "Affiche les résultats récents ; chemins, lignes de commande et utilisateurs ne sont pas enregistrés.",
       "search": "Rechercher par nom de règle ou PID",
       "loading": "Lecture des événements…",
       "failed": "Impossible de lire les événements : {error}",
@@ -551,7 +558,7 @@
     "check": "Rechercher des mises à jour",
     "auto": {
       "title": "Rechercher automatiquement les mises à jour",
-      "desc": "Vérifie environ 1 minute après le démarrage puis chaque jour ; téléchargement en arrière-plan."
+      "desc": "Vérifie 1 minute après le démarrage puis une fois par jour, en arrière-plan."
     },
     "whatsNew": {
       "title": "Afficher les nouveautés après la mise à jour",
@@ -560,32 +567,33 @@
     },
     "channel": {
       "label": "Canal de mise à jour",
-      "desc": "La version bêta reçoit les nouveautés plus tôt mais peut être moins stable.",
+      "desc": "La bêta reçoit les nouveautés plus tôt mais peut être moins stable.",
       "stable": "Stable",
       "beta": "Bêta"
     },
     "route": {
       "label": "Source de téléchargement",
-      "desc": "Le proxy GitHub est exploité par un tiers et peut voir l’IP de ce PC et les fichiers téléchargés.",
+      "desc": "Choisit le chemin des requêtes de mise à jour vers GitHub.",
+      "tip": "Le proxy GitHub est exploité par un tiers et peut voir l’IP de ce PC et les fichiers téléchargés.",
       "auto": "Automatique (GitHub, puis les proxys)",
       "direct": "GitHub uniquement",
       "proxy": "Via le proxy GitHub uniquement"
     },
     "proxy": {
       "label": "Proxy GitHub",
-      "fallback": "Si GitHub est indisponible, ce proxy est essayé, puis celui intégré.",
-      "only": "Toutes les demandes de mise à jour passent par ce proxy.",
+      "fallback": "Si GitHub est injoignable, essaie ce proxy puis les proxy intégrés.",
+      "only": "Envoie toutes les requêtes de mise à jour via ce proxy.",
       "custom": "Personnalisé…"
     },
     "custom": {
       "title": "Proxy personnalisé",
-      "desc": "Préfixe ajouté avant les URL GitHub. https est obligatoire.",
+      "desc": "Préfixe https ajouté avant les URL GitHub.",
       "label": "Adresse du proxy personnalisé",
       "save": "Enregistrer"
     },
     "star": {
       "title": "Rappel d’étoile",
-      "desc": "Affiche la carte d’étoile une fois par jour ; se coupe en choisissant de ne plus rappeler."
+      "desc": "Affiche une carte d’étoile par jour ; se coupe si les rappels sont refusés."
     }
   },
   "about": {
@@ -661,7 +669,8 @@
   },
   "sensors": {
     "title": "Capteurs du noyau",
-    "desc": "Vérifie PawnIO et installe au besoin le pilote officiel. Installez d’abord le service privilégié.",
+    "desc": "Lit des capteurs matériels en plus de ceux de Windows.",
+    "tip": "Vérifie PawnIO et installe le pilote officiel s’il manque. Installez d’abord le service privilégié.",
     "off": "Désactivé ; Les capteurs Windows restent disponibles.",
     "driver": "Site Web PawnIO",
     "preparing": "Préparation du pilote. Terminez la demande de droits d’administrateur."
@@ -683,9 +692,9 @@
   },
   "appearance": {
     "scaleTitle": "Échelle de l’interface",
-    "scaleDesc": "Ajuste la taille du texte, des icônes et des contrôles de 80 % à 150 %.",
+    "scaleDesc": "Ajuste texte, icônes et contrôles de 80 % à 150 %.",
     "fontTitle": "Taille de la police",
-    "fontDesc": "La police de base fait 11 à 20 px ; titres et textes secondaires suivent proportionnellement.",
+    "fontDesc": "Règle la police de base de 11 à 20 px ; titres et textes secondaires suivent.",
     "reset": "Réinitialiser",
     "saveFailed": "Impossible d’enregistrer les préférences d’interface. Vérifiez que le dossier de configuration est accessible en écriture."
   }

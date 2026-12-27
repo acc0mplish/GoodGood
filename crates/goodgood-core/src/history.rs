@@ -824,6 +824,7 @@ mod tests {
             description: None,
             company: None,
             version: None,
+            signature: None,
             facts: Default::default(),
             icon: None,
             web_view: None,

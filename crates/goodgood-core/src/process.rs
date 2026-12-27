@@ -67,6 +67,9 @@ pub struct ProcessRow {
     pub company: Option<Arc<str>>,
     /// File version from the executable's version resource.
     pub version: Option<Arc<str>>,
+    /// The executable's digital signature; none until it has been checked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signature: Option<Arc<crate::signatures::Signature>>,
     #[serde(flatten)]
     pub facts: Facts,
     pub icon: Option<u32>,
@@ -187,6 +190,11 @@ struct Tracked {
     fact_pending: bool,
     web_view: Option<Box<webview::State>>,
     package: Option<Box<Package>>,
+    /// When this process instance was first observed.
+    first_seen: Instant,
+    /// Its file's signature, once checked, and whether that was asked for.
+    signature: Option<Arc<crate::signatures::Signature>>,
+    signature_asked: bool,
 }
 
 /// A packaged app's process: its identity, then the app once resolved.
@@ -217,6 +225,9 @@ pub(crate) struct ProcessTracker {
     generation: bool,
     paths: PathResolver,
     meta: Arc<MetaStore>,
+    signatures: Option<Arc<crate::signatures::SignatureStore>>,
+    /// `SignatureStore::told` as of the last sample.
+    signatures_told: u64,
     facts: Option<facts::Reader>,
     last_instant: Option<Instant>,
     last_aligned: bool,
@@ -239,6 +250,8 @@ impl ProcessTracker {
             generation: false,
             paths: PathResolver::new(),
             meta,
+            signatures: None,
+            signatures_told: 0,
             facts: facts::Reader::new(),
             last_instant: None,
             last_aligned: false,
@@ -252,6 +265,12 @@ impl ProcessTracker {
     /// When the latest accepted native counter query started.
     pub fn sample_started(&self) -> Option<Instant> {
         self.counted.map(|(started, _)| started)
+    }
+
+    /// Where the signatures of the files processes run come from; without a
+    /// store the rows have none.
+    pub fn set_signatures(&mut self, store: Arc<crate::signatures::SignatureStore>) {
+        self.signatures = Some(store);
     }
 
     pub fn sample(
@@ -336,6 +355,9 @@ impl ProcessTracker {
             .zip(self.previous_cycles.as_ref())
             .and_then(|(n, p)| n.delta(p));
         let mut budget = CycleBudget::new(system_delta.map(|d| d.total()));
+        // Files still being checked are asked for again once some were told.
+        let told = self.signatures.as_ref().map_or(0, |store| store.told());
+        let signatures_told = std::mem::replace(&mut self.signatures_told, told) != told;
         self.previous_cycles = cycles;
         let elapsed = self
             .last_instant
@@ -420,6 +442,9 @@ impl ProcessTracker {
                             fact_pending: false,
                             web_view: runtime,
                             package,
+                            first_seen: now,
+                            signature: None,
+                            signature_asked: false,
                         }),
                         prev,
                     )
@@ -459,6 +484,13 @@ impl ProcessTracker {
                 && let Some(path) = &entry.path
             {
                 entry.meta = self.meta.get_or_request(path);
+            }
+            if entry.signature.is_none()
+                && (signatures_told || !entry.signature_asked)
+                && let Some((store, path)) = self.signatures.as_ref().zip(entry.path.as_ref())
+            {
+                entry.signature = store.get_or_request(path, entry.first_seen);
+                entry.signature_asked = true;
             }
             if let Some(package) = entry.package.as_mut()
                 && package.app.is_none()
@@ -519,6 +551,7 @@ impl ProcessTracker {
                 },
                 company: meta.and_then(|m| m.company.clone()),
                 version: meta.and_then(|m| m.version.clone()),
+                signature: entry.signature.clone(),
                 facts: entry.facts.clone(),
                 icon: meta.and_then(|m| m.icon),
                 web_view: None,

@@ -57,7 +57,12 @@
     "resources": "Ressources",
     "location": "Emplacement du fichier",
     "commandLine": "Ligne de commande",
-    "version": "Version du fichier"
+    "version": "Version du fichier",
+    "signature": "Signature numérique"
+  },
+  "signature": {
+    "signer": "Signataire",
+    "claimed": "Nom inscrit dans la signature"
   },
   "parent": "Processus parent",
   "parentLink": "{name} ({pid})",

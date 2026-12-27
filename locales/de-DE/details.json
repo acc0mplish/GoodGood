@@ -54,7 +54,12 @@
     "resources": "Ressourcen",
     "location": "Dateispeicherort",
     "commandLine": "Befehlszeile",
-    "version": "Dateiversion"
+    "version": "Dateiversion",
+    "signature": "Digitale Signatur"
+  },
+  "signature": {
+    "signer": "Unterzeichner",
+    "claimed": "Name in der Signatur"
   },
   "parent": "Übergeordneter Prozess",
   "parentLink": "{name} ({pid})",

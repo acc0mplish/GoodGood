@@ -54,7 +54,12 @@
     "resources": "Resources",
     "location": "File location",
     "commandLine": "Command line",
-    "version": "File version"
+    "version": "File version",
+    "signature": "Digital signature"
+  },
+  "signature": {
+    "signer": "Signer",
+    "claimed": "Name in signature"
   },
   "parent": "Parent process",
   "parentLink": "{name} ({pid})",

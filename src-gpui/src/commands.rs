@@ -173,6 +173,110 @@ pub fn process_details(pid: u32, path: Option<String>) -> ProcessDetails {
     details::query(pid, path.as_deref())
 }
 
+/// Checks a program file's signature, on the caller's worker thread.
+pub fn check_signature(
+    state: State<'_, AppState>,
+    path: String,
+) -> goodgood_core::signatures::Signature {
+    (*state.signatures.check(&path)).clone()
+}
+
+/// Whether the programs that processes run have their signatures checked in
+/// the background.
+pub fn set_signature_checks(state: State<'_, AppState>, enabled: bool) {
+    state
+        .signatures
+        .set_enabled(enabled && state.signature_checks);
+}
+
+/// The size a memory dump is expected to take and the room on the chosen
+/// folder's volume.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DumpInfo {
+    pid: u32,
+    create_time: i64,
+    folder: String,
+    expected: u64,
+    available: u64,
+    required: u64,
+    sufficient: bool,
+}
+
+/// Prepares a memory dump: the target's estimated size and the destination
+/// volume's free space. `folder` defaults to the temporary folder.
+pub fn dump_info(
+    pid: u32,
+    create_time: i64,
+    folder: Option<String>,
+) -> Result<DumpInfo, goodgood_core::dump::DumpError> {
+    let folder = folder.unwrap_or_else(|| std::env::temp_dir().to_string_lossy().into_owned());
+    let expected = goodgood_core::dump::estimate(pid, create_time)?;
+    let available = goodgood_core::dump::free_space(std::path::Path::new(&folder))?;
+    let required = goodgood_core::dump::required_space(expected);
+    Ok(DumpInfo {
+        pid,
+        create_time,
+        folder,
+        expected,
+        available,
+        required,
+        sufficient: available >= required,
+    })
+}
+
+/// Writes a full memory dump of a process instance into `folder`. Returns
+/// the file's path, or None when cancelled.
+pub fn create_dump(
+    app: crate::native_runtime::Host,
+    state: State<'_, AppState>,
+    pid: u32,
+    create_time: i64,
+    folder: String,
+) -> Result<Option<String>, goodgood_core::dump::DumpError> {
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+    let cancel = state.dump_cancel.clone();
+    cancel.store(false, Ordering::Release);
+    let mut last = None;
+    let result = goodgood_core::dump::create_in(
+        std::path::Path::new(&folder),
+        pid,
+        create_time,
+        &mut |progress| {
+            if cancel.load(Ordering::Acquire) {
+                return false;
+            }
+            let now = Instant::now();
+            if last.is_none_or(|at: Instant| now.duration_since(at) >= Duration::from_millis(100)) {
+                last = Some(now);
+                let _ = app.emit(
+                    "dump-progress",
+                    serde_json::json!({
+                        "pid": pid,
+                        "createTime": create_time,
+                        "written": progress.written,
+                        "total": progress.total,
+                    }),
+                );
+            }
+            true
+        },
+    );
+    match result {
+        Ok(path) => Ok(Some(path.to_string_lossy().into_owned())),
+        Err(goodgood_core::dump::DumpError::Cancelled) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// Asks the memory dump being written to stop; its partial file is removed.
+pub fn cancel_dump(state: State<'_, AppState>) {
+    state
+        .dump_cancel
+        .store(true, std::sync::atomic::Ordering::Release);
+}
+
 /// One tab (`threads`, `handles`, `modules` or `memory`) of the process
 /// inspection dialog, read now. It runs on a request thread and with GoodGood's
 /// own rights: what cannot be opened comes back as an access state, never as an

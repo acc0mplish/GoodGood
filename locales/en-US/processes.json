@@ -122,6 +122,10 @@
       "label": "File version",
       "title": "File version from the executable version information."
     },
+    "signature": {
+      "label": "Signature",
+      "title": "Digital signature state of the executable file. Checked offline; a file without a signature is not necessarily malicious."
+    },
     "architecture": {
       "label": "Architecture",
       "title": "Processor architecture the process runs as."
@@ -304,6 +308,10 @@
     "suspend": "Suspend process",
     "resume": "Resume process",
     "addRule": "Add rule",
+    "createDump": "Create memory dump",
+    "dumpSelf": "GoodGood itself",
+    "dumpSystem": "Core system process",
+    "dumpCredentials": "Contains security credentials",
     "copyPid": "Copy PID",
     "showConnections": "Show connections",
     "showServices": "Show services",
@@ -366,5 +374,22 @@
     "virtualAliases": "virtual memory virtual bytes address reservation"
   },
   "basePriorityBetween": "Not a priority class. Windows gives this base priority to some system processes directly; it lies between {below} and {above}.",
-  "basePriorityCustom": "Not a priority class. Windows gives this base priority to some system processes directly."
+  "basePriorityCustom": "Not a priority class. Windows gives this base priority to some system processes directly.",
+  "signature": {
+    "checking": "Checking",
+    "checkingHint": "Checking the executable's digital signature.",
+    "verified": "Valid",
+    "verifiedHint": "The digital signature is valid. Verified offline; certificate revocation is not checked.",
+    "unsigned": "Unsigned",
+    "unsignedHint": "A file without a signature is not necessarily malicious.",
+    "invalidReason": "Invalid: {reason}",
+    "modified": "Modified",
+    "untrusted": "Untrusted",
+    "expired": "Expired",
+    "invalid": "Damaged",
+    "unconfirmed": "Unconfirmed",
+    "unconfirmedHint": "The certificate chain in the signature is not on this computer, so it could not be verified.",
+    "unknown": "Unknown",
+    "unknownHint": "The signature could not be checked because the file or the system catalogs could not be read."
+  }
 }

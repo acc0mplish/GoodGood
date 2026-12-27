@@ -186,6 +186,10 @@ impl CellSpec {
                     _ => None,
                 };
             }
+            CellKind::Signature => {
+                spec.truncate = true;
+                spec.hint_area = HintArea::Text;
+            }
             _ => {
                 spec.hint_area = HintArea::Whole;
                 // Reuse this reading for both the idle tone and the heat fill.
@@ -342,6 +346,7 @@ impl NativeTable {
                 | CellKind::Protocol
                 | CellKind::AuditGrade
                 | CellKind::AuditStatus
+                | CellKind::Signature
         );
         if column > 0 && (row.section.is_some() || !marked) {
             let spec = self.cell_values.get(row_index, row, field);
@@ -484,6 +489,24 @@ impl NativeTable {
                     .when(boolean(&row.raw, "ipv6"), |d| {
                         d.child(tag("v6", p.stroke_strong, p.muted))
                     });
+            }
+            CellKind::Signature => {
+                let shown = crate::frontend::signatures::cell(row);
+                let state =
+                    crate::frontend::signatures::from_process(&row.raw).map(|info| info.state);
+                let color = match state {
+                    Some(state) if state.invalid() => p.io,
+                    Some(state) if state.verified() => p.ink,
+                    Some(_) => p.muted,
+                    None => p.faint,
+                };
+                element = element
+                    .gap(px(6.))
+                    .child(icon(shown.icon, color).size(px(12.)).flex_shrink_0())
+                    .child(value);
+                if let Some(hint) = shown.hint {
+                    element = self.hinted(element, row, field.key, hint);
+                }
             }
             // Every other kind is text (`text_cell`).
             _ => element = element.child(value),
@@ -700,6 +723,7 @@ impl NativeTable {
                 Some(text(raw, field.key).to_owned()).filter(|hint| !hint.is_empty())
             }
             // What the cell shows, localized levels included.
+            ("processes", "signature") => crate::frontend::signatures::cell(row).hint,
             ("processes", _) if field.kind == CellKind::ProcessText => row
                 .column_text(field.key)
                 .map(|value| columns::shown(field.key, value).into_owned()),

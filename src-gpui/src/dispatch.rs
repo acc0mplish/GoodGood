@@ -74,6 +74,38 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             argument::<Option<String>>(&args, "path")?,
         ))
         .expect("serializable command response")),
+        "check_signature" => Ok(serde_json::to_value(crate::commands::check_signature(
+            host.state(),
+            argument::<String>(&args, "path")?,
+        ))
+        .expect("serializable command response")),
+        "set_signature_checks" => {
+            crate::commands::set_signature_checks(
+                host.state(),
+                argument::<bool>(&args, "enabled")?,
+            );
+            Ok(Value::Null)
+        }
+        "dump_info" => crate::commands::dump_info(
+            argument::<u32>(&args, "pid")?,
+            argument::<i64>(&args, "createTime")?,
+            argument::<Option<String>>(&args, "folder")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "create_dump" => crate::commands::create_dump(
+            host.clone(),
+            host.state(),
+            argument::<u32>(&args, "pid")?,
+            argument::<i64>(&args, "createTime")?,
+            argument::<String>(&args, "folder")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "cancel_dump" => {
+            crate::commands::cancel_dump(host.state());
+            Ok(Value::Null)
+        }
         "inspect_process" => Ok(serde_json::to_value(crate::commands::inspect_process(
             argument::<u32>(&args, "pid")?,
             argument::<i64>(&args, "createTime")?,

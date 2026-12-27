@@ -493,6 +493,7 @@ impl Desktop {
                 "goodgood-taskmgr-ready" => {
                     self.request("task_manager_ready", json!({}), None, window, cx)
                 }
+                "dump-progress" => self.dump_progress(&event.value, window, cx),
                 "test-control" => self.test_control(&event.value, window, cx),
                 _ => {}
             }
@@ -908,7 +909,8 @@ impl Desktop {
         args: &Value,
         error: &Value,
     ) -> String {
-        if let Some(message) = error["message"].as_str() {
+        let dump_command = matches!(command, "create_dump" | "dump_info");
+        if !dump_command && let Some(message) = error["message"].as_str() {
             return message.into();
         }
         let kind = error
@@ -951,11 +953,13 @@ impl Desktop {
             "set_suspended" => Some("suspend"),
             "set_io_priority" => Some("ioPriority"),
             "set_memory_priority" => Some("memoryPriority"),
+            "create_dump" | "dump_info" => Some("dump"),
             _ => None,
         };
         if let Some(action) = own {
             let key = format!("actions.{action}.error.{kind}");
-            let result = goodgood_core::i18n::format(&key, &[("name", &name)]);
+            let reason = error["message"].as_str().unwrap_or_default();
+            let result = goodgood_core::i18n::format(&key, &[("name", &name), ("error", &reason)]);
             if result != key {
                 return result;
             }
@@ -1077,6 +1081,7 @@ impl Desktop {
                 self.query = self.queries.get(&self.page).cloned().unwrap_or_default();
                 self.search
                     .update(cx, |s, cx| s.set_value(self.query.clone(), window, cx));
+                self.sync_signature_checks();
                 self.horizontal = 0.;
                 self.drop_menu(cx);
                 // The network page shows its last rows when they were built for
@@ -1186,6 +1191,11 @@ impl Desktop {
             }
             Action::Details(mode) => {
                 self.set_details_mode(mode.unwrap_or(self.details_mode.next()));
+                if self.details_shown()
+                    && let Some(key) = self.selected.get("processes").cloned()
+                {
+                    self.details_track(&key, window, cx);
+                }
             }
             Action::Pause => {
                 self.paused = !self.paused;

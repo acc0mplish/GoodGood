@@ -83,6 +83,11 @@ impl Collector {
         }
     }
 
+    /// Has the rows tell their files' signatures, as `store` checks them.
+    pub fn set_signatures(&mut self, store: std::sync::Arc<crate::signatures::SignatureStore>) {
+        self.processes.set_signatures(store);
+    }
+
     /// Starts measuring per-process network traffic under the given ETW
     /// session name; false without the rights to start a trace session.
     pub fn enable_process_network(&mut self, session_name: &str) -> bool {

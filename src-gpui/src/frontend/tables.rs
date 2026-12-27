@@ -45,6 +45,8 @@ enum CellKind {
     Timestamp,
     ProcessBoolean,
     AddressSpace,
+    /// A program file's digital signature: an icon and its state or signer.
+    Signature,
     /// A container's state: a dot and its label.
     ContainerState,
     /// A container's figure or date, by column (`container_cell`).
@@ -294,6 +296,7 @@ fn process_fields(preferences: &columns::Preferences, sources: columns::Sources)
                 Format::Duration => CellKind::Duration,
                 Format::Timestamp => CellKind::Timestamp,
                 Format::Boolean => CellKind::ProcessBoolean,
+                Format::Signature => CellKind::Signature,
             };
             Field {
                 key: column.key,
@@ -308,7 +311,11 @@ fn process_fields(preferences: &columns::Preferences, sources: columns::Sources)
                 }),
                 end: !matches!(
                     column.format,
-                    Format::Name | Format::Text | Format::Timestamp | Format::Boolean
+                    Format::Name
+                        | Format::Text
+                        | Format::Timestamp
+                        | Format::Boolean
+                        | Format::Signature
                 ),
             }
         })
@@ -403,6 +410,7 @@ fn cell(row: &Row, field: &Field) -> String {
             .column_text(field.key)
             .map(|value| columns::shown(field.key, value).into_owned())
             .unwrap_or_else(missing),
+        CellKind::Signature => super::signatures::cell(row).text,
         // A process's priority class by name; groups mix them and show none.
         CellKind::Identifier if field.key == "basePriority" => row
             .metric(field.key)

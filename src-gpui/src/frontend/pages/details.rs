@@ -29,6 +29,16 @@ impl Desktop {
         self.details_mode = mode;
         self.prefs.set("detailsPanel", mode.key());
     }
+    /// Background signature checks run while the process page shows the
+    /// signature column.
+    pub(in crate::frontend) fn sync_signature_checks(&mut self) {
+        let enabled =
+            self.page == "processes" && columns::Preferences::load(&self.prefs).shows_signatures();
+        if self.signature_checks_on != enabled {
+            self.signature_checks_on = enabled;
+            crate::commands::set_signature_checks(self.host.state::<crate::AppState>(), enabled);
+        }
+    }
     /// The details button's menu: each mode, the current one checked.
     pub(in crate::frontend) fn details_menu(
         &mut self,
@@ -261,12 +271,25 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(picked) = self.details_pick(key) else {
-            return;
+        let (process, signature_path) = {
+            let Some(picked) = self.details_pick(key) else {
+                return;
+            };
+            let process = picked
+                .process
+                .map(|p| json!({"pid":p["pid"],"path":p["path"]}));
+            let signature_path = if self.details_shown() && self.options.fixture.is_none() {
+                picked
+                    .process
+                    .filter(|p| p["signature"].is_null())
+                    .and_then(|p| p["path"].as_str())
+                    .filter(|path| !path.is_empty())
+                    .map(str::to_owned)
+            } else {
+                None
+            };
+            (process, signature_path)
         };
-        let process = picked
-            .process
-            .map(|p| json!({"pid":p["pid"],"path":p["path"]}));
         if let Some(args) = process {
             self.request(
                 "process_details",
@@ -275,6 +298,18 @@ impl Desktop {
                 window,
                 cx,
             );
+        }
+        if let Some(path) = signature_path {
+            let sig_key = format!("signature:{key}");
+            if !self.data.contains_key(&sig_key) {
+                self.request(
+                    "check_signature",
+                    json!({"path": path}),
+                    Some(&sig_key),
+                    window,
+                    cx,
+                );
+            }
         }
     }
 
@@ -1021,7 +1056,89 @@ impl Desktop {
                 .child(self.details_section_title(label("details.section.version")))
                 .child(self.details_facts(rows));
         }
+        if !picked.group
+            && let Some(section) = self.details_signature(key, process, cx)
+        {
+            body = body.child(section);
+        }
         body.into_any_element()
+    }
+
+    /// The digital signature of the process's program: its state and, when
+    /// the signature verified, its signer.
+    fn details_signature(
+        &self,
+        key: &str,
+        process: &Value,
+        _cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        process["path"].as_str().filter(|path| !path.is_empty())?;
+        let p = self.palette;
+        let info = super::super::signatures::from_process(process).or_else(|| {
+            self.data
+                .get(&format!("signature:{key}"))
+                .and_then(super::super::signatures::parse)
+        });
+        let mut rows = Vec::new();
+        let mut hint = None;
+        match info {
+            Some(info) => {
+                let color = if info.state.invalid() {
+                    p.io
+                } else if info.state.verified() {
+                    p.ink
+                } else {
+                    p.muted
+                };
+                let state = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(
+                        icon(super::super::signatures::icon(Some(info.state)), color)
+                            .size(px(14.))
+                            .flex_shrink_0(),
+                    )
+                    .child(super::super::signatures::state_text(info.state))
+                    .into_any_element();
+                rows.push((label("common.status"), state));
+                if let Some(signer) = info.signer {
+                    rows.push((
+                        label(if info.state.verified() {
+                            "details.signature.signer"
+                        } else {
+                            "details.signature.claimed"
+                        }),
+                        div().child(signer).into_any_element(),
+                    ));
+                }
+                hint = super::super::signatures::hint(Some(info.state));
+            }
+            None => rows.push((
+                label("common.status"),
+                div()
+                    .text_color(p.faint)
+                    .child(label("processes.signature.checking"))
+                    .into_any_element(),
+            )),
+        }
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .child(self.details_section_title(label("details.section.signature")))
+                .child(self.details_facts(rows))
+                .when_some(hint, |d, hint| {
+                    d.child(
+                        div()
+                            .mt(px(6.))
+                            .text_size(theme::font(12.))
+                            .text_color(p.muted)
+                            .child(hint),
+                    )
+                })
+                .into_any_element(),
+        )
     }
 
     fn details_process_facts(

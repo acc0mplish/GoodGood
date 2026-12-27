@@ -250,7 +250,10 @@ fn numeric(kind: CellKind) -> bool {
 
 /// Whether a column shows free text of any length, which may be cut short.
 fn text(kind: CellKind) -> bool {
-    matches!(kind, CellKind::Name | CellKind::ProcessText)
+    matches!(
+        kind,
+        CellKind::Name | CellKind::ProcessText | CellKind::Signature
+    )
 }
 
 /// Figures with every digit drawn as an 8: the interface's digits are
@@ -472,7 +475,12 @@ impl AutoWidths {
         } else {
             text.to_owned()
         };
-        self.measure(&text, Role::Cell, system, cx) + CELL_PADDING * 2.
+        let icon = if field.kind == CellKind::Signature {
+            18.
+        } else {
+            0.
+        };
+        self.measure(&text, Role::Cell, system, cx) + CELL_PADDING * 2. + icon
     }
 
     /// What the row shown at `index` needs in `field`; the text is kept

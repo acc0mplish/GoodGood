@@ -45,7 +45,12 @@
     "resources": "리소스",
     "location": "파일 위치",
     "commandLine": "명령줄",
-    "version": "파일 버전"
+    "version": "파일 버전",
+    "signature": "디지털 서명"
+  },
+  "signature": {
+    "signer": "서명자",
+    "claimed": "서명에 기록된 이름"
   },
   "parent": "부모 프로세스",
   "parentLink": "{name} ({pid})",

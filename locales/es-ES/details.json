@@ -57,7 +57,12 @@
     "resources": "Recursos",
     "location": "Ubicación del archivo",
     "commandLine": "Línea de comandos",
-    "version": "Versión del archivo"
+    "version": "Versión del archivo",
+    "signature": "Firma digital"
+  },
+  "signature": {
+    "signer": "Firmante",
+    "claimed": "Nombre en la firma"
   },
   "parent": "Proceso padre",
   "parentLink": "{name} ({pid})",

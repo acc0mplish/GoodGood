@@ -132,5 +132,32 @@
     "name": "名前",
     "version": "バージョン番号",
     "commandLine": "コマンド ライン"
+  },
+  "dump": {
+    "title": "{name} のメモリ ダンプを作成",
+    "body": "PID {pid} のプロセスのメモリ全体をファイルに保存します。",
+    "warning": "ダンプにはパスワードや文書の内容が含まれることがあります。ファイルは安全な場所に保管してください。",
+    "expectedSize": "予想サイズ",
+    "freeSpace": "空き領域",
+    "folder": "保存先フォルダー",
+    "chooseFolder": "保存場所を選択",
+    "loading": "空き領域を確認しています。",
+    "insufficient": "空き領域が予想サイズと余裕分より小さいです。別のフォルダーを選択してください。",
+    "writing": "{name} のメモリ ダンプを作成しています。",
+    "progress": "{written} / {total}",
+    "cancelling": "キャンセルしています。",
+    "done": "{name} のメモリ ダンプを作成しました。",
+    "cancelled": "メモリ ダンプをキャンセルしました。",
+    "openFolder": "フォルダーを開く",
+    "error": {
+      "accessDenied": "{name} のメモリ ダンプを作成できませんでした: アクセスが拒否されました。保護されたプロセスであるか、管理者権限が必要です。",
+      "notFound": "{name} プロセスはすでに終了しています。",
+      "ownProcess": "GoodGood 自身のプロセスはダンプできません。",
+      "systemProcess": "{name} は中核システム プロセスなのでダンプしません。",
+      "credentials": "{name} にはセキュリティ資格情報が含まれているためダンプしません。",
+      "insufficientSpace": "空き領域が不足しているため、メモリ ダンプを開始しませんでした。",
+      "cancelled": "メモリ ダンプをキャンセルしました。",
+      "os": "{name} のメモリ ダンプを作成できませんでした: {error}"
+    }
   }
 }

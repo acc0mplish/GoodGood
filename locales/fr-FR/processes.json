@@ -124,6 +124,10 @@
       "label": "Version du fichier",
       "title": "Version du fichier tirée des informations de version de l’exécutable."
     },
+    "signature": {
+      "label": "Signature",
+      "title": "État de la signature numérique du fichier exécutable. Vérifié hors ligne ; l’absence de signature ne signifie pas que le fichier est malveillant."
+    },
     "architecture": {
       "label": "Architecture",
       "title": "Architecture de processeur sous laquelle le processus s’exécute."
@@ -308,6 +312,10 @@
     "suspend": "Suspendre le processus",
     "resume": "Reprendre le processus",
     "addRule": "Ajouter une règle",
+    "createDump": "Créer un vidage mémoire",
+    "dumpSelf": "GoodGood lui-même",
+    "dumpSystem": "Processus système essentiel",
+    "dumpCredentials": "Contient des informations d’identification",
     "copyPid": "Copier PID",
     "showConnections": "Afficher les connexions",
     "showServices": "Afficher les services",
@@ -370,5 +378,22 @@
     "virtualAliases": "mémoire virtuelle octets virtuels réservation d’adresses"
   },
   "basePriorityBetween": "Ce n’est pas une classe de priorité. Windows attribue directement cette priorité de base à certains processus système ; elle se situe entre {below} et {above}.",
-  "basePriorityCustom": "Ce n’est pas une classe de priorité. Windows attribue directement cette priorité de base à certains processus système."
+  "basePriorityCustom": "Ce n’est pas une classe de priorité. Windows attribue directement cette priorité de base à certains processus système.",
+  "signature": {
+    "checking": "Vérification",
+    "checkingHint": "Vérification de la signature numérique du fichier exécutable.",
+    "verified": "Valide",
+    "verifiedHint": "La signature numérique est valide. Vérifiée hors ligne ; la révocation des certificats n’est pas interrogée.",
+    "unsigned": "Non signé",
+    "unsignedHint": "L’absence de signature ne signifie pas que le fichier est malveillant.",
+    "invalidReason": "Non valide : {reason}",
+    "modified": "Modifié",
+    "untrusted": "Non approuvé",
+    "expired": "Expiré",
+    "invalid": "Endommagé",
+    "unconfirmed": "Non confirmé",
+    "unconfirmedHint": "La chaîne de certificats de la signature n’est pas sur cet ordinateur ; elle n’a donc pas pu être vérifiée.",
+    "unknown": "Inconnu",
+    "unknownHint": "La signature n’a pas pu être vérifiée, car le fichier ou les catalogues système n’ont pas pu être lus."
+  }
 }

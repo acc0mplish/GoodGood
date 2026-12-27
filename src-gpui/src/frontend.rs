@@ -33,6 +33,7 @@ mod regions;
 mod release_notes;
 mod scrollbar;
 mod shift;
+mod signatures;
 mod star;
 mod tables;
 mod test_control;
@@ -519,6 +520,8 @@ struct Desktop {
     tray: tray::Flyouts,
     /// The desktop monitor's window (`monitors`).
     monitors: monitors::Monitors,
+    /// Whether background signature checks were last enabled.
+    signature_checks_on: bool,
 }
 impl Desktop {
     fn process_image(&self, id: u32) -> Option<Arc<Image>> {
@@ -740,6 +743,7 @@ impl Desktop {
             logs: logs::LogsState::default(),
             tray: tray::Flyouts::default(),
             monitors: monitors::Monitors::default(),
+            signature_checks_on: false,
             ui_scale: appearance::SCALE.load(&prefs),
             font_size: appearance::FONT_SIZE.load(&prefs),
             prefs,
@@ -921,6 +925,7 @@ impl Desktop {
                 }
             });
         }
+        this.sync_signature_checks();
         this.poll_page(window, cx);
         this.apply_motion(cx);
         this

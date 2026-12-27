@@ -145,5 +145,32 @@
     "name": "Name",
     "version": "Versionsnummer",
     "commandLine": "Befehlszeile"
+  },
+  "dump": {
+    "title": "Speicherabbild von {name} erstellen",
+    "body": "Speichert den gesamten Speicher des Prozesses PID {pid} in einer Datei.",
+    "warning": "Das Abbild kann Kennwörter und Dokumentinhalte enthalten. Bewahren Sie die Datei an einem sicheren Ort auf.",
+    "expectedSize": "Geschätzte Größe",
+    "freeSpace": "Freier Speicher",
+    "folder": "Zielordner",
+    "chooseFolder": "Speicherort wählen",
+    "loading": "Freier Speicher wird geprüft.",
+    "insufficient": "Der freie Speicher ist kleiner als die geschätzte Größe plus Reserve. Wählen Sie einen anderen Ordner.",
+    "writing": "Speicherabbild von {name} wird erstellt.",
+    "progress": "{written} / {total}",
+    "cancelling": "Wird abgebrochen.",
+    "done": "Speicherabbild von {name} wurde erstellt.",
+    "cancelled": "Speicherabbild wurde abgebrochen.",
+    "openFolder": "Ordner öffnen",
+    "error": {
+      "accessDenied": "Speicherabbild von {name} konnte nicht erstellt werden: Zugriff verweigert. Der Prozess ist geschützt oder erfordert Administratorrechte.",
+      "notFound": "Der Prozess {name} wurde bereits beendet.",
+      "ownProcess": "GoodGood kann seinen eigenen Prozess nicht abbilden.",
+      "systemProcess": "{name} ist ein Kernsystemprozess und wird nicht abgebildet.",
+      "credentials": "{name} enthält Sicherheitsanmeldedaten und wird nicht abgebildet.",
+      "insufficientSpace": "Nicht genügend freier Speicher; das Speicherabbild wurde nicht gestartet.",
+      "cancelled": "Speicherabbild wurde abgebrochen.",
+      "os": "Speicherabbild von {name} konnte nicht erstellt werden: {error}"
+    }
   }
 }

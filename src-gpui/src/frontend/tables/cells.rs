@@ -985,6 +985,12 @@ impl NativeTable {
                     .flex_shrink_0()
                     .child(icon("ContainerIcon", p.glyph)),
             );
+        } else if self.page == "devices" {
+            let category = text(&row.raw, "kindKey");
+            element = element.child(plain().relative().size_4().flex_shrink_0().child(icon(
+                crate::frontend::devices::category_icon(category),
+                p.glyph,
+            )));
         } else if !matches!(self.page.as_str(), "services" | "audit") {
             let image = facts
                 .icon_id

@@ -4,7 +4,7 @@
 
 User-visible changes in each GoodGood release. Version numbers follow the 2026.11.0 format: the year, the month and the order of the release within that month. This file is translated from the [Korean changelog](ko-KR.md), entry for entry.
 
-## 2026.12.0 - 준비
+## [2026.12.0](https://github.com/acc0mplish/GoodGood/compare/v2026.11.0...v2026.12.0) - 2026-12-27
 
 ### Breaking changes
 

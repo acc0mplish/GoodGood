@@ -4,7 +4,7 @@
 
 Für Benutzer sichtbare Änderungen der einzelnen GoodGood-Versionen. Die Versionsnummern folgen dem Format 2026.11.0: das Jahr, der Monat und die Ordnungszahl der Veröffentlichung in diesem Monat. Diese Datei ist eine Übersetzung des [koreanischen Änderungsprotokolls](ko-KR.md) und entspricht ihm Eintrag für Eintrag.
 
-## 2026.12.0 - 준비
+## [2026.12.0](https://github.com/acc0mplish/GoodGood/compare/v2026.11.0...v2026.12.0) - 2026-12-27
 
 ### Inkompatible Änderungen
 

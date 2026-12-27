@@ -2,6 +2,8 @@
 
 GoodGood 창은 Windows 데스크톱과 DirectX 11 장치가 있어야 하지만, Windows Server Core처럼 데스크톱 경험과 GPU가 없는 환경에서는 같은 실행 파일을 `--cli`로 실행해 콘솔에서 사용합니다. 이 모드는 창, 알림 영역, 바로 가기, 단일 인스턴스 잠금, DirectX 장치를 만들지 않고 명령 하나를 실행한 뒤 종료합니다.
 
+창 모드 GUI는 대화형 데스크톱 세션의 보이는 창 스테이션(`WSF_VISIBLE`)이 필요합니다. 서비스나 OpenSSH, 비대화형 예약 작업처럼 창 스테이션이 보이지 않는 세션에서 창 모드로 실행하면 수집을 시작하기 전에 이를 확인해 세션 번호와 창 스테이션 플래그를 진단 로그와 표준 오류에 남기고 0이 아닌 코드로 끝납니다. 이 환경에서는 `--cli`를 사용합니다. 주 창 생성이 다른 이유로 실패해도 수집 세션 중지 같은 정리를 거쳐 오류로 끝납니다.
+
 ```powershell
 goodgood.exe --cli system
 goodgood.exe --cli processes --sort cpu --limit 20

@@ -9,6 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::judge::{self, DeviceContext, Judgment, Outcome, Reason};
+use super::ports::UsbPorts;
 use super::{Device, DeviceKind, DeviceList, LinkReadStatus};
 use crate::device_problems::{self, NO_PROBLEM, Problem};
 use crate::smbios::{MemorySpeedNote, Smbios, VmKind};
@@ -89,6 +90,8 @@ pub struct Inventory {
     pub devices: Vec<ListedDevice>,
     pub counts: Counts,
     pub links: LinkReadStatus,
+    /// USB connectors; their `device` is a position in `devices`.
+    pub ports: UsbPorts,
     pub smbios: Smbios,
     pub virtual_machine: Option<VmKind>,
 }
@@ -104,17 +107,30 @@ pub fn read() -> Inventory {
 /// Builds the bundle from values already read. Pure so tests can supply
 /// fixed device lists and SMBIOS tables.
 pub fn build(list: DeviceList, smbios: Smbios, virtual_machine: Option<VmKind>) -> Inventory {
-    let mut devices: Vec<ListedDevice> = list
+    let mut devices: Vec<(usize, ListedDevice)> = list
         .devices
         .into_iter()
         .map(|device| listed(device, virtual_machine))
+        .enumerate()
         .collect();
-    devices.sort_by(|a, b| {
+    devices.sort_by(|(_, a), (_, b)| {
         sort_rank(a)
             .cmp(&sort_rank(b))
             .then_with(|| a.device.kind.cmp(&b.device.kind))
             .then_with(|| sort_name(a).cmp(&sort_name(b)))
     });
+    // The connectors were read against the unsorted list.
+    let mut moved = vec![0; devices.len()];
+    for (position, (original, _)) in devices.iter().enumerate() {
+        moved[*original] = position;
+    }
+    let mut ports = list.ports;
+    for connector in &mut ports.connectors {
+        connector.device = connector
+            .device
+            .and_then(|original| moved.get(original).copied());
+    }
+    let devices: Vec<ListedDevice> = devices.into_iter().map(|(_, device)| device).collect();
     let counts = Counts {
         total: devices.len(),
         software: devices
@@ -129,6 +145,7 @@ pub fn build(list: DeviceList, smbios: Smbios, virtual_machine: Option<VmKind>) 
         devices,
         counts,
         links: list.links,
+        ports,
         smbios,
         virtual_machine,
     }
@@ -299,6 +316,7 @@ pub fn memory_note_keys(note: MemorySpeedNote) -> (&'static str, &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::devices::ports::UsbConnector;
     use crate::devices::{DeviceBus, DriverInfo, LinkSpeed, PrivateText, UsbPairing};
     use crate::smbios::detect_virtual_machine;
 
@@ -339,6 +357,7 @@ mod tests {
             DeviceList {
                 devices,
                 links: LinkReadStatus::Complete,
+                ports: UsbPorts::default(),
             },
             Smbios::default(),
             vm,
@@ -407,6 +426,48 @@ mod tests {
                 disabled: 0,
             }
         );
+    }
+
+    #[test]
+    fn connectors_point_at_the_sorted_list() {
+        let connector = |device| UsbConnector {
+            hub: 0,
+            port: 1,
+            companion_hub: None,
+            companion_port: None,
+            maximum: None,
+            type_c: false,
+            user_connectable: true,
+            in_use: true,
+            device,
+            confirmed: true,
+        };
+        let disk = |name, code| device(DeviceKind::Storage, DeviceBus::Usb, name, code, false);
+        let inventory = build(
+            DeviceList {
+                devices: vec![disk("Working", Some(0)), disk("Failing", Some(10))],
+                links: LinkReadStatus::Complete,
+                ports: UsbPorts {
+                    connectors: vec![connector(Some(1)), connector(Some(0)), connector(None)],
+                    empty: 0,
+                    unconfirmed: 0,
+                },
+            },
+            Smbios::default(),
+            None,
+        );
+        let found: Vec<Option<&str>> = inventory
+            .ports
+            .connectors
+            .iter()
+            .map(|connector| {
+                inventory.devices[connector.device?]
+                    .device
+                    .description
+                    .as_deref()
+            })
+            .collect();
+        assert_eq!(found, [Some("Failing"), Some("Working"), None]);
     }
 
     #[test]
@@ -543,6 +604,7 @@ mod tests {
             DeviceList {
                 devices: vec![graphics],
                 links: LinkReadStatus::Partial,
+                ports: UsbPorts::default(),
             },
             smbios,
             vm,
@@ -562,6 +624,7 @@ mod tests {
             DeviceList {
                 devices: Vec::new(),
                 links: LinkReadStatus::Unavailable,
+                ports: UsbPorts::default(),
             },
             Smbios::default(),
             None,

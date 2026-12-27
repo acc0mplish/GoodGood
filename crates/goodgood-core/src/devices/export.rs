@@ -942,6 +942,7 @@ mod tests {
             DeviceList {
                 devices: vec![bluetooth, software, disabled, slow, failing],
                 links: LinkReadStatus::Partial,
+                ports: Default::default(),
             },
             Smbios {
                 board: crate::smbios::Board {

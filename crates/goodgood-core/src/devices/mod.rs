@@ -9,13 +9,17 @@
 //! include names or IDs.
 
 mod classify;
+pub mod dropout;
 pub mod export;
 pub mod inventory;
 pub mod judge;
 mod links;
 mod notify;
+pub mod ports;
 pub(crate) mod property;
+pub mod removal;
 mod text;
+pub mod tree;
 mod usb;
 
 use std::collections::BTreeMap;
@@ -196,11 +200,13 @@ pub enum LinkReadStatus {
     Unavailable,
 }
 
-/// A device list together with the completeness of its link read (HW-04).
+/// A device list together with the completeness of its link read (HW-04) and
+/// USB connectors read from the same hub pass (HW-11).
 #[derive(Clone, Debug)]
 pub struct DeviceList {
     pub devices: Vec<Device>,
     pub links: LinkReadStatus,
+    pub ports: ports::UsbPorts,
 }
 
 /// One present devnode and its driver.
@@ -302,10 +308,14 @@ pub fn list_detailed() -> DeviceList {
         .filter_map(read_node)
         .collect();
     assign_kinds(&mut nodes);
-    let links = links::apply(&mut nodes);
+    let collection = links::apply(&mut nodes);
+    let driver_keys: Vec<Option<String>> =
+        nodes.iter().map(|node| node.driver_key.clone()).collect();
+    let ports = ports::build(&collection.hubs, &driver_keys);
     DeviceList {
         devices: nodes.into_iter().map(into_device).collect(),
-        links,
+        links: collection.status,
+        ports,
     }
 }
 

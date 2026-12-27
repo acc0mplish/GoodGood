@@ -837,11 +837,10 @@ impl Desktop {
         };
         let pid = modal.args["pid"].clone();
         let create_time = modal.args["createTime"].clone();
-        self.data.remove("dumpInfo");
         self.request(
             "dump_info",
             json!({"pid":pid,"createTime":create_time,"folder":Value::Null}),
-            Some("dumpInfo"),
+            None,
             window,
             cx,
         );
@@ -886,8 +885,7 @@ impl Desktop {
                 "folder": path,
             })
         };
-        self.data.remove("dumpInfo");
-        self.request("dump_info", request, Some("dumpInfo"), window, cx);
+        self.request("dump_info", request, None, window, cx);
         window.refresh();
         cx.notify();
     }
@@ -956,6 +954,7 @@ impl Desktop {
                 "name": modal.args["name"],
             })
         };
+        crate::commands::begin_dump(self.host.state::<crate::AppState>());
         self.request("create_dump", request, None, window, cx);
         window.refresh();
         cx.notify();
@@ -1076,8 +1075,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         if let Some(modal) = self.modal.as_mut().filter(|modal| modal.kind == "dump")
-            && modal.args["pid"] == args["pid"]
-            && modal.args["createTime"] == args["createTime"]
+            && dump_info_failure_matches(&modal.args, args)
         {
             modal.error = Some(message);
             window.refresh();
@@ -1280,5 +1278,37 @@ impl Desktop {
                 ),
             )
             .footer(self.measure(id, 1).child(footer))
+    }
+}
+
+/// Whether a failed `dump_info` request was sent for the dialog's current
+/// process instance and folder; a late failure from another dialog or an
+/// earlier folder is ignored.
+fn dump_info_failure_matches(modal_args: &Value, request: &Value) -> bool {
+    modal_args["pid"] == request["pid"]
+        && modal_args["createTime"] == request["createTime"]
+        && modal_args["folder"] == request["folder"]
+}
+
+#[cfg(test)]
+mod tests {
+    // Named imports keep the glob-imported GPUI `test` macro out of scope.
+    use super::dump_info_failure_matches;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn a_late_dump_info_failure_does_not_reach_another_process() {
+        let a = json!({"pid":100,"createTime":1,"folder":Value::Null});
+        let b = json!({"pid":200,"createTime":2});
+        assert!(!dump_info_failure_matches(&b, &a));
+        // The same process with an earlier folder does not take a picked
+        // folder's failure either.
+        let picked = json!({"pid":100,"createTime":1,"folder":"C:\\dumps"});
+        assert!(!dump_info_failure_matches(&picked, &a));
+        assert!(dump_info_failure_matches(&a, &a));
+        assert!(dump_info_failure_matches(
+            &b,
+            &json!({"pid":200,"createTime":2,"folder":Value::Null})
+        ));
     }
 }

@@ -1045,6 +1045,9 @@ pub fn run(host: Host, options: Options) -> anyhow::Result<()> {
             }
             cx.on_app_quit(move |_| {
                 owner.exit(0);
+                // Stop a memory dump and briefly wait for its partial file to be
+                // removed before the process ends.
+                crate::commands::shutdown_dump(owner.state::<crate::AppState>());
                 // Windows session end (log off, shutdown, Restart Manager) runs these
                 // handlers and then ends the process without returning to `run`.
                 crate::release_power_rules();

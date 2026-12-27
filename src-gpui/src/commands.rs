@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::os::windows::process::CommandExt;
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex, atomic::AtomicBool};
+use std::time::{Duration, Instant};
 
 use crate::native_runtime::State;
 
@@ -189,6 +190,102 @@ pub fn set_signature_checks(state: State<'_, AppState>, enabled: bool) {
         .set_enabled(enabled && state.signature_checks);
 }
 
+/// Cancellation and completion of the memory dump being written.
+///
+/// The interface creates a fresh flag before it asks for a dump, so a cancel
+/// pressed before the worker starts is kept. On a normal exit the quit
+/// handler cancels the current dump and waits briefly for its partial file
+/// to be removed.
+#[derive(Default)]
+pub struct DumpCancel {
+    state: Mutex<DumpCancelState>,
+    finished: Condvar,
+}
+
+#[derive(Default)]
+struct DumpCancelState {
+    flag: Option<Arc<AtomicBool>>,
+    /// Whether a dump was asked for and has not reported that it finished.
+    active: bool,
+}
+
+impl DumpCancel {
+    fn lock(&self) -> std::sync::MutexGuard<'_, DumpCancelState> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Starts a new dump with a fresh, uncancelled flag.
+    fn begin(&self) -> Arc<AtomicBool> {
+        let mut state = self.lock();
+        let flag = Arc::new(AtomicBool::new(false));
+        state.flag = Some(flag.clone());
+        state.active = true;
+        flag
+    }
+
+    /// The cancellation flag of the current dump.
+    fn flag(&self) -> Arc<AtomicBool> {
+        self.lock()
+            .flag
+            .get_or_insert_with(|| Arc::new(AtomicBool::new(false)))
+            .clone()
+    }
+
+    fn cancel(&self) {
+        if let Some(flag) = &self.lock().flag {
+            flag.store(true, std::sync::atomic::Ordering::Release);
+        }
+    }
+
+    fn finish(&self) {
+        let mut state = self.lock();
+        state.active = false;
+        self.finished.notify_all();
+    }
+
+    /// Cancels the current dump and waits up to `timeout` for its worker to
+    /// clean up.
+    fn shutdown(&self, timeout: Duration) {
+        self.cancel();
+        let deadline = Instant::now() + timeout;
+        let mut state = self.lock();
+        while state.active {
+            let now = Instant::now();
+            if now >= deadline {
+                break;
+            }
+            let (guard, _) = self
+                .finished
+                .wait_timeout(state, deadline - now)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state = guard;
+        }
+    }
+}
+
+/// Marks the dump finished when its worker leaves `create_dump`.
+struct DumpGuard<'a>(&'a DumpCancel);
+
+impl Drop for DumpGuard<'_> {
+    fn drop(&mut self) {
+        self.0.finish();
+    }
+}
+
+/// Creates the cancellation flag for a new dump before the interface sends
+/// `create_dump`, so a cancel pressed meanwhile is not overwritten.
+pub fn begin_dump(state: State<'_, AppState>) {
+    let _ = state.dump_cancel.begin();
+}
+
+/// Cancels the current dump on a normal exit and waits at most two seconds
+/// for its partial file to be removed.
+pub fn shutdown_dump(state: State<'_, AppState>) {
+    state.dump_cancel.shutdown(Duration::from_secs(2));
+}
+
 /// The size a memory dump is expected to take and the room on the chosen
 /// folder's volume.
 #[derive(Serialize)]
@@ -235,9 +332,9 @@ pub fn create_dump(
     folder: String,
 ) -> Result<Option<String>, goodgood_core::dump::DumpError> {
     use std::sync::atomic::Ordering;
-    use std::time::{Duration, Instant};
-    let cancel = state.dump_cancel.clone();
-    cancel.store(false, Ordering::Release);
+    let control = &state.dump_cancel;
+    let cancel = control.flag();
+    let _finished = DumpGuard(control);
     let mut last = None;
     let result = goodgood_core::dump::create_in(
         std::path::Path::new(&folder),
@@ -272,9 +369,7 @@ pub fn create_dump(
 
 /// Asks the memory dump being written to stop; its partial file is removed.
 pub fn cancel_dump(state: State<'_, AppState>) {
-    state
-        .dump_cancel
-        .store(true, std::sync::atomic::Ordering::Release);
+    state.dump_cancel.cancel();
 }
 
 /// One tab (`threads`, `handles`, `modules` or `memory`) of the process
@@ -2610,5 +2705,67 @@ mod guard_tests {
         }));
         assert!(outcome.is_err());
         assert!(marker.exists());
+    }
+}
+
+#[cfg(test)]
+mod dump_tests {
+    use super::DumpCancel;
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_cancel_before_the_dump_worker_starts_is_kept() {
+        let control = DumpCancel::default();
+        let started = control.begin();
+        // The interface presses cancel before the worker has read the flag.
+        control.cancel();
+        // The worker takes the same flag without clearing it.
+        let worker = control.flag();
+        assert!(Arc::ptr_eq(&started, &worker));
+        assert!(worker.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn a_new_dump_does_not_inherit_the_previous_cancel() {
+        let control = DumpCancel::default();
+        let first = control.begin();
+        control.cancel();
+        assert!(first.load(Ordering::Acquire));
+        let second = control.begin();
+        assert!(!Arc::ptr_eq(&first, &second));
+        assert!(!second.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn shutdown_cancels_a_running_dump_and_waits_for_it() {
+        let control = Arc::new(DumpCancel::default());
+        let flag = control.begin();
+        let seen = flag.clone();
+        let worker = control.clone();
+        let handle = thread::spawn(move || {
+            while !seen.load(Ordering::Acquire) {
+                thread::sleep(Duration::from_millis(5));
+            }
+            thread::sleep(Duration::from_millis(20));
+            worker.finish();
+        });
+        let started = Instant::now();
+        control.shutdown(Duration::from_secs(2));
+        let elapsed = started.elapsed();
+        handle.join().unwrap();
+        assert!(flag.load(Ordering::Acquire));
+        assert!(elapsed < Duration::from_secs(1), "{elapsed:?}");
+    }
+
+    #[test]
+    fn shutdown_waits_no_longer_than_its_timeout() {
+        let control = DumpCancel::default();
+        control.begin();
+        let started = Instant::now();
+        control.shutdown(Duration::from_millis(50));
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 }

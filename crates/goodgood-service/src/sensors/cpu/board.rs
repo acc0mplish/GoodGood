@@ -8,6 +8,7 @@ use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingl
 use windows::core::{PCWSTR, w};
 
 use super::Module;
+use crate::sensors::guard::{self, Probe};
 use crate::util::Handle;
 
 const BLOB: &[u8] = include_bytes!("../../../vendor/pawnio/LpcIO.bin");
@@ -200,10 +201,20 @@ pub(super) struct Board {
 }
 impl Board {
     pub fn sample(&mut self, frame: &mut CpuSensors) {
+        // Detection is recorded on disk (`guard`) before the bus is waited
+        // for; without the record it is not tried in this process.
+        if !self.attempted && !guard::admit(Probe::SuperIo) {
+            self.attempted = true;
+        }
         let Some(_isa) = IsaGuard::acquire() else {
             return;
         };
         if self.chip.is_none() && !self.attempted {
+            // The record was cleared if the bus was waited for too long:
+            // recorded again with the next sample.
+            if !guard::begin(Probe::SuperIo) {
+                return;
+            }
             self.attempted = true;
             self.chip = detect();
         }

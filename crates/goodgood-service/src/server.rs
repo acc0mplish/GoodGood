@@ -91,9 +91,12 @@ unsafe extern "system" fn main(_: u32, _: *mut PWSTR) {
         goodgood_core::privilege::enable_debug_privilege();
         // ETW sessions survive crashes; this build owns only this service name.
         goodgood_core::net_process::stop_session(crate::network::SESSION);
-        crate::pipe::serve(crate::PIPE_NAME, owner, stop, || {
+        let serve_result = crate::pipe::serve(crate::PIPE_NAME, owner, stop, || {
             report(handle, SERVICE_RUNNING, 0)
-        })
+        });
+        // A stop, also at shutdown, clears the hardware probes still settling.
+        crate::sensors::guard::stopped();
+        serve_result
     })();
     report(handle, SERVICE_STOPPED, result.err().unwrap_or(0));
 }

@@ -42,6 +42,7 @@ use gpui::*;
 #[derive(Clone)]
 struct TrackedWindow {
     handle: SafeHwnd,
+    direct_composition: bool,
     frame_signal: Arc<PlatformFrameSignal>,
 }
 
@@ -99,6 +100,22 @@ impl TrackedWindow {
     fn as_raw(&self) -> HWND {
         self.handle.as_raw()
     }
+
+    fn is_presentable(&self, compositor: bool) -> bool {
+        if !crate::vsync::frames_reach_compositor(self.direct_composition, compositor) {
+            return false;
+        }
+        unsafe {
+            let visible = IsWindowVisible(self.as_raw()).as_bool();
+            let minimized = visible && IsIconic(self.as_raw()).as_bool();
+            crate::vsync::window_presentable(
+                visible,
+                minimized,
+                self.direct_composition,
+                compositor,
+            )
+        }
+    }
 }
 
 pub struct WindowsPlatform {
@@ -149,6 +166,9 @@ pub(crate) struct WindowsPlatformState {
     /// thread; see [`DrawCoordinator`].
     pub(crate) draw_coordinator: Rc<DrawCoordinator>,
     frame_wake: Arc<FrameWake>,
+    /// The compositor state read by the frame clock worker, shared with the
+    /// windows so the UI thread decides without crossing to Win32 every frame.
+    compositor: Arc<AtomicBool>,
     directx_devices: RefCell<Option<DirectXDevices>>,
     low_power_mode_enabled: Cell<bool>,
 }
@@ -181,6 +201,7 @@ impl WindowsPlatformState {
             cursor_visible: Arc::new(AtomicBool::new(true)),
             draw_coordinator: Rc::new(DrawCoordinator::new()),
             frame_wake: Arc::new(FrameWake::default()),
+            compositor: Arc::new(AtomicBool::new(crate::vsync::compositor_running())),
             directx_devices: RefCell::new(directx_devices),
             low_power_mode_enabled: Cell::new(false),
             menus: RefCell::new(Vec::new()),
@@ -367,6 +388,7 @@ impl WindowsPlatform {
             main_receiver: self.inner.main_receiver.clone(),
             platform_window_handle: self.handle,
             disable_direct_composition: self.disable_direct_composition,
+            compositor: self.inner.state.compositor.clone(),
             directx_devices: self.inner.state.directx_devices.borrow().clone().unwrap(),
             invalidate_devices: self.invalidate_devices.clone(),
             draw_coordinator: self.inner.state.draw_coordinator.clone(),
@@ -492,11 +514,13 @@ impl WindowsPlatform {
         let all_windows = Arc::downgrade(&self.raw_window_handles);
         let invalidate_devices = self.invalidate_devices.clone();
         let frame_wake = self.inner.state.frame_wake.clone();
+        let compositor_state = self.inner.state.compositor.clone();
 
         std::thread::Builder::new()
             .name("VSyncProvider".to_owned())
             .spawn(move || {
                 let vsync_provider = VSyncProvider::new();
+                let mut compositor = true;
                 loop {
                     if stop.load(Ordering::Acquire) {
                         break;
@@ -519,14 +543,19 @@ impl WindowsPlatform {
                             panic!("Device lost: {err}");
                         }
                     }
+                    let running = crate::vsync::compositor_running();
+                    compositor_state.store(running, Ordering::Release);
+                    if std::mem::replace(&mut compositor, running) != running {
+                        crate::vsync::note_compositor(running);
+                    }
                     let epoch = frame_wake.epoch();
                     let Some(windows) = all_windows.upgrade() else {
                         break;
                     };
-                    let visible = windows.read().iter().any(|window| unsafe {
-                        IsWindowVisible(window.as_raw()).as_bool()
-                            && !IsIconic(window.as_raw()).as_bool()
-                    });
+                    let visible = windows
+                        .read()
+                        .iter()
+                        .any(|window| window.is_presentable(running));
                     if !visible {
                         for window in windows.read().iter() {
                             window.frame_signal.take();
@@ -544,9 +573,7 @@ impl WindowsPlatform {
                     }
                     for hwnd in windows.read().iter() {
                         unsafe {
-                            if !IsWindowVisible(hwnd.as_raw()).as_bool()
-                                || IsIconic(hwnd.as_raw()).as_bool()
-                            {
+                            if !hwnd.is_presentable(running) {
                                 hwnd.frame_signal.take();
                                 continue;
                             }
@@ -829,6 +856,7 @@ impl Platform for WindowsPlatform {
         let handle = window.get_raw_handle();
         self.raw_window_handles.write().push(TrackedWindow {
             handle: handle.into(),
+            direct_composition: window.state.direct_composition,
             frame_signal: window.state.frame_signal.clone(),
         });
         self.inner.state.frame_wake.wake();
@@ -1601,6 +1629,7 @@ pub(crate) struct WindowCreationInfo {
     pub(crate) main_receiver: PriorityQueueReceiver<RunnableVariant>,
     pub(crate) platform_window_handle: HWND,
     pub(crate) disable_direct_composition: bool,
+    pub(crate) compositor: Arc<AtomicBool>,
     pub(crate) directx_devices: DirectXDevices,
     /// Flag to instruct the `VSyncProvider` thread to invalidate the directx devices
     /// as resizing them has failed, causing us to have lost at least the render target.

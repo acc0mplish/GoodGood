@@ -65,6 +65,10 @@ pub struct WindowsWindowState {
 
     pub callbacks: Callbacks,
     pub frame_signal: Arc<PlatformFrameSignal>,
+    /// Whether the window presents through DirectComposition (no redirection bitmap).
+    pub(crate) direct_composition: bool,
+    /// The desktop compositor state read by the frame clock worker.
+    pub(crate) compositor: Arc<AtomicBool>,
     pub input_handler: Cell<Option<PlatformInputHandler>>,
     pub ime_enabled: Cell<bool>,
     pub pending_surrogate: Cell<Option<u16>>,
@@ -136,6 +140,8 @@ impl WindowsWindowState {
         min_size: Option<Size<Pixels>>,
         appearance: WindowAppearance,
         disable_direct_composition: bool,
+        direct_composition: bool,
+        compositor: Arc<AtomicBool>,
         invalidate_devices: Arc<AtomicBool>,
         draw_coordinator: Rc<DrawCoordinator>,
     ) -> Result<Self> {
@@ -188,6 +194,8 @@ impl WindowsWindowState {
             min_size,
             callbacks,
             frame_signal: Arc::new(PlatformFrameSignal::new()),
+            direct_composition,
+            compositor,
             input_handler: Cell::new(input_handler),
             ime_enabled: Cell::new(true),
             pending_surrogate: Cell::new(pending_surrogate),
@@ -220,6 +228,15 @@ impl WindowsWindowState {
     #[inline]
     pub(crate) fn is_fullscreen(&self) -> bool {
         self.fullscreen.get().is_some()
+    }
+
+    /// Whether frames of this window can reach the screen now. A window drawn
+    /// through DirectComposition does not draw while no compositor runs.
+    pub(crate) fn compositor_reachable(&self) -> bool {
+        crate::vsync::frames_reach_compositor(
+            self.direct_composition,
+            self.compositor.load(std::sync::atomic::Ordering::Acquire),
+        )
     }
 
     pub(crate) fn is_maximized(&self) -> bool {
@@ -303,6 +320,8 @@ impl WindowsWindowInner {
             context.min_size,
             context.appearance,
             context.disable_direct_composition,
+            context.direct_composition,
+            context.compositor.clone(),
             context.invalidate_devices.clone(),
             context.draw_coordinator.clone(),
         )?;
@@ -453,6 +472,8 @@ struct WindowCreateContext {
     platform_window_handle: HWND,
     appearance: WindowAppearance,
     disable_direct_composition: bool,
+    direct_composition: bool,
+    compositor: Arc<AtomicBool>,
     directx_devices: DirectXDevices,
     invalidate_devices: Arc<AtomicBool>,
     draw_coordinator: Rc<DrawCoordinator>,
@@ -481,6 +502,7 @@ impl WindowsWindow {
             main_receiver,
             platform_window_handle,
             disable_direct_composition,
+            compositor,
             directx_devices,
             invalidate_devices,
             draw_coordinator,
@@ -535,7 +557,9 @@ impl WindowsWindow {
 
             (dwexstyle, dwstyle)
         };
-        if !disable_direct_composition && !gpui::windows_opaque_window_requested() {
+        let direct_composition =
+            !disable_direct_composition && !gpui::windows_opaque_window_requested();
+        if direct_composition {
             dwexstyle |= WS_EX_NOREDIRECTIONBITMAP;
         }
 
@@ -566,6 +590,8 @@ impl WindowsWindow {
             platform_window_handle,
             appearance,
             disable_direct_composition,
+            direct_composition,
+            compositor,
             directx_devices,
             invalidate_devices,
             draw_coordinator,
@@ -1102,6 +1128,12 @@ impl PlatformWindow for WindowsWindow {
     }
 
     fn draw(&self, scene: &Scene) {
+        if !self.state.compositor_reachable() {
+            // The next frame after the compositor returns draws the scene
+            // again; keep a forced render request from being lost meanwhile.
+            self.state.force_render_pending.set(true);
+            return;
+        }
         let mut renderer = self.state.renderer.borrow_mut();
         // Display-change broadcasts can arrive inside a renderer COM call.
         if self.state.chart_display_dirty.replace(false) {

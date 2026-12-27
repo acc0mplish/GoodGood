@@ -82,6 +82,7 @@ fn synchronous_recovery_allows_window_lifecycle_on_the_receiving_thread() {
     let (hwnd, thread) = rx.recv().unwrap();
     windows.write().push(TrackedWindow {
         handle: HWND(hwnd as _).into(),
+        direct_composition: false,
         frame_signal: Arc::new(PlatformFrameSignal::new()),
     });
     let mut writable_in_callback = false;

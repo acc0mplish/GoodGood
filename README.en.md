@@ -186,7 +186,10 @@ All third-party components and their license notices are listed in [THIRD-PARTY-
 
 ## 📄 License
 
-GoodGood is free software released under the [Apache License 2.0](LICENSE).
+GoodGood is a modified version of [Argus](https://github.com/Ray-lea/Argus) (© 2026 Argus contributors). It branched from the source after version 0.5.0, has been modified separately since November 19, 2026, and is not an official Argus release.
+
+- Code taken from Argus, including modified code: [GNU AGPL v3](LICENSES/AGPL-3.0.txt) or any later version (`AGPL-3.0-or-later`)
+- Code newly written for GoodGood: [Apache License 2.0](LICENSE)
 
 <div align="center">
 <br>

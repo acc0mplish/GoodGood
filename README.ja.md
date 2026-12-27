@@ -212,7 +212,10 @@ GoodGood は次のオープンソース プロジェクトを利用していま�
 
 ## 📄 ライセンス
 
-GoodGood は [Apache License 2.0](LICENSE) で公開する自由ソフトウェアです。
+GoodGood は [Argus](https://github.com/Ray-lea/Argus)（© 2026 Argus contributors）をもとにした改変版です。バージョン 0.5.0 より後のソースから分岐し、2026 年 11 月 19 日から独自に変更しています。Argus の公式配布版ではありません。
+
+- Argus に由来するコードとその改変部分：[GNU AGPL v3](LICENSES/AGPL-3.0.txt) またはそれ以降のバージョン（`AGPL-3.0-or-later`）
+- GoodGood で新たに書いたコード：[Apache License 2.0](LICENSE)
 
 <div align="center">
 <br>

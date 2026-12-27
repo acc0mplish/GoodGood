@@ -1268,7 +1268,8 @@ fn parse(
 }
 
 fn entries(raw: &[u8], names: &[String], format: Format) -> Vec<HistoryProcess> {
-    raw.chunks_exact(format.entry_size())
+    let mut processes: Vec<HistoryProcess> = raw
+        .chunks_exact(format.entry_size())
         .map(|e| {
             let u32_at = |i: usize| u32::from_le_bytes(e[i..i + 4].try_into().unwrap());
             let f32_at = |i: usize| f32::from_le_bytes(e[i..i + 4].try_into().unwrap());
@@ -1293,7 +1294,18 @@ fn entries(raw: &[u8], names: &[String], format: Format) -> Vec<HistoryProcess> 
                 },
             }
         })
-        .collect()
+        .collect();
+    // v2 and v3 have no per-entry measurement flag: a frame whose process
+    // network values are all zero was written without a network measurement.
+    if format != Format::V4
+        && !processes.is_empty()
+        && processes.iter().all(|process| process.net == Some(0))
+    {
+        for process in &mut processes {
+            process.net = None;
+        }
+    }
+    processes
 }
 
 /// Day files in the folder, oldest first, excluding files pending deletion.
@@ -1988,8 +2000,54 @@ mod tests {
         assert!(fs::read(&path).unwrap().starts_with(V3_MAGIC));
         let appended = moment(&dir, base + FRAME_MS).unwrap();
         assert_eq!(appended.processes[0].create_time, Some(1));
-        assert_eq!(appended.processes[0].net, Some(0));
+        // An all-zero v3 frame has no measurement flag, so it reads as unmeasured.
+        assert_eq!(appended.processes[0].net, None);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn legacy_history_reads_all_zero_network_as_unmeasured() {
+        for (tag, format) in [("v2", Format::V2), ("v3", Format::V3)] {
+            let dir = temp_dir(&format!("legacy-net-{tag}"));
+            let base = 20_737 * DAY_MS;
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(day_path(&dir, 20_737), format.magic()).unwrap();
+            let mut unmeasured = proc(1, "unmeasured.exe", 30., 1024);
+            unmeasured.net_sent = None;
+            unmeasured.net_received = None;
+            let mut rec = HistoryRecorder::new(dir.clone());
+            for i in 0..6 {
+                rec.record(&snapshot(base + i * 1000, 5., vec![unmeasured.clone()]));
+            }
+            drop(rec);
+            let frame = moment(&dir, base).unwrap();
+            assert_eq!(frame.processes.len(), 1, "{tag}");
+            assert_eq!(frame.processes[0].net, None, "{tag}");
+
+            // Any nonzero process keeps the zeros in that frame measured.
+            let mut zero = proc(1, "zero.exe", 30., 1024);
+            zero.net_sent = Some(0);
+            zero.net_received = Some(0);
+            let mut busy = proc(2, "busy.exe", 40., 1024);
+            busy.net_sent = Some(100);
+            busy.net_received = Some(200);
+            let next = base + FRAME_MS;
+            let mut rec = HistoryRecorder::new(dir.clone());
+            for i in 0..6 {
+                rec.record(&snapshot(
+                    next + i * 1000,
+                    5.,
+                    vec![zero.clone(), busy.clone()],
+                ));
+            }
+            drop(rec);
+            let frame = moment(&dir, next).unwrap();
+            let zero = frame.processes.iter().find(|p| p.pid == 1).unwrap();
+            let busy = frame.processes.iter().find(|p| p.pid == 2).unwrap();
+            assert_eq!(zero.net, Some(0), "{tag}");
+            assert_eq!(busy.net, Some(300), "{tag}");
+            let _ = fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]

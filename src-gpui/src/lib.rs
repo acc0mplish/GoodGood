@@ -75,6 +75,7 @@ pub struct AppState {
     /// Whether signatures may be checked in the background: not in a test
     /// instance, which would read the desktop's programs beside every check.
     signature_checks: bool,
+    dump_cancel: Arc<AtomicBool>,
     services: ServiceCatalog,
     rules: Arc<RuleRunner>,
     traffic: goodgood_app::traffic::Traffic,
@@ -299,6 +300,7 @@ pub fn run() -> anyhow::Result<()> {
         meta,
         signatures,
         signature_checks,
+        dump_cancel: Arc::new(AtomicBool::new(false)),
         services: ServiceCatalog::default(),
         rules,
         traffic,

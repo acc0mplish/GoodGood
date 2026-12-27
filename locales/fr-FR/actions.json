@@ -158,5 +158,32 @@
     "name": "nom",
     "version": "numéro de version",
     "commandLine": "ligne de commande"
+  },
+  "dump": {
+    "title": "Créer un vidage mémoire de {name}",
+    "body": "Enregistre toute la mémoire du processus PID {pid} dans un fichier.",
+    "warning": "Le vidage peut contenir des mots de passe et le contenu de documents. Conservez le fichier en lieu sûr.",
+    "expectedSize": "Taille estimée",
+    "freeSpace": "Espace libre",
+    "folder": "Dossier d’enregistrement",
+    "chooseFolder": "Choisir l’emplacement d’enregistrement",
+    "loading": "Vérification de l’espace libre.",
+    "insufficient": "L’espace libre est inférieur à la taille estimée plus la marge. Choisissez un autre dossier.",
+    "writing": "Création du vidage mémoire de {name}.",
+    "progress": "{written} / {total}",
+    "cancelling": "Annulation.",
+    "done": "Le vidage mémoire de {name} a été créé.",
+    "cancelled": "Le vidage mémoire a été annulé.",
+    "openFolder": "Ouvrir le dossier",
+    "error": {
+      "accessDenied": "Impossible de créer le vidage mémoire de {name} : accès refusé. Le processus est protégé ou nécessite des droits d’administrateur.",
+      "notFound": "Le processus {name} est déjà terminé.",
+      "ownProcess": "GoodGood ne peut pas vider son propre processus.",
+      "systemProcess": "{name} est un processus système essentiel et n’est pas vidé.",
+      "credentials": "{name} contient des informations d’identification de sécurité et n’est pas vidé.",
+      "insufficientSpace": "Espace libre insuffisant : le vidage mémoire n’a pas été lancé.",
+      "cancelled": "Le vidage mémoire a été annulé.",
+      "os": "Impossible de créer le vidage mémoire de {name} : {error}"
+    }
   }
 }

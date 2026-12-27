@@ -492,6 +492,7 @@ impl Desktop {
                 "goodgood-taskmgr-ready" => {
                     self.request("task_manager_ready", json!({}), None, window, cx)
                 }
+                "dump-progress" => self.dump_progress(&event.value, window, cx),
                 "test-control" => self.test_control(&event.value, window, cx),
                 _ => {}
             }
@@ -907,7 +908,8 @@ impl Desktop {
         args: &Value,
         error: &Value,
     ) -> String {
-        if let Some(message) = error["message"].as_str() {
+        let dump_command = matches!(command, "create_dump" | "dump_info");
+        if !dump_command && let Some(message) = error["message"].as_str() {
             return message.into();
         }
         let kind = error
@@ -950,11 +952,13 @@ impl Desktop {
             "set_suspended" => Some("suspend"),
             "set_io_priority" => Some("ioPriority"),
             "set_memory_priority" => Some("memoryPriority"),
+            "create_dump" | "dump_info" => Some("dump"),
             _ => None,
         };
         if let Some(action) = own {
             let key = format!("actions.{action}.error.{kind}");
-            let result = goodgood_core::i18n::format(&key, &[("name", &name)]);
+            let reason = error["message"].as_str().unwrap_or_default();
+            let result = goodgood_core::i18n::format(&key, &[("name", &name), ("error", &reason)]);
             if result != key {
                 return result;
             }

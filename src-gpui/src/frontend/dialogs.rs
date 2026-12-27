@@ -477,6 +477,7 @@ impl Desktop {
                 Some((label("connections.menu.close"), true)),
             ),
             "task" => (label("tasks.title"), label("tasks.description"), None),
+            "dump" => (tr!("actions.dump.title", name = name), String::new(), None),
             "filelock" => (label("fileLock.title"), label("fileLock.intro"), None),
             "inspect" => (
                 tr!("details.inspect.title", name = name),
@@ -658,6 +659,9 @@ impl Desktop {
         }
         if kind == "filelock" && !paths.is_empty() {
             self.search_lockers(paths, window, cx);
+        }
+        if kind == "dump" {
+            self.dump_prepare(window, cx);
         }
         if kind == "inspect" {
             self.inspect_start(window, cx);
@@ -887,6 +891,7 @@ impl Desktop {
         };
         match modal.kind.as_str() {
             "task" => !self.ui.busy.contains("task") && !self.ui.busy.contains("pick"),
+            "dump" => !boolean(&modal.args, "running"),
             "update" => {
                 !self.ui.busy.contains("install")
                     && text(self.data.get("updates").unwrap_or(&Value::Null), "state")
@@ -1312,6 +1317,13 @@ impl Desktop {
                 let dialog = self.surface(dialog, id, 580., 16., window, cx);
                 self.visibility_dialog(dialog, &modal, window, cx)
             }
+            "dump" => {
+                let closable = !boolean(&modal.args, "running");
+                let dialog = self
+                    .surface(dialog, id, 560., 16., window, cx)
+                    .overlay_closable(closable);
+                self.dump_dialog(dialog, &modal, window, cx)
+            }
             _ => {
                 let dialog = self.surface(dialog, id, 420., 16., window, cx);
                 self.confirm_view(dialog, &modal, cx)
@@ -1436,6 +1448,11 @@ impl Desktop {
         }
         match modal.kind.as_str() {
             "task" => self.run_task(window, cx),
+            "dump" => {
+                if !boolean(&modal.args, "running") {
+                    self.dump_pick_folder(window, cx);
+                }
+            }
             "columns" if !in_input => self.apply_process_columns(window, cx),
             "columns" => {}
             "note" => self.confirm_dialog(window, cx),
@@ -1502,6 +1519,12 @@ impl Desktop {
             }
             "task" => {
                 self.run_task(window, cx);
+                return;
+            }
+            "dump" => {
+                if !boolean(args, "running") {
+                    self.dump_pick_folder(window, cx);
+                }
                 return;
             }
             "closeConnection" => self.request("close_connection", args.clone(), None, window, cx),
@@ -1746,9 +1769,12 @@ impl Desktop {
                         }
                     }
                     Some("filelock") => self.search_lockers(vec![path.to_owned()], window, cx),
+                    Some("dump") => self.dump_picked(path, window, cx),
                     _ => {}
                 }
             }
+            "dump_info" => self.dump_info_done(value, window, cx),
+            "create_dump" => self.dump_finished(value, window, cx),
             "list_installed_apps" => self.installed_apps_read(value, cx),
             "browse_program" => self.program_browsed(value, window, cx),
             "run_task" => {
@@ -1820,6 +1846,8 @@ impl Desktop {
                 self.ui.busy.remove("pick");
                 self.notify_toast(ToastKind::Error, message);
             }
+            "dump_info" => self.dump_info_failed(args, message, window, cx),
+            "create_dump" => self.dump_failed(message, window, cx),
             "list_installed_apps" => self.installed_apps_failed(cx),
             "browse_program" => {
                 self.program_browse_failed();

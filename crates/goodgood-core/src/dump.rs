@@ -341,9 +341,15 @@ impl DumpFile {
 
     /// Closes the handle and removes the file if it was not delete-pending.
     fn remove(self) {
-        let Self { path, file, .. } = self;
+        let Self {
+            path,
+            file,
+            pending,
+        } = self;
         drop(file);
-        let _ = std::fs::remove_file(&path);
+        if !pending {
+            let _ = std::fs::remove_file(&path);
+        }
     }
 }
 

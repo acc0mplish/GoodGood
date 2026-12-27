@@ -9,9 +9,11 @@
 //! include names or IDs.
 
 mod classify;
+mod links;
 mod notify;
 pub(crate) mod property;
 mod text;
+mod usb;
 
 use std::collections::BTreeMap;
 
@@ -133,21 +135,68 @@ pub struct DriverInfo {
     pub inf: Option<String>,
 }
 
-/// Extension point for bus link speeds, filled by the USB and PCIe collector.
+/// Bus link speeds reported by Windows, filled by the USB and PCIe collector.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceLink {
     pub current: Option<LinkSpeed>,
     pub maximum: Option<LinkSpeed>,
+    /// USB only: the fastest speed Windows reports for the port. Windows only
+    /// tells 1.1, 2.0 and 3.x support, so the 3.x value stays at 5,000.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port_maximum: Option<LinkSpeed>,
+    /// USB only: whether split-hub connections were confirmed as one device.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usb_pairing: Option<UsbPairing>,
 }
 
-/// A reported link speed. USB speeds are in Mbps, with 10 Gbps and faster
-/// reported as 10,000 because Windows does not distinguish them.
+/// How USB connections that share a driver key were resolved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UsbPairing {
+    /// One connection for the device.
+    Single,
+    /// The 2.0 and 3.x sides were confirmed as companions.
+    Paired,
+    /// Several connections share the driver key but their pairing is unconfirmed.
+    Unconfirmed,
+}
+
+/// A reported link speed. USB low speed (1.5 Mbps) is stored as 1, and any
+/// speed faster than 5 Gbps is stored as 10,000, meaning 10 Gbps or faster,
+/// because Windows does not distinguish the faster rates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "bus", rename_all = "camelCase")]
 pub enum LinkSpeed {
     Pcie { generation: u32, lanes: u32 },
     Usb { mbps: u32 },
+}
+
+impl LinkSpeed {
+    /// A USB speed from a Windows-reported value, capping faster rates at the
+    /// 10 Gbps-or-faster value.
+    pub fn usb(mbps: u32) -> Self {
+        Self::Usb {
+            mbps: if mbps > 5_000 { 10_000 } else { mbps },
+        }
+    }
+}
+
+/// Whether the link speeds of a list could all be read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LinkReadStatus {
+    Complete,
+    /// Some links could not be read in time; the returned ones are included.
+    Partial,
+    Unavailable,
+}
+
+/// A device list together with the completeness of its link read (HW-04).
+#[derive(Clone, Debug)]
+pub struct DeviceList {
+    pub devices: Vec<Device>,
+    pub links: LinkReadStatus,
 }
 
 /// One present devnode and its driver.
@@ -214,6 +263,8 @@ const DRIVER_DATE: DEVPROPKEY = key(DRIVER, 2);
 const DRIVER_VERSION: DEVPROPKEY = key(DRIVER, 3);
 const DRIVER_INF: DEVPROPKEY = key(DRIVER, 5);
 const DRIVER_PROVIDER: DEVPROPKEY = key(DRIVER, 9);
+// DEVPKEY_Device_Driver, the driver key name the USB hub IOCTL also reports.
+const DEVICE_DRIVER: DEVPROPKEY = key(DEVICE, 11);
 
 /// The container Windows gives every built-in device; each built-in devnode is
 /// its own group.
@@ -233,16 +284,32 @@ const MAX_ID_LIST_UNITS: usize = 2 * 1024 * 1024;
 /// stop the others, and a device that disappears while being read is dropped
 /// silently.
 pub fn list() -> Vec<Device> {
+    list_detailed().devices
+}
+
+/// Reads the present devices and fills reported USB and PCIe link speeds.
+///
+/// A hub that does not answer within its timeout is left out and reported in
+/// `links` as partial; it is not queried again until its earlier request ends,
+/// so a slow hub does not delay the device list itself.
+pub fn list_detailed() -> DeviceList {
     let mut nodes: Vec<Node> = present_device_ids()
         .into_iter()
         .filter_map(read_node)
         .collect();
     assign_kinds(&mut nodes);
-    nodes.into_iter().map(into_device).collect()
+    let links = links::apply(&mut nodes);
+    DeviceList {
+        devices: nodes.into_iter().map(into_device).collect(),
+        links,
+    }
 }
 
 struct Node {
     instance_id: String,
+    devinst: u32,
+    driver_key: Option<String>,
+    link: Option<DeviceLink>,
     class: Option<String>,
     enumerator: String,
     container: Option<String>,
@@ -335,12 +402,16 @@ fn read_node(instance_id: String) -> Option<Node> {
         .map(PrivateText::new);
     let problem = property::u32(devinst, &PROBLEM_CODE);
     let driver = read_driver(devinst);
+    let driver_key = property::string(devinst, &DEVICE_DRIVER).and_then(|value| clean_text(&value));
     let software = is_software_enumerator(&enumerator);
     // Confirm the node is still present after the reads; a device removed in
     // the meantime is dropped quietly.
     locate(&instance_id)?;
     Some(Node {
         instance_id,
+        devinst,
+        driver_key,
+        link: None,
         class,
         enumerator,
         container,
@@ -469,7 +540,7 @@ fn into_device(node: Node) -> Device {
         problem_code: node.problem,
         software: node.software,
         driver: node.driver,
-        link: None,
+        link: node.link,
     }
 }
 

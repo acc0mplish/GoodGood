@@ -21,14 +21,15 @@
 //!   (Unix ms, v3 only; nonpositive means unknown). V2 files remain readable
 //!   and are appended in their original format until the next day.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, Weak};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, RwLock, TryLockError, Weak};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use windows::Win32::Foundation::{
@@ -68,6 +69,8 @@ const COMPRESS_START_DELAY: Duration = Duration::from_secs(60);
 const COMPRESS_MIDNIGHT_MARGIN_MS: i64 = 10_000;
 /// Retry a file that was still open or busy without waiting for the next day.
 const COMPRESS_RETRY: Duration = Duration::from_secs(5);
+/// Upper bound for the growing retry interval of a file that stays busy.
+const COMPRESS_RETRY_MAX: Duration = Duration::from_secs(10 * 60);
 /// Cap a sleep so a wall-clock change does not postpone a date change forever.
 const COMPRESS_MAX_SLEEP: Duration = Duration::from_secs(60 * 60);
 
@@ -77,6 +80,9 @@ const FILE_PROVIDER_COMPRESSION_LZX: u32 = 3;
 
 static FILE_LOCKS: OnceLock<Mutex<HashMap<PathBuf, Weak<RwLock<()>>>>> = OnceLock::new();
 static OPEN_FILES: OnceLock<Mutex<HashMap<PathBuf, usize>>> = OnceLock::new();
+static PENDING_DELETES: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
+static PENDING_COUNT: AtomicUsize = AtomicUsize::new(0);
+static COMPRESS_WAKE: OnceLock<(Mutex<bool>, Condvar)> = OnceLock::new();
 
 fn file_lock(path: &Path) -> Arc<RwLock<()>> {
     let table = FILE_LOCKS.get_or_init(|| Mutex::new(HashMap::new()));
@@ -92,14 +98,30 @@ fn file_lock(path: &Path) -> Arc<RwLock<()>> {
 
 fn read_locked<T>(path: &Path, f: impl FnOnce() -> T) -> T {
     let lock = file_lock(path);
-    let _guard = lock.read().unwrap_or_else(PoisonError::into_inner);
-    f()
+    let result = {
+        let _guard = lock.read().unwrap_or_else(PoisonError::into_inner);
+        f()
+    };
+    drop(lock);
+    if PENDING_COUNT.load(Ordering::Relaxed) > 0 {
+        drain_pending_deletes();
+    }
+    result
 }
 
 fn write_locked<T>(path: &Path, f: impl FnOnce() -> T) -> T {
     let lock = file_lock(path);
-    let _guard = lock.write().unwrap_or_else(PoisonError::into_inner);
-    f()
+    let result = {
+        let _guard = lock.write().unwrap_or_else(PoisonError::into_inner);
+        f()
+    };
+    drop(lock);
+    // Finishing a compressed file must remove anything scheduled for deletion
+    // before the compressor moves on to the next file.
+    if PENDING_COUNT.load(Ordering::Acquire) > 0 {
+        drain_pending_deletes();
+    }
+    result
 }
 
 fn register_open(path: &Path) {
@@ -113,12 +135,23 @@ fn register_open(path: &Path) {
 
 fn unregister_open(path: &Path) {
     let table = OPEN_FILES.get_or_init(|| Mutex::new(HashMap::new()));
-    let mut table = table.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(count) = table.get_mut(path) {
-        *count -= 1;
-        if *count == 0 {
-            table.remove(path);
+    let closed = {
+        let mut table = table.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(count) = table.get_mut(path) {
+            *count -= 1;
+            if *count == 0 {
+                table.remove(path);
+                true
+            } else {
+                false
+            }
+        } else {
+            false
         }
+    };
+    if closed {
+        // A day file closing after midnight should be compressed promptly.
+        notify_compressor();
     }
 }
 
@@ -129,6 +162,153 @@ fn is_open(path: &Path) -> bool {
         .unwrap_or_else(PoisonError::into_inner)
         .get(path)
         .is_some_and(|count| *count > 0)
+}
+
+fn pending_deletes() -> &'static Mutex<HashSet<PathBuf>> {
+    PENDING_DELETES.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+fn compressor_wake() -> &'static (Mutex<bool>, Condvar) {
+    COMPRESS_WAKE.get_or_init(|| (Mutex::new(false), Condvar::new()))
+}
+
+fn notify_compressor() {
+    let (mutex, condvar) = compressor_wake();
+    *mutex.lock().unwrap_or_else(PoisonError::into_inner) = true;
+    condvar.notify_all();
+}
+
+fn wait_for_compressor(timeout: Duration) -> bool {
+    let (mutex, condvar) = compressor_wake();
+    let mut flagged = mutex.lock().unwrap_or_else(PoisonError::into_inner);
+    if *flagged {
+        *flagged = false;
+        return true;
+    }
+    let (mut flagged, _) = condvar
+        .wait_timeout(flagged, timeout)
+        .unwrap_or_else(PoisonError::into_inner);
+    let notified = *flagged;
+    *flagged = false;
+    notified
+}
+
+fn is_pending_delete(path: &Path) -> bool {
+    pending_deletes()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .contains(path)
+}
+
+fn schedule_pending_delete(path: &Path) {
+    let inserted = pending_deletes()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(path.to_path_buf());
+    if inserted {
+        PENDING_COUNT.fetch_add(1, Ordering::Release);
+    }
+    notify_compressor();
+}
+
+fn take_pending_delete(path: &Path) -> bool {
+    let removed = pending_deletes()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(path);
+    if removed {
+        PENDING_COUNT.fetch_sub(1, Ordering::Release);
+    }
+    removed
+}
+
+enum Deletion {
+    Removed,
+    Busy,
+}
+
+/// Removes one day file without waiting for another writer. A file busy under
+/// compression is scheduled for the compressor to remove when it finishes.
+fn try_delete_now(path: &Path) -> io::Result<Deletion> {
+    let lock = file_lock(path);
+    let guard = match lock.try_write() {
+        Ok(guard) => guard,
+        Err(TryLockError::WouldBlock) => return Ok(Deletion::Busy),
+        Err(TryLockError::Poisoned(poison)) => poison.into_inner(),
+    };
+    let result = match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    };
+    if result.is_ok() {
+        take_pending_delete(path);
+    }
+    drop(guard);
+    result.map(|()| Deletion::Removed)
+}
+
+fn delete_or_schedule(path: &Path) -> io::Result<()> {
+    match try_delete_now(path)? {
+        Deletion::Removed => Ok(()),
+        Deletion::Busy => {
+            schedule_pending_delete(path);
+            Ok(())
+        }
+    }
+}
+
+/// Removes every scheduled file whose lock is free. Called by the compressor
+/// after each file; never waits for a busy file.
+fn drain_pending_deletes() {
+    if PENDING_COUNT.load(Ordering::Acquire) == 0 {
+        return;
+    }
+    let pending = pending_deletes();
+    let mut set = pending.lock().unwrap_or_else(PoisonError::into_inner);
+    if set.is_empty() {
+        return;
+    }
+    let paths: Vec<PathBuf> = set.iter().cloned().collect();
+    for path in paths {
+        if is_open(&path) {
+            continue;
+        }
+        let lock = file_lock(&path);
+        let removed = match lock.try_write() {
+            Ok(guard) => {
+                let result = match fs::remove_file(&path) {
+                    Ok(()) => Ok(()),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+                    Err(error) => Err(error),
+                };
+                drop(guard);
+                result
+            }
+            Err(TryLockError::WouldBlock) => continue,
+            Err(TryLockError::Poisoned(poison)) => {
+                let guard = poison.into_inner();
+                let result = match fs::remove_file(&path) {
+                    Ok(()) => Ok(()),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+                    Err(error) => Err(error),
+                };
+                drop(guard);
+                result
+            }
+        };
+        match removed {
+            Ok(()) => {
+                set.remove(&path);
+                PENDING_COUNT.fetch_sub(1, Ordering::Release);
+            }
+            Err(error) => {
+                set.remove(&path);
+                PENDING_COUNT.fetch_sub(1, Ordering::Release);
+                crate::diagnostics::file_failure("history cleanup", &path, &error);
+            }
+        }
+    }
 }
 
 fn wide_path(path: &Path) -> Vec<u16> {
@@ -283,10 +463,20 @@ fn file_tag(path: &Path) -> Option<FileTag> {
     })
 }
 
+#[derive(Clone, Copy)]
+struct RetryState {
+    delay: Duration,
+    next: Instant,
+    open: bool,
+}
+
 #[derive(Default)]
 struct CompressorState {
     unsupported_volume: bool,
     skipped: HashMap<PathBuf, FileTag>,
+    /// Day number of the last failed attempt; retried once per UTC day.
+    failed: HashMap<PathBuf, i64>,
+    retries: HashMap<PathBuf, RetryState>,
 }
 
 impl CompressorState {
@@ -296,6 +486,26 @@ impl CompressorState {
 
     fn skip(&mut self, path: &Path, tag: FileTag) {
         self.skipped.insert(path.to_path_buf(), tag);
+        self.failed.remove(path);
+        self.retries.remove(path);
+    }
+
+    fn forget(&mut self, path: &Path) {
+        self.failed.remove(path);
+        self.retries.remove(path);
+    }
+
+    /// Doubles a still-busy file's retry interval up to the cap, and keeps an
+    /// open day file on the same schedule until it closes.
+    fn retry_deadline(&mut self, path: &Path, now: Instant, open: bool) -> Instant {
+        let delay = match self.retries.get(path) {
+            Some(previous) if previous.open == open => (previous.delay * 2).min(COMPRESS_RETRY_MAX),
+            _ => COMPRESS_RETRY,
+        };
+        let next = now + delay;
+        self.retries
+            .insert(path.to_path_buf(), RetryState { delay, next, open });
+        next
     }
 }
 
@@ -672,18 +882,25 @@ fn day_number(name: &str) -> Option<i64> {
 }
 
 /// Opens a day file for appending: validates what is there (cutting off a
-/// torn last record) and reloads its name table.
+/// torn last record) and reloads its name table. Must be called under the
+/// path's read lock. A file still pending deletion was cleared, so recording
+/// restarts it empty and cancels the scheduled deletion.
 fn open_day(dir: &Path, day: i64) -> io::Result<DayFile> {
     let path = day_path(dir, day);
+    let was_pending = take_pending_delete(&path);
     let mut names = HashMap::new();
     let mut valid = 0u64;
     let mut legacy = false;
     // Only a missing file starts empty: truncating after a transient read
     // failure would erase the day recorded so far.
-    let existing = match fs::read(&path) {
-        Ok(bytes) => Some(bytes),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e),
+    let existing = if was_pending {
+        None
+    } else {
+        match fs::read(&path) {
+            Ok(bytes) => Some(bytes),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e),
+        }
     };
     if let Some(bytes) = existing
         && (bytes.starts_with(MAGIC) || bytes.starts_with(LEGACY_MAGIC))
@@ -718,7 +935,8 @@ fn open_day(dir: &Path, day: i64) -> io::Result<DayFile> {
     })
 }
 
-/// Deletes day files older than the retention window.
+/// Deletes day files older than the retention window. Never waits for the
+/// compression lock; a busy file is scheduled for the compressor to remove.
 fn prune(dir: &Path, today: i64) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -726,8 +944,7 @@ fn prune(dir: &Path, today: i64) {
     for entry in entries.flatten() {
         if day_of(&entry.file_name()).is_some_and(|d| d <= today - KEEP_DAYS) {
             let path = entry.path();
-            let result = write_locked(&path, || fs::remove_file(&path));
-            if let Err(error) = result {
+            if let Err(error) = delete_or_schedule(&path) {
                 crate::diagnostics::file_failure(
                     "history retention cleanup",
                     &entry.path(),
@@ -748,7 +965,8 @@ pub fn prune_expired(dir: &Path) {
 }
 
 /// Deletes every day file in the folder. Nothing may be recording into it
-/// (`HistoryRecorder::clear` closes its file first).
+/// (`HistoryRecorder::clear` closes its file first). Files locked by
+/// compression are scheduled for deletion instead of blocking the caller.
 pub fn clear(dir: &Path) -> io::Result<()> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -759,7 +977,7 @@ pub fn clear(dir: &Path) -> io::Result<()> {
         let entry = entry?;
         if day_of(&entry.file_name()).is_some() {
             let path = entry.path();
-            write_locked(&path, || fs::remove_file(&path))?;
+            delete_or_schedule(&path)?;
         }
     }
     Ok(())
@@ -774,27 +992,50 @@ fn unix_ms() -> i64 {
 }
 
 /// Compresses past UTC day files one at a time with Windows file compression
-/// (WOF LZX), skipping today's open file. Returns true when a file was busy
-/// or still open by the recorder and the scan should be retried shortly.
-fn compress_past_days(dir: &Path, today: i64, state: &mut CompressorState) -> bool {
+/// (WOF LZX), skipping today's open file. Returns how long to wait before the
+/// next retry of an open or busy file, or None to wait for the next UTC day.
+fn compress_past_days(
+    dir: &Path,
+    today: i64,
+    state: &mut CompressorState,
+    now: Instant,
+) -> Option<Duration> {
     if state.unsupported_volume {
-        return false;
+        return None;
     }
-    let mut retry = false;
+    let mut next_wake: Option<Duration> = None;
     for day in days(dir) {
         if day >= today {
             continue;
         }
         let path = day_path(dir, day);
+        if is_pending_delete(&path) {
+            continue;
+        }
         if is_open(&path) {
-            retry = true;
+            let deadline = state.retry_deadline(&path, now, true);
+            let wait = deadline.saturating_duration_since(now);
+            next_wake = Some(next_wake.map_or(wait, |current| current.min(wait)));
             continue;
         }
         let Some(tag) = file_tag(&path) else {
             continue;
         };
         if state.skipped(&path, tag) {
+            state.forget(&path);
             continue;
+        }
+        if state.failed.get(&path) == Some(&today) {
+            continue;
+        }
+        if let Some(retry) = state.retries.get(&path).copied() {
+            // A file that was open and is now closed is processed immediately;
+            // a busy file waits out its growing retry interval.
+            if !retry.open && now < retry.next {
+                let wait = retry.next.saturating_duration_since(now);
+                next_wake = Some(next_wake.map_or(wait, |current| current.min(wait)));
+                continue;
+            }
         }
         let outcome = write_locked(&path, || {
             if is_open(&path) {
@@ -813,36 +1054,52 @@ fn compress_past_days(dir: &Path, today: i64, state: &mut CompressorState) -> bo
                 );
                 if let Some(tag) = file_tag(&path) {
                     state.skip(&path, tag);
+                } else {
+                    state.forget(&path);
                 }
             }
             Compression::AlreadyCompressed | Compression::NotBeneficial => {
-                state.skip(&path, file_tag(&path).unwrap_or(tag));
+                if let Some(tag) = file_tag(&path) {
+                    state.skip(&path, tag);
+                } else {
+                    state.forget(&path);
+                }
             }
             Compression::Unsupported => {
                 state.unsupported_volume = true;
                 break;
             }
-            Compression::Busy => retry = true,
-            Compression::Missing => {}
+            Compression::Busy => {
+                let delay = state
+                    .retry_deadline(&path, now, false)
+                    .saturating_duration_since(now);
+                next_wake = Some(next_wake.map_or(delay, |current| current.min(delay)));
+            }
+            Compression::Missing => state.forget(&path),
             Compression::Failed(code) => {
                 crate::diagnostics::file_failure(
                     "history compression",
                     &path,
                     &io::Error::from_raw_os_error(code as i32),
                 );
+                state.failed.insert(path.clone(), today);
+                state.retries.remove(&path);
             }
         }
     }
-    retry
+    next_wake
 }
 
-fn sleep_until(deadline_ms: i64) {
+fn wait_until(deadline_ms: i64) {
     loop {
         let remaining = deadline_ms.saturating_sub(unix_ms());
         if remaining <= 0 {
             return;
         }
-        std::thread::sleep(Duration::from_millis(remaining as u64).min(COMPRESS_MAX_SLEEP));
+        let timeout = Duration::from_millis(remaining as u64).min(COMPRESS_MAX_SLEEP);
+        if wait_for_compressor(timeout) {
+            return;
+        }
     }
 }
 
@@ -859,13 +1116,14 @@ pub fn start_compression(dir: PathBuf) {
             std::thread::sleep(COMPRESS_START_DELAY);
             let mut state = CompressorState::default();
             loop {
+                drain_pending_deletes();
                 let today = unix_ms().div_euclid(DAY_MS);
-                if compress_past_days(&dir, today, &mut state) {
-                    std::thread::sleep(COMPRESS_RETRY);
+                if let Some(wait) = compress_past_days(&dir, today, &mut state, Instant::now()) {
+                    wait_until(unix_ms() + wait.as_millis() as i64);
                     continue;
                 }
                 let next = (today + 1) * DAY_MS + COMPRESS_MIDNIGHT_MARGIN_MS;
-                sleep_until(next);
+                wait_until(next);
             }
         });
 }
@@ -977,12 +1235,13 @@ fn entries(raw: &[u8], names: &[String], legacy: bool) -> Vec<HistoryProcess> {
         .collect()
 }
 
-/// Day files in the folder, oldest first.
+/// Day files in the folder, oldest first, excluding files pending deletion.
 fn days(dir: &Path) -> Vec<i64> {
     let mut days: Vec<i64> = fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
+        .filter(|e| !is_pending_delete(&e.path()))
         .filter_map(|e| day_of(&e.file_name()))
         .collect();
     days.sort_unstable();
@@ -991,6 +1250,9 @@ fn days(dir: &Path) -> Vec<i64> {
 
 fn read_day(dir: &Path, day: i64) -> Option<Vec<u8>> {
     let path = day_path(dir, day);
+    if is_pending_delete(&path) {
+        return None;
+    }
     let bytes = read_locked(&path, || fs::read(&path))
         .inspect_err(|error| {
             if error.kind() != io::ErrorKind::NotFound {
@@ -1026,6 +1288,7 @@ pub fn usage(dir: &Path) -> HistoryUsage {
         .flatten()
         .flatten()
         .filter(|e| day_of(&e.file_name()).is_some())
+        .filter(|e| !is_pending_delete(&e.path()))
         // Through the path, not the directory listing: the listing's size of
         // today's file (open for appending) lags behind. Compressed files
         // count their actual disk size, not their logical length.
@@ -1797,15 +2060,199 @@ mod tests {
         assert!(!external_backing(&today_path));
 
         let mut state = CompressorState::default();
-        assert!(!compress_past_days(&dir, today, &mut state));
+        assert!(compress_past_days(&dir, today, &mut state, Instant::now()).is_none());
         assert!(external_backing(&yesterday_path));
         assert!(!external_backing(&today_path));
         assert_eq!(fs::read(&today_path).unwrap(), today_before);
         assert!(state.skipped.contains_key(&yesterday_path));
         assert!(compressed_file_size(&yesterday_path).unwrap() < today_before.len() as u64);
         // A second scan remembers the compressed file and leaves it alone.
-        assert!(!compress_past_days(&dir, today, &mut state));
+        assert!(compress_past_days(&dir, today, &mut state, Instant::now()).is_none());
         assert!(external_backing(&yesterday_path));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clear_and_prune_return_while_compression_holds_the_lock() {
+        use std::sync::mpsc;
+        let dir = temp_dir("clear-locked");
+        fs::create_dir_all(&dir).unwrap();
+        let day = 20_737;
+        let path = day_path(&dir, day);
+        fs::write(&path, MAGIC).unwrap();
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let held = path.clone();
+        let holder = std::thread::spawn(move || {
+            write_locked(&held, || {
+                entered_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+            });
+        });
+        entered_rx.recv().unwrap();
+        let started = Instant::now();
+        clear(&dir).unwrap();
+        assert!(started.elapsed() < Duration::from_millis(250));
+        // A scheduled file is already absent from reads and usage.
+        assert_eq!(usage(&dir), HistoryUsage::default());
+        assert!(days(&dir).is_empty());
+        assert!(read_day(&dir, day).is_none());
+        assert!(path.exists());
+        release_tx.send(()).unwrap();
+        holder.join().unwrap();
+        assert!(!path.exists());
+        let _ = fs::remove_dir_all(&dir);
+
+        let dir = temp_dir("prune-locked");
+        fs::create_dir_all(&dir).unwrap();
+        let old_day = 20_729;
+        let old_path = day_path(&dir, old_day);
+        fs::write(&old_path, MAGIC).unwrap();
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let held = old_path.clone();
+        let holder = std::thread::spawn(move || {
+            write_locked(&held, || {
+                entered_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+            });
+        });
+        entered_rx.recv().unwrap();
+        let started = Instant::now();
+        prune(&dir, 20_737);
+        assert!(started.elapsed() < Duration::from_millis(250));
+        assert_eq!(usage(&dir), HistoryUsage::default());
+        assert!(days(&dir).is_empty());
+        assert!(old_path.exists());
+        release_tx.send(()).unwrap();
+        holder.join().unwrap();
+        assert!(!old_path.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn recording_again_on_the_same_day_cancels_a_pending_clear() {
+        let dir = temp_dir("clear-reopen");
+        let base = 20_737 * DAY_MS;
+        let path = day_path(&dir, 20_737);
+        let mut rec = HistoryRecorder::new(dir.clone());
+        for i in 0..6 {
+            rec.record(&snapshot(
+                base + i * 1000,
+                5.0,
+                vec![proc(1, "old.exe", 1.0, 1 << 20)],
+            ));
+        }
+        assert_eq!(moment(&dir, base).unwrap().processes[0].name, "old.exe");
+        // Hold a reader lock so clear schedules today's file instead of
+        // deleting it on the sampler thread, then release before reopening.
+        let lock = file_lock(&path);
+        let guard = lock.read().unwrap();
+        rec.clear().unwrap();
+        assert!(path.exists());
+        assert_eq!(usage(&dir), HistoryUsage::default());
+        drop(guard);
+        drop(lock);
+        for i in 6..12 {
+            rec.record(&snapshot(
+                base + i * 1000,
+                6.0,
+                vec![proc(2, "new.exe", 1.0, 1 << 20)],
+            ));
+        }
+        drain_pending_deletes();
+        assert!(path.exists());
+        // Recording restarts the cleared day file empty with only the new frames.
+        assert_eq!(range(&dir), Some((base + 5_000, base + 5_000)));
+        let fresh = moment(&dir, base + 5_000).unwrap();
+        assert_eq!(fresh.processes[0].name, "new.exe");
+        assert!(usage(&dir).bytes > 0);
+        drop(rec);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failed_files_are_retried_once_per_day() {
+        let dir = temp_dir("failed-once");
+        fs::create_dir_all(&dir).unwrap();
+        let day = 20_737;
+        let path = day_path(&dir, day);
+        // A directory at the day path makes opening the file fail.
+        fs::create_dir(&path).unwrap();
+        let mut state = CompressorState::default();
+        let now = Instant::now();
+        assert!(compress_past_days(&dir, 20_738, &mut state, now).is_none());
+        assert_eq!(state.failed.get(&path), Some(&20_738));
+        // A later scan on the same day does not try it again even after the
+        // obstacle is gone.
+        fs::remove_dir(&path).unwrap();
+        fs::write(&path, MAGIC).unwrap();
+        assert!(
+            compress_past_days(&dir, 20_738, &mut state, now + Duration::from_secs(5)).is_none()
+        );
+        assert_eq!(state.failed.get(&path), Some(&20_738));
+        assert!(!external_backing(&path));
+        // The next UTC day retries it once.
+        assert!(
+            compress_past_days(&dir, 20_739, &mut state, now + Duration::from_secs(86_400))
+                .is_none()
+        );
+        assert!(!state.failed.contains_key(&path));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn busy_and_open_files_back_off_and_a_just_closed_file_is_immediate() {
+        let dir = temp_dir("busy-backoff");
+        fs::create_dir_all(&dir).unwrap();
+        let day = 20_737;
+        let path = day_path(&dir, day);
+        fs::write(&path, MAGIC).unwrap();
+        let t0 = Instant::now();
+        let mut state = CompressorState::default();
+        let mut now = t0;
+        for expected in [5u64, 10, 20] {
+            let deadline = state.retry_deadline(&path, now, false);
+            assert_eq!(
+                deadline.saturating_duration_since(now),
+                Duration::from_secs(expected)
+            );
+            now = deadline;
+        }
+        for _ in 0..10 {
+            let deadline = state.retry_deadline(&path, now, false);
+            now = deadline;
+        }
+        let deadline = state.retry_deadline(&path, now, false);
+        assert_eq!(deadline.saturating_duration_since(now), COMPRESS_RETRY_MAX);
+        // A file held open by the recorder grows the same way, and closing it
+        // resets the schedule so the next scan processes it immediately.
+        state.retries.clear();
+        let first = state.retry_deadline(&path, t0, true);
+        assert_eq!(first.saturating_duration_since(t0), COMPRESS_RETRY);
+        let second = state.retry_deadline(&path, first, true);
+        assert_eq!(
+            second.saturating_duration_since(first),
+            Duration::from_secs(10)
+        );
+        register_open(&path);
+        assert_eq!(
+            compress_past_days(&dir, 20_738, &mut state, second),
+            Some(Duration::from_secs(20))
+        );
+        unregister_open(&path);
+        let mut state = CompressorState::default();
+        state.retries.insert(
+            path.clone(),
+            RetryState {
+                delay: Duration::from_secs(320),
+                next: t0 + Duration::from_secs(320),
+                open: true,
+            },
+        );
+        // The file just closed: it is compressed now, not after the retry.
+        assert!(compress_past_days(&dir, 20_738, &mut state, t0).is_none());
+        assert!(!state.retries.contains_key(&path));
         let _ = fs::remove_dir_all(&dir);
     }
 }

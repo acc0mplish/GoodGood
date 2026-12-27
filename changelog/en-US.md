@@ -4,11 +4,7 @@
 
 User-visible changes in each GoodGood release. Version numbers follow the 2026.11.0 format: the year, the month and the order of the release within that month. This file is translated from the [Korean changelog](ko-KR.md), entry for entry.
 
-## [2026.12.0](https://github.com/acc0mplish/GoodGood/compare/v2026.11.0...v2026.12.0) - 2026-12-27
-
-### Breaking changes
-
-- **Privileged service**: The service protocol has changed. Until you update the service in Settings, rules run with the permissions of GoodGood itself. ([d06798c](https://github.com/acc0mplish/GoodGood/commit/d06798c7e9340aaaa52dae5ad6ba9bc650fbcfdb))
+## 2026.12.1 - 2026-12-27
 
 ### Features
 
@@ -29,31 +25,12 @@ User-visible changes in each GoodGood release. Version numbers follow the 2026.1
 - **New icon**: The app icon and logo are new. The notification area icon uses the new logo by default, and a style that you selected before stays the same. ([5bb5cda](https://github.com/acc0mplish/GoodGood/commit/5bb5cda81896a9d3c6250b11c831e51c645dbe1d), [78323f8](https://github.com/acc0mplish/GoodGood/commit/78323f8340f7a2a9e13691bcca4685be07960d41))
 - **Settings page**: Wide windows show the settings cards in two columns. ([10da8ce](https://github.com/acc0mplish/GoodGood/commit/10da8ce5429b8bc1c3e2cd0e409a6e299746e749))
 
-### Fixes
-
-- **Disk details**: If the system crashes while GoodGood reads a disk, automatic reading stops from the next start. Select “Read again” to read the disk. ([1f3bb5a](https://github.com/acc0mplish/GoodGood/commit/1f3bb5a0360fc32c66899e04011e23786123c5d5))
-- **Tips**: A collapsed tip box no longer comes back after a restart. ([15d3c4a](https://github.com/acc0mplish/GoodGood/commit/15d3c4a841f55c7e2ed3e9bd23310793bc0ea8e1))
-
 ### Known limitations
 
 - **Remediation**: This version supports only the audit and evidence. It does not include the function that changes settings to fix vulnerabilities.
 - **Windows Server**: The security audit and the Logs page were tested only on Windows 11. They are not yet tested on Windows Server or in a domain.
 - **Docker in WSL**: Docker engines that run inside WSL are not shown.
 
-## 2026.11.0 - 2026-11-20
+### Other
 
-### Breaking changes
-
-- The identifier has changed to `dev.goodgood.taskmanager`, and GoodGood no longer reads the settings, history and cache of the previous version. ([95837de](https://github.com/acc0mplish/GoodGood/commit/95837de59af3b8a09dccb2cda8227b711465f275))
-- The license has changed from AGPL-3.0-or-later to Apache-2.0, and the winget package identifier has changed to acc0mplish.GoodGood. ([d12709b](https://github.com/acc0mplish/GoodGood/commit/d12709bb0b226c299c853eec18d05d0769c239c2))
-
-### Features
-
-- The project has been renamed to GoodGood, and Korean is now the source language ([95837de](https://github.com/acc0mplish/GoodGood/commit/95837de59af3b8a09dccb2cda8227b711465f275))
-- Relicensed under Apache License 2.0, and the repository address has moved to acc0mplish ([d12709b](https://github.com/acc0mplish/GoodGood/commit/d12709bb0b226c299c853eec18d05d0769c239c2))
-- Scrollbars hide automatically in the Windows 11 overlay style ([baf1ffc](https://github.com/acc0mplish/GoodGood/commit/baf1ffca6c47f9cccc34638e127bf2b4ecbe5bd2))
-- Release versions now follow the YYYY.MM.N scheme ([d8db761](https://github.com/acc0mplish/GoodGood/commit/d8db76133d4b638363257bb62c63decc0053bf88))
-
-### Fixes
-
-- The website builds even with an empty sponsor list ([f9c2c50](https://github.com/acc0mplish/GoodGood/commit/f9c2c5007fa716153c7f454901fff8a3f97a505d))
+- **Origin and license**: GoodGood is a modified version of [Argus](https://github.com/Ray-lea/Argus). It is released under AGPL-3.0-or-later, the same license as the original.

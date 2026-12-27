@@ -4,11 +4,7 @@
 
 Für Benutzer sichtbare Änderungen der einzelnen GoodGood-Versionen. Die Versionsnummern folgen dem Format 2026.11.0: das Jahr, der Monat und die Ordnungszahl der Veröffentlichung in diesem Monat. Diese Datei ist eine Übersetzung des [koreanischen Änderungsprotokolls](ko-KR.md) und entspricht ihm Eintrag für Eintrag.
 
-## [2026.12.0](https://github.com/acc0mplish/GoodGood/compare/v2026.11.0...v2026.12.0) - 2026-12-27
-
-### Inkompatible Änderungen
-
-- **Privilegierter Dienst**: Das Dienstprotokoll hat sich geändert. Bis der Dienst in den Einstellungen aktualisiert wird, laufen Regeln mit den Rechten von GoodGood selbst. ([d06798c](https://github.com/acc0mplish/GoodGood/commit/d06798c7e9340aaaa52dae5ad6ba9bc650fbcfdb))
+## 2026.12.1 - 2026-12-27
 
 ### Neue Funktionen
 
@@ -29,31 +25,12 @@ Für Benutzer sichtbare Änderungen der einzelnen GoodGood-Versionen. Die Versio
 - **Neues Symbol**: App-Symbol und Logo sind neu. Das Symbol im Infobereich verwendet standardmäßig das neue Logo, ein zuvor gewählter Stil bleibt erhalten. ([5bb5cda](https://github.com/acc0mplish/GoodGood/commit/5bb5cda81896a9d3c6250b11c831e51c645dbe1d), [78323f8](https://github.com/acc0mplish/GoodGood/commit/78323f8340f7a2a9e13691bcca4685be07960d41))
 - **Seite „Einstellungen“**: Breite Fenster zeigen die Einstellungskarten in zwei Spalten. ([10da8ce](https://github.com/acc0mplish/GoodGood/commit/10da8ce5429b8bc1c3e2cd0e409a6e299746e749))
 
-### Fehlerbehebungen
-
-- **Datenträgerdetails**: Stürzt das System ab, während GoodGood einen Datenträger liest, stoppt das automatische Lesen ab dem nächsten Start. „Noch einmal lesen“ liest den Datenträger erneut. ([1f3bb5a](https://github.com/acc0mplish/GoodGood/commit/1f3bb5a0360fc32c66899e04011e23786123c5d5))
-- **Tipps**: Ein eingeklapptes Tippfeld erscheint nach einem Neustart nicht mehr. ([15d3c4a](https://github.com/acc0mplish/GoodGood/commit/15d3c4a841f55c7e2ed3e9bd23310793bc0ea8e1))
-
 ### Bekannte Einschränkungen
 
 - **Behebung von Schwachstellen**: Diese Version unterstützt nur Prüfung und Nachweise. Die Funktion, die Einstellungen zur Behebung ändert, ist nicht enthalten.
 - **Windows Server**: Sicherheitsprüfung und Protokollseite wurden nur unter Windows 11 getestet. Tests unter Windows Server und in einer Domäne stehen noch aus.
 - **Docker in WSL**: Docker-Engines, die in WSL laufen, werden nicht angezeigt.
 
-## 2026.11.0 - 2026-11-20
+### Sonstiges
 
-### Inkompatible Änderungen
-
-- Der Bezeichner hat sich zu `dev.goodgood.taskmanager` geändert; Einstellungen, Verlauf und Cache der vorherigen Version werden nicht mehr gelesen. ([95837de](https://github.com/acc0mplish/GoodGood/commit/95837de59af3b8a09dccb2cda8227b711465f275))
-- Die Lizenz hat von AGPL-3.0-or-later zu Apache-2.0 gewechselt, und die winget-Paket-ID lautet nun acc0mplish.GoodGood. ([d12709b](https://github.com/acc0mplish/GoodGood/commit/d12709bb0b226c299c853eec18d05d0769c239c2))
-
-### Neue Funktionen
-
-- Das Projekt heißt nun GoodGood, und Koreanisch ist die Ausgangssprache ([95837de](https://github.com/acc0mplish/GoodGood/commit/95837de59af3b8a09dccb2cda8227b711465f275))
-- Neue Lizenzierung unter der Apache License 2.0, und die Repository-Adresse ist zu acc0mplish umgezogen ([d12709b](https://github.com/acc0mplish/GoodGood/commit/d12709bb0b226c299c853eec18d05d0769c239c2))
-- Bildlaufleisten werden im Overlay-Stil von Windows 11 automatisch ausgeblendet ([baf1ffc](https://github.com/acc0mplish/GoodGood/commit/baf1ffca6c47f9cccc34638e127bf2b4ecbe5bd2))
-- Versionsnummern folgen nun dem Schema YYYY.MM.N ([d8db761](https://github.com/acc0mplish/GoodGood/commit/d8db76133d4b638363257bb62c63decc0053bf88))
-
-### Fehlerbehebungen
-
-- Die Website baut auch mit einer leeren Sponsorenliste ([f9c2c50](https://github.com/acc0mplish/GoodGood/commit/f9c2c5007fa716153c7f454901fff8a3f97a505d))
+- **Herkunft und Lizenz**: GoodGood ist eine geänderte Version von [Argus](https://github.com/Ray-lea/Argus). Es steht wie das Original unter der Lizenz AGPL-3.0-or-later.

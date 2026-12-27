@@ -4,11 +4,7 @@
 
 GoodGood 각 버전에서 사용자가 확인할 수 있는 변경 사항입니다. 버전 번호는 연도와 월, 그 달의 릴리즈 순서를 붙인 2026.11.0 형식을 따릅니다. 이 파일이 원문이며, 다른 언어의 변경 기록은 이 파일을 항목별로 번역한 것입니다.
 
-## [2026.12.0](https://github.com/acc0mplish/GoodGood/compare/v2026.11.0...v2026.12.0) - 2026-12-27
-
-### 호환성 깨는 변경
-
-- **권한 있는 서비스**: 서비스 프로토콜이 바뀝니다. 설정에서 서비스를 업데이트하기 전까지 규칙은 GoodGood 자체 권한으로 실행됩니다. ([d06798c](https://github.com/acc0mplish/GoodGood/commit/d06798c7e9340aaaa52dae5ad6ba9bc650fbcfdb))
+## 2026.12.1 - 2026-12-27
 
 ### 새 기능
 
@@ -29,31 +25,12 @@ GoodGood 각 버전에서 사용자가 확인할 수 있는 변경 사항입니�
 - **새 아이콘**: 앱 아이콘과 로고를 바꿨습니다. 알림 영역 아이콘의 기본값은 새 로고이며, 이전에 고른 스타일은 유지됩니다. ([5bb5cda](https://github.com/acc0mplish/GoodGood/commit/5bb5cda81896a9d3c6250b11c831e51c645dbe1d), [78323f8](https://github.com/acc0mplish/GoodGood/commit/78323f8340f7a2a9e13691bcca4685be07960d41))
 - **설정 페이지**: 넓은 창에서 설정 카드를 두 열로 표시합니다. ([10da8ce](https://github.com/acc0mplish/GoodGood/commit/10da8ce5429b8bc1c3e2cd0e409a6e299746e749))
 
-### 수정
-
-- **디스크 세부 정보**: 디스크를 읽는 중에 시스템이 비정상 종료되면 다음 시작부터 자동 읽기를 멈춥니다. “다시 읽기”를 누르면 다시 읽습니다. ([1f3bb5a](https://github.com/acc0mplish/GoodGood/commit/1f3bb5a0360fc32c66899e04011e23786123c5d5))
-- **팁**: 접은 팁 상자가 다시 시작한 뒤에도 나타나지 않습니다. ([15d3c4a](https://github.com/acc0mplish/GoodGood/commit/15d3c4a841f55c7e2ed3e9bd23310793bc0ea8e1))
-
 ### 알려진 제한
 
 - **취약점 조치**: 이 버전은 점검과 증적 저장만 지원하며 설정을 바꾸는 조치 기능은 들어 있지 않습니다.
 - **Windows Server**: 보안 점검과 로그 페이지는 Windows 11에서만 시험했습니다. Windows Server와 도메인 환경에서는 아직 시험하지 않았습니다.
 - **WSL의 Docker**: WSL 안에서 실행되는 Docker 엔진은 표시하지 않습니다.
 
-## 2026.11.0 - 2026-11-20
+### 기타
 
-### 호환성 깨는 변경
-
-- 식별자가 `dev.goodgood.taskmanager`로 바뀌어 이전 버전의 설정, 기록과 캐시를 읽지 않습니다. ([95837de](https://github.com/acc0mplish/GoodGood/commit/95837de59af3b8a09dccb2cda8227b711465f275))
-- 라이선스가 AGPL-3.0-or-later에서 Apache-2.0으로 바뀌고 winget 패키지 식별자가 acc0mplish.GoodGood으로 바뀝니다. ([d12709b](https://github.com/acc0mplish/GoodGood/commit/d12709bb0b226c299c853eec18d05d0769c239c2))
-
-### 새 기능
-
-- GoodGood으로 이름을 바꾸고 한국어를 원문 언어로 삼는다 ([95837de](https://github.com/acc0mplish/GoodGood/commit/95837de59af3b8a09dccb2cda8227b711465f275))
-- Apache License 2.0으로 재라이선스하고 저장소 주소를 acc0mplish로 옮긴다 ([d12709b](https://github.com/acc0mplish/GoodGood/commit/d12709bb0b226c299c853eec18d05d0769c239c2))
-- 스크롤바를 Win11 오버레이식으로 자동 숨긴다 ([baf1ffc](https://github.com/acc0mplish/GoodGood/commit/baf1ffca6c47f9cccc34638e127bf2b4ecbe5bd2))
-- 릴리스 버전을 YYYY.MM.N 체계로 바꾼다 ([d8db761](https://github.com/acc0mplish/GoodGood/commit/d8db76133d4b638363257bb62c63decc0053bf88))
-
-### 수정
-
-- 빈 후원자 목록에서도 웹사이트가 빌드되게 한다 ([f9c2c50](https://github.com/acc0mplish/GoodGood/commit/f9c2c5007fa716153c7f454901fff8a3f97a505d))
+- **원본과 라이선스**: GoodGood은 [Argus](https://github.com/Ray-lea/Argus)를 바탕으로 만든 수정판입니다. 원본과 같은 AGPL-3.0-or-later 라이선스로 배포합니다.

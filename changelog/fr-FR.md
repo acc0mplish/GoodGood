@@ -4,11 +4,7 @@
 
 Modifications visibles par les utilisateurs dans chaque version de GoodGood. Les numéros de version suivent le format 2026.11.0 : l’année, le mois et l’ordre de la version dans le mois. Ce fichier est traduit du [journal des modifications en coréen](ko-KR.md), auquel il correspond entrée par entrée.
 
-## [2026.12.0](https://github.com/acc0mplish/GoodGood/compare/v2026.11.0...v2026.12.0) - 2026-12-27
-
-### Changements incompatibles
-
-- **Service privilégié**: Le protocole du service a changé. Tant que le service n’est pas mis à jour dans les paramètres, les règles s’exécutent avec les droits de GoodGood. ([d06798c](https://github.com/acc0mplish/GoodGood/commit/d06798c7e9340aaaa52dae5ad6ba9bc650fbcfdb))
+## 2026.12.1 - 2026-12-27
 
 ### Nouvelles fonctionnalités
 
@@ -29,31 +25,12 @@ Modifications visibles par les utilisateurs dans chaque version de GoodGood. Les
 - **Nouvelle icône**: L’icône et le logo de l’application changent. L’icône de la zone de notification utilise le nouveau logo par défaut, et un style déjà choisi est conservé. ([5bb5cda](https://github.com/acc0mplish/GoodGood/commit/5bb5cda81896a9d3c6250b11c831e51c645dbe1d), [78323f8](https://github.com/acc0mplish/GoodGood/commit/78323f8340f7a2a9e13691bcca4685be07960d41))
 - **Page Paramètres**: Les fenêtres larges affichent les cartes de paramètres sur deux colonnes. ([10da8ce](https://github.com/acc0mplish/GoodGood/commit/10da8ce5429b8bc1c3e2cd0e409a6e299746e749))
 
-### Corrections
-
-- **Détails du disque**: Si le système plante pendant la lecture d’un disque, la lecture automatique s’arrête dès le démarrage suivant. « Lire à nouveau » relance la lecture. ([1f3bb5a](https://github.com/acc0mplish/GoodGood/commit/1f3bb5a0360fc32c66899e04011e23786123c5d5))
-- **Conseils**: Un encadré de conseils replié ne réapparaît plus après un redémarrage. ([15d3c4a](https://github.com/acc0mplish/GoodGood/commit/15d3c4a841f55c7e2ed3e9bd23310793bc0ea8e1))
-
 ### Limitations connues
 
 - **Correction des vulnérabilités**: Cette version prend en charge seulement l’audit et les preuves. Elle ne contient pas la fonction qui modifie les paramètres pour corriger les vulnérabilités.
 - **Windows Server**: L’audit de sécurité et la page Journaux ont été testés seulement sous Windows 11. Ils n’ont pas encore été testés sous Windows Server ni dans un domaine.
 - **Docker dans WSL**: Les moteurs Docker exécutés dans WSL ne sont pas affichés.
 
-## 2026.11.0 - 2026-11-20
+### Autres changements
 
-### Changements incompatibles
-
-- L’identifiant devient `dev.goodgood.taskmanager` : les paramètres, l’historique et le cache de la version précédente ne sont plus lus. ([95837de](https://github.com/acc0mplish/GoodGood/commit/95837de59af3b8a09dccb2cda8227b711465f275))
-- La licence passe d’AGPL-3.0-or-later à Apache-2.0, et l’identifiant du paquet winget devient acc0mplish.GoodGood. ([d12709b](https://github.com/acc0mplish/GoodGood/commit/d12709bb0b226c299c853eec18d05d0769c239c2))
-
-### Nouvelles fonctionnalités
-
-- Le projet est renommé GoodGood, et le coréen devient la langue source ([95837de](https://github.com/acc0mplish/GoodGood/commit/95837de59af3b8a09dccb2cda8227b711465f275))
-- Nouvelle licence Apache License 2.0, et l’adresse du dépôt déménage vers acc0mplish ([d12709b](https://github.com/acc0mplish/GoodGood/commit/d12709bb0b226c299c853eec18d05d0769c239c2))
-- Les barres de défilement se masquent automatiquement à la manière des superpositions de Windows 11 ([baf1ffc](https://github.com/acc0mplish/GoodGood/commit/baf1ffca6c47f9cccc34638e127bf2b4ecbe5bd2))
-- Les versions adoptent le schéma YYYY.MM.N ([d8db761](https://github.com/acc0mplish/GoodGood/commit/d8db76133d4b638363257bb62c63decc0053bf88))
-
-### Corrections
-
-- Le site web se compile même avec une liste de sponsors vide ([f9c2c50](https://github.com/acc0mplish/GoodGood/commit/f9c2c5007fa716153c7f454901fff8a3f97a505d))
+- **Origine et licence**: GoodGood est une version modifiée d’[Argus](https://github.com/Ray-lea/Argus). Il est distribué sous AGPL-3.0-or-later, la même licence que l’original.

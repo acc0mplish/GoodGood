@@ -349,10 +349,11 @@ impl Desktop {
                     cx,
                 ),
             );
-            let has_history = self
-                .data
-                .get("historySeries")
-                .is_some_and(|series| !values(series).is_empty());
+            let can_export = !self.history_exporting
+                && self
+                    .data
+                    .get("historySeries")
+                    .is_some_and(|series| !values(series).is_empty());
             row = row.child(
                 self.btn(
                     "history-export",
@@ -360,8 +361,8 @@ impl Desktop {
                     Some("DownloadIcon"),
                     widgets::Tone::Plain,
                 )
-                .disabled(!has_history)
-                .when(!has_history, |button| button.opacity(0.6))
+                .disabled(!can_export)
+                .when(!can_export, |button| button.opacity(0.6))
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.act(
                         Action::Preference("historyExport".into(), Value::Null),

@@ -252,7 +252,7 @@
   "netRates": "Send {sent}, receive {received}",
   "networkStatus": {
     "collecting": "Collecting network traffic.",
-    "accessDenied": "GoodGood does not have permission to read network traffic.",
+    "accessDenied": "Run GoodGood as administrator to see per-process network traffic.",
     "noSlots": "No event tracing session slot is available, so network traffic cannot be measured; retrying automatically.",
     "eventLoss": "Recent network events were lost, so traffic readings may be incomplete.",
     "failed": "Network traffic could not be collected."

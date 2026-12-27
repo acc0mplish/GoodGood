@@ -243,7 +243,7 @@
   "netRates": "보내기 {sent}, 받기 {received}",
   "networkStatus": {
     "collecting": "네트워크 트래픽을 수집하는 중입니다.",
-    "accessDenied": "네트워크 트래픽을 읽을 권한이 없습니다.",
+    "accessDenied": "프로세스별 네트워크는 GoodGood을 관리자 권한으로 실행하면 표시됩니다.",
     "noSlots": "이벤트 추적 세션 자리가 없어 네트워크 트래픽을 측정하지 못하며, 자동으로 다시 시도합니다.",
     "eventLoss": "최근 네트워크 이벤트가 유실되어 트래픽 값이 불완전할 수 있습니다.",
     "failed": "네트워크 트래픽을 수집하지 못했습니다."

@@ -66,6 +66,7 @@ pub const ALLOWED_PREFERENCES: &[&str] = &[
     "audit.page",
     "logs.page",
     "services.filter",
+    "services.kindFilter",
     "startup.locationFilter",
     "connections.protocolFilter",
     "connections.directionFilter",
@@ -1564,6 +1565,7 @@ mod tests {
         }
         // Actions that only drive an effect and are not stored preferences.
         let action_only = [
+            "historyExport",
             "auditPage",
             "clearSearch",
             "columnsCategory",

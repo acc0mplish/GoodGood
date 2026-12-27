@@ -510,6 +510,8 @@ struct Desktop {
     history_range: String,
     history_metric: String,
     history_cursor: Option<i64>,
+    /// An export's save dialogs or writing are in progress.
+    history_exporting: bool,
     history_hover: Option<i64>,
     settings_section: String,
     /// The security audit page's view, filters and errors (`audit`).
@@ -737,6 +739,7 @@ impl Desktop {
             history_range: "1h".into(),
             history_metric: "cpu".into(),
             history_cursor: None,
+            history_exporting: false,
             history_hover: None,
             settings_section: "language".into(),
             audit: audit::AuditState::default(),

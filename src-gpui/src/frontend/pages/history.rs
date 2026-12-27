@@ -414,6 +414,9 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if std::mem::replace(&mut self.history_exporting, true) {
+            return;
+        }
         let (from, to) = self
             .data
             .get("historyWindow")
@@ -430,12 +433,13 @@ impl Desktop {
             let _ = sender.try_send(result);
         });
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(result) = receiver.recv().await {
-                let _ = this.update_in(cx, |this, _, cx| {
-                    this.history_exported(result);
-                    cx.notify();
-                });
-            }
+            // A closed channel means the export thread ended without an answer.
+            let result = receiver.recv().await.unwrap_or(Err(Value::Null));
+            let _ = this.update_in(cx, |this, _, cx| {
+                this.history_exporting = false;
+                this.history_exported(result);
+                cx.notify();
+            });
         })
         .detach();
     }

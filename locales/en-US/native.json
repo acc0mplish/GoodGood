@@ -34,7 +34,8 @@
   "startup": {
     "managed": "This app does not allow manual changes to this startup task.",
     "unavailable": "The state of this startup task could not be confirmed. No changes were made.",
-    "changed": "The startup task state has changed. Refresh and try again."
+    "changed": "The startup task state has changed. Refresh and try again.",
+    "goodgoodTaskManager": "GoodGood Task Manager replacement"
   },
   "host": {
     "desktopShellTerminate": "Desktop Explorer cannot be ended directly. Use Restart instead.",

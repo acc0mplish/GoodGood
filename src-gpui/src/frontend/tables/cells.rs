@@ -377,52 +377,61 @@ impl NativeTable {
             .flatten();
         match field.kind {
             CellKind::Enabled => {
-                let enabled = boolean(&row.raw, "enabled");
-                let blocked = !row.raw["blocked"].is_null();
-                let id = row.raw["id"].clone();
-                let item_name = text(&row.raw, "name").to_owned();
-                let switch =
-                    gpui_kit::component::switch::Switch::new(("startup-toggle", row_index))
-                        .checked(enabled)
-                        .disabled(blocked)
-                        .small()
-                        .accessibility_label(if enabled {
-                            tr!("startup.toggle.disable", name = &item_name)
-                        } else {
-                            tr!("startup.toggle.enable", name = &item_name)
-                        })
-                        .on_click(move |_, window, cx| {
-                            let owner = owner.clone();
-                            let id = id.clone();
-                            let item_name = item_name.clone();
-                            window.defer(cx, move |window, cx| {
-                                let _ = owner.update(cx, |this, cx| {
-                                    this.act(
-                                Action::Invoke(
-                                    "set_startup_enabled".into(),
-                                    json!({"id": id, "name": item_name, "enabled": !enabled}),
-                                ),
-                                window,
-                                cx,
-                            )
+                if boolean(&row.raw, "advanced") {
+                    let default = row.raw["isDefault"].as_bool() == Some(true);
+                    element = element.child(
+                        plain()
+                            .when(!default, |d| d.text_color(p.muted))
+                            .child(value),
+                    );
+                } else {
+                    let enabled = boolean(&row.raw, "enabled");
+                    let blocked = !row.raw["blocked"].is_null();
+                    let id = row.raw["id"].clone();
+                    let item_name = text(&row.raw, "name").to_owned();
+                    let switch =
+                        gpui_kit::component::switch::Switch::new(("startup-toggle", row_index))
+                            .checked(enabled)
+                            .disabled(blocked)
+                            .small()
+                            .accessibility_label(if enabled {
+                                tr!("startup.toggle.disable", name = &item_name)
+                            } else {
+                                tr!("startup.toggle.enable", name = &item_name)
+                            })
+                            .on_click(move |_, window, cx| {
+                                let owner = owner.clone();
+                                let id = id.clone();
+                                let item_name = item_name.clone();
+                                window.defer(cx, move |window, cx| {
+                                    let _ = owner.update(cx, |this, cx| {
+                                        this.act(
+                                    Action::Invoke(
+                                        "set_startup_enabled".into(),
+                                        json!({"id": id, "name": item_name, "enabled": !enabled}),
+                                    ),
+                                    window,
+                                    cx,
+                                )
+                                    });
                                 });
                             });
-                        });
-                let state = plain().when(!enabled, |d| d.text_color(faint)).child(value);
-                element = match hint {
-                    // A blocked switch says why over itself and its state (`.switch-cell`).
-                    Some(hint) => element.child(
-                        self.hinted(
-                            plain().flex().items_center().gap_2().min_w_0(),
-                            row,
-                            field.key,
-                            hint,
-                        )
-                        .child(switch)
-                        .child(state),
-                    ),
-                    None => element.gap_2().child(switch).child(state),
-                };
+                    let state = plain().when(!enabled, |d| d.text_color(faint)).child(value);
+                    element = match hint {
+                        // A blocked switch says why over itself and its state (`.switch-cell`).
+                        Some(hint) => element.child(
+                            self.hinted(
+                                plain().flex().items_center().gap_2().min_w_0(),
+                                row,
+                                field.key,
+                                hint,
+                            )
+                            .child(switch)
+                            .child(state),
+                        ),
+                        None => element.gap_2().child(switch).child(state),
+                    };
+                }
             }
             CellKind::ServiceState => {
                 let state = text(&row.raw, "state");

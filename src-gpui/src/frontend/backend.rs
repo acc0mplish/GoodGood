@@ -1874,7 +1874,7 @@ impl Desktop {
                 cx.notify();
             }
             "startup" => {
-                if row.raw["blocked"].is_null() {
+                if super::lists::startup_editable(&row.raw) {
                     self.act(
                         Action::Invoke(
                             "set_startup_enabled".into(),

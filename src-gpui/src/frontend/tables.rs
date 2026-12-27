@@ -520,13 +520,22 @@ fn cell(row: &Row, field: &Field) -> String {
                 label(&format!("services.startType.{}", text(raw, "startType")))
             }
         }
-        CellKind::Enabled => label(if text(raw, "blocked") == "unavailable" {
-            "startup.unavailable"
-        } else if boolean(raw, "enabled") {
-            "common.enabled"
-        } else {
-            "common.disabled"
-        }),
+        CellKind::Enabled => {
+            if boolean(raw, "advanced") {
+                match raw["isDefault"].as_bool() {
+                    Some(true) => label("startup.default"),
+                    _ => label("startup.notDefault"),
+                }
+            } else {
+                label(if text(raw, "blocked") == "unavailable" {
+                    "startup.unavailable"
+                } else if boolean(raw, "enabled") {
+                    "common.enabled"
+                } else {
+                    "common.disabled"
+                })
+            }
+        }
         CellKind::StartupLocation => label(&format!("startup.location.{}", text(raw, "location"))),
         CellKind::StartupTrigger => super::lists::startup_trigger_texts(raw).join(" · "),
         CellKind::Protocol => text(raw, "protocol").to_uppercase(),
@@ -884,6 +893,11 @@ fn cell_labels(kind: CellKind) -> (&'static str, &'static [&'static str], f32) {
 fn cell_samples(page: &str, key: &str) -> Vec<String> {
     match (page, key) {
         ("containers", "created") => pages::date_time_samples(),
+        ("startup", "enabled") => vec![
+            label("startup.default"),
+            label("startup.notDefault"),
+            label("startup.unavailable"),
+        ],
         _ => Vec::new(),
     }
 }
@@ -3169,6 +3183,7 @@ const STARTUP_FILTERS: &[ColumnFilter] = &[ColumnFilter {
         ("folder", "startup.locationFilter.folder"),
         ("package", "startup.locationFilter.package"),
         ("task", "startup.locationFilter.task"),
+        ("advanced", "startup.locationFilter.advanced"),
     ],
 }];
 /// Protocols as the table names them: "tcp6" is TCP over IPv6.

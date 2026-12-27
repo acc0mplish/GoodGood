@@ -1128,7 +1128,7 @@ impl Desktop {
                             json!({"id":raw["id"],"name":text(raw,"name"),"enabled":!boolean(raw,"enabled")}),
                         ),
                     )
-                    .disabled(!raw["blocked"].is_null()),
+                    .disabled(!super::lists::startup_editable(raw)),
                     MenuItem::separator(),
                     MenuItem::new(
                         label("common.openFileLocation"),
@@ -1173,13 +1173,14 @@ impl Desktop {
         }
         if self.page == "startup" {
             items.push(MenuItem::separator());
+            let read_only = boolean(&row.raw, "advanced");
             items.push(
                 MenuItem::new(
                     label("startup.menu.delete"),
                     Action::Dialog("deleteStartup".into(), row.raw.clone()),
                 )
                 .icon("TrashIcon")
-                .disabled(text(&row.raw, "location") == "package"),
+                .disabled(text(&row.raw, "location") == "package" || read_only),
             );
         }
         items

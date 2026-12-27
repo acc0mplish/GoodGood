@@ -286,6 +286,8 @@ fn package_tasks(package: &Package) -> windows::core::Result<Vec<PackagedItem>> 
                     .filter(|s| !s.is_empty()),
                 description: None,
                 icon: None,
+                advanced: false,
+                is_default: None,
             },
         });
     }

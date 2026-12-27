@@ -2,6 +2,7 @@
 //! folders, packaged startup tasks and non-system scheduled tasks. Each source
 //! retains its own identity and Windows enabled/disabled state.
 
+mod advanced;
 mod packaged;
 mod scheduled;
 
@@ -131,6 +132,10 @@ pub struct StartupItem {
     pub publisher: Option<String>,
     pub description: Option<String>,
     pub icon: Option<u32>,
+    /// From one of the read-only advanced locations.
+    pub advanced: bool,
+    /// For an advanced entry, whether it holds the Windows default value.
+    pub is_default: Option<bool>,
 }
 
 /// Locations of scheduled tasks, as opposed to Run keys, Startup folders and
@@ -237,11 +242,14 @@ pub fn list(meta: &MetaStore) -> Vec<StartupItem> {
                 publisher,
                 description,
                 icon,
+                advanced: false,
+                is_default: None,
             });
         }
     }
     out.extend(packaged::list(meta));
     out.extend(scheduled::list(meta));
+    out.extend(advanced::list());
     out
 }
 
@@ -588,6 +596,9 @@ pub fn set_enabled(id: &str, enabled: bool) -> Result<(), ActionError> {
     if scheduled::is_task_location(loc_id) {
         return scheduled::set_enabled(name, enabled);
     }
+    if advanced::is_location(loc_id) {
+        return Err(ActionError::Refused);
+    }
     let loc = LOCATIONS
         .iter()
         .find(|l| l.id == loc_id)
@@ -641,6 +652,9 @@ pub fn delete(id: &str) -> Result<(), ActionError> {
     }
     if scheduled::is_task_location(loc_id) {
         return scheduled::delete(name);
+    }
+    if advanced::is_location(loc_id) {
+        return Err(ActionError::Refused);
     }
     let loc = LOCATIONS
         .iter()
@@ -1157,5 +1171,31 @@ mod tests {
             ));
         }
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn advanced_locations_refuse_toggling_and_deleting_before_touching_the_registry() {
+        for id in [
+            "hkcuRunOnce|Updater",
+            "hklmRunOnce32|Updater",
+            "hklmWinlogon|Shell",
+            "hkcuWinlogon|Userinit",
+            "appInit64|AppInit_DLLs",
+            "appInit64|LoadAppInit_DLLs",
+            "appInit32|AppInit_DLLs",
+            "ifeoDebugger|taskmgr.exe",
+            "bootExecute|BootExecute",
+            "lsaPackages|Notification Packages",
+            "shellExecuteHooks|{00000000-0000-0000-0000-000000000001}",
+            "shellIconOverlay|Overlay",
+            "browserHelpers|{00000000-0000-0000-0000-000000000002}",
+        ] {
+            assert!(advanced::is_location(id.split_once('|').unwrap().0), "{id}");
+            assert!(
+                matches!(set_enabled(id, false), Err(ActionError::Refused)),
+                "{id}"
+            );
+            assert!(matches!(delete(id), Err(ActionError::Refused)), "{id}");
+        }
     }
 }

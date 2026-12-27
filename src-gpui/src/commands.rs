@@ -2619,6 +2619,26 @@ mod tests {
     }
 
     #[test]
+    fn advanced_startup_commands_refuse_toggling_and_deleting() {
+        assert!(matches!(
+            set_startup_enabled("hklmWinlogon|Shell".into(), false),
+            Err(ActionError::Refused)
+        ));
+        assert!(matches!(
+            set_startup_enabled("hkcuRunOnce|Updater".into(), true),
+            Err(ActionError::Refused)
+        ));
+        assert!(matches!(
+            delete_startup_item("ifeoDebugger|taskmgr.exe".into()),
+            Err(ActionError::Refused)
+        ));
+        assert!(matches!(
+            delete_startup_item("bootExecute|BootExecute".into()),
+            Err(ActionError::Refused)
+        ));
+    }
+
+    #[test]
     fn the_link_cards_open_only_their_own_pages() {
         use goodgood_core::i18n::Locale;
         let page = |locale, name| project_page(locale, name);

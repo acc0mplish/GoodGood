@@ -35,7 +35,8 @@
   "startup": {
     "managed": "Cette application n’autorise pas les modifications manuelles de cette tâche de démarrage.",
     "unavailable": "L’état de cette tâche de démarrage n’a pas pu être confirmé. Aucune modification n’a été apportée.",
-    "changed": "L’état de la tâche de démarrage a changé. Actualisez et réessayez."
+    "changed": "L’état de la tâche de démarrage a changé. Actualisez et réessayez.",
+    "goodgoodTaskManager": "Remplacement du Gestionnaire des tâches par GoodGood"
   },
   "host": {
     "desktopShellTerminate": "L’Explorateur qui gère le bureau ne peut pas être arrêté directement. Utilisez « Redémarrer ».",

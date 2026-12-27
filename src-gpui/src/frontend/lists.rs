@@ -228,8 +228,17 @@ fn startup_location_group(location: &str) -> &'static str {
         "userFolder" | "commonFolder" => "folder",
         "package" => "package",
         "userTask" | "commonTask" | "systemTask" | "otherTask" => "task",
+        "hkcuRunOnce" | "hklmRunOnce" | "hklmRunOnce32" | "hklmWinlogon" | "hkcuWinlogon"
+        | "appInit64" | "appInit32" | "ifeoDebugger" | "bootExecute" | "lsaPackages"
+        | "shellExecuteHooks" | "shellIconOverlay" | "browserHelpers" => "advanced",
         _ => "",
     }
+}
+
+/// Whether an advanced startup entry is read-only and therefore cannot be
+/// toggled or deleted from the page.
+pub(super) fn startup_editable(raw: &Value) -> bool {
+    !boolean(raw, "advanced") && raw["blocked"].is_null()
 }
 
 /// Whether a service row is a driver rather than a Win32 service.
@@ -350,6 +359,10 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
             .filter(|pid| *pid != 0)
             .and_then(|pid| owners.get(&pid))
     };
+    let advanced_startup = spec
+        .filters
+        .iter()
+        .any(|(column, choice)| *column == "location" && choice == "advanced");
     let mut rows: Vec<Row> = source
         .iter()
         .filter(|raw| {
@@ -359,6 +372,7 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
                         && owner(raw).is_none_or(|p| !rules.hides(&p.name, p.windows))
                 })
         })
+        .filter(|raw| page != "startup" || advanced_startup || !boolean(raw, "advanced"))
         .filter(|raw| {
             spec.filters.iter().all(|(column, choice)| match *column {
                 // "tcp6" is TCP over IPv6, "tcp" over IPv4.
@@ -375,7 +389,12 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
                     _ => service_kind_of(raw) == choice,
                 },
                 "location" if page == "startup" => {
-                    startup_location_group(text(raw, "location")) == choice
+                    let advanced = boolean(raw, "advanced");
+                    if choice == "advanced" {
+                        advanced
+                    } else {
+                        !advanced && startup_location_group(text(raw, "location")) == choice
+                    }
                 }
                 column => text(raw, column) == choice,
             })
@@ -843,6 +862,7 @@ mod tests {
     // Not the glob: the frontend's imports bring GPUI's own `test` attribute.
     use super::{
         ListSpec, Row, list_rows, owners, service_is_driver, services_kind_wants_drivers,
+        startup_editable,
     };
     use serde_json::{Value, json};
     use std::collections::HashMap;
@@ -1286,5 +1306,35 @@ mod tests {
         assert!(!services_kind_wants_drivers(Some("services")));
         assert!(services_kind_wants_drivers(Some("drivers")));
         assert!(services_kind_wants_drivers(Some("all")));
+    }
+
+    #[test]
+    fn advanced_startup_locations_are_hidden_until_the_advanced_filter() {
+        let source = vec![
+            json!({"id":"hkcuRun|Run","name":"Run","location":"hkcuRun","advanced":false}),
+            json!({"id":"hklmWinlogon|Shell","name":"Shell","location":"hklmWinlogon","advanced":true}),
+            json!({"id":"ifeoDebugger|taskmgr.exe","name":"GoodGood","location":"ifeoDebugger","advanced":true}),
+        ];
+        let shown = |filters: &[(&'static str, &str)]| {
+            let mut list = spec("name", false, "", json!({}));
+            list.page = "startup".into();
+            list.filters = filters
+                .iter()
+                .map(|(column, choice)| (*column, (*choice).to_owned()))
+                .collect();
+            let mut names: Vec<_> = list_rows(&list, &source, &HashMap::new())
+                .into_iter()
+                .map(|row| row.title)
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(shown(&[]), ["Run"]);
+        assert_eq!(shown(&[("location", "registry")]), ["Run"]);
+        assert_eq!(shown(&[("location", "advanced")]), ["GoodGood", "Shell"]);
+        assert!(startup_editable(&source[0]));
+        assert!(!startup_editable(&source[1]));
+        assert!(!startup_editable(&source[2]));
+        assert!(!startup_editable(&json!({"blocked":"managed"})));
     }
 }

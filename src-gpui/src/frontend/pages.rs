@@ -250,7 +250,12 @@ impl Desktop {
                         ))
                     }
                     "startup" => {
-                        let items = self.data.get("startup").map(values).unwrap_or_default();
+                        let items: Vec<&Value> = self
+                            .rows
+                            .iter()
+                            .filter(|row| row.section.is_none())
+                            .map(|row| &row.raw)
+                            .collect();
                         let enabled = items.iter().filter(|s| boolean(s, "enabled")).count();
                         Some((
                             tr!("startup.summary", enabled = enabled, total = items.len()),

@@ -15,14 +15,18 @@
 use std::ffi::c_void;
 use std::fs::{File, OpenOptions};
 use std::io;
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
-use windows::Win32::Foundation::{ERROR_DISK_FULL, ERROR_SUCCESS, HANDLE, S_FALSE, WIN32_ERROR};
+use windows::Win32::Foundation::{
+    ERROR_DISK_FULL, ERROR_SUCCESS, GENERIC_WRITE, HANDLE, S_FALSE, WIN32_ERROR,
+};
 use windows::Win32::Storage::FileSystem::{
-    BY_HANDLE_FILE_INFORMATION, GetDiskFreeSpaceExW, GetFileInformationByHandle,
+    BY_HANDLE_FILE_INFORMATION, DELETE, FILE_DISPOSITION_INFO, FileDispositionInfo,
+    GetDiskFreeSpaceExW, GetFileInformationByHandle, SetFileInformationByHandle,
 };
 use windows::Win32::System::Diagnostics::Debug::{
     MINIDUMP_TYPE, MiniDumpIgnoreInaccessibleMemory, MiniDumpWithFullMemory,
@@ -221,11 +225,22 @@ pub fn free_space(dir: &Path) -> Result<u64, DumpError> {
     Ok(available)
 }
 
-/// The estimated size of a full dump: the process's private committed
-/// memory. Refuses processes `refused` names, and reports access denied or a
-/// vanished instance as such.
-pub fn estimate(pid: u32, create_time: i64) -> Result<u64, DumpError> {
+/// Opens the process instance and returns it with its image name after every
+/// rule that keeps a process from being dumped: GoodGood itself, core system
+/// processes, credential holders and critical processes. Both the estimate
+/// and the dump use this check, so the dialog refuses a process it cannot
+/// dump before asking the user to pick a folder.
+fn target(pid: u32, create_time: i64) -> Result<(OwnedHandle, String), DumpError> {
     let own = unsafe { GetCurrentProcessId() };
+    checked_target(pid, create_time, own, crate::actions::criticality)
+}
+
+fn checked_target(
+    pid: u32,
+    create_time: i64,
+    own: u32,
+    critical: impl FnOnce(&OwnedHandle) -> Result<bool, ActionError>,
+) -> Result<(OwnedHandle, String), DumpError> {
     if pid == own {
         return Err(DumpError::OwnProcess);
     }
@@ -237,6 +252,17 @@ pub fn estimate(pid: u32, create_time: i64) -> Result<u64, DumpError> {
     if let Some(refusal) = refused(pid, &image, own) {
         return Err(refusal.into());
     }
+    if critical(&probe)? {
+        return Err(DumpError::SystemProcess);
+    }
+    Ok((probe, image))
+}
+
+/// The estimated size of a full dump: the process's private committed
+/// memory. Refuses processes `target` refuses, and reports access denied or
+/// a vanished instance as such.
+pub fn estimate(pid: u32, create_time: i64) -> Result<u64, DumpError> {
+    let (probe, _image) = target(pid, create_time)?;
     Ok(private_bytes(probe.0))
 }
 
@@ -277,13 +303,70 @@ fn file_name(image: &str, n: u32) -> String {
     }
 }
 
+/// Sets or clears a file's delete-pending state.
+fn set_delete(file: &File, delete: bool) -> windows::core::Result<()> {
+    let info = FILE_DISPOSITION_INFO { DeleteFile: delete };
+    unsafe {
+        SetFileInformationByHandle(
+            HANDLE(file.as_raw_handle()),
+            FileDispositionInfo,
+            (&raw const info).cast(),
+            size_of::<FILE_DISPOSITION_INFO>() as u32,
+        )
+    }
+}
+
+/// A new dump file, held in delete-pending state while it is written so
+/// Windows removes a partial file even if GoodGood ends abruptly. Volumes
+/// that cannot set the state fall back to removing the file on failure.
+struct DumpFile {
+    path: PathBuf,
+    file: File,
+    pending: bool,
+}
+
+impl DumpFile {
+    fn handle(&self) -> &File {
+        &self.file
+    }
+
+    /// Clears the delete-pending state so closing the handle keeps the file.
+    fn keep(&mut self) -> windows::core::Result<()> {
+        if self.pending {
+            set_delete(&self.file, false)?;
+            self.pending = false;
+        }
+        Ok(())
+    }
+
+    /// Closes the handle and removes the file if it was not delete-pending.
+    fn remove(self) {
+        let Self { path, file, .. } = self;
+        drop(file);
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
 /// Creates the first free dump file for `image` in `dir`, never replacing an
-/// earlier dump.
-fn reserve(dir: &Path, image: &str) -> io::Result<(PathBuf, File)> {
+/// earlier dump. The handle requests delete access so the file can be put in
+/// the delete-pending state while it is written.
+fn reserve(dir: &Path, image: &str) -> io::Result<DumpFile> {
     for n in 1..=1000 {
         let path = dir.join(file_name(image, n));
-        match OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(file) => return Ok((path, file)),
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .access_mode(GENERIC_WRITE.0 | DELETE.0)
+            .open(&path)
+        {
+            Ok(file) => {
+                let pending = set_delete(&file, true).is_ok();
+                return Ok(DumpFile {
+                    path,
+                    file,
+                    pending,
+                });
+            }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(error),
         }
@@ -295,28 +378,15 @@ fn reserve(dir: &Path, image: &str) -> io::Result<(PathBuf, File)> {
 /// (Unix ms) into `dir`, naming it after the image without replacing an
 /// existing file. `progress` receives the estimate before the write and the
 /// written size as the dump proceeds; returning `false` cancels the dump and
-/// removes the partial file.
+/// removes the partial file. The file stays delete-pending until the write
+/// succeeds, so a partial dump does not remain after an abrupt exit.
 pub fn create_in(
     dir: &Path,
     pid: u32,
     create_time: i64,
     progress: &mut dyn FnMut(Progress) -> bool,
 ) -> Result<PathBuf, DumpError> {
-    let own = unsafe { GetCurrentProcessId() };
-    if pid == own {
-        return Err(DumpError::OwnProcess);
-    }
-    if pid == 0 || pid == 4 {
-        return Err(DumpError::SystemProcess);
-    }
-    let probe = open_instance(pid, create_time, PROCESS_ACCESS_RIGHTS(0))?;
-    let image = image_name(probe.0)?;
-    if let Some(refusal) = refused(pid, &image, own) {
-        return Err(refusal.into());
-    }
-    if crate::actions::criticality(&probe)? {
-        return Err(DumpError::SystemProcess);
-    }
+    let (probe, image) = target(pid, create_time)?;
     let expected = private_bytes(probe.0);
     let available = free_space(dir)?;
     if !space_sufficient(available, expected) {
@@ -335,7 +405,7 @@ pub fn create_in(
     }
     drop(probe);
     let write = writer()?;
-    let (path, file) = reserve(dir, &image).map_err(|error| {
+    let mut file = reserve(dir, &image).map_err(|error| {
         crate::diagnostics::warn("memory dump create file", crate::diagnostics::io(&error));
         DumpError::Os(error.to_string())
     })?;
@@ -343,13 +413,26 @@ pub fn create_in(
         let _serial = DBGHELP
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        dump(write, pid, create_time, &file, expected, progress)
+        dump(write, pid, create_time, file.handle(), expected, progress)
     };
-    drop(file);
-    if result.is_err() {
-        let _ = std::fs::remove_file(&path);
+    match result {
+        Ok(()) => match file.keep() {
+            Ok(()) => {
+                let DumpFile { path, file, .. } = file;
+                drop(file);
+                Ok(path)
+            }
+            Err(error) => {
+                crate::diagnostics::windows_failure("memory dump keep file", &error);
+                file.remove();
+                Err(DumpError::Os(error.to_string()))
+            }
+        },
+        Err(error) => {
+            file.remove();
+            Err(error)
+        }
     }
-    result.map(|()| path)
 }
 
 /// `MiniDumpWriteDump` (dbghelp.h).
@@ -581,8 +664,8 @@ fn finished(event: &'static str, written: BOOL, cancelled: bool) -> Result<(), D
 #[cfg(test)]
 mod tests {
     use super::{
-        DBGHELP, DIRECT_ACCESS, DumpError, Refusal, create_in, direct, file_name,
-        holds_credentials, refused, reserve, space_sufficient, writer,
+        DBGHELP, DIRECT_ACCESS, DumpError, Refusal, checked_target, create_in, direct, estimate,
+        file_name, holds_credentials, refused, reserve, space_sufficient, writer,
     };
     use crate::actions::open_instance;
     use crate::util::{filetime_ticks, ticks_to_unix_ms};
@@ -609,12 +692,34 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("goodgood-dump-names-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let (first, _a) = reserve(&dir, "app.exe").unwrap();
-        let (second, _b) = reserve(&dir, "APP.EXE").unwrap();
-        assert_eq!(first.file_name().unwrap(), "app.DMP");
-        assert_eq!(second.file_name().unwrap(), "APP (2).DMP");
-        drop((_a, _b));
+        let mut first = reserve(&dir, "app.exe").unwrap();
+        first.keep().unwrap();
+        let second = reserve(&dir, "APP.EXE").unwrap();
+        assert_eq!(first.path.file_name().unwrap(), "app.DMP");
+        assert_eq!(second.path.file_name().unwrap(), "APP (2).DMP");
+        drop((first, second));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_dump_file_is_delete_pending_until_it_is_kept() {
+        let dir =
+            std::env::temp_dir().join(format!("goodgood-dump-pending-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Closing the handle without clearing the state removes the partial file.
+        let unfinished = reserve(&dir, "app.exe").unwrap();
+        let unfinished_path = unfinished.path.clone();
+        assert!(unfinished_path.exists());
+        drop(unfinished);
+        assert!(!unfinished_path.exists());
+        // Keeping it first leaves the finished dump file.
+        let mut finished = reserve(&dir, "app.exe").unwrap();
+        let finished_path = finished.path.clone();
+        finished.keep().unwrap();
+        drop(finished);
+        assert!(finished_path.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -745,22 +850,49 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("goodgood-dump-direct-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let (path, file) = reserve(&dir, "cmd.exe").unwrap();
+        let mut file = reserve(&dir, "cmd.exe").unwrap();
+        let path = file.path.clone();
         let birth = handle_birth(HANDLE(child.as_raw_handle()));
         let process = open_instance(pid, birth, DIRECT_ACCESS).unwrap();
         let result = {
             let _serial = DBGHELP
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            direct(writer().unwrap(), &process, pid, &file, 0, &mut |_| true)
+            direct(
+                writer().unwrap(),
+                &process,
+                pid,
+                file.handle(),
+                0,
+                &mut |_| true,
+            )
         };
+        result.unwrap();
+        file.keep().unwrap();
         drop(file);
         let _ = child.kill();
         let _ = child.wait();
-        result.unwrap();
         let bytes = std::fs::read(&path).unwrap();
         assert_eq!(&bytes[..4], b"MDMP");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn estimate_refuses_critical_processes_like_a_dump() {
+        let own = std::process::id();
+        assert_eq!(estimate(own, 0), Err(DumpError::OwnProcess));
+        assert_eq!(estimate(0, 0), Err(DumpError::SystemProcess));
+        let mut child = child();
+        let birth = handle_birth(HANDLE(child.as_raw_handle()));
+        assert!(estimate(child.id(), birth).is_ok());
+        // The shared refusal rejects a critical process even when its image is
+        // not one of the core system images.
+        let refused = checked_target(child.id(), birth, own, |_| Ok(true));
+        assert_eq!(refused.err(), Some(DumpError::SystemProcess));
+        let allowed = checked_target(child.id(), birth, own, |_| Ok(false));
+        assert!(allowed.is_ok());
+        let _ = child.kill();
+        let _ = child.wait();
     }
 
     #[test]

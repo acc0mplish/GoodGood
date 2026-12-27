@@ -693,7 +693,7 @@ impl NativeTable {
                     .prefs
                     .get::<String>("netUnit", "bytes".into())
                     == "bits";
-                let rate = |value| charts::net_rate(value.unwrap_or(0.), bits);
+                let rate = |value: Option<f64>| charts::net_rate(value.unwrap_or(0.), bits);
                 Some(tr!(
                     "processes.netRates",
                     sent = rate(sent),

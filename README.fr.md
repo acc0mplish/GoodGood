@@ -53,6 +53,14 @@ Si GoodGood facilite le travail au quotidien, une étoile sur GitHub est une fa�
 
 <table>
 <tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/audit-fr-dark.svg"><img src="docs/images/features/audit-fr-light.svg" width="390" alt="La page d’audit affiche la conformité et l’état par domaine ; un clic sur la carte des points vulnérables ouvre leur liste avec les valeurs actuelles"></picture><br><b>Audit de sécurité</b> : vérifie les points KISA pour Windows (64 pour les serveurs, 18 pour les PC) et affiche la conformité, les points vulnérables et les corrections</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/evidence-fr-dark.svg"><img src="docs/images/features/evidence-fr-light.svg" width="390" alt="Dans la boîte de dialogue des preuves, on saisit l’ID de l’actif et on choisit le filigrane ; le serveur, le point et l’heure apparaissent sur les images"></picture><br><b>Preuves</b> : enregistre dans un dossier une image par point et les rapports, avec le nom du serveur et l’heure en filigrane</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/logs-fr-dark.svg"><img src="docs/images/features/logs-fr-light.svg" width="390" alt="Sur la page des journaux, la carte des échecs de connexion ouvre les événements ; en sélectionner un affiche la cause et le type de connexion"></picture><br><b>Journaux</b> : met en avant les échecs de connexion, les comptes verrouillés et les services arrêtés, et explique les codes d’erreur et leurs causes</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/traffic-fr-dark.svg"><img src="docs/images/features/traffic-fr-light.svg" width="390" alt="Les requêtes apparaissent une à une dans la vue du trafic ; sélectionner la requête 401 affiche le corps de la réponse"></picture><br><b>Trafic</b> : requêtes et réponses HTTP, HTTPS et WebSocket via un proxy local, avec export HAR</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/processes-fr-dark.svg"><img src="docs/images/features/processes-fr-light.svg" width="390" alt="La page Processus passe de l’affichage par application à l’arborescence, puis une recherche de code ne garde que Visual Studio Code et ses processus enfants"></picture><br><b>Processus</b> : affichage par application, arborescence ou liste ; rechercher, trier et terminer une arborescence entière</td>
 <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/performance-fr-dark.svg"><img src="docs/images/features/performance-fr-light.svg" width="390" alt="La page Performances affiche l’utilisation, la vitesse, la température et la puissance du CPU, avec un graphique par cœur P et E"></picture><br><b>Performances</b> : charge par cœur, vitesse, température et puissance du CPU, ainsi que mémoire, disques, réseau et GPU</td>
 </tr>
@@ -76,7 +84,7 @@ Si GoodGood facilite le travail au quotidien, une étoile sur GitHub est une fa�
 <td width="50%" valign="top"><b>Aspect et langues</b><br>Arrière-plan Mica, couleur d’accentuation et thème clair ou sombre selon Windows ; 7 langues d’interface</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>Mises à jour intégrées</b><br>Canaux Stable et Bêta, téléchargement en arrière-plan et notes de version dans l’application</td>
+<td width="50%" valign="top"><b>Ligne de commande et Server Core</b><br><a href="docs/guide/cli.md">Commandes</a> pour consulter, contrôler, auditer la sécurité et enregistrer des rapports, même sur un serveur sans interface graphique</td>
 <td width="50%" valign="top"><b>Autorisations</b><br>Tous les processus sont visibles avec des droits standard ; le service privilégié et le lancement administrateur sont facultatifs</td>
 </tr>
 </table>
@@ -87,11 +95,11 @@ Si GoodGood facilite le travail au quotidien, une étoile sur GitHub est une fa�
 
 ## 📦 Téléchargement
 
-La dernière version stable et ses sommes de contrôle SHA-256 sont disponibles sur la [page officielle de téléchargement](https://goodgoodtask.com/fr/download/). Toutes les versions se trouvent dans [GitHub Releases](https://github.com/acc0mplish/GoodGood/releases).
+Toutes les versions, dont la dernière version stable et ses sommes de contrôle SHA-256, sont disponibles dans [GitHub Releases](https://github.com/acc0mplish/GoodGood/releases).
 
 | Fichier | Description |
 |---|---|
-| `GoodGood_<version>_x64-setup.exe` | **Installateur, recommandé.** Installe pour tous les utilisateurs dans `Program Files`. L’installation et les mises à jour nécessitent une autorisation d’administrateur. Prend en charge les mises à jour intégrées. |
+| `GoodGood_<version>_x64-setup.exe` | **Installateur, recommandé.** Installe pour tous les utilisateurs dans `Program Files`. L’installation et les mises à jour nécessitent une autorisation d’administrateur. Pour mettre à jour, téléchargez et exécutez le nouvel installateur. |
 | `GoodGood_<version>_x64.exe` | **Version portable.** Exécutable autonome qui partage les paramètres et l’historique avec la version installée. Les mises à jour automatiques ne sont pas prises en charge. |
 | `SHA256SUMS.txt` | Sommes de contrôle SHA-256 des fichiers de la version. |
 

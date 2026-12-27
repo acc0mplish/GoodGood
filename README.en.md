@@ -47,6 +47,14 @@ If GoodGood is useful in your daily workflow, please consider giving it a star o
 
 <table>
 <tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/audit-en-dark.svg"><img src="docs/images/features/audit-en-light.svg" width="390" alt="The Security audit page shows the compliance rate and each area; clicking the vulnerable card lists the vulnerable items with their current values"></picture><br><b>Security audit</b>: Checks the KISA Windows items (64 for servers, 18 for PCs) and shows the compliance rate, vulnerable items and how to fix them</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/evidence-en-dark.svg"><img src="docs/images/features/evidence-en-light.svg" width="390" alt="In the evidence dialog, an asset ID is entered and the watermark is chosen; the server name, item number and time appear on the screen images"></picture><br><b>Evidence</b>: Saves a screen for each item and the reports in one folder, with the server name and time watermarked on the images</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/logs-en-dark.svg"><img src="docs/images/features/logs-en-light.svg" width="390" alt="On the Logs page, clicking the failed logons card opens the events; selecting one shows the failure reason and logon type"></picture><br><b>Logs</b>: Puts failed logons, locked accounts and stopped services first, and explains error codes and failure reasons</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/traffic-en-dark.svg"><img src="docs/images/features/traffic-en-light.svg" width="390" alt="Requests appear one after another in the Traffic view; selecting the 401 request shows its response body"></picture><br><b>Traffic</b>: Inspect HTTP, HTTPS and WebSocket requests and responses through a local proxy, and export them as HAR</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/processes-en-dark.svg"><img src="docs/images/features/processes-en-light.svg" width="390" alt="The Processes page switches from the apps view to the process tree; a search for code then leaves Visual Studio Code and its child processes"></picture><br><b>Processes</b>: browse by app, process tree, or list; search, sort, and end a whole tree</td>
 <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/performance-en-dark.svg"><img src="docs/images/features/performance-en-light.svg" width="390" alt="The Performance page shows CPU utilization, speed, temperature, and power, with a chart for each P-core and E-core"></picture><br><b>Performance</b>: per-core CPU load, speed, temperature, and power, plus memory, disks, network, and GPU</td>
 </tr>
@@ -70,7 +78,7 @@ If GoodGood is useful in your daily workflow, please consider giving it a star o
 <td width="50%" valign="top"><b>Look and languages</b><br>Mica backdrop, following the system accent color and light or dark theme; 7 interface languages</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>In-app updates</b><br>Stable and Beta channels, background downloads, and release notes in the app</td>
+<td width="50%" valign="top"><b>Command line and Server Core</b><br><a href="docs/guide/cli.md">Commands</a> for queries, control, security audits and reports, also on servers without a GUI</td>
 <td width="50%" valign="top"><b>Permissions</b><br>Every process is visible to a standard user; the privileged service and administrator startup are optional</td>
 </tr>
 </table>
@@ -79,11 +87,11 @@ If GoodGood is useful in your daily workflow, please consider giving it a star o
 
 ## 📦 Download
 
-Get the latest stable build and SHA-256 checksums from the [official download page](https://goodgoodtask.com/en/download/). All versions are available on [GitHub Releases](https://github.com/acc0mplish/GoodGood/releases).
+Every version, including the latest stable build and its SHA-256 checksums, is available on [GitHub Releases](https://github.com/acc0mplish/GoodGood/releases).
 
 | File | Description |
 |---|---|
-| `GoodGood_<version>_x64-setup.exe` | **Installer (recommended).** Installs for all users into `Program Files`; installing and updating require administrator permission. Supports in-app updates. |
+| `GoodGood_<version>_x64-setup.exe` | **Installer (recommended).** Installs for all users into `Program Files`; installing and updating require administrator permission. To update, download and run the newer installer. |
 | `GoodGood_<version>_x64.exe` | **Portable version.** Runs directly as a standalone executable and shares settings and history with the installed version; does not support automatic updates. |
 | `SHA256SUMS.txt` | SHA-256 checksums of the release files above. |
 

@@ -53,6 +53,14 @@ Si GoodGood resulta útil en el trabajo diario, una estrella en GitHub es una fo
 
 <table>
 <tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/audit-es-dark.svg"><img src="docs/images/features/audit-es-light.svg" width="390" alt="La página de auditoría muestra el cumplimiento y el estado por área; al hacer clic en la tarjeta de vulnerables aparecen los elementos y sus valores actuales"></picture><br><b>Auditoría de seguridad</b>: comprueba los elementos de KISA para Windows (64 en servidores, 18 en PC) y muestra el cumplimiento, los elementos vulnerables y cómo corregirlos</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/evidence-es-dark.svg"><img src="docs/images/features/evidence-es-light.svg" width="390" alt="En el cuadro de evidencias se escribe el ID del activo y se elige la marca de agua; las imágenes muestran el servidor, el elemento y la hora"></picture><br><b>Evidencias</b>: guarda en una carpeta una captura por elemento y los informes, con el nombre del servidor y la hora como marca de agua</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/logs-es-dark.svg"><img src="docs/images/features/logs-es-light.svg" width="390" alt="En la página de registros, la tarjeta de inicios de sesión fallidos abre los eventos; al seleccionar uno se ven el motivo y el tipo de inicio de sesión"></picture><br><b>Registros</b>: destaca los inicios de sesión fallidos, las cuentas bloqueadas y los servicios detenidos, y explica los códigos de error y los motivos</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/traffic-es-dark.svg"><img src="docs/images/features/traffic-es-light.svg" width="390" alt="Las solicitudes aparecen una tras otra en la vista de tráfico; al seleccionar la solicitud 401 se muestra el cuerpo de la respuesta"></picture><br><b>Tráfico</b>: solicitudes y respuestas HTTP, HTTPS y WebSocket mediante un proxy local, con exportación a HAR</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/processes-es-dark.svg"><img src="docs/images/features/processes-es-light.svg" width="390" alt="La página Procesos pasa de la vista de aplicaciones al árbol de procesos; después, una búsqueda de code deja Visual Studio Code y sus procesos secundarios"></picture><br><b>Procesos</b>: vistas por aplicación, árbol de procesos o lista; buscar, ordenar y finalizar árboles completos</td>
 <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/performance-es-dark.svg"><img src="docs/images/features/performance-es-light.svg" width="390" alt="La página Rendimiento muestra el uso, la velocidad, la temperatura y la potencia de la CPU, con un gráfico por cada núcleo P y E"></picture><br><b>Rendimiento</b>: carga por núcleo, velocidad, temperatura y potencia de la CPU, además de memoria, discos, red y GPU</td>
 </tr>
@@ -76,7 +84,7 @@ Si GoodGood resulta útil en el trabajo diario, una estrella en GitHub es una fo
 <td width="50%" valign="top"><b>Aspecto e idiomas</b><br>Fondo Mica, color de énfasis y tema claro u oscuro según Windows; 7 idiomas de interfaz</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>Actualizaciones integradas</b><br>Canales Estable y Beta, descarga en segundo plano y notas de la versión en la aplicación</td>
+<td width="50%" valign="top"><b>Línea de comandos y Server Core</b><br><a href="docs/guide/cli.md">Comandos</a> para consultar, controlar, auditar la seguridad y guardar informes, también en servidores sin interfaz gráfica</td>
 <td width="50%" valign="top"><b>Permisos</b><br>Todos los procesos son visibles con una cuenta estándar; el servicio privilegiado y el inicio como administrador son opcionales</td>
 </tr>
 </table>
@@ -87,11 +95,11 @@ Si GoodGood resulta útil en el trabajo diario, una estrella en GitHub es una fo
 
 ## 📦 Descarga
 
-La [página oficial de descargas](https://goodgoodtask.com/es/download/) ofrece la última versión estable y sus sumas SHA-256. Todas las versiones están disponibles en [GitHub Releases](https://github.com/acc0mplish/GoodGood/releases).
+Todas las versiones, incluida la última estable con sus sumas SHA-256, están disponibles en [GitHub Releases](https://github.com/acc0mplish/GoodGood/releases).
 
 | Archivo | Descripción |
 |---|---|
-| `GoodGood_<version>_x64-setup.exe` | **Instalador, recomendado.** Instala para todos los usuarios en `Program Files`. La instalación y las actualizaciones requieren autorización de administrador. Admite actualizaciones integradas. |
+| `GoodGood_<version>_x64-setup.exe` | **Instalador, recomendado.** Instala para todos los usuarios en `Program Files`. La instalación y las actualizaciones requieren autorización de administrador. Para actualizar, descargue y ejecute el instalador más reciente. |
 | `GoodGood_<version>_x64.exe` | **Versión portátil.** Ejecutable independiente que comparte la configuración y el historial con la versión instalada. No admite actualizaciones automáticas. |
 | `SHA256SUMS.txt` | Sumas SHA-256 de los archivos de la versión. |
 

@@ -53,6 +53,14 @@ GoodGood が日常の作業に役立った際は、GitHub で Star を付けて�
 
 <table>
 <tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/audit-ja-dark.svg"><img src="docs/images/features/audit-ja-light.svg" width="390" alt="セキュリティ点検ページに準拠率と領域別の状況が表示され、脆弱のカードをクリックすると該当項目と現在の値が一覧表示される"></picture><br><b>セキュリティ点検</b>：KISA の Windows 点検項目（サーバー 64 件、PC 18 件）を確認し、準拠率、脆弱な項目、対処方法を表示</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/evidence-ja-dark.svg"><img src="docs/images/features/evidence-ja-light.svg" width="390" alt="証跡の保存ダイアログで資産 ID を入力して透かしを選ぶと、画面の画像にサーバー名、項目番号、時刻が表示される"></picture><br><b>証跡の保存</b>：項目ごとの画面とレポートを 1 つのフォルダーに保存し、画像にサーバー名と時刻を透かしで表示</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/logs-ja-dark.svg"><img src="docs/images/features/logs-ja-light.svg" width="390" alt="ログ ページでログオン失敗のカードをクリックするとイベント一覧が開き、イベントを選ぶと失敗の理由とログオンの種類が表示される"></picture><br><b>ログ</b>：ログオン失敗、アカウントのロック、サービスの停止を優先して表示し、エラー コードと失敗の理由を説明</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/traffic-ja-dark.svg"><img src="docs/images/features/traffic-ja-light.svg" width="390" alt="トラフィック表示に要求が順に現れ、401 の要求を選ぶと応答本文が表示される"></picture><br><b>トラフィック</b>：ローカル プロキシで HTTP、HTTPS、WebSocket の要求と応答を確認し、HAR に書き出し</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/processes-ja-dark.svg"><img src="docs/images/features/processes-ja-light.svg" width="390" alt="プロセス ページでアプリ別表示からプロセス ツリーに切り替え、code を検索して Visual Studio Code と子プロセスに絞り込む"></picture><br><b>プロセス</b>：アプリ別、プロセス ツリー、一覧で表示。検索、並べ替え、ツリー全体の終了に対応</td>
 <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/performance-ja-dark.svg"><img src="docs/images/features/performance-ja-light.svg" width="390" alt="パフォーマンス ページに CPU の使用率、速度、温度、消費電力と、P コア・E コアごとのグラフが表示される"></picture><br><b>パフォーマンス</b>：CPU のコア別負荷、速度、温度、消費電力に加え、メモリ、ディスク、ネットワーク、GPU</td>
 </tr>
@@ -76,7 +84,7 @@ GoodGood が日常の作業に役立った際は、GitHub で Star を付けて�
 <td width="50%" valign="top"><b>外観と言語</b><br>Mica 背景。アクセント カラーとライト・ダーク テーマは Windows に連動。7 言語に対応</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>アプリ内更新</b><br>安定版とベータ版のチャネル、バックグラウンドでのダウンロード、アプリ内での更新内容の確認</td>
+<td width="50%" valign="top"><b>コマンド ラインと Server Core</b><br><a href="docs/guide/cli.md">コマンド</a>で照会、操作、セキュリティ点検、レポート保存を実行。GUI のないサーバーでも動作</td>
 <td width="50%" valign="top"><b>権限</b><br>標準ユーザー権限で全プロセスを表示。特権サービスと管理者としての起動は任意</td>
 </tr>
 </table>
@@ -87,11 +95,11 @@ GoodGood が日常の作業に役立った際は、GitHub で Star を付けて�
 
 ## 📦 ダウンロード
 
-最新の安定版と SHA-256 チェックサムは、[公式ダウンロード ページ](https://goodgoodtask.com/ja/download/)から取得できます。すべてのバージョンは [GitHub Releases](https://github.com/acc0mplish/GoodGood/releases) にあります。
+最新の安定版と SHA-256 チェックサムを含むすべてのバージョンは、[GitHub Releases](https://github.com/acc0mplish/GoodGood/releases) から取得できます。
 
 | ファイル | 内容 |
 |---|---|
-| `GoodGood_<version>_x64-setup.exe` | **インストーラー版（推奨）。** 全ユーザー向けに `Program Files` へインストールします。インストールと更新には管理者の承認が必要です。アプリ内更新に対応します。 |
+| `GoodGood_<version>_x64-setup.exe` | **インストーラー版（推奨）。** 全ユーザー向けに `Program Files` へインストールします。インストールと更新には管理者の承認が必要です。更新するときは、新しいインストーラーをダウンロードして実行します。 |
 | `GoodGood_<version>_x64.exe` | **ポータブル版。** 単一の実行ファイルから起動し、設定と履歴をインストーラー版と共有します。自動更新には対応していません。 |
 | `SHA256SUMS.txt` | 配布ファイルの SHA-256 チェックサム。 |
 

@@ -67,7 +67,7 @@ export const KEYS = [
   ...["key", "groups", "all"].map((k) => `logs:view.${k}`),
   "logs:level.error",
   "logs:level.warning",
-  ...["time", "content", "source", "id"].map((k) => `logs:column.${k}`),
+  ...["time", "content", "id"].map((k) => `logs:column.${k}`),
   "logs:details.reason",
   "logs:details.logonType",
   ...["logonFailed", "lockedOut", "logCleared", "serviceStopped", "serviceInstalled", "appFailed"].map((k) => `logEvents:topic.${k}`),
@@ -603,8 +603,8 @@ function statusPill(c, right, cy, key, maxW = 88) {
 const AUDIT_ITEMS = [
   ["W-04", "high"],
   ["W-09", "high"],
-  ["W-17", "medium"],
-  ["W-42", "medium"],
+  ["W-17", "high"],
+  ["W-42", "low"],
   ["W-57", "low"],
 ];
 function auditItemList(c, y0, rh, highlight = "") {
@@ -1252,8 +1252,8 @@ function audit(c, m) {
   cards.forEach((cd, i) => {
     const x = 12 + i * (cardW + 8);
     overview.push(rect(x, 38, cardW, 58, { rx: 6, fill: t.layer, stroke: t.stroke }));
-    overview.push(rect(x + 10, 46, 18, 18, { rx: 5, fill: cd.color, opacity: 0.16 }));
-    overview.push(`<g transform="translate(${n(x + 13)} ${n(48.5)}) scale(.75)">${logGlyph(cd.kind, 0, 0, cd.color, t)}</g>`);
+    overview.push(rect(x + cardW - 26, 44, 18, 18, { rx: 5, fill: cd.color, opacity: 0.16 }));
+    overview.push(`<g transform="translate(${n(x + cardW - 23)} ${n(46.5)}) scale(.75)">${logGlyph(cd.kind, 0, 0, cd.color, t)}</g>`);
     overview.push(c.ftext(x + 10, 58, cd.title, cardW - 20 - 24, { size: 10.5, min: 9.5, fill: t.ink2 }));
     overview.push(c.ftext(x + 10, 86, cd.value, cardW - 20, { size: 24, min: 18, weight: 600, fill: t.ink }));
   });
@@ -1278,16 +1278,16 @@ function audit(c, m) {
     ["log", [1, 2, 1, 0]],
     ["security", [16, 3, 1, 1]],
   ];
-  const BARX = 152;
-  const BARW = 268;
+  const BARX = 192;
+  const BARW = 228;
   areas.forEach(([area, vals], i) => {
     const top = 146 + i * 20;
     const cy = top + 10;
     const total = vals.reduce((a, b) => a + b, 0);
     const applicable = total - vals[3];
     const pct = total > 0 && applicable > 0 ? num(((vals[0] / applicable) * 100).toFixed(1) + "%") : "—";
-    overview.push(c.ftext(22, cy + 4, tr(`audit:area.${area}`), 92, { size: 11, min: 9.5, fill: t.ink }));
-    overview.push(text(142, cy + 4, pct, { size: 10.5, fill: t.ink2, anchor: "end" }));
+    overview.push(c.ftext(22, cy + 4, tr(`audit:area.${area}`), 122, { size: 11, min: 9.5, fill: t.ink }));
+    overview.push(text(184, cy + 4, pct, { size: 10.5, fill: t.ink2, anchor: "end" }));
     const parts = vals.filter((v) => v > 0).length;
     const usable = BARW - 2 * Math.max(0, parts - 1);
     const grow = m.cls([[0.12 + i * 0.06, { sx: 0 }, "out"], [0.72 + i * 0.06, { sx: 1 }]], "left");
@@ -1393,11 +1393,11 @@ function evidence(c, m) {
     return out.join("");
   };
   d.push(preview(40, 0), preview(225, 1));
-  // Watermark over the preview area; visible at rest and after choosing it.
+  // A watermark on each preview; visible at rest and after choosing it.
   const wmCls = m.cls([[2.2, { o: 0 }, "out"], [2.45, { o: 1 }], [9.2, { o: 1 }, "out"], [9.45, { o: 0 }]]);
-  d.push(
-    `<svg x="40" y="146" width="360" height="64" overflow="hidden"><g class="${wmCls}"><text x="180" y="36" transform="rotate(-10 180 36)" text-anchor="middle" font-size="10" font-weight="600" fill="${t.ink}" opacity="0.45">SRV-WEB01 · W-04 · 2026-12-27 10:30</text></g></svg>`,
-  );
+  const stamp = (x, id) =>
+    `<g transform="rotate(-10 ${x} 182)">${text(x, 181, `SRV-WEB01 · ${id}`, { size: 12.5, weight: 600, fill: t.ink, anchor: "middle", opacity: 0.6 })}${text(x, 195, "2026-12-27 10:30", { size: 11, weight: 600, fill: t.ink, anchor: "middle", opacity: 0.6 })}</g>`;
+  d.push(group(wmCls, stamp(127.5, "W-04") + stamp(312.5, "W-17")));
   // Save button.
   const saveF = fit(tr("auditPage:evidence.save"), 220, 11, 9.5, 600);
   const bw = Math.max(96, w(saveF.text, saveF.size, 600) + 28);
@@ -1406,8 +1406,8 @@ function evidence(c, m) {
   d.push(rect(bx, by, bw, 24, { rx: 4, fill: t.accent }));
   d.push(text(bx + bw / 2, by + 16, saveF.text, { size: saveF.size, weight: 600, fill: t.onAccent, anchor: "middle" }));
   p.push(d.join(""));
-  // Saved toast after pressing save.
-  p.push(toast(c, 216, tr("auditPage:evidence.saved", { count: 142 }), m.shown([[4.3, 7.7]], 0.2)));
+  // The result, beside the button so that neither covers the other.
+  p.push(group(m.shown([[4.3, 7.7]], 0.2), tick(40, 224.5, t.good) + c.ftext(56, 234, tr("auditPage:evidence.saved", { count: 142 }), bx - 66, { size: 11, min: 9.5, fill: t.ink }), { rest: 0 }));
   // Pointer: choose the watermark, then save.
   const wmMid = seg.items[1].mid;
   const saveX = bx + bw / 2;
@@ -1479,25 +1479,23 @@ function logs(c, m) {
   // Events table.
   all.push(rect(12, 122, 284, 126, { rx: 6, fill: t.layer, stroke: t.stroke }));
   all.push(c.ftext(34, 133, tr("logs:column.time"), 84, { size: 10, min: 9.5, fill: t.ink2 }));
-  all.push(c.ftext(124, 133, tr("logs:column.content"), 76, { size: 10, min: 9.5, fill: t.ink2 }));
-  all.push(c.ftext(206, 133, tr("logs:column.source"), 58, { size: 10, min: 9.5, fill: t.ink2 }));
+  all.push(c.ftext(124, 133, tr("logs:column.content"), 138, { size: 10, min: 9.5, fill: t.ink2 }));
   all.push(c.ftext(292, 133, tr("logs:column.id"), 26, { size: 10, min: 9.5, fill: t.ink2, anchor: "end" }));
   all.push(`<path d="M18 137H290" stroke="${t.stroke}"/>`);
   const rowSel = m.cls([[0, { o: 0 }], [4.45, { o: 0 }, "out"], [4.6, { o: 1 }], [9.1, { o: 1 }, "out"], [9.3, { o: 0 }]]);
   all.push(rect(16, 139, 276, 25, { rx: 4, fill: t.hoverStrong, cls: rowSel }));
   const events = [
-    [4625, "12-26 09:12:04", "Microsoft-Windows-Security-Auditing", "lock", t.danger],
-    [4740, "12-26 09:14:22", "Microsoft-Windows-Security-Auditing", "user", t.caution],
-    [1102, "12-26 10:02:41", "Microsoft-Windows-Eventlog", "trash", t.caution],
-    [7034, "12-26 11:37:08", "Service Control Manager", "stop", t.danger],
+    [4625, "12-26 09:12:04", "lock", t.danger],
+    [4740, "12-26 09:14:22", "user", t.caution],
+    [1102, "12-26 10:02:41", "trash", t.caution],
+    [7034, "12-26 11:37:08", "stop", t.danger],
   ];
-  events.forEach(([id, time, source, kind, color], i) => {
+  events.forEach(([id, time, kind, color], i) => {
     const top = 140 + i * 26;
     const by = top + 17;
     all.push(logGlyph(kind, 16, top + 5, color, t));
     all.push(text(34, by, time, { size: 9.5, fill: t.ink2 }));
-    all.push(c.ftext(124, by, tr(`logEvents:name.${id}`), 76, { size: 11, min: 9.5, fill: t.ink }));
-    all.push(c.ftext(206, by, source, 58, { size: 10, min: 9.5, fill: t.ink2 }));
+    all.push(c.ftext(124, by, tr(`logEvents:name.${id}`), 138, { size: 11, min: 9.5, fill: t.ink }));
     all.push(text(292, by, String(id), { size: 10.5, fill: t.ink2, anchor: "end" }));
   });
   // Details pane sliding in on the right once the event is picked.

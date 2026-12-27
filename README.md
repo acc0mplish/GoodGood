@@ -56,6 +56,14 @@ GoodGood이 일상 작업에 도움이 된다면 GitHub에서 별표를 남겨 �
 
 <table>
 <tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/audit-ko-dark.svg"><img src="docs/images/features/audit-ko-light.svg" width="390" alt="보안 점검 페이지가 준수율과 영역별 현황을 표시하고, 취약 카드를 클릭하면 취약 항목 목록과 현재 값이 나타납니다"></picture><br><b>보안 점검</b>: KISA Windows 점검 항목(서버 64개, PC 18개)을 확인하고 준수율과 취약 항목, 조치 방법을 보여 줍니다</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/evidence-ko-dark.svg"><img src="docs/images/features/evidence-ko-light.svg" width="390" alt="증적 저장 대화 상자에서 자산 ID를 입력하고 워터마크를 고르면 화면 이미지에 서버 이름, 항목 번호와 시각이 표시됩니다"></picture><br><b>증적 저장</b>: 항목별 화면과 리포트를 한 폴더에 저장하고 이미지에 서버 이름과 시각을 워터마크로 넣습니다</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/logs-ko-dark.svg"><img src="docs/images/features/logs-ko-light.svg" width="390" alt="로그 페이지에서 로그온 실패 카드를 클릭하면 이벤트 목록이 열리고, 이벤트를 선택하면 실패 이유와 로그온 유형이 나타납니다"></picture><br><b>로그</b>: 로그온 실패, 계정 잠김, 서비스 중단을 먼저 모아 보여 주고 오류 코드와 실패 이유를 풀이합니다</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/traffic-ko-dark.svg"><img src="docs/images/features/traffic-ko-light.svg" width="390" alt="트래픽 보기에 요청이 차례로 나타나고, 401 요청을 선택하면 응답 본문이 표시됩니다"></picture><br><b>트래픽</b>: 로컬 프록시로 HTTP, HTTPS, WebSocket 요청과 응답을 확인하고 HAR로 내보냅니다</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/processes-ko-dark.svg"><img src="docs/images/features/processes-ko-light.svg" width="390" alt="프로세스 페이지가 앱 보기에서 프로세스 트리로 전환되고, code를 검색하면 Visual Studio Code와 그 자식 프로세스만 남습니다"></picture><br><b>프로세스</b>: 앱, 프로세스 트리, 목록 보기로 확인하고 검색, 정렬, 트리 전체 끝내기를 지원합니다</td>
 <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/performance-ko-dark.svg"><img src="docs/images/features/performance-ko-light.svg" width="390" alt="성능 페이지가 CPU 사용률, 속도, 온도와 전력을 표시하고 성능 코어와 효율 코어마다 곡선을 그립니다"></picture><br><b>성능</b>: 코어별 CPU 사용률, 속도, 온도와 전력에 메모리, 디스크, 네트워크, GPU를 함께 표시합니다</td>
 </tr>
@@ -79,7 +87,7 @@ GoodGood이 일상 작업에 도움이 된다면 GitHub에서 별표를 남겨 �
 <td width="50%" valign="top"><b>모양과 언어</b><br>Mica 배경, 시스템 강조 색과 밝게·어둡게 테마를 따르며 7개 인터페이스 언어를 지원합니다</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>앱 내 업데이트</b><br>안정판과 베타 채널, 백그라운드 다운로드, 앱에서 보는 릴리스 정보</td>
+<td width="50%" valign="top"><b>명령줄과 서버 코어</b><br><a href="docs/guide/cli.md">명령줄</a>로 조회와 제어, 보안 점검과 리포트 저장을 실행하며 GUI가 없는 서버에서도 동작합니다</td>
 <td width="50%" valign="top"><b>권한</b><br>표준 사용자도 모든 프로세스를 볼 수 있고, 권한 있는 서비스와 관리자 권한 시작은 선택 사항입니다</td>
 </tr>
 </table>
@@ -88,11 +96,11 @@ GoodGood이 일상 작업에 도움이 된다면 GitHub에서 별표를 남겨 �
 
 ## 📦 다운로드
 
-최신 안정판과 SHA-256 체크섬은 [공식 다운로드 페이지](https://goodgoodtask.com/download/)에서 받을 수 있습니다. 모든 버전은 [GitHub Releases](https://github.com/acc0mplish/GoodGood/releases)에서도 제공됩니다.
+최신 안정판과 SHA-256 체크섬을 포함한 모든 버전은 [GitHub Releases](https://github.com/acc0mplish/GoodGood/releases)에서 받을 수 있습니다.
 
 | 파일 | 설명 |
 |---|---|
-| `GoodGood_<version>_x64-setup.exe` | **설치 프로그램(권장).** 모든 사용자를 위해 `Program Files`에 설치하며 설치와 업데이트에 관리자 권한이 필요합니다. 앱 내 업데이트를 지원합니다. |
+| `GoodGood_<version>_x64-setup.exe` | **설치 프로그램(권장).** 모든 사용자를 위해 `Program Files`에 설치하며 설치와 업데이트에 관리자 권한이 필요합니다. 새 버전은 설치 프로그램을 다시 내려받아 설치합니다. |
 | `GoodGood_<version>_x64.exe` | **포터블 버전.** 단독 실행 파일로 바로 실행하며 설치 버전과 설정 및 기록을 공유합니다. 자동 업데이트는 지원하지 않습니다. |
 | `SHA256SUMS.txt` | 위 릴리스 파일의 SHA-256 체크섬입니다. |
 

@@ -53,6 +53,14 @@ GoodGood обращается к нативным API Windows напрямую �
 
 <table>
 <tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/audit-ru-dark.svg"><img src="docs/images/features/audit-ru-light.svg" width="390" alt="Страница «Аудит безопасности» показывает уровень соответствия и состояние по областям; щелчок по карточке уязвимых пунктов открывает их список с текущими значениями"></picture><br><b>Аудит безопасности</b>: проверяет пункты KISA для Windows (64 для серверов, 18 для ПК) и показывает уровень соответствия, уязвимые пункты и способы исправления</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/evidence-ru-dark.svg"><img src="docs/images/features/evidence-ru-light.svg" width="390" alt="В окне сохранения подтверждений вводится ID актива и выбирается водяной знак; на снимках появляются имя сервера, номер пункта и время"></picture><br><b>Подтверждения</b>: сохраняет в одну папку снимок по каждому пункту и отчёты; имя сервера и время наносятся водяным знаком</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/logs-ru-dark.svg"><img src="docs/images/features/logs-ru-light.svg" width="390" alt="На странице журналов карточка неудачных входов открывает события; при выборе события видны причина и тип входа"></picture><br><b>Журналы</b>: сначала показывает неудачные входы, блокировки учётных записей и остановки служб, объясняет коды ошибок и причины</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/traffic-ru-dark.svg"><img src="docs/images/features/traffic-ru-light.svg" width="390" alt="В режиме трафика запросы появляются один за другим; при выборе запроса 401 показывается тело ответа"></picture><br><b>Трафик</b>: запросы и ответы HTTP, HTTPS и WebSocket через локальный прокси с экспортом в HAR</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/processes-ru-dark.svg"><img src="docs/images/features/processes-ru-light.svg" width="390" alt="Страница «Процессы» переключается с вида по приложениям на дерево процессов, затем поиск code оставляет Visual Studio Code и его дочерние процессы"></picture><br><b>Процессы</b>: по приложениям, деревом или списком; поиск, сортировка и завершение всего дерева</td>
 <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/performance-ru-dark.svg"><img src="docs/images/features/performance-ru-light.svg" width="390" alt="Страница «Производительность» показывает загрузку, частоту, температуру и мощность CPU и графики по каждому P- и E-ядру"></picture><br><b>Производительность</b>: нагрузка по ядрам, частота, температура и мощность CPU, а также память, диски, сеть и GPU</td>
 </tr>
@@ -76,7 +84,7 @@ GoodGood обращается к нативным API Windows напрямую �
 <td width="50%" valign="top"><b>Внешний вид и языки</b><br>Фон Mica, цвет акцента и светлая или тёмная тема по Windows; 7 языков интерфейса</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>Обновления в приложении</b><br>Стабильный и бета-каналы, загрузка в фоне, список изменений в приложении</td>
+<td width="50%" valign="top"><b>Командная строка и Server Core</b><br><a href="docs/guide/cli.md">Команды</a> для запросов, управления, проверки безопасности и отчётов, в том числе на серверах без графического интерфейса</td>
 <td width="50%" valign="top"><b>Права</b><br>Все процессы видны с обычными правами; привилегированная служба и запуск от администратора необязательны</td>
 </tr>
 </table>
@@ -87,11 +95,11 @@ GoodGood обращается к нативным API Windows напрямую �
 
 ## 📦 Загрузка
 
-Последняя стабильная версия и контрольные суммы SHA-256 доступны на [официальной странице загрузки](https://goodgoodtask.com/ru/download/). Все версии находятся в [GitHub Releases](https://github.com/acc0mplish/GoodGood/releases).
+Все версии, включая последнюю стабильную с контрольными суммами SHA-256, доступны в [GitHub Releases](https://github.com/acc0mplish/GoodGood/releases).
 
 | Файл | Описание |
 |---|---|
-| `GoodGood_<version>_x64-setup.exe` | **Установщик, рекомендуется.** Устанавливает программу для всех пользователей в `Program Files`. Установка и обновления требуют разрешения администратора. Поддерживает обновления из приложения. |
+| `GoodGood_<version>_x64-setup.exe` | **Установщик, рекомендуется.** Устанавливает программу для всех пользователей в `Program Files`. Установка и обновления требуют разрешения администратора. Для обновления скачайте и запустите новый установщик. |
 | `GoodGood_<version>_x64.exe` | **Портативная версия.** Отдельный исполняемый файл с общими настройками и историей для портативной и установленной версий. Автоматическое обновление не поддерживается. |
 | `SHA256SUMS.txt` | Контрольные суммы SHA-256 файлов выпуска. |
 

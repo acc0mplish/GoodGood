@@ -53,6 +53,14 @@ Wenn GoodGood im Alltag hilfreich ist, unterstützt ein Stern auf GitHub das Pro
 
 <table>
 <tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/audit-de-dark.svg"><img src="docs/images/features/audit-de-light.svg" width="390" alt="Die Seite Sicherheitsprüfung zeigt den Erfüllungsgrad und den Stand je Bereich; ein Klick auf die Karte der anfälligen Punkte öffnet deren Liste mit aktuellen Werten"></picture><br><b>Sicherheitsprüfung</b>: prüft die KISA-Punkte für Windows (64 für Server, 18 für PCs) und zeigt Erfüllungsgrad, anfällige Punkte und Abhilfe</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/evidence-de-dark.svg"><img src="docs/images/features/evidence-de-light.svg" width="390" alt="Im Dialog für Nachweise wird eine Asset-ID eingegeben und das Wasserzeichen gewählt; Servername, Punkt und Uhrzeit erscheinen auf den Bildern"></picture><br><b>Nachweise</b>: speichert je Punkt ein Bild und die Berichte in einem Ordner, mit Servername und Uhrzeit als Wasserzeichen</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/logs-de-dark.svg"><img src="docs/images/features/logs-de-light.svg" width="390" alt="Auf der Protokollseite öffnet die Karte der fehlgeschlagenen Anmeldungen die Ereignisse; ein ausgewähltes Ereignis zeigt Ursache und Anmeldetyp"></picture><br><b>Protokolle</b>: zeigt fehlgeschlagene Anmeldungen, gesperrte Konten und beendete Dienste zuerst und erklärt Fehlercodes und Ursachen</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/traffic-de-dark.svg"><img src="docs/images/features/traffic-de-light.svg" width="390" alt="In der Ansicht Verkehr erscheinen Anfragen nacheinander; die Auswahl der 401-Anfrage zeigt den Antworttext"></picture><br><b>Verkehr</b>: HTTP-, HTTPS- und WebSocket-Anfragen und -Antworten über einen lokalen Proxy ansehen und als HAR exportieren</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/processes-de-dark.svg"><img src="docs/images/features/processes-de-light.svg" width="390" alt="Die Seite Prozesse wechselt von der App-Ansicht zur Prozessstruktur; eine Suche nach code lässt Visual Studio Code und seine untergeordneten Prozesse übrig"></picture><br><b>Prozesse</b>: Ansicht nach App, als Prozessstruktur oder Liste; suchen, sortieren und ganze Strukturen beenden</td>
 <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/performance-de-dark.svg"><img src="docs/images/features/performance-de-light.svg" width="390" alt="Die Seite Leistung zeigt Auslastung, Geschwindigkeit, Temperatur und Leistung der CPU mit einem Diagramm je P- und E-Kern"></picture><br><b>Leistung</b>: CPU-Last je Kern, Takt, Temperatur und Leistungsaufnahme sowie Arbeitsspeicher, Datenträger, Netzwerk und GPU</td>
 </tr>
@@ -76,7 +84,7 @@ Wenn GoodGood im Alltag hilfreich ist, unterstützt ein Stern auf GitHub das Pro
 <td width="50%" valign="top"><b>Oberfläche und Sprachen</b><br>Mica-Hintergrund, Akzentfarbe sowie helles oder dunkles Design folgen Windows; 7 Oberflächensprachen</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>Updates in der Anwendung</b><br>Stabile und Beta-Versionen, Download im Hintergrund, Änderungen in der Anwendung einsehbar</td>
+<td width="50%" valign="top"><b>Befehlszeile und Server Core</b><br><a href="docs/guide/cli.md">Befehle</a> für Abfragen, Steuerung, Sicherheitsprüfung und Berichte, auch auf Servern ohne grafische Oberfläche</td>
 <td width="50%" valign="top"><b>Berechtigungen</b><br>Alle Prozesse sind mit Standardrechten sichtbar; privilegierter Dienst und Administratorstart sind optional</td>
 </tr>
 </table>
@@ -87,11 +95,11 @@ Wenn GoodGood im Alltag hilfreich ist, unterstützt ein Stern auf GitHub das Pro
 
 ## 📦 Download
 
-Die aktuelle stabile Version und SHA-256-Prüfsummen stehen auf der [offiziellen Downloadseite](https://goodgoodtask.com/de/download/) bereit. Alle Versionen sind unter [GitHub Releases](https://github.com/acc0mplish/GoodGood/releases) verfügbar.
+Alle Versionen einschließlich der aktuellen stabilen Version und ihrer SHA-256-Prüfsummen sind unter [GitHub Releases](https://github.com/acc0mplish/GoodGood/releases) verfügbar.
 
 | Datei | Beschreibung |
 |---|---|
-| `GoodGood_<version>_x64-setup.exe` | **Installationsprogramm, empfohlen.** Installiert für alle Benutzer unter `Program Files`. Installation und Updates erfordern Administratorrechte. Unterstützt Updates innerhalb der Anwendung. |
+| `GoodGood_<version>_x64-setup.exe` | **Installationsprogramm, empfohlen.** Installiert für alle Benutzer unter `Program Files`. Installation und Updates erfordern Administratorrechte. Zum Aktualisieren das neuere Installationsprogramm herunterladen und ausführen. |
 | `GoodGood_<version>_x64.exe` | **Portable Version.** Direkt ausführbare Einzeldatei, die Einstellungen und Verlauf mit der installierten Version teilt. Automatische Updates werden nicht unterstützt. |
 | `SHA256SUMS.txt` | SHA-256-Prüfsummen der veröffentlichten Dateien. |
 

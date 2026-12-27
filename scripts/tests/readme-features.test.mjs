@@ -44,7 +44,7 @@ test("the demos are in README order, and the new ones rest on their key frames i
   const rest = (id) => featureDemo({ id, lang: "ko", theme: "light", palette, strings: ko, measure });
   assert.match(rest("audit"), /61\.0%/);
   assert.match(rest("audit"), /W-04/);
-  assert.match(rest("evidence"), /SRV-WEB01 · W-04 · 2026-12-27 10:30/);
+  assert.match(rest("evidence"), />SRV-WEB01 · W-04<[\s\S]*>2026-12-27 10:30</);
   assert.match(rest("logs"), /실패 이유/);
   assert.match(rest("logs"), /암호가 틀렸습니다/);
   assert.match(rest("traffic"), /invalid_token/);

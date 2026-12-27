@@ -83,11 +83,7 @@ fn arrange_cards(widths: &[CardWidth], two_col: bool) -> Vec<CardSpan> {
         let run = index - start;
         for offset in 0..run {
             let half = offset % 2 == 1 || offset + 1 < run;
-            spans.push(if half {
-                CardSpan::Half
-            } else {
-                CardSpan::Full
-            });
+            spans.push(if half { CardSpan::Half } else { CardSpan::Full });
         }
     }
     spans
@@ -2477,6 +2473,177 @@ impl Desktop {
                 false,
             ),
         ));
+        let transfer_busy = self.ui.busy.contains("settingsTransfer");
+        let export = self
+            .btn(
+                "settings-export",
+                label("settings.importExport.export"),
+                Some("SaveFolderIcon"),
+                Tone::Plain,
+            )
+            .inert(transfer_busy)
+            .on_click(cx.listener(|this, _, window, cx| this.begin_settings_export(window, cx)))
+            .into_any_element();
+        let import = self
+            .btn(
+                "settings-import",
+                label("settings.importExport.import"),
+                Some("OpenFolderIcon"),
+                Tone::Plain,
+            )
+            .inert(transfer_busy)
+            .on_click(cx.listener(|this, _, window, cx| this.begin_settings_import(window, cx)))
+            .into_any_element();
+        cards.push((
+            CardWidth::Full,
+            self.setting_text(
+                "importExport",
+                "TransferIcon",
+                "settings.importExport.title",
+                "settings.importExport.desc",
+                vec![export, import],
+                false,
+            ),
+        ));
+    }
+
+    fn settings_preferences_json(&self) -> Value {
+        serde_json::to_value(self.prefs.values()).unwrap_or_else(|_| json!({}))
+    }
+
+    fn begin_settings_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ui.busy.contains("settingsTransfer") {
+            return;
+        }
+        if self.options.fixture.is_none() {
+            self.ui.busy.insert("settingsTransfer".into());
+        }
+        self.request(
+            "export_settings",
+            json!({"preferences": self.settings_preferences_json()}),
+            None,
+            window,
+            cx,
+        );
+        cx.notify();
+    }
+
+    fn begin_settings_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ui.busy.contains("settingsTransfer") {
+            return;
+        }
+        if self.options.fixture.is_none() {
+            self.ui.busy.insert("settingsTransfer".into());
+        }
+        self.request(
+            "pick_settings_import",
+            json!({"preferences": self.settings_preferences_json()}),
+            None,
+            window,
+            cx,
+        );
+        cx.notify();
+    }
+
+    /// The confirmation before an import: how many settings and interface
+    /// preferences would change, with the rules and any keys it ignores.
+    fn settings_import_prompt(
+        &mut self,
+        preview: &Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if boolean(preview, "cancelled") {
+            return;
+        }
+        let Some(path) = preview["path"].as_str().map(str::to_owned) else {
+            return;
+        };
+        let changed_settings = number(preview, "changedSettings") as u64;
+        let changed_preferences = number(preview, "changedPreferences") as u64;
+        let rules = number(preview, "rules") as u64;
+        let unknown = number(preview, "unknownKeys") as u64;
+        let mut body = tr!(
+            "settings.importExport.confirmBody",
+            settings = changed_settings,
+            preferences = changed_preferences
+        );
+        if let Some(version) = preview["appVersion"].as_str().filter(|v| !v.is_empty()) {
+            body.push('\n');
+            body.push_str(&tr!(
+                "settings.importExport.confirmVersion",
+                version = version
+            ));
+        }
+        if rules > 0 {
+            body.push('\n');
+            body.push_str(&tr!("settings.importExport.confirmRules", count = rules));
+        }
+        if unknown > 0 {
+            body.push('\n');
+            body.push_str(&tr!(
+                "settings.importExport.confirmUnknown",
+                count = unknown
+            ));
+        }
+        let preferences = self.settings_preferences_json();
+        self.ask(
+            label("settings.importExport.confirmTitle"),
+            body,
+            label("settings.importExport.confirmAccept"),
+            false,
+            move |this, window, cx| {
+                if this.ui.busy.contains("settingsTransfer") || this.options.fixture.is_some() {
+                    return;
+                }
+                this.ui.busy.insert("settingsTransfer".into());
+                this.request(
+                    "apply_settings_import",
+                    json!({
+                        "path": path.clone(),
+                        "preferences": preferences.clone(),
+                    }),
+                    None,
+                    window,
+                    cx,
+                );
+                cx.notify();
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// Applies the parts of imported preferences that take effect at once;
+    /// the rest is read when its view next loads.
+    fn settings_import_applied(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ui_scale = appearance::SCALE.load(&self.prefs);
+        self.font_size = appearance::FONT_SIZE.load(&self.prefs);
+        appearance::apply_font_size(self.font_size);
+        let scale = self.ui_scale;
+        window.defer(cx, move |window, cx| {
+            appearance::apply_scale(scale, window, cx)
+        });
+        self.nav_top = self.prefs.get::<String>("navPosition", "top".into()) != "side";
+        self.nav_expanded = self.prefs.get("navExpanded", false);
+        self.nav_width = Self::clamp_nav_width(self.prefs.get("navWidth", layout::NAV_WIDTH));
+        self.details_mode = DetailsMode::parse(&self.prefs.get("detailsPanel", Value::Bool(true)));
+        self.apply_motion(cx);
+        let pages = self.optional_pages();
+        if !pages.shows(&self.page) {
+            self.act(Action::Page(PAGES[0].0.into()), window, cx);
+        }
+        self.rebuild_rows(self.holds_order(), cx);
+        self.set_theme(self.palette.dark, window, cx);
+        self.sync_monitors(cx);
+        self.refresh_tray(cx);
+        cx.notify();
+    }
+
+    fn transfer_error_text(code: &str, fallback: &str) -> String {
+        let key = format!("settings.importExport.errors.{code}");
+        let text = label(&key);
+        if text == key { label(fallback) } else { text }
     }
 
     pub(in crate::frontend) fn clear_history(
@@ -4514,6 +4681,38 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         match command {
+            "export_settings" => {
+                self.ui.busy.remove("settingsTransfer");
+                if value.as_bool() == Some(true) {
+                    self.notify_toast(ToastKind::Success, label("settings.importExport.exported"));
+                }
+            }
+            "pick_settings_import" => {
+                self.ui.busy.remove("settingsTransfer");
+                self.settings_import_prompt(value, window, cx);
+            }
+            "apply_settings_import" => {
+                self.ui.busy.remove("settingsTransfer");
+                self.data.insert("settings".into(), value["view"].clone());
+                let theme: crate::settings::Theme =
+                    serde_json::from_value(value["view"]["theme"].clone()).unwrap_or_default();
+                let preferences: goodgood_app::preferences::Preferences =
+                    serde_json::from_value(value["preferences"].clone()).unwrap_or_default();
+                let saved = self.prefs.replace(preferences).is_ok();
+                self.settings_import_applied(window, cx);
+                self.set_theme(crate::platform::is_dark(theme), window, cx);
+                if saved {
+                    self.notify_toast(ToastKind::Success, label("settings.importExport.imported"));
+                } else {
+                    self.notify_toast(
+                        ToastKind::Error,
+                        Self::transfer_error_text(
+                            "io",
+                            "settings.importExport.errors.importFailed",
+                        ),
+                    );
+                }
+            }
             "manage_privileged_service" => {
                 self.ui.busy.remove("privilege");
                 self.data.insert("privilege".into(), value.clone());
@@ -4629,6 +4828,16 @@ impl Desktop {
     ) -> bool {
         let wrapped = |key: &str| goodgood_core::i18n::format(key, &[("error", &message)]);
         match command {
+            "export_settings" | "pick_settings_import" | "apply_settings_import" => {
+                self.ui.busy.remove("settingsTransfer");
+                let code = error.as_str().unwrap_or("io");
+                let fallback = if command == "export_settings" {
+                    "settings.importExport.errors.exportFailed"
+                } else {
+                    "settings.importExport.errors.importFailed"
+                };
+                self.notify_toast(ToastKind::Error, Self::transfer_error_text(code, fallback));
+            }
             "manage_privileged_service" => {
                 self.ui.busy.remove("privilege");
                 self.ui.errors.remove("privilegeAction");

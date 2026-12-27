@@ -302,6 +302,36 @@
       "clearError": "履歴を消去できませんでした：{error}"
     }
   },
+  "importExport": {
+    "title": "設定のエクスポートとインポート",
+    "desc": "設定と画面の基本設定を 1 つの JSON ファイルでやり取りします。",
+    "export": "エクスポート",
+    "import": "インポート",
+    "exportTitle": "設定をエクスポート",
+    "importTitle": "設定をインポート",
+    "filter": "GoodGood 設定ファイル",
+    "exported": "設定をエクスポートしました。",
+    "imported": "設定をインポートしました。",
+    "confirmTitle": "設定をインポートしますか？",
+    "confirmBody": "設定 {settings} 個と画面の基本設定 {preferences} 個を置き換えます。",
+    "confirmVersion": "ファイルのアプリ バージョン: {version}",
+    "confirmRules": "プロセス ルール {count} 個もインポートします。",
+    "confirmUnknown": "不明なキー {count} 個は無視します。",
+    "confirmAccept": "インポート",
+    "errors": {
+      "tooLarge": "設定ファイルが大きすぎます（最大 1 MiB）。",
+      "notGoodGoodSettings": "GoodGood の設定ファイルではありません。",
+      "newerVersion": "このバージョンより新しい形式の設定ファイルです。",
+      "corrupt": "設定ファイルが壊れています。",
+      "io": "設定ファイルを読み書きできませんでした。",
+      "hotkeyInvalid": "ショートカットが無効なため、何もインポートしませんでした。",
+      "proxyInvalid": "プロキシのアドレスが正しくありません。",
+      "proxyNotHttps": "プロキシのアドレスは https を使用します。",
+      "proxyQuery": "プロキシのアドレスにクエリやフラグメントは指定できません。",
+      "exportFailed": "設定をエクスポートできませんでした。",
+      "importFailed": "設定をインポートできませんでした。"
+    }
+  },
   "rules": {
     "title": "プログラムの実行中に優先度、効率モード、プロセッサ アフィニティ、電源プラン、スリープ防止を設定",
     "desc": "保存したルールは実行中のプロセスにすぐ適用されます。",

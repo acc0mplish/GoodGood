@@ -801,6 +801,141 @@ pub fn rule_stats(state: State<'_, AppState>) -> HashMap<String, RuleStats> {
     state.rules.stats()
 }
 
+/// Exports the current settings and interface preferences to a JSON file
+/// chosen with the save dialog (or `path` when given). Returns whether a file
+/// was written.
+pub fn export_settings(
+    app: crate::native_runtime::Host,
+    preferences: serde_json::Value,
+    path: Option<String>,
+) -> Result<bool, String> {
+    let preferences: goodgood_app::preferences::Preferences =
+        serde_json::from_value(preferences).map_err(|_| "io".to_owned())?;
+    let path = match path {
+        Some(path) => std::path::PathBuf::from(path),
+        None => {
+            let Some(path) = rfd::FileDialog::new()
+                .set_title(tr!("settings.importExport.exportTitle"))
+                .add_filter(tr!("settings.importExport.filter"), &["json"])
+                .set_file_name("goodgood-settings.json")
+                .save_file()
+            else {
+                return Ok(false);
+            };
+            path
+        }
+    };
+    let settings = app.state::<SettingsStore>().get();
+    let bytes = goodgood_app::settings::transfer::export(
+        &settings,
+        &preferences,
+        env!("GOODGOOD_VERSION"),
+        &goodgood_app::settings::transfer::format_exported_at(
+            goodgood_app::settings::transfer::now_unix_secs(),
+        ),
+    )
+    .map_err(|_| "corrupt".to_owned())?;
+    goodgood_app::settings::transfer::write_file(&path, &bytes)
+        .map_err(|error| error.code().to_owned())?;
+    log::info!("settings exported; bytes={}", bytes.len());
+    Ok(true)
+}
+
+/// Lets the user pick a settings file and describes what importing it would
+/// change without changing anything.
+pub fn pick_settings_import(
+    app: crate::native_runtime::Host,
+    preferences: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let preferences: goodgood_app::preferences::Preferences =
+        serde_json::from_value(preferences).map_err(|_| "io".to_owned())?;
+    let Some(path) = rfd::FileDialog::new()
+        .set_title(tr!("settings.importExport.importTitle"))
+        .add_filter(tr!("settings.importExport.filter"), &["json"])
+        .pick_file()
+    else {
+        return Ok(serde_json::json!({"cancelled": true}));
+    };
+    let mut imported = goodgood_app::settings::transfer::read_file(&path)
+        .map_err(|error| error.code().to_owned())?;
+    crate::settings::check_imported_hotkey(&mut imported.settings).map_err(str::to_owned)?;
+    let local = app.state::<SettingsStore>().get();
+    let plan = goodgood_app::settings::transfer::plan(&imported, &local, &preferences);
+    Ok(serde_json::json!({
+        "cancelled": false,
+        "path": path.to_string_lossy(),
+        "appVersion": plan.app_version,
+        "exportedAt": plan.exported_at,
+        "changedSettings": plan.changed_settings,
+        "changedPreferences": plan.changed_preferences,
+        "rules": plan.rules,
+        "unknownKeys": plan.unknown_keys,
+    }))
+}
+
+/// Applies an imported settings file over the local machine's excluded
+/// settings, saves it, and applies each setting that takes effect at once.
+/// Returns the merged settings view and preferences for the interface to
+/// write to its preference file.
+pub fn apply_settings_import(
+    app: crate::native_runtime::Host,
+    state: State<'_, AppState>,
+    dir: State<'_, HistoryDir>,
+    path: String,
+    preferences: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let preferences: goodgood_app::preferences::Preferences =
+        serde_json::from_value(preferences).map_err(|_| "io".to_owned())?;
+    let mut imported = goodgood_app::settings::transfer::read_file(std::path::Path::new(&path))
+        .map_err(|error| error.code().to_owned())?;
+    crate::settings::check_imported_hotkey(&mut imported.settings).map_err(str::to_owned)?;
+    let store = app.state::<SettingsStore>();
+    let local = store.get();
+    let mut plan = goodgood_app::settings::transfer::plan(&imported, &local, &preferences);
+    crate::settings::check_imported_hotkey(&mut plan.settings).map_err(str::to_owned)?;
+    let saved = store
+        .update(|current| *current = plan.settings.clone())
+        .map_err(|_| "io".to_owned())?;
+    // Immediate effects only: no privilege action and no network request is
+    // started here (a changed channel just forgets a saved download).
+    crate::catalog::set_locale(saved.language.resolve());
+    crate::shell::apply_language(&app);
+    crate::shell::apply_theme(&app, saved.theme);
+    log::info!(
+        "hardware acceleration set; enabled={}",
+        saved.hardware_acceleration
+    );
+    gpui_kit::gpui::set_windows_software_rendering(!saved.hardware_acceleration);
+    state.sampler.send(saved.background_intervals());
+    state
+        .sampler
+        .send(Control::SetHistoryDir(saved.history.then(|| dir.0.clone())));
+    state.rules.set_events_persist(saved.history);
+    state.rules.set_rules(saved.rules.clone());
+    state.sampler.send(Control::Refresh);
+    crate::shell::apply_tray(&saved);
+    crate::shell::apply_taskbar_monitor(&app, &saved.taskbar_monitor);
+    crate::hotkey::apply_saved(&app);
+    if local.update_channel != saved.update_channel {
+        updater::reset(&app);
+    }
+    log::info!(
+        "settings imported; changed_settings={}; changed_preferences={}; rules={}; unknown_keys={}",
+        plan.changed_settings,
+        plan.changed_preferences,
+        plan.rules,
+        plan.unknown_keys
+    );
+    Ok(serde_json::json!({
+        "view": settings_view(&app),
+        "preferences": plan.preferences,
+        "changedSettings": plan.changed_settings,
+        "changedPreferences": plan.changed_preferences,
+        "rules": plan.rules,
+        "unknownKeys": plan.unknown_keys,
+    }))
+}
+
 /// What the rules would do to the programs running now, without doing it:
 /// the preview asks the engine the live rules use and reads only the
 /// processor sets of the matched programs. `rule_id` names the rule to list

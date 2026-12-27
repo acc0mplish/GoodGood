@@ -41,6 +41,30 @@ impl Prefs {
             .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or(fallback)
     }
+
+    /// Every preference value in memory, for exporting the configuration.
+    pub fn values(&self) -> std::collections::BTreeMap<String, Value> {
+        self.values.clone()
+    }
+
+    /// Replaces every preference value in memory and on disk, keeping the
+    /// window placement; earlier queued writes finish first so they cannot
+    /// overwrite the replacement.
+    pub fn replace(
+        &mut self,
+        values: std::collections::BTreeMap<String, Value>,
+    ) -> std::io::Result<()> {
+        if values
+            .keys()
+            .any(|key| !goodgood_app::preferences::valid_key(key))
+        {
+            return Err(std::io::Error::other("invalid preference key"));
+        }
+        flush(Duration::from_secs(2));
+        goodgood_app::preferences::replace(&self.path, &values)?;
+        self.values = values;
+        Ok(())
+    }
     /// Copy the old shared choice once. A stored null keeps following Windows
     /// and distinguishes a new profile from a pre-split preference file.
     pub fn initialize_window_motion(&mut self) {
@@ -247,6 +271,23 @@ mod tests {
             "goodgood-native-prefs-{}-{name}.json",
             std::process::id()
         ))
+    }
+
+    #[test]
+    fn replace_drops_old_values_and_wins_over_earlier_queued_writes() {
+        let file = path("replace");
+        let _ = std::fs::remove_file(&file);
+        let mut prefs = Prefs::load(file.clone());
+        prefs.set("sort", serde_json::json!({"key":"name","desc":false}));
+        let next = BTreeMap::from([
+            ("navPosition".into(), serde_json::json!("side")),
+            ("uiScale".into(), serde_json::json!(110)),
+        ]);
+        prefs.replace(next.clone()).unwrap();
+        assert_eq!(prefs.values(), next);
+        assert_eq!(goodgood_app::preferences::load(&file).unwrap(), next);
+        assert!(!prefs.values().contains_key("sort"));
+        std::fs::remove_file(file).unwrap();
     }
 
     #[test]

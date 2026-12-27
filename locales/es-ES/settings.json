@@ -302,6 +302,36 @@
       "clearError": "No se pudo borrar el historial: {error}"
     }
   },
+  "importExport": {
+    "title": "Exportar e importar configuración",
+    "desc": "Comparte configuración y preferencias de interfaz en un archivo JSON.",
+    "export": "Exportar",
+    "import": "Importar",
+    "exportTitle": "Exportar configuración",
+    "importTitle": "Importar configuración",
+    "filter": "Archivo de configuración de GoodGood",
+    "exported": "Configuración exportada.",
+    "imported": "Configuración importada.",
+    "confirmTitle": "¿Importar la configuración?",
+    "confirmBody": "Esto reemplaza {settings} ajustes y {preferences} preferencias de interfaz.",
+    "confirmVersion": "Versión de la app en el archivo: {version}",
+    "confirmRules": "También importa {count} reglas de proceso.",
+    "confirmUnknown": "Ignora {count} claves desconocidas.",
+    "confirmAccept": "Importar",
+    "errors": {
+      "tooLarge": "El archivo de configuración es demasiado grande (máximo 1 MiB).",
+      "notGoodGoodSettings": "No es un archivo de configuración de GoodGood.",
+      "newerVersion": "El archivo usa un formato más nuevo que esta versión.",
+      "corrupt": "El archivo de configuración está dañado.",
+      "io": "No se pudo leer o escribir el archivo de configuración.",
+      "hotkeyInvalid": "El atajo no es válido y no se importó nada.",
+      "proxyInvalid": "La dirección del proxy no es válida.",
+      "proxyNotHttps": "La dirección del proxy debe usar https.",
+      "proxyQuery": "La dirección del proxy no debe tener consulta ni fragmento.",
+      "exportFailed": "No se pudo exportar la configuración.",
+      "importFailed": "No se pudo importar la configuración."
+    }
+  },
   "rules": {
     "title": "Definir prioridad, modo de eficiencia, afinidad de procesador, plan de energía o evitar suspensión mientras se ejecutan los programas",
     "desc": "Las reglas guardadas se aplican al instante a los procesos en ejecución.",

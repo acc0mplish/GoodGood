@@ -302,6 +302,36 @@
       "clearError": "Couldn't clear history: {error}"
     }
   },
+  "importExport": {
+    "title": "Export and import settings",
+    "desc": "Share settings and interface preferences as one JSON file.",
+    "export": "Export",
+    "import": "Import",
+    "exportTitle": "Export settings",
+    "importTitle": "Import settings",
+    "filter": "GoodGood settings file",
+    "exported": "Settings exported.",
+    "imported": "Settings imported.",
+    "confirmTitle": "Import settings?",
+    "confirmBody": "This replaces {settings} settings and {preferences} interface preferences.",
+    "confirmVersion": "File app version: {version}",
+    "confirmRules": "It also imports {count} process rules.",
+    "confirmUnknown": "It ignores {count} unknown keys.",
+    "confirmAccept": "Import",
+    "errors": {
+      "tooLarge": "The settings file is too large (1 MiB at most).",
+      "notGoodGoodSettings": "This is not a GoodGood settings file.",
+      "newerVersion": "This settings file uses a newer format than this version reads.",
+      "corrupt": "The settings file is damaged.",
+      "io": "Couldn't read or write the settings file.",
+      "hotkeyInvalid": "The shortcut isn't valid, so nothing was imported.",
+      "proxyInvalid": "The proxy address isn't valid.",
+      "proxyNotHttps": "The proxy address must use https.",
+      "proxyQuery": "The proxy address must not have a query or fragment.",
+      "exportFailed": "Couldn't export settings.",
+      "importFailed": "Couldn't import settings."
+    }
+  },
   "rules": {
     "title": "Set priority, efficiency mode, processor affinity, power plan or keep-awake for programs while they run",
     "desc": "Saved rules apply to running processes at once.",

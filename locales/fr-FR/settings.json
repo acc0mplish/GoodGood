@@ -302,6 +302,36 @@
       "clearError": "Impossible d’effacer l’historique : {error}"
     }
   },
+  "importExport": {
+    "title": "Exporter et importer les paramètres",
+    "desc": "Partage les paramètres et les préférences d’interface dans un fichier JSON.",
+    "export": "Exporter",
+    "import": "Importer",
+    "exportTitle": "Exporter les paramètres",
+    "importTitle": "Importer les paramètres",
+    "filter": "Fichier de paramètres GoodGood",
+    "exported": "Paramètres exportés.",
+    "imported": "Paramètres importés.",
+    "confirmTitle": "Importer les paramètres ?",
+    "confirmBody": "Cela remplace {settings} réglages et {preferences} préférences d’interface.",
+    "confirmVersion": "Version de l’app du fichier : {version}",
+    "confirmRules": "Importe aussi {count} règles de processus.",
+    "confirmUnknown": "Ignore {count} clés inconnues.",
+    "confirmAccept": "Importer",
+    "errors": {
+      "tooLarge": "Le fichier de paramètres est trop volumineux (1 MiB au plus).",
+      "notGoodGoodSettings": "Ce n’est pas un fichier de paramètres GoodGood.",
+      "newerVersion": "Ce fichier utilise un format plus récent que cette version.",
+      "corrupt": "Le fichier de paramètres est endommagé.",
+      "io": "Impossible de lire ou d’écrire le fichier de paramètres.",
+      "hotkeyInvalid": "Le raccourci n’est pas valide ; rien n’a été importé.",
+      "proxyInvalid": "L’adresse du proxy n’est pas valide.",
+      "proxyNotHttps": "L’adresse du proxy doit utiliser https.",
+      "proxyQuery": "L’adresse du proxy ne doit pas avoir de requête ni de fragment.",
+      "exportFailed": "Impossible d’exporter les paramètres.",
+      "importFailed": "Impossible d’importer les paramètres."
+    }
+  },
   "rules": {
     "title": "Définir la priorité, le mode d’efficacité, l’affinité processeur, le plan d’alimentation ou la veille pendant l’exécution des programmes",
     "desc": "Les règles enregistrées s’appliquent immédiatement aux processus en cours.",

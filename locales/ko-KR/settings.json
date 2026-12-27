@@ -302,6 +302,36 @@
       "clearError": "기록을 지우지 못했습니다: {error}"
     }
   },
+  "importExport": {
+    "title": "설정 내보내기·가져오기",
+    "desc": "설정과 화면 기본 설정을 JSON 파일로 주고받습니다.",
+    "export": "내보내기",
+    "import": "가져오기",
+    "exportTitle": "설정 내보내기",
+    "importTitle": "설정 가져오기",
+    "filter": "GoodGood 설정 파일",
+    "exported": "설정을 내보냈습니다.",
+    "imported": "설정을 가져왔습니다.",
+    "confirmTitle": "설정을 가져올까요?",
+    "confirmBody": "설정 {settings}개와 화면 기본 설정 {preferences}개를 바꿉니다.",
+    "confirmVersion": "파일 앱 버전: {version}",
+    "confirmRules": "프로세스 규칙 {count}개도 함께 가져옵니다.",
+    "confirmUnknown": "알 수 없는 항목 {count}개는 무시합니다.",
+    "confirmAccept": "가져오기",
+    "errors": {
+      "tooLarge": "설정 파일이 너무 큽니다(최대 1 MiB).",
+      "notGoodGoodSettings": "GoodGood 설정 파일이 아닙니다.",
+      "newerVersion": "이 버전보다 새로운 형식의 설정 파일입니다.",
+      "corrupt": "설정 파일이 손상되었습니다.",
+      "io": "설정 파일을 읽거나 쓰지 못했습니다.",
+      "hotkeyInvalid": "바로 가기 조합을 사용할 수 없어 가져오지 않았습니다.",
+      "proxyInvalid": "프록시 주소가 올바르지 않습니다.",
+      "proxyNotHttps": "프록시 주소는 https를 사용해야 합니다.",
+      "proxyQuery": "프록시 주소에는 쿼리나 조각이 없어야 합니다.",
+      "exportFailed": "설정을 내보내지 못했습니다.",
+      "importFailed": "설정을 가져오지 못했습니다."
+    }
+  },
   "rules": {
     "title": "프로그램 실행에 맞춰 우선 순위, 효율성 모드, 프로세서 선호도, 전원 계획 또는 절전 방지 설정",
     "desc": "저장한 규칙은 실행 중인 프로세스에 바로 적용됩니다.",

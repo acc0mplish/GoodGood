@@ -302,6 +302,36 @@
       "clearError": "Der Verlauf konnte nicht gelöscht werden: {error}"
     }
   },
+  "importExport": {
+    "title": "Einstellungen exportieren und importieren",
+    "desc": "Teilt Einstellungen und Oberflächenvoreinstellungen in einer JSON-Datei.",
+    "export": "Exportieren",
+    "import": "Importieren",
+    "exportTitle": "Einstellungen exportieren",
+    "importTitle": "Einstellungen importieren",
+    "filter": "GoodGood-Einstellungsdatei",
+    "exported": "Einstellungen exportiert.",
+    "imported": "Einstellungen importiert.",
+    "confirmTitle": "Einstellungen importieren?",
+    "confirmBody": "Dies ersetzt {settings} Einstellungen und {preferences} Oberflächenvoreinstellungen.",
+    "confirmVersion": "App-Version der Datei: {version}",
+    "confirmRules": "Es werden auch {count} Prozessregeln importiert.",
+    "confirmUnknown": "{count} unbekannte Schlüssel werden ignoriert.",
+    "confirmAccept": "Importieren",
+    "errors": {
+      "tooLarge": "Die Einstellungsdatei ist zu groß (höchstens 1 MiB).",
+      "notGoodGoodSettings": "Das ist keine GoodGood-Einstellungsdatei.",
+      "newerVersion": "Die Datei nutzt ein neueres Format als diese Version liest.",
+      "corrupt": "Die Einstellungsdatei ist beschädigt.",
+      "io": "Die Einstellungsdatei konnte nicht gelesen oder geschrieben werden.",
+      "hotkeyInvalid": "Die Tastenkombination ist ungültig, daher wurde nichts importiert.",
+      "proxyInvalid": "Die Proxy-Adresse ist ungültig.",
+      "proxyNotHttps": "Die Proxy-Adresse muss https verwenden.",
+      "proxyQuery": "Die Proxy-Adresse darf keine Abfrage und kein Fragment haben.",
+      "exportFailed": "Einstellungen konnten nicht exportiert werden.",
+      "importFailed": "Einstellungen konnten nicht importiert werden."
+    }
+  },
   "rules": {
     "title": "Priorität, Effizienzmodus, Prozessoraffinität, Energieplan oder Wachhalten während der Ausführung von Programmen festlegen",
     "desc": "Gespeicherte Regeln gelten sofort für laufende Prozesse.",

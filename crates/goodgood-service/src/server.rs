@@ -100,5 +100,20 @@ unsafe extern "system" fn main(_: u32, _: *mut PWSTR) {
         goodgood_core::net_process::stop_session(crate::network::SESSION);
         serve_result
     })();
-    report(handle, SERVICE_STOPPED, result.err().unwrap_or(0));
+    report(handle, SERVICE_STOPPED, service_exit_code(&result));
+}
+
+fn service_exit_code(result: &Result<()>) -> u32 {
+    result.as_ref().err().copied().unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clean_stop_reports_zero_and_a_failed_start_reports_its_error() {
+        assert_eq!(service_exit_code(&Ok(())), 0);
+        assert_eq!(service_exit_code(&Err(5)), 5);
+    }
 }

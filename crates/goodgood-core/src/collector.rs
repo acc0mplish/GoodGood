@@ -92,6 +92,22 @@ impl Collector {
         self.network.is_some()
     }
 
+    /// Discards every rate baseline after sampling has been paused through
+    /// Modern Standby. The first sample back then reports no averages over the
+    /// sleep interval, and the next sample resumes real rates.
+    pub fn reset_baselines(&mut self) {
+        self.system.reset_baselines();
+        self.processes.reset_baselines();
+        self.hardware.reset_baselines();
+        if let Some(gpu_processes) = &mut self.gpu_processes {
+            gpu_processes.reset_baselines();
+        }
+        if let Some(network) = &mut self.network {
+            network.reset_baselines();
+        }
+        self.gpus_enumerated = None;
+    }
+
     pub fn sample(&mut self) -> Snapshot {
         let mut system = sample_phase("system", || self.system.sample());
         let mut processes = sample_phase("processes", || {
@@ -156,6 +172,9 @@ impl Collector {
     /// attached later. Enumerating again lets the performance page and the
     /// processes follow from the next sample on; at most every 10 seconds.
     fn follow_gpu_changes(&mut self) {
+        if crate::standby::active().is_none() {
+            return;
+        }
         const INTERVAL: Duration = Duration::from_secs(10);
         let Some(unknown) = self
             .gpu_processes

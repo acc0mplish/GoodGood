@@ -66,6 +66,10 @@ pub enum GpuUtilSource {
 #[derive(Default)]
 struct NodeCounter(Option<(i64, Instant)>);
 impl NodeCounter {
+    fn reset(&mut self) {
+        self.0 = None;
+    }
+
     fn sample(&mut self, running: Option<i64>, now: Instant) -> Option<f32> {
         let Some(running) = running.filter(|v| *v >= 0) else {
             self.0 = None;
@@ -241,6 +245,18 @@ impl GpuTracker {
         for adapter in std::mem::take(&mut self.adapters) {
             close(adapter.handle, adapter.luid);
         }
+    }
+
+    /// Drops every engine baseline so the first sample after Modern Standby
+    /// has no utilization averaged across the sleep.
+    pub fn reset_baselines(&mut self) {
+        for adapter in &mut self.adapters {
+            for counter in &mut adapter.prev_running {
+                counter.reset();
+            }
+        }
+        self.last = None;
+        self.vendor.reset();
     }
 
     pub fn sample(&mut self) -> Vec<GpuStats> {
@@ -919,6 +935,21 @@ mod tests {
             Some(50.0)
         );
         assert_eq!(counter.sample(Some(-1), now + Duration::from_secs(3)), None);
+    }
+    #[test]
+    fn reset_baseline_discards_the_sleep_interval() {
+        let now = Instant::now();
+        let mut counter = NodeCounter::default();
+        counter.sample(Some(0), now);
+        counter.reset();
+        assert_eq!(
+            counter.sample(Some(9_000_000), now + Duration::from_secs(1)),
+            None
+        );
+        assert_eq!(
+            counter.sample(Some(14_000_000), now + Duration::from_secs(2)),
+            Some(50.0)
+        );
     }
     fn stats() -> GpuStats {
         GpuStats {

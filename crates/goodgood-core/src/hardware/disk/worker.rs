@@ -145,6 +145,7 @@ pub(super) enum WorkerCommand {
     Sample {
         fallback_volumes: Option<Vec<String>>,
         arm_temperature: bool,
+        reset_baseline: bool,
     },
     RefreshDescribe,
 }
@@ -288,6 +289,7 @@ impl DiskWorkerOps for NativeDiskOps {
         if let Some(disk) = self.disk.as_mut() {
             disk.prev = None;
             disk.fallback.clear();
+            disk.temperature_at = None;
         }
     }
 }
@@ -323,6 +325,7 @@ pub(super) struct DiskSlot {
     pub(super) last_armed_at: Instant,
     pub(super) delay_logged: bool,
     pub(super) needs_describe: bool,
+    reset_baseline: bool,
     timings: Timings,
 }
 
@@ -408,10 +411,16 @@ impl DiskSlot {
                         WorkerCommand::Sample {
                             fallback_volumes,
                             arm_temperature,
+                            reset_baseline,
                         } => {
+                            if reset_baseline {
+                                ops.reset_baseline();
+                            }
                             let started = Instant::now();
-                            let mut output =
-                                ops.sample(fallback_volumes.as_deref(), arm_temperature);
+                            let mut output = crate::standby::read(|| {
+                                ops.sample(fallback_volumes.as_deref(), arm_temperature)
+                            })
+                            .unwrap_or_default();
                             let observed = Instant::now();
                             let elapsed = observed.saturating_duration_since(started);
                             // A stalled read must never compute rates across a long
@@ -455,6 +464,7 @@ impl DiskSlot {
             last_armed_at: Instant::now(),
             delay_logged: false,
             needs_describe: false,
+            reset_baseline: false,
             timings,
         })
     }
@@ -473,6 +483,28 @@ impl DiskSlot {
                 self.state,
                 SlotPhase::InitInFlight | SlotPhase::InitDelayed | SlotPhase::InitFailed
             )
+    }
+
+    pub(super) fn reset_baseline(&mut self) {
+        self.reset_baseline = true;
+    }
+
+    pub(super) fn dispatch_sample(
+        &mut self,
+        fallback_volumes: Option<Vec<String>>,
+        arm_temperature: bool,
+    ) -> bool {
+        let reset_baseline = std::mem::take(&mut self.reset_baseline);
+        if self.dispatch(WorkerCommand::Sample {
+            fallback_volumes,
+            arm_temperature,
+            reset_baseline,
+        }) {
+            true
+        } else {
+            self.reset_baseline |= reset_baseline;
+            false
+        }
     }
 
     pub(super) fn dispatch(&mut self, command: WorkerCommand) -> bool {

@@ -191,14 +191,39 @@ impl HardwareTracker {
         t
     }
 
+    /// Discards every rate baseline so the first sample after Modern Standby
+    /// does not average counters over the sleep interval.
+    pub fn reset_baselines(&mut self) {
+        if let Some(sensors) = &mut self.sensors {
+            sensors.reset_baselines();
+        }
+        self.disks.reset_baselines();
+        self.nics.reset_baselines();
+        self.gpus.reset_baselines();
+    }
+
     pub fn sample(&mut self) -> Hardware {
+        if crate::standby::active().is_none() {
+            return Hardware::default();
+        }
         use windows::Win32::System::Threading::{ALL_PROCESSOR_GROUPS, GetActiveProcessorCount};
+        // A previous device may have blocked across a power transition.
+        fn device<T: Default>(
+            phase: &'static str,
+            startup: &'static str,
+            read: impl FnOnce() -> T,
+        ) -> T {
+            crate::standby::read(|| {
+                crate::diagnostics::sample_phase(phase, || startup_phase(startup, read))
+            })
+            .unwrap_or_default()
+        }
         if unsafe { GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) } != self.cpu.logical {
             let cpu = cpu::cpu_info();
             self.sensors = sensors::Sensors::new(&cpu);
             self.cpu = Arc::new(cpu);
         }
-        let sensed = crate::diagnostics::sample_phase("cpu-counters", || {
+        let sensed = device("cpu-counters", "hardware.cpu-sample", || {
             self.sensors
                 .as_mut()
                 .map(|s| s.sample())
@@ -213,17 +238,11 @@ impl HardwareTracker {
             power: sensed.power,
             cpu_sensors: None,
             memory: self.memory.clone(),
-            disks: crate::diagnostics::sample_phase("disks", || {
-                startup_phase("hardware.disk-sample", || self.disks.sample())
-            }),
-            nics: crate::diagnostics::sample_phase("network", || {
-                startup_phase("hardware.network-sample", || self.nics.sample())
-            }),
-            gpus: crate::diagnostics::sample_phase("gpu", || {
-                startup_phase("hardware.gpu-sample", || self.gpus.sample())
-            }),
-            batteries: crate::diagnostics::sample_phase("battery", || {
-                startup_phase("hardware.battery-sample", || self.batteries.sample())
+            disks: device("disks", "hardware.disk-sample", || self.disks.sample()),
+            nics: device("network", "hardware.network-sample", || self.nics.sample()),
+            gpus: device("gpu", "hardware.gpu-sample", || self.gpus.sample()),
+            batteries: device("battery", "hardware.battery-sample", || {
+                self.batteries.sample()
             }),
         };
         hardware.supplement_integrated_gpu();

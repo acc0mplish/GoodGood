@@ -164,7 +164,10 @@ impl DiskClient {
             .name("goodgood-disk-client".into())
             .spawn(move || {
                 while rx.recv().is_ok() {
-                    let (frame, failure) = match read() {
+                    let Some(result) = goodgood_core::standby::read(&mut read) else {
+                        continue;
+                    };
+                    let (frame, failure) = match result {
                         Ok(frame) => (Some(Arc::new(frame)), None),
                         Err(failure) => (None, failure),
                     };
@@ -196,6 +199,14 @@ impl DiskClient {
         }
         self.reported.push(failure);
         Some(failure)
+    }
+
+    /// Forgets rates and cached snapshots taken before Modern Standby, so the
+    /// first sample back does not average disk I/O across the sleep.
+    pub fn reset_baselines(&mut self) {
+        self.rates = DiskRates::default();
+        self.last = Cache::default();
+        *self.cache.lock().unwrap_or_else(|p| p.into_inner()) = Cache::default();
     }
 
     pub fn enrich(&mut self, snapshot: &mut Snapshot, interval: Duration) {

@@ -262,7 +262,9 @@ impl SensorClient {
             .name("goodgood-sensor-client".into())
             .spawn(move || {
                 poll::run(rx, || {
-                    let frame = Arc::new(read());
+                    let Some(frame) = goodgood_core::standby::read(|| Arc::new(read())) else {
+                        return;
+                    };
                     if let Ok(mut cache) = output.lock() {
                         *cache = Some((Instant::now(), frame));
                     }
@@ -287,6 +289,9 @@ impl SensorClient {
             let _ = self.tx.send(None);
         }
         self.last_cache = None;
+        if let Ok(mut cache) = self.cache.lock() {
+            *cache = None;
+        }
     }
 
     pub fn enrich(

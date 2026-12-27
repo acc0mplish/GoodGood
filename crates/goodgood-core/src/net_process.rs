@@ -261,6 +261,14 @@ impl NetworkTracker {
         })
     }
 
+    /// Discards the previous byte baseline and drains bytes accumulated while
+    /// sampling was paused, so the first sample after Modern Standby reports
+    /// no rate averaged across the sleep.
+    pub fn reset_baselines(&mut self) {
+        self.rates = RateWindow::default();
+        let _ = std::mem::take(&mut *self.totals.lock().unwrap());
+    }
+
     /// Apply a complete network measurement, retaining it between faster UI
     /// samples. Process identity prevents reuse of a previous PID's reading.
     pub fn apply_rates(&mut self, processes: &mut [crate::process::ProcessRow]) {

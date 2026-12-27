@@ -24,6 +24,7 @@ pub(super) struct Update {
 
 struct State {
     update: Update,
+    standby: bool,
     revision: u64,
     done: bool,
 }
@@ -40,6 +41,7 @@ impl Worker {
         let shared = Arc::new((
             Mutex::new(State {
                 update: initial,
+                standby: goodgood_core::standby::active().is_none(),
                 revision: 1,
                 done: false,
             }),
@@ -52,7 +54,14 @@ impl Worker {
                 let mut applied = 0;
                 loop {
                     let mut state = worker.0.lock().unwrap();
-                    while !state.update.closed && state.revision == applied {
+                    while !state.update.closed {
+                        if state.standby {
+                            state = worker.1.wait(state).unwrap();
+                            continue;
+                        }
+                        if state.revision != applied {
+                            break;
+                        }
                         state = worker.1.wait(state).unwrap();
                     }
                     applied = state.revision;
@@ -132,6 +141,17 @@ impl Worker {
             state.generation = state.generation.wrapping_add(1);
             true
         });
+    }
+
+    /// Keep the latest readings and Explorer restarts queued while Modern
+    /// Standby is paused. On wake apply them even when only the icon is unchanged.
+    pub fn set_standby(&self, paused: bool) {
+        let mut state = self.shared.0.lock().unwrap();
+        if state.standby != paused {
+            state.standby = paused;
+            state.revision = state.revision.wrapping_add(1);
+            self.shared.1.notify_one();
+        }
     }
 
     fn update(&self, update: impl FnOnce(&mut Update) -> bool) {
@@ -223,6 +243,29 @@ mod tests {
         assert!(last.look == TrayIcon::Number && last.tip && last.light);
         worker.shutdown(Duration::from_secs(1));
         assert!(results.recv_timeout(Duration::from_secs(2)).unwrap().closed);
+    }
+
+    #[test]
+    fn standby_holds_updates_until_wake_and_still_shuts_down() {
+        let (tx, rx) = mpsc::channel();
+        let worker = Worker::spawn(initial(), move |update| {
+            let _ = tx.send(update);
+        })
+        .unwrap();
+        let wait = Duration::from_secs(2);
+        let first = rx.recv_timeout(wait).unwrap();
+        worker.set_standby(true);
+        worker.reading("latest", 100);
+        worker.recreate();
+        assert!(rx.recv_timeout(Duration::from_millis(100)).is_err());
+        worker.set_standby(false);
+        let resumed = rx.recv_timeout(wait).unwrap();
+        assert_eq!(resumed.title, "latest");
+        assert_eq!(resumed.load, Some(100));
+        assert_ne!(resumed.generation, first.generation);
+        worker.set_standby(true);
+        worker.shutdown(wait);
+        assert!(rx.recv_timeout(wait).unwrap().closed);
     }
 
     #[test]

@@ -58,6 +58,8 @@ pub enum Control {
     },
     SetKernelSensors(bool),
     SetPaused(bool),
+    /// Power transitions also stop history, rules and the independent sensor clock.
+    Standby(bool),
     /// Take a sample now (e.g. right after ending a process, or on show).
     Refresh,
     /// Tells what the window is currently doing.
@@ -100,6 +102,11 @@ impl Schedule {
 
     fn wait(&self, now: Instant) -> Duration {
         self.next_tick.saturating_duration_since(now)
+    }
+
+    /// Start a new grid after wake. Keep the minimum gap on a quick off/on.
+    fn resume(&mut self, now: Instant) {
+        self.next_tick = now.max(self.last_sample + MIN_SAMPLE_GAP);
     }
 
     /// A changed cadence counts from the last sample.
@@ -215,13 +222,20 @@ impl Sampler {
                 let mut minimized = BACKGROUND_INTERVAL;
                 let mut tray = BACKGROUND_INTERVAL;
                 let mut paused = false;
+                let mut standby = false;
                 let mut schedule = Schedule::new(Instant::now(), interval);
                 // Both immediately sampled and deferred actions need an
                 // accepted post-action process query before their refresh ends.
                 let mut owed = None;
 
                 loop {
-                    let received = rx.recv_timeout(schedule.wait(Instant::now()));
+                    // Stay responsive to shutdown and storage barriers without
+                    // waking for expired ticks while Modern Standby is paused.
+                    let received = if standby {
+                        rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
+                    } else {
+                        rx.recv_timeout(schedule.wait(Instant::now()))
+                    };
                     let state = window.as_ref().map_or(WindowState::Shown, |probe| probe());
                     let forced = match received {
                         Ok(Control::SetKernelSensors(enabled)) => {
@@ -251,6 +265,21 @@ impl Sampler {
                         Ok(Control::SetPaused(p)) => {
                             paused = p;
                             schedule.restart(cadence(state, paused, interval, minimized, tray));
+                            continue;
+                        }
+                        Ok(Control::Standby(sleeping)) => {
+                            standby = sleeping;
+                            if sleeping {
+                                sensors.disable();
+                                network.reset_baselines();
+                                disk.reset_baselines();
+                            } else {
+                                schedule.resume(Instant::now());
+                                collector.reset_baselines();
+                                network.reset_baselines();
+                                disk.reset_baselines();
+                            }
+                            log::info!("sampler: standby={sleeping}");
                             continue;
                         }
                         Ok(Control::Refresh) => true,
@@ -307,6 +336,12 @@ impl Sampler {
                     if forced {
                         owed = Some(now);
                     }
+                    if standby {
+                        continue;
+                    }
+                    let Some(epoch) = goodgood_core::standby::active() else {
+                        continue;
+                    };
                     if forced && !schedule.demand(now, period) {
                         schedule.owe();
                         continue;
@@ -314,9 +349,16 @@ impl Sampler {
 
                     let stale_after = schedule.taken(now, forced, period);
                     let mut snapshot = collector.sample();
+                    // A slow provider can finish after an entire sleep/wake cycle.
+                    if !epoch.current() {
+                        continue;
+                    }
                     sensors.enrich(&mut snapshot, kernel_sensors, stale_after);
                     network.enrich(&mut snapshot, stale_after);
                     disk.enrich(&mut snapshot, stale_after);
+                    if !epoch.current() {
+                        continue;
+                    }
                     if let Some(failure) = disk.new_failure() {
                         log::warn!("per-process disk I/O unavailable: {failure}");
                     }
@@ -389,6 +431,23 @@ mod tests {
         assert_eq!(pending, Some(second));
         assert!(publish_refresh(&mut pending, Some(second)));
         assert_eq!(pending, None);
+    }
+
+    #[test]
+    fn standby_resume_starts_a_new_grid_and_respects_the_minimum_gap() {
+        let now = Instant::now();
+        let period = Duration::from_secs(30);
+        let mut schedule = Schedule::new(now, period);
+        let last = now + MIN_SAMPLE_GAP;
+        schedule.taken(last, false, period);
+        schedule.resume(last);
+        assert_eq!(schedule.wait(last), MIN_SAMPLE_GAP);
+        let wake = last + Duration::from_secs(7200);
+        schedule.resume(wake);
+        assert_eq!(schedule.wait(wake), Duration::ZERO);
+        schedule.tick(wake, period);
+        schedule.taken(wake, false, period);
+        assert_eq!(schedule.wait(wake), period);
     }
 
     #[test]

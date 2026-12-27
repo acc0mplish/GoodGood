@@ -39,6 +39,7 @@ pub(crate) fn attach_window(host: &Host, options: &Options, window: &mut Window,
             goodgood_service::admin::window_relaunch(&host.config().identifier, hwnd);
             crate::window_motion::install(hwnd);
             crate::activation::install(hwnd);
+            crate::power::install(hwnd);
         }
         crate::shell::apply_theme(
             host,

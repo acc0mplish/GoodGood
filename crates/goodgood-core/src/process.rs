@@ -254,6 +254,15 @@ impl ProcessTracker {
         self.counted.map(|(started, _)| started)
     }
 
+    /// Drops every rate baseline so the first sample after Modern Standby
+    /// reports no CPU, I/O, disk or network rates over the sleep interval.
+    pub fn reset_baselines(&mut self) {
+        self.last_instant = None;
+        self.last_aligned = false;
+        self.previous_cycles = None;
+        self.cycle_clock.clear();
+    }
+
     pub fn sample(
         &mut self,
         logical_cpus: u32,
@@ -917,6 +926,17 @@ mod tests {
         assert_eq!(counters.io_other_total, 0);
         snapshot.user_time = -1;
         assert_eq!(ProcessCounters::from_snapshot(&snapshot).cpu_user_time, 0);
+    }
+
+    #[test]
+    fn reset_baselines_drops_process_rate_history_after_modern_standby() {
+        let mut tracker = ProcessTracker::new(MetaStore::new());
+        tracker.last_instant = Some(Instant::now());
+        tracker.last_aligned = true;
+        tracker.reset_baselines();
+        assert!(tracker.last_instant.is_none());
+        assert!(!tracker.last_aligned);
+        assert!(tracker.previous_cycles.is_none());
     }
 
     #[test]

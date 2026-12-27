@@ -68,6 +68,9 @@ impl VendorGpu {
                 let mut intel = crate::diagnostics::startup_phase("vendor.igcl", igcl::Igcl::load);
                 let mut last: Option<Instant> = None;
                 while rx.recv().is_ok() {
+                    let Some(epoch) = crate::standby::active() else {
+                        continue;
+                    };
                     if last.is_some_and(|at| at.elapsed() < Duration::from_millis(500)) {
                         continue;
                     }
@@ -80,12 +83,21 @@ impl VendorGpu {
                     if let Some(intel) = &mut intel {
                         readings.extend(intel.sample());
                     }
-                    if let Ok(mut cache) = output.lock() {
+                    if epoch.current()
+                        && let Ok(mut cache) = output.lock()
+                    {
                         *cache = Some((started, readings));
                     }
                 }
             });
         Self { tx, cache }
+    }
+
+    /// Forgets readings taken before Modern Standby.
+    pub fn reset(&self) {
+        if let Ok(mut cache) = self.cache.lock() {
+            *cache = None;
+        }
     }
 
     pub fn sample(&self, interval: Duration) -> Vec<(Pci, Reading)> {

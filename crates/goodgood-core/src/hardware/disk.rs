@@ -578,6 +578,14 @@ impl DiskTracker {
         }
     }
 
+    /// Discards the previous performance counter baselines so the first
+    /// sample after Modern Standby has no rate averaged across the sleep.
+    pub fn reset_baselines(&mut self) {
+        for slot in &mut self.slots {
+            slot.reset_baseline();
+        }
+    }
+
     /// Zero-I/O SetupDi + `QueryDosDeviceW` reconciliation: spawns workers only
     /// for newly arrived interfaces or genuine non-PnP legacy drives.
     fn reconcile_interfaces(&mut self, now: Instant) {
@@ -806,10 +814,7 @@ impl DiskTracker {
                         }
                         let fallback_volumes =
                             slot.index.and_then(|index| exclusive.get(&index).cloned());
-                        if slot.dispatch(worker::WorkerCommand::Sample {
-                            fallback_volumes,
-                            arm_temperature: arm,
-                        }) {
+                        if slot.dispatch_sample(fallback_volumes, arm) {
                             waiting.insert(slot.id, "disk.sample");
                         }
                     }

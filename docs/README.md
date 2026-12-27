@@ -25,6 +25,7 @@
 - [다국어](development/i18n.md): 문구 디렉터리, 인터페이스와 Rust에서의 사용법, 검사, 언어 추가, 용어집
 - KISA Windows 취약점 점검: [구현 계획](development/kisa-audit-plan.md), [기준 대조와 조치 방법](development/kisa-remediation-methods.md), [화면](development/kisa-audit-ui.md), [조치 명령](development/kisa-remediation-cli.md), [Windows 화면 증적](development/kisa-evidence-screens.md)
 - 로그 보기: [구현 계획](development/log-viewer-plan.md), [화면](development/log-viewer-ui.md)
+- 장치 페이지: [요구 사항](development/devices-prd.md)
 - [의존성과 보안 유지 관리](development/security.md): 도구 체인 버전, 취약점 검사, 네이티브 인터페이스 경계와 업스트림 수정 경계
 
 ## 아키텍처

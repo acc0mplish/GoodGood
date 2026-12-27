@@ -72,7 +72,7 @@ GoodGood이 실행되는 동안 5초마다 프레임 하나를 기록합니다. 
 
 서비스 페이지는 서비스를 시작하고 중지하며 시작 유형을 바꿉니다. 프로세스 페이지의 `svchost`는 그것이 호스팅하는 서비스를 표시합니다. 상태 열의 머리글에서 전체, 실행 중, 중지됨을 거릅니다.
 
-시작 프로그램 페이지는 레지스트리 Run 항목, 시작 폴더의 항목, 현재 계정에 설치된 앱 패키지 시작 작업을 나열하고 스위치로 사용 여부를 바꿉니다. 상태는 Windows 작업 관리자와 공유합니다.
+시작 프로그램 페이지는 레지스트리 Run 항목, 시작 폴더의 항목, 현재 계정에 설치된 앱 패키지 시작 작업과 예약된 작업을 나열하고 스위치로 사용 여부를 바꾸며 확인을 거쳐 삭제합니다. 예약된 작업은 로그온·시작 시·시간(반복 포함)·매일·매주·매월 트리거가 있는 작업 중 `\Microsoft\` 아래와 숨겨진 Windows 시스템 작업을 뺀 것이며, 트리거 열에 짧게 표시하고 위치 열 머리글 필터에서 예약된 작업을 고를 수 있습니다. 여러 동작이 있는 작업은 첫 실행 파일과 “외 N개”를 표시합니다. 작업 스케줄러가 변경이나 삭제를 거부하면 그 이유를 알립니다. 상태는 Windows 작업 관리자와 공유합니다.
 
 두 페이지와 연결 페이지는 항목에 메모를 붙이거나 맨 위에 고정할 수 있습니다. 메모는 이름 뒤에 레이블로 표시되고 검색 대상에 들어가며, 고정한 항목은 목록 맨 앞에서 구분선 아래에 놓입니다. 메모와 고정은 다시 시작한 뒤에도 유지되고, 연결은 PID가 바뀌어도 같은 프로그램과 포트를 가리킵니다.
 
@@ -101,7 +101,7 @@ HTTPS 요청은 로컬 CA로 만든 인증서로 복호화합니다. “CA 인�
 | 프로세스 | `pid`, `ppid`, `threads`, `handles`, `cpu`(%), `mem`(전용 작업 집합), `gpu`(%), `name`, `path`, `company`, `cmd`(명령줄), `elevated`와 `suspended`(`yes` 또는 `no`), `read`와 `write`(디스크 읽기·쓰기 속도, 바이트 단위라 `read>1m`은 1 MiB/s), `tread`와 `twrite`(“총 I/O 읽기·쓰기”: 파일, 네트워크, 장치를 모두 포함한 누적 바이트이며 `read`, `write`와 범위가 다름), `ws`(작업 집합, 바이트), `virt`(가상 주소 공간, 바이트), `peak`(최대 작업 집합, 바이트), `gmem`(전용 GPU 메모리와 공유 GPU 메모리의 합, 바이트이며 둘 다 읽지 못하면 값 없음), `under`(그 PID의 프로세스와 그것이 시작한 모든 하위 프로세스이며 `under:1234`나 `under:1,2`로 씀. 부모 관계는 트리 보기와 같은 규칙으로 판정하므로 중간 부모가 이미 끝났거나 PID가 재사용되었거나 정보를 아직 다 읽지 못한 행은 이어지지 않고, 트리 보기에서는 일치한 행의 상위 프로세스도 함께 보임. 같은 키를 두 번 쓰면 한 값이 둘 다 만족해야 하므로 `under:1 under:2`는 `or`로 이어야 함), `net`(네트워크 송수신 합계 속도, 표시 단위 설정과 관계없이 초당 바이트이며 네트워크를 측정하지 않을 때는 0), `session`(세션 번호), `arch`(`x64` 등), `type`(`app`, `background`, `windows`: 이름순 정렬의 세 범주와 같은 분류를 프로세스 하나씩 판정하므로, 앱 보기에서 창이 있는 프로세스가 섞인 그룹에 `type:background`를 걸면 나머지 도우미 프로세스가 “앱” 아래에 남을 수 있음) |
 | 연결 | `proto`(`tcp`는 IPv4와 IPv6 모두, `tcp6` 또는 `tcpv6`는 IPv6만), `state`, `port`(로컬 또는 원격 포트와 정확히 일치), `pid`, `local`, `remote`, `process`, `direction`(방향), `scope`(범위), `service`(서비스) |
 | 서비스 | `desc`(설명), `state`(`running`, `stopped`, `startPending`, `paused` 등), `start`(`auto`는 지연된 자동 시작도 포함하고 `autoDelayed`, `manual`, `disabled`, `boot`, `system`도 쓸 수 있음), `pid`, `name`(이름 또는 표시 이름) |
-| 시작 프로그램 | `name`(이름 또는 항목 이름), `publisher`, `status`(`on`, `off`), `command`, `location`(화면 이름 “레지스트리”, “시작 프로그램 폴더”, “앱 패키지”의 일부 또는 내부 값 `hkcuRun`, `hklmRun`, `userFolder`, `commonFolder`, `package`) |
+| 시작 프로그램 | `name`(이름 또는 항목 이름), `publisher`, `status`(`on`, `off`), `command`, `location`(화면 이름 “레지스트리”, “시작 프로그램 폴더”, “앱 패키지”, “예약된 작업”의 일부 또는 내부 값 `hkcuRun`, `hklmRun`, `userFolder`, `commonFolder`, `package`, `userTask`, `commonTask`, `systemTask`, `otherTask`) |
 | 컨테이너 | `state`, `image`, `name`, `id` |
 | 검사: 스레드 | `tid`, `name`, `state`(`running`, `waiting` 등 영문 상태 이름이나 대기 범주 `sleep`, `lock`, `userRequest` 등), `module`, `switches`, `priority` |
 | 검사: 핸들 | `type`, `handle`(화면과 같은 16진수, `1a0`과 `0x1a0` 모두 가능) |

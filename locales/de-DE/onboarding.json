@@ -15,7 +15,7 @@
     "shortcuts": "Keine Startmenüverknüpfung und kein Deinstallationseintrag",
     "service": "Privilegierter Dienst und Task-Manager-Ersetzung werden nicht automatisch aktualisiert",
     "advice": "Für den täglichen Gebrauch wird die installierte Version empfohlen.",
-    "website": "Von der Website herunterladen",
+    "releases": "Alle Releases anzeigen",
     "github": "Von GitHub herunterladen"
   },
   "display": {

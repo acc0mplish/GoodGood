@@ -15,7 +15,7 @@
     "shortcuts": "Ni raccourci dans le menu Démarrer ni entrée de désinstallation",
     "service": "Le service privilégié et le remplacement du Gestionnaire des tâches ne se mettent pas à jour automatiquement",
     "advice": "La version installée est recommandée pour un usage quotidien.",
-    "website": "Télécharger depuis le site Web",
+    "releases": "Voir toutes les versions",
     "github": "Télécharger depuis GitHub"
   },
   "display": {

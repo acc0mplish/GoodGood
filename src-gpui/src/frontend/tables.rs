@@ -37,6 +37,7 @@ enum CellKind {
     StartType,
     Enabled,
     StartupLocation,
+    StartupTrigger,
     ProcessText,
     Identifier,
     NetworkRate,
@@ -141,6 +142,12 @@ fn fields(page: &str, sources: columns::Sources, _available: f32) -> Vec<Field> 
                 "startup.column.location",
                 StartupLocation,
                 Flex(150., 0.8),
+            ),
+            (
+                "trigger",
+                "startup.column.trigger",
+                StartupTrigger,
+                Flex(120., 0.7),
             ),
             ("command", "common.command", MonoDim, Flex(220., 1.6)),
         ],
@@ -430,7 +437,7 @@ fn cell(row: &Row, field: &Field) -> String {
             .unwrap_or_else(missing),
         CellKind::Dim | CellKind::Mono | CellKind::MonoDim => {
             let value = &raw[field.key];
-            value.as_str().map(str::to_owned).unwrap_or_else(|| {
+            let mut shown = value.as_str().map(str::to_owned).unwrap_or_else(|| {
                 if !value.is_null() {
                     value.to_string()
                 } else if field.key == "publisher" {
@@ -438,7 +445,16 @@ fn cell(row: &Row, field: &Field) -> String {
                 } else {
                     String::new()
                 }
-            })
+            });
+            if field.key == "command"
+                && let Some(extra) = raw["extraActions"].as_u64().filter(|extra| *extra > 0)
+            {
+                if !shown.is_empty() {
+                    shown.push(' ');
+                }
+                shown.push_str(&tr!("startup.moreActions", count = extra));
+            }
+            shown
         }
         CellKind::Pid => {
             if row.members.len() > 1 || row.section.is_some() {
@@ -494,6 +510,7 @@ fn cell(row: &Row, field: &Field) -> String {
             "common.disabled"
         }),
         CellKind::StartupLocation => label(&format!("startup.location.{}", text(raw, "location"))),
+        CellKind::StartupTrigger => super::lists::startup_trigger_texts(raw).join(" · "),
         CellKind::Protocol => text(raw, "protocol").to_uppercase(),
         CellKind::Port | CellKind::PortDim => raw[field.key]
             .as_u64()
@@ -2981,6 +2998,7 @@ fn sort_columns(page: &str) -> Option<SortColumns> {
                 ("publisher", "publisher"),
                 ("enabled", "state"),
                 ("location", "location"),
+                ("trigger", "trigger"),
             ],
         ),
         "containers" => (
@@ -3096,6 +3114,17 @@ const SERVICE_FILTERS: &[ColumnFilter] = &[ColumnFilter {
         ("stopped", "services.filter.stopped"),
     ],
 }];
+const STARTUP_FILTERS: &[ColumnFilter] = &[ColumnFilter {
+    column: "location",
+    preference: "startup.locationFilter",
+    choices: &[
+        ("all", "startup.locationFilter.all"),
+        ("registry", "startup.locationFilter.registry"),
+        ("folder", "startup.locationFilter.folder"),
+        ("package", "startup.locationFilter.package"),
+        ("task", "startup.locationFilter.task"),
+    ],
+}];
 /// Protocols as the table names them: "tcp6" is TCP over IPv6.
 const CONNECTION_FILTERS: &[ColumnFilter] = &[
     ColumnFilter {
@@ -3150,6 +3179,7 @@ const CONNECTION_FILTERS: &[ColumnFilter] = &[
 pub(super) fn column_filters(page: &str) -> &'static [ColumnFilter] {
     match page {
         "services" => SERVICE_FILTERS,
+        "startup" => STARTUP_FILTERS,
         "network" => CONNECTION_FILTERS,
         _ => &[],
     }
@@ -3161,7 +3191,10 @@ pub(super) fn column_filter(page: &str, column: &str) -> Option<&'static ColumnF
         .find(|filter| filter.column == column)
 }
 fn all_filters() -> impl Iterator<Item = &'static ColumnFilter> {
-    SERVICE_FILTERS.iter().chain(CONNECTION_FILTERS)
+    SERVICE_FILTERS
+        .iter()
+        .chain(STARTUP_FILTERS)
+        .chain(CONNECTION_FILTERS)
 }
 /// The column filter's button, and the key its menus hang from.
 const FILTER_BUTTON: f32 = 22.;
@@ -3372,7 +3405,7 @@ mod tests {
         std::fs::write(
             &file,
             // "udp" was a status choice before the protocol column had its own filter.
-            br#"{"values":{"services.filter":"stopped","connections.filter":"udp","connections.protocolFilter":"tcp6"}}"#,
+            br#"{"values":{"services.filter":"stopped","startup.locationFilter":"task","connections.filter":"udp","connections.protocolFilter":"tcp6"}}"#,
         )
         .unwrap();
         let prefs = prefs::Prefs::load(file.clone());
@@ -3381,6 +3414,10 @@ mod tests {
         assert_eq!(
             filters.get("services.filter").map(String::as_str),
             Some("stopped")
+        );
+        assert_eq!(
+            filters.get("startup.locationFilter").map(String::as_str),
+            Some("task")
         );
         assert_eq!(
             filters

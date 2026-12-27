@@ -1,7 +1,7 @@
 //! What a portable copy says about itself: beside the onboarding's first step
 //! (`welcome.rs`), one notice in the lower-right stack that tells what the
-//! copy lacks beside the installed version and leads to the installer on the
-//! website and on GitHub. It comes once per account: after the first start's
+//! copy lacks beside the installed version and leads to the releases on
+//! GitHub. It comes once per account: after the first start's
 //! onboarding, or at the next start of a copy that was onboarded before.
 use super::*;
 use widgets::{Handler, ToastKind};
@@ -87,7 +87,7 @@ impl Desktop {
             label("shell.portable.body"),
             STAY,
             vec![
-                (label("shell.portable.website"), open("open_download_page")),
+                (label("shell.portable.releases"), open("open_download_page")),
                 (label("shell.portable.github"), open("open_latest_release")),
             ],
         );

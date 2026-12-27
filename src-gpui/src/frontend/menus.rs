@@ -1125,7 +1125,7 @@ impl Desktop {
                         }),
                         Action::Invoke(
                             "set_startup_enabled".into(),
-                            json!({"id":raw["id"],"enabled":!boolean(raw,"enabled")}),
+                            json!({"id":raw["id"],"name":text(raw,"name"),"enabled":!boolean(raw,"enabled")}),
                         ),
                     )
                     .disabled(!raw["blocked"].is_null()),
@@ -1170,6 +1170,17 @@ impl Desktop {
         // A container and an audit item have nothing to pin or note on.
         if !matches!(self.page.as_str(), "processes" | "containers" | "audit") {
             items.extend(self.mark_menu(row));
+        }
+        if self.page == "startup" {
+            items.push(MenuItem::separator());
+            items.push(
+                MenuItem::new(
+                    label("startup.menu.delete"),
+                    Action::Dialog("deleteStartup".into(), row.raw.clone()),
+                )
+                .icon("TrashIcon")
+                .disabled(text(&row.raw, "location") == "package"),
+            );
         }
         items
     }

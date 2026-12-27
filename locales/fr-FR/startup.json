@@ -5,11 +5,23 @@
     "hklmRun32": "Registre (tous les utilisateurs, 32 bits)",
     "userFolder": "Dossier de démarrage (utilisateur actuel)",
     "commonFolder": "Dossier de démarrage (tous les utilisateurs)",
-    "package": "Package d’application (utilisateur actuel)"
+    "package": "Package d’application (utilisateur actuel)",
+    "userTask": "Tâche planifiée",
+    "commonTask": "Tâche planifiée",
+    "systemTask": "Tâche planifiée",
+    "otherTask": "Tâche planifiée"
+  },
+  "locationFilter": {
+    "all": "Tout",
+    "registry": "Registre",
+    "folder": "Dossier de démarrage",
+    "package": "Package d’application",
+    "task": "Tâche planifiée"
   },
   "menu": {
     "copyCommand": "Copier la commande",
-    "copyPublisher": "Copier l’éditeur"
+    "copyPublisher": "Copier l’éditeur",
+    "delete": "Supprimer"
   },
   "copied": {
     "command": "commande",
@@ -18,15 +30,50 @@
   "search": "Rechercher un nom, un éditeur ou une commande",
   "column": {
     "publisher": "Éditeur",
-    "location": "Emplacement"
+    "location": "Emplacement",
+    "trigger": "Déclencheur"
   },
+  "trigger": {
+    "boot": "Au démarrage",
+    "logon": "À l’ouverture de session",
+    "time": "Une fois à {time}",
+    "timePlain": "Une fois",
+    "daily": "Chaque jour à {time}",
+    "dailyPlain": "Chaque jour",
+    "weekly": "Chaque semaine à {time}",
+    "weeklyPlain": "Chaque semaine",
+    "monthly": "Chaque mois à {time}",
+    "monthlyPlain": "Chaque mois"
+  },
+  "moreActions": "et {count} de plus",
   "missing": {
     "label": "Fichier manquant",
     "title": "Le programme vers lequel pointe cette commande n’existe plus ; cet élément peut être désactivé"
   },
   "toggle": {
     "enable": "Activer {name}",
-    "disable": "Désactiver {name}"
+    "disable": "Désactiver {name}",
+    "error": {
+      "accessDenied": "Impossible de modifier l’élément de démarrage {name} : accès refusé. Les éléments destinés à tous les utilisateurs nécessitent des droits d’administrateur.",
+      "taskAccessDenied": "Impossible de modifier la tâche planifiée {name} : autorisation refusée. Exécutez GoodGood en tant qu’administrateur puis réessayez.",
+      "taskAccessDeniedElevated": "Impossible de modifier la tâche planifiée {name}. Le Planificateur de tâches a refusé la modification même avec GoodGood exécuté en tant qu’administrateur.",
+      "notFound": "L’élément de démarrage {name} est introuvable.",
+      "refused": "L’élément de démarrage {name} ne peut pas être modifié."
+    }
+  },
+  "delete": {
+    "title": "Supprimer l’élément de démarrage {name} ?",
+    "registry": "L’entrée « {entry} » de {location} sera supprimée. Cette action est irréversible.",
+    "file": "« {entry} » sera déplacé du dossier de démarrage vers la Corbeille.",
+    "task": "La tâche planifiée « {entry} » sera supprimée du Planificateur de tâches.",
+    "package": "La tâche de démarrage de ce package d’application est gérée avec l’application et ne peut pas être supprimée ici.",
+    "error": {
+      "accessDenied": "Impossible de supprimer l’élément de démarrage {name} : accès refusé. Les éléments destinés à tous les utilisateurs nécessitent des droits d’administrateur.",
+      "taskAccessDenied": "Impossible de supprimer la tâche planifiée {name} : autorisation refusée. Exécutez GoodGood en tant qu’administrateur puis réessayez.",
+      "taskAccessDeniedElevated": "Impossible de supprimer la tâche planifiée {name}. Le Planificateur de tâches a refusé la suppression même avec GoodGood exécuté en tant qu’administrateur.",
+      "notFound": "L’élément de démarrage {name} est introuvable.",
+      "refused": "L’élément de démarrage {name} ne peut pas être supprimé."
+    }
   },
   "blocked": {
     "managed": "Cette application n’autorise pas les modifications manuelles de cette tâche de démarrage.",

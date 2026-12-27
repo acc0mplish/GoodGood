@@ -183,6 +183,55 @@ pub(super) fn connection_key(raw: &Value) -> String {
     )
 }
 
+/// Short localized trigger descriptions for a startup row's trigger column.
+pub(super) fn startup_trigger_texts(raw: &Value) -> Vec<String> {
+    values(&raw["triggers"])
+        .iter()
+        .filter_map(startup_trigger_text)
+        .collect()
+}
+
+fn startup_trigger_text(trigger: &Value) -> Option<String> {
+    let (kind, time) = match trigger {
+        Value::String(kind) => (kind.as_str(), None),
+        _ => (text(trigger, "kind"), trigger["time"].as_str()),
+    };
+    let time = time.filter(|time| !time.is_empty());
+    match kind {
+        "boot" => Some(label("startup.trigger.boot")),
+        "logon" => Some(label("startup.trigger.logon")),
+        "time" => Some(match time {
+            Some(time) => tr!("startup.trigger.time", time = time),
+            None => label("startup.trigger.timePlain"),
+        }),
+        "daily" => Some(match time {
+            Some(time) => tr!("startup.trigger.daily", time = time),
+            None => label("startup.trigger.dailyPlain"),
+        }),
+        "weekly" => Some(match time {
+            Some(time) => tr!("startup.trigger.weekly", time = time),
+            None => label("startup.trigger.weeklyPlain"),
+        }),
+        "monthly" => Some(match time {
+            Some(time) => tr!("startup.trigger.monthly", time = time),
+            None => label("startup.trigger.monthlyPlain"),
+        }),
+        _ => None,
+    }
+}
+
+/// Maps a startup location key to its user-agnostic source kind for the
+/// location column filter.
+fn startup_location_group(location: &str) -> &'static str {
+    match location {
+        "hkcuRun" | "hklmRun" | "hklmRun32" => "registry",
+        "userFolder" | "commonFolder" => "folder",
+        "package" => "package",
+        "userTask" | "commonTask" | "systemTask" | "otherTask" => "task",
+        _ => "",
+    }
+}
+
 /// A derived network label and its localized spelling, for search and sorting.
 fn connection_label_texts(kind: &str, raw: &Value) -> Vec<String> {
     let value = text(raw, kind);
@@ -304,6 +353,9 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
                     text(raw, "protocol") == protocol && boolean(raw, "ipv6") == ipv6
                 }
                 "state" if network => connection_state_matches(text(raw, "state"), choice),
+                "location" if page == "startup" => {
+                    startup_location_group(text(raw, "location")) == choice
+                }
                 column => text(raw, column) == choice,
             })
         })
@@ -466,6 +518,9 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
                 } else {
                     label(&format!("connections.{key}.{value}"))
                 };
+                Order::Key(collation::key(&shown))
+            } else if page == "startup" && key == "trigger" {
+                let shown = startup_trigger_texts(&row.raw).join(" · ");
                 Order::Key(collation::key(&shown))
             } else {
                 match &row.raw[key] {
@@ -1130,5 +1185,36 @@ mod tests {
             found("containers", &containers(), "name:web state:exited"),
             0
         );
+    }
+
+    #[test]
+    fn startup_location_filter_groups_sources_without_splitting_by_user() {
+        let source = vec![
+            json!({"id":"hkcuRun|OneDrive","name":"OneDrive","location":"hkcuRun"}),
+            json!({"id":"hklmRun|Driver","name":"Driver","location":"hklmRun"}),
+            json!({"id":"hklmRun32|Updater","name":"Updater","location":"hklmRun32"}),
+            json!({"id":"userFolder|Note.lnk","name":"Note","location":"userFolder"}),
+            json!({"id":"commonFolder|Kiosk.lnk","name":"Kiosk","location":"commonFolder"}),
+            json!({"id":"package|Contoso!Start","name":"Contoso","location":"package"}),
+            json!({"id":"userTask|\\Sync","name":"Sync","location":"userTask"}),
+            json!({"id":"commonTask|\\AllLogon","name":"AllLogon","location":"commonTask"}),
+            json!({"id":"systemTask|\\Agent","name":"Agent","location":"systemTask"}),
+            json!({"id":"otherTask|\\Guest","name":"Guest","location":"otherTask"}),
+        ];
+        let shown = |choice: &str| {
+            let mut list = spec("name", false, "", json!({}));
+            list.page = "startup".into();
+            list.filters = vec![("location", choice.into())];
+            let mut names: Vec<_> = list_rows(&list, &source, &HashMap::new())
+                .into_iter()
+                .map(|row| row.title)
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(shown("registry"), ["Driver", "OneDrive", "Updater"]);
+        assert_eq!(shown("folder"), ["Kiosk", "Note"]);
+        assert_eq!(shown("package"), ["Contoso"]);
+        assert_eq!(shown("task"), ["Agent", "AllLogon", "Guest", "Sync"]);
     }
 }

@@ -959,6 +959,21 @@ impl Desktop {
                 return result;
             }
         }
+        if matches!(command, "set_startup_enabled" | "delete_startup_item") {
+            let group = if command == "delete_startup_item" {
+                "startup.delete.error"
+            } else {
+                "startup.toggle.error"
+            };
+            let scheduled = goodgood_core::startup::is_task_id(text(args, "id"));
+            let elevated = boolean(&self.data["info"], "elevated");
+            let told = startup_failure_kind(scheduled, elevated, kind);
+            let key = format!("{group}.{told}");
+            let result = goodgood_core::i18n::format(&key, &[("name", &name)]);
+            if result != key {
+                return result;
+            }
+        }
         let key = format!(
             "{}.{kind}",
             if command == "run_task" {
@@ -1830,7 +1845,7 @@ impl Desktop {
                     self.act(
                         Action::Invoke(
                             "set_startup_enabled".into(),
-                            json!({"id": row.raw["id"], "enabled": !boolean(&row.raw, "enabled")}),
+                            json!({"id": row.raw["id"], "name": text(&row.raw, "name"), "enabled": !boolean(&row.raw, "enabled")}),
                         ),
                         window,
                         cx,
@@ -1939,9 +1954,20 @@ fn logs_dialog_key(
         LogsDialogKey::Blocked
     }
 }
+/// The text key a startup change's failure is told with. Task Scheduler
+/// refuses a scheduled task by the task's own security settings, not a
+/// file's or a registry key's, and those settings may refuse administrators
+/// too; suggest running as administrator only while GoodGood is not elevated.
+fn startup_failure_kind(scheduled_task: bool, elevated: bool, kind: &str) -> &str {
+    match kind {
+        "accessDenied" if scheduled_task && elevated => "taskAccessDeniedElevated",
+        "accessDenied" if scheduled_task => "taskAccessDenied",
+        _ => kind,
+    }
+}
 #[cfg(test)]
 mod tests {
-    use super::{LogsDialogKey, SearchPlace, logs_dialog_key, search_place};
+    use super::{LogsDialogKey, SearchPlace, logs_dialog_key, search_place, startup_failure_kind};
 
     #[test]
     fn ctrl_f_keeps_pages_with_their_own_search() {
@@ -1991,5 +2017,24 @@ mod tests {
             LogsDialogKey::Blocked,
             "altgr+f5"
         );
+    }
+
+    #[test]
+    fn a_scheduled_task_refused_is_told_by_its_own_permissions() {
+        assert_eq!(
+            startup_failure_kind(true, false, "accessDenied"),
+            "taskAccessDenied"
+        );
+        assert_eq!(
+            startup_failure_kind(true, true, "accessDenied"),
+            "taskAccessDeniedElevated"
+        );
+        for elevated in [false, true] {
+            assert_eq!(startup_failure_kind(true, elevated, "notFound"), "notFound");
+            assert_eq!(
+                startup_failure_kind(false, elevated, "accessDenied"),
+                "accessDenied"
+            );
+        }
     }
 }

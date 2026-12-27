@@ -112,7 +112,7 @@
   "portable": {
     "title": "Dies ist die portable Version",
     "body": "Sie bietet keine Updates in der Anwendung, keine Startmenüverknüpfung und keinen Deinstallationseintrag; der privilegierte Dienst und die Task-Manager-Ersetzung werden nicht zusammen mit GoodGood aktualisiert. Für den täglichen Gebrauch wird die installierte Version empfohlen; Einstellungen und Verlauf bleiben erhalten.",
-    "website": "Von der Website herunterladen",
+    "releases": "Alle Releases anzeigen",
     "github": "Von GitHub herunterladen"
   }
 }

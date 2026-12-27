@@ -1575,6 +1575,8 @@ mod tests {
             command: "tool.exe".to_owned(),
             path: None,
             location: "hkcuRun",
+            triggers: Vec::new(),
+            extra_actions: 0,
             machine: false,
             enabled,
             blocked: None,

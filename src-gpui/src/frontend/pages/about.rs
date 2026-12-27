@@ -339,20 +339,18 @@ impl Desktop {
             .into_any_element()
     }
 
-    /// The project's two places on the web, side by side, each in its own
-    /// colours: the website under the app's mark and accent, the repository
+    /// The project's two places on GitHub, side by side, each in its own
+    /// colours: releases under the app's mark and accent, the repository
     /// under GitHub's mark in ink. A whole card opens its address; the row
     /// along its foot opens the pages most visits are for.
     fn project_links(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
-        let manifest = goodgood_app::config::manifest();
         let address = |url: &str| {
             url.trim_start_matches("https://")
                 .trim_end_matches('/')
                 .to_owned()
         };
-        let website = text(manifest, "homepage");
-        let website_mark = widgets::logo(MARK).into_any_element();
+        let releases_mark = widgets::logo(MARK).into_any_element();
         let repository_mark = div()
             .size(px(MARK))
             .flex()
@@ -376,10 +374,10 @@ impl Desktop {
             .gap(px(8.))
             .child(self.project_link(
                 "website",
-                website_mark,
-                address(website),
+                releases_mark,
+                address(&format!("{}/releases", crate::updater::REPO)),
                 p.accent,
-                "open_homepage",
+                "open_download_page",
                 &WEBSITE_PAGES,
                 cx,
             ))

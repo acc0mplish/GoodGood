@@ -88,12 +88,34 @@ unsafe extern "system" fn main(_: u32, _: *mut PWSTR) {
         // A recovery conflict must not take the unrelated broker offline.
         let _ = crate::taskmgr::reconcile(&dir);
         crate::security::allow_process_query(&owner)?;
+        goodgood_core::privilege::raise_self_priority();
         goodgood_core::privilege::enable_debug_privilege();
         // ETW sessions survive crashes; this build owns only this service name.
         goodgood_core::net_process::stop_session(crate::network::SESSION);
-        crate::pipe::serve(crate::PIPE_NAME, owner, stop, || {
+        let serve_result = crate::pipe::serve(crate::PIPE_NAME, owner, stop, || {
             report(handle, SERVICE_RUNNING, 0)
-        })
+        });
+        // A stop, also at shutdown, clears the hardware probes still settling.
+        crate::sensors::guard::stopped();
+        // Ensure the kernel ETW session is stopped even if a detached IPC worker
+        // still holds a context when reporting SERVICE_STOPPED.
+        goodgood_core::net_process::stop_session(crate::network::SESSION);
+        serve_result
     })();
-    report(handle, SERVICE_STOPPED, result.err().unwrap_or(0));
+    report(handle, SERVICE_STOPPED, service_exit_code(&result));
+}
+
+fn service_exit_code(result: &Result<()>) -> u32 {
+    result.as_ref().err().copied().unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clean_stop_reports_zero_and_a_failed_start_reports_its_error() {
+        assert_eq!(service_exit_code(&Ok(())), 0);
+        assert_eq!(service_exit_code(&Err(5)), 5);
+    }
 }

@@ -72,7 +72,7 @@
       "control": "Contrôler les services Windows et fermer les connexions réseau",
       "sensors": "Accéder aux capteurs du noyau ; le pilote est activé séparément"
     },
-    "risk": "L’autorisation est accordée au compte Windows actuel. Tout programme exécuté sous ce compte peut utiliser ces fonctions, qui donnent une partie des droits d’administrateur. Installez ce service uniquement sur un compte que vous utilisez personnellement.",
+    "risk": "L’autorisation est accordée au compte Windows actuel et le service accepte uniquement les demandes des programmes GoodGood de même build que lui. Installez ce service uniquement sur un compte que vous utilisez personnellement.",
     "later": "L’installation nécessite une autorisation d’administrateur. Le service peut être installé ou désinstallé plus tard dans Paramètres → Autorisations.",
     "replace": "Les étapes suivantes proposent les capteurs du noyau et le remplacement du Gestionnaire des tâches.",
     "manage": "Consultez les détails, mettez à jour ou réinstallez le service dans Paramètres → Autorisations.",

@@ -8,9 +8,7 @@
 
 [한국어](README.md) · [English](README.en.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [日本語](README.ja.md) · [Français](README.fr.md) · **Русский**
 
-[![Сайт и демо](https://img.shields.io/static/v1?label=%F0%9F%8C%90+%D0%A1%D0%B0%D0%B9%D1%82+%D0%B8+%D0%B4%D0%B5%D0%BC%D0%BE&message=goodgoodtask.com&color=2563eb&style=for-the-badge)](https://goodgoodtask.com/ru/)
-
-На [официальном сайте](https://goodgoodtask.com/ru/) можно опробовать интерактивный интерфейс и обзор функций прямо в браузере, без установки приложения.
+[![Скачать](https://img.shields.io/static/v1?label=GitHub+Releases&message=%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C&color=2563eb&style=for-the-badge&logo=github)](https://github.com/acc0mplish/GoodGood/releases/latest)
 
 [![Последняя версия](https://img.shields.io/github/v/release/acc0mplish/GoodGood?include_prereleases=&sort=semver&label=%D0%9F%D0%BE%D1%81%D0%BB%D0%B5%D0%B4%D0%BD%D1%8F%D1%8F+%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F&color=2f80ed)](https://github.com/acc0mplish/GoodGood/releases)
 [![Загрузки](https://img.shields.io/github/downloads/acc0mplish/GoodGood/total?label=%D0%97%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8&color=2ea44f)](https://github.com/acc0mplish/GoodGood/releases)
@@ -103,7 +101,9 @@ GoodGood обращается к нативным API Windows напрямую �
 | `GoodGood_<version>_x64.exe` | **Портативная версия.** Отдельный исполняемый файл с общими настройками и историей для портативной и установленной версий. Автоматическое обновление не поддерживается. |
 | `SHA256SUMS.txt` | Контрольные суммы SHA-256 файлов выпуска. |
 
-[Политика подписи кода](#code-signing-policy) · [Политика конфиденциальности на английском](PRIVACY.md#english)
+Файлы выпусков не имеют подписи Windows Authenticode, поэтому при запуске возможно предупреждение SmartScreen. Проверяйте загруженные файлы по `SHA256SUMS.txt`.
+
+[Политика конфиденциальности на английском](PRIVACY.md#english)
 
 <a id="system-requirements"></a>
 
@@ -153,7 +153,7 @@ GoodGood обращается к нативным API Windows напрямую �
 
 ## 📚 Документация
 
-Подробная документация написана на корейском языке. [Онлайн-документация](https://goodgoodtask.com/docs/) содержит материалы для стабильной версии и версии в разработке.
+Подробная документация написана на корейском языке.
 
 | Документ | Содержание |
 |---|---|
@@ -179,20 +179,6 @@ GoodGood обращается к нативным API Windows напрямую �
 
 - [ ] **Больше аппаратных датчиков**: расширение поддержки потребительского оборудования через официальный драйвер PawnIO; см. [поддерживаемое оборудование](docs/guide/hardware-data.md).
 - [ ] **Расширенные сочетания клавиш**: различать левые и правые модификаторы и поддерживать комбинации только из модификаторов либо из двух обычных клавиш.
-
-<a id="code-signing-policy"></a>
-
-## 🔐 Политика подписи кода
-
-Бесплатную услугу подписи кода предоставляет [SignPath.io](https://about.signpath.io/), сертификат — [SignPath Foundation](https://signpath.org/).
-
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
-Тестовая подпись уже интегрирована. Официальные выпуски пока распространяются без подписей Windows Authenticode. После включения подписи для официальных выпусков она будет охватывать приложение GoodGood, вспомогательные программы Диспетчера задач, деинсталлятор и установщик, собранные GitHub Actions из исходников этого репозитория. Включённые сторонние программы сохранят исходные подписи.
-
-- **Политика конфиденциальности**: [English](PRIVACY.md#english) · [한국어](PRIVACY.md#한국어). Описывает включённую по умолчанию проверку обновлений, резервные прокси, загрузку PawnIO по необходимости, добровольную обратную связь и обработку данных третьими лицами.
-
-Обновления из приложения используют отдельный ключ выпуска Minisign для проверки установщиков и номеров версий. Windows Authenticode определяет подписанта исполняемого файла.
 
 <a id="acknowledgements"></a>
 

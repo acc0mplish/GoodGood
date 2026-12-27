@@ -8,9 +8,7 @@
 
 [한국어](README.md) · [English](README.en.md) · **Español** · [Deutsch](README.de.md) · [日本語](README.ja.md) · [Français](README.fr.md) · [Русский](README.ru.md)
 
-[![Sitio web y demo](https://img.shields.io/static/v1?label=%F0%9F%8C%90+Sitio+web+y+demo&message=goodgoodtask.com&color=2563eb&style=for-the-badge)](https://goodgoodtask.com/es/)
-
-Explore la interfaz interactiva y el recorrido de funciones en el [sitio oficial](https://goodgoodtask.com/es/) desde el navegador, sin instalar la aplicación.
+[![Descargar](https://img.shields.io/static/v1?label=GitHub+Releases&message=Descargar&color=2563eb&style=for-the-badge&logo=github)](https://github.com/acc0mplish/GoodGood/releases/latest)
 
 [![Última versión](https://img.shields.io/github/v/release/acc0mplish/GoodGood?include_prereleases=&sort=semver&label=%C3%9Altima+versi%C3%B3n&color=2f80ed)](https://github.com/acc0mplish/GoodGood/releases)
 [![Descargas](https://img.shields.io/github/downloads/acc0mplish/GoodGood/total?label=Descargas&color=2ea44f)](https://github.com/acc0mplish/GoodGood/releases)
@@ -103,7 +101,9 @@ Todas las versiones, incluida la última estable con sus sumas SHA-256, están d
 | `GoodGood_<version>_x64.exe` | **Versión portátil.** Ejecutable independiente que comparte la configuración y el historial con la versión instalada. No admite actualizaciones automáticas. |
 | `SHA256SUMS.txt` | Sumas SHA-256 de los archivos de la versión. |
 
-[Política de firma de código](#code-signing-policy) · [Política de privacidad (inglés)](PRIVACY.md#english)
+Los archivos publicados no tienen firma Windows Authenticode, por lo que SmartScreen puede mostrar una advertencia al ejecutarlos. Compruebe las descargas con `SHA256SUMS.txt`.
+
+[Política de privacidad (inglés)](PRIVACY.md#english)
 
 <a id="system-requirements"></a>
 
@@ -153,7 +153,7 @@ La lista completa está en **Configuración → Atajos de teclado → Ver atajos
 
 ## 📚 Documentación
 
-Las guías detalladas están en coreano. La [documentación en línea](https://goodgoodtask.com/docs/) ofrece ediciones estable y de desarrollo.
+Las guías detalladas están en coreano.
 
 | Documento | Contenido |
 |---|---|
@@ -179,20 +179,6 @@ La [hoja de ruta](docs/roadmap.md) recoge los hitos completados y el plan comple
 
 - [ ] **Más sensores de hardware**: ampliar la cobertura de hardware de consumo mediante el controlador oficial PawnIO; consultar el [hardware compatible](docs/guide/hardware-data.md).
 - [ ] **Más combinaciones de teclas**: distinguir modificadores izquierdos y derechos, y admitir combinaciones compuestas solo por modificadores o por dos teclas normales.
-
-<a id="code-signing-policy"></a>
-
-## 🔐 Política de firma de código
-
-El servicio gratuito de firma de código lo proporciona [SignPath.io](https://about.signpath.io/) y el certificado lo proporciona [SignPath Foundation](https://signpath.org/).
-
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
-La firma de prueba está integrada. Actualmente, las versiones oficiales se distribuyen sin firmas de Windows Authenticode. Cuando se active la firma de producción, abarcará la aplicación GoodGood, los auxiliares del Administrador de tareas, el desinstalador y el instalador compilados desde este repositorio mediante GitHub Actions. Los programas de terceros incluidos conservarán sus firmas originales.
-
-- **Política de privacidad**: [English](PRIVACY.md#english) · [한국어](PRIVACY.md#한국어). Describe la búsqueda de actualizaciones activada de forma predeterminada, el uso alternativo de proxies, las descargas de PawnIO bajo demanda, los comentarios voluntarios y el tratamiento de datos por terceros.
-
-Las actualizaciones integradas utilizan una clave de publicación Minisign independiente para verificar los instaladores y sus números de versión. Windows Authenticode identifica al firmante del ejecutable.
 
 <a id="acknowledgements"></a>
 

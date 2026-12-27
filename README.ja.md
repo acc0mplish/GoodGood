@@ -8,9 +8,7 @@
 
 [한국어](README.md) · [English](README.en.md) · [Español](README.es.md) · [Deutsch](README.de.md) · **日本語** · [Français](README.fr.md) · [Русский](README.ru.md)
 
-[![公式サイトとデモ](https://img.shields.io/static/v1?label=%F0%9F%8C%90+%E5%85%AC%E5%BC%8F%E3%82%B5%E3%82%A4%E3%83%88%E3%81%A8%E3%83%87%E3%83%A2&message=goodgoodtask.com&color=2563eb&style=for-the-badge)](https://goodgoodtask.com/ja/)
-
-[公式サイト](https://goodgoodtask.com/ja/)では、インストールせずにブラウザー上で画面を操作し、機能ガイドを体験できます。
+[![ダウンロード](https://img.shields.io/static/v1?label=GitHub+Releases&message=%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89&color=2563eb&style=for-the-badge&logo=github)](https://github.com/acc0mplish/GoodGood/releases/latest)
 
 [![最新バージョン](https://img.shields.io/github/v/release/acc0mplish/GoodGood?include_prereleases=&sort=semver&label=%E6%9C%80%E6%96%B0%E3%83%90%E3%83%BC%E3%82%B8%E3%83%A7%E3%83%B3&color=2f80ed)](https://github.com/acc0mplish/GoodGood/releases)
 [![ダウンロード](https://img.shields.io/github/downloads/acc0mplish/GoodGood/total?label=%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89&color=2ea44f)](https://github.com/acc0mplish/GoodGood/releases)
@@ -103,7 +101,9 @@ GoodGood が日常の作業に役立った際は、GitHub で Star を付けて�
 | `GoodGood_<version>_x64.exe` | **ポータブル版。** 単一の実行ファイルから起動し、設定と履歴をインストーラー版と共有します。自動更新には対応していません。 |
 | `SHA256SUMS.txt` | 配布ファイルの SHA-256 チェックサム。 |
 
-[コード署名ポリシー](#code-signing-policy) · [プライバシー ポリシー（英語）](PRIVACY.md#english)
+リリース ファイルには Windows Authenticode 署名がないため、実行時に SmartScreen の警告が表示されることがあります。ダウンロードしたファイルは `SHA256SUMS.txt` で確認できます。
+
+[プライバシー ポリシー（英語）](PRIVACY.md#english)
 
 <a id="system-requirements"></a>
 
@@ -153,7 +153,7 @@ GoodGood が日常の作業に役立った際は、GitHub で Star を付けて�
 
 ## 📚 ドキュメント
 
-詳細ドキュメントは韓国語です。[オンライン ドキュメント](https://goodgoodtask.com/docs/)では、安定版と開発版の説明を閲覧できます。
+詳細ドキュメントは韓国語です。
 
 | ドキュメント | 内容 |
 |---|---|
@@ -179,20 +179,6 @@ Issue や Pull Request を歓迎します。セキュリティ上の問題は、
 
 - [ ] **ハードウェア センサーの拡充**：公式 PawnIO ドライバーを利用して、コンシューマー向けハードウェアの対応範囲を拡大。[現在の対応範囲](docs/guide/hardware-data.md)を参照。
 - [ ] **ショートカットの拡張**：左右の修飾キーの区別、修飾キーのみの組み合わせ、通常キー 2 つの組み合わせに対応。
-
-<a id="code-signing-policy"></a>
-
-## 🔐 コード署名ポリシー
-
-無料のコード署名サービスは [SignPath.io](https://about.signpath.io/)、証明書は [SignPath Foundation](https://signpath.org/) から提供されています。
-
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
-テスト署名は導入済みです。現在の正式リリースには Windows Authenticode 署名がありません。正式署名の有効化後は、このリポジトリのソースから GitHub Actions でビルドする GoodGood 本体、タスク マネージャー補助プログラム、アンインストーラー、インストーラーが対象になります。同梱する第三者のプログラムは元の署名を維持します。
-
-- **プライバシー ポリシー**：[English](PRIVACY.md#english) · [한국어](PRIVACY.md#한국어)。既定で有効な更新確認、プロキシへの切り替え、必要時の PawnIO ダウンロード、任意のフィードバック、第三者によるデータの取り扱いを説明しています。
-
-アプリ内更新では、独立した Minisign リリース キーでインストーラーとバージョン番号を検証します。Windows Authenticode は実行ファイルの署名者を確認するための仕組みです。
 
 <a id="acknowledgements"></a>
 

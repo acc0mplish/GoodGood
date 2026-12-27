@@ -8,9 +8,7 @@
 
 **한국어** · [English](README.en.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [日本語](README.ja.md) · [Français](README.fr.md) · [Русский](README.ru.md)
 
-[![Website & Live Demo](https://img.shields.io/badge/%F0%9F%8C%90_Website_%26_Live_Demo-goodgoodtask.com-2563eb?style=for-the-badge)](https://goodgoodtask.com/)
-
-설치 없이 [공식 웹사이트](https://goodgoodtask.com/)에서 전체 인터랙티브 인터페이스와 안내 투어를 브라우저에서 바로 사용해 볼 수 있습니다
+[![다운로드](https://img.shields.io/static/v1?label=GitHub+Releases&message=%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C&color=2563eb&style=for-the-badge&logo=github)](https://github.com/acc0mplish/GoodGood/releases/latest)
 
 [![Latest release](https://img.shields.io/github/v/release/acc0mplish/GoodGood?include_prereleases=&sort=semver&label=release&color=2f80ed)](https://github.com/acc0mplish/GoodGood/releases)
 [![Downloads](https://img.shields.io/github/downloads/acc0mplish/GoodGood/total?label=downloads&color=2ea44f)](https://github.com/acc0mplish/GoodGood/releases)
@@ -104,7 +102,9 @@ GoodGood이 일상 작업에 도움이 된다면 GitHub에서 별표를 남겨 �
 | `GoodGood_<version>_x64.exe` | **포터블 버전.** 단독 실행 파일로 바로 실행하며 설치 버전과 설정 및 기록을 공유합니다. 자동 업데이트는 지원하지 않습니다. |
 | `SHA256SUMS.txt` | 위 릴리스 파일의 SHA-256 체크섬입니다. |
 
-[코드 서명 정책](#코드-서명-정책) · [개인정보 처리방침](PRIVACY.md)
+릴리스 파일에는 Windows Authenticode 서명이 없어 실행할 때 SmartScreen 경고가 나타날 수 있습니다. 내려받은 파일은 `SHA256SUMS.txt`로 확인합니다.
+
+[개인정보 처리방침](PRIVACY.md)
 
 ## 💻 시스템 요구 사항
 
@@ -146,7 +146,7 @@ GoodGood이 일상 작업에 도움이 된다면 GitHub에서 별표를 남겨 �
 
 ## 📚 문서
 
-문서는 한국어로 작성되며, [온라인 문서](https://goodgoodtask.com/docs/)(안정판과 개발판)도 제공됩니다.
+문서는 한국어로 작성됩니다.
 
 | 문서 | 내용 |
 |---|---|
@@ -168,18 +168,6 @@ GoodGood이 일상 작업에 도움이 된다면 GitHub에서 별표를 남겨 �
 
 - [ ] **하드웨어 센서 확장**: 공식 PawnIO 드라이버를 통해 소비자용 하드웨어 센서 범위를 계속 넓힙니다([하드웨어 범위](docs/guide/hardware-data.md) 참고)
 - [ ] **키보드 바로 가기 확장**: 왼쪽과 오른쪽 보조 키를 구분하고, 보조 키만으로 이루어진 조합이나 보조 키가 아닌 두 키의 조합을 지원합니다
-
-<a id="코드-서명-정책"></a>
-
-## 🔐 코드 서명 정책
-
-무료 코드 서명은 [SignPath.io](https://about.signpath.io/)가 제공하며 인증서는 [SignPath Foundation](https://signpath.org/)이 제공합니다.
-
-테스트 서명은 연동되어 있으며 정식 릴리스는 현재 Windows Authenticode 서명 없이 배포됩니다. 정식 서명을 활성화하면 이 저장소의 소스를 GitHub Actions로 빌드한 GoodGood 애플리케이션, 작업 관리자 도우미, 제거 프로그램과 설치 프로그램에 적용됩니다. 함께 배포되는 타사 프로그램은 원래 서명을 유지합니다.
-
-- **개인정보 처리방침**: [한국어](PRIVACY.md). 기본으로 켜져 있는 업데이트 확인, 프록시 대체, 필요할 때의 PawnIO 다운로드, 자발적 피드백과 타사 데이터 처리를 다룹니다.
-
-앱 내 업데이트는 별도의 Minisign 릴리스 키로 설치 프로그램과 버전 번호를 검증하며, Windows Authenticode는 실행 파일의 서명자를 확인합니다.
 
 ## 🙏 감사의 말
 

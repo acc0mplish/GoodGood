@@ -8,9 +8,7 @@
 
 [한국어](README.md) · **English** · [Español](README.es.md) · [Deutsch](README.de.md) · [日本語](README.ja.md) · [Français](README.fr.md) · [Русский](README.ru.md)
 
-[![Website & Live Demo](https://img.shields.io/badge/%F0%9F%8C%90_Website_%26_Live_Demo-goodgoodtask.com-2563eb?style=for-the-badge)](https://goodgoodtask.com/en/)
-
-Try the full interactive interface and guided tour right in your browser on the [official website](https://goodgoodtask.com/en/) — no installation required
+[![Download](https://img.shields.io/static/v1?label=GitHub+Releases&message=Download&color=2563eb&style=for-the-badge&logo=github)](https://github.com/acc0mplish/GoodGood/releases/latest)
 
 [![Latest release](https://img.shields.io/github/v/release/acc0mplish/GoodGood?include_prereleases&sort=semver&label=release&color=2f80ed)](https://github.com/acc0mplish/GoodGood/releases)
 [![Downloads](https://img.shields.io/github/downloads/acc0mplish/GoodGood/total?label=downloads&color=2ea44f)](https://github.com/acc0mplish/GoodGood/releases)
@@ -95,7 +93,9 @@ Every version, including the latest stable build and its SHA-256 checksums, is a
 | `GoodGood_<version>_x64.exe` | **Portable version.** Runs directly as a standalone executable and shares settings and history with the installed version; does not support automatic updates. |
 | `SHA256SUMS.txt` | SHA-256 checksums of the release files above. |
 
-[Code signing policy](#code-signing-policy) · [Privacy policy](PRIVACY.md#english)
+Release files carry no Windows Authenticode signature, so SmartScreen may warn when they run. Check downloads against `SHA256SUMS.txt`.
+
+[Privacy policy](PRIVACY.md#english)
 
 ## 💻 System requirements
 
@@ -137,7 +137,7 @@ The full shortcut list is available in Settings → Keyboard shortcuts → View 
 
 ## 📚 Documentation
 
-The documentation is in Korean; [online documentation](https://goodgoodtask.com/docs/) (both stable and development editions) is also available.
+The documentation is in Korean.
 
 | Document | Overview |
 |---|---|
@@ -159,18 +159,6 @@ See the [roadmap](docs/roadmap.md) for completed milestones and the full plan. O
 
 - [ ] **Expanded hardware sensors**: continuing to broaden consumer hardware sensor coverage through the official PawnIO driver (see [hardware coverage](docs/guide/hardware-data.md))
 - [ ] **Extended keyboard shortcuts**: distinguishing left and right modifiers, and supporting combinations of only modifier keys or of two non-modifier keys
-
-<a id="code-signing-policy"></a>
-
-## 🔐 Code signing policy
-
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
-Test signing is integrated; official releases currently ship without Windows Authenticode signatures. Once production signing is enabled, it will cover the GoodGood application, Task Manager helpers, uninstaller, and installer built from this repository's source by GitHub Actions. Bundled third-party programs retain their original signatures.
-
-- **Privacy policy**: [English](PRIVACY.md#english) · [한국어](PRIVACY.md#한국어). Covers update checks enabled by default, proxy fallback, on-demand PawnIO downloads, voluntary feedback, and third-party data handling.
-
-In-app updates use a separate Minisign release key to verify installers and version numbers; Windows Authenticode identifies the signer of an executable.
 
 ## 🙏 Acknowledgements
 

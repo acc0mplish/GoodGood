@@ -4,6 +4,47 @@ pub const PROXY_PRESETS: [&str; 3] = [
     "https://gh-proxy.org/",
     "https://ghfast.top/",
 ];
+
+/// Why a GitHub proxy prefix was refused; the interface maps each to its
+/// message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProxyError {
+    Invalid,
+    NotHttps,
+    Query,
+}
+
+/// Checks that a proxy prefix is an https URL the GitHub URL can follow and
+/// gives it its trailing slash.
+pub fn normalize_proxy(proxy: &str) -> Result<String, ProxyError> {
+    let proxy = proxy.trim();
+    let url = url::Url::parse(proxy).map_err(|_| ProxyError::Invalid)?;
+    if url.scheme() != "https" || url.host_str().is_none() {
+        return Err(ProxyError::NotHttps);
+    }
+    if url.query().is_some() || url.fragment().is_some() {
+        return Err(ProxyError::Query);
+    }
+    Ok(if proxy.ends_with('/') {
+        proxy.to_string()
+    } else {
+        format!("{proxy}/")
+    })
+}
+
+/// The proxy without its URL credentials, so exported settings never carry a
+/// user name or password; anything that is not a parseable URL is unchanged.
+pub fn strip_proxy_credentials(proxy: &str) -> String {
+    let Ok(mut url) = url::Url::parse(proxy) else {
+        return proxy.to_owned();
+    };
+    if url.username().is_empty() && url.password().is_none() {
+        return proxy.to_owned();
+    }
+    let _ = url.set_username("");
+    let _ = url.set_password(None);
+    url.to_string()
+}
 static MANIFEST: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -85,6 +126,38 @@ pub fn app_title() -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::{ProxyError, normalize_proxy, strip_proxy_credentials};
+
+    #[test]
+    fn proxy_prefixes_are_checked_and_credentials_can_be_stripped() {
+        assert_eq!(
+            normalize_proxy(" https://p.example/gh "),
+            Ok("https://p.example/gh/".into())
+        );
+        assert_eq!(
+            normalize_proxy("https://p.example/"),
+            Ok("https://p.example/".into())
+        );
+        assert_eq!(
+            normalize_proxy("http://p.example/"),
+            Err(ProxyError::NotHttps)
+        );
+        assert_eq!(normalize_proxy("not a url"), Err(ProxyError::Invalid));
+        assert_eq!(
+            normalize_proxy("https://p.example/?u="),
+            Err(ProxyError::Query)
+        );
+        assert_eq!(
+            strip_proxy_credentials("https://user:secret@p.example/gh/"),
+            "https://p.example/gh/"
+        );
+        assert_eq!(
+            strip_proxy_credentials("https://p.example/"),
+            "https://p.example/"
+        );
+        assert_eq!(strip_proxy_credentials("not a url"), "not a url");
+    }
+
     #[test]
     fn build_identity_distinguishes_profiles_and_non_release_versions() {
         use super::{BuildKind, build_kind};

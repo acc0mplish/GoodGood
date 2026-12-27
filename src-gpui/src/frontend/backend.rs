@@ -76,6 +76,7 @@ impl Desktop {
                 | "resume_hotkey"
                 | "quit"
                 | "task_manager_ready"
+                | "apply_settings_import"
         );
         if main {
             let result = crate::dispatch::invoke(&self.host, command, args);

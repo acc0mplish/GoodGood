@@ -278,6 +278,28 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             serde_json::to_value(crate::commands::rule_stats(host.state()))
                 .expect("serializable command response"),
         ),
+        "export_settings" => crate::commands::export_settings(
+            host.clone(),
+            argument::<serde_json::Value>(&args, "preferences")?,
+            argument::<Option<String>>(&args, "path")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "pick_settings_import" => crate::commands::pick_settings_import(
+            host.clone(),
+            argument::<serde_json::Value>(&args, "preferences")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "apply_settings_import" => crate::commands::apply_settings_import(
+            host.clone(),
+            host.state(),
+            host.state(),
+            argument::<String>(&args, "path")?,
+            argument::<serde_json::Value>(&args, "preferences")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "preview_rules" => Ok(serde_json::to_value(crate::commands::preview_rules(
             host.state(),
             host.state(),

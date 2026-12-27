@@ -105,6 +105,14 @@ pub fn set_many(path: &Path, entries: Vec<(String, Value)>) -> io::Result<()> {
     }
     update(path, |values, _| values.extend(entries))
 }
+/// Replaces every stored preference value with `values`, keeping the window
+/// placement and other top-level fields.
+pub fn replace(path: &Path, values: &Preferences) -> io::Result<()> {
+    if values.keys().any(|key| !valid_key(key)) {
+        return Err(io::Error::other("invalid preference key"));
+    }
+    update(path, |current, _| current.clone_from(values))
+}
 /// Saves the window placement, keeping the values.
 pub fn save_window(path: &Path, placement: WindowPlacement) -> io::Result<()> {
     if !placement.valid() || window(path) == Some(placement) {
@@ -170,6 +178,33 @@ mod tests {
         assert_eq!(load(&file).unwrap()["sort"]["key"], "mem");
         fs::remove_file(file).unwrap();
     }
+    #[test]
+    fn replace_swaps_values_and_keeps_the_window_placement() {
+        let file = path("replace");
+        let _ = fs::remove_file(&file);
+        fs::write(
+            &file,
+            br#"{"values":{"old":"value","sort":{"key":"mem","desc":false}},"window":{"rect":[-1500,40,-200,850],"maximized":true},"other":7}"#,
+        )
+        .unwrap();
+        let values = BTreeMap::from([
+            ("navPosition".into(), serde_json::json!("side")),
+            ("uiScale".into(), serde_json::json!(115)),
+        ]);
+        replace(&file, &values).unwrap();
+        assert_eq!(load(&file).unwrap(), values);
+        assert_eq!(
+            window(&file),
+            Some(WindowPlacement {
+                rect: [-1500, 40, -200, 850],
+                maximized: true,
+            })
+        );
+        let root: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(root["other"], 7);
+        fs::remove_file(file).unwrap();
+    }
+
     #[test]
     fn geometry_rejects_corruption_and_preserves_negative_monitor_coordinates() {
         let placement = |rect| WindowPlacement {

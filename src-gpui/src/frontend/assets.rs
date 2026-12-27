@@ -59,6 +59,8 @@ product_icons! {
     "DiskIcon" => HardDrive,
     "GpuIcon" => Gpu,
     "NetworkIcon" => Network,
+    "UsbIcon" => Usb,
+    "BluetoothIcon" => Bluetooth,
     "BatteryIcon" => BatteryMedium,
     "ComputerIcon" => Monitor,
     "RefreshIcon" | "RestartIcon" => RotateCw,

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::judge::{self, DeviceContext, Judgment, Outcome, Reason};
 use super::ports::UsbPorts;
-use super::{Device, DeviceKind, DeviceList, LinkReadStatus};
+use super::{Device, DeviceKind, DeviceList, LinkReadStatus, PrivateText};
 use crate::device_problems::{self, NO_PROBLEM, Problem};
 use crate::smbios::{MemorySpeedNote, Smbios, VmKind};
 
@@ -174,7 +174,13 @@ fn listed(device: Device, virtual_machine: Option<VmKind>) -> ListedDevice {
     }
 }
 
-pub(crate) fn problem_info(code: u32) -> Option<ProblemInfo> {
+/// Wraps screen-only private text when rebuilding a device from shown data.
+pub fn private_text(value: String) -> PrivateText {
+    PrivateText::new(value)
+}
+
+/// Resolves a Device Manager problem code for a saved or shown device list.
+pub fn problem_info(code: u32) -> Option<ProblemInfo> {
     if code == NO_PROBLEM {
         return None;
     }

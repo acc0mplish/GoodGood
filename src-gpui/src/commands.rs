@@ -1254,9 +1254,19 @@ pub fn list_containers(state: State<'_, DockerState>) -> ContainerView {
     state.read()
 }
 
-/// Every present device, for the devices page.
-pub fn list_devices() -> Result<Vec<devices::DeviceView>, String> {
+/// Every present device with judgments, system information and counts, for the
+/// devices page.
+pub fn list_devices() -> Result<devices::DeviceListView, String> {
     devices::list_devices()
+}
+
+/// Saves the shown device list as CSV or HTML to a chosen file.
+pub fn devices_save(
+    view: crate::commands::devices::DeviceListView,
+    include_software: bool,
+    format: String,
+) -> crate::commands::devices::Saved {
+    devices::save(&view, include_software, &format)
 }
 
 /// Opens Windows Device Manager with standard rights.

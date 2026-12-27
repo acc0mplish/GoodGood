@@ -10,16 +10,18 @@
   "readAt": "Última lectura: {time}",
   "unnamed": "Dispositivo sin nombre",
   "showSoftware": "Mostrar dispositivos de software",
+  "showSoftwareCount": "Mostrar dispositivos de software ({count} ocultos)",
   "softwareHidden": "Dispositivos de software ocultos: {count}",
+  "linksPartial": "Algunos concentradores USB no respondieron, por lo que no se pudieron leer todas las velocidades.",
   "itemCount": "Dispositivos: {shown} de {total}",
   "footer": {
-    "summary": "Dispositivos: {devices} · Nodos de dispositivo: {devnodes} · Dispositivos de software ocultos: {hidden}"
+    "summary": "Dispositivos: {devices} · Entradas del Administrador de dispositivos: {devnodes} · Dispositivos de software ocultos: {hidden}"
   },
   "figure": {
     "devices": "Dispositivos",
     "problems": "Problemas",
     "slow": "Conexiones lentas",
-    "devnodeNote": "Nodos de dispositivo en total: {count}",
+    "devnodeNote": "Entradas del Administrador de dispositivos en total: {count}",
     "problemNote": "Dispositivos con código de problema",
     "slowNote": "Dispositivos conectados por debajo de su velocidad máxima"
   },
@@ -35,6 +37,7 @@
     "all": "Todos",
     "problem": "Problema",
     "disabled": "Deshabilitado",
+    "slow": "Conexión lenta",
     "normal": "Correcto",
     "unknown": "Desconocido",
     "problemCode": "Código de problema {code}"
@@ -96,12 +99,37 @@
     "noDescription": "Sin descripción"
   },
   "openFailed": "No se pudo abrir el Administrador de dispositivos ({code}).",
+  "system": {
+    "title": "Este equipo"
+  },
+  "save": {
+    "button": "Guardar",
+    "csv": "Guardar como CSV",
+    "html": "Guardar como HTML",
+    "title": "Guardar lista de dispositivos",
+    "csvFilter": "Archivos CSV",
+    "htmlFilter": "Archivos HTML",
+    "saved": "Guardado",
+    "error": {
+      "denied": "No hay permiso para guardar",
+      "other": "No se pudo guardar (error {code})",
+      "unknown": "No se pudo guardar"
+    }
+  },
   "detail": {
     "empty": "Seleccione un dispositivo para ver su conexión, controlador e ID de hardware.",
+    "close": "Cerrar",
     "problem": "Problema",
     "disabled": "El usuario deshabilitó este dispositivo.",
     "slowTitle": "Conexión lenta",
     "slow": "Conectado por debajo de su velocidad máxima. Compruebe el puerto y el cable.",
+    "judgment": "Evaluación de velocidad",
+    "judge": {
+      "problem": "Problema",
+      "note": "Referencia",
+      "notJudged": "No evaluado"
+    },
+    "pcieReadAt": "Las velocidades de enlace PCIe son los valores leídos en {time}.",
     "connection": "Conexión",
     "bus": "Conexión: {value}",
     "current": "Velocidad actual: {value}",

@@ -2,12 +2,13 @@
 //! table with its right-hand details pane, and the footer with the last read
 //! time and the refresh button.
 use super::super::devices::{
-    BUSES, CATEGORIES, DeviceFilter, DevicesAction, STATUS_FILTERS, bus_key, category_icon,
-    category_key, hardware_id_copy, link_speed_text, problem_code_text, problem_description,
-    status_look,
+    BUSES, CATEGORIES, DeviceFilter, DeviceGroup, DevicesAction, STATUS_FILTERS, SaveFormat,
+    bus_key, category_icon, category_key, hardware_id_copy, link_speed_text, problem_code_text,
+    status_look, system_summary,
 };
 use super::*;
-use crate::commands::devices::DeviceView;
+use crate::commands::devices::{DeviceEntry, MemoryModuleView, ProblemView};
+use goodgood_core::devices::judge::Outcome;
 use widgets::ButtonExt;
 use widgets::Tone;
 
@@ -60,27 +61,143 @@ fn icon_tile(name: &str, color: Hsla, side: f32) -> Div {
         .child(icon(name, color).size(px((side * 0.55).round())))
 }
 
-fn member_status(member: &DeviceView) -> &'static str {
-    match member.problem_code {
-        Some(0) => "normal",
-        Some(22) => "disabled",
-        Some(_) => "problem",
-        None => "unknown",
+fn member_status(member: &DeviceEntry) -> &'static str {
+    if let Some(problem) = &member.problem {
+        if problem.is_error {
+            "problem"
+        } else if problem.is_disabled {
+            "disabled"
+        } else {
+            "normal"
+        }
+    } else {
+        match member.device.problem_code {
+            Some(0) => "normal",
+            _ => "unknown",
+        }
     }
 }
 
-fn member_name(member: &DeviceView) -> String {
-    member
+fn member_name(member: &DeviceEntry) -> String {
+    let device = &member.device;
+    device
         .display_name
         .clone()
         .filter(|value| !value.trim().is_empty())
         .or_else(|| {
-            member
+            device
                 .description
                 .clone()
                 .filter(|value| !value.trim().is_empty())
         })
         .unwrap_or_else(|| label("devicesPage.unnamed"))
+}
+
+fn problem_card(problem: &ProblemView, p: &Palette) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .child(
+            div()
+                .text_color(p.danger)
+                .font_weight(theme::LABEL_WEIGHT)
+                .child(problem_code_text(problem.code)),
+        )
+        .child(label(&problem.meaning_key))
+        .child(div().text_color(p.muted).child(label(&problem.check_key)))
+}
+
+fn missing_text() -> String {
+    label("devicesReport.notReported")
+}
+
+fn optional_text(value: Option<&String>) -> String {
+    value
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(missing_text)
+}
+
+fn memory_size(value: u64) -> String {
+    if value == 0 {
+        missing_text()
+    } else if value >= 1024 && value.is_multiple_of(1024) {
+        format!("{} GB", value / 1024)
+    } else {
+        format!("{value} MB")
+    }
+}
+
+fn memory_speed(value: u32) -> String {
+    if value == 0 {
+        missing_text()
+    } else {
+        format!("{value} MT/s")
+    }
+}
+
+fn memory_module_card(module: &MemoryModuleView, p: &Palette) -> Div {
+    let row = |name_key: &str, value: String| {
+        tr!(
+            "devicesPage.detail.field",
+            name = label(name_key),
+            value = value
+        )
+    };
+    let mut card = div()
+        .border_1()
+        .border_color(p.stroke)
+        .rounded(px(6.))
+        .p(px(8.))
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .child(row(
+            "devicesReport.memory.slot",
+            optional_text(module.slot.as_ref()),
+        ))
+        .child(row(
+            "devicesReport.memory.size",
+            memory_size(module.size_mb),
+        ))
+        .child(row(
+            "devicesReport.memory.kind",
+            optional_text(module.kind.as_ref()),
+        ))
+        .child(row(
+            "devicesReport.memory.manufacturer",
+            optional_text(module.manufacturer.as_ref()),
+        ))
+        .child(row(
+            "devicesReport.memory.partNumber",
+            optional_text(module.part_number.as_ref()),
+        ))
+        .child(row(
+            "devicesReport.memory.configuredSpeed",
+            memory_speed(module.configured_mts),
+        ))
+        .child(row(
+            "devicesReport.memory.ratedSpeed",
+            memory_speed(module.rated_mts),
+        ));
+    if let Some(note) = &module.speed_note {
+        let kind = optional_text(module.kind.as_ref());
+        let rated = module.rated_mts.to_string();
+        let configured = module.configured_mts.to_string();
+        let args: [(&str, &dyn std::fmt::Display); 4] = [
+            ("kind", &kind),
+            ("speed", &rated),
+            ("configured", &configured),
+            ("rated", &rated),
+        ];
+        let meaning = goodgood_core::i18n::format(&note.meaning_key, &args);
+        card = card
+            .child(div().mt(px(4.)).text_color(p.caution).child(meaning))
+            .child(div().text_color(p.muted).child(label(&note.check_key)));
+    }
+    card
 }
 
 fn filter_name(prefix: &str, choice: &str) -> String {
@@ -144,6 +261,7 @@ impl Desktop {
                     .mx(px(12.))
                     .child(self.devices_figures(cx)),
             )
+            .children(self.devices_links_notice())
             .child(card)
             .child(self.devices_footer(window, cx));
         page.into_any_element()
@@ -213,6 +331,36 @@ impl Desktop {
             .px(px(24.))
             .child(column)
             .into_any_element()
+    }
+
+    /// The notice above the table when some link speeds could not be read.
+    fn devices_links_notice(&self) -> Option<AnyElement> {
+        if !self.devices.links_partial() {
+            return None;
+        }
+        let p = self.palette;
+        Some(
+            div()
+                .flex_shrink_0()
+                .mx(px(12.))
+                .px(px(12.))
+                .py(px(7.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .border_1()
+                .border_color(p.caution.opacity(0.5))
+                .rounded(px(6.))
+                .bg(p.caution.opacity(0.08))
+                .child(icon("InfoIcon", p.caution).size(px(16.)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(label("devicesPage.linksPartial")),
+                )
+                .into_any_element(),
+        )
     }
 
     fn devices_banner(&mut self, _cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -297,6 +445,7 @@ impl Desktop {
                 .flex()
                 .flex_col()
                 .items_stretch()
+                .justify_start()
                 .rounded(px(8.))
                 .border_1()
                 .border_color(p.stroke)
@@ -434,9 +583,14 @@ impl Desktop {
             row = row.child(self.drop_down(id, text, items, cx));
         }
         let hidden = self.devices.hidden_software();
+        let toggle_name = if !self.devices.show_software && hidden > 0 {
+            tr!("devicesPage.showSoftwareCount", count = hidden)
+        } else {
+            label("devicesPage.showSoftware")
+        };
         let toggle = self.toggle(
             "devices-show-software",
-            label("devicesPage.showSoftware"),
+            toggle_name.clone(),
             self.devices.show_software,
             false,
             |this, on, window, cx| {
@@ -454,19 +608,8 @@ impl Desktop {
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .child(
-                    div()
-                        .text_color(p.muted)
-                        .child(label("devicesPage.showSoftware")),
-                )
-                .child(toggle)
-                .when(!self.devices.show_software && hidden > 0, |d| {
-                    d.child(
-                        div()
-                            .text_color(p.muted)
-                            .child(tr!("devicesPage.softwareHidden", count = hidden)),
-                    )
-                }),
+                .child(div().text_color(p.muted).child(toggle_name))
+                .child(toggle),
         )
     }
 
@@ -501,26 +644,18 @@ impl Desktop {
     }
 
     fn devices_details(&self, cx: &mut Context<Self>) -> AnyElement {
-        let p = self.palette;
         let selected = self
             .selected
             .get("devices")
             .filter(|key| self.rows.iter().any(|row| &row.key == *key));
-        let Some(group) = selected.and_then(|key| self.devices.group(key)) else {
-            return div()
-                .size_full()
-                .p(px(16.))
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap(px(10.))
-                .text_center()
-                .text_color(p.muted)
-                .child(icon_tile("PointerIcon", p.muted, 40.))
-                .child(label("devicesPage.detail.empty"))
-                .into_any_element();
-        };
+        if let Some(group) = selected.and_then(|key| self.devices.group(key)) {
+            return self.device_details(group, cx);
+        }
+        self.computer_details()
+    }
+
+    fn device_details(&self, group: &DeviceGroup, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
         let category = label(&format!(
             "devicesPage.category.{}",
             category_key(group.category)
@@ -538,6 +673,17 @@ impl Desktop {
                 .child(body)
         };
         let paragraph = |value: String| div().child(value).into_any_element();
+        let close = self
+            .btn_small(
+                "devices-detail-close",
+                String::new(),
+                Some("CloseIcon"),
+                Tone::Plain,
+            )
+            .accessibility_label(label("devicesPage.detail.close"))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.act(Action::Select(String::new()), window, cx)
+            }));
         let mut column = div().p(px(16.)).flex().flex_col().gap(px(14.)).child(
             div()
                 .flex()
@@ -547,14 +693,24 @@ impl Desktop {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(6.))
-                        .text_size(theme::font(12.))
-                        .text_color(p.muted)
+                        .justify_between()
+                        .gap(px(8.))
                         .child(
-                            icon(category_icon(category_key(group.category)), p.muted)
-                                .size(px(14.)),
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .min_w_0()
+                                .text_size(theme::font(12.))
+                                .text_color(p.muted)
+                                .child(
+                                    icon(category_icon(category_key(group.category)), p.muted)
+                                        .size(px(14.))
+                                        .flex_shrink_0(),
+                                )
+                                .child(div().min_w_0().truncate().child(category)),
                         )
-                        .child(category),
+                        .child(close),
                 )
                 .child(
                     div()
@@ -570,10 +726,10 @@ impl Desktop {
                         .gap(px(7.))
                         .child(status_pill(
                             group.status.key(),
-                            group.problem_codes.first().copied(),
+                            group.problems.first().map(|problem| problem.code),
                             &p,
                         ))
-                        .when(group.slow, |d| {
+                        .when(group.slow && group.status.key() != "slow", |d| {
                             d.child(
                                 div()
                                     .flex()
@@ -586,46 +742,63 @@ impl Desktop {
                         }),
                 ),
         );
-        if group.problem {
+        if !group.problems.is_empty() {
             let mut list = div().flex().flex_col().gap(px(6.));
-            for code in &group.problem_codes {
-                let description = problem_description(*code)
-                    .unwrap_or_else(|| label("devicesPage.problem.noDescription"));
-                list = list.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.))
-                        .child(
-                            div()
-                                .text_color(p.danger)
-                                .font_weight(theme::LABEL_WEIGHT)
-                                .child(problem_code_text(*code)),
-                        )
-                        .child(div().text_color(p.muted).child(description)),
-                );
+            for problem in &group.problems {
+                list = list.child(problem_card(problem, &p));
             }
             column = column.child(section(
                 "WarningIcon",
                 "devicesPage.detail.problem",
                 list.into_any_element(),
             ));
-        }
-        if group.disabled {
+        } else if let Some(problem) = &group.disabled_problem {
+            column = column.child(section(
+                "InfoIcon",
+                "devicesPage.status.disabled",
+                problem_card(problem, &p).into_any_element(),
+            ));
+        } else if group.disabled {
             column = column.child(section(
                 "InfoIcon",
                 "devicesPage.detail.problem",
                 paragraph(label("devicesPage.detail.disabled")),
             ));
         }
-        if group.slow {
+        if let Some(judgment) = &group.judgment {
+            let (outcome_key, outcome_color) = match judgment.outcome {
+                Outcome::Problem => ("devicesPage.detail.judge.problem", p.danger),
+                Outcome::Note => ("devicesPage.detail.judge.note", p.caution),
+                Outcome::NotJudged => ("devicesPage.detail.judge.notJudged", p.muted),
+            };
+            let body = div()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .text_color(outcome_color)
+                        .font_weight(theme::LABEL_WEIGHT)
+                        .child(label(outcome_key)),
+                )
+                .child(label(&judgment.meaning_key))
+                .child(div().text_color(p.muted).child(label(&judgment.check_key)));
             column = column.child(section(
                 "TimerIcon",
-                "devicesPage.detail.slowTitle",
-                paragraph(label("devicesPage.detail.slow")),
+                "devicesPage.detail.judgment",
+                body.into_any_element(),
             ));
         }
         let link = group.link;
+        let pcie_link = link.is_some_and(|link| {
+            matches!(
+                link.current,
+                Some(goodgood_core::devices::LinkSpeed::Pcie { .. })
+            ) || matches!(
+                link.maximum,
+                Some(goodgood_core::devices::LinkSpeed::Pcie { .. })
+            )
+        });
         let connection = div()
             .flex()
             .flex_col()
@@ -642,6 +815,18 @@ impl Desktop {
                 "devicesPage.detail.maximum",
                 value = link_speed_text(link.and_then(|link| link.maximum))
             ))
+            .when(pcie_link && self.devices.read_at.is_some(), |d| {
+                let time = self.devices.read_at.unwrap_or_default();
+                d.child(
+                    div()
+                        .text_size(theme::font(12.))
+                        .text_color(p.muted)
+                        .child(tr!(
+                            "devicesPage.detail.pcieReadAt",
+                            time = date_time(time as f64)
+                        )),
+                )
+            })
             .when(group.software, |d| {
                 d.child(label("devicesPage.detail.software"))
             });
@@ -656,9 +841,9 @@ impl Desktop {
                 let status = member_status(member);
                 let (name, color) = status_look(status, &p);
                 let status_text = if status == "problem"
-                    && let Some(code) = member.problem_code
+                    && let Some(problem) = &member.problem
                 {
-                    problem_code_text(code)
+                    problem_code_text(problem.code)
                 } else {
                     label(&format!("devicesPage.status.{status}"))
                 };
@@ -692,12 +877,12 @@ impl Desktop {
         let driver = group
             .members
             .get(group.representative)
-            .and_then(|member| member.driver.as_ref())
+            .and_then(|member| member.device.driver.as_ref())
             .or_else(|| {
                 group
                     .members
                     .iter()
-                    .find_map(|member| member.driver.as_ref())
+                    .find_map(|member| member.device.driver.as_ref())
             });
         let missing = label("format.missing");
         let driver_body = if let Some(driver) = driver {
@@ -791,6 +976,94 @@ impl Desktop {
             .into_any_element()
     }
 
+    /// The "This computer" summary shown in the details pane when no device is
+    /// selected: motherboard, BIOS, processor and memory modules.
+    fn computer_details(&self) -> AnyElement {
+        let p = self.palette;
+        let system = &self.devices.system;
+        let section = |name: &str, title_key: &str, body: AnyElement| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(3.))
+                .child(
+                    with_icon(name, p.muted, label(title_key))
+                        .text_size(theme::font(12.))
+                        .text_color(p.muted),
+                )
+                .child(body)
+        };
+        let mut column = div().p(px(16.)).flex().flex_col().gap(px(14.)).child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_size(theme::font(16.))
+                .font_weight(theme::LABEL_WEIGHT)
+                .child(icon("ComputerIcon", p.muted).size(px(18.)))
+                .child(label("devicesPage.system.title")),
+        );
+        if let Some(vm) = &system.virtual_machine {
+            let body = div()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .font_weight(theme::LABEL_WEIGHT)
+                        .child(label(&vm.name_key)),
+                )
+                .child(label(&vm.meaning_key))
+                .child(div().text_color(p.muted).child(label(&vm.check_key)));
+            column = column.child(section(
+                "InfoIcon",
+                "devicesReport.virtualMachine",
+                body.into_any_element(),
+            ));
+        }
+        for summary in system_summary(system) {
+            let mut body = div().flex().flex_col().gap(px(2.));
+            for (name_key, value) in summary.fields {
+                body = body.child(tr!(
+                    "devicesPage.detail.field",
+                    name = label(name_key),
+                    value = value.unwrap_or_else(missing_text)
+                ));
+            }
+            column = column.child(section(
+                "ComponentsIcon",
+                summary.title_key,
+                body.into_any_element(),
+            ));
+        }
+        let mut memory = div().flex().flex_col().gap(px(8.));
+        if system.memory_modules.is_empty() {
+            memory = memory.child(div().text_color(p.muted).child(missing_text()));
+        } else {
+            for module in &system.memory_modules {
+                memory = memory.child(memory_module_card(module, &p));
+            }
+        }
+        column = column.child(section(
+            "MemoryIcon",
+            "devicesReport.memory.heading",
+            memory.into_any_element(),
+        ));
+        let scroll = scrollbar::fresh_handle("devices-details", 0);
+        div()
+            .id("devices-details")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .child(column)
+            .child(scrollbar::scrollbar(
+                "devices-details-scrollbar",
+                &scroll,
+                p.dark,
+            ))
+            .into_any_element()
+    }
+
     fn devices_footer(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let pending = self
@@ -799,7 +1072,7 @@ impl Desktop {
             .any(|pending| pending.command == "list_devices");
         let summary = tr!(
             "devicesPage.footer.summary",
-            devices = self.devices.groups.len(),
+            devices = self.devices.device_count(),
             devnodes = self.devices.devnode_count(),
             hidden = self.devices.hidden_software()
         );
@@ -809,6 +1082,18 @@ impl Desktop {
             .map(|at| tr!("devicesPage.readAt", time = date_time(at as f64)))
             .unwrap_or_default();
         let refresh_text = label("devicesPage.refresh");
+        let save_items = vec![
+            MenuItem::new(
+                label("devicesPage.save.csv"),
+                Action::Devices(DevicesAction::Save(SaveFormat::Csv)),
+            )
+            .icon("DocumentIcon"),
+            MenuItem::new(
+                label("devicesPage.save.html"),
+                Action::Devices(DevicesAction::Save(SaveFormat::Html)),
+            )
+            .icon("SaveFolderIcon"),
+        ];
         div()
             .flex_shrink_0()
             .px(px(16.))
@@ -823,6 +1108,12 @@ impl Desktop {
             })
             .child(div().flex_1())
             .when(pending, |d| d.child(self.spinner(12., p.accent)))
+            .child(self.drop_down(
+                "devices-save",
+                label("devicesPage.save.button"),
+                save_items,
+                cx,
+            ))
             .child(
                 self.btn(
                     "devices-refresh",

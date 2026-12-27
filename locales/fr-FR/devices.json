@@ -152,12 +152,61 @@
       "meaning": "Le périphérique est défaillant et est en cours de réinitialisation.",
       "check": "Patientez un instant. Si l’état ne change pas, redémarrez l’ordinateur."
     },
-    "unknown": "Aucune description"
+    "unknown": "Aucune description",
+    "unknownCheck": "Vérifiez l’état et le code d’erreur de ce périphérique dans le Gestionnaire de périphériques."
   },
   "memory": {
     "note": {
       "baseSpeed": "Fonctionne à {speed} MT/s, la vitesse de base de {kind}. Windows ne voit pas les vitesses XMP et EXPO ; elles sont donc indiquées à titre de référence.",
-      "belowRated": "Fonctionne à {configured} MT/s, en dessous de la vitesse SMBIOS de {rated} MT/s. Le nombre de modules ou les limites du processeur peuvent l'expliquer, et cela peut être normal sur un serveur dont tous les emplacements sont occupés."
+      "baseSpeedCheck": "Vérifiez dans les paramètres du BIOS si un profil XMP ou EXPO est activé. Windows ne voit pas les profils nominaux ; cette indication est donc donnée à titre de référence.",
+      "belowRated": "Fonctionne à {configured} MT/s, en dessous de la vitesse SMBIOS de {rated} MT/s. Le nombre de modules ou les limites du processeur peuvent l'expliquer, et cela peut être normal sur un serveur dont tous les emplacements sont occupés.",
+      "belowRatedCheck": "Vérifiez le nombre de modules de mémoire, la disposition des emplacements et la vitesse mémoire prise en charge par le processeur. Cela peut être normal sur un serveur dont tous les emplacements sont occupés."
+    }
+  },
+  "reason": {
+    "pcieSlowerLink": {
+      "meaning": "Ce périphérique fonctionne à une génération ou une largeur PCIe inférieure à celle de sa liaison prise en charge.",
+      "check": "Vérifiez la génération et le nombre de voies de la liaison du périphérique et de l’emplacement, et si le déplacer vers un autre emplacement change le résultat."
+    },
+    "idleLinkGeneration": {
+      "meaning": "La carte graphique ou réseau semble n’avoir abaissé que la génération PCIe au repos.",
+      "check": "Vérifiez la liaison sous charge. Avec la même largeur de voies, ceci est indiqué à titre de référence."
+    },
+    "integratedGraphics": {
+      "meaning": "Il s’agit du graphique intégré au processeur, il est donc exclu du calcul des emplacements et des voies PCIe.",
+      "check": "Vérifiez l’ID matériel et l’emplacement de ce périphérique graphique dans le Gestionnaire de périphériques."
+    },
+    "wifiSingleLane": {
+      "meaning": "Une carte sans fil fonctionnant sur une seule voie en PCIe 3.0 ou plus est indiquée à titre de référence.",
+      "check": "Vérifiez l’emplacement et la configuration d’antenne de la carte sans fil. Une voie en PCIe 3.0 ou plus peut être une configuration normale."
+    },
+    "usbSplitHubUnconfirmed": {
+      "meaning": "Les ports 2.0 et 3.x du connecteur USB 3.x n’ont pas pu être confirmés comme une paire ; la vitesse n’est donc pas évaluée.",
+      "check": "Relisez le concentrateur et vérifiez l’état de l’autre port du même connecteur."
+    },
+    "usbPortLimit": {
+      "meaning": "Ce périphérique prend en charge l’USB 3.x, mais le port connecté indique une prise en charge jusqu’à 2.0 seulement.",
+      "check": "Connectez-le à un port prenant en charge l’USB 3.x ou vérifiez les caractéristiques du concentrateur et du port."
+    },
+    "usbCauseUnknown": {
+      "meaning": "Ce périphérique est connecté à une vitesse inférieure à celle qu’il prend en charge, mais la cause est inconnue.",
+      "check": "Essayez un autre port ou un autre câble pour circonscrire la cause. Windows ne distingue pas les câbles ; ne concluez donc pas que le câble en est la cause."
+    },
+    "linkNotReported": {
+      "meaning": "Ce périphérique n’a signalé ni sa vitesse actuelle ni sa vitesse prise en charge ; il n’est donc pas évalué.",
+      "check": "Vérifiez les informations de connexion et le pilote du périphérique dans le Gestionnaire de périphériques. Une valeur absente n’est pas considérée comme un problème."
+    },
+    "linkIncomplete": {
+      "meaning": "Une seule des deux vitesses a été signalée ; il n’est donc pas évalué.",
+      "check": "Relisez le périphérique ou vérifiez si le pilote signale les deux valeurs."
+    },
+    "virtualMachine": {
+      "meaning": "Cet ordinateur est détecté comme une machine virtuelle ; les vitesses PCIe et mémoire ne sont donc pas évaluées.",
+      "check": "Vérifiez les paramètres matériels virtuels de la machine virtuelle. Un PC physique avec sécurité basée sur la virtualisation n’est pas traité comme une machine virtuelle."
+    },
+    "insufficientEvidence": {
+      "meaning": "Les valeurs de liaison signalées ne correspondent pas aux règles d’évaluation ; il n’est donc pas évalué.",
+      "check": "Vérifiez que les valeurs de vitesse, de génération et de voies signalées par le périphérique et le port sont correctes."
     }
   },
   "virtualMachine": {

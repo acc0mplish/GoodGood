@@ -19,6 +19,7 @@ pub fn register() {
                     "details",
                     "devices",
                     "devicesPage",
+                    "devicesReport",
                     "fileLock",
                     "format",
                     "history",

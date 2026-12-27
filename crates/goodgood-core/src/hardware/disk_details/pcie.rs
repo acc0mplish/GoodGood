@@ -55,19 +55,27 @@ impl Drop for DeviceSet {
 }
 
 pub(super) fn query(index: u32) -> Option<PcieLink> {
-    let mut node = disk_node(index)?;
+    query_node(disk_node(index)?)
+}
+
+/// Reads the link properties reported by the nearest PCI node at or above
+/// `node`. The endpoint is stopped at even if it exposes no link properties,
+/// so a bridge's link describes another connection in the device tree.
+pub(crate) fn query_node(node: u32) -> Option<PcieLink> {
+    let pci = pci_node(node)?;
+    let current = rate(property(pci, 9), property(pci, 10));
+    let maximum = rate(property(pci, 11), property(pci, 12));
+    (current.is_some() || maximum.is_some()).then_some(PcieLink { current, maximum })
+}
+
+fn pci_node(mut node: u32) -> Option<u32> {
     for _ in 0..16 {
         let mut id = [0u16; 512];
         if unsafe { CM_Get_Device_IDW(node, &mut id, 0) } != CR_SUCCESS {
             return None;
         }
         if id.starts_with(&[b'P' as u16, b'C' as u16, b'I' as u16, b'\\' as u16]) {
-            // Stop at the endpoint even if it exposes no link properties; a bridge's
-            // link would describe another connection in the device tree.
-            let current = rate(property(node, 9), property(node, 10));
-            let maximum = rate(property(node, 11), property(node, 12));
-            return (current.is_some() || maximum.is_some())
-                .then_some(PcieLink { current, maximum });
+            return Some(node);
         }
         let mut parent = 0;
         if unsafe { CM_Get_Parent(&mut parent, node, 0) } != CR_SUCCESS || parent == node {

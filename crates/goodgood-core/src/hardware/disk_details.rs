@@ -6,7 +6,7 @@ pub mod guard;
 mod io;
 mod legacy;
 mod nvme;
-mod pcie;
+pub(crate) mod pcie;
 mod scsi;
 
 use std::time::{SystemTime, UNIX_EPOCH};

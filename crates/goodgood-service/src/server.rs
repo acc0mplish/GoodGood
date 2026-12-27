@@ -95,6 +95,8 @@ unsafe extern "system" fn main(_: u32, _: *mut PWSTR) {
         let serve_result = crate::pipe::serve(crate::PIPE_NAME, owner, stop, || {
             report(handle, SERVICE_RUNNING, 0)
         });
+        // A stop, also at shutdown, clears the hardware probes still settling.
+        crate::sensors::guard::stopped();
         // Ensure the kernel ETW session is stopped even if a detached IPC worker
         // still holds a context when reporting SERVICE_STOPPED.
         goodgood_core::net_process::stop_session(crate::network::SESSION);

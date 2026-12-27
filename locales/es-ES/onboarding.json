@@ -15,7 +15,7 @@
     "shortcuts": "Sin acceso directo en el menú Inicio ni entrada de desinstalación",
     "service": "El servicio privilegiado y la sustitución del Administrador de tareas no se actualizan automáticamente",
     "advice": "Para el uso diario se recomienda la versión instalada.",
-    "website": "Descargar desde el sitio web",
+    "releases": "Ver todas las versiones",
     "github": "Descargar desde GitHub"
   },
   "display": {

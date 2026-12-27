@@ -61,7 +61,7 @@ Windows 터치스크린의 `WM_POINTER` 메시지는 GPUI `TouchEvent`로 변환
 
 [`diagnostic-summary.json`](../../tools/window-probe/steps/diagnostic-summary.json)은 정보 페이지의 진단 정보 복사 진입점, 밝은 테마와 어두운 테마, 작은 창과 큰 글꼴 배치를 확인합니다. 모의 스냅숏에서 복사 단추를 누르면 생성한 내용이 `inspectLayout.diagnosticCopy`에 기록되고 시스템 클립보드 내용은 유지됩니다. 요약 필드 필터링, 누락된 값과 배율 환산은 관련 단위 테스트가 다룹니다.
 
-[`about-links.json`](../../tools/window-probe/steps/about-links.json)은 정보 페이지의 웹사이트와 GitHub 카드에 대한 마우스 올림, 밝은 테마와 어두운 테마, 최소 창과 큰 글꼴 배치를 확인하고 카드 아래쪽 단추를 누르면 해당 페이지만 열리고 카드 전체는 반응하지 않는지 검사합니다. 모의 스냅숏은 웹 페이지 열기 같은 명령을 수행하지 않으며 `inspectLayout.skippedRequest`에 최근에 건너뛴 명령과 그 인수가 기록됩니다. 각 페이지의 주소는 `commands.rs`의 단위 테스트가 다룹니다.
+[`about-links.json`](../../tools/window-probe/steps/about-links.json)은 정보 페이지의 Releases와 GitHub 카드에 대한 마우스 올림, 밝은 테마와 어두운 테마, 최소 창과 큰 글꼴 배치를 확인하고 카드 아래쪽 단추를 누르면 해당 페이지만 열리고 카드 전체는 반응하지 않는지 검사합니다. 모의 스냅숏은 웹 페이지 열기 같은 명령을 수행하지 않으며 `inspectLayout.skippedRequest`에 최근에 건너뛴 명령과 그 인수가 기록됩니다. 각 페이지의 주소는 `commands.rs`의 단위 테스트가 다룹니다.
 
 [`file-lock-layout.json`](../../tools/window-probe/steps/file-lock-layout.json)은 파일 선택, 쿼리 상태와 결과 변화 후 대화 상자의 안정성을 확인합니다. 모의 스냅숏 인스턴스는 `contentZoom`(0.5–3)으로 분수 배율 배치를 재현할 수 있고 `inspectLayout`의 `dialog.settled`는 높이 전환이 끝났음을 뜻합니다.
 

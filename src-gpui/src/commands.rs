@@ -1636,49 +1636,38 @@ pub fn open_repository() -> Result<(), String> {
     crate::shell::open_url(updater::REPO)
 }
 
-/// The website's page at `path` in the language `locale`: Korean at the
-/// root, every other language under its own folder.
-fn website_page(homepage: &str, locale: goodgood_core::i18n::Locale, path: &str) -> String {
-    use goodgood_core::i18n::Locale;
-    let folder = match locale {
-        Locale::KoKr => "",
-        Locale::EnUs => "/en",
-        Locale::EsEs => "/es",
-        Locale::DeDe => "/de",
-        Locale::JaJp => "/ja",
-        Locale::FrFr => "/fr",
-        Locale::RuRu => "/ru",
-    };
-    format!("{}{folder}{path}", homepage.trim_end_matches('/'))
-}
-
-fn homepage() -> &'static str {
-    goodgood_app::config::manifest()["homepage"]
-        .as_str()
-        .expect("project homepage")
-}
-
-/// Opens the website's download page in the interface language: where a
-/// portable copy is sent for the installer.
+/// Opens the GitHub Releases list, where portable copies download installers.
 pub fn open_download_page() -> Result<(), String> {
-    crate::shell::open_url(&website_page(
-        homepage(),
-        goodgood_core::i18n::locale(),
-        "/download/",
-    ))
+    crate::shell::open_url(&format!("{}/releases", updater::REPO))
+}
+
+/// The repository's changelog file for the interface language.
+fn changelog_file(locale: goodgood_core::i18n::Locale) -> &'static str {
+    use goodgood_core::i18n::Locale;
+    match locale {
+        Locale::KoKr => "ko-KR.md",
+        Locale::EnUs => "en-US.md",
+        Locale::EsEs => "es-ES.md",
+        Locale::DeDe => "de-DE.md",
+        Locale::JaJp => "ja-JP.md",
+        Locale::FrFr => "fr-FR.md",
+        Locale::RuRu => "ru-RU.md",
+    }
 }
 
 /// The address of one of the pages the About page's link cards lead to, by
 /// the name the interface gives it; `None` for any other name, so the
 /// interface can only open these.
-fn project_page(homepage: &str, locale: goodgood_core::i18n::Locale, page: &str) -> Option<String> {
+fn project_page(locale: goodgood_core::i18n::Locale, page: &str) -> Option<String> {
     let repository = updater::REPO;
     Some(match page {
-        "download" => website_page(homepage, locale, "/download/"),
-        "changelog" => website_page(homepage, locale, "/changelog/"),
-        // The guide is written in Korean alone; the website's own
-        // navigation links it from every language.
-        "guide" => format!("{}/docs/guide/", homepage.trim_end_matches('/')),
+        "download" => format!("{repository}/releases/latest"),
+        "changelog" => format!(
+            "{repository}/blob/main/changelog/{}",
+            changelog_file(locale)
+        ),
+        // The guide is written in Korean alone; every language opens it.
+        "guide" => format!("{repository}/blob/main/docs/guide/README.md"),
         // The issue forms, with the questions forum and the guide among them.
         "issues" => format!("{repository}/issues/new/choose"),
         "discussions" => format!("{repository}/discussions"),
@@ -1689,7 +1678,7 @@ fn project_page(homepage: &str, locale: goodgood_core::i18n::Locale, page: &str)
 
 /// Opens one of the project's pages named by `project_page`.
 pub fn open_project_page(page: String) -> Result<(), String> {
-    let url = project_page(homepage(), goodgood_core::i18n::locale(), &page)
+    let url = project_page(goodgood_core::i18n::locale(), &page)
         .ok_or_else(|| format!("unknown project page {page}"))?;
     crate::shell::open_url(&url)
 }
@@ -2207,50 +2196,34 @@ mod tests {
     }
 
     #[test]
-    fn the_download_page_follows_the_interface_language() {
-        use goodgood_core::i18n::Locale;
-        // The website keeps Korean at its root.
-        assert_eq!(
-            website_page("https://goodgoodtask.com", Locale::KoKr, "/download/"),
-            "https://goodgoodtask.com/download/"
-        );
-        assert_eq!(
-            website_page("https://goodgoodtask.com/", Locale::JaJp, "/download/"),
-            "https://goodgoodtask.com/ja/download/"
-        );
-        // Every other language has a folder of its own, named apart.
-        let pages = Locale::ALL
-            .iter()
-            .map(|locale| website_page("https://goodgoodtask.com", *locale, "/download/"))
-            .collect::<std::collections::HashSet<_>>();
-        assert_eq!(pages.len(), Locale::ALL.len());
-        assert!(pages.contains("https://goodgoodtask.com/en/download/"));
-    }
-
-    #[test]
     fn the_link_cards_open_only_their_own_pages() {
         use goodgood_core::i18n::Locale;
-        let page = |locale, name| project_page("https://goodgoodtask.com/", locale, name);
+        let page = |locale, name| project_page(locale, name);
+        let repository = updater::REPO;
+        let expected = format!("{repository}/blob/main/changelog/en-US.md");
         assert_eq!(
             page(Locale::EnUs, "changelog").as_deref(),
-            Some("https://goodgoodtask.com/en/changelog/")
+            Some(expected.as_str())
         );
+        // Every interface language has its own translated changelog file.
+        let changelogs = Locale::ALL
+            .iter()
+            .map(|locale| page(*locale, "changelog").expect("changelog"))
+            .collect::<std::collections::HashSet<_>>();
+        assert_eq!(changelogs.len(), Locale::ALL.len());
         assert_eq!(
             page(Locale::KoKr, "download").as_deref(),
-            Some("https://goodgoodtask.com/download/")
+            Some(format!("{repository}/releases/latest").as_str())
         );
         // The guide has one language: every interface opens the same page.
         assert_eq!(page(Locale::JaJp, "guide"), page(Locale::KoKr, "guide"));
         assert_eq!(
             page(Locale::KoKr, "guide").as_deref(),
-            Some("https://goodgoodtask.com/docs/guide/")
+            Some(format!("{repository}/blob/main/docs/guide/README.md").as_str())
         );
         for name in ["issues", "discussions", "releases"] {
             let address = page(Locale::DeDe, name).expect("repository page");
-            assert!(
-                address.starts_with(&format!("{}/", updater::REPO)),
-                "{address}"
-            );
+            assert!(address.starts_with(&format!("{repository}/")), "{address}");
         }
         // Nothing else, so a request cannot name an address of its own.
         assert_eq!(page(Locale::KoKr, "https://example.com"), None);

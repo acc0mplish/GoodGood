@@ -112,7 +112,7 @@
   "portable": {
     "title": "Esta es la versión portátil",
     "body": "No incluye actualizaciones integradas, acceso directo en el menú Inicio ni entrada de desinstalación, y no actualiza el servicio privilegiado ni la sustitución del Administrador de tareas junto con GoodGood. Para el uso diario se recomienda la versión instalada; la configuración y el historial actuales se conservan.",
-    "website": "Descargar desde el sitio web",
+    "releases": "Ver todas las versiones",
     "github": "Descargar desde GitHub"
   }
 }

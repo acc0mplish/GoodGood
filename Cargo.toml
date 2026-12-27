@@ -15,7 +15,7 @@ rust-version = "1.100.0"
 license = "AGPL-3.0-or-later"
 authors = ["GoodGood contributors"]
 repository = "https://github.com/acc0mplish/GoodGood"
-homepage = "https://goodgoodtask.com"
+homepage = "https://github.com/acc0mplish/GoodGood"
 
 [workspace.dependencies]
 # Shared Windows API features used by collection, services and the native host.

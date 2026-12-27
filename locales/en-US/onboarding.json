@@ -15,7 +15,7 @@
     "shortcuts": "No Start menu shortcut or uninstall entry",
     "service": "The privileged service and Task Manager replacement don't update automatically",
     "advice": "The installed version is recommended for everyday use.",
-    "website": "Download from the website",
+    "releases": "View all releases",
     "github": "Download from GitHub"
   },
   "display": {

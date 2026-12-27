@@ -210,7 +210,8 @@ impl DiskWorkerOps for NativeDiskOps {
                         Err(code) => (super::unknown_disk(index, Vec::new()), Some(code)),
                     };
                 let phase = Some(handle.phase_watch());
-                let disk = Disk::new(Some(handle), info.clone());
+                let health_log = health_log_allowed(&info);
+                let disk = Disk::new(Some(handle), info.clone(), health_log);
                 self.disk = Some(disk);
                 InitOutcome::Ready(InitSuccess {
                     index,
@@ -237,7 +238,8 @@ impl DiskWorkerOps for NativeDiskOps {
                         Err(code) => (super::unknown_disk(index, Vec::new()), Some(code)),
                     };
                 let phase = Some(handle.phase_watch());
-                let disk = Disk::new(Some(handle), info.clone());
+                let health_log = health_log_allowed(&info);
+                let disk = Disk::new(Some(handle), info.clone(), health_log);
                 self.disk = Some(disk);
                 InitOutcome::Ready(InitSuccess {
                     index,
@@ -264,6 +266,7 @@ impl DiskWorkerOps for NativeDiskOps {
                 Err(code) => return DescribeOutcome::Failed { code },
             };
         disk.info = std::sync::Arc::new(info.clone());
+        disk.health_log = health_log_allowed(&info);
         disk.arm_temperature();
         DescribeOutcome::Updated {
             info,
@@ -292,6 +295,14 @@ impl DiskWorkerOps for NativeDiskOps {
             disk.temperature_at = None;
         }
     }
+}
+
+fn health_log_allowed(info: &DiskInfo) -> bool {
+    if info.bus != "nvme" {
+        return false;
+    }
+    let controller = super::super::disk_details::controller_service(info.index);
+    super::health_log_allowed(info.bus, controller.as_deref())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

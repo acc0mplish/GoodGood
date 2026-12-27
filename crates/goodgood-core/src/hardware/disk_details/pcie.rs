@@ -9,7 +9,7 @@ use windows::Win32::Devices::DeviceAndDriverInstallation::{
     SP_DEVINFO_DATA, SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInterfaces,
     SetupDiGetClassDevsW, SetupDiGetDeviceInterfaceDetailW,
 };
-use windows::Win32::Devices::Properties::{DEVPROP_TYPE_UINT32, DEVPROPTYPE};
+use windows::Win32::Devices::Properties::{DEVPROP_TYPE_STRING, DEVPROP_TYPE_UINT32, DEVPROPTYPE};
 use windows::Win32::Foundation::DEVPROPKEY;
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
@@ -22,6 +22,11 @@ use crate::util::{AlignedBuf, OwnedHandle};
 const DISK_INTERFACE: GUID = GUID::from_u128(0x53f56307_b6bf_11d0_94f2_00a0c91efb8b);
 // Windows SDK pciprop.h, DEVPKEY_PciDevice_{Current,Max}Link{Speed,Width}.
 const PCI_PROPERTIES: GUID = GUID::from_u128(0x3ab22e31_8264_4b4e_9af5_a8d2d8e33e62);
+// DEVPKEY_Device_Service (devpkey.h).
+const DEVICE_SERVICE: DEVPROPKEY = DEVPROPKEY {
+    fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0),
+    pid: 6,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -71,6 +76,51 @@ pub(super) fn query(index: u32) -> Option<PcieLink> {
         node = parent;
     }
     None
+}
+
+/// Driver service of the controller above the disk, read from the PnP tree
+/// without opening the disk.
+pub(super) fn controller_service(index: u32) -> Option<String> {
+    let mut node = disk_node(index)?;
+    for _ in 0..16 {
+        if let Some(service) = string_property(node, &DEVICE_SERVICE)
+            && !service.is_empty()
+            && !service.eq_ignore_ascii_case("disk")
+            && !service.eq_ignore_ascii_case("partmgr")
+        {
+            return Some(service);
+        }
+        let mut parent = 0;
+        if unsafe { CM_Get_Parent(&mut parent, node, 0) } != CR_SUCCESS || parent == node {
+            return None;
+        }
+        node = parent;
+    }
+    None
+}
+
+fn string_property(node: u32, key: &DEVPROPKEY) -> Option<String> {
+    let mut bytes = vec![0u8; 1024];
+    let mut size = bytes.len() as u32;
+    let mut kind = DEVPROPTYPE::default();
+    let status = unsafe {
+        CM_Get_DevNode_PropertyW(node, key, &mut kind, Some(bytes.as_mut_ptr()), &mut size, 0)
+    };
+    if status != CR_SUCCESS || kind != DEVPROP_TYPE_STRING || size as usize > bytes.len() {
+        return None;
+    }
+    bytes.truncate(size as usize);
+    let (pairs, rest) = bytes.as_chunks::<2>();
+    if !rest.is_empty() {
+        return None;
+    }
+    let wide = pairs
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair))
+        .collect::<Vec<_>>();
+    let end = wide.iter().position(|&c| c == 0).unwrap_or(wide.len());
+    let text = String::from_utf16_lossy(&wide[..end]);
+    (!text.is_empty()).then_some(text)
 }
 
 fn property(node: u32, pid: u32) -> Option<u32> {

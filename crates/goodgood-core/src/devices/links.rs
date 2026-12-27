@@ -16,13 +16,21 @@ use crate::hardware::disk_details::PcieLink;
 use super::usb::{self, CollectedHub, HubPort};
 use super::{DeviceBus, DeviceLink, LinkReadStatus, LinkSpeed, Node, UsbPairing};
 
-pub(crate) fn apply(nodes: &mut [Node]) -> LinkReadStatus {
+/// Link speeds and the USB hubs read once for both link and port reporting.
+pub(crate) struct LinkCollection {
+    pub status: LinkReadStatus,
+    pub hubs: Vec<CollectedHub>,
+}
+
+pub(crate) fn apply(nodes: &mut [Node]) -> LinkCollection {
     for node in nodes.iter_mut() {
         if node.bus == DeviceBus::Pcie || is_nvme_disk(&node.instance_id) {
             node.link = read_pcie_link(node.devinst);
         }
     }
-    apply_usb(nodes)
+    let (hubs, status) = usb::collect_hubs();
+    apply_usb(nodes, &hubs);
+    LinkCollection { status, hubs }
 }
 
 /// Whether a disk sits on its own NVMe controller, whose PCIe link is the
@@ -55,12 +63,8 @@ fn convert_pcie(link: PcieLink) -> Option<DeviceLink> {
     })
 }
 
-fn apply_usb(nodes: &mut [Node]) -> LinkReadStatus {
-    if !nodes.iter().any(|node| node.bus == DeviceBus::Usb) {
-        return LinkReadStatus::Complete;
-    }
-    let (hubs, status) = usb::collect_hubs();
-    let resolved = resolve_usb(&hubs);
+fn apply_usb(nodes: &mut [Node], hubs: &[CollectedHub]) {
+    let resolved = resolve_usb(hubs);
     for node in nodes.iter_mut() {
         if node.bus != DeviceBus::Usb {
             continue;
@@ -72,10 +76,9 @@ fn apply_usb(nodes: &mut [Node]) -> LinkReadStatus {
             node.link = Some(*link);
         }
     }
-    status
 }
 
-fn normalize_hub(value: &str) -> String {
+pub(crate) fn normalize_hub(value: &str) -> String {
     let trimmed = value.trim().trim_end_matches('\0').to_ascii_lowercase();
     let without_prefix = trimmed
         .strip_prefix(r"\\?\")
@@ -85,19 +88,41 @@ fn normalize_hub(value: &str) -> String {
 }
 
 /// What is known of the port that shares a connector with this one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Companion {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Companion {
     /// The hub answered and names no companion.
     None,
-    /// Nothing is connected on the companion; its protocols are known.
-    Empty(Option<u32>),
-    /// The other half of the same device is connected there.
-    InUse,
-    /// The hub did not say, or the companion's hub was not read.
+    /// The named companion port was read; its protocols and connection state.
+    Present {
+        hub: String,
+        index: u32,
+        protocols: Option<u32>,
+        connected: bool,
+    },
+    /// The hub did not say, or the companion's hub or port was not read.
     Unknown,
 }
 
-fn companion_of(port: &HubPort, ports: &HashMap<(String, u32), (Option<u32>, bool)>) -> Companion {
+/// Index of every collected port by normalized hub path and port number. The
+/// boolean is whether the port is connected.
+pub(crate) fn port_map(hubs: &[CollectedHub]) -> HashMap<(String, u32), (Option<u32>, bool)> {
+    hubs.iter()
+        .flat_map(|collected| {
+            let hub = normalize_hub(&collected.interface);
+            collected.hub.ports.iter().map(move |port| {
+                (
+                    (hub.clone(), port.index),
+                    (port.protocols, port.connection.is_some()),
+                )
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn companion_of(
+    port: &HubPort,
+    ports: &HashMap<(String, u32), (Option<u32>, bool)>,
+) -> Companion {
     let Some(connector) = &port.connector else {
         return Companion::Unknown;
     };
@@ -108,9 +133,14 @@ fn companion_of(port: &HubPort, ports: &HashMap<(String, u32), (Option<u32>, boo
             Companion::Unknown
         };
     };
-    match ports.get(&(normalize_hub(hub), index)) {
-        Some((_, true)) => Companion::InUse,
-        Some((protocols, false)) => Companion::Empty(*protocols),
+    let hub = normalize_hub(hub);
+    match ports.get(&(hub.clone(), index)) {
+        Some((protocols, connected)) => Companion::Present {
+            hub,
+            index,
+            protocols: *protocols,
+            connected: *connected,
+        },
         None => Companion::Unknown,
     }
 }
@@ -125,11 +155,22 @@ fn usb_link(
     let own = protocols.unwrap_or(0);
     let (maximum, protocols, pairing) = match companion {
         // The 2.0 half of a 3.x device runs as fast as that half can.
-        Companion::InUse => (current, own, UsbPairing::Paired),
-        Companion::Empty(Some(other)) => (maximum, own | other, UsbPairing::Single),
+        Companion::Present {
+            connected: true, ..
+        } => (current, own, UsbPairing::Paired),
+        Companion::Present {
+            connected: false,
+            protocols: Some(other),
+            ..
+        } => (maximum, own | other, UsbPairing::Single),
         Companion::None => (maximum, own, UsbPairing::Single),
         // Whether this connector also carries 3.x is not known.
-        Companion::Empty(None) | Companion::Unknown => (maximum, own, UsbPairing::Unconfirmed),
+        Companion::Present {
+            connected: false,
+            protocols: None,
+            ..
+        }
+        | Companion::Unknown => (maximum, own, UsbPairing::Unconfirmed),
     };
     DeviceLink {
         current: Some(LinkSpeed::usb(current)),
@@ -141,18 +182,7 @@ fn usb_link(
 
 /// Links by lowercase driver key. A key reported twice belongs to no one device.
 fn resolve_usb(hubs: &[CollectedHub]) -> HashMap<String, DeviceLink> {
-    let ports: HashMap<(String, u32), (Option<u32>, bool)> = hubs
-        .iter()
-        .flat_map(|collected| {
-            let hub = normalize_hub(&collected.interface);
-            collected.hub.ports.iter().map(move |port| {
-                (
-                    (hub.clone(), port.index),
-                    (port.protocols, port.connection.is_some()),
-                )
-            })
-        })
-        .collect();
+    let ports = port_map(hubs);
     let mut resolved: HashMap<String, Option<DeviceLink>> = HashMap::new();
     for port in hubs.iter().flat_map(|collected| &collected.hub.ports) {
         let Some(connection) = &port.connection else {

@@ -9,6 +9,11 @@ pub(super) struct EnergyCounter {
 }
 
 impl EnergyCounter {
+    pub fn reset(&mut self) {
+        self.previous = None;
+        self.observed = false;
+    }
+
     pub fn sample(&mut self, value: Option<u64>, unit: f64, now: Instant) -> Option<f32> {
         let Some(value) = value.filter(|_| unit.is_finite() && unit > 0.0) else {
             self.previous = None;
@@ -35,6 +40,10 @@ pub(super) struct ClockCounter {
 }
 
 impl ClockCounter {
+    pub fn reset(&mut self) {
+        self.previous = None;
+    }
+
     pub fn sample(
         &mut self,
         aperf: Option<u64>,
@@ -171,6 +180,22 @@ pub(super) fn legacy_vid(id: Identity, status: u64, northbridge: bool) -> Option
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn reset_discards_the_previous_energy_baseline() {
+        let at = Instant::now();
+        let mut energy = EnergyCounter::default();
+        assert_eq!(energy.sample(Some(100), 0.125, at), None);
+        energy.reset();
+        assert_eq!(
+            energy.sample(Some(1_000), 0.125, at + Duration::from_secs(10)),
+            None
+        );
+        assert_eq!(
+            energy.sample(Some(1_100), 0.125, at + Duration::from_secs(11)),
+            Some(12.5)
+        );
+    }
 
     #[test]
     fn counters_reprime_after_gaps_reset_and_unit_changes() {

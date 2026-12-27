@@ -45,7 +45,6 @@ static STATE: Mutex<Option<Listener>> = Mutex::new(None);
 
 thread_local! {
     static REGISTRATION: Cell<(bool, Option<HPOWERNOTIFY>)> = const { Cell::new((false, None)) };
-    static SESSION_EVENTS: Cell<bool> = const { Cell::new(false) };
 }
 
 struct Listener {
@@ -60,12 +59,28 @@ fn modern_standby() -> bool {
     })
 }
 
-/// Registers the window for session and console display notifications.
+/// Registers the window for session and console display notifications. The
+/// subclass and state come first so a notification sent while registering,
+/// including the initial display state when the screen is already off, is
+/// handled instead of reaching the original window procedure.
 pub(crate) fn install(hwnd: HWND) {
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Listener {
+        machine: Standby::new(modern_standby()),
+        applied_paused: false,
+    });
+    REGISTRATION.set((false, None));
+    unsafe {
+        let _ = SetWindowSubclass(hwnd, Some(procedure), SUBCLASS, 0);
+    }
     let session = unsafe { WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) }
         .inspect_err(registration_failure)
         .is_ok();
-    let display = unsafe {
+    let display = register_display(hwnd);
+    REGISTRATION.set((session, display));
+}
+
+fn register_display(hwnd: HWND) -> Option<HPOWERNOTIFY> {
+    unsafe {
         RegisterPowerSettingNotification(
             HANDLE(hwnd.0),
             &GUID_CONSOLE_DISPLAY_STATE,
@@ -73,16 +88,22 @@ pub(crate) fn install(hwnd: HWND) {
         )
     }
     .inspect_err(registration_failure)
-    .ok();
-    REGISTRATION.set((session, display));
-    SESSION_EVENTS.set(session);
-    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Listener {
-        machine: Standby::new(modern_standby()),
-        applied_paused: false,
-    });
+    .ok()
+}
+
+/// Windows resends the current display state when the notification is
+/// registered again, so this recovers a missed display change after a pause.
+fn refresh_display(hwnd: HWND) -> bool {
+    let (session, previous) = REGISTRATION.replace((false, None));
     unsafe {
-        let _ = SetWindowSubclass(hwnd, Some(procedure), SUBCLASS, 0);
+        if let Some(handle) = previous {
+            let _ = UnregisterPowerSettingNotification(handle);
+        }
     }
+    let display = register_display(hwnd);
+    let refreshed = display.is_some();
+    REGISTRATION.set((session, display));
+    refreshed
 }
 
 fn registration_failure(error: &windows::core::Error) {
@@ -183,11 +204,34 @@ fn session_event(code: u32) -> Option<SessionState> {
     })
 }
 
+/// Whether a recheck has to ask for the display state again: while paused, or
+/// when an earlier registration failed.
+fn display_stale() -> bool {
+    let paused = STATE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|listener| listener.applied_paused);
+    let (session, display) = REGISTRATION.replace((false, None));
+    REGISTRATION.set((session, display));
+    paused || display.is_none()
+}
+
 fn apply(hwnd: HWND, event: Event) {
+    // Ask Windows for the live display state; without a registration the
+    // state is unknown, which keeps sampling running until the next check.
+    // This comes before STATE is locked: Windows may send the state to this
+    // window while registering, which enters `apply` again on this thread.
+    let display_lost = matches!(event, Event::Recheck) && display_stale() && !refresh_display(hwnd);
     let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(listener) = state.as_mut() else {
         return;
     };
+    if display_lost {
+        let _ = listener
+            .machine
+            .apply(Event::Display(DisplayState::Unknown));
+    }
     let mut transition = listener.machine.apply(event);
     if transition.query_session {
         let session = query_session();
@@ -200,9 +244,9 @@ fn apply(hwnd: HWND, event: Event) {
         goodgood_core::standby::set_paused(paused);
         drop(state);
         log::info!("standby: paused={paused}; modern={modern}");
-        if paused && !SESSION_EVENTS.with(Cell::get) {
-            // Without WTS notifications, poll the session while paused so a
-            // remote connection never leaves sampling paused forever.
+        if paused {
+            // Recheck regardless of notification registrations: a timer tick
+            // also proves the machine is awake and recovers missed resumes.
             unsafe {
                 SetTimer(Some(hwnd), TIMER, RECHECK_MS, None);
             }
@@ -220,7 +264,6 @@ fn close(hwnd: HWND) {
         let _ = KillTimer(Some(hwnd), TIMER);
     }
     let (session, display) = REGISTRATION.replace((false, None));
-    SESSION_EVENTS.set(false);
     unsafe {
         if session {
             let _ = WTSUnRegisterSessionNotification(hwnd);

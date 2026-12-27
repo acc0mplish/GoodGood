@@ -2903,12 +2903,19 @@ impl Desktop {
                 let bits = self.prefs.get::<String>("netUnit", "bytes".into()) == "bits";
                 let total = processes
                     .iter()
-                    .map(|p| number(p, "netSent") + number(p, "netReceived"))
-                    .sum::<f64>();
-                if total < 1. {
-                    "0".into()
-                } else {
-                    theme::network(total, bits)
+                    .filter_map(|p| {
+                        let sent = model::process_metric(p, "netSent");
+                        let received = model::process_metric(p, "netReceived");
+                        match (sent, received) {
+                            (None, None) => None,
+                            (sent, received) => Some(sent.unwrap_or(0.) + received.unwrap_or(0.)),
+                        }
+                    })
+                    .reduce(|a, b| a + b);
+                match total {
+                    None => label("format.missing"),
+                    Some(total) if total < 1. => "0".into(),
+                    Some(total) => theme::network(total, bits),
                 }
             }
             "threads" => theme::count(number(sys, "threadCount")),

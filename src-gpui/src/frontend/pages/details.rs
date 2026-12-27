@@ -1390,24 +1390,48 @@ impl Desktop {
                     .into_any_element(),
             ));
         }
-        rows.push((
-            label("common.resource.network"),
-            if boolean(&self.snapshot, "processNetwork") && measured("netSent").is_none() {
-                label("format.missing").into_any_element()
-            } else if boolean(&self.snapshot, "processNetwork") {
-                tr!(
-                    "processes.netRates",
-                    sent = self.network_rate(sum("netSent")),
-                    received = self.network_rate(sum("netReceived"))
+        let network_status = columns::NetworkStatus::of(&self.snapshot);
+        let network_reason = network_status.reason_key();
+        let sent = measured("netSent");
+        let received = measured("netReceived");
+        let has_reading = sent.is_some() || received.is_some();
+        let rates = || {
+            tr!(
+                "processes.netRates",
+                sent = self.network_rate(sent.unwrap_or(0.)),
+                received = self.network_rate(received.unwrap_or(0.))
+            )
+        };
+        let network: AnyElement = if network_status == columns::NetworkStatus::EventLoss {
+            let reason = network_reason.unwrap_or("processes.networkStatus.eventLoss");
+            let mut boxed = div().flex().flex_col();
+            if has_reading {
+                boxed = boxed.child(rates());
+            }
+            boxed
+                .child(
+                    div()
+                        .text_size(theme::font(12.))
+                        .text_color(p.faint)
+                        .child(label(reason)),
                 )
                 .into_any_element()
-            } else {
-                div()
-                    .text_color(p.faint)
-                    .child(label("details.netNeedsAdmin"))
-                    .into_any_element()
-            },
-        ));
+        } else if has_reading {
+            rates().into_any_element()
+        } else if let Some(reason) = network_reason {
+            div()
+                .text_color(p.faint)
+                .child(label(reason))
+                .into_any_element()
+        } else if boolean(&self.snapshot, "processNetwork") {
+            label("format.missing").into_any_element()
+        } else {
+            div()
+                .text_color(p.faint)
+                .child(label("details.netNeedsAdmin"))
+                .into_any_element()
+        };
+        rows.push((label("common.resource.network"), network));
         rows.push((
             label("details.threads"),
             measured("threads")

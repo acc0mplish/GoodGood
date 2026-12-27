@@ -253,6 +253,13 @@
   },
   "suspended": "Suspendu",
   "netRates": "Envoyer {sent}, recevoir {received}",
+  "networkStatus": {
+    "collecting": "Collecte du trafic réseau.",
+    "accessDenied": "GoodGood n’a pas l’autorisation de lire le trafic réseau.",
+    "noSlots": "Aucune session de suivi d’événements n’est disponible : le trafic réseau ne peut pas être mesuré. Nouvelle tentative automatique.",
+    "eventLoss": "Des événements réseau récents ont été perdus ; les valeurs de trafic peuvent être incomplètes.",
+    "failed": "Le trafic réseau n’a pas pu être collecté."
+  },
   "section": {
     "apps": "Applications",
     "background": "Processus en arrière-plan",

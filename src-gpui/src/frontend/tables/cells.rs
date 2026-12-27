@@ -682,17 +682,22 @@ impl NativeTable {
             // The busiest engine, which the figure is the share of.
             ("processes", "gpu") => row.gpu_usage().engine.clone().filter(|e| !e.is_empty()),
             ("processes", "net") => {
+                let sent = row.metric("netSent");
+                let received = row.metric("netReceived");
+                if sent.is_none() && received.is_none() {
+                    return None;
+                }
                 let owner = self.owner.upgrade()?;
                 let bits = owner
                     .read(cx)
                     .prefs
                     .get::<String>("netUnit", "bytes".into())
                     == "bits";
-                let rate = |key| charts::net_rate(row.metric(key).unwrap_or(0.), bits);
+                let rate = |value| charts::net_rate(value.unwrap_or(0.), bits);
                 Some(tr!(
                     "processes.netRates",
-                    sent = rate("netSent"),
-                    received = rate("netReceived")
+                    sent = rate(sent),
+                    received = rate(received)
                 ))
             }
             // The process a running service lives in.

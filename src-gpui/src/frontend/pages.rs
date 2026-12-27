@@ -339,6 +339,28 @@ impl Desktop {
                     cx,
                 ),
             );
+            let has_history = self
+                .data
+                .get("historySeries")
+                .is_some_and(|series| !values(series).is_empty());
+            row = row.child(
+                self.btn(
+                    "history-export",
+                    label("history.export.button"),
+                    Some("DownloadIcon"),
+                    widgets::Tone::Plain,
+                )
+                .disabled(!has_history)
+                .when(!has_history, |button| button.opacity(0.6))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.act(
+                        Action::Preference("historyExport".into(), Value::Null),
+                        window,
+                        cx,
+                    )
+                }))
+                .tooltip(|window, cx| widgets::tooltip(label("history.export.button"), window, cx)),
+            );
             if self.history_cursor.is_some() {
                 // A plain `.btn` whose text is not a `.btn-text`: it keeps its
                 // label at every compact level of the page bar.
@@ -644,6 +666,10 @@ impl Desktop {
                 if let Some(text) = self.history_text() {
                     self.act(Action::Copy(text, "history.export.copied"), window, cx);
                 }
+                return;
+            }
+            "historyExport" => {
+                self.history_export(window, cx);
                 return;
             }
             "copyList" => {

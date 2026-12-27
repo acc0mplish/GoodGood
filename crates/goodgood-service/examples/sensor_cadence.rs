@@ -38,6 +38,7 @@ fn main() {
                 processes: vec![],
                 sessions: Vec::new(),
                 process_network: false,
+                local_network: Default::default(),
             };
             if let Some(collector) = &mut collector {
                 snapshot = collector.sample();

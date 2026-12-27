@@ -407,6 +407,68 @@ impl Desktop {
     pub(in crate::frontend) fn moment_text(&self) -> Option<String> {
         moment_table(self.data.get("historyMoment")?)
     }
+    /// Exports the shown period's system and process frames as two CSV files
+    /// through the host's save dialogs and streaming writer.
+    pub(in crate::frontend) fn history_export(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (from, to) = self
+            .data
+            .get("historyWindow")
+            .and_then(|window| Some((window["from"].as_i64()?, window["to"].as_i64()?)))
+            .unwrap_or_else(|| {
+                let now = now_ms();
+                (now - self.history_span(), now)
+            });
+        let host = self.host.clone();
+        let (sender, receiver) = smol::channel::unbounded::<Result<Value, Value>>();
+        std::thread::spawn(move || {
+            let args = json!({"from": from, "to": to});
+            let result = crate::dispatch::invoke(&host, "history_export", args);
+            let _ = sender.try_send(result);
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(result) = receiver.recv().await {
+                let _ = this.update_in(cx, |this, _, cx| {
+                    this.history_exported(result);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+    fn history_exported(&mut self, result: Result<Value, Value>) {
+        let Ok(value) = result else {
+            self.notify_toast(
+                widgets::ToastKind::Error,
+                label("history.export.error.unknown"),
+            );
+            return;
+        };
+        match value.get("state").and_then(Value::as_str) {
+            Some("cancelled") => {}
+            Some("saved") => {
+                self.notify_toast(widgets::ToastKind::Success, label("history.export.saved"))
+            }
+            Some("failed") => {
+                let reason = value.get("reason").and_then(Value::as_str).unwrap_or("");
+                let code = value
+                    .get("code")
+                    .and_then(Value::as_u64)
+                    .and_then(|code| u32::try_from(code).ok());
+                self.notify_toast(
+                    widgets::ToastKind::Error,
+                    history_export_failure(reason, code),
+                );
+            }
+            _ => self.notify_toast(
+                widgets::ToastKind::Error,
+                label("history.export.error.unknown"),
+            ),
+        }
+    }
     /// Queries the newest window of the range and the processes of the shown moment (the
     /// picked one, else the present). The window follows the present, every 10 s to 5 min,
     /// whether or not a moment is picked; a new range starts from its newest window at
@@ -1090,6 +1152,20 @@ impl Desktop {
             window,
             cx,
         );
+        let network_hint = {
+            let status = columns::NetworkStatus::of(&self.snapshot);
+            let shown = boolean(&self.snapshot, "processNetwork");
+            if status != columns::NetworkStatus::Unknown
+                && (matches!(
+                    status,
+                    columns::NetworkStatus::EventLoss | columns::NetworkStatus::Starting
+                ) || !shown)
+            {
+                status.reason_key()
+            } else {
+                None
+            }
+        };
         let foot = div()
             .flex()
             .flex_wrap()
@@ -1111,6 +1187,9 @@ impl Desktop {
                             .child(moment_label(ts)),
                     ),
                 )
+            })
+            .when_some(network_hint, |d, key| {
+                d.child(div().text_color(p.faint).child(label(key)))
             })
             .child(if recording_off {
                 let text = label("history.off");
@@ -1247,8 +1326,8 @@ impl Desktop {
         let selected = window.use_keyed_state("history-selected", cx, |_, _| None::<String>);
         let stored = sort.read(cx).clone();
         let selected_key = selected.read(cx).clone();
-        // Per-process network needs administrator rights; without it the column is all zeros.
-        let has_net = processes.iter().any(|row| number(row, "net") > 0.);
+        // The network column appears when the frame has a measurement, even zero.
+        let has_net = processes.iter().any(|row| row["net"].is_number());
         let mut columns: Vec<(&str, String, f32, Option<&str>)> = vec![
             ("name", label("common.name"), 0., None),
             ("pid", label("processes.column.pid.label"), 72., None),
@@ -1450,7 +1529,10 @@ impl Desktop {
                 .child(cell(96., true).child(theme::memory(number(row, "mem"))))
                 .child(cell(92., true).child(quiet_rate(number(row, "io"))));
             if has_net {
-                line = line.child(cell(92., true).child(quiet_net(number(row, "net"), bits)));
+                line = line.child(cell(92., true).child(match row["net"].as_f64() {
+                    Some(net) => quiet_net(net, bits),
+                    None => label("format.missing"),
+                }));
             }
             line = line.child(cell(70., true).child(theme::cpu(number(row, "gpu"))));
             let select = selected.clone();
@@ -1490,6 +1572,21 @@ impl Desktop {
                 p.dark,
             )))
             .into_any_element()
+    }
+}
+
+fn history_export_failure(reason: &str, code: Option<u32>) -> String {
+    match (reason, code) {
+        ("denied", _) => label("history.export.error.denied"),
+        ("invalid", _) => label("history.export.error.invalid"),
+        ("sameFile", _) => label("history.export.error.sameFile"),
+        _ => match code {
+            Some(code) => tr!(
+                "history.export.error.other",
+                code = theme::count(f64::from(code))
+            ),
+            None => label("history.export.error.unknown"),
+        },
     }
 }
 

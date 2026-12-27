@@ -48,6 +48,30 @@ fn publish_refresh(pending: &mut Option<Instant>, observed: Option<Instant>) -> 
     ready
 }
 
+/// Send the first snapshot before starting ETW. Once the initial decision
+/// has been made, even paused history ticks may retry a missing source.
+fn publish_sample(
+    subscriber: &mut Option<Channel<Snapshot>>,
+    snapshot: Snapshot,
+    send: bool,
+    poll_network: impl FnOnce(bool),
+) {
+    use goodgood_core::collector::NetworkState;
+    let local = snapshot.local_network;
+    let Some(ch) = subscriber else { return };
+    if send && ch.send(snapshot).is_err() {
+        *subscriber = None;
+        return;
+    }
+    // Column visibility includes both provisional and service data. Neither
+    // determines when the local reader should start or restart.
+    match local {
+        NetworkState::Starting if send => poll_network(true),
+        NetworkState::Other | NetworkState::NoSlots => poll_network(false),
+        _ => {}
+    }
+}
+
 pub enum Control {
     Subscribe(Channel<Snapshot>),
     SetInterval(Duration),
@@ -377,12 +401,12 @@ impl Sampler {
                     // A paused view stays as it is, except right after an action.
                     let send =
                         publish_refresh(&mut owed, collector.process_sample_started()) || !paused;
-                    if let Some(ch) = &subscriber
-                        && send
-                        && ch.send(snapshot).is_err()
-                    {
-                        subscriber = None;
-                    }
+                    publish_sample(&mut subscriber, snapshot, send, |starting| {
+                        let state = collector.poll_process_network();
+                        if starting {
+                            network.local_decided(state);
+                        }
+                    });
                 }
             })
             .expect("spawn sampler thread");
@@ -397,6 +421,79 @@ impl Sampler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn pending(elevated: bool) -> Snapshot {
+        Snapshot {
+            seq: 0,
+            timestamp: 0,
+            system: Default::default(),
+            hardware: Default::default(),
+            processes: Vec::new(),
+            sessions: Vec::new(),
+            process_network: elevated,
+            local_network: goodgood_core::collector::NetworkState::Starting,
+        }
+    }
+
+    fn with_state(state: goodgood_core::collector::NetworkState) -> Snapshot {
+        Snapshot {
+            local_network: state,
+            process_network: true,
+            ..pending(false)
+        }
+    }
+
+    #[test]
+    fn local_network_starts_after_the_first_successful_delivery() {
+        use goodgood_core::collector::NetworkState;
+        let (tx, rx) = mpsc::channel();
+        let mut subscriber = Some(Channel::new(move |s: Snapshot| {
+            assert_eq!(s.local_network, NetworkState::Starting);
+            tx.send(())?;
+            Ok(())
+        }));
+        for elevated in [false, true] {
+            publish_sample(&mut subscriber, pending(elevated), false, |_| {
+                panic!("paused")
+            });
+            let mut attempted = false;
+            publish_sample(&mut subscriber, pending(elevated), true, |starting| {
+                assert!(starting);
+                rx.try_recv().expect("first snapshot sent");
+                attempted = true;
+            });
+            assert!(attempted);
+        }
+        let mut closed = Some(Channel::new(|_| anyhow::bail!("closed")));
+        publish_sample(&mut closed, pending(true), true, |_| {
+            panic!("not delivered")
+        });
+        assert!(closed.is_none());
+    }
+
+    #[test]
+    fn service_frames_do_not_cancel_local_restarts() {
+        use goodgood_core::collector::NetworkState;
+        let mut subscriber = Some(Channel::new(|s: Snapshot| {
+            assert!(s.process_network);
+            Ok(())
+        }));
+        for state in [NetworkState::Other, NetworkState::NoSlots] {
+            for send in [true, false] {
+                let mut polled = false;
+                publish_sample(&mut subscriber, with_state(state), send, |starting| {
+                    assert!(!starting);
+                    polled = true;
+                });
+                assert!(polled);
+            }
+        }
+        for state in [NetworkState::AccessDenied, NetworkState::Running] {
+            publish_sample(&mut subscriber, with_state(state), true, |_| {
+                panic!("no restart")
+            });
+        }
+    }
 
     #[test]
     fn paused_action_refresh_survives_cached_rows_and_a_late_pre_action_reply() {

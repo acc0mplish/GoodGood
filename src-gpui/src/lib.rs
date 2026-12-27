@@ -299,10 +299,11 @@ pub fn run() -> anyhow::Result<()> {
                         });
                     collector.set_signatures(signatures);
                     if !test {
-                        let owned = collector.enable_process_network(
+                        collector.defer_process_network(
                             NETWORK_SESSION.get().expect("network identity initialized"),
+                            elevated,
+                            |owned| NETWORK_OWNED.store(owned, Ordering::Release),
                         );
-                        NETWORK_OWNED.store(owned, Ordering::Release);
                     }
                     collector
                 }

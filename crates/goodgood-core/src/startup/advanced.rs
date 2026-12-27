@@ -457,7 +457,8 @@ struct AdvancedEntry {
     name: String,
     command: String,
     path: Option<String>,
-    is_default: bool,
+    /// `None` where Windows has no default to compare with.
+    is_default: Option<bool>,
     machine: bool,
 }
 
@@ -503,7 +504,7 @@ fn finish(entries: Vec<AdvancedEntry>) -> Vec<StartupItem> {
                 description,
                 icon: None,
                 advanced: true,
-                is_default: Some(entry.is_default),
+                is_default: entry.is_default,
             }
         })
         .collect()
@@ -538,7 +539,7 @@ fn read_run_once(
             name: String::new(),
             command,
             path,
-            is_default: false,
+            is_default: None,
             machine,
         });
     }
@@ -569,7 +570,7 @@ fn read_winlogon(
             name: "Shell".into(),
             command: command.clone(),
             path,
-            is_default: winlogon_shell_is_default(&command),
+            is_default: Some(winlogon_shell_is_default(&command)),
             machine,
         });
     }
@@ -588,7 +589,7 @@ fn read_winlogon(
             name: "Userinit".into(),
             command: command.clone(),
             path,
-            is_default: winlogon_userinit_is_default(&command, system_root),
+            is_default: Some(winlogon_userinit_is_default(&command, system_root)),
             machine,
         });
     }
@@ -626,7 +627,7 @@ fn read_appinit(
             name: "AppInit_DLLs".into(),
             command: command.clone(),
             path,
-            is_default: appinit_dlls_is_default(&command),
+            is_default: Some(appinit_dlls_is_default(&command)),
             machine: true,
         });
     }
@@ -644,7 +645,7 @@ fn read_appinit(
             name: "LoadAppInit_DLLs".into(),
             command: command.clone(),
             path: None,
-            is_default: load_appinit_is_default(&command),
+            is_default: Some(load_appinit_is_default(&command)),
             machine: true,
         });
     }
@@ -687,7 +688,7 @@ fn ifeo_entry(location: &'static str, image: &str, command: &str) -> AdvancedEnt
         name,
         command: command.to_owned(),
         path,
-        is_default: false,
+        is_default: Some(false),
         machine: true,
     }
 }
@@ -712,7 +713,7 @@ fn read_boot_execute(out: &mut Vec<AdvancedEntry>, budget: &mut Budget) {
         name: "BootExecute".into(),
         command,
         path,
-        is_default: boot_execute_is_default(&parts),
+        is_default: Some(boot_execute_is_default(&parts)),
         machine: true,
     });
 }
@@ -741,7 +742,7 @@ fn read_lsa(out: &mut Vec<AdvancedEntry>, budget: &mut Budget) {
             name: name.into(),
             command: limit_text(parts.join(" ")),
             path: None,
-            is_default: lsa_packages_are_default(name, &parts),
+            is_default: Some(lsa_packages_are_default(name, &parts)),
             machine: true,
         });
     }
@@ -907,7 +908,7 @@ fn build_clsid_entries(
             name,
             command,
             path: resolved.dll,
-            is_default: false,
+            is_default: None,
             machine,
         });
     }
@@ -973,6 +974,12 @@ fn lsa_packages_are_default(name: &str, parts: &[String]) -> bool {
         .filter(|part| !part.trim().is_empty())
         .map(|part| part.trim().to_lowercase())
         .collect();
+    // Windows Server adds its own rassfm next to scecli.
+    if name == "Notification Packages" && actual.len() == 2 {
+        return ["rassfm", "scecli"]
+            .iter()
+            .all(|package| actual.iter().any(|entry| entry == package));
+    }
     let expected: &[&str] = match name {
         "Authentication Packages" => &["msv1_0"],
         "Notification Packages" => &["scecli"],
@@ -1060,6 +1067,8 @@ mod tests {
         let entries = build_clsid_entries("test", &candidates, false, true, &mut lookup, 10);
         assert_eq!(asked, [first, second, missing]);
         assert_eq!(entries.len(), 3);
+        // Shell extensions have no Windows default to differ from.
+        assert!(entries.iter().all(|entry| entry.is_default.is_none()));
         assert_eq!(entries[0].command, r"C:\Fake\hook.dll");
         assert_eq!(entries[0].name, "hook.dll");
         assert_eq!(entries[0].path.as_deref(), Some(r"C:\Fake\hook.dll"));
@@ -1137,6 +1146,14 @@ mod tests {
         assert!(!lsa_packages_are_default(
             "Notification Packages",
             &["scecli".into(), "fake".into()]
+        ));
+        assert!(lsa_packages_are_default(
+            "Notification Packages",
+            &["rassfm".into(), "scecli".into()]
+        ));
+        assert!(!lsa_packages_are_default(
+            "Notification Packages",
+            &["scecli".into(), "scecli".into()]
         ));
         assert!(lsa_packages_are_default("Security Packages", &[]));
         assert!(!lsa_packages_are_default(

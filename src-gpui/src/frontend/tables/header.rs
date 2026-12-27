@@ -373,7 +373,7 @@ impl NativeTable {
             .get(filter.preference)
             .map(String::as_str)
             .unwrap_or(filter.default_choice)
-            != "all";
+            != filter.default_choice;
         let anchor: SharedString = filter.anchor().into();
         let anchors = app.ui.anchors.clone();
         let p = Palette::current(cx);

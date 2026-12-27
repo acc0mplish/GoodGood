@@ -973,6 +973,8 @@ fn cmd_startup(args: &[String], mut json: bool, out: &mut dyn Write) -> Result<(
     let options = parse_startup_options(args, json)?;
     let meta = MetaStore::new();
     let mut items = startup::list(&meta);
+    // Read-only locations have no on or off state for this list to show.
+    items.retain(|item| !item.advanced);
     filter_startup(&mut items, options.state, options.filter.as_deref());
     if options.json {
         return serde_json::to_writer(&mut *out, &items)

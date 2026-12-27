@@ -378,10 +378,10 @@ impl NativeTable {
         match field.kind {
             CellKind::Enabled => {
                 if boolean(&row.raw, "advanced") {
-                    let default = row.raw["isDefault"].as_bool() == Some(true);
+                    let changed = row.raw["isDefault"].as_bool() == Some(false);
                     element = element.child(
                         plain()
-                            .when(!default, |d| d.text_color(p.muted))
+                            .when(!changed, |d| d.text_color(p.muted))
                             .child(value),
                     );
                 } else {

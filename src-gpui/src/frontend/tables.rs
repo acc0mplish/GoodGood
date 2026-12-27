@@ -524,7 +524,8 @@ fn cell(row: &Row, field: &Field) -> String {
             if boolean(raw, "advanced") {
                 match raw["isDefault"].as_bool() {
                     Some(true) => label("startup.default"),
-                    _ => label("startup.notDefault"),
+                    Some(false) => label("startup.notDefault"),
+                    None => missing(),
                 }
             } else {
                 label(if text(raw, "blocked") == "unavailable" {

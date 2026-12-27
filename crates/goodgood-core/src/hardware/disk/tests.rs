@@ -1066,13 +1066,33 @@ fn backoff_escalates_on_timeout_and_resets_on_spinup_or_recovery() {
 }
 
 #[test]
+fn iscsi_and_the_remaining_storage_bus_types_are_named() {
+    for (code, name) in [
+        (2, "atapi"),
+        (4, "1394"),
+        (5, "ssa"),
+        (6, "fibre"),
+        (9, "iscsi"),
+        (18, "scm"),
+        (19, "ufs"),
+    ] {
+        assert_eq!(bus_name(code), name, "bus type {code}");
+    }
+}
+
+#[test]
 fn temperature_is_queried_only_on_buses_the_inbox_miniports_serve() {
     for (code, allowed) in [
         (0, false),
         (1, false), // SCSI
+        (2, false), // ATAPI
         (3, true),  // ATA
+        (4, false), // IEEE 1394
+        (5, false), // SSA
+        (6, false), // Fibre Channel
         (7, false), // USB
         (8, false), // RAID: Intel RST and VMD, vendor RAID
+        (9, false), // iSCSI
         (10, false),
         (11, true), // SATA
         (12, false),
@@ -1081,6 +1101,8 @@ fn temperature_is_queried_only_on_buses_the_inbox_miniports_serve() {
         (15, false),
         (16, false),
         (17, true), // NVMe
+        (18, false),
+        (19, false),
         (99, false),
     ] {
         assert_eq!(

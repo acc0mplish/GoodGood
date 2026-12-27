@@ -33,9 +33,14 @@ const IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS: u32 = 0x0056_0000;
 pub(super) fn bus_name(code: u32) -> &'static str {
     match code {
         1 => "scsi",
+        2 => "atapi",
         3 => "ata",
+        4 => "1394",
+        5 => "ssa",
+        6 => "fibre",
         7 => "usb",
         8 => "raid",
+        9 => "iscsi",
         10 => "sas",
         11 => "sata",
         12 => "sd",
@@ -43,6 +48,8 @@ pub(super) fn bus_name(code: u32) -> &'static str {
         14 | 15 => "virtual",
         16 => "spaces",
         17 => "nvme",
+        18 => "scm",
+        19 => "ufs",
         _ => "other",
     }
 }
@@ -204,7 +211,7 @@ pub struct DiskInfo {
     /// Empty when the drive does not report one.
     pub model: String,
     pub size: u64,
-    /// `nvme` | `sata` | `usb` | `sd` | `other`
+    /// `nvme` | `iscsi` | `sata` | `usb` | `sd` | `other`
     pub bus: &'static str,
     /// False for spinning disks; None when the drive does not say.
     pub ssd: Option<bool>,

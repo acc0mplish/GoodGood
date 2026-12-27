@@ -604,8 +604,7 @@
       "repository": {
         "title": "GitHub 저장소",
         "issues": "문제 보고",
-        "discussions": "토론",
-        "releases": "릴리스"
+        "discussions": "토론"
       }
     },
     "onboarding": {

@@ -634,8 +634,7 @@
       "repository": {
         "title": "GitHub-Repository",
         "issues": "Probleme melden",
-        "discussions": "Diskussionen",
-        "releases": "Versionen"
+        "discussions": "Diskussionen"
       }
     },
     "onboarding": {

@@ -1806,7 +1806,6 @@ fn project_page(locale: goodgood_core::i18n::Locale, page: &str) -> Option<Strin
         // The issue forms, with the questions forum and the guide among them.
         "issues" => format!("{repository}/issues/new/choose"),
         "discussions" => format!("{repository}/discussions"),
-        "releases" => format!("{repository}/releases"),
         _ => return None,
     })
 }
@@ -2360,7 +2359,7 @@ mod tests {
             page(Locale::KoKr, "guide").as_deref(),
             Some(format!("{repository}/blob/main/docs/guide/README.md").as_str())
         );
-        for name in ["issues", "discussions", "releases"] {
+        for name in ["issues", "discussions"] {
             let address = page(Locale::DeDe, name).expect("repository page");
             assert!(address.starts_with(&format!("{repository}/")), "{address}");
         }

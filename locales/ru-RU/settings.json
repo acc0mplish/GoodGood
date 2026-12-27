@@ -654,8 +654,7 @@
       "repository": {
         "title": "Репозиторий GitHub",
         "issues": "Проблемы",
-        "discussions": "Обсуждения",
-        "releases": "Выпуски"
+        "discussions": "Обсуждения"
       }
     },
     "onboarding": {

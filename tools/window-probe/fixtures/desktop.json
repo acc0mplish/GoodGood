@@ -4927,7 +4927,9 @@
       "exists": true,
       "publisher": "Microsoft Corporation",
       "description": "Microsoft OneDrive",
-      "icon": null
+      "icon": null,
+      "triggers": [],
+      "extraActions": 0
     },
     {
       "id": "hkcuRun|Steam",
@@ -4942,7 +4944,9 @@
       "exists": true,
       "publisher": "Valve Corporation",
       "description": "Steam",
-      "icon": null
+      "icon": null,
+      "triggers": [],
+      "extraActions": 0
     },
     {
       "id": "hklmRun|SecurityHealth",
@@ -4957,7 +4961,9 @@
       "exists": true,
       "publisher": "Microsoft Corporation",
       "description": "Windows Security notification icon",
-      "icon": null
+      "icon": null,
+      "triggers": [],
+      "extraActions": 0
     },
     {
       "id": "hklmRun32|OldUpdater",
@@ -4972,7 +4978,9 @@
       "exists": false,
       "publisher": null,
       "description": null,
-      "icon": null
+      "icon": null,
+      "triggers": [],
+      "extraActions": 0
     },
     {
       "id": "userFolder|Snipaste.lnk",
@@ -4987,7 +4995,9 @@
       "exists": true,
       "publisher": "Le Liu",
       "description": "Snipaste",
-      "icon": null
+      "icon": null,
+      "triggers": [],
+      "extraActions": 0
     },
     {
       "id": "package|Microsoft.WindowsTerminal_8wekyb3d8bbwe|StartTerminalOnLoginTask",
@@ -5002,7 +5012,9 @@
       "exists": true,
       "publisher": "Microsoft Corporation",
       "description": null,
-      "icon": null
+      "icon": null,
+      "triggers": [],
+      "extraActions": 0
     },
     {
       "id": "package|Example.ManagedApp_test|Startup",
@@ -5017,6 +5029,55 @@
       "exists": true,
       "publisher": "Example",
       "description": null,
+      "icon": null,
+      "triggers": [],
+      "extraActions": 0
+    },
+    {
+      "id": "commonTask|\\Example\\Backup",
+      "name": "Example Backup",
+      "entry": "\\Example\\Backup",
+      "blocked": null,
+      "command": "\"C:\\Program Files\\Example\\backup.exe\" --quiet",
+      "path": "C:\\Program Files\\Example\\backup.exe",
+      "location": "commonTask",
+      "triggers": [
+        {
+          "kind": "logon"
+        },
+        {
+          "kind": "daily",
+          "time": "09:00"
+        }
+      ],
+      "extraActions": 2,
+      "machine": true,
+      "enabled": true,
+      "exists": true,
+      "publisher": "Example",
+      "description": "Example Backup",
+      "icon": null
+    },
+    {
+      "id": "userTask|\\Example Sync",
+      "name": "Example Sync",
+      "entry": "\\Example Sync",
+      "blocked": null,
+      "command": "\"C:\\Users\\me\\AppData\\Local\\Example\\sync.exe\"",
+      "path": "C:\\Users\\me\\AppData\\Local\\Example\\sync.exe",
+      "location": "userTask",
+      "triggers": [
+        {
+          "kind": "weekly",
+          "time": "18:30"
+        }
+      ],
+      "extraActions": 0,
+      "machine": false,
+      "enabled": false,
+      "exists": true,
+      "publisher": "Example",
+      "description": "Example Sync",
       "icon": null
     }
   ],

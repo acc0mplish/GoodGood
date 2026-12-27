@@ -610,8 +610,7 @@
       "repository": {
         "title": "GitHub リポジトリ",
         "issues": "問題を報告",
-        "discussions": "ディスカッション",
-        "releases": "リリース"
+        "discussions": "ディスカッション"
       }
     },
     "onboarding": {

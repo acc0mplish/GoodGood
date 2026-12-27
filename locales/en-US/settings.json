@@ -634,8 +634,7 @@
       "repository": {
         "title": "GitHub repository",
         "issues": "Issues",
-        "discussions": "Discussions",
-        "releases": "Releases"
+        "discussions": "Discussions"
       }
     },
     "onboarding": {

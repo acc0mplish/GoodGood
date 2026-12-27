@@ -24,11 +24,8 @@ const WEBSITE_PAGES: [(&str, &str); 3] = [
     ("guide", "GuideIcon"),
     ("changelog", "NotesIcon"),
 ];
-const REPOSITORY_PAGES: [(&str, &str); 3] = [
-    ("issues", "IssueIcon"),
-    ("discussions", "DiscussionIcon"),
-    ("releases", "ReleaseIcon"),
-];
+const REPOSITORY_PAGES: [(&str, &str); 2] =
+    [("issues", "IssueIcon"), ("discussions", "DiscussionIcon")];
 
 /// A link card's parts drawn for how far into its hover and press it is:
 /// raised by 2 px and its face in, its line three times as long and its

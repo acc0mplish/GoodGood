@@ -43,10 +43,13 @@ const CONTENT: f32 = 780.;
 const NARROW: f32 = 900.;
 /// Cards step to two columns when the area beside the section list is at
 /// least this wide. A maximized window reaches it at common scale factors
-/// (below 150% on a 1920 px display); the default window stays in one
+/// (up to 150% on a 1920 px display); the default window stays in one
 /// column. The crossing also depends on the section list's measured rail
 /// width, so it lands a little differently per language.
-const TWO_COL_CONTENT: f32 = 1080.;
+const TWO_COL_CONTENT: f32 = 940.;
+/// The cards' widest area in two columns: each cell then is about as wide as
+/// a description's one line needs.
+const TWO_COL_MAX: f32 = 1240.;
 /// How a card wants to sit in the grid: simple toggle, choice or number
 /// cards pair in two columns; status cards span both columns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -388,7 +391,7 @@ impl Desktop {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .when(wrap, |d| d.min_w(px(220.)))
+                    .when(wrap, |d| d.min_w(px(170.)))
                     .flex()
                     .flex_col()
                     .child(
@@ -1138,10 +1141,10 @@ impl Desktop {
         // at the previous width and the text wrapped back and forth).
         let threshold = NARROW + (rail_width - MIN_RAIL);
         let narrow = width <= threshold;
-        let layout = rail_width + GAP + CONTENT;
         let lead = if narrow { 0. } else { rail_width + GAP };
         // Two columns only where the cards keep their width beside the list.
         let two_col = !narrow && width - lead >= TWO_COL_CONTENT;
+        let layout = rail_width + GAP + if two_col { TWO_COL_MAX } else { CONTENT };
         // One column of the page's width at most `layout`, 4 px in from its
         // sides and centred: the sections, and the list over them.
         let column = || div().w_full().max_w(px(layout));
@@ -1435,7 +1438,7 @@ impl Desktop {
                     ),
                 ));
                 cards.push((
-                    CardWidth::Full,
+                    CardWidth::Simple,
                     self.setting_text(
                         "processVisibility",
                         "EyeOffIcon",
@@ -1702,8 +1705,11 @@ impl Desktop {
                 div()
                     .when(span == CardSpan::Half, |d| d.col_span(1))
                     .when(span == CardSpan::Full, |d| d.col_span_full())
-                    .flex()
                     .min_w_0()
+                    // A grid of one cell stretches the card to the cell's
+                    // width and to the height of its neighbour.
+                    .grid()
+                    .grid_cols(1)
                     .child(card)
                     .into_any_element()
             })

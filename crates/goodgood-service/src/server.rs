@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use windows::Win32::System::Services::*;
 use windows::Win32::System::Threading::SetEvent;
@@ -7,6 +7,7 @@ use windows::core::{PCWSTR, PWSTR};
 use crate::util::{Handle, Result, wide, win};
 
 static STOP: OnceLock<Arc<Handle>> = OnceLock::new();
+static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
 static STATUS: AtomicIsize = AtomicIsize::new(0);
 
 pub fn dispatch() -> Result<()> {
@@ -29,6 +30,7 @@ unsafe extern "system" fn control(
 ) -> u32 {
     match code {
         SERVICE_CONTROL_STOP | SERVICE_CONTROL_SHUTDOWN => {
+            STOP_REQUESTED.store(true, Ordering::Release);
             let handle = SERVICE_STATUS_HANDLE(STATUS.load(Ordering::Acquire) as *mut _);
             report(handle, SERVICE_STOP_PENDING, 0);
             if let Some(event) = STOP.get() {
@@ -102,11 +104,27 @@ unsafe extern "system" fn main(_: u32, _: *mut PWSTR) {
         goodgood_core::net_process::stop_session(crate::network::SESSION);
         serve_result
     })();
-    report(handle, SERVICE_STOPPED, service_exit_code(&result));
+    let stop_requested = STOP_REQUESTED.load(Ordering::Acquire);
+    if let Err(code) = &result
+        && stop_requested
+    {
+        goodgood_core::diagnostics::warn("service stop", goodgood_core::diagnostics::code(*code));
+    }
+    report(
+        handle,
+        SERVICE_STOPPED,
+        service_exit_code(&result, stop_requested),
+    );
 }
 
-fn service_exit_code(result: &Result<()>) -> u32 {
-    result.as_ref().err().copied().unwrap_or(0)
+/// After a requested stop (including shutdown) a failure is reported as zero
+/// so the SCM does not run the failure actions and restart the service.
+fn service_exit_code(result: &Result<()>, stop_requested: bool) -> u32 {
+    match result {
+        Ok(()) => 0,
+        Err(_) if stop_requested => 0,
+        Err(code) => *code,
+    }
 }
 
 #[cfg(test)]
@@ -115,7 +133,13 @@ mod tests {
 
     #[test]
     fn a_clean_stop_reports_zero_and_a_failed_start_reports_its_error() {
-        assert_eq!(service_exit_code(&Ok(())), 0);
-        assert_eq!(service_exit_code(&Err(5)), 5);
+        assert_eq!(service_exit_code(&Ok(()), false), 0);
+        assert_eq!(service_exit_code(&Err(5), false), 5);
+    }
+
+    #[test]
+    fn a_requested_stop_reports_zero_even_after_a_failure() {
+        assert_eq!(service_exit_code(&Err(5), true), 0);
+        assert_eq!(service_exit_code(&Ok(()), true), 0);
     }
 }

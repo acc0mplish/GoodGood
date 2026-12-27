@@ -627,8 +627,11 @@ fn install_or_update(
                     set_binary(service, old.as_ref().ok_or(FOREIGN_SERVICE)?)?;
                     Ok(())
                 })();
-                write_failure_actions(service);
                 rolled_back?;
+                // Re-enable failure actions only after the previous binary is
+                // back in place; otherwise a failed rollback could restart the
+                // failed new binary.
+                write_failure_actions(service);
                 if was_running {
                     start(service)?;
                 }
@@ -835,7 +838,9 @@ fn uninstall() -> Result<()> {
         crate::taskmgr::restore().map_err(|_| crate::taskmgr::maintenance_error(&dir))?;
     }
     if let Some(service) = existing {
-        clear_failure_actions(&service)?;
+        // Clearing failures is logged by clear_failure_actions; removal
+        // continues because the registration is deleted anyway.
+        let _ = clear_failure_actions(&service);
         stop(&service)?;
         unsafe { DeleteService(service.0) }.map_err(win)?;
     }

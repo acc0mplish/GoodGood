@@ -363,8 +363,14 @@ impl worker::DiskWorkerOps for MockOps {
             && let Ok(Some(err)) = gate.recv()
         {
             return worker::SampleOutput {
+                active: Some(10.0),
+                read: Some(n as u64 * 1024),
+                write: Some(n as u64 * 512),
+                response_ms: Some(0.5),
+                temperature: Some(40.0),
+                temperature_warning: Some(45.0),
+                performance_volumes: Some(vec!["C:".into()]),
                 error: Some(err),
-                ..Default::default()
             };
         }
         worker::SampleOutput {
@@ -715,6 +721,48 @@ fn stalled_disk_sample_does_not_block_healthy_disks_clears_values_and_recovers()
         );
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+#[test]
+fn a_stalled_sample_clears_partial_values_and_keeps_the_error() {
+    let (events_tx, events_rx) = mpsc::channel::<(u64, worker::WorkerMessage)>();
+    let live = Arc::new(AtomicUsize::new(0));
+    let permit = WorkerPermit::try_acquire(&live, 1).unwrap();
+    let (gate_tx, gate_rx) = mpsc::channel::<Option<u32>>();
+    let mut ops = MockOps::simple((*disk(1).info).clone());
+    ops.sample_gate = Some(gate_rx);
+    let mut slot = worker::DiskSlot::spawn(
+        1,
+        worker::DiskTarget::Legacy {
+            index: 1,
+            dos_target: r"\Device\HarddiskVolume1".into(),
+        },
+        Box::new(ops),
+        events_tx,
+        |id, message| (id, message),
+        fast_timings(),
+        permit,
+    )
+    .unwrap();
+    assert!(matches!(
+        events_rx.recv_timeout(Duration::from_secs(2)).unwrap().1,
+        worker::WorkerMessage::Init(_)
+    ));
+    assert!(slot.dispatch_sample(None, false));
+    gate_tx.send(Some(ERROR_SEM_TIMEOUT)).unwrap();
+    let worker::WorkerMessage::Sample(reply) =
+        events_rx.recv_timeout(Duration::from_secs(2)).unwrap().1
+    else {
+        panic!("expected a sample reply");
+    };
+    assert_eq!(reply.output.error, Some(ERROR_SEM_TIMEOUT));
+    assert!(reply.output.active.is_none());
+    assert!(reply.output.read.is_none());
+    assert!(reply.output.write.is_none());
+    assert!(reply.output.response_ms.is_none());
+    assert!(reply.output.temperature.is_none());
+    assert!(reply.output.temperature_warning.is_none());
+    assert!(reply.output.performance_volumes.is_none());
 }
 
 #[test]

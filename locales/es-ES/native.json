@@ -103,6 +103,7 @@
     "unsafePath": "El propietario, permisos o enlaces de la carpeta del servicio no son seguros; la operación fue detenida",
     "otherOwner": "El servicio privilegiado está autorizado para otra cuenta de Windows; desinstálelo antes de volver a instalarlo",
     "incompatible": "La versión del servicio privilegiado es incompatible; actualice el servicio en Configuración",
+    "clientMismatch": "El programa GoodGood en ejecución no coincide con el servicio privilegiado; actualice el servicio en Configuración",
     "foreignService": "La configuración del servicio con el mismo nombre no pertenece a GoodGood; se ha detenido la operación",
     "taskManagerActive": "La restauración del Administrador de tareas no se ha completado de forma fiable; se ha detenido la actualización o desinstalación del servicio. Restaure primero el Administrador de tareas de Windows en Configuración",
     "taskManagerConflict": "La clave IFEO de taskmgr.exe contiene una configuración de sustitución o filtrado por ruta de otro programa. GoodGood no la sobrescribe, por lo que se ha detenido la actualización o desinstalación del servicio. Desactívela en la herramienta que la creó y vuelva a intentarlo",

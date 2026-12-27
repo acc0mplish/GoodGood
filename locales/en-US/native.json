@@ -102,6 +102,7 @@
     "unsafePath": "The owner, permissions or links of the service folder are unsafe; the operation was stopped",
     "otherOwner": "The privileged service is authorized for another Windows account; uninstall it before installing",
     "incompatible": "The privileged service version is incompatible; update the service in Settings",
+    "clientMismatch": "The running GoodGood program doesn't match the privileged service; update the service in Settings",
     "foreignService": "A service with the same name isn't configured by GoodGood; the operation was stopped",
     "taskManagerActive": "The Task Manager replacement hasn't been reliably undone, so the service update or uninstall was stopped; restore Windows Task Manager in Settings first",
     "taskManagerConflict": "Another program's replacement or path filter is in the IFEO key of taskmgr.exe. GoodGood won't overwrite it, so the service update or uninstall was stopped; turn it off in the tool that wrote it, then try again",

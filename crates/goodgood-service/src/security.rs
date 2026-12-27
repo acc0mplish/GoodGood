@@ -24,7 +24,8 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::Win32::System::Pipes::{GetNamedPipeClientProcessId, ImpersonateNamedPipeClient};
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetCurrentThread, OpenProcessToken, OpenThreadToken,
+    GetCurrentProcess, GetCurrentThread, OpenProcess, OpenProcessToken, OpenThreadToken,
+    PROCESS_QUERY_INFORMATION, PROCESS_SYNCHRONIZE,
 };
 use windows::core::{PCWSTR, PWSTR};
 
@@ -194,6 +195,49 @@ pub(crate) fn sandboxed(token: HANDLE) -> Result<bool> {
     Ok(app_container != 0)
 }
 
+fn integrity(token: HANDLE) -> Result<u32> {
+    let mut data = [0u64; 64];
+    let mut size = 0;
+    unsafe {
+        GetTokenInformation(
+            token,
+            TokenIntegrityLevel,
+            Some(data.as_mut_ptr().cast()),
+            std::mem::size_of_val(&data) as u32,
+            &mut size,
+        )
+    }
+    .map_err(win)?;
+    let sid = unsafe { (*data.as_ptr().cast::<TOKEN_MANDATORY_LABEL>()).Label.Sid };
+    let count = unsafe { *GetSidSubAuthorityCount(sid) };
+    if count == 0 {
+        return Err(5);
+    }
+    Ok(unsafe { *GetSidSubAuthority(sid, u32::from(count) - 1) })
+}
+
+fn unconfined_level(sandboxed: bool, integrity: u32) -> bool {
+    !sandboxed && integrity >= 0x2000
+}
+
+/// Not sandboxed and at medium integrity or above: what the owner's pipes
+/// accept on either end.
+fn unconfined(token: HANDLE) -> Result<bool> {
+    Ok(unconfined_level(sandboxed(token)?, integrity(token)?))
+}
+
+/// Pin the connecting process before queueing it so its handle, not its
+/// numeric PID, identifies it when the request is handled.
+pub(crate) fn client_process(pipe: HANDLE) -> Result<(u32, Handle)> {
+    let mut pid = 0;
+    unsafe { GetNamedPipeClientProcessId(pipe, &mut pid) }.map_err(win)?;
+    let process = Handle(
+        unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SYNCHRONIZE, false, pid) }
+            .map_err(win)?,
+    );
+    Ok((pid, process))
+}
+
 /// Identification-only impersonation is enough to read the token. Always
 /// revert before executing an operation, including every error path.
 pub fn authenticate(pipe: HANDLE, owner: &str) -> Result<u32> {
@@ -203,24 +247,7 @@ pub fn authenticate(pipe: HANDLE, owner: &str) -> Result<u32> {
         unsafe { OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, true, &mut token) }
             .map_err(win)?;
         let token = Handle(token);
-        if token_user(token.0)? != owner || sandboxed(token.0)? {
-            return Err(5);
-        }
-        let mut data = [0u64; 64];
-        let mut size = 0;
-        unsafe {
-            GetTokenInformation(
-                token.0,
-                TokenIntegrityLevel,
-                Some(data.as_mut_ptr().cast()),
-                std::mem::size_of_val(&data) as u32,
-                &mut size,
-            )
-        }
-        .map_err(win)?;
-        let sid = unsafe { (*data.as_ptr().cast::<TOKEN_MANDATORY_LABEL>()).Label.Sid };
-        let count = unsafe { *GetSidSubAuthorityCount(sid) };
-        if count == 0 || unsafe { *GetSidSubAuthority(sid, u32::from(count) - 1) } < 0x2000 {
+        if token_user(token.0)? != owner || !unconfined(token.0)? {
             return Err(5);
         }
         let mut pid = 0;

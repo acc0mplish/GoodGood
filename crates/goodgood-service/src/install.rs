@@ -283,7 +283,10 @@ fn note_ping(status: &mut ServiceStatus, ping: Result<crate::Reply>) {
         Ok(_) => crate::util::INCOMPATIBLE,
         Err(e) => e,
     };
-    status.incompatible = code == crate::util::INCOMPATIBLE;
+    status.incompatible = matches!(
+        code,
+        crate::util::INCOMPATIBLE | crate::util::CLIENT_MISMATCH
+    );
     status.error_code = Some(code);
     status.error = Some(message(code));
 }
@@ -910,6 +913,13 @@ mod tests {
             assert_eq!(status.error, Some(message(INCOMPATIBLE)));
             assert!(status.version.is_none());
         }
+
+        // The protocol matches but the client executable does not: the same
+        // update flow applies.
+        let denied = pinged(Err(crate::util::CLIENT_MISMATCH));
+        assert!(denied.incompatible);
+        assert_eq!(denied.error, Some(message(crate::util::CLIENT_MISMATCH)));
+        assert!(denied.version.is_none());
 
         // A broken pipe or a timeout may pass: still an error, not incompatible.
         for code in [109, 1460] {

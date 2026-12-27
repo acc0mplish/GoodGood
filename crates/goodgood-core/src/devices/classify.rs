@@ -35,11 +35,23 @@ fn first_interface_is_mouse(nodes: &[KindNode<'_>]) -> bool {
     first("Mouse") && !first("Keyboard")
 }
 
+/// Whether a lowercase device name mentions `needle`. A short word has to stand
+/// alone, give or take a plural or a model number: "mic" is not in "Microsoft",
+/// nor "pen" in "OpenRGB".
+fn mentions(name: &str, needle: &str) -> bool {
+    if needle.len() > 5 {
+        return name.contains(needle);
+    }
+    name.split(|character: char| !character.is_alphanumeric())
+        .map(|word| word.trim_end_matches(|character: char| character.is_ascii_digit()))
+        .any(|word| word == needle || word.strip_suffix('s') == Some(needle))
+}
+
 /// What a group of devnodes (one physical device) is.
 pub(crate) fn classify(nodes: &[KindNode<'_>], name: &str) -> DeviceKind {
     let has = |class: &str| nodes.iter().any(|node| node.class_is(class));
     let lower = name.to_lowercase();
-    let says = |words: &[&str]| words.iter().any(|word| lower.contains(word));
+    let says = |words: &[&str]| words.iter().any(|word| mentions(&lower, word));
     if has("DiskDrive") || has("CDROM") {
         return DeviceKind::Storage;
     }
@@ -103,7 +115,7 @@ pub(crate) fn classify(nodes: &[KindNode<'_>], name: &str) -> DeviceKind {
         }
         return DeviceKind::Speaker;
     }
-    if has("WPD") || says(&["phone"]) {
+    if has("WPD") || says(&["phone", "iphone"]) {
         return DeviceKind::Phone;
     }
     if has("Printer") || has("PrintQueue") || nodes.iter().any(|node| node.enumerator == "USBPRINT")
@@ -136,6 +148,8 @@ pub(crate) fn bus_for(enumerator: &str, kind: DeviceKind) -> DeviceBus {
     let enumerator = enumerator.to_ascii_uppercase();
     if enumerator == "USB" {
         DeviceBus::Usb
+    } else if enumerator == "PCI" {
+        DeviceBus::Pcie
     } else if enumerator.starts_with("BTH") {
         DeviceBus::Bluetooth
     } else if kind == DeviceKind::Monitor {
@@ -146,8 +160,6 @@ pub(crate) fn bus_for(enumerator: &str, kind: DeviceKind) -> DeviceBus {
         DeviceBus::Network
     } else if enumerator == "HDAUDIO" {
         DeviceBus::Audio
-    } else if enumerator == "PCI" {
-        DeviceBus::Pcie
     } else {
         DeviceBus::Other
     }
@@ -201,6 +213,18 @@ mod tests {
     }
 
     #[test]
+    fn short_words_in_a_name_have_to_stand_alone() {
+        let audio = [("AudioEndpoint", r"SWD\MMDEVAPI\{0.0.0.00000000}.{1}")];
+        assert_eq!(kind("Microsoft Audio", &audio), DeviceKind::Speaker);
+        assert_eq!(kind("Desk Mic", &audio), DeviceKind::Microphone);
+        assert_eq!(kind("Galaxy Buds2 Pro", &audio), DeviceKind::Earbuds);
+        let other = [("HIDClass", r"HID\VID_1234&PID_5678\1")];
+        assert_eq!(kind("OpenRGB Device", &other), DeviceKind::Other);
+        assert_eq!(kind("Pen Tablet", &other), DeviceKind::Pen);
+        assert_eq!(kind("Contoso iPhone", &other), DeviceKind::Phone);
+    }
+
+    #[test]
     fn kinds_map_to_the_page_categories() {
         assert_eq!(
             DeviceKind::Processor.category(),
@@ -249,6 +273,8 @@ mod tests {
         assert_eq!(bus_for("USB", DeviceKind::Other), DeviceBus::Usb);
         assert_eq!(bus_for("BTHENUM", DeviceKind::Other), DeviceBus::Bluetooth);
         assert_eq!(bus_for("PCI", DeviceKind::Graphics), DeviceBus::Pcie);
+        assert_eq!(bus_for("PCI", DeviceKind::Network), DeviceBus::Pcie);
+        assert_eq!(bus_for("SCSI", DeviceKind::Storage), DeviceBus::Storage);
         assert_eq!(bus_for("HDAUDIO", DeviceKind::Other), DeviceBus::Audio);
         assert_eq!(bus_for("ACPI", DeviceKind::Other), DeviceBus::Other);
         assert!(is_software_enumerator("SWD"));

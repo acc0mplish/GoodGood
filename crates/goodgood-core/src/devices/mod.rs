@@ -154,6 +154,9 @@ pub enum LinkSpeed {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Device {
+    /// Devnodes of one physical device share this number. It only holds within
+    /// one list and says nothing about the device.
+    pub group: u32,
     pub kind: DeviceKind,
     pub bus: DeviceBus,
     /// Friendly name Windows shows; may be a name the user gave the device.
@@ -251,6 +254,7 @@ struct Node {
     problem: Option<u32>,
     driver: Option<DriverInfo>,
     software: bool,
+    group: u32,
     kind: DeviceKind,
     bus: DeviceBus,
 }
@@ -348,6 +352,7 @@ fn read_node(instance_id: String) -> Option<Node> {
         problem,
         driver,
         software,
+        group: 0,
         kind: DeviceKind::Other,
         bus: DeviceBus::Other,
     })
@@ -386,7 +391,7 @@ fn assign_kinds(nodes: &mut [Node]) {
         groups.entry(key).or_default().push(index);
     }
     let mut kinds = vec![DeviceKind::Other; nodes.len()];
-    for indexes in groups.values() {
+    for (group, indexes) in groups.values().enumerate() {
         let kind_nodes: Vec<KindNode<'_>> = indexes
             .iter()
             .map(|&index| KindNode {
@@ -400,6 +405,7 @@ fn assign_kinds(nodes: &mut [Node]) {
         let kind = classify(&kind_nodes, &name);
         for &index in indexes {
             kinds[index] = kind;
+            nodes[index].group = group as u32;
         }
     }
     for (node, kind) in nodes.iter_mut().zip(kinds) {
@@ -451,6 +457,7 @@ fn group_name(nodes: &[Node], indexes: &[usize]) -> String {
 
 fn into_device(node: Node) -> Device {
     Device {
+        group: node.group,
         kind: node.kind,
         bus: node.bus,
         display_name: node.display_name,
@@ -479,6 +486,7 @@ mod tests {
     #[test]
     fn instance_ids_and_user_names_stay_out_of_serialized_and_debug_output() {
         let device = Device {
+            group: 0,
             kind: DeviceKind::Mouse,
             bus: DeviceBus::Usb,
             display_name: Some(PrivateText::new("Jane's Mouse".to_owned())),

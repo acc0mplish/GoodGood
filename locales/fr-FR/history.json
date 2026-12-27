@@ -23,6 +23,20 @@
     "average": "Moyenne {value}%"
   },
   "export": {
+    "button": "Exporter",
+    "systemTitle": "Enregistrer l’historique système en CSV",
+    "processTitle": "Enregistrer l’historique des processus en CSV",
+    "csvFilter": "Fichier CSV",
+    "systemFile": "goodgood-history-system.csv",
+    "processFile": "goodgood-history-process.csv",
+    "saved": "L’historique a été exporté.",
+    "error": {
+      "denied": "Aucune autorisation d’enregistrement.",
+      "invalid": "La période d’exportation n’est pas valide.",
+      "sameFile": "Les deux fichiers ont le même chemin. Enregistrez sous un autre nom.",
+      "other": "Enregistrement impossible (erreur {code}).",
+      "unknown": "Enregistrement impossible."
+    },
     "copy": "Copier l’historique",
     "copied": "historique",
     "time": "Heure",

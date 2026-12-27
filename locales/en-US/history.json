@@ -21,6 +21,20 @@
     "average": "Average {value}%"
   },
   "export": {
+    "button": "Export",
+    "systemTitle": "Save system history CSV",
+    "processTitle": "Save process history CSV",
+    "csvFilter": "CSV file",
+    "systemFile": "goodgood-history-system.csv",
+    "processFile": "goodgood-history-process.csv",
+    "saved": "History exported.",
+    "error": {
+      "denied": "No permission to save.",
+      "invalid": "The export period is not valid.",
+      "sameFile": "Both files have the same path. Save with a different name.",
+      "other": "Could not save (error {code}).",
+      "unknown": "Could not save."
+    },
     "copy": "Copy history",
     "copied": "history",
     "time": "Time",

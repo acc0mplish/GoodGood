@@ -19,6 +19,20 @@
     "average": "平均 {value}%"
   },
   "export": {
+    "button": "エクスポート",
+    "systemTitle": "システム履歴を CSV として保存",
+    "processTitle": "プロセス履歴を CSV として保存",
+    "csvFilter": "CSV ファイル",
+    "systemFile": "goodgood-history-system.csv",
+    "processFile": "goodgood-history-process.csv",
+    "saved": "履歴をエクスポートしました。",
+    "error": {
+      "denied": "保存する権限がありません。",
+      "invalid": "エクスポートする期間が正しくありません。",
+      "sameFile": "2 つのファイルのパスが同じです。別の名前で保存してください。",
+      "other": "保存できませんでした（エラー {code}）。",
+      "unknown": "保存できませんでした。"
+    },
     "copy": "履歴をコピー",
     "copied": "履歴",
     "time": "時刻",

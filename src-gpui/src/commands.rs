@@ -14,7 +14,7 @@ use goodgood_core::docker::{ContainerView, Shared as DockerState};
 use goodgood_core::filelock::{self, LockReport};
 use goodgood_core::hardware::disk_details::guard::{Begin, Guard};
 use goodgood_core::hardware::disk_details::{DiskDetails, DiskQuery, DiskQueryState};
-use goodgood_core::history::{self, HistoryMoment, HistoryPoint, HistoryUsage};
+use goodgood_core::history::{self as core_history, HistoryMoment, HistoryPoint, HistoryUsage};
 use goodgood_core::inspect::{self, InspectReply};
 use goodgood_core::installed_apps::{self, FolderApps, InstalledApps};
 use goodgood_core::rules::events::EventsView;
@@ -37,6 +37,7 @@ use crate::{AppState, HistoryDir, Latest, shell};
 
 pub(crate) mod autostart;
 pub(crate) mod evidence;
+pub(crate) mod history;
 pub(crate) mod logs;
 
 pub fn desktop_shell() -> Option<crate::explorer::Identity> {
@@ -1828,7 +1829,7 @@ pub fn power_schemes() -> goodgood_core::power::PlanList {
 
 /// Unix ms of the first and last recorded frame.
 pub fn history_range(dir: State<'_, HistoryDir>) -> Option<(i64, i64)> {
-    history::range(&dir.0)
+    core_history::range(&dir.0)
 }
 
 pub fn history_series(
@@ -1837,19 +1838,25 @@ pub fn history_series(
     to: i64,
     buckets: usize,
 ) -> Vec<HistoryPoint> {
-    history::series(&dir.0, from, to, buckets.min(4096))
+    core_history::series(&dir.0, from, to, buckets.min(4096))
 }
 
 pub fn history_moment(dir: State<'_, HistoryDir>, ts: i64) -> Option<HistoryMoment> {
-    history::moment(&dir.0, ts)
+    core_history::moment(&dir.0, ts)
 }
 
 pub fn history_usage(dir: State<'_, HistoryDir>) -> HistoryUsage {
-    let mut usage = history::usage(&dir.0);
+    let mut usage = core_history::usage(&dir.0);
     usage.bytes = usage
         .bytes
         .saturating_add(goodgood_core::watch::WatchRecorder::storage_bytes(&dir.0));
     usage
+}
+
+/// Exports the chosen period into system and process CSV files picked with
+/// the native save dialogs.
+pub fn history_export(dir: State<'_, HistoryDir>, from: i64, to: i64) -> history::Saved {
+    history::export(&dir.0, from, to)
 }
 
 /// Explicit observation runs on the sampler, where its file and instance handle live.

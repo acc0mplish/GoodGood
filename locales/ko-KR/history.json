@@ -15,6 +15,20 @@
     "average": "평균 {value}%"
   },
   "export": {
+    "button": "내보내기",
+    "systemTitle": "시스템 기록 CSV 저장",
+    "processTitle": "프로세스 기록 CSV 저장",
+    "csvFilter": "CSV 파일",
+    "systemFile": "goodgood-history-system.csv",
+    "processFile": "goodgood-history-process.csv",
+    "saved": "기록을 내보냈습니다.",
+    "error": {
+      "denied": "저장할 권한이 없습니다.",
+      "invalid": "내보낼 기간이 올바르지 않습니다.",
+      "sameFile": "두 파일의 경로가 같습니다. 다른 이름으로 저장하십시오.",
+      "other": "저장하지 못했습니다(오류 {code}).",
+      "unknown": "저장하지 못했습니다."
+    },
     "copy": "기록 복사",
     "copied": "기록",
     "time": "시각",

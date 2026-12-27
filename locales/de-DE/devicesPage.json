@@ -10,16 +10,18 @@
   "readAt": "Zuletzt gelesen: {time}",
   "unnamed": "Unbenanntes Gerät",
   "showSoftware": "Softwaregeräte anzeigen",
+  "showSoftwareCount": "Softwaregeräte anzeigen ({count} ausgeblendet)",
   "softwareHidden": "Ausgeblendete Softwaregeräte: {count}",
+  "linksPartial": "Einige USB-Hubs haben nicht geantwortet, daher konnten nicht alle Geschwindigkeiten gelesen werden.",
   "itemCount": "Geräte: {shown} von {total}",
   "footer": {
-    "summary": "Geräte: {devices} · Geräteknoten: {devnodes} · Ausgeblendete Softwaregeräte: {hidden}"
+    "summary": "Geräte: {devices} · Geräte-Manager-Einträge: {devnodes} · Ausgeblendete Softwaregeräte: {hidden}"
   },
   "figure": {
     "devices": "Geräte",
     "problems": "Probleme",
     "slow": "Langsame Verbindungen",
-    "devnodeNote": "Geräteknoten insgesamt: {count}",
+    "devnodeNote": "Geräte-Manager-Einträge insgesamt: {count}",
     "problemNote": "Geräte mit Problemcode",
     "slowNote": "Geräte unterhalb ihrer Höchstgeschwindigkeit verbunden"
   },
@@ -35,6 +37,7 @@
     "all": "Alle",
     "problem": "Problem",
     "disabled": "Deaktiviert",
+    "slow": "Langsame Verbindung",
     "normal": "In Ordnung",
     "unknown": "Unbekannt",
     "problemCode": "Problemcode {code}"
@@ -96,12 +99,37 @@
     "noDescription": "Keine Beschreibung"
   },
   "openFailed": "Der Geräte-Manager konnte nicht geöffnet werden ({code}).",
+  "system": {
+    "title": "Dieser Computer"
+  },
+  "save": {
+    "button": "Speichern",
+    "csv": "Als CSV speichern",
+    "html": "Als HTML speichern",
+    "title": "Geräteliste speichern",
+    "csvFilter": "CSV-Dateien",
+    "htmlFilter": "HTML-Dateien",
+    "saved": "Gespeichert",
+    "error": {
+      "denied": "Keine Berechtigung zum Speichern",
+      "other": "Speichern fehlgeschlagen (Fehler {code})",
+      "unknown": "Speichern fehlgeschlagen"
+    }
+  },
   "detail": {
     "empty": "Wählen Sie ein Gerät aus, um Verbindung, Treiber und Hardware-ID zu sehen.",
+    "close": "Schließen",
     "problem": "Problem",
     "disabled": "Der Benutzer hat dieses Gerät deaktiviert.",
     "slowTitle": "Langsame Verbindung",
     "slow": "Unterhalb der Höchstgeschwindigkeit verbunden. Anschluss und Kabel prüfen.",
+    "judgment": "Geschwindigkeitsbeurteilung",
+    "judge": {
+      "problem": "Problem",
+      "note": "Hinweis",
+      "notJudged": "Nicht beurteilt"
+    },
+    "pcieReadAt": "PCIe-Verbindungsgeschwindigkeiten sind die um {time} gelesenen Werte.",
     "connection": "Verbindung",
     "bus": "Verbindung: {value}",
     "current": "Aktuelle Geschwindigkeit: {value}",

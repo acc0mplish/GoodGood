@@ -10,16 +10,18 @@
   "readAt": "最終読み込み {time}",
   "unnamed": "名前のないデバイス",
   "showSoftware": "ソフトウェア デバイスを表示",
+  "showSoftwareCount": "ソフトウェア デバイスを表示 ({count} 件非表示)",
   "softwareHidden": "非表示のソフトウェア デバイス {count} 件",
+  "linksPartial": "一部の USB ハブが応答しなかったため、速度をすべて読み込めませんでした。",
   "itemCount": "デバイス {shown} / 全 {total} 件",
   "footer": {
-    "summary": "デバイス {devices} 件 · 全 devnode {devnodes} 件 · 非表示のソフトウェア デバイス {hidden} 件"
+    "summary": "デバイス {devices} 件 · デバイス マネージャーの項目 {devnodes} 件 · 非表示のソフトウェア デバイス {hidden} 件"
   },
   "figure": {
     "devices": "デバイス",
     "problems": "問題",
     "slow": "低速リンク",
-    "devnodeNote": "全 devnode {count} 件",
+    "devnodeNote": "デバイス マネージャーの項目 合計 {count} 件",
     "problemNote": "問題コードがあるデバイス",
     "slowNote": "最大速度より低速で接続されたデバイス"
   },
@@ -35,6 +37,7 @@
     "all": "すべて",
     "problem": "問題",
     "disabled": "無効",
+    "slow": "低速な接続",
     "normal": "正常",
     "unknown": "不明",
     "problemCode": "問題コード {code}"
@@ -96,12 +99,37 @@
     "noDescription": "説明なし"
   },
   "openFailed": "デバイス マネージャーを開けませんでした ({code})。",
+  "system": {
+    "title": "このコンピューター"
+  },
+  "save": {
+    "button": "保存",
+    "csv": "CSV として保存",
+    "html": "HTML として保存",
+    "title": "デバイス一覧を保存",
+    "csvFilter": "CSV ファイル",
+    "htmlFilter": "HTML ファイル",
+    "saved": "保存しました",
+    "error": {
+      "denied": "保存する権限がありません",
+      "other": "保存できませんでした (エラー {code})",
+      "unknown": "保存できませんでした"
+    }
+  },
   "detail": {
     "empty": "デバイスを選択すると、接続、ドライバー、ハードウェア ID が表示されます。",
+    "close": "閉じる",
     "problem": "問題",
     "disabled": "ユーザーがこのデバイスを無効にしています。",
     "slowTitle": "低速リンク",
     "slow": "最大速度より低速で接続されています。ポートとケーブルを確認します。",
+    "judgment": "速度判定",
+    "judge": {
+      "problem": "問題",
+      "note": "参考",
+      "notJudged": "判定なし"
+    },
+    "pcieReadAt": "PCIe のリンク速度は {time} に読み込んだ値です。",
     "connection": "接続",
     "bus": "接続: {value}",
     "current": "現在の速度: {value}",

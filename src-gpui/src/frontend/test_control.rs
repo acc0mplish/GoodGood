@@ -1114,6 +1114,43 @@ impl Desktop {
             match action {
                 "refresh" => self.act(Action::Devices(devices::DevicesAction::Refresh), window, cx),
                 "changed" => self.devices_changed(window, cx),
+                "selectSlow" => {
+                    if let Some(key) = self
+                        .rows
+                        .iter()
+                        .find(|row| boolean(&row.raw, "slow"))
+                        .map(|row| row.key.clone())
+                    {
+                        self.act(Action::Select(key), window, cx);
+                    }
+                }
+                "selectFirst" => {
+                    if let Some(key) = self.rows.first().map(|row| row.key.clone()) {
+                        self.act(Action::Select(key), window, cx);
+                    }
+                }
+                "clear" => {
+                    self.selected.remove("devices");
+                    cx.notify();
+                }
+                "vm" => {
+                    self.devices.system.virtual_machine =
+                        Some(crate::commands::devices::VirtualMachineView {
+                            kind: crate::commands::devices::VmView::HyperV,
+                            name_key: "devices.virtualMachine.hyperV".into(),
+                            meaning_key: "devices.reason.virtualMachine.meaning".into(),
+                            check_key: "devices.reason.virtualMachine.check".into(),
+                        });
+                    cx.notify();
+                }
+                "noVm" => {
+                    self.devices.system.virtual_machine = None;
+                    cx.notify();
+                }
+                "partialLinks" => {
+                    self.devices.links = goodgood_core::devices::LinkReadStatus::Partial;
+                    cx.notify();
+                }
                 "fail" => {
                     self.devices.failed = true;
                     self.devices.unresponsive = false;
@@ -1142,10 +1179,28 @@ impl Desktop {
                         "problem": group.problem,
                         "slow": group.slow,
                         "software": group.software,
+                        "hiddenByDefault": group.hidden_by_default,
+                        "judgment": group.judgment.as_ref().map(|judgment| json!({
+                            "outcome": judgment.outcome,
+                            "reason": judgment.reason,
+                        })),
+                        "problemCodes": group.problems.iter().map(|problem| problem.code).collect::<Vec<_>>(),
                         "members": group.members.len(),
                     })
                 })
                 .collect();
+            let system = devices::system_summary(&self.devices.system)
+                .into_iter()
+                .map(|section| {
+                    json!({
+                        "title": section.title_key,
+                        "fields": section.fields.iter().map(|(key, value)| json!({
+                            "key": key,
+                            "missing": value.is_none(),
+                        })).collect::<Vec<_>>(),
+                    })
+                })
+                .collect::<Vec<_>>();
             println!(
                 "{}",
                 json!({
@@ -1155,7 +1210,16 @@ impl Desktop {
                     "failed": self.devices.failed,
                     "unresponsive": self.devices.unresponsive,
                     "hiddenSoftware": self.devices.hidden_software(),
+                    "deviceCount": self.devices.device_count(),
                     "devnodes": self.devices.devnode_count(),
+                    "problemCount": self.devices.problem_count(),
+                    "slowCount": self.devices.slow_count(),
+                    "counts": self.devices.counts,
+                    "links": self.devices.links,
+                    "linksPartial": self.devices.links_partial(),
+                    "virtualMachine": self.devices.system.virtual_machine,
+                    "memoryModules": self.devices.system.memory_modules.len(),
+                    "system": system,
                     "groups": groups,
                     "rows": self.rows.len(),
                 })

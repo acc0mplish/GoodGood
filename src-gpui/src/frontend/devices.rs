@@ -5,7 +5,12 @@
 //! screen only. They stay out of copied lists and copied hardware IDs, and
 //! nothing here stores a device in preferences or writes one to a log.
 use super::*;
-use crate::commands::devices::DeviceView;
+use crate::commands::devices::{
+    DeviceEntry, DeviceListView, JudgmentView, ProblemView, SystemView,
+};
+use goodgood_core::devices::LinkReadStatus;
+use goodgood_core::devices::inventory::Counts;
+use goodgood_core::devices::judge::Outcome;
 use goodgood_core::devices::{DeviceBus, DeviceCategory, DeviceLink, LinkSpeed};
 
 /// The preference that shows the page; on until turned off.
@@ -37,7 +42,7 @@ pub(super) const BUSES: [&str; 10] = [
     "other",
 ];
 /// Device statuses as the page names them.
-pub(super) const STATUSES: [&str; 4] = ["problem", "disabled", "normal", "unknown"];
+pub(super) const STATUSES: [&str; 5] = ["problem", "disabled", "slow", "normal", "unknown"];
 /// Choices of the status filter; "slow" is a link condition, not a status.
 pub(super) const STATUS_FILTERS: [&str; 6] =
     ["all", "problem", "slow", "disabled", "normal", "unknown"];
@@ -49,6 +54,7 @@ const READ_TIMEOUT: Duration = Duration::from_secs(5);
 pub(super) enum DeviceStatus {
     Problem,
     Disabled,
+    Slow,
     Normal,
     Unknown,
 }
@@ -58,6 +64,7 @@ impl DeviceStatus {
         match self {
             Self::Problem => "problem",
             Self::Disabled => "disabled",
+            Self::Slow => "slow",
             Self::Normal => "normal",
             Self::Unknown => "unknown",
         }
@@ -112,8 +119,9 @@ fn status_rank(status: DeviceStatus) -> usize {
     match status {
         DeviceStatus::Problem => 0,
         DeviceStatus::Disabled => 1,
-        DeviceStatus::Normal => 2,
-        DeviceStatus::Unknown => 3,
+        DeviceStatus::Slow => 2,
+        DeviceStatus::Normal => 3,
+        DeviceStatus::Unknown => 4,
     }
 }
 
@@ -123,6 +131,7 @@ pub(super) fn status_look(status: &str, p: &Palette) -> (&'static str, Hsla) {
     match status {
         "problem" => ("WarningIcon", p.danger),
         "disabled" => ("ResultSkippedIcon", p.muted),
+        "slow" => ("TimerIcon", p.caution),
         "normal" => ("ResultGoodIcon", p.good),
         _ => ("ResultUnreadIcon", p.muted),
     }
@@ -134,11 +143,11 @@ pub(super) fn category_icon(category: &str) -> &'static str {
         "memory" => "MemoryIcon",
         "storage" => "DiskIcon",
         "graphics" => "GpuIcon",
-        "usb" => "ImpactIcon",
+        "usb" => "UsbIcon",
         "network" => "NetworkIcon",
         "audio" => "PulseIcon",
         "input" => "KeyboardIcon",
-        "bluetooth" => "TransferIcon",
+        "bluetooth" => "BluetoothIcon",
         _ => "ComponentsIcon",
     }
 }
@@ -151,15 +160,16 @@ fn nonempty(text: Option<&String>) -> Option<&str> {
 /// The devnode that names a physical device best: a hardware node with a
 /// friendly name, then a hardware description, then a software node. Ties
 /// keep the earlier devnode.
-fn representative_index(members: &[DeviceView]) -> usize {
-    let score = |member: &DeviceView| {
-        let display = member
+fn representative_index(members: &[DeviceEntry]) -> usize {
+    let score = |member: &DeviceEntry| {
+        let device = &member.device;
+        let display = device
             .display_name
             .as_deref()
             .is_some_and(|value| !value.trim().is_empty());
-        let description = nonempty(member.description.as_ref()).is_some();
-        let hardware = member.hardware_id.is_some();
-        (i32::from(!member.software) << 3)
+        let description = nonempty(device.description.as_ref()).is_some();
+        let hardware = device.hardware_id.is_some();
+        (i32::from(!device.software) << 3)
             + (i32::from(display) << 2)
             + (i32::from(description) << 1)
             + i32::from(hardware)
@@ -174,12 +184,12 @@ fn representative_index(members: &[DeviceView]) -> usize {
 /// A row key that stays with the device when others come and go; the group
 /// number is only its place in one read. Instance IDs can hold a serial number,
 /// so the key is a digest that means nothing outside this run.
-fn group_key(members: &[DeviceView]) -> String {
+fn group_key(members: &[DeviceEntry]) -> String {
     use std::hash::{BuildHasher, RandomState};
     static RUN: std::sync::OnceLock<RandomState> = std::sync::OnceLock::new();
     let first = members
         .iter()
-        .map(|member| member.instance_id.to_ascii_lowercase())
+        .map(|member| member.device.instance_id.to_ascii_lowercase())
         .min()
         .unwrap_or_default();
     format!(
@@ -190,30 +200,30 @@ fn group_key(members: &[DeviceView]) -> String {
 
 /// The best name a group's devnodes offer: the chosen node's display name,
 /// otherwise its description, otherwise its public hardware ID.
-fn representative_name(members: &[DeviceView], primary: usize) -> Option<String> {
-    let member = members.get(primary)?;
-    member
+fn representative_name(members: &[DeviceEntry], primary: usize) -> Option<String> {
+    let device = &members.get(primary)?.device;
+    device
         .display_name
         .clone()
         .filter(|value| !value.trim().is_empty())
         .or_else(|| {
-            member
+            device
                 .description
                 .clone()
                 .filter(|value| !value.trim().is_empty())
         })
         .or_else(|| {
-            member
+            device
                 .hardware_id
                 .clone()
                 .filter(|value| !value.trim().is_empty())
         })
 }
 
-fn group_bus(members: &[DeviceView]) -> DeviceBus {
+fn group_bus(members: &[DeviceEntry]) -> DeviceBus {
     members
         .iter()
-        .map(|member| member.bus)
+        .map(|member| member.device.bus)
         .find(|bus| *bus != DeviceBus::Other)
         .unwrap_or(DeviceBus::Other)
 }
@@ -222,37 +232,33 @@ fn link_score(link: &DeviceLink) -> u8 {
     u8::from(link.current.is_some()) + u8::from(link.maximum.is_some())
 }
 
-fn group_link(members: &[DeviceView]) -> Option<DeviceLink> {
+fn group_link(members: &[DeviceEntry]) -> Option<DeviceLink> {
     members
         .iter()
-        .filter_map(|member| member.link)
+        .filter_map(|member| member.device.link)
         .max_by_key(link_score)
 }
 
-/// Whether a reported link is slower than the device's maximum. Missing or
-/// mismatched reports are not judged.
-pub(super) fn link_is_slow(link: &DeviceLink) -> bool {
-    match (link.current, link.maximum) {
-        (Some(LinkSpeed::Usb { mbps: current }), Some(LinkSpeed::Usb { mbps: maximum })) => {
-            current > 0 && maximum > 0 && current < maximum
-        }
-        (
-            Some(LinkSpeed::Pcie {
-                generation: current_generation,
-                lanes: current_lanes,
-            }),
-            Some(LinkSpeed::Pcie {
-                generation: maximum_generation,
-                lanes: maximum_lanes,
-            }),
-        ) => {
-            current_generation > 0
-                && maximum_generation > 0
-                && (current_generation < maximum_generation
-                    || (current_generation == maximum_generation && current_lanes < maximum_lanes))
-        }
-        _ => false,
+fn outcome_severity(outcome: Outcome) -> u8 {
+    match outcome {
+        Outcome::Problem => 2,
+        Outcome::Note => 1,
+        Outcome::NotJudged => 0,
     }
+}
+
+/// The worst judgment a group's members carry, keeping the first on a tie.
+fn group_judgment(members: &[DeviceEntry]) -> Option<JudgmentView> {
+    let mut worst: Option<&JudgmentView> = None;
+    for judgment in members.iter().filter_map(|member| member.judgment.as_ref()) {
+        let replace = worst.is_none_or(|current| {
+            outcome_severity(judgment.outcome) > outcome_severity(current.outcome)
+        });
+        if replace {
+            worst = Some(judgment);
+        }
+    }
+    worst.cloned()
 }
 
 /// How a reported speed reads; a missing report says so and is never inferred.
@@ -292,7 +298,7 @@ pub(super) fn parse_link_speed(value: &Value) -> Option<LinkSpeed> {
 pub(super) struct DeviceGroup {
     pub key: String,
     pub group: u32,
-    pub members: Vec<DeviceView>,
+    pub members: Vec<DeviceEntry>,
     pub representative: usize,
     pub category: DeviceCategory,
     pub bus: DeviceBus,
@@ -300,49 +306,67 @@ pub(super) struct DeviceGroup {
     pub description: Option<String>,
     pub manufacturer: Option<String>,
     pub hardware_id: Option<String>,
-    pub problem_codes: Vec<u32>,
+    pub problems: Vec<ProblemView>,
+    pub disabled_problem: Option<ProblemView>,
     pub problem: bool,
     pub disabled: bool,
     pub slow: bool,
+    pub judgment: Option<JudgmentView>,
     pub software: bool,
+    pub hidden_by_default: bool,
     pub status: DeviceStatus,
     pub link: Option<DeviceLink>,
 }
 
 impl DeviceGroup {
-    fn build(group: u32, members: Vec<DeviceView>) -> Self {
+    fn build(group: u32, members: Vec<DeviceEntry>) -> Self {
         let representative = representative_index(&members);
-        let primary = &members[representative];
-        let mut problem_codes = Vec::new();
-        for code in members
-            .iter()
-            .filter_map(|member| member.problem_code)
-            .filter(|code| *code != 0 && *code != 22)
-        {
-            if !problem_codes.contains(&code) {
-                problem_codes.push(code);
+        let primary = &members[representative].device;
+        let mut problems = Vec::new();
+        let mut disabled_problem = None;
+        for problem in members.iter().filter_map(|member| member.problem.as_ref()) {
+            if problem.is_error {
+                if !problems
+                    .iter()
+                    .any(|known: &ProblemView| known.code == problem.code)
+                {
+                    problems.push(problem.clone());
+                }
+            } else if problem.is_disabled && disabled_problem.is_none() {
+                disabled_problem = Some(problem.clone());
             }
         }
-        let problem = !problem_codes.is_empty();
-        let disabled = !problem && members.iter().any(|member| member.problem_code == Some(22));
+        let problem = !problems.is_empty();
+        let disabled = !problem && disabled_problem.is_some();
+        let judgment = group_judgment(&members);
+        let slow = judgment
+            .as_ref()
+            .is_some_and(|judgment| judgment.outcome == Outcome::Problem);
         let status = if problem {
             DeviceStatus::Problem
         } else if disabled {
             DeviceStatus::Disabled
-        } else if members.iter().any(|member| member.problem_code == Some(0)) {
+        } else if slow {
+            DeviceStatus::Slow
+        } else if members
+            .iter()
+            .any(|member| member.device.problem_code == Some(0))
+        {
             DeviceStatus::Normal
         } else {
             DeviceStatus::Unknown
         };
         let first_description = members
             .iter()
-            .find_map(|member| member.description.clone())
+            .find_map(|member| member.device.description.clone())
             .filter(|value| !value.trim().is_empty());
         let first_manufacturer = members
             .iter()
-            .find_map(|member| member.manufacturer.clone())
+            .find_map(|member| member.device.manufacturer.clone())
             .filter(|value| !value.trim().is_empty());
-        let first_hardware_id = members.iter().find_map(|member| member.hardware_id.clone());
+        let first_hardware_id = members
+            .iter()
+            .find_map(|member| member.device.hardware_id.clone());
         let description = primary
             .description
             .clone()
@@ -365,13 +389,14 @@ impl DeviceGroup {
             description,
             manufacturer,
             hardware_id,
-            problem_codes,
+            problems,
+            disabled_problem,
             problem,
             disabled,
-            slow: members
-                .iter()
-                .any(|member| member.link.as_ref().is_some_and(link_is_slow)),
-            software: members.iter().all(|member| member.software),
+            slow,
+            judgment,
+            software: members.iter().all(|member| member.device.software),
+            hidden_by_default: members.iter().all(|member| member.hidden_by_default),
             status,
             link: group_link(&members),
             members,
@@ -399,10 +424,11 @@ impl DeviceGroup {
             "link": self.link,
             "status": status_rank(self.status),
             "statusKey": self.status.key(),
-            "problemCode": self.problem_codes.first().copied(),
+            "problemCode": self.problems.first().map(|problem| problem.code),
             "problem": self.problem,
             "slow": self.slow,
             "software": self.software,
+            "hiddenByDefault": self.hidden_by_default,
             "description": self.description,
             "manufacturer": self.manufacturer,
             "hardwareId": self.hardware_id,
@@ -412,13 +438,16 @@ impl DeviceGroup {
 
 /// Groups the listed devnodes by physical device, keeping the input order of
 /// the groups and their devnodes.
-pub(super) fn group_devices(devices: &[DeviceView]) -> Vec<DeviceGroup> {
-    let mut grouped: Vec<(u32, Vec<DeviceView>)> = Vec::new();
+pub(super) fn group_devices(devices: &[DeviceEntry]) -> Vec<DeviceGroup> {
+    let mut grouped: Vec<(u32, Vec<DeviceEntry>)> = Vec::new();
     for device in devices {
-        if let Some((_, members)) = grouped.iter_mut().find(|(group, _)| *group == device.group) {
+        if let Some((_, members)) = grouped
+            .iter_mut()
+            .find(|(group, _)| *group == device.device.group)
+        {
             members.push(device.clone());
         } else {
-            grouped.push((device.group, vec![device.clone()]));
+            grouped.push((device.device.group, vec![device.clone()]));
         }
     }
     grouped
@@ -468,14 +497,6 @@ pub(super) fn device_copy_text(groups: &[&DeviceGroup]) -> String {
         .join("\n")
 }
 
-/// Explanation of a Device Manager problem code. The code description table
-/// is owned by another work item; until it is connected no code has an
-/// explanation and the page shows the code number alone.
-pub(super) fn problem_description(code: u32) -> Option<String> {
-    let _ = code;
-    None
-}
-
 pub(super) fn problem_code_text(code: u32) -> String {
     tr!("devicesPage.status.problemCode", code = code)
 }
@@ -488,9 +509,14 @@ fn now_ms() -> i64 {
 }
 
 /// What the devices page keeps in memory: the grouped read, its read state and
-/// the page's own view filters (not saved in preferences).
+/// the page's own view filters (not saved in preferences). Counts, judgments,
+/// link read state and system information come from the shared inventory.
 pub(super) struct DeviceState {
+    pub entries: Vec<DeviceEntry>,
     pub groups: Vec<DeviceGroup>,
+    pub counts: Counts,
+    pub links: LinkReadStatus,
+    pub system: SystemView,
     pub loaded: bool,
     pub failed: bool,
     pub unresponsive: bool,
@@ -510,7 +536,11 @@ pub(super) struct DeviceState {
 impl Default for DeviceState {
     fn default() -> Self {
         Self {
+            entries: Vec::new(),
             groups: Vec::new(),
+            counts: Counts::default(),
+            links: LinkReadStatus::Complete,
+            system: SystemView::default(),
             loaded: false,
             failed: false,
             unresponsive: false,
@@ -530,13 +560,27 @@ impl Default for DeviceState {
 }
 
 impl DeviceState {
-    pub(super) fn install(&mut self, devices: Vec<DeviceView>) {
-        self.groups = group_devices(&devices);
+    pub(super) fn install(&mut self, view: DeviceListView) {
+        self.groups = group_devices(&view.devices);
+        self.entries = view.devices;
+        self.counts = view.counts;
+        self.links = view.links;
+        self.system = view.system;
         self.loaded = true;
         self.failed = false;
         self.unresponsive = false;
         self.read_started = None;
         self.read_at = Some(now_ms());
+    }
+
+    /// The read data in the form the host's save command receives it.
+    pub(super) fn view(&self) -> DeviceListView {
+        DeviceListView {
+            devices: self.entries.clone(),
+            counts: self.counts,
+            links: self.links,
+            system: self.system.clone(),
+        }
     }
 
     pub(super) fn group(&self, key: &str) -> Option<&DeviceGroup> {
@@ -565,34 +609,33 @@ impl DeviceState {
         filters
     }
 
-    /// Software devices hidden by the default view: problems are never hidden,
-    /// and showing software devices hides none.
+    /// Software devices hidden by the default view, from the shared inventory.
     pub(super) fn hidden_software(&self) -> usize {
         if self.show_software {
-            return 0;
+            0
+        } else {
+            self.counts.software
         }
-        self.groups
-            .iter()
-            .filter(|group| group.software && !group.problem)
-            .count()
     }
 
-    /// Physical devices the current view considers: software devices are left
-    /// out unless shown or they have a problem.
     pub(super) fn device_count(&self) -> usize {
-        self.groups.len() - self.hidden_software()
+        self.counts.total.saturating_sub(self.hidden_software())
     }
 
     pub(super) fn problem_count(&self) -> usize {
-        self.groups.iter().filter(|group| group.problem).count()
+        self.counts.problems
     }
 
     pub(super) fn slow_count(&self) -> usize {
-        self.groups.iter().filter(|group| group.slow).count()
+        self.counts.slow
     }
 
     pub(super) fn devnode_count(&self) -> usize {
-        self.groups.iter().map(|group| group.members.len()).sum()
+        self.counts.total
+    }
+
+    pub(super) fn links_partial(&self) -> bool {
+        self.links == LinkReadStatus::Partial
     }
 
     /// Applies the device filters to one row in the shared list pipeline.
@@ -608,10 +651,97 @@ impl DeviceState {
                 "unknown" => text(row, "statusKey") == "unknown",
                 _ => true,
             },
-            "software" => choice == "show" || !boolean(row, "software") || boolean(row, "problem"),
+            "software" => choice == "show" || !boolean(row, "hiddenByDefault"),
             _ => true,
         }
     }
+}
+
+/// One section of the "This computer" summary, ready for the details pane.
+pub(super) struct SummarySection {
+    pub title_key: &'static str,
+    pub fields: Vec<(&'static str, Option<String>)>,
+}
+
+fn text_value(value: &Option<String>) -> Option<String> {
+    value
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
+fn count_value(value: u32) -> Option<String> {
+    (value > 0).then(|| theme::count(f64::from(value)))
+}
+
+fn mhz_value(value: u32) -> Option<String> {
+    (value > 0).then(|| format!("{value} MHz"))
+}
+
+/// Board, BIOS and processor rows of the "This computer" summary. Missing
+/// values stay `None` so the pane shows the not-reported wording.
+pub(super) fn system_summary(system: &SystemView) -> Vec<SummarySection> {
+    let board = &system.board;
+    let bios = &system.bios;
+    let processor = &system.processor;
+    vec![
+        SummarySection {
+            title_key: "devicesReport.board.heading",
+            fields: vec![
+                (
+                    "devicesReport.board.manufacturer",
+                    text_value(&board.manufacturer),
+                ),
+                ("devicesReport.board.product", text_value(&board.product)),
+                ("devicesReport.board.version", text_value(&board.version)),
+            ],
+        },
+        SummarySection {
+            title_key: "devicesReport.bios.heading",
+            fields: vec![
+                (
+                    "devicesReport.bios.manufacturer",
+                    text_value(&bios.manufacturer),
+                ),
+                ("devicesReport.bios.version", text_value(&bios.version)),
+                (
+                    "devicesReport.bios.releaseDate",
+                    text_value(&bios.release_date),
+                ),
+            ],
+        },
+        SummarySection {
+            title_key: "devicesReport.processor.heading",
+            fields: vec![
+                ("devicesReport.processor.name", text_value(&processor.name)),
+                (
+                    "devicesReport.processor.manufacturer",
+                    text_value(&processor.manufacturer),
+                ),
+                (
+                    "devicesReport.processor.socket",
+                    text_value(&processor.socket),
+                ),
+                (
+                    "devicesReport.processor.cores",
+                    count_value(processor.cores),
+                ),
+                (
+                    "devicesReport.processor.threads",
+                    count_value(processor.threads),
+                ),
+                (
+                    "devicesReport.processor.baseClock",
+                    mhz_value(processor.base_mhz),
+                ),
+                (
+                    "devicesReport.processor.maxClock",
+                    mhz_value(processor.max_mhz),
+                ),
+            ],
+        },
+    ]
 }
 
 /// What the page's controls ask for.
@@ -622,6 +752,23 @@ pub(super) enum DevicesAction {
     /// The summary cards: clear the other filters and show only this status.
     OnlyStatus(&'static str),
     ToggleSoftware(bool),
+    /// Save the shown data as CSV or HTML; filters and search do not apply.
+    Save(SaveFormat),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SaveFormat {
+    Csv,
+    Html,
+}
+
+impl SaveFormat {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Csv => "csv",
+            Self::Html => "html",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -678,7 +825,11 @@ impl Desktop {
                     self.devices_install_value(value);
                 } else {
                     self.devices.loaded = true;
+                    self.devices.entries.clear();
                     self.devices.groups.clear();
+                    self.devices.counts = Counts::default();
+                    self.devices.links = LinkReadStatus::Complete;
+                    self.devices.system = SystemView::default();
                     self.devices.read_at = Some(now_ms());
                 }
             }
@@ -800,9 +951,9 @@ impl Desktop {
         self.devices.read_started = None;
         self.devices.unresponsive = false;
         match result {
-            Ok(value) => match serde_json::from_value::<Vec<DeviceView>>(value) {
-                Ok(devices) => {
-                    self.devices.install(devices);
+            Ok(value) => match serde_json::from_value::<DeviceListView>(value) {
+                Ok(view) => {
+                    self.devices.install(view);
                     self.data.remove("devices");
                     if self.page == "devices" {
                         self.rebuild_rows(false, cx);
@@ -887,11 +1038,70 @@ impl Desktop {
                 self.queries.insert("devices".into(), String::new());
             }
             DevicesAction::ToggleSoftware(on) => self.devices.show_software = on,
+            DevicesAction::Save(format) => self.devices_save(format, window, cx),
         }
         if self.page == "devices" {
             self.rebuild_rows(false, cx);
         }
         cx.notify();
+    }
+
+    /// Writes the shown data to a chosen file on a worker thread, exactly like
+    /// the history and logs exports: save dialog, background write, toast.
+    fn devices_save(&mut self, format: SaveFormat, window: &mut Window, cx: &mut Context<Self>) {
+        let view = self.devices.view();
+        let include_software = self.devices.show_software;
+        let host = self.host.clone();
+        let (sender, receiver) = smol::channel::unbounded::<Result<Value, Value>>();
+        std::thread::spawn(move || {
+            let args = json!({
+                "view": view,
+                "includeSoftware": include_software,
+                "format": format.key(),
+            });
+            let result = crate::dispatch::invoke(&host, "devices_save", args);
+            let _ = sender.try_send(result);
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(result) = receiver.recv().await {
+                let _ = this.update_in(cx, |this, _, cx| {
+                    this.devices_saved(result);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn devices_saved(&mut self, result: Result<Value, Value>) {
+        let Ok(value) = result else {
+            self.notify_toast(
+                widgets::ToastKind::Error,
+                label("devicesPage.save.error.unknown"),
+            );
+            return;
+        };
+        match value.get("state").and_then(Value::as_str) {
+            Some("cancelled") => {}
+            Some("saved") => {
+                self.notify_toast(widgets::ToastKind::Success, label("devicesPage.save.saved"));
+            }
+            Some("failed") => {
+                let reason = value.get("reason").and_then(Value::as_str).unwrap_or("");
+                let code = value
+                    .get("code")
+                    .and_then(Value::as_u64)
+                    .and_then(|code| u32::try_from(code).ok());
+                self.notify_toast(
+                    widgets::ToastKind::Error,
+                    devices_save_failure(reason, code),
+                );
+            }
+            _ => self.notify_toast(
+                widgets::ToastKind::Error,
+                label("devicesPage.save.error.unknown"),
+            ),
+        }
     }
 
     /// Turns the page on or off. Off, the watch is released, the read is
@@ -918,12 +1128,16 @@ impl Desktop {
     }
 
     fn devices_install_value(&mut self, value: Value) {
-        match serde_json::from_value::<Vec<DeviceView>>(value) {
-            Ok(devices) => self.devices.install(devices),
+        match serde_json::from_value::<DeviceListView>(value) {
+            Ok(view) => self.devices.install(view),
             Err(_) => {
                 self.devices.loaded = true;
                 self.devices.failed = true;
+                self.devices.entries.clear();
                 self.devices.groups.clear();
+                self.devices.counts = Counts::default();
+                self.devices.links = LinkReadStatus::Complete;
+                self.devices.system = SystemView::default();
                 self.devices.read_at = None;
             }
         }
@@ -987,28 +1201,48 @@ impl Desktop {
     }
 }
 
+fn devices_save_failure(reason: &str, code: Option<u32>) -> String {
+    match (reason, code) {
+        ("denied", _) => label("devicesPage.save.error.denied"),
+        ("invalid", _) => label("devicesPage.save.error.unknown"),
+        _ => match code {
+            Some(code) => tr!("devicesPage.save.error.other", code = code),
+            None => label("devicesPage.save.error.unknown"),
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         DEVICES_PREFERENCE, DeviceStatus, device_copy_row, device_copy_text, group_devices,
-        hardware_id_copy, link_is_slow, link_speed_text,
+        group_key, hardware_id_copy, link_speed_text, system_summary,
     };
-    use crate::commands::devices::DeviceView;
+    use crate::commands::devices::{
+        DeviceEntry, DeviceListView, DeviceView, JudgmentView, ProblemView, SystemView,
+        VirtualMachineView, VmView,
+    };
     use crate::frontend::OptionalPages;
     use crate::frontend::prefs;
     use crate::frontend::theme::label;
-    use goodgood_core::devices::{DeviceBus, DeviceCategory, DeviceKind, DeviceLink, LinkSpeed};
+    use goodgood_core::devices::inventory::{self, Counts};
+    use goodgood_core::devices::judge::{Outcome, Reason};
+    use goodgood_core::devices::{
+        Device, DeviceBus, DeviceCategory, DeviceKind, DeviceList, LinkReadStatus, LinkSpeed,
+    };
+    use goodgood_core::smbios::Smbios;
 
-    fn device(group: u32, kind: DeviceKind, bus: DeviceBus) -> DeviceView {
-        DeviceView {
+    fn core_device(group: u32, kind: DeviceKind, bus: DeviceBus) -> Device {
+        Device {
             group,
             kind,
             bus,
             display_name: None,
-            instance_id: format!(r"TEST\\DEVICE\\{group}"),
             manufacturer: None,
             description: None,
             hardware_id: None,
+            parent: None,
+            instance_id: inventory::private_text(format!(r"TEST\DEVICE\{group}")),
             problem_code: Some(0),
             software: false,
             driver: None,
@@ -1016,19 +1250,66 @@ mod tests {
         }
     }
 
+    fn device(group: u32, kind: DeviceKind, bus: DeviceBus) -> DeviceEntry {
+        entry_from_core(core_device(group, kind, bus))
+    }
+
+    fn entry_from_core(device: Device) -> DeviceEntry {
+        let view = DeviceView::from(device);
+        let problem = view
+            .problem_code
+            .and_then(inventory::problem_info)
+            .map(|problem| ProblemView {
+                code: problem.code,
+                meaning_key: problem.meaning_key.to_owned(),
+                check_key: problem.check_key.to_owned(),
+                is_error: problem.is_error,
+                is_disabled: problem.is_disabled,
+            });
+        DeviceEntry {
+            hidden_by_default: view.software && problem.is_none(),
+            device: view,
+            judgment: None,
+            problem,
+        }
+    }
+
+    fn judgment(outcome: Outcome, reason: Reason) -> JudgmentView {
+        let (meaning_key, check_key) = inventory::reason_keys(reason);
+        JudgmentView {
+            outcome,
+            reason,
+            meaning_key: meaning_key.to_owned(),
+            check_key: check_key.to_owned(),
+        }
+    }
+
+    fn list_view(devices: Vec<DeviceEntry>) -> DeviceListView {
+        DeviceListView {
+            devices,
+            counts: Counts::default(),
+            links: LinkReadStatus::Complete,
+            system: SystemView::default(),
+        }
+    }
+
+    fn view_from_inventory(inventory: &inventory::Inventory) -> DeviceListView {
+        DeviceListView::from_inventory(inventory)
+    }
+
     #[test]
     fn devnodes_of_one_device_group_and_choose_the_best_name() {
         let mut software = device(1, DeviceKind::Mouse, DeviceBus::Other);
-        software.software = true;
-        software.display_name = Some("Software Interface".into());
+        software.device.software = true;
+        software.device.display_name = Some("Software Interface".into());
         let mut named = device(1, DeviceKind::Mouse, DeviceBus::Usb);
-        named.display_name = Some("Contoso Optical Mouse".into());
-        named.description = Some("USB Optical Mouse".into());
-        named.hardware_id = Some(r"USB\VID_0001&PID_0002".into());
+        named.device.display_name = Some("Contoso Optical Mouse".into());
+        named.device.description = Some("USB Optical Mouse".into());
+        named.device.hardware_id = Some(r"USB\VID_0001&PID_0002".into());
         // The physical node comes after the software one and still wins.
         let direct = device(2, DeviceKind::Storage, DeviceBus::Storage);
         let mut described = device(2, DeviceKind::Storage, DeviceBus::Storage);
-        described.description = Some("NVMe SSD".into());
+        described.device.description = Some("NVMe SSD".into());
         let groups = group_devices(&[software, named, direct, described]);
         assert_eq!(groups.len(), 2);
         assert_eq!(groups[0].members.len(), 2);
@@ -1042,11 +1323,11 @@ mod tests {
     #[test]
     fn a_row_keeps_its_key_when_another_device_arrives() {
         let mut mouse = device(1, DeviceKind::Mouse, DeviceBus::Usb);
-        mouse.instance_id = r"USB\VID_0001&PID_0002\SERIAL42".into();
+        mouse.device.instance_id = r"USB\VID_0001&PID_0002\SERIAL42".into();
         let before = group_devices(std::slice::from_ref(&mouse));
         // The next read numbers the groups anew.
         let arrived = device(1, DeviceKind::Storage, DeviceBus::Usb);
-        mouse.group = 2;
+        mouse.device.group = 2;
         let after = group_devices(&[arrived, mouse]);
         assert_eq!(before[0].key, after[1].key);
         assert_ne!(after[0].key, after[1].key);
@@ -1055,24 +1336,51 @@ mod tests {
 
     #[test]
     fn problem_codes_decide_status_and_disabled_is_not_a_problem() {
-        let mut missing = device(1, DeviceKind::Unknown, DeviceBus::Pcie);
-        missing.problem_code = Some(28);
-        let mut disabled = device(2, DeviceKind::Mouse, DeviceBus::Usb);
-        disabled.problem_code = Some(22);
-        let mut working = device(3, DeviceKind::Keyboard, DeviceBus::Usb);
-        working.problem_code = Some(0);
+        let mut missing = entry_from_core(core_device(1, DeviceKind::Unknown, DeviceBus::Pcie));
+        missing.device.problem_code = Some(28);
+        missing.problem = Some(ProblemView {
+            code: 28,
+            meaning_key: "devices.problem.28.meaning".into(),
+            check_key: "devices.problem.28.check".into(),
+            is_error: true,
+            is_disabled: false,
+        });
+        let mut disabled = entry_from_core(core_device(2, DeviceKind::Mouse, DeviceBus::Usb));
+        disabled.device.problem_code = Some(22);
+        disabled.problem = Some(ProblemView {
+            code: 22,
+            meaning_key: "devices.problem.22.meaning".into(),
+            check_key: "devices.problem.22.check".into(),
+            is_error: false,
+            is_disabled: true,
+        });
+        let working = device(3, DeviceKind::Keyboard, DeviceBus::Usb);
         let mut unread = device(4, DeviceKind::Other, DeviceBus::Other);
-        unread.problem_code = None;
-        let mut mixed = device(5, DeviceKind::Hub, DeviceBus::Usb);
-        mixed.problem_code = Some(43);
-        let mut mixed_ok = device(5, DeviceKind::Hub, DeviceBus::Usb);
-        mixed_ok.problem_code = Some(0);
+        unread.device.problem_code = None;
+        let mut mixed = entry_from_core(core_device(5, DeviceKind::Hub, DeviceBus::Usb));
+        mixed.device.problem_code = Some(43);
+        mixed.problem = Some(ProblemView {
+            code: 43,
+            meaning_key: "devices.problem.43.meaning".into(),
+            check_key: "devices.problem.43.check".into(),
+            is_error: true,
+            is_disabled: false,
+        });
+        let mixed_ok = device(5, DeviceKind::Hub, DeviceBus::Usb);
         let groups = group_devices(&[missing, disabled, working, unread, mixed, mixed_ok]);
         assert!(groups[0].problem);
         assert_eq!(groups[0].status, DeviceStatus::Problem);
-        assert_eq!(groups[0].problem_codes, [28]);
+        assert_eq!(
+            groups[0]
+                .problems
+                .iter()
+                .map(|problem| problem.code)
+                .collect::<Vec<_>>(),
+            [28]
+        );
         assert!(!groups[1].problem);
         assert_eq!(groups[1].status, DeviceStatus::Disabled);
+        assert_eq!(groups[1].disabled_problem.as_ref().unwrap().code, 22);
         assert_eq!(groups[2].status, DeviceStatus::Normal);
         assert_eq!(groups[3].status, DeviceStatus::Unknown);
         assert!(groups[4].problem, "one problem devnode marks the group");
@@ -1080,35 +1388,67 @@ mod tests {
     }
 
     #[test]
-    fn only_reported_lower_links_are_slow() {
-        let usb = |current, maximum| DeviceLink {
-            current: Some(LinkSpeed::Usb { mbps: current }),
-            maximum: Some(LinkSpeed::Usb { mbps: maximum }),
-            port_maximum: None,
-            usb_pairing: None,
-        };
-        let pcie = |current, maximum| DeviceLink {
-            current: Some(LinkSpeed::Pcie {
-                generation: current,
-                lanes: 16,
-            }),
-            maximum: Some(LinkSpeed::Pcie {
-                generation: maximum,
-                lanes: 16,
-            }),
-            port_maximum: None,
-            usb_pairing: None,
-        };
-        assert!(link_is_slow(&usb(5_000, 10_000)));
-        assert!(!link_is_slow(&usb(10_000, 10_000)));
-        assert!(!link_is_slow(&DeviceLink {
-            current: Some(LinkSpeed::Usb { mbps: 5_000 }),
-            maximum: None,
-            port_maximum: None,
-            usb_pairing: None,
-        }));
-        assert!(!link_is_slow(&pcie(4, 4)));
-        assert!(link_is_slow(&pcie(3, 4)));
+    fn group_judgment_picks_the_most_severe_member() {
+        let mut note = device(1, DeviceKind::Storage, DeviceBus::Usb);
+        note.judgment = Some(judgment(Outcome::Note, Reason::WifiSingleLane));
+        let mut problem = device(1, DeviceKind::Storage, DeviceBus::Usb);
+        problem.judgment = Some(judgment(Outcome::Problem, Reason::UsbPortLimit));
+        let mut not_judged = device(2, DeviceKind::Storage, DeviceBus::Usb);
+        not_judged.judgment = Some(judgment(Outcome::NotJudged, Reason::LinkIncomplete));
+        let note_other = device(2, DeviceKind::Storage, DeviceBus::Usb);
+        let groups = group_devices(&[note, problem, not_judged, note_other]);
+        assert_eq!(
+            groups[0].judgment.as_ref().unwrap().outcome,
+            Outcome::Problem
+        );
+        assert_eq!(
+            groups[0].judgment.as_ref().unwrap().reason,
+            Reason::UsbPortLimit
+        );
+        assert!(groups[0].slow);
+        assert_eq!(
+            groups[1].judgment.as_ref().unwrap().outcome,
+            Outcome::NotJudged
+        );
+        assert!(!groups[1].slow);
+    }
+
+    #[test]
+    fn slow_status_replaces_normal_after_problem_and_disabled() {
+        let mut slow = device(1, DeviceKind::Storage, DeviceBus::Usb);
+        slow.judgment = Some(judgment(Outcome::Problem, Reason::UsbCauseUnknown));
+        let mut failing = device(2, DeviceKind::Storage, DeviceBus::Usb);
+        failing.device.problem_code = Some(28);
+        failing.problem = Some(ProblemView {
+            code: 28,
+            meaning_key: "devices.problem.28.meaning".into(),
+            check_key: "devices.problem.28.check".into(),
+            is_error: true,
+            is_disabled: false,
+        });
+        failing.judgment = Some(judgment(Outcome::Problem, Reason::UsbPortLimit));
+        let mut disabled = device(3, DeviceKind::Mouse, DeviceBus::Usb);
+        disabled.device.problem_code = Some(22);
+        disabled.problem = Some(ProblemView {
+            code: 22,
+            meaning_key: "devices.problem.22.meaning".into(),
+            check_key: "devices.problem.22.check".into(),
+            is_error: false,
+            is_disabled: true,
+        });
+        disabled.judgment = Some(judgment(Outcome::Problem, Reason::UsbCauseUnknown));
+        let mut note = device(4, DeviceKind::Storage, DeviceBus::Usb);
+        note.judgment = Some(judgment(Outcome::Note, Reason::IdleLinkGeneration));
+        let groups = group_devices(&[slow, failing, disabled, note]);
+        assert_eq!(groups[0].status, DeviceStatus::Slow);
+        assert_eq!(groups[0].row()["statusKey"], "slow");
+        assert_eq!(groups[1].status, DeviceStatus::Problem);
+        assert_eq!(groups[2].status, DeviceStatus::Disabled);
+        assert_eq!(groups[3].status, DeviceStatus::Normal);
+    }
+
+    #[test]
+    fn reported_speed_text_never_infers_a_missing_value() {
         assert_eq!(link_speed_text(None), label("devicesPage.link.notReported"));
         assert_eq!(
             link_speed_text(Some(LinkSpeed::Usb { mbps: 10_000 })),
@@ -1119,17 +1459,17 @@ mod tests {
     #[test]
     fn list_copy_and_hardware_id_copy_leave_out_display_name_and_instance_id() {
         let mut mouse = device(1, DeviceKind::Mouse, DeviceBus::Usb);
-        mouse.display_name = Some("Emily's Mouse".into());
-        mouse.instance_id = r"USB\VID_045E&PID_0825\EMILYSERIAL123".into();
-        mouse.description = Some("USB Optical Mouse".into());
-        mouse.manufacturer = Some("Contoso".into());
-        mouse.hardware_id = Some(r"USB\VID_045E&PID_0825".into());
+        mouse.device.display_name = Some("Emily's Mouse".into());
+        mouse.device.instance_id = r"USB\VID_045E&PID_0825\EMILYSERIAL123".into();
+        mouse.device.description = Some("USB Optical Mouse".into());
+        mouse.device.manufacturer = Some("Contoso".into());
+        mouse.device.hardware_id = Some(r"USB\VID_045E&PID_0825".into());
         let mut second = device(2, DeviceKind::Storage, DeviceBus::Storage);
-        second.display_name = Some("Jane's Drive".into());
-        second.instance_id = r"SCSI\DISK&VEN_JANE\SERIAL999".into();
-        second.description = Some("NVMe SSD".into());
-        second.manufacturer = Some("Fabrikam".into());
-        second.hardware_id = Some(r"PCI\VEN_1234&DEV_5678".into());
+        second.device.display_name = Some("Jane's Drive".into());
+        second.device.instance_id = r"SCSI\DISK&VEN_JANE\SERIAL999".into();
+        second.device.description = Some("NVMe SSD".into());
+        second.device.manufacturer = Some("Fabrikam".into());
+        second.device.hardware_id = Some(r"PCI\VEN_1234&DEV_5678".into());
         let groups = group_devices(&[mouse, second]);
         let text = device_copy_text(&[&groups[0], &groups[1]]);
         for expected in [
@@ -1190,38 +1530,58 @@ mod tests {
     }
 
     #[test]
-    fn summary_counts_hide_only_normal_software_devices() {
-        let mut software = device(1, DeviceKind::Other, DeviceBus::Other);
+    fn summary_counts_match_the_shared_inventory() {
+        let mut software = core_device(1, DeviceKind::Other, DeviceBus::Other);
         software.software = true;
-        let mut software_problem = device(2, DeviceKind::Other, DeviceBus::Other);
+        let mut software_problem = core_device(2, DeviceKind::Other, DeviceBus::Other);
         software_problem.software = true;
         software_problem.problem_code = Some(43);
-        let mut problem = device(3, DeviceKind::Storage, DeviceBus::Storage);
+        let mut problem = core_device(3, DeviceKind::Storage, DeviceBus::Storage);
         problem.problem_code = Some(28);
-        let mut disabled = device(4, DeviceKind::Mouse, DeviceBus::Usb);
+        let mut disabled = core_device(4, DeviceKind::Mouse, DeviceBus::Usb);
         disabled.problem_code = Some(22);
+        let inventory = inventory::build(
+            DeviceList {
+                devices: vec![software, software_problem, problem, disabled],
+                links: LinkReadStatus::Complete,
+            },
+            Smbios::default(),
+            None,
+        );
+        let view = view_from_inventory(&inventory);
         let mut state = super::DeviceState::default();
-        state.install(vec![software, software_problem, problem, disabled]);
-        assert_eq!(state.devnode_count(), 4);
-        assert_eq!(state.hidden_software(), 1);
+        state.install(view);
+        assert_eq!(state.devnode_count(), inventory.counts.total);
+        assert_eq!(state.hidden_software(), inventory.counts.software);
+        assert_eq!(state.problem_count(), inventory.counts.problems);
+        assert_eq!(state.slow_count(), inventory.counts.slow);
         assert_eq!(state.device_count(), 3);
-        assert_eq!(state.problem_count(), 2);
         let rows = state.row_values();
-        assert!(super::DeviceState::filter_matches(
-            &rows[1], "software", "hide"
-        ));
+        let hidden_row = state
+            .groups
+            .iter()
+            .position(|group| group.hidden_by_default)
+            .unwrap();
         assert!(!super::DeviceState::filter_matches(
-            &rows[0], "software", "hide"
+            &rows[hidden_row],
+            "software",
+            "hide"
+        ));
+        let shown_row = state
+            .groups
+            .iter()
+            .position(|group| !group.hidden_by_default)
+            .unwrap();
+        assert!(super::DeviceState::filter_matches(
+            &rows[shown_row],
+            "software",
+            "hide"
         ));
         let mut hidden_state = super::DeviceState::default();
-        hidden_state.install(
-            state
-                .groups
-                .iter()
-                .flat_map(|g| g.members.clone())
-                .collect(),
-        );
+        hidden_state.install(state.view());
         hidden_state.show_software = true;
+        assert_eq!(hidden_state.hidden_software(), 0);
+        assert_eq!(hidden_state.device_count(), inventory.counts.total);
         assert!(
             hidden_state
                 .filters()
@@ -1235,10 +1595,18 @@ mod tests {
             .join("../tools/window-probe/fixtures/desktop.json");
         let text = std::fs::read_to_string(path).unwrap();
         let value: serde_json::Value = serde_json::from_str(&text).unwrap();
-        let views: Vec<DeviceView> = serde_json::from_value(value["devices"].clone()).unwrap();
-        let groups = group_devices(&views);
-        assert!(groups.iter().any(|group| group.problem_codes.contains(&28)));
-        assert!(groups.iter().any(|group| group.problem_codes.contains(&43)));
+        let view: DeviceListView = serde_json::from_value(value["devices"].clone()).unwrap();
+        let groups = group_devices(&view.devices);
+        assert!(
+            groups
+                .iter()
+                .any(|group| group.problems.iter().any(|problem| problem.code == 28))
+        );
+        assert!(
+            groups
+                .iter()
+                .any(|group| group.problems.iter().any(|problem| problem.code == 43))
+        );
         assert!(
             groups
                 .iter()
@@ -1259,10 +1627,70 @@ mod tests {
         assert!(groups.iter().any(|group| group.members.len() > 1));
         assert_eq!(groups.iter().filter(|group| group.slow).count(), 1);
         let mut state = super::DeviceState::default();
-        state.install(views);
+        state.install(view);
         assert_eq!(state.hidden_software(), 2);
         assert_eq!(state.problem_count(), 3);
         assert_eq!(state.slow_count(), 1);
+        assert_eq!(state.devnode_count(), 12);
+        assert_eq!(state.links, LinkReadStatus::Partial);
+        assert!(state.links_partial());
+        assert_eq!(state.system.memory_modules.len(), 2);
+        assert!(state.system.memory_modules.iter().any(|module| {
+            module
+                .speed_note
+                .as_ref()
+                .is_some_and(|note| note.meaning_key == "devices.memory.note.belowRated")
+        }));
+        assert_eq!(state.system.board.manufacturer.as_deref(), Some("Contoso"));
+    }
+
+    #[test]
+    fn empty_smbios_still_has_a_computer_summary() {
+        let mut state = super::DeviceState::default();
+        state.install(list_view(vec![device(
+            1,
+            DeviceKind::Mouse,
+            DeviceBus::Usb,
+        )]));
+        let summary = system_summary(&state.system);
+        assert_eq!(summary.len(), 3);
+        for section in &summary {
+            assert!(section.fields.len() >= 3);
+            assert!(section.fields.iter().all(|(_, value)| value.is_none()));
+        }
+        assert!(state.system.memory_modules.is_empty());
+        assert!(state.system.virtual_machine.is_none());
+    }
+
+    #[test]
+    fn virtual_machine_is_reported_as_not_judged() {
+        let system = SystemView {
+            virtual_machine: Some(VirtualMachineView {
+                kind: VmView::HyperV,
+                name_key: "devices.virtualMachine.hyperV".into(),
+                meaning_key: "devices.reason.virtualMachine.meaning".into(),
+                check_key: "devices.reason.virtualMachine.check".into(),
+            }),
+            ..Default::default()
+        };
+        let mut entry = device(1, DeviceKind::Graphics, DeviceBus::Pcie);
+        entry.judgment = Some(judgment(Outcome::NotJudged, Reason::VirtualMachine));
+        let view = DeviceListView {
+            devices: vec![entry],
+            counts: Counts::default(),
+            links: LinkReadStatus::Complete,
+            system,
+        };
+        let mut state = super::DeviceState::default();
+        state.install(view);
+        let vm = state.system.virtual_machine.as_ref().unwrap();
+        assert_eq!(vm.name_key, "devices.virtualMachine.hyperV");
+        assert_eq!(vm.meaning_key, "devices.reason.virtualMachine.meaning");
+        assert_eq!(
+            state.groups[0].judgment.as_ref().unwrap().outcome,
+            Outcome::NotJudged
+        );
+        assert!(!state.groups[0].slow);
     }
 
     #[test]
@@ -1272,23 +1700,38 @@ mod tests {
         use std::collections::HashMap;
 
         let mut normal = device(1, DeviceKind::Keyboard, DeviceBus::Usb);
-        normal.display_name = Some("A Keyboard".into());
-        normal.description = Some("USB Keyboard".into());
-        normal.hardware_id = Some(r"USB\VID_1111&PID_2222".into());
-        let mut problem = device(2, DeviceKind::Storage, DeviceBus::Storage);
-        problem.display_name = Some("Z Disk".into());
-        problem.problem_code = Some(28);
-        problem.hardware_id = Some(r"PCI\VEN_3333&DEV_4444".into());
-        let mut disabled = device(3, DeviceKind::Mouse, DeviceBus::Usb);
-        disabled.display_name = Some("M Mouse".into());
-        disabled.problem_code = Some(22);
+        normal.device.display_name = Some("A Keyboard".into());
+        normal.device.description = Some("USB Keyboard".into());
+        normal.device.hardware_id = Some(r"USB\VID_1111&PID_2222".into());
+        let mut problem = entry_from_core(core_device(2, DeviceKind::Storage, DeviceBus::Storage));
+        problem.device.display_name = Some("Z Disk".into());
+        problem.device.problem_code = Some(28);
+        problem.problem = Some(ProblemView {
+            code: 28,
+            meaning_key: "devices.problem.28.meaning".into(),
+            check_key: "devices.problem.28.check".into(),
+            is_error: true,
+            is_disabled: false,
+        });
+        problem.device.hardware_id = Some(r"PCI\VEN_3333&DEV_4444".into());
+        let mut disabled = entry_from_core(core_device(3, DeviceKind::Mouse, DeviceBus::Usb));
+        disabled.device.display_name = Some("M Mouse".into());
+        disabled.device.problem_code = Some(22);
+        disabled.problem = Some(ProblemView {
+            code: 22,
+            meaning_key: "devices.problem.22.meaning".into(),
+            check_key: "devices.problem.22.check".into(),
+            is_error: false,
+            is_disabled: true,
+        });
         let mut software = device(4, DeviceKind::Other, DeviceBus::Other);
-        software.display_name = Some("S Software".into());
-        software.software = true;
+        software.device.display_name = Some("S Software".into());
+        software.device.software = true;
+        software.hidden_by_default = true;
         let mut state = super::DeviceState::default();
-        state.install(vec![normal, problem, disabled, software]);
+        state.install(list_view(vec![normal, problem, disabled, software]));
         let source = state.row_values();
-        let key = |group| super::group_key(&[device(group, DeviceKind::Other, DeviceBus::Other)]);
+        let key = |group| group_key(&[device(group, DeviceKind::Other, DeviceBus::Other)]);
         let run = |query: &str, filters: &[(&'static str, &'static str)], sort: &str| {
             let spec = ListSpec {
                 page: "devices".into(),

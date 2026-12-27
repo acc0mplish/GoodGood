@@ -10,16 +10,18 @@
   "readAt": "Dernière lecture {time}",
   "unnamed": "Appareil sans nom",
   "showSoftware": "Afficher les appareils logiciels",
+  "showSoftwareCount": "Afficher les appareils logiciels ({count} masqués)",
   "softwareHidden": "Appareils logiciels masqués : {count}",
+  "linksPartial": "Certains concentrateurs USB n’ont pas répondu, les vitesses n’ont donc pas toutes pu être lues.",
   "itemCount": "Appareils : {shown} sur {total}",
   "footer": {
-    "summary": "Appareils : {devices} · Nœuds d’appareil : {devnodes} · Appareils logiciels masqués : {hidden}"
+    "summary": "Appareils : {devices} · Entrées du Gestionnaire de périphériques : {devnodes} · Appareils logiciels masqués : {hidden}"
   },
   "figure": {
     "devices": "Appareils",
     "problems": "Problèmes",
     "slow": "Liaisons lentes",
-    "devnodeNote": "Nœuds d’appareil au total : {count}",
+    "devnodeNote": "Entrées du Gestionnaire de périphériques au total : {count}",
     "problemNote": "Appareils avec un code de problème",
     "slowNote": "Appareils connectés sous leur vitesse maximale"
   },
@@ -35,6 +37,7 @@
     "all": "Tous",
     "problem": "Problème",
     "disabled": "Désactivé",
+    "slow": "Connexion lente",
     "normal": "Correct",
     "unknown": "Inconnu",
     "problemCode": "Code de problème {code}"
@@ -96,12 +99,37 @@
     "noDescription": "Aucune description"
   },
   "openFailed": "Le Gestionnaire de périphériques n’a pas pu être ouvert ({code}).",
+  "system": {
+    "title": "Cet ordinateur"
+  },
+  "save": {
+    "button": "Enregistrer",
+    "csv": "Enregistrer au format CSV",
+    "html": "Enregistrer au format HTML",
+    "title": "Enregistrer la liste des appareils",
+    "csvFilter": "Fichiers CSV",
+    "htmlFilter": "Fichiers HTML",
+    "saved": "Enregistré",
+    "error": {
+      "denied": "Aucune autorisation d’enregistrement",
+      "other": "Enregistrement impossible (erreur {code})",
+      "unknown": "Enregistrement impossible"
+    }
+  },
   "detail": {
     "empty": "Sélectionnez un appareil pour voir sa connexion, son pilote et son ID matériel.",
+    "close": "Fermer",
     "problem": "Problème",
     "disabled": "L’utilisateur a désactivé cet appareil.",
     "slowTitle": "Liaison lente",
     "slow": "Connecté sous sa vitesse maximale. Vérifiez le port et le câble.",
+    "judgment": "Évaluation de la vitesse",
+    "judge": {
+      "problem": "Problème",
+      "note": "Référence",
+      "notJudged": "Non évalué"
+    },
+    "pcieReadAt": "Les vitesses de liaison PCIe sont les valeurs lues à {time}.",
     "connection": "Connexion",
     "bus": "Connexion : {value}",
     "current": "Vitesse actuelle : {value}",

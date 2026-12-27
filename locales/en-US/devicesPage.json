@@ -10,16 +10,18 @@
   "readAt": "Last read {time}",
   "unnamed": "Unnamed device",
   "showSoftware": "Show software devices",
+  "showSoftwareCount": "Show software devices ({count} hidden)",
   "softwareHidden": "Software devices hidden: {count}",
+  "linksPartial": "Some USB hubs did not respond, so not all speeds could be read.",
   "itemCount": "Devices: {shown} of {total}",
   "footer": {
-    "summary": "Devices: {devices} · Devnodes: {devnodes} · Software devices hidden: {hidden}"
+    "summary": "Devices: {devices} · Device Manager entries: {devnodes} · Software devices hidden: {hidden}"
   },
   "figure": {
     "devices": "Devices",
     "problems": "Problems",
     "slow": "Slow links",
-    "devnodeNote": "Devnodes in total: {count}",
+    "devnodeNote": "Device Manager entries in total: {count}",
     "problemNote": "Devices with a problem code",
     "slowNote": "Devices linked below their maximum speed"
   },
@@ -35,6 +37,7 @@
     "all": "All",
     "problem": "Problem",
     "disabled": "Disabled",
+    "slow": "Slow connection",
     "normal": "Working",
     "unknown": "Unknown",
     "problemCode": "Problem code {code}"
@@ -96,12 +99,37 @@
     "noDescription": "No description"
   },
   "openFailed": "Could not open Device Manager ({code}).",
+  "system": {
+    "title": "This computer"
+  },
+  "save": {
+    "button": "Save",
+    "csv": "Save as CSV",
+    "html": "Save as HTML",
+    "title": "Save device list",
+    "csvFilter": "CSV files",
+    "htmlFilter": "HTML files",
+    "saved": "Saved",
+    "error": {
+      "denied": "No permission to save",
+      "other": "Could not save (error {code})",
+      "unknown": "Could not save"
+    }
+  },
   "detail": {
     "empty": "Select a device to see its connection, driver and hardware ID.",
+    "close": "Close",
     "problem": "Problem",
     "disabled": "The user disabled this device.",
     "slowTitle": "Slow link",
     "slow": "Linked below its maximum speed. Check the port and cable.",
+    "judgment": "Speed judgment",
+    "judge": {
+      "problem": "Problem",
+      "note": "Reference",
+      "notJudged": "Not judged"
+    },
+    "pcieReadAt": "PCIe link speeds are the values read at {time}.",
     "connection": "Connection",
     "bus": "Connection: {value}",
     "current": "Current speed: {value}",

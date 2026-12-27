@@ -12,6 +12,8 @@ use goodgood_core::i18n::Locale;
 use goodgood_core::rules::ProcessRule;
 use serde::{Deserialize, Serialize};
 
+pub mod transfer;
+
 pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Escape";
 /// The cadences on offer while minimized or in the tray, ms (Settings and the
 /// onboarding offer the same list).
@@ -585,7 +587,7 @@ impl Default for Settings {
 impl Settings {
     /// Brings settings saved by an older version up to date, in memory; they
     /// are written back with the next change.
-    fn migrate(&mut self) {
+    pub(super) fn migrate(&mut self) {
         // The hotkey used to be turned off by clearing it.
         if self.hotkey.is_empty() {
             self.hotkey = DEFAULT_HOTKEY.into();
@@ -816,7 +818,7 @@ mod tests {
                 110,
             ),
         ];
-        const CARD_KEYS: [&str; 46] = [
+        const CARD_KEYS: [&str; 47] = [
             "vitals.desc",
             "visibility.desc",
             "userGroups.desc",
@@ -863,6 +865,7 @@ mod tests {
             "administrator.desc",
             "appearance.scaleDesc",
             "appearance.fontDesc",
+            "importExport.desc",
         ];
         let value_at = |node: &Value, path: &str| -> Option<Value> {
             let mut current = node;

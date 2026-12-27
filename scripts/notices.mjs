@@ -91,8 +91,23 @@ function vendored() {
   });
 }
 
-function render(rust, native) {
-  const all = [...rust, ...native];
+/** Code ported into our own sources; the files carry the origin and the changes. */
+function ported() {
+  return [
+    {
+      name: "Plugged",
+      version: "ff614fd",
+      license: "AGPL-3.0-or-later",
+      url: "https://github.com/TriptoAfsin/plugged",
+      texts: [
+        `Copyright (C) 2026 Plugged contributors\n\n${readFileSync(join(root, "LICENSE"), "utf8").replace(/\r\n?/g, "\n").trim()}`,
+      ],
+    },
+  ];
+}
+
+function render(rust, native, sources) {
+  const all = [...rust, ...native, ...sources];
   const byName = (a, b) => a.name.localeCompare(b.name, "en") || a.version.localeCompare(b.version, "en");
   const line = (p) => `  ${p.name} ${p.version}(${p.license})${p.url}`;
   const rule = "=".repeat(80);
@@ -112,6 +127,9 @@ function render(rust, native) {
     "",
     `커널 센서 모듈(${native.length}개 구성 요소)`,
     ...native.sort(byName).map(line),
+    "",
+    `일부 코드를 옮겨 고친 프로젝트(${sources.length}개)`,
+    ...sources.sort(byName).map(line),
   ];
 
   // Most texts are the same license with a different copyright line. Each
@@ -159,7 +177,7 @@ function render(rust, native) {
   return `${out.join("\n")}\n`;
 }
 
-const text = render(crates(), [...vendored(),{name:"Native installer templates (Tauri-derived)",version:"2.12.3",license:"MIT OR Apache-2.0",url:"https://github.com/tauri-apps/tauri",texts:[readFileSync(join(root,"packaging/windows/LICENSE-TAURI-MIT"),"utf8"),readFileSync(join(root,"packaging/windows/LICENSE-TAURI-APACHE"),"utf8")]}]);
+const text = render(crates(), [...vendored(),{name:"Native installer templates (Tauri-derived)",version:"2.12.3",license:"MIT OR Apache-2.0",url:"https://github.com/tauri-apps/tauri",texts:[readFileSync(join(root,"packaging/windows/LICENSE-TAURI-MIT"),"utf8"),readFileSync(join(root,"packaging/windows/LICENSE-TAURI-APACHE"),"utf8")]}], ported());
 const path = join(root, OUT);
 if (process.argv.includes("--check")) {
   if (!existsSync(path) || readFileSync(path, "utf8") !== text) {

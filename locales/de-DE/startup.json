@@ -5,11 +5,23 @@
     "hklmRun32": "Registry (alle Benutzer, 32-Bit)",
     "userFolder": "Startordner (aktueller Benutzer)",
     "commonFolder": "Startordner (alle Benutzer)",
-    "package": "App-Paket (aktueller Benutzer)"
+    "package": "App-Paket (aktueller Benutzer)",
+    "userTask": "Geplante Aufgabe",
+    "commonTask": "Geplante Aufgabe",
+    "systemTask": "Geplante Aufgabe",
+    "otherTask": "Geplante Aufgabe"
+  },
+  "locationFilter": {
+    "all": "Alle",
+    "registry": "Registry",
+    "folder": "Startordner",
+    "package": "App-Paket",
+    "task": "Geplante Aufgabe"
   },
   "menu": {
     "copyCommand": "Befehl kopieren",
-    "copyPublisher": "Herausgeber kopieren"
+    "copyPublisher": "Herausgeber kopieren",
+    "delete": "Löschen"
   },
   "copied": {
     "command": "Befehl",
@@ -18,15 +30,50 @@
   "search": "Nach Name, Herausgeber oder Befehl suchen",
   "column": {
     "publisher": "Herausgeber",
-    "location": "Speicherort"
+    "location": "Speicherort",
+    "trigger": "Auslöser"
   },
+  "trigger": {
+    "boot": "Beim Start",
+    "logon": "Bei Anmeldung",
+    "time": "Einmal um {time}",
+    "timePlain": "Einmal",
+    "daily": "Täglich um {time}",
+    "dailyPlain": "Täglich",
+    "weekly": "Wöchentlich um {time}",
+    "weeklyPlain": "Wöchentlich",
+    "monthly": "Monatlich um {time}",
+    "monthlyPlain": "Monatlich"
+  },
+  "moreActions": "und {count} weitere",
   "missing": {
     "label": "Datei fehlt",
     "title": "Das Programm, auf das dieser Befehl verweist, ist nicht mehr vorhanden; der Eintrag kann deaktiviert werden"
   },
   "toggle": {
     "enable": "{name} aktivieren",
-    "disable": "{name} deaktivieren"
+    "disable": "{name} deaktivieren",
+    "error": {
+      "accessDenied": "{name} konnte nicht geändert werden: Zugriff verweigert. Elemente für alle Benutzer erfordern Administratorrechte.",
+      "taskAccessDenied": "Die geplante Aufgabe {name} konnte nicht geändert werden: Berechtigung verweigert. Führen Sie GoodGood als Administrator aus und versuchen Sie es erneut.",
+      "taskAccessDeniedElevated": "Die geplante Aufgabe {name} konnte nicht geändert werden. Die Aufgabenplanung hat die Änderung auch bei Ausführung von GoodGood als Administrator abgelehnt.",
+      "notFound": "Der Autostarteintrag {name} wurde nicht gefunden.",
+      "refused": "Der Autostarteintrag {name} kann nicht geändert werden."
+    }
+  },
+  "delete": {
+    "title": "Autostarteintrag {name} löschen?",
+    "registry": "Der Eintrag „{entry}“ in {location} wird gelöscht. Dies kann nicht rückgängig gemacht werden.",
+    "file": "„{entry}“ wird aus dem Startordner in den Papierkorb verschoben.",
+    "task": "Die geplante Aufgabe „{entry}“ wird aus der Aufgabenplanung gelöscht.",
+    "package": "Die Startaufgabe dieses App-Pakets wird mit der App verwaltet und kann hier nicht gelöscht werden.",
+    "error": {
+      "accessDenied": "{name} konnte nicht gelöscht werden: Zugriff verweigert. Elemente für alle Benutzer erfordern Administratorrechte.",
+      "taskAccessDenied": "Die geplante Aufgabe {name} konnte nicht gelöscht werden: Berechtigung verweigert. Führen Sie GoodGood als Administrator aus und versuchen Sie es erneut.",
+      "taskAccessDeniedElevated": "Die geplante Aufgabe {name} konnte nicht gelöscht werden. Die Aufgabenplanung hat das Löschen auch bei Ausführung von GoodGood als Administrator abgelehnt.",
+      "notFound": "Der Autostarteintrag {name} wurde nicht gefunden.",
+      "refused": "Der Autostarteintrag {name} kann nicht gelöscht werden."
+    }
   },
   "blocked": {
     "managed": "Diese App erlaubt keine manuellen Änderungen an dieser Startaufgabe.",

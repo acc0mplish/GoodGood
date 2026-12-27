@@ -1774,6 +1774,10 @@ pub fn set_startup_enabled(id: String, enabled: bool) -> Result<(), ActionError>
     )
 }
 
+pub fn delete_startup_item(id: String) -> Result<(), ActionError> {
+    action_result("delete startup item", "local", startup::delete(&id))
+}
+
 // ---- Connections ----------------------------------------------------------------
 
 pub fn list_connections() -> Vec<Connection> {

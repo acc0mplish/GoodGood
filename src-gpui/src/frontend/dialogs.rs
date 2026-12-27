@@ -525,6 +525,28 @@ impl Desktop {
                 String::new(),
                 None,
             ),
+            "deleteStartup" => {
+                let entry = text(&args, "entry");
+                let location = text(&args, "location");
+                let body = if location == "package" {
+                    label("startup.delete.package")
+                } else if location.ends_with("Folder") {
+                    tr!("startup.delete.file", entry = entry)
+                } else if location.ends_with("Task") {
+                    tr!("startup.delete.task", entry = entry)
+                } else {
+                    tr!(
+                        "startup.delete.registry",
+                        location = label(&format!("startup.location.{location}")),
+                        entry = entry
+                    )
+                };
+                (
+                    tr!("startup.delete.title", name = name),
+                    body,
+                    Some((label("startup.menu.delete"), true)),
+                )
+            }
             _ => return,
         };
         let stacking = STACKING.contains(&kind);
@@ -1505,6 +1527,16 @@ impl Desktop {
                 return;
             }
             "closeConnection" => self.request("close_connection", args.clone(), None, window, cx),
+            "deleteStartup" => {
+                self.close_overlay(window, cx);
+                self.request(
+                    "delete_startup_item",
+                    json!({"id": text(args, "id"), "name": text(args, "name")}),
+                    None,
+                    window,
+                    cx,
+                );
+            }
             "update" => {
                 self.update_primary(window, cx);
                 return;
@@ -1784,6 +1816,7 @@ impl Desktop {
             "control_service"
             | "set_service_start_type"
             | "set_startup_enabled"
+            | "delete_startup_item"
             | "close_connection" => self.poll_page(window, cx),
             _ => self.settings_completed(command, value, window, cx),
         }
@@ -1843,6 +1876,10 @@ impl Desktop {
             "sign_out_user" => self.signed_out(Some((error, &message))),
             "open_user_accounts" => {
                 self.notify_toast(ToastKind::Error, label("processes.user.manageFailed"));
+            }
+            "set_startup_enabled" | "delete_startup_item" => {
+                self.poll_page(window, cx);
+                self.notify_toast(ToastKind::Error, message);
             }
             "kill_process" if boolean(args, "locker") => {
                 self.ui.errors.remove("lockerEnd");

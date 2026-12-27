@@ -840,19 +840,30 @@ fn uninstall() -> Result<()> {
         unsafe { DeleteService(service.0) }.map_err(win)?;
     }
     if let Some(directory) = crate::cleanup::Directory::open(&dir)? {
-        if let Some(image) = image {
-            directory.remove_file(
-                image
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .ok_or(87u32)?,
-            )?;
-        }
-        directory.remove_file(OWNER_FILE)?;
+        remove_service_files(&directory, image.as_deref())?;
         drop(lock);
         drop(pins);
         directory.remove_file(LOCK_FILE)?;
         directory.remove_empty()?;
+    }
+    Ok(())
+}
+
+/// Removes every known file in the service folder except the lock, which the
+/// caller still holds open. Sensor probe records go with the service so a
+/// later installation starts with a clean folder and no stale skip state.
+fn remove_service_files(directory: &crate::cleanup::Directory, image: Option<&Path>) -> Result<()> {
+    if let Some(image) = image {
+        directory.remove_file(
+            image
+                .file_name()
+                .and_then(|name| name.to_str())
+                .ok_or(87u32)?,
+        )?;
+    }
+    directory.remove_file(OWNER_FILE)?;
+    for name in crate::sensors::guard::FILES {
+        directory.remove_file(name)?;
     }
     Ok(())
 }
@@ -1051,6 +1062,31 @@ mod tests {
             assert!(!status.incompatible);
             assert_eq!(status.error, Some(message(code)));
         }
+    }
+
+    #[test]
+    fn uninstall_removes_sensor_probe_records_and_leaves_the_folder_empty() {
+        let root = std::env::temp_dir().join(format!(
+            "goodgood-uninstall-{}",
+            crate::taskmgr::id().unwrap()
+        ));
+        let dir = root.join("runtime");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&dir).unwrap();
+        let image = "goodgood-service-123-456.exe";
+        for name in [image, OWNER_FILE, LOCK_FILE] {
+            fs::write(dir.join(name), b"service").unwrap();
+        }
+        for name in crate::sensors::guard::FILES {
+            fs::write(dir.join(name), b"{}").unwrap();
+        }
+        let pinned = crate::cleanup::Directory::open(&dir).unwrap().unwrap();
+        remove_service_files(&pinned, Some(Path::new(image))).unwrap();
+        pinned.remove_file(LOCK_FILE).unwrap();
+        assert!(pinned.names(|_| true).unwrap().is_empty());
+        pinned.remove_empty().unwrap();
+        assert!(!dir.exists());
+        fs::remove_dir(&root).unwrap();
     }
 
     #[test]

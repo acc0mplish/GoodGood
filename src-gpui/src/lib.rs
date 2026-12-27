@@ -297,6 +297,7 @@ pub fn run() -> anyhow::Result<()> {
     let history = local_data.join("history");
     if !options.test {
         goodgood_core::history::prune_expired(&history);
+        goodgood_core::history::start_compression(history.clone());
     }
     leftovers::remove_webview_data(local_data);
     host.manage(HistoryDir(history.clone()));

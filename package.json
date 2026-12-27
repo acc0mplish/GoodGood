@@ -2,7 +2,7 @@
   "name": "goodgood",
   "private": true,
   "version": "2026.12.0",
-  "license": "Apache-2.0",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "packageManager": "bun@1.4.4",
   "engines": {

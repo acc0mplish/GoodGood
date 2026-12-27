@@ -15,7 +15,7 @@
 [![最新バージョン](https://img.shields.io/github/v/release/acc0mplish/GoodGood?include_prereleases=&sort=semver&label=%E6%9C%80%E6%96%B0%E3%83%90%E3%83%BC%E3%82%B8%E3%83%A7%E3%83%B3&color=2f80ed)](https://github.com/acc0mplish/GoodGood/releases)
 [![ダウンロード](https://img.shields.io/github/downloads/acc0mplish/GoodGood/total?label=%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89&color=2ea44f)](https://github.com/acc0mplish/GoodGood/releases)
 [![動作環境](https://img.shields.io/static/v1?label=%E5%8B%95%E4%BD%9C%E7%92%B0%E5%A2%83&message=Windows+10+%2F+11+x64&color=0078D4)](#system-requirements)
-[![ライセンス](https://img.shields.io/static/v1?label=%E3%83%A9%E3%82%A4%E3%82%BB%E3%83%B3%E3%82%B9&message=Apache-2.0&color=A42E2B&logo=apache&logoColor=white)](LICENSE)
+[![ライセンス](https://img.shields.io/static/v1?label=%E3%83%A9%E3%82%A4%E3%82%BB%E3%83%B3%E3%82%B9&message=AGPL-3.0-or-later&color=A42E2B&logo=gnu&logoColor=white)](LICENSE)
 
 [機能](#features) · [ダウンロード](#download) · [ソースからのビルド](#build-from-source) · [ショートカット](#keyboard-shortcuts) · [ドキュメント](#documentation)
 
@@ -214,8 +214,7 @@ GoodGood は次のオープンソース プロジェクトを利用していま�
 
 GoodGood は [Argus](https://github.com/Ray-lea/Argus)（© 2026 Argus contributors）をもとにした改変版です。バージョン 0.5.0 より後のソースから分岐し、2026 年 11 月 19 日から独自に変更しています。Argus の公式配布版ではありません。
 
-- Argus に由来するコードとその改変部分：[GNU AGPL v3](LICENSES/AGPL-3.0.txt) またはそれ以降のバージョン（`AGPL-3.0-or-later`）
-- GoodGood で新たに書いたコード：[Apache License 2.0](LICENSE)
+GoodGood 全体は [GNU Affero General Public License](LICENSE) バージョン 3 またはそれ以降のバージョン（`AGPL-3.0-or-later`）で公開する自由ソフトウェアです。
 
 <div align="center">
 <br>

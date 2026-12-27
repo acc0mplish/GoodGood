@@ -617,7 +617,7 @@
     },
     "license": {
       "title": "Licence",
-      "desc": "Logiciel libre distribué sous la licence Apache 2.0, fourni sans garantie.",
+      "desc": "Logiciel libre distribué sous la licence GNU AGPL, version 3 ou ultérieure, fourni sans garantie.",
       "view": "Afficher la licence"
     },
     "notices": {

@@ -15,7 +15,7 @@
 [![Последняя версия](https://img.shields.io/github/v/release/acc0mplish/GoodGood?include_prereleases=&sort=semver&label=%D0%9F%D0%BE%D1%81%D0%BB%D0%B5%D0%B4%D0%BD%D1%8F%D1%8F+%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F&color=2f80ed)](https://github.com/acc0mplish/GoodGood/releases)
 [![Загрузки](https://img.shields.io/github/downloads/acc0mplish/GoodGood/total?label=%D0%97%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8&color=2ea44f)](https://github.com/acc0mplish/GoodGood/releases)
 [![Платформа](https://img.shields.io/static/v1?label=%D0%9F%D0%BB%D0%B0%D1%82%D1%84%D0%BE%D1%80%D0%BC%D0%B0&message=Windows+10+%2F+11+x64&color=0078D4)](#system-requirements)
-[![Лицензия](https://img.shields.io/static/v1?label=%D0%9B%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F&message=Apache-2.0&color=A42E2B&logo=apache&logoColor=white)](LICENSE)
+[![Лицензия](https://img.shields.io/static/v1?label=%D0%9B%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F&message=AGPL-3.0-or-later&color=A42E2B&logo=gnu&logoColor=white)](LICENSE)
 
 [Возможности](#features) · [Загрузка](#download) · [Сборка из исходников](#build-from-source) · [Сочетания клавиш](#keyboard-shortcuts) · [Документация](#documentation)
 
@@ -214,8 +214,7 @@ GoodGood использует следующие проекты с открыт�
 
 GoodGood — изменённая версия [Argus](https://github.com/Ray-lea/Argus) (© 2026 Argus contributors). Проект отделился от исходного кода после версии 0.5.0, с 19 ноября 2026 года изменяется отдельно и не является официальным выпуском Argus.
 
-- Код из Argus, включая изменённый: [GNU AGPL v3](LICENSES/AGPL-3.0.txt) или любая более поздняя версия (`AGPL-3.0-or-later`)
-- Код, заново написанный для GoodGood: [Apache License 2.0](LICENSE)
+GoodGood целиком распространяется как свободное программное обеспечение под лицензией [GNU Affero General Public License](LICENSE) версии 3 или любой более поздней (`AGPL-3.0-or-later`).
 
 <div align="center">
 <br>

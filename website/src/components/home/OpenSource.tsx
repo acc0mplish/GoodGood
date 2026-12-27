@@ -89,7 +89,7 @@ export function OpenSource({ lang, guide }: { lang: Language; guide: string }) {
           )}
           <li>
             <Icon name="scale" size={15} />
-            Apache-2.0
+            AGPL-3.0
           </li>
         </ul>
         <ul className="repo-tags">

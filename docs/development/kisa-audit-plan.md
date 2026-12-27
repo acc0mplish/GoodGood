@@ -17,7 +17,7 @@ GoodGood을 Windows 서버나 개인 PC에 처음 배포할 때 점검 기능을
 | 자료 | 쓰임 | 제한 |
 |---|---|---|
 | [KISA CCE 가이드 웹판](https://kreonet.github.io/kisa-cce-guide-web/windows/) | 항목 번호, 중요도, 판단 기준 | 제3자의 전사본이다. KISA 원본 PDF와 대조해 판정을 바꾸는 차이가 없음을 확인했다 |
-| [KISA-CIIP-2026](https://github.com/rebugui/KISA-CIIP-2026) | 판정 결과 비교 대상 | **AGPL-3.0**이다. GoodGood은 Apache-2.0이므로 코드와 문구를 옮기지 않는다 |
+| [KISA-CIIP-2026](https://github.com/rebugui/KISA-CIIP-2026) | 판정 결과 비교 대상 | **AGPL-3.0**이다. 비교에만 쓰고 코드와 문구를 옮기지 않는다 |
 | [KESE-KIT](https://github.com/cdppcorp/KESE-KIT) | 읽을 위치의 단서 | MIT이다. 옮기는 부분이 생기면 고지를 남긴다. 명령과 코드는 옮기지 않는다 |
 
 ## 구현 상태

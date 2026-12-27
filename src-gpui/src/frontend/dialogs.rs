@@ -497,7 +497,7 @@ impl Desktop {
             "note" => (label("common.marks.note"), name.clone(), None),
             "update" => (String::new(), String::new(), None),
             "license" => (
-                "Apache License 2.0".into(),
+                "GNU Affero General Public License".into(),
                 include_str!("../../../LICENSE").into(),
                 None,
             ),

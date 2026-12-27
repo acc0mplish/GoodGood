@@ -82,7 +82,7 @@ export async function writeDistribution(root, dir, release) {
     dir.packages,
     winget + id + ".locale.en-US.yaml",
     yaml("defaultLocale") +
-      `PackageLocale: en-US\nPublisher: GoodGood contributors\nPackageName: GoodGood\nPackageUrl: ${origin}/en/\nLicense: Apache-2.0\nLicenseUrl: ${repo}/blob/${tag}/LICENSE\nShortDescription: A Windows task manager for processes, hardware and resource history.\nReleaseNotesUrl: ${repo}/releases/tag/${tag}\nManifestType: defaultLocale\nManifestVersion: ${schema}\n`,
+      `PackageLocale: en-US\nPublisher: GoodGood contributors\nPackageName: GoodGood\nPackageUrl: ${origin}/en/\nLicense: AGPL-3.0-or-later\nLicenseUrl: ${repo}/blob/${tag}/LICENSE\nShortDescription: A Windows task manager for processes, hardware and resource history.\nReleaseNotesUrl: ${repo}/releases/tag/${tag}\nManifestType: defaultLocale\nManifestVersion: ${schema}\n`,
   );
   await put(
     dir.packages,
@@ -93,7 +93,7 @@ export async function writeDistribution(root, dir, release) {
         description:
           "Windows task manager for processes, hardware and resource history",
         homepage: origin,
-        license: "Apache-2.0",
+        license: "AGPL-3.0-or-later",
         architecture: {
           "64bit": {
             url: files.portable.upstream + "#/goodgood.exe",

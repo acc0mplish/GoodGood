@@ -15,7 +15,7 @@
 [![Latest release](https://img.shields.io/github/v/release/acc0mplish/GoodGood?include_prereleases=&sort=semver&label=release&color=2f80ed)](https://github.com/acc0mplish/GoodGood/releases)
 [![Downloads](https://img.shields.io/github/downloads/acc0mplish/GoodGood/total?label=downloads&color=2ea44f)](https://github.com/acc0mplish/GoodGood/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20x64-0078D4)](#-시스템-요구-사항)
-[![License](https://img.shields.io/badge/license-Apache--2.0-A42E2B?logo=apache&logoColor=white)](LICENSE)
+[![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-A42E2B?logo=gnu&logoColor=white)](LICENSE)
 
 [기능](#-기능) · [다운로드](#-다운로드) · [소스에서 빌드](#-소스에서-빌드) · [키보드 바로 가기](#-키보드-바로-가기) · [문서](#-문서)
 
@@ -197,8 +197,7 @@ GoodGood은 다음 오픈 소스 프로젝트를 기반으로 만들어졌으며
 
 GoodGood은 [Argus](https://github.com/Ray-lea/Argus)(© 2026 Argus contributors)를 바탕으로 만든 수정판입니다. 0.5.0 버전 이후의 소스에서 갈라져 나와 2026년 11월 19일부터 별도로 수정하고 있으며, Argus의 공식 배포판이 아닙니다.
 
-- Argus에서 가져온 코드와 이를 수정한 코드: [GNU AGPL v3](LICENSES/AGPL-3.0.txt) 또는 그 이후 버전(`AGPL-3.0-or-later`)
-- GoodGood에서 새로 작성한 코드: [Apache License 2.0](LICENSE)
+GoodGood 전체는 [GNU Affero General Public License](LICENSE) 버전 3 또는 그 이후 버전(`AGPL-3.0-or-later`)으로 배포되는 자유 소프트웨어입니다.
 
 <div align="center">
 <br>

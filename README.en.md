@@ -15,7 +15,7 @@ Try the full interactive interface and guided tour right in your browser on the 
 [![Latest release](https://img.shields.io/github/v/release/acc0mplish/GoodGood?include_prereleases&sort=semver&label=release&color=2f80ed)](https://github.com/acc0mplish/GoodGood/releases)
 [![Downloads](https://img.shields.io/github/downloads/acc0mplish/GoodGood/total?label=downloads&color=2ea44f)](https://github.com/acc0mplish/GoodGood/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20x64-0078D4)](#-system-requirements)
-[![License](https://img.shields.io/badge/license-Apache--2.0-A42E2B?logo=apache&logoColor=white)](LICENSE)
+[![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-A42E2B?logo=gnu&logoColor=white)](LICENSE)
 
 [Features](#-features) · [Download](#-download) · [Build from source](#-build-from-source) · [Keyboard shortcuts](#-keyboard-shortcuts) · [Documentation](#-documentation)
 
@@ -188,8 +188,7 @@ All third-party components and their license notices are listed in [THIRD-PARTY-
 
 GoodGood is a modified version of [Argus](https://github.com/Ray-lea/Argus) (© 2026 Argus contributors). It branched from the source after version 0.5.0, has been modified separately since November 19, 2026, and is not an official Argus release.
 
-- Code taken from Argus, including modified code: [GNU AGPL v3](LICENSES/AGPL-3.0.txt) or any later version (`AGPL-3.0-or-later`)
-- Code newly written for GoodGood: [Apache License 2.0](LICENSE)
+GoodGood as a whole is free software released under the [GNU Affero General Public License](LICENSE), version 3 or any later version (`AGPL-3.0-or-later`).
 
 <div align="center">
 <br>

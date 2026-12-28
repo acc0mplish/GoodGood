@@ -1125,15 +1125,24 @@ mod tests {
         let report = sample();
         let key = lookup;
         let options = goodgood_core::audit::report::Options::default();
-        for format in [Format::Hwpx, Format::Xlsx] {
+        let parts_text = |format: Format, bytes: &[u8]| -> Vec<String> {
+            if format == Format::Pdf {
+                vec![pdf_text(bytes)]
+            } else {
+                zip_parts(bytes)
+                    .into_iter()
+                    .map(|(_, data)| String::from_utf8_lossy(&data).into_owned())
+                    .collect()
+            }
+        };
+        for format in [Format::Hwpx, Format::Xlsx, Format::Pdf] {
             let hidden = encode(format, &report, &key, &options, &[], Font::System).unwrap();
-            let parts = zip_parts(&hidden.bytes);
-            assert!(!parts.is_empty(), "{format:?}");
-            for (name, data) in &parts {
-                let content = String::from_utf8_lossy(data);
+            let texts = parts_text(format, &hidden.bytes);
+            assert!(!texts.is_empty(), "{format:?}");
+            for content in &texts {
                 assert!(
                     !content.contains(SECRET) && !content.contains("secret-user"),
-                    "{format:?} {name}"
+                    "{format:?}"
                 );
             }
             let shown_options = goodgood_core::audit::report::Options {
@@ -1141,11 +1150,10 @@ mod tests {
                 ..options.clone()
             };
             let shown = encode(format, &report, &key, &shown_options, &[], Font::System).unwrap();
-            let parts = zip_parts(&shown.bytes);
-            let found = parts.iter().any(|(_, data)| {
-                let content = String::from_utf8_lossy(data);
-                content.contains(SECRET) && content.contains("secret-user")
-            });
+            let texts = parts_text(format, &shown.bytes);
+            let found = texts
+                .iter()
+                .any(|content| content.contains(SECRET) && content.contains("secret-user"));
             assert!(found, "{format:?}");
             assert_eq!(hidden.missing_glyphs, 0);
         }
@@ -1165,6 +1173,7 @@ mod tests {
             Format::Csv,
             Format::Hwpx,
             Format::Xlsx,
+            Format::Pdf,
         ] {
             let first = encode(format, &report, &lookup, &options, &[], Font::System).unwrap();
             let second = encode(format, &report, &lookup, &options, &[], Font::System).unwrap();

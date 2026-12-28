@@ -13,6 +13,7 @@
   "showSoftwareCount": "Show software devices ({count} hidden)",
   "softwareHidden": "Software devices hidden: {count}",
   "linksPartial": "Some USB hubs did not respond, so not all speeds could be read.",
+  "linksUnavailable": "PCIe and USB link speeds could not be read. Devices are shown without speed values.",
   "itemCount": "Devices: {shown} of {total}",
   "view": {
     "category": "By kind",

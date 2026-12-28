@@ -13,6 +13,7 @@
   "showSoftwareCount": "Softwaregeräte anzeigen ({count} ausgeblendet)",
   "softwareHidden": "Ausgeblendete Softwaregeräte: {count}",
   "linksPartial": "Einige USB-Hubs haben nicht geantwortet, daher konnten nicht alle Geschwindigkeiten gelesen werden.",
+  "linksUnavailable": "PCIe- und USB-Verbindungsgeschwindigkeiten konnten nicht gelesen werden. Geräte werden ohne Geschwindigkeitswerte angezeigt.",
   "itemCount": "Geräte: {shown} von {total}",
   "view": {
     "category": "Nach Art",

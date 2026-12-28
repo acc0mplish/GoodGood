@@ -1091,6 +1091,16 @@ impl DeviceState {
         self.links == LinkReadStatus::Partial
     }
 
+    /// The notice shown above the table when link speeds were only partly read
+    /// or not read at all, or `None` when every link was read.
+    pub(super) fn links_notice_key(&self) -> Option<&'static str> {
+        match self.links {
+            LinkReadStatus::Partial => Some("devicesPage.linksPartial"),
+            LinkReadStatus::Unavailable => Some("devicesPage.linksUnavailable"),
+            LinkReadStatus::Complete => None,
+        }
+    }
+
     /// Applies the device filters to one row in the shared list pipeline.
     pub(super) fn filter_matches(row: &Value, column: &str, choice: &str) -> bool {
         match column {
@@ -2232,6 +2242,19 @@ mod tests {
         assert_eq!(groups[1].status, DeviceStatus::Problem);
         assert_eq!(groups[2].status, DeviceStatus::Disabled);
         assert_eq!(groups[3].status, DeviceStatus::Normal);
+    }
+
+    #[test]
+    fn link_notices_distinguish_partial_unavailable_and_complete() {
+        let mut state = super::DeviceState::default();
+        state.links = LinkReadStatus::Complete;
+        assert_eq!(state.links_notice_key(), None);
+        state.links = LinkReadStatus::Partial;
+        let partial = state.links_notice_key().expect("partial notice");
+        state.links = LinkReadStatus::Unavailable;
+        let unavailable = state.links_notice_key().expect("unavailable notice");
+        assert_ne!(partial, unavailable);
+        assert_ne!(label(partial), label(unavailable));
     }
 
     #[test]

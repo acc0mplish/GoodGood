@@ -13,6 +13,7 @@
   "showSoftwareCount": "소프트웨어 장치 표시 ({count}개 숨김)",
   "softwareHidden": "소프트웨어 장치 {count}개 숨김",
   "linksPartial": "일부 USB 허브가 응답하지 않아 속도를 모두 읽지 못했습니다.",
+  "linksUnavailable": "PCIe·USB 연결 속도 정보를 읽지 못했습니다. 값이 없는 장치로 표시합니다.",
   "itemCount": "장치 {shown}개 / 전체 {total}개",
   "view": {
     "category": "종류별",

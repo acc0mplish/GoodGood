@@ -13,6 +13,7 @@
   "showSoftwareCount": "ソフトウェア デバイスを表示 ({count} 件非表示)",
   "softwareHidden": "非表示のソフトウェア デバイス {count} 件",
   "linksPartial": "一部の USB ハブが応答しなかったため、速度をすべて読み込めませんでした。",
+  "linksUnavailable": "PCIe と USB のリンク速度を読み取れませんでした。速度の値なしで表示します。",
   "itemCount": "デバイス {shown} / 全 {total} 件",
   "view": {
     "category": "種類別",

@@ -13,6 +13,7 @@
   "showSoftwareCount": "Mostrar dispositivos de software ({count} ocultos)",
   "softwareHidden": "Dispositivos de software ocultos: {count}",
   "linksPartial": "Algunos concentradores USB no respondieron, por lo que no se pudieron leer todas las velocidades.",
+  "linksUnavailable": "No se pudieron leer las velocidades de enlace PCIe y USB. Los dispositivos se muestran sin valores de velocidad.",
   "itemCount": "Dispositivos: {shown} de {total}",
   "view": {
     "category": "Por tipo",

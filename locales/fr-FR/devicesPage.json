@@ -13,6 +13,7 @@
   "showSoftwareCount": "Afficher les appareils logiciels ({count} masqués)",
   "softwareHidden": "Appareils logiciels masqués : {count}",
   "linksPartial": "Certains concentrateurs USB n’ont pas répondu, les vitesses n’ont donc pas toutes pu être lues.",
+  "linksUnavailable": "Les vitesses de liaison PCIe et USB n’ont pas pu être lues. Les périphériques sont affichés sans valeurs de vitesse.",
   "itemCount": "Appareils : {shown} sur {total}",
   "view": {
     "category": "Par type",

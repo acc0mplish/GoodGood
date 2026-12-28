@@ -1072,7 +1072,11 @@
       "clock": "Date and Time",
       "dataSources": "ODBC Data Source Administrator",
       "remote": "System Properties",
-      "boot": "System Configuration"
+      "boot": "System Configuration",
+      "programs": "Programs and Features",
+      "fileSystems": "Command Prompt (file system)",
+      "internetOptions": "Internet Options",
+      "updates": "Command Prompt (update history)"
     },
     "miss": {
       "needsAdmin": "Administrator rights are required.",
@@ -1080,6 +1084,7 @@
       "noProgram": "This Windows does not have the tool.",
       "noView": "The expected window did not appear.",
       "noRow": "The policy, group or service is not in the list.",
+      "noContent": "The expected content did not appear in the window.",
       "blank": "The contents of the window could not be captured.",
       "names": "Shows account or share names, so it is only taken when original values are included.",
       "stopped": "Stopped.",

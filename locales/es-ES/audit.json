@@ -1073,7 +1073,11 @@
       "clock": "Fecha y hora",
       "dataSources": "Administrador de origen de datos ODBC",
       "remote": "Propiedades del sistema",
-      "boot": "Configuración del sistema"
+      "boot": "Configuración del sistema",
+      "programs": "Programas y características",
+      "fileSystems": "Símbolo del sistema (sistema de archivos)",
+      "internetOptions": "Opciones de Internet",
+      "updates": "Símbolo del sistema (historial de actualizaciones)"
     },
     "miss": {
       "needsAdmin": "Se requieren permisos de administrador.",
@@ -1081,6 +1085,7 @@
       "noProgram": "Este Windows no tiene la herramienta.",
       "noView": "No apareció la ventana esperada.",
       "noRow": "La directiva, el grupo o el servicio no está en la lista.",
+      "noContent": "El contenido esperado no apareció en la ventana.",
       "blank": "No se pudo capturar el contenido de la ventana.",
       "names": "Muestra nombres de cuentas o recursos compartidos, por lo que solo se toma al incluir los valores originales.",
       "stopped": "Detenido.",

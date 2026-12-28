@@ -1073,7 +1073,11 @@
       "clock": "Date et heure",
       "dataSources": "Administrateur de sources de données ODBC",
       "remote": "Propriétés système",
-      "boot": "Configuration du système"
+      "boot": "Configuration du système",
+      "programs": "Programmes et fonctionnalités",
+      "fileSystems": "Invite de commandes (système de fichiers)",
+      "internetOptions": "Options Internet",
+      "updates": "Invite de commandes (historique des mises à jour)"
     },
     "miss": {
       "needsAdmin": "Des droits d’administrateur sont nécessaires.",
@@ -1081,6 +1085,7 @@
       "noProgram": "Cet outil est absent de cette version de Windows.",
       "noView": "La fenêtre attendue n’est pas apparue.",
       "noRow": "La stratégie, le groupe ou le service ne figure pas dans la liste.",
+      "noContent": "Le contenu attendu n’est pas apparu dans la fenêtre.",
       "blank": "Le contenu de la fenêtre n’a pas pu être capturé.",
       "names": "Affiche des noms de comptes ou de partages : pris uniquement si les valeurs d’origine sont incluses.",
       "stopped": "Arrêté.",

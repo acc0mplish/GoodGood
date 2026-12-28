@@ -14,21 +14,31 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{
-    CloseHandle, FreeLibrary, HANDLE, HLOCAL, HMODULE, HWND, LPARAM, LocalFree, RECT, WPARAM,
+    CloseHandle, FreeLibrary, GENERIC_READ, HANDLE, HLOCAL, HMODULE, HWND, LPARAM, LocalFree,
+    POINT, RECT, WPARAM,
 };
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
-    DeleteDC, DeleteObject, GdiFlush, HBITMAP, HDC, RDW_ALLCHILDREN, RDW_FRAME, RDW_INVALIDATE,
-    RDW_UPDATENOW, RedrawWindow, SelectObject,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, ClientToScreen, CreateCompatibleDC, CreateDIBSection,
+    DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, HBITMAP, HDC, RDW_ALLCHILDREN, RDW_FRAME,
+    RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow, SelectObject,
 };
 use windows::Win32::Security::Authorization::ConvertStringSidToSidW;
 use windows::Win32::Security::{
     LookupAccountSidW, LookupPrivilegeDisplayNameW, PSID, SID_NAME_USE,
 };
+use windows::Win32::Storage::FileSystem::{
+    CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_MODE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    GetDriveTypeW, GetLogicalDrives, OPEN_EXISTING, QueryDosDeviceW,
+};
 use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+};
+use windows::Win32::System::Console::{
+    ATTACH_PARENT_PROCESS, AttachConsole, CONSOLE_MODE, CONSOLE_SCREEN_BUFFER_INFO, COORD,
+    FreeConsole, GetConsoleMode, GetConsoleScreenBufferInfo, GetConsoleWindow, GetStdHandle,
+    ReadConsoleOutputCharacterW, STD_OUTPUT_HANDLE,
 };
 use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
@@ -46,13 +56,14 @@ use windows::Win32::System::StationsAndDesktops::{
     GetProcessWindowStation, GetUserObjectInformationW, UOI_FLAGS, USEROBJECTFLAGS,
 };
 use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
+use windows::Win32::System::Threading::CREATE_NEW_CONSOLE;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationExpandCollapsePattern,
     IUIAutomationScrollItemPattern, IUIAutomationSelectionItemPattern, TreeScope,
-    TreeScope_Children, UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_ExpandCollapsePatternId,
-    UIA_ListItemControlTypeId, UIA_NamePropertyId, UIA_PATTERN_ID, UIA_ScrollItemPatternId,
-    UIA_SelectionItemPatternId, UIA_TreeItemControlTypeId,
+    TreeScope_Children, TreeScope_Descendants, UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId,
+    UIA_ExpandCollapsePatternId, UIA_ListItemControlTypeId, UIA_NamePropertyId, UIA_PATTERN_ID,
+    UIA_ScrollItemPatternId, UIA_SelectionItemPatternId, UIA_TreeItemControlTypeId,
 };
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, GetWindowDpiAwarenessContext,
@@ -60,9 +71,10 @@ use windows::Win32::UI::HiDpi::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GetClassNameW, GetWindowRect, GetWindowThreadProcessId,
-    IsWindowVisible, LoadStringW, PostMessageW, SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOZORDER, SendMessageTimeoutW, SetWindowPos, WM_CLOSE, WM_KEYDOWN, WM_KEYUP,
+    EnumChildWindows, EnumWindows, GetClassNameW, GetClientRect, GetWindowRect,
+    GetWindowThreadProcessId, IsWindowVisible, LoadStringW, PostMessageW, SMTO_ABORTIFHUNG,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageTimeoutW, SetWindowPos, WM_CLOSE,
+    WM_KEYDOWN, WM_KEYUP,
 };
 use windows::core::{BOOL, Interface, PCWSTR, PWSTR};
 
@@ -70,8 +82,8 @@ use super::super::evidence::encode;
 use crate::util::wide;
 
 use super::{
-    CONSOLE, DIALOG, MAX_PER_ITEM, Miss, NOT_DEFINED, OPEN_SHARES, Picture, RENAME_ADMINISTRATOR,
-    RENAME_GUEST, Row, Session, Sign, View,
+    CONSOLE, DIALOG, Expect, MAX_PER_ITEM, Miss, NOT_DEFINED, OPEN_SHARES, Picture,
+    RENAME_ADMINISTRATOR, RENAME_GUEST, Row, Session, Shell, Sign, TERMINAL, View,
 };
 
 const OPENS_WITHIN: Duration = Duration::from_secs(20);
@@ -148,6 +160,169 @@ fn system_file(name: &str) -> PathBuf {
     let length = unsafe { GetSystemDirectoryW(Some(&mut buffer)) } as usize;
     let folder = String::from_utf16_lossy(&buffer[..length.min(buffer.len())]);
     Path::new(&folder).join(name)
+}
+
+/// Fixed volumes with a drive letter, as PC-07 reads them: a SUBST letter
+/// points at a folder and is left out.
+fn fixed_drives() -> Vec<char> {
+    const DRIVE_FIXED: u32 = 3;
+    const SUBST: &str = r"\??\";
+    let mask = unsafe { GetLogicalDrives() };
+    ('A'..='Z')
+        .enumerate()
+        .filter(|(index, _)| mask & (1 << index) != 0)
+        .filter_map(|(_, letter)| {
+            let root = wide(&format!("{letter}:\\"));
+            if unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) } != DRIVE_FIXED {
+                return None;
+            }
+            let device = wide(&format!("{letter}:"));
+            let mut target = [0u16; 1024];
+            let length =
+                unsafe { QueryDosDeviceW(PCWSTR(device.as_ptr()), Some(&mut target)) } as usize;
+            let target = String::from_utf16_lossy(&target[..length.min(target.len())]);
+            (!target.starts_with(SUBST)).then_some(letter)
+        })
+        .collect()
+}
+
+/// The words `fsutil` and the check use for file system names. The surrounding
+/// text of the command is localized; these names are not.
+const FILE_SYSTEMS: &[&str] = &["NTFS", "ReFS", "FAT32", "exFAT", "FAT", "UDF"];
+
+/// The command `cmd.exe /d /k` prints, or None for no drive to show.
+fn shell_command(shell: Shell, drives: &[char]) -> Option<String> {
+    match shell {
+        Shell::Volumes => {
+            if drives.is_empty() {
+                return None;
+            }
+            let fsutil = system_file("fsutil.exe");
+            let findstr = system_file("findstr.exe");
+            let patterns = FILE_SYSTEMS.join(" ");
+            let parts: Vec<String> = drives
+                .iter()
+                .map(|letter| {
+                    format!(
+                        "echo [{letter}:] & \"{}\" fsinfo volumeinfo {letter}: | \"{}\" /i \"{patterns}\"",
+                        fsutil.display(),
+                        findstr.display()
+                    )
+                })
+                .collect();
+            Some(parts.join(" & "))
+        }
+        Shell::Updates => {
+            let powershell = system_file(r"WindowsPowerShell\v1.0\powershell.exe");
+            let script = "Get-HotFix | Where-Object { $_.InstalledOn } | Sort-Object InstalledOn -Descending | Select-Object -First 20 HotFixID, Description, InstalledOn | Format-Table -AutoSize";
+            let encoded = encode_utf16_base64(script);
+            Some(format!(
+                "@\"{}\" -NoProfile -NonInteractive -EncodedCommand {encoded}",
+                powershell.display()
+            ))
+        }
+    }
+}
+
+/// PowerShell's `-EncodedCommand` is UTF-16LE in base64, which needs no quoting
+/// inside `cmd.exe`'s command line.
+fn encode_utf16_base64(text: &str) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let bytes: Vec<u8> = text
+        .encode_utf16()
+        .flat_map(|unit| unit.to_le_bytes())
+        .collect();
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let mut group = [0u8; 3];
+        group[..chunk.len()].copy_from_slice(chunk);
+        let value = (u32::from(group[0]) << 16) | (u32::from(group[1]) << 8) | u32::from(group[2]);
+        out.push(TABLE[((value >> 18) & 63) as usize] as char);
+        out.push(TABLE[((value >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((value >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(value & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+fn is_file_system(line: &str) -> bool {
+    let upper = line.to_ascii_uppercase();
+    FILE_SYSTEMS
+        .iter()
+        .any(|name| upper.contains(&name.to_ascii_uppercase()))
+}
+
+/// A hotfix identifier such as `KB5063878`.
+fn has_hotfix(line: &str) -> bool {
+    let bytes = line.as_bytes();
+    bytes.windows(2).enumerate().any(|(at, pair)| {
+        pair == b"KB"
+            && bytes[at + 2..]
+                .iter()
+                .take_while(|byte| byte.is_ascii_digit())
+                .count()
+                >= 4
+    })
+}
+
+/// What the visible screen of the console must show.
+fn expected(expect: Expect, drives: &[char], text: &str) -> bool {
+    match expect {
+        Expect::Volumes => {
+            if drives.is_empty() {
+                return false;
+            }
+            let mut shown = vec![false; drives.len()];
+            let mut current = None;
+            for line in text.lines().map(str::trim) {
+                if let Some(index) = drives
+                    .iter()
+                    .position(|letter| line.contains(&format!("[{letter}:]")))
+                {
+                    current = Some(index);
+                    continue;
+                }
+                if let Some(index) = current
+                    && !shown[index]
+                    && is_file_system(line)
+                {
+                    shown[index] = true;
+                }
+            }
+            shown.into_iter().all(|one| one)
+        }
+        Expect::Updates => text.lines().any(has_hotfix),
+    }
+}
+
+/// Lower case letters and digits, with other characters as single spaces, so a
+/// label matches whichever quotes and spacing Windows puts around its words.
+fn normalized(name: &str) -> String {
+    let mut out = String::new();
+    let mut spaced = false;
+    for ch in name.chars() {
+        if ch.is_alphanumeric() {
+            out.extend(ch.to_lowercase());
+            spaced = false;
+        } else if !out.is_empty() && !spaced {
+            out.push(' ');
+            spaced = true;
+        }
+    }
+    out.trim_end().to_owned()
+}
+
+fn names_setting(name: &str, words: &[&str]) -> bool {
+    let name = normalized(name);
+    words.iter().any(|word| name.contains(&normalized(word)))
 }
 
 /// The policies as their console names them, in the language of Windows.
@@ -302,6 +477,23 @@ impl Reader {
                 .CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(kind.0))
                 .ok()?;
             let found = under.FindAll(scope, &condition).ok()?;
+            let length = found.Length().ok()?;
+            Some(
+                (0..length)
+                    .filter_map(|n| found.GetElement(n).ok())
+                    .collect(),
+            )
+        };
+        found().unwrap_or_default()
+    }
+
+    /// Every element under one, of any kind: a setting in an options list may
+    /// be a check box, a list item or a tree item.
+    fn everything(&self, under: &IUIAutomationElement) -> Vec<IUIAutomationElement> {
+        let found = || unsafe {
+            let automation = self.automation.as_ref()?;
+            let condition = automation.CreateTrueCondition().ok()?;
+            let found = under.FindAll(TreeScope_Descendants, &condition).ok()?;
             let length = found.Length().ok()?;
             Some(
                 (0..length)
@@ -526,11 +718,110 @@ fn child(window: HWND, class: &str) -> Option<HWND> {
     inside(window, class).into_iter().next()
 }
 
+/// The console of another process, for a time. A process has at most one
+/// console, so one of its own is left and attached again afterwards: a
+/// command-line run writes to the console it was started from.
+struct Attached {
+    was_attached: bool,
+}
+
+impl Attached {
+    fn to(pid: u32) -> Option<Self> {
+        let was_attached = !unsafe { GetConsoleWindow() }.0.is_null() || {
+            let mut mode = CONSOLE_MODE::default();
+            unsafe { GetStdHandle(STD_OUTPUT_HANDLE) }
+                .ok()
+                .is_some_and(|handle| {
+                    !handle.is_invalid() && unsafe { GetConsoleMode(handle, &mut mode) }.is_ok()
+                })
+        };
+        if was_attached {
+            let _ = unsafe { FreeConsole() };
+        }
+        if unsafe { AttachConsole(pid) }.is_err() {
+            if was_attached {
+                let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+            }
+            return None;
+        }
+        Some(Self { was_attached })
+    }
+}
+
+impl Drop for Attached {
+    fn drop(&mut self) {
+        let _ = unsafe { FreeConsole() };
+        if self.was_attached {
+            let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+        }
+    }
+}
+
+fn open_output() -> Option<HANDLE> {
+    let name = wide("CONOUT$");
+    unsafe {
+        CreateFileW(
+            PCWSTR(name.as_ptr()),
+            GENERIC_READ.0,
+            FILE_SHARE_MODE(FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0),
+            None,
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,
+            None,
+        )
+    }
+    .ok()
+}
+
+/// The rows of the console's window, as they are seen now.
+fn visible_text(output: HANDLE) -> Option<String> {
+    let mut info = CONSOLE_SCREEN_BUFFER_INFO::default();
+    unsafe { GetConsoleScreenBufferInfo(output, &mut info) }.ok()?;
+    let width = usize::try_from(info.dwSize.X)
+        .ok()
+        .filter(|width| *width > 0)?;
+    let top = i32::from(info.srWindow.Top);
+    let bottom = i32::from(info.srWindow.Bottom);
+    let mut characters = vec![0u16; width];
+    let mut lines = Vec::new();
+    for row in top..=bottom {
+        let mut read = 0u32;
+        let at = COORD {
+            X: 0,
+            Y: row as i16,
+        };
+        unsafe { ReadConsoleOutputCharacterW(output, &mut characters, at, &mut read) }.ok()?;
+        let line: String = String::from_utf16_lossy(&characters[..read as usize]);
+        lines.push(line.trim_end().to_owned());
+    }
+    Some(lines.join("\n"))
+}
+
+/// The window's client area in screen coordinates, where a picture of it ends.
+fn client_area(window: HWND) -> Option<RECT> {
+    let mut area = RECT::default();
+    unsafe { GetClientRect(window, &mut area) }.ok()?;
+    let mut origin = POINT { x: 0, y: 0 };
+    if !unsafe { ClientToScreen(window, &mut origin) }.as_bool() {
+        return None;
+    }
+    Some(RECT {
+        left: origin.x,
+        top: origin.y,
+        right: origin.x + area.right,
+        bottom: origin.y + area.bottom,
+    })
+}
+
 pub(super) struct Console<'a> {
     reader: &'a Reader,
     window: HWND,
     watch: Arc<Watch>,
     child: Child,
+    /// Fixed drives named by the command of a `Shell::Volumes` session.
+    drives: Vec<char>,
+    /// Its window belongs to the console host, not to a process in the job.
+    shell: bool,
 }
 
 impl<'a> Console<'a> {
@@ -544,14 +835,42 @@ impl<'a> Console<'a> {
         if !program.exists() || !session.arguments.iter().all(present) {
             return Err(Miss::NoProgram);
         }
+        let drives = if session.shell == Some(Shell::Volumes) {
+            fixed_drives()
+        } else {
+            Vec::new()
+        };
+        let shell_line = match session.shell {
+            Some(shell) => Some(match shell {
+                Shell::Volumes => {
+                    if !system_file("fsutil.exe").exists() || !system_file("findstr.exe").exists() {
+                        return Err(Miss::NoProgram);
+                    }
+                    shell_command(shell, &drives).ok_or(Miss::NoContent)?
+                }
+                Shell::Updates => {
+                    if !system_file(r"WindowsPowerShell\v1.0\powershell.exe").exists() {
+                        return Err(Miss::NoProgram);
+                    }
+                    shell_command(shell, &drives).ok_or(Miss::NoContent)?
+                }
+            }),
+            None => None,
+        };
         let job = Job::new().ok_or(Miss::NoView)?;
         let mut command = Command::new(&program);
-        for argument in session.arguments {
-            if argument.ends_with(".msc") {
-                command.arg(system_file(argument));
-            } else {
-                // rundll32 takes its line apart itself: no quotes.
-                command.raw_arg(argument);
+        if let Some(line) = &shell_line {
+            // The command is made here, never taken from anything else.
+            command.raw_arg(format!("/d /k {line}"));
+            command.creation_flags(CREATE_NEW_CONSOLE.0);
+        } else {
+            for argument in session.arguments {
+                if argument.ends_with(".msc") {
+                    command.arg(system_file(argument));
+                } else {
+                    // rundll32 takes its line apart itself: no quotes.
+                    command.raw_arg(argument);
+                }
             }
         }
         for (name, _) in std::env::vars_os() {
@@ -566,33 +885,60 @@ impl<'a> Console<'a> {
             .env("__COMPAT_LAYER", "RunAsInvoker")
             .spawn()
             .map_err(|_| Miss::NoProgram)?;
+        let shell = session.shell.is_some();
         let mut console = Self {
             reader,
             window: HWND::default(),
             watch: Watch::start(job, stop.clone()),
             child,
+            drives,
+            shell,
         };
         let handle = HANDLE(console.child.as_raw_handle());
         unsafe { AssignProcessToJobObject(console.watch.job.0, handle) }
             .map_err(|_| Miss::NoView)?;
 
-        console.window = console.wait_for(session.class)?;
-        if session.class == CONSOLE {
-            let dpi = unsafe { GetDpiForWindow(console.window) }.max(96) as i32;
-            let _ = as_window(console.window, || unsafe {
-                SetWindowPos(
-                    console.window,
-                    None,
-                    0,
-                    0,
-                    SIZE.0 * dpi / 96,
-                    SIZE.1 * dpi / 96,
-                    SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
-                )
-            });
+        if shell {
+            console.window = console.console_window()?;
+        } else {
+            console.window = console.wait_for(session.class)?;
+            if session.class == CONSOLE {
+                let dpi = unsafe { GetDpiForWindow(console.window) }.max(96) as i32;
+                let _ = as_window(console.window, || unsafe {
+                    SetWindowPos(
+                        console.window,
+                        None,
+                        0,
+                        0,
+                        SIZE.0 * dpi / 96,
+                        SIZE.1 * dpi / 96,
+                        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    )
+                });
+            }
+            sleep(DRAWN);
         }
-        sleep(DRAWN);
         Ok(console)
+    }
+
+    /// The window of the console `cmd.exe` was given. The console host owns it,
+    /// so it is reached through the console of this very process and its class.
+    fn console_window(&self) -> Result<HWND, Miss> {
+        let since = Instant::now();
+        while since.elapsed() < OPENS_WITHIN && !self.watch.job.processes().is_empty() {
+            if let Some(attached) = Attached::to(self.child.id()) {
+                let window = unsafe { GetConsoleWindow() };
+                let right = !window.0.is_null()
+                    && class_of(window) == TERMINAL
+                    && unsafe { IsWindowVisible(window) }.as_bool();
+                drop(attached);
+                if right {
+                    return Ok(window);
+                }
+            }
+            sleep(STEP);
+        }
+        Err(Miss::NoView)
     }
 
     fn windows(&self) -> Vec<HWND> {
@@ -616,6 +962,17 @@ impl<'a> Console<'a> {
 
     /// Whether these are all the windows: another one tells of an error.
     fn only(&self, expected: &[HWND]) -> Result<(), Miss> {
+        if self.shell {
+            let running = self.watch.job.processes().contains(&self.child.id());
+            let visible = !self.window.0.is_null()
+                && unsafe { IsWindowVisible(self.window) }.as_bool()
+                && class_of(self.window) == TERMINAL;
+            return if running && visible {
+                Ok(())
+            } else {
+                Err(Miss::NoView)
+            };
+        }
         let windows = self.windows();
         if windows.len() == expected.len() && windows.iter().all(|one| expected.contains(one)) {
             Ok(())
@@ -644,8 +1001,15 @@ impl<'a> Console<'a> {
                 self.has(sign)?;
                 Ok(vec![self.shoot()?])
             }
-            View::Page { index, of } => {
+            View::Page { index, of, sign } => {
                 self.turn_to(index, of)?;
+                if let Some(sign) = sign {
+                    self.has(sign)?;
+                }
+                Ok(vec![self.shoot()?])
+            }
+            View::Console(expect) => {
+                self.wait_for_console(expect)?;
                 Ok(vec![self.shoot()?])
             }
             View::Listing { path, fit, empty } => {
@@ -680,6 +1044,7 @@ impl<'a> Console<'a> {
                     let places = self.reader.all(&first, below, UIA_TreeItemControlTypeId);
                     places.len() >= count
                 }),
+                Sign::CheckBox(words) => self.check_box(words),
             };
             if there {
                 // The rest is filled in after it.
@@ -689,6 +1054,88 @@ impl<'a> Console<'a> {
             sleep(STEP);
         }
         Err(Miss::NoView)
+    }
+
+    /// A check box whose label names the setting, scrolled into the picture.
+    fn check_box(&self, words: &[&str]) -> bool {
+        let Some(root) = self.reader.element(self.window) else {
+            return false;
+        };
+        let Some(area) = client_area(self.window) else {
+            return false;
+        };
+        for element in self.reader.everything(&root) {
+            let Ok(name) = (unsafe { element.CurrentName() }) else {
+                continue;
+            };
+            if !names_setting(&name.to_string(), words) {
+                continue;
+            }
+            if let Some(scroll) =
+                pattern::<IUIAutomationScrollItemPattern>(&element, UIA_ScrollItemPatternId)
+            {
+                let _ = unsafe { scroll.ScrollIntoView() };
+                sleep(DRAWN);
+            }
+            let Ok(rect) = (unsafe { element.CurrentBoundingRectangle() }) else {
+                continue;
+            };
+            if seen(&element)
+                && rect.left >= area.left
+                && rect.top >= area.top
+                && rect.right <= area.right
+                && rect.bottom <= area.bottom
+                && rect.right > rect.left
+                && rect.bottom > rect.top
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Waits until the visible console shows what the command was run for, and
+    /// its output has stopped changing.
+    fn wait_for_console(&self, expect: Expect) -> Result<(), Miss> {
+        let since = Instant::now();
+        let mut attached = None;
+        let mut output = None;
+        let mut last = String::new();
+        let mut settled = Instant::now();
+        let outcome = loop {
+            if since.elapsed() >= OPENS_WITHIN || self.watch.job.processes().is_empty() {
+                break Err(Miss::NoContent);
+            }
+            if attached.is_none()
+                && let Some(guard) = Attached::to(self.child.id())
+            {
+                match open_output() {
+                    Some(handle) => {
+                        attached = Some(guard);
+                        output = Some(handle);
+                    }
+                    None => drop(guard),
+                }
+            }
+            if let Some(handle) = output
+                && let Some(text) = visible_text(handle)
+            {
+                let good = expected(expect, &self.drives, &text);
+                if text != last {
+                    last = text;
+                    settled = Instant::now();
+                }
+                if good && settled.elapsed() >= DRAWN {
+                    break Ok(());
+                }
+            }
+            sleep(STEP);
+        };
+        if let Some(handle) = output {
+            let _ = unsafe { CloseHandle(handle) };
+        }
+        drop(attached);
+        outcome
     }
 
     /// Turns a property sheet to a page. The tab alone can move while the page
@@ -1009,11 +1456,14 @@ fn picture(window: HWND) -> Result<Picture, Miss> {
     let pixels = loop {
         tries += 1;
         let pixels = unsafe {
-            // The tabs of a dialog are missing from what it last drew.
+            // The tabs of a dialog are missing from what it last drew; a console
+            // surface is what the console host last drew.
             let how = if class_of(window) == CONSOLE {
                 let all = RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW;
                 let _ = RedrawWindow(Some(window), None, None, all);
                 sleep(DRAWN);
+                LAST_DRAWN
+            } else if class_of(window) == TERMINAL {
                 LAST_DRAWN
             } else {
                 REDRAWN
@@ -1219,5 +1669,79 @@ mod tests {
         assert!(privilege_name("SeNoSuchPrivilege").is_none());
         assert!(service_name("EventLog").is_some());
         assert!(service_name("GoodGoodNoSuchService").is_none());
+    }
+
+    #[test]
+    fn each_fixed_drive_needs_its_own_file_system_line() {
+        let drives = ['C', 'D'];
+        let good =
+            "Microsoft Windows\n[C:]\nFile System Name : NTFS\n[D:]\nFile System Name : ReFS\n";
+        assert!(expected(Expect::Volumes, &drives, good));
+        let denied = "[C:]\nAccess is denied.\n[D:]\nFile System Name : NTFS\n";
+        assert!(!expected(Expect::Volumes, &drives, denied));
+        let one = "[C:]\nFile System Name : NTFS\n";
+        assert!(!expected(Expect::Volumes, &drives, one));
+        assert!(!expected(Expect::Volumes, &[], good));
+        let echoed = "echo [C:] & fsutil [D:]\n[C:]\nFile System Name : NTFS\n[D:]\nFile System Name : FAT32\n";
+        assert!(expected(Expect::Volumes, &drives, echoed));
+    }
+
+    #[test]
+    fn updates_need_a_hotfix_identifier() {
+        let table = "HotFixID Description InstalledOn\n-------- ----------- -----------\nKB5063878 Security Update 2026-12-01";
+        assert!(expected(Expect::Updates, &[], table));
+        assert!(!expected(
+            Expect::Updates,
+            &[],
+            "Get-HotFix : The term 'Get-HotFix' is not recognized"
+        ));
+        assert!(has_hotfix("KB12345"));
+        assert!(!has_hotfix("KB12") && !has_hotfix("KBA12345"));
+    }
+
+    #[test]
+    fn console_commands_are_built_from_system_tools() {
+        let volumes = shell_command(Shell::Volumes, &['C', 'D']).unwrap();
+        assert!(volumes.contains("fsutil.exe"));
+        assert!(volumes.contains("findstr.exe"));
+        assert!(volumes.contains("volumeinfo C:"));
+        assert!(volumes.contains("volumeinfo D:"));
+        assert!(volumes.contains("[D:]"));
+        assert!(shell_command(Shell::Volumes, &[]).is_none());
+        let updates = shell_command(Shell::Updates, &[]).unwrap();
+        assert!(updates.contains("powershell.exe"));
+        assert!(updates.contains("-EncodedCommand"));
+        assert_eq!(encode_utf16_base64("A"), "QQA=");
+    }
+
+    #[test]
+    fn a_setting_is_found_by_its_words_in_any_language() {
+        let words = [
+            "Empty Temporary Internet Files folder when browser is closed",
+            "브라우저를 닫을 때 임시 인터넷 파일 폴더 비우기",
+            "一時インターネット ファイルのフォルダーを空にする",
+            "Ordner „Temporäre Internetdateien“ beim Schließen des Browsers leeren",
+            "Vaciar la carpeta Archivos temporales de Internet al cerrar el explorador",
+            "Vider le dossier Fichiers Internet temporaires à la fermeture du navigateur",
+            "Очищать папку временных файлов Интернета при закрытии обозревателя",
+        ];
+        for word in words {
+            assert!(
+                names_setting(
+                    word,
+                    &[
+                        "temporary internet files",
+                        "임시 인터넷 파일",
+                        "一時インターネット",
+                        "internetdateien",
+                        "temporales de internet",
+                        "internet temporaires",
+                        "файлов интернета"
+                    ]
+                ),
+                "{word}"
+            );
+        }
+        assert!(!names_setting("Use TLS 1.2", &["temporary internet files"]));
     }
 }

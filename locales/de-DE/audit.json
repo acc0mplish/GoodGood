@@ -1072,7 +1072,11 @@
       "clock": "Datum und Uhrzeit",
       "dataSources": "ODBC-Datenquellen-Administrator",
       "remote": "Systemeigenschaften",
-      "boot": "Systemkonfiguration"
+      "boot": "Systemkonfiguration",
+      "programs": "Programme und Features",
+      "fileSystems": "Eingabeaufforderung (Dateisystem)",
+      "internetOptions": "Internetoptionen",
+      "updates": "Eingabeaufforderung (Updateverlauf)"
     },
     "miss": {
       "needsAdmin": "Administratorrechte sind erforderlich.",
@@ -1080,6 +1084,7 @@
       "noProgram": "Dieses Windows enthält das Werkzeug nicht.",
       "noView": "Das erwartete Fenster ist nicht erschienen.",
       "noRow": "Die Richtlinie, die Gruppe oder der Dienst steht nicht in der Liste.",
+      "noContent": "Der erwartete Inhalt erschien nicht im Fenster.",
       "blank": "Der Inhalt des Fensters konnte nicht aufgenommen werden.",
       "names": "Zeigt Konto- oder Freigabenamen und wird daher nur mit Originalwerten aufgenommen.",
       "stopped": "Angehalten.",

@@ -4,6 +4,47 @@
 
 GoodGood 각 버전에서 사용자가 확인할 수 있는 변경 사항입니다. 버전 번호는 연도와 월, 그 달의 릴리즈 순서를 붙인 2026.11.0 형식을 따릅니다. 이 파일이 원문이며, 다른 언어의 변경 기록은 이 파일을 항목별로 번역한 것입니다.
 
+## [2026.12.2](https://github.com/acc0mplish/GoodGood/compare/v2026.12.1...v2026.12.2) - 2026-12-28
+
+### 새 기능
+
+- **장치 페이지**: 연결된 장치와 드라이버 문제, 메인보드·BIOS·CPU·메모리 모듈 정보를 종류별로 표시하고 USB·PCIe 현재 속도와 지원 속도를 비교해 느린 연결을 판정합니다. 항목을 거르고 정렬하며 장치 관리자 열기와 하드웨어 ID 복사를 지원합니다. ([#35](https://github.com/acc0mplish/GoodGood/issues/35), [#36](https://github.com/acc0mplish/GoodGood/issues/36), [#37](https://github.com/acc0mplish/GoodGood/issues/37), [#38](https://github.com/acc0mplish/GoodGood/issues/38))
+- **장치 연결 구조와 기록**: 컨트롤러·허브·포트·장치를 연결 구조로 표시하고 빈 USB 포트와 외장 저장 장치의 연결 끊김 기록을 보여 줍니다. 끊김 기록은 설정에서 켜며 30일 뒤 삭제하고, 성능 페이지와 로그 페이지의 같은 장치로 이동할 수 있습니다. ([#40](https://github.com/acc0mplish/GoodGood/issues/40))
+- **장치 목록 저장**: 장치 목록을 CSV·HTML로 저장하고 화면이 없는 서버에서 `--cli devices`로 같은 목록을 출력·저장합니다. 일련번호, 블루투스 주소, 컴퓨터 이름과 사용자가 붙인 이름은 기본으로 넣지 않습니다. ([#39](https://github.com/acc0mplish/GoodGood/issues/39))
+- **보안 점검 조치**: 보안 점검 항목 표의 메뉴와 세부 정보에서 그 항목만 선택한 조치 검토 창을 열어 적용하고 되돌릴 수 있습니다. 조치 기능이 배포 빌드에 기본으로 들어갑니다. ([#34](https://github.com/acc0mplish/GoodGood/issues/34))
+- **설정 내보내기와 가져오기**: 바꾼 설정과 화면 구성을 `.json` 파일로 내보내고 가져오며 명령줄에서도 사용할 수 있습니다. 가져오기를 마치면 현재 화면에 바로 반영합니다. ([#18](https://github.com/acc0mplish/GoodGood/issues/18))
+- **시작 프로그램 확장**: 예약된 작업과 RunOnce, Winlogon, AppInit_DLLs, 이미지 실행 옵션 등 고급 자동 실행 위치를 읽기 전용으로 표시합니다. ([#20](https://github.com/acc0mplish/GoodGood/issues/20), [#32](https://github.com/acc0mplish/GoodGood/issues/32))
+- **기록 관리**: 기간을 골라 시스템·프로세스 기록을 CSV 두 파일로 내보내고 지난 날짜 기록 파일을 백그라운드에서 압축해 디스크 사용량을 줄입니다. ([#21](https://github.com/acc0mplish/GoodGood/issues/21), [#33](https://github.com/acc0mplish/GoodGood/issues/33))
+- **프로세스 서명과 메모리 덤프**: 프로세스 표와 세부 정보에 실행 파일의 디지털 서명 상태를 표시하고 프로세스 메모리 덤프를 만들어 저장할 수 있습니다. ([#19](https://github.com/acc0mplish/GoodGood/issues/19), [#22](https://github.com/acc0mplish/GoodGood/issues/22))
+- **서비스와 네트워크 정보**: 서비스 페이지에서 커널 드라이버를 구분해 표시하고 네트워크 상세에 서브넷 접두사 길이·기본 게이트웨이·DNS 서버를 표시합니다. iSCSI 디스크의 연결 방식도 올바르게 표시합니다. ([#23](https://github.com/acc0mplish/GoodGood/issues/23), [#30](https://github.com/acc0mplish/GoodGood/issues/30), [#31](https://github.com/acc0mplish/GoodGood/issues/31))
+- **절전 중 수집**: Modern Standby 중에는 수집을 멈추고 돌아오면 바로 다시 수집합니다. 원격 데스크톱 세션에서는 멈추지 않습니다. ([#17](https://github.com/acc0mplish/GoodGood/issues/17))
+- **설정과 안내 문구**: 설정 카드를 넓은 창에서 두 열로 배치하고 긴 안내 문구를 짧게 줄여 자세한 설명은 툴팁으로 옮겼습니다. ([#1](https://github.com/acc0mplish/GoodGood/issues/1), [#2](https://github.com/acc0mplish/GoodGood/issues/2))
+
+### 수정
+
+- **화면 이동**: 보안 점검의 항목 보기에서 개요로 돌아가는 "개요 보기" 단추를 더하고 로그에서 항목을 연 뒤에도 보기 전환으로 주 화면에 돌아갈 수 있게 했습니다. ([#41](https://github.com/acc0mplish/GoodGood/issues/41), [#42](https://github.com/acc0mplish/GoodGood/issues/42))
+- **권한 있는 서비스**: 서비스의 호출자 확인과 정리·복구 처리를 강화했습니다. ([#10](https://github.com/acc0mplish/GoodGood/issues/10))
+- **커널 센서**: 일부 메인보드에서 센서를 감지하다 시스템 전체가 멈추던 문제와 AMD SMU 센서 표 크기 문제를 고쳤습니다. ([#5](https://github.com/acc0mplish/GoodGood/issues/5), [#11](https://github.com/acc0mplish/GoodGood/issues/11))
+- **디스크 응답 없음**: 응답하지 않는 디스크 하나가 전체 수집을 멈추게 하던 문제를 고쳤습니다. ([#8](https://github.com/acc0mplish/GoodGood/issues/8))
+- **창과 종료**: 창을 연 채 종료할 때 응답 없음으로 남거나 화면 관리자가 멈춘 동안 핸들이 늘어나던 문제, 파일 대화 상자가 보이지 않아 주 창이 잠기던 문제를 고쳤습니다. ([#7](https://github.com/acc0mplish/GoodGood/issues/7), [#24](https://github.com/acc0mplish/GoodGood/issues/24), [#25](https://github.com/acc0mplish/GoodGood/issues/25))
+- **관리자 실행과 비대화형 세션**: 창을 열 수 없는 세션에서 비정상 종료되던 문제와 관리자 권한으로 새 작업을 실행할 때 폴더와 문서를 열지 못하던 문제를 고쳤습니다. ([#6](https://github.com/acc0mplish/GoodGood/issues/6), [#15](https://github.com/acc0mplish/GoodGood/issues/15))
+- **서비스 자동 다시 시작**: 서비스가 예기치 않게 끝나면 자동으로 다시 시작하고 업데이트와 제거 중에는 이전 서비스가 되살아나지 않게 했습니다. ([#16](https://github.com/acc0mplish/GoodGood/issues/16))
+- **여러 사용자 네트워크 수집**: 여러 사용자가 관리자 권한으로 실행할 때 프로세스별 네트워크 수집이 서로 끊기던 문제를 고쳤습니다. ([#14](https://github.com/acc0mplish/GoodGood/issues/14))
+- **시작 프로그램 표시**: 아주 긴 항목 뒤의 목록이 보이지 않거나 큰 값과 긴 명령 경로가 잘리던 문제를 고쳤습니다. ([#12](https://github.com/acc0mplish/GoodGood/issues/12))
+- **진단 로그와 설정 파일 개인정보**: 진단 로그 경로와 설정 내보내기·가져오기에서 계정 이름, 컴퓨터 이름과 장치 일련번호가 남지 않게 했습니다. ([#13](https://github.com/acc0mplish/GoodGood/issues/13), [#18](https://github.com/acc0mplish/GoodGood/issues/18))
+- **하드웨어 표시**: 일부 NVMe·SATA 디스크의 온도가 표시되지 않거나 그래픽 카드 팬이 멈춘 것을 0 RPM으로 표시하던 문제를 고쳤습니다. ([#27](https://github.com/acc0mplish/GoodGood/issues/27), [#28](https://github.com/acc0mplish/GoodGood/issues/28), [#29](https://github.com/acc0mplish/GoodGood/issues/29))
+- **프로세스 네트워크 상태**: 프로세스별 네트워크 수집이 실패할 때 화면에 이유를 표시하고 추적 세션 자리가 생기면 다시 수집합니다. ([#26](https://github.com/acc0mplish/GoodGood/issues/26))
+- **장치 목록 저장**: 화면과 저장·명령줄 목록의 장치 묶음과 건수를 맞추고 저장 파일에 연결 속도를 읽은 시각과 블루투스 모델을 남기며 가상 머신에서는 메모리 속도를 판정하지 않습니다. ([#36](https://github.com/acc0mplish/GoodGood/issues/36), [#37](https://github.com/acc0mplish/GoodGood/issues/37), [#39](https://github.com/acc0mplish/GoodGood/issues/39), [#40](https://github.com/acc0mplish/GoodGood/issues/40))
+- **설정 가져오기와 시작 프로그램, 기록 내보내기**: 설정 가져오기 결과를 현재 화면에 바로 반영하고 시작 프로그램 조회가 네트워크 경로에서 제한 시간을 넘지 않게 하며 기록 내보내기의 두 파일을 함께 바꿉니다. ([#18](https://github.com/acc0mplish/GoodGood/issues/18), [#20](https://github.com/acc0mplish/GoodGood/issues/20), [#32](https://github.com/acc0mplish/GoodGood/issues/32), [#33](https://github.com/acc0mplish/GoodGood/issues/33))
+- **의존성 보안**: 보안 권고가 있는 heapless, serde_json, url을 고친 버전으로 올렸습니다. ([#9](https://github.com/acc0mplish/GoodGood/issues/9))
+
+### 알려진 제한
+
+- **취약점 조치**: 조치 기능은 보안 설정 변경과 되돌리기만 다루며 Windows 업데이트 설치는 포함하지 않습니다. 실제 서버나 가상 머신에서 값을 쓰고 되돌리는 시험은 아직 하지 않았습니다. ([#34](https://github.com/acc0mplish/GoodGood/issues/34))
+- **장치 페이지**: 실제 장치 연결·제거 알림, 절전과 분리 뒤의 연결 끊김 기록, 가상 머신과 다양한 하드웨어에서의 속도 판정은 실제 환경에서 확인해야 합니다. ([#40](https://github.com/acc0mplish/GoodGood/issues/40))
+- **Windows Server**: 보안 점검, 로그와 장치 페이지는 Windows 11에서만 시험했으며 Windows Server와 도메인 환경에서는 아직 시험하지 않았습니다.
+- **WSL의 Docker**: WSL 안에서 실행되는 Docker 엔진은 표시하지 않습니다.
+
 ## 2026.12.1 - 2026-12-27
 
 ### 새 기능

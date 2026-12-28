@@ -4,6 +4,47 @@
 
 GoodGood の各バージョンにおける、利用者向けの変更内容です。バージョン番号は、年と月、その月のリリース順を付けた 2026.11.0 形式に従います。このファイルは[韓国語の更新履歴](ko-KR.md)を翻訳したもので、各項目が原文に対応しています。
 
+## [2026.12.2](https://github.com/acc0mplish/GoodGood/compare/v2026.12.1...v2026.12.2) - 2026-12-28
+
+### 新機能
+
+- **デバイスページ**： 接続されたデバイス、ドライバーの問題、マザーボード・BIOS・CPU・メモリーモジュールの情報を種類別に表示し、USB と PCIe の現在の速度と対応速度を比較して遅い接続を判定します。項目の絞り込みと並べ替え、デバイスマネージャーの起動、ハードウェア ID のコピーができます。（[#35](https://github.com/acc0mplish/GoodGood/issues/35)、[#36](https://github.com/acc0mplish/GoodGood/issues/36)、[#37](https://github.com/acc0mplish/GoodGood/issues/37)、[#38](https://github.com/acc0mplish/GoodGood/issues/38)）
+- **デバイスの接続構造と記録**： コントローラー、ハブ、ポート、デバイスをツリーで表示し、空き USB ポートと外部ストレージの接続切断記録を表示します。切断記録は設定で有効にし、30 日後に削除され、パフォーマンスとログのページで同じデバイスへ移動できます。（[#40](https://github.com/acc0mplish/GoodGood/issues/40)）
+- **デバイス一覧の保存**： デバイス一覧を CSV と HTML に保存し、画面のないサーバーでも `--cli devices` で同じ一覧を出力・保存します。シリアル番号、Bluetooth アドレス、コンピューター名、ユーザーが付けた名前は既定では含めません。（[#39](https://github.com/acc0mplish/GoodGood/issues/39)）
+- **セキュリティ点検の対応**： セキュリティ点検の項目一覧のメニューと詳細から、その項目だけを選んだ対応確認ウィンドウを開いて適用・取り消しができます。対応機能は配布ビルドに既定で含まれます。（[#34](https://github.com/acc0mplish/GoodGood/issues/34)）
+- **設定のエクスポートとインポート**： 変更した設定と画面構成を `.json` ファイルでエクスポート・インポートし、コマンドラインからも使えます。インポートを終えると現在の画面にすぐ反映されます。（[#18](https://github.com/acc0mplish/GoodGood/issues/18)）
+- **スタートアップの拡張**： 予約済みタスクと RunOnce、Winlogon、AppInit_DLLs、イメージ実行オプションなどの高度な自動実行の場所を読み取り専用で表示します。（[#20](https://github.com/acc0mplish/GoodGood/issues/20)、[#32](https://github.com/acc0mplish/GoodGood/issues/32)）
+- **履歴の管理**： 選んだ期間のシステムとプロセスの履歴を CSV 二つにエクスポートし、過去の日付の履歴ファイルをバックグラウンドで圧縮してディスク使用量を減らします。（[#21](https://github.com/acc0mplish/GoodGood/issues/21)、[#33](https://github.com/acc0mplish/GoodGood/issues/33)）
+- **プロセスの署名とメモリーダンプ**： 実行ファイルのデジタル署名の状態をプロセスの表と詳細に表示し、プロセスのメモリーダンプを作成・保存できます。（[#19](https://github.com/acc0mplish/GoodGood/issues/19)、[#22](https://github.com/acc0mplish/GoodGood/issues/22)）
+- **サービスとネットワークの情報**： サービスのページでカーネルドライバーを区別して表示し、ネットワークの詳細にサブネット接頭辞長、既定のゲートウェイ、DNS サーバーを表示します。iSCSI ディスクの接続方式も正しく表示します。（[#23](https://github.com/acc0mplish/GoodGood/issues/23)、[#30](https://github.com/acc0mplish/GoodGood/issues/30)、[#31](https://github.com/acc0mplish/GoodGood/issues/31)）
+- **スリープ中の収集**： Modern Standby 中は収集を止め、戻るとすぐに再開します。リモートデスクトップのセッションでは止めません。（[#17](https://github.com/acc0mplish/GoodGood/issues/17)）
+- **設定と案内文**： 広いウィンドウでは設定カードを二列に並べ、長い案内文を短くして詳しい説明はツールチップに移しました。（[#1](https://github.com/acc0mplish/GoodGood/issues/1)、[#2](https://github.com/acc0mplish/GoodGood/issues/2)）
+
+### 修正
+
+- **画面の移動**： セキュリティ点検の項目表示に概要へ戻るボタンを追加し、ログで項目を開いた後も表示切替で主画面へ戻れるようにしました。（[#41](https://github.com/acc0mplish/GoodGood/issues/41)、[#42](https://github.com/acc0mplish/GoodGood/issues/42)）
+- **権限のあるサービス**： サービスの呼び出し元の確認と、後片付け・復旧の処理を強化しました。（[#10](https://github.com/acc0mplish/GoodGood/issues/10)）
+- **カーネルセンサー**： 一部のマザーボードでセンサー検出中にシステム全体が止まる問題と、AMD SMU センサー表の大きさの問題を修正しました。（[#5](https://github.com/acc0mplish/GoodGood/issues/5)、[#11](https://github.com/acc0mplish/GoodGood/issues/11)）
+- **応答しないディスク**： 応答しないディスクが一つあると収集全体が止まる問題を修正しました。（[#8](https://github.com/acc0mplish/GoodGood/issues/8)）
+- **ウィンドウと終了**： ウィンドウを開いたまま終了すると応答なしになる問題、画面管理者が停止している間にハンドルが増える問題、ファイルダイアログが見えず主ウィンドウが固まる問題を修正しました。（[#7](https://github.com/acc0mplish/GoodGood/issues/7)、[#24](https://github.com/acc0mplish/GoodGood/issues/24)、[#25](https://github.com/acc0mplish/GoodGood/issues/25)）
+- **管理者権限の起動と非対話セッション**： ウィンドウを開けないセッションで異常終了する問題と、管理者権限で新しいタスクを実行するときにフォルダーや文書を開けない問題を修正しました。（[#6](https://github.com/acc0mplish/GoodGood/issues/6)、[#15](https://github.com/acc0mplish/GoodGood/issues/15)）
+- **サービスの自動再起動**： サービスが予期せず終了したときに自動で再起動し、更新や削除の間は古いサービスが復活しないようにしました。（[#16](https://github.com/acc0mplish/GoodGood/issues/16)）
+- **複数ユーザーのプロセス別ネットワーク収集**： 複数のユーザーが管理者権限で実行したときに、プロセス別のネットワーク収集が互いに途切れる問題を修正しました。（[#14](https://github.com/acc0mplish/GoodGood/issues/14)）
+- **スタートアップの表示**： 非常に長い項目の後ろが見えなくなる問題と、大きな値や長いコマンドパスが切れる問題を修正しました。（[#12](https://github.com/acc0mplish/GoodGood/issues/12)）
+- **診断ログと設定ファイルの個人情報**： 診断ログのパスと設定のエクスポート・インポートファイルに、アカウント名、コンピューター名、デバイスのシリアル番号が残らないようにしました。（[#13](https://github.com/acc0mplish/GoodGood/issues/13)、[#18](https://github.com/acc0mplish/GoodGood/issues/18)）
+- **ハードウェアの表示**： 一部の NVMe と SATA ディスクで温度が表示されない問題と、停止したグラフィックカードのファンを 0 RPM と表示する問題を修正しました。（[#27](https://github.com/acc0mplish/GoodGood/issues/27)、[#28](https://github.com/acc0mplish/GoodGood/issues/28)、[#29](https://github.com/acc0mplish/GoodGood/issues/29)）
+- **プロセスのネットワーク状態**： プロセス別のネットワーク収集が失敗したときに理由を画面に表示し、トレースセッションの空きができると収集を再開します。（[#26](https://github.com/acc0mplish/GoodGood/issues/26)）
+- **デバイス一覧の保存**： 画面と保存・コマンドライン出力のデバイスグループと件数を合わせ、保存ファイルに読み取り時刻と Bluetooth モデルを残し、仮想マシンではメモリー速度を判定しません。（[#36](https://github.com/acc0mplish/GoodGood/issues/36)、[#37](https://github.com/acc0mplish/GoodGood/issues/37)、[#39](https://github.com/acc0mplish/GoodGood/issues/39)、[#40](https://github.com/acc0mplish/GoodGood/issues/40)）
+- **設定のインポート、スタートアップ、履歴のエクスポート**： 設定のインポート結果を現在の画面にすぐ反映し、スタートアップの取得がネットワークパスで制限時間を超えないようにし、履歴エクスポートの二つのファイルを一緒に置き換えます。（[#18](https://github.com/acc0mplish/GoodGood/issues/18)、[#20](https://github.com/acc0mplish/GoodGood/issues/20)、[#32](https://github.com/acc0mplish/GoodGood/issues/32)、[#33](https://github.com/acc0mplish/GoodGood/issues/33)）
+- **依存関係のセキュリティ**： セキュリティ勧告のあった heapless、serde_json、url を修正済みのバージョンに上げました。（[#9](https://github.com/acc0mplish/GoodGood/issues/9)）
+
+### 既知の制限
+
+- **脆弱性への対応**： 対応機能はセキュリティ設定の変更と取り消しだけで、Windows 更新のインストールは含みません。実際のサーバーや仮想マシンで値を書き換えて元に戻す試験はまだ行っていません。（[#34](https://github.com/acc0mplish/GoodGood/issues/34)）
+- **デバイスページ**： 実際のデバイスの接続・取り外し通知、スリープや取り外し後の切断記録、仮想マシンやさまざまなハードウェアでの速度判定は実機で確認する必要があります。（[#40](https://github.com/acc0mplish/GoodGood/issues/40)）
+- **Windows Server**： セキュリティ点検、ログ、デバイスのページは Windows 11 でしか試験しておらず、Windows Server とドメイン環境ではまだ試験していません。
+- **WSL の Docker**： WSL の中で動く Docker エンジンは表示しません。
+
 ## 2026.12.1 - 2026-12-27
 
 ### 新機能

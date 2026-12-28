@@ -4,6 +4,47 @@
 
 User-visible changes in each GoodGood release. Version numbers follow the 2026.11.0 format: the year, the month and the order of the release within that month. This file is translated from the [Korean changelog](ko-KR.md), entry for entry.
 
+## [2026.12.2](https://github.com/acc0mplish/GoodGood/compare/v2026.12.1...v2026.12.2) - 2026-12-28
+
+### Features
+
+- **Devices page**: Lists connected devices, driver problems, and motherboard, BIOS, CPU and memory module information by kind, and compares current and supported USB/PCIe speeds to report slow connections. You can filter and sort items, open Device Manager and copy hardware IDs. ([#35](https://github.com/acc0mplish/GoodGood/issues/35), [#36](https://github.com/acc0mplish/GoodGood/issues/36), [#37](https://github.com/acc0mplish/GoodGood/issues/37), [#38](https://github.com/acc0mplish/GoodGood/issues/38))
+- **Device topology and history**: Shows controllers, hubs, ports and devices as a tree, along with empty USB ports and the disconnect history of external storage devices. Disconnect history is turned on in Settings and kept for 30 days; you can jump to the same device in the Performance and Logs pages. ([#40](https://github.com/acc0mplish/GoodGood/issues/40))
+- **Device list export**: Saves the device list as CSV or HTML and prints or saves the same list on headless servers with `--cli devices`. Serial numbers, Bluetooth addresses, computer names and user-given names are omitted by default. ([#39](https://github.com/acc0mplish/GoodGood/issues/39))
+- **Audit remediation**: From an audit item's menu or details, open a review window for that item alone to apply or undo the change. The remediation feature is included in shipped builds by default. ([#34](https://github.com/acc0mplish/GoodGood/issues/34))
+- **Settings export and import**: Exports and imports changed settings and screen layouts as a `.json` file, also from the command line. Changes apply to the current screen right after import. ([#18](https://github.com/acc0mplish/GoodGood/issues/18))
+- **Startup locations**: Shows scheduled tasks and advanced autostart locations such as RunOnce, Winlogon, AppInit_DLLs and image execution options as read-only entries. ([#20](https://github.com/acc0mplish/GoodGood/issues/20), [#32](https://github.com/acc0mplish/GoodGood/issues/32))
+- **History management**: Exports system and process history for a chosen period as two CSV files, and compresses older history files in the background to reduce disk use. ([#21](https://github.com/acc0mplish/GoodGood/issues/21), [#33](https://github.com/acc0mplish/GoodGood/issues/33))
+- **Process signatures and memory dumps**: Shows the digital signature status of an executable in the process table and details, and creates and saves process memory dumps. ([#19](https://github.com/acc0mplish/GoodGood/issues/19), [#22](https://github.com/acc0mplish/GoodGood/issues/22))
+- **Services and network details**: Distinguishes kernel drivers on the Services page and shows subnet prefix length, default gateway and DNS servers in network details. iSCSI disks now show the correct connection type. ([#23](https://github.com/acc0mplish/GoodGood/issues/23), [#30](https://github.com/acc0mplish/GoodGood/issues/30), [#31](https://github.com/acc0mplish/GoodGood/issues/31))
+- **Collection during sleep**: Stops collection during Modern Standby and resumes right after waking. It does not stop in Remote Desktop sessions. ([#17](https://github.com/acc0mplish/GoodGood/issues/17))
+- **Settings and guidance text**: Arranges settings cards in two columns on wide windows and shortens long guidance text, moving details into tooltips. ([#1](https://github.com/acc0mplish/GoodGood/issues/1), [#2](https://github.com/acc0mplish/GoodGood/issues/2))
+
+### Fixes
+
+- **Screen navigation**: Adds an Overview button in the audit items view and lets the Logs page return to its main view through the view switch after opening an item. ([#41](https://github.com/acc0mplish/GoodGood/issues/41), [#42](https://github.com/acc0mplish/GoodGood/issues/42))
+- **Privileged service**: Strengthened caller verification and cleanup and recovery handling in the service. ([#10](https://github.com/acc0mplish/GoodGood/issues/10))
+- **Kernel sensors**: Fixed a system-wide freeze while detecting sensors on some motherboards and the wrong AMD SMU sensor table size. ([#5](https://github.com/acc0mplish/GoodGood/issues/5), [#11](https://github.com/acc0mplish/GoodGood/issues/11))
+- **Unresponsive disks**: Fixed one unresponsive disk stopping all collection. ([#8](https://github.com/acc0mplish/GoodGood/issues/8))
+- **Windows and shutdown**: Fixed an unresponsive state when closing with a window open, growing handles while the desktop compositor is stopped, and a hidden file dialog locking the main window. ([#7](https://github.com/acc0mplish/GoodGood/issues/7), [#24](https://github.com/acc0mplish/GoodGood/issues/24), [#25](https://github.com/acc0mplish/GoodGood/issues/25))
+- **Elevated start and non-interactive sessions**: Fixed an abnormal exit in sessions without a desktop and an inability to open folders or documents when starting a new task with administrator rights. ([#6](https://github.com/acc0mplish/GoodGood/issues/6), [#15](https://github.com/acc0mplish/GoodGood/issues/15))
+- **Service restart**: Restarts the service automatically after an unexpected stop and prevents the old service from reviving during update or removal. ([#16](https://github.com/acc0mplish/GoodGood/issues/16))
+- **Per-process network collection for multiple users**: Fixed per-process network collection interrupting each other when several users run GoodGood as administrator. ([#14](https://github.com/acc0mplish/GoodGood/issues/14))
+- **Startup program display**: Fixed entries after very long items being hidden, and large values and long command paths being truncated. ([#12](https://github.com/acc0mplish/GoodGood/issues/12))
+- **Diagnostic logs and settings file privacy**: Kept account names, computer names and device serial numbers out of diagnostic log paths and settings export/import files. ([#13](https://github.com/acc0mplish/GoodGood/issues/13), [#18](https://github.com/acc0mplish/GoodGood/issues/18))
+- **Hardware display**: Fixed missing temperatures on some NVMe and SATA disks and a stopped graphics card fan shown as 0 RPM. ([#27](https://github.com/acc0mplish/GoodGood/issues/27), [#28](https://github.com/acc0mplish/GoodGood/issues/28), [#29](https://github.com/acc0mplish/GoodGood/issues/29))
+- **Process network status**: Shows the reason when per-process network collection fails and resumes collection when a trace session slot becomes available. ([#26](https://github.com/acc0mplish/GoodGood/issues/26))
+- **Device list export**: Aligns device groups and counts between the screen, saved files and command-line output; records the read time and Bluetooth model in saved files; and does not judge memory speed on virtual machines. ([#36](https://github.com/acc0mplish/GoodGood/issues/36), [#37](https://github.com/acc0mplish/GoodGood/issues/37), [#39](https://github.com/acc0mplish/GoodGood/issues/39), [#40](https://github.com/acc0mplish/GoodGood/issues/40))
+- **Settings import, startup programs and history export**: Applies imported settings to the current screen right away, keeps startup program lookups within the time limit on network paths, and swaps both history export files together. ([#18](https://github.com/acc0mplish/GoodGood/issues/18), [#20](https://github.com/acc0mplish/GoodGood/issues/20), [#32](https://github.com/acc0mplish/GoodGood/issues/32), [#33](https://github.com/acc0mplish/GoodGood/issues/33))
+- **Dependency security**: Updated heapless, serde_json and url to versions that fix security advisories. ([#9](https://github.com/acc0mplish/GoodGood/issues/9))
+
+### Known limitations
+
+- **Remediation**: Remediation only changes security settings and undoes them; it does not install Windows updates. Applying and undoing changes has not yet been tested on a real server or virtual machine. ([#34](https://github.com/acc0mplish/GoodGood/issues/34))
+- **Devices page**: Real device arrival and removal notifications, disconnect history after sleep or unplugging, and speed judgments on virtual machines and varied hardware still need verification in a real environment. ([#40](https://github.com/acc0mplish/GoodGood/issues/40))
+- **Windows Server**: The audit, Logs and Devices pages have been tested only on Windows 11. Windows Server and domain environments are not tested yet.
+- **Docker in WSL**: Docker engines running inside WSL are not shown.
+
 ## 2026.12.1 - 2026-12-27
 
 ### Features

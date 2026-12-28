@@ -6,6 +6,7 @@
 use super::{PlatformCallbacks, WindowsPlatform};
 use gpui_util::ResultExt;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 use windows::Win32::{
     Foundation::{DRAGDROP_E_NOTREGISTERED, HWND},
     System::{
@@ -15,6 +16,10 @@ use windows::Win32::{
     },
     UI::WindowsAndMessaging::{DestroyWindow, GetWindowThreadProcessId, SW_HIDE, ShowWindow},
 };
+
+/// How long shutdown waits for a native dialog thread before destroying its
+/// owner window. The cancellation timer closes dialogs within a few ticks.
+const DIALOG_SHUTDOWN_WAIT: Duration = Duration::from_secs(2);
 
 impl PlatformCallbacks {
     pub(super) fn quit_application(&self) {
@@ -45,10 +50,11 @@ impl WindowsPlatform {
             windows.iter().map(|window| window.as_raw()),
             on_this_thread,
             |hwnd| {
+                close_dialog_owner(hwnd);
                 unsafe {
                     let _ = ShowWindow(hwnd, SW_HIDE);
                 }
-                destroy_window(hwnd);
+                destroy_window_now(hwnd);
             },
         );
         unsafe {
@@ -93,12 +99,22 @@ fn close_windows(
     (destroyed, remaining)
 }
 
-pub(crate) fn destroy_window(hwnd: HWND) {
-    // An open file dialog or prompt belongs to the window's owner; signal its
-    // cancellation before the owner disappears.
+/// Cancels an open file dialog or prompt and waits, on a stopped message loop,
+/// for its native thread to release the owner before the owner disappears.
+fn close_dialog_owner(hwnd: HWND) {
     if let Some(inner) = crate::window_from_hwnd(hwnd) {
         inner.dialog_owner.close();
+        if !inner.dialog_owner.wait_for_dialogs(DIALOG_SHUTDOWN_WAIT) {
+            log::warn!(
+                target: "goodgood::windows",
+                "GPUI shutdown: dialog still active after {} ms; destroying its owner window",
+                DIALOG_SHUTDOWN_WAIT.as_millis()
+            );
+        }
     }
+}
+
+fn destroy_window_now(hwnd: HWND) {
     unsafe {
         // Elevated GoodGood may already have switched to WM_DROPFILES.
         if let Err(error) = RevokeDragDrop(hwnd)
@@ -112,6 +128,13 @@ pub(crate) fn destroy_window(hwnd: HWND) {
         }
         DestroyWindow(hwnd).log_err();
     }
+}
+
+pub(crate) fn destroy_window(hwnd: HWND) {
+    // An open file dialog or prompt belongs to the window's owner; signal its
+    // cancellation and wait for it before the owner disappears.
+    close_dialog_owner(hwnd);
+    destroy_window_now(hwnd);
 }
 
 #[cfg(test)]

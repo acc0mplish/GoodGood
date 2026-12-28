@@ -359,7 +359,10 @@ mod tests {
         let target = root.join("out.json");
         let bytes = export_dir(&config, &target).unwrap();
         assert!(bytes > 0);
-        assert_eq!(std::fs::read(config.join("settings.json")).unwrap(), damaged);
+        assert_eq!(
+            std::fs::read(config.join("settings.json")).unwrap(),
+            damaged
+        );
         assert!(!config.join("settings.json.bad").exists());
         assert!(target.exists());
         std::fs::remove_dir_all(root).unwrap();

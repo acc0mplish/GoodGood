@@ -2785,11 +2785,7 @@ impl Desktop {
         self.nav_expanded = self.prefs.get("navExpanded", false);
         self.nav_width = Self::clamp_nav_width(self.prefs.get("navWidth", layout::NAV_WIDTH));
         self.details_mode = DetailsMode::parse(&self.prefs.get("detailsPanel", Value::Bool(true)));
-        let screen = imported_screen(
-            &self.prefs,
-            self.devices.view_loaded,
-            self.interval,
-        );
+        let screen = imported_screen(&self.prefs, self.devices.view_loaded, self.interval);
         self.filters = screen.filters;
         self.view = screen.view;
         self.network_view = screen.network_view;
@@ -2824,13 +2820,7 @@ impl Desktop {
         }
         if let Some(interval) = screen.interval_update {
             self.last_poll = Instant::now();
-            self.request(
-                "set_interval",
-                json!({"ms":interval}),
-                None,
-                window,
-                cx,
-            );
+            self.request("set_interval", json!({"ms":interval}), None, window, cx);
         }
         self.devices_sync_dropout(window, cx);
         self.sync_signature_checks();

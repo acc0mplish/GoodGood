@@ -30,7 +30,7 @@
 | W-13 | `HKLM\System\CurrentControlSet\Control\Lsa` `LimitBlankPasswordUse=1` | 정의 | 불필요 |
 | W-28 | `HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services` `MinEncryptionLevel=2`. 3 이상이면 유지 | 정의 | 새 연결부터 |
 | W-40 | `AuditSetSystemPolicy`로 권고 6개 범주를 추가. 기존 감사는 줄이지 않음 | API | 불필요 |
-| W-42 | `EvtSetChannelConfigProperty`, `EvtSaveChannelConfig`로 응용 프로그램·보안·시스템 로그를 10,240KB 이상으로. 더 크면 유지 | API | 불필요 |
+| W-42 | `EvtSetChannelConfigProperty`, `EvtSaveChannelConfig`로 응용 프로그램·보안·시스템 로그를 10,240KB 이상으로. 더 크면 유지 | API | 최대 크기만 바꾸고 덮어쓰기·보존 설정은 바꾸지 않는다. Windows 2008 이상은 가이드도 덮어쓰기 날짜를 지정할 수 없다고 밝힌다. 재점검은 `retentionNotJudged` 사유를 붙이고 크기만 판정한다 |
 | W-48 | `…\Policies\System` `ShutdownWithoutLogon=0` | 정의 | 불필요 |
 | W-50 | `…\Control\Lsa` `CrashOnAuditFail=0` | 정의 | 필요. 재시작 뒤에 W-40을 적용 |
 | W-55 | `HKLM\System\CurrentControlSet\Control\Print\Providers\LanMan Print Services\Servers` `AddPrinterDrivers=1` | 정의 | 불필요 |
@@ -42,20 +42,20 @@
 | 항목 | 쓸 값 | 확인 | 주의 |
 |---|---|---|---|
 | W-02 | RID 501 계정에 `NetUserSetInfo`로 사용 안 함 설정 | API | 이름이 바뀐 Guest도 RID로 찾는다 |
-| W-04, W-08 | `NetUserModalsSet` 수준 3: 임계값 5, 잠금 기간과 초기화 시간 60분 | API | 세 값을 함께 적용한다. 서비스 계정이 잠길 수 있고, 최신 Windows에서는 기본 Administrator의 원격 로그온도 잠길 수 있음 |
+| W-04, W-08 | `NetUserModalsSet` 수준 3: 임계값 5, 잠금 기간과 초기화 시간 60분 | API | 어느 한쪽만 승인해도 세 값을 함께 기준값으로 조정한다. W-04만 승인하면 잠금 기간과 관찰 창을 60분 이상으로 올리고, W-08만 승인하면 임계값이 1~5가 아닐 때 5로 바꾼다. 둘을 함께 승인하면 W-04 기록이 임계값을, W-08 기록이 잠금 기간과 관찰 창을 맡는다. 둘을 함께 승인해 W-08 쓰기가 실패하면 임계값만 먼저 바뀐 중간 상태가 남을 수 있다. 서비스 계정이 잠길 수 있고, 최신 Windows에서는 기본 Administrator의 원격 로그온도 잠길 수 있음 |
 | W-05 | `ClearTextPassword=0` | 공개 API 없음 | 아래 "secedit" 참고 |
 | W-07 | `…\Control\Lsa` `EveryoneIncludesAnonymous=0` | 정의 | 익명 접근을 쓰는 백업·응용 프로그램 확인 |
-| W-09, PC-01, PC-02 | `NetUserModalsSet` 수준 0: 최소 8자, 최대 90일, 최소 1일, 기억 4개(PC-01 권장 24개) | API | 복잡성은 공개 API 없음. 암호가 90일을 넘은 계정이 있으면 최대 사용 기간은 바꾸지 않음 |
+| W-09, PC-01, PC-02 | `NetUserModalsSet` 수준 0: 최소 8자, 최대 90일, 최소 1일, 기억 4개(PC-01 권장 24개) | API | 복잡성은 공개 API 없음. 암호 사용 기간이 90일 이상인 계정이 있으면 최대 사용 기간은 바꾸지 않음 |
 | W-12 | 익명 SID/이름 변환 사용 안 함 | 공개 API 없음 | 아래 "secedit" 참고 |
 | W-15 | `HKLM\Software\Policies\Microsoft\Cryptography` `ForceKeyProtection=2` | 정의 | 개인 키를 무인으로 쓰는 프로그램이 멈출 수 있음 |
-| W-18, PC-05 | `ChangeServiceConfigW`로 허용 목록의 서비스만 중지·사용 안 함 | API | 기존 `ServiceCatalog` 재사용 |
+| W-18, PC-05 | `ChangeServiceConfigW`로 허용 목록의 12개 서비스만 중지·사용 안 함. `OpenSCManagerW`와 `OpenServiceW`를 직접 사용한다 | API | 허용 목록에서 뺀 RemoteRegistry(W-44)와 WZCSVC, 조건부 서비스(CryptSvc, Dhcp, Dnscache, hidserv, Spooler, TrkSvr, TrkWks, wuauserv)가 실행 중이면 조치 뒤 재점검 결과가 취약 또는 수동 확인으로 남을 수 있음 |
 | W-34 | Telnet 서비스 중지·사용 안 함 | API | 기준 대상은 2012까지. 서비스가 없으면 양호 |
-| W-41 | `W32Time\Parameters` `Type`, `NtpServer`와 서비스 자동 시작 | 정책 위치만 정의 | 시간 서버 입력 필요. 도메인 가입 장비는 바꾸지 않음 |
+| W-41 | `W32Time\Parameters` `Type=NTP`, `NtpServer=서버,0x8`, `W32Time\TimeProviders\NtpClient` `Enabled=1`(없으면 1로 씀)과 W32Time 서비스 자동 시작·실행 | 정책 위치만 정의 | 시간 서버 입력 필요. 실행 중인 서비스에서 레지스트리 값을 바꾸면 재시작 표시(`pendingRestart`)만 남기고 서비스 자체는 재시작하지 않는다. 멈춘 서비스는 자동 시작으로 바꾸고 시작한다. 도메인 가입 장비는 바꾸지 않음 |
 | W-51 | `…\Control\Lsa` `RestrictAnonymous=1`, `RestrictAnonymousSAM=1` | 정의 | 원본의 조치는 두 정책을 모두 요구 |
 | W-52, PC-12 | `Winlogon` `AutoAdminLogon=0`. W-52는 `DefaultPassword`도 삭제 | 원본 | 암호 삭제는 되돌릴 수 없음. 키오스크 확인 |
-| W-54 | `Tcpip\Parameters`의 4개 값 | 원본 | 재시작 필요. `NoNameReleaseOnDemand`는 실제 위치가 `NetBT\Parameters`일 수 있어 미확인 |
+| W-54 | `Tcpip\Parameters`의 4개 값과 `NetBT\Parameters\NoNameReleaseOnDemand=1` | 원본 | 재시작 필요. KISA 경로인 `Tcpip`과 Windows 문서의 `NetBT` 경로에 `NoNameReleaseOnDemand=1`을 모두 쓰며, 어느 값을 Windows가 실제로 읽는지는 가상 머신에서 실측할 항목으로 남음 |
 | W-57 | `…\Policies\System` `LegalNoticeCaption`, `LegalNoticeText` | 정의 | 문구 입력 필요. 무인 자동 로그온과 충돌 |
-| PC-18 | `HKLM\Software\Policies\Microsoft\Windows NT\Terminal Services` `fAllowUnsolicited=0`, `fAllowToGetHelp=0` | 정의 | 원격 지원을 쓰는 헬프데스크 확인 |
+| PC-18 | `HKLM\Software\Policies\Microsoft\Windows NT\Terminal Services` `fAllowToGetHelp=0`, `fAllowUnsolicited=0`. `fAllowUnsolicited` 값이 없으면 체크가 0으로 보므로 새로 만들지 않고 `fAllowToGetHelp`만 쓴다 | 정의 | 원격 지원을 쓰는 헬프데스크 확인. `fAllowUnsolicited`가 없는 경우에는 부분 조치가 됨 |
 
 ### secedit
 
@@ -101,10 +101,12 @@ Windows Server 2016·2019·2022·2025 가상 머신과 시험용 도메인이 �
 - 초기 설치본의 취약 항목 수와 `goodgood.exe --cli version` 실행 여부
 - 위 표의 쓰기, 재점검, 되돌리기와 재시작 필요 여부
 - 특히 확인할 것(위험 순):
-  1. W-09: 암호가 90일을 넘은 관리자의 NLA 원격 데스크톱, 서비스, 예약 작업
+  1. W-09: 암호 사용 기간이 90일 이상인 관리자의 NLA 원격 데스크톱, 서비스, 예약 작업
   2. W-04·W-08: 기본 Administrator의 원격 잠금과 콘솔 로그온
   3. W-50 → 42 → 40: 작은 보안 로그와 덮어쓰지 않음 설정에서 재시작 전후의 동작
   4. W-40: 적용 전 값 0, 1, 2, 3 각각의 적용과 되돌리기를 `auditpol /get`으로 대조
   5. `secedit`: 실행 전후의 `secedit /export`를 비교해 지정한 값만 바뀌는지, 실행 중 종료했을 때 값이 나중에 바뀌는지
   6. 단계마다 프로세스를 강제로 끝낸 뒤의 되돌리기, 재시작과 `gpupdate /force` 뒤의 재점검
+  7. W-54: `Tcpip`과 `NetBT` 두 경로 중 Windows가 실제로 읽는 값
+- W-04와 W-08을 함께 승인하면 W-04 기록이 임계값을 먼저 쓰고 W-08 기록이 잠금 기간과 관찰 창을 나중에 쓴다. W-08 쓰기가 실패하면 임계값만 5로 바뀌고 잠금 기간과 관찰 창은 원래 값(예: 0 또는 해제 시까지)으로 남는 중간 상태가 생긴다. 두 항목을 한 묶음으로 쓰거나 W-08 실패 시 W-04를 되돌리는 보완이 남은 작업이다.
 - 적용된 GPO와 보안 템플릿을 읽어 도메인 정책이 정한 항목을 가려내는 방법

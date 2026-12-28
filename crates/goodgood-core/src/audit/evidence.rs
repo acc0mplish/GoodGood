@@ -634,6 +634,35 @@ fn logs_title() -> String {
     crate::i18n::format("audit.evidence.logs.title", &[("days", &DAYS)])
 }
 
+/// The drawn picture of every item, in report order, as the evidence folder
+/// writes it: from the values that were read, without the computer mark or an
+/// earlier check. None when Windows gives no drawing surface.
+pub fn pictures(
+    report: &Report,
+    text: Text,
+    options: &Options,
+    history: &[HistoryEntry],
+) -> Vec<(String, Vec<u8>)> {
+    let request = Request {
+        report,
+        before: None,
+        before_checked_at: None,
+        attachments: &[],
+        history,
+        options,
+        mark: None,
+        tables: &[],
+    };
+    report
+        .findings
+        .iter()
+        .filter_map(|finding| {
+            let picture = image::draw(&sheet(finding, &request, text))?;
+            Some((finding.id.to_owned(), picture))
+        })
+        .collect()
+}
+
 /// The names the attachments get: their own could name a person or a place.
 fn attachment_names(attachments: &[Attachment]) -> Vec<String> {
     attachments

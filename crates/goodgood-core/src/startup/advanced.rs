@@ -8,7 +8,6 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS};
-use windows::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_EXPAND_SZ,
     REG_MULTI_SZ, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW,
@@ -16,7 +15,10 @@ use windows::Win32::System::Registry::{
 };
 use windows::core::{PCWSTR, PWSTR};
 
-use super::{StartupItem, display_name, exe_from_command, expand};
+use super::{
+    PathLookup, StartupItem, display_name, exe_from_command_lookup, expand, is_network_path,
+    remote_drive,
+};
 use crate::meta::version_info;
 use crate::util::wide;
 
@@ -75,6 +77,7 @@ fn within_budget(deadline: Instant, now: Instant, used: usize) -> bool {
 struct Budget {
     deadline: Instant,
     used: usize,
+    remote_drives: std::cell::RefCell<HashMap<char, bool>>,
 }
 
 impl Budget {
@@ -82,6 +85,7 @@ impl Budget {
         Self {
             deadline: Instant::now() + TIME_LIMIT,
             used: 0,
+            remote_drives: std::cell::RefCell::new(HashMap::new()),
         }
     }
 
@@ -115,37 +119,26 @@ impl Budget {
     }
 }
 
-/// Whether `path` names a location on another machine, given a check for
-/// mapped drives. Reads and checks nothing itself.
-fn is_network_path(path: &str, mut remote_drive: impl FnMut(char) -> bool) -> bool {
-    let normalized = path.trim().trim_matches('"').replace('/', "\\");
-    if normalized.starts_with(r"\\") {
-        if normalized
-            .get(..8)
-            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(r"\\?\UNC\"))
-        {
-            return true;
-        }
-        return !normalized.starts_with(r"\\?\") && !normalized.starts_with(r"\\.\");
+impl PathLookup for Budget {
+    fn expired(&self) -> bool {
+        !before_deadline(self.deadline, Instant::now())
     }
-    let bytes = normalized.as_bytes();
-    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-        return remote_drive(bytes[0].to_ascii_uppercase() as char);
+
+    fn is_network(&self, path: &Path) -> bool {
+        let mut cache = self.remote_drives.borrow_mut();
+        is_network_path(&path.to_string_lossy(), |letter| {
+            remote_drive(letter, &mut cache)
+        })
     }
-    false
+
+    fn file_exists(&self, path: &Path) -> bool {
+        path.is_file()
+    }
 }
 
-/// Whether a drive letter is a mapped network drive, remembered for this pass.
-fn remote_drive(letter: char, cache: &mut HashMap<char, bool>) -> bool {
-    if let Some(remote) = cache.get(&letter) {
-        return *remote;
-    }
-    let root = wide(&format!("{letter}:\\"));
-    // `DRIVE_REMOTE` from winbase.h.
-    const DRIVE_REMOTE: u32 = 4;
-    let remote = unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) == DRIVE_REMOTE };
-    cache.insert(letter, remote);
-    remote
+fn exe_in(command: &str, lookup: &dyn PathLookup) -> Option<String> {
+    let search_path = std::env::var_os("PATH");
+    exe_from_command_lookup(command, search_path.as_deref(), lookup)
 }
 
 struct Key(HKEY);
@@ -495,7 +488,7 @@ pub(super) fn list() -> Vec<StartupItem> {
     let mut budget = Budget::new();
     let mut entries = Vec::new();
     collect_sources(&system_root, &mut budget, &mut entries);
-    finish(entries, &mut budget)
+    finish(entries, &budget)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -510,22 +503,24 @@ struct AdvancedEntry {
     machine: bool,
 }
 
-fn finish(entries: Vec<AdvancedEntry>, budget: &mut Budget) -> Vec<StartupItem> {
-    let mut remote_drives = HashMap::new();
+fn finish(entries: Vec<AdvancedEntry>, budget: &Budget) -> Vec<StartupItem> {
+    finish_with(entries, budget)
+}
+
+fn finish_with(entries: Vec<AdvancedEntry>, lookup: &dyn PathLookup) -> Vec<StartupItem> {
     entries
         .into_iter()
         .map(|entry| {
             let mut exists = false;
             let (mut publisher, mut description): (Option<String>, Option<String>) = (None, None);
             if let Some(path) = entry.path.as_deref() {
-                let network =
-                    is_network_path(path, |letter| remote_drive(letter, &mut remote_drives));
-                if network || budget.expired() {
+                let target = Path::new(path);
+                if !lookup.checkable(target) {
                     // An unchecked target is not reported as missing.
                     exists = true;
-                } else if Path::new(path).is_file() {
+                } else if lookup.file_exists(target) {
                     exists = true;
-                    if !budget.expired() {
+                    if !lookup.expired() {
                         let info = version_info(path);
                         publisher = info.company;
                         description = info.description;
@@ -584,7 +579,7 @@ fn read_run_once(
         if command.is_empty() {
             continue;
         }
-        let path = exe_from_command(&command);
+        let path = exe_in(&command, budget);
         if !budget.allow() {
             break;
         }
@@ -617,7 +612,7 @@ fn read_winlogon(
         }
         let command = value.trim().to_owned();
         let path = (!command.is_empty())
-            .then(|| exe_from_command(&command))
+            .then(|| exe_in(&command, budget))
             .flatten();
         out.push(AdvancedEntry {
             location,
@@ -637,7 +632,7 @@ fn read_winlogon(
             return;
         }
         let command = value.trim().to_owned();
-        let path = userinit_path(&command);
+        let path = userinit_path(&command, budget);
         out.push(AdvancedEntry {
             location,
             entry: "Userinit".into(),
@@ -650,12 +645,12 @@ fn read_winlogon(
     }
 }
 
-fn userinit_path(command: &str) -> Option<String> {
+fn userinit_path(command: &str, lookup: &dyn PathLookup) -> Option<String> {
     let first = command.split(',').next()?.trim().trim_matches('"').trim();
     if first.is_empty() {
         None
     } else {
-        exe_from_command(first).or_else(|| Some(first.to_owned()))
+        exe_in(first, lookup).or_else(|| Some(first.to_owned()))
     }
 }
 
@@ -674,7 +669,7 @@ fn read_appinit(
         }
         let command = value.trim().to_owned();
         let path = (!command.is_empty())
-            .then(|| exe_from_command(&command))
+            .then(|| exe_in(&command, budget))
             .flatten();
         out.push(AdvancedEntry {
             location,
@@ -724,18 +719,23 @@ fn read_ifeo(out: &mut Vec<AdvancedEntry>, budget: &mut Budget) {
         if !budget.allow() {
             break;
         }
-        out.push(ifeo_entry("ifeoDebugger", &image, &command));
+        out.push(ifeo_entry("ifeoDebugger", &image, &command, budget));
     }
 }
 
-fn ifeo_entry(location: &'static str, image: &str, command: &str) -> AdvancedEntry {
+fn ifeo_entry(
+    location: &'static str,
+    image: &str,
+    command: &str,
+    lookup: &dyn PathLookup,
+) -> AdvancedEntry {
     let name = if is_goodgood_task_manager(image, command) {
         crate::tr!("startup.goodgoodTaskManager")
     } else {
         image.to_owned()
     };
     let path = (!command.is_empty())
-        .then(|| exe_from_command(command))
+        .then(|| exe_in(command, lookup))
         .flatten();
     AdvancedEntry {
         location,
@@ -1087,6 +1087,76 @@ fn is_goodgood_task_manager(image: &str, command: &str) -> bool {
 mod tests {
     use super::*;
 
+    struct NoFiles;
+
+    impl PathLookup for NoFiles {
+        fn expired(&self) -> bool {
+            false
+        }
+
+        fn is_network(&self, _path: &Path) -> bool {
+            false
+        }
+
+        fn file_exists(&self, _path: &Path) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn finish_skips_remote_and_expired_target_checks_with_the_injected_lookup() {
+        let entry = |path: &str| AdvancedEntry {
+            location: "shellExecuteHooks",
+            entry: "test".into(),
+            name: "test".into(),
+            command: "test".into(),
+            path: Some(path.into()),
+            is_default: None,
+            machine: true,
+        };
+        struct Probe {
+            remote: bool,
+            expired: bool,
+            calls: std::cell::Cell<usize>,
+        }
+        impl PathLookup for Probe {
+            fn expired(&self) -> bool {
+                self.expired
+            }
+            fn is_network(&self, path: &Path) -> bool {
+                self.remote && path.to_string_lossy().starts_with(r"\\")
+            }
+            fn file_exists(&self, _path: &Path) -> bool {
+                self.calls.set(self.calls.get() + 1);
+                false
+            }
+        }
+        let remote = Probe {
+            remote: true,
+            expired: false,
+            calls: std::cell::Cell::new(0),
+        };
+        let items = finish_with(vec![entry(r"\\server\share\missing.exe")], &remote);
+        assert!(items[0].exists);
+        assert_eq!(remote.calls.get(), 0);
+        let expired = Probe {
+            remote: false,
+            expired: true,
+            calls: std::cell::Cell::new(0),
+        };
+        let items = finish_with(vec![entry(r"C:\Missing\app.exe")], &expired);
+        assert!(items[0].exists);
+        assert_eq!(expired.calls.get(), 0);
+        let local = Probe {
+            remote: false,
+            expired: false,
+            calls: std::cell::Cell::new(0),
+        };
+        let items = finish_with(vec![entry(r"C:\Missing\app.exe")], &local);
+        assert!(!items[0].exists);
+        assert_eq!(local.calls.get(), 1);
+    }
+
     #[test]
     fn clsid_values_are_normalized_and_checked() {
         let expected = "{12345678-90AB-CDEF-1234-567890ABCDEF}";
@@ -1346,14 +1416,16 @@ mod tests {
             "other.exe",
             r"C:\Tools\goodgood-taskmgr-launcher.exe"
         ));
+        let lookup = NoFiles;
         let entry = ifeo_entry(
             "ifeoDebugger",
             "taskmgr.exe",
             r#""C:\Fake\goodgood-taskmgr-launcher.exe" --task-manager"#,
+            &lookup,
         );
         assert_eq!(entry.name, crate::tr!("startup.goodgoodTaskManager"));
         assert_eq!(entry.entry, "taskmgr.exe");
-        let other = ifeo_entry("ifeoDebugger", "other.exe", r"C:\Fake\debug.exe");
+        let other = ifeo_entry("ifeoDebugger", "other.exe", r"C:\Fake\debug.exe", &lookup);
         assert_eq!(other.name, "other.exe");
     }
 

@@ -444,11 +444,12 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         "audit_open_evidence" => crate::commands::audit_open_evidence()
             .map(|value| serde_json::to_value(value).expect("serializable command response"))
             .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
-        "audit_plan" => {
-            crate::commands::audit_plan(argument::<Option<Vec<String>>>(&args, "items")?)
-                .map(|value| serde_json::to_value(value).expect("serializable command response"))
-                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
-        }
+        "audit_plan" => crate::commands::audit_plan(
+            argument::<Option<Vec<String>>>(&args, "items")?,
+            argument::<Option<u64>>(&args, "generation")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "audit_apply" => crate::commands::audit_apply(
             argument::<Vec<String>>(&args, "items")?,
             argument::<String>(&args, "plan")?,

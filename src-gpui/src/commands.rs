@@ -1440,14 +1440,19 @@ fn open_folder(folder: &std::path::Path) -> Result<(), String> {
 
 /// The plan the review dialog shows, read and not written. Without `items`:
 /// every item that can be offered, from a fresh check. With them: exactly what
-/// applying those would change. Runs on its own thread. The remedy commands
-/// answer with an error in a build without remedies.
-pub fn audit_plan(items: Option<Vec<String>>) -> Result<serde_json::Value, String> {
+/// applying those would change. `generation` names the dialog's session, so a
+/// late whole plan of an older one does not replace the kept check. Runs on its
+/// own thread. The remedy commands answer with an error in a build without
+/// remedies.
+pub fn audit_plan(
+    items: Option<Vec<String>>,
+    generation: Option<u64>,
+) -> Result<serde_json::Value, String> {
     #[cfg(feature = "remediation")]
-    return Ok(remedy::plan(items));
+    return Ok(remedy::plan(items, generation));
     #[cfg(not(feature = "remediation"))]
     {
-        let _ = items;
+        let _ = (items, generation);
         Err(goodgood_core::tr!("app.invalidRequest"))
     }
 }
@@ -1507,27 +1512,89 @@ mod remedy {
     /// The check the open review plans from, so that a changed choice reads the
     /// values again and not the whole check. The elevated run checks afresh and
     /// compares the plans.
-    static CHECKED: Mutex<Option<Report>> = Mutex::new(None);
+    #[derive(Default)]
+    struct Checked {
+        report: Option<Report>,
+        /// The newest review generation that asked for a plan. A whole plan
+        /// that finishes late for an older dialog does not replace the report.
+        generation: u64,
+        /// Increases whenever the kept report is replaced or dropped, so a plan
+        /// that started before a page check does not put its older check back.
+        epoch: u64,
+    }
+
+    static CHECKED: Mutex<Checked> = Mutex::new(Checked {
+        report: None,
+        generation: 0,
+        epoch: 0,
+    });
+
+    impl Checked {
+        fn remember(&mut self, report: &Report) {
+            self.report = Some(report.clone());
+            self.epoch = self.epoch.wrapping_add(1);
+        }
+
+        fn forget(&mut self) {
+            self.report = None;
+            self.epoch = self.epoch.wrapping_add(1);
+        }
+
+        /// Starts a plan for `generation`: the kept report for a preview, the
+        /// epoch it must still be at to save what a whole plan reads.
+        fn begin(&mut self, preview: bool, generation: Option<u64>) -> (u64, Option<Report>) {
+            if let Some(generation) = generation {
+                self.generation = self.generation.max(generation);
+            }
+            let kept = preview.then(|| self.report.clone()).flatten();
+            (self.epoch, kept)
+        }
+
+        /// Saves what a whole plan read unless a newer generation or page check
+        /// has taken over since `begin`.
+        fn finish(&mut self, report: &Report, generation: Option<u64>, epoch: u64) -> bool {
+            let current = generation.is_none_or(|generation| self.generation == generation)
+                && self.epoch == epoch;
+            if current {
+                self.report = Some(report.clone());
+            }
+            current
+        }
+    }
 
     /// Keeps the report of the page's check, so a review opened afterwards
     /// plans from the values the page shows and not an earlier check.
     pub(super) fn remember(report: &Report) {
-        *CHECKED.lock().unwrap_or_else(PoisonError::into_inner) = Some(report.clone());
+        CHECKED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remember(report);
     }
 
     /// Drops the kept report when the page is turned off.
     pub(super) fn forget() {
-        *CHECKED.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        CHECKED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .forget();
     }
 
-    pub(super) fn plan(items: Option<Vec<String>>) -> Value {
-        let checked = || CHECKED.lock().unwrap_or_else(PoisonError::into_inner);
-        let kept = items.as_ref().and_then(|_| checked().clone());
-        let report = kept.unwrap_or_else(|| {
-            let report = audit::run(None);
-            *checked() = Some(report.clone());
-            report
-        });
+    pub(super) fn plan(items: Option<Vec<String>>, generation: Option<u64>) -> Value {
+        let (epoch, kept) = CHECKED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .begin(items.is_some(), generation);
+        let report = match kept {
+            Some(report) => report,
+            None => {
+                let report = audit::run(None);
+                CHECKED
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .finish(&report, generation, epoch);
+                report
+            }
+        };
         // The same selection the command line makes of `--items`, with no
         // values for the items that need a policy file.
         let plan_of = |items| {
@@ -1806,6 +1873,7 @@ mod remedy {
                 super::CHECKED
                     .lock()
                     .unwrap()
+                    .report
                     .as_ref()
                     .map(|r| r.checked_at)
             };
@@ -1815,6 +1883,35 @@ mod remedy {
             assert_eq!(checked(), Some(20));
             forget();
             assert_eq!(checked(), None);
+        }
+
+        #[test]
+        fn a_late_plan_of_an_older_generation_does_not_replace_the_kept_check() {
+            let mut checked = super::Checked::default();
+            // A whole plan of an older dialog started before the page check ended.
+            let (epoch, kept) = checked.begin(false, Some(1));
+            assert!(kept.is_none());
+            checked.remember(&report(10));
+            assert!(!checked.finish(&report(5), Some(1), epoch));
+            assert_eq!(checked.report.as_ref().map(|r| r.checked_at), Some(10));
+
+            // A newer dialog then asks for its preview: the older whole plan is late.
+            let (epoch, _) = checked.begin(false, Some(2));
+            let preview = checked.begin(true, Some(3)).1;
+            assert_eq!(preview.as_ref().map(|r| r.checked_at), Some(10));
+            assert!(!checked.finish(&report(20), Some(2), epoch));
+            assert_eq!(checked.report.as_ref().map(|r| r.checked_at), Some(10));
+
+            // A plan of the newest generation still saves the check it read.
+            let (epoch, _) = checked.begin(false, Some(3));
+            assert!(checked.finish(&report(30), Some(3), epoch));
+            assert_eq!(checked.report.as_ref().map(|r| r.checked_at), Some(30));
+
+            // Turning the page off also keeps an earlier plan from saving.
+            let (epoch, _) = checked.begin(false, Some(4));
+            checked.forget();
+            assert!(!checked.finish(&report(40), Some(4), epoch));
+            assert!(checked.report.is_none());
         }
 
         #[test]

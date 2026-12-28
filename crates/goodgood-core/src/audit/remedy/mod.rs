@@ -91,6 +91,12 @@ pub trait System {
     fn mark_restart(&self, item: &str) -> Result<(), Error>;
     /// Whether Windows has yet to restart after a change of the item.
     fn restart_pending(&self, item: &str) -> Result<bool, Error>;
+    /// Removes the note made by `mark_restart` once the change is undone or
+    /// never took effect.
+    fn clear_restart(&self, item: &str) -> Result<(), Error> {
+        let _ = item;
+        Ok(())
+    }
 }
 
 /// A volatile key: its values, named by item, are gone after a restart. The

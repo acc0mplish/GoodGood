@@ -71,6 +71,11 @@ pub(super) fn mark(root: HKEY, path: &str, name: &str) -> Result<(), Error> {
     set_as(REG_OPTION_VOLATILE, root, path, name, REG_DWORD, &one)
 }
 
+/// Removes a mark whose change was undone or never took effect.
+pub(super) fn unmark(root: HKEY, path: &str, name: &str) -> Result<(), Error> {
+    delete(root, path, name)
+}
+
 fn set_as(
     lasting: REG_OPEN_CREATE_OPTIONS,
     root: HKEY,

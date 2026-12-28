@@ -68,16 +68,17 @@ const NUMBERINGS: &str = concat!(
 /// per line.
 const LINE_SPACING: &str = r##"<hh:lineSpacing type="PERCENT" value="160" unit="HWPUNIT"/>"##;
 
-/// A4 in HWPUNIT (1/7200 inch), with the margins Hancom Office gives a new
-/// document. The text width is the page minus the left and right margins.
+/// A4 in HWPUNIT (1/7200 inch), with 10 mm margins on every side and no
+/// header or footer. The text width is the page minus the left and right
+/// margins.
 const PAGE_WIDTH: u32 = 59_528;
 const PAGE_HEIGHT: u32 = 84_186;
-const MARGIN_LEFT: u32 = 8_504;
-const MARGIN_RIGHT: u32 = 8_504;
-const MARGIN_TOP: u32 = 5_668;
-const MARGIN_BOTTOM: u32 = 4_252;
-const MARGIN_HEADER: u32 = 4_252;
-const MARGIN_FOOTER: u32 = 4_252;
+const MARGIN_LEFT: u32 = 2_835;
+const MARGIN_RIGHT: u32 = 2_835;
+const MARGIN_TOP: u32 = 2_835;
+const MARGIN_BOTTOM: u32 = 2_835;
+const MARGIN_HEADER: u32 = 0;
+const MARGIN_FOOTER: u32 = 0;
 const TEXT_WIDTH: u32 = PAGE_WIDTH - MARGIN_LEFT - MARGIN_RIGHT;
 
 /// The cell padding inside a table cell.
@@ -484,7 +485,10 @@ impl Section {
                     self.table(&header, &rows);
                 }
                 Block::Records(records) => {
-                    for record in &records.items {
+                    for (index, record) in records.items.iter().enumerate() {
+                        if index > 0 {
+                            self.paragraph(0, &Text::default(), 0, 0);
+                        }
                         self.record(record);
                     }
                 }
@@ -511,30 +515,110 @@ impl Section {
         self.body.push_str("</hp:p>");
     }
 
-    /// One item of the record list: its title in bold with the status colour,
-    /// then every labeled part in reading order.
+    /// One item of the record list as a bordered table box: the title merged
+    /// across both columns in bold with the status colour, then a label cell
+    /// and a value cell for every part in reading order.
     fn record(&mut self, record: &Record) {
         let title_pr = title_char_pr(record.accent);
-        self.paragraph(3, &record.title, title_pr, title_pr);
+        let mut rows: Vec<(Text, Text)> = Vec::with_capacity(record.items.len());
         for item in &record.items {
             match item {
                 RecordItem::Field(field) => {
-                    let text = labeled(&field.label, &field.value);
-                    self.paragraph(0, &text, 0, 1);
+                    rows.push((Text::from(field.label.clone()), field.value.clone()));
                 }
                 RecordItem::List { label, items } => {
-                    let text = Text::from(vec![crate::text::Span::bold(label.clone())]);
-                    self.paragraph(0, &text, 1, 1);
-                    for item in items {
-                        self.paragraph(0, &bulleted(item), 0, 1);
+                    let mut value = Text::default();
+                    for (index, item) in items.iter().enumerate() {
+                        if index > 0 {
+                            value.0.push(crate::text::Span::new("\n"));
+                        }
+                        value.0.extend(bulleted(item).0);
                     }
+                    rows.push((Text::from(label.clone()), value));
                 }
                 RecordItem::Blank(label) => {
-                    let text = Text::from(vec![crate::text::Span::bold(format!("{label}: "))]);
-                    self.paragraph(0, &text, 0, 1);
+                    rows.push((Text::from(label.clone()), Text::default()));
                 }
             }
         }
+        let widths = record_widths(&rows);
+        let title_height = row_height(&[&record.title], &[TEXT_WIDTH]);
+        let heights: Vec<u32> = rows
+            .iter()
+            .map(|(label, value)| row_height(&[label, value], &widths))
+            .collect();
+        let total_height = title_height + heights.iter().sum::<u32>();
+        let row_count = rows.len() + 1;
+        let last_row = row_count - 1;
+        let table_id = self.next_table;
+        self.next_table += 1;
+        let id = self.paragraph_id();
+        self.open_paragraph(0, id);
+        let _ = write!(
+            self.body,
+            r##"<hp:run charPrIDRef="0"><hp:tbl id="{table_id}" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="1" rowCnt="{row_count}" colCnt="2" cellSpacing="0" borderFillIDRef="3" noAdjust="0"><hp:sz width="{TEXT_WIDTH}" widthRelTo="ABSOLUTE" height="{total_height}" heightRelTo="ABSOLUTE" protect="0"/><hp:pos treatAsChar="0" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/><hp:outMargin left="{CELL_MARGIN_X}" right="{CELL_MARGIN_X}" top="{CELL_MARGIN_Y}" bottom="{CELL_MARGIN_Y}"/><hp:inMargin left="{CELL_MARGIN_X}" right="{CELL_MARGIN_X}" top="{CELL_MARGIN_Y}" bottom="{CELL_MARGIN_Y}"/><hp:cellzoneList><hp:cellzone startRowAddr="0" startColAddr="0" endRowAddr="{last_row}" endColAddr="1" borderFillIDRef="3"/></hp:cellzoneList>"##,
+        );
+        self.body.push_str("<hp:tr>");
+        self.cell(
+            0,
+            0,
+            2,
+            1,
+            TEXT_WIDTH,
+            title_height,
+            true,
+            4,
+            "CENTER",
+            |body| push_runs(body, &record.title, title_pr, title_pr),
+        );
+        self.body.push_str("</hp:tr>");
+        for (row_index, (label, value)) in rows.iter().enumerate() {
+            let row = (row_index + 1) as u32;
+            let height = heights[row_index];
+            self.body.push_str("<hp:tr>");
+            self.cell(row, 0, 1, 1, widths[0], height, false, 3, "TOP", |body| {
+                push_runs(body, label, 1, 1)
+            });
+            self.cell(row, 1, 1, 1, widths[1], height, false, 3, "TOP", |body| {
+                push_runs(body, value, 0, 1)
+            });
+            self.body.push_str("</hp:tr>");
+        }
+        self.body.push_str("</hp:tbl></hp:run></hp:p>");
+    }
+
+    /// One cell of a record table. A merged cell sets its span and width;
+    /// the columns it covers get no `<hp:tc>`.
+    #[allow(clippy::too_many_arguments)]
+    fn cell(
+        &mut self,
+        row: u32,
+        col: u32,
+        col_span: u32,
+        row_span: u32,
+        width: u32,
+        height: u32,
+        header: bool,
+        fill: u32,
+        vertical: &str,
+        write: impl FnOnce(&mut String),
+    ) {
+        let _ = write!(
+            self.body,
+            r##"<hp:tc name="" header="{}" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="{fill}"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="{vertical}" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">"##,
+            u8::from(header),
+        );
+        let id = self.next_paragraph;
+        self.next_paragraph += 1;
+        let _ = write!(
+            self.body,
+            r##"<hp:p id="{id}" paraPrIDRef="0" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">"##,
+        );
+        write(&mut self.body);
+        let _ = write!(
+            self.body,
+            r##"</hp:p></hp:subList><hp:cellAddr colAddr="{col}" rowAddr="{row}"/><hp:cellSpan colSpan="{col_span}" rowSpan="{row_span}"/><hp:cellSz width="{width}" height="{height}"/><hp:cellMargin left="{CELL_MARGIN_X}" right="{CELL_MARGIN_X}" top="{CELL_MARGIN_Y}" bottom="{CELL_MARGIN_Y}"/></hp:tc>"##,
+        );
     }
 
     /// Writes a table as a paragraph of its own. The header row repeats on
@@ -692,6 +776,20 @@ fn weight(text: &Text) -> u64 {
         .max()
         .unwrap_or(0)
         .clamp(6, 80)
+}
+
+/// Column widths for a record box: the label column takes what its labels
+/// need and the value column takes the rest of the text width.
+fn record_widths(rows: &[(Text, Text)]) -> [u32; 2] {
+    let mut label_weight = 6u64;
+    let mut value_weight = 6u64;
+    for (label, value) in rows {
+        label_weight = label_weight.max(weight(label));
+        value_weight = value_weight.max(weight(value));
+    }
+    let total = label_weight + value_weight;
+    let label = (label_weight * u64::from(TEXT_WIDTH) / total) as u32;
+    [label, TEXT_WIDTH - label]
 }
 
 /// Column widths that share the text width by how much each column holds.

@@ -287,12 +287,12 @@ fn every_block_and_text_comes_back_in_the_section() {
         "• 둘째 항목",
         "점검 결과",
         "W-01 계정 정책",
-        "상태: ",
+        "상태",
         "양호",
-        "판정 기준: ",
+        "판정 기준",
         "암호 길이 8자 이상",
         "W-02 암호 정책",
-        "조치 방법: ",
+        "조치 방법",
         "설정에서 복잡성을 켠다",
         "W-01",
         "12",
@@ -362,7 +362,28 @@ fn the_table_header_cells_keep_their_alignment() {
 
 #[test]
 fn the_table_repeats_its_header_and_its_cells_cover_the_grid() {
-    let document = support::sample(Font::System);
+    use goodgood_document::{Cell, Document, Table};
+    let mut document = Document::new("표", "en-US", "2026-12-28T00:00:00Z", Font::System);
+    let sheet = document.sheet("점검 결과");
+    let mut table = Table {
+        header: vec![
+            Cell::new("ID"),
+            Cell::aligned("수", goodgood_document::Align::Center),
+            Cell::new("결과"),
+        ],
+        rows: Vec::new(),
+    };
+    table.rows.push(vec![
+        Cell::new("W-01"),
+        Cell::aligned("12", goodgood_document::Align::End),
+        Cell::new("양호"),
+    ]);
+    table.rows.push(vec![
+        Cell::new("W-02"),
+        Cell::aligned("3", goodgood_document::Align::End),
+        Cell::new("취약"),
+    ]);
+    sheet.table(table);
     let bytes = encode(Format::Hwpx, &document).expect("encode hwpx");
     let entries = parts(&bytes);
     let section = part(&entries, "Contents/section0.xml");
@@ -403,7 +424,7 @@ fn the_table_repeats_its_header_and_its_cells_cover_the_grid() {
         .collect();
     assert_eq!(addresses, expected);
 
-    // Every row's cell widths add up to the text width (A4 minus the margins).
+    // Every row's cell widths add up to the text width (A4 minus the 10 mm margins).
     let mut reader = Reader::from_str(section);
     let mut cell_widths: Vec<u32> = Vec::new();
     loop {
@@ -424,8 +445,82 @@ fn the_table_repeats_its_header_and_its_cells_cover_the_grid() {
     }
     assert_eq!(cell_widths.len(), 9);
     for row in cell_widths.chunks(3) {
-        assert_eq!(row.iter().sum::<u32>(), 42_520);
+        assert_eq!(row.iter().sum::<u32>(), 53_858);
     }
+}
+
+#[test]
+fn the_page_margins_are_ten_millimetres_and_record_items_are_table_boxes() {
+    use goodgood_document::{Accent, Cell, Document, Record, Table, Text};
+    let mut document = Document::new("항목", "ko-KR", "2026-12-28T00:00:00Z", Font::System);
+    let sheet = document.sheet("항목별 결과");
+    sheet.records(
+        "점검 항목",
+        vec![
+            Record::new("W-01 계정 정책")
+                .accent(Accent::Good)
+                .field("상태", "양호")
+                .list("증적", vec![Text::from("첫 증적"), Text::from("둘째 증적")])
+                .blank("예외 사유"),
+            Record::new("W-02 암호 정책")
+                .accent(Accent::Vulnerable)
+                .field("상태", "취약"),
+        ],
+    );
+    let bytes = encode(Format::Hwpx, &document).expect("encode hwpx");
+    let entries = parts(&bytes);
+    let section = part(&entries, "Contents/section0.xml");
+
+    assert!(
+        section.contains(
+            r#"<hp:margin header="0" footer="0" gutter="0" left="2835" right="2835" top="2835" bottom="2835"/>"#
+        ),
+        "{section}"
+    );
+
+    // Each item is a two-column table box; the title cell is merged across
+    // both columns and the covered cell is omitted.
+    assert_eq!(section.matches("<hp:tbl ").count(), 2);
+    assert!(section.contains(r#"rowCnt="4" colCnt="2""#), "{section}");
+    assert!(section.contains(r#"rowCnt="2" colCnt="2""#), "{section}");
+    assert!(
+        section.contains(r#"endRowAddr="3" endColAddr="1""#),
+        "{section}"
+    );
+    assert_eq!(section.matches("<hp:tr>").count(), 6);
+    assert_eq!(section.matches("<hp:tc ").count(), 10);
+    assert!(
+        section.contains(
+            r#"<hp:cellAddr colAddr="0" rowAddr="0"/><hp:cellSpan colSpan="2" rowSpan="1"/><hp:cellSz width="53858""#
+        ),
+        "{section}"
+    );
+    assert!(
+        !section.contains(r#"<hp:cellAddr colAddr="1" rowAddr="0"/>"#),
+        "{section}"
+    );
+    // A blank paragraph separates the item boxes.
+    let first_end = section.find("</hp:tbl>").expect("first table end");
+    let second_start = section[first_end..]
+        .find("<hp:tbl ")
+        .map(|offset| first_end + offset)
+        .expect("second table start");
+    let between = &section[first_end..second_start];
+    assert!(
+        between.contains("<hp:t/>") && between.contains("</hp:p><hp:p "),
+        "{between}"
+    );
+
+    // A regular table keeps its single-column cells and spans.
+    let mut document = Document::new("표", "en-US", "2026-12-28T00:00:00Z", Font::System);
+    document.sheet("표").table(Table {
+        header: vec![Cell::new("ID")],
+        rows: vec![vec![Cell::new("W-01")]],
+    });
+    let bytes = encode(Format::Hwpx, &document).expect("encode hwpx");
+    let entries = parts(&bytes);
+    let section = part(&entries, "Contents/section0.xml");
+    assert!(!section.contains(r#"colSpan="2""#), "{section}");
 }
 
 /// The text colour of the header's character shape `id`.

@@ -99,8 +99,8 @@ goodgood-document::font (번들 글꼴) ──┬─► pdf::encode()           
 - rhwp가 저장하는 일곱 part 구조를 기본으로 한다. `mimetype`(압축 없이 첫 항목), `version.xml`, `META-INF/container.xml`, `META-INF/manifest.xml`, `Contents/content.hpf`, `Contents/header.xml`, `Contents/section0.xml`이다. 한글이 저장한 파일에는 `settings.xml`, `META-INF/container.rdf`, `Preview/*`가 더 있다. 머리말·꼬리말은 별도 파일이 아니라 `section0.xml` 첫 문단의 `<hp:ctrl>`에 든다.
 - `version.xml`의 `xmlVersion`은 `1.5`로 고정한다. 한글 13.0이 저장한 파일과 rhwp의 저장기가 쓰는 값이다. 한글은 선언된 판본에 따라 물리 여백과 줄 간격의 배율을 바꾸므로 길이는 그 판본의 배율로 쓴다.
 - `content.hpf`에는 제목과 언어만 쓴다. 한글은 만든 계정과 시각도 적지만 파일에 계정 이름을 남기지 않기로 했다.
-- `header.xml`에는 글꼴(이름만), 표 테두리, 글자 모양, 문단 모양을 쓰고 `section0.xml`이 그 id를 참조한다. 길이는 HWPUNIT(1/7200인치)이고 A4는 59528×84186이다. 본문 글자색·표 테두리와 머리글 바탕·고지 문단의 바탕과 왼쪽 막대·항목 제목의 상태 색과 아래 여백은 HTML 리포트 스타일시트를 따른다. HWPX로 표현하지 못하는 둥근 모서리·두 단 격자·빈 쓰기 줄은 억지로 흉내 내지 않는다.
-- 표는 `repeatHeader="1"`로 머리글 행을 쪽마다 반복한다. 문자 필터는 [구조](#구조)의 것을 쓴다.
+- `header.xml`에는 글꼴(이름만), 표 테두리, 글자 모양, 문단 모양을 쓰고 `section0.xml`이 그 id를 참조한다. 길이는 HWPUNIT(1/7200인치)이고 A4는 59528×84186이며, 쪽 여백은 위·아래·왼쪽·오른쪽 모두 10 mm(2835), 머리말·꼬리말은 0이다. 본문 글자색·표 테두리와 머리글 바탕·고지 문단의 바탕과 왼쪽 막대·항목 제목의 상태 색과 아래 여백은 HTML 리포트 스타일시트를 따른다. HWPX로 표현하지 못하는 둥근 모서리·두 단 격자·빈 쓰기 줄은 억지로 흉내 내지 않는다.
+- 표는 `repeatHeader="1"`로 머리글 행을 쪽마다 반복한다. 항목은 제목 행을 두 열에 병합한 두 열 표 박스로 쓰고 항목 사이에 빈 문단을 둔다. 문자 필터는 [구조](#구조)의 것을 쓴다.
 - ZIP은 `zip` crate로 쓰고 항목 시각은 1980-01-01로 고정한다. 한글이 저장한 파일도 같은 값이다. `zip`은 `rust_xlsxwriter`와 같은 조합(`default-features = false`, `deflate`)만 켜고 9.0.5 이상을 쓴다.
 
 ### PDF

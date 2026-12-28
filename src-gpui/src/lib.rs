@@ -397,6 +397,7 @@ pub fn run() -> anyhow::Result<()> {
     let output = goodgood_core::diagnostics::startup_phase("graphics.event-loop", || {
         frontend::run(host.clone(), options)
     });
+    commands::devices::finish_dropout_stop();
     commands::shutdown_dump(host.state::<AppState>());
     shell::shutdown(&host);
     instance::shutdown(&host);

@@ -438,6 +438,16 @@ impl Desktop {
                 self.set_devices_page(value.as_bool().unwrap_or(true), window, cx);
                 return;
             }
+            "devices.dropout" => {
+                self.act(
+                    Action::Devices(super::devices::DevicesAction::SetDropout(
+                        value.as_bool().unwrap_or(false),
+                    )),
+                    window,
+                    cx,
+                );
+                return;
+            }
             "logsPage" => {
                 self.set_logs_page(value.as_bool().unwrap_or(false), window, cx);
                 return;

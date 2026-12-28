@@ -67,6 +67,8 @@ pub const ALLOWED_PREFERENCES: &[&str] = &[
     "audit.page",
     "logs.page",
     "devices.page",
+    "devices.view",
+    "devices.dropout",
     "services.filter",
     "services.kindFilter",
     "startup.locationFilter",
@@ -1617,5 +1619,30 @@ mod tests {
                 "{key} is in both lists"
             );
         }
+    }
+
+    #[test]
+    fn device_view_and_dropout_preferences_travel_in_exports() {
+        let preferences = BTreeMap::from([
+            ("devices.page".to_owned(), json!(false)),
+            ("devices.view".to_owned(), json!("tree")),
+            ("devices.dropout".to_owned(), json!(true)),
+        ]);
+        for key in ["devices.page", "devices.view", "devices.dropout"] {
+            assert!(portable_preference(key), "{key} missing from allow-list");
+        }
+        let bytes = export(
+            &Settings::default(),
+            &preferences,
+            "2026.12.1",
+            "2026-12-10T04:00:00Z",
+        )
+        .unwrap();
+        let raw: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(raw["preferences"]["devices.page"], false);
+        assert_eq!(raw["preferences"]["devices.view"], "tree");
+        assert_eq!(raw["preferences"]["devices.dropout"], true);
+        let imported = parse(&bytes).unwrap();
+        assert_eq!(imported.preferences, preferences);
     }
 }

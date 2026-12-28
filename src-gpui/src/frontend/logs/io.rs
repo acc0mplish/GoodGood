@@ -83,6 +83,7 @@ impl LogsState {
         let session = self.session.wrapping_add(1);
         let recent = std::mem::take(&mut self.text.recent);
         let other_picked = std::mem::take(&mut self.other_picked);
+        let item_return = self.item_return.take();
         let (text_generation, follow_run) = self.text.sequence();
         let search_session = self.search.session;
         let live_session = self.live.session;
@@ -100,6 +101,7 @@ impl LogsState {
             ..Default::default()
         };
         next.other_picked = other_picked;
+        next.item_return = item_return;
         next.text.recent = recent;
         next.text.inherit(text_generation, follow_run);
         next.search.session = search_session;

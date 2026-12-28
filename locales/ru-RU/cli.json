@@ -46,6 +46,7 @@
     "exists": "Файл уже существует: {path} (используйте --overwrite для замены)",
     "outRequired": "Для audit report требуется --out PATH.",
     "saved": "Результаты проверки сохранены: {path}",
+    "glyphsMissing": "Символы без глифа в шрифтах ({count}) отрисованы пустыми квадратами.",
     "writeFailed": "Не удалось сохранить файл: {path} ({error})",
     "remedyUsage": "\nКоманды исправления (администратор):\n  audit apply                    Изменить одобренные пункты и проверить снова\n      --automatic  --items W-10,W-13  --policy PATH --sha256 HASH  --dry-run\n      --out PATH  --overwrite  --evidence DIR  --asset-id ID\n      --expect-plan HASH  --include-sensitive\n  audit rollback                 Отменить исправления\n      --items W-10,W-13\n  audit history                  История исправлений\n      --include-sensitive\nКоды выхода: 3 нужен администратор, 4 выполнено не всё, 5 нужна проверка, 6 план изменился, 7 отменять нечего, 8 папка записей недоступна",
     "approvalRequired": "Ничего не одобрено. Укажите --automatic, --items или --policy.",

@@ -231,7 +231,13 @@ fn parse(args: &[String], mut json: bool) -> Result<Command, CliError> {
                 if given.is_empty() {
                     return Err(invalid("--out", given));
                 }
-                request.out = Some(PathBuf::from(given));
+                let path = PathBuf::from(given);
+                if goodgood_app::report::Format::from_extension(&path)
+                    .is_some_and(goodgood_app::report::Format::is_document)
+                {
+                    return Err(invalid("--out", given));
+                }
+                request.out = Some(path);
             }
             "--evidence" if applying => {
                 request.evidence = Some(evidence::path(args, &mut index, "--evidence")?);
@@ -585,8 +591,10 @@ fn save_report(
         asset_id: request.asset_id.clone(),
         checked_at: local_time(report.checked_at),
     };
-    let contents =
-        report::render_with_history(format_of(path), report, &i18n::text, &options, history);
+    let format = format_of(path)
+        .core()
+        .unwrap_or(goodgood_core::audit::report::Format::Html);
+    let contents = report::render_with_history(format, report, &i18n::text, &options, history);
     report::save(path, &contents, overwrite).map_err(|error| {
         if error.kind() == io::ErrorKind::AlreadyExists && !overwrite {
             exists(path)
@@ -1412,6 +1420,9 @@ mod tests {
             &["apply", "--automatic", "--dry-run", "--evidence", "e"],
             &["apply", "--automatic", "--overwrite"],
             &["apply", "--automatic", "--expect-plan", "abc"],
+            &["apply", "--automatic", "--out", "a.pdf"],
+            &["apply", "--automatic", "--out", "a.hwpx"],
+            &["apply", "--automatic", "--out", "a.XLSX"],
             &["rollback", "--include-sensitive"],
             &["history", "--expect-plan", HASH],
             &["rollback", "--automatic"],

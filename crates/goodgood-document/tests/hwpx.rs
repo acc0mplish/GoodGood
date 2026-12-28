@@ -338,6 +338,29 @@ fn sheets_do_not_repeat_their_names_and_later_sheets_start_on_a_new_page() {
 }
 
 #[test]
+fn the_table_header_cells_keep_their_alignment() {
+    let document = support::sample(Font::System);
+    let bytes = encode(Format::Hwpx, &document).expect("encode hwpx");
+    let entries = parts(&bytes);
+    let section = part(&entries, "Contents/section0.xml");
+    let at = section
+        .find("<hp:t>수</hp:t>")
+        .expect("the centered header cell");
+    let opened = &section[..at];
+    let paragraph = opened.rfind("<hp:p ").expect("paragraph start");
+    let close = section[paragraph..].find("</hp:p>").expect("paragraph end") + paragraph;
+    let body = &section[paragraph..close];
+    assert!(
+        body.contains(r#"paraPrIDRef="1""#),
+        "centered header uses left paragraph: {body}"
+    );
+    assert!(
+        body.contains(r#"charPrIDRef="1""#),
+        "header stays bold: {body}"
+    );
+}
+
+#[test]
 fn the_table_repeats_its_header_and_its_cells_cover_the_grid() {
     let document = support::sample(Font::System);
     let bytes = encode(Format::Hwpx, &document).expect("encode hwpx");

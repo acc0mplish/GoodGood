@@ -30,6 +30,8 @@ struct Styles {
     notice: CellFormat,
     text: CellFormat,
     table_header: CellFormat,
+    table_header_center: CellFormat,
+    table_header_end: CellFormat,
     table_cell: CellFormat,
     table_center: CellFormat,
     table_end: CellFormat,
@@ -50,18 +52,31 @@ impl Styles {
                 .set_align(align)
         };
         let heading = |size: f64| base.clone().set_bold().set_font_size(size);
+        let header = |align: FormatAlign| {
+            wrapped(align)
+                .set_bold()
+                .set_background_color(Color::RGB(0xEDEDED))
+                .set_border_bottom(FormatBorder::Medium)
+        };
         Self {
             bold: base.clone().set_bold(),
             headings: [heading(14.0), heading(11.0)],
             notice: wrapped(FormatAlign::Left).set_background_color(Color::RGB(0xFFF7E0)),
             text: wrapped(FormatAlign::Left),
-            table_header: wrapped(FormatAlign::Left)
-                .set_bold()
-                .set_background_color(Color::RGB(0xEDEDED))
-                .set_border_bottom(FormatBorder::Medium),
+            table_header: header(FormatAlign::Left),
+            table_header_center: header(FormatAlign::Center),
+            table_header_end: header(FormatAlign::Right),
             table_cell: wrapped(FormatAlign::Left).set_border_bottom(FormatBorder::Hair),
             table_center: wrapped(FormatAlign::Center).set_border_bottom(FormatBorder::Hair),
             table_end: wrapped(FormatAlign::Right).set_border_bottom(FormatBorder::Hair),
+        }
+    }
+
+    fn table_header(&self, align: Align) -> &CellFormat {
+        match align {
+            Align::Start => &self.table_header,
+            Align::Center => &self.table_header_center,
+            Align::End => &self.table_header_end,
         }
     }
 
@@ -172,9 +187,9 @@ impl SheetWriter<'_> {
         header: &[(String, Align)],
         rows: &[Vec<(String, Align)>],
     ) -> Result<u32, Error> {
-        for (column, (text, _)) in header.iter().enumerate() {
+        for (column, (text, align)) in header.iter().enumerate() {
             let column = u16::try_from(column).map_err(|error| Error::Xlsx(error.to_string()))?;
-            self.write(column, column, text, &self.styles.table_header, true)?;
+            self.write(column, column, text, self.styles.table_header(*align), true)?;
         }
         self.row += 1;
         let mut last = self.row - 1;
@@ -237,7 +252,7 @@ fn write_sheet(worksheet: &mut Worksheet, sheet: &Sheet, styles: &Styles) -> Res
                 let header: Vec<(String, Align)> = table
                     .header
                     .iter()
-                    .map(|cell| (cell.text.flat(), Align::Start))
+                    .map(|cell| (cell.text.flat(), cell.align))
                     .collect();
                 let rows: Vec<Vec<(String, Align)>> = table
                     .rows

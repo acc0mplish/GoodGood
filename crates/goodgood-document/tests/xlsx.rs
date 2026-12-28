@@ -325,6 +325,46 @@ fn record_columns_follow_the_order_of_builder_calls() {
 }
 
 #[test]
+fn table_header_cells_keep_their_alignment() {
+    let document = support::sample(Font::System);
+    let bytes = encode(Format::Xlsx, &document).expect("encode xlsx");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.as_slice())).expect("zip");
+    let sheet = entry(&mut archive, "xl/worksheets/sheet1.xml");
+    let styles = entry(&mut archive, "xl/styles.xml");
+    let style_of = |cell: &str| -> usize {
+        let needle = format!(r#"<c r="{cell}""#);
+        let start = sheet
+            .find(&needle)
+            .unwrap_or_else(|| panic!("missing {cell}"))
+            + needle.len();
+        let end = sheet[start..].find('>').expect("cell tag end") + start;
+        let tag = &sheet[start..end];
+        let at = tag.find(" s=\"").expect("style attribute") + " s=\"".len();
+        let digits: String = tag[at..].chars().take_while(char::is_ascii_digit).collect();
+        digits.parse().expect("style index")
+    };
+    let xf = |index: usize| -> String {
+        let start = styles.find("<cellXfs").expect("cellXfs");
+        let end = styles[start..].find("</cellXfs>").expect("cellXfs end") + start;
+        let entries: Vec<&str> = styles[start..end].split("<xf ").skip(1).collect();
+        let entry = entries.get(index).unwrap_or_else(|| panic!("xf {index}"));
+        let close = entry.find("/>").unwrap_or(entry.len());
+        entry[..close].to_owned()
+    };
+    let id = style_of("A8");
+    let center = style_of("B8");
+    let result = style_of("C8");
+    assert_eq!(id, result, "start-aligned headers share a style");
+    assert_ne!(id, center, "center-aligned header has its own style");
+    assert!(
+        xf(center).contains(r#"horizontal="center""#),
+        "{}",
+        xf(center)
+    );
+    assert!(xf(id).contains(r#"horizontal="left""#), "{}", xf(id));
+}
+
+#[test]
 fn the_same_document_gives_the_same_bytes() {
     let document = support::sample(Font::Pretendard);
     let first = encode(Format::Xlsx, &document).expect("encode");

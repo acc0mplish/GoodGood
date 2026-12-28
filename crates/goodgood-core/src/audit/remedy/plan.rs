@@ -109,7 +109,8 @@ pub struct Skipped {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Skip {
-    /// The check did not find it vulnerable.
+    /// The check did not find it vulnerable or could not judge it, when it
+    /// was not chosen by number.
     NotVulnerable,
     /// No remedy is made by a program for this item.
     GuidanceOnly,
@@ -320,7 +321,9 @@ impl Planner<'_> {
         if matches!(grade, Grade::Impact | Grade::Guide) {
             return Err(Skip::GuidanceOnly.into());
         }
-        if finding.status != Status::Vulnerable {
+        // A manually checked item is planned only when chosen by number; the
+        // automatic selection stays with the vulnerable ones.
+        if !matches!(finding.status, Status::Vulnerable | Status::Manual) {
             return Err(Skip::NotVulnerable.into());
         }
         match self.report.domain {
@@ -975,6 +978,16 @@ mod tests {
         }
     }
 
+    fn with_statuses(mut report: Report, statuses: &[(&str, Status)]) -> Report {
+        for finding in &mut report.findings {
+            if let Some((_, status)) = statuses.iter().find(|(id, _)| *id == finding.id) {
+                finding.status = *status;
+            }
+        }
+        report.summary = Summary::of(&report.findings);
+        report
+    }
+
     fn report(profile: Profile, vulnerable: &[&str]) -> Report {
         let findings: Vec<_> = catalog::items(profile)
             .iter()
@@ -1219,6 +1232,139 @@ mod tests {
         let plan = plan(&report, &selection, &Fake::weak());
         assert_eq!(items(&plan), ["W-10", "W-48"]);
         assert_eq!(skips(&plan), []);
+    }
+
+    #[test]
+    fn automatic_leaves_manually_checked_items_out() {
+        let report = with_statuses(
+            report(Profile::Server, &["W-13"]),
+            &[("W-10", Status::Manual), ("W-48", Status::Manual)],
+        );
+        let selection = Selection {
+            automatic: true,
+            ..Selection::default()
+        };
+        let automatic = plan(&report, &selection, &Fake::weak());
+        assert_eq!(items(&automatic), ["W-13"]);
+        assert_eq!(skips(&automatic), []);
+        // Named by number, each one is planned like any other item.
+        let named = plan(&report, &approve(&["W-10", "W-48"]), &Fake::weak());
+        assert_eq!(items(&named), ["W-10", "W-48"]);
+    }
+
+    #[test]
+    fn a_manually_checked_server_item_is_planned_when_chosen() {
+        let weak = Fake::weak();
+        for (item, target, before, after) in [
+            (
+                "W-05",
+                "template.clearTextPassword",
+                Setting::Number(1),
+                Setting::Number(0),
+            ),
+            (
+                "W-34",
+                "service.TlntSvr",
+                service(Start::Auto, true),
+                service(Start::Disabled, false),
+            ),
+        ] {
+            let report = with_statuses(report(Profile::Server, &[]), &[(item, Status::Manual)]);
+            let planned = plan(&report, &approve(&[item]), &weak);
+            assert_eq!(items(&planned), [item], "{item}");
+            assert_eq!(skips(&planned), [], "{item}");
+            assert_eq!(planned.steps[0].edits.len(), 1, "{item}");
+            let edit = &planned.steps[0].edits[0];
+            assert_eq!(edit.change.target.id, target, "{item}");
+            assert_eq!(edit.before, before, "{item}");
+            assert_eq!(edit.change.setting, after, "{item}");
+            let digest = planned.digest();
+            assert_eq!(digest.len(), 64, "{item}");
+            assert_eq!(digest, plan(&report, &approve(&[item]), &weak).digest());
+            let mut applied = Fake::weak();
+            applied.carry_out(&planned);
+            assert!(passes(item, &applied), "{item}");
+            // Undoing puts the original value back.
+            for edit in &planned.steps[0].edits {
+                applied
+                    .values
+                    .insert(edit.change.target.id, edit.before.clone());
+            }
+            assert_eq!(applied.values[target], before, "{item}");
+        }
+        // The digest follows the current services as much as any other.
+        let server = with_statuses(report(Profile::Server, &[]), &[("W-34", Status::Manual)]);
+        let first = plan(&server, &approve(&["W-34"]), &weak).digest();
+        let mut changed = Fake::weak();
+        changed.set("service.TlntSvr", service(Start::Manual, true));
+        assert_ne!(first, plan(&server, &approve(&["W-34"]), &changed).digest());
+    }
+
+    #[test]
+    fn a_manually_checked_pc_item_is_planned_when_chosen() {
+        let weak = Fake::weak();
+        for (item, expected) in [
+            (
+                "PC-01",
+                &["password.maxAge", "password.minAge", "password.history"][..],
+            ),
+            (
+                "PC-02",
+                &["password.minLength", "template.passwordComplexity"][..],
+            ),
+        ] {
+            let report = with_statuses(report(Profile::Pc, &[]), &[(item, Status::Manual)]);
+            let planned = plan(&report, &approve(&[item]), &weak);
+            assert_eq!(items(&planned), [item], "{item}");
+            assert_eq!(skips(&planned), [], "{item}");
+            let changed: Vec<_> = planned.steps[0]
+                .edits
+                .iter()
+                .map(|edit| edit.change.target.id)
+                .collect();
+            assert_eq!(changed, expected, "{item}");
+            assert!(
+                planned.steps[0]
+                    .edits
+                    .iter()
+                    .all(|edit| edit.before != edit.change.setting),
+                "{item}"
+            );
+            let digest = planned.digest();
+            assert_eq!(digest.len(), 64, "{item}");
+            assert_eq!(digest, plan(&report, &approve(&[item]), &weak).digest());
+            let mut applied = Fake::weak();
+            applied.carry_out(&planned);
+            assert!(passes(item, &applied), "{item}");
+        }
+    }
+
+    #[test]
+    fn other_results_are_still_left_alone_even_when_chosen() {
+        let report = with_statuses(
+            report(Profile::Server, &["W-10"]),
+            &[
+                ("W-04", Status::Good),
+                ("W-08", Status::NotApplicable),
+                ("W-13", Status::Unreadable),
+                ("W-01", Status::Manual),
+            ],
+        );
+        let plan = plan(
+            &report,
+            &approve(&["W-04", "W-08", "W-13", "W-01", "W-10"]),
+            &Fake::weak(),
+        );
+        assert_eq!(items(&plan), ["W-10"]);
+        assert_eq!(
+            skips(&plan),
+            [
+                ("W-01", Skip::GuidanceOnly),
+                ("W-04", Skip::NotVulnerable),
+                ("W-08", Skip::NotVulnerable),
+                ("W-13", Skip::NotVulnerable),
+            ]
+        );
     }
 
     #[test]

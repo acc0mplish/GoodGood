@@ -10,9 +10,8 @@ use crate::commands::devices::{
 };
 use goodgood_core::devices::LinkReadStatus;
 use goodgood_core::devices::inventory::Counts;
-use goodgood_core::devices::judge::Outcome;
 use goodgood_core::devices::tree;
-use goodgood_core::devices::{DeviceBus, DeviceCategory, DeviceLink, LinkSpeed};
+use goodgood_core::devices::{DeviceBus, DeviceCategory, DeviceKind, DeviceLink, LinkSpeed};
 use goodgood_core::event_log::related::Related;
 use std::collections::HashSet;
 
@@ -161,33 +160,77 @@ pub(super) fn category_icon(category: &str) -> &'static str {
     }
 }
 
-fn nonempty(text: Option<&String>) -> Option<&str> {
-    text.map(String::as_str)
-        .filter(|value| !value.trim().is_empty())
-}
+impl goodgood_core::devices::group::GroupMember for DeviceEntry {
+    fn group_id(&self) -> u32 {
+        self.device.group
+    }
 
-/// The devnode that names a physical device best: a hardware node with a
-/// friendly name, then a hardware description, then a software node. Ties
-/// keep the earlier devnode.
-fn representative_index(members: &[DeviceEntry]) -> usize {
-    let score = |member: &DeviceEntry| {
-        let device = &member.device;
-        let display = device
-            .display_name
-            .as_deref()
-            .is_some_and(|value| !value.trim().is_empty());
-        let description = nonempty(device.description.as_ref()).is_some();
-        let hardware = device.hardware_id.is_some();
-        (i32::from(!device.software) << 3)
-            + (i32::from(display) << 2)
-            + (i32::from(description) << 1)
-            + i32::from(hardware)
-    };
-    members
-        .iter()
-        .enumerate()
-        .max_by_key(|(index, member)| (score(member), std::cmp::Reverse(*index)))
-        .map_or(0, |(index, _)| index)
+    fn software(&self) -> bool {
+        self.device.software
+    }
+
+    fn display_name(&self) -> Option<&str> {
+        self.device.display_name.as_deref()
+    }
+
+    fn description(&self) -> Option<&str> {
+        self.device.description.as_deref()
+    }
+
+    fn manufacturer(&self) -> Option<&str> {
+        self.device.manufacturer.as_deref()
+    }
+
+    fn hardware_id(&self) -> Option<&str> {
+        self.device.hardware_id.as_deref()
+    }
+
+    fn kind(&self) -> DeviceKind {
+        self.device.kind
+    }
+
+    fn bus(&self) -> DeviceBus {
+        self.device.bus
+    }
+
+    fn link(&self) -> Option<DeviceLink> {
+        self.device.link
+    }
+
+    fn driver(&self) -> Option<&goodgood_core::devices::DriverInfo> {
+        self.device.driver.as_ref()
+    }
+
+    fn problem_code(&self) -> Option<u32> {
+        self.device.problem_code
+    }
+
+    fn error_problem_code(&self) -> Option<u32> {
+        self.problem
+            .as_ref()
+            .filter(|problem| problem.is_error)
+            .map(|problem| problem.code)
+    }
+
+    fn disabled_problem_code(&self) -> Option<u32> {
+        self.problem
+            .as_ref()
+            .filter(|problem| problem.is_disabled)
+            .map(|problem| problem.code)
+    }
+
+    fn judgment(&self) -> Option<goodgood_core::devices::judge::Judgment> {
+        self.judgment
+            .as_ref()
+            .map(|judgment| goodgood_core::devices::judge::Judgment {
+                outcome: judgment.outcome,
+                reason: judgment.reason,
+            })
+    }
+
+    fn hidden_by_default(&self) -> bool {
+        self.hidden_by_default
+    }
 }
 
 /// A row key that stays with the device when others come and go; group
@@ -215,69 +258,6 @@ fn group_key(members: &[DeviceEntry]) -> String {
         .min()
         .unwrap_or_default();
     device_digest(&first)
-}
-
-/// The best name a group's devnodes offer: the chosen node's display name,
-/// otherwise its description, otherwise its public hardware ID.
-fn representative_name(members: &[DeviceEntry], primary: usize) -> Option<String> {
-    let device = &members.get(primary)?.device;
-    device
-        .display_name
-        .clone()
-        .filter(|value| !value.trim().is_empty())
-        .or_else(|| {
-            device
-                .description
-                .clone()
-                .filter(|value| !value.trim().is_empty())
-        })
-        .or_else(|| {
-            device
-                .hardware_id
-                .clone()
-                .filter(|value| !value.trim().is_empty())
-        })
-}
-
-fn group_bus(members: &[DeviceEntry]) -> DeviceBus {
-    members
-        .iter()
-        .map(|member| member.device.bus)
-        .find(|bus| *bus != DeviceBus::Other)
-        .unwrap_or(DeviceBus::Other)
-}
-
-fn link_score(link: &DeviceLink) -> u8 {
-    u8::from(link.current.is_some()) + u8::from(link.maximum.is_some())
-}
-
-fn group_link(members: &[DeviceEntry]) -> Option<DeviceLink> {
-    members
-        .iter()
-        .filter_map(|member| member.device.link)
-        .max_by_key(link_score)
-}
-
-fn outcome_severity(outcome: Outcome) -> u8 {
-    match outcome {
-        Outcome::Problem => 2,
-        Outcome::Note => 1,
-        Outcome::NotJudged => 0,
-    }
-}
-
-/// The worst judgment a group's members carry, keeping the first on a tie.
-fn group_judgment(members: &[DeviceEntry]) -> Option<JudgmentView> {
-    let mut worst: Option<&JudgmentView> = None;
-    for judgment in members.iter().filter_map(|member| member.judgment.as_ref()) {
-        let replace = worst.is_none_or(|current| {
-            outcome_severity(judgment.outcome) > outcome_severity(current.outcome)
-        });
-        if replace {
-            worst = Some(judgment);
-        }
-    }
-    worst.cloned()
 }
 
 /// How a reported speed reads; a missing report says so and is never inferred.
@@ -373,85 +353,83 @@ pub(super) struct DeviceGroup {
 
 impl DeviceGroup {
     fn build(group: u32, members: Vec<DeviceEntry>) -> Self {
-        let representative = representative_index(&members);
-        let primary = &members[representative].device;
-        let mut problems = Vec::new();
-        let mut disabled_problem = None;
-        for problem in members.iter().filter_map(|member| member.problem.as_ref()) {
-            if problem.is_error {
-                if !problems
-                    .iter()
-                    .any(|known: &ProblemView| known.code == problem.code)
-                {
-                    problems.push(problem.clone());
-                }
-            } else if problem.is_disabled && disabled_problem.is_none() {
-                disabled_problem = Some(problem.clone());
-            }
-        }
-        let problem = !problems.is_empty();
-        let disabled = !problem && disabled_problem.is_some();
-        let judgment = group_judgment(&members);
-        let slow = judgment
-            .as_ref()
-            .is_some_and(|judgment| judgment.outcome == Outcome::Problem);
-        let status = if problem {
-            DeviceStatus::Problem
-        } else if disabled {
-            DeviceStatus::Disabled
-        } else if slow {
-            DeviceStatus::Slow
-        } else if members
-            .iter()
-            .any(|member| member.device.problem_code == Some(0))
-        {
-            DeviceStatus::Normal
-        } else {
-            DeviceStatus::Unknown
+        let refs: Vec<&DeviceEntry> = members.iter().collect();
+        let selection = goodgood_core::devices::group::select_group(&refs);
+        let representative = selection.representative;
+        let problem_view = |code: u32| -> Option<ProblemView> {
+            members
+                .iter()
+                .find_map(|member| {
+                    member
+                        .problem
+                        .as_ref()
+                        .filter(|problem| problem.code == code)
+                        .cloned()
+                })
+                .or_else(|| {
+                    goodgood_core::devices::inventory::problem_info(code).map(|info| ProblemView {
+                        code: info.code,
+                        meaning_key: info.meaning_key.to_owned(),
+                        check_key: info.check_key.to_owned(),
+                        is_error: info.is_error,
+                        is_disabled: info.is_disabled,
+                    })
+                })
         };
-        let first_description = members
+        let problems: Vec<ProblemView> = selection
+            .error_problem_codes
             .iter()
-            .find_map(|member| member.device.description.clone())
-            .filter(|value| !value.trim().is_empty());
-        let first_manufacturer = members
-            .iter()
-            .find_map(|member| member.device.manufacturer.clone())
-            .filter(|value| !value.trim().is_empty());
-        let first_hardware_id = members
-            .iter()
-            .find_map(|member| member.device.hardware_id.clone());
-        let description = primary
-            .description
-            .clone()
-            .filter(|value| !value.trim().is_empty())
-            .or(first_description);
-        let manufacturer = primary
-            .manufacturer
-            .clone()
-            .filter(|value| !value.trim().is_empty())
-            .or(first_manufacturer);
-        let hardware_id = primary.hardware_id.clone().or(first_hardware_id);
+            .filter_map(|&code| problem_view(code))
+            .collect();
+        let disabled_problem = selection.disabled_problem_code.and_then(problem_view);
+        let judgment = selection.judgment.map(|selected| {
+            members
+                .iter()
+                .filter_map(|member| member.judgment.as_ref())
+                .find(|judgment| {
+                    judgment.outcome == selected.outcome && judgment.reason == selected.reason
+                })
+                .cloned()
+                .unwrap_or_else(|| {
+                    let (meaning_key, check_key) =
+                        goodgood_core::devices::inventory::reason_keys(selected.reason);
+                    JudgmentView {
+                        outcome: selected.outcome,
+                        reason: selected.reason,
+                        meaning_key: meaning_key.to_owned(),
+                        check_key: check_key.to_owned(),
+                    }
+                })
+        });
+        let status = match selection.status {
+            goodgood_core::devices::group::GroupStatus::Problem => DeviceStatus::Problem,
+            goodgood_core::devices::group::GroupStatus::Disabled => DeviceStatus::Disabled,
+            goodgood_core::devices::group::GroupStatus::Slow => DeviceStatus::Slow,
+            goodgood_core::devices::group::GroupStatus::Normal => DeviceStatus::Normal,
+            goodgood_core::devices::group::GroupStatus::Unknown => DeviceStatus::Unknown,
+        };
         Self {
             key: group_key(&members),
             group,
-            name: representative_name(&members, representative)
+            name: selection
+                .name
                 .unwrap_or_else(|| label("devicesPage.unnamed")),
             representative,
-            category: primary.kind.category(),
-            bus: group_bus(&members),
-            description,
-            manufacturer,
-            hardware_id,
+            category: selection.category,
+            bus: selection.bus,
+            description: selection.description,
+            manufacturer: selection.manufacturer,
+            hardware_id: selection.hardware_id,
             problems,
             disabled_problem,
-            problem,
-            disabled,
-            slow,
+            problem: selection.problem,
+            disabled: selection.disabled,
+            slow: selection.slow,
             judgment,
-            software: members.iter().all(|member| member.device.software),
-            hidden_by_default: members.iter().all(|member| member.hidden_by_default),
+            software: selection.software,
+            hidden_by_default: selection.hidden_by_default,
             status,
-            link: group_link(&members),
+            link: selection.link,
             members,
         }
     }
@@ -492,20 +470,16 @@ impl DeviceGroup {
 /// Groups the listed devnodes by physical device, keeping the input order of
 /// the groups and their devnodes.
 pub(super) fn group_devices(devices: &[DeviceEntry]) -> Vec<DeviceGroup> {
-    let mut grouped: Vec<(u32, Vec<DeviceEntry>)> = Vec::new();
-    for device in devices {
-        if let Some((_, members)) = grouped
-            .iter_mut()
-            .find(|(group, _)| *group == device.device.group)
-        {
-            members.push(device.clone());
-        } else {
-            grouped.push((device.device.group, vec![device.clone()]));
-        }
-    }
-    grouped
+    goodgood_core::devices::group::group_indices(devices)
         .into_iter()
-        .map(|(group, members)| DeviceGroup::build(group, members))
+        .map(|indices| {
+            let group = devices[indices[0]].device.group;
+            let members = indices
+                .into_iter()
+                .map(|index| devices[index].clone())
+                .collect();
+            DeviceGroup::build(group, members)
+        })
         .collect()
 }
 
@@ -2363,6 +2337,8 @@ mod tests {
         let view: DeviceListView = serde_json::from_value(value["devices"].clone()).unwrap();
         let hardware = value["snapshot"]["hardware"].clone();
         let groups = group_devices(&view.devices);
+        let default_report = crate::commands::devices::report_from_view(&view, false, 0);
+        let all_report = crate::commands::devices::report_from_view(&view, true, 0);
         assert!(
             groups
                 .iter()
@@ -2413,6 +2389,19 @@ mod tests {
         assert_eq!(state.ports.unconfirmed, 1);
         assert_eq!(state.device_count(), 10);
         assert_eq!(state.total_items(), 10);
+        assert_eq!(state.device_count(), default_report.summary.included);
+        assert_eq!(default_report.devices.len(), state.device_count());
+        assert_eq!(default_report.summary.total, state.groups.len());
+        assert_eq!(
+            default_report.summary.excluded_software,
+            state.hidden_software()
+        );
+        assert_eq!(
+            all_report.summary.included,
+            state.groups.len(),
+            "including software groups matches every screen group"
+        );
+        assert_eq!(all_report.devices.len(), state.groups.len());
         let hub_key = devnode_key(r"USB\VID_0009&PID_0010\MOCKHUB0001");
         let rows = build_tree_rows(
             &state.entries,

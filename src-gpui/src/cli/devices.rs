@@ -383,6 +383,65 @@ mod tests {
     }
 
     #[test]
+    fn cli_output_uses_the_same_device_groups_as_the_page() {
+        crate::catalog::register();
+        let make = |group: u32, kind: DeviceKind, description: &str, hardware: Option<&str>| {
+            goodgood_core::devices::Device {
+                group,
+                kind,
+                bus: DeviceBus::Usb,
+                display_name: None,
+                manufacturer: Some("Contoso".to_owned()),
+                description: Some(description.to_owned()),
+                hardware_id: hardware.map(str::to_owned),
+                parent: None,
+                instance_id: goodgood_core::devices::inventory::private_text(format!(
+                    "TEST\\DEVICE\\{group}"
+                )),
+                problem_code: Some(0),
+                software: false,
+                driver: None,
+                link: None,
+            }
+        };
+        let inventory = inventory::build(
+            goodgood_core::devices::DeviceList {
+                devices: vec![
+                    make(
+                        1,
+                        DeviceKind::Mouse,
+                        "Grouped Model",
+                        Some("USB\\VID_1111&PID_2222"),
+                    ),
+                    make(1, DeviceKind::Keyboard, "Grouped Interface", None),
+                ],
+                links: goodgood_core::devices::LinkReadStatus::Complete,
+                ports: Default::default(),
+            },
+            goodgood_core::smbios::Smbios::default(),
+            None,
+        );
+        let report = export::build(&inventory, false, 0);
+        assert_eq!(report.devices.len(), 1);
+        let mut json_out = Vec::new();
+        show(&report, true, None, &mut json_out).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&json_out).unwrap();
+        assert_eq!(value["devices"].as_array().unwrap().len(), 1);
+        assert_eq!(value["summary"]["included"], 1);
+        assert_eq!(value["summary"]["total"], 1);
+        assert_eq!(value["devices"][0]["model"], "Grouped Model");
+        let mut text_out = Vec::new();
+        show(&report, false, None, &mut text_out).unwrap();
+        let text = String::from_utf8(text_out).unwrap();
+        assert_eq!(text.matches("Grouped Model").count(), 1);
+        assert!(!text.contains("Grouped Interface"));
+        assert!(text.contains(&format!(
+            "{}: 1",
+            i18n::text("devicesReport.counts.included")
+        )));
+    }
+
+    #[test]
     fn json_output_fields_are_unchanged_with_performance_identities() {
         crate::catalog::register();
         let device = goodgood_core::devices::Device {

@@ -224,6 +224,16 @@ impl MemoryModule {
             self.configured_mts,
         )
     }
+
+    /// The speed note to show, left out on virtual machines where reported
+    /// speeds do not describe the physical hardware.
+    pub fn speed_note_for(&self, virtual_machine: bool) -> Option<MemorySpeedNote> {
+        if virtual_machine {
+            None
+        } else {
+            self.speed_note()
+        }
+    }
 }
 
 const RSMB: windows::Win32::System::SystemInformation::FIRMWARE_TABLE_PROVIDER =
@@ -846,7 +856,9 @@ fn iso_date(mmddyyyy: &str) -> String {
         && (1..=31).contains(&day)
     {
         let year = if year < 100 {
-            1900 + year + if year < 80 { 100 } else { 0 }
+            1900u32
+                .saturating_add(year)
+                .saturating_add(if year < 80 { 100 } else { 0 })
         } else {
             year
         };
@@ -914,6 +926,16 @@ mod tests {
         table.extend_from_slice(&[127, 4, 0, 0, 0, 0]);
         let mut smbios = parse(&table);
         smbios.memory_modules.remove(0)
+    }
+
+    #[test]
+    fn damaged_bios_dates_are_converted_without_overflow() {
+        assert_eq!(iso_date("1/1/4294967295"), "4294967295-01-01");
+        assert_eq!(iso_date("03/14/25"), "2025-03-14");
+        assert_eq!(iso_date("03/14/00"), "2000-03-14");
+        assert_eq!(iso_date("03/14/79"), "2079-03-14");
+        assert_eq!(iso_date("03/14/99"), "1999-03-14");
+        assert_eq!(iso_date("not a date"), "not a date");
     }
 
     #[test]

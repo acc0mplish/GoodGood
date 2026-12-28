@@ -3,8 +3,8 @@
 //! The report types here carry only values safe to hand around: they have no
 //! field for the computer name, user names, serial numbers, Bluetooth
 //! addresses, instance IDs or user-given device names. Bluetooth devices keep
-//! only their kind: every text they report can be a name someone gave them.
-//! Wording comes from the caller's
+//! only their kind and bus-reported model; manufacturer, driver, hardware ID
+//! and speeds are left out. Wording comes from the caller's
 //! lookup, and CSV/HTML cell handling is shared with `audit::report`.
 
 use std::fmt::Write as _;
@@ -16,15 +16,17 @@ use crate::audit::report::{self, Text};
 use crate::device_problems::NO_PROBLEM;
 use crate::smbios::{MemorySpeedNote, Smbios, VmKind};
 
-use super::inventory::{self, Inventory, ListedDevice};
+use super::group::{self, GroupSelection};
+use super::inventory::{self, Inventory};
 use super::judge::{Judgment, Outcome, Reason};
 use super::{DeviceBus, DeviceKind, DriverInfo, LinkReadStatus, LinkSpeed};
 
-/// Overrides for the rendered report. Without `created_at` the report writes
-/// UTC.
+/// Overrides for the rendered report. Without `created_at` or `read_at` the
+/// report writes UTC.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
     pub created_at: Option<String>,
+    pub read_at: Option<String>,
 }
 
 /// Counts shown in every format. The first five mirror [`inventory::Counts`].
@@ -109,8 +111,8 @@ pub struct DeviceReport {
     pub bus: DeviceBus,
     pub software: bool,
     pub manufacturer: Option<String>,
-    /// Model or driver description; absent for Bluetooth devices, which report
-    /// the name their owner gave them here as well.
+    /// Model or driver description; Bluetooth devices report the bus-reported
+    /// model here and leave the other identifying fields empty.
     pub model: Option<String>,
     pub current_speed: Option<LinkSpeed>,
     pub maximum_speed: Option<LinkSpeed>,
@@ -128,37 +130,72 @@ pub struct DeviceReport {
 #[serde(rename_all = "camelCase")]
 pub struct Report {
     pub created_at: i64,
+    /// Unix milliseconds when the device list and link speeds were read.
+    pub read_at: i64,
     pub summary: Summary,
     pub links: LinkReadStatus,
     pub system: SystemReport,
     pub devices: Vec<DeviceReport>,
 }
 
-/// Builds the safe report from a shared inventory.
-///
-/// Software devices without a problem code are absent unless
-/// `include_software` is set; their number is always recorded.
+/// Builds the safe report from a shared inventory, recording the same time for
+/// the report and the read.
 pub fn build(inventory: &Inventory, include_software: bool, created_at: i64) -> Report {
+    build_with_read_at(inventory, include_software, created_at, created_at)
+}
+
+/// Builds the safe report with separate creation and link-read times.
+///
+/// Rows and counts use the same physical device groups as the device page.
+/// Software device groups without a problem code are absent unless
+/// `include_software` is set; their number is always recorded. Every summary
+/// count is a physical device group count, so `total` is `included +
+/// excluded_software` when software groups are hidden.
+pub fn build_with_read_at(
+    inventory: &Inventory,
+    include_software: bool,
+    created_at: i64,
+    read_at: i64,
+) -> Report {
     let mut devices = Vec::new();
     let mut excluded_software = 0usize;
-    for listed in &inventory.devices {
-        if !include_software && listed.hidden_by_default() {
+    let mut total = 0usize;
+    let mut software = 0usize;
+    let mut problems = 0usize;
+    let mut slow = 0usize;
+    let mut disabled = 0usize;
+    for listed in group::group_listed(&inventory.devices) {
+        total += 1;
+        if listed.selection.hidden_by_default {
+            software += 1;
+        }
+        if listed.selection.problem {
+            problems += 1;
+        }
+        if listed.selection.slow {
+            slow += 1;
+        }
+        if listed.selection.disabled {
+            disabled += 1;
+        }
+        if !include_software && listed.selection.hidden_by_default {
             excluded_software += 1;
             continue;
         }
-        devices.push(device_report(listed));
+        devices.push(device_report(&listed.selection));
     }
     let summary = Summary {
-        total: inventory.counts.total,
+        total,
         included: devices.len(),
         excluded_software,
-        software: inventory.counts.software,
-        problems: inventory.counts.problems,
-        slow: inventory.counts.slow,
-        disabled: inventory.counts.disabled,
+        software,
+        problems,
+        slow,
+        disabled,
     };
     Report {
         created_at,
+        read_at,
         summary,
         links: inventory.links,
         system: system_report(&inventory.smbios, inventory.virtual_machine),
@@ -166,54 +203,53 @@ pub fn build(inventory: &Inventory, include_software: bool, created_at: i64) -> 
     }
 }
 
-fn device_report(listed: &ListedDevice) -> DeviceReport {
-    let device = &listed.device;
-    let bluetooth = device.bus == DeviceBus::Bluetooth;
-    let model = if bluetooth {
-        None
-    } else {
-        device.description.clone()
-    };
+fn device_report(selection: &GroupSelection) -> DeviceReport {
+    let bluetooth = selection.bus == DeviceBus::Bluetooth;
+    let model = selection.description.clone();
     let driver: Option<&DriverInfo> = if bluetooth {
         None
     } else {
-        device.driver.as_ref()
+        selection.driver.as_ref()
     };
     let (current_speed, maximum_speed, port_maximum) = if bluetooth {
         (None, None, None)
     } else {
-        match &device.link {
+        match &selection.link {
             Some(link) => (link.current, link.maximum, link.port_maximum),
             None => (None, None, None),
         }
     };
+    let problem = group::group_problem(selection);
+    let problem_code = problem
+        .map(|problem| problem.code)
+        .or(selection.problem_code);
     DeviceReport {
-        kind: device.kind,
-        bus: device.bus,
-        software: device.software,
+        kind: selection.kind,
+        bus: selection.bus,
+        software: selection.software,
         manufacturer: if bluetooth {
             None
         } else {
-            device.manufacturer.clone()
+            selection.manufacturer.clone()
         },
         model,
         current_speed,
         maximum_speed,
         port_maximum,
-        problem_code: device.problem_code,
-        problem: listed.problem.map(|problem| ProblemReport {
+        problem_code,
+        problem: problem.map(|problem| ProblemReport {
             code: problem.code,
             is_error: problem.is_error,
             is_disabled: problem.is_disabled,
         }),
-        judgment: listed.judgment,
+        judgment: selection.judgment,
         driver_version: driver.and_then(|driver| driver.version.clone()),
         driver_date: driver.and_then(|driver| driver.date.clone()),
         driver_provider: driver.and_then(|driver| driver.provider.clone()),
         hardware_id: if bluetooth {
             None
         } else {
-            reduce_hardware_id(device.hardware_id.as_deref())
+            reduce_hardware_id(selection.hardware_id.as_deref())
         },
     }
 }
@@ -228,6 +264,7 @@ fn non_empty(value: &str) -> Option<String> {
 }
 
 fn system_report(smbios: &Smbios, virtual_machine: Option<VmKind>) -> SystemReport {
+    let is_virtual_machine = virtual_machine.is_some();
     SystemReport {
         board: BoardReport {
             manufacturer: non_empty(&smbios.board.manufacturer),
@@ -264,7 +301,7 @@ fn system_report(smbios: &Smbios, virtual_machine: Option<VmKind>) -> SystemRepo
                 configured_mts: module.configured_mts,
                 manufacturer: non_empty(&module.manufacturer),
                 part_number: non_empty(&module.part_number),
-                speed_note: module.speed_note(),
+                speed_note: module.speed_note_for(is_virtual_machine),
             })
             .collect(),
         virtual_machine,
@@ -294,6 +331,13 @@ fn created_text(report: &Report, options: &Options) -> String {
         .created_at
         .clone()
         .unwrap_or_else(|| report::utc(report.created_at))
+}
+
+fn read_text(report: &Report, options: &Options) -> String {
+    options
+        .read_at
+        .clone()
+        .unwrap_or_else(|| report::utc(report.read_at))
 }
 
 fn not_reported(text: Text) -> String {
@@ -646,6 +690,10 @@ pub fn csv(report: &Report, text: Text, options: &Options) -> String {
         &mut out,
         &[label(text, "createdAt"), created_text(report, options)],
     );
+    row(
+        &mut out,
+        &[label(text, "readAt"), read_text(report, options)],
+    );
     row(&mut out, &[label(text, "summary")]);
     for (name, value) in summary_pairs(report, text) {
         row(&mut out, &[name, value]);
@@ -696,6 +744,11 @@ pub fn html(report: &Report, text: Text, options: &Options) -> String {
         &mut out,
         &label(text, "createdAt"),
         &created_text(report, options),
+    );
+    report::term(
+        &mut out,
+        &label(text, "readAt"),
+        &read_text(report, options),
     );
     out.push_str("</dl>\n");
     for notice in notices(report, text) {
@@ -778,6 +831,12 @@ pub fn console(report: &Report, text: Text, options: &Options) -> Console {
         "{}: {}",
         label(text, "createdAt"),
         created_text(report, options)
+    );
+    let _ = writeln!(
+        before,
+        "{}: {}",
+        label(text, "readAt"),
+        read_text(report, options)
     );
     for (name, value) in summary_pairs(report, text) {
         let _ = writeln!(before, "{name}: {value}");
@@ -892,10 +951,14 @@ mod tests {
     }
 
     fn sample_inventory() -> Inventory {
+        sample_inventory_with_vm(None)
+    }
+
+    fn sample_inventory_with_vm(virtual_machine: Option<VmKind>) -> Inventory {
         let mut bluetooth = sample_device(
             DeviceKind::Earbuds,
             DeviceBus::Bluetooth,
-            "Hong의 이어폰",
+            "Contoso Earbuds",
             Some(0),
             false,
         );
@@ -903,20 +966,23 @@ mod tests {
             "BTHENUM\\{0000110b-0000-1000-8000-00805f9b34fb}_VID&0001000f_PID&0000\\8&1&0&001122334455".to_owned(),
         );
         bluetooth.hardware_id = Some("BTHENUM\\DEV_001122334455".to_owned());
-        let software = sample_device(
+        let mut software = sample_device(
             DeviceKind::Other,
             DeviceBus::Other,
             "Hidden software",
             Some(0),
             true,
         );
-        let disabled = sample_device(
+        let mut disabled = sample_device(
             DeviceKind::Mouse,
             DeviceBus::Usb,
             "Disabled Mouse",
             Some(22),
             false,
         );
+        bluetooth.group = 1;
+        software.group = 2;
+        disabled.group = 3;
         let mut slow = sample_device(
             DeviceKind::Storage,
             DeviceBus::Usb,
@@ -924,6 +990,7 @@ mod tests {
             Some(0),
             false,
         );
+        slow.group = 4;
         slow.link = Some(DeviceLink {
             current: Some(LinkSpeed::Usb { mbps: 480 }),
             maximum: Some(LinkSpeed::Usb { mbps: 5_000 }),
@@ -937,6 +1004,7 @@ mod tests {
             Some(10),
             false,
         );
+        failing.group = 5;
         failing.link = None;
         inventory_build(
             DeviceList {
@@ -977,7 +1045,7 @@ mod tests {
                 }],
                 ..Smbios::default()
             },
-            None,
+            virtual_machine,
         )
     }
 
@@ -997,6 +1065,7 @@ mod tests {
         ];
         Report {
             created_at: 0,
+            read_at: 0,
             summary: Summary {
                 total: devices.len(),
                 included: devices.len(),
@@ -1055,6 +1124,106 @@ mod tests {
     }
 
     #[test]
+    fn read_time_is_recorded_separately_from_creation_time_in_every_format() {
+        let report = build_with_read_at(&sample_inventory(), false, 100, 50);
+        assert_eq!(report.created_at, 100);
+        assert_eq!(report.read_at, 50);
+        let json = json(&report);
+        assert_eq!(json["createdAt"], 100);
+        assert_eq!(json["readAt"], 50);
+        let options = Options {
+            created_at: Some("created-label".to_owned()),
+            read_at: Some("read-label".to_owned()),
+        };
+        for rendered in [
+            csv(&report, &identity, &options),
+            html(&report, &identity, &options),
+            console_text(&report, &identity, &options),
+        ] {
+            assert!(rendered.contains("devicesReport.createdAt"));
+            assert!(rendered.contains("created-label"));
+            assert!(rendered.contains("devicesReport.readAt"));
+            assert!(rendered.contains("read-label"));
+        }
+    }
+
+    #[test]
+    fn saved_rows_and_counts_use_physical_device_groups() {
+        let mut primary = sample_device(
+            DeviceKind::Mouse,
+            DeviceBus::Usb,
+            "USB Optical Mouse",
+            Some(0),
+            false,
+        );
+        primary.group = 7;
+        primary.display_name = Some(PrivateText::new("Someone's Mouse".to_owned()));
+        let mut interface = sample_device(
+            DeviceKind::Keyboard,
+            DeviceBus::Usb,
+            "USB Keyboard Interface",
+            Some(0),
+            false,
+        );
+        interface.group = 7;
+        interface.display_name = Some(PrivateText::new("Someone's Keyboard".to_owned()));
+        interface.hardware_id = None;
+        interface.driver = None;
+        let inventory = inventory_build(
+            DeviceList {
+                devices: vec![interface, primary],
+                links: LinkReadStatus::Complete,
+                ports: Default::default(),
+            },
+            Smbios::default(),
+            None,
+        );
+        let report = build(&inventory, false, 0);
+        assert_eq!(inventory.counts.total, 2, "two devnodes were read");
+        assert_eq!(report.summary.total, 1);
+        assert_eq!(report.summary.included, 1);
+        assert_eq!(report.devices.len(), 1);
+        let row = &report.devices[0];
+        assert_eq!(row.kind, DeviceKind::Mouse);
+        assert_eq!(row.model.as_deref(), Some("USB Optical Mouse"));
+        assert_eq!(row.driver_version.as_deref(), Some("1.0"));
+    }
+
+    #[test]
+    fn virtual_machines_have_no_memory_speed_note_and_physical_pcs_keep_it() {
+        let physical = build(&sample_inventory(), false, 0);
+        let virtual_machine = build(&sample_inventory_with_vm(Some(VmKind::HyperV)), false, 0);
+        assert_eq!(
+            physical.system.memory_modules[0].speed_note,
+            Some(MemorySpeedNote::BelowRated)
+        );
+        assert_eq!(virtual_machine.system.memory_modules[0].speed_note, None);
+        let physical_formats = [
+            csv(&physical, &identity, &Options::default()),
+            html(&physical, &identity, &Options::default()),
+            json(&physical).to_string(),
+        ];
+        for format in &physical_formats {
+            assert!(format.contains("belowRated"));
+        }
+        assert!(physical_formats[0].contains("devices.memory.note.belowRated"));
+        assert!(physical_formats[1].contains("devices.memory.note.belowRated"));
+        let virtual_formats = [
+            csv(&virtual_machine, &identity, &Options::default()),
+            html(&virtual_machine, &identity, &Options::default()),
+            json(&virtual_machine).to_string(),
+        ];
+        for format in &virtual_formats {
+            assert!(!format.contains("belowRated"));
+            assert!(
+                format.contains("devicesReport.notReported")
+                    || format.contains("\"speedNote\":null")
+            );
+        }
+        assert_eq!(json(&virtual_machine)["system"]["virtualMachine"], "hyperV");
+    }
+
+    #[test]
     fn private_names_serials_and_bluetooth_addresses_stay_out_of_every_format() {
         let report = build(&sample_inventory(), false, 0);
         for format in [
@@ -1074,7 +1243,8 @@ mod tests {
                 assert!(!format.contains(hidden), "leaked {hidden}");
             }
         }
-        // The Bluetooth device keeps only its kind and bus-reported model.
+        // The Bluetooth device keeps its kind and bus-reported model, and
+        // leaves out the manufacturer, driver, hardware ID and speeds.
         let json = json(&report);
         let bluetooth = json["devices"]
             .as_array()
@@ -1082,9 +1252,19 @@ mod tests {
             .iter()
             .find(|device| device["kind"] == "earbuds")
             .unwrap();
+        assert_eq!(bluetooth["model"], "Contoso Earbuds");
         assert!(bluetooth["manufacturer"].is_null());
         assert!(bluetooth["hardwareId"].is_null());
-        assert!(bluetooth["model"].is_null());
+        assert!(bluetooth["driverVersion"].is_null());
+        assert!(bluetooth["currentSpeed"].is_null());
+        for format in [
+            csv(&report, &identity, &Options::default()),
+            html(&report, &identity, &Options::default()),
+            console_text(&report, &identity, &Options::default()),
+        ] {
+            assert!(format.contains("Contoso Earbuds"));
+            assert!(!format.contains("Hong"));
+        }
     }
 
     #[test]
@@ -1323,6 +1503,7 @@ mod tests {
         base_module.speed_note = Some(MemorySpeedNote::BaseSpeed);
         let report = Report {
             created_at: 0,
+            read_at: 0,
             summary: Summary {
                 total: devices.len(),
                 included: devices.len(),

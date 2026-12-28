@@ -2,6 +2,7 @@
   "title": "Отчёт об устройствах",
   "lang": "ru-RU",
   "createdAt": "Создан",
+  "readAt": "Прочитан",
   "notReported": "Нет данных",
   "summary": "Сводка",
   "counts": {

@@ -334,12 +334,17 @@ impl Desktop {
             .into_any_element()
     }
 
-    /// The notice above the table when some link speeds could not be read.
+    /// The notice above the table when link speeds were only partly read or
+    /// not read at all; the two states have distinct wording and tone.
     fn devices_links_notice(&self) -> Option<AnyElement> {
-        if !self.devices.links_partial() {
-            return None;
-        }
+        let key = self.devices.links_notice_key()?;
         let p = self.palette;
+        let unavailable = key == "devicesPage.linksUnavailable";
+        let (glyph, color) = if unavailable {
+            ("WarningIcon", p.danger)
+        } else {
+            ("InfoIcon", p.caution)
+        };
         Some(
             div()
                 .flex_shrink_0()
@@ -350,16 +355,11 @@ impl Desktop {
                 .items_center()
                 .gap(px(8.))
                 .border_1()
-                .border_color(p.caution.opacity(0.5))
+                .border_color(color.opacity(0.5))
                 .rounded(px(6.))
-                .bg(p.caution.opacity(0.08))
-                .child(icon("InfoIcon", p.caution).size(px(16.)))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(label("devicesPage.linksPartial")),
-                )
+                .bg(color.opacity(0.08))
+                .child(icon(glyph, color).size(px(16.)))
+                .child(div().flex_1().min_w_0().child(label(key)))
                 .into_any_element(),
         )
     }
@@ -1349,7 +1349,12 @@ impl Desktop {
             .cloned()
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default();
-        let mut dropout_body = div().flex().flex_col().gap(px(8.));
+        let mut dropout_body = div().flex().flex_col().gap(px(8.)).child(
+            div()
+                .text_size(theme::font(12.))
+                .text_color(p.muted)
+                .child(label("devicesPage.dropout.replugNote")),
+        );
         if !self.device_dropout_target() {
             let settings_button = self
                 .btn_small(

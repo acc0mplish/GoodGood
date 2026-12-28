@@ -42,8 +42,9 @@ pub(super) fn cmd_devices(
     match parse(args, json)? {
         Command::Show { json, all } => {
             let inventory = inventory::read();
-            let report = export::build(&inventory, all, now_ms());
-            show(&report, json, local_time(now_ms()), out)
+            let now = now_ms();
+            let report = export::build_with_read_at(&inventory, all, now, now);
+            show(&report, json, local_time(now), out)
         }
         Command::Save(request) => save(&request, out),
     }
@@ -117,7 +118,10 @@ fn show(
     if json {
         return write_json(out, &export::json(report));
     }
-    let options = Options { created_at };
+    let options = Options {
+        read_at: created_at.clone(),
+        created_at,
+    };
     let console = export::console(report, &i18n::text, &options);
     let table = table(&console.headers, &console.rows);
     write_text(
@@ -133,8 +137,9 @@ fn save(request: &Save, out: &mut dyn Write) -> Result<(), CliError> {
         return Err(exists(&request.out));
     }
     let inventory = inventory::read();
-    let report = export::build(&inventory, request.all, now_ms());
-    save_report(request, &report, local_time(now_ms()), out)
+    let now = now_ms();
+    let report = export::build_with_read_at(&inventory, request.all, now, now);
+    save_report(request, &report, local_time(now), out)
 }
 
 fn save_report(
@@ -144,7 +149,10 @@ fn save_report(
     out: &mut dyn Write,
 ) -> Result<(), CliError> {
     let format = format_of(&request.out);
-    let options = Options { created_at };
+    let options = Options {
+        read_at: created_at.clone(),
+        created_at,
+    };
     let contents = match format {
         OutputFormat::Csv => export::csv(report, &i18n::text, &options),
         OutputFormat::Html => export::html(report, &i18n::text, &options),
@@ -208,6 +216,7 @@ mod tests {
     fn sample() -> Report {
         Report {
             created_at: 0,
+            read_at: 0,
             summary: Summary {
                 total: 2,
                 included: 2,
@@ -348,6 +357,7 @@ mod tests {
             top,
             std::collections::BTreeSet::from([
                 "createdAt",
+                "readAt",
                 "devices",
                 "links",
                 "summary",
@@ -380,6 +390,65 @@ mod tests {
                 "software"
             ])
         );
+    }
+
+    #[test]
+    fn cli_output_uses_the_same_device_groups_as_the_page() {
+        crate::catalog::register();
+        let make = |group: u32, kind: DeviceKind, description: &str, hardware: Option<&str>| {
+            goodgood_core::devices::Device {
+                group,
+                kind,
+                bus: DeviceBus::Usb,
+                display_name: None,
+                manufacturer: Some("Contoso".to_owned()),
+                description: Some(description.to_owned()),
+                hardware_id: hardware.map(str::to_owned),
+                parent: None,
+                instance_id: goodgood_core::devices::inventory::private_text(format!(
+                    "TEST\\DEVICE\\{group}"
+                )),
+                problem_code: Some(0),
+                software: false,
+                driver: None,
+                link: None,
+            }
+        };
+        let inventory = inventory::build(
+            goodgood_core::devices::DeviceList {
+                devices: vec![
+                    make(
+                        1,
+                        DeviceKind::Mouse,
+                        "Grouped Model",
+                        Some("USB\\VID_1111&PID_2222"),
+                    ),
+                    make(1, DeviceKind::Keyboard, "Grouped Interface", None),
+                ],
+                links: goodgood_core::devices::LinkReadStatus::Complete,
+                ports: Default::default(),
+            },
+            goodgood_core::smbios::Smbios::default(),
+            None,
+        );
+        let report = export::build(&inventory, false, 0);
+        assert_eq!(report.devices.len(), 1);
+        let mut json_out = Vec::new();
+        show(&report, true, None, &mut json_out).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&json_out).unwrap();
+        assert_eq!(value["devices"].as_array().unwrap().len(), 1);
+        assert_eq!(value["summary"]["included"], 1);
+        assert_eq!(value["summary"]["total"], 1);
+        assert_eq!(value["devices"][0]["model"], "Grouped Model");
+        let mut text_out = Vec::new();
+        show(&report, false, None, &mut text_out).unwrap();
+        let text = String::from_utf8(text_out).unwrap();
+        assert_eq!(text.matches("Grouped Model").count(), 1);
+        assert!(!text.contains("Grouped Interface"));
+        assert!(text.contains(&format!(
+            "{}: 1",
+            i18n::text("devicesReport.counts.included")
+        )));
     }
 
     #[test]
@@ -443,6 +512,40 @@ mod tests {
         for hidden in ["performance", "diskNumber", "adapterLuid", "interfaceId"] {
             assert!(!text.contains(hidden), "CLI JSON leaked {hidden}");
         }
+    }
+
+    #[test]
+    fn cli_reports_record_the_query_time_as_the_read_time() {
+        crate::catalog::register();
+        let inventory = inventory::build(
+            goodgood_core::devices::DeviceList {
+                devices: Vec::new(),
+                links: goodgood_core::devices::LinkReadStatus::Complete,
+                ports: Default::default(),
+            },
+            goodgood_core::smbios::Smbios::default(),
+            None,
+        );
+        let now = 1_800_000_000_123i64;
+        let report = export::build_with_read_at(&inventory, false, now, now);
+        assert_eq!(report.created_at, now);
+        assert_eq!(report.read_at, now);
+        let mut json_out = Vec::new();
+        show(&report, true, None, &mut json_out).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&json_out).unwrap();
+        assert_eq!(value["createdAt"], now);
+        assert_eq!(value["readAt"], now);
+        let mut text_out = Vec::new();
+        show(&report, false, Some("2026-12-28".to_owned()), &mut text_out).unwrap();
+        let text = String::from_utf8(text_out).unwrap();
+        assert!(text.contains(&format!(
+            "{}: 2026-12-28",
+            i18n::text("devicesReport.readAt")
+        )));
+        assert!(text.contains(&format!(
+            "{}: 2026-12-28",
+            i18n::text("devicesReport.createdAt")
+        )));
     }
 
     #[test]

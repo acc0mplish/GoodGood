@@ -290,6 +290,9 @@ pub(crate) struct DeviceListView {
     pub system: SystemView,
     #[serde(default)]
     pub ports: goodgood_core::devices::ports::UsbPorts,
+    /// Unix milliseconds when this list was read, for the saved read time.
+    #[serde(default)]
+    pub read_at: Option<i64>,
 }
 
 fn clean(value: &str) -> Option<String> {
@@ -302,11 +305,12 @@ impl DeviceListView {
     pub(crate) fn from_inventory(inventory: &Inventory) -> Self {
         let devices = inventory.devices.iter().map(entry_from_listed).collect();
         let smbios = &inventory.smbios;
+        let is_virtual_machine = inventory.virtual_machine.is_some();
         let memory_modules = smbios
             .memory_modules
             .iter()
             .map(|module| {
-                let speed_note = module.speed_note().map(|note| {
+                let speed_note = module.speed_note_for(is_virtual_machine).map(|note| {
                     let (meaning_key, check_key) = shared::memory_note_keys(note);
                     MemoryNoteView {
                         meaning_key: meaning_key.to_owned(),
@@ -357,6 +361,7 @@ impl DeviceListView {
             links: inventory.links,
             system,
             ports: inventory.ports.clone(),
+            read_at: None,
         }
     }
 }
@@ -493,7 +498,13 @@ pub(crate) fn report_from_view(
     include_software: bool,
     created_at: i64,
 ) -> Report {
-    export::build(&inventory_from_view(view), include_software, created_at)
+    let read_at = view.read_at.unwrap_or(created_at);
+    export::build_with_read_at(
+        &inventory_from_view(view),
+        include_software,
+        created_at,
+        read_at,
+    )
 }
 
 /// Reads every present device, SMBIOS information and link state once on the
@@ -503,7 +514,9 @@ pub(crate) fn report_from_view(
 /// command thread down without an answer.
 pub(crate) fn list_devices() -> Result<DeviceListView, String> {
     let inventory = std::panic::catch_unwind(shared::read).map_err(|_| "readFailed".to_owned())?;
-    Ok(DeviceListView::from_inventory(&inventory))
+    let mut view = DeviceListView::from_inventory(&inventory);
+    view.read_at = Some(now_ms());
+    Ok(view)
 }
 
 /// What came of choosing a file and writing the saved device report.
@@ -604,6 +617,7 @@ pub(crate) fn save(view: &DeviceListView, include_software: bool, format: &str) 
     // Local time, as the command line writes it.
     let options = Options {
         created_at: crate::cli::local_time(created_at),
+        read_at: crate::cli::local_time(report.read_at),
     };
     let text = &goodgood_core::i18n::text;
     let contents = match format {
@@ -890,52 +904,69 @@ fn locked<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().unwrap_or_else(|error| error.into_inner())
 }
 
-/// Starts the single device change subscription. The thread sleeps until
-/// Windows reports a change and unregisters on its own, so stopping never
-/// blocks the screen thread.
-pub(crate) fn watch_devices(host: crate::native_runtime::Host) -> Result<(), String> {
-    let mut slot = locked(&WATCH);
-    if slot.is_some() {
+/// Starts a single watch through `subscribe`, registering synchronously so a
+/// failed registration is reported instead of leaving an empty slot behind.
+fn install_watch<T: Send + 'static>(
+    slot: &Mutex<Option<SharedWatch>>,
+    subscribe: impl FnOnce() -> Option<T>,
+    run: impl FnOnce(T, SharedWatch) + Send + 'static,
+) -> Result<(), String> {
+    let mut guard = locked(slot);
+    if guard.is_some() {
         return Ok(());
     }
+    let Some(subscription) = subscribe() else {
+        return Err("watchFailed".to_owned());
+    };
     let watch = SharedWatch::default();
     let own = watch.clone();
     std::thread::Builder::new()
         .name("goodgood-device-watch-ui".into())
-        .spawn(move || {
-            let Some(devices) = devices::DeviceWatch::subscribe() else {
-                // Another visit to the page tries again.
-                locked(&WATCH).take_if(|current| Arc::ptr_eq(current, &own));
-                return;
-            };
-            {
-                let mut state = locked(&own);
-                if state.stopped {
-                    return;
-                }
-                state.stop = Some(devices.stopper());
-            }
-            while devices.changed() {
-                if locked(&own).stopped {
-                    return;
-                }
-                let _ = host.emit("devices-changed", serde_json::json!({}));
-            }
-        })
+        .spawn(move || run(subscription, own))
         .map_err(|_| "watchFailed".to_owned())?;
-    *slot = Some(watch);
+    *guard = Some(watch);
     Ok(())
 }
 
-/// Tells the watch thread to end its subscription; it does not wait for it.
-pub(crate) fn stop_watch() {
-    if let Some(watch) = locked(&WATCH).take() {
+fn stop_watch_in(slot: &Mutex<Option<SharedWatch>>) {
+    if let Some(watch) = locked(slot).take() {
         let mut state = locked(&watch);
         state.stopped = true;
         if let Some(stop) = &state.stop {
             stop.stop();
         }
     }
+}
+
+/// Starts the single device change subscription. Registration happens on the
+/// calling worker thread because `CM_Register_Notification` only registers;
+/// the thread sleeps until Windows reports a change and unregisters on its
+/// own, so stopping never blocks the screen thread.
+pub(crate) fn watch_devices(host: crate::native_runtime::Host) -> Result<(), String> {
+    install_watch(
+        &WATCH,
+        devices::DeviceWatch::subscribe,
+        move |devices, watch| {
+            {
+                let mut state = locked(&watch);
+                if state.stopped {
+                    return;
+                }
+                state.stop = Some(devices.stopper());
+            }
+            while devices.changed() {
+                if locked(&watch).stopped {
+                    return;
+                }
+                let _ = host.emit("devices-changed", serde_json::json!({}));
+            }
+        },
+    )
+}
+
+/// Tells the watch thread to end its subscription; it does not wait for it.
+pub(crate) fn stop_watch() {
+    stop_watch_in(&WATCH);
 }
 
 #[cfg(test)]
@@ -981,7 +1012,7 @@ mod tests {
             bus: DeviceBus::Bluetooth,
             display_name: Some(inventory::private_text("Hong의 이어폰".to_owned())),
             manufacturer: Some("Contoso".to_owned()),
-            description: Some("Hong의 이어폰".to_owned()),
+            description: Some("Mock Bluetooth Earbuds".to_owned()),
             hardware_id: Some("BTHENUM\\DEV_001122334455".to_owned()),
             parent: None,
             instance_id: inventory::private_text(
@@ -1033,6 +1064,13 @@ mod tests {
         assert_eq!(all.summary.problems, inventory.counts.problems);
         assert_eq!(all.summary.slow, inventory.counts.slow);
         assert_eq!(all.summary.included, 3);
+        let bluetooth = all
+            .devices
+            .iter()
+            .find(|device| device.kind == DeviceKind::Earbuds)
+            .unwrap();
+        assert_eq!(bluetooth.model.as_deref(), Some("Mock Bluetooth Earbuds"));
+        assert!(bluetooth.manufacturer.is_none());
         let default = report_from_view(&view, false, 0);
         assert_eq!(default.summary.excluded_software, 1);
         assert_eq!(default.summary.included, 2);
@@ -1069,6 +1107,90 @@ mod tests {
             r"USB\VID_045E&PID_0825\EMILYSERIAL123"
         );
         assert!(mouse.device.hardware_id.is_some());
+    }
+
+    #[test]
+    fn virtual_machine_view_and_saved_report_leave_out_memory_speed_notes() {
+        use goodgood_core::smbios::{MemoryModule, Smbios as CoreSmbios, VmKind};
+
+        let inventory_with = |virtual_machine: Option<VmKind>| {
+            let smbios = CoreSmbios {
+                memory_modules: vec![MemoryModule {
+                    slot: "DIMM_A1".to_owned(),
+                    bank: "BANK 0".to_owned(),
+                    size_mb: 16384,
+                    kind: Some("DDR4".to_owned()),
+                    rated_mts: 3200,
+                    configured_mts: 2133,
+                    manufacturer: "Contoso".to_owned(),
+                    part_number: "PART-1".to_owned(),
+                    form_factor: Some("DIMM".to_owned()),
+                }],
+                ..CoreSmbios::default()
+            };
+            inventory::build(
+                DeviceList {
+                    devices: Vec::new(),
+                    links: LinkReadStatus::Complete,
+                    ports: Default::default(),
+                },
+                smbios,
+                virtual_machine,
+            )
+        };
+        let physical = inventory_with(None);
+        let virtual_machine = inventory_with(Some(VmKind::HyperV));
+        let physical_view = DeviceListView::from_inventory(&physical);
+        let virtual_view = DeviceListView::from_inventory(&virtual_machine);
+        assert!(physical_view.system.memory_modules[0].speed_note.is_some());
+        assert!(virtual_view.system.memory_modules[0].speed_note.is_none());
+        let physical_report = report_from_view(&physical_view, false, 0);
+        let virtual_report = report_from_view(&virtual_view, false, 0);
+        for (physical, virtual_machine) in [
+            (
+                export::csv(&physical_report, &identity, &export::Options::default()),
+                export::csv(&virtual_report, &identity, &export::Options::default()),
+            ),
+            (
+                export::html(&physical_report, &identity, &export::Options::default()),
+                export::html(&virtual_report, &identity, &export::Options::default()),
+            ),
+            (
+                export::json(&physical_report).to_string(),
+                export::json(&virtual_report).to_string(),
+            ),
+        ] {
+            assert!(physical.contains("belowRated"));
+            assert!(!virtual_machine.contains("belowRated"));
+        }
+    }
+
+    #[test]
+    fn screen_read_time_reaches_every_saved_format() {
+        let inventory = sample_inventory();
+        let mut view = DeviceListView::from_inventory(&inventory);
+        let read_at = 1_700_000_000_000i64;
+        let created_at = 1_800_000_000_000i64;
+        view.read_at = Some(read_at);
+        let report = report_from_view(&view, false, created_at);
+        assert_eq!(report.created_at, created_at);
+        assert_eq!(report.read_at, read_at);
+        let options = export::Options {
+            created_at: Some("created-label".to_owned()),
+            read_at: Some("read-label".to_owned()),
+        };
+        for rendered in [
+            export::csv(&report, &identity, &options),
+            export::html(&report, &identity, &options),
+        ] {
+            assert!(rendered.contains("devicesReport.createdAt"));
+            assert!(rendered.contains("created-label"));
+            assert!(rendered.contains("devicesReport.readAt"));
+            assert!(rendered.contains("read-label"));
+        }
+        let json = export::json(&report);
+        assert_eq!(json["createdAt"], created_at);
+        assert_eq!(json["readAt"], read_at);
     }
 
     #[test]
@@ -1149,6 +1271,19 @@ mod tests {
     fn stopping_without_a_watch_is_safe() {
         stop_watch();
         stop_watch();
+    }
+
+    #[test]
+    fn failed_subscription_leaves_the_watch_retryable() {
+        let slot = std::sync::Mutex::new(None);
+        let failed = super::install_watch(&slot, || None::<()>, |_, _| {});
+        assert_eq!(failed, Err("watchFailed".to_owned()));
+        assert!(super::locked(&slot).is_none());
+        let succeeded = super::install_watch(&slot, || Some(()), |_, _| {});
+        assert_eq!(succeeded, Ok(()));
+        assert!(super::locked(&slot).is_some());
+        super::stop_watch_in(&slot);
+        assert!(super::locked(&slot).is_none());
     }
 
     #[derive(Default)]

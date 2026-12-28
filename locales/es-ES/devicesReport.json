@@ -2,6 +2,7 @@
   "title": "Informe de dispositivos",
   "lang": "es-ES",
   "createdAt": "Creado",
+  "readAt": "Leído",
   "notReported": "Sin datos",
   "summary": "Resumen",
   "counts": {

@@ -13,6 +13,7 @@
   "showSoftwareCount": "Afficher les appareils logiciels ({count} masqués)",
   "softwareHidden": "Appareils logiciels masqués : {count}",
   "linksPartial": "Certains concentrateurs USB n’ont pas répondu, les vitesses n’ont donc pas toutes pu être lues.",
+  "linksUnavailable": "Les vitesses de liaison PCIe et USB n’ont pas pu être lues. Les périphériques sont affichés sans valeurs de vitesse.",
   "itemCount": "Appareils : {shown} sur {total}",
   "view": {
     "category": "Par type",
@@ -105,7 +106,8 @@
     "pcie": "PCIe {generation}.0 x{lanes}",
     "gbps": "{speed} Gbps",
     "mbps": "{speed} Mbps",
-    "usbAtLeast10": "10 Gbps ou plus"
+    "usbAtLeast10": "10 Gbps ou plus",
+    "usbLow": "1.5 Mbps"
   },
   "column": {
     "name": "Appareil",
@@ -157,7 +159,8 @@
     "openSettings": "Activer dans les réglages",
     "empty": "Aucun enregistrement.",
     "gap": "{seconds} s",
-    "unknownModel": "Stockage inconnu"
+    "unknownModel": "Stockage inconnu",
+    "replugNote": "Un appareil débranché à la main puis rebranché en 60 secondes ne peut pas être distingué d’une déconnexion."
   },
   "log": {
     "relatedName": "Installation des appareils et pilotes"

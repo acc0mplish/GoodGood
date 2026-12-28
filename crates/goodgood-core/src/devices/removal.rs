@@ -352,7 +352,7 @@ unsafe extern "system" fn on_interface_event(
     context: *const c_void,
     action: CM_NOTIFY_ACTION,
     event: *const CM_NOTIFY_EVENT_DATA,
-    _: u32,
+    size: u32,
 ) -> u32 {
     let Some(context) = (unsafe { context.cast::<InterfaceContext>().as_ref() }) else {
         return 0;
@@ -362,7 +362,7 @@ unsafe extern "system" fn on_interface_event(
         CM_NOTIFY_ACTION_DEVICEINTERFACEREMOVAL => false,
         _ => return 0,
     };
-    let Some(path) = (unsafe { interface_event_path(event) }) else {
+    let Some(path) = (unsafe { interface_event_path(event, size) }) else {
         return 0;
     };
     let command = if is_arrival {
@@ -374,31 +374,40 @@ unsafe extern "system" fn on_interface_event(
     0
 }
 
-unsafe fn interface_event_path(event: *const CM_NOTIFY_EVENT_DATA) -> Option<String> {
+/// Reads a NUL-terminated device interface path from the units present in an
+/// event. A slice without a terminator is a truncated event, not a path.
+fn interface_event_path_units(units: &[u16]) -> Option<String> {
+    let length = units.iter().position(|&unit| unit == 0)?;
+    if length == 0 || length >= MAX_INTERFACE_CHARS {
+        return None;
+    }
+    let path = String::from_utf16_lossy(&units[..length]);
+    (!path.is_empty()).then_some(path)
+}
+
+unsafe fn interface_event_path(event: *const CM_NOTIFY_EVENT_DATA, size: u32) -> Option<String> {
     if event.is_null() {
+        return None;
+    }
+    // CM_NOTIFY_EVENT_DATA::u.DeviceInterface starts with cbSize then a
+    // NUL-terminated WCHAR symbolic link. Read only the units that fit inside
+    // the event's reported byte size.
+    let link_offset = offset_of!(CM_NOTIFY_EVENT_DATA, u.DeviceInterface.SymbolicLink);
+    let size = size as usize;
+    if size <= link_offset {
         return None;
     }
     let data = unsafe { &*event };
     if data.FilterType != CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE {
         return None;
     }
-    // CM_NOTIFY_EVENT_DATA::u.DeviceInterface starts with cbSize then a
-    // NUL-terminated WCHAR symbolic link. The binding exposes the first unit;
-    // scan a bounded number of units from the event data.
-    let pointer = unsafe { std::ptr::addr_of!(data.u.DeviceInterface.SymbolicLink).cast::<u16>() };
-    let mut units = Vec::new();
-    for offset in 0..MAX_INTERFACE_CHARS {
-        let unit = unsafe { *pointer.add(offset) };
-        if unit == 0 {
-            break;
-        }
-        units.push(unit);
-    }
-    if units.is_empty() || units.len() >= MAX_INTERFACE_CHARS {
+    let unit_count = ((size - link_offset) / 2).min(MAX_INTERFACE_CHARS);
+    if unit_count == 0 {
         return None;
     }
-    let path = String::from_utf16_lossy(&units);
-    (!path.is_empty()).then_some(path)
+    let pointer = unsafe { event.cast::<u8>().add(link_offset).cast::<u16>() };
+    let units = unsafe { std::slice::from_raw_parts(pointer, unit_count) };
+    interface_event_path_units(units)
 }
 
 unsafe extern "system" fn on_handle_event(
@@ -882,6 +891,7 @@ mod tests {
     use super::*;
     use std::fs;
     use std::time::Instant;
+    use windows::Win32::Devices::DeviceAndDriverInstallation::CM_NOTIFY_FILTER_TYPE;
 
     fn temp_dir(label: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -891,6 +901,64 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn interface_event_paths_are_bounded_by_the_event_size() {
+        assert_eq!(interface_event_path_units(&[]), None);
+        assert_eq!(interface_event_path_units(&[0]), None);
+        assert_eq!(
+            interface_event_path_units(&[b'A' as u16, b'\\' as u16, b'B' as u16, 0]),
+            Some(r"A\B".to_owned())
+        );
+        // Truncated before the NUL: no path rather than reading past the data.
+        assert_eq!(
+            interface_event_path_units(&[b'A' as u16, b'B' as u16]),
+            None
+        );
+        assert_eq!(
+            interface_event_path_units(&[b'A' as u16, 0]),
+            Some("A".to_owned())
+        );
+        let mut max = vec![b'A' as u16; MAX_INTERFACE_CHARS];
+        max[MAX_INTERFACE_CHARS - 1] = 0;
+        assert_eq!(
+            interface_event_path_units(&max),
+            Some("A".repeat(MAX_INTERFACE_CHARS - 1))
+        );
+        assert_eq!(
+            interface_event_path_units(&vec![b'A' as u16; MAX_INTERFACE_CHARS]),
+            None
+        );
+
+        let link_offset = offset_of!(CM_NOTIFY_EVENT_DATA, u.DeviceInterface.SymbolicLink);
+        let mut storage = [0u64; 32];
+        let base = storage.as_mut_ptr().cast::<u8>();
+        unsafe {
+            base.cast::<CM_NOTIFY_FILTER_TYPE>()
+                .write(CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE);
+            let units = [b'P' as u16, 0];
+            std::ptr::copy_nonoverlapping(
+                units.as_ptr(),
+                base.add(link_offset).cast::<u16>(),
+                units.len(),
+            );
+        }
+        let event = storage.as_mut_ptr().cast::<CM_NOTIFY_EVENT_DATA>();
+        // Short sizes never read the units past the reported event length.
+        assert_eq!(
+            unsafe { interface_event_path(event, link_offset as u32) },
+            None
+        );
+        assert_eq!(
+            unsafe { interface_event_path(event, (link_offset + 2) as u32) },
+            None,
+            "the terminator lies outside the event size"
+        );
+        assert_eq!(
+            unsafe { interface_event_path(event, (link_offset + 4) as u32) },
+            Some("P".to_owned())
+        );
     }
 
     #[test]

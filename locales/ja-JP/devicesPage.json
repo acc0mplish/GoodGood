@@ -13,6 +13,7 @@
   "showSoftwareCount": "ソフトウェア デバイスを表示 ({count} 件非表示)",
   "softwareHidden": "非表示のソフトウェア デバイス {count} 件",
   "linksPartial": "一部の USB ハブが応答しなかったため、速度をすべて読み込めませんでした。",
+  "linksUnavailable": "PCIe と USB のリンク速度を読み取れませんでした。速度の値なしで表示します。",
   "itemCount": "デバイス {shown} / 全 {total} 件",
   "view": {
     "category": "種類別",
@@ -105,7 +106,8 @@
     "pcie": "PCIe {generation}.0 x{lanes}",
     "gbps": "{speed} Gbps",
     "mbps": "{speed} Mbps",
-    "usbAtLeast10": "10 Gbps 以上"
+    "usbAtLeast10": "10 Gbps 以上",
+    "usbLow": "1.5 Mbps"
   },
   "column": {
     "name": "デバイス",
@@ -157,7 +159,8 @@
     "openSettings": "設定でオンにする",
     "empty": "記録はありません。",
     "gap": "{seconds} 秒",
-    "unknownModel": "不明なストレージ デバイス"
+    "unknownModel": "不明なストレージ デバイス",
+    "replugNote": "手で抜いて 60 秒以内に再接続した場合は、接続が切れた場合と区別できません。"
   },
   "log": {
     "relatedName": "デバイスのインストールとドライバー"

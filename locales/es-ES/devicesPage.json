@@ -13,6 +13,7 @@
   "showSoftwareCount": "Mostrar dispositivos de software ({count} ocultos)",
   "softwareHidden": "Dispositivos de software ocultos: {count}",
   "linksPartial": "Algunos concentradores USB no respondieron, por lo que no se pudieron leer todas las velocidades.",
+  "linksUnavailable": "No se pudieron leer las velocidades de enlace PCIe y USB. Los dispositivos se muestran sin valores de velocidad.",
   "itemCount": "Dispositivos: {shown} de {total}",
   "view": {
     "category": "Por tipo",
@@ -105,7 +106,8 @@
     "pcie": "PCIe {generation}.0 x{lanes}",
     "gbps": "{speed} Gbps",
     "mbps": "{speed} Mbps",
-    "usbAtLeast10": "10 Gbps o más"
+    "usbAtLeast10": "10 Gbps o más",
+    "usbLow": "1.5 Mbps"
   },
   "column": {
     "name": "Dispositivo",
@@ -157,7 +159,8 @@
     "openSettings": "Activar en Configuración",
     "empty": "No hay registros.",
     "gap": "{seconds} s",
-    "unknownModel": "Dispositivo de almacenamiento desconocido"
+    "unknownModel": "Dispositivo de almacenamiento desconocido",
+    "replugNote": "Un dispositivo desconectado a mano y vuelto a conectar en 60 segundos no se distingue de una desconexión."
   },
   "log": {
     "relatedName": "Instalación de dispositivos y controladores"

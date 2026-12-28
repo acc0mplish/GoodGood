@@ -2,6 +2,7 @@
   "title": "デバイス レポート",
   "lang": "ja-JP",
   "createdAt": "作成日時",
+  "readAt": "読み取り日時",
   "notReported": "報告なし",
   "summary": "概要",
   "counts": {

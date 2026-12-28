@@ -13,6 +13,7 @@
   "showSoftwareCount": "Show software devices ({count} hidden)",
   "softwareHidden": "Software devices hidden: {count}",
   "linksPartial": "Some USB hubs did not respond, so not all speeds could be read.",
+  "linksUnavailable": "PCIe and USB link speeds could not be read. Devices are shown without speed values.",
   "itemCount": "Devices: {shown} of {total}",
   "view": {
     "category": "By kind",
@@ -105,7 +106,8 @@
     "pcie": "PCIe {generation}.0 x{lanes}",
     "gbps": "{speed} Gbps",
     "mbps": "{speed} Mbps",
-    "usbAtLeast10": "10 Gbps or faster"
+    "usbAtLeast10": "10 Gbps or faster",
+    "usbLow": "1.5 Mbps"
   },
   "column": {
     "name": "Device",
@@ -157,7 +159,8 @@
     "openSettings": "Turn on in Settings",
     "empty": "No records.",
     "gap": "{seconds} s",
-    "unknownModel": "Unknown storage device"
+    "unknownModel": "Unknown storage device",
+    "replugNote": "Unplugging a device by hand and reconnecting it within 60 seconds cannot be distinguished from a dropout."
   },
   "log": {
     "relatedName": "Device installation and drivers"

@@ -933,6 +933,7 @@
     "tcpip_enableDeadGwDetect": "Erkennung ausgefallener Gateways (EnableDeadGWDetect)",
     "tcpip_keepAliveTime": "TCP-Keep-Alive-Zeit (ms)",
     "tcpip_noNameReleaseOnDemand": "NetBIOS-Namensfreigaben ignorieren (NoNameReleaseOnDemand)",
+    "netbt_noNameReleaseOnDemand": "NetBIOS-Namensfreigaben ignorieren (NetBT NoNameReleaseOnDemand)",
     "time_type": "Art der Zeitsynchronisierung",
     "time_ntpServer": "Zeitserver",
     "time_ntpClientEnabled": "NTP-Client aktiviert",

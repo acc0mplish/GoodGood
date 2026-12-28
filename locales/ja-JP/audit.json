@@ -933,6 +933,7 @@
     "tcpip_enableDeadGwDetect": "停止したゲートウェイの検出 (EnableDeadGWDetect)",
     "tcpip_keepAliveTime": "TCP キープアライブ時間 (ミリ秒)",
     "tcpip_noNameReleaseOnDemand": "NetBIOS 名の解放要求を無視 (NoNameReleaseOnDemand)",
+    "netbt_noNameReleaseOnDemand": "NetBIOS 名の解放要求を無視 (NetBT NoNameReleaseOnDemand)",
     "time_type": "時刻同期の方式",
     "time_ntpServer": "タイム サーバー",
     "time_ntpClientEnabled": "NTP クライアントを有効化",

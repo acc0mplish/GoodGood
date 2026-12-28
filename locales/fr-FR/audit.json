@@ -933,6 +933,7 @@
     "tcpip_enableDeadGwDetect": "Détection des passerelles inactives (EnableDeadGWDetect)",
     "tcpip_keepAliveTime": "Durée de maintien TCP (ms)",
     "tcpip_noNameReleaseOnDemand": "Ignorer les demandes de libération de nom NetBIOS (NoNameReleaseOnDemand)",
+    "netbt_noNameReleaseOnDemand": "Ignorer les demandes de libération de nom NetBIOS (NetBT NoNameReleaseOnDemand)",
     "time_type": "Type de synchronisation de l'heure",
     "time_ntpServer": "Serveur de temps",
     "time_ntpClientEnabled": "Client NTP activé",

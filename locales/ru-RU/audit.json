@@ -933,6 +933,7 @@
     "tcpip_enableDeadGwDetect": "Обнаружение неработающих шлюзов (EnableDeadGWDetect)",
     "tcpip_keepAliveTime": "Время поддержания TCP-соединения (мс)",
     "tcpip_noNameReleaseOnDemand": "Игнорировать запросы освобождения имени NetBIOS (NoNameReleaseOnDemand)",
+    "netbt_noNameReleaseOnDemand": "Игнорировать запросы освобождения имени NetBIOS (NetBT NoNameReleaseOnDemand)",
     "time_type": "Тип синхронизации времени",
     "time_ntpServer": "Сервер времени",
     "time_ntpClientEnabled": "NTP-клиент включён",

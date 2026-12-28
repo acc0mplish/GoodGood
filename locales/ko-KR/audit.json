@@ -933,6 +933,7 @@
     "tcpip_enableDeadGwDetect": "비활성 게이트웨이 검색(EnableDeadGWDetect)",
     "tcpip_keepAliveTime": "TCP 연결 유지 시간(밀리초)",
     "tcpip_noNameReleaseOnDemand": "NetBIOS 이름 해제 요청 무시(NoNameReleaseOnDemand)",
+    "netbt_noNameReleaseOnDemand": "NetBIOS 이름 해제 요청 무시(NetBT NoNameReleaseOnDemand)",
     "time_type": "시각 동기화 방식",
     "time_ntpServer": "시간 서버",
     "time_ntpClientEnabled": "NTP 클라이언트 사용",

@@ -147,8 +147,8 @@ fn validate_key(key: HKEY, programs: &Path) -> Result<()> {
             "PawnIO legacy installation identity",
             format!(
                 "key={UNINSTALL:?}; version={version}; location={}; expected_location={}",
-                goodgood_core::diagnostics::path(Path::new(&location)),
-                goodgood_core::diagnostics::path(&programs.join("PawnIO"))
+                crate::util::log_path(Path::new(&location)),
+                crate::util::log_path(&programs.join("PawnIO"))
             ),
         );
         return Err(LEGACY_LAYOUT);

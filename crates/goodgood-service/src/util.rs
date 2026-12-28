@@ -146,4 +146,25 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn runtime_paths_hide_account_sid_folders() {
+        let runtime = std::path::Path::new(
+            r"C:\Program Files\GoodGood Runtime\dev.goodgood.taskmanager\S-1-5-21-1-2-3-1001\goodgood-admin-12345678-1234-1234-1234-123456789abc.exe",
+        );
+        let logged = log_path(runtime);
+        assert!(!logged.contains("S-1-5-21-1-2-3-1001"), "{logged}");
+        assert!(
+            logged.contains(
+                r"GoodGood Runtime\\dev.goodgood.taskmanager\\<SID>\\goodgood-admin-12345678-1234-1234-1234-123456789abc.exe"
+            ),
+            "{logged}"
+        );
+        let ordinary =
+            std::path::Path::new(r"C:\Program Files\GoodGood Privileged\goodgood-service.exe");
+        assert_eq!(
+            serde_json::from_str::<String>(&log_path(ordinary)).unwrap(),
+            ordinary.to_string_lossy()
+        );
+    }
 }

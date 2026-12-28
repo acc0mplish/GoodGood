@@ -1538,9 +1538,9 @@ mod remedy {
             plan::plan(&report, &selection, &Windows::reader())
         };
         match items {
-            Some(items) => view(&plan_of(items)),
+            Some(items) => view(&plan_of(items), &report),
             None => {
-                let mut view = view(&offered(&candidates(&report), plan_of));
+                let mut view = view(&offered(&candidates(&report), plan_of), &report);
                 view["unread"] = json!(unread(&report.findings));
                 view["elevated"] = json!(report.elevated);
                 view
@@ -1552,12 +1552,15 @@ mod remedy {
         catalog::find(id).is_some_and(|item| matches!(item.grade, Grade::Auto | Grade::Approve))
     }
 
-    /// The vulnerable items a program may change.
+    /// The vulnerable and manually checked items a program may change.
     fn candidates(report: &Report) -> Vec<String> {
         report
             .findings
             .iter()
-            .filter(|finding| finding.status == Status::Vulnerable && remediable(finding.id))
+            .filter(|finding| {
+                matches!(finding.status, Status::Vulnerable | Status::Manual)
+                    && remediable(finding.id)
+            })
             .map(|finding| finding.id.to_owned())
             .collect()
     }
@@ -1570,7 +1573,10 @@ mod remedy {
             .filter(|finding| {
                 finding.status == Status::Unreadable
                     || finding.partial
-                        && !matches!(finding.status, Status::Vulnerable | Status::NotApplicable)
+                        && !matches!(
+                            finding.status,
+                            Status::Vulnerable | Status::Manual | Status::NotApplicable
+                        )
             })
             .map(|finding| finding.id)
             .filter(|id| remediable(id))
@@ -1609,7 +1615,7 @@ mod remedy {
     }
 
     /// The plan as the review dialog reads it.
-    pub(super) fn view(plan: &Plan) -> Value {
+    pub(super) fn view(plan: &Plan, report: &Report) -> Value {
         let steps: Vec<Value> = plan
             .steps
             .iter()
@@ -1628,9 +1634,14 @@ mod remedy {
                         })
                     })
                     .collect();
+                let manual = report
+                    .findings
+                    .iter()
+                    .any(|finding| finding.id == step.item && finding.status == Status::Manual);
                 json!({
                     "item": step.item,
                     "effect": step.effect,
+                    "manual": manual,
                     "after": step.after,
                     "changes": changes,
                 })
@@ -1753,8 +1764,8 @@ mod remedy {
     #[cfg(test)]
     mod tests {
         use super::{
-            Ran, apply_arguments, ending, forget, offered, remember, rollback_arguments, unread,
-            view,
+            Ran, apply_arguments, candidates, ending, forget, offered, remember,
+            rollback_arguments, unread, view,
         };
         use goodgood_core::audit::remedy::{
             Change, Kind, Setting, Target,
@@ -1868,6 +1879,9 @@ mod remedy {
                 finding("W-04", Status::Good).partial(),
                 // Already among the candidates.
                 finding("W-10", Status::Vulnerable).partial(),
+                // Manually checked items are offered among the steps.
+                finding("W-34", Status::Manual).partial(),
+                finding("W-05", Status::Manual),
                 finding("W-08", Status::NotApplicable).partial(),
                 finding("W-52", Status::Good),
                 // Guidance only: no program changes it.
@@ -1910,6 +1924,21 @@ mod remedy {
         }
 
         #[test]
+        fn candidates_offer_vulnerable_and_manual_items_a_program_may_change() {
+            let mut report = report(0);
+            report.findings = vec![
+                Finding::new("W-34", Status::Manual),
+                Finding::new("W-10", Status::Manual),
+                Finding::new("W-04", Status::Vulnerable),
+                Finding::new("W-13", Status::Good),
+                Finding::new("W-01", Status::Manual),
+                Finding::new("W-15", Status::Unreadable),
+                Finding::new("PC-01", Status::Manual),
+            ];
+            assert_eq!(candidates(&report), ["W-34", "W-10", "W-04", "PC-01"]);
+        }
+
+        #[test]
         fn the_view_marks_what_cannot_be_put_back() {
             static SECRET: Target = Target {
                 id: "test.secret",
@@ -1918,30 +1947,57 @@ mod remedy {
                     name: "test",
                 },
             };
-            let view = view(&Plan {
-                steps: vec![Step {
-                    item: "W-52",
-                    edits: vec![Edit {
-                        change: Change {
-                            target: &SECRET,
-                            setting: Setting::Missing,
-                        },
-                        before: Setting::Secret,
+            let mut report = report(0);
+            report.findings.push(Finding::new("W-52", Status::Manual));
+            let view = view(
+                &Plan {
+                    steps: vec![Step {
+                        item: "W-52",
+                        edits: vec![Edit {
+                            change: Change {
+                                target: &SECRET,
+                                setting: Setting::Missing,
+                            },
+                            before: Setting::Secret,
+                        }],
+                        effect: Effect::NextSignIn,
+                        after: None,
                     }],
-                    effect: Effect::NextSignIn,
-                    after: None,
-                }],
-                skipped: vec![Skipped {
-                    item: "W-41".into(),
-                    reason: Skip::NeedsParameter,
-                    error: None,
-                }],
-            });
+                    skipped: vec![Skipped {
+                        item: "W-41".into(),
+                        reason: Skip::NeedsParameter,
+                        error: None,
+                    }],
+                },
+                &report,
+            );
             let change = &view["steps"][0]["changes"][0];
             assert_eq!(change["reversible"], false);
             assert_eq!(change["before"]["type"], "secret");
             assert_eq!(view["steps"][0]["effect"], "nextSignIn");
+            assert_eq!(view["steps"][0]["manual"], true);
             assert_eq!(view["skipped"][0]["reason"], "needsParameter");
+        }
+
+        #[test]
+        fn the_view_marks_only_manually_checked_items() {
+            let step = |item: &'static str| Step {
+                item,
+                edits: Vec::new(),
+                effect: Effect::Now,
+                after: None,
+            };
+            let mut report = report(0);
+            report.findings.push(Finding::new("W-34", Status::Manual));
+            let view = view(
+                &Plan {
+                    steps: vec![step("W-34"), step("W-10")],
+                    skipped: Vec::new(),
+                },
+                &report,
+            );
+            assert_eq!(view["steps"][0]["manual"], true);
+            assert_eq!(view["steps"][1]["manual"], false);
         }
     }
 }

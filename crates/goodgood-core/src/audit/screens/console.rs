@@ -14,14 +14,14 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{
-    CloseHandle, FreeLibrary, GENERIC_READ, HANDLE, HLOCAL, HMODULE, HWND, LPARAM, LocalFree,
-    POINT, RECT, WPARAM,
+    CloseHandle, FreeLibrary, GENERIC_READ, GENERIC_WRITE, HANDLE, HLOCAL, HMODULE, HWND, LPARAM,
+    LocalFree, RECT, WPARAM,
 };
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, ClientToScreen, CreateCompatibleDC, CreateDIBSection,
-    DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, HBITMAP, HDC, RDW_ALLCHILDREN, RDW_FRAME,
-    RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow, SelectObject,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
+    DeleteDC, DeleteObject, GdiFlush, HBITMAP, HDC, RDW_ALLCHILDREN, RDW_FRAME, RDW_INVALIDATE,
+    RDW_UPDATENOW, RedrawWindow, SelectObject,
 };
 use windows::Win32::Security::Authorization::ConvertStringSidToSidW;
 use windows::Win32::Security::{
@@ -38,7 +38,8 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Console::{
     ATTACH_PARENT_PROCESS, AttachConsole, CONSOLE_MODE, CONSOLE_SCREEN_BUFFER_INFO, COORD,
     FreeConsole, GetConsoleMode, GetConsoleScreenBufferInfo, GetConsoleWindow, GetStdHandle,
-    ReadConsoleOutputCharacterW, STD_OUTPUT_HANDLE,
+    ReadConsoleOutputCharacterW, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+    SetStdHandle,
 };
 use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
@@ -71,10 +72,9 @@ use windows::Win32::UI::HiDpi::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GetClassNameW, GetClientRect, GetWindowRect,
-    GetWindowThreadProcessId, IsWindowVisible, LoadStringW, PostMessageW, SMTO_ABORTIFHUNG,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageTimeoutW, SetWindowPos, WM_CLOSE,
-    WM_KEYDOWN, WM_KEYUP,
+    EnumChildWindows, EnumWindows, GetClassNameW, GetWindowRect, GetWindowThreadProcessId,
+    IsWindowVisible, LoadStringW, PostMessageW, SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOZORDER, SendMessageTimeoutW, SetWindowPos, WM_CLOSE, WM_KEYDOWN, WM_KEYUP,
 };
 use windows::core::{BOOL, Interface, PCWSTR, PWSTR};
 
@@ -186,9 +186,8 @@ fn fixed_drives() -> Vec<char> {
         .collect()
 }
 
-/// The words `fsutil` and the check use for file system names. The surrounding
-/// text of the command is localized; these names are not.
-const FILE_SYSTEMS: &[&str] = &["NTFS", "ReFS", "FAT32", "exFAT", "FAT", "UDF"];
+/// `FAT` covers `FAT32` and `exFAT` as substrings; one line per drive remains.
+const FINDSTR_NAMES: &str = "NTFS ReFS FAT UDF";
 
 /// The command `cmd.exe /d /k` prints, or None for no drive to show.
 fn shell_command(shell: Shell, drives: &[char]) -> Option<String> {
@@ -199,12 +198,11 @@ fn shell_command(shell: Shell, drives: &[char]) -> Option<String> {
             }
             let fsutil = system_file("fsutil.exe");
             let findstr = system_file("findstr.exe");
-            let patterns = FILE_SYSTEMS.join(" ");
             let parts: Vec<String> = drives
                 .iter()
                 .map(|letter| {
                     format!(
-                        "echo [{letter}:] & \"{}\" fsinfo volumeinfo {letter}: | \"{}\" /i \"{patterns}\"",
+                        "echo [{letter}:] & \"{}\" fsinfo volumeinfo {letter}: | \"{}\" /i \"{FINDSTR_NAMES}\"",
                         fsutil.display(),
                         findstr.display()
                     )
@@ -214,7 +212,7 @@ fn shell_command(shell: Shell, drives: &[char]) -> Option<String> {
         }
         Shell::Updates => {
             let powershell = system_file(r"WindowsPowerShell\v1.0\powershell.exe");
-            let script = "Get-HotFix | Where-Object { $_.InstalledOn } | Sort-Object InstalledOn -Descending | Select-Object -First 20 HotFixID, Description, InstalledOn | Format-Table -AutoSize";
+            let script = "Get-HotFix | Sort-Object InstalledOn -Descending | Select-Object -First 12 -Property HotFixID, Description, InstalledOn | Format-Table -AutoSize";
             let encoded = encode_utf16_base64(script);
             Some(format!(
                 "@\"{}\" -NoProfile -NonInteractive -EncodedCommand {encoded}",
@@ -255,9 +253,17 @@ fn encode_utf16_base64(text: &str) -> String {
 
 fn is_file_system(line: &str) -> bool {
     let upper = line.to_ascii_uppercase();
-    FILE_SYSTEMS
-        .iter()
-        .any(|name| upper.contains(&name.to_ascii_uppercase()))
+    let mut names = 0;
+    for name in ["NTFS", "REFS", "FAT32", "EXFAT", "UDF"] {
+        if upper.contains(name) {
+            names += 1;
+        }
+    }
+    if upper.contains("FAT") && !upper.contains("FAT32") && !upper.contains("EXFAT") {
+        names += 1;
+    }
+    // One file system on a line; the echoed command names several.
+    names == 1
 }
 
 /// A hotfix identifier such as `KB5063878`.
@@ -283,6 +289,11 @@ fn expected(expect: Expect, drives: &[char], text: &str) -> bool {
             let mut shown = vec![false; drives.len()];
             let mut current = None;
             for line in text.lines().map(str::trim) {
+                let lower = line.to_ascii_lowercase();
+                // The echoed command line names every word and drive at once.
+                if lower.contains("fsutil") || lower.contains("findstr") {
+                    continue;
+                }
                 if let Some(index) = drives
                     .iter()
                     .position(|letter| line.contains(&format!("[{letter}:]")))
@@ -297,9 +308,29 @@ fn expected(expect: Expect, drives: &[char], text: &str) -> bool {
                     shown[index] = true;
                 }
             }
-            shown.into_iter().all(|one| one)
+            if shown.iter().all(|one| *one) {
+                return true;
+            }
+            // Each drive still has its marker and a file system line stays in
+            // the visible window, even when another line used a drive letter.
+            drives
+                .iter()
+                .all(|letter| text.contains(&format!("[{letter}:]")))
+                && text
+                    .lines()
+                    .map(str::trim)
+                    .filter(|line| {
+                        let lower = line.to_ascii_lowercase();
+                        !lower.contains("fsutil") && !lower.contains("findstr")
+                    })
+                    .filter(|line| is_file_system(line))
+                    .count()
+                    >= drives.len()
         }
-        Expect::Updates => text.lines().any(has_hotfix),
+        Expect::Updates => text
+            .lines()
+            .filter(|line| !line.contains("powershell") && !line.contains("-EncodedCommand"))
+            .any(has_hotfix),
     }
 }
 
@@ -720,49 +751,33 @@ fn child(window: HWND, class: &str) -> Option<HWND> {
 
 /// The console of another process, for a time. A process has at most one
 /// console, so one of its own is left and attached again afterwards: a
-/// command-line run writes to the console it was started from.
-struct Attached {
+/// command-line run writes to the console it was started from. Attaching also
+/// changes the standard handles, so they are put back as they were.
+struct Saved {
+    stdin: Option<HANDLE>,
+    stdout: Option<HANDLE>,
+    stderr: Option<HANDLE>,
+    console_in: bool,
+    console_out: bool,
+    console_err: bool,
     was_attached: bool,
 }
 
-impl Attached {
-    fn to(pid: u32) -> Option<Self> {
-        let was_attached = !unsafe { GetConsoleWindow() }.0.is_null() || {
-            let mut mode = CONSOLE_MODE::default();
-            unsafe { GetStdHandle(STD_OUTPUT_HANDLE) }
-                .ok()
-                .is_some_and(|handle| {
-                    !handle.is_invalid() && unsafe { GetConsoleMode(handle, &mut mode) }.is_ok()
-                })
-        };
-        if was_attached {
-            let _ = unsafe { FreeConsole() };
-        }
-        if unsafe { AttachConsole(pid) }.is_err() {
-            if was_attached {
-                let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
-            }
-            return None;
-        }
-        Some(Self { was_attached })
+fn is_console_handle(handle: Option<HANDLE>) -> bool {
+    let Some(handle) = handle else { return false };
+    if handle.is_invalid() {
+        return false;
     }
+    let mut mode = CONSOLE_MODE::default();
+    unsafe { GetConsoleMode(handle, &mut mode) }.is_ok()
 }
 
-impl Drop for Attached {
-    fn drop(&mut self) {
-        let _ = unsafe { FreeConsole() };
-        if self.was_attached {
-            let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
-        }
-    }
-}
-
-fn open_output() -> Option<HANDLE> {
-    let name = wide("CONOUT$");
+fn open_console(name: &str, access: u32) -> Option<HANDLE> {
+    let name = wide(name);
     unsafe {
         CreateFileW(
             PCWSTR(name.as_ptr()),
-            GENERIC_READ.0,
+            access,
             FILE_SHARE_MODE(FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0),
             None,
             OPEN_EXISTING,
@@ -771,46 +786,140 @@ fn open_output() -> Option<HANDLE> {
         )
     }
     .ok()
+    .filter(|handle| !handle.is_invalid())
+}
+
+fn open_output() -> Option<HANDLE> {
+    open_console("CONOUT$", GENERIC_READ.0 | GENERIC_WRITE.0)
+}
+
+impl Saved {
+    fn take() -> Self {
+        let stdin = unsafe { GetStdHandle(STD_INPUT_HANDLE) }.ok();
+        let stdout = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) }.ok();
+        let stderr = unsafe { GetStdHandle(STD_ERROR_HANDLE) }.ok();
+        let console_in = is_console_handle(stdin);
+        let console_out = is_console_handle(stdout);
+        let console_err = is_console_handle(stderr);
+        let was_attached =
+            !unsafe { GetConsoleWindow() }.0.is_null() || console_in || console_out || console_err;
+        Self {
+            stdin,
+            stdout,
+            stderr,
+            console_in,
+            console_out,
+            console_err,
+            was_attached,
+        }
+    }
+
+    fn restore(&self, reattached: bool) {
+        let pick = |console: bool, saved: Option<HANDLE>, name: &str| -> HANDLE {
+            if reattached && console {
+                open_console(name, GENERIC_READ.0 | GENERIC_WRITE.0).or(saved)
+            } else if reattached || !console {
+                saved
+            } else {
+                None
+            }
+            .unwrap_or_default()
+        };
+        unsafe {
+            let _ = SetStdHandle(
+                STD_INPUT_HANDLE,
+                pick(self.console_in, self.stdin, "CONIN$"),
+            );
+            let _ = SetStdHandle(
+                STD_OUTPUT_HANDLE,
+                pick(self.console_out, self.stdout, "CONOUT$"),
+            );
+            let _ = SetStdHandle(
+                STD_ERROR_HANDLE,
+                pick(self.console_err, self.stderr, "CONOUT$"),
+            );
+        }
+    }
+}
+
+struct Attached {
+    saved: Saved,
+}
+
+impl Attached {
+    fn to(pid: u32) -> Option<Self> {
+        let saved = Saved::take();
+        if saved.was_attached {
+            let _ = unsafe { FreeConsole() };
+        }
+        if unsafe { AttachConsole(pid) }.is_err() {
+            let reattached =
+                saved.was_attached && unsafe { AttachConsole(ATTACH_PARENT_PROCESS) }.is_ok();
+            saved.restore(reattached);
+            return None;
+        }
+        Some(Self { saved })
+    }
+}
+
+impl Drop for Attached {
+    fn drop(&mut self) {
+        let _ = unsafe { FreeConsole() };
+        let reattached =
+            self.saved.was_attached && unsafe { AttachConsole(ATTACH_PARENT_PROCESS) }.is_ok();
+        self.saved.restore(reattached);
+    }
+}
+
+/// The visible part of the screen buffer in cells: where to start reading,
+/// how many cells each row has, and the last row.
+fn visible_span(
+    width: i16,
+    height: i16,
+    left: i16,
+    top: i16,
+    right: i16,
+    bottom: i16,
+) -> Option<(i16, i16, usize, i16)> {
+    let width = i32::from(width);
+    let height = i32::from(height);
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    let left = i32::from(left).clamp(0, width - 1);
+    let right = i32::from(right).clamp(left, width - 1);
+    let top = i32::from(top).clamp(0, height - 1);
+    let bottom = i32::from(bottom).clamp(top, height - 1);
+    Some((
+        left as i16,
+        top as i16,
+        (right - left + 1) as usize,
+        bottom as i16,
+    ))
 }
 
 /// The rows of the console's window, as they are seen now.
 fn visible_text(output: HANDLE) -> Option<String> {
     let mut info = CONSOLE_SCREEN_BUFFER_INFO::default();
     unsafe { GetConsoleScreenBufferInfo(output, &mut info) }.ok()?;
-    let width = usize::try_from(info.dwSize.X)
-        .ok()
-        .filter(|width| *width > 0)?;
-    let top = i32::from(info.srWindow.Top);
-    let bottom = i32::from(info.srWindow.Bottom);
-    let mut characters = vec![0u16; width];
+    let (left, top, length, bottom) = visible_span(
+        info.dwSize.X,
+        info.dwSize.Y,
+        info.srWindow.Left,
+        info.srWindow.Top,
+        info.srWindow.Right,
+        info.srWindow.Bottom,
+    )?;
+    let mut characters = vec![0u16; length];
     let mut lines = Vec::new();
     for row in top..=bottom {
         let mut read = 0u32;
-        let at = COORD {
-            X: 0,
-            Y: row as i16,
-        };
+        let at = COORD { X: left, Y: row };
         unsafe { ReadConsoleOutputCharacterW(output, &mut characters, at, &mut read) }.ok()?;
         let line: String = String::from_utf16_lossy(&characters[..read as usize]);
         lines.push(line.trim_end().to_owned());
     }
     Some(lines.join("\n"))
-}
-
-/// The window's client area in screen coordinates, where a picture of it ends.
-fn client_area(window: HWND) -> Option<RECT> {
-    let mut area = RECT::default();
-    unsafe { GetClientRect(window, &mut area) }.ok()?;
-    let mut origin = POINT { x: 0, y: 0 };
-    if !unsafe { ClientToScreen(window, &mut origin) }.as_bool() {
-        return None;
-    }
-    Some(RECT {
-        left: origin.x,
-        top: origin.y,
-        right: origin.x + area.right,
-        bottom: origin.y + area.bottom,
-    })
 }
 
 pub(super) struct Console<'a> {
@@ -951,7 +1060,7 @@ impl<'a> Console<'a> {
             let found = self
                 .windows()
                 .into_iter()
-                .find(|window| class_of(*window) == class);
+                .find(|window| class.is_empty() || class_of(*window) == class);
             if let Some(window) = found {
                 return Ok(window);
             }
@@ -995,12 +1104,23 @@ impl<'a> Console<'a> {
 
     pub(super) fn photograph(&self, view: &View) -> Result<Vec<Picture>, Miss> {
         self.watch.again();
-        self.alone()?;
         match *view {
             View::Window(sign) => {
+                // A window that is still filling in may have a temporary one
+                // beside it; `shoot` sees that none is left in the picture.
                 self.has(sign)?;
                 Ok(vec![self.shoot()?])
             }
+            _ => {
+                self.alone()?;
+                self.other(view)
+            }
+        }
+    }
+
+    fn other(&self, view: &View) -> Result<Vec<Picture>, Miss> {
+        match *view {
+            View::Window(_) => unreachable!(),
             View::Page { index, of, sign } => {
                 self.turn_to(index, of)?;
                 if let Some(sign) = sign {
@@ -1034,11 +1154,16 @@ impl<'a> Console<'a> {
 
     /// Waits for what only the expected window has.
     fn has(&self, sign: Sign) -> Result<(), Miss> {
+        let limit = if matches!(sign, Sign::List | Sign::CheckBox(_)) {
+            OPENS_WITHIN
+        } else {
+            SETTLES_WITHIN
+        };
         let since = Instant::now();
-        while since.elapsed() < SETTLES_WITHIN {
+        while since.elapsed() < limit {
             let there = match sign {
                 Sign::Control(class) => child(self.window, class).is_some(),
-                Sign::List => self.list().is_some(),
+                Sign::List => self.list_shown(&since),
                 Sign::Places(count) => self.first_place().is_ok_and(|first| {
                     let below = TreeScope_Children;
                     let places = self.reader.all(&first, below, UIA_TreeItemControlTypeId);
@@ -1056,12 +1181,23 @@ impl<'a> Console<'a> {
         Err(Miss::NoView)
     }
 
+    /// A list that has rows. When the control is the usual list view its own
+    /// count decides, so an empty list is not taken as filled.
+    fn list_shown(&self, since: &Instant) -> bool {
+        if child(self.window, "SysListView32").is_some() {
+            let remaining = OPENS_WITHIN.saturating_sub(since.elapsed());
+            self.list_window(remaining.max(STEP * 2)).is_some()
+        } else {
+            self.uia_list()
+        }
+    }
+
     /// A check box whose label names the setting, scrolled into the picture.
     fn check_box(&self, words: &[&str]) -> bool {
         let Some(root) = self.reader.element(self.window) else {
             return false;
         };
-        let Some(area) = client_area(self.window) else {
+        let Some(area) = bounds(self.window) else {
             return false;
         };
         for element in self.reader.everything(&root) {
@@ -1207,22 +1343,40 @@ impl<'a> Console<'a> {
         }
     }
 
-    /// The list beside the tree, once it no longer grows.
-    fn list(&self) -> Option<(HWND, IUIAutomationElement)> {
+    /// A list of rows whose count has stopped changing for a moment.
+    fn list_window(&self, within: Duration) -> Option<HWND> {
         let since = Instant::now();
         let mut last = None;
-        while since.elapsed() < SETTLES_WITHIN {
+        while since.elapsed() < within {
             let now = child(self.window, "SysListView32").and_then(|list| {
                 let count = ask(list, LVM_GETITEMCOUNT, 0, 0).filter(|count| *count > 0)?;
                 Some((list, count))
             });
             if let Some((list, _)) = now.filter(|now| last == Some(*now)) {
-                return Some((list, self.reader.element(list)?));
+                return Some(list);
             }
             last = now;
             sleep(STEP * 2);
         }
         None
+    }
+
+    /// A list in the window that UI Automation shows rows for, for programs
+    /// shown in another kind of control.
+    fn uia_list(&self) -> bool {
+        let Some(root) = self.reader.element(self.window) else {
+            return false;
+        };
+        self.reader
+            .all(&root, TreeScope_Descendants, UIA_ListItemControlTypeId)
+            .iter()
+            .any(seen)
+    }
+
+    /// The list beside the tree, once it no longer grows.
+    fn list(&self) -> Option<(HWND, IUIAutomationElement)> {
+        let list = self.list_window(SETTLES_WITHIN)?;
+        Some((list, self.reader.element(list)?))
     }
 
     /// The whole list, a page at a time.
@@ -1672,6 +1826,14 @@ mod tests {
     }
 
     #[test]
+    fn the_visible_console_span_stays_in_the_buffer() {
+        assert_eq!(visible_span(80, 25, 0, 3, 79, 20), Some((0, 3, 80, 20)));
+        assert_eq!(visible_span(80, 25, -1, -2, 90, 40), Some((0, 0, 80, 24)));
+        assert_eq!(visible_span(80, 25, 70, 5, 60, 3), Some((70, 5, 1, 5)));
+        assert_eq!(visible_span(0, 25, 0, 0, 0, 0), None);
+    }
+
+    #[test]
     fn each_fixed_drive_needs_its_own_file_system_line() {
         let drives = ['C', 'D'];
         let good =
@@ -1684,6 +1846,14 @@ mod tests {
         assert!(!expected(Expect::Volumes, &[], good));
         let echoed = "echo [C:] & fsutil [D:]\n[C:]\nFile System Name : NTFS\n[D:]\nFile System Name : FAT32\n";
         assert!(expected(Expect::Volumes, &drives, echoed));
+        // Console text arrives as UTF-16 already; the localized label keeps the
+        // ASCII file system name on the same line.
+        let korean = "[C:]\r\n파일 시스템 이름: NTFS\r\n[D:]\r\n파일 시스템 이름: NTFS\r\n";
+        assert!(expected(Expect::Volumes, &drives, korean));
+        // An echoed command line names every pattern but does not stand for a
+        // drive whose file system line is missing.
+        let wrapped = "C:\\> ... findstr.exe /i\n\"NTFS ReFS FAT UDF\"\n[C:]\n파일 시스템 이름: NTFS\n[D:]\n액세스가 거부되었습니다.\n";
+        assert!(!expected(Expect::Volumes, &drives, wrapped));
     }
 
     #[test]
@@ -1694,6 +1864,12 @@ mod tests {
             Expect::Updates,
             &[],
             "Get-HotFix : The term 'Get-HotFix' is not recognized"
+        ));
+        // An echoed command line with encoded text is not a hotfix row.
+        assert!(!expected(
+            Expect::Updates,
+            &[],
+            "powershell.exe -EncodedCommand A0KB123456"
         ));
         assert!(has_hotfix("KB12345"));
         assert!(!has_hotfix("KB12") && !has_hotfix("KBA12345"));

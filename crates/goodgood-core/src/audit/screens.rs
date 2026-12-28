@@ -168,6 +168,9 @@ struct Session {
 const CONSOLE: &str = "MMCMainFrame";
 const DIALOG: &str = "#32770";
 const TERMINAL: &str = "ConsoleWindowClass";
+/// A window whose class differs between Windows builds; its contents say what
+/// it is.
+const ANY_WINDOW: &str = "";
 
 const fn place(
     items: &'static [&'static str],
@@ -351,7 +354,7 @@ const SESSIONS: &[Session] = &[
     Session {
         label: "programs", program: "rundll32.exe",
         arguments: &["shell32.dll,Control_RunDLL", "appwiz.cpl"],
-        admin: false, class: DIALOG, shell: None,
+        admin: false, class: ANY_WINDOW, shell: None,
         steps: &[window(&["PC-06"], Sign::List, false)],
     },
     Session {
@@ -435,6 +438,20 @@ const SESSIONS: &[Session] = &[
 /// Whether there is a window for the item.
 pub fn covers(item: &str) -> bool {
     steps().any(|(_, step)| step.items.contains(&item))
+}
+
+/// The program and its arguments that show the item, or None when there is
+/// no window for it. A console session starts `cmd.exe` with its own command.
+pub fn tool(item: &str) -> Option<(&'static str, &'static [&'static str])> {
+    steps()
+        .find(|(_, step)| step.items.contains(&item))
+        .map(|(session, _)| {
+            if session.shell.is_some() {
+                (session.program, &[] as &'static [&'static str])
+            } else {
+                (session.program, session.arguments)
+            }
+        })
 }
 
 fn steps() -> impl Iterator<Item = (&'static Session, &'static Step)> {
@@ -641,6 +658,28 @@ mod tests {
     }
 
     #[test]
+    fn every_item_with_a_window_has_its_tool() {
+        for (session, step) in steps() {
+            for item in step.items {
+                let (program, arguments) = tool(item).unwrap_or_else(|| panic!("{item}"));
+                assert_eq!(program, session.program, "{item}");
+                assert!(program.ends_with(".exe"), "{item}: {program}");
+                if session.shell.is_some() {
+                    assert_eq!(program, "cmd.exe", "{item}");
+                } else {
+                    assert_eq!(arguments, session.arguments, "{item}");
+                }
+            }
+        }
+        for item in catalog::items(Profile::Server)
+            .iter()
+            .chain(catalog::items(Profile::Pc))
+        {
+            assert_eq!(covers(item.id), tool(item.id).is_some(), "{}", item.id);
+        }
+    }
+
+    #[test]
     fn console_views_open_the_command_they_show() {
         for (session, step) in steps() {
             match step.view {
@@ -667,6 +706,7 @@ mod tests {
         };
         let (session, step) = find("PC-06");
         assert_eq!(session.label, "programs");
+        assert_eq!(session.class, ANY_WINDOW);
         assert_eq!(
             session.arguments,
             ["shell32.dll,Control_RunDLL", "appwiz.cpl"]

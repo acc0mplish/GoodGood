@@ -1,9 +1,9 @@
 # KISA 조치 명령
 
-`audit apply`, `audit rollback`, `audit history`는 [점검·조치 구현 계획](kisa-audit-plan.md)의 R1과 R2-1을 실행하는 명령입니다. Cargo 기능 `remediation`을 켠 빌드에만 들어가며 배포 빌드는 이 기능을 켜지 않습니다. 기능을 끈 빌드의 도움말과 명령은 점검 전용입니다.
+`audit apply`, `audit rollback`, `audit history`는 [점검·조치 구현 계획](kisa-audit-plan.md)의 R1과 R2-1을 실행하는 명령입니다. Cargo 기능 `remediation`에 속하며, 이 기능은 기본으로 켜져 배포 빌드에 들어갑니다. 기능을 끈 빌드는 `--no-default-features`로 만들며 도움말과 명령은 점검 전용입니다.
 
 ```powershell
-cargo build -p goodgood --features remediation
+cargo build -p goodgood
 goodgood.exe --cli audit apply --automatic --dry-run
 goodgood.exe --cli audit apply --automatic --expect-plan <64자리 16진수>
 goodgood.exe --cli audit apply --items W-10,W-13 --out C:\reports\srv01.html

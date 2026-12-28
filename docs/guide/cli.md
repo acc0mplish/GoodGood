@@ -48,7 +48,7 @@ goodgood.exe --cli --json audit --profile server --only vulnerable
 goodgood.exe --cli audit report --out C:\reports\srv01.html --asset-id SRV01
 ```
 
-- 점검은 설정을 읽기만 하며 조치 명령은 없습니다. 점검을 마치면 취약 항목이 있어도 종료 코드는 `0`이므로, 자동화에서는 `--json` 결과의 `summary`나 `findings[].status`로 판정합니다.
+- 점검은 설정을 읽기만 합니다. 조치 기능은 기본으로 켜져 배포 빌드에 `audit apply`, `audit rollback`, `audit history` 명령이 들어가며, 기능을 끈 빌드(`--no-default-features`)에는 점검 명령만 있습니다. 점검을 마치면 취약 항목이 있어도 종료 코드는 `0`이므로, 자동화에서는 `--json` 결과의 `summary`나 `findings[].status`로 판정합니다.
 - `audit`의 표와 JSON은 계정 이름, 공유, 경로처럼 민감한 값을 항상 가립니다. `--only vulnerable`은 항목 목록만 줄이며 요약은 전체 점검 항목을 셉니다.
 - 파일 형식은 `--format`으로, 생략하면 확장자(`.json`, `.csv`, 그 밖에는 HTML)로 정합니다. HTML은 외부 자원과 스크립트가 없는 한 파일이며 인쇄할 수 있습니다. CSV는 UTF-8 BOM으로 저장하고 수식으로 해석될 수 있는 셀 앞에 `'`를 붙이며, 고지 문구는 담지 않습니다.
 - 민감한 값의 원문은 `--include-sensitive`로 저장한 파일에만 들어갑니다. 취약점 목록만으로도 공격에 쓰일 수 있으므로 파일의 접근을 제한합니다.

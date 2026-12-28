@@ -505,16 +505,27 @@ fn item_title(id: &str) -> String {
     format!("{id} {}", label(&format!("audit.items.{id}.title")))
 }
 
+/// Whether a request keeps the audit page's remedy controls unavailable: a
+/// check, a change, a capture or an evidence save.
+fn remedy_busy(command: &str) -> bool {
+    matches!(
+        command,
+        "run_audit"
+            | "audit_apply"
+            | "audit_rollback"
+            | "audit_capture"
+            | "audit_elevate"
+            | "audit_evidence"
+    )
+}
+
 impl Desktop {
     /// Whether a check, change, capture or evidence save is keeping the
     /// audit page's remedy controls unavailable.
     pub(in crate::frontend) fn audit_remedy_busy(&self) -> bool {
-        self.audit_running()
-            || self.audit_changing()
-            || self
-                .pending
-                .values()
-                .any(|pending| pending.command == "audit_evidence")
+        self.pending
+            .values()
+            .any(|pending| remedy_busy(&pending.command))
     }
 
     /// Opens the review dialog for one item alone, selecting it on the page.
@@ -551,7 +562,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.audit_enabled() && !self.audit_changing() && !self.audit_running() {
+        if self.audit_enabled() && !self.audit_remedy_busy() {
             self.open_dialog("auditReview", json!({}), window, cx);
         }
     }
@@ -785,7 +796,7 @@ impl Desktop {
         if self.page != "audit" || self.audit_report().is_none() {
             return None;
         }
-        let busy = self.audit_changing() || self.audit_running();
+        let busy = self.audit_remedy_busy();
         let text = label("auditPage.review.button");
         let width = theme::text_width(&text, cx.theme().font_size, window, cx).ceil()
             + px(2. * 12. + 2. + 8.);
@@ -805,7 +816,7 @@ impl Desktop {
             None,
             Tone::Plain,
         )
-        .inert_dimmed(self.audit_changing() || self.audit_running())
+        .inert_dimmed(self.audit_remedy_busy())
         .on_click(cx.listener(|this, _, window, cx| this.audit_ask_rollback(None, window, cx)))
     }
 
@@ -1267,7 +1278,7 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     // Named imports keep the glob-imported GPUI `test` macro out of scope.
-    use super::{End, Review, boolean, ending, left_alone, left_of, manual_warning};
+    use super::{End, Review, boolean, ending, left_alone, left_of, manual_warning, remedy_busy};
     use serde_json::{Value, json};
 
     fn step(item: &str, reversible: bool) -> Value {
@@ -1290,6 +1301,28 @@ mod tests {
             "skipped": [],
         })));
         review
+    }
+
+    #[test]
+    fn an_evidence_save_also_keeps_the_remedy_controls_unavailable() {
+        for command in [
+            "run_audit",
+            "audit_apply",
+            "audit_rollback",
+            "audit_capture",
+            "audit_elevate",
+            "audit_evidence",
+        ] {
+            assert!(remedy_busy(command), "{command}");
+        }
+        for command in [
+            "audit_plan",
+            "audit_forget",
+            "audit_attach_pick",
+            "get_settings",
+        ] {
+            assert!(!remedy_busy(command), "{command}");
+        }
     }
 
     #[test]

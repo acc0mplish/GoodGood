@@ -1202,9 +1202,13 @@ impl Desktop {
     }
 
     /// A dialog's title in the display face (`.dialog-title`).
-    pub(in crate::frontend) fn dialog_title(&self, title: impl Into<SharedString>) -> Div {
+    pub(in crate::frontend) fn dialog_title(
+        &self,
+        title: impl Into<SharedString>,
+        cx: &App,
+    ) -> Div {
         div()
-            .font_family(theme::DISPLAY_FONT)
+            .font_family(theme::display_font(cx))
             .text_size(theme::font(20.))
             .font_weight(theme::LABEL_WEIGHT)
             .text_color(self.palette.ink)
@@ -1374,7 +1378,7 @@ impl Desktop {
                         .flex()
                         .flex_col()
                         .gap(px(10.))
-                        .child(self.dialog_title(modal.title.clone()))
+                        .child(self.dialog_title(modal.title.clone(), cx))
                         .child(
                             // `.dialog-text`, in the body's line height.
                             div()
@@ -1605,7 +1609,7 @@ impl Desktop {
                         .pb(px(20.))
                         .flex()
                         .flex_col()
-                        .child(self.dialog_title(modal.title.clone()))
+                        .child(self.dialog_title(modal.title.clone(), cx))
                         .child(
                             // `.note-target`: one line, 4 px into the title's
                             // 10 px margin and 16 px above the field.
@@ -1677,7 +1681,7 @@ impl Desktop {
                         .flex()
                         .flex_col()
                         .gap(px(10.))
-                        .child(self.dialog_title(modal.title.clone()))
+                        .child(self.dialog_title(modal.title.clone(), cx))
                         .child(
                             div()
                                 .id(("document", id))

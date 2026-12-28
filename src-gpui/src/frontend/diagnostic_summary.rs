@@ -1,6 +1,6 @@
 //! Issue-report text assembled on demand from already available UI data.
 //! Keep the field allowlist explicit: settings and snapshots contain private data.
-use super::{Desktop, model::values, theme, theme::label, widgets};
+use super::{Desktop, appearance, model::values, theme, theme::label, widgets};
 use gpui_kit::{App, Window};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -11,6 +11,7 @@ struct ViewState {
     scale: f32,
     ui_scale: u32,
     font_size: u32,
+    font_family: appearance::FontFamily,
     interval: u64,
     paused: bool,
 }
@@ -27,6 +28,7 @@ impl Desktop {
             scale: window.scale_factor(),
             ui_scale: self.ui_scale,
             font_size: self.font_size,
+            font_family: self.font_family,
             interval: self.interval,
             paused: self.paused,
         };
@@ -267,6 +269,10 @@ fn summary(data: &HashMap<String, Value>, snapshot: &Value, view: &ViewState) ->
         format!("{} px", view.font_size),
     );
     row(
+        "settings.about.diagnostics.fontFamily",
+        label(view.font_family.label_key()),
+    );
+    row(
         "settings.about.diagnostics.language",
         goodgood_core::i18n::locale().tag().into(),
     );
@@ -306,6 +312,7 @@ mod tests {
             scale: 1.875,
             ui_scale: 150,
             font_size: 13,
+            font_family: crate::frontend::appearance::FontFamily::System,
             interval: 500,
             paused: false,
         }

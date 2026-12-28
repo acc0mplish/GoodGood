@@ -655,6 +655,7 @@
       "window": "창 클라이언트 영역",
       "systemScale": "Windows 배율",
       "fontSize": "글꼴 크기",
+      "fontFamily": "글꼴",
       "language": "인터페이스 언어",
       "refresh": "포그라운드 새로 고침 간격",
       "paused": "수집 일시 중지됨",
@@ -690,6 +691,11 @@
     "scaleDesc": "텍스트, 아이콘, 컨트롤 크기를 80%에서 150%까지 조정합니다.",
     "fontTitle": "글꼴 크기",
     "fontDesc": "기본 글꼴 크기를 11–20 px로 정하고 제목과 보조 글자도 비례합니다.",
+    "fontFamilyTitle": "글꼴",
+    "fontFamilyDesc": "화면 글꼴을 시스템 글꼴, Pretendard, Freesentation 중에서 고르며 바로 적용됩니다.",
+    "fontFamilySystem": "시스템 글꼴",
+    "fontFamilyPretendard": "Pretendard",
+    "fontFamilyFreesentation": "Freesentation",
     "reset": "초기화",
     "saveFailed": "인터페이스 환경 설정을 저장하지 못했습니다. 구성 폴더에 쓸 수 있는지 확인하십시오."
   }

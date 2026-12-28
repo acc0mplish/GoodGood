@@ -387,9 +387,11 @@ struct Desktop {
     focus: FocusHandle,
     subscriptions: Vec<Subscription>,
     prefs: prefs::Prefs,
-    /// Interface scale (percent) and base font size (px), see `appearance`.
+    /// Interface scale (percent), base font size (px) and interface family,
+    /// see `appearance`.
     ui_scale: u32,
     font_size: u32,
+    font_family: appearance::FontFamily,
     view: String,
     sort: String,
     descending: bool,
@@ -746,6 +748,7 @@ impl Desktop {
             signature_checks_on: false,
             ui_scale: appearance::SCALE.load(&prefs),
             font_size: appearance::FONT_SIZE.load(&prefs),
+            font_family: appearance::FontFamily::load(&prefs),
             prefs,
         };
         // A list page opens in its saved order, before the first rows are built.
@@ -986,8 +989,9 @@ pub fn run(host: Host, options: Options) -> anyhow::Result<()> {
                         .join("preferences.json"),
                 );
                 prefs.initialize_window_motion();
-                // Before the theme and the first layout: text sizes and the
-                // viewport depend on them.
+                // Before the theme and the first layout: the chosen bundled
+                // font, text sizes and the viewport depend on them.
+                appearance::apply_font_family(appearance::FontFamily::load(&prefs), cx);
                 appearance::apply_font_size(appearance::FONT_SIZE.load(&prefs));
                 appearance::apply_scale(appearance::SCALE.load(&prefs), window, cx);
                 let saved = host.state::<crate::settings::SettingsStore>().get();

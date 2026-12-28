@@ -1124,7 +1124,7 @@ impl Desktop {
                         div()
                             .px(px(24.))
                             .py(px(22.))
-                            .child(self.dialog_title(modal.title.clone())),
+                            .child(self.dialog_title(modal.title.clone(), cx)),
                     ),
                 )
                 .footer(self.measure(id, 1).child(self.inspect_footer(id, None, cx)));
@@ -1300,7 +1300,7 @@ impl Desktop {
                                 .flex_wrap()
                                 .items_baseline()
                                 .gap_x(px(10.))
-                                .child(self.dialog_title(modal.title.clone()))
+                                .child(self.dialog_title(modal.title.clone(), cx))
                                 .child(
                                     div()
                                         .text_color(p.faint)

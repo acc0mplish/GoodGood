@@ -857,7 +857,7 @@ impl Desktop {
                         div()
                             .px(px(24.))
                             .py(px(22.))
-                            .child(self.dialog_title(modal.title.clone())),
+                            .child(self.dialog_title(modal.title.clone(), cx)),
                     ),
                 )
                 .footer(self.measure(id, 1).child(self.rule_footer(id, hint, cx)));
@@ -1014,7 +1014,7 @@ impl Desktop {
                         .flex_col()
                         .gap(px(12.))
                         .line_height(relative(1.4))
-                        .child(self.dialog_title(modal.title.clone()))
+                        .child(self.dialog_title(modal.title.clone(), cx))
                         .child(
                             div()
                                 .text_size(theme::font(13.))
@@ -1148,7 +1148,7 @@ impl Desktop {
                         div()
                             .px(px(24.))
                             .py(px(22.))
-                            .child(self.dialog_title(modal.title.clone())),
+                            .child(self.dialog_title(modal.title.clone(), cx)),
                     ),
                 )
                 .footer(self.measure(id, 1).child(self.rule_footer(id, hint, cx)));
@@ -1237,7 +1237,7 @@ impl Desktop {
                         .flex_col()
                         .gap(px(12.))
                         .line_height(relative(1.4))
-                        .child(self.dialog_title(modal.title.clone()))
+                        .child(self.dialog_title(modal.title.clone(), cx))
                         .child(
                             div()
                                 .text_size(theme::font(13.))

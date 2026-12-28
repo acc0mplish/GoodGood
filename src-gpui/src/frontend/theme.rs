@@ -1,9 +1,16 @@
 //! Semantic application roles backed by the active GPUI theme.
+use super::appearance::FontFamily;
+use goodgood_document::font::Family as BundleFamily;
 use gpui_kit::component::{ActiveTheme, Icon, Theme, ThemeMode};
 use gpui_kit::*;
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
-/// Emphasis for names, headings and navigation. Segoe UI Variable supplies
-/// this weight. Requesting 600 selects Malgun Gothic Bold for Korean text.
+/// Emphasis for names, headings and navigation (weight 500). System Segoe UI
+/// Variable supplies this weight, and bundled families ship a Medium (500)
+/// file for it. Weight 600 (SEMIBOLD) selects the Bold file in both.
 pub const LABEL_WEIGHT: FontWeight = FontWeight::MEDIUM;
 
 #[derive(Clone, Copy)]
@@ -346,79 +353,201 @@ pub fn tooltip_font(cx: &App) -> (SharedString, FontFallbacks) {
 fn font_fallbacks(cx: &App) -> FontFallbacks {
     fallbacks("sans", cx)
 }
-/// The families of a theme font list after the one in use.
-fn fallbacks(kind: &str, cx: &App) -> FontFallbacks {
-    const LOCALES: usize = goodgood_core::i18n::Locale::ALL.len();
-    static SANS: [std::sync::OnceLock<FontFallbacks>; LOCALES] =
-        [const { std::sync::OnceLock::new() }; LOCALES];
-    static TOOLTIP: [std::sync::OnceLock<FontFallbacks>; LOCALES] =
-        [const { std::sync::OnceLock::new() }; LOCALES];
-    let locale = goodgood_core::i18n::locale();
-    let cell = &(if kind == "tooltip" { &TOOLTIP } else { &SANS })[locale as usize];
-    cell.get_or_init(|| {
-        let family = installed_font(kind, cx);
-        let cjk = match locale {
-            goodgood_core::i18n::Locale::JaJp => "japanese",
-            goodgood_core::i18n::Locale::KoKr => "korean",
-            _ => "fallback",
-        };
-        FontFallbacks::from_fonts(
-            design()["fonts"][kind]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(serde_json::Value::as_str)
-                .skip_while(|name| *name != family.as_ref())
-                .skip(1)
-                .chain(
-                    design()["fonts"][cjk]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(serde_json::Value::as_str),
-                )
-                .map(str::to_owned)
-                .collect(),
-        )
-    })
-    .clone()
+
+/// The family chosen in the settings.
+static SELECTED_FAMILY: AtomicU8 = AtomicU8::new(0);
+/// Incremented whenever the resolved families may have changed, so the cached
+/// choices below are rebuilt on the next read.
+static CACHE_GENERATION: AtomicU64 = AtomicU64::new(1);
+/// Bundled families already registered with the text system, as a bit mask.
+static LOADED_BUNDLES: AtomicU8 = AtomicU8::new(0);
+
+fn family_code(family: FontFamily) -> u8 {
+    match family {
+        FontFamily::System => 0,
+        FontFamily::Pretendard => 1,
+        FontFamily::Freesentation => 2,
+    }
 }
-/// The first family of a theme font list that the system has; a missing
-/// family would otherwise fall back to a proportional default.
-fn installed_font(kind: &str, cx: &App) -> SharedString {
-    static SANS: std::sync::OnceLock<SharedString> = std::sync::OnceLock::new();
-    static DISPLAY: std::sync::OnceLock<SharedString> = std::sync::OnceLock::new();
-    static MONO: std::sync::OnceLock<SharedString> = std::sync::OnceLock::new();
-    static TOOLTIP: std::sync::OnceLock<SharedString> = std::sync::OnceLock::new();
-    let cell = match kind {
-        "sans" => &SANS,
-        "mono" => &MONO,
-        "tooltip" => &TOOLTIP,
-        _ => &DISPLAY,
+
+fn selected_font_family() -> FontFamily {
+    match SELECTED_FAMILY.load(Ordering::Acquire) {
+        1 => FontFamily::Pretendard,
+        2 => FontFamily::Freesentation,
+        _ => FontFamily::System,
+    }
+}
+
+fn bundle_bit(family: BundleFamily) -> u8 {
+    match family {
+        BundleFamily::Pretendard => 1,
+        BundleFamily::Freesentation => 2,
+    }
+}
+
+/// Selects the interface family and invalidates the cached family choices.
+pub fn set_font_family(family: FontFamily) {
+    SELECTED_FAMILY.store(family_code(family), Ordering::Release);
+    CACHE_GENERATION.fetch_add(1, Ordering::AcqRel);
+}
+
+/// Registers a bundled family's three weight files with the text system once.
+/// The text system keeps pointers into the font data, so the borrowed bytes
+/// are passed through unchanged.
+pub fn ensure_bundled_font(family: FontFamily, cx: &App) {
+    let Some(bundle) = family.bundle() else {
+        return;
     };
-    cell.get_or_init(|| {
-        let system = cx.text_system();
-        design()["fonts"][kind]
+    let bit = bundle_bit(bundle);
+    if LOADED_BUNDLES.load(Ordering::Acquire) & bit != 0 {
+        return;
+    }
+    let faces = match bundle.load() {
+        Ok(faces) => faces,
+        Err(error) => {
+            log::warn!("bundle font load failed: {error}");
+            return;
+        }
+    };
+    let fonts: Vec<Cow<'static, [u8]>> = faces.all().into_iter().map(Cow::Borrowed).collect();
+    if let Err(error) = cx.text_system().add_fonts(fonts) {
+        log::warn!("bundle font registration failed: {error}");
+        return;
+    }
+    LOADED_BUNDLES.fetch_or(bit, Ordering::AcqRel);
+}
+
+struct FontCache {
+    generation: u64,
+    installed: HashMap<&'static str, SharedString>,
+    fallbacks: HashMap<(&'static str, usize), FontFallbacks>,
+}
+
+fn font_cache() -> MutexGuard<'static, FontCache> {
+    static CACHE: OnceLock<Mutex<FontCache>> = OnceLock::new();
+    let mut cache = CACHE
+        .get_or_init(|| {
+            Mutex::new(FontCache {
+                generation: 0,
+                installed: HashMap::new(),
+                fallbacks: HashMap::new(),
+            })
+        })
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let generation = CACHE_GENERATION.load(Ordering::Acquire);
+    if cache.generation != generation {
+        cache.generation = generation;
+        cache.installed.clear();
+        cache.fallbacks.clear();
+    }
+    cache
+}
+
+/// The families of a theme font list after the one in use, followed by the
+/// locale's fallback list. A bundled family is not in the theme list, so its
+/// fallbacks keep the whole list; without one the first candidate would be
+/// lost.
+fn fallback_families(
+    fonts: &serde_json::Value,
+    kind: &str,
+    cjk: &str,
+    family: &str,
+    bundled: bool,
+) -> Vec<String> {
+    let names = |key: &str| -> Vec<&str> {
+        fonts[key]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(serde_json::Value::as_str)
-            .find(|name| {
-                let id = system.resolve_font(&gpui_kit::font(name.to_string()));
-                system
-                    .get_font_for_id(id)
-                    .is_some_and(|resolved| resolved.family.as_ref() == *name)
-            })
-            .map(|name| SharedString::from(name.to_owned()))
-            .unwrap_or_else(|| {
-                if kind == "mono" {
-                    cx.theme().mono_font_family.clone()
-                } else {
-                    cx.theme().font_family.clone()
-                }
-            })
-    })
-    .clone()
+            .collect()
+    };
+    let kind_names = names(kind);
+    let remaining: Vec<&str> = if bundled {
+        kind_names
+    } else {
+        match kind_names.iter().position(|name| *name == family) {
+            Some(index) => kind_names[index + 1..].to_vec(),
+            None => Vec::new(),
+        }
+    };
+    remaining
+        .into_iter()
+        .chain(names(cjk))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn fallbacks(kind: &str, cx: &App) -> FontFallbacks {
+    let kind: &'static str = if kind == "tooltip" { "tooltip" } else { "sans" };
+    let locale = goodgood_core::i18n::locale();
+    if let Some(fallbacks) = font_cache().fallbacks.get(&(kind, locale as usize)) {
+        return fallbacks.clone();
+    }
+    let family = installed_font(kind, cx);
+    let cjk = match locale {
+        goodgood_core::i18n::Locale::JaJp => "japanese",
+        goodgood_core::i18n::Locale::KoKr => "korean",
+        _ => "fallback",
+    };
+    let bundled = selected_font_family()
+        .bundle()
+        .is_some_and(|bundle| bundle.name() == family.as_ref());
+    let names = fallback_families(&design()["fonts"], kind, cjk, family.as_ref(), bundled);
+    let fallbacks = FontFallbacks::from_fonts(names);
+    font_cache()
+        .fallbacks
+        .insert((kind, locale as usize), fallbacks.clone());
+    fallbacks
+}
+
+fn installed_font_key(kind: &str) -> &'static str {
+    match kind {
+        "sans" => "sans",
+        "mono" => "mono",
+        "tooltip" => "tooltip",
+        _ => "display",
+    }
+}
+
+/// The first family of a theme font list that the system has; a missing
+/// family would otherwise fall back to a proportional default. A bundled
+/// family chosen in the settings comes before the list.
+fn installed_font(kind: &str, cx: &App) -> SharedString {
+    let kind = installed_font_key(kind);
+    if let Some(font) = font_cache().installed.get(kind) {
+        return font.clone();
+    }
+    let system = cx.text_system();
+    let selected = selected_font_family();
+    let bundled = (kind != "mono").then(|| selected.bundle()).flatten();
+    let resolved = bundled
+        .map(|bundle| bundle.name())
+        .into_iter()
+        .chain(
+            design()["fonts"][kind]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(serde_json::Value::as_str),
+        )
+        .find(|name| {
+            let id = system.resolve_font(&gpui_kit::font((*name).to_string()));
+            system
+                .get_font_for_id(id)
+                .is_some_and(|resolved| resolved.family.as_ref() == *name)
+        })
+        .map(|name| SharedString::from(name.to_owned()))
+        .unwrap_or_else(|| {
+            if kind == "mono" {
+                cx.theme().mono_font_family.clone()
+            } else {
+                cx.theme().font_family.clone()
+            }
+        });
+    font_cache().installed.insert(kind, resolved.clone());
+    resolved
 }
 pub fn dimension(key: &str) -> Pixels {
     px(design()["layout"][key].as_f64().expect("layout token") as f32)
@@ -586,8 +715,6 @@ pub fn ease_move(t: f32) -> f32 {
 pub fn fluent(ms: u64, curve: fn(f32) -> f32) -> gpui_kit::base::motion::Transition {
     gpui_kit::base::motion::Transition::new(std::time::Duration::from_millis(ms)).ease(curve)
 }
-/// The display face for dialog titles and the About name.
-pub const DISPLAY_FONT: &str = "Segoe UI Variable Display";
 /// Monospaced text: commands, paths, licences.
 pub const MONO_FONT: &str = "Cascadia Mono";
 pub fn motion_duration() -> std::time::Duration {
@@ -715,6 +842,31 @@ pub fn network(value: f64, bits: bool) -> String {
 #[cfg(test)]
 mod tests {
     use gpui_kit::gpui::LineWrapper;
+
+    #[test]
+    fn bundled_font_fallbacks_keep_the_whole_theme_list() {
+        let fonts = serde_json::json!({
+            "sans": ["Segoe UI Variable Text", "Segoe UI"],
+            "korean": ["Malgun Gothic", "Segoe UI Symbol"],
+        });
+        assert_eq!(
+            super::fallback_families(&fonts, "sans", "korean", "Pretendard", true),
+            vec![
+                "Segoe UI Variable Text",
+                "Segoe UI",
+                "Malgun Gothic",
+                "Segoe UI Symbol"
+            ]
+        );
+        assert_eq!(
+            super::fallback_families(&fonts, "sans", "korean", "Segoe UI Variable Text", false),
+            vec!["Segoe UI", "Malgun Gothic", "Segoe UI Symbol"]
+        );
+        assert_eq!(
+            super::fallback_families(&fonts, "sans", "korean", "Absent", false),
+            vec!["Malgun Gothic", "Segoe UI Symbol"]
+        );
+    }
 
     #[test]
     fn heat_is_limited_to_live_resource_usage() {

@@ -685,6 +685,7 @@
       "window": "Clientbereich des Fensters",
       "systemScale": "Windows-Skalierung",
       "fontSize": "Schriftgröße",
+      "fontFamily": "Schriftart",
       "language": "Oberflächensprache",
       "refresh": "Aktualisierungsintervall im Vordergrund",
       "paused": "Abtastung pausiert",
@@ -720,6 +721,11 @@
     "scaleDesc": "Passt Text, Symbole und Steuerelemente auf 80 %–150 % an.",
     "fontTitle": "Schriftgröße",
     "fontDesc": "Setzt die Basisschrift auf 11–20 px; Überschriften und Nebentexte skalieren mit.",
+    "fontFamilyTitle": "Schriftart",
+    "fontFamilyDesc": "Wählt die Oberflächenschrift aus System, Pretendard und Freesentation; gilt sofort.",
+    "fontFamilySystem": "Systemschrift",
+    "fontFamilyPretendard": "Pretendard",
+    "fontFamilyFreesentation": "Freesentation",
     "reset": "Zurücksetzen",
     "saveFailed": "Schnittstelleneinstellungen konnten nicht gespeichert werden. Überprüfen Sie, ob der Konfigurationsordner beschreibbar ist."
   }

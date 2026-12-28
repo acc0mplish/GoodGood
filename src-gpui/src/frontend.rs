@@ -771,10 +771,8 @@ impl Desktop {
                     this.query = this.search.read(cx).value().to_string();
                     // The overview has no list to search: the items view does.
                     if this.page == "audit" {
-                        this.audit.revealed = None;
-                        if !this.query.trim().is_empty() {
-                            this.audit.items = true;
-                        }
+                        let query = this.query.clone();
+                        this.audit.search_changed(&query);
                     }
                     if this.page == "logs" {
                         this.logs.conditions.query = this.query.clone();

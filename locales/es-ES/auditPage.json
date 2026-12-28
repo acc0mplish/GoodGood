@@ -2,7 +2,8 @@
   "search": "Buscar por número o nombre",
   "view": {
     "overview": "Resumen",
-    "items": "Elementos"
+    "items": "Elementos",
+    "back": "Volver al resumen"
   },
   "start": "Iniciar auditoría",
   "startStandard": "Comprobar con los permisos actuales",

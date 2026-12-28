@@ -2,7 +2,8 @@
   "search": "Rechercher un numéro ou un nom",
   "view": {
     "overview": "Vue d’ensemble",
-    "items": "Points"
+    "items": "Points",
+    "back": "Retour à la vue d’ensemble"
   },
   "start": "Lancer l’audit",
   "startStandard": "Vérifier avec les droits actuels",

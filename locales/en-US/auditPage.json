@@ -2,7 +2,8 @@
   "search": "Search item number or name",
   "view": {
     "overview": "Overview",
-    "items": "Items"
+    "items": "Items",
+    "back": "Back to overview"
   },
   "start": "Start audit",
   "startStandard": "Check with current rights",

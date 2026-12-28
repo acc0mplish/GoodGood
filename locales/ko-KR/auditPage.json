@@ -2,7 +2,8 @@
   "search": "항목 번호, 이름 검색",
   "view": {
     "overview": "개요",
-    "items": "항목"
+    "items": "항목",
+    "back": "개요 보기"
   },
   "start": "점검 시작",
   "startStandard": "현재 권한으로 점검",

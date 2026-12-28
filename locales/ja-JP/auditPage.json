@@ -2,7 +2,8 @@
   "search": "項目番号、名前を検索",
   "view": {
     "overview": "概要",
-    "items": "項目"
+    "items": "項目",
+    "back": "概要に戻る"
   },
   "start": "点検を開始",
   "startStandard": "現在の権限で点検",

@@ -944,6 +944,17 @@ impl Desktop {
             .gap(px(8.))
             .border_b_1()
             .border_color(p.stroke)
+            .child(
+                self.btn_small(
+                    "audit-back",
+                    label("auditPage.view.back"),
+                    Some("DashboardIcon"),
+                    Tone::Plain,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.act(Action::Audit(AuditAction::View(false)), window, cx)
+                })),
+            )
             .child(div().font_weight(theme::LABEL_WEIGHT).child(count))
             .child(div().flex_1())
             .child(self.audit_filter(

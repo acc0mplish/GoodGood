@@ -775,7 +775,7 @@ mod tests {
             bold: true,
         })
         .unwrap();
-        assert_eq!(name, "Freesentation 7 Bold");
+        assert_eq!(name, "Freesentation");
         assert_eq!(weight, 700);
         for (file, expected) in [
             ("malgun.ttf", "Malgun Gothic"),

@@ -66,14 +66,13 @@ impl Family {
         }
     }
 
-    /// The family name GDI knows each face by (name ID 1 of the font). It is
-    /// the reserved family name for Pretendard; Freesentation names each
-    /// weight as a family of its own.
-    pub fn gdi_name(self, bold: bool) -> &'static str {
-        match (self, bold) {
-            (Self::Pretendard, _) => "Pretendard",
-            (Self::Freesentation, false) => "Freesentation 4 Regular",
-            (Self::Freesentation, true) => "Freesentation 7 Bold",
+    /// The family name GDI knows each face by (name ID 1 of the font). Both
+    /// bundled families name all their weights under one family; the weight
+    /// argument is kept for callers that pick the face by weight.
+    pub fn gdi_name(self, _bold: bool) -> &'static str {
+        match self {
+            Self::Pretendard => "Pretendard",
+            Self::Freesentation => "Freesentation",
         }
     }
 

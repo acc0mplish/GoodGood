@@ -51,8 +51,10 @@ fn name_value(data: &[u8], name_id: u16) -> Option<String> {
         let offset = storage + usize::from(be_u16(names, record + 10));
         let bytes = &names[offset..offset + length];
         let units: Vec<u16> = bytes
-            .chunks_exact(2)
-            .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| u16::from_be_bytes(*pair))
             .collect();
         return String::from_utf16(&units).ok();
     }

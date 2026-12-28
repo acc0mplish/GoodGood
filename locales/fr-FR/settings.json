@@ -55,7 +55,20 @@
   "devices": {
     "title": "Page des appareils",
     "desc": "Affiche les appareils connectés et les problèmes de pilote en lecture seule.",
-    "tip": "Les appareils sont lus uniquement tant que la page est ouverte, sans jamais les modifier. Les noms d’appareils et les ID d’instance ne sont écrits ni dans les journaux, ni dans les réglages, ni dans les fichiers enregistrés."
+    "tip": "Les appareils sont lus uniquement tant que la page est ouverte, sans jamais les modifier. Les noms d’appareils et les ID d’instance ne sont écrits ni dans les journaux, ni dans les réglages, ni dans les fichiers enregistrés.",
+    "dropout": {
+      "title": "Historique des déconnexions de stockage externe",
+      "desc": "Enregistre quand un stockage externe se déconnecte puis revient en 60 secondes. Conserve l’heure, le fabricant et le produit, ainsi qu’un identifiant utile seulement sur ce PC pendant 30 jours. Un débranchement suivi d’une reconnexion en 60 secondes est aussi enregistré sans distinction, et désactiver la page des appareils l’arrête.",
+      "clear": "Effacer les enregistrements",
+      "clearConfirmTitle": "Effacer les déconnexions enregistrées ?",
+      "clearConfirmBody": "Tous les enregistrements de déconnexion seront supprimés. Action irréversible.",
+      "cleared": "Déconnexions enregistrées effacées.",
+      "clearError": "Les déconnexions enregistrées n’ont pas pu être effacées : {error}",
+      "error": "Le réglage des déconnexions n’a pas pu être modifié : {error}",
+      "confirmTitle": "Déconnexions enregistrées",
+      "confirmBody": "Effacer les déconnexions déjà enregistrées ? Annuler les conserve.",
+      "confirmDelete": "Effacer les enregistrements"
+    }
   },
   "language": {
     "title": "Langue d’affichage",

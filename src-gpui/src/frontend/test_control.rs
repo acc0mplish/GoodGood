@@ -1133,6 +1133,41 @@ impl Desktop {
                     self.selected.remove("devices");
                     cx.notify();
                 }
+                "viewCategory" => self.act(
+                    Action::Devices(devices::DevicesAction::SetView("category".into())),
+                    window,
+                    cx,
+                ),
+                "viewTree" => self.act(
+                    Action::Devices(devices::DevicesAction::SetView("tree".into())),
+                    window,
+                    cx,
+                ),
+                "ports" => self.act(
+                    Action::Devices(devices::DevicesAction::ShowPorts(true)),
+                    window,
+                    cx,
+                ),
+                "closePorts" => self.act(
+                    Action::Devices(devices::DevicesAction::ShowPorts(false)),
+                    window,
+                    cx,
+                ),
+                "dropouts" => {
+                    self.selected.remove("devices");
+                    self.devices.ports_open = false;
+                    cx.notify();
+                }
+                "dropoutOn" => self.act(
+                    Action::Devices(devices::DevicesAction::SetDropout(true)),
+                    window,
+                    cx,
+                ),
+                "dropoutOff" => self.act(
+                    Action::Devices(devices::DevicesAction::SetDropout(false)),
+                    window,
+                    cx,
+                ),
                 "vm" => {
                     self.devices.system.virtual_machine =
                         Some(crate::commands::devices::VirtualMachineView {
@@ -1201,6 +1236,30 @@ impl Desktop {
                     })
                 })
                 .collect::<Vec<_>>();
+            let row_list: Vec<Value> = self
+                .rows
+                .iter()
+                .map(|row| {
+                    json!({
+                        "key": row.key,
+                        "name": row.title,
+                        "depth": row.depth,
+                        "expandable": row.expandable,
+                        "expanded": row.expanded,
+                        "dim": row.raw["dim"].as_bool().unwrap_or(false),
+                    })
+                })
+                .collect();
+            let dropouts = self
+                .data
+                .get("deviceDropouts")
+                .and_then(|value| {
+                    serde_json::from_value::<crate::commands::devices::DropoutListView>(
+                        value.clone(),
+                    )
+                    .ok()
+                })
+                .unwrap_or_default();
             println!(
                 "{}",
                 json!({
@@ -1222,6 +1281,20 @@ impl Desktop {
                     "system": system,
                     "groups": groups,
                     "rows": self.rows.len(),
+                    "rowList": row_list,
+                    "view": self.devices.view,
+                    "portsOpen": self.devices.ports_open,
+                    "selected": self.selected.get("devices"),
+                    "ports": {
+                        "connectors": self.devices.ports.connectors.len(),
+                        "empty": self.devices.ports.empty,
+                        "unconfirmed": self.devices.ports.unconfirmed,
+                    },
+                    "dropouts": {
+                        "total": dropouts.total,
+                        "shown": dropouts.records.len(),
+                    },
+                    "dropoutOn": self.device_dropout_target(),
                 })
             );
         }

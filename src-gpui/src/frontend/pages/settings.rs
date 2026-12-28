@@ -1577,6 +1577,49 @@ impl Desktop {
                         false,
                     ),
                 ));
+                let dropout = self.toggle(
+                    "devices-dropout",
+                    label("settings.devices.dropout.title"),
+                    self.device_dropout_preference(),
+                    false,
+                    |this, on, window, cx| {
+                        this.act(
+                            Action::Devices(super::super::devices::DevicesAction::SetDropout(on)),
+                            window,
+                            cx,
+                        );
+                    },
+                    window,
+                    cx,
+                );
+                let dropouts = self
+                    .data
+                    .get("deviceDropouts")
+                    .and_then(|value| value["total"].as_u64())
+                    .unwrap_or(0);
+                let clearing_dropouts = self.ui.busy.contains("clearDeviceDropouts");
+                let clear_dropouts = self
+                    .btn(
+                        "devices-dropout-clear",
+                        label("settings.devices.dropout.clear"),
+                        Some("TrashIcon"),
+                        Tone::Plain,
+                    )
+                    .inert(clearing_dropouts || dropouts == 0)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.confirm_clear_device_dropouts(window, cx)
+                    }))
+                    .into_any_element();
+                cards.push((
+                    CardWidth::Full,
+                    self.setting_text_wrapping(
+                        "devicesDropout",
+                        "HistoryIcon",
+                        "settings.devices.dropout.title",
+                        "settings.devices.dropout.desc",
+                        vec![dropout, clear_dropouts],
+                    ),
+                ));
             }
             "startup" => {
                 let autostart = self.setting_toggle(
@@ -4854,6 +4897,17 @@ impl Desktop {
             "install_update" => {
                 self.ui.busy.remove("install");
             }
+            "clear_device_dropouts" => {
+                self.ui.busy.remove("clearDeviceDropouts");
+                self.notify_toast(
+                    ToastKind::Success,
+                    label("settings.devices.dropout.cleared"),
+                );
+                self.devices_refresh_dropouts(window, cx);
+            }
+            "set_device_dropout" => {
+                self.devices_refresh_dropouts(window, cx);
+            }
             "set_update_settings" => {
                 let proxy = text(value, "updateProxy");
                 if crate::updater::PROXY_PRESETS.contains(&proxy) {
@@ -5019,6 +5073,22 @@ impl Desktop {
                 ToastKind::Error,
                 wrapped("settings.motion.acceleration.error"),
             ),
+            "clear_device_dropouts" => {
+                self.ui.busy.remove("clearDeviceDropouts");
+                self.notify_toast(
+                    ToastKind::Error,
+                    wrapped("settings.devices.dropout.clearError"),
+                );
+                self.devices_refresh_dropouts(window, cx);
+            }
+            "set_device_dropout" => {
+                self.devices.dropout_sent = Some(false);
+                if self.device_dropout_preference() {
+                    self.prefs
+                        .set(super::super::devices::DEVICE_DROPOUT_PREFERENCE, false);
+                }
+                self.notify_toast(ToastKind::Error, wrapped("settings.devices.dropout.error"));
+            }
             _ => return false,
         }
         cx.notify();

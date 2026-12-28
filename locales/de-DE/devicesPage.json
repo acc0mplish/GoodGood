@@ -14,6 +14,10 @@
   "softwareHidden": "Ausgeblendete Softwaregeräte: {count}",
   "linksPartial": "Einige USB-Hubs haben nicht geantwortet, daher konnten nicht alle Geschwindigkeiten gelesen werden.",
   "itemCount": "Geräte: {shown} von {total}",
+  "view": {
+    "category": "Nach Art",
+    "tree": "Verbindungsbaum"
+  },
   "footer": {
     "summary": "Geräte: {devices} · Geräte-Manager-Einträge: {devnodes} · Ausgeblendete Softwaregeräte: {hidden}"
   },
@@ -23,7 +27,34 @@
     "slow": "Langsame Verbindungen",
     "devnodeNote": "Geräte-Manager-Einträge insgesamt: {count}",
     "problemNote": "Geräte mit Problemcode",
-    "slowNote": "Geräte unterhalb ihrer Höchstgeschwindigkeit verbunden"
+    "slowNote": "Geräte unterhalb ihrer Höchstgeschwindigkeit verbunden",
+    "ports": "Leere USB-Anschlüsse",
+    "portsNote": "Leere Anschlüsse, die Windows als vom Benutzer nutzbar meldet",
+    "portsUnconfirmed": "Nicht bestätigte Steckverbinder: {count}"
+  },
+  "ports": {
+    "title": "Leere USB-Anschlüsse",
+    "description": "Anschlüsse, die Windows als vom Benutzer nutzbar meldet. Interne Anschlüsse des Mainboards können enthalten sein.",
+    "unread": "Nicht gelesen",
+    "unreadNote": "USB-Hubs konnten nicht gelesen werden.",
+    "emptyCount": "Leere Anschlüsse",
+    "unconfirmed": "Nicht bestätigte Steckverbinder: {count}",
+    "unconfirmedTag": "Nicht bestätigt",
+    "location": "Hub {hub}, Anschluss {port}",
+    "supported": "Unterstützte Geschwindigkeit",
+    "speed11": "1.1",
+    "speed20": "2.0",
+    "speed3": "3.x",
+    "typeC": "USB-C",
+    "yes": "Ja",
+    "no": "Nein",
+    "state": "Status",
+    "emptyState": "Leer",
+    "inUse": "Belegt",
+    "internal": "Interner Anschluss",
+    "device": "Verbundenes Gerät",
+    "noDevice": "Kein Gerät verbunden",
+    "unknownDevice": "Unbekanntes Gerät"
   },
   "filter": {
     "kind": "Kategorie",
@@ -85,7 +116,9 @@
   },
   "menu": {
     "copyHardwareId": "Hardware-ID kopieren",
-    "openDeviceManager": "Geräte-Manager öffnen"
+    "openDeviceManager": "Geräte-Manager öffnen",
+    "viewInPerformance": "In der Leistungsanalyse anzeigen",
+    "viewInLogs": "In Protokollen anzeigen"
   },
   "copyWhat": {
     "hardwareId": "Hardware-ID"
@@ -115,6 +148,18 @@
       "other": "Speichern fehlgeschlagen (Fehler {code})",
       "unknown": "Speichern fehlgeschlagen"
     }
+  },
+  "dropout": {
+    "title": "Trennungen",
+    "heading": "Trennungen: {total}",
+    "off": "Die Trennungsaufzeichnung ist aus.",
+    "openSettings": "In den Einstellungen einschalten",
+    "empty": "Keine Aufzeichnungen.",
+    "gap": "{seconds} s",
+    "unknownModel": "Unbekanntes Speichergerät"
+  },
+  "log": {
+    "relatedName": "Geräteinstallation und Treiber"
   },
   "detail": {
     "empty": "Wählen Sie ein Gerät aus, um Verbindung, Treiber und Hardware-ID zu sehen.",
@@ -147,6 +192,8 @@
     "noHardwareId": "Keine Hardware-ID",
     "hardwareId": "Hardware-ID",
     "copyHardwareId": "Hardware-ID kopieren",
-    "openDeviceManager": "Geräte-Manager öffnen"
+    "openDeviceManager": "Geräte-Manager öffnen",
+    "viewInPerformance": "In der Leistungsanalyse anzeigen",
+    "viewInLogs": "In Protokollen anzeigen"
   }
 }

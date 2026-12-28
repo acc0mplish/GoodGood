@@ -966,8 +966,9 @@ impl NativeTable {
                 ));
         }
         let processes = self.page == "processes";
+        let tree_row = processes || (self.page == "devices" && boolean(&row.raw, "treeView"));
         let mut element = element.gap_2();
-        if processes {
+        if tree_row {
             element = element.pl(px(6. + inset + row.depth as f32 * 20.));
             element = if row.expandable {
                 // The button carries the margin itself: a wrapper for it would
@@ -1017,6 +1018,7 @@ impl NativeTable {
             .truncate()
             .when(group, |d| d.font_weight(theme::LABEL_WEIGHT))
             .when(processes && facts.suspended, |d| d.text_color(p.muted))
+            .when(boolean(&row.raw, "dim"), |d| d.text_color(p.muted))
             .when(off, |d| d.text_color(p.muted));
         // The name and the marks after it carry their own `title`s.
         element = element.child(if near {

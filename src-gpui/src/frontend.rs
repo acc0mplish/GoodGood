@@ -1065,6 +1065,7 @@ pub fn run(host: Host, options: Options) -> anyhow::Result<()> {
                 owner.exit(0);
                 // Release the device notification without blocking the quit path.
                 crate::commands::devices::stop_watch();
+                crate::commands::devices::stop_dropout_watcher_async();
                 // Stop a memory dump and briefly wait for its partial file to be
                 // removed before the process ends.
                 crate::commands::shutdown_dump(owner.state::<crate::AppState>());

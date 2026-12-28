@@ -4752,6 +4752,7 @@
         "bus": "usb",
         "displayName": "Emily's Optical Mouse",
         "instanceId": "USB\\VID_045E&PID_0825\\MOCKSERIAL0001",
+        "parent": "USB\\VID_0009&PID_0010\\MOCKHUB0001",
         "manufacturer": "Contoso",
         "description": "USB Optical Mouse",
         "hardwareId": "USB\\VID_045E&PID_0825",
@@ -4775,6 +4776,7 @@
         "bus": "usb",
         "displayName": "HID Keyboard Device",
         "instanceId": "USB\\VID_045E&PID_0825\\MOCKSERIAL0002",
+        "parent": "USB\\VID_0009&PID_0010\\MOCKHUB0001",
         "manufacturer": "Contoso",
         "description": "USB Keyboard Interface",
         "hardwareId": "USB\\VID_045E&PID_0825",
@@ -4795,6 +4797,7 @@
         "bus": "usb",
         "displayName": "Mock USB 3.0 Flash Drive",
         "instanceId": "USB\\VID_0002&PID_0003\\MOCKSERIAL0003",
+        "parent": "USB\\VID_0009&PID_0010\\MOCKHUB0001",
         "manufacturer": "Fabrikam",
         "description": "USB Mass Storage Device",
         "hardwareId": "USB\\VID_0002&PID_0003",
@@ -4826,6 +4829,7 @@
         "bus": "pcie",
         "displayName": "Mock Graphics Card",
         "instanceId": "PCI\\VEN_0001&DEV_0004\\MOCKSERIAL0004",
+        "adapterLuid": "7001",
         "manufacturer": "Contoso",
         "description": "Mock Graphics Adapter",
         "hardwareId": "PCI\\VEN_0001&DEV_0004",
@@ -4849,6 +4853,7 @@
         "bus": "storage",
         "displayName": "Mock NVMe SSD",
         "instanceId": "SCSI\\DISK&VEN_FABRIKAM\\MOCKSERIAL0005",
+        "diskNumber": 0,
         "manufacturer": "Fabrikam",
         "description": "Mock NVMe Controller",
         "hardwareId": "PCI\\VEN_0002&DEV_0005",
@@ -4904,6 +4909,8 @@
         "bus": "usb",
         "displayName": "Mock USB Network Adapter",
         "instanceId": "USB\\VID_0005&PID_0008\\MOCKSERIAL0008",
+        "parent": "USB\\VID_0009&PID_0010\\MOCKHUB0001",
+        "interfaceId": "1",
         "manufacturer": "Fabrikam",
         "description": "USB Ethernet Adapter",
         "hardwareId": "USB\\VID_0005&PID_0008",
@@ -4931,6 +4938,7 @@
         "bus": "usb",
         "displayName": "Mock Pen Tablet",
         "instanceId": "USB\\VID_0006&PID_0009\\MOCKSERIAL0009",
+        "parent": "USB\\VID_0009&PID_0010\\MOCKHUB0001",
         "manufacturer": "Contoso",
         "description": "Mock Pen Tablet",
         "hardwareId": "USB\\VID_0006&PID_0009",
@@ -5002,10 +5010,102 @@
         "software": true,
         "driver": null,
         "link": null
+      },
+      {
+        "group": 12,
+        "kind": "hub",
+        "bus": "usb",
+        "displayName": "Mock USB Hub",
+        "instanceId": "USB\\VID_0009&PID_0010\\MOCKHUB0001",
+        "manufacturer": "Contoso",
+        "description": "USB 3.0 Hub",
+        "hardwareId": "USB\\VID_0009&PID_0010",
+        "problemCode": 0,
+        "software": false,
+        "driver": null,
+        "link": null
       }
     ],
+    "ports": {
+      "connectors": [
+        {
+          "hub": 0,
+          "port": 1,
+          "companionHub": null,
+          "companionPort": null,
+          "maximum": { "bus": "usb", "mbps": 5000 },
+          "typeC": false,
+          "userConnectable": true,
+          "inUse": false,
+          "device": null,
+          "confirmed": true
+        },
+        {
+          "hub": 0,
+          "port": 2,
+          "companionHub": 1,
+          "companionPort": 4,
+          "maximum": { "bus": "usb", "mbps": 480 },
+          "typeC": false,
+          "userConnectable": true,
+          "inUse": true,
+          "device": 2,
+          "confirmed": true
+        },
+        {
+          "hub": 0,
+          "port": 3,
+          "companionHub": null,
+          "companionPort": null,
+          "maximum": { "bus": "usb", "mbps": 5000 },
+          "typeC": true,
+          "userConnectable": true,
+          "inUse": false,
+          "device": null,
+          "confirmed": true
+        },
+        {
+          "hub": 1,
+          "port": 1,
+          "companionHub": null,
+          "companionPort": null,
+          "maximum": { "bus": "usb", "mbps": 480 },
+          "typeC": false,
+          "userConnectable": true,
+          "inUse": true,
+          "device": 0,
+          "confirmed": true
+        },
+        {
+          "hub": 1,
+          "port": 2,
+          "companionHub": null,
+          "companionPort": null,
+          "maximum": { "bus": "usb", "mbps": 5000 },
+          "typeC": true,
+          "userConnectable": true,
+          "inUse": false,
+          "device": null,
+          "confirmed": true
+        },
+        {
+          "hub": 1,
+          "port": 3,
+          "companionHub": null,
+          "companionPort": null,
+          "maximum": null,
+          "typeC": false,
+          "userConnectable": true,
+          "inUse": false,
+          "device": null,
+          "confirmed": false
+        }
+      ],
+      "empty": 3,
+      "unconfirmed": 1
+    },
     "counts": {
-      "total": 12,
+      "total": 13,
       "software": 2,
       "problems": 3,
       "slow": 1,
@@ -5063,6 +5163,32 @@
       ],
       "virtualMachine": null
     }
+  },
+  "deviceDropouts": {
+    "records": [
+      {
+        "id": "fixture-dropout-a",
+        "disappearedAt": 1792731800000,
+        "returnedAt": 1792731808500,
+        "kind": "storage",
+        "model": "Fabrikam External SSD"
+      },
+      {
+        "id": "fixture-dropout-b",
+        "disappearedAt": 1792731000000,
+        "returnedAt": 1792731042000,
+        "kind": "storage",
+        "model": "Contoso Portable HDD"
+      },
+      {
+        "id": "fixture-dropout-c",
+        "disappearedAt": 1792730000000,
+        "returnedAt": 1792730003100,
+        "kind": "storage",
+        "model": "Fabrikam External SSD"
+      }
+    ],
+    "total": 3
   },
   "services": [
     {

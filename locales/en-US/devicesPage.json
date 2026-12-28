@@ -14,6 +14,10 @@
   "softwareHidden": "Software devices hidden: {count}",
   "linksPartial": "Some USB hubs did not respond, so not all speeds could be read.",
   "itemCount": "Devices: {shown} of {total}",
+  "view": {
+    "category": "By kind",
+    "tree": "Connection tree"
+  },
   "footer": {
     "summary": "Devices: {devices} · Device Manager entries: {devnodes} · Software devices hidden: {hidden}"
   },
@@ -23,7 +27,34 @@
     "slow": "Slow links",
     "devnodeNote": "Device Manager entries in total: {count}",
     "problemNote": "Devices with a problem code",
-    "slowNote": "Devices linked below their maximum speed"
+    "slowNote": "Devices linked below their maximum speed",
+    "ports": "Empty USB ports",
+    "portsNote": "Empty ports Windows reports as user-connectable",
+    "portsUnconfirmed": "Unconfirmed connectors: {count}"
+  },
+  "ports": {
+    "title": "Empty USB ports",
+    "description": "Ports Windows reports the user can plug into. Mainboard internal connectors may be included.",
+    "unread": "Not read",
+    "unreadNote": "USB hubs could not be read.",
+    "emptyCount": "Empty ports",
+    "unconfirmed": "Unconfirmed connectors: {count}",
+    "unconfirmedTag": "Not confirmed",
+    "location": "Hub {hub}, port {port}",
+    "supported": "Supported speed",
+    "speed11": "1.1",
+    "speed20": "2.0",
+    "speed3": "3.x",
+    "typeC": "USB-C",
+    "yes": "Yes",
+    "no": "No",
+    "state": "State",
+    "emptyState": "Empty",
+    "inUse": "In use",
+    "internal": "Internal connector",
+    "device": "Connected device",
+    "noDevice": "No connected device",
+    "unknownDevice": "Unknown device"
   },
   "filter": {
     "kind": "Category",
@@ -85,7 +116,9 @@
   },
   "menu": {
     "copyHardwareId": "Copy hardware ID",
-    "openDeviceManager": "Open Device Manager"
+    "openDeviceManager": "Open Device Manager",
+    "viewInPerformance": "View in Performance",
+    "viewInLogs": "View in Logs"
   },
   "copyWhat": {
     "hardwareId": "hardware ID"
@@ -115,6 +148,18 @@
       "other": "Could not save (error {code})",
       "unknown": "Could not save"
     }
+  },
+  "dropout": {
+    "title": "Dropouts",
+    "heading": "Dropouts: {total}",
+    "off": "Dropout recording is off.",
+    "openSettings": "Turn on in Settings",
+    "empty": "No records.",
+    "gap": "{seconds} s",
+    "unknownModel": "Unknown storage device"
+  },
+  "log": {
+    "relatedName": "Device installation and drivers"
   },
   "detail": {
     "empty": "Select a device to see its connection, driver and hardware ID.",
@@ -147,6 +192,8 @@
     "noHardwareId": "No hardware ID",
     "hardwareId": "Hardware ID",
     "copyHardwareId": "Copy hardware ID",
-    "openDeviceManager": "Open Device Manager"
+    "openDeviceManager": "Open Device Manager",
+    "viewInPerformance": "View in Performance",
+    "viewInLogs": "View in Logs"
   }
 }

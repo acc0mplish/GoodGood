@@ -14,6 +14,10 @@
   "softwareHidden": "Appareils logiciels masqués : {count}",
   "linksPartial": "Certains concentrateurs USB n’ont pas répondu, les vitesses n’ont donc pas toutes pu être lues.",
   "itemCount": "Appareils : {shown} sur {total}",
+  "view": {
+    "category": "Par type",
+    "tree": "Arborescence des connexions"
+  },
   "footer": {
     "summary": "Appareils : {devices} · Entrées du Gestionnaire de périphériques : {devnodes} · Appareils logiciels masqués : {hidden}"
   },
@@ -23,7 +27,34 @@
     "slow": "Liaisons lentes",
     "devnodeNote": "Entrées du Gestionnaire de périphériques au total : {count}",
     "problemNote": "Appareils avec un code de problème",
-    "slowNote": "Appareils connectés sous leur vitesse maximale"
+    "slowNote": "Appareils connectés sous leur vitesse maximale",
+    "ports": "Ports USB libres",
+    "portsNote": "Ports libres que Windows signale comme utilisables par l’utilisateur",
+    "portsUnconfirmed": "Connecteurs non confirmés : {count}"
+  },
+  "ports": {
+    "title": "Ports USB libres",
+    "description": "Ports que Windows signale comme utilisables par l’utilisateur. Des connecteurs internes de la carte mère peuvent être inclus.",
+    "unread": "Non lu",
+    "unreadNote": "Les concentrateurs USB n’ont pas pu être lus.",
+    "emptyCount": "Ports libres",
+    "unconfirmed": "Connecteurs non confirmés : {count}",
+    "unconfirmedTag": "Non confirmé",
+    "location": "Concentrateur {hub}, port {port}",
+    "supported": "Vitesse prise en charge",
+    "speed11": "1.1",
+    "speed20": "2.0",
+    "speed3": "3.x",
+    "typeC": "USB-C",
+    "yes": "Oui",
+    "no": "Non",
+    "state": "État",
+    "emptyState": "Libre",
+    "inUse": "Utilisé",
+    "internal": "Connecteur interne",
+    "device": "Appareil connecté",
+    "noDevice": "Aucun appareil connecté",
+    "unknownDevice": "Appareil inconnu"
   },
   "filter": {
     "kind": "Catégorie",
@@ -85,7 +116,9 @@
   },
   "menu": {
     "copyHardwareId": "Copier l’ID matériel",
-    "openDeviceManager": "Ouvrir le Gestionnaire de périphériques"
+    "openDeviceManager": "Ouvrir le Gestionnaire de périphériques",
+    "viewInPerformance": "Afficher dans Performances",
+    "viewInLogs": "Afficher dans Journaux"
   },
   "copyWhat": {
     "hardwareId": "ID matériel"
@@ -115,6 +148,18 @@
       "other": "Enregistrement impossible (erreur {code})",
       "unknown": "Enregistrement impossible"
     }
+  },
+  "dropout": {
+    "title": "Déconnexions",
+    "heading": "Déconnexions : {total}",
+    "off": "L’historique des déconnexions est désactivé.",
+    "openSettings": "Activer dans les réglages",
+    "empty": "Aucun enregistrement.",
+    "gap": "{seconds} s",
+    "unknownModel": "Stockage inconnu"
+  },
+  "log": {
+    "relatedName": "Installation des appareils et pilotes"
   },
   "detail": {
     "empty": "Sélectionnez un appareil pour voir sa connexion, son pilote et son ID matériel.",
@@ -147,6 +192,8 @@
     "noHardwareId": "Aucun ID matériel",
     "hardwareId": "ID matériel",
     "copyHardwareId": "Copier l’ID matériel",
-    "openDeviceManager": "Ouvrir le Gestionnaire de périphériques"
+    "openDeviceManager": "Ouvrir le Gestionnaire de périphériques",
+    "viewInPerformance": "Afficher dans Performances",
+    "viewInLogs": "Afficher dans Journaux"
   }
 }

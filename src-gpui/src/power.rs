@@ -305,8 +305,14 @@ unsafe extern "system" fn procedure(
                     apply(hwnd, Event::Display(display));
                 }
             }
-            PBT_APMSUSPEND => apply(hwnd, Event::Suspend),
-            PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND => apply(hwnd, Event::Resume),
+            PBT_APMSUSPEND => {
+                crate::commands::devices::dropout_sleep_enter();
+                apply(hwnd, Event::Suspend);
+            }
+            PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND => {
+                crate::commands::devices::dropout_sleep_resume();
+                apply(hwnd, Event::Resume);
+            }
             _ => {}
         },
         WM_ACTIVATE if w.0 & 0xffff != WA_INACTIVE as usize => {

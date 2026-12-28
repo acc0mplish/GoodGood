@@ -2,12 +2,13 @@
 //! table with its right-hand details pane, and the footer with the last read
 //! time and the refresh button.
 use super::super::devices::{
-    BUSES, CATEGORIES, DeviceFilter, DeviceGroup, DevicesAction, STATUS_FILTERS, SaveFormat,
-    bus_key, category_icon, category_key, hardware_id_copy, link_speed_text, problem_code_text,
-    status_look, system_summary,
+    BUSES, CATEGORIES, DEVICE_VIEWS, DeviceFilter, DeviceGroup, DevicesAction, PortsSummary,
+    STATUS_FILTERS, SaveFormat, bus_key, category_icon, category_key, device_log_related,
+    hardware_id_copy, link_speed_text, performance_target, port_speed_text, ports_summary,
+    problem_code_text, status_look, system_summary,
 };
 use super::*;
-use crate::commands::devices::{DeviceEntry, MemoryModuleView, ProblemView};
+use crate::commands::devices::{DeviceEntry, DropoutListView, MemoryModuleView, ProblemView};
 use goodgood_core::devices::judge::Outcome;
 use widgets::ButtonExt;
 use widgets::Tone;
@@ -259,7 +260,7 @@ impl Desktop {
                 div()
                     .flex_shrink_0()
                     .mx(px(12.))
-                    .child(self.devices_figures(cx)),
+                    .child(self.devices_figures(window, cx)),
             )
             .children(self.devices_links_notice())
             .child(card)
@@ -411,6 +412,7 @@ impl Desktop {
         let p = self.palette;
         let body = div()
             .w_full()
+            .min_w(px(0.))
             .px(px(16.))
             .py(px(12.))
             .flex()
@@ -422,26 +424,34 @@ impl Desktop {
                     .items_center()
                     .justify_between()
                     .gap(px(8.))
-                    .child(div().min_w_0().text_color(p.muted).child(title.clone()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_color(p.muted)
+                            .child(title.clone()),
+                    )
                     .child(icon_tile(glyph, color, 28.)),
             )
             .child(
                 div()
                     .text_size(theme::font(30.))
                     .font_weight(theme::LABEL_WEIGHT)
+                    .whitespace_normal()
                     .child(figure),
             )
             .child(
                 div()
                     .text_size(theme::font(12.))
                     .text_color(p.muted)
+                    .whitespace_normal()
                     .child(note),
             );
         match action {
             Some(action) => Button::new(id)
                 .relative()
-                .flex_1()
-                .min_w(px(200.))
+                .w_full()
+                .min_w(px(0.))
                 .flex()
                 .flex_col()
                 .items_stretch()
@@ -459,19 +469,43 @@ impl Desktop {
                 .into_any_element(),
             None => self
                 .devices_card()
-                .flex_1()
-                .min_w(px(200.))
+                .w_full()
+                .min_w(px(0.))
                 .child(body)
                 .into_any_element(),
         }
     }
 
-    fn devices_figures(&mut self, cx: &mut Context<Self>) -> Div {
+    fn devices_figures(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let count = |value: usize| theme::count(value as f64);
+        let side = if self.nav_top {
+            0.
+        } else {
+            self.side_nav_width()
+        };
+        let content = f32::from(window.viewport_size().width) - side - 24.;
+        // Narrow windows put the four figures on two rows of two instead of
+        // squeezing or cutting their labels.
+        let columns = if content >= 840. { 4 } else { 2 };
+        let (ports_figure, ports_note) =
+            match ports_summary(&self.devices.ports, self.devices.links) {
+                PortsSummary::Unread => (
+                    label("devicesPage.ports.unread"),
+                    label("devicesPage.ports.unreadNote"),
+                ),
+                PortsSummary::Known { empty, unconfirmed } => (
+                    count(empty),
+                    if unconfirmed > 0 {
+                        tr!("devicesPage.figure.portsUnconfirmed", count = unconfirmed)
+                    } else {
+                        label("devicesPage.figure.portsNote")
+                    },
+                ),
+            };
         div()
-            .flex()
-            .flex_wrap()
+            .grid()
+            .grid_cols(columns)
             .gap(px(12.))
             .child(self.devices_figure(
                 "devices-figure-all",
@@ -504,6 +538,16 @@ impl Desktop {
                 count(self.devices.slow_count()),
                 label("devicesPage.figure.slowNote"),
                 Some(DevicesAction::OnlyStatus("slow")),
+                cx,
+            ))
+            .child(self.devices_figure(
+                "devices-figure-ports",
+                "UsbIcon",
+                p.good,
+                label("devicesPage.figure.ports"),
+                ports_figure,
+                ports_note,
+                Some(DevicesAction::ShowPorts(true)),
                 cx,
             ))
     }
@@ -552,9 +596,26 @@ impl Desktop {
             .child(div().font_weight(theme::LABEL_WEIGHT).child(tr!(
                 "devicesPage.itemCount",
                 shown = self.rows.len(),
-                total = self.devices.groups.len()
+                total = self.devices.total_items()
             )))
             .child(div().flex_1());
+        let view_choices = vec![
+            (
+                label("devicesPage.view.category"),
+                Some("ListIcon"),
+                Action::Devices(DevicesAction::SetView(
+                    DEVICE_VIEWS.first().copied().unwrap_or("category").into(),
+                )),
+                self.devices.view == "category",
+            ),
+            (
+                label("devicesPage.view.tree"),
+                Some("TreeIcon"),
+                Action::Devices(DevicesAction::SetView("tree".into())),
+                self.devices.view == "tree",
+            ),
+        ];
+        row = row.child(self.segments("devices-view", view_choices, cx));
         for (id, kind, chosen, choices, title_key, prefix, all_prefix) in filters {
             let items = choices
                 .iter()
@@ -648,10 +709,197 @@ impl Desktop {
             .selected
             .get("devices")
             .filter(|key| self.rows.iter().any(|row| &row.key == *key));
-        if let Some(group) = selected.and_then(|key| self.devices.group(key)) {
+        if let Some(group) = selected.and_then(|key| self.devices.group_for_key(key)) {
             return self.device_details(group, cx);
         }
-        self.computer_details()
+        if self.devices.ports_open {
+            return self.ports_details(cx);
+        }
+        self.computer_details(cx)
+    }
+
+    /// The USB connector list shown in place of the details pane when the
+    /// empty ports figure is chosen.
+    fn ports_details(&self, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let field = |name_key: &str, value: String| {
+            tr!(
+                "devicesPage.detail.field",
+                name = label(name_key),
+                value = value
+            )
+        };
+        let close = self
+            .btn_small(
+                "devices-ports-close",
+                String::new(),
+                Some("CloseIcon"),
+                Tone::Plain,
+            )
+            .accessibility_label(label("devicesPage.detail.close"))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.act(Action::Devices(DevicesAction::ShowPorts(false)), window, cx)
+            }));
+        let mut column = div().p(px(16.)).flex().flex_col().gap(px(14.)).child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .min_w_0()
+                        .text_size(theme::font(16.))
+                        .font_weight(theme::LABEL_WEIGHT)
+                        .child(icon("UsbIcon", p.muted).size(px(18.)))
+                        .child(div().min_w_0().child(label("devicesPage.ports.title"))),
+                )
+                .child(close),
+        );
+        match ports_summary(&self.devices.ports, self.devices.links) {
+            PortsSummary::Unread => {
+                column = column.child(label("devicesPage.ports.description")).child(
+                    div()
+                        .text_color(p.muted)
+                        .child(label("devicesPage.ports.unread")),
+                );
+            }
+            PortsSummary::Known { empty, unconfirmed } => {
+                column = column
+                    .child(
+                        div()
+                            .text_size(theme::font(12.))
+                            .text_color(p.muted)
+                            .child(label("devicesPage.ports.description")),
+                    )
+                    .child(field(
+                        "devicesPage.ports.emptyCount",
+                        theme::count(empty as f64),
+                    ));
+                if unconfirmed > 0 {
+                    column = column.child(
+                        div()
+                            .text_size(theme::font(12.))
+                            .text_color(p.caution)
+                            .child(tr!("devicesPage.ports.unconfirmed", count = unconfirmed)),
+                    );
+                }
+                let mut list = div().flex().flex_col().gap(px(8.));
+                for (position, connector) in self.devices.ports.connectors.iter().enumerate() {
+                    let state_key = if connector.in_use {
+                        "devicesPage.ports.inUse"
+                    } else if connector.user_connectable {
+                        "devicesPage.ports.emptyState"
+                    } else {
+                        "devicesPage.ports.internal"
+                    };
+                    let mut card = div()
+                        .border_1()
+                        .border_color(p.stroke)
+                        .rounded(px(6.))
+                        .p(px(10.))
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(div().font_weight(theme::LABEL_WEIGHT).child(tr!(
+                            "devicesPage.ports.location",
+                            hub = connector.hub + 1,
+                            port = connector.port
+                        )))
+                        .child(field(
+                            "devicesPage.ports.supported",
+                            port_speed_text(connector.maximum),
+                        ))
+                        .child(field(
+                            "devicesPage.ports.typeC",
+                            label(if connector.type_c {
+                                "devicesPage.ports.yes"
+                            } else {
+                                "devicesPage.ports.no"
+                            }),
+                        ))
+                        .child(field("devicesPage.ports.state", label(state_key)));
+                    if !connector.confirmed {
+                        card = card.child(
+                            div()
+                                .text_size(theme::font(12.))
+                                .text_color(p.caution)
+                                .child(label("devicesPage.ports.unconfirmedTag")),
+                        );
+                    }
+                    card =
+                        card.child(match connector.device {
+                            Some(index) => {
+                                let name = self
+                                    .devices
+                                    .entries
+                                    .get(index)
+                                    .map(member_name)
+                                    .unwrap_or_else(|| label("devicesPage.ports.unknownDevice"));
+                                let button = Button::new(SharedString::from(format!(
+                                    "devices-port-device-{position}-{index}"
+                                )))
+                                .flex()
+                                .items_center()
+                                .gap(px(4.))
+                                .min_w_0()
+                                .rounded(px(4.))
+                                .px(px(4.))
+                                .py(px(2.))
+                                .hover(move |s| s.bg(p.hover))
+                                .child(icon("GoToIcon", p.accent).size(px(13.)).flex_shrink_0())
+                                .child(div().min_w_0().truncate().text_color(p.accent).child(name))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.act(
+                                        Action::Devices(DevicesAction::SelectEntry(index)),
+                                        window,
+                                        cx,
+                                    )
+                                }));
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(2.))
+                                    .child(
+                                        div()
+                                            .text_size(theme::font(12.))
+                                            .text_color(p.muted)
+                                            .child(label("devicesPage.ports.device")),
+                                    )
+                                    .child(button)
+                                    .into_any_element()
+                            }
+                            None => field(
+                                "devicesPage.ports.device",
+                                label(if connector.in_use {
+                                    "devicesPage.ports.unknownDevice"
+                                } else {
+                                    "devicesPage.ports.noDevice"
+                                }),
+                            )
+                            .into_any_element(),
+                        });
+                    list = list.child(card);
+                }
+                column = column.child(list);
+            }
+        }
+        let scroll = scrollbar::fresh_handle("devices-details", 3);
+        div()
+            .id("devices-details")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .child(column)
+            .child(scrollbar::scrollbar(
+                "devices-details-scrollbar",
+                &scroll,
+                p.dark,
+            ))
+            .into_any_element()
     }
 
     fn device_details(&self, group: &DeviceGroup, cx: &mut Context<Self>) -> AnyElement {
@@ -922,7 +1170,7 @@ impl Desktop {
             "devicesPage.detail.hardwareId",
             hardware_body.into_any_element(),
         ));
-        let actions = div()
+        let mut actions = div()
             .flex()
             .flex_wrap()
             .items_center()
@@ -960,6 +1208,39 @@ impl Desktop {
                     );
                 })),
             );
+        if let Some(target) = performance_target(group, &self.snapshot["hardware"]) {
+            actions = actions.child(
+                self.btn(
+                    "devices-view-performance",
+                    label("devicesPage.detail.viewInPerformance"),
+                    Some("GaugeIcon"),
+                    Tone::Plain,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.act(Action::Device(target.clone()), window, cx);
+                })),
+            );
+        }
+        if group.problem && self.logs_enabled() {
+            actions = actions.child(
+                self.btn(
+                    "devices-view-logs",
+                    label("devicesPage.detail.viewInLogs"),
+                    Some("NotesIcon"),
+                    Tone::Plain,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.act(
+                        Action::Logs(super::super::logs::LogsAction::Related(
+                            label("devicesPage.log.relatedName"),
+                            device_log_related(),
+                        )),
+                        window,
+                        cx,
+                    );
+                })),
+            );
+        }
         column = column.child(actions);
         let scroll = scrollbar::fresh_handle("devices-details", group.group as u64);
         div()
@@ -977,17 +1258,17 @@ impl Desktop {
     }
 
     /// The "This computer" summary shown in the details pane when no device is
-    /// selected: motherboard, BIOS, processor and memory modules.
-    fn computer_details(&self) -> AnyElement {
+    /// selected: motherboard, BIOS, processor, memory modules and dropouts.
+    fn computer_details(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
         let system = &self.devices.system;
-        let section = |name: &str, title_key: &str, body: AnyElement| {
+        let section = |name: &str, title: String, body: AnyElement| {
             div()
                 .flex()
                 .flex_col()
                 .gap(px(3.))
                 .child(
-                    with_icon(name, p.muted, label(title_key))
+                    with_icon(name, p.muted, title)
                         .text_size(theme::font(12.))
                         .text_color(p.muted),
                 )
@@ -1017,7 +1298,7 @@ impl Desktop {
                 .child(div().text_color(p.muted).child(label(&vm.check_key)));
             column = column.child(section(
                 "InfoIcon",
-                "devicesReport.virtualMachine",
+                label("devicesReport.virtualMachine"),
                 body.into_any_element(),
             ));
         }
@@ -1032,7 +1313,7 @@ impl Desktop {
             }
             column = column.child(section(
                 "ComponentsIcon",
-                summary.title_key,
+                label(summary.title_key),
                 body.into_any_element(),
             ));
         }
@@ -1046,8 +1327,91 @@ impl Desktop {
         }
         column = column.child(section(
             "MemoryIcon",
-            "devicesReport.memory.heading",
+            label("devicesReport.memory.heading"),
             memory.into_any_element(),
+        ));
+        let dropouts: DropoutListView = self
+            .data
+            .get("deviceDropouts")
+            .cloned()
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default();
+        let mut dropout_body = div().flex().flex_col().gap(px(8.));
+        if !self.device_dropout_target() {
+            let settings_button = self
+                .btn_small(
+                    "devices-dropout-open-settings",
+                    label("devicesPage.dropout.openSettings"),
+                    Some("SettingsIcon"),
+                    Tone::Plain,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.act(
+                        Action::Preference("settingsSection".into(), json!("language")),
+                        window,
+                        cx,
+                    )
+                }));
+            dropout_body = dropout_body.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .text_color(p.muted)
+                            .child(label("devicesPage.dropout.off")),
+                    )
+                    .child(div().flex().child(settings_button)),
+            );
+        }
+        if dropouts.records.is_empty() {
+            dropout_body = dropout_body.child(
+                div()
+                    .text_color(p.muted)
+                    .child(label("devicesPage.dropout.empty")),
+            );
+        } else {
+            for record in dropouts.records.iter().take(50) {
+                let model = record
+                    .model
+                    .clone()
+                    .filter(|value| !value.trim().is_empty())
+                    .unwrap_or_else(|| label("devicesPage.dropout.unknownModel"));
+                let gap_ms = record.returned_at.saturating_sub(record.disappeared_at);
+                let gap = tr!(
+                    "devicesPage.dropout.gap",
+                    seconds = format!("{:.1}", gap_ms as f64 / 1000.0)
+                );
+                dropout_body = dropout_body.child(
+                    div()
+                        .border_1()
+                        .border_color(p.stroke)
+                        .rounded(px(6.))
+                        .p(px(8.))
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(div().font_weight(theme::LABEL_WEIGHT).child(model))
+                        .child(
+                            div()
+                                .text_size(theme::font(12.))
+                                .text_color(p.muted)
+                                .child(date_time(record.disappeared_at as f64)),
+                        )
+                        .child(
+                            div()
+                                .text_size(theme::font(12.))
+                                .text_color(p.muted)
+                                .child(gap),
+                        ),
+                );
+            }
+        }
+        column = column.child(section(
+            "HistoryIcon",
+            tr!("devicesPage.dropout.heading", total = dropouts.total),
+            dropout_body.into_any_element(),
         ));
         let scroll = scrollbar::fresh_handle("devices-details", 0);
         div()

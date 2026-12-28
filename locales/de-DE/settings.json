@@ -55,7 +55,20 @@
   "devices": {
     "title": "Seite „Geräte“",
     "desc": "Zeigt verbundene Geräte und Treiberprobleme auf einer schreibgeschützten Seite.",
-    "tip": "Liest nur bei geöffneter Seite und ändert kein Gerät. Gerätenamen und Instanz-IDs werden nicht in Protokollen, Einstellungen oder gespeicherten Dateien festgehalten."
+    "tip": "Liest nur bei geöffneter Seite und ändert kein Gerät. Gerätenamen und Instanz-IDs werden nicht in Protokollen, Einstellungen oder gespeicherten Dateien festgehalten.",
+    "dropout": {
+      "title": "Aufzeichnung von Trennungen externer Speichergeräte",
+      "desc": "Zeichnet auf, wenn ein externes Speichergerät getrennt wird und innerhalb von 60 Sekunden zurückkehrt. Speichert Uhrzeit, Hersteller und Produkt sowie eine nur auf diesem PC aussagekräftige Kennung 30 Tage lang. Auch Abziehen und Wiedereinstecken innerhalb von 60 Sekunden wird ohne Unterscheidung aufgezeichnet; das Ausschalten der Geräteseite beendet die Aufzeichnung.",
+      "clear": "Aufzeichnungen löschen",
+      "clearConfirmTitle": "Trennungsaufzeichnungen löschen?",
+      "clearConfirmBody": "Alle gespeicherten Trennungsaufzeichnungen werden gelöscht. Dies kann nicht rückgängig gemacht werden.",
+      "cleared": "Trennungsaufzeichnungen gelöscht.",
+      "clearError": "Trennungsaufzeichnungen konnten nicht gelöscht werden: {error}",
+      "error": "Aufzeichnung von Trennungen konnte nicht geändert werden: {error}",
+      "confirmTitle": "Trennungsaufzeichnung",
+      "confirmBody": "Vorhandene Trennungsaufzeichnungen löschen? Abbrechen behält sie.",
+      "confirmDelete": "Aufzeichnungen löschen"
+    }
   },
   "language": {
     "title": "Anzeigesprache",

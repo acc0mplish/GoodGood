@@ -14,6 +14,10 @@
   "softwareHidden": "非表示のソフトウェア デバイス {count} 件",
   "linksPartial": "一部の USB ハブが応答しなかったため、速度をすべて読み込めませんでした。",
   "itemCount": "デバイス {shown} / 全 {total} 件",
+  "view": {
+    "category": "種類別",
+    "tree": "接続構成"
+  },
   "footer": {
     "summary": "デバイス {devices} 件 · デバイス マネージャーの項目 {devnodes} 件 · 非表示のソフトウェア デバイス {hidden} 件"
   },
@@ -23,7 +27,34 @@
     "slow": "低速リンク",
     "devnodeNote": "デバイス マネージャーの項目 合計 {count} 件",
     "problemNote": "問題コードがあるデバイス",
-    "slowNote": "最大速度より低速で接続されたデバイス"
+    "slowNote": "最大速度より低速で接続されたデバイス",
+    "ports": "空き USB ポート",
+    "portsNote": "Windows がユーザー接続可能と報告した空きポート",
+    "portsUnconfirmed": "確認できなかったコネクタ: {count} 件"
+  },
+  "ports": {
+    "title": "空き USB ポート",
+    "description": "Windows がユーザーが接続できると報告したポートです。マザーボード内部の端子が含まれる場合があります。",
+    "unread": "読み込めません",
+    "unreadNote": "USB ハブを読み込めませんでした。",
+    "emptyCount": "空きポート数",
+    "unconfirmed": "確認できなかったコネクタ: {count} 件",
+    "unconfirmedTag": "未確認",
+    "location": "ハブ {hub}、ポート {port}",
+    "supported": "対応速度",
+    "speed11": "1.1",
+    "speed20": "2.0",
+    "speed3": "3.x",
+    "typeC": "USB-C",
+    "yes": "はい",
+    "no": "いいえ",
+    "state": "状態",
+    "emptyState": "空き",
+    "inUse": "使用中",
+    "internal": "内部端子",
+    "device": "接続されたデバイス",
+    "noDevice": "接続されたデバイスなし",
+    "unknownDevice": "不明なデバイス"
   },
   "filter": {
     "kind": "種類",
@@ -85,7 +116,9 @@
   },
   "menu": {
     "copyHardwareId": "ハードウェア ID をコピー",
-    "openDeviceManager": "デバイス マネージャーを開く"
+    "openDeviceManager": "デバイス マネージャーを開く",
+    "viewInPerformance": "パフォーマンスで表示",
+    "viewInLogs": "ログで表示"
   },
   "copyWhat": {
     "hardwareId": "ハードウェア ID"
@@ -115,6 +148,18 @@
       "other": "保存できませんでした (エラー {code})",
       "unknown": "保存できませんでした"
     }
+  },
+  "dropout": {
+    "title": "切断",
+    "heading": "切断 {total} 件",
+    "off": "切断記録はオフです。",
+    "openSettings": "設定でオンにする",
+    "empty": "記録はありません。",
+    "gap": "{seconds} 秒",
+    "unknownModel": "不明なストレージ デバイス"
+  },
+  "log": {
+    "relatedName": "デバイスのインストールとドライバー"
   },
   "detail": {
     "empty": "デバイスを選択すると、接続、ドライバー、ハードウェア ID が表示されます。",
@@ -147,6 +192,8 @@
     "noHardwareId": "ハードウェア ID なし",
     "hardwareId": "ハードウェア ID",
     "copyHardwareId": "ハードウェア ID をコピー",
-    "openDeviceManager": "デバイス マネージャーを開く"
+    "openDeviceManager": "デバイス マネージャーを開く",
+    "viewInPerformance": "パフォーマンスで表示",
+    "viewInLogs": "ログで表示"
   }
 }

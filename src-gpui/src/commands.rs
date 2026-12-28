@@ -1283,6 +1283,21 @@ pub fn stop_devices_watch() {
     devices::stop_watch();
 }
 
+/// Starts or stops recording external storage dropouts; off removes the watcher.
+pub fn set_device_dropout(app: crate::native_runtime::Host, enabled: bool) -> Result<(), String> {
+    devices::set_device_dropout(&app, enabled)
+}
+
+/// Saved external storage dropouts, newest first with the total count.
+pub fn device_dropouts(app: crate::native_runtime::Host) -> devices::DropoutListView {
+    devices::device_dropouts(&app)
+}
+
+/// Deletes the saved external storage dropout records.
+pub fn clear_device_dropouts(app: crate::native_runtime::Host) -> Result<(), String> {
+    devices::clear_device_dropouts(&app)
+}
+
 /// One read-only security audit (`goodgood_core::audit`), run when the user
 /// presses the button and never polled. Not in the interface-thread list in
 /// `frontend/backend.rs`, so it runs on its own thread.

@@ -310,6 +310,7 @@ fn properties_take_the_time_of_the_check_and_the_font_takes_the_setting() {
     let system = encode(Format::Xlsx, &support::sample(Font::System)).expect("encode");
     let mut archive = zip::ZipArchive::new(Cursor::new(system.as_slice())).expect("zip");
     let styles = entry(&mut archive, "xl/styles.xml");
+    assert!(styles.contains("맑은 고딕"), "{styles}");
     assert!(!styles.contains("Pretendard"));
     assert!(!styles.contains("Freesentation"));
 }
@@ -334,10 +335,19 @@ fn a_table_that_heads_the_sheet_is_frozen_filtered_and_printed_landscape() {
 }
 
 #[test]
-fn a_sheet_whose_first_block_is_not_a_table_has_no_filter() {
+fn a_table_further_down_the_sheet_still_freezes_filters_and_repeats() {
     let document = support::sample(Font::System);
     let bytes = encode(Format::Xlsx, &document).expect("encode");
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes.as_slice())).expect("zip");
     let sheet = entry(&mut archive, "xl/worksheets/sheet1.xml");
-    assert!(!sheet.contains("<autoFilter"), "{sheet}");
+    // Heading, fields, notice, paragraph and two list lines come first, so
+    // the table header is on the eighth row.
+    assert!(sheet.contains("<autoFilter ref=\"A8:C10\"/>"), "{sheet}");
+    assert!(
+        sheet.contains("xSplit=\"1\"") && sheet.contains("ySplit=\"8\""),
+        "{sheet}"
+    );
+    let workbook = entry(&mut archive, "xl/workbook.xml");
+    assert!(workbook.contains("Print_Titles"), "{workbook}");
+    assert!(workbook.contains("$8:$8"), "{workbook}");
 }

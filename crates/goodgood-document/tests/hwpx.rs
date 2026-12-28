@@ -310,6 +310,27 @@ fn every_block_and_text_comes_back_in_the_section() {
 }
 
 #[test]
+fn every_sheet_starts_with_its_name_and_later_sheets_on_a_new_page() {
+    use goodgood_document::{Document, Font};
+    let mut document = Document::new("제목", "ko-KR", "2026-12-28T00:00:00Z", Font::System);
+    document.sheet("요약").paragraph("첫 내용");
+    document.sheet("점검 결과").paragraph("둘째 내용");
+    let bytes = encode(Format::Hwpx, &document).expect("encode hwpx");
+    let entries = parts(&bytes);
+    let section = part(&entries, "Contents/section0.xml");
+    let all = texts(section).join("\n");
+    for expected in ["요약", "첫 내용", "점검 결과", "둘째 내용"] {
+        assert!(all.contains(expected), "missing {expected:?} in {all}");
+    }
+    assert_eq!(section.matches(r#"pageBreak="1""#).count(), 1);
+    // The break belongs to the paragraph that carries the second sheet's name.
+    let at = section.find("점검 결과").expect("second sheet name");
+    let opened = &section[..at];
+    let paragraph = opened.rfind("<hp:p ").expect("paragraph start");
+    assert!(opened[paragraph..].contains(r#"pageBreak="1""#));
+}
+
+#[test]
 fn the_table_repeats_its_header_and_its_cells_cover_the_grid() {
     let document = support::sample(Font::System);
     let bytes = encode(Format::Hwpx, &document).expect("encode hwpx");

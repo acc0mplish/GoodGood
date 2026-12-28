@@ -39,7 +39,7 @@ impl Styles {
     fn new(font: Font) -> Self {
         let base = CellFormat::new().set_font_size(10.0);
         let base = match font {
-            Font::System => base,
+            Font::System => base.set_font_name("맑은 고딕"),
             Font::Pretendard => base.set_font_name("Pretendard"),
             Font::Freesentation => base.set_font_name("Freesentation"),
         };
@@ -369,20 +369,21 @@ fn finish(writer: &mut SheetWriter<'_>) -> Result<(), Error> {
     }
     writer.worksheet.set_landscape();
     writer.worksheet.set_print_fit_to_pages(1, 0);
-    // A table that heads the sheet: frozen first row and column, filter on
-    // the header, and the header repeated on every printed page.
-    if let Some((0, last, last_column)) = writer.table {
+    // The first table of the sheet: the rows above its header and the first
+    // column stay in view, the header row carries the filter and repeats on
+    // every printed page.
+    if let Some((first, last, last_column)) = writer.table {
         writer
             .worksheet
-            .set_freeze_panes(1, 1)
+            .set_freeze_panes(first + 1, 1)
             .map_err(|error| Error::Xlsx(error.to_string()))?;
         writer
             .worksheet
-            .autofilter(0, 0, last, last_column)
+            .autofilter(first, 0, last, last_column)
             .map_err(|error| Error::Xlsx(error.to_string()))?;
         writer
             .worksheet
-            .set_repeat_rows(0, 0)
+            .set_repeat_rows(first, first)
             .map_err(|error| Error::Xlsx(error.to_string()))?;
     }
     Ok(())

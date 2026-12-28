@@ -339,6 +339,13 @@ impl Section {
     }
 
     fn sheet(&mut self, sheet: &Sheet) {
+        // The sheet name is the section title; every sheet after the first
+        // starts on a new page.
+        if self.next_paragraph > 1 {
+            self.page_break = true;
+        }
+        let title = Text::plain(sheet.name.clone());
+        self.paragraph(0, &title, 2, 2);
         for block in &sheet.blocks {
             match block {
                 Block::Heading(level, text) => {

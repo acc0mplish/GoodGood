@@ -63,7 +63,7 @@ goodgood-document::font (번들 글꼴) ──┬─► pdf::encode()           
                                      └─► 호스트의 화면 글꼴 (add_fonts)
 ```
 
-- `Document`는 제목, 언어, 점검 시각, 글꼴과 `Sheet` 목록이다. 쪽 설정과 머리말·꼬리말은 2단계에서 더한다. `Sheet`는 이름과 블록을 가진다. 블록은 제목, 레이블과 값의 목록, 문단(고지 포함), 글머리 목록, 표, 항목(제목과 레이블·값·증적), 쪽 나눔이다. 시트 이름은 XLSX의 시트 탭, PDF의 책갈피, HWPX의 영역 제목이 된다.
+- `Document`는 제목, 언어, 점검 시각, 글꼴과 `Sheet` 목록이다. 쪽 설정과 머리말·꼬리말은 2단계에서 더한다. `Sheet`는 이름과 블록을 가진다. 블록은 제목, 레이블과 값의 목록, 문단(고지 포함), 글머리 목록, 표, 항목(제목과 레이블·값·증적), 쪽 나눔이다. 시트 이름은 XLSX의 시트 탭과 PDF의 책갈피가 된다. 문서 제목과 절 제목은 제목 블록으로 그려 PDF·HWPX·XLSX 모두에 보인다. 항목 안의 부분(레이블·값, 증적 목록, 예외 사유 빈칸)은 넣은 순서대로 그린다.
 - 내용과 순서는 HTML 리포트(`html_page`)를 따른다. 머리말(OS, 도메인, 프로필, 점검 권한), 고지 문구, 준수율과 산식, 영역별·중요도별 분해, 먼저 조치할 항목, 항목별 현재 값과 판정 기준, 조치 방법, 조치 전값과 뒤값, `pendingRestart`·`pendingSignIn`·`partial` 표시, 예외 사유를 적는 빈 칸이다.
 - 리포트는 세 시트로 나눈다. **요약**, **점검 결과**(항목 표), **조치 내역**(바꾼 설정의 앞뒤 값, 기록이 있을 때만)이다.
 - 민감한 값 가리기, 자산 ID, 점검 시각은 `Options`와 `HistoryEntry`를 그대로 따른다. 파일 어느 곳에도 계정 이름, 컴퓨터 이름, 명령줄을 적지 않는다.
@@ -141,7 +141,7 @@ goodgood-document::font (번들 글꼴) ──┬─► pdf::encode()           
 - [CLI 사용 설명](../guide/cli.md)의 `audit report` 행과 형식 설명, [기능 설명](../guide/features.md)의 리포트 저장 안내.
 - [점검 화면](kisa-audit-ui.md)의 리포트 절(저장 단추와 대화 상자), [점검 구현 계획](kisa-audit-plan.md)의 리포트 절, [조치 명령](kisa-remediation-cli.md)의 `apply --out` 형식.
 - [구조](../architecture/README.md)의 crate 표와 [기술 스택](../architecture/tech-stack.md)에 `goodgood-document`을 더한다. [의존성과 보안 유지 관리](security.md)에 `skrifa`를 직접 의존성으로 쓴다는 사실을 적는다.
-- [로드맵](../roadmap.md)의 리포트 파일 형식 항목과 `changelog/ko-KR.md`.
+- [로드맵](../roadmap.md)의 리포트 파일 형식 항목. 변경 기록은 버전 제목을 손으로 쓰지 않고 릴리스 때 `bun run release`가 만든 초안을 다듬는다.
 
 ## 참고 자료의 쓰임
 
@@ -177,6 +177,6 @@ goodgood-document::font (번들 글꼴) ──┬─► pdf::encode()           
 | `goodgood-document`의 모델, XLSX·HWPX 인코더, 글꼴 번들 | 구현함 |
 | PDF 시료를 Windows PDF 렌더러로 그려 보기 | 확인함(2026-12-28). 두 쪽 모두 한글·굵은 제목·표 머리글·쪽 번호가 보인다 |
 | PDF 인코더(쪽 배치 포함) | 구현함 |
-| 리포트 연결과 CLI | 구현하지 않음 |
-| 설정의 글꼴 항목 | 구현하지 않음 |
-| 화면의 리포트 저장 단추와 인쇄 | 구현하지 않음 |
+| 리포트 연결과 CLI | 구현함. 실제 CLI로 세 파일 생성, 가림·원문 포함, 글꼴 설정 반영 확인 |
+| 설정의 글꼴 항목 | 구현함. 격리 창 캡처로 카드와 Pretendard·Freesentation 전환 확인. Freesentation은 이름표 정규화 뒤 DirectWrite 해석 시험 통과 |
+| 화면의 리포트 저장 단추와 인쇄 | 구현함. 격리 창 캡처로 단추와 저장 대화 상자 확인 |

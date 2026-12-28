@@ -1,0 +1,378 @@
+//! The HWPX encoder writes the seven parts, resolves every id its section
+//! and header refer to, and gives the same bytes for the same document.
+
+use std::collections::{BTreeSet, HashSet};
+use std::io::{Cursor, Read};
+
+use goodgood_document::{Font, Format, encode};
+use quick_xml::Reader;
+use quick_xml::events::Event;
+
+mod support;
+
+const PARTS: [&str; 7] = [
+    "mimetype",
+    "version.xml",
+    "META-INF/container.xml",
+    "META-INF/manifest.xml",
+    "Contents/content.hpf",
+    "Contents/header.xml",
+    "Contents/section0.xml",
+];
+
+fn local(name: &[u8]) -> String {
+    let name = String::from_utf8_lossy(name);
+    name.rsplit(':').next().unwrap_or(&name).to_owned()
+}
+
+fn parts(bytes: &[u8]) -> Vec<(String, zip::CompressionMethod, Vec<u8>)> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).expect("zip archive");
+    (0..archive.len())
+        .map(|index| {
+            let mut file = archive.by_index(index).expect("entry");
+            let name = file.name().expect("entry name").into_owned();
+            let method = file.compression();
+            let mut data = Vec::new();
+            file.read_to_end(&mut data).expect("entry data");
+            (name, method, data)
+        })
+        .collect()
+}
+
+fn part<'a>(parts: &'a [(String, zip::CompressionMethod, Vec<u8>)], name: &str) -> &'a str {
+    let (_, _, data) = parts
+        .iter()
+        .find(|(entry, _, _)| entry == name)
+        .unwrap_or_else(|| panic!("{name} is missing"));
+    std::str::from_utf8(data).expect("utf-8 part")
+}
+
+/// The content of every `<hp:t>` element, unescaped, in document order.
+fn texts(section: &str) -> Vec<String> {
+    let mut reader = Reader::from_str(section);
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut depth = 0usize;
+    loop {
+        match reader.read_event().expect("section xml") {
+            Event::Start(e) if local(e.name().as_ref()) == "t" => {
+                depth += 1;
+                current.clear();
+            }
+            Event::Empty(e) if local(e.name().as_ref()) == "t" && depth == 0 => {
+                out.push(String::new())
+            }
+            Event::End(e) if local(e.name().as_ref()) == "t" => {
+                depth -= 1;
+                if depth == 0 {
+                    out.push(std::mem::take(&mut current));
+                }
+            }
+            Event::Text(t) if depth > 0 => {
+                let decoded = std::str::from_utf8(t.as_ref()).expect("utf-8 text");
+                let value = quick_xml::escape::unescape(decoded)
+                    .map(|value| value.into_owned())
+                    .unwrap_or_else(|_| decoded.to_owned());
+                current.push_str(&value);
+            }
+            Event::GeneralRef(r) if depth > 0 => {
+                if let Some(character) = reference(&r) {
+                    current.push(character);
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The character an entity reference such as `&amp;` stands for.
+fn reference(reference: &quick_xml::events::BytesRef<'_>) -> Option<char> {
+    if let Ok(Some(character)) = reference.resolve_char_ref() {
+        return Some(character);
+    }
+    let name: &[u8] = reference.as_ref();
+    match name {
+        b"amp" => Some('&'),
+        b"lt" => Some('<'),
+        b"gt" => Some('>'),
+        b"quot" => Some('"'),
+        b"apos" => Some('\''),
+        _ => None,
+    }
+}
+
+/// Ids defined by the header elements named `tag` (its `id` attribute).
+fn defined(header: &str, tag: &str) -> HashSet<String> {
+    let mut reader = Reader::from_str(header);
+    let mut out = HashSet::new();
+    loop {
+        match reader.read_event().expect("header xml") {
+            Event::Start(e) | Event::Empty(e) if local(e.name().as_ref()) == tag => {
+                for attr in e.attributes().flatten() {
+                    let key = String::from_utf8_lossy(attr.key.as_ref()).into_owned();
+                    if key == "id" {
+                        out.insert(
+                            attr.normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                                .map(|value| value.into_owned())
+                                .unwrap_or_default(),
+                        );
+                    }
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Every attribute value named `wanted` under elements of `tag` in `xml`.
+fn references(xml: &str, tag: &str, wanted: &str) -> Vec<String> {
+    let mut reader = Reader::from_str(xml);
+    let mut out = Vec::new();
+    loop {
+        match reader.read_event().expect("xml") {
+            Event::Start(e) | Event::Empty(e) if local(e.name().as_ref()) == tag => {
+                for attr in e.attributes().flatten() {
+                    let key = String::from_utf8_lossy(attr.key.as_ref()).into_owned();
+                    if key == wanted {
+                        out.push(
+                            attr.normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                                .map(|value| value.into_owned())
+                                .unwrap_or_default(),
+                        );
+                    }
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Every attribute named `wanted`, on any element.
+fn any_references(xml: &str, wanted: &str) -> Vec<String> {
+    let mut reader = Reader::from_str(xml);
+    let mut out = Vec::new();
+    loop {
+        match reader.read_event().expect("xml") {
+            Event::Start(e) | Event::Empty(e) => {
+                for attr in e.attributes().flatten() {
+                    let key = String::from_utf8_lossy(attr.key.as_ref()).into_owned();
+                    if key == wanted {
+                        out.push(
+                            attr.normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                                .map(|value| value.into_owned())
+                                .unwrap_or_default(),
+                        );
+                    }
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    out
+}
+
+fn well_formed(xml: &str) {
+    let mut reader = Reader::from_str(xml);
+    reader.config_mut().check_end_names = true;
+    loop {
+        match reader.read_event() {
+            Ok(Event::Eof) => break,
+            Ok(_) => {}
+            Err(error) => panic!("not well formed: {error}"),
+        }
+    }
+}
+
+#[test]
+fn the_package_is_the_seven_parts_with_mimetype_stored_first() {
+    let document = support::sample(Font::System);
+    let bytes = encode(Format::Hwpx, &document).expect("encode hwpx");
+    let entries = parts(&bytes);
+    let names: Vec<&str> = entries.iter().map(|(name, _, _)| name.as_str()).collect();
+    assert_eq!(names, PARTS);
+    assert_eq!(entries[0].1, zip::CompressionMethod::Stored);
+    assert_eq!(entries[0].2.as_slice(), b"application/hwp+zip");
+    for (name, method, _) in &entries[1..] {
+        assert_eq!(*method, zip::CompressionMethod::Deflated, "{name}");
+    }
+    for name in &PARTS[1..] {
+        well_formed(part(&entries, name));
+    }
+    assert!(part(&entries, "version.xml").contains(r#"xmlVersion="1.5""#));
+    assert!(
+        part(&entries, "Contents/content.hpf")
+            .contains(r#"<opf:title>보안 점검 리포트 &lt;2026&gt;</opf:title>"#)
+    );
+    assert!(part(&entries, "Contents/content.hpf").contains("<opf:language>ko</opf:language>"));
+    assert!(part(&entries, "Contents/section0.xml").contains(r#"width="59528" height="84186""#));
+}
+
+#[test]
+fn the_same_document_gives_the_same_bytes() {
+    let document = support::sample(Font::Freesentation);
+    let first = encode(Format::Hwpx, &document).expect("encode");
+    let second = encode(Format::Hwpx, &document).expect("encode");
+    assert_eq!(first, second);
+}
+
+#[test]
+fn the_section_refers_only_to_shapes_the_header_defines() {
+    let document = support::sample(Font::Pretendard);
+    let bytes = encode(Format::Hwpx, &document).expect("encode hwpx");
+    let entries = parts(&bytes);
+    let header = part(&entries, "Contents/header.xml");
+    let section = part(&entries, "Contents/section0.xml");
+
+    let char_prints = defined(header, "charPr");
+    let para_prints = defined(header, "paraPr");
+    let border_fills = defined(header, "borderFill");
+    let styles = defined(header, "style");
+    assert_eq!(char_prints.len(), 4);
+    assert_eq!(para_prints.len(), 3);
+    assert!(border_fills.len() >= 4);
+    assert!(styles.contains("0"));
+
+    for value in any_references(section, "charPrIDRef") {
+        assert!(char_prints.contains(&value), "charPrIDRef {value}");
+    }
+    for value in any_references(section, "paraPrIDRef") {
+        assert!(para_prints.contains(&value), "paraPrIDRef {value}");
+    }
+    for value in any_references(section, "borderFillIDRef") {
+        assert!(border_fills.contains(&value), "borderFillIDRef {value}");
+    }
+    for value in any_references(section, "styleIDRef") {
+        assert!(styles.contains(&value), "styleIDRef {value}");
+    }
+    // The first paragraph's outline numbering is the one the header declares.
+    let numbering = defined(header, "numbering");
+    for value in references(section, "secPr", "outlineShapeIDRef") {
+        assert!(numbering.contains(&value), "outlineShapeIDRef {value}");
+    }
+    // Every font class points at the one face the header declares.
+    let font_ids = defined(header, "font");
+    assert_eq!(font_ids.len(), 1);
+    for value in references(header, "fontRef", "hangul") {
+        assert!(font_ids.contains(&value), "fontRef {value}");
+    }
+    assert!(header.contains(r#"face="Pretendard""#));
+    assert!(!header.contains("맑은 고딕"));
+}
+
+#[test]
+fn every_block_and_text_comes_back_in_the_section() {
+    let document = support::sample(Font::System);
+    let bytes = encode(Format::Hwpx, &document).expect("encode hwpx");
+    let entries = parts(&bytes);
+    let header = part(&entries, "Contents/header.xml");
+    let section = part(&entries, "Contents/section0.xml");
+    let all: String = texts(section).join("\n");
+
+    for expected in [
+        "점검 개요",
+        "기준: ",
+        "KISA 주요 정보통신 기반 시설",
+        "A&B \"1\"",
+        "이 리포트에는 민감한 정보가 들어 있다.",
+        "문단 첫 줄",
+        "둘째 줄",
+        "• 첫째 항목",
+        "• 둘째 항목",
+        "점검 결과",
+        "W-01 계정 정책",
+        "상태: ",
+        "양호",
+        "판정 기준: ",
+        "암호 길이 8자 이상",
+        "W-02 암호 정책",
+        "조치 방법: ",
+        "설정에서 복잡성을 켠다",
+        "W-01",
+        "12",
+        "취약",
+    ] {
+        assert!(all.contains(expected), "missing {expected:?} in {all}");
+    }
+    // A newline inside a paragraph is a line break inside the text.
+    assert!(section.contains("문단 첫 줄<hp:lineBreak/>둘째 줄"));
+    // A page break is the attribute of the paragraph that follows it.
+    assert!(section.contains(r#"pageBreak="1""#), "no page break");
+    // Headings and table headers are bold; the header defines the bold shape.
+    assert!(header.contains("<hh:bold/>"));
+    assert!(header.contains(r#"face="맑은 고딕""#));
+}
+
+#[test]
+fn the_table_repeats_its_header_and_its_cells_cover_the_grid() {
+    let document = support::sample(Font::System);
+    let bytes = encode(Format::Hwpx, &document).expect("encode hwpx");
+    let entries = parts(&bytes);
+    let section = part(&entries, "Contents/section0.xml");
+
+    assert!(section.contains(r#"repeatHeader="1""#));
+    assert!(section.contains(r#"rowCnt="3" colCnt="3""#));
+    assert_eq!(section.matches("<hp:tbl ").count(), 1);
+    assert_eq!(section.matches("<hp:tr>").count(), 3);
+    assert_eq!(section.matches("<hp:tc ").count(), 9);
+
+    let mut addresses: BTreeSet<(u32, u32)> = BTreeSet::new();
+    let mut reader = Reader::from_str(section);
+    loop {
+        match reader.read_event().expect("section xml") {
+            Event::Start(e) | Event::Empty(e) if local(e.name().as_ref()) == "cellAddr" => {
+                let mut column = None;
+                let mut row = None;
+                for attr in e.attributes().flatten() {
+                    let key = String::from_utf8_lossy(attr.key.as_ref()).into_owned();
+                    let value = attr
+                        .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                        .map(|value| value.into_owned())
+                        .unwrap_or_default();
+                    match key.as_str() {
+                        "colAddr" => column = value.parse::<u32>().ok(),
+                        "rowAddr" => row = value.parse::<u32>().ok(),
+                        _ => {}
+                    }
+                }
+                addresses.insert((row.expect("row"), column.expect("column")));
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    let expected: BTreeSet<(u32, u32)> = (0..3)
+        .flat_map(|row| (0..3).map(move |column| (row, column)))
+        .collect();
+    assert_eq!(addresses, expected);
+
+    // Every row's cell widths add up to the text width (A4 minus the margins).
+    let mut reader = Reader::from_str(section);
+    let mut cell_widths: Vec<u32> = Vec::new();
+    loop {
+        match reader.read_event().expect("section xml") {
+            Event::Start(e) | Event::Empty(e) if local(e.name().as_ref()) == "cellSz" => {
+                for attr in e.attributes().flatten() {
+                    if attr.key.as_ref() == b"width" {
+                        let value = attr
+                            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                            .expect("width");
+                        cell_widths.push(value.parse::<u32>().expect("number"));
+                    }
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    assert_eq!(cell_widths.len(), 9);
+    for row in cell_widths.chunks(3) {
+        assert_eq!(row.iter().sum::<u32>(), 42_520);
+    }
+}

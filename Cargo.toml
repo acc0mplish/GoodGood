@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/goodgood-core", "crates/goodgood-service", "crates/goodgood-app", "src-gpui", "tools/window-probe", "tools/update-signer"]
+members = ["crates/goodgood-core", "crates/goodgood-service", "crates/goodgood-app", "crates/goodgood-document", "src-gpui", "tools/window-probe", "tools/update-signer"]
 default-members = ["src-gpui"]
 exclude = ["vendor/gpui-pre", "vendor/gpui-pre-windows"]
 

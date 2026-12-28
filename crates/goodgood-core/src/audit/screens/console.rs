@@ -2,8 +2,9 @@
 //! UI Automation, photographed with `PrintWindow` and ended again. Only the
 //! windows of the processes started here are looked at or touched.
 
-use std::ffi::c_void;
+use std::ffi::{OsString, c_void};
 use std::mem::size_of;
+use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -57,7 +58,10 @@ use windows::Win32::System::StationsAndDesktops::{
     GetProcessWindowStation, GetUserObjectInformationW, UOI_FLAGS, USEROBJECTFLAGS,
 };
 use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
-use windows::Win32::System::Threading::CREATE_NEW_CONSOLE;
+use windows::Win32::System::Threading::{
+    CREATE_NEW_CONSOLE, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, PROCESS_INFORMATION,
+    STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationExpandCollapsePattern,
@@ -83,9 +87,10 @@ use crate::util::wide;
 
 use super::{
     CONSOLE, DIALOG, Expect, MAX_PER_ITEM, Miss, NOT_DEFINED, OPEN_SHARES, Picture,
-    RENAME_ADMINISTRATOR, RENAME_GUEST, Row, Session, Shell, Sign, TERMINAL, View,
+    RENAME_ADMINISTRATOR, RENAME_GUEST, Row, SHELL_FOLDER, Session, Shell, Sign, TERMINAL, View,
 };
 
+const TERMINAL_HOST: &str = "CASCADIA_HOSTING_WINDOW_CLASS";
 const OPENS_WITHIN: Duration = Duration::from_secs(20);
 const SETTLES_WITHIN: Duration = Duration::from_secs(8);
 /// For one item. Drawing waits for the program, which may have hung.
@@ -153,6 +158,21 @@ fn bounds(window: HWND) -> Option<RECT> {
     Some(area)
 }
 
+fn top_level_windows() -> Vec<HWND> {
+    unsafe extern "system" fn note(window: HWND, list: LPARAM) -> BOOL {
+        let list = unsafe { &mut *(list.0 as *mut Vec<HWND>) };
+        list.push(window);
+        true.into()
+    }
+    let mut all: Vec<HWND> = Vec::new();
+    let _ = unsafe { EnumWindows(Some(note), LPARAM(&raw mut all as isize)) };
+    all
+}
+
+fn window_id(window: HWND) -> isize {
+    window.0 as isize
+}
+
 // ---- names -------------------------------------------------------------------
 
 fn system_file(name: &str) -> PathBuf {
@@ -212,7 +232,7 @@ fn shell_command(shell: Shell, drives: &[char]) -> Option<String> {
         }
         Shell::Updates => {
             let powershell = system_file(r"WindowsPowerShell\v1.0\powershell.exe");
-            let script = "Get-HotFix | Sort-Object InstalledOn -Descending | Select-Object -First 12 -Property HotFixID, Description, InstalledOn | Format-Table -AutoSize";
+            let script = "$ProgressPreference='SilentlyContinue'; Get-HotFix | Where-Object { $_.InstalledOn } | Sort-Object { \"$($_.InstalledOn)\" } -Descending | Select-Object -First 12 -Property HotFixID, Description, InstalledOn | Format-Table -AutoSize";
             let encoded = encode_utf16_base64(script);
             Some(format!(
                 "@\"{}\" -NoProfile -NonInteractive -EncodedCommand {encoded}",
@@ -922,15 +942,129 @@ fn visible_text(output: HANDLE) -> Option<String> {
     Some(lines.join("\n"))
 }
 
+enum Process {
+    Std(Child),
+    Native { handle: HANDLE, pid: u32 },
+}
+
+impl Process {
+    fn id(&self) -> u32 {
+        match self {
+            Self::Std(child) => child.id(),
+            Self::Native { pid, .. } => *pid,
+        }
+    }
+
+    fn handle(&self) -> HANDLE {
+        match self {
+            Self::Std(child) => HANDLE(child.as_raw_handle()),
+            Self::Native { handle, .. } => *handle,
+        }
+    }
+
+    fn end(&mut self) {
+        match self {
+            Self::Std(child) => {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            Self::Native { handle, .. } => unsafe {
+                let _ = TerminateProcess(*handle, 1);
+                let _ = WaitForSingleObject(*handle, 5000);
+            },
+        }
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        if let Self::Native { handle, .. } = self {
+            let _ = unsafe { CloseHandle(*handle) };
+        }
+    }
+}
+
+fn shell_environment(vars: impl IntoIterator<Item = (OsString, OsString)>) -> Vec<u16> {
+    let mut vars: Vec<(OsString, OsString)> = vars
+        .into_iter()
+        .filter(|(name, _)| !name.to_str().is_some_and(loads_code))
+        .filter(|(name, _)| {
+            !name
+                .to_string_lossy()
+                .eq_ignore_ascii_case("__COMPAT_LAYER")
+        })
+        .collect();
+    vars.push((
+        OsString::from("__COMPAT_LAYER"),
+        OsString::from("RunAsInvoker"),
+    ));
+    vars.sort_by_key(|(name, _)| name.to_string_lossy().to_ascii_uppercase());
+    let mut block = Vec::new();
+    for (name, value) in vars {
+        block.extend(name.encode_wide());
+        block.push(u16::from(b'='));
+        block.extend(value.encode_wide());
+        block.push(0);
+    }
+    block.push(0);
+    block
+}
+
+/// Starts `cmd.exe` in a classic `conhost.exe` console whose standard handles
+/// are that console's, not GoodGood's redirected ones.
+fn spawn_shell(program: &Path, line: &str) -> Result<Process, Miss> {
+    let host = system_file("conhost.exe");
+    let application = wide(&host.to_string_lossy());
+    let command = format!(
+        "\"{}\" \"{}\" /d /k {line}",
+        host.display(),
+        program.display()
+    );
+    let mut command = wide(&command);
+    let mut environment = shell_environment(std::env::vars_os());
+    let current = wide(&system_file("").to_string_lossy());
+    let startup = STARTUPINFOW {
+        cb: size_of::<STARTUPINFOW>() as u32,
+        ..Default::default()
+    };
+    let mut info = PROCESS_INFORMATION::default();
+    unsafe {
+        CreateProcessW(
+            PCWSTR(application.as_ptr()),
+            Some(PWSTR(command.as_mut_ptr())),
+            None,
+            None,
+            false,
+            CREATE_NEW_CONSOLE | CREATE_UNICODE_ENVIRONMENT,
+            Some(environment.as_mut_ptr().cast()),
+            PCWSTR(current.as_ptr()),
+            &startup,
+            &mut info,
+        )
+    }
+    .map_err(|_| Miss::NoProgram)?;
+    let _ = unsafe { CloseHandle(info.hThread) };
+    Ok(Process::Native {
+        handle: info.hProcess,
+        pid: info.dwProcessId,
+    })
+}
+
 pub(super) struct Console<'a> {
     reader: &'a Reader,
     window: HWND,
     watch: Arc<Watch>,
-    child: Child,
+    process: Process,
     /// Fixed drives named by the command of a `Shell::Volumes` session.
     drives: Vec<char>,
     /// Its window belongs to the console host, not to a process in the job.
     shell: bool,
+    /// The process whose console the shell's output is read from.
+    console_pid: u32,
+    /// Its window is opened by the desktop shell for the started program.
+    external: bool,
+    /// Top-level windows that were open before an external window was asked for.
+    baseline: Vec<isize>,
 }
 
 impl<'a> Console<'a> {
@@ -967,12 +1101,17 @@ impl<'a> Console<'a> {
             None => None,
         };
         let job = Job::new().ok_or(Miss::NoView)?;
-        let mut command = Command::new(&program);
-        if let Some(line) = &shell_line {
-            // The command is made here, never taken from anything else.
-            command.raw_arg(format!("/d /k {line}"));
-            command.creation_flags(CREATE_NEW_CONSOLE.0);
+        let shell = session.shell.is_some();
+        let external = session.class == SHELL_FOLDER;
+        let baseline = if external || shell {
+            top_level_windows().into_iter().map(window_id).collect()
         } else {
+            Vec::new()
+        };
+        let process = if let Some(line) = &shell_line {
+            spawn_shell(&program, line)?
+        } else {
+            let mut command = Command::new(&program);
             for argument in session.arguments {
                 if argument.ends_with(".msc") {
                     command.arg(system_file(argument));
@@ -981,34 +1120,43 @@ impl<'a> Console<'a> {
                     command.raw_arg(argument);
                 }
             }
-        }
-        for (name, _) in std::env::vars_os() {
-            if name.to_str().is_some_and(loads_code) {
-                command.env_remove(name);
+            for (name, _) in std::env::vars_os() {
+                if name.to_str().is_some_and(loads_code) {
+                    command.env_remove(name);
+                }
             }
-        }
-        let child = command
-            // Not the folder GoodGood was started in, where anybody may write.
-            .current_dir(system_file(""))
-            // With the rights of this process: the consoles would ask for more.
-            .env("__COMPAT_LAYER", "RunAsInvoker")
-            .spawn()
-            .map_err(|_| Miss::NoProgram)?;
-        let shell = session.shell.is_some();
+            let child = command
+                // Not the folder GoodGood was started in, where anybody may write.
+                .current_dir(system_file(""))
+                // With the rights of this process: the consoles would ask for more.
+                .env("__COMPAT_LAYER", "RunAsInvoker")
+                .spawn()
+                .map_err(|_| Miss::NoProgram)?;
+            Process::Std(child)
+        };
+        let pid = process.id();
         let mut console = Self {
             reader,
             window: HWND::default(),
             watch: Watch::start(job, stop.clone()),
-            child,
+            process,
             drives,
             shell,
+            console_pid: pid,
+            external,
+            baseline,
         };
-        let handle = HANDLE(console.child.as_raw_handle());
-        unsafe { AssignProcessToJobObject(console.watch.job.0, handle) }
-            .map_err(|_| Miss::NoView)?;
+        let handle = console.process.handle();
+        if unsafe { AssignProcessToJobObject(console.watch.job.0, handle) }.is_err() {
+            return Err(Miss::NoView);
+        }
 
         if shell {
-            console.window = console.console_window()?;
+            let (window, console_pid) = console.console_window()?;
+            console.window = window;
+            console.console_pid = console_pid;
+        } else if external {
+            console.window = console.external_window(session.class)?;
         } else {
             console.window = console.wait_for(session.class)?;
             if session.class == CONSOLE {
@@ -1030,19 +1178,61 @@ impl<'a> Console<'a> {
         Ok(console)
     }
 
+    /// New visible windows above the shell, opened for the program started here.
+    fn new_windows(&self) -> Vec<HWND> {
+        top_level_windows()
+            .into_iter()
+            .filter(|window| {
+                !self.baseline.contains(&window_id(*window))
+                    && unsafe { IsWindowVisible(*window) }.as_bool()
+                    && bounds(*window).is_some_and(|area| {
+                        area.right - area.left > 150 && area.bottom - area.top > 100
+                    })
+            })
+            .collect()
+    }
+
+    fn external_window(&self, class: &str) -> Result<HWND, Miss> {
+        let since = Instant::now();
+        while since.elapsed() < OPENS_WITHIN {
+            let new = self.new_windows();
+            if let Some(window) = new.into_iter().find(|window| class_of(*window) == class) {
+                return Ok(window);
+            }
+            sleep(STEP);
+        }
+        Err(Miss::NoView)
+    }
+
     /// The window of the console `cmd.exe` was given. The console host owns it,
     /// so it is reached through the console of this very process and its class.
-    fn console_window(&self) -> Result<HWND, Miss> {
+    fn console_window(&self) -> Result<(HWND, u32), Miss> {
         let since = Instant::now();
         while since.elapsed() < OPENS_WITHIN && !self.watch.job.processes().is_empty() {
-            if let Some(attached) = Attached::to(self.child.id()) {
-                let window = unsafe { GetConsoleWindow() };
-                let right = !window.0.is_null()
-                    && class_of(window) == TERMINAL
-                    && unsafe { IsWindowVisible(window) }.as_bool();
-                drop(attached);
-                if right {
-                    return Ok(window);
+            let mut pids = self.watch.job.processes();
+            if !pids.contains(&self.process.id()) {
+                pids.push(self.process.id());
+            }
+            for pid in pids {
+                if let Some(attached) = Attached::to(pid) {
+                    let raw = unsafe { GetConsoleWindow() };
+                    let classic = !raw.0.is_null()
+                        && class_of(raw) == TERMINAL
+                        && unsafe { IsWindowVisible(raw) }.as_bool()
+                        && bounds(raw)
+                            .is_some_and(|area| area.right > area.left && area.bottom > area.top);
+                    if classic {
+                        drop(attached);
+                        return Ok((raw, pid));
+                    }
+                    let host = self
+                        .new_windows()
+                        .into_iter()
+                        .find(|window| class_of(*window) == TERMINAL_HOST);
+                    drop(attached);
+                    if let Some(window) = host {
+                        return Ok((window, pid));
+                    }
                 }
             }
             sleep(STEP);
@@ -1071,11 +1261,17 @@ impl<'a> Console<'a> {
 
     /// Whether these are all the windows: another one tells of an error.
     fn only(&self, expected: &[HWND]) -> Result<(), Miss> {
+        if self.external {
+            let new = self.new_windows();
+            let ok = new == [self.window] && class_of(self.window) == SHELL_FOLDER;
+            return if ok { Ok(()) } else { Err(Miss::NoView) };
+        }
         if self.shell {
-            let running = self.watch.job.processes().contains(&self.child.id());
+            let running = self.watch.job.processes().contains(&self.process.id());
+            let class = class_of(self.window);
             let visible = !self.window.0.is_null()
                 && unsafe { IsWindowVisible(self.window) }.as_bool()
-                && class_of(self.window) == TERMINAL;
+                && (class == TERMINAL || class == TERMINAL_HOST);
             return if running && visible {
                 Ok(())
             } else {
@@ -1243,7 +1439,7 @@ impl<'a> Console<'a> {
                 break Err(Miss::NoContent);
             }
             if attached.is_none()
-                && let Some(guard) = Attached::to(self.child.id())
+                && let Some(guard) = Attached::to(self.console_pid)
             {
                 match open_output() {
                     Some(handle) => {
@@ -1515,9 +1711,17 @@ impl<'a> Console<'a> {
 impl Drop for Console<'_> {
     fn drop(&mut self) {
         self.watch.over.store(true, Ordering::Relaxed);
+        if !self.window.0.is_null()
+            && (self.external || (self.shell && class_of(self.window) == TERMINAL_HOST))
+        {
+            let _ = unsafe { PostMessageW(Some(self.window), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+            let since = Instant::now();
+            while since.elapsed() < SETTLES_WITHIN && top_level_windows().contains(&self.window) {
+                sleep(STEP);
+            }
+        }
         // The job ends what the program may have started.
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        self.process.end();
     }
 }
 
@@ -1617,7 +1821,7 @@ fn picture(window: HWND) -> Result<Picture, Miss> {
                 let _ = RedrawWindow(Some(window), None, None, all);
                 sleep(DRAWN);
                 LAST_DRAWN
-            } else if class_of(window) == TERMINAL {
+            } else if class_of(window) == TERMINAL || class_of(window) == TERMINAL_HOST {
                 LAST_DRAWN
             } else {
                 REDRAWN
@@ -1919,5 +2123,23 @@ mod tests {
             );
         }
         assert!(!names_setting("Use TLS 1.2", &["temporary internet files"]));
+    }
+
+    #[test]
+    fn shell_environment_drops_code_loading_variables() {
+        let vars = [
+            (OsString::from("COR_PROFILER"), OsString::from("x")),
+            (OsString::from("DOTNET_STARTUP_HOOKS"), OsString::from("y")),
+            (OsString::from("__COMPAT_LAYER"), OsString::from("old")),
+            (OsString::from("KEEP"), OsString::from("1")),
+        ];
+        let block = shell_environment(vars);
+        let text = String::from_utf16_lossy(&block);
+        assert!(!text.contains("COR_PROFILER"));
+        assert!(!text.contains("DOTNET_STARTUP_HOOKS"));
+        assert!(text.contains("KEEP=1"));
+        assert!(text.contains("__COMPAT_LAYER=RunAsInvoker"));
+        assert!(!text.contains("old"));
+        assert!(block.ends_with(&[0, 0]));
     }
 }

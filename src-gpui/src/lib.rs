@@ -199,9 +199,29 @@ pub fn run() -> anyhow::Result<()> {
         return Ok(());
     }
     let launch_args = std::env::args().collect::<Vec<_>>();
-    admin::wait_for_previous(&launch_args);
-    if admin::route(&options.identifier, &launch_args) {
-        return Ok(());
+    match admin::route_after_desktop_check(platform::require_interactive_desktop(), || {
+        admin::wait_for_previous(&launch_args);
+        admin::route(&options.identifier, &launch_args)
+    }) {
+        Ok(true) => return Ok(()),
+        Ok(false) => {}
+        Err(session) => {
+            if let Ok(directory) = host.path().app_log_dir()
+                && logging::init(
+                    directory.join("diagnostics"),
+                    std::env::args().any(|arg| arg == "--startup-trace"),
+                )
+                .is_ok()
+            {
+                log::error!(
+                    "cannot start desktop interface: window station is not interactive; session={}; station_flags={}",
+                    session.session_label(),
+                    session.station_flags_label(),
+                );
+                log::logger().flush();
+            }
+            return Err(anyhow::anyhow!("{session}"));
+        }
     }
     let _owner = match instance::acquire(&options.identifier, &launch_args) {
         Ok(Some(owner)) => owner,
@@ -236,15 +256,6 @@ pub fn run() -> anyhow::Result<()> {
     );
     let elevated = goodgood_core::privilege::is_elevated();
     diagnostics::log_environment(elevated);
-    if let Err(session) = platform::require_interactive_desktop() {
-        log::error!(
-            "cannot start desktop interface: window station is not interactive; session={}; station_flags={}",
-            session.session_label(),
-            session.station_flags_label(),
-        );
-        log::logger().flush();
-        return Err(anyhow::anyhow!("{session}"));
-    }
     if !options.test {
         diagnostics::log_privileged_state();
     }

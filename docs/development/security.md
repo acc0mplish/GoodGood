@@ -22,3 +22,5 @@
 | `ttf-parser 0.25.1` | `gpui-pre`, `fontdb`, `rustybuzz` | [RUSTSEC-2026-0192](https://rustsec.org/advisories/RUSTSEC-2026-0192.html) | SVG 글꼴 사슬과 직접 글꼴 쿼리를 함께 이전하고 Skrifa／Fontations를 검토하며 글꼴 적용 범위 검사를 유지합니다 |
 
 2026-11-16에 GPUI Kit 0.10.0으로 올린 뒤에도 GPUI Kit은 `instant`와 `paste`를 계속 가져오므로 이전은 기존 로컬 GPUI 수정과 함께 검토해야 합니다. 잠금 파일의 `rustls-pemfile`, `zbus_names`, `zvariant`, `zvariant_derive`에도 유지 관리 중단 안내가 있지만 현재 Windows 대상 의존성 트리는 이 패키지들을 쓰지 않습니다. 플랫폼을 넓힐 때 다시 확인합니다. 매 릴리스마다 최신 감사 데이터베이스와 실제 대상 의존성 트리를 기준으로 삼고 관련 검사 명령은 `bun run check:security`와 `cargo tree --target x86_64-pc-windows-msvc -i <패키지 이름>`입니다.
+
+PDF 리포트 인코더는 글리프 정보를 읽고 글꼴을 부분집합으로 만들기 위해 `skrifa` 0.44와 `subsetter` 0.2.6을 직접 의존성으로 씁니다. `ttf-parser`는 유지 관리가 끝난 상태이므로 직접 의존성으로 넣지 않으며, HWPX와 XLSX의 ZIP 쓰기는 `zip` 9.0.5 이상을 씁니다.

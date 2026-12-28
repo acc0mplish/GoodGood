@@ -103,7 +103,11 @@
     "rereading": "Die Werte für die Auswahl werden erneut gelesen…",
     "rereadFailed": "Die Werte für die Auswahl konnten nicht gelesen werden. Bitte erneut prüfen.",
     "unread": "Mit Standardrechten lassen sich nicht alle Werte lesen, daher kann dieser Punkt nicht geprüft werden. Er lässt sich in einem als Administrator gestarteten GoodGood ansehen.",
-    "unreadElevated": "Nicht alle Werte konnten gelesen werden, daher kann dieser Punkt nicht geprüft werden."
+    "unreadElevated": "Nicht alle Werte konnten gelesen werden, daher kann dieser Punkt nicht geprüft werden.",
+    "manualTitle": "Manuell geprüfte Punkte beheben",
+    "manualBody": "Manuell geprüfte Punkte ({items}) konnten nicht automatisch als angreifbar bewertet werden. Prüfen Sie die aktuellen und neuen Werte, bevor Sie fortfahren. Beim Anwenden einer Behebung werden die aktuellen Werte gespeichert und die Einstellungen geändert.",
+    "manualConfirm": "Weiter",
+    "manualItem": "Manuell geprüfter Punkt. Aktuelle und neue Werte vor dem Anwenden prüfen."
   },
   "value": {
     "never": "Unbegrenzt",
@@ -153,7 +157,6 @@
     "policy": "Richtliniendatei erforderlich",
     "guide": "Der oben beschriebenen Behebungsmethode folgen.",
     "administrator": "Prüfung als Administrator erforderlich",
-    "manual": "Bestätigung durch den Verantwortlichen erforderlich",
     "busy": "Prüfung, Behebung, Aufnahme oder Speicherung läuft"
   },
   "menu": {

@@ -174,7 +174,6 @@ pub(super) enum RemedyBlock {
     Policy,
     Guide,
     Administrator,
-    Manual,
 }
 
 #[cfg(any(feature = "remediation", test))]
@@ -186,7 +185,6 @@ impl RemedyBlock {
             Self::Policy => "auditPage.remedy.policy",
             Self::Guide => "auditPage.remedy.guide",
             Self::Administrator => "auditPage.remedy.administrator",
-            Self::Manual => "auditPage.remedy.manual",
         }
     }
 }
@@ -203,7 +201,8 @@ pub(super) enum RemedyOffer {
 /// Whether an item can be opened in the review dialog, and why not. Good and
 /// not-applicable items show nothing; every other item is blocked while a
 /// check, change, capture or evidence save is running, and otherwise follows
-/// its result and grade.
+/// its result and grade. A manually checked item is offered like a
+/// vulnerable one; the review dialog warns before applying it.
 #[cfg(any(feature = "remediation", test))]
 pub(super) fn remedy_state(id: &str, status: &str, busy: bool) -> RemedyOffer {
     if matches!(status, "good" | "notApplicable") {
@@ -214,8 +213,7 @@ pub(super) fn remedy_state(id: &str, status: &str, busy: bool) -> RemedyOffer {
     }
     match status {
         "unreadable" => RemedyOffer::Blocked(RemedyBlock::Administrator),
-        "manual" => RemedyOffer::Blocked(RemedyBlock::Manual),
-        "vulnerable" => {
+        "vulnerable" | "manual" => {
             if NEEDS_POLICY.contains(&id) {
                 return RemedyOffer::Blocked(RemedyBlock::Policy);
             }
@@ -733,7 +731,6 @@ mod tests {
             (RemedyBlock::Policy, "auditPage.remedy.policy"),
             (RemedyBlock::Guide, "auditPage.remedy.guide"),
             (RemedyBlock::Administrator, "auditPage.remedy.administrator"),
-            (RemedyBlock::Manual, "auditPage.remedy.manual"),
         ] {
             assert_eq!(block.key(), key);
         }
@@ -773,16 +770,20 @@ mod tests {
                         RemedyOffer::Blocked(RemedyBlock::Administrator)
                     }
                 );
+                // A manually checked item follows its grade the same way;
+                // applying it asks first.
                 assert_eq!(
                     remedy_state(id, "manual", busy),
                     if busy {
                         RemedyOffer::Blocked(RemedyBlock::Busy)
                     } else {
-                        RemedyOffer::Blocked(RemedyBlock::Manual)
-                    }
+                        vulnerable
+                    },
+                    "{id}"
                 );
             }
             assert_eq!(remedy_state(id, "vulnerable", false), vulnerable);
+            assert_eq!(remedy_state(id, "manual", false), vulnerable, "{id}");
         }
         assert_eq!(
             remedy_state("unknown", "vulnerable", false),

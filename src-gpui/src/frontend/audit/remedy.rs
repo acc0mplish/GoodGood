@@ -24,6 +24,8 @@ pub(in crate::frontend) struct Remedy {
     pub(super) outcome: Option<Outcome>,
     /// Counts dialogs opened, so answers for an earlier one are dropped.
     session: u64,
+    /// Closes the review dialog once the warning confirmation over it ends.
+    close_after_confirm: bool,
 }
 
 /// A plan as `audit_plan` answered it.
@@ -137,6 +139,15 @@ fn irreversible(step: &Value) -> bool {
         .any(|change| change["reversible"] == false)
 }
 
+/// The chosen items the check judged manual: applying them warns first.
+fn manual_warning(steps: &[Value], chosen: &BTreeSet<String>) -> Vec<String> {
+    steps
+        .iter()
+        .filter(|step| boolean(step, "manual") && chosen.contains(text(step, "item")))
+        .map(|step| text(step, "item").to_owned())
+        .collect()
+}
+
 impl Review {
     fn all(session: u64) -> Self {
         Self {
@@ -234,7 +245,7 @@ impl Review {
             self.chosen = self
                 .offered_steps()
                 .iter()
-                .filter(|step| selectable(step) && !irreversible(step))
+                .filter(|step| selectable(step) && !irreversible(step) && !boolean(step, "manual"))
                 .filter(|step| {
                     catalog::find(text(step, "item"))
                         .is_some_and(|item| item.grade == goodgood_core::audit::Grade::Auto)
@@ -284,6 +295,11 @@ impl Review {
         self.offered_steps()
             .iter()
             .any(|step| irreversible(step) && self.chosen.contains(text(step, "item")))
+    }
+
+    /// The chosen items whose result is manual, which applying warns about.
+    fn manual_chosen(&self) -> Vec<String> {
+        manual_warning(self.offered_steps(), &self.chosen)
     }
 
     /// What applying sends and does; None while the values of the present
@@ -573,8 +589,69 @@ impl Desktop {
         else {
             return;
         };
-        self.close_overlay(window, cx);
+        let manual = self
+            .audit
+            .remedy
+            .review
+            .as_ref()
+            .map(Review::manual_chosen)
+            .unwrap_or_default();
+        if manual.is_empty() {
+            self.close_overlay(window, cx);
+            self.audit_change("audit_apply", args, sent, window, cx);
+            return;
+        }
+        let title = label("auditPage.review.manualTitle");
+        let body = tr!("auditPage.review.manualBody", items = manual.join(", "));
+        let confirm = label("auditPage.review.manualConfirm");
+        self.ask(
+            title,
+            body,
+            confirm,
+            false,
+            move |this, window, cx| {
+                this.audit_apply_confirmed(args.clone(), sent.clone(), window, cx);
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// Continues applying after the manual warning was confirmed. The review
+    /// dialog closes once the confirmation above it is gone.
+    fn audit_apply_confirmed(
+        &mut self,
+        args: Value,
+        sent: Sent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .modal
+            .as_ref()
+            .is_some_and(|modal| modal.kind == "auditReview")
+        {
+            self.close_overlay(window, cx);
+        } else {
+            self.audit.remedy.close_after_confirm = true;
+        }
         self.audit_change("audit_apply", args, sent, window, cx);
+    }
+
+    /// Closes the review dialog once the warning confirmation over it ended.
+    pub(in crate::frontend) fn audit_review_after_confirm(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if std::mem::take(&mut self.audit.remedy.close_after_confirm)
+            && self
+                .modal
+                .as_ref()
+                .is_some_and(|modal| modal.kind == "auditReview")
+        {
+            self.close_overlay(window, cx);
+        }
     }
 
     fn audit_change(
@@ -1073,6 +1150,9 @@ impl Desktop {
         if irreversible(offered) {
             column = column.child(note(p.danger, label("auditPage.review.irreversible")));
         }
+        if boolean(offered, "manual") {
+            column = column.child(note(p.caution, label("auditPage.review.manualItem")));
+        }
         for skip in left_of(plan, &id) {
             column = column.child(note(p.caution, skip_text(skip)));
         }
@@ -1115,7 +1195,7 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     // Named imports keep the glob-imported GPUI `test` macro out of scope.
-    use super::{End, Review, ending, left_alone, left_of};
+    use super::{End, Review, ending, left_alone, left_of, manual_warning};
     use serde_json::{Value, json};
 
     fn step(item: &str, reversible: bool) -> Value {
@@ -1214,6 +1294,80 @@ mod tests {
         review.choose("W-52");
         chosen(&mut review);
         assert!(review.to_apply().is_none());
+    }
+
+    #[test]
+    fn manually_checked_items_are_offered_but_not_chosen_by_default() {
+        let mut review = Review::all(6);
+        let mut manual = step("W-34", true);
+        manual["manual"] = json!(true);
+        review.arrived(
+            None,
+            preview(&[step("W-10", true), manual, step("W-04", true)]),
+        );
+        assert_eq!(
+            review.chosen.iter().map(String::as_str).collect::<Vec<_>>(),
+            ["W-10"]
+        );
+        assert_eq!(review.manual_chosen(), Vec::<String>::new());
+        review.choose("W-34");
+        assert!(review.chosen.contains("W-34"));
+        assert_eq!(review.manual_chosen(), ["W-34"]);
+        // Only chosen manual items warn.
+        assert_eq!(
+            manual_warning(review.offered_steps(), &review.chosen),
+            ["W-34"]
+        );
+        let mut less = review.chosen.clone();
+        less.remove("W-34");
+        assert_eq!(
+            manual_warning(review.offered_steps(), &less),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn a_single_manual_item_asks_before_applying() {
+        let mut review = Review::one("W-34".into(), 5);
+        let mut manual = step("W-34", true);
+        manual["manual"] = json!(true);
+        review.arrived_for(Some(5), items(&["W-34"]), preview(&[manual]));
+        assert_eq!(review.manual_chosen(), ["W-34"]);
+        assert!(review.to_apply().is_some());
+    }
+
+    #[test]
+    fn cancelling_the_manual_warning_keeps_the_choice_and_confirmation() {
+        let mut review = Review::all(7);
+        let mut manual = step("W-34", true);
+        manual["manual"] = json!(true);
+        review.arrived(
+            None,
+            preview(&[step("W-10", true), manual, step("W-52", false)]),
+        );
+        assert!(!review.chosen.contains("W-34"));
+        review.choose("W-34");
+        review.choose("W-52");
+        review.confirmed = true;
+        let chosen = review.chosen.clone();
+        let mut steps = vec![step("W-10", true), step("W-34", true), step("W-52", false)];
+        steps[1]["manual"] = json!(true);
+        review.arrived(items(&["W-10", "W-34", "W-52"]), preview(&steps));
+        let (args, sent) = review.to_apply().unwrap();
+        assert_eq!(args["items"], json!(["W-10", "W-34", "W-52"]));
+        assert!(sent.items.contains(&"W-34".to_owned()));
+
+        // Showing and cancelling the warning changes nothing in the review.
+        assert_eq!(review.manual_chosen(), ["W-34"]);
+        assert_eq!(review.chosen, chosen);
+        assert!(review.confirmed);
+        let (after_cancel, sent_after_cancel) = review.to_apply().unwrap();
+        assert_eq!(after_cancel, args);
+        assert_eq!(sent_after_cancel, sent);
+
+        // Confirming applies the same arguments.
+        assert_eq!(review.manual_chosen(), ["W-34"]);
+        assert_eq!(review.to_apply().unwrap().0, args);
     }
 
     #[test]

@@ -103,7 +103,11 @@
     "rereading": "Nouvelle lecture des valeurs de la sélection…",
     "rereadFailed": "Les valeurs de la sélection n’ont pas pu être lues. Examinez à nouveau.",
     "unread": "Les droits standard ne permettent pas de lire toutes les valeurs : ce point ne peut pas être examiné. Il peut l’être dans GoodGood exécuté en administrateur.",
-    "unreadElevated": "Toutes les valeurs n’ont pas pu être lues : ce point ne peut pas être examiné."
+    "unreadElevated": "Toutes les valeurs n’ont pas pu être lues : ce point ne peut pas être examiné.",
+    "manualTitle": "Corriger les points à vérification manuelle",
+    "manualBody": "Les points à vérification manuelle ({items}) n'ont pas pu être jugés vulnérables automatiquement. Vérifiez les valeurs actuelles et nouvelles avant de continuer. Appliquer un correctif enregistre les valeurs actuelles et modifie les paramètres.",
+    "manualConfirm": "Continuer",
+    "manualItem": "Point à vérification manuelle. Vérifiez les valeurs actuelles et nouvelles avant d'appliquer."
   },
   "value": {
     "never": "Sans limite",
@@ -154,7 +158,6 @@
     "policy": "Fichier de stratégie requis",
     "guide": "Suivre la méthode de correction ci-dessus.",
     "administrator": "Vérification en administrateur requise",
-    "manual": "Confirmation du responsable requise",
     "busy": "Vérification, correction, capture ou enregistrement en cours"
   },
   "menu": {

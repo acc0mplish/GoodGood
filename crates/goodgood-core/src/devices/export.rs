@@ -228,6 +228,7 @@ fn non_empty(value: &str) -> Option<String> {
 }
 
 fn system_report(smbios: &Smbios, virtual_machine: Option<VmKind>) -> SystemReport {
+    let is_virtual_machine = virtual_machine.is_some();
     SystemReport {
         board: BoardReport {
             manufacturer: non_empty(&smbios.board.manufacturer),
@@ -264,7 +265,7 @@ fn system_report(smbios: &Smbios, virtual_machine: Option<VmKind>) -> SystemRepo
                 configured_mts: module.configured_mts,
                 manufacturer: non_empty(&module.manufacturer),
                 part_number: non_empty(&module.part_number),
-                speed_note: module.speed_note(),
+                speed_note: module.speed_note_for(is_virtual_machine),
             })
             .collect(),
         virtual_machine,
@@ -892,6 +893,10 @@ mod tests {
     }
 
     fn sample_inventory() -> Inventory {
+        sample_inventory_with_vm(None)
+    }
+
+    fn sample_inventory_with_vm(virtual_machine: Option<VmKind>) -> Inventory {
         let mut bluetooth = sample_device(
             DeviceKind::Earbuds,
             DeviceBus::Bluetooth,
@@ -977,7 +982,7 @@ mod tests {
                 }],
                 ..Smbios::default()
             },
-            None,
+            virtual_machine,
         )
     }
 
@@ -1052,6 +1057,40 @@ mod tests {
             driver_provider: Some("Contoso".to_owned()),
             hardware_id: Some("USB\\VID_045E&PID_0825".to_owned()),
         }
+    }
+
+    #[test]
+    fn virtual_machines_have_no_memory_speed_note_and_physical_pcs_keep_it() {
+        let physical = build(&sample_inventory(), false, 0);
+        let virtual_machine = build(&sample_inventory_with_vm(Some(VmKind::HyperV)), false, 0);
+        assert_eq!(
+            physical.system.memory_modules[0].speed_note,
+            Some(MemorySpeedNote::BelowRated)
+        );
+        assert_eq!(virtual_machine.system.memory_modules[0].speed_note, None);
+        let physical_formats = [
+            csv(&physical, &identity, &Options::default()),
+            html(&physical, &identity, &Options::default()),
+            json(&physical).to_string(),
+        ];
+        for format in &physical_formats {
+            assert!(format.contains("belowRated"));
+        }
+        assert!(physical_formats[0].contains("devices.memory.note.belowRated"));
+        assert!(physical_formats[1].contains("devices.memory.note.belowRated"));
+        let virtual_formats = [
+            csv(&virtual_machine, &identity, &Options::default()),
+            html(&virtual_machine, &identity, &Options::default()),
+            json(&virtual_machine).to_string(),
+        ];
+        for format in &virtual_formats {
+            assert!(!format.contains("belowRated"));
+            assert!(
+                format.contains("devicesReport.notReported")
+                    || format.contains("\"speedNote\":null")
+            );
+        }
+        assert_eq!(json(&virtual_machine)["system"]["virtualMachine"], "hyperV");
     }
 
     #[test]

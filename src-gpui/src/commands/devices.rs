@@ -302,11 +302,12 @@ impl DeviceListView {
     pub(crate) fn from_inventory(inventory: &Inventory) -> Self {
         let devices = inventory.devices.iter().map(entry_from_listed).collect();
         let smbios = &inventory.smbios;
+        let is_virtual_machine = inventory.virtual_machine.is_some();
         let memory_modules = smbios
             .memory_modules
             .iter()
             .map(|module| {
-                let speed_note = module.speed_note().map(|note| {
+                let speed_note = module.speed_note_for(is_virtual_machine).map(|note| {
                     let (meaning_key, check_key) = shared::memory_note_keys(note);
                     MemoryNoteView {
                         meaning_key: meaning_key.to_owned(),
@@ -1069,6 +1070,62 @@ mod tests {
             r"USB\VID_045E&PID_0825\EMILYSERIAL123"
         );
         assert!(mouse.device.hardware_id.is_some());
+    }
+
+    #[test]
+    fn virtual_machine_view_and_saved_report_leave_out_memory_speed_notes() {
+        use goodgood_core::smbios::{MemoryModule, Smbios as CoreSmbios, VmKind};
+
+        let inventory_with = |virtual_machine: Option<VmKind>| {
+            let smbios = CoreSmbios {
+                memory_modules: vec![MemoryModule {
+                    slot: "DIMM_A1".to_owned(),
+                    bank: "BANK 0".to_owned(),
+                    size_mb: 16384,
+                    kind: Some("DDR4".to_owned()),
+                    rated_mts: 3200,
+                    configured_mts: 2133,
+                    manufacturer: "Contoso".to_owned(),
+                    part_number: "PART-1".to_owned(),
+                    form_factor: Some("DIMM".to_owned()),
+                }],
+                ..CoreSmbios::default()
+            };
+            inventory::build(
+                DeviceList {
+                    devices: Vec::new(),
+                    links: LinkReadStatus::Complete,
+                    ports: Default::default(),
+                },
+                smbios,
+                virtual_machine,
+            )
+        };
+        let physical = inventory_with(None);
+        let virtual_machine = inventory_with(Some(VmKind::HyperV));
+        let physical_view = DeviceListView::from_inventory(&physical);
+        let virtual_view = DeviceListView::from_inventory(&virtual_machine);
+        assert!(physical_view.system.memory_modules[0].speed_note.is_some());
+        assert!(virtual_view.system.memory_modules[0].speed_note.is_none());
+        let physical_report = report_from_view(&physical_view, false, 0);
+        let virtual_report = report_from_view(&virtual_view, false, 0);
+        for (physical, virtual_machine) in [
+            (
+                export::csv(&physical_report, &identity, &export::Options::default()),
+                export::csv(&virtual_report, &identity, &export::Options::default()),
+            ),
+            (
+                export::html(&physical_report, &identity, &export::Options::default()),
+                export::html(&virtual_report, &identity, &export::Options::default()),
+            ),
+            (
+                export::json(&physical_report).to_string(),
+                export::json(&virtual_report).to_string(),
+            ),
+        ] {
+            assert!(physical.contains("belowRated"));
+            assert!(!virtual_machine.contains("belowRated"));
+        }
     }
 
     #[test]

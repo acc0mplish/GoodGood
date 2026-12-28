@@ -224,6 +224,16 @@ impl MemoryModule {
             self.configured_mts,
         )
     }
+
+    /// The speed note to show, left out on virtual machines where reported
+    /// speeds do not describe the physical hardware.
+    pub fn speed_note_for(&self, virtual_machine: bool) -> Option<MemorySpeedNote> {
+        if virtual_machine {
+            None
+        } else {
+            self.speed_note()
+        }
+    }
 }
 
 const RSMB: windows::Win32::System::SystemInformation::FIRMWARE_TABLE_PROVIDER =

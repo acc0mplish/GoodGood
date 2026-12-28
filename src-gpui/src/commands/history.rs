@@ -61,6 +61,52 @@ fn create_temporary(target: &Path) -> io::Result<(PathBuf, File)> {
     Err(io::Error::from(io::ErrorKind::AlreadyExists))
 }
 
+fn backup_existing(target: &Path) -> io::Result<Option<PathBuf>> {
+    match fs::symlink_metadata(target) {
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    }
+    let name = target
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "target has no name"))?;
+    let parent = target
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    for attempt in 0..TEMPORARY_TRIES {
+        let backup = parent.join(format!(
+            "{}.{}-{}.bak",
+            name.to_string_lossy(),
+            std::process::id(),
+            attempt
+        ));
+        match fs::symlink_metadata(&backup) {
+            Ok(_) => continue,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        fs::rename(target, &backup)?;
+        return Ok(Some(backup));
+    }
+    Err(io::Error::from(io::ErrorKind::AlreadyExists))
+}
+
+/// Puts the first target back as it was; `None` means it did not exist.
+fn restore_target(target: &Path, backup: Option<&Path>) -> io::Result<()> {
+    match backup {
+        Some(backup) => {
+            let _ = fs::remove_file(target);
+            fs::rename(backup, target)
+        }
+        None => match fs::remove_file(target) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        },
+    }
+}
+
 fn target_key(path: &Path) -> Option<(PathBuf, String)> {
     let parent = path
         .parent()
@@ -76,7 +122,8 @@ fn same_target(a: &Path, b: &Path) -> bool {
     a == b || target_key(a).is_some_and(|key| target_key(b) == Some(key))
 }
 
-/// Writes both temporary files, then renames them only when both are complete.
+/// Writes both temporary files, then replaces both targets together, restoring
+/// the first target if the second rename fails.
 fn write_export(
     dir: &Path,
     from: i64,
@@ -114,14 +161,29 @@ fn write_export(
         let _ = fs::remove_file(&process_temp);
         return io_failure(&error);
     }
+    let backup = match backup_existing(system_target) {
+        Ok(backup) => backup,
+        Err(error) => {
+            let _ = fs::remove_file(&system_temp);
+            let _ = fs::remove_file(&process_temp);
+            return io_failure(&error);
+        }
+    };
     if let Err(error) = fs::rename(&system_temp, system_target) {
         let _ = fs::remove_file(&system_temp);
         let _ = fs::remove_file(&process_temp);
+        let _ = restore_target(system_target, backup.as_deref());
         return io_failure(&error);
     }
     if let Err(error) = fs::rename(&process_temp, process_target) {
         let _ = fs::remove_file(&process_temp);
+        // The first target was already replaced; put it back so a failed
+        // export never changes only one of the two files.
+        let _ = restore_target(system_target, backup.as_deref());
         return io_failure(&error);
+    }
+    if let Some(backup) = backup {
+        let _ = fs::remove_file(backup);
     }
     Saved::Saved {
         path: system_target.display().to_string(),
@@ -232,6 +294,29 @@ mod tests {
         assert!(matches!(outcome, Saved::Failed { .. }));
         assert_eq!(fs::read(&systems).unwrap(), b"original");
         assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_failed_second_rename_restores_the_first_target_and_leaves_no_temporaries() {
+        let dir = scratch("second-rename");
+        let history = dir.0.join("history");
+        fs::create_dir_all(&history).unwrap();
+        let systems = dir.0.join("systems.csv");
+        let processes = dir.0.join("processes.csv");
+        fs::write(&systems, b"original-system").unwrap();
+        // A directory at the second target makes renaming the temporary file
+        // onto it fail after the first target was already replaced.
+        fs::create_dir(&processes).unwrap();
+        let outcome = write_export(&history, 0, 10, &systems, &processes);
+        assert!(matches!(outcome, Saved::Failed { .. }), "{outcome:?}");
+        assert_eq!(fs::read(&systems).unwrap(), b"original-system");
+        assert!(processes.is_dir());
+        let mut names: Vec<_> = fs::read_dir(&dir.0)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["history", "processes.csv", "systems.csv"]);
     }
 
     #[test]

@@ -123,7 +123,7 @@ impl<T: LocalTrace> LocalNetwork<T> {
                 self.retry_quota = reason.is_quota() && self.restarts < Self::MAX_RESTARTS;
                 if !reason.is_quota()
                     && reason != NetworkFailure::AccessDenied
-                    && (1..Self::MAX_RESTARTS).contains(&self.restarts)
+                    && self.restarts < Self::MAX_RESTARTS
                 {
                     self.restart_at = Some(now + Duration::from_secs(60));
                 }
@@ -582,6 +582,29 @@ mod network_tests {
         assert!(!local.sample(&mut [], now));
         assert_eq!(local.state, NetworkState::Other);
         local.poll(now + Duration::from_secs(3600), unexpected);
+    }
+
+    #[test]
+    fn initial_non_quota_failure_retries_a_bounded_number_of_times() {
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        let mut local = pending(true);
+        local.poll(start, |_| Err(failure(87)));
+        assert_eq!(local.state, NetworkState::Other);
+        assert_eq!(local.restarts, 0);
+        local.poll(at(59), unexpected);
+        for (attempt, seconds) in [60, 120, 180, 240, 300].into_iter().enumerate() {
+            local.poll(at(seconds - 1), unexpected);
+            let mut attempted = false;
+            local.poll(at(seconds), |_| {
+                attempted = true;
+                Err(failure(87))
+            });
+            assert!(attempted);
+            assert_eq!(local.state, NetworkState::Other);
+            assert_eq!(local.restarts as usize, attempt + 1);
+        }
+        local.poll(at(3600), unexpected);
     }
 
     #[test]

@@ -641,7 +641,17 @@ pub struct SettingsStore {
 
 impl SettingsStore {
     pub fn load(path: PathBuf) -> Self {
-        let mut current = read(&path).unwrap_or_default();
+        Self::load_with(path, true)
+    }
+
+    /// Reads settings without moving a damaged file aside, for callers that
+    /// only read the configuration.
+    pub fn load_read_only(path: PathBuf) -> Self {
+        Self::load_with(path, false)
+    }
+
+    fn load_with(path: PathBuf, preserve_invalid: bool) -> Self {
+        let mut current = read(&path, preserve_invalid).unwrap_or_default();
         current.migrate();
         Self {
             path,
@@ -666,9 +676,9 @@ impl SettingsStore {
 /// The saved settings; None means defaults. Whatever stands in the way is
 /// logged by kind, never by content: settings lost across a restart can then
 /// be told apart (no file, an empty or zeroed one, one that does not parse).
-/// A file that does not parse is kept as `settings.json.bad`, since the next
-/// change would overwrite it.
-fn read(path: &Path) -> Option<Settings> {
+/// When `preserve_invalid` is set, a file that does not parse is kept as
+/// `settings.json.bad`, since the next change would overwrite it.
+fn read(path: &Path, preserve_invalid: bool) -> Option<Settings> {
     let mut retries = 3;
     let bytes = loop {
         match std::fs::read(path) {
@@ -714,7 +724,9 @@ fn read(path: &Path) -> Option<Settings> {
                 e.column(),
                 goodgood_core::diagnostics::path(path)
             );
-            if let Err(error) = std::fs::rename(path, path.with_extension("json.bad")) {
+            if preserve_invalid
+                && let Err(error) = std::fs::rename(path, path.with_extension("json.bad"))
+            {
                 goodgood_core::diagnostics::warn(
                     "preserve invalid settings",
                     format!(
@@ -1172,6 +1184,19 @@ mod tests {
             assert_eq!(SettingsStore::load(path.clone()).get().onboarding, 1);
             std::fs::remove_file(&path).unwrap();
         }
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_file_stays_in_place_when_read_only() {
+        let directory = scratch();
+        let path = directory.join("settings.json");
+        let damaged = b"{\"onboarding\": 1, \"lang";
+        std::fs::write(&path, damaged).unwrap();
+        let store = SettingsStore::load_read_only(path.clone());
+        assert_eq!(store.get().onboarding, 0);
+        assert_eq!(std::fs::read(&path).unwrap(), damaged);
+        assert!(!directory.join("settings.json.bad").exists());
         std::fs::remove_dir_all(directory).unwrap();
     }
 

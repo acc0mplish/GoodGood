@@ -556,6 +556,24 @@ impl NativeTable {
         Content::Element(element.into_any_element())
     }
 }
+/// Both directions' rates for the process network hint; a direction that was
+/// not measured reads as missing, not as zero.
+fn network_rates_hint(sent: Option<f64>, received: Option<f64>, bits: bool) -> Option<String> {
+    if sent.is_none() && received.is_none() {
+        return None;
+    }
+    let rate = |value: Option<f64>| {
+        value
+            .map(|value| charts::net_rate(value, bits))
+            .unwrap_or_else(|| label("format.missing"))
+    };
+    Some(tr!(
+        "processes.netRates",
+        sent = rate(sent),
+        received = rate(received)
+    ))
+}
+
 fn icon_id(raw: &Value) -> Option<u32> {
     raw["webView"]["hostIcon"]
         .as_u64()
@@ -735,12 +753,7 @@ impl NativeTable {
                     .prefs
                     .get::<String>("netUnit", "bytes".into())
                     == "bits";
-                let rate = |value: Option<f64>| charts::net_rate(value.unwrap_or(0.), bits);
-                Some(tr!(
-                    "processes.netRates",
-                    sent = rate(sent),
-                    received = rate(received)
-                ))
+                network_rates_hint(sent, received, bits)
             }
             // The process a running service lives in.
             ("services", "pid") => {
@@ -1147,6 +1160,7 @@ impl NativeTable {
 mod tests {
     use super::{
         CellKind, CellSpec, CellValues, Field, HintArea, NameFacts, Row, Track, display_cell,
+        network_rates_hint,
     };
     use gpui_kit::component::{Theme, ThemeMode};
     use gpui_kit::{px, rgb};
@@ -1310,6 +1324,37 @@ mod tests {
             assert_eq!(start.color, Some(style.palette.io));
             assert_eq!(start.hint_area, HintArea::None);
         });
+    }
+
+    #[test]
+    fn network_hint_shows_a_missing_direction_as_missing() {
+        use goodgood_core::tr;
+        let missing = crate::frontend::theme::label("format.missing");
+        assert_eq!(
+            network_rates_hint(None, Some(2048.), false),
+            Some(tr!(
+                "processes.netRates",
+                sent = missing.clone(),
+                received = crate::frontend::charts::net_rate(2048., false)
+            ))
+        );
+        assert_eq!(
+            network_rates_hint(Some(1024.), None, true),
+            Some(tr!(
+                "processes.netRates",
+                sent = crate::frontend::charts::net_rate(1024., true),
+                received = missing
+            ))
+        );
+        assert_eq!(network_rates_hint(None, None, false), None);
+        assert_eq!(
+            network_rates_hint(Some(1024.), Some(2048.), false),
+            Some(tr!(
+                "processes.netRates",
+                sent = crate::frontend::charts::net_rate(1024., false),
+                received = crate::frontend::charts::net_rate(2048., false)
+            ))
+        );
     }
 
     #[test]

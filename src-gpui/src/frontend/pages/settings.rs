@@ -104,6 +104,71 @@ const HOTKEY_IDLE_MS: u64 = 15_000;
 const HOTKEY_QUIET_MS: u64 = 1_500;
 const HOTKEY_DONE_MS: u64 = 1_600;
 
+/// The in-memory screen settings that follow an imported preferences file,
+/// read again from `prefs` so an import takes effect without a restart.
+#[derive(Debug, PartialEq)]
+struct ImportedScreen {
+    filters: std::collections::HashMap<&'static str, String>,
+    view: String,
+    network_view: String,
+    interval: u64,
+    interval_update: Option<u64>,
+    sections: std::collections::HashSet<String>,
+    cpu_mode: String,
+    cpu_page: String,
+    disk_page: String,
+    devices_view: Option<String>,
+    traffic_guide: bool,
+    traffic_detail_width: f32,
+    traffic_grouped: bool,
+    details_width: f32,
+    perf_sidebar_width: f32,
+}
+
+fn imported_screen(
+    prefs: &super::super::prefs::Prefs,
+    devices_view_loaded: bool,
+    current_interval: u64,
+) -> ImportedScreen {
+    let interval: u64 = prefs.get("interval", 1000);
+    let devices_view = devices_view_loaded.then(|| {
+        let view: String = prefs.get(
+            super::super::devices::DEVICES_VIEW_PREFERENCE,
+            "category".into(),
+        );
+        if super::super::devices::DEVICE_VIEWS.contains(&view.as_str()) {
+            view
+        } else {
+            "category".into()
+        }
+    });
+    ImportedScreen {
+        filters: tables::saved_filters(prefs),
+        view: prefs.get("view", "apps".into()),
+        network_view: prefs.get::<String>("networkView", "connections".into()),
+        interval,
+        interval_update: (interval != current_interval).then_some(interval),
+        sections: prefs
+            .get::<Vec<String>>("collapsedSections", vec![])
+            .into_iter()
+            .collect(),
+        cpu_mode: prefs.get("cpuMode", "overall".into()),
+        cpu_page: prefs.get("cpuPage", "overview".into()),
+        disk_page: prefs.get("diskPage", "overview".into()),
+        devices_view,
+        traffic_guide: prefs.get("trafficGuide", true),
+        traffic_detail_width: prefs.get("trafficDetailWidth", 400.0),
+        traffic_grouped: prefs.get("trafficGrouped", true),
+        details_width: prefs
+            .get("detailsWidth", f32::from(theme::dimension("detailsWidth")))
+            .clamp(Desktop::DETAILS_MIN_WIDTH, Desktop::DETAILS_MAX_WIDTH),
+        perf_sidebar_width: prefs.get(
+            "perfSideWidth",
+            f32::from(theme::dimension("deviceRailWidth")),
+        ),
+    }
+}
+
 /// A short local time for "last checked" (month-day hour:minute).
 fn short_time(ms: i64) -> String {
     let Ok(value) = time::OffsetDateTime::from_unix_timestamp(ms.div_euclid(1000)) else {
@@ -2720,12 +2785,45 @@ impl Desktop {
         self.nav_expanded = self.prefs.get("navExpanded", false);
         self.nav_width = Self::clamp_nav_width(self.prefs.get("navWidth", layout::NAV_WIDTH));
         self.details_mode = DetailsMode::parse(&self.prefs.get("detailsPanel", Value::Bool(true)));
+        let screen = imported_screen(&self.prefs, self.devices.view_loaded, self.interval);
+        self.filters = screen.filters;
+        self.view = screen.view;
+        self.network_view = screen.network_view;
+        self.interval = screen.interval;
+        self.sections = screen.sections;
+        self.cpu_mode = screen.cpu_mode;
+        self.cpu_page = screen.cpu_page;
+        self.disk_page = screen.disk_page;
+        if let Some(devices_view) = screen.devices_view {
+            self.devices.view = devices_view;
+        }
+        self.traffic_guide = screen.traffic_guide;
+        self.traffic_detail_width = screen.traffic_detail_width;
+        self.traffic_grouped = screen.traffic_grouped;
+        self.details_width = screen.details_width;
+        self.perf_sidebar_width = screen.perf_sidebar_width;
+        let saved_sort = if self.page == "processes" {
+            let sort: Value = self.prefs.get("sort", json!({"key":"cpu","desc":true}));
+            (text(&sort, "key").into(), boolean(&sort, "desc"))
+        } else {
+            tables::saved_sort(&self.page, &self.prefs)
+        };
+        self.sort = saved_sort.0;
+        self.descending = saved_sort.1;
+        self.sorts.clear();
         self.apply_motion(cx);
         let pages = self.optional_pages();
         if !pages.shows(&self.page) {
             self.act(Action::Page(PAGES[0].0.into()), window, cx);
+        } else {
+            self.rebuild_rows(self.holds_order(), cx);
         }
-        self.rebuild_rows(self.holds_order(), cx);
+        if let Some(interval) = screen.interval_update {
+            self.last_poll = Instant::now();
+            self.request("set_interval", json!({"ms":interval}), None, window, cx);
+        }
+        self.devices_sync_dropout(window, cx);
+        self.sync_signature_checks();
         self.set_theme(self.palette.dark, window, cx);
         self.sync_monitors(cx);
         self.refresh_tray(cx);
@@ -5534,6 +5632,65 @@ impl Desktop {
 mod tests {
     use super::{AdministratorView, CardSpan, CardWidth, administrator_view, arrange_cards};
     use serde_json::{Value, json};
+
+    #[test]
+    fn an_imported_preferences_file_refreshes_screen_state_and_interval() {
+        use super::imported_screen;
+        use crate::frontend::prefs::Prefs;
+
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "goodgood-import-screen-{}-{nanos}.json",
+            std::process::id()
+        ));
+        let stored = json!({
+            "values": {
+                "services.filter": "stopped",
+                "view": "tree",
+                "networkView": "traffic",
+                "interval": 500,
+                "collapsedSections": ["apps"],
+                "cpuMode": "logical",
+                "cpuPage": "details",
+                "diskPage": "details",
+                "devices.view": "tree",
+                "trafficGuide": false,
+                "trafficDetailWidth": 520.0,
+                "trafficGrouped": false,
+                "detailsWidth": 420.0,
+                "perfSideWidth": 320.0
+            }
+        });
+        std::fs::write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
+        let prefs = Prefs::load(path.clone());
+        let screen = imported_screen(&prefs, true, 1000);
+        assert_eq!(
+            screen.filters.get("services.filter").map(String::as_str),
+            Some("stopped")
+        );
+        assert_eq!(screen.view, "tree");
+        assert_eq!(screen.network_view, "traffic");
+        assert_eq!(screen.interval, 500);
+        assert_eq!(screen.interval_update, Some(500));
+        assert!(screen.sections.contains("apps"));
+        assert_eq!(screen.cpu_mode, "logical");
+        assert_eq!(screen.cpu_page, "details");
+        assert_eq!(screen.disk_page, "details");
+        assert_eq!(screen.devices_view.as_deref(), Some("tree"));
+        assert!(!screen.traffic_guide);
+        assert_eq!(screen.traffic_detail_width, 520.0);
+        assert!(!screen.traffic_grouped);
+        assert_eq!(screen.details_width, 420.0);
+        assert_eq!(screen.perf_sidebar_width, 320.0);
+        // The devices view is not read before the devices page has loaded it,
+        // and the sampler is told only when the interval changed.
+        assert_eq!(imported_screen(&prefs, false, 1000).devices_view, None);
+        assert_eq!(imported_screen(&prefs, true, 500).interval_update, None);
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn cards_pair_in_order_without_leaving_empty_cells() {

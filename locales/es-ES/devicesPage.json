@@ -106,7 +106,8 @@
     "pcie": "PCIe {generation}.0 x{lanes}",
     "gbps": "{speed} Gbps",
     "mbps": "{speed} Mbps",
-    "usbAtLeast10": "10 Gbps o más"
+    "usbAtLeast10": "10 Gbps o más",
+    "usbLow": "1.5 Mbps"
   },
   "column": {
     "name": "Dispositivo",

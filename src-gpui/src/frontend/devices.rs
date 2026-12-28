@@ -307,6 +307,7 @@ pub(super) fn link_speed_text(speed: Option<LinkSpeed>) -> String {
                 lanes = lanes
             )
         }
+        LinkSpeed::Usb { mbps: 1 } => label("devicesPage.link.usbLow"),
         LinkSpeed::Usb { mbps } => {
             if mbps >= 10_000 {
                 label("devicesPage.link.usbAtLeast10")
@@ -2001,6 +2002,7 @@ mod tests {
         Device, DeviceBus, DeviceCategory, DeviceKind, DeviceList, LinkReadStatus, LinkSpeed,
     };
     use goodgood_core::smbios::Smbios;
+    use goodgood_core::tr;
     use std::collections::HashSet;
 
     fn core_device(group: u32, kind: DeviceKind, bus: DeviceBus) -> Device {
@@ -2260,6 +2262,34 @@ mod tests {
     #[test]
     fn reported_speed_text_never_infers_a_missing_value() {
         assert_eq!(link_speed_text(None), label("devicesPage.link.notReported"));
+        assert_eq!(
+            link_speed_text(Some(LinkSpeed::Usb { mbps: 10_000 })),
+            label("devicesPage.link.usbAtLeast10")
+        );
+    }
+
+    #[test]
+    fn usb_speeds_use_the_low_speed_wording() {
+        assert_eq!(
+            link_speed_text(Some(LinkSpeed::Usb { mbps: 1 })),
+            label("devicesPage.link.usbLow")
+        );
+        assert_ne!(
+            label("devicesPage.link.usbLow"),
+            tr!("devicesPage.link.mbps", speed = 1)
+        );
+        assert_eq!(
+            link_speed_text(Some(LinkSpeed::Usb { mbps: 12 })),
+            tr!("devicesPage.link.mbps", speed = 12)
+        );
+        assert_eq!(
+            link_speed_text(Some(LinkSpeed::Usb { mbps: 480 })),
+            tr!("devicesPage.link.mbps", speed = 480)
+        );
+        assert_eq!(
+            link_speed_text(Some(LinkSpeed::Usb { mbps: 5_000 })),
+            tr!("devicesPage.link.gbps", speed = 5)
+        );
         assert_eq!(
             link_speed_text(Some(LinkSpeed::Usb { mbps: 10_000 })),
             label("devicesPage.link.usbAtLeast10")

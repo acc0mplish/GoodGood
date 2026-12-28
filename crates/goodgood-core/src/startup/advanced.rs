@@ -1405,8 +1405,8 @@ mod tests {
             machine: true,
         };
         // A network path is left unchecked and is not reported as missing.
-        let mut budget = Budget::new();
-        let items = finish(vec![entry(r"\\server\share\missing.exe")], &mut budget);
+        let budget = Budget::new();
+        let items = finish(vec![entry(r"\\server\share\missing.exe")], &budget);
         assert!(items[0].exists);
         assert!(items[0].publisher.is_none());
         assert!(items[0].description.is_none());
@@ -1416,13 +1416,13 @@ mod tests {
             std::process::id()
         ));
         let missing = missing.to_string_lossy().into_owned();
-        let mut budget = Budget::new();
-        let items = finish(vec![entry(&missing)], &mut budget);
+        let budget = Budget::new();
+        let items = finish(vec![entry(&missing)], &budget);
         assert!(!items[0].exists);
         // Once the deadline passes, the file is left unchecked, not missing.
         let mut budget = Budget::new();
         budget.deadline = Instant::now();
-        let items = finish(vec![entry(&missing)], &mut budget);
+        let items = finish(vec![entry(&missing)], &budget);
         assert!(items[0].exists);
     }
 

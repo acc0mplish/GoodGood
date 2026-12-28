@@ -132,17 +132,16 @@ impl PathLookup for PathContext {
     }
 }
 
-/// A plain local file check for callers without a path context or tests that
-/// inject their own file predicate.
+/// A plain local file check for tests that inject their own predicate.
+#[cfg(test)]
 struct ClosureLookup<F> {
     file: RefCell<F>,
-    deadline: Option<Instant>,
 }
 
+#[cfg(test)]
 impl<F: FnMut(&Path) -> bool> PathLookup for ClosureLookup<F> {
     fn expired(&self) -> bool {
-        self.deadline
-            .is_some_and(|deadline| Instant::now() >= deadline)
+        false
     }
 
     fn is_network(&self, _path: &Path) -> bool {
@@ -569,7 +568,6 @@ fn exe_from_command_with_path(
 ) -> Option<String> {
     let lookup = ClosureLookup {
         file: RefCell::new(|path: &Path| path.is_file()),
-        deadline: None,
     };
     exe_from_command_lookup(command, search_path, &lookup)
 }
@@ -582,7 +580,6 @@ fn program_of(
 ) -> Option<String> {
     let lookup = ClosureLookup {
         file: RefCell::new(is_file),
-        deadline: None,
     };
     program_of_with_lookup(command, search_path, &lookup)
 }

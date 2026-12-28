@@ -666,6 +666,91 @@ fn table_document(rows: usize) -> Document {
     document
 }
 
+fn font_widths(pdf: &Pdf, page: &Page) -> BTreeMap<String, BTreeMap<u16, f32>> {
+    let mut out = BTreeMap::new();
+    for (name, type0_id) in &page.fonts {
+        let type0 = pdf.objects.get(type0_id).expect("type0 font");
+        let cid_id = extract_ref(type0, b"/DescendantFonts [");
+        let cid = pdf.objects.get(&cid_id).expect("cid font");
+        let text = String::from_utf8_lossy(cid);
+        let start = text.find("/W ").expect("widths start") + "/W ".len();
+        let end = text.find("/CIDToGIDMap").expect("widths end");
+        let tokens: Vec<&str> = text[start..end].split_whitespace().collect();
+        let mut widths = BTreeMap::new();
+        let mut index = 0;
+        while index + 1 < tokens.len() {
+            if let (Ok(gid), Some(width)) = (
+                tokens[index].trim_start_matches('[').parse::<u16>(),
+                tokens[index + 1]
+                    .trim_start_matches('[')
+                    .trim_end_matches(']')
+                    .parse::<f32>()
+                    .ok(),
+            ) {
+                widths.insert(gid, width);
+            }
+            index += 2;
+        }
+        out.insert(name.clone(), widths);
+    }
+    out
+}
+
+#[test]
+fn long_closing_punctuation_stays_inside_the_text_width() {
+    let mut document = Document::new("점", "ko-KR", "2026-12-28T00:00:00Z", Font::Pretendard);
+    let text = ".".repeat(500);
+    let sheet = document.sheet("본문");
+    sheet.paragraph(text);
+    let (bytes, _) = encode_ok(&document);
+    let pdf = parse_pdf(&bytes);
+    let page_list = pages(&pdf);
+    let mut seen = 0;
+    let mut lines_drawn = 0;
+    let right_edge = 595.28 - 48.0;
+    for page in &page_list {
+        let widths = font_widths(&pdf, page);
+        let content = std::str::from_utf8(&page.content).expect("content");
+        for line in content.lines() {
+            let Some(start) = line.find('<') else {
+                continue;
+            };
+            let Some(offset) = line[start..].find('>') else {
+                continue;
+            };
+            let tm = line.find(" Tm ").expect("text matrix");
+            let numbers: Vec<&str> = line[..tm].split_whitespace().collect();
+            let x: f32 = numbers[numbers.len() - 2].parse().expect("x");
+            let tf = line.find(" Tf ").expect("font operator");
+            let font_tokens: Vec<&str> = line[..tf].split_whitespace().collect();
+            let font = font_tokens[font_tokens.len() - 2].trim_start_matches('/');
+            let size: f32 = font_tokens[font_tokens.len() - 1]
+                .parse()
+                .expect("font size");
+            let table = widths.get(font).expect("font widths");
+            let hex = &line[start + 1..start + offset];
+            lines_drawn += 1;
+            let mut advance = 0.0;
+            for chunk in hex.as_bytes().chunks(4) {
+                let gid =
+                    u16::from_str_radix(std::str::from_utf8(chunk).expect("hex"), 16).expect("gid");
+                advance += table.get(&gid).copied().unwrap_or(1000.0) / 1000.0 * size;
+                if (size - 10.0).abs() < 0.01 {
+                    seen += 1;
+                }
+            }
+            assert!(
+                x + advance <= right_edge + 0.05,
+                "text run ends at {} beyond {}",
+                x + advance,
+                right_edge
+            );
+        }
+    }
+    assert_eq!(seen, 500, "every punctuation mark was drawn");
+    assert!(lines_drawn > 1, "the long line should wrap");
+}
+
 #[test]
 fn table_header_repeats_on_every_page() {
     let document = table_document(160);

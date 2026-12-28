@@ -184,10 +184,14 @@ fn wrap_chars(
     for styled in chars {
         let resolved = glyphs.resolve(styled.ch, styled.bold);
         let advance = resolved.advance.max(0.0) * size;
+        let has_break_point = current
+            .items
+            .iter()
+            .any(|item| !is_closing_punctuation(item.ch));
         if !current.items.is_empty()
             && current.width + advance > max_width
             && max_width > 0.0
-            && !is_closing_punctuation(styled.ch)
+            && (!is_closing_punctuation(styled.ch) || current.width > max_width || !has_break_point)
         {
             lines.push(std::mem::take(&mut current));
         }

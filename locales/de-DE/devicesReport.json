@@ -2,6 +2,7 @@
   "title": "Gerätebericht",
   "lang": "de-DE",
   "createdAt": "Erstellt",
+  "readAt": "Gelesen",
   "notReported": "Nicht gemeldet",
   "summary": "Übersicht",
   "counts": {

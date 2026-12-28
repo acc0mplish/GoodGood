@@ -42,8 +42,9 @@ pub(super) fn cmd_devices(
     match parse(args, json)? {
         Command::Show { json, all } => {
             let inventory = inventory::read();
-            let report = export::build(&inventory, all, now_ms());
-            show(&report, json, local_time(now_ms()), out)
+            let now = now_ms();
+            let report = export::build_with_read_at(&inventory, all, now, now);
+            show(&report, json, local_time(now), out)
         }
         Command::Save(request) => save(&request, out),
     }
@@ -117,7 +118,10 @@ fn show(
     if json {
         return write_json(out, &export::json(report));
     }
-    let options = Options { created_at };
+    let options = Options {
+        read_at: created_at.clone(),
+        created_at,
+    };
     let console = export::console(report, &i18n::text, &options);
     let table = table(&console.headers, &console.rows);
     write_text(
@@ -133,8 +137,9 @@ fn save(request: &Save, out: &mut dyn Write) -> Result<(), CliError> {
         return Err(exists(&request.out));
     }
     let inventory = inventory::read();
-    let report = export::build(&inventory, request.all, now_ms());
-    save_report(request, &report, local_time(now_ms()), out)
+    let now = now_ms();
+    let report = export::build_with_read_at(&inventory, request.all, now, now);
+    save_report(request, &report, local_time(now), out)
 }
 
 fn save_report(
@@ -144,7 +149,10 @@ fn save_report(
     out: &mut dyn Write,
 ) -> Result<(), CliError> {
     let format = format_of(&request.out);
-    let options = Options { created_at };
+    let options = Options {
+        read_at: created_at.clone(),
+        created_at,
+    };
     let contents = match format {
         OutputFormat::Csv => export::csv(report, &i18n::text, &options),
         OutputFormat::Html => export::html(report, &i18n::text, &options),
@@ -208,6 +216,7 @@ mod tests {
     fn sample() -> Report {
         Report {
             created_at: 0,
+            read_at: 0,
             summary: Summary {
                 total: 2,
                 included: 2,
@@ -348,6 +357,7 @@ mod tests {
             top,
             std::collections::BTreeSet::from([
                 "createdAt",
+                "readAt",
                 "devices",
                 "links",
                 "summary",
@@ -502,6 +512,40 @@ mod tests {
         for hidden in ["performance", "diskNumber", "adapterLuid", "interfaceId"] {
             assert!(!text.contains(hidden), "CLI JSON leaked {hidden}");
         }
+    }
+
+    #[test]
+    fn cli_reports_record_the_query_time_as_the_read_time() {
+        crate::catalog::register();
+        let inventory = inventory::build(
+            goodgood_core::devices::DeviceList {
+                devices: Vec::new(),
+                links: goodgood_core::devices::LinkReadStatus::Complete,
+                ports: Default::default(),
+            },
+            goodgood_core::smbios::Smbios::default(),
+            None,
+        );
+        let now = 1_800_000_000_123i64;
+        let report = export::build_with_read_at(&inventory, false, now, now);
+        assert_eq!(report.created_at, now);
+        assert_eq!(report.read_at, now);
+        let mut json_out = Vec::new();
+        show(&report, true, None, &mut json_out).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&json_out).unwrap();
+        assert_eq!(value["createdAt"], now);
+        assert_eq!(value["readAt"], now);
+        let mut text_out = Vec::new();
+        show(&report, false, Some("2026-12-28".to_owned()), &mut text_out).unwrap();
+        let text = String::from_utf8(text_out).unwrap();
+        assert!(text.contains(&format!(
+            "{}: 2026-12-28",
+            i18n::text("devicesReport.readAt")
+        )));
+        assert!(text.contains(&format!(
+            "{}: 2026-12-28",
+            i18n::text("devicesReport.createdAt")
+        )));
     }
 
     #[test]

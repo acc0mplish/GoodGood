@@ -916,6 +916,7 @@ impl Default for DeviceState {
 
 impl DeviceState {
     pub(super) fn install(&mut self, view: DeviceListView) {
+        let read_at = view.read_at;
         self.groups = group_devices(&view.devices);
         self.entries = view.devices;
         self.counts = view.counts;
@@ -926,7 +927,7 @@ impl DeviceState {
         self.failed = false;
         self.unresponsive = false;
         self.read_started = None;
-        self.read_at = Some(now_ms());
+        self.read_at = read_at.or_else(|| Some(now_ms()));
     }
 
     /// The read data in the form the host's save command receives it.
@@ -937,6 +938,7 @@ impl DeviceState {
             links: self.links,
             system: self.system.clone(),
             ports: self.ports.clone(),
+            read_at: self.read_at,
         }
     }
 
@@ -2028,6 +2030,7 @@ mod tests {
             links: LinkReadStatus::Complete,
             system: SystemView::default(),
             ports: Default::default(),
+            read_at: None,
         }
     }
 
@@ -2584,6 +2587,7 @@ mod tests {
             links: LinkReadStatus::Complete,
             system,
             ports: Default::default(),
+            read_at: None,
         };
         let mut state = super::DeviceState::default();
         state.install(view);

@@ -2,6 +2,7 @@
   "title": "Device report",
   "lang": "en-US",
   "createdAt": "Created",
+  "readAt": "Read",
   "notReported": "Not reported",
   "summary": "Summary",
   "counts": {

@@ -2,6 +2,7 @@
   "title": "Rapport sur les périphériques",
   "lang": "fr-FR",
   "createdAt": "Créé le",
+  "readAt": "Lu le",
   "notReported": "Non signalé",
   "summary": "Résumé",
   "counts": {

@@ -290,6 +290,9 @@ pub(crate) struct DeviceListView {
     pub system: SystemView,
     #[serde(default)]
     pub ports: goodgood_core::devices::ports::UsbPorts,
+    /// Unix milliseconds when this list was read, for the saved read time.
+    #[serde(default)]
+    pub read_at: Option<i64>,
 }
 
 fn clean(value: &str) -> Option<String> {
@@ -358,6 +361,7 @@ impl DeviceListView {
             links: inventory.links,
             system,
             ports: inventory.ports.clone(),
+            read_at: None,
         }
     }
 }
@@ -494,7 +498,13 @@ pub(crate) fn report_from_view(
     include_software: bool,
     created_at: i64,
 ) -> Report {
-    export::build(&inventory_from_view(view), include_software, created_at)
+    let read_at = view.read_at.unwrap_or(created_at);
+    export::build_with_read_at(
+        &inventory_from_view(view),
+        include_software,
+        created_at,
+        read_at,
+    )
 }
 
 /// Reads every present device, SMBIOS information and link state once on the
@@ -504,7 +514,9 @@ pub(crate) fn report_from_view(
 /// command thread down without an answer.
 pub(crate) fn list_devices() -> Result<DeviceListView, String> {
     let inventory = std::panic::catch_unwind(shared::read).map_err(|_| "readFailed".to_owned())?;
-    Ok(DeviceListView::from_inventory(&inventory))
+    let mut view = DeviceListView::from_inventory(&inventory);
+    view.read_at = Some(now_ms());
+    Ok(view)
 }
 
 /// What came of choosing a file and writing the saved device report.
@@ -605,6 +617,7 @@ pub(crate) fn save(view: &DeviceListView, include_software: bool, format: &str) 
     // Local time, as the command line writes it.
     let options = Options {
         created_at: crate::cli::local_time(created_at),
+        read_at: crate::cli::local_time(report.read_at),
     };
     let text = &goodgood_core::i18n::text;
     let contents = match format {
@@ -1126,6 +1139,34 @@ mod tests {
             assert!(physical.contains("belowRated"));
             assert!(!virtual_machine.contains("belowRated"));
         }
+    }
+
+    #[test]
+    fn screen_read_time_reaches_every_saved_format() {
+        let inventory = sample_inventory();
+        let mut view = DeviceListView::from_inventory(&inventory);
+        let read_at = 1_700_000_000_000i64;
+        let created_at = 1_800_000_000_000i64;
+        view.read_at = Some(read_at);
+        let report = report_from_view(&view, false, created_at);
+        assert_eq!(report.created_at, created_at);
+        assert_eq!(report.read_at, read_at);
+        let options = export::Options {
+            created_at: Some("created-label".to_owned()),
+            read_at: Some("read-label".to_owned()),
+        };
+        for rendered in [
+            export::csv(&report, &identity, &options),
+            export::html(&report, &identity, &options),
+        ] {
+            assert!(rendered.contains("devicesReport.createdAt"));
+            assert!(rendered.contains("created-label"));
+            assert!(rendered.contains("devicesReport.readAt"));
+            assert!(rendered.contains("read-label"));
+        }
+        let json = export::json(&report);
+        assert_eq!(json["createdAt"], created_at);
+        assert_eq!(json["readAt"], read_at);
     }
 
     #[test]

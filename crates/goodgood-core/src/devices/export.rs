@@ -21,11 +21,12 @@ use super::inventory::{self, Inventory};
 use super::judge::{Judgment, Outcome, Reason};
 use super::{DeviceBus, DeviceKind, DriverInfo, LinkReadStatus, LinkSpeed};
 
-/// Overrides for the rendered report. Without `created_at` the report writes
-/// UTC.
+/// Overrides for the rendered report. Without `created_at` or `read_at` the
+/// report writes UTC.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
     pub created_at: Option<String>,
+    pub read_at: Option<String>,
 }
 
 /// Counts shown in every format. The first five mirror [`inventory::Counts`].
@@ -129,20 +130,33 @@ pub struct DeviceReport {
 #[serde(rename_all = "camelCase")]
 pub struct Report {
     pub created_at: i64,
+    /// Unix milliseconds when the device list and link speeds were read.
+    pub read_at: i64,
     pub summary: Summary,
     pub links: LinkReadStatus,
     pub system: SystemReport,
     pub devices: Vec<DeviceReport>,
 }
 
-/// Builds the safe report from a shared inventory.
+/// Builds the safe report from a shared inventory, recording the same time for
+/// the report and the read.
+pub fn build(inventory: &Inventory, include_software: bool, created_at: i64) -> Report {
+    build_with_read_at(inventory, include_software, created_at, created_at)
+}
+
+/// Builds the safe report with separate creation and link-read times.
 ///
 /// Rows and counts use the same physical device groups as the device page.
 /// Software device groups without a problem code are absent unless
 /// `include_software` is set; their number is always recorded. Every summary
 /// count is a physical device group count, so `total` is `included +
 /// excluded_software` when software groups are hidden.
-pub fn build(inventory: &Inventory, include_software: bool, created_at: i64) -> Report {
+pub fn build_with_read_at(
+    inventory: &Inventory,
+    include_software: bool,
+    created_at: i64,
+    read_at: i64,
+) -> Report {
     let mut devices = Vec::new();
     let mut excluded_software = 0usize;
     let mut total = 0usize;
@@ -181,6 +195,7 @@ pub fn build(inventory: &Inventory, include_software: bool, created_at: i64) -> 
     };
     Report {
         created_at,
+        read_at,
         summary,
         links: inventory.links,
         system: system_report(&inventory.smbios, inventory.virtual_machine),
@@ -320,6 +335,13 @@ fn created_text(report: &Report, options: &Options) -> String {
         .created_at
         .clone()
         .unwrap_or_else(|| report::utc(report.created_at))
+}
+
+fn read_text(report: &Report, options: &Options) -> String {
+    options
+        .read_at
+        .clone()
+        .unwrap_or_else(|| report::utc(report.read_at))
 }
 
 fn not_reported(text: Text) -> String {
@@ -672,6 +694,10 @@ pub fn csv(report: &Report, text: Text, options: &Options) -> String {
         &mut out,
         &[label(text, "createdAt"), created_text(report, options)],
     );
+    row(
+        &mut out,
+        &[label(text, "readAt"), read_text(report, options)],
+    );
     row(&mut out, &[label(text, "summary")]);
     for (name, value) in summary_pairs(report, text) {
         row(&mut out, &[name, value]);
@@ -722,6 +748,11 @@ pub fn html(report: &Report, text: Text, options: &Options) -> String {
         &mut out,
         &label(text, "createdAt"),
         &created_text(report, options),
+    );
+    report::term(
+        &mut out,
+        &label(text, "readAt"),
+        &read_text(report, options),
     );
     out.push_str("</dl>\n");
     for notice in notices(report, text) {
@@ -804,6 +835,12 @@ pub fn console(report: &Report, text: Text, options: &Options) -> Console {
         "{}: {}",
         label(text, "createdAt"),
         created_text(report, options)
+    );
+    let _ = writeln!(
+        before,
+        "{}: {}",
+        label(text, "readAt"),
+        read_text(report, options)
     );
     for (name, value) in summary_pairs(report, text) {
         let _ = writeln!(before, "{name}: {value}");
@@ -1032,6 +1069,7 @@ mod tests {
         ];
         Report {
             created_at: 0,
+            read_at: 0,
             summary: Summary {
                 total: devices.len(),
                 included: devices.len(),
@@ -1086,6 +1124,30 @@ mod tests {
             driver_date: Some("2024-01-01".to_owned()),
             driver_provider: Some("Contoso".to_owned()),
             hardware_id: Some("USB\\VID_045E&PID_0825".to_owned()),
+        }
+    }
+
+    #[test]
+    fn read_time_is_recorded_separately_from_creation_time_in_every_format() {
+        let report = build_with_read_at(&sample_inventory(), false, 100, 50);
+        assert_eq!(report.created_at, 100);
+        assert_eq!(report.read_at, 50);
+        let json = json(&report);
+        assert_eq!(json["createdAt"], 100);
+        assert_eq!(json["readAt"], 50);
+        let options = Options {
+            created_at: Some("created-label".to_owned()),
+            read_at: Some("read-label".to_owned()),
+        };
+        for rendered in [
+            csv(&report, &identity, &options),
+            html(&report, &identity, &options),
+            console_text(&report, &identity, &options),
+        ] {
+            assert!(rendered.contains("devicesReport.createdAt"));
+            assert!(rendered.contains("created-label"));
+            assert!(rendered.contains("devicesReport.readAt"));
+            assert!(rendered.contains("read-label"));
         }
     }
 
@@ -1434,6 +1496,7 @@ mod tests {
         base_module.speed_note = Some(MemorySpeedNote::BaseSpeed);
         let report = Report {
             created_at: 0,
+            read_at: 0,
             summary: Summary {
                 total: devices.len(),
                 included: devices.len(),

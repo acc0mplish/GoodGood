@@ -2,6 +2,7 @@
   "title": "장치 보고서",
   "lang": "ko-KR",
   "createdAt": "만든 시각",
+  "readAt": "읽은 시각",
   "notReported": "보고하지 않음",
   "summary": "요약",
   "counts": {

@@ -7,6 +7,7 @@ GoodGood은 Windows x64 네이티브 애플리케이션입니다. `goodgood-core
 | `crates/goodgood-core` | Windows 네이티브 수집, 데이터 모델, 기록과 시스템 작업 |
 | `crates/goodgood-service` | 선택적 권한 있는 서비스, 고정 센서 모듈과 작업 관리자 보조 프로그램 |
 | `crates/goodgood-app` | 샘플링 조정, 설정, 인터페이스 환경 설정, 작업 시작과 설치 보조 |
+| `crates/goodgood-document` | 쓰기 전용 문서 인코더: XLSX·HWPX·PDF, 번들 글꼴 |
 | `src-gpui` | GPUI 뷰, 창 수명 주기, 알림 영역, 바로 가기와 업데이트 |
 | `resources` | 애플리케이션 메타데이터, 아이콘, 테마, 애니메이션 매개변수와 하드웨어 지표 정의 |
 | `tools` | 독립 창 캡처 프로브와 릴리스 서명 도구 |

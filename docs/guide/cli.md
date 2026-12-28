@@ -31,7 +31,7 @@ goodgood.exe --cli --json processes --filter svchost
 | `startup enable\|disable <ID>` | 시작 항목을 켜거나 끕니다. `ID`는 `startup --json`의 `id` 값입니다. |
 | `kill <PID> [--tree] [--force]` | 프로세스를 끝냅니다. `--tree`는 자식 프로세스를 함께 끝내고, `--force`는 관리자 권한으로 직접 실행 중일 때 중요한 프로세스 확인을 건너뜁니다. 관리자 권한 또는 권한 있는 서비스가 필요합니다. |
 | `audit` | KISA 2026 Windows 취약점 점검을 실행해 요약과 항목 표를 출력합니다. `--profile server\|pc`(생략하면 Windows 종류에 따라 선택), `--only vulnerable`. [보안 점검](#보안-점검)을 참고합니다. |
-| `audit report --out <경로>` | 점검 결과를 파일로 저장합니다. `--format html\|json\|csv`, `--asset-id <값>`, `--include-sensitive`, `--overwrite`, `--profile server\|pc` |
+| `audit report --out <경로>` | 점검 결과를 파일로 저장합니다. `--format html\|json\|csv\|pdf\|hwpx\|xlsx`, `--asset-id <값>`, `--include-sensitive`, `--overwrite`, `--profile server\|pc`. 형식을 생략하면 확장자(`.json`, `.csv`, `.pdf`, `.hwpx`, `.xlsx`, 그 밖에는 HTML)로 정합니다. |
 | `audit evidence --out <폴더>` | 제출용 증적 폴더를 저장합니다. `--before <이전 report.json>`, `--attach <번호>=<PNG 파일>`(여러 번 지정 가능), `--capture`, `--logs`, `--mark title\|watermark\|none`, `--asset-id <값>`, `--include-sensitive`, `--profile server\|pc`. [증적 폴더](#증적-폴더)를 참고합니다. |
 | `settings export <파일>` | 현재 설정과 화면 기본 설정을 설정 파일 JSON로 내보냅니다. [설정 내보내기와 가져오기](#설정-내보내기와-가져오기)를 참고합니다. |
 | `settings import <파일>` | 설정 파일을 확인해 이 계정의 설정과 화면 기본 설정에 적용합니다. |
@@ -49,7 +49,7 @@ goodgood.exe --cli audit report --out C:\reports\srv01.html --asset-id SRV01
 
 - 점검은 설정을 읽기만 하며 조치 명령은 없습니다. 점검을 마치면 취약 항목이 있어도 종료 코드는 `0`이므로, 자동화에서는 `--json` 결과의 `summary`나 `findings[].status`로 판정합니다.
 - `audit`의 표와 JSON은 계정 이름, 공유, 경로처럼 민감한 값을 항상 가립니다. `--only vulnerable`은 항목 목록만 줄이며 요약은 전체 점검 항목을 셉니다.
-- 파일 형식은 `--format`으로, 생략하면 확장자(`.json`, `.csv`, 그 밖에는 HTML)로 정합니다. HTML은 외부 자원과 스크립트가 없는 한 파일이며 인쇄할 수 있습니다. CSV는 UTF-8 BOM으로 저장하고 수식으로 해석될 수 있는 셀 앞에 `'`를 붙이며, 고지 문구는 담지 않습니다.
+- 파일 형식은 `--format`(`html`, `json`, `csv`, `pdf`, `hwpx`, `xlsx`)으로 정하며, 생략하면 확장자(`.json`, `.csv`, `.pdf`, `.hwpx`, `.xlsx`, 그 밖에는 HTML)로 정합니다. HTML은 외부 자원과 스크립트가 없는 한 파일이며 인쇄할 수 있습니다. CSV는 UTF-8 BOM으로 저장하고 수식으로 해석될 수 있는 셀 앞에 `'`를 붙이며, 고지 문구는 담지 않습니다. PDF, HWPX, XLSX는 제출과 취합에 쓸 수 있는 문서로 저장하며, PDF에는 쓴 글자의 글꼴만 부분집합으로 들어갑니다. `audit apply --out`은 HTML·JSON·CSV만 받으며 `.pdf`, `.hwpx`, `.xlsx` 확장자를 거부합니다.
 - 민감한 값의 원문은 `--include-sensitive`로 저장한 파일에만 들어갑니다. 취약점 목록만으로도 공격에 쓰일 수 있으므로 파일의 접근을 제한합니다.
 - 기존 파일은 `--overwrite`를 지정한 경우에만 덮어씁니다. 덮어쓴 파일은 기존 접근 권한을 유지하며, 대상이 링크이면 저장하지 않습니다.
 - 표준 권한에서는 일부 항목을 읽지 못하며 읽지 못한 값은 양호로 판정하지 않습니다. 이 점검은 자체 점검이며 정식 취약점 분석·평가를 대신하지 않습니다.

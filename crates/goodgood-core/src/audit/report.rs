@@ -75,8 +75,21 @@ pub fn render_with_history(
     options: &Options,
     history: &[HistoryEntry],
 ) -> String {
+    render_with_history_and_pictures(format, report, text, options, history, &[])
+}
+
+/// `render_with_history` with the PNG pictures of items, each in its item card
+/// on the HTML page. The other formats ignore pictures.
+pub fn render_with_history_and_pictures(
+    format: Format,
+    report: &Report,
+    text: Text,
+    options: &Options,
+    history: &[HistoryEntry],
+    pictures: &[(String, Vec<u8>)],
+) -> String {
     match format {
-        Format::Html => html_page(report, text, options, history),
+        Format::Html => html_page(report, text, options, history, pictures),
         Format::Json => {
             let mut value = json(report, text, options);
             if !history.is_empty() {
@@ -720,6 +733,7 @@ ul{margin:0;padding-left:18px}.notice{border-left:4px solid #9a6700;background:#
 .item{border:1px solid #c9ced6;border-left-width:6px;border-radius:4px;padding:10px 12px;margin:10px 0}\
 .good{border-left-color:#1a7f37}.vulnerable{border-left-color:#b42318}.manual{border-left-color:#9a6700}.notApplicable{border-left-color:#8c959f}.unreadable{border-left-color:#57606a}\
 .blank{border-bottom:1px solid #8c959f;min-height:2.4em}\
+figure{margin:8px 0;break-inside:avoid}img{max-width:100%;border:1px solid #c9ced6}\
 @media print{@page{margin:14mm}body{max-width:none;padding:0;font-size:11px}.item,tr{break-inside:avoid}h2,h3{break-after:avoid}thead{display:table-header-group}th,.item,.notice{-webkit-print-color-adjust:exact;print-color-adjust:exact}}";
 
 /// A table whose cells are escaped here.
@@ -794,16 +808,22 @@ fn breakdown<K: Copy + PartialEq>(
 }
 
 pub fn html(report: &Report, text: Text, options: &Options) -> String {
-    html_page(report, text, options, &[])
+    html_page(report, text, options, &[], &[])
 }
 
-fn html_page(report: &Report, text: Text, options: &Options, history: &[HistoryEntry]) -> String {
+fn html_page(
+    report: &Report,
+    text: Text,
+    options: &Options,
+    history: &[HistoryEntry],
+    pictures: &[(String, Vec<u8>)],
+) -> String {
     let label = |key: &str| text(&format!("audit.report.{key}"));
     let mut out = String::from("<!doctype html>\n");
     let _ = write!(
         out,
         "<html lang=\"{}\"><head><meta charset=\"utf-8\">\
-         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\
+         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:\">\
          <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
          <title>{}</title><style>{STYLE}</style></head><body>\n<h1>{}</h1>\n<dl>",
         escape(&label("lang")),
@@ -953,13 +973,38 @@ fn html_page(report: &Report, text: Text, options: &Options, history: &[HistoryE
 
     let _ = writeln!(out, "<h2>{}</h2>", escape(&label("items")));
     for finding in &report.findings {
-        item_html(&mut out, finding, text, options);
+        item_html(&mut out, finding, text, options, pictures);
     }
     out.push_str("</body></html>\n");
     out
 }
 
-fn item_html(out: &mut String, finding: &Finding, text: Text, options: &Options) {
+fn base64(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for group in bytes.chunks(3) {
+        let joined = group
+            .iter()
+            .fold(0u32, |joined, byte| joined << 8 | u32::from(*byte))
+            << (8 * (3 - group.len()));
+        for index in 0..4 {
+            out.push(if index <= group.len() {
+                DIGITS[(joined >> (18 - 6 * index) & 63) as usize] as char
+            } else {
+                '='
+            });
+        }
+    }
+    out
+}
+
+fn item_html(
+    out: &mut String,
+    finding: &Finding,
+    text: Text,
+    options: &Options,
+    pictures: &[(String, Vec<u8>)],
+) {
     let column = |key: &str| text(&format!("audit.report.column.{key}"));
     let _ = write!(
         out,
@@ -1004,7 +1049,21 @@ fn item_html(out: &mut String, finding: &Finding, text: Text, options: &Options)
             escape(&column("exception"))
         );
     }
-    out.push_str("</dl></section>\n");
+    out.push_str("</dl>");
+    let caption = text("audit.evidence.picture");
+    for (item, png) in pictures {
+        if item != finding.id {
+            continue;
+        }
+        let _ = write!(
+            out,
+            "<figure><img alt=\"{}\" src=\"data:image/png;base64,{}\"><figcaption>{}</figcaption></figure>",
+            escape(&caption),
+            base64(png),
+            escape(&caption)
+        );
+    }
+    out.push_str("</section>\n");
 }
 
 #[cfg(test)]
@@ -1012,8 +1071,8 @@ mod tests {
     use std::fs;
 
     use super::{
-        Format, HistoryEntry, Options, cell, escape, filter_text, render, render_with_history,
-        save, save_bytes, utc,
+        Format, HistoryEntry, Options, base64, cell, escape, filter_text, render,
+        render_with_history, render_with_history_and_pictures, save, save_bytes, utc,
     };
     use crate::audit::{
         Domain, Fact, FactValue, Finding, OsInfo, Profile, Report, Status, Summary,
@@ -1162,6 +1221,30 @@ mod tests {
             .map(|line| line.split("\",\"").count())
             .collect();
         assert!(cells.windows(2).all(|pair| pair[0] == pair[1]), "{cells:?}");
+    }
+
+    #[test]
+    fn pictures_are_embedded_in_their_item_cards() {
+        let report = sample();
+        let key = |key: &str| key.to_owned();
+        let options = Options::default();
+        let png = b"\x89PNG\r\n\x1a\npicture".to_vec();
+        let pictures = [("W-01".to_owned(), png)];
+        let page =
+            render_with_history_and_pictures(Format::Html, &report, &key, &options, &[], &pictures);
+        assert_eq!(page.matches("<img ").count(), 1);
+        assert_eq!(page.matches("data:image/png;base64,").count(), 1);
+        assert!(page.contains("img-src data:"));
+        assert_eq!(page.matches("<figure>").count(), 1);
+        let without = render(Format::Html, &report, &key, &options);
+        assert!(!without.contains("<img "));
+        assert_eq!(
+            render_with_history_and_pictures(Format::Json, &report, &key, &options, &[], &pictures),
+            render_with_history(Format::Json, &report, &key, &options, &[]),
+        );
+        for (plain, encoded) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v")] {
+            assert_eq!(base64(plain.as_bytes()), encoded);
+        }
     }
 
     #[test]

@@ -728,6 +728,7 @@ fn validate_preference(key: &str, value: &Value) -> Option<Value> {
     match key {
         "uiScale" => integer_in(value, 80, 150),
         "fontSize" => integer_in(value, 11, 20),
+        "fontFamily" => one_of(value, &["system", "pretendard", "freesentation"]),
         "navPosition" => one_of(value, &["top", "side"]),
         "navExpanded" => boolean(value),
         "navWidth" => number_in(value, 150., 320.),
@@ -1583,6 +1584,7 @@ mod tests {
         let samples: Vec<(&str, Value)> = vec![
             ("uiScale", json!(125)),
             ("fontSize", json!(13)),
+            ("fontFamily", json!("pretendard")),
             ("navPosition", json!("side")),
             ("navExpanded", json!(true)),
             ("navWidth", json!(184.)),

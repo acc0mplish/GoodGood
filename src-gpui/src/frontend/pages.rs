@@ -595,6 +595,17 @@ impl Desktop {
                 window.refresh();
                 return;
             }
+            "fontFamily" => {
+                let family = appearance::FontFamily::parse(value.as_str().unwrap_or_default());
+                self.font_family = family;
+                self.prefs.set(key, family.id());
+                // Clear the family caches, register a bundled family once,
+                // then apply the theme again and redraw.
+                appearance::apply_font_family(family, cx);
+                self.set_theme(self.palette.dark, window, cx);
+                window.refresh();
+                return;
+            }
             performance::rail::HIDE => {
                 self.set_device_hidden(&value, window);
                 cx.notify();

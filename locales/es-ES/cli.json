@@ -51,6 +51,7 @@
     "exists": "El archivo ya existe: {path} (use --overwrite para reemplazarlo)",
     "outRequired": "audit report requiere --out PATH.",
     "saved": "Resultados guardados: {path}",
+    "glyphsMissing": "Los caracteres sin glifo en las fuentes ({count}) se dibujaron como recuadros vacíos.",
     "writeFailed": "No se pudo guardar el archivo: {path} ({error})",
     "remedyUsage": "\nComandos de corrección (administrador):\n  audit apply                    Corregir los elementos aprobados y volver a comprobar\n      (--automatic | --items W-10,W-13 | --policy PATH --sha256 HASH)\n      --dry-run  --out PATH  --overwrite  --evidence DIR  --asset-id ID\n      --expect-plan HASH  --include-sensitive\n  audit rollback                 Deshacer las correcciones\n      --items W-10,W-13\n  audit history                  Historial de correcciones\n      --include-sensitive\nCódigos de salida: 3 se requiere administrador, 4 incompleto en parte, 5 requiere revisión, 6 el plan cambió, 7 nada que deshacer, 8 carpeta de registros inutilizable\nLos elementos de comprobación manual solo se incluyen cuando se indican en --items o en un archivo de directiva, no con --automatic.",
     "approvalRequired": "No hay nada aprobado. Indique --automatic, --items o --policy.",

@@ -723,6 +723,7 @@
       "window": "Клиентская область окна",
       "systemScale": "Масштаб Windows",
       "fontSize": "Размер шрифта",
+      "fontFamily": "Шрифт",
       "language": "Язык интерфейса",
       "refresh": "Интервал обновления на переднем плане",
       "paused": "Сбор данных приостановлен",
@@ -758,6 +759,11 @@
     "scaleDesc": "Меняет размер текста, значков и элементов с 80 % до 150 %.",
     "fontTitle": "Размер шрифта",
     "fontDesc": "Задаёт базовый шрифт 11–20 px; заголовки и дополнительный текст масштабируются.",
+    "fontFamilyTitle": "Шрифт",
+    "fontFamilyDesc": "Выбирает шрифт интерфейса из системного, Pretendard и Freesentation; применяется сразу.",
+    "fontFamilySystem": "Системный шрифт",
+    "fontFamilyPretendard": "Pretendard",
+    "fontFamilyFreesentation": "Freesentation",
     "reset": "Сбросить",
     "saveFailed": "Не удалось сохранить настройки интерфейса. Убедитесь, что папка конфигурации доступна для записи."
   }

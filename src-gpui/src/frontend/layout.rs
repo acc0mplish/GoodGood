@@ -575,6 +575,10 @@ impl Desktop {
         let rescan_width = rescan_width + review.as_ref().map_or(px(0.), |(_, width)| *width);
         let evidence = self.audit_evidence_button(window, cx);
         let rescan_width = rescan_width + evidence.as_ref().map_or(px(0.), |(_, width)| *width);
+        let report_save = self.audit_report_button(window, cx);
+        let rescan_width = rescan_width + report_save.as_ref().map_or(px(0.), |(_, width)| *width);
+        let print = self.audit_print_button(window, cx);
+        let rescan_width = rescan_width + print.as_ref().map_or(px(0.), |(_, width)| *width);
         let logs_controls = self.logs_title_controls(window, cx);
         let rescan_width =
             rescan_width + logs_controls.as_ref().map_or(px(0.), |(_, width)| *width);
@@ -636,6 +640,12 @@ impl Desktop {
                                 div().ml_auto().flex_shrink_0().occlude().child(button)
                             }))
                             .children(evidence.map(|(button, _)| {
+                                div().flex_shrink_0().pl(px(8.)).occlude().child(button)
+                            }))
+                            .children(report_save.map(|(button, _)| {
+                                div().flex_shrink_0().pl(px(8.)).occlude().child(button)
+                            }))
+                            .children(print.map(|(button, _)| {
                                 div().flex_shrink_0().pl(px(8.)).occlude().child(button)
                             }))
                             .children(logs_controls.map(|(controls, _)| {

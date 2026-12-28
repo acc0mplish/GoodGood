@@ -164,6 +164,38 @@
     "copyItem": "Copiar número y nombre del elemento",
     "copyWhat": "número y nombre del elemento"
   },
+  "report": {
+    "buttonSave": "Guardar informe…",
+    "buttonPrint": "Imprimir",
+    "title": "Guardar informe",
+    "format": "Formato",
+    "formats": {
+      "html": "HTML",
+      "json": "JSON",
+      "csv": "CSV",
+      "pdf": "PDF",
+      "hwpx": "HWPX",
+      "xlsx": "XLSX"
+    },
+    "filter": "Archivo {format}",
+    "path": "Guardar en",
+    "pathHint": "Aún no se ha elegido ningún archivo.",
+    "pickPath": "Elegir archivo…",
+    "save": "Guardar",
+    "saving": "Guardando el informe…",
+    "saved": "Informe guardado: {path}",
+    "failed": "No se pudo guardar el informe. ({error})",
+    "stale": "El resultado de la comprobación ha cambiado. Abra este diálogo de nuevo para guardar.",
+    "overwriteTitle": "Sobrescribir archivo",
+    "overwriteBody": "Ya existe un archivo llamado {name}. Al sobrescribirlo se reemplaza su contenido.",
+    "overwrite": "Sobrescribir",
+    "printing": "Imprimiendo el informe…",
+    "printed": "Informe impreso: {count} páginas",
+    "output": "Archivo de salida: {path}",
+    "printCancelled": "Impresión cancelada.",
+    "printTimeout": "La impresión se detuvo al superar el límite de tiempo.",
+    "printFailed": "No se pudo imprimir el informe. ({error})"
+  },
   "evidence": {
     "button": "Guardar evidencias…",
     "title": "Guardar evidencias",

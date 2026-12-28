@@ -1,0 +1,674 @@
+//! The HWPX encoder.
+//!
+//! Writes the seven parts the reference serializer saves: the uncompressed
+//! `mimetype` first, the package description files, `header.xml` with the
+//! fonts, borders and paragraph shapes, and `section0.xml` with the text and
+//! tables. The package declares `xmlVersion` 1.5, the version Hangul 13
+//! writes, so the lengths below are read with that version's rules.
+
+use std::fmt::Write as _;
+use std::io::{Cursor, Write as _};
+
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, DateTime, ZipWriter};
+
+use crate::text::{columns, xml};
+use crate::{Align, Block, Document, Error, Font, Record, RecordItem, Sheet, Text};
+
+/// The XML namespaces every part declares, as Hancom Office Hangul writes them.
+const NAMESPACES: &str = concat!(
+    r##"xmlns:ha="http://www.hancom.co.kr/hwpml/2011/app" "##,
+    r##"xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph" "##,
+    r##"xmlns:hp10="http://www.hancom.co.kr/hwpml/2016/paragraph" "##,
+    r##"xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section" "##,
+    r##"xmlns:hc="http://www.hancom.co.kr/hwpml/2011/core" "##,
+    r##"xmlns:hh="http://www.hancom.co.kr/hwpml/2011/head" "##,
+    r##"xmlns:hhs="http://www.hancom.co.kr/hwpml/2011/history" "##,
+    r##"xmlns:hm="http://www.hancom.co.kr/hwpml/2011/master-page" "##,
+    r##"xmlns:hpf="http://www.hancom.co.kr/schema/2011/hpf" "##,
+    r##"xmlns:dc="http://purl.org/dc/elements/1.1/" "##,
+    r##"xmlns:opf="http://www.idpf.org/2007/opf/" "##,
+    r##"xmlns:ooxmlchart="http://www.hancom.co.kr/hwpml/2016/ooxmlchart" "##,
+    r##"xmlns:hwpunitchar="http://www.hancom.co.kr/hwpml/2016/HwpUnitChar" "##,
+    r##"xmlns:epub="http://www.idpf.org/2007/ops" "##,
+    r##"xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0""##,
+);
+
+/// The numbering levels a document header declares, as Hancom Office does.
+const NUMBERINGS: &str = concat!(
+    r##"<hh:numberings itemCnt="1"><hh:numbering id="1" start="0">"##,
+    r##"<hh:paraHead start="1" level="1" align="LEFT" useInstWidth="1" autoIndent="1" widthAdjust="0" textOffsetType="PERCENT" textOffset="50" numFormat="DIGIT" charPrIDRef="4294967295" checkable="0">^1.</hh:paraHead>"##,
+    r##"<hh:paraHead start="1" level="2" align="LEFT" useInstWidth="1" autoIndent="1" widthAdjust="0" textOffsetType="PERCENT" textOffset="50" numFormat="HANGUL_SYLLABLE" charPrIDRef="4294967295" checkable="0">^2.</hh:paraHead>"##,
+    r##"<hh:paraHead start="1" level="3" align="LEFT" useInstWidth="1" autoIndent="1" widthAdjust="0" textOffsetType="PERCENT" textOffset="50" numFormat="DIGIT" charPrIDRef="4294967295" checkable="0">^3)</hh:paraHead>"##,
+    r##"<hh:paraHead start="1" level="4" align="LEFT" useInstWidth="1" autoIndent="1" widthAdjust="0" textOffsetType="PERCENT" textOffset="50" numFormat="HANGUL_SYLLABLE" charPrIDRef="4294967295" checkable="0">^4)</hh:paraHead>"##,
+    r##"<hh:paraHead start="1" level="5" align="LEFT" useInstWidth="1" autoIndent="1" widthAdjust="0" textOffsetType="PERCENT" textOffset="50" numFormat="DIGIT" charPrIDRef="4294967295" checkable="0">(^5)</hh:paraHead>"##,
+    r##"<hh:paraHead start="1" level="6" align="LEFT" useInstWidth="1" autoIndent="1" widthAdjust="0" textOffsetType="PERCENT" textOffset="50" numFormat="HANGUL_SYLLABLE" charPrIDRef="4294967295" checkable="0">(^6)</hh:paraHead>"##,
+    r##"<hh:paraHead start="1" level="7" align="LEFT" useInstWidth="1" autoIndent="1" widthAdjust="0" textOffsetType="PERCENT" textOffset="50" numFormat="CIRCLED_DIGIT" charPrIDRef="4294967295" checkable="1">^7</hh:paraHead>"##,
+    r##"<hh:paraHead start="1" level="8" align="LEFT" useInstWidth="1" autoIndent="1" widthAdjust="0" textOffsetType="PERCENT" textOffset="50" numFormat="CIRCLED_HANGUL_SYLLABLE" charPrIDRef="4294967295" checkable="1">^8</hh:paraHead>"##,
+    r##"<hh:paraHead start="1" level="9" align="LEFT" useInstWidth="1" autoIndent="1" widthAdjust="0" textOffsetType="PERCENT" textOffset="50" numFormat="HANGUL_JAMO" charPrIDRef="4294967295" checkable="0"/>"##,
+    r##"<hh:paraHead start="1" level="10" align="LEFT" useInstWidth="1" autoIndent="1" widthAdjust="0" textOffsetType="PERCENT" textOffset="50" numFormat="ROMAN_SMALL" charPrIDRef="4294967295" checkable="1"/>"##,
+    r##"</hh:numbering></hh:numberings>"##,
+);
+
+/// The margin and line spacing every paragraph shape shares: no extra space
+/// and 160 % of the font's height per line.
+const MARGIN_AND_SPACING: &str = concat!(
+    r##"<hh:margin><hc:intent value="0" unit="HWPUNIT"/><hc:left value="0" unit="HWPUNIT"/>"##,
+    r##"<hc:right value="0" unit="HWPUNIT"/><hc:prev value="0" unit="HWPUNIT"/>"##,
+    r##"<hc:next value="0" unit="HWPUNIT"/></hh:margin>"##,
+    r##"<hh:lineSpacing type="PERCENT" value="160" unit="HWPUNIT"/>"##,
+);
+
+/// A4 in HWPUNIT (1/7200 inch), with the margins Hancom Office gives a new
+/// document. The text width is the page minus the left and right margins.
+const PAGE_WIDTH: u32 = 59_528;
+const PAGE_HEIGHT: u32 = 84_186;
+const MARGIN_LEFT: u32 = 8_504;
+const MARGIN_RIGHT: u32 = 8_504;
+const MARGIN_TOP: u32 = 5_668;
+const MARGIN_BOTTOM: u32 = 4_252;
+const MARGIN_HEADER: u32 = 4_252;
+const MARGIN_FOOTER: u32 = 4_252;
+const TEXT_WIDTH: u32 = PAGE_WIDTH - MARGIN_LEFT - MARGIN_RIGHT;
+
+/// The cell padding inside a table cell.
+const CELL_MARGIN_X: u32 = 283;
+const CELL_MARGIN_Y: u32 = 141;
+/// One column width as `text::columns` counts it is half an em of 10 pt text.
+const HALF_EM: u32 = 500;
+/// A line of 10 pt text at 160 % line spacing.
+const LINE_HEIGHT: u32 = 1_600;
+
+pub fn encode(document: &Document) -> Result<Vec<u8>, Error> {
+    let parts = [
+        ("version.xml", version()),
+        ("META-INF/container.xml", container()),
+        ("META-INF/manifest.xml", manifest()),
+        ("Contents/content.hpf", content(document)),
+        ("Contents/header.xml", header(document)),
+        ("Contents/section0.xml", section(document)),
+    ];
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    writer
+        .start_file("mimetype", options(CompressionMethod::Stored))
+        .map_err(zip_error)?;
+    writer
+        .write_all(b"application/hwp+zip")
+        .map_err(Error::Io)?;
+    for (name, bytes) in parts {
+        writer
+            .start_file(name, options(CompressionMethod::Deflated))
+            .map_err(zip_error)?;
+        writer.write_all(bytes.as_bytes()).map_err(Error::Io)?;
+    }
+    let cursor = writer.finish().map_err(zip_error)?;
+    Ok(cursor.into_inner())
+}
+
+/// Every entry carries the same time, 1980-01-01, so the bytes do not change
+/// between two runs.
+fn options(compression: CompressionMethod) -> SimpleFileOptions {
+    SimpleFileOptions::default()
+        .compression_method(compression)
+        .last_modified_time(DateTime::default())
+}
+
+fn zip_error(error: zip::result::ZipError) -> Error {
+    match error {
+        zip::result::ZipError::Io(error) => Error::Io(error),
+        other => Error::Io(std::io::Error::other(other.to_string())),
+    }
+}
+
+fn version() -> String {
+    String::from(
+        r##"<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><hv:HCFVersion xmlns:hv="http://www.hancom.co.kr/hwpml/2011/version" tagetApplication="WORDPROCESSOR" major="5" minor="1" micro="1" buildNumber="0" os="1" xmlVersion="1.5" application="GoodGood"/>"##,
+    )
+}
+
+fn container() -> String {
+    String::from(
+        r##"<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><ocf:container xmlns:ocf="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:hpf="http://www.hancom.co.kr/schema/2011/hpf"><ocf:rootfiles><ocf:rootfile full-path="Contents/content.hpf" media-type="application/hwpml-package+xml"/></ocf:rootfiles></ocf:container>"##,
+    )
+}
+
+fn manifest() -> String {
+    String::from(
+        r##"<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><odf:manifest xmlns:odf="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"/>"##,
+    )
+}
+
+/// The package description: the title and language, and the header and the
+/// section in reading order.
+fn content(document: &Document) -> String {
+    let mut out =
+        String::from(r##"<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><opf:package "##);
+    out.push_str(NAMESPACES);
+    out.push_str(r##" version="" unique-identifier="" id=""><opf:metadata><opf:title>"##);
+    xml(&document.title, &mut out);
+    out.push_str("</opf:title><opf:language>");
+    let language = document
+        .language
+        .split(['-', '_'])
+        .next()
+        .filter(|part| !part.is_empty())
+        .unwrap_or("ko");
+    xml(language, &mut out);
+    out.push_str("</opf:language></opf:metadata>");
+    out.push_str(
+        r##"<opf:manifest><opf:item id="header" href="Contents/header.xml" media-type="application/xml"/><opf:item id="section0" href="Contents/section0.xml" media-type="application/xml"/></opf:manifest><opf:spine><opf:itemref idref="header" linear="yes"/><opf:itemref idref="section0" linear="yes"/></opf:spine></opf:package>"##,
+    );
+    out
+}
+
+/// The typeface name Hangul and the spreadsheet program look for.
+fn face_name(font: Font) -> &'static str {
+    match font {
+        Font::System => "맑은 고딕",
+        Font::Pretendard => "Pretendard",
+        Font::Freesentation => "Freesentation",
+    }
+}
+
+/// The document header: the fonts, borders, character and paragraph shapes
+/// and styles the section refers to by id.
+fn header(document: &Document) -> String {
+    let mut face = String::new();
+    xml(face_name(document.font), &mut face);
+    let mut out =
+        String::from(r##"<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><hh:head "##);
+    out.push_str(NAMESPACES);
+    out.push_str(r##" version="1.5" secCnt="1">"##);
+    out.push_str(
+        r##"<hh:beginNum page="1" footnote="1" endnote="1" pic="1" tbl="1" equation="1"/><hh:refList>"##,
+    );
+    out.push_str(r##"<hh:fontfaces itemCnt="7">"##);
+    for lang in [
+        "HANGUL", "LATIN", "HANJA", "JAPANESE", "OTHER", "SYMBOL", "USER",
+    ] {
+        let _ = write!(
+            out,
+            r##"<hh:fontface lang="{lang}" fontCnt="1"><hh:font id="0" face="{face}" type="TTF" isEmbedded="0"><hh:typeInfo familyType="FCAT_GOTHIC" weight="6" proportion="4" contrast="0" strokeVariation="1" armStyle="1" letterform="1" midline="1" xHeight="1"/></hh:font></hh:fontface>"##,
+        );
+    }
+    out.push_str("</hh:fontfaces>");
+    // 1: page border, 2: character background, 3: table cell, 4: shaded header cell.
+    out.push_str(r##"<hh:borderFills itemCnt="4">"##);
+    border_fill(&mut out, 1, "NONE", "0.1 mm", None);
+    border_fill(&mut out, 2, "NONE", "0.1 mm", None);
+    border_fill(&mut out, 3, "SOLID", "0.12 mm", None);
+    border_fill(&mut out, 4, "SOLID", "0.12 mm", Some("#EDEDED"));
+    out.push_str("</hh:borderFills>");
+    out.push_str(r##"<hh:charProperties itemCnt="4">"##);
+    char_pr(&mut out, 0, 1000, false);
+    char_pr(&mut out, 1, 1000, true);
+    char_pr(&mut out, 2, 1400, true);
+    char_pr(&mut out, 3, 1100, true);
+    out.push_str("</hh:charProperties>");
+    out.push_str(
+        r##"<hh:tabProperties itemCnt="3"><hh:tabPr id="0" autoTabLeft="0" autoTabRight="0"/><hh:tabPr id="1" autoTabLeft="1" autoTabRight="0"/><hh:tabPr id="2" autoTabLeft="0" autoTabRight="1"/></hh:tabProperties>"##,
+    );
+    out.push_str(NUMBERINGS);
+    para_properties(&mut out);
+    out.push_str(
+        r##"<hh:styles itemCnt="1"><hh:style id="0" type="PARA" name="바탕글" engName="Normal" paraPrIDRef="0" charPrIDRef="0" nextStyleIDRef="0" langID="1042" lockForm="0"/></hh:styles>"##,
+    );
+    out.push_str(
+        r##"</hh:refList><hh:compatibleDocument targetProgram="HWP201X"><hh:layoutCompatibility/></hh:compatibleDocument><hh:docOption><hh:linkinfo path="" pageInherit="0" footnoteInherit="0"/></hh:docOption><hh:trackchageConfig flags="56"/></hh:head>"##,
+    );
+    out
+}
+
+fn border_fill(out: &mut String, id: u32, line: &str, width: &str, fill: Option<&str>) {
+    let _ = write!(
+        out,
+        r##"<hh:borderFill id="{id}" threeD="0" shadow="0" centerLine="NONE" breakCellSeparateLine="0"><hh:slash type="NONE" Crooked="0" isCounter="0"/><hh:backSlash type="NONE" Crooked="0" isCounter="0"/>"##,
+    );
+    for side in ["leftBorder", "rightBorder", "topBorder", "bottomBorder"] {
+        let _ = write!(
+            out,
+            r##"<hh:{side} type="{line}" width="{width}" color="#000000"/>"##,
+        );
+    }
+    out.push_str(r##"<hh:diagonal type="SOLID" width="0.1 mm" color="#000000"/>"##);
+    if let Some(color) = fill {
+        let _ = write!(
+            out,
+            r##"<hc:fillBrush><hc:winBrush faceColor="{color}" hatchColor="#999999" alpha="0"/></hc:fillBrush>"##,
+        );
+    }
+    out.push_str("</hh:borderFill>");
+}
+
+fn char_pr(out: &mut String, id: u32, height: u32, bold: bool) {
+    let _ = write!(
+        out,
+        r##"<hh:charPr id="{id}" height="{height}" textColor="#000000" shadeColor="none" useFontSpace="0" useKerning="0" symMark="NONE" borderFillIDRef="2">"##,
+    );
+    lang_attrs(out, "hh:fontRef", "0");
+    lang_attrs(out, "hh:ratio", "100");
+    lang_attrs(out, "hh:spacing", "0");
+    lang_attrs(out, "hh:relSz", "100");
+    lang_attrs(out, "hh:offset", "0");
+    if bold {
+        out.push_str("<hh:bold/>");
+    }
+    out.push_str(
+        r##"<hh:underline type="NONE" shape="SOLID" color="#000000"/><hh:strikeout shape="NONE" color="#000000"/><hh:outline type="NONE"/><hh:shadow type="NONE" color="#C0C0C0" offsetX="10" offsetY="10"/></hh:charPr>"##,
+    );
+}
+
+fn lang_attrs(out: &mut String, tag: &str, value: &str) {
+    let _ = write!(
+        out,
+        r##"<{tag} hangul="{value}" latin="{value}" hanja="{value}" japanese="{value}" other="{value}" symbol="{value}" user="{value}"/>"##,
+    );
+}
+
+/// Paragraph shapes: 0 left, 1 center, 2 right.
+fn para_properties(out: &mut String) {
+    out.push_str(r##"<hh:paraProperties itemCnt="3">"##);
+    for (id, horizontal) in [(0, "LEFT"), (1, "CENTER"), (2, "RIGHT")] {
+        let _ = write!(
+            out,
+            r##"<hh:paraPr id="{id}" tabPrIDRef="0" condense="0" fontLineHeight="0" snapToGrid="1" suppressLineNumbers="0" checked="0" textDir="LTR"><hh:align horizontal="{horizontal}" vertical="BASELINE"/><hh:heading type="NONE" idRef="0" level="0"/><hh:breakSetting breakLatinWord="KEEP_WORD" breakNonLatinWord="KEEP_WORD" widowOrphan="0" keepWithNext="0" keepLines="0" pageBreakBefore="0" lineWrap="BREAK"/><hh:autoSpacing eAsianEng="0" eAsianNum="0"/><hp:switch><hp:case hp:required-namespace="http://www.hancom.co.kr/hwpml/2016/HwpUnitChar">{MARGIN_AND_SPACING}</hp:case><hp:default>{MARGIN_AND_SPACING}</hp:default></hp:switch><hh:border borderFillIDRef="2" offsetLeft="0" offsetRight="0" offsetTop="0" offsetBottom="0" connect="0" ignoreMargin="0"/></hh:paraPr>"##,
+        );
+    }
+    out.push_str("</hh:paraProperties>");
+}
+
+fn section(document: &Document) -> String {
+    let mut section = Section::new();
+    for sheet in &document.sheets {
+        section.sheet(sheet);
+    }
+    let mut out =
+        String::from(r##"<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><hs:sec "##);
+    out.push_str(NAMESPACES);
+    out.push('>');
+    out.push_str(&section.body);
+    out.push_str("</hs:sec>");
+    out
+}
+
+/// The section while it is written.
+struct Section {
+    body: String,
+    next_paragraph: u32,
+    next_table: u32,
+    page_break: bool,
+    first_sheet: bool,
+}
+
+impl Section {
+    fn new() -> Self {
+        let mut section = Self {
+            body: String::new(),
+            next_paragraph: 0,
+            next_table: 1,
+            page_break: false,
+            first_sheet: true,
+        };
+        section.page_setup();
+        section
+    }
+
+    fn paragraph_id(&mut self) -> u32 {
+        let id = self.next_paragraph;
+        self.next_paragraph += 1;
+        id
+    }
+
+    /// The first paragraph declares the page and its single column.
+    fn page_setup(&mut self) {
+        let id = self.paragraph_id();
+        let _ = write!(
+            self.body,
+            r##"<hp:p id="{id}" paraPrIDRef="0" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="0"><hp:secPr id="" textDirection="HORIZONTAL" spaceColumns="1134" tabStop="8000" tabStopVal="4000" tabStopUnit="HWPUNIT" outlineShapeIDRef="1" memoShapeIDRef="0" textVerticalWidthHead="0" masterPageCnt="0"><hp:grid lineGrid="0" charGrid="0" wonggojiFormat="0"/><hp:startNum pageStartsOn="BOTH" page="0" pic="0" tbl="0" equation="0"/><hp:visibility hideFirstHeader="0" hideFirstFooter="0" hideFirstMasterPage="0" border="SHOW_ALL" fill="SHOW_ALL" hideFirstPageNum="0" hideFirstEmptyLine="0" showLineNumber="0"/><hp:lineNumberShape restartType="0" countBy="0" distance="0" startNumber="0"/><hp:pagePr landscape="WIDELY" width="{PAGE_WIDTH}" height="{PAGE_HEIGHT}" gutterType="LEFT_ONLY"><hp:margin header="{MARGIN_HEADER}" footer="{MARGIN_FOOTER}" gutter="0" left="{MARGIN_LEFT}" right="{MARGIN_RIGHT}" top="{MARGIN_TOP}" bottom="{MARGIN_BOTTOM}"/></hp:pagePr>"##,
+        );
+        self.body.push_str(
+            r##"<hp:footNotePr><hp:autoNumFormat type="DIGIT" userChar="" prefixChar="" suffixChar=")" supscript="0"/><hp:noteLine length="-1" type="SOLID" width="0.12 mm" color="#000000"/><hp:noteSpacing betweenNotes="283" belowLine="567" aboveLine="850"/><hp:numbering type="CONTINUOUS" newNum="1"/><hp:placement place="EACH_COLUMN" beneathText="0"/></hp:footNotePr><hp:endNotePr><hp:autoNumFormat type="DIGIT" userChar="" prefixChar="" suffixChar=")" supscript="0"/><hp:noteLine length="14692344" type="SOLID" width="0.12 mm" color="#000000"/><hp:noteSpacing betweenNotes="0" belowLine="567" aboveLine="850"/><hp:numbering type="CONTINUOUS" newNum="1"/><hp:placement place="END_OF_DOCUMENT" beneathText="0"/></hp:endNotePr>"##,
+        );
+        for page_type in ["BOTH", "EVEN", "ODD"] {
+            let _ = write!(
+                self.body,
+                r##"<hp:pageBorderFill type="{page_type}" borderFillIDRef="1" textBorder="PAPER" headerInside="0" footerInside="0" fillArea="PAPER"><hp:offset left="1417" right="1417" top="1417" bottom="1417"/></hp:pageBorderFill>"##,
+            );
+        }
+        self.body.push_str(
+            r##"</hp:secPr><hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="1" sameSz="1" sameGap="0"/></hp:ctrl></hp:run><hp:run charPrIDRef="0"><hp:t/></hp:run></hp:p>"##,
+        );
+    }
+
+    fn sheet(&mut self, sheet: &Sheet) {
+        // The sheet's heading is a block of its own; every sheet after the
+        // first starts on a new page.
+        if !self.first_sheet {
+            self.page_break = true;
+        }
+        self.first_sheet = false;
+        for block in &sheet.blocks {
+            match block {
+                Block::Heading(level, text) => {
+                    let char_pr = if *level <= 2 { 2 } else { 3 };
+                    self.paragraph(0, text, char_pr, char_pr);
+                }
+                Block::Fields(fields) => {
+                    for field in fields {
+                        let text = labeled(&field.label, &field.value);
+                        self.paragraph(0, &text, 0, 1);
+                    }
+                }
+                Block::Paragraph(paragraph) => {
+                    self.paragraph(0, &paragraph.text, 0, 1);
+                }
+                Block::List(items) => {
+                    for item in items {
+                        self.paragraph(0, &bulleted(item), 0, 1);
+                    }
+                }
+                Block::Table(table) => {
+                    let header: Vec<(Text, Align)> = table
+                        .header
+                        .iter()
+                        .map(|c| (c.text.clone(), c.align))
+                        .collect();
+                    let rows: Vec<Vec<(Text, Align)>> = table
+                        .rows
+                        .iter()
+                        .map(|row| row.iter().map(|c| (c.text.clone(), c.align)).collect())
+                        .collect();
+                    self.table(&header, &rows);
+                }
+                Block::Records(records) => {
+                    for record in &records.items {
+                        self.record(record);
+                    }
+                }
+                Block::PageBreak => {
+                    self.page_break = true;
+                }
+            }
+        }
+    }
+
+    fn open_paragraph(&mut self, para_pr: u8, id: u32) {
+        let _ = write!(
+            self.body,
+            r##"<hp:p id="{id}" paraPrIDRef="{para_pr}" styleIDRef="0" pageBreak="{}" columnBreak="0" merged="0">"##,
+            u8::from(self.page_break),
+        );
+        self.page_break = false;
+    }
+
+    fn paragraph(&mut self, para_pr: u8, text: &Text, char_pr: u8, bold_pr: u8) {
+        let id = self.paragraph_id();
+        self.open_paragraph(para_pr, id);
+        push_runs(&mut self.body, text, char_pr, bold_pr);
+        self.body.push_str("</hp:p>");
+    }
+
+    /// One item of the record list: its title in bold, then every labeled
+    /// part in reading order.
+    fn record(&mut self, record: &Record) {
+        self.paragraph(0, &record.title, 3, 3);
+        for item in &record.items {
+            match item {
+                RecordItem::Field(field) => {
+                    let text = labeled(&field.label, &field.value);
+                    self.paragraph(0, &text, 0, 1);
+                }
+                RecordItem::List { label, items } => {
+                    let text = Text::from(vec![crate::text::Span::bold(label.clone())]);
+                    self.paragraph(0, &text, 1, 1);
+                    for item in items {
+                        self.paragraph(0, &bulleted(item), 0, 1);
+                    }
+                }
+                RecordItem::Blank(label) => {
+                    let text = Text::from(vec![crate::text::Span::bold(format!("{label}: "))]);
+                    self.paragraph(0, &text, 0, 1);
+                }
+            }
+        }
+    }
+
+    /// Writes a table as a paragraph of its own. The header row repeats on
+    /// every page.
+    fn table(&mut self, header: &[(Text, Align)], rows: &[Vec<(Text, Align)>]) {
+        let count = header
+            .len()
+            .max(rows.iter().map(Vec::len).max().unwrap_or(0));
+        if count == 0 {
+            return;
+        }
+        let widths = column_widths(header, rows, count);
+        let row_count = rows.len() + 1;
+        // The first row is the header; every row is as tall as its tallest cell.
+        let mut heights: Vec<u32> = Vec::with_capacity(row_count);
+        let header_texts: Vec<&Text> = header.iter().map(|(text, _)| text).collect();
+        heights.push(row_height(&header_texts, &widths));
+        for row in rows {
+            let texts: Vec<&Text> = row.iter().map(|(text, _)| text).collect();
+            heights.push(row_height(&texts, &widths));
+        }
+        let total_height: u32 = heights.iter().sum();
+        let table_id = self.next_table;
+        self.next_table += 1;
+        let id = self.paragraph_id();
+        self.open_paragraph(0, id);
+        let last_row = row_count - 1;
+        let last_col = count - 1;
+        let _ = write!(
+            self.body,
+            r##"<hp:run charPrIDRef="0"><hp:tbl id="{table_id}" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="1" rowCnt="{row_count}" colCnt="{count}" cellSpacing="0" borderFillIDRef="3" noAdjust="0"><hp:sz width="{TEXT_WIDTH}" widthRelTo="ABSOLUTE" height="{total_height}" heightRelTo="ABSOLUTE" protect="0"/><hp:pos treatAsChar="0" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/><hp:outMargin left="{CELL_MARGIN_X}" right="{CELL_MARGIN_X}" top="{CELL_MARGIN_Y}" bottom="{CELL_MARGIN_Y}"/><hp:inMargin left="{CELL_MARGIN_X}" right="{CELL_MARGIN_X}" top="{CELL_MARGIN_Y}" bottom="{CELL_MARGIN_Y}"/><hp:cellzoneList><hp:cellzone startRowAddr="0" startColAddr="0" endRowAddr="{last_row}" endColAddr="{last_col}" borderFillIDRef="3"/></hp:cellzoneList>"##,
+        );
+        let empty = Text::default();
+        let mut header_cells: Vec<(&Text, Align)> = Vec::with_capacity(count);
+        for col in 0..count {
+            match header.get(col) {
+                Some((text, align)) => header_cells.push((text, *align)),
+                None => header_cells.push((&empty, Align::Start)),
+            }
+        }
+        self.row(0, &header_cells, &widths, heights[0], true);
+        for (index, row) in rows.iter().enumerate() {
+            let mut cells: Vec<(&Text, Align)> = Vec::with_capacity(count);
+            for col in 0..count {
+                match row.get(col) {
+                    Some((text, align)) => cells.push((text, *align)),
+                    None => cells.push((&empty, Align::Start)),
+                }
+            }
+            self.row(index + 1, &cells, &widths, heights[index + 1], false);
+        }
+        self.body.push_str("</hp:tbl></hp:run></hp:p>");
+    }
+
+    fn row(
+        &mut self,
+        row_index: usize,
+        cells: &[(&Text, Align)],
+        widths: &[u32],
+        height: u32,
+        header: bool,
+    ) {
+        self.body.push_str("<hp:tr>");
+        for (col, width) in widths.iter().enumerate() {
+            let (text, align) = cells[col];
+            let fill = if header { 4 } else { 3 };
+            let vertical = if header { "CENTER" } else { "TOP" };
+            let _ = write!(
+                self.body,
+                r##"<hp:tc name="" header="{}" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="{fill}"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="{vertical}" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">"##,
+                u8::from(header),
+            );
+            let id = self.next_paragraph;
+            self.next_paragraph += 1;
+            let para = match align {
+                Align::Start => 0,
+                Align::Center => 1,
+                Align::End => 2,
+            };
+            let _ = write!(
+                self.body,
+                r##"<hp:p id="{id}" paraPrIDRef="{para}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">"##,
+            );
+            if header {
+                push_runs(&mut self.body, text, 1, 1);
+            } else {
+                push_runs(&mut self.body, text, 0, 1);
+            }
+            let _ = write!(
+                self.body,
+                r##"</hp:p></hp:subList><hp:cellAddr colAddr="{col}" rowAddr="{row_index}"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="{width}" height="{height}"/><hp:cellMargin left="{CELL_MARGIN_X}" right="{CELL_MARGIN_X}" top="{CELL_MARGIN_Y}" bottom="{CELL_MARGIN_Y}"/></hp:tc>"##,
+            );
+        }
+        self.body.push_str("</hp:tr>");
+    }
+}
+
+/// `label: ` in bold, then the value.
+fn labeled(label: &str, value: &Text) -> Text {
+    let mut text = Text::from(vec![crate::text::Span::bold(format!("{label}: "))]);
+    text.0.extend(value.0.iter().cloned());
+    text
+}
+
+fn bulleted(item: &Text) -> Text {
+    let mut text = Text::plain("• ");
+    text.0.extend(item.0.iter().cloned());
+    text
+}
+
+/// Each span becomes a run: bold spans take `bold_pr`, the rest `char_pr`.
+/// A newline inside a span is a `<hp:lineBreak/>` inside its text. Neighbouring
+/// spans of the same weight share one run.
+fn push_runs(out: &mut String, text: &Text, char_pr: u8, bold_pr: u8) {
+    let mut runs: Vec<(bool, String)> = Vec::new();
+    for span in &text.0 {
+        let mut inner = String::new();
+        let mut piece = String::new();
+        for ch in span.text.chars() {
+            if ch == '\n' {
+                xml(&piece, &mut inner);
+                piece.clear();
+                inner.push_str("<hp:lineBreak/>");
+            } else {
+                piece.push(ch);
+            }
+        }
+        xml(&piece, &mut inner);
+        if inner.is_empty() {
+            continue;
+        }
+        match runs.last_mut() {
+            Some((bold, existing)) if *bold == span.bold => existing.push_str(&inner),
+            _ => runs.push((span.bold, inner)),
+        }
+    }
+    if runs.is_empty() {
+        let _ = write!(out, r#"<hp:run charPrIDRef="{char_pr}"><hp:t/></hp:run>"#);
+        return;
+    }
+    for (bold, inner) in runs {
+        let char_pr = if bold { bold_pr } else { char_pr };
+        let _ = write!(
+            out,
+            r#"<hp:run charPrIDRef="{char_pr}"><hp:t>{inner}</hp:t></hp:run>"#,
+        );
+    }
+}
+
+/// The widest text of the column, in `text::columns` units.
+fn weight(text: &Text) -> u64 {
+    text.flat()
+        .split('\n')
+        .map(|line| u64::from(u32::try_from(columns(line)).unwrap_or(u32::MAX)))
+        .max()
+        .unwrap_or(0)
+        .clamp(6, 80)
+}
+
+/// Column widths that share the text width by how much each column holds.
+fn column_widths(header: &[(Text, Align)], rows: &[Vec<(Text, Align)>], count: usize) -> Vec<u32> {
+    let mut weights = vec![6u64; count];
+    for (column, (text, _)) in header.iter().enumerate().take(count) {
+        weights[column] = weights[column].max(weight(text));
+    }
+    for row in rows {
+        for (column, (text, _)) in row.iter().enumerate().take(count) {
+            weights[column] = weights[column].max(weight(text));
+        }
+    }
+    let total: u64 = weights.iter().sum();
+    let mut widths: Vec<u32> = weights
+        .iter()
+        .map(|weight| (weight * u64::from(TEXT_WIDTH) / total) as u32)
+        .collect();
+    let remainder = TEXT_WIDTH.saturating_sub(widths.iter().sum::<u32>());
+    if let Some(last) = widths.last_mut() {
+        *last += remainder;
+    }
+    widths
+}
+
+/// The lines a cell's text takes in `width`, at least one.
+fn lines_in(text: &Text, width: u32) -> u32 {
+    let inner = width.saturating_sub(2 * CELL_MARGIN_X).max(HALF_EM);
+    let per_line = (inner / HALF_EM).max(1);
+    text.flat()
+        .split('\n')
+        .map(|line| {
+            let wide = u32::try_from(columns(line)).unwrap_or(u32::MAX);
+            wide.saturating_add(per_line - 1) / per_line
+        })
+        .sum::<u32>()
+        .max(1)
+}
+
+/// A row as tall as its tallest cell.
+fn row_height(texts: &[&Text], widths: &[u32]) -> u32 {
+    let lines = texts
+        .iter()
+        .enumerate()
+        .map(|(column, text)| lines_in(text, widths[column]))
+        .max()
+        .unwrap_or(1);
+    lines * LINE_HEIGHT + 2 * CELL_MARGIN_Y
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{TEXT_WIDTH, column_widths, lines_in};
+    use crate::{Align, Text};
+
+    #[test]
+    fn columns_share_the_text_width_and_add_up_to_it() {
+        let header = [
+            (Text::from("ID"), Align::Start),
+            (Text::from("제목"), Align::Start),
+        ];
+        let rows = vec![vec![
+            (Text::from("W-01"), crate::Align::Start),
+            (
+                Text::from("사용자 계정과 암호 정책이 적절하게 설정되어 있는가"),
+                crate::Align::Start,
+            ),
+        ]];
+        let widths = column_widths(&header, &rows, 2);
+        assert_eq!(widths.iter().sum::<u32>(), TEXT_WIDTH);
+        assert!(widths[1] > widths[0]);
+    }
+
+    #[test]
+    fn a_long_cell_takes_more_lines_than_a_short_one() {
+        let short = lines_in(&Text::from("W-01"), 5000);
+        let long = lines_in(
+            &Text::from("가나다라마바사아자차카타파하가나다라마바사"),
+            5000,
+        );
+        assert_eq!(short, 1);
+        assert!(long > 1);
+    }
+}

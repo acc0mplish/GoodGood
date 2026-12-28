@@ -604,7 +604,7 @@ impl Desktop {
                                         .flex()
                                         .flex_col()
                                         .gap(px(5.))
-                                        .child(self.dialog_title(modal.title.clone()))
+                                        .child(self.dialog_title(modal.title.clone(), cx))
                                         .child(
                                             div()
                                                 .text_size(theme::font(12.))
@@ -1097,7 +1097,7 @@ impl Desktop {
             .flex()
             .flex_col()
             .gap(px(12.))
-            .child(self.dialog_title(modal.title.clone()))
+            .child(self.dialog_title(modal.title.clone(), cx))
             .child(
                 div()
                     .text_size(theme::font(12.))

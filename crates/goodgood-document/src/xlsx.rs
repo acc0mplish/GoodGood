@@ -1,0 +1,403 @@
+//! The XLSX encoder.
+//!
+//! A table is a spreadsheet table: header row in bold and shaded, filter,
+//! frozen first row and column, repeating on every printed page. Everything
+//! else is a form: a label in the first column and its value across the next
+//! ones. Values are text cells, so nothing is evaluated as a formula.
+
+use rust_xlsxwriter::{
+    Color, DocProperties, ExcelDateTime, Format as CellFormat, FormatAlign, FormatBorder, Workbook,
+    Worksheet,
+};
+
+use crate::text::{columns, instant};
+use crate::{Align, Block, Document, Error, Font, ParagraphKind, Record, RecordItem, Sheet};
+
+/// How many columns a paragraph or a value spans.
+const TEXT_COLUMNS: u16 = 4;
+/// Column widths in characters of the default font.
+const COLUMN_MIN: f64 = 9.;
+const COLUMN_MAX: f64 = 60.;
+/// A line of 10 pt text and the padding around it, in points.
+const LINE_HEIGHT: f64 = 13.5;
+const CELL_PADDING: f64 = 3.;
+const MAX_ROW_HEIGHT: f64 = 400.;
+
+/// The cell formats of a workbook.
+struct Styles {
+    bold: CellFormat,
+    headings: [CellFormat; 2],
+    notice: CellFormat,
+    text: CellFormat,
+    table_header: CellFormat,
+    table_header_center: CellFormat,
+    table_header_end: CellFormat,
+    table_cell: CellFormat,
+    table_center: CellFormat,
+    table_end: CellFormat,
+}
+
+impl Styles {
+    fn new(font: Font) -> Self {
+        let base = CellFormat::new().set_font_size(10.0);
+        let base = match font {
+            Font::System => base.set_font_name("맑은 고딕"),
+            Font::Pretendard => base.set_font_name("Pretendard"),
+            Font::Freesentation => base.set_font_name("Freesentation"),
+        };
+        let wrapped = |align: FormatAlign| {
+            base.clone()
+                .set_text_wrap()
+                .set_align(FormatAlign::Top)
+                .set_align(align)
+        };
+        let heading = |size: f64| base.clone().set_bold().set_font_size(size);
+        let header = |align: FormatAlign| {
+            wrapped(align)
+                .set_bold()
+                .set_background_color(Color::RGB(0xEDEDED))
+                .set_border_bottom(FormatBorder::Medium)
+        };
+        Self {
+            bold: base.clone().set_bold(),
+            headings: [heading(14.0), heading(11.0)],
+            notice: wrapped(FormatAlign::Left).set_background_color(Color::RGB(0xFFF7E0)),
+            text: wrapped(FormatAlign::Left),
+            table_header: header(FormatAlign::Left),
+            table_header_center: header(FormatAlign::Center),
+            table_header_end: header(FormatAlign::Right),
+            table_cell: wrapped(FormatAlign::Left).set_border_bottom(FormatBorder::Hair),
+            table_center: wrapped(FormatAlign::Center).set_border_bottom(FormatBorder::Hair),
+            table_end: wrapped(FormatAlign::Right).set_border_bottom(FormatBorder::Hair),
+        }
+    }
+
+    fn table_header(&self, align: Align) -> &CellFormat {
+        match align {
+            Align::Start => &self.table_header,
+            Align::Center => &self.table_header_center,
+            Align::End => &self.table_header_end,
+        }
+    }
+
+    fn table_cell(&self, align: Align) -> &CellFormat {
+        match align {
+            Align::Start => &self.table_cell,
+            Align::Center => &self.table_center,
+            Align::End => &self.table_end,
+        }
+    }
+}
+
+pub fn encode(document: &Document) -> Result<Vec<u8>, Error> {
+    let mut workbook = Workbook::new();
+    workbook.set_properties(&properties(document)?);
+    let styles = Styles::new(document.font);
+    for sheet in &document.sheets {
+        let worksheet = workbook.add_worksheet();
+        write_sheet(worksheet, sheet, &styles)?;
+    }
+    workbook
+        .save_to_buffer()
+        .map_err(|error| Error::Xlsx(error.to_string()))
+}
+
+/// The title, the program and the time of the check, never the current time.
+fn properties(document: &Document) -> Result<DocProperties, Error> {
+    let at = instant(&document.checked_at)
+        .ok_or_else(|| Error::Xlsx(format!("checked_at: {}", document.checked_at)))?;
+    let created = ExcelDateTime::from_ymd(
+        u16::try_from(at.year).map_err(|error| Error::Xlsx(error.to_string()))?,
+        at.month,
+        at.day,
+    )
+    .and_then(|date| date.and_hms(u16::from(at.hour), at.minute, f64::from(at.second)))
+    .map_err(|error| Error::Xlsx(error.to_string()))?;
+    Ok(DocProperties::new()
+        .set_title(document.title.clone())
+        .set_author("GoodGood")
+        .set_creation_datetime(&created))
+}
+
+/// One sheet while it is written.
+struct SheetWriter<'a> {
+    worksheet: &'a mut Worksheet,
+    styles: &'a Styles,
+    /// The next free row.
+    row: u32,
+    /// The widest single-column text seen in each column, in characters.
+    widths: Vec<f64>,
+    /// Wrapped text and where it was written, to set the row heights once
+    /// the column widths are known.
+    wrapped: Vec<(u32, u16, u16, String)>,
+    /// The first table of the sheet, as `(first row, last row, last column)`.
+    table: Option<(u32, u32, u16)>,
+}
+
+impl SheetWriter<'_> {
+    fn note(&mut self, column: u16, text: &str) {
+        let index = usize::from(column);
+        if self.widths.len() <= index {
+            self.widths.resize(index + 1, 0.);
+        }
+        let longest = text
+            .lines()
+            .map(|line| f64::from(u32::try_from(columns(line)).unwrap_or(u32::MAX)))
+            .fold(0., f64::max);
+        self.widths[index] = self.widths[index].max(longest);
+    }
+
+    /// Writes text from `first` column to `last`, wrapped. Text across more
+    /// than one column is merged.
+    fn write(
+        &mut self,
+        first: u16,
+        last: u16,
+        text: &str,
+        format: &CellFormat,
+        wrapped: bool,
+    ) -> Result<(), Error> {
+        let row = self.row;
+        if last > first {
+            self.worksheet
+                .merge_range(row, first, row, last, text, format)
+                .map_err(|error| Error::Xlsx(error.to_string()))?;
+        } else {
+            self.note(first, text);
+            self.worksheet
+                .write_string_with_format(row, first, text, format)
+                .map_err(|error| Error::Xlsx(error.to_string()))?;
+        }
+        if wrapped {
+            self.wrapped.push((row, first, last, text.to_owned()));
+        }
+        Ok(())
+    }
+
+    /// Writes a line of text across the paragraph columns and moves down.
+    fn paragraph(&mut self, text: &str, format: &CellFormat) -> Result<(), Error> {
+        self.write(0, TEXT_COLUMNS - 1, text, format, true)?;
+        self.row += 1;
+        Ok(())
+    }
+
+    /// Writes a header row and the rows under it; returns the last row.
+    fn table(
+        &mut self,
+        header: &[(String, Align)],
+        rows: &[Vec<(String, Align)>],
+    ) -> Result<u32, Error> {
+        for (column, (text, align)) in header.iter().enumerate() {
+            let column = u16::try_from(column).map_err(|error| Error::Xlsx(error.to_string()))?;
+            self.write(column, column, text, self.styles.table_header(*align), true)?;
+        }
+        self.row += 1;
+        let mut last = self.row - 1;
+        for row in rows {
+            for (column, (text, align)) in row.iter().enumerate() {
+                let column =
+                    u16::try_from(column).map_err(|error| Error::Xlsx(error.to_string()))?;
+                self.write(column, column, text, self.styles.table_cell(*align), true)?;
+            }
+            last = self.row;
+            self.row += 1;
+        }
+        Ok(last)
+    }
+}
+
+fn write_sheet(worksheet: &mut Worksheet, sheet: &Sheet, styles: &Styles) -> Result<(), Error> {
+    worksheet
+        .set_name(&sheet.name)
+        .map_err(|error| Error::Xlsx(error.to_string()))?;
+    let mut writer = SheetWriter {
+        worksheet,
+        styles,
+        row: 0,
+        widths: Vec::new(),
+        wrapped: Vec::new(),
+        table: None,
+    };
+    for block in &sheet.blocks {
+        match block {
+            Block::Heading(level, text) => {
+                if writer.row > 0 {
+                    writer.row += 1;
+                }
+                let size = if *level <= 2 { 0 } else { 1 };
+                writer.paragraph(&text.flat(), &styles.headings[size])?;
+            }
+            Block::Fields(fields) => {
+                for field in fields {
+                    writer.write(0, 0, &field.label, &styles.bold, false)?;
+                    writer.write(1, TEXT_COLUMNS - 1, &field.value.flat(), &styles.text, true)?;
+                    writer.row += 1;
+                }
+            }
+            Block::Paragraph(paragraph) => {
+                let format = match paragraph.kind {
+                    ParagraphKind::Text => &styles.text,
+                    ParagraphKind::Notice => &styles.notice,
+                };
+                writer.paragraph(&paragraph.text.flat(), format)?;
+            }
+            Block::List(items) => {
+                for item in items {
+                    let line = format!("• {}", item.flat());
+                    writer.write(1, TEXT_COLUMNS - 1, &line, &styles.text, true)?;
+                    writer.row += 1;
+                }
+            }
+            Block::Table(table) => {
+                let header: Vec<(String, Align)> = table
+                    .header
+                    .iter()
+                    .map(|cell| (cell.text.flat(), cell.align))
+                    .collect();
+                let rows: Vec<Vec<(String, Align)>> = table
+                    .rows
+                    .iter()
+                    .map(|row| {
+                        row.iter()
+                            .map(|cell| (cell.text.flat(), cell.align))
+                            .collect()
+                    })
+                    .collect();
+                let first = writer.row;
+                let last = writer.table(&header, &rows)?;
+                if writer.table.is_none() {
+                    writer.table = Some((first, last, last_column(&header)));
+                }
+            }
+            Block::Records(records) => {
+                let columns = record_columns(&records.items);
+                let mut header: Vec<(String, Align)> = vec![(records.title.clone(), Align::Start)];
+                header.extend(columns.iter().map(|label| (label.clone(), Align::Start)));
+                let rows: Vec<Vec<(String, Align)>> = records
+                    .items
+                    .iter()
+                    .map(|record| record_cells(record, &columns))
+                    .collect();
+                let first = writer.row;
+                let last = writer.table(&header, &rows)?;
+                if writer.table.is_none() {
+                    writer.table = Some((first, last, last_column(&header)));
+                }
+            }
+            Block::PageBreak => {}
+        }
+    }
+    finish(&mut writer)
+}
+
+fn last_column(header: &[(String, Align)]) -> u16 {
+    u16::try_from(header.len().saturating_sub(1)).unwrap_or(u16::MAX)
+}
+
+/// The labels of a records block: every label of every item, in the order of
+/// first appearance.
+fn record_columns(records: &[Record]) -> Vec<String> {
+    let mut columns: Vec<String> = Vec::new();
+    for record in records {
+        for label in record.labels() {
+            if !columns.iter().any(|known| known == label) {
+                columns.push(label.to_owned());
+            }
+        }
+    }
+    columns
+}
+
+/// A record on one row: the title, then a cell to every label.
+fn record_cells(record: &Record, columns: &[String]) -> Vec<(String, Align)> {
+    let mut cells = Vec::with_capacity(columns.len() + 1);
+    cells.push((record.title.flat(), Align::Start));
+    for column in columns {
+        let text = record
+            .items
+            .iter()
+            .find_map(|item| match item {
+                RecordItem::Field(field) if field.label == *column => Some(field.value.flat()),
+                RecordItem::List { label, items } if label == column => Some(
+                    items
+                        .iter()
+                        .map(|item| item.flat())
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                ),
+                _ => None,
+            })
+            .unwrap_or_default();
+        cells.push((text, Align::Start));
+    }
+    cells
+}
+
+/// Sets the column widths and row heights, print settings and, when a table
+/// heads the sheet, the frozen row and column and the filter.
+fn finish(writer: &mut SheetWriter<'_>) -> Result<(), Error> {
+    let columns_count = writer.widths.len().max(usize::from(TEXT_COLUMNS));
+    let widths: Vec<f64> = (0..columns_count)
+        .map(|column| {
+            let seen = writer.widths.get(column).copied().unwrap_or(0.);
+            let fallback = if column == 0 { 28. } else { 22. };
+            seen.max(fallback).clamp(COLUMN_MIN, COLUMN_MAX)
+        })
+        .collect();
+    for (column, width) in widths.iter().enumerate() {
+        let Ok(column) = u16::try_from(column) else {
+            break;
+        };
+        writer
+            .worksheet
+            .set_column_width(column, *width)
+            .map_err(|error| Error::Xlsx(error.to_string()))?;
+    }
+    // The height of a row is the height of its tallest wrapped text.
+    let mut heights: std::collections::BTreeMap<u32, f64> = std::collections::BTreeMap::new();
+    for (row, first, last, text) in &writer.wrapped {
+        let room: f64 = widths
+            .iter()
+            .take(usize::from(*last) + 1)
+            .skip(usize::from(*first))
+            .map(|width| width - 1.)
+            .sum::<f64>()
+            .max(4.);
+        let lines: f64 = text
+            .lines()
+            .map(|line| {
+                let width = f64::from(u32::try_from(columns(line)).unwrap_or(u32::MAX));
+                (width / room).ceil().max(1.)
+            })
+            .sum();
+        let height = (LINE_HEIGHT * lines + CELL_PADDING).min(MAX_ROW_HEIGHT);
+        let known = heights.entry(*row).or_insert(0.);
+        *known = known.max(height);
+    }
+    for (row, height) in heights {
+        writer
+            .worksheet
+            .set_row_height(row, height)
+            .map_err(|error| Error::Xlsx(error.to_string()))?;
+    }
+    writer.worksheet.set_landscape();
+    writer.worksheet.set_print_fit_to_pages(1, 0);
+    // The first table of the sheet: the rows above its header and the first
+    // column stay in view, the header row carries the filter and repeats on
+    // every printed page.
+    if let Some((first, last, last_column)) = writer.table {
+        writer
+            .worksheet
+            .set_freeze_panes(first + 1, 1)
+            .map_err(|error| Error::Xlsx(error.to_string()))?;
+        writer
+            .worksheet
+            .autofilter(first, 0, last, last_column)
+            .map_err(|error| Error::Xlsx(error.to_string()))?;
+        writer
+            .worksheet
+            .set_repeat_rows(first, first)
+            .map_err(|error| Error::Xlsx(error.to_string()))?;
+    }
+    Ok(())
+}

@@ -489,16 +489,23 @@ impl Desktop {
             .into_any_element()
     }
 
-    fn onboarding_heading(&self, glyph: &str, step: &str) -> AnyElement {
+    fn onboarding_heading(&self, glyph: &str, step: &str, cx: &App) -> AnyElement {
         self.onboarding_heading_text(
             glyph,
             label(&format!("onboarding.{step}.title")),
             label(&format!("onboarding.{step}.body")),
+            cx,
         )
     }
 
     /// A step's heading (Heading): icon, title and introduction.
-    fn onboarding_heading_text(&self, glyph: &str, title: String, body: String) -> AnyElement {
+    fn onboarding_heading_text(
+        &self,
+        glyph: &str,
+        title: String,
+        body: String,
+        cx: &App,
+    ) -> AnyElement {
         let p = self.palette;
         div()
             .flex()
@@ -514,7 +521,7 @@ impl Desktop {
                     .bg(p.accent.opacity(0.14))
                     .child(icon(glyph, p.accent).size(px(22.))),
             )
-            .child(self.dialog_title(title).mt(px(12.)).mb(px(6.)))
+            .child(self.dialog_title(title, cx).mt(px(12.)).mb(px(6.)))
             .child(div().text_color(p.muted).child(body))
             .into_any_element()
     }
@@ -737,7 +744,7 @@ impl Desktop {
                             .child(hundred),
                     )
                     .child(
-                        self.dialog_title(label("onboarding.welcome.title"))
+                        self.dialog_title(label("onboarding.welcome.title"), cx)
                             .text_size(theme::font(24.))
                             .flex()
                             .justify_center(),
@@ -781,7 +788,7 @@ impl Desktop {
                 let intervals = [500u64, 1000, 2000, 5000];
                 let current = self.interval;
                 body = body
-                    .child(self.onboarding_heading("ThemeIcon", "display"))
+                    .child(self.onboarding_heading("ThemeIcon", "display", cx))
                     .child(self.onboarding_row(
                         label("onboarding.display.nav"),
                         Some(label("onboarding.display.navHint")),
@@ -841,7 +848,7 @@ impl Desktop {
                 };
                 let keys = recorder::shortcut_keys(text(&settings, "hotkey"));
                 body = body
-                    .child(self.onboarding_heading("TrayIcon", "background"))
+                    .child(self.onboarding_heading("TrayIcon", "background", cx))
                     .child(self.onboarding_row(
                         label("onboarding.background.autostart"),
                         Some(label("onboarding.background.autostartHint")),
@@ -907,7 +914,7 @@ impl Desktop {
                 let save_check = save("updateCheck", Value::Null);
                 let _ = save_check;
                 body = body
-                    .child(self.onboarding_heading("UpdateIcon", "update"))
+                    .child(self.onboarding_heading("UpdateIcon", "update", cx))
                     .child(self.onboarding_row(
                         label("onboarding.update.check"),
                         Some(label("onboarding.update.checkHint")),
@@ -986,6 +993,7 @@ impl Desktop {
                         "ShieldIcon",
                         label("settings.administrator.title"),
                         label("onboarding.administrator"),
+                        cx,
                     ))
                     .child(
                         div()
@@ -1035,7 +1043,7 @@ impl Desktop {
                     .into_any_element()
                 });
                 body = body
-                    .child(self.onboarding_heading("ShieldIcon", "privilege"))
+                    .child(self.onboarding_heading("ShieldIcon", "privilege", cx))
                     .child(
                         self.onboarding_list(
                             ["end", "tune", "inspect", "control", "sensors"]
@@ -1120,7 +1128,7 @@ impl Desktop {
                     None
                 };
                 body = body
-                    .child(self.onboarding_heading("BoltIcon", "sensors"))
+                    .child(self.onboarding_heading("BoltIcon", "sensors", cx))
                     .child(self.onboarding_note(label("onboarding.sensors.install"), false))
                     .child(
                         self.state_row(self.onboarding_state(state, busy, enabled, hint), control),
@@ -1175,7 +1183,7 @@ impl Desktop {
                     .into_any_element()
                 });
                 body = body
-                    .child(self.onboarding_heading("KeyboardIcon", "taskManager"))
+                    .child(self.onboarding_heading("KeyboardIcon", "taskManager", cx))
                     .child(self.onboarding_note(label("onboarding.taskManager.scope"), false))
                     .child(self.onboarding_note(label("onboarding.taskManager.undo"), false))
                     .child(
@@ -1195,7 +1203,7 @@ impl Desktop {
                     .child(self.keycaps(&["7".into()], false, 0.))
                     .into_any_element();
                 body = body
-                    .child(self.onboarding_heading("SparkleIcon", "tips"))
+                    .child(self.onboarding_heading("SparkleIcon", "tips", cx))
                     .child(self.onboarding_list(vec![
                         self.rich(
                             tr!("onboarding.tips.pages", keys = "", search = ""),
@@ -1325,7 +1333,12 @@ impl Desktop {
 
     // ---- Update dialog and release reader -----------------------------------
 
-    pub(in crate::frontend) fn update_head(&self, title: String, subtitle: String) -> AnyElement {
+    pub(in crate::frontend) fn update_head(
+        &self,
+        title: String,
+        subtitle: String,
+        cx: &App,
+    ) -> AnyElement {
         let p = self.palette;
         div()
             .flex()
@@ -1339,7 +1352,7 @@ impl Desktop {
                     .flex()
                     .flex_col()
                     .gap(px(2.))
-                    .child(self.dialog_title(title))
+                    .child(self.dialog_title(title, cx))
                     .when(!subtitle.is_empty(), |d| {
                         d.child(
                             div()
@@ -2089,7 +2102,7 @@ impl Desktop {
                             "update-rise-head",
                             id,
                             0,
-                            self.update_head(title, subtitle),
+                            self.update_head(title, subtitle, cx),
                             cx,
                         ))
                         .child(self.rise(

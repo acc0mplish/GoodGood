@@ -163,7 +163,7 @@ impl Desktop {
                             .gap_x(px(10.))
                             .child(
                                 div()
-                                    .font_family(theme::DISPLAY_FONT)
+                                    .font_family(theme::display_font(cx))
                                     .text_size(theme::font(24.))
                                     .font_weight(theme::LABEL_WEIGHT)
                                     .child(goodgood_app::config::product_name()),
@@ -448,7 +448,7 @@ impl Desktop {
                     .child(
                         div()
                             .truncate()
-                            .font_family(theme::DISPLAY_FONT)
+                            .font_family(theme::display_font(cx))
                             .text_size(theme::font(15.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.ink)

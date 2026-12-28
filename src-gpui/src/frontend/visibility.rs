@@ -237,7 +237,7 @@ impl Desktop {
             .flex()
             .flex_col()
             .gap(px(14.))
-            .child(self.dialog_title(modal.title.clone()))
+            .child(self.dialog_title(modal.title.clone(), cx))
             .child(
                 div()
                     .text_color(p.muted)

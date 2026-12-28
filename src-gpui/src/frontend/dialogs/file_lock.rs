@@ -264,7 +264,7 @@ impl Desktop {
                             .flex_col()
                             .line_height(relative(1.4))
                             .child(
-                                self.dialog_title(modal.title.clone())
+                                self.dialog_title(modal.title.clone(), cx)
                                     .line_height(relative(1.4))
                                     .mb(px(10.)),
                             )

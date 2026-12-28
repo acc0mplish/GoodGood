@@ -4,11 +4,13 @@
 //! Sensitive facts are hidden unless the caller asks for the original: a list of
 //! account names or shares must not leak through a file that gets passed around.
 
+use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{Value, json};
 use windows::Win32::Storage::FileSystem::{
@@ -109,6 +111,80 @@ pub fn save(path: &Path, contents: &str, overwrite: bool) -> io::Result<()> {
     file.sync_all()
 }
 
+/// Writes bytes. An existing file is kept unless `overwrite` is set. Replacing
+/// writes into a temporary file beside the target and swaps it in, so a failed
+/// write leaves the previous file untouched. A link is refused rather than
+/// followed, and the old file's read-only attribute carries over; on Windows
+/// that is the only permission bit carried, not the file's ACLs.
+pub fn save_bytes(path: &Path, bytes: &[u8], overwrite: bool) -> io::Result<()> {
+    match write_new(path, bytes) {
+        Err(error) if overwrite && error.kind() == io::ErrorKind::AlreadyExists => {}
+        result => return result,
+    }
+    let metadata = fs::symlink_metadata(path)?;
+    if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let mut result = Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "temporary file name is in use",
+    ));
+    for _ in 0..16 {
+        let mut name = OsString::from(".");
+        name.push(path.file_name().unwrap_or_default());
+        name.push(format!(
+            ".{}.{}.tmp",
+            std::process::id(),
+            NEXT_TEMPORARY.fetch_add(1, Ordering::Relaxed)
+        ));
+        let temporary = parent.join(&name);
+        let mut file = match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                result = Err(error);
+                break;
+            }
+        };
+        let written = (|| -> io::Result<()> {
+            file.write_all(bytes)?;
+            file.sync_all()?;
+            drop(file);
+            fs::set_permissions(&temporary, metadata.permissions())?;
+            fs::rename(&temporary, path)
+        })();
+        if written.is_err() {
+            remove_temporary(&temporary);
+        }
+        result = written;
+        break;
+    }
+    result
+}
+
+/// Removes a temporary file, lifting a read-only mark so it can be deleted.
+#[allow(clippy::permissions_set_readonly_false)]
+fn remove_temporary(path: &Path) {
+    if let Ok(metadata) = fs::metadata(path) {
+        let permissions = metadata.permissions();
+        if permissions.readonly() {
+            let mut permissions = permissions;
+            permissions.set_readonly(false);
+            let _ = fs::set_permissions(path, permissions);
+        }
+    }
+    let _ = fs::remove_file(path);
+}
+
 pub(super) fn write_new(path: &Path, contents: &[u8]) -> io::Result<()> {
     let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
     file.write_all(contents)
@@ -120,11 +196,11 @@ pub(super) fn write_new(path: &Path, contents: &[u8]) -> io::Result<()> {
 
 // ---- shared wording ----------------------------------------------------------
 
-pub(super) fn title_key(id: &str, field: &str) -> String {
+pub fn title_key(id: &str, field: &str) -> String {
     format!("audit.items.{id}.{field}")
 }
 
-pub(super) fn status_code(status: Status) -> &'static str {
+pub fn status_code(status: Status) -> &'static str {
     match status {
         Status::Good => "good",
         Status::Vulnerable => "vulnerable",
@@ -134,7 +210,7 @@ pub(super) fn status_code(status: Status) -> &'static str {
     }
 }
 
-fn area_code(area: Area) -> &'static str {
+pub fn area_code(area: Area) -> &'static str {
     match area {
         Area::Account => "account",
         Area::Service => "service",
@@ -144,7 +220,7 @@ fn area_code(area: Area) -> &'static str {
     }
 }
 
-fn severity_code(severity: Severity) -> &'static str {
+pub fn severity_code(severity: Severity) -> &'static str {
     match severity {
         Severity::High => "high",
         Severity::Medium => "medium",
@@ -152,7 +228,7 @@ fn severity_code(severity: Severity) -> &'static str {
     }
 }
 
-fn grade_code(grade: Grade) -> &'static str {
+pub fn grade_code(grade: Grade) -> &'static str {
     match grade {
         Grade::Auto => "auto",
         Grade::Approve => "approve",
@@ -161,14 +237,14 @@ fn grade_code(grade: Grade) -> &'static str {
     }
 }
 
-fn profile_code(profile: Profile) -> &'static str {
+pub fn profile_code(profile: Profile) -> &'static str {
     match profile {
         Profile::Server => "server",
         Profile::Pc => "pc",
     }
 }
 
-fn domain_code(domain: Domain) -> &'static str {
+pub fn domain_code(domain: Domain) -> &'static str {
     match domain {
         Domain::Standalone => "standalone",
         Domain::Member => "member",
@@ -193,22 +269,22 @@ pub fn severity_text(id: &str, text: Text) -> String {
     })
 }
 
-pub(super) fn area_text(area: Area, text: Text) -> String {
+pub fn area_text(area: Area, text: Text) -> String {
     text(&format!("audit.area.{}", area_code(area)))
 }
 
-pub(super) fn reason_text(finding: &Finding, text: Text) -> String {
+pub fn reason_text(finding: &Finding, text: Text) -> String {
     finding.reason.map_or_else(String::new, |reason| {
         text(&format!("audit.reason.{reason}"))
     })
 }
 
 /// Absent settings name nothing, so they are shown even when sensitive.
-fn hidden(fact: &Fact, options: &Options) -> bool {
+pub fn hidden(fact: &Fact, options: &Options) -> bool {
     fact.sensitive && !options.include_sensitive && fact.value != FactValue::Missing
 }
 
-fn value_text(fact: &Fact, text: Text, options: &Options) -> String {
+pub fn value_text(fact: &Fact, text: Text, options: &Options) -> String {
     if hidden(fact, options) {
         return hidden_text(&fact.value, text);
     }
@@ -216,7 +292,7 @@ fn value_text(fact: &Fact, text: Text, options: &Options) -> String {
 }
 
 /// What stands in for a hidden value: a list keeps its length.
-pub(super) fn hidden_text(value: &FactValue, text: Text) -> String {
+pub fn hidden_text(value: &FactValue, text: Text) -> String {
     let mask = text("audit.report.hidden");
     match value {
         FactValue::List(items) => format!("{mask} ({})", items.len()),
@@ -224,7 +300,7 @@ pub(super) fn hidden_text(value: &FactValue, text: Text) -> String {
     }
 }
 
-pub(super) fn plain_text(value: &FactValue, text: Text) -> String {
+pub fn plain_text(value: &FactValue, text: Text) -> String {
     match value {
         FactValue::Flag(true) => text("audit.report.yes"),
         FactValue::Flag(false) => text("audit.report.no"),
@@ -236,7 +312,7 @@ pub(super) fn plain_text(value: &FactValue, text: Text) -> String {
     }
 }
 
-pub(super) fn evidence(finding: &Finding, text: Text, options: &Options) -> Vec<(String, String)> {
+pub fn evidence(finding: &Finding, text: Text, options: &Options) -> Vec<(String, String)> {
     finding
         .facts
         .iter()
@@ -249,7 +325,7 @@ pub(super) fn evidence(finding: &Finding, text: Text, options: &Options) -> Vec<
         .collect()
 }
 
-pub(super) fn privilege_text(report: &Report, text: Text) -> String {
+pub fn privilege_text(report: &Report, text: Text) -> String {
     text(if report.elevated {
         "audit.report.privilege.administrator"
     } else {
@@ -257,13 +333,13 @@ pub(super) fn privilege_text(report: &Report, text: Text) -> String {
     })
 }
 
-fn compliance_text(summary: &Summary) -> String {
+pub fn compliance_text(summary: &Summary) -> String {
     summary
         .compliance()
         .map_or_else(|| "-".to_owned(), |percent| format!("{percent:.1}%"))
 }
 
-pub(super) fn os_text(report: &Report) -> String {
+pub fn os_text(report: &Report) -> String {
     let core = if report.os.server_core {
         ", Server Core"
     } else {
@@ -275,7 +351,7 @@ pub(super) fn os_text(report: &Report) -> String {
     )
 }
 
-fn partial_count(report: &Report) -> usize {
+pub fn partial_count(report: &Report) -> usize {
     report
         .findings
         .iter()
@@ -284,7 +360,7 @@ fn partial_count(report: &Report) -> usize {
 }
 
 /// `YYYY-MM-DDTHH:MM:SSZ` for Unix milliseconds.
-pub(crate) fn utc(ms: i64) -> String {
+pub fn utc(ms: i64) -> String {
     let seconds = ms.div_euclid(1000);
     let (days, rest) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
     // Civil date from a day count, with the year starting in March.
@@ -315,7 +391,7 @@ pub fn target_key(id: &str) -> String {
     format!("audit.target.{}", id.replace('.', "_"))
 }
 
-pub(super) fn outcome_text(entry: &HistoryEntry, text: Text) -> String {
+pub fn outcome_text(entry: &HistoryEntry, text: Text) -> String {
     let outcome = text(&format!("audit.outcome.{}", entry.result));
     if entry.partial {
         format!("{outcome} ({})", text("audit.report.partlyRemedied"))
@@ -324,14 +400,14 @@ pub(super) fn outcome_text(entry: &HistoryEntry, text: Text) -> String {
     }
 }
 
-pub(super) fn effect_text(effect: Option<&str>, text: Text) -> String {
+pub fn effect_text(effect: Option<&str>, text: Text) -> String {
     effect.map_or_else(String::new, |effect| {
         text(&format!("audit.effect.{effect}"))
     })
 }
 
 /// How the item is judged now, after the change.
-fn status_of(report: &Report, id: &str) -> Option<Status> {
+pub fn status_of(report: &Report, id: &str) -> Option<Status> {
     report
         .findings
         .iter()
@@ -362,8 +438,9 @@ fn history_json(report: &Report, text: Text, history: &[HistoryEntry]) -> Value 
         .into()
 }
 
-fn history_html(out: &mut String, report: &Report, text: Text, history: &[HistoryEntry]) {
-    let headers = [
+/// The columns of the history table, in the order HTML and documents show.
+pub fn history_headers(text: Text) -> [String; 8] {
+    [
         "id",
         "setting",
         "outcome",
@@ -373,12 +450,16 @@ fn history_html(out: &mut String, report: &Report, text: Text, history: &[Histor
         "newValue",
         "effect",
     ]
-    .map(|column| text(&format!("audit.report.column.{column}")));
+    .map(|column| text(&format!("audit.report.column.{column}")))
+}
+
+/// The history table rows, with the same wording as HTML and JSON.
+pub fn history_rows(report: &Report, text: Text, history: &[HistoryEntry]) -> Vec<[String; 8]> {
     let status = |status| text(&format!("audit.status.{}", status_code(status)));
-    let rows = history
+    history
         .iter()
         .map(|entry| {
-            vec![
+            [
                 entry.item.clone(),
                 text(&target_key(&entry.target)),
                 outcome_text(entry, text),
@@ -389,13 +470,21 @@ fn history_html(out: &mut String, report: &Report, text: Text, history: &[Histor
                 effect_text(entry.effect, text),
             ]
         })
+        .collect()
+}
+
+fn history_html(out: &mut String, report: &Report, text: Text, history: &[HistoryEntry]) {
+    let headers = history_headers(text);
+    let rows = history_rows(report, text, history)
+        .into_iter()
+        .map(Vec::from)
         .collect::<Vec<_>>();
     let _ = writeln!(out, "<h2>{}</h2>", escape(&text("audit.report.history")));
     table(out, &headers, &rows);
 }
 
 /// The history columns of one CSV row; empty for an item nothing was done to.
-fn history_cells(id: &str, text: Text, history: &[HistoryEntry]) -> [String; 3] {
+pub fn history_cells(id: &str, text: Text, history: &[HistoryEntry]) -> [String; 3] {
     let entries: Vec<&HistoryEntry> = history.iter().filter(|entry| entry.item == id).collect();
     let Some(first) = entries.first() else {
         return Default::default();
@@ -588,20 +677,34 @@ pub(crate) fn push_row(out: &mut String, values: &[String]) {
 
 // ---- HTML --------------------------------------------------------------------
 
+/// Filters characters that could disguise a name: control characters and
+/// direction overrides become U+FFFD, while newline and tab stay. Documents
+/// use the same filter as HTML.
+pub fn filter_text(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for character in value.chars() {
+        match character {
+            '\n' | '\t' => out.push(character),
+            '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => out.push('\u{fffd}'),
+            other if other.is_control() => out.push('\u{fffd}'),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
 /// Escapes text for element content and quoted attributes. Control and
 /// direction-override characters could disguise an account or path name.
 pub(crate) fn escape(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for character in value.chars() {
+    let filtered = filter_text(value);
+    let mut out = String::with_capacity(filtered.len());
+    for character in filtered.chars() {
         match character {
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&#39;"),
-            '\n' | '\t' => out.push(character),
-            '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => out.push('\u{fffd}'),
-            other if other.is_control() => out.push('\u{fffd}'),
             other => out.push(other),
         }
     }
@@ -909,7 +1012,8 @@ mod tests {
     use std::fs;
 
     use super::{
-        Format, HistoryEntry, Options, cell, escape, render, render_with_history, save, utc,
+        Format, HistoryEntry, Options, cell, escape, filter_text, render, render_with_history,
+        save, save_bytes, utc,
     };
     use crate::audit::{
         Domain, Fact, FactValue, Finding, OsInfo, Profile, Report, Status, Summary,
@@ -1085,6 +1189,83 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "third");
         assert_eq!(fs::read_to_string(&stream).unwrap(), "kept");
         assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
+        fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn the_character_filter_matches_what_escape_keeps() {
+        for value in [
+            "plain",
+            "a&b<c>\"d\"'e'",
+            "line\nline\ttab",
+            "bidi \u{202a}\u{202e}\u{2066}\u{2069} end",
+            "control \u{0}\u{1}\u{7f} end",
+            "한글 <제목>",
+        ] {
+            let filtered = filter_text(value);
+            let escaped = filtered
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+                .replace('"', "&quot;")
+                .replace('\'', "&#39;");
+            assert_eq!(escape(value), escaped, "{value:?}");
+        }
+        assert_eq!(
+            filter_text("a\n\tb\u{202e}c\u{0}d"),
+            "a\n\tb\u{fffd}c\u{fffd}d"
+        );
+    }
+
+    #[test]
+    #[allow(clippy::permissions_set_readonly_false)]
+    fn bytes_are_saved_exactly_and_a_failed_overwrite_keeps_the_old_file() {
+        let directory = std::env::temp_dir().join(format!(
+            "goodgood-audit-report-bytes-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("report.hwpx");
+        let bytes = [0u8, 1, 2, 0xff, 0xfe];
+        save_bytes(&path, &bytes, false).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        let error = save_bytes(&path, b"second", false).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        save_bytes(&path, b"second", true).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"second");
+
+        // A read-only target refuses replacement on Windows; either way the
+        // file is never left half-written and no temporary file remains.
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions).unwrap();
+        match save_bytes(&path, b"third", true) {
+            Err(_) => assert_eq!(fs::read(&path).unwrap(), b"second"),
+            Ok(()) => assert_eq!(fs::read(&path).unwrap(), b"third"),
+        }
+        let names: Vec<String> = fs::read_dir(&directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["report.hwpx"]);
+
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(false);
+        fs::set_permissions(&path, permissions).unwrap();
+
+        // A directory in place of the target cannot be replaced by the file.
+        let target = directory.join("target.hwpx");
+        fs::create_dir(&target).unwrap();
+        assert!(save_bytes(&target, b"x", true).is_err());
+        assert!(target.is_dir());
+        let remaining: Vec<String> = fs::read_dir(&directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(remaining.len(), 2);
+        assert!(remaining.iter().all(|name| !name.ends_with(".tmp")));
         fs::remove_dir_all(&directory).unwrap();
     }
 }

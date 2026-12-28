@@ -5,6 +5,7 @@ use super::*;
 mod evidence;
 #[cfg(feature = "remediation")]
 mod remedy;
+mod report;
 pub(super) use evidence::{BEFORE_PICK, EVIDENCE_EDGE, EVIDENCE_WIDTH};
 use goodgood_core::{
     audit::{Area, Grade, Severity, Summary, catalog},
@@ -12,6 +13,7 @@ use goodgood_core::{
 };
 #[cfg(feature = "remediation")]
 pub(super) use remedy::{REVIEW_EDGE, REVIEW_WIDTH};
+pub(super) use report::{REPORT_EDGE, REPORT_WIDTH};
 use std::rc::Rc;
 
 /// The preference that shows the page; on until turned off. No check runs
@@ -146,6 +148,10 @@ pub(super) enum AuditAction {
     Elevate(bool),
     /// The dialog that saves the evidence folder.
     Evidence,
+    /// The dialog that saves a report file.
+    Report,
+    /// Prints the report through a chosen printer.
+    Print,
     /// Screenshots for this item.
     Attach(String),
     /// The items view (true) or the overview.
@@ -247,6 +253,8 @@ pub(super) struct AuditState {
     summary: Option<((Locale, u64), Counted)>,
     /// The evidence folder's choices and attached screenshots.
     evidence: evidence::Evidence,
+    /// The report save dialog's choices and the last result.
+    report: report::ReportSave,
     #[cfg(feature = "remediation")]
     remedy: remedy::Remedy,
 }
@@ -471,7 +479,13 @@ impl Desktop {
             self.pending.retain(|_, pending| {
                 !matches!(
                     pending.command.as_str(),
-                    "run_audit" | "audit_attach_pick" | "audit_capture" | "audit_evidence"
+                    "run_audit"
+                        | "audit_attach_pick"
+                        | "audit_capture"
+                        | "audit_evidence"
+                        | "audit_report_pick"
+                        | "audit_report"
+                        | "audit_print_job"
                 ) && pending.cache.as_deref() != Some(BEFORE_PICK)
             });
             self.request("audit_forget", json!({}), None, window, cx);
@@ -554,6 +568,14 @@ impl Desktop {
             }
             AuditAction::Evidence => {
                 self.audit_evidence_open(window, cx);
+                return;
+            }
+            AuditAction::Report => {
+                self.audit_report_open(window, cx);
+                return;
+            }
+            AuditAction::Print => {
+                self.audit_print(window, cx);
                 return;
             }
             AuditAction::Attach(item) => {

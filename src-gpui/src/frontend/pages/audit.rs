@@ -150,14 +150,18 @@ impl Desktop {
             .flex_col()
             .gap(px(8.))
             .children(banner)
-            .children(self.audit_evidence_banner(cx));
+            .children(self.audit_evidence_banner(cx))
+            .children(self.audit_report_banner(cx));
         #[cfg(feature = "remediation")]
         let page = page.children(self.audit_change_banner(cx));
-        let buttons = div()
+        let mut buttons = div()
             .ml_auto()
             .flex()
             .gap(px(8.))
             .children(self.audit_evidence_footer(window, cx));
+        if let Some((save, print)) = self.audit_report_footer(window, cx) {
+            buttons = buttons.child(save).child(print);
+        }
         #[cfg(feature = "remediation")]
         let buttons = buttons.child(self.audit_rollback_button(cx));
         let footer = self.audit_footer(rows.len()).child(buttons);

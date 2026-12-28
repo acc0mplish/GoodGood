@@ -31,6 +31,7 @@ pub const HISTORY_KINDS: &str = "history.kinds";
 pub const ALLOWED_PREFERENCES: &[&str] = &[
     "uiScale",
     "fontSize",
+    "fontFamily",
     "navPosition",
     "navExpanded",
     "navWidth",

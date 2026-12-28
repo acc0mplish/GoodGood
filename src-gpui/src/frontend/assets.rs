@@ -140,6 +140,7 @@ product_icons! {
     "PointerIcon" => MousePointer2,
     "ColumnsIcon" => Columns3,
     "FontSizeIcon" => ALargeSmall,
+    "TypeIcon" => Type,
     "InterfaceScaleIcon" => ZoomIn,
     "GripIcon" => GripVertical,
     "FitWidthIcon" => MoveHorizontal,

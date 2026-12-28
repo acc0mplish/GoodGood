@@ -703,6 +703,7 @@
       "window": "Window client area",
       "systemScale": "Windows scaling",
       "fontSize": "Font size",
+      "fontFamily": "Font",
       "language": "Interface language",
       "refresh": "Foreground refresh interval",
       "paused": "Sampling paused",
@@ -738,6 +739,11 @@
     "scaleDesc": "Adjusts text, icon and control sizes from 80% to 150%.",
     "fontTitle": "Font size",
     "fontDesc": "Sets base font size from 11–20 px; headings and secondary text scale with it.",
+    "fontFamilyTitle": "Font",
+    "fontFamilyDesc": "Chooses the interface font from System, Pretendard and Freesentation; applies at once.",
+    "fontFamilySystem": "System font",
+    "fontFamilyPretendard": "Pretendard",
+    "fontFamilyFreesentation": "Freesentation",
     "reset": "Reset",
     "saveFailed": "Could not save interface preferences. Check that the configuration folder is writable."
   }

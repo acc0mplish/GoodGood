@@ -21,6 +21,64 @@ pub static FONT_SIZE: Setting = Setting {
     default: 13,
 };
 
+/// `fontFamily`: the interface family. Bundled families come from the
+/// program's font data; `system` keeps the platform families.
+pub const FONT_FAMILY_KEY: &str = "fontFamily";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FontFamily {
+    #[default]
+    System,
+    Pretendard,
+    Freesentation,
+}
+
+impl FontFamily {
+    pub const ALL: [Self; 3] = [Self::System, Self::Pretendard, Self::Freesentation];
+
+    /// The stored value; anything unrecognized reads as the system font.
+    pub fn parse(value: &str) -> Self {
+        match value {
+            "pretendard" => Self::Pretendard,
+            "freesentation" => Self::Freesentation,
+            _ => Self::System,
+        }
+    }
+
+    /// The saved choice, with unknown or malformed values read as system.
+    pub fn load(prefs: &Prefs) -> Self {
+        let value = prefs.get::<String>(FONT_FAMILY_KEY, String::from("system"));
+        Self::parse(&value)
+    }
+
+    /// The value stored in the settings file.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Pretendard => "pretendard",
+            Self::Freesentation => "freesentation",
+        }
+    }
+
+    /// The bundled family this choice names, if any.
+    pub fn bundle(self) -> Option<goodgood_document::font::Family> {
+        match self {
+            Self::System => None,
+            Self::Pretendard => Some(goodgood_document::font::Family::Pretendard),
+            Self::Freesentation => Some(goodgood_document::font::Family::Freesentation),
+        }
+    }
+
+    /// The locale key naming this choice in the settings page.
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::System => "settings.appearance.fontFamilySystem",
+            Self::Pretendard => "settings.appearance.fontFamilyPretendard",
+            Self::Freesentation => "settings.appearance.fontFamilyFreesentation",
+        }
+    }
+}
+
 pub struct Setting {
     pub key: &'static str,
     pub range: RangeInclusive<u32>,
@@ -105,10 +163,51 @@ pub fn apply_font_size(size: u32) {
     theme::set_font_size(size as f32);
 }
 
+/// Selects the interface family, clears the font caches and registers a
+/// bundled family with the text system once. The caller applies the theme
+/// again and redraws the window.
+pub fn apply_font_family(family: FontFamily, cx: &App) {
+    theme::set_font_family(family);
+    theme::ensure_bundled_font(family, cx);
+}
+
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{FONT_FAMILY_KEY, FONT_SIZE, FontFamily, SCALE};
     use serde_json::json;
+
+    #[test]
+    fn font_family_values_map_to_known_families_and_unknown_to_system() {
+        assert_eq!(FontFamily::parse("system"), FontFamily::System);
+        assert_eq!(FontFamily::parse("pretendard"), FontFamily::Pretendard);
+        assert_eq!(
+            FontFamily::parse("freesentation"),
+            FontFamily::Freesentation
+        );
+        for unknown in ["", "unknown", "Pretendard", "segoe", " system "] {
+            assert_eq!(
+                FontFamily::parse(unknown),
+                FontFamily::System,
+                "{unknown:?}"
+            );
+        }
+        for family in FontFamily::ALL {
+            assert_eq!(FontFamily::parse(family.id()), family);
+        }
+        assert_eq!(FontFamily::System.id(), "system");
+        assert_eq!(FontFamily::Pretendard.id(), "pretendard");
+        assert_eq!(FontFamily::Freesentation.id(), "freesentation");
+        assert_eq!(FontFamily::System.bundle(), None);
+        assert_eq!(
+            FontFamily::Pretendard.bundle(),
+            Some(goodgood_document::font::Family::Pretendard)
+        );
+        assert_eq!(
+            FontFamily::Freesentation.bundle(),
+            Some(goodgood_document::font::Family::Freesentation)
+        );
+        assert_eq!(FONT_FAMILY_KEY, "fontFamily");
+    }
 
     #[test]
     fn stored_values_are_integers_in_range() {

@@ -671,6 +671,7 @@ pub(super) struct NativeTable {
     available: Pixels,
     process_columns: columns::Preferences,
     font_size: Pixels,
+    font_family: SharedString,
     locale: goodgood_core::i18n::Locale,
     bits: bool,
     scope: (String, String),
@@ -1056,6 +1057,7 @@ impl NativeTable {
             available: px(0.),
             process_columns: columns::Preferences::default(),
             font_size: px(0.),
+            font_family: "".into(),
             locale: goodgood_core::i18n::locale(),
             bits: false,
             scope: (String::new(), String::new()),
@@ -1113,9 +1115,11 @@ impl NativeTable {
             fields(page, sources, f32::from(available))
         };
         let font_size = theme::font(12.);
+        let font_family = cx.theme().font_family.clone();
         let same_layout = self.page == page
             && self.available == available
             && self.font_size == font_size
+            && self.font_family == font_family
             && self.locale == locale
             && self.scope.0 == scope.0
             && self.scope.1 == scope.1
@@ -1137,9 +1141,10 @@ impl NativeTable {
             return false;
         }
         // A process column whose contents or settings ask for another width
-        // eases there; a new window size, text size or language takes effect
-        // at once.
-        let restyled = self.font_size != font_size || self.locale != locale;
+        // eases there; a new window size, text size, typeface or language
+        // takes effect at once.
+        let restyled =
+            self.font_size != font_size || self.locale != locale || self.font_family != font_family;
         let animate = page == "processes"
             && self.page == page
             && !self.columns.is_empty()
@@ -1153,7 +1158,8 @@ impl NativeTable {
             .map(|(field, column)| (field.key, f32::from(column.width)))
             .collect();
         // Measured widths last through window sizes, views, pages and column
-        // order: only another text size or language measures them anew.
+        // order: only another text size, typeface or language measures them
+        // anew.
         if restyled {
             self.auto_widths.reset();
             self.fitted.clear();
@@ -1162,6 +1168,7 @@ impl NativeTable {
         self.scope = (scope.0.into(), scope.1.into());
         self.available = available;
         self.font_size = font_size;
+        self.font_family = font_family;
         self.process_columns = preferences.clone();
         self.page = page.into();
         if page == "processes" && preferences.auto_width {
@@ -2626,6 +2633,7 @@ impl Desktop {
                 || delegate.available != available
                 || (page == "processes" && delegate.process_columns != column_preferences)
                 || delegate.font_size != theme::font(12.)
+                || delegate.font_family != cx.theme().font_family
                 || delegate.bits != bits
                 || delegate.locale != goodgood_core::i18n::locale()
         };

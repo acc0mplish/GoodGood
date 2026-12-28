@@ -713,6 +713,7 @@
       "window": "Área de cliente de la ventana",
       "systemScale": "Escala de Windows",
       "fontSize": "Tamaño de fuente",
+      "fontFamily": "Fuente",
       "language": "Idioma de la interfaz",
       "refresh": "Intervalo de actualización en primer plano",
       "paused": "Muestreo en pausa",
@@ -748,6 +749,11 @@
     "scaleDesc": "Ajusta texto, iconos y controles del 80 % al 150 %.",
     "fontTitle": "Tamaño de fuente",
     "fontDesc": "Define la letra base entre 11 y 20 px; títulos y textos secundarios se ajustan.",
+    "fontFamilyTitle": "Fuente",
+    "fontFamilyDesc": "Elige la fuente de la interfaz entre Sistema, Pretendard y Freesentation; se aplica al instante.",
+    "fontFamilySystem": "Fuente del sistema",
+    "fontFamilyPretendard": "Pretendard",
+    "fontFamilyFreesentation": "Freesentation",
     "reset": "Restablecer",
     "saveFailed": "No se pudieron guardar las preferencias de la interfaz. Compruebe que se pueda escribir en la carpeta de configuración."
   }

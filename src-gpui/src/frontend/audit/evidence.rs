@@ -118,10 +118,10 @@ const MARKS: [(Option<MarkStyle>, &str); 3] = [
     (None, "none"),
 ];
 
-/// The width the title row needs for its three buttons in every language.
-const TITLE_ROOM: f32 = 1290.;
+/// The width the title row needs for its buttons in every language.
+const TITLE_ROOM: f32 = 1580.;
 
-fn narrow(window: &Window) -> bool {
+pub(super) fn narrow(window: &Window) -> bool {
     f32::from(window.viewport_size().width) < TITLE_ROOM
 }
 
@@ -302,7 +302,7 @@ fn ended(result: &Result<Value, Value>) -> Option<Notice> {
 }
 
 impl Desktop {
-    fn audit_saving(&self) -> bool {
+    pub(super) fn audit_saving(&self) -> bool {
         self.pending
             .values()
             .any(|pending| pending.command == "audit_evidence")
@@ -315,7 +315,7 @@ impl Desktop {
     }
 
     /// Whether there is a finished report to save.
-    fn audit_can_save(&self) -> bool {
+    pub(super) fn audit_can_save(&self) -> bool {
         self.audit_can_prepare() && !self.audit_changing()
     }
 
@@ -328,7 +328,7 @@ impl Desktop {
             && (!self.audit_changing() || self.audit_capturing())
     }
 
-    fn audit_checked_at(&self) -> i64 {
+    pub(super) fn audit_checked_at(&self) -> i64 {
         self.audit_report()
             .map_or(0, |report| number(report, "checkedAt") as i64)
     }
@@ -748,7 +748,7 @@ impl Desktop {
             .flex()
             .flex_col()
             .gap(px(8.))
-            .child(self.dialog_title(modal.title.clone()))
+            .child(self.dialog_title(modal.title.clone(), cx))
             .child(note(p.muted, "auditPage.evidence.intro"))
             .child(heading("auditPage.evidence.assetId"));
         if let Some(input) = self.forms.get("value") {
@@ -1132,7 +1132,7 @@ impl Desktop {
             }))
     }
 
-    fn audit_check(
+    pub(super) fn audit_check(
         &self,
         id: &'static str,
         on: bool,
@@ -1164,7 +1164,7 @@ impl Desktop {
             }))
     }
 
-    fn audit_radio(&self, id: impl Into<ElementId>, on: bool, name: String) -> Button {
+    pub(super) fn audit_radio(&self, id: impl Into<ElementId>, on: bool, name: String) -> Button {
         let p = self.palette;
         let mark = div()
             .size(px(18.))

@@ -1,0 +1,24 @@
+[package]
+name = "goodgood-document"
+description = "Write-only XLSX, HWPX and PDF encoders for GoodGood reports"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+rust_xlsxwriter = { version = "0.107", default-features = false }
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
+brotli = "8"
+# Reads glyph ids, advance widths and fsType for the PDF subset.
+skrifa = { version = "0.44", default-features = false, features = ["std"] }
+# `default-features = false` leaves out `variable-fonts`, which pulls in a
+# second skrifa version and the layout crates.
+subsetter = { version = "0.2.6", default-features = false }
+# Deflates PDF streams; the same version the application already links.
+flate2 = "1"
+log = "0.4"
+
+[dev-dependencies]
+quick-xml = "0.41"
+sha2 = "0.10"

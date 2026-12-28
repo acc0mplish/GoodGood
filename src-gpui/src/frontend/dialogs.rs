@@ -493,6 +493,7 @@ impl Desktop {
             #[cfg(feature = "remediation")]
             "auditReview" => (label("auditPage.review.title"), String::new(), None),
             "auditEvidence" => (label("auditPage.evidence.title"), String::new(), None),
+            "auditReport" => (label("auditPage.report.title"), String::new(), None),
             "columns" => (label("processes.columns.choose"), String::new(), None),
             "visibility" => (label("processes.visibility.edit"), String::new(), None),
             "note" => (label("common.marks.note"), name.clone(), None),
@@ -626,6 +627,7 @@ impl Desktop {
                 #[cfg(feature = "remediation")]
                 "auditReview" => self.audit_review_prepare(&args),
                 "auditEvidence" => self.audit_evidence_prepare(window, cx),
+                "auditReport" => self.audit_report_prepare(window, cx),
                 _ => {}
             }
         }
@@ -864,7 +866,7 @@ impl Desktop {
         }
         if matches!(
             closed.kind.as_str(),
-            "task" | "columns" | "inspect" | "ruleEvents" | "auditEvidence"
+            "task" | "columns" | "inspect" | "ruleEvents" | "auditEvidence" | "auditReport"
         ) {
             self.ui.input_subscriptions.clear();
         }
@@ -1206,9 +1208,13 @@ impl Desktop {
     }
 
     /// A dialog's title in the display face (`.dialog-title`).
-    pub(in crate::frontend) fn dialog_title(&self, title: impl Into<SharedString>) -> Div {
+    pub(in crate::frontend) fn dialog_title(
+        &self,
+        title: impl Into<SharedString>,
+        cx: &App,
+    ) -> Div {
         div()
-            .font_family(theme::DISPLAY_FONT)
+            .font_family(theme::display_font(cx))
             .text_size(theme::font(20.))
             .font_weight(theme::LABEL_WEIGHT)
             .text_color(self.palette.ink)
@@ -1325,6 +1331,11 @@ impl Desktop {
                 let dialog = self.surface(dialog, id, EVIDENCE_WIDTH, EVIDENCE_EDGE, window, cx);
                 self.audit_evidence_dialog(dialog, &modal, window, cx)
             }
+            "auditReport" => {
+                use super::audit::{REPORT_EDGE, REPORT_WIDTH};
+                let dialog = self.surface(dialog, id, REPORT_WIDTH, REPORT_EDGE, window, cx);
+                self.audit_report_dialog(dialog, &modal, window, cx)
+            }
             #[cfg(feature = "remediation")]
             "auditReview" => {
                 use super::audit::{REVIEW_EDGE, REVIEW_WIDTH};
@@ -1378,7 +1389,7 @@ impl Desktop {
                         .flex()
                         .flex_col()
                         .gap(px(10.))
-                        .child(self.dialog_title(modal.title.clone()))
+                        .child(self.dialog_title(modal.title.clone(), cx))
                         .child(
                             // `.dialog-text`, in the body's line height.
                             div()
@@ -1489,7 +1500,7 @@ impl Desktop {
             // Its buttons act for themselves; nothing is applied by Enter alone.
             #[cfg(feature = "remediation")]
             "auditReview" => {}
-            "auditEvidence" => {}
+            "auditEvidence" | "auditReport" => {}
             _ => self.act(Action::Confirm, window, cx),
         }
     }
@@ -1585,7 +1596,7 @@ impl Desktop {
             "filelock" | "inspect" | "rulePreview" | "ruleEvents" => return,
             #[cfg(feature = "remediation")]
             "auditReview" => return,
-            "auditEvidence" => return,
+            "auditEvidence" | "auditReport" => return,
             _ => {}
         }
         self.close_overlay(window, cx);
@@ -1609,7 +1620,7 @@ impl Desktop {
                         .pb(px(20.))
                         .flex()
                         .flex_col()
-                        .child(self.dialog_title(modal.title.clone()))
+                        .child(self.dialog_title(modal.title.clone(), cx))
                         .child(
                             // `.note-target`: one line, 4 px into the title's
                             // 10 px margin and 16 px above the field.
@@ -1681,7 +1692,7 @@ impl Desktop {
                         .flex()
                         .flex_col()
                         .gap(px(10.))
-                        .child(self.dialog_title(modal.title.clone()))
+                        .child(self.dialog_title(modal.title.clone(), cx))
                         .child(
                             div()
                                 .id(("document", id))

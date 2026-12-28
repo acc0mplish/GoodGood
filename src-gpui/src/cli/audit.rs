@@ -4,13 +4,15 @@
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use goodgood_app::report::{self as document_report, Format, Output};
 use goodgood_core::{
     audit::{
         self, Profile, Report, Status,
-        report::{self, Format, Options},
+        report::{self, HistoryEntry, Options},
     },
     i18n, tr,
 };
+use goodgood_document::Font;
 use serde_json::json;
 
 use super::{CliError, clip, value, write_json, write_table, write_text};
@@ -97,12 +99,7 @@ fn parse(args: &[String], mut json: bool) -> Result<Command, CliError> {
             }
             "--format" if saving => {
                 let given = value(args, &mut index, "--format")?;
-                format = Some(match given.to_ascii_lowercase().as_str() {
-                    "html" => Format::Html,
-                    "json" => Format::Json,
-                    "csv" => Format::Csv,
-                    _ => return Err(invalid("--format", given)),
-                });
+                format = Some(Format::from_name(given).ok_or_else(|| invalid("--format", given))?);
             }
             "--asset-id" if saving => {
                 asset_id = Some(evidence::asset_id(args, &mut index)?);
@@ -153,11 +150,7 @@ fn invalid(option: &str, given: &str) -> CliError {
 }
 
 fn format_of(path: &Path) -> Format {
-    match path.extension().and_then(|extension| extension.to_str()) {
-        Some(extension) if extension.eq_ignore_ascii_case("json") => Format::Json,
-        Some(extension) if extension.eq_ignore_ascii_case("csv") => Format::Csv,
-        _ => Format::Html,
-    }
+    Format::from_extension(path).unwrap_or(Format::Html)
 }
 
 /// Screen output never carries sensitive values: there is no option for it.
@@ -254,7 +247,7 @@ fn write_summary(report: &Report, out: &mut dyn Write) -> Result<(), CliError> {
 }
 
 fn save(request: &Save, out: &mut dyn Write) -> Result<(), CliError> {
-    // Checked before the run so a refusal does not take seconds; `report::save`
+    // Checked before the run so a refusal does not take seconds; `save_bytes`
     // still refuses if the file appears meanwhile.
     if !request.overwrite && request.out.exists() {
         return Err(exists(&request.out));
@@ -265,18 +258,15 @@ fn save(request: &Save, out: &mut dyn Write) -> Result<(), CliError> {
         asset_id: request.asset_id.clone(),
         checked_at: local_time(report.checked_at),
     };
-    let contents = report::render(request.format, &report, &i18n::text, &options);
-    report::save(&request.out, &contents, request.overwrite).map_err(|error| {
-        if error.kind() == io::ErrorKind::AlreadyExists && !request.overwrite {
-            exists(&request.out)
-        } else {
-            CliError::runtime(tr!(
-                "cli.audit.writeFailed",
-                path = request.out.display().to_string(),
-                error = error.to_string()
-            ))
-        }
-    })?;
+    let output = write_report(
+        &request.out,
+        request.format,
+        &report,
+        &options,
+        &[],
+        font_from_settings(),
+        request.overwrite,
+    )?;
 
     let path = request.out.display().to_string();
     if request.json {
@@ -284,13 +274,10 @@ fn save(request: &Save, out: &mut dyn Write) -> Result<(), CliError> {
             out,
             &json!({
                 "out": path,
-                "format": match request.format {
-                    Format::Html => "html",
-                    Format::Json => "json",
-                    Format::Csv => "csv",
-                },
+                "format": request.format.extension(),
                 "includeSensitive": request.include_sensitive,
                 "summary": report.summary,
+                "missingGlyphs": output.missing_glyphs,
             }),
         );
     }
@@ -298,7 +285,78 @@ fn save(request: &Save, out: &mut dyn Write) -> Result<(), CliError> {
     if request.include_sensitive {
         write_text(out, &i18n::text("audit.report.sensitiveShown"))?;
     }
+    warn_missing_glyphs(output.missing_glyphs, out)
+}
+
+/// Warns when characters had no glyph and were drawn as empty boxes.
+fn warn_missing_glyphs(missing_glyphs: usize, out: &mut dyn Write) -> Result<(), CliError> {
+    if missing_glyphs > 0 {
+        write_text(out, &tr!("cli.audit.glyphsMissing", count = missing_glyphs))?;
+    }
     Ok(())
+}
+
+fn write_report(
+    path: &Path,
+    format: Format,
+    report: &Report,
+    options: &Options,
+    history: &[HistoryEntry],
+    font: Font,
+    overwrite: bool,
+) -> Result<Output, CliError> {
+    let write_failure = |error: &str| {
+        CliError::runtime(tr!(
+            "cli.audit.writeFailed",
+            path = path.display().to_string(),
+            error = error
+        ))
+    };
+    let output = document_report::encode(format, report, &i18n::text, options, history, font)
+        .map_err(|error| write_failure(&error.to_string()))?;
+    report::save_bytes(path, &output.bytes, overwrite).map_err(|error| {
+        if error.kind() == io::ErrorKind::AlreadyExists && !overwrite {
+            exists(path)
+        } else {
+            write_failure(&error.to_string())
+        }
+    })?;
+    Ok(output)
+}
+
+fn preferences_path() -> Option<PathBuf> {
+    let identifier = if cfg!(debug_assertions) {
+        goodgood_app::config::development_identifier(env!("CARGO_MANIFEST_DIR"))
+    } else {
+        goodgood_app::config::identifier().into()
+    };
+    let base = std::env::var_os("APPDATA")?;
+    Some(
+        PathBuf::from(base)
+            .join(identifier)
+            .join("preferences.json"),
+    )
+}
+
+fn font_from_settings() -> Font {
+    preferences_path().map_or(Font::System, |path| font_from_file(&path))
+}
+
+fn font_from_file(path: &Path) -> Font {
+    goodgood_app::preferences::load(path).map_or(Font::System, |preferences| {
+        font_from_preferences(&preferences)
+    })
+}
+
+pub(crate) fn font_from_preferences(preferences: &goodgood_app::preferences::Preferences) -> Font {
+    preferences
+        .get("fontFamily")
+        .and_then(|value| value.as_str())
+        .and_then(goodgood_document::font::Family::from_id)
+        .map_or(Font::System, |family| match family {
+            goodgood_document::font::Family::Pretendard => Font::Pretendard,
+            goodgood_document::font::Family::Freesentation => Font::Freesentation,
+        })
 }
 
 fn exists(path: &Path) -> CliError {
@@ -319,11 +377,14 @@ pub(crate) fn local_time(unix_ms: i64) -> Option<String> {
 mod tests {
     use std::cell::RefCell;
     use std::collections::BTreeSet;
+    use std::fs;
 
     use goodgood_core::{
         audit::{Domain, Fact, FactValue, Finding, OsInfo, SCHEMA, STANDARD, Summary, catalog},
         i18n::Locale,
     };
+    use goodgood_document::Block;
+    use sha2::{Digest, Sha256};
 
     use super::*;
     use crate::cli::ErrorKind;
@@ -443,6 +504,37 @@ mod tests {
         assert!(full.include_sensitive && full.overwrite && full.json);
         assert_eq!(full.profile, Some(Profile::Server));
         assert_eq!(format_of(Path::new("report")), Format::Html);
+        for (name, expected) in [
+            ("pdf", Format::Pdf),
+            ("HWPX", Format::Hwpx),
+            ("xlsx", Format::Xlsx),
+            ("json", Format::Json),
+            ("csv", Format::Csv),
+        ] {
+            let Command::Save(request) = parse(
+                &args(&["report", "--out", "a.out", "--format", name]),
+                false,
+            )
+            .unwrap() else {
+                panic!("expected a report request");
+            };
+            assert_eq!(request.format, expected, "{name}");
+        }
+        for (file, expected) in [
+            ("a.pdf", Format::Pdf),
+            ("a.hwpx", Format::Hwpx),
+            ("a.XLSX", Format::Xlsx),
+            ("a.JSON", Format::Json),
+            ("a.csv", Format::Csv),
+            ("a", Format::Html),
+        ] {
+            assert_eq!(format_of(Path::new(file)), expected, "{file}");
+            let Command::Save(request) = parse(&args(&["report", "--out", file]), false).unwrap()
+            else {
+                panic!("expected a report request");
+            };
+            assert_eq!(request.format, expected, "{file}");
+        }
     }
 
     #[test]
@@ -458,7 +550,7 @@ mod tests {
             &["report"],
             &["report", "--out"],
             &["report", "--out", ""],
-            &["report", "--out", "a", "--format", "pdf"],
+            &["report", "--out", "a", "--format", "docx"],
             &["report", "--out", "a", "--asset-id", " "],
             &["report", "--out", "a", "--only", "vulnerable"],
         ] {
@@ -508,7 +600,11 @@ mod tests {
                     asset_id: Some("asset".to_owned()),
                     checked_at: None,
                 };
-                for format in [Format::Html, Format::Json, Format::Csv] {
+                for format in [
+                    goodgood_core::audit::report::Format::Html,
+                    goodgood_core::audit::report::Format::Json,
+                    goodgood_core::audit::report::Format::Csv,
+                ] {
                     report::render(format, &report, &record, &options);
                 }
             }
@@ -544,6 +640,7 @@ mod tests {
                 "audit.reason.checkFailed",
                 "audit.report.standardNotice",
                 "cli.audit.exists",
+                "cli.audit.glyphsMissing",
                 "cli.audit.outRequired",
                 "cli.audit.saved",
                 "cli.audit.writeFailed",
@@ -557,5 +654,202 @@ mod tests {
                 .collect();
             assert!(missing.is_empty(), "{locale:?}: {missing:?}");
         }
+    }
+
+    fn document_text(document: &goodgood_document::Document) -> String {
+        let mut out = String::new();
+        for sheet in &document.sheets {
+            for block in &sheet.blocks {
+                match block {
+                    Block::Heading(_, text) => out.push_str(&text.flat()),
+                    Block::Fields(fields) => {
+                        for field in fields {
+                            out.push_str(&field.label);
+                            out.push_str(&field.value.flat());
+                        }
+                    }
+                    Block::Paragraph(paragraph) => out.push_str(&paragraph.text.flat()),
+                    Block::List(items) => {
+                        for item in items {
+                            out.push_str(&item.flat());
+                        }
+                    }
+                    Block::Table(table) => {
+                        for cell in &table.header {
+                            out.push_str(&cell.text.flat());
+                        }
+                        for row in &table.rows {
+                            for cell in row {
+                                out.push_str(&cell.text.flat());
+                            }
+                        }
+                    }
+                    Block::Records(records) => {
+                        out.push_str(&records.title);
+                        for record in &records.items {
+                            out.push_str(&record.title.flat());
+                            for item in &record.items {
+                                match item {
+                                    goodgood_document::RecordItem::Field(field) => {
+                                        out.push_str(&field.label);
+                                        out.push_str(&field.value.flat());
+                                    }
+                                    goodgood_document::RecordItem::List { label, items } => {
+                                        out.push_str(label);
+                                        for item in items {
+                                            out.push_str(&item.flat());
+                                        }
+                                    }
+                                    goodgood_document::RecordItem::Blank(label) => {
+                                        out.push_str(label);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Block::PageBreak => {}
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn missing_glyphs_are_warned_only_when_some_are_missing() {
+        let mut none = Vec::new();
+        warn_missing_glyphs(0, &mut none).expect("writing to memory");
+        assert!(none.is_empty());
+
+        let mut some = Vec::new();
+        warn_missing_glyphs(2, &mut some).expect("writing to memory");
+        let text = String::from_utf8(some).expect("UTF-8 output");
+        assert_eq!(
+            text,
+            format!(
+                "{}\n",
+                goodgood_core::tr!("cli.audit.glyphsMissing", count = 2)
+            )
+        );
+    }
+
+    #[test]
+    fn fonts_follow_preferences_and_fall_back_to_system() {
+        let directory =
+            std::env::temp_dir().join(format!("goodgood-cli-font-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("preferences.json");
+        assert_eq!(font_from_file(&path), Font::System);
+        for (value, expected) in [
+            ("system", Font::System),
+            ("pretendard", Font::Pretendard),
+            ("freesentation", Font::Freesentation),
+            ("unknown", Font::System),
+        ] {
+            goodgood_app::preferences::replace(
+                &path,
+                &goodgood_app::preferences::Preferences::from([(
+                    "fontFamily".to_owned(),
+                    json!(value),
+                )]),
+            )
+            .unwrap();
+            assert_eq!(font_from_file(&path), expected, "{value}");
+        }
+        fs::write(&path, b"{broken").unwrap();
+        assert_eq!(font_from_file(&path), Font::System);
+        fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn document_reports_are_masked_and_deterministic() {
+        // Another test may register the catalogs mid-run; settle them first.
+        crate::catalog::register();
+        let directory =
+            std::env::temp_dir().join(format!("goodgood-cli-report-doc-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).unwrap();
+        let report = sample(Profile::Server, Domain::Standalone, false);
+        let options = Options {
+            include_sensitive: false,
+            asset_id: Some("SRV-1".into()),
+            checked_at: None,
+        };
+        let hidden_document =
+            goodgood_app::report::document(&report, &i18n::text, &options, &[], Font::System);
+        let hidden_text = document_text(&hidden_document);
+        assert!(!hidden_text.contains(SECRET), "{hidden_text}");
+        let shown_options = Options {
+            include_sensitive: true,
+            ..options.clone()
+        };
+        let shown_document =
+            goodgood_app::report::document(&report, &i18n::text, &shown_options, &[], Font::System);
+        assert!(document_text(&shown_document).contains(SECRET));
+
+        for (format, extension) in [
+            (Format::Hwpx, "hwpx"),
+            (Format::Xlsx, "xlsx"),
+            (Format::Pdf, "pdf"),
+        ] {
+            let first = directory.join(format!("first.{extension}"));
+            let second = directory.join(format!("second.{extension}"));
+            let output =
+                write_report(&first, format, &report, &options, &[], Font::System, false).unwrap();
+            write_report(&second, format, &report, &options, &[], Font::System, false).unwrap();
+            let first_bytes = fs::read(&first).unwrap();
+            let second_bytes = fs::read(&second).unwrap();
+            assert_eq!(first_bytes, output.bytes, "{extension}");
+            assert_eq!(first_bytes, second_bytes, "{extension}");
+            assert_eq!(
+                Sha256::digest(&first_bytes),
+                Sha256::digest(&second_bytes),
+                "{extension}"
+            );
+            let expected = goodgood_app::report::encode(
+                format,
+                &report,
+                &i18n::text,
+                &options,
+                &[],
+                Font::System,
+            )
+            .unwrap();
+            assert_eq!(first_bytes, expected.bytes, "{extension}");
+        }
+
+        let path = directory.join("report.hwpx");
+        write_report(
+            &path,
+            Format::Hwpx,
+            &report,
+            &options,
+            &[],
+            Font::System,
+            false,
+        )
+        .unwrap();
+        let error = write_report(
+            &path,
+            Format::Hwpx,
+            &report,
+            &options,
+            &[],
+            Font::System,
+            false,
+        )
+        .unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Runtime);
+        write_report(
+            &path,
+            Format::Hwpx,
+            &report,
+            &options,
+            &[],
+            Font::System,
+            true,
+        )
+        .unwrap();
+        fs::remove_dir_all(&directory).unwrap();
     }
 }

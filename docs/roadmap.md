@@ -28,6 +28,7 @@
 
 - [ ] **Windows Server 시험**. KISA 점검, 관리자 화면 촬영, 이미지의 서버 정보 표시를 Windows Server에서 확인합니다. 지금까지는 Windows 11에서만 시험했으며 잠금 정책, 감사 정책, 사용자 권한 할당처럼 서버 항목에만 쓰는 화면이 남아 있습니다. 화면별 상태는 [KISA 화면 증적](development/kisa-evidence-screens.md)에 있습니다.
 - [ ] **취약점 조치 배포**. 조치와 되돌리기는 구현되어 기본으로 켜진 채 배포 빌드에 들어가지만, 실제로 값을 쓰고 되돌리는 시험은 아직 하지 않았습니다. 상태를 되돌릴 수 있는 시험용 서버에서 [기준 대조와 조치 방법](development/kisa-remediation-methods.md)의 확인을 마친 항목부터 검증합니다.
+- [ ] **리포트 파일 형식**. 점검 리포트를 PDF·HWPX·XLSX로도 저장하고 인쇄합니다. 리포트 글꼴로 Pretendard와 Freesentation을 넣고, 설정의 "글꼴"에서 고르면 화면도 같은 글꼴을 씁니다. 실행 파일은 10 MB까지만 늘립니다. 방법과 단계는 [리포트 파일 형식 계획](development/kisa-report-formats.md)에 있습니다.
 
 ## 로그
 

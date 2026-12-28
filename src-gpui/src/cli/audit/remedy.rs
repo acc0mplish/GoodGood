@@ -1,5 +1,6 @@
 //! `--cli audit apply|rollback|history`. Built only with the `remediation`
-//! feature, which no shipped build turns on.
+//! feature, which is on by default and in shipped builds; `--no-default-features`
+//! turns it off.
 
 use std::fs::File;
 use std::io::{self, Read, Write};

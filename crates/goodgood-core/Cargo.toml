@@ -10,7 +10,9 @@ repository.workspace = true
 homepage.workspace = true
 
 [features]
-# Changing settings the audit found vulnerable. Not in shipped builds.
+default = ["remediation"]
+# Changing settings the audit found vulnerable. On by default; turn it off with
+# `--no-default-features`.
 remediation = []
 
 [dependencies]

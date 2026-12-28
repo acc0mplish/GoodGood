@@ -253,6 +253,35 @@ pub(super) struct AuditState {
     remedy: remedy::Remedy,
 }
 
+impl AuditState {
+    /// Shows the items view narrowed to `filters`.
+    pub(super) fn narrow(&mut self, filters: Filters) {
+        self.items = true;
+        self.filters = filters;
+    }
+    /// Shows the items view (true) or the overview. Returns whether the
+    /// search term must be cleared: the overview has no list to search, and a
+    /// term left in the box would open the items view again when it changes.
+    pub(super) fn show(&mut self, items: bool) -> bool {
+        self.items = items;
+        !items
+    }
+    /// Selects `id` in the items view, without filters or a search term.
+    pub(super) fn select(&mut self, id: &str) {
+        self.items = true;
+        self.filters = Filters::default();
+        self.scroll_to = Some(id.to_owned());
+    }
+    /// A change of the search box: any text opens the items view, where the
+    /// search applies.
+    pub(super) fn search_changed(&mut self, query: &str) {
+        self.revealed = None;
+        if !query.trim().is_empty() {
+            self.items = true;
+        }
+    }
+}
+
 /// The report's findings as the table's rows. `severity`, `area`, `grade` and
 /// `status` are ranks (what the columns sort by); the `…Key` fields name them.
 pub(super) fn item_rows(report: &Value, title: impl Fn(&str) -> String) -> Vec<Value> {
@@ -538,23 +567,24 @@ impl Desktop {
                 self.audit_remedy_open(item, window, cx);
                 return;
             }
-            AuditAction::View(items) => self.audit.items = items,
+            AuditAction::View(items) => {
+                if self.audit.show(items) {
+                    self.clear_audit_search(window, cx);
+                }
+            }
             AuditAction::Filter(kind, choice) => match kind {
                 FilterKind::Status => self.audit.filters.status = choice,
                 FilterKind::Area => self.audit.filters.area = choice,
                 FilterKind::Severity => self.audit.filters.severity = choice,
             },
             AuditAction::Narrow(filters) => {
-                self.audit.items = true;
-                self.audit.filters = filters;
+                self.audit.narrow(filters);
                 self.clear_audit_search(window, cx);
             }
             AuditAction::Item(id) => {
-                self.audit.items = true;
-                self.audit.filters = Filters::default();
+                self.audit.select(&id);
                 self.clear_audit_search(window, cx);
-                self.selected.insert("audit".into(), id.clone());
-                self.audit.scroll_to = Some(id);
+                self.selected.insert("audit".into(), id);
                 self.rebuild_rows(false, cx);
                 cx.notify();
                 return;
@@ -591,7 +621,9 @@ impl Desktop {
 mod tests {
     // Named imports keep the glob-imported GPUI `test` macro out of scope.
     use super::super::lists::{ListSpec, list_rows};
-    use super::{Filters, RemedyBlock, RemedyOffer, Stats, first_to_fix, item_rows, remedy_state};
+    use super::{
+        AuditState, Filters, RemedyBlock, RemedyOffer, Stats, first_to_fix, item_rows, remedy_state,
+    };
     use goodgood_core::i18n::Locale;
     use serde_json::{Value, json};
     use std::collections::HashMap;
@@ -757,5 +789,39 @@ mod tests {
             RemedyOffer::Hidden
         );
         assert_eq!(remedy_state("unknown", "idle", false), RemedyOffer::Hidden);
+    }
+
+    #[test]
+    fn returning_to_the_overview_from_the_items_clears_the_search_and_stays() {
+        let mut audit = AuditState::default();
+        assert!(!audit.items);
+        // "Show all items" in the overview opens the narrowed items view.
+        audit.narrow(Filters::default());
+        assert!(audit.items);
+        // The overview clears the search term so it cannot reopen the items view.
+        assert!(audit.show(false));
+        assert!(!audit.items);
+        audit.search_changed("");
+        assert!(!audit.items);
+        // Filters and a selection do not keep the items view open.
+        audit.narrow(Filters {
+            status: "vulnerable",
+            area: "account",
+            severity: "high",
+        });
+        assert!(audit.items);
+        audit.select("W-04");
+        assert_eq!(audit.filters, Filters::default());
+        assert_eq!(audit.scroll_to.as_deref(), Some("W-04"));
+        assert!(audit.show(false));
+        assert!(!audit.items);
+        // Typing a search term from the overview opens the items view again.
+        audit.revealed = Some("W-04".into());
+        audit.search_changed("W-04");
+        assert!(audit.items);
+        assert!(audit.revealed.is_none());
+        assert!(audit.show(false));
+        audit.search_changed("");
+        assert!(!audit.items);
     }
 }

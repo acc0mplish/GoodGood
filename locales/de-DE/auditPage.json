@@ -2,7 +2,8 @@
   "search": "Nummer oder Name suchen",
   "view": {
     "overview": "Übersicht",
-    "items": "Prüfpunkte"
+    "items": "Prüfpunkte",
+    "back": "Zurück zur Übersicht"
   },
   "start": "Prüfung starten",
   "startStandard": "Mit aktuellen Rechten prüfen",

@@ -500,10 +500,7 @@ fn optional_boolean(value: &Value) -> Option<Value> {
 
 fn one_of(value: &Value, choices: &[&str]) -> Option<Value> {
     let text = value.as_str()?;
-    choices
-        .iter()
-        .any(|choice| *choice == text)
-        .then(|| value.clone())
+    choices.contains(&text).then(|| value.clone())
 }
 
 fn integer_in(value: &Value, low: i64, high: i64) -> Option<Value> {
@@ -518,7 +515,7 @@ fn integer_choice(value: &Value, choices: &[i64]) -> Option<Value> {
         && number.fract() == 0.
         && number >= i64::MIN as f64
         && number <= i64::MAX as f64)
-        .then(|| number as i64)
+        .then_some(number as i64)
         .filter(|number| choices.contains(number))
         .map(Value::from)
 }

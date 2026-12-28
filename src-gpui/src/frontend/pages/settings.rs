@@ -133,7 +133,7 @@ fn imported_screen(
     let interval: u64 = prefs.get("interval", 1000);
     let devices_view = devices_view_loaded.then(|| {
         let view: String = prefs.get(
-            super::super::devices::DEVICE_VIEW_PREFERENCE,
+            super::super::devices::DEVICES_VIEW_PREFERENCE,
             "category".into(),
         );
         if super::super::devices::DEVICE_VIEWS.contains(&view.as_str()) {

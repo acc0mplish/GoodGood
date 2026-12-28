@@ -5,6 +5,7 @@
 //! a record from which every value can still be put back.
 
 use std::cmp::Reverse;
+use std::collections::HashSet;
 
 use serde::Serialize;
 
@@ -55,6 +56,7 @@ pub enum Outcome {
 type Find = fn(&str) -> Option<&'static Target>;
 
 const ERROR_INVALID_DATA: u32 = 13;
+const ERROR_ARITHMETIC_OVERFLOW: u32 = 534;
 const MISMATCH: Error = Error::new("verify", ERROR_INVALID_DATA);
 
 /// Applies the steps in order. `now` is Unix ms.
@@ -93,10 +95,17 @@ fn apply_with(
             (Outcome::NotReached, None)
         } else {
             match &mut last {
-                Ok(last) => {
-                    *last += 1;
-                    run(find, step, system, store, *last, now)
-                }
+                Ok(last) => match last.checked_add(1) {
+                    Some(next) => {
+                        *last = next;
+                        run(find, step, system, store, next, now)
+                    }
+                    // A sequence past `u64::MAX` would wrap into older records.
+                    None => (
+                        Outcome::NotSaved,
+                        Some(Error::new("record sequence", ERROR_ARITHMETIC_OVERFLOW)),
+                    ),
+                },
                 // Without the records there is no knowing which numbers are free.
                 Err(error) => (Outcome::NotSaved, Some(*error)),
             }
@@ -134,6 +143,23 @@ fn run(
         match system.read(edit.change.target) {
             Ok(current) if current == edit.before => {}
             Ok(_) => return (Outcome::ChangedMeanwhile, None),
+            Err(error) => return (Outcome::NotSaved, Some(error)),
+        }
+    }
+    // The plan was made before the store lock, so check again that growth of
+    // the audit policy will not meet a machine that halts when auditing fails.
+    if step.item == "W-40" {
+        let Some(crash) = find("lsa.crashOnAuditFail") else {
+            return (Outcome::Refused, None);
+        };
+        match system.read(crash) {
+            Ok(Setting::Number(0) | Setting::Missing) => {}
+            Ok(_) => return (Outcome::ChangedMeanwhile, None),
+            Err(error) => return (Outcome::NotSaved, Some(error)),
+        }
+        match system.restart_pending("W-50") {
+            Ok(false) => {}
+            Ok(true) => return (Outcome::ChangedMeanwhile, None),
             Err(error) => return (Outcome::NotSaved, Some(error)),
         }
     }
@@ -282,29 +308,47 @@ fn rollback_with(
     system: &dyn System,
     store: &dyn Store,
 ) -> Result<Vec<ItemOutcome>, Error> {
-    let mut records = store.records()?;
-    records.sort_by_key(|record| Reverse(record.sequence));
+    let records = store.records()?;
+    // Undo W-40 before W-50: the longer audit trail goes before "shut down
+    // when auditing fails" comes back, whichever was recorded first.
+    let mut order: Vec<&Record> = records
+        .iter()
+        .filter(|record| matches!(record.state, State::Started | State::Applied))
+        .collect();
+    order.sort_by_key(|record| {
+        let group = match record.item.as_str() {
+            "W-40" => 0,
+            "W-50" => 2,
+            _ => 1,
+        };
+        (group, Reverse(record.sequence))
+    });
+    // Active records not yet undone: a W-40 in here still leaves its audit
+    // trail in place when W-50 is undone.
+    let mut remaining: HashSet<u64> = order.iter().map(|record| record.sequence).collect();
     // Newer changes that are still in place: an older record must not write
     // over them.
     let mut standing: Vec<&Record> = Vec::new();
     let mut outcomes = Vec::new();
-    for record in &records {
-        if !matches!(record.state, State::Started | State::Applied) {
-            continue;
-        }
+    for record in &order {
+        let record = *record;
         if items.is_some_and(|items| !items.contains(&record.item)) {
             standing.push(record);
             continue;
         }
+        let audit_trail_remains = record.item == "W-50"
+            && order
+                .iter()
+                .any(|other| other.item == "W-40" && remaining.contains(&other.sequence));
         // With "shut down when auditing fails" back on, the longer audit trail
         // of W-40 could stop the machine.
-        let (result, mut error) =
-            if record.item == "W-50" && standing.iter().any(|newer| newer.item == "W-40") {
-                (Outcome::StillNeeded, None)
-            } else {
-                undo(find, record, &standing, system, store)
-            };
+        let (result, mut error) = if audit_trail_remains {
+            (Outcome::StillNeeded, None)
+        } else {
+            undo(find, record, &standing, system, store)
+        };
         if matches!(result, Outcome::RolledBack | Outcome::PartlyRolledBack) {
+            remaining.remove(&record.sequence);
             let saved = store.put(&Record {
                 state: State::RolledBack,
                 ..record.clone()
@@ -455,7 +499,7 @@ fn allowed(item: &str, edits: &[Edit]) -> bool {
 }
 
 /// Whether this kind of target can hold the value.
-fn fits(target: &Target, setting: &Setting) -> bool {
+pub(super) fn fits(target: &Target, setting: &Setting) -> bool {
     match (target.kind, setting) {
         (Kind::Dword { .. }, Setting::Number(_) | Setting::Missing) => true,
         (Kind::Text { .. }, Setting::Missing) => true,
@@ -856,10 +900,10 @@ mod tests {
         assert_eq!(
             results(&undone),
             [
+                ("W-40", Outcome::RolledBack),
                 ("W-18", Outcome::RolledBack),
                 ("W-04", Outcome::RolledBack),
                 ("W-52", Outcome::PartlyRolledBack),
-                ("W-40", Outcome::RolledBack),
                 ("W-42", Outcome::RolledBack),
                 ("W-50", Outcome::RolledBack),
             ]
@@ -1217,6 +1261,154 @@ mod tests {
         let outcomes = apply_with(lookup, &plan, &machine, &store, 0);
         assert_eq!(outcomes[0].result, Outcome::Refused);
         assert_eq!(machine.writes.get(), 0);
+    }
+
+    #[test]
+    fn auditing_checks_its_safety_conditions_again_before_writing() {
+        let plan = Plan {
+            steps: vec![step("W-40", &[("audit", number(0), number(3))])],
+            skipped: Vec::new(),
+        };
+        // CrashOnAuditFail turned on after the plan was made.
+        let (machine, store) = (Machine::new(&[]), Memory::default());
+        machine.set("lsa.crashOnAuditFail", number(0));
+        machine.set("lsa.crashOnAuditFail", number(1));
+        let outcomes = apply_with(lookup, &plan, &machine, &store, 0);
+        assert_eq!(results(&outcomes), [("W-40", Outcome::ChangedMeanwhile)]);
+        assert_eq!(machine.writes.get(), 0);
+        assert_eq!(machine.get("audit"), number(0));
+        assert!(store.records.borrow().is_empty());
+
+        // The restart after W-50 has not happened yet.
+        let (machine, store) = (Machine::new(&[]), Memory::default());
+        machine.set("lsa.crashOnAuditFail", number(0));
+        machine.marks.borrow_mut().push("W-50".to_owned());
+        let outcomes = apply_with(lookup, &plan, &machine, &store, 0);
+        assert_eq!(results(&outcomes), [("W-40", Outcome::ChangedMeanwhile)]);
+        assert_eq!(machine.writes.get(), 0);
+        assert!(store.records.borrow().is_empty());
+
+        // Both conditions hold.
+        let (machine, store) = (Machine::new(&[]), Memory::default());
+        machine.set("lsa.crashOnAuditFail", number(0));
+        let outcomes = apply_with(lookup, &plan, &machine, &store, 0);
+        assert_eq!(results(&outcomes), [("W-40", Outcome::Applied)]);
+        assert_eq!(machine.get("audit"), number(3));
+    }
+
+    #[test]
+    fn an_older_audit_trail_still_keeps_halting_from_coming_back() {
+        let (machine, store) = (Machine::new(&[]), Memory::default());
+        machine.set("lsa.crashOnAuditFail", number(0));
+        let audit_plan = Plan {
+            steps: vec![step("W-40", &[("audit", number(0), number(3))])],
+            skipped: Vec::new(),
+        };
+        apply_with(lookup, &audit_plan, &machine, &store, 0);
+        machine.set("lsa.crashOnAuditFail", number(1));
+        let halt_plan = Plan {
+            steps: vec![step(
+                "W-50",
+                &[("lsa.crashOnAuditFail", number(1), number(0))],
+            )],
+            skipped: Vec::new(),
+        };
+        let outcomes = apply_with(lookup, &halt_plan, &machine, &store, 10);
+        assert_eq!(results(&outcomes), [("W-50", Outcome::Applied)]);
+        // Only W-50 chosen: the older W-40 audit trail stays in place.
+        let only = ["W-50".to_string()];
+        let undone = run_rollback(&machine, &store, Some(&only)).unwrap();
+        assert_eq!(results(&undone), [("W-50", Outcome::StillNeeded)]);
+        assert_eq!(machine.get("lsa.crashOnAuditFail"), number(0));
+        assert_eq!(machine.get("audit"), number(3));
+        // Full rollback restores the audit policy before turning halting on.
+        let undone = run_rollback(&machine, &store, None).unwrap();
+        assert_eq!(
+            results(&undone),
+            [("W-40", Outcome::RolledBack), ("W-50", Outcome::RolledBack)]
+        );
+        assert_restored(&machine, "older W-40");
+    }
+
+    #[test]
+    fn halting_waits_when_auditing_cannot_be_restored() {
+        let (machine, store) = (Machine::new(&[]), Memory::default());
+        machine.set("lsa.crashOnAuditFail", number(0));
+        let audit_plan = Plan {
+            steps: vec![step("W-40", &[("audit", number(0), number(3))])],
+            skipped: Vec::new(),
+        };
+        apply_with(lookup, &audit_plan, &machine, &store, 0);
+        machine.set("lsa.crashOnAuditFail", number(1));
+        let halt_plan = Plan {
+            steps: vec![step(
+                "W-50",
+                &[("lsa.crashOnAuditFail", number(1), number(0))],
+            )],
+            skipped: Vec::new(),
+        };
+        apply_with(lookup, &halt_plan, &machine, &store, 10);
+        // Someone else changed the audit value after it was applied.
+        machine.set("audit", number(1));
+        let both = ["W-40".to_string(), "W-50".to_string()];
+        let undone = run_rollback(&machine, &store, Some(&both)).unwrap();
+        assert_eq!(
+            results(&undone),
+            [
+                ("W-40", Outcome::ChangedByOthers),
+                ("W-50", Outcome::StillNeeded)
+            ]
+        );
+        assert_eq!(machine.get("lsa.crashOnAuditFail"), number(0));
+        // Once W-40 is actually restored, W-50 may follow.
+        machine.set("audit", number(3));
+        let only = |item: &str| Some([item.to_owned()]);
+        let audit_undone = run_rollback(
+            &machine,
+            &store,
+            only("W-40").as_ref().map(|items| &items[..]),
+        )
+        .unwrap();
+        assert_eq!(results(&audit_undone), [("W-40", Outcome::RolledBack)]);
+        let halt_undone = run_rollback(
+            &machine,
+            &store,
+            only("W-50").as_ref().map(|items| &items[..]),
+        )
+        .unwrap();
+        assert_eq!(results(&halt_undone), [("W-50", Outcome::RolledBack)]);
+        assert_eq!(machine.get("lsa.crashOnAuditFail"), number(1));
+    }
+
+    #[test]
+    fn a_sequence_that_would_overflow_is_not_reused() {
+        let (machine, store) = (Machine::new(&[]), Memory::default());
+        let old = Record {
+            schema: SCHEMA,
+            sequence: u64::MAX,
+            item: "W-13".into(),
+            at: 0,
+            state: State::RolledBack,
+            values: vec![Saved {
+                target: "audit".into(),
+                before: number(0),
+                after: number(3),
+            }],
+        };
+        store.put(&old).unwrap();
+        machine.set("lsa.crashOnAuditFail", number(0));
+        let plan = Plan {
+            steps: vec![step("W-40", &[("audit", number(0), number(3))])],
+            skipped: Vec::new(),
+        };
+        let outcomes = apply_with(lookup, &plan, &machine, &store, 0);
+        assert_eq!(results(&outcomes), [("W-40", Outcome::NotSaved)]);
+        assert_eq!(outcomes[0].error.unwrap().code, ERROR_ARITHMETIC_OVERFLOW);
+        assert_eq!(machine.writes.get(), 0);
+        assert_eq!(machine.get("audit"), number(0));
+        assert_eq!(store.records.borrow().len(), 1);
+        assert_eq!(store.records.borrow()[0].sequence, u64::MAX);
+        assert_eq!(store.records.borrow()[0].state, State::RolledBack);
     }
 
     #[test]

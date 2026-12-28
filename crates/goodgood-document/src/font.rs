@@ -64,6 +64,17 @@ impl Family {
         }
     }
 
+    /// The family name GDI knows each face by (name ID 1 of the font). It is
+    /// the reserved family name for Pretendard; Freesentation names each
+    /// weight as a family of its own.
+    pub fn gdi_name(self, bold: bool) -> &'static str {
+        match (self, bold) {
+            (Self::Pretendard, _) => "Pretendard",
+            (Self::Freesentation, false) => "Freesentation 4 Regular",
+            (Self::Freesentation, true) => "Freesentation 7 Bold",
+        }
+    }
+
     pub fn from_id(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|family| family.id() == id)
     }
@@ -174,6 +185,66 @@ fn be_u16(bytes: &[u8], offset: usize) -> Option<u16> {
         *bytes.get(offset)?,
         *bytes.get(offset + 1)?,
     ]))
+}
+
+fn be_u32(bytes: &[u8], offset: usize) -> Option<u32> {
+    Some(u32::from_be_bytes(
+        bytes.get(offset..offset + 4)?.try_into().ok()?,
+    ))
+}
+
+/// The GDI family name of a font file: name ID 1, preferring the Windows
+/// English record.
+pub fn gdi_family_name(data: &[u8]) -> Option<String> {
+    let tables = usize::from(be_u16(data, 4)?);
+    let mut name_table = None;
+    for index in 0..tables {
+        let record = 12 + index * 16;
+        let tag = data.get(record..record + 4)?;
+        if tag == b"name" {
+            let offset = be_u32(data, record + 8)? as usize;
+            let length = be_u32(data, record + 12)? as usize;
+            name_table = Some(data.get(offset..offset.checked_add(length)?)?);
+            break;
+        }
+    }
+    let table = name_table?;
+    let count = usize::from(be_u16(table, 2)?);
+    let strings = usize::from(be_u16(table, 4)?);
+    let mut best: Option<(u8, String)> = None;
+    for index in 0..count {
+        let record = 6 + index * 12;
+        let platform = be_u16(table, record)?;
+        let encoding = be_u16(table, record + 2)?;
+        let language = be_u16(table, record + 4)?;
+        let name_id = be_u16(table, record + 6)?;
+        let length = usize::from(be_u16(table, record + 8)?);
+        let offset = strings + usize::from(be_u16(table, record + 10)?);
+        if name_id != 1 {
+            continue;
+        }
+        let bytes = table.get(offset..offset.checked_add(length)?)?;
+        let text = match platform {
+            0 | 3 if bytes.len() % 2 == 0 => {
+                let units: Vec<u16> = (0..bytes.len() / 2)
+                    .map(|index| u16::from_be_bytes([bytes[index * 2], bytes[index * 2 + 1]]))
+                    .collect();
+                String::from_utf16(&units).ok()?
+            }
+            1 | 3 => String::from_utf8(bytes.to_vec()).ok()?,
+            _ => continue,
+        };
+        let score = match (platform, encoding, language) {
+            (3, 1, 0x0409) => 3,
+            (3, _, 0x0409) => 2,
+            (3, 1, _) | (0, _, _) => 1,
+            _ => 0,
+        };
+        if best.as_ref().is_none_or(|(kept, _)| score > *kept) {
+            best = Some((score, text));
+        }
+    }
+    best.map(|(_, text)| text)
 }
 
 /// Reads the metrics, bounding box and embedding permissions with skrifa.

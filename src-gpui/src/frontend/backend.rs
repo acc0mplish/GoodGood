@@ -77,6 +77,7 @@ impl Desktop {
                 | "quit"
                 | "task_manager_ready"
                 | "apply_settings_import"
+                | "audit_print_setup"
         );
         if main {
             let result = crate::dispatch::invoke(&self.host, command, args);
@@ -142,6 +143,21 @@ impl Desktop {
         }
         // The reports are dropped by now; nothing is left to show.
         if pending.command == "audit_forget" {
+            return;
+        }
+        // The printer chooser runs on the interface thread; a chosen printer
+        // starts the drawing request on a worker.
+        if pending.command == "audit_print_setup" {
+            self.audit_print_setup_arrived(result, window, cx);
+            return;
+        }
+        // Report files, chosen paths and where the evidence went are not kept
+        // with the other data.
+        if matches!(
+            pending.command.as_str(),
+            "audit_report_pick" | "audit_report" | "audit_print_job"
+        ) {
+            self.audit_report_arrived(&pending.command, &pending.args, result, window, cx);
             return;
         }
         // Chosen paths and where the evidence went are not kept with the other

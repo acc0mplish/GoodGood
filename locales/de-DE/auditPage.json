@@ -146,6 +146,38 @@
     "lastTitle": "Eben angewendete Behebungen rückgängig machen",
     "lastBody": "Macht nur die eben angewendeten Punkte rückgängig ({items}). Nicht Gespeichertes wie ein gelöschtes Kennwort wird nicht wiederhergestellt. Danach wird erneut geprüft."
   },
+  "report": {
+    "buttonSave": "Bericht speichern…",
+    "buttonPrint": "Drucken",
+    "title": "Bericht speichern",
+    "format": "Format",
+    "formats": {
+      "html": "HTML",
+      "json": "JSON",
+      "csv": "CSV",
+      "pdf": "PDF",
+      "hwpx": "HWPX",
+      "xlsx": "XLSX"
+    },
+    "filter": "{format}-Datei",
+    "path": "Speicherort",
+    "pathHint": "Noch keine Datei gewählt.",
+    "pickPath": "Datei wählen…",
+    "save": "Speichern",
+    "saving": "Bericht wird gespeichert…",
+    "saved": "Bericht gespeichert: {path}",
+    "failed": "Der Bericht konnte nicht gespeichert werden. ({error})",
+    "stale": "Das Prüfergebnis hat sich geändert. Dialog erneut öffnen, um zu speichern.",
+    "overwriteTitle": "Datei überschreiben",
+    "overwriteBody": "Die Datei {name} ist bereits vorhanden. Beim Überschreiben wird ihr Inhalt ersetzt.",
+    "overwrite": "Überschreiben",
+    "printing": "Bericht wird gedruckt…",
+    "printed": "Bericht gedruckt: {count} Seiten",
+    "output": "Ausgabedatei: {path}",
+    "printCancelled": "Druck abgebrochen.",
+    "printTimeout": "Der Druck wurde nach Zeitüberschreitung beendet.",
+    "printFailed": "Der Bericht konnte nicht gedruckt werden. ({error})"
+  },
   "evidence": {
     "button": "Nachweise speichern…",
     "title": "Nachweise speichern",

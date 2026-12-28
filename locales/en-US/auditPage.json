@@ -146,6 +146,38 @@
     "lastTitle": "Undo the remedies just applied",
     "lastBody": "Undoes only the items just applied ({items}). A value that was not saved, such as a deleted password, is not restored. The check runs again afterwards."
   },
+  "report": {
+    "buttonSave": "Save report…",
+    "buttonPrint": "Print",
+    "title": "Save report",
+    "format": "Format",
+    "formats": {
+      "html": "HTML",
+      "json": "JSON",
+      "csv": "CSV",
+      "pdf": "PDF",
+      "hwpx": "HWPX",
+      "xlsx": "XLSX"
+    },
+    "filter": "{format} file",
+    "path": "Save to",
+    "pathHint": "No file chosen yet.",
+    "pickPath": "Choose file…",
+    "save": "Save",
+    "saving": "Saving the report…",
+    "saved": "Report saved: {path}",
+    "failed": "Could not save the report. ({error})",
+    "stale": "The check result has changed. Open this dialog again to save.",
+    "overwriteTitle": "Overwrite file",
+    "overwriteBody": "A file named {name} already exists. Overwriting replaces its contents.",
+    "overwrite": "Overwrite",
+    "printing": "Printing the report…",
+    "printed": "Report printed: {count} pages",
+    "output": "Output file: {path}",
+    "printCancelled": "Printing cancelled.",
+    "printTimeout": "Printing stopped after the time limit.",
+    "printFailed": "Could not print the report. ({error})"
+  },
   "evidence": {
     "button": "Save evidence…",
     "title": "Save evidence",

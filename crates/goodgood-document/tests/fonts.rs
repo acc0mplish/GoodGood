@@ -1,6 +1,6 @@
 //! The bundled font files unpack to the recorded originals.
 
-use goodgood_document::font::Family;
+use goodgood_document::font::{Family, gdi_family_name};
 use sha2::{Digest, Sha256};
 
 fn hex(bytes: &[u8]) -> String {
@@ -66,5 +66,28 @@ fn the_settings_ids_round_trip() {
         Family::Freesentation
             .license()
             .contains("SIL OPEN FONT LICENSE")
+    );
+}
+
+#[test]
+fn the_gdi_family_names_come_from_the_font_name_tables() {
+    for family in Family::ALL {
+        let faces = family.load().expect("unpack the bundled family");
+        assert_eq!(
+            gdi_family_name(faces.regular).as_deref(),
+            Some(family.gdi_name(false)),
+            "{family:?} regular"
+        );
+        assert_eq!(
+            gdi_family_name(faces.bold).as_deref(),
+            Some(family.gdi_name(true)),
+            "{family:?} bold"
+        );
+    }
+    // The medium face names the weight in the family name too.
+    let freesentation = Family::Freesentation.load().expect("unpack");
+    assert_eq!(
+        gdi_family_name(freesentation.medium).as_deref(),
+        Some("Freesentation 5 Medium")
     );
 }

@@ -147,6 +147,38 @@
     "lastTitle": "Rétablir les valeurs d’avant le dernier correctif",
     "lastBody": "Rétablit seulement les points qui viennent d’être appliqués ({items}). Une valeur non enregistrée, comme un mot de passe supprimé, n’est pas restaurée. La vérification est ensuite relancée."
   },
+  "report": {
+    "buttonSave": "Enregistrer le rapport…",
+    "buttonPrint": "Imprimer",
+    "title": "Enregistrer le rapport",
+    "format": "Format",
+    "formats": {
+      "html": "HTML",
+      "json": "JSON",
+      "csv": "CSV",
+      "pdf": "PDF",
+      "hwpx": "HWPX",
+      "xlsx": "XLSX"
+    },
+    "filter": "Fichier {format}",
+    "path": "Emplacement",
+    "pathHint": "Aucun fichier choisi.",
+    "pickPath": "Choisir un fichier…",
+    "save": "Enregistrer",
+    "saving": "Enregistrement du rapport…",
+    "saved": "Rapport enregistré : {path}",
+    "failed": "Impossible d’enregistrer le rapport. ({error})",
+    "stale": "Le résultat du contrôle a changé. Rouvrez ce dialogue pour enregistrer.",
+    "overwriteTitle": "Écraser le fichier",
+    "overwriteBody": "Un fichier nommé {name} existe déjà. L’écraser remplace son contenu.",
+    "overwrite": "Écraser",
+    "printing": "Impression du rapport…",
+    "printed": "Rapport imprimé : {count} pages",
+    "output": "Fichier de sortie : {path}",
+    "printCancelled": "Impression annulée.",
+    "printTimeout": "L’impression s’est arrêtée après le délai imparti.",
+    "printFailed": "Impossible d’imprimer le rapport. ({error})"
+  },
   "evidence": {
     "button": "Enregistrer les preuves…",
     "title": "Enregistrer les preuves",

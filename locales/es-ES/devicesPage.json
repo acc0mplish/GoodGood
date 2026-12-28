@@ -14,6 +14,10 @@
   "softwareHidden": "Dispositivos de software ocultos: {count}",
   "linksPartial": "Algunos concentradores USB no respondieron, por lo que no se pudieron leer todas las velocidades.",
   "itemCount": "Dispositivos: {shown} de {total}",
+  "view": {
+    "category": "Por tipo",
+    "tree": "Árbol de conexiones"
+  },
   "footer": {
     "summary": "Dispositivos: {devices} · Entradas del Administrador de dispositivos: {devnodes} · Dispositivos de software ocultos: {hidden}"
   },
@@ -23,7 +27,34 @@
     "slow": "Conexiones lentas",
     "devnodeNote": "Entradas del Administrador de dispositivos en total: {count}",
     "problemNote": "Dispositivos con código de problema",
-    "slowNote": "Dispositivos conectados por debajo de su velocidad máxima"
+    "slowNote": "Dispositivos conectados por debajo de su velocidad máxima",
+    "ports": "Puertos USB vacíos",
+    "portsNote": "Puertos vacíos que Windows indica como conectables por el usuario",
+    "portsUnconfirmed": "Conectores sin confirmar: {count}"
+  },
+  "ports": {
+    "title": "Puertos USB vacíos",
+    "description": "Puertos que Windows indica que el usuario puede conectar. Puede incluir conectores internos de la placa base.",
+    "unread": "No leído",
+    "unreadNote": "No se pudieron leer los concentradores USB.",
+    "emptyCount": "Puertos vacíos",
+    "unconfirmed": "Conectores sin confirmar: {count}",
+    "unconfirmedTag": "Sin confirmar",
+    "location": "Concentrador {hub}, puerto {port}",
+    "supported": "Velocidad admitida",
+    "speed11": "1.1",
+    "speed20": "2.0",
+    "speed3": "3.x",
+    "typeC": "USB-C",
+    "yes": "Sí",
+    "no": "No",
+    "state": "Estado",
+    "emptyState": "Vacío",
+    "inUse": "En uso",
+    "internal": "Conector interno",
+    "device": "Dispositivo conectado",
+    "noDevice": "Sin dispositivo conectado",
+    "unknownDevice": "Dispositivo desconocido"
   },
   "filter": {
     "kind": "Categoría",
@@ -85,7 +116,9 @@
   },
   "menu": {
     "copyHardwareId": "Copiar ID de hardware",
-    "openDeviceManager": "Abrir el Administrador de dispositivos"
+    "openDeviceManager": "Abrir el Administrador de dispositivos",
+    "viewInPerformance": "Ver en Rendimiento",
+    "viewInLogs": "Ver en Registros"
   },
   "copyWhat": {
     "hardwareId": "ID de hardware"
@@ -115,6 +148,18 @@
       "other": "No se pudo guardar (error {code})",
       "unknown": "No se pudo guardar"
     }
+  },
+  "dropout": {
+    "title": "Desconexiones",
+    "heading": "Desconexiones: {total}",
+    "off": "El registro de desconexiones está desactivado.",
+    "openSettings": "Activar en Configuración",
+    "empty": "No hay registros.",
+    "gap": "{seconds} s",
+    "unknownModel": "Dispositivo de almacenamiento desconocido"
+  },
+  "log": {
+    "relatedName": "Instalación de dispositivos y controladores"
   },
   "detail": {
     "empty": "Seleccione un dispositivo para ver su conexión, controlador e ID de hardware.",
@@ -147,6 +192,8 @@
     "noHardwareId": "Sin ID de hardware",
     "hardwareId": "ID de hardware",
     "copyHardwareId": "Copiar ID de hardware",
-    "openDeviceManager": "Abrir el Administrador de dispositivos"
+    "openDeviceManager": "Abrir el Administrador de dispositivos",
+    "viewInPerformance": "Ver en Rendimiento",
+    "viewInLogs": "Ver en Registros"
   }
 }

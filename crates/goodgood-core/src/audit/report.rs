@@ -114,7 +114,8 @@ pub fn save(path: &Path, contents: &str, overwrite: bool) -> io::Result<()> {
 /// Writes bytes. An existing file is kept unless `overwrite` is set. Replacing
 /// writes into a temporary file beside the target and swaps it in, so a failed
 /// write leaves the previous file untouched. A link is refused rather than
-/// followed, and the old file's permissions carry over.
+/// followed, and the old file's read-only attribute carries over; on Windows
+/// that is the only permission bit carried, not the file's ACLs.
 pub fn save_bytes(path: &Path, bytes: &[u8], overwrite: bool) -> io::Result<()> {
     match write_new(path, bytes) {
         Err(error) if overwrite && error.kind() == io::ErrorKind::AlreadyExists => {}

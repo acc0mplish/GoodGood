@@ -4,7 +4,7 @@
 //! encoder and a printer.
 
 use crate::text::Text;
-use crate::{Align, Block, Cell, Document, Field, ParagraphKind, Record, Sheet, Table};
+use crate::{Align, Block, Cell, Document, Field, ParagraphKind, Record, RecordItem, Sheet, Table};
 
 pub(crate) const PAGE_WIDTH: f32 = 595.28;
 pub(crate) const PAGE_HEIGHT: f32 = 841.84;
@@ -102,9 +102,18 @@ pub(crate) struct Page {
     pub ops: Vec<Op>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Pages {
     pub pages: Vec<Page>,
+    /// Where each sheet starts, in page order.
+    pub outlines: Vec<Outline>,
+}
+
+/// A sheet's bookmark: its name and the page it starts on.
+#[derive(Clone, Debug)]
+pub(crate) struct Outline {
+    pub title: String,
+    pub page: usize,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -175,10 +184,14 @@ fn wrap_chars(
     for styled in chars {
         let resolved = glyphs.resolve(styled.ch, styled.bold);
         let advance = resolved.advance.max(0.0) * size;
+        let has_break_point = current
+            .items
+            .iter()
+            .any(|item| !is_closing_punctuation(item.ch));
         if !current.items.is_empty()
             && current.width + advance > max_width
             && max_width > 0.0
-            && !is_closing_punctuation(styled.ch)
+            && (!is_closing_punctuation(styled.ch) || current.width > max_width || !has_break_point)
         {
             lines.push(std::mem::take(&mut current));
         }
@@ -477,7 +490,9 @@ impl<'a> Flow<'a> {
     }
 
     fn heading(&mut self, level: u8, text: &Text) {
-        let (size, leading) = if level <= 2 {
+        let (size, leading) = if level <= 1 {
+            (20.0, 28.0)
+        } else if level <= 2 {
             (16.0, 22.0)
         } else {
             (12.0, 18.0)
@@ -647,47 +662,49 @@ impl<'a> Flow<'a> {
         for line in &title_lines {
             self.emit_flow_line(line, MARGIN_LEFT, TEXT_WIDTH, 11.0, 17.0, Align::Start);
         }
-        for field in &record.fields {
-            self.field_row(&field.label, &field.value);
-        }
-        if let Some((label, items)) = &record.list {
-            let label_lines = wrap_plain(self.glyphs, label, TEXT_WIDTH, BODY_SIZE, true);
-            for line in &label_lines {
-                self.emit_flow_line(
-                    line,
-                    MARGIN_LEFT,
-                    TEXT_WIDTH,
-                    BODY_SIZE,
-                    LINE_HEIGHT,
-                    Align::Start,
-                );
-            }
-            self.bullets(items);
-        }
-        if let Some(label) = &record.blank {
-            let label_lines = wrap_plain(self.glyphs, label, TEXT_WIDTH, BODY_SIZE, true);
-            for line in &label_lines {
-                self.emit_flow_line(
-                    line,
-                    MARGIN_LEFT,
-                    TEXT_WIDTH,
-                    BODY_SIZE,
-                    LINE_HEIGHT,
-                    Align::Start,
-                );
-            }
-            for _ in 0..2 {
-                self.ensure(LINE_HEIGHT);
-                let top = self.y;
-                fill_rect(
-                    self.ops(),
-                    MARGIN_LEFT,
-                    top + LINE_HEIGHT - 2.0,
-                    TEXT_WIDTH,
-                    0.6,
-                    COLOR_TABLE_BORDER,
-                );
-                self.y = top + LINE_HEIGHT;
+        for item in &record.items {
+            match item {
+                RecordItem::Field(field) => self.field_row(&field.label, &field.value),
+                RecordItem::List { label, items } => {
+                    let label_lines = wrap_plain(self.glyphs, label, TEXT_WIDTH, BODY_SIZE, true);
+                    for line in &label_lines {
+                        self.emit_flow_line(
+                            line,
+                            MARGIN_LEFT,
+                            TEXT_WIDTH,
+                            BODY_SIZE,
+                            LINE_HEIGHT,
+                            Align::Start,
+                        );
+                    }
+                    self.bullets(items);
+                }
+                RecordItem::Blank(label) => {
+                    let label_lines = wrap_plain(self.glyphs, label, TEXT_WIDTH, BODY_SIZE, true);
+                    for line in &label_lines {
+                        self.emit_flow_line(
+                            line,
+                            MARGIN_LEFT,
+                            TEXT_WIDTH,
+                            BODY_SIZE,
+                            LINE_HEIGHT,
+                            Align::Start,
+                        );
+                    }
+                    for _ in 0..2 {
+                        self.ensure(LINE_HEIGHT);
+                        let top = self.y;
+                        fill_rect(
+                            self.ops(),
+                            MARGIN_LEFT,
+                            top + LINE_HEIGHT - 2.0,
+                            TEXT_WIDTH,
+                            0.6,
+                            COLOR_TABLE_BORDER,
+                        );
+                        self.y = top + LINE_HEIGHT;
+                    }
+                }
             }
         }
     }
@@ -786,12 +803,38 @@ impl<'a> Flow<'a> {
         }
     }
 
+    /// The most lines of one table row that fit on a fresh page.
+    fn page_row_lines() -> usize {
+        let body = CONTENT_BOTTOM - MARGIN_TOP;
+        (((body - 2.0 * CELL_PAD_Y) / CELL_LINE_HEIGHT).floor() as usize).max(1)
+    }
+
+    /// The lines of a row that still fit on the current page.
+    fn available_row_lines(&self) -> usize {
+        let available = CONTENT_BOTTOM - self.y;
+        let lines = ((available - 2.0 * CELL_PAD_Y) / CELL_LINE_HEIGHT).floor();
+        if lines.is_finite() && lines > 0.0 {
+            lines as usize
+        } else {
+            0
+        }
+    }
+
+    fn draw_table_header_chunk(
+        &mut self,
+        layout: &RowLayout,
+        widths: &[f32],
+        start_line: usize,
+        take: usize,
+    ) {
+        let top = self.y;
+        self.draw_row_chunk(layout, widths, start_line, take, top, true);
+        self.y = top + Self::row_height(take);
+    }
+
     fn draw_table_header(&mut self, header: &Option<RowLayout>, widths: &[f32]) {
         if let Some(layout) = header {
-            let height = Self::row_height(layout.max_lines);
-            let top = self.y;
-            self.draw_row_chunk(layout, widths, 0, layout.max_lines, top, true);
-            self.y = top + height;
+            self.draw_table_header_chunk(layout, widths, 0, layout.max_lines);
         }
     }
 
@@ -823,25 +866,79 @@ impl<'a> Flow<'a> {
             .first()
             .map(|row| Self::row_height(row.max_lines.min(1)))
             .unwrap_or(0.0);
+        let page_lines = Self::page_row_lines();
+        // A header that leaves no room for even one line of a row cannot be
+        // repeated on pages that carry rows; split it across pages instead and
+        // draw it once.
+        let tall_header =
+            header.is_some() && header_height + Self::row_height(1) > CONTENT_BOTTOM - MARGIN_TOP;
+        if tall_header {
+            if self.page_has_content() && self.y + header_height + first_min > CONTENT_BOTTOM {
+                self.new_page();
+            }
+            if let Some(layout) = &header {
+                let mut offset = 0usize;
+                while offset < layout.max_lines {
+                    let fit = self.available_row_lines();
+                    if fit == 0 {
+                        self.new_page();
+                        continue;
+                    }
+                    let take = fit.min(layout.max_lines - offset);
+                    self.draw_table_header_chunk(layout, &widths, offset, take);
+                    offset += take;
+                    if offset < layout.max_lines {
+                        self.new_page();
+                    }
+                }
+            }
+            for row in &rows {
+                let total = row.max_lines.max(1);
+                let mut offset = 0usize;
+                while offset < total {
+                    let fit = self.available_row_lines();
+                    if fit == 0 {
+                        self.new_page();
+                        continue;
+                    }
+                    let remaining = total - offset;
+                    let take = if total <= page_lines {
+                        if remaining > fit {
+                            self.new_page();
+                            continue;
+                        }
+                        remaining
+                    } else {
+                        fit.min(remaining)
+                    };
+                    let top = self.y;
+                    self.draw_row_chunk(row, &widths, offset, take, top, false);
+                    self.y = top + Self::row_height(take);
+                    offset += take;
+                    if offset < total {
+                        self.new_page();
+                    }
+                }
+            }
+            return;
+        }
         if self.page_has_content() && self.y + header_height + first_min > CONTENT_BOTTOM {
             self.new_page();
         }
         self.draw_table_header(&header, &widths);
+        let page_body = CONTENT_BOTTOM - MARGIN_TOP - header_height;
+        let page_max_lines =
+            (((page_body - 2.0 * CELL_PAD_Y) / CELL_LINE_HEIGHT).floor() as usize).max(1);
         for row in &rows {
             let total = row.max_lines.max(1);
-            let page_body = CONTENT_BOTTOM - MARGIN_TOP - header_height;
-            let page_max_lines =
-                (((page_body - 2.0 * CELL_PAD_Y) / CELL_LINE_HEIGHT).floor() as usize).max(1);
             let mut offset = 0usize;
             while offset < total {
-                let available = CONTENT_BOTTOM - self.y;
-                let max_fit = ((available - 2.0 * CELL_PAD_Y) / CELL_LINE_HEIGHT).floor() as i64;
-                if max_fit <= 0 {
+                let max_fit = self.available_row_lines();
+                if max_fit == 0 {
                     self.new_page();
                     self.draw_table_header(&header, &widths);
                     continue;
                 }
-                let max_fit = max_fit as usize;
                 let remaining = total - offset;
                 let take = if total <= page_max_lines {
                     if remaining > max_fit {
@@ -870,14 +967,26 @@ impl<'a> Flow<'a> {
 /// numbers on the finished pages.
 pub(crate) fn paginate(document: &Document, glyphs: &mut dyn Glyphs) -> Pages {
     let mut flow = Flow::new(glyphs);
+    let mut outlines = Vec::new();
     for (index, sheet) in document.sheets.iter().enumerate() {
         if index > 0 && flow.page_has_content() {
             flow.new_page();
         }
+        outlines.push(Outline {
+            title: sheet.name.clone(),
+            page: flow.pages.len() - 1,
+        });
         flow.sheet(sheet);
     }
-
+    while flow.pages.len() > 1 && flow.pages.last().is_some_and(|page| page.ops.is_empty()) {
+        flow.pages.pop();
+    }
     let total = flow.pages.len();
+    for outline in &mut outlines {
+        if outline.page >= total {
+            outline.page = total - 1;
+        }
+    }
     let Flow {
         glyphs,
         pages,
@@ -949,5 +1058,6 @@ pub(crate) fn paginate(document: &Document, glyphs: &mut dyn Glyphs) -> Pages {
 
     Pages {
         pages: std::mem::take(pages),
+        outlines,
     }
 }

@@ -288,6 +288,83 @@ fn the_model_comes_back_from_the_file() {
 }
 
 #[test]
+fn record_columns_follow_the_order_of_builder_calls() {
+    let mut document =
+        goodgood_document::Document::new("순서", "ko-KR", "2026-12-28T00:00:00Z", Font::System);
+    let sheet = document.sheet("항목");
+    sheet.records(
+        "항목",
+        vec![
+            goodgood_document::Record::new("W-01")
+                .field("첫째", "1")
+                .list("목록", vec![goodgood_document::Text::from("증적")])
+                .field("마지막", "3")
+                .blank("예외"),
+        ],
+    );
+    let bytes = encode(Format::Xlsx, &document).expect("encode xlsx");
+    let parsed = parse(&bytes);
+    let cells = &parsed.sheets[0];
+    let (header_row, _) = cells
+        .iter()
+        .find(|(_, value)| value.as_str() == "목록")
+        .map(|(position, _)| *position)
+        .expect("the list column");
+    let mut ordered: Vec<(u32, &str)> = cells
+        .iter()
+        .filter(|((row, _), _)| *row == header_row)
+        .map(|((_, column), value)| (*column, value.as_str()))
+        .collect();
+    ordered.sort_by_key(|(column, _)| *column);
+    let names: Vec<&str> = ordered.iter().map(|(_, value)| *value).collect();
+    assert_eq!(
+        names,
+        ["항목", "첫째", "목록", "마지막", "예외"],
+        "{names:?}"
+    );
+}
+
+#[test]
+fn table_header_cells_keep_their_alignment() {
+    let document = support::sample(Font::System);
+    let bytes = encode(Format::Xlsx, &document).expect("encode xlsx");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.as_slice())).expect("zip");
+    let sheet = entry(&mut archive, "xl/worksheets/sheet1.xml");
+    let styles = entry(&mut archive, "xl/styles.xml");
+    let style_of = |cell: &str| -> usize {
+        let needle = format!(r#"<c r="{cell}""#);
+        let start = sheet
+            .find(&needle)
+            .unwrap_or_else(|| panic!("missing {cell}"))
+            + needle.len();
+        let end = sheet[start..].find('>').expect("cell tag end") + start;
+        let tag = &sheet[start..end];
+        let at = tag.find(" s=\"").expect("style attribute") + " s=\"".len();
+        let digits: String = tag[at..].chars().take_while(char::is_ascii_digit).collect();
+        digits.parse().expect("style index")
+    };
+    let xf = |index: usize| -> String {
+        let start = styles.find("<cellXfs").expect("cellXfs");
+        let end = styles[start..].find("</cellXfs>").expect("cellXfs end") + start;
+        let entries: Vec<&str> = styles[start..end].split("<xf ").skip(1).collect();
+        let entry = entries.get(index).unwrap_or_else(|| panic!("xf {index}"));
+        let close = entry.find("/>").unwrap_or(entry.len());
+        entry[..close].to_owned()
+    };
+    let id = style_of("A8");
+    let center = style_of("B8");
+    let result = style_of("C8");
+    assert_eq!(id, result, "start-aligned headers share a style");
+    assert_ne!(id, center, "center-aligned header has its own style");
+    assert!(
+        xf(center).contains(r#"horizontal="center""#),
+        "{}",
+        xf(center)
+    );
+    assert!(xf(id).contains(r#"horizontal="left""#), "{}", xf(id));
+}
+
+#[test]
 fn the_same_document_gives_the_same_bytes() {
     let document = support::sample(Font::Pretendard);
     let first = encode(Format::Xlsx, &document).expect("encode");

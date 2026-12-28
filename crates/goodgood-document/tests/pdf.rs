@@ -140,6 +140,77 @@ fn extract_ref(object: &[u8], key: &[u8]) -> usize {
         .expect("reference number")
 }
 
+fn page_object_ids(pdf: &Pdf) -> Vec<usize> {
+    let tree = String::from_utf8_lossy(&pdf.objects[&2]).into_owned();
+    let start = tree.find("/Kids [").expect("kids start") + "/Kids [".len();
+    let end = tree[start..].find(']').expect("kids end") + start;
+    let tokens: Vec<&str> = tree[start..end].split_whitespace().collect();
+    let mut ids = Vec::new();
+    let mut index = 0;
+    while index + 2 < tokens.len() {
+        if tokens[index + 1] == "0" && tokens[index + 2] == "R" {
+            ids.push(tokens[index].parse().expect("page id"));
+            index += 3;
+        } else {
+            index += 1;
+        }
+    }
+    ids
+}
+
+fn utf16_title(object: &[u8]) -> String {
+    let text = String::from_utf8_lossy(object);
+    let start = text.find("/Title <").expect("title start") + "/Title <".len();
+    let end = text[start..].find('>').expect("title end") + start;
+    let hex = &text[start..end];
+    assert!(hex.starts_with("FEFF"), "title is not UTF-16BE: {hex}");
+    let units: Vec<u16> = hex
+        .as_bytes()
+        .chunks(4)
+        .map(|chunk| {
+            u16::from_str_radix(std::str::from_utf8(chunk).expect("hex"), 16).expect("unit")
+        })
+        .collect();
+    String::from_utf16(&units)
+        .expect("utf16")
+        .trim_start_matches('\u{FEFF}')
+        .to_owned()
+}
+
+#[test]
+fn the_outline_bookmarks_each_sheet_on_its_first_page() {
+    let mut document = Document::new("책갈피", "ko-KR", "2026-12-28T00:00:00Z", Font::Pretendard);
+    for name in ["첫째 시트", "둘째 시트", "셋째 시트"] {
+        let sheet = document.sheet(name);
+        sheet.heading(2, format!("{name} 본문"));
+    }
+    let (bytes, _) = encode_ok(&document);
+    let pdf = parse_pdf(&bytes);
+    let page_ids = page_object_ids(&pdf);
+    assert_eq!(page_ids.len(), 3);
+    let catalog = &pdf.objects[&1];
+    let root_id = extract_ref(catalog, b"/Outlines ");
+    let root = String::from_utf8_lossy(&pdf.objects[&root_id]);
+    assert!(root.contains("/Type /Outlines"), "{root}");
+    assert!(root.contains("/Count 3"), "{root}");
+    let names = ["첫째 시트", "둘째 시트", "셋째 시트"];
+    let mut outline_id = extract_ref(root.as_bytes(), b"/First ");
+    for (index, name) in names.iter().enumerate() {
+        let body = pdf.objects.get(&outline_id).expect("outline item");
+        assert_eq!(&utf16_title(body), name);
+        assert_eq!(
+            extract_ref(body, b"/Dest ["),
+            page_ids[index],
+            "bookmark {index} does not point at its sheet's first page"
+        );
+        if index + 1 < names.len() {
+            outline_id = extract_ref(body, b"/Next ");
+        } else {
+            assert!(find(body, b"/Next ", 0).is_none());
+        }
+    }
+}
+
 struct Page {
     fonts: BTreeMap<String, usize>,
     content: Vec<u8>,
@@ -595,6 +666,91 @@ fn table_document(rows: usize) -> Document {
     document
 }
 
+fn font_widths(pdf: &Pdf, page: &Page) -> BTreeMap<String, BTreeMap<u16, f32>> {
+    let mut out = BTreeMap::new();
+    for (name, type0_id) in &page.fonts {
+        let type0 = pdf.objects.get(type0_id).expect("type0 font");
+        let cid_id = extract_ref(type0, b"/DescendantFonts [");
+        let cid = pdf.objects.get(&cid_id).expect("cid font");
+        let text = String::from_utf8_lossy(cid);
+        let start = text.find("/W ").expect("widths start") + "/W ".len();
+        let end = text.find("/CIDToGIDMap").expect("widths end");
+        let tokens: Vec<&str> = text[start..end].split_whitespace().collect();
+        let mut widths = BTreeMap::new();
+        let mut index = 0;
+        while index + 1 < tokens.len() {
+            if let (Ok(gid), Some(width)) = (
+                tokens[index].trim_start_matches('[').parse::<u16>(),
+                tokens[index + 1]
+                    .trim_start_matches('[')
+                    .trim_end_matches(']')
+                    .parse::<f32>()
+                    .ok(),
+            ) {
+                widths.insert(gid, width);
+            }
+            index += 2;
+        }
+        out.insert(name.clone(), widths);
+    }
+    out
+}
+
+#[test]
+fn long_closing_punctuation_stays_inside_the_text_width() {
+    let mut document = Document::new("점", "ko-KR", "2026-12-28T00:00:00Z", Font::Pretendard);
+    let text = ".".repeat(500);
+    let sheet = document.sheet("본문");
+    sheet.paragraph(text);
+    let (bytes, _) = encode_ok(&document);
+    let pdf = parse_pdf(&bytes);
+    let page_list = pages(&pdf);
+    let mut seen = 0;
+    let mut lines_drawn = 0;
+    let right_edge = 595.28 - 48.0;
+    for page in &page_list {
+        let widths = font_widths(&pdf, page);
+        let content = std::str::from_utf8(&page.content).expect("content");
+        for line in content.lines() {
+            let Some(start) = line.find('<') else {
+                continue;
+            };
+            let Some(offset) = line[start..].find('>') else {
+                continue;
+            };
+            let tm = line.find(" Tm ").expect("text matrix");
+            let numbers: Vec<&str> = line[..tm].split_whitespace().collect();
+            let x: f32 = numbers[numbers.len() - 2].parse().expect("x");
+            let tf = line.find(" Tf ").expect("font operator");
+            let font_tokens: Vec<&str> = line[..tf].split_whitespace().collect();
+            let font = font_tokens[font_tokens.len() - 2].trim_start_matches('/');
+            let size: f32 = font_tokens[font_tokens.len() - 1]
+                .parse()
+                .expect("font size");
+            let table = widths.get(font).expect("font widths");
+            let hex = &line[start + 1..start + offset];
+            lines_drawn += 1;
+            let mut advance = 0.0;
+            for chunk in hex.as_bytes().chunks(4) {
+                let gid =
+                    u16::from_str_radix(std::str::from_utf8(chunk).expect("hex"), 16).expect("gid");
+                advance += table.get(&gid).copied().unwrap_or(1000.0) / 1000.0 * size;
+                if (size - 10.0).abs() < 0.01 {
+                    seen += 1;
+                }
+            }
+            assert!(
+                x + advance <= right_edge + 0.05,
+                "text run ends at {} beyond {}",
+                x + advance,
+                right_edge
+            );
+        }
+    }
+    assert_eq!(seen, 500, "every punctuation mark was drawn");
+    assert!(lines_drawn > 1, "the long line should wrap");
+}
+
 #[test]
 fn table_header_repeats_on_every_page() {
     let document = table_document(160);
@@ -613,6 +769,101 @@ fn table_header_repeats_on_every_page() {
             "page {} has no page number: {text}",
             index + 1
         );
+    }
+}
+
+fn multiline(lines: usize, prefix: &str) -> String {
+    (0..lines)
+        .map(|index| format!("{prefix} {index}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn a_header_taller_than_a_page_is_split_and_the_table_ends() {
+    let mut document = Document::new(
+        "긴 머리글",
+        "ko-KR",
+        "2026-12-28T00:00:00Z",
+        Font::Pretendard,
+    );
+    let sheet = document.sheet("표");
+    sheet.table(Table {
+        header: vec![Cell::new(multiline(52, "머리글"))],
+        rows: vec![vec![Cell::new("데이터 행")]],
+    });
+    let (bytes, _) = encode_ok(&document);
+    let pdf = parse_pdf(&bytes);
+    let page_list = pages(&pdf);
+    assert_eq!(
+        page_list.len(),
+        2,
+        "a 52-line header and a row span two pages"
+    );
+    let first = page_text(&pdf, &page_list[0]);
+    let second = page_text(&pdf, &page_list[1]);
+    assert!(first.contains("머리글 0"), "{first}");
+    assert!(first.contains("머리글 50"), "{first}");
+    assert!(!first.contains("머리글 51"), "{first}");
+    assert!(second.contains("머리글 51"), "{second}");
+    assert!(second.contains("데이터 행"), "{second}");
+    assert!(first.contains("1 / 2") && second.contains("2 / 2"));
+}
+
+#[test]
+fn a_header_only_table_taller_than_a_page_ends() {
+    let mut document = Document::new(
+        "긴 머리글",
+        "ko-KR",
+        "2026-12-28T00:00:00Z",
+        Font::Pretendard,
+    );
+    let sheet = document.sheet("표");
+    sheet.table(Table {
+        header: vec![Cell::new(multiline(52, "머리글"))],
+        rows: Vec::new(),
+    });
+    let (bytes, _) = encode_ok(&document);
+    let pdf = parse_pdf(&bytes);
+    let page_list = pages(&pdf);
+    assert_eq!(page_list.len(), 2);
+    let all: String = page_list
+        .iter()
+        .map(|page| page_text(&pdf, page))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        all.contains("머리글 0") && all.contains("머리글 51"),
+        "{all}"
+    );
+}
+
+#[test]
+fn a_tall_header_and_a_tall_row_both_split_and_end() {
+    let mut document = Document::new("긴 행", "ko-KR", "2026-12-28T00:00:00Z", Font::Pretendard);
+    let sheet = document.sheet("표");
+    sheet.table(Table {
+        header: vec![Cell::new(multiline(60, "머리글"))],
+        rows: vec![vec![Cell::new(multiline(180, "줄"))]],
+    });
+    let (bytes, _) = encode_ok(&document);
+    let pdf = parse_pdf(&bytes);
+    let page_list = pages(&pdf);
+    assert!(page_list.len() >= 4, "both header and row were split");
+    let all: String = page_list
+        .iter()
+        .map(|page| page_text(&pdf, page))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for expected in [
+        "머리글 0",
+        "머리글 51",
+        "머리글 59",
+        "줄 0",
+        "줄 100",
+        "줄 179",
+    ] {
+        assert!(all.contains(expected), "missing {expected:?}");
     }
 }
 
@@ -747,6 +998,44 @@ fn bundled_font_missing_char_uses_a_system_fallback_when_available() {
 }
 
 #[test]
+fn kana_uses_a_japanese_fallback_before_malgun() {
+    let windows = std::env::var_os("WINDIR").filter(|value| !value.is_empty());
+    let dir = match windows {
+        Some(windows) => std::path::PathBuf::from(windows).join("Fonts"),
+        None => std::path::PathBuf::from(r"C:\Windows\Fonts"),
+    };
+    let japanese = ["YuGothR.ttc", "YuGothB.ttc", "meiryo.ttc"];
+    let any = japanese
+        .iter()
+        .any(|name| std::fs::symlink_metadata(dir.join(name)).is_ok());
+    if !any {
+        eprintln!(
+            "skipping Japanese fallback test: no Japanese font in {}",
+            dir.display()
+        );
+        return;
+    }
+    let mut document = Document::new("가나", "ja-JP", "2026-12-28T00:00:00Z", Font::Pretendard);
+    let sheet = document.sheet("본문");
+    sheet.paragraph("あいう漢字");
+    let (bytes, notes) = encode_ok(&document);
+    assert_eq!(notes.missing_glyphs, 0);
+    let pdf = parse_pdf(&bytes);
+    let fonts = font_subset_objects(&pdf);
+    let bases: Vec<&str> = fonts.iter().map(|font| font.0.as_str()).collect();
+    assert!(
+        bases
+            .iter()
+            .any(|name| name.contains("YuGothic") || name.contains("Meiryo")),
+        "Japanese text did not use a Japanese font: {bases:?}"
+    );
+    assert!(
+        !bases.iter().any(|name| name.contains("MalgunGothic")),
+        "Japanese text fell back to MalgunGothic: {bases:?}"
+    );
+}
+
+#[test]
 fn the_same_document_gives_the_same_bytes_and_checked_at_is_used() {
     let document = support::sample(Font::Freesentation);
     let (first, _) = encode_ok(&document);
@@ -834,6 +1123,22 @@ fn sample_document_contains_every_block() {
         content.contains("0.9294 0.9294 0.9294 rg"),
         "table header background missing"
     );
+}
+
+#[test]
+fn a_trailing_empty_sheet_does_not_add_a_blank_page() {
+    let mut document = Document::new("빈 꼬리", "ko-KR", "2026-12-28T00:00:00Z", Font::Pretendard);
+    let sheet = document.sheet("본문");
+    sheet.paragraph("내용");
+    let empty = document.sheet("빈 목록");
+    empty.records("항목", Vec::new());
+    let (bytes, _) = encode_ok(&document);
+    let pdf = parse_pdf(&bytes);
+    let page_list = pages(&pdf);
+    assert_eq!(page_list.len(), 1, "empty sheet left a blank trailing page");
+    let text = page_text(&pdf, &page_list[0]);
+    assert!(text.contains("내용"));
+    assert!(text.contains("1 / 1"));
 }
 
 #[test]

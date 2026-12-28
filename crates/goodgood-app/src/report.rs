@@ -180,17 +180,12 @@ pub fn document(
         .checked_at
         .clone()
         .unwrap_or_else(|| core_report::utc(report.checked_at));
-    // Document metadata keeps an ISO moment; a localized display time falls
-    // back to the check's UTC time so the spreadsheet writer can read it.
-    let metadata_time = if goodgood_document::text::instant(&checked_at).is_some() {
-        checked_at.clone()
-    } else {
-        core_report::utc(report.checked_at)
-    };
+    // Metadata always comes from the report's own UTC time; a localized
+    // display string belongs only in the field.
     let mut document = Document::new(
         title.clone(),
         goodgood_core::i18n::locale().tag(),
-        filtered(&metadata_time),
+        core_report::utc(report.checked_at),
         font,
     );
     document.header = Some(doc_text(&title));
@@ -198,6 +193,7 @@ pub fn document(
 
     {
         let sheet = document.sheet(report_label("summary"));
+        sheet.heading(1, doc_text(&title));
         let mut fields = vec![field(
             &report_label("column.standard"),
             &report_label("standardName"),
@@ -343,6 +339,7 @@ pub fn document(
 
     {
         let sheet = document.sheet(report_label("items"));
+        sheet.heading(2, doc_text(&report_label("items")));
         let records = report
             .findings
             .iter()
@@ -353,6 +350,7 @@ pub fn document(
 
     if !history.is_empty() {
         let sheet = document.sheet(report_label("history"));
+        sheet.heading(2, doc_text(&report_label("history")));
         let headers = core_report::history_headers(text)
             .iter()
             .map(|header| cell(header))
@@ -448,7 +446,7 @@ fn item_record(finding: &Finding, text: core_report::Text, options: &Options) ->
             .into_iter()
             .map(|(label, value)| doc_text(&format!("{label}: {value}")))
             .collect();
-        record.list = Some((column("evidence"), items));
+        record = record.list(column("evidence"), items);
     }
     for name in ["criterion", "remedy", "impact"] {
         record = record.field(
@@ -458,7 +456,7 @@ fn item_record(finding: &Finding, text: core_report::Text, options: &Options) ->
     }
     // The guide lets a justified exception count as good: leave room for it.
     if matches!(finding.status, Status::Vulnerable | Status::Manual) {
-        record.blank = Some(column("exception"));
+        record = record.blank(column("exception"));
     }
     record
 }
@@ -496,6 +494,7 @@ pub fn encode(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::io::Read;
     use std::path::Path;
 
@@ -607,6 +606,231 @@ mod tests {
         out.push('\n');
     }
 
+    fn find_bytes(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+        haystack
+            .get(from..)?
+            .windows(needle.len())
+            .position(|window| window == needle)
+            .map(|position| position + from)
+    }
+
+    fn rfind_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+        if needle.is_empty() || haystack.len() < needle.len() {
+            return None;
+        }
+        (0..=haystack.len() - needle.len())
+            .rev()
+            .find(|&start| &haystack[start..start + needle.len()] == needle)
+    }
+
+    fn pdf_objects(bytes: &[u8]) -> BTreeMap<usize, Vec<u8>> {
+        let startxref = rfind_bytes(bytes, b"startxref").expect("startxref");
+        let rest = std::str::from_utf8(&bytes[startxref + 9..]).expect("trailer");
+        let xref: usize = rest
+            .trim()
+            .lines()
+            .next()
+            .expect("xref offset")
+            .trim()
+            .parse()
+            .expect("xref number");
+        let after = &bytes[xref + 5..];
+        let line_end = after
+            .iter()
+            .position(|&byte| byte == b'\n')
+            .expect("xref header");
+        let header = std::str::from_utf8(&after[..line_end]).expect("xref header utf8");
+        let count: usize = header[2..].parse().expect("object count");
+        let mut position = xref + 5 + line_end + 1 + 20;
+        let mut offsets = Vec::new();
+        for id in 1..count {
+            let entry = &bytes[position..position + 20];
+            let offset: usize = std::str::from_utf8(&entry[..10])
+                .expect("offset text")
+                .parse()
+                .expect("offset");
+            offsets.push((id, offset));
+            position += 20;
+        }
+        let mut objects = BTreeMap::new();
+        for (index, (id, offset)) in offsets.iter().enumerate() {
+            let header = format!("{id} 0 obj\n");
+            let body_start = offset + header.len();
+            let body_end = offsets
+                .get(index + 1)
+                .map(|(_, next)| *next)
+                .unwrap_or(xref);
+            let slice = &bytes[body_start..body_end];
+            let body = slice
+                .strip_suffix(b"\nendobj\n")
+                .expect("object ends with endobj");
+            objects.insert(*id, body.to_vec());
+        }
+        objects
+    }
+
+    fn pdf_stream(object: &[u8]) -> Vec<u8> {
+        let marker = b"\nstream\n";
+        let start = find_bytes(object, marker, 0).expect("stream marker");
+        let end = rfind_bytes(object, b"\nendstream").expect("endstream marker");
+        let payload = &object[start + marker.len()..end];
+        if find_bytes(&object[..start], b"/Filter /FlateDecode", 0).is_some() {
+            let mut out = Vec::new();
+            flate2::read::ZlibDecoder::new(payload)
+                .read_to_end(&mut out)
+                .expect("inflate stream");
+            out
+        } else {
+            payload.to_vec()
+        }
+    }
+
+    fn pdf_ref(object: &[u8], key: &[u8]) -> usize {
+        let start = find_bytes(object, key, 0).expect("reference key") + key.len();
+        let rest = &object[start..];
+        let mut end = 0;
+        while rest.get(end).is_some_and(u8::is_ascii_digit) {
+            end += 1;
+        }
+        std::str::from_utf8(&rest[..end])
+            .expect("reference digits")
+            .parse()
+            .expect("reference number")
+    }
+
+    fn pdf_tounicode(cmap: &[u8]) -> BTreeMap<u16, char> {
+        let text = std::str::from_utf8(cmap).expect("cmap utf8");
+        let mut map = BTreeMap::new();
+        let mut in_block = false;
+        for line in text.lines() {
+            let line = line.trim();
+            if line.ends_with("beginbfchar") {
+                in_block = true;
+                continue;
+            }
+            if line.starts_with("endbfchar") {
+                in_block = false;
+                continue;
+            }
+            if !in_block {
+                continue;
+            }
+            let mut parts = line.split("> <");
+            let Some(first) = parts.next() else { continue };
+            let Some(second) = parts.next() else { continue };
+            let source = first.trim_start_matches('<').trim_end_matches('>');
+            let target = second.trim_end_matches('>');
+            let Ok(gid) = u16::from_str_radix(source, 16) else {
+                continue;
+            };
+            let mut units = Vec::new();
+            let mut valid = true;
+            for chunk in target.as_bytes().chunks(4) {
+                let Ok(part) = std::str::from_utf8(chunk) else {
+                    valid = false;
+                    break;
+                };
+                let Ok(unit) = u16::from_str_radix(part, 16) else {
+                    valid = false;
+                    break;
+                };
+                units.push(unit);
+            }
+            if !valid {
+                continue;
+            }
+            let Ok(decoded) = String::from_utf16(&units) else {
+                continue;
+            };
+            let mut chars = decoded.chars();
+            if let (Some(ch), None) = (chars.next(), chars.next()) {
+                map.insert(gid, ch);
+            }
+        }
+        map
+    }
+
+    /// The drawn text of every page in content order, decoded with ToUnicode.
+    fn pdf_page_texts(bytes: &[u8]) -> Vec<String> {
+        let objects = pdf_objects(bytes);
+        let pages = String::from_utf8_lossy(objects.get(&2).expect("page tree")).into_owned();
+        let kids_start = pages.find("/Kids [").expect("kids start") + "/Kids [".len();
+        let kids_end = pages[kids_start..].find(']').expect("kids end") + kids_start;
+        let page_ids: Vec<usize> = pages[kids_start..kids_end]
+            .split_whitespace()
+            .filter_map(|token| token.parse::<usize>().ok())
+            .filter(|id| *id > 0)
+            .collect();
+        let mut out = Vec::new();
+        for page_id in page_ids {
+            let page = objects.get(&page_id).expect("page object");
+            let page_text = String::from_utf8_lossy(page).into_owned();
+            let fonts_start =
+                page_text.find("/Font << ").expect("font resources") + "/Font << ".len();
+            let fonts_end = page_text[fonts_start..]
+                .find(" >>")
+                .expect("font resources end")
+                + fonts_start;
+            let mut maps: BTreeMap<String, BTreeMap<u16, char>> = BTreeMap::new();
+            let mut tokens = page_text[fonts_start..fonts_end].split_whitespace();
+            while let (Some(name), Some(id), Some(generation), Some(reference)) =
+                (tokens.next(), tokens.next(), tokens.next(), tokens.next())
+            {
+                assert_eq!(generation, "0");
+                assert_eq!(reference, "R");
+                let type0 = objects
+                    .get(&id.parse::<usize>().expect("font object id"))
+                    .expect("font object");
+                let cmap_id = pdf_ref(type0, b"/ToUnicode ");
+                let cmap = pdf_stream(objects.get(&cmap_id).expect("ToUnicode object"));
+                maps.insert(
+                    name.trim_start_matches('/').to_owned(),
+                    pdf_tounicode(&cmap),
+                );
+            }
+            let content_id = pdf_ref(page, b"/Contents ");
+            let content = pdf_stream(objects.get(&content_id).expect("content object"));
+            let content = String::from_utf8_lossy(&content).into_owned();
+            let mut current_font = String::new();
+            let mut page_out = String::new();
+            for line in content.lines() {
+                if let Some(before_tf) = line.find(" Tf ")
+                    && let Some(slash) = line[..before_tf].rfind('/')
+                {
+                    current_font = line[slash + 1..before_tf]
+                        .chars()
+                        .take_while(|ch| ch.is_ascii_alphanumeric())
+                        .collect();
+                }
+                let Some(start) = line.find('<') else {
+                    continue;
+                };
+                let Some(offset) = line[start..].find('>') else {
+                    continue;
+                };
+                let hex = &line[start + 1..start + offset];
+                if let Some(map) = maps.get(&current_font) {
+                    for chunk in hex.as_bytes().chunks(4) {
+                        let gid =
+                            u16::from_str_radix(std::str::from_utf8(chunk).expect("glyph hex"), 16)
+                                .expect("glyph id");
+                        match map.get(&gid) {
+                            Some(ch) => page_out.push(*ch),
+                            None => page_out.push('\u{FFFD}'),
+                        }
+                    }
+                    page_out.push('\n');
+                }
+            }
+            out.push(page_out);
+        }
+        out
+    }
+
+    fn pdf_text(bytes: &[u8]) -> String {
+        pdf_page_texts(bytes).join("\n")
+    }
+
     fn all_text(document: &goodgood_document::Document) -> String {
         let mut out = String::new();
         for sheet in &document.sheets {
@@ -641,21 +865,25 @@ mod tests {
                         out.push('\n');
                         for record in &records.items {
                             push_text(&mut out, &record.title);
-                            for field in &record.fields {
-                                out.push_str(&field.label);
-                                out.push('\n');
-                                push_text(&mut out, &field.value);
-                            }
-                            if let Some((label, items)) = &record.list {
-                                out.push_str(label);
-                                out.push('\n');
-                                for item in items {
-                                    push_text(&mut out, item);
+                            for item in &record.items {
+                                match item {
+                                    goodgood_document::RecordItem::Field(field) => {
+                                        out.push_str(&field.label);
+                                        out.push('\n');
+                                        push_text(&mut out, &field.value);
+                                    }
+                                    goodgood_document::RecordItem::List { label, items } => {
+                                        out.push_str(label);
+                                        out.push('\n');
+                                        for item in items {
+                                            push_text(&mut out, item);
+                                        }
+                                    }
+                                    goodgood_document::RecordItem::Blank(label) => {
+                                        out.push_str(label);
+                                        out.push('\n');
+                                    }
                                 }
-                            }
-                            if let Some(blank) = &record.blank {
-                                out.push_str(blank);
-                                out.push('\n');
                             }
                         }
                     }
@@ -716,20 +944,205 @@ mod tests {
         assert!(shown.contains(SECRET) && shown.contains(PATH), "{shown}");
     }
 
+    fn utf16_hex(text: &str) -> String {
+        let mut out = String::from("FEFF");
+        for unit in text.encode_utf16() {
+            out.push_str(&format!("{unit:04X}"));
+        }
+        out
+    }
+
+    #[test]
+    fn documents_start_with_the_title_and_have_section_and_bookmark_titles() {
+        let report = sample();
+        let options = goodgood_core::audit::report::Options::default();
+        let history = [goodgood_core::audit::report::HistoryEntry {
+            item: "W-01".into(),
+            target: "lsa.value".into(),
+            was: Status::Vulnerable,
+            result: "applied",
+            before: "old".into(),
+            after: "new".into(),
+            effect: Some("restart"),
+            partial: true,
+        }];
+        let built = document(&report, &lookup, &options, &history, Font::System);
+        assert_eq!(
+            built.sheets[0].blocks.first(),
+            Some(&Block::Heading(1, DocText::plain("audit.report.title")))
+        );
+        assert_eq!(
+            built.sheets[1].blocks.first(),
+            Some(&Block::Heading(2, DocText::plain("audit.report.items")))
+        );
+        assert_eq!(
+            built.sheets[2].blocks.first(),
+            Some(&Block::Heading(2, DocText::plain("audit.report.history")))
+        );
+        assert_eq!(
+            built.sheets[0]
+                .blocks
+                .iter()
+                .filter(|block| matches!(block, Block::Heading(2, text) if text.flat() == "audit.report.summary"))
+                .count(),
+            1
+        );
+
+        let pdf = encode(
+            Format::Pdf,
+            &report,
+            &lookup,
+            &options,
+            &history,
+            Font::System,
+        )
+        .unwrap();
+        let text = pdf_text(&pdf.bytes);
+        assert!(
+            text.trim_start().starts_with("audit.report.title"),
+            "page 1 does not start with the document title: {text}"
+        );
+        assert!(
+            text.contains("audit.report.items") && text.contains("audit.report.history"),
+            "section titles missing from PDF: {text}"
+        );
+        let pdf_bytes = String::from_utf8_lossy(&pdf.bytes);
+        assert!(pdf_bytes.contains("/Type /Outlines"), "no PDF outlines");
+        for name in [
+            "audit.report.summary",
+            "audit.report.items",
+            "audit.report.history",
+        ] {
+            let title = format!("/Title <{}>", utf16_hex(name));
+            assert!(pdf_bytes.contains(&title), "no bookmark titled {name}");
+        }
+
+        let hwpx = encode(
+            Format::Hwpx,
+            &report,
+            &lookup,
+            &options,
+            &history,
+            Font::System,
+        )
+        .unwrap();
+        let parts = zip_parts(&hwpx.bytes);
+        let section = parts
+            .iter()
+            .find(|(name, _)| name == "Contents/section0.xml")
+            .map(|(_, data)| String::from_utf8(data.clone()).unwrap())
+            .expect("section0.xml");
+        assert!(section.contains("audit.report.items"));
+        assert!(section.contains("audit.report.history"));
+        assert_eq!(
+            section.matches("audit.report.summary").count(),
+            1,
+            "the summary title is duplicated in HWPX: {section}"
+        );
+    }
+
+    #[test]
+    fn a_report_without_findings_has_no_blank_pages() {
+        let mut report = sample();
+        report.findings.clear();
+        report.summary = Summary::of(&report.findings);
+        let options = goodgood_core::audit::report::Options::default();
+        let pdf = encode(Format::Pdf, &report, &lookup, &options, &[], Font::System).unwrap();
+        let pages = pdf_page_texts(&pdf.bytes);
+        assert!(pages.len() >= 2, "the items sheet still has its heading");
+        let total = pages.len();
+        for (index, page) in pages.iter().enumerate() {
+            let number = format!("{} / {total}", index + 1);
+            assert!(
+                page.contains(&number),
+                "page {} missing page number: {page}",
+                index + 1
+            );
+            let mut rest = page.replace(&number, "");
+            for chrome in ["audit.report.title", "audit.report.standardName"] {
+                rest = rest.replace(chrome, "");
+            }
+            assert!(
+                !rest.trim().is_empty(),
+                "page {} is blank: {page}",
+                index + 1
+            );
+        }
+        assert!(
+            pages
+                .last()
+                .is_some_and(|page| page.contains("audit.report.items")),
+            "the last page is not the items heading: {pages:?}"
+        );
+    }
+
+    #[test]
+    fn item_parts_keep_the_html_order_in_every_format() {
+        let report = sample();
+        let options = goodgood_core::audit::report::Options::default();
+        // Short labels stay on one line in the PDF layout.
+        let short = |key: &str| match key {
+            "audit.report.column.reason" => "reason".to_owned(),
+            "audit.report.column.evidence" => "evidence".to_owned(),
+            "audit.report.column.criterion" => "criterion".to_owned(),
+            "audit.report.column.remedy" => "remedy".to_owned(),
+            "audit.report.column.impact" => "impact".to_owned(),
+            "audit.items.W-01.title" => "itemtitle".to_owned(),
+            other => other.to_owned(),
+        };
+        let labels = ["reason", "evidence", "criterion", "remedy", "impact"];
+        let marker = "W-01 itemtitle";
+        let assert_order = |what: &str, text: &str| {
+            let item_at = text
+                .find(marker)
+                .unwrap_or_else(|| panic!("{what}: no W-01 item title"));
+            let section = &text[item_at..];
+            let mut last = 0;
+            for label in labels {
+                let at = section
+                    .find(label)
+                    .unwrap_or_else(|| panic!("{what}: missing {label}"));
+                assert!(at >= last, "{what}: {label} comes before the previous part");
+                last = at;
+            }
+        };
+        let html = encode(Format::Html, &report, &short, &options, &[], Font::System).unwrap();
+        assert_order("html", &String::from_utf8(html.bytes).unwrap());
+        let hwpx = encode(Format::Hwpx, &report, &short, &options, &[], Font::System).unwrap();
+        let parts = zip_parts(&hwpx.bytes);
+        let section = parts
+            .iter()
+            .find(|(name, _)| name == "Contents/section0.xml")
+            .map(|(_, data)| String::from_utf8(data.clone()).unwrap())
+            .expect("section0.xml");
+        assert_order("hwpx", &section);
+        let pdf = encode(Format::Pdf, &report, &short, &options, &[], Font::System).unwrap();
+        assert_order("pdf", &pdf_text(&pdf.bytes));
+    }
+
     #[test]
     fn encoded_documents_keep_sensitive_values_out_of_every_part() {
         let report = sample();
         let key = lookup;
         let options = goodgood_core::audit::report::Options::default();
-        for format in [Format::Hwpx, Format::Xlsx] {
+        let parts_text = |format: Format, bytes: &[u8]| -> Vec<String> {
+            if format == Format::Pdf {
+                vec![pdf_text(bytes)]
+            } else {
+                zip_parts(bytes)
+                    .into_iter()
+                    .map(|(_, data)| String::from_utf8_lossy(&data).into_owned())
+                    .collect()
+            }
+        };
+        for format in [Format::Hwpx, Format::Xlsx, Format::Pdf] {
             let hidden = encode(format, &report, &key, &options, &[], Font::System).unwrap();
-            let parts = zip_parts(&hidden.bytes);
-            assert!(!parts.is_empty(), "{format:?}");
-            for (name, data) in &parts {
-                let content = String::from_utf8_lossy(data);
+            let texts = parts_text(format, &hidden.bytes);
+            assert!(!texts.is_empty(), "{format:?}");
+            for content in &texts {
                 assert!(
                     !content.contains(SECRET) && !content.contains("secret-user"),
-                    "{format:?} {name}"
+                    "{format:?}"
                 );
             }
             let shown_options = goodgood_core::audit::report::Options {
@@ -737,11 +1150,10 @@ mod tests {
                 ..options.clone()
             };
             let shown = encode(format, &report, &key, &shown_options, &[], Font::System).unwrap();
-            let parts = zip_parts(&shown.bytes);
-            let found = parts.iter().any(|(_, data)| {
-                let content = String::from_utf8_lossy(data);
-                content.contains(SECRET) && content.contains("secret-user")
-            });
+            let texts = parts_text(format, &shown.bytes);
+            let found = texts
+                .iter()
+                .any(|content| content.contains(SECRET) && content.contains("secret-user"));
             assert!(found, "{format:?}");
             assert_eq!(hidden.missing_glyphs, 0);
         }
@@ -761,6 +1173,7 @@ mod tests {
             Format::Csv,
             Format::Hwpx,
             Format::Xlsx,
+            Format::Pdf,
         ] {
             let first = encode(format, &report, &lookup, &options, &[], Font::System).unwrap();
             let second = encode(format, &report, &lookup, &options, &[], Font::System).unwrap();
@@ -833,20 +1246,43 @@ mod tests {
     }
 
     #[test]
-    fn a_localized_checked_time_falls_back_to_utc_for_metadata() {
-        let report = sample();
+    fn metadata_takes_the_reports_utc_time_and_display_keeps_the_local_string() {
+        let mut report = sample();
+        report.checked_at = 1_735_689_600_000;
+        let utc = goodgood_core::audit::report::utc(report.checked_at);
         let options = goodgood_core::audit::report::Options {
-            checked_at: Some("12/28/2026 5:06:15 PM (UTC+09:00)".into()),
+            checked_at: Some("2026-12-28 17:06:15 (UTC+09:00)".into()),
             ..Default::default()
         };
         let built = document(&report, &lookup, &options, &[], Font::System);
-        assert_eq!(built.checked_at, "1970-01-01T00:00:00Z");
-        assert!(encode(Format::Xlsx, &report, &lookup, &options, &[], Font::System).is_ok());
-        let iso = goodgood_core::audit::report::Options {
-            checked_at: Some("2026-12-28T09:30:07Z".into()),
+        assert_eq!(built.checked_at, utc);
+        let shown = all_text(&built);
+        assert!(shown.contains("2026-12-28 17:06:15 (UTC+09:00)"), "{shown}");
+        let xlsx = encode(Format::Xlsx, &report, &lookup, &options, &[], Font::System).unwrap();
+        let core = zip_parts(&xlsx.bytes)
+            .into_iter()
+            .find(|(name, _)| name == "docProps/core.xml")
+            .map(|(_, data)| String::from_utf8(data).unwrap())
+            .expect("core properties");
+        assert!(core.contains(&utc[..19]), "{core}");
+        let pdf = encode(Format::Pdf, &report, &lookup, &options, &[], Font::System).unwrap();
+        let digits: String = utc.chars().filter(char::is_ascii_digit).collect();
+        let pdf_bytes = String::from_utf8_lossy(&pdf.bytes);
+        assert!(
+            pdf_bytes.contains(&format!("/CreationDate (D:{digits}Z)")),
+            "PDF metadata did not use the UTC time"
+        );
+
+        // A display string that is not a valid spreadsheet date stays out of
+        // the metadata, so encoding does not fail with a date range error.
+        let invalid = goodgood_core::audit::report::Options {
+            checked_at: Some("2026-02-31".into()),
             ..Default::default()
         };
-        let built = document(&report, &lookup, &iso, &[], Font::System);
-        assert_eq!(built.checked_at, "2026-12-28T09:30:07Z");
+        let built = document(&report, &lookup, &invalid, &[], Font::System);
+        assert_eq!(built.checked_at, utc);
+        assert!(all_text(&built).contains("2026-02-31"));
+        assert!(encode(Format::Xlsx, &report, &lookup, &invalid, &[], Font::System).is_ok());
+        assert!(encode(Format::Pdf, &report, &lookup, &invalid, &[], Font::System).is_ok());
     }
 }

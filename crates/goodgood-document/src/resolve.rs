@@ -54,6 +54,24 @@ fn is_kana(ch: char) -> bool {
     )
 }
 
+/// CJK unified ideographs, which the Japanese fallback fonts also cover.
+fn is_han(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x3400..=0x4DBF
+            | 0x4E00..=0x9FFF
+            | 0xF900..=0xFAFF
+            | 0x20000..=0x2A6DF
+            | 0x2A700..=0x2EBEF
+            | 0x30000..=0x3134F
+    )
+}
+
+/// The Japanese system fallback fonts, named by file so the order is fixed.
+fn is_japanese_candidate(file: &str) -> bool {
+    matches!(file, "YuGothR.ttc" | "YuGothB.ttc" | "meiryo.ttc")
+}
+
 impl Registry {
     pub(crate) fn new(document: &Document) -> Result<Self, Error> {
         let family = document.font.family();
@@ -144,12 +162,20 @@ impl Registry {
         }
     }
 
-    fn resolve_candidates(&mut self, ch: char, bold: bool) -> Option<Resolved> {
+    fn resolve_candidates(
+        &mut self,
+        ch: char,
+        bold: bool,
+        japanese_only: bool,
+    ) -> Option<Resolved> {
         let count = self.candidates.len();
         for preferred_match in [true, false] {
             for index in 0..count {
-                let candidate_bold = self.candidates[index].candidate.bold;
-                if (candidate_bold == bold) != preferred_match {
+                let candidate = self.candidates[index].candidate;
+                if japanese_only && !is_japanese_candidate(candidate.file) {
+                    continue;
+                }
+                if (candidate.bold == bold) != preferred_match {
                     continue;
                 }
                 if let Some(slot) = self.ensure_candidate(index)
@@ -164,21 +190,31 @@ impl Registry {
 
     fn resolve_uncached(&mut self, ch: char, bold: bool) -> Resolved {
         let bundled = usize::from(bold);
-        // The bundled families cover Hangul and Latin completely; kana is
-        // drawn by the system Japanese font when one is installed, and falls
-        // back to the bundled face when it is not.
+        // The bundled families cover Hangul and Latin completely; kana and
+        // Han characters are drawn by a system Japanese font when one is
+        // installed. Kana falls back to the bundled face when it is not.
         if is_kana(ch) {
-            if let Some(resolved) = self.resolve_candidates(ch, bold) {
+            if let Some(resolved) = self.resolve_candidates(ch, bold, true) {
                 return resolved;
             }
             if let Some(resolved) = self.query_slot(bundled, ch) {
+                return resolved;
+            }
+        } else if is_han(ch) {
+            if let Some(resolved) = self.resolve_candidates(ch, bold, true) {
+                return resolved;
+            }
+            if let Some(resolved) = self.query_slot(bundled, ch) {
+                return resolved;
+            }
+            if let Some(resolved) = self.resolve_candidates(ch, bold, false) {
                 return resolved;
             }
         } else {
             if let Some(resolved) = self.query_slot(bundled, ch) {
                 return resolved;
             }
-            if let Some(resolved) = self.resolve_candidates(ch, bold) {
+            if let Some(resolved) = self.resolve_candidates(ch, bold, false) {
                 return resolved;
             }
         }

@@ -285,11 +285,13 @@ fn save(request: &Save, out: &mut dyn Write) -> Result<(), CliError> {
     if request.include_sensitive {
         write_text(out, &i18n::text("audit.report.sensitiveShown"))?;
     }
-    if output.missing_glyphs > 0 {
-        write_text(
-            out,
-            &tr!("cli.audit.glyphsMissing", count = output.missing_glyphs),
-        )?;
+    warn_missing_glyphs(output.missing_glyphs, out)
+}
+
+/// Warns when characters had no glyph and were drawn as empty boxes.
+fn warn_missing_glyphs(missing_glyphs: usize, out: &mut dyn Write) -> Result<(), CliError> {
+    if missing_glyphs > 0 {
+        write_text(out, &tr!("cli.audit.glyphsMissing", count = missing_glyphs))?;
     }
     Ok(())
 }
@@ -686,18 +688,22 @@ mod tests {
                         out.push_str(&records.title);
                         for record in &records.items {
                             out.push_str(&record.title.flat());
-                            for field in &record.fields {
-                                out.push_str(&field.label);
-                                out.push_str(&field.value.flat());
-                            }
-                            if let Some((label, items)) = &record.list {
-                                out.push_str(label);
-                                for item in items {
-                                    out.push_str(&item.flat());
+                            for item in &record.items {
+                                match item {
+                                    goodgood_document::RecordItem::Field(field) => {
+                                        out.push_str(&field.label);
+                                        out.push_str(&field.value.flat());
+                                    }
+                                    goodgood_document::RecordItem::List { label, items } => {
+                                        out.push_str(label);
+                                        for item in items {
+                                            out.push_str(&item.flat());
+                                        }
+                                    }
+                                    goodgood_document::RecordItem::Blank(label) => {
+                                        out.push_str(label);
+                                    }
                                 }
-                            }
-                            if let Some(blank) = &record.blank {
-                                out.push_str(blank);
                             }
                         }
                     }
@@ -706,6 +712,24 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn missing_glyphs_are_warned_only_when_some_are_missing() {
+        let mut none = Vec::new();
+        warn_missing_glyphs(0, &mut none).expect("writing to memory");
+        assert!(none.is_empty());
+
+        let mut some = Vec::new();
+        warn_missing_glyphs(2, &mut some).expect("writing to memory");
+        let text = String::from_utf8(some).expect("UTF-8 output");
+        assert_eq!(
+            text,
+            format!(
+                "{}\n",
+                goodgood_core::tr!("cli.audit.glyphsMissing", count = 2)
+            )
+        );
     }
 
     #[test]
@@ -763,7 +787,11 @@ mod tests {
             goodgood_app::report::document(&report, &i18n::text, &shown_options, &[], Font::System);
         assert!(document_text(&shown_document).contains(SECRET));
 
-        for (format, extension) in [(Format::Hwpx, "hwpx"), (Format::Xlsx, "xlsx")] {
+        for (format, extension) in [
+            (Format::Hwpx, "hwpx"),
+            (Format::Xlsx, "xlsx"),
+            (Format::Pdf, "pdf"),
+        ] {
             let first = directory.join(format!("first.{extension}"));
             let second = directory.join(format!("second.{extension}"));
             let output =

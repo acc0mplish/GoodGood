@@ -13,7 +13,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
 use crate::text::{columns, xml};
-use crate::{Align, Block, Document, Error, Font, Record, Sheet, Text};
+use crate::{Align, Block, Document, Error, Font, Record, RecordItem, Sheet, Text};
 
 /// The XML namespaces every part declares, as Hancom Office Hangul writes them.
 const NAMESPACES: &str = concat!(
@@ -297,6 +297,7 @@ struct Section {
     next_paragraph: u32,
     next_table: u32,
     page_break: bool,
+    first_sheet: bool,
 }
 
 impl Section {
@@ -306,6 +307,7 @@ impl Section {
             next_paragraph: 0,
             next_table: 1,
             page_break: false,
+            first_sheet: true,
         };
         section.page_setup();
         section
@@ -339,13 +341,12 @@ impl Section {
     }
 
     fn sheet(&mut self, sheet: &Sheet) {
-        // The sheet name is the section title; every sheet after the first
-        // starts on a new page.
-        if self.next_paragraph > 1 {
+        // The sheet's heading is a block of its own; every sheet after the
+        // first starts on a new page.
+        if !self.first_sheet {
             self.page_break = true;
         }
-        let title = Text::plain(sheet.name.clone());
-        self.paragraph(0, &title, 2, 2);
+        self.first_sheet = false;
         for block in &sheet.blocks {
             match block {
                 Block::Heading(level, text) => {
@@ -367,7 +368,11 @@ impl Section {
                     }
                 }
                 Block::Table(table) => {
-                    let header: Vec<Text> = table.header.iter().map(|c| c.text.clone()).collect();
+                    let header: Vec<(Text, Align)> = table
+                        .header
+                        .iter()
+                        .map(|c| (c.text.clone(), c.align))
+                        .collect();
                     let rows: Vec<Vec<(Text, Align)>> = table
                         .rows
                         .iter()
@@ -404,29 +409,33 @@ impl Section {
     }
 
     /// One item of the record list: its title in bold, then every labeled
-    /// value.
+    /// part in reading order.
     fn record(&mut self, record: &Record) {
         self.paragraph(0, &record.title, 3, 3);
-        for field in &record.fields {
-            let text = labeled(&field.label, &field.value);
-            self.paragraph(0, &text, 0, 1);
-        }
-        if let Some((label, items)) = &record.list {
-            let text = Text::from(vec![crate::text::Span::bold(label.clone())]);
-            self.paragraph(0, &text, 1, 1);
-            for item in items {
-                self.paragraph(0, &bulleted(item), 0, 1);
+        for item in &record.items {
+            match item {
+                RecordItem::Field(field) => {
+                    let text = labeled(&field.label, &field.value);
+                    self.paragraph(0, &text, 0, 1);
+                }
+                RecordItem::List { label, items } => {
+                    let text = Text::from(vec![crate::text::Span::bold(label.clone())]);
+                    self.paragraph(0, &text, 1, 1);
+                    for item in items {
+                        self.paragraph(0, &bulleted(item), 0, 1);
+                    }
+                }
+                RecordItem::Blank(label) => {
+                    let text = Text::from(vec![crate::text::Span::bold(format!("{label}: "))]);
+                    self.paragraph(0, &text, 0, 1);
+                }
             }
-        }
-        if let Some(label) = &record.blank {
-            let text = Text::from(vec![crate::text::Span::bold(format!("{label}: "))]);
-            self.paragraph(0, &text, 0, 1);
         }
     }
 
     /// Writes a table as a paragraph of its own. The header row repeats on
     /// every page.
-    fn table(&mut self, header: &[Text], rows: &[Vec<(Text, Align)>]) {
+    fn table(&mut self, header: &[(Text, Align)], rows: &[Vec<(Text, Align)>]) {
         let count = header
             .len()
             .max(rows.iter().map(Vec::len).max().unwrap_or(0));
@@ -437,7 +446,7 @@ impl Section {
         let row_count = rows.len() + 1;
         // The first row is the header; every row is as tall as its tallest cell.
         let mut heights: Vec<u32> = Vec::with_capacity(row_count);
-        let header_texts: Vec<&Text> = header.iter().collect();
+        let header_texts: Vec<&Text> = header.iter().map(|(text, _)| text).collect();
         heights.push(row_height(&header_texts, &widths));
         for row in rows {
             let texts: Vec<&Text> = row.iter().map(|(text, _)| text).collect();
@@ -457,7 +466,10 @@ impl Section {
         let empty = Text::default();
         let mut header_cells: Vec<(&Text, Align)> = Vec::with_capacity(count);
         for col in 0..count {
-            header_cells.push((header.get(col).unwrap_or(&empty), Align::Start));
+            match header.get(col) {
+                Some((text, align)) => header_cells.push((text, *align)),
+                None => header_cells.push((&empty, Align::Start)),
+            }
         }
         self.row(0, &header_cells, &widths, heights[0], true);
         for (index, row) in rows.iter().enumerate() {
@@ -579,9 +591,9 @@ fn weight(text: &Text) -> u64 {
 }
 
 /// Column widths that share the text width by how much each column holds.
-fn column_widths(header: &[Text], rows: &[Vec<(Text, Align)>], count: usize) -> Vec<u32> {
+fn column_widths(header: &[(Text, Align)], rows: &[Vec<(Text, Align)>], count: usize) -> Vec<u32> {
     let mut weights = vec![6u64; count];
-    for (column, text) in header.iter().enumerate().take(count) {
+    for (column, (text, _)) in header.iter().enumerate().take(count) {
         weights[column] = weights[column].max(weight(text));
     }
     for row in rows {
@@ -629,11 +641,14 @@ fn row_height(texts: &[&Text], widths: &[u32]) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::{TEXT_WIDTH, column_widths, lines_in};
-    use crate::Text;
+    use crate::{Align, Text};
 
     #[test]
     fn columns_share_the_text_width_and_add_up_to_it() {
-        let header = [Text::from("ID"), Text::from("제목")];
+        let header = [
+            (Text::from("ID"), Align::Start),
+            (Text::from("제목"), Align::Start),
+        ];
         let rows = vec![vec![
             (Text::from("W-01"), crate::Align::Start),
             (

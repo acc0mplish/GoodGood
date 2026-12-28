@@ -595,7 +595,7 @@ fn save_report(
         .core()
         .unwrap_or(goodgood_core::audit::report::Format::Html);
     let contents = report::render_with_history(format, report, &i18n::text, &options, history);
-    report::save(path, &contents, overwrite).map_err(|error| {
+    report::save_bytes(path, contents.as_bytes(), overwrite).map_err(|error| {
         if error.kind() == io::ErrorKind::AlreadyExists && !overwrite {
             exists(path)
         } else {

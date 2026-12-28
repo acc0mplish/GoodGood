@@ -143,6 +143,38 @@
     "lastTitle": "직전에 적용한 조치 되돌리기",
     "lastBody": "직전에 적용한 항목({items})만 되돌립니다. 삭제한 암호처럼 저장하지 않은 값은 복원하지 않습니다. 끝나면 다시 점검합니다."
   },
+  "report": {
+    "buttonSave": "리포트 저장…",
+    "buttonPrint": "인쇄",
+    "title": "리포트 저장",
+    "format": "형식",
+    "formats": {
+      "html": "HTML",
+      "json": "JSON",
+      "csv": "CSV",
+      "pdf": "PDF",
+      "hwpx": "HWPX",
+      "xlsx": "XLSX"
+    },
+    "filter": "{format} 파일",
+    "path": "저장 경로",
+    "pathHint": "저장할 파일을 선택하지 않았습니다.",
+    "pickPath": "파일 선택…",
+    "save": "저장",
+    "saving": "리포트를 저장하는 중…",
+    "saved": "리포트를 저장했습니다: {path}",
+    "failed": "리포트를 저장하지 못했습니다. ({error})",
+    "stale": "점검 결과가 바뀌었습니다. 리포트 대화 상자를 다시 열어 저장합니다.",
+    "overwriteTitle": "파일 덮어쓰기",
+    "overwriteBody": "{name} 파일이 이미 있습니다. 덮어쓰면 기존 내용이 바뀝니다.",
+    "overwrite": "덮어쓰기",
+    "printing": "리포트를 인쇄하는 중…",
+    "printed": "리포트를 인쇄했습니다. {count}쪽",
+    "output": "출력 파일: {path}",
+    "printCancelled": "인쇄를 취소했습니다.",
+    "printTimeout": "인쇄 시간이 초과되어 중단했습니다.",
+    "printFailed": "리포트를 인쇄하지 못했습니다. ({error})"
+  },
   "evidence": {
     "button": "증적 저장…",
     "title": "증적 저장",

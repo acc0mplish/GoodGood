@@ -346,7 +346,7 @@ fn font_from_file(path: &Path) -> Font {
     })
 }
 
-fn font_from_preferences(preferences: &goodgood_app::preferences::Preferences) -> Font {
+pub(crate) fn font_from_preferences(preferences: &goodgood_app::preferences::Preferences) -> Font {
     preferences
         .get("fontFamily")
         .and_then(|value| value.as_str())

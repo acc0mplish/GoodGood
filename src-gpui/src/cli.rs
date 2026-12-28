@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 
 mod audit;
 mod settings;
-pub(crate) use audit::local_time;
+pub(crate) use audit::{font_from_preferences, local_time};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ErrorKind {

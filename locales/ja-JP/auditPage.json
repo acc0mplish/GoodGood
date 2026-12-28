@@ -143,6 +143,38 @@
     "lastTitle": "直前に適用した対処を元に戻す",
     "lastBody": "直前に適用した項目（{items}）のみを元に戻します。削除したパスワードのように保存していない値は復元しません。完了後に再点検します。"
   },
+  "report": {
+    "buttonSave": "レポートを保存…",
+    "buttonPrint": "印刷",
+    "title": "レポートの保存",
+    "format": "形式",
+    "formats": {
+      "html": "HTML",
+      "json": "JSON",
+      "csv": "CSV",
+      "pdf": "PDF",
+      "hwpx": "HWPX",
+      "xlsx": "XLSX"
+    },
+    "filter": "{format} ファイル",
+    "path": "保存先",
+    "pathHint": "保存先のファイルを選択していません。",
+    "pickPath": "ファイルを選択…",
+    "save": "保存",
+    "saving": "レポートを保存しています…",
+    "saved": "レポートを保存しました: {path}",
+    "failed": "レポートを保存できませんでした。({error})",
+    "stale": "点検結果が変わりました。保存するにはこのダイアログを開き直してください。",
+    "overwriteTitle": "ファイルの上書き",
+    "overwriteBody": "{name} というファイルが既にあります。上書きすると内容が置き換わります。",
+    "overwrite": "上書き",
+    "printing": "レポートを印刷しています…",
+    "printed": "レポートを印刷しました。{count}ページ",
+    "output": "出力ファイル: {path}",
+    "printCancelled": "印刷をキャンセルしました。",
+    "printTimeout": "時間制限を超えたため印刷を中止しました。",
+    "printFailed": "レポートを印刷できませんでした。({error})"
+  },
   "evidence": {
     "button": "証跡を保存…",
     "title": "証跡を保存",

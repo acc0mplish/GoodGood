@@ -408,6 +408,33 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             argument::<i64>(&args, "checkedAt")?,
         ))
         .expect("serializable command response")),
+        "audit_report_pick" => crate::commands::audit_report_pick(
+            argument::<i64>(&args, "checkedAt")?,
+            argument::<String>(&args, "format")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "audit_report" => Ok(serde_json::to_value(crate::commands::audit_report(
+            host.clone(),
+            argument::<String>(&args, "path")?,
+            argument::<String>(&args, "format")?,
+            argument::<bool>(&args, "sensitive")?,
+            argument::<Option<String>>(&args, "assetId")?,
+            argument::<i64>(&args, "checkedAt")?,
+            argument::<bool>(&args, "overwrite")?,
+        ))
+        .expect("serializable command response")),
+        "audit_print_setup" => Ok(serde_json::to_value(crate::commands::audit_print_setup(
+            host.clone(),
+        ))
+        .expect("serializable command response")),
+        "audit_print_job" => Ok(serde_json::to_value(crate::commands::audit_print_job(
+            host.clone(),
+            argument::<i64>(&args, "dc")?,
+            argument::<String>(&args, "printer")?,
+            argument::<i64>(&args, "checkedAt")?,
+        ))
+        .expect("serializable command response")),
         "audit_open_evidence" => crate::commands::audit_open_evidence()
             .map(|value| serde_json::to_value(value).expect("serializable command response"))
             .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),

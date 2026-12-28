@@ -138,6 +138,15 @@ pub(super) fn saved_folder() -> Option<PathBuf> {
     kept().saved.clone()
 }
 
+/// The report kept for the check at `checked_at`, when it is still the last.
+/// Report files and printing save only what the page showed.
+pub(super) fn report_at(checked_at: i64) -> Option<Arc<Report>> {
+    kept()
+        .last
+        .clone()
+        .filter(|report| report.checked_at == checked_at)
+}
+
 // ---- the windows of Windows ---------------------------------------------------
 
 #[derive(Debug, Serialize)]

@@ -670,15 +670,15 @@ fn finished(event: &'static str, written: BOOL, cancelled: bool) -> Result<(), D
 #[cfg(test)]
 mod tests {
     use super::{
-        DBGHELP, DIRECT_ACCESS, DumpError, Refusal, checked_target, create_in, direct, estimate,
-        file_name, holds_credentials, refused, reserve, space_sufficient, writer,
+        DBGHELP, DIRECT_ACCESS, DumpError, Refusal, SNAPSHOT_ACCESS, checked_target, create_in,
+        direct, estimate, file_name, holds_credentials, refused, reserve, space_sufficient, writer,
     };
     use crate::actions::open_instance;
     use crate::util::{filetime_ticks, ticks_to_unix_ms};
     use std::os::windows::io::AsRawHandle;
     use std::os::windows::process::CommandExt;
     use std::time::Instant;
-    use windows::Win32::Foundation::{FILETIME, HANDLE};
+    use windows::Win32::Foundation::{ERROR_SUCCESS, FILETIME, HANDLE};
     use windows::Win32::System::Threading::GetProcessTimes;
 
     #[test]
@@ -847,6 +847,34 @@ mod tests {
             .collect();
         assert!(leftovers.is_empty(), "{leftovers:?}");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn snapshots_are_freed_with_the_current_process_handle() {
+        let mut child = child();
+        let birth = handle_birth(HANDLE(child.as_raw_handle()));
+        let process = open_instance(child.id(), birth, SNAPSHOT_ACCESS).unwrap();
+        let mut raw = std::ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                super::PssCaptureSnapshot(
+                    process.0,
+                    super::SNAPSHOT_FLAGS,
+                    super::CONTEXT_ALL,
+                    &mut raw,
+                )
+            },
+            ERROR_SUCCESS.0
+        );
+        assert!(!raw.is_null());
+        assert_eq!(
+            unsafe {
+                super::PssFreeSnapshot(windows::Win32::System::Threading::GetCurrentProcess(), raw)
+            },
+            ERROR_SUCCESS.0
+        );
+        let _ = child.kill();
+        let _ = child.wait();
     }
 
     #[test]

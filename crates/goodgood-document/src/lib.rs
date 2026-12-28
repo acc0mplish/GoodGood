@@ -344,10 +344,10 @@ impl Record {
 
     /// The label of every column of the item, in reading order.
     pub fn labels(&self) -> impl Iterator<Item = &str> {
-        self.items.iter().filter_map(|item| match item {
-            RecordItem::Field(field) => Some(field.label.as_str()),
-            RecordItem::List { label, .. } => Some(label.as_str()),
-            RecordItem::Blank(label) => Some(label.as_str()),
+        self.items.iter().map(|item| match item {
+            RecordItem::Field(field) => field.label.as_str(),
+            RecordItem::List { label, .. } => label.as_str(),
+            RecordItem::Blank(label) => label.as_str(),
         })
     }
 }

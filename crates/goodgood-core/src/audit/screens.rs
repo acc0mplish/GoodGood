@@ -168,9 +168,8 @@ struct Session {
 const CONSOLE: &str = "MMCMainFrame";
 const DIALOG: &str = "#32770";
 const TERMINAL: &str = "ConsoleWindowClass";
-/// A window whose class differs between Windows builds; its contents say what
-/// it is.
-const ANY_WINDOW: &str = "";
+/// A window the desktop shell opens on behalf of the program GoodGood started.
+const SHELL_FOLDER: &str = "CabinetWClass";
 
 const fn place(
     items: &'static [&'static str],
@@ -354,7 +353,7 @@ const SESSIONS: &[Session] = &[
     Session {
         label: "programs", program: "rundll32.exe",
         arguments: &["shell32.dll,Control_RunDLL", "appwiz.cpl"],
-        admin: false, class: ANY_WINDOW, shell: None,
+        admin: false, class: SHELL_FOLDER, shell: None,
         steps: &[window(&["PC-06"], Sign::List, false)],
     },
     Session {
@@ -706,7 +705,7 @@ mod tests {
         };
         let (session, step) = find("PC-06");
         assert_eq!(session.label, "programs");
-        assert_eq!(session.class, ANY_WINDOW);
+        assert_eq!(session.class, SHELL_FOLDER);
         assert_eq!(
             session.arguments,
             ["shell32.dll,Control_RunDLL", "appwiz.cpl"]

@@ -394,7 +394,9 @@ fn properties_take_the_time_of_the_check_and_the_font_takes_the_setting() {
 
 #[test]
 fn a_table_that_heads_the_sheet_is_frozen_filtered_and_printed_landscape() {
-    let document = support::table_first(Font::System);
+    let mut document = support::table_first(Font::System);
+    // A sheet is written only when it holds item records.
+    document.sheets[0].records("항목", vec![goodgood_document::Record::new("W-03")]);
     let bytes = encode(Format::Xlsx, &document).expect("encode");
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes.as_slice())).expect("zip");
     let sheet = entry(&mut archive, "xl/worksheets/sheet1.xml");
@@ -409,6 +411,26 @@ fn a_table_that_heads_the_sheet_is_frozen_filtered_and_printed_landscape() {
     assert!(sheet.contains("fitToHeight=\"0\""), "{sheet}");
     let workbook = entry(&mut archive, "xl/workbook.xml");
     assert!(workbook.contains("Print_Titles"), "{workbook}");
+}
+
+#[test]
+fn only_sheets_with_item_records_are_written() {
+    use goodgood_document::{Document, Record};
+    let mut document = Document::new("제목", "ko-KR", "2026-12-28T00:00:00Z", Font::System);
+    document.sheet("요약").paragraph("요약 내용");
+    let items = document.sheet("항목별 결과");
+    items.records(
+        "점검 항목",
+        vec![Record::new("W-01 계정 정책").field("상태", "양호")],
+    );
+    document.sheet("조치 내역").paragraph("조치 내용");
+    let bytes = encode(Format::Xlsx, &document).expect("encode xlsx");
+    let parsed = parse(&bytes);
+    assert_eq!(parsed.names, ["항목별 결과"]);
+    let values: Vec<&str> = parsed.sheets[0].values().map(String::as_str).collect();
+    assert!(values.contains(&"W-01 계정 정책"));
+    assert!(!values.contains(&"요약 내용"));
+    assert!(!values.contains(&"조치 내용"));
 }
 
 #[test]

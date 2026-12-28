@@ -1252,14 +1252,14 @@ mod tests {
             .find(|(name, _)| name == "xl/workbook.xml")
             .map(|(_, data)| String::from_utf8(data).unwrap())
             .expect("workbook");
-        assert_eq!(workbook.matches("<sheet ").count(), 3);
+        assert_eq!(workbook.matches("<sheet ").count(), 1);
         let encoded = encode(Format::Xlsx, &report, &lookup, &options, &[], Font::System).unwrap();
         let workbook = zip_parts(&encoded.bytes)
             .into_iter()
             .find(|(name, _)| name == "xl/workbook.xml")
             .map(|(_, data)| String::from_utf8(data).unwrap())
             .expect("workbook");
-        assert_eq!(workbook.matches("<sheet ").count(), 2);
+        assert_eq!(workbook.matches("<sheet ").count(), 1);
     }
 
     #[test]

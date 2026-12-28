@@ -130,7 +130,16 @@ pub fn encode(document: &Document) -> Result<Vec<u8>, Error> {
     let mut workbook = Workbook::new();
     workbook.set_properties(&properties(document)?);
     let styles = Styles::new(document.font);
+    // A sheet is written only when it holds item records. Summary and history
+    // sheets are for the other report formats.
     for sheet in &document.sheets {
+        if !sheet
+            .blocks
+            .iter()
+            .any(|block| matches!(block, Block::Records(_)))
+        {
+            continue;
+        }
         let worksheet = workbook.add_worksheet();
         write_sheet(worksheet, sheet, &styles)?;
     }

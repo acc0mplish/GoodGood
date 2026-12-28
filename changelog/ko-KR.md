@@ -20,6 +20,7 @@ GoodGood 각 버전에서 사용자가 확인할 수 있는 변경 사항입니�
 - **절전 중 수집**: Modern Standby 중에는 수집을 멈추고 돌아오면 바로 다시 수집합니다. 원격 데스크톱 세션에서는 멈추지 않습니다. ([#17](https://github.com/acc0mplish/GoodGood/issues/17))
 - **설정과 안내 문구**: 설정 카드를 넓은 창에서 두 열로 배치하고 긴 안내 문구를 짧게 줄여 자세한 설명은 툴팁으로 옮겼습니다. ([#1](https://github.com/acc0mplish/GoodGood/issues/1), [#2](https://github.com/acc0mplish/GoodGood/issues/2))
 
+- **점검 리포트 형식**: 보안 점검 결과를 HTML, JSON, CSV, PDF, HWPX, XLSX 여섯 형식으로 저장하고 프린터로 인쇄합니다. 설정의 “글꼴”에서 Pretendard 또는 Freesentation을 고르면 화면과 리포트에 같은 글꼴이 적용됩니다.
 ### 수정
 
 - **화면 이동**: 보안 점검의 항목 보기에서 개요로 돌아가는 "개요 보기" 단추를 더하고 로그에서 항목을 연 뒤에도 보기 전환으로 주 화면에 돌아갈 수 있게 했습니다. ([#41](https://github.com/acc0mplish/GoodGood/issues/41), [#42](https://github.com/acc0mplish/GoodGood/issues/42))

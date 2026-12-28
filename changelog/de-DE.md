@@ -20,6 +20,7 @@ Für Benutzer sichtbare Änderungen der einzelnen GoodGood-Versionen. Die Versio
 - **Erfassung im Ruhezustand**: Stoppt die Erfassung während Modern Standby und setzt sie nach dem Aufwachen sofort fort. In Remotedesktop-Sitzungen wird sie nicht gestoppt. ([#17](https://github.com/acc0mplish/GoodGood/issues/17))
 - **Einstellungen und Hinweise**: Ordnet Einstellungskarten in breiten Fenstern in zwei Spalten an und kürzt lange Hinweistexte, wobei Details in Kurzhinweise verschoben werden. ([#1](https://github.com/acc0mplish/GoodGood/issues/1), [#2](https://github.com/acc0mplish/GoodGood/issues/2))
 
+- **Prüfbericht-Formate**: Speichert die Ergebnisse der Sicherheitsprüfung in sechs Formaten – HTML, JSON, CSV, PDF, HWPX und XLSX – und druckt sie. Wird in den Einstellungen unter „Schriftart“ Pretendard oder Freesentation gewählt, gilt dieselbe Schriftart für Bildschirm und Berichte.
 ### Fehlerbehebungen
 
 - **Bildschirmnavigation**: Fügt in der Prüfungs-Liste eine Schaltfläche für die Übersicht hinzu und erlaubt der Protokollseite nach dem Öffnen eines Eintrags die Rückkehr zur Hauptansicht über die Ansichtsauswahl. ([#41](https://github.com/acc0mplish/GoodGood/issues/41), [#42](https://github.com/acc0mplish/GoodGood/issues/42))

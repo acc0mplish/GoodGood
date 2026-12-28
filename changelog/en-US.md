@@ -20,6 +20,7 @@ User-visible changes in each GoodGood release. Version numbers follow the 2026.1
 - **Collection during sleep**: Stops collection during Modern Standby and resumes right after waking. It does not stop in Remote Desktop sessions. ([#17](https://github.com/acc0mplish/GoodGood/issues/17))
 - **Settings and guidance text**: Arranges settings cards in two columns on wide windows and shortens long guidance text, moving details into tooltips. ([#1](https://github.com/acc0mplish/GoodGood/issues/1), [#2](https://github.com/acc0mplish/GoodGood/issues/2))
 
+- **Audit report formats**: Saves security audit results in six formats—HTML, JSON, CSV, PDF, HWPX and XLSX—and prints them. Choosing Pretendard or Freesentation in the Settings font option applies the same font to the screen and reports.
 ### Fixes
 
 - **Screen navigation**: Adds an Overview button in the audit items view and lets the Logs page return to its main view through the view switch after opening an item. ([#41](https://github.com/acc0mplish/GoodGood/issues/41), [#42](https://github.com/acc0mplish/GoodGood/issues/42))

@@ -20,6 +20,7 @@ Cambios visibles para el usuario en cada versión de GoodGood. La numeración si
 - **Recopilación durante la suspensión**: Detiene la recopilación durante Modern Standby y la reanuda al despertar. No se detiene en sesiones de Escritorio remoto. ([#17](https://github.com/acc0mplish/GoodGood/issues/17))
 - **Configuración y textos de ayuda**: Coloca las tarjetas de configuración en dos columnas en ventanas anchas y acorta los textos de ayuda largos, moviendo los detalles a información sobre herramientas. ([#1](https://github.com/acc0mplish/GoodGood/issues/1), [#2](https://github.com/acc0mplish/GoodGood/issues/2))
 
+- **Formatos del informe de auditoría**: Guarda los resultados de la auditoría de seguridad en seis formatos —HTML, JSON, CSV, PDF, HWPX y XLSX— y los imprime. Al elegir Pretendard o Freesentation en la opción de fuente de Configuración, se aplica la misma fuente a la pantalla y a los informes.
 ### Correcciones
 
 - **Navegación entre pantallas**: Añade un botón de resumen en la vista de elementos de auditoría y permite a la página de Registros volver a su vista principal mediante el selector de vistas tras abrir un elemento. ([#41](https://github.com/acc0mplish/GoodGood/issues/41), [#42](https://github.com/acc0mplish/GoodGood/issues/42))

@@ -20,6 +20,7 @@ Modifications visibles par les utilisateurs dans chaque version de GoodGood. Les
 - **Collecte pendant la veille**: Arrête la collecte pendant la veille moderne et la reprend dès le réveil. Elle ne s'arrête pas dans les sessions Bureau à distance. ([#17](https://github.com/acc0mplish/GoodGood/issues/17))
 - **Paramètres et textes d'aide**: Place les cartes de paramètres sur deux colonnes dans les fenêtres larges et raccourcit les longs textes d'aide, les détails passant dans les infobulles. ([#1](https://github.com/acc0mplish/GoodGood/issues/1), [#2](https://github.com/acc0mplish/GoodGood/issues/2))
 
+- **Formats du rapport d'audit**: Enregistre les résultats de l'audit de sécurité dans six formats — HTML, JSON, CSV, PDF, HWPX et XLSX — et les imprime. Choisir Pretendard ou Freesentation dans l'option Police des paramètres applique la même police à l'écran et aux rapports.
 ### Corrections
 
 - **Navigation entre écrans**: Ajoute un bouton Vue d'ensemble dans la vue des éléments d'audit et permet à la page Journaux de revenir à sa vue principale par le sélecteur de vues après l'ouverture d'un élément. ([#41](https://github.com/acc0mplish/GoodGood/issues/41), [#42](https://github.com/acc0mplish/GoodGood/issues/42))

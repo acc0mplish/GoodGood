@@ -20,6 +20,7 @@ GoodGood の各バージョンにおける、利用者向けの変更内容で�
 - **スリープ中の収集**： Modern Standby 中は収集を止め、戻るとすぐに再開します。リモートデスクトップのセッションでは止めません。（[#17](https://github.com/acc0mplish/GoodGood/issues/17)）
 - **設定と案内文**： 広いウィンドウでは設定カードを二列に並べ、長い案内文を短くして詳しい説明はツールチップに移しました。（[#1](https://github.com/acc0mplish/GoodGood/issues/1)、[#2](https://github.com/acc0mplish/GoodGood/issues/2)）
 
+- **点検レポートの形式**：セキュリティ点検の結果を HTML、JSON、CSV、PDF、HWPX、XLSX の六形式で保存し、プリンターで印刷します。設定の「フォント」で Pretendard または Freesentation を選ぶと、画面とレポートに同じフォントが使われます。
 ### 修正
 
 - **画面の移動**： セキュリティ点検の項目表示に概要へ戻るボタンを追加し、ログで項目を開いた後も表示切替で主画面へ戻れるようにしました。（[#41](https://github.com/acc0mplish/GoodGood/issues/41)、[#42](https://github.com/acc0mplish/GoodGood/issues/42)）

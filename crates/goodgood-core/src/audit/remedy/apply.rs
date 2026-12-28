@@ -137,9 +137,8 @@ fn run(
             Err(error) => return (Outcome::NotSaved, Some(error)),
         }
     }
-    if step.effect == Effect::Restart
-        && let Err(error) = system.mark_restart(step.item)
-    {
+    let marked = step.effect == Effect::Restart;
+    if marked && let Err(error) = system.mark_restart(step.item) {
         return (Outcome::NotSaved, Some(error));
     }
     let mut record = Record {
@@ -159,6 +158,10 @@ fn run(
             .collect(),
     };
     if let Err(error) = store.put(&record) {
+        // Nothing was written, so nothing waits for a restart.
+        if marked {
+            let _ = system.clear_restart(step.item);
+        }
         return (Outcome::NotSaved, Some(error));
     }
     // A removed secret cannot come back, so it goes only once the rest holds.
@@ -166,7 +169,7 @@ fn run(
         .edits
         .iter()
         .partition(|edit| edit.change.target.reversible());
-    let failure = make(system, &kept)
+    let mut failure = make(system, &kept)
         .and_then(|()| make(system, &secrets))
         .err();
     let result = match failure {
@@ -178,6 +181,12 @@ fn run(
             result => result,
         },
     };
+    if result == Outcome::Reverted
+        && marked
+        && let Err(error) = system.clear_restart(step.item)
+    {
+        failure = failure.or(Some(error));
+    }
     record.state = match result {
         Outcome::Applied => State::Applied,
         Outcome::Reverted => State::Reverted,
@@ -304,12 +313,20 @@ fn rollback_with(
             } else {
                 undo(find, record, &standing, system, store)
             };
-        if matches!(result, Outcome::RolledBack | Outcome::PartlyRolledBack) {
+        // A record left half written is settled once what it changed is back,
+        // even where someone else has changed another value since: repeating
+        // the rollback must not report the same external change forever.
+        let settled = matches!(result, Outcome::RolledBack | Outcome::PartlyRolledBack)
+            || result == Outcome::ChangedByOthers && record.state == State::Started;
+        if settled {
             let saved = store.put(&Record {
                 state: State::RolledBack,
                 ..record.clone()
             });
             error = error.or(saved.err());
+            if let Err(clear) = system.clear_restart(&record.item) {
+                error = error.or(Some(clear));
+            }
         } else {
             standing.push(record);
         }
@@ -702,6 +719,11 @@ mod tests {
             Ok(self.marks.borrow().iter().any(|marked| marked == item))
         }
 
+        fn clear_restart(&self, item: &str) -> Result<(), Error> {
+            self.marks.borrow_mut().retain(|marked| marked != item);
+            Ok(())
+        }
+
         fn write(&self, changes: &[Change]) -> Result<(), Error> {
             let index = self.writes.replace(self.writes.get() + 1);
             let fault = self
@@ -968,6 +990,20 @@ mod tests {
         assert_eq!(results(&undone), [("W-04", Outcome::ChangedByOthers)]);
         assert_eq!(machine.get("duration"), number(7200));
         assert_eq!(machine.get("threshold"), number(0));
+        // The restored record is closed: rolling back again is empty and safe.
+        let saved = store.records.borrow();
+        let record = saved
+            .iter()
+            .find(|record| record.item == "W-04")
+            .expect("W-04 record");
+        assert_eq!(record.state, State::RolledBack);
+        drop(saved);
+        let writes = machine.writes.get();
+        let again = run_rollback(&machine, &store, Some(&item)).unwrap();
+        assert!(again.is_empty());
+        assert_eq!(machine.writes.get(), writes);
+        assert_eq!(machine.get("duration"), number(7200));
+        assert_eq!(machine.get("threshold"), number(0));
     }
 
     /// The writes of a service pass through start types that are neither the
@@ -1057,6 +1093,38 @@ mod tests {
             machine.get("lsa.crashOnAuditFail"),
             original()["lsa.crashOnAuditFail"]
         );
+    }
+
+    #[test]
+    fn a_restart_mark_is_cleared_when_the_change_does_not_stand() {
+        let mut plan = plan();
+        plan.steps.truncate(1);
+        plan.steps[0].effect = Effect::Restart;
+
+        // The record could not be saved: nothing was written, nothing waits.
+        let machine = Machine::new(&[]);
+        let store = Memory::default();
+        store.failing.set(Some(0));
+        let outcomes = apply_with(lookup, &plan, &machine, &store, 0);
+        assert_eq!(outcomes[0].result, Outcome::NotSaved);
+        assert!(machine.marks.borrow().is_empty());
+
+        // Writing failed and the value was put back: nothing waits either.
+        let machine = Machine::new(&[(0, Fault::Fail(0))]);
+        let outcomes = apply_with(lookup, &plan, &machine, &Memory::default(), 0);
+        assert_eq!(outcomes[0].result, Outcome::Reverted);
+        assert!(machine.marks.borrow().is_empty());
+
+        // Applied: the mark stands until rollback puts the value back.
+        let machine = Machine::new(&[]);
+        let store = Memory::default();
+        let outcomes = apply_with(lookup, &plan, &machine, &store, 0);
+        assert_eq!(outcomes[0].result, Outcome::Applied);
+        assert_eq!(*machine.marks.borrow(), ["W-50"]);
+        let undone = rollback_with(lookup, None, &machine, &store).unwrap();
+        assert_eq!(results(&undone), [("W-50", Outcome::RolledBack)]);
+        assert!(machine.marks.borrow().is_empty());
+        assert!(!machine.restart_pending("W-50").unwrap());
     }
 
     #[test]

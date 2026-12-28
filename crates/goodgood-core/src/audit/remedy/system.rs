@@ -85,6 +85,13 @@ impl System for Windows {
         }
     }
 
+    fn clear_restart(&self, item: &str) -> Result<(), Error> {
+        if self.authority.is_none() {
+            return Err(Error::new("write", ERROR_ACCESS_DENIED));
+        }
+        values::unmark(HKEY_LOCAL_MACHINE, PENDING_RESTART, item)
+    }
+
     fn password_ages(&self) -> Result<Vec<u32>, Error> {
         crate::audit::checks::account::source::password_ages()
             .map_err(|code| Error::new("account.passwordAges", code))

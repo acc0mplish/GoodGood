@@ -616,6 +616,101 @@ fn table_header_repeats_on_every_page() {
     }
 }
 
+fn multiline(lines: usize, prefix: &str) -> String {
+    (0..lines)
+        .map(|index| format!("{prefix} {index}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn a_header_taller_than_a_page_is_split_and_the_table_ends() {
+    let mut document = Document::new(
+        "긴 머리글",
+        "ko-KR",
+        "2026-12-28T00:00:00Z",
+        Font::Pretendard,
+    );
+    let sheet = document.sheet("표");
+    sheet.table(Table {
+        header: vec![Cell::new(multiline(52, "머리글"))],
+        rows: vec![vec![Cell::new("데이터 행")]],
+    });
+    let (bytes, _) = encode_ok(&document);
+    let pdf = parse_pdf(&bytes);
+    let page_list = pages(&pdf);
+    assert_eq!(
+        page_list.len(),
+        2,
+        "a 52-line header and a row span two pages"
+    );
+    let first = page_text(&pdf, &page_list[0]);
+    let second = page_text(&pdf, &page_list[1]);
+    assert!(first.contains("머리글 0"), "{first}");
+    assert!(first.contains("머리글 50"), "{first}");
+    assert!(!first.contains("머리글 51"), "{first}");
+    assert!(second.contains("머리글 51"), "{second}");
+    assert!(second.contains("데이터 행"), "{second}");
+    assert!(first.contains("1 / 2") && second.contains("2 / 2"));
+}
+
+#[test]
+fn a_header_only_table_taller_than_a_page_ends() {
+    let mut document = Document::new(
+        "긴 머리글",
+        "ko-KR",
+        "2026-12-28T00:00:00Z",
+        Font::Pretendard,
+    );
+    let sheet = document.sheet("표");
+    sheet.table(Table {
+        header: vec![Cell::new(multiline(52, "머리글"))],
+        rows: Vec::new(),
+    });
+    let (bytes, _) = encode_ok(&document);
+    let pdf = parse_pdf(&bytes);
+    let page_list = pages(&pdf);
+    assert_eq!(page_list.len(), 2);
+    let all: String = page_list
+        .iter()
+        .map(|page| page_text(&pdf, page))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        all.contains("머리글 0") && all.contains("머리글 51"),
+        "{all}"
+    );
+}
+
+#[test]
+fn a_tall_header_and_a_tall_row_both_split_and_end() {
+    let mut document = Document::new("긴 행", "ko-KR", "2026-12-28T00:00:00Z", Font::Pretendard);
+    let sheet = document.sheet("표");
+    sheet.table(Table {
+        header: vec![Cell::new(multiline(60, "머리글"))],
+        rows: vec![vec![Cell::new(multiline(180, "줄"))]],
+    });
+    let (bytes, _) = encode_ok(&document);
+    let pdf = parse_pdf(&bytes);
+    let page_list = pages(&pdf);
+    assert!(page_list.len() >= 4, "both header and row were split");
+    let all: String = page_list
+        .iter()
+        .map(|page| page_text(&pdf, page))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for expected in [
+        "머리글 0",
+        "머리글 51",
+        "머리글 59",
+        "줄 0",
+        "줄 100",
+        "줄 179",
+    ] {
+        assert!(all.contains(expected), "missing {expected:?}");
+    }
+}
+
 #[test]
 fn a_row_taller_than_a_page_is_split() {
     let mut document = Document::new("긴 행", "ko-KR", "2026-12-28T00:00:00Z", Font::Pretendard);

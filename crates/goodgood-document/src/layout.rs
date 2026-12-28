@@ -786,12 +786,38 @@ impl<'a> Flow<'a> {
         }
     }
 
+    /// The most lines of one table row that fit on a fresh page.
+    fn page_row_lines() -> usize {
+        let body = CONTENT_BOTTOM - MARGIN_TOP;
+        (((body - 2.0 * CELL_PAD_Y) / CELL_LINE_HEIGHT).floor() as usize).max(1)
+    }
+
+    /// The lines of a row that still fit on the current page.
+    fn available_row_lines(&self) -> usize {
+        let available = CONTENT_BOTTOM - self.y;
+        let lines = ((available - 2.0 * CELL_PAD_Y) / CELL_LINE_HEIGHT).floor();
+        if lines.is_finite() && lines > 0.0 {
+            lines as usize
+        } else {
+            0
+        }
+    }
+
+    fn draw_table_header_chunk(
+        &mut self,
+        layout: &RowLayout,
+        widths: &[f32],
+        start_line: usize,
+        take: usize,
+    ) {
+        let top = self.y;
+        self.draw_row_chunk(layout, widths, start_line, take, top, true);
+        self.y = top + Self::row_height(take);
+    }
+
     fn draw_table_header(&mut self, header: &Option<RowLayout>, widths: &[f32]) {
         if let Some(layout) = header {
-            let height = Self::row_height(layout.max_lines);
-            let top = self.y;
-            self.draw_row_chunk(layout, widths, 0, layout.max_lines, top, true);
-            self.y = top + height;
+            self.draw_table_header_chunk(layout, widths, 0, layout.max_lines);
         }
     }
 
@@ -823,25 +849,79 @@ impl<'a> Flow<'a> {
             .first()
             .map(|row| Self::row_height(row.max_lines.min(1)))
             .unwrap_or(0.0);
+        let page_lines = Self::page_row_lines();
+        // A header that leaves no room for even one line of a row cannot be
+        // repeated on pages that carry rows; split it across pages instead and
+        // draw it once.
+        let tall_header =
+            header.is_some() && header_height + Self::row_height(1) > CONTENT_BOTTOM - MARGIN_TOP;
+        if tall_header {
+            if self.page_has_content() && self.y + header_height + first_min > CONTENT_BOTTOM {
+                self.new_page();
+            }
+            if let Some(layout) = &header {
+                let mut offset = 0usize;
+                while offset < layout.max_lines {
+                    let fit = self.available_row_lines();
+                    if fit == 0 {
+                        self.new_page();
+                        continue;
+                    }
+                    let take = fit.min(layout.max_lines - offset);
+                    self.draw_table_header_chunk(layout, &widths, offset, take);
+                    offset += take;
+                    if offset < layout.max_lines {
+                        self.new_page();
+                    }
+                }
+            }
+            for row in &rows {
+                let total = row.max_lines.max(1);
+                let mut offset = 0usize;
+                while offset < total {
+                    let fit = self.available_row_lines();
+                    if fit == 0 {
+                        self.new_page();
+                        continue;
+                    }
+                    let remaining = total - offset;
+                    let take = if total <= page_lines {
+                        if remaining > fit {
+                            self.new_page();
+                            continue;
+                        }
+                        remaining
+                    } else {
+                        fit.min(remaining)
+                    };
+                    let top = self.y;
+                    self.draw_row_chunk(row, &widths, offset, take, top, false);
+                    self.y = top + Self::row_height(take);
+                    offset += take;
+                    if offset < total {
+                        self.new_page();
+                    }
+                }
+            }
+            return;
+        }
         if self.page_has_content() && self.y + header_height + first_min > CONTENT_BOTTOM {
             self.new_page();
         }
         self.draw_table_header(&header, &widths);
+        let page_body = CONTENT_BOTTOM - MARGIN_TOP - header_height;
+        let page_max_lines =
+            (((page_body - 2.0 * CELL_PAD_Y) / CELL_LINE_HEIGHT).floor() as usize).max(1);
         for row in &rows {
             let total = row.max_lines.max(1);
-            let page_body = CONTENT_BOTTOM - MARGIN_TOP - header_height;
-            let page_max_lines =
-                (((page_body - 2.0 * CELL_PAD_Y) / CELL_LINE_HEIGHT).floor() as usize).max(1);
             let mut offset = 0usize;
             while offset < total {
-                let available = CONTENT_BOTTOM - self.y;
-                let max_fit = ((available - 2.0 * CELL_PAD_Y) / CELL_LINE_HEIGHT).floor() as i64;
-                if max_fit <= 0 {
+                let max_fit = self.available_row_lines();
+                if max_fit == 0 {
                     self.new_page();
                     self.draw_table_header(&header, &widths);
                     continue;
                 }
-                let max_fit = max_fit as usize;
                 let remaining = total - offset;
                 let take = if total <= page_max_lines {
                     if remaining > max_fit {

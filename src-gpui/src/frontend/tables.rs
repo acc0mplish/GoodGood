@@ -1015,7 +1015,7 @@ impl NativeTable {
                     let (prefix, keys, beside) = cell_labels(field.kind);
                     let content = cell_samples(page, field.key)
                         .iter()
-                        .map(|text| width(text, 13.))
+                        .map(|text| width(text, 13.) + beside)
                         .fold(0., f32::max);
                     keys.iter()
                         .map(|key| width(&label(&format!("{prefix}.{key}")), 13.) + beside)

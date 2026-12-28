@@ -88,7 +88,7 @@ goodgood-document::font (번들 글꼴) ──┬─► pdf::encode()           
 
 ### XLSX
 
-- `rust_xlsxwriter`로 시트마다 표를 쓴다. 머리글 행은 굵게와 바탕색을 주고, 긴 글은 줄을 바꾸게 하며, 첫 열과 머리글을 고정하고 머리글에 거르기를 단다.
+- `rust_xlsxwriter`로 시트마다 표를 쓴다. 긴 글은 줄을 바꾸게 하며, 첫 열과 머리글을 고정하고 머리글에 거르기를 단다. 머리글·본문·표 테두리·고지 문단·항목 상태 칸의 색과 제목 크기·굵게는 HTML 리포트 스타일시트를 따른다.
 - 인쇄는 가로 방향, 쪽 폭에 맞추기, 머리글 행 반복으로 설정해 Excel에서 바로 인쇄되게 한다.
 - 값은 모두 문자열 셀로 쓴다. 문자열은 CSV와 달리 `'`를 앞에 붙이지 않아도 `=`·`+`·`-`·`@`로 시작해도 수식이 되지 않는다.
 - 문서 속성의 만든 시각은 점검 시각으로 지정한다. 기본값은 현재 시각이라 같은 리포트에서도 바이트가 달라진다.
@@ -99,13 +99,13 @@ goodgood-document::font (번들 글꼴) ──┬─► pdf::encode()           
 - rhwp가 저장하는 일곱 part 구조를 기본으로 한다. `mimetype`(압축 없이 첫 항목), `version.xml`, `META-INF/container.xml`, `META-INF/manifest.xml`, `Contents/content.hpf`, `Contents/header.xml`, `Contents/section0.xml`이다. 한글이 저장한 파일에는 `settings.xml`, `META-INF/container.rdf`, `Preview/*`가 더 있다. 머리말·꼬리말은 별도 파일이 아니라 `section0.xml` 첫 문단의 `<hp:ctrl>`에 든다.
 - `version.xml`의 `xmlVersion`은 `1.5`로 고정한다. 한글 13.0이 저장한 파일과 rhwp의 저장기가 쓰는 값이다. 한글은 선언된 판본에 따라 물리 여백과 줄 간격의 배율을 바꾸므로 길이는 그 판본의 배율로 쓴다.
 - `content.hpf`에는 제목과 언어만 쓴다. 한글은 만든 계정과 시각도 적지만 파일에 계정 이름을 남기지 않기로 했다.
-- `header.xml`에는 글꼴(이름만), 표 테두리, 글자 모양, 문단 모양을 쓰고 `section0.xml`이 그 id를 참조한다. 길이는 HWPUNIT(1/7200인치)이고 A4는 59528×84186이다.
+- `header.xml`에는 글꼴(이름만), 표 테두리, 글자 모양, 문단 모양을 쓰고 `section0.xml`이 그 id를 참조한다. 길이는 HWPUNIT(1/7200인치)이고 A4는 59528×84186이다. 본문 글자색·표 테두리와 머리글 바탕·고지 문단의 바탕과 왼쪽 막대·항목 제목의 상태 색과 아래 여백은 HTML 리포트 스타일시트를 따른다. HWPX로 표현하지 못하는 둥근 모서리·두 단 격자·빈 쓰기 줄은 억지로 흉내 내지 않는다.
 - 표는 `repeatHeader="1"`로 머리글 행을 쪽마다 반복한다. 문자 필터는 [구조](#구조)의 것을 쓴다.
 - ZIP은 `zip` crate로 쓰고 항목 시각은 1980-01-01로 고정한다. 한글이 저장한 파일도 같은 값이다. `zip`은 `rust_xlsxwriter`와 같은 조합(`default-features = false`, `deflate`)만 켜고 9.0.5 이상을 쓴다.
 
 ### PDF
 
-- PDF 1.7을 직접 쓴다. 쪽은 A4이고 텍스트 폭에 맞춰 표의 열 폭을 비율로 나눈다.
+- PDF 1.7을 직접 쓴다. 쪽은 A4이고 여백은 HTML 인쇄의 14 mm를 따른다. 제목 크기와 h2 밑줄, 두 단 dl 격자, 항목 카드(상태 색 왼쪽 띠·둥근 모서리·안쪽 여백·쪽 나눔), 표 머리글 색과 테두리와 줄바꿈하지 않는 첫 열, 고지 문단, 빈 쓰기 줄, 본문 글자색은 HTML 리포트 스타일시트를 따른다. 표의 나머지 열은 남은 폭을 비율로 나눈다.
 - 글꼴은 Type0(`Identity-H`)으로 넣는다. 쓴 글자의 글리프만 `subsetter`로 남기고, 글자 폭은 원래 글꼴에서 읽은 자리 폭을 `advance × 1000 / unitsPerEm`으로 고쳐 `/W`에 쓰고(글꼴의 `unitsPerEm`이 2048과 1000으로 섞인다), 글리프를 유니코드로 되돌리는 `ToUnicode`를 넣어 검색과 복사가 되게 한다.
 - 부분집합에서는 글리프 번호가 다시 매겨지고 `.notdef`가 0번이다. 부분집합에는 `cmap`이 없으므로 쪽 내용의 문자열은 원래 글리프 번호를 새 번호로 바꿔 쓴다.
 - 글리프 번호, 글자 폭, 삽입 허용은 `skrifa` 0.44로 읽는다. 잠금 파일에 이미 있는 버전이고 Windows 빌드에는 새로 들어간다. `ttf-parser`는 유지 관리가 끝난 상태이므로 직접 의존성으로 넣지 않는다([의존성과 보안 유지 관리](security.md)).
@@ -116,7 +116,7 @@ goodgood-document::font (번들 글꼴) ──┬─► pdf::encode()           
 
 ### 인쇄
 
-- 화면의 "인쇄" 단추에서 `PrintDlgExW`로 프린터를 고른다. 쪽 목록을 프린터 장치 컨텍스트에 그린다(`StartDocW`·`StartPage`·`ExtTextOutW`·`EndPage`·`EndDoc`). 글꼴과 벡터 출력은 프린터 드라이버가 맡고 라스터화하지 않는다.
+- 화면의 "인쇄" 단추에서 `PrintDlgExW`로 프린터를 고른다. 쪽 목록을 프린터 장치 컨텍스트에 그린다(`StartDocW`·`StartPage`·`ExtTextOutW`·`EndPage`·`EndDoc`). 쪽 목록은 PDF와 같은 글자 색·카드 테두리·두 단 위치를 실어 오고 테두리 사각형과 둥근 모서리를 GDI로 그린다. 글꼴과 벡터 출력은 프린터 드라이버가 맡고 라스터화하지 않는다.
 - 글자의 가로 위치는 PDF와 같은 계산값을 쓴다. 글꼴 대체가 있는 줄은 글꼴마다 `HFONT`를 바꿔 각 글자를 계산한 위치에 그려서 인쇄의 줄바꿈과 쪽 수가 PDF와 같다.
 - `StartDocW`에 `lpszOutput`을 임시 고유 경로로 넘기고 그 파일이 없는지 먼저 확인한다. "Microsoft Print to PDF"는 출력 경로가 없거나 파일이 이미 있으면 파일 이름 대화 상자를 띄운다. 인쇄에 시간 상한을 두고 취소는 오류가 아닌 결과로 돌려준다. `PrintDlgExW`는 UI 스레드에서 띄우고 그리기는 작업 스레드에서 한다.
 - `PrintDlgExW`와 `StartDocW`에 쓰는 `windows` crate 기능 `Win32_UI_Controls_Dialogs`, `Win32_Graphics_Printing`을 루트 `Cargo.toml`에 더한다.

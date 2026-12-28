@@ -428,3 +428,183 @@ fn a_table_further_down_the_sheet_still_freezes_filters_and_repeats() {
     assert!(workbook.contains("Print_Titles"), "{workbook}");
     assert!(workbook.contains("$8:$8"), "{workbook}");
 }
+
+/// The style index of a cell in a worksheet XML.
+fn cell_style(sheet: &str, cell: &str) -> usize {
+    let needle = format!(r#"<c r="{cell}""#);
+    let start = sheet
+        .find(&needle)
+        .unwrap_or_else(|| panic!("missing {cell}"))
+        + needle.len();
+    let end = sheet[start..].find('>').expect("cell tag end") + start;
+    let tag = &sheet[start..end];
+    let at = tag.find(" s=\"").expect("style attribute") + " s=\"".len();
+    tag[at..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .expect("style index")
+}
+
+fn tag_attribute(tag: &str, name: &str) -> Option<String> {
+    let needle = format!(r#"{name}=""#);
+    let start = tag.find(&needle)? + needle.len();
+    Some(tag[start..].split('"').next()?.to_owned())
+}
+
+fn cell_reference(row: u32, column: u32) -> String {
+    let mut value = column + 1;
+    let mut letters = String::new();
+    while value > 0 {
+        let remainder = (value - 1) % 26;
+        letters.insert(0, (b'A' + remainder as u8) as char);
+        value = (value - 1) / 26;
+    }
+    format!("{letters}{}", row + 1)
+}
+
+fn cell_xf(styles: &str, index: usize) -> String {
+    let start = styles.find("<cellXfs").expect("cellXfs");
+    let end = styles[start..].find("</cellXfs>").expect("cellXfs end") + start;
+    let entries: Vec<&str> = styles[start..end].split("<xf ").skip(1).collect();
+    let entry = entries.get(index).unwrap_or_else(|| panic!("xf {index}"));
+    let close = entry.find("/>").unwrap_or(entry.len());
+    entry[..close].to_owned()
+}
+
+fn style_entries(styles: &str, container: &str, item: &str) -> Vec<String> {
+    let open = format!("<{container}");
+    let start = styles.find(&open).expect("style container");
+    let open_end = styles[start..].find('>').expect("container open end") + start + 1;
+    let close = styles[open_end..]
+        .find(&format!("</{container}>"))
+        .expect("container close")
+        + open_end;
+    let mut rest = &styles[open_end..close];
+    let item_open = format!("<{item}");
+    let item_close = format!("</{item}>");
+    let mut out = Vec::new();
+    while let Some(at) = rest.find(&item_open) {
+        let after = &rest[at + item_open.len()..];
+        let first = after.chars().next().unwrap_or(' ');
+        if !matches!(first, ' ' | '>' | '/') {
+            rest = after;
+            continue;
+        }
+        let tag_end = rest[at..].find('>').expect("item tag end") + at;
+        let end = if rest[tag_end..].starts_with("/>") {
+            tag_end + 2
+        } else {
+            rest[tag_end..]
+                .find(&item_close)
+                .map(|offset| tag_end + offset + item_close.len())
+                .unwrap_or(tag_end + 1)
+        };
+        out.push(rest[at..end].to_owned());
+        rest = &rest[end..];
+    }
+    out
+}
+
+#[test]
+fn styles_follow_the_stylesheet_tokens_in_headers_body_status_notice_and_titles() {
+    use goodgood_document::{Accent, Document, Record};
+    let mut document = Document::new("색", "ko-KR", "2026-12-28T00:00:00Z", Font::System);
+    let sheet = document.sheet("요약");
+    sheet.heading(1, "제목");
+    sheet.heading(2, "절");
+    sheet.heading(3, "항목");
+    sheet.notice("고지");
+    sheet.table(goodgood_document::Table {
+        header: vec![goodgood_document::Cell::new("ID")],
+        rows: vec![vec![goodgood_document::Cell::new("W-01")]],
+    });
+    sheet.records(
+        "점검 항목",
+        vec![
+            Record::new("Good item")
+                .accent(Accent::Good)
+                .field("상태", "양호"),
+            Record::new("Vulnerable item")
+                .accent(Accent::Vulnerable)
+                .field("상태", "취약"),
+        ],
+    );
+    let bytes = encode(Format::Xlsx, &document).expect("encode xlsx");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.as_slice())).expect("zip");
+    let sheet_xml = entry(&mut archive, "xl/worksheets/sheet1.xml");
+    let styles = entry(&mut archive, "xl/styles.xml");
+
+    // Body text colour and the heading sizes are in the font table.
+    let fonts = style_entries(&styles, "fonts", "font");
+    assert!(
+        fonts.iter().any(|font| font.contains(r#"rgb="FF1B1F24""#)),
+        "body font colour missing: {fonts:?}"
+    );
+    assert!(
+        fonts.iter().any(|font| font.contains(r#"val="16.5""#))
+            && fonts.iter().any(|font| font.contains(r#"val="13.5""#))
+            && fonts.iter().any(|font| font.contains(r#"val="11.25""#)),
+        "heading sizes missing: {fonts:?}"
+    );
+
+    // The table header has the stylesheet fill and border colours.
+    let fills = style_entries(&styles, "fills", "fill");
+    assert!(
+        fills.iter().any(|fill| fill.contains(r#"rgb="FFF1F3F6""#)),
+        "header fill missing: {fills:?}"
+    );
+    let borders = style_entries(&styles, "borders", "border");
+    assert!(
+        borders
+            .iter()
+            .any(|border| border.contains(r#"rgb="FFC9CED6""#)),
+        "table border missing: {borders:?}"
+    );
+    assert!(
+        fills.iter().any(|fill| fill.contains(r#"rgb="FFFFF8E5""#)),
+        "notice fill missing: {fills:?}"
+    );
+    assert!(
+        borders
+            .iter()
+            .any(|border| { border.contains("left") && border.contains(r#"rgb="FF9A6700""#) }),
+        "notice left border missing: {borders:?}"
+    );
+
+    // The status cells are in the records table, a column to the right of
+    // each item title.
+    let parsed = parse(&bytes);
+    let cell_of = |value: &str| -> String {
+        let ((row, column), _) = parsed.sheets[0]
+            .iter()
+            .find(|(_, text)| text.as_str() == value)
+            .unwrap_or_else(|| panic!("missing cell {value}"));
+        cell_reference(*row, *column)
+    };
+    let status_style = |cell: &str, text: &str, background: &str| {
+        let index = cell_style(&sheet_xml, cell);
+        let entry = cell_xf(&styles, index);
+        let font_id: usize = tag_attribute(&entry, "fontId")
+            .expect("fontId")
+            .parse()
+            .expect("fontId number");
+        let fill_id: usize = tag_attribute(&entry, "fillId")
+            .expect("fillId")
+            .parse()
+            .expect("fillId number");
+        assert!(
+            fonts[font_id].contains(&format!(r#"rgb="{text}""#)),
+            "{cell} font: {}",
+            fonts[font_id]
+        );
+        assert!(
+            fills[fill_id].contains(&format!(r#"rgb="{background}""#)),
+            "{cell} fill: {}",
+            fills[fill_id]
+        );
+    };
+    status_style(&cell_of("양호"), "FF1A7F37", "FFE8F5EC");
+    status_style(&cell_of("취약"), "FFB42318", "FFFDECEA");
+}

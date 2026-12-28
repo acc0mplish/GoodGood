@@ -7,7 +7,7 @@ use std::io::Read;
 
 use goodgood_document::font::Family;
 use goodgood_document::{
-    Align, Cell, Document, Field, Font, Format, Table, Text, encode_with_notes,
+    Accent, Align, Cell, Document, Field, Font, Format, Record, Table, Text, encode_with_notes,
 };
 use skrifa::instance::{LocationRef, Size};
 use skrifa::{FontRef, MetadataProvider, Tag};
@@ -374,6 +374,134 @@ fn page_text(pdf: &Pdf, page: &Page) -> String {
     page_lines(pdf, page).join("\n")
 }
 
+#[derive(Clone, Debug)]
+struct TextRun {
+    x: f32,
+    y: f32,
+    size: f32,
+    color: [f32; 3],
+    text: String,
+    width: f32,
+}
+
+fn page_text_runs(pdf: &Pdf, page: &Page) -> Vec<TextRun> {
+    let maps = page_font_maps(pdf, page);
+    let widths = font_widths(pdf, page);
+    let content = std::str::from_utf8(&page.content).expect("content utf8");
+    let mut runs = Vec::new();
+    for line in content.lines() {
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        let Some(tf) = tokens.iter().position(|token| *token == "Tf") else {
+            continue;
+        };
+        let Some(rg) = tokens.iter().position(|token| *token == "rg") else {
+            continue;
+        };
+        let Some(tm) = tokens.iter().position(|token| *token == "Tm") else {
+            continue;
+        };
+        if tf < 2 || rg < 3 || tm < 2 || tokens.len() <= tm + 2 {
+            continue;
+        }
+        let Ok(size) = tokens[tf - 1].parse::<f32>() else {
+            continue;
+        };
+        let Ok(x) = tokens[tm - 2].parse::<f32>() else {
+            continue;
+        };
+        let Ok(y) = tokens[tm - 1].parse::<f32>() else {
+            continue;
+        };
+        let Ok(r) = tokens[rg - 3].parse::<f32>() else {
+            continue;
+        };
+        let Ok(g) = tokens[rg - 2].parse::<f32>() else {
+            continue;
+        };
+        let Ok(b) = tokens[rg - 1].parse::<f32>() else {
+            continue;
+        };
+        let font = tokens[tf - 2].trim_start_matches('/').to_owned();
+        let hex = tokens[tm + 1].trim_start_matches('<').trim_end_matches('>');
+        let map = maps.get(&font);
+        let width_table = widths.get(&font);
+        let mut text = String::new();
+        let mut width = 0.0;
+        for chunk in hex.as_bytes().chunks(4) {
+            let Ok(part) = std::str::from_utf8(chunk) else {
+                continue;
+            };
+            let Ok(gid) = u16::from_str_radix(part, 16) else {
+                continue;
+            };
+            match map.and_then(|entries| entries.get(&gid)) {
+                Some(ch) => text.push(*ch),
+                None => text.push('\u{FFFD}'),
+            }
+            width += width_table
+                .and_then(|table| table.get(&gid))
+                .copied()
+                .unwrap_or(1000.0)
+                / 1000.0
+                * size;
+        }
+        runs.push(TextRun {
+            x,
+            y,
+            size,
+            color: [r, g, b],
+            text,
+            width,
+        });
+    }
+    runs
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+struct FillRect {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    color: [f32; 3],
+}
+
+fn fill_rects(page: &Page) -> Vec<FillRect> {
+    let content = std::str::from_utf8(&page.content).expect("content utf8");
+    let mut out = Vec::new();
+    for line in content.lines() {
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        if tokens.len() != 10 || tokens[3] != "rg" || tokens[8] != "re" || tokens[9] != "f" {
+            continue;
+        }
+        let values: Vec<f32> = tokens[..8]
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| *index != 3)
+            .filter_map(|(_, value)| value.parse::<f32>().ok())
+            .collect();
+        if values.len() != 7 {
+            continue;
+        }
+        out.push(FillRect {
+            x: values[3],
+            y: values[4],
+            w: values[5],
+            h: values[6],
+            color: [values[0], values[1], values[2]],
+        });
+    }
+    out
+}
+
+fn color_is(actual: [f32; 3], expected: [u8; 3]) -> bool {
+    actual
+        .iter()
+        .zip(expected)
+        .all(|(actual, expected)| (actual - f32::from(expected) / 255.0).abs() < 0.001)
+}
+
 fn encode_ok(document: &Document) -> (Vec<u8>, goodgood_document::Notes) {
     encode_with_notes(Format::Pdf, document).expect("encode pdf")
 }
@@ -707,7 +835,7 @@ fn long_closing_punctuation_stays_inside_the_text_width() {
     let page_list = pages(&pdf);
     let mut seen = 0;
     let mut lines_drawn = 0;
-    let right_edge = 595.28 - 48.0;
+    let right_edge = 595.28 - 14.0 * 72.0 / 25.4;
     for page in &page_list {
         let widths = font_widths(&pdf, page);
         let content = std::str::from_utf8(&page.content).expect("content");
@@ -735,7 +863,7 @@ fn long_closing_punctuation_stays_inside_the_text_width() {
                 let gid =
                     u16::from_str_radix(std::str::from_utf8(chunk).expect("hex"), 16).expect("gid");
                 advance += table.get(&gid).copied().unwrap_or(1000.0) / 1000.0 * size;
-                if (size - 10.0).abs() < 0.01 {
+                if (size - 10.5).abs() < 0.01 {
                     seen += 1;
                 }
             }
@@ -803,7 +931,7 @@ fn a_header_taller_than_a_page_is_split_and_the_table_ends() {
     let first = page_text(&pdf, &page_list[0]);
     let second = page_text(&pdf, &page_list[1]);
     assert!(first.contains("머리글 0"), "{first}");
-    assert!(first.contains("머리글 50"), "{first}");
+    assert!(first.contains("머리글 40"), "{first}");
     assert!(!first.contains("머리글 51"), "{first}");
     assert!(second.contains("머리글 51"), "{second}");
     assert!(second.contains("데이터 행"), "{second}");
@@ -1116,11 +1244,11 @@ fn sample_document_contains_every_block() {
         .map(|page| String::from_utf8_lossy(&page.content).into_owned())
         .collect();
     assert!(
-        content.contains("1 0.9686 0.8784 rg"),
+        content.contains("1 0.9725 0.898 rg"),
         "notice background missing"
     );
     assert!(
-        content.contains("0.9294 0.9294 0.9294 rg"),
+        content.contains("0.9451 0.9529 0.9647 rg"),
         "table header background missing"
     );
 }
@@ -1155,4 +1283,239 @@ fn fields_keep_the_label_and_value() {
     for expected in ["레이블", "값", "두 번째", "여러 줄"] {
         assert!(text.contains(expected), "missing {expected:?} in {text}");
     }
+}
+
+#[test]
+fn item_cards_draw_status_accent_two_column_grid_and_borders() {
+    let mut document = Document::new("카드", "ko-KR", "2026-12-28T00:00:00Z", Font::Pretendard);
+    let sheet = document.sheet("점검 결과");
+    sheet.records(
+        "점검 항목",
+        vec![
+            Record::new("Item")
+                .accent(Accent::Vulnerable)
+                .field("status", "vulnerable")
+                .field("long label", "value here"),
+        ],
+    );
+    let (bytes, _) = encode_ok(&document);
+    let pdf = parse_pdf(&bytes);
+    let page_list = pages(&pdf);
+    let page = &page_list[0];
+    let content = String::from_utf8_lossy(&page.content);
+    assert!(
+        content.lines().any(|line| {
+            line.starts_with("0.7882 0.8078 0.8392 RG 0.75 w") && line.ends_with(" S")
+        }),
+        "card border missing: {content}"
+    );
+    assert!(
+        content
+            .lines()
+            .any(|line| line.starts_with("0.7059 0.1373 0.0941 rg ") && line.ends_with(" f")),
+        "vulnerable accent stripe missing: {content}"
+    );
+
+    let runs = page_text_runs(&pdf, page);
+    assert!(
+        runs.iter()
+            .any(|run| run.text == "Item" && (run.size - 11.25).abs() < 0.01),
+        "record title is not 11.25pt: {runs:?}"
+    );
+    let labels: Vec<&TextRun> = runs
+        .iter()
+        .filter(|run| run.text == "status" || run.text == "long label")
+        .collect();
+    assert_eq!(labels.len(), 2, "labels missing: {runs:?}");
+    assert!((labels[0].x - labels[1].x).abs() < 0.01);
+    assert!((labels[0].y - labels[1].y).abs() > 1.0);
+    let max_label_width = labels.iter().map(|run| run.width).fold(0.0f32, f32::max);
+    let values: Vec<&TextRun> = runs
+        .iter()
+        .filter(|run| run.text == "vulnerable" || run.text == "value here")
+        .collect();
+    assert_eq!(values.len(), 2, "values missing: {runs:?}");
+    assert!((values[0].x - values[1].x).abs() < 0.01);
+    let expected = labels[0].x + max_label_width + 12.0 * 0.75;
+    assert!(
+        (values[0].x - expected).abs() < 0.2,
+        "value x {} is not after label x {} plus max label width {} and gap",
+        values[0].x,
+        labels[0].x,
+        max_label_width
+    );
+    for run in &runs {
+        if matches!(
+            run.text.as_str(),
+            "Item" | "status" | "long label" | "vulnerable" | "value here"
+        ) {
+            assert!(
+                color_is(run.color, [0x1b, 0x1f, 0x24]),
+                "body text {:?} is not #1b1f24",
+                run.text
+            );
+        }
+    }
+}
+
+#[test]
+fn headings_table_notice_and_blank_lines_follow_the_stylesheet() {
+    let mut document = Document::new("양식", "ko-KR", "2026-12-28T00:00:00Z", Font::Pretendard);
+    let sheet = document.sheet("요약");
+    sheet.heading(2, "Section");
+    sheet.table(Table {
+        header: vec![Cell::new("ID"), Cell::new("Value")],
+        rows: vec![vec![
+            Cell::new("LONG-IDENTIFIER-0123456789"),
+            Cell::new("text"),
+        ]],
+    });
+    sheet.notice("Notice text");
+    sheet.records(
+        "Items",
+        vec![
+            Record::new("Item")
+                .accent(Accent::Manual)
+                .field("status", "manual")
+                .blank("exception"),
+        ],
+    );
+    let (bytes, _) = encode_ok(&document);
+    let pdf = parse_pdf(&bytes);
+    let page_list = pages(&pdf);
+    let rects: Vec<FillRect> = page_list.iter().flat_map(fill_rects).collect();
+    assert!(
+        rects.iter().any(|rect| {
+            color_is(rect.color, [0x1b, 0x1f, 0x24])
+                && (rect.h - 1.5).abs() < 0.02
+                && rect.w > 500.0
+        }),
+        "h2 underline missing: {rects:?}"
+    );
+    assert!(
+        rects
+            .iter()
+            .any(|rect| color_is(rect.color, [0xf1, 0xf3, 0xf6]) && rect.h > 10.0),
+        "table header background missing: {rects:?}"
+    );
+    assert!(
+        rects
+            .iter()
+            .any(|rect| color_is(rect.color, [0xff, 0xf8, 0xe5]) && rect.h > 10.0),
+        "notice background missing: {rects:?}"
+    );
+    assert!(
+        rects.iter().any(|rect| {
+            color_is(rect.color, [0x9a, 0x67, 0x00]) && (rect.w - 3.0).abs() < 0.02
+        }),
+        "notice bar missing: {rects:?}"
+    );
+    assert!(
+        rects.iter().any(|rect| {
+            color_is(rect.color, [0x8c, 0x95, 0x9f])
+                && (rect.h - 0.75).abs() < 0.02
+                && rect.w > 50.0
+        }),
+        "blank ruled line missing: {rects:?}"
+    );
+    let content: String = page_list
+        .iter()
+        .map(|page| String::from_utf8_lossy(&page.content).into_owned())
+        .collect();
+    assert!(
+        content.contains("0.7882 0.8078 0.8392 RG 0.75 w") && content.contains(" re S"),
+        "table border missing"
+    );
+    let text = page_text(&pdf, &page_list[0]);
+    assert!(
+        text.contains("LONG-IDENTIFIER-0123456789"),
+        "first table column wrapped: {text}"
+    );
+}
+
+#[test]
+fn item_cards_are_not_split_at_page_boundaries() {
+    let mut document = Document::new("카드", "ko-KR", "2026-12-28T00:00:00Z", Font::Pretendard);
+    let sheet = document.sheet("점검 결과");
+    let records = (0..40)
+        .map(|index| {
+            Record::new(format!("T{index:02}"))
+                .accent(Accent::Good)
+                .field("key", format!("value {index}"))
+        })
+        .collect();
+    sheet.records("항목", records);
+    let (bytes, _) = encode_ok(&document);
+    let pdf = parse_pdf(&bytes);
+    let page_list = pages(&pdf);
+    assert!(page_list.len() > 1, "cards did not span pages");
+    for (index, page) in page_list.iter().enumerate() {
+        let text = page_text(&pdf, page);
+        let titles = text
+            .lines()
+            .filter(|line| {
+                line.len() == 3
+                    && line.starts_with('T')
+                    && line[1..].chars().all(|ch| ch.is_ascii_digit())
+            })
+            .count();
+        let content = String::from_utf8_lossy(&page.content);
+        let frames = content
+            .lines()
+            .filter(|line| {
+                line.starts_with("0.7882 0.8078 0.8392 RG 0.75 w") && line.ends_with(" S")
+            })
+            .count();
+        assert_eq!(
+            frames,
+            titles,
+            "page {} split a card: {frames} frames, {titles} titles",
+            index + 1
+        );
+    }
+}
+
+#[test]
+fn a_record_taller_than_a_page_is_split() {
+    let mut document = Document::new("긴 카드", "ko-KR", "2026-12-28T00:00:00Z", Font::Pretendard);
+    let sheet = document.sheet("점검 결과");
+    let lines = (0..200)
+        .map(|index| format!("line {index}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    sheet.records(
+        "항목",
+        vec![
+            Record::new("Tall")
+                .accent(Accent::Manual)
+                .field("long", lines),
+        ],
+    );
+    let (bytes, _) = encode_ok(&document);
+    let pdf = parse_pdf(&bytes);
+    let page_list = pages(&pdf);
+    assert!(page_list.len() >= 2, "tall card did not span pages");
+    let all: String = page_list
+        .iter()
+        .map(|page| page_text(&pdf, page))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for index in [0usize, 50, 100, 199] {
+        assert!(
+            all.contains(&format!("line {index}")),
+            "missing line {index}"
+        );
+    }
+    let frames: usize = page_list
+        .iter()
+        .map(|page| {
+            String::from_utf8_lossy(&page.content)
+                .lines()
+                .filter(|line| {
+                    line.starts_with("0.7882 0.8078 0.8392 RG 0.75 w") && line.ends_with(" S")
+                })
+                .count()
+        })
+        .sum();
+    assert!(frames >= page_list.len(), "split card chunks lack borders");
 }

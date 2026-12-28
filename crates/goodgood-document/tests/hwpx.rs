@@ -234,9 +234,9 @@ fn the_section_refers_only_to_shapes_the_header_defines() {
     let para_prints = defined(header, "paraPr");
     let border_fills = defined(header, "borderFill");
     let styles = defined(header, "style");
-    assert_eq!(char_prints.len(), 4);
-    assert_eq!(para_prints.len(), 3);
-    assert!(border_fills.len() >= 4);
+    assert_eq!(char_prints.len(), 9);
+    assert_eq!(para_prints.len(), 5);
+    assert_eq!(border_fills.len(), 5);
     assert!(styles.contains("0"));
 
     for value in any_references(section, "charPrIDRef") {
@@ -426,4 +426,93 @@ fn the_table_repeats_its_header_and_its_cells_cover_the_grid() {
     for row in cell_widths.chunks(3) {
         assert_eq!(row.iter().sum::<u32>(), 42_520);
     }
+}
+
+/// The text colour of the header's character shape `id`.
+fn char_color(header: &str, id: &str) -> String {
+    let needle = format!(r#"<hh:charPr id="{id}""#);
+    let start = header.find(&needle).expect("character shape") + needle.len();
+    let end = header[start..].find('>').expect("tag end") + start;
+    let tag = &header[start..end];
+    let at = tag.find(r#"textColor=""#).expect("textColor") + r#"textColor=""#.len();
+    tag[at..].split('"').next().expect("colour").to_owned()
+}
+
+/// The charPr id used by the paragraph that draws `text`.
+fn text_char_pr(section: &str, text: &str) -> String {
+    let needle = format!("<hp:t>{text}</hp:t>");
+    let at = section.find(&needle).expect("text in section");
+    let start = section[..at].rfind("<hp:p ").expect("paragraph start");
+    let body = &section[start..at];
+    let run = body.rfind("charPrIDRef=\"").expect("run charPrIDRef") + "charPrIDRef=\"".len();
+    body[run..].split('"').next().expect("charPr id").to_owned()
+}
+
+#[test]
+fn header_colours_tables_notices_and_item_titles_follow_the_stylesheet() {
+    use goodgood_document::{Accent, Document, Record};
+    let mut document = Document::new("색", "ko-KR", "2026-12-28T00:00:00Z", Font::System);
+    let sheet = document.sheet("요약");
+    sheet.notice("고지 문단");
+    sheet.table(goodgood_document::Table {
+        header: vec![goodgood_document::Cell::new("ID")],
+        rows: vec![vec![goodgood_document::Cell::new("W-01")]],
+    });
+    let accents = [
+        ("good", Accent::Good, "#1a7f37"),
+        ("vulnerable", Accent::Vulnerable, "#b42318"),
+        ("manual", Accent::Manual, "#9a6700"),
+        ("notApplicable", Accent::NotApplicable, "#8c959f"),
+        ("unreadable", Accent::Unreadable, "#57606a"),
+    ];
+    sheet.records(
+        "항목",
+        accents
+            .iter()
+            .map(|(id, accent, _)| Record::new(*id).accent(*accent).field("상태", *id))
+            .collect(),
+    );
+    let bytes = encode(Format::Hwpx, &document).expect("encode hwpx");
+    let entries = parts(&bytes);
+    let header = part(&entries, "Contents/header.xml");
+    let section = part(&entries, "Contents/section0.xml");
+
+    assert_eq!(char_color(header, "0"), "#1b1f24");
+    assert_eq!(char_color(header, "1"), "#1b1f24");
+    assert_eq!(char_color(header, "3"), "#1b1f24");
+    for (title, _, color) in accents {
+        let id = text_char_pr(section, title);
+        assert_eq!(char_color(header, &id), color);
+    }
+    // The record title shape is 11.25pt bold with space below.
+    assert!(header.contains(r##"<hh:charPr id="5" height="1125" textColor="#b42318""##));
+    assert!(header.contains(r##"<hh:paraPr id="3" tabPrIDRef="0""##));
+    assert!(header.contains(r##"<hc:next value="450" unit="HWPUNIT"/>"##));
+
+    // Table cells use the stylesheet border and header shading.
+    let table_cell = header
+        .find(r##"<hh:borderFill id="3""##)
+        .expect("cell border fill");
+    let table_cell = &header[table_cell..table_cell + 800];
+    assert!(table_cell.contains(r##"color="#c9ced6""##));
+    let table_header = header
+        .find(r##"<hh:borderFill id="4""##)
+        .expect("header border fill");
+    let table_header = &header[table_header..table_header + 900];
+    assert!(table_header.contains(r##"color="#c9ced6""##));
+    assert!(table_header.contains(r##"faceColor="#f1f3f6""##));
+
+    // The notice uses the tinted paragraph fill with a left bar.
+    let notice = header
+        .find(r##"<hh:borderFill id="5""##)
+        .expect("notice border fill");
+    let notice = &header[notice..notice + 1100];
+    assert!(notice.contains(r##"faceColor="#fff8e5""##));
+    assert!(notice.contains(r##"leftBorder type="SOLID""##));
+    assert!(notice.contains(r##"color="#9a6700""##));
+    assert!(header.contains(r##"<hh:paraPr id="4" tabPrIDRef="0""##));
+    let notice_at = section.find("<hp:t>고지 문단</hp:t>").expect("notice text");
+    let notice_start = section[..notice_at].rfind("<hp:p ").expect("notice start");
+    let notice_open = &section[notice_start..notice_at];
+    assert!(notice_open.contains(r##"paraPrIDRef="4""##));
 }

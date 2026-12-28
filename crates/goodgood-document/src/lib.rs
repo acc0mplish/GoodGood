@@ -296,6 +296,16 @@ pub struct Records {
     pub items: Vec<Record>,
 }
 
+/// The status colour of an item card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Accent {
+    Good,
+    Vulnerable,
+    Manual,
+    NotApplicable,
+    Unreadable,
+}
+
 /// One item of [`Block::Records`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Record {
@@ -303,6 +313,8 @@ pub struct Record {
     pub title: Text,
     /// The item's parts in reading order.
     pub items: Vec<RecordItem>,
+    /// The status colour of the item card, when it has one.
+    pub accent: Option<Accent>,
 }
 
 /// A labeled part of a [`Record`].
@@ -321,7 +333,13 @@ impl Record {
         Self {
             title: title.into(),
             items: Vec::new(),
+            accent: None,
         }
+    }
+
+    pub fn accent(mut self, accent: Accent) -> Self {
+        self.accent = Some(accent);
+        self
     }
 
     pub fn field(mut self, label: impl Into<String>, value: impl Into<Text>) -> Self {

@@ -13,7 +13,21 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
 use crate::text::{columns, xml};
-use crate::{Align, Block, Document, Error, Font, Record, RecordItem, Sheet, Text};
+use crate::{
+    Accent, Align, Block, Document, Error, Font, ParagraphKind, Record, RecordItem, Sheet, Text,
+};
+
+/// Tokens shared with the HTML report stylesheet.
+const COLOR_TEXT: &str = "#1b1f24";
+const COLOR_TABLE_BORDER: &str = "#c9ced6";
+const COLOR_TABLE_HEADER: &str = "#f1f3f6";
+const COLOR_NOTICE_BG: &str = "#fff8e5";
+const COLOR_NOTICE_BAR: &str = "#9a6700";
+const COLOR_ACCENT_GOOD: &str = "#1a7f37";
+const COLOR_ACCENT_VULNERABLE: &str = "#b42318";
+const COLOR_ACCENT_MANUAL: &str = "#9a6700";
+const COLOR_ACCENT_NOT_APPLICABLE: &str = "#8c959f";
+const COLOR_ACCENT_UNREADABLE: &str = "#57606a";
 
 /// The XML namespaces every part declares, as Hancom Office Hangul writes them.
 const NAMESPACES: &str = concat!(
@@ -50,14 +64,9 @@ const NUMBERINGS: &str = concat!(
     r##"</hh:numbering></hh:numberings>"##,
 );
 
-/// The margin and line spacing every paragraph shape shares: no extra space
-/// and 160 % of the font's height per line.
-const MARGIN_AND_SPACING: &str = concat!(
-    r##"<hh:margin><hc:intent value="0" unit="HWPUNIT"/><hc:left value="0" unit="HWPUNIT"/>"##,
-    r##"<hc:right value="0" unit="HWPUNIT"/><hc:prev value="0" unit="HWPUNIT"/>"##,
-    r##"<hc:next value="0" unit="HWPUNIT"/></hh:margin>"##,
-    r##"<hh:lineSpacing type="PERCENT" value="160" unit="HWPUNIT"/>"##,
-);
+/// The line spacing every paragraph shape shares: 160 % of the font's height
+/// per line.
+const LINE_SPACING: &str = r##"<hh:lineSpacing type="PERCENT" value="160" unit="HWPUNIT"/>"##;
 
 /// A4 in HWPUNIT (1/7200 inch), with the margins Hancom Office gives a new
 /// document. The text width is the page minus the left and right margins.
@@ -192,18 +201,42 @@ fn header(document: &Document) -> String {
         );
     }
     out.push_str("</hh:fontfaces>");
-    // 1: page border, 2: character background, 3: table cell, 4: shaded header cell.
-    out.push_str(r##"<hh:borderFills itemCnt="4">"##);
-    border_fill(&mut out, 1, "NONE", "0.1 mm", None);
-    border_fill(&mut out, 2, "NONE", "0.1 mm", None);
-    border_fill(&mut out, 3, "SOLID", "0.12 mm", None);
-    border_fill(&mut out, 4, "SOLID", "0.12 mm", Some("#EDEDED"));
+    // 1: page border, 2: character background, 3: table cell, 4: shaded header cell,
+    // 5: notice paragraph background and left bar.
+    out.push_str(r##"<hh:borderFills itemCnt="5">"##);
+    border_fill(&mut out, 1, "NONE", "0.1 mm", "#000000", None);
+    border_fill(&mut out, 2, "NONE", "0.1 mm", "#000000", None);
+    border_fill(&mut out, 3, "SOLID", "0.12 mm", COLOR_TABLE_BORDER, None);
+    border_fill(
+        &mut out,
+        4,
+        "SOLID",
+        "0.12 mm",
+        COLOR_TABLE_BORDER,
+        Some(COLOR_TABLE_HEADER),
+    );
+    border_fill_sides(
+        &mut out,
+        5,
+        [
+            ("SOLID", "1.0 mm", COLOR_NOTICE_BAR),
+            ("NONE", "0.1 mm", "#000000"),
+            ("NONE", "0.1 mm", "#000000"),
+            ("NONE", "0.1 mm", "#000000"),
+        ],
+        Some(COLOR_NOTICE_BG),
+    );
     out.push_str("</hh:borderFills>");
-    out.push_str(r##"<hh:charProperties itemCnt="4">"##);
-    char_pr(&mut out, 0, 1000, false);
-    char_pr(&mut out, 1, 1000, true);
-    char_pr(&mut out, 2, 1400, true);
-    char_pr(&mut out, 3, 1100, true);
+    out.push_str(r##"<hh:charProperties itemCnt="9">"##);
+    char_pr(&mut out, 0, 1000, false, COLOR_TEXT);
+    char_pr(&mut out, 1, 1000, true, COLOR_TEXT);
+    char_pr(&mut out, 2, 1400, true, COLOR_TEXT);
+    char_pr(&mut out, 3, 1125, true, COLOR_TEXT);
+    char_pr(&mut out, 4, 1125, true, COLOR_ACCENT_GOOD);
+    char_pr(&mut out, 5, 1125, true, COLOR_ACCENT_VULNERABLE);
+    char_pr(&mut out, 6, 1125, true, COLOR_ACCENT_MANUAL);
+    char_pr(&mut out, 7, 1125, true, COLOR_ACCENT_NOT_APPLICABLE);
+    char_pr(&mut out, 8, 1125, true, COLOR_ACCENT_UNREADABLE);
     out.push_str("</hh:charProperties>");
     out.push_str(
         r##"<hh:tabProperties itemCnt="3"><hh:tabPr id="0" autoTabLeft="0" autoTabRight="0"/><hh:tabPr id="1" autoTabLeft="1" autoTabRight="0"/><hh:tabPr id="2" autoTabLeft="0" autoTabRight="1"/></hh:tabProperties>"##,
@@ -219,15 +252,44 @@ fn header(document: &Document) -> String {
     out
 }
 
-fn border_fill(out: &mut String, id: u32, line: &str, width: &str, fill: Option<&str>) {
+fn border_fill(
+    out: &mut String,
+    id: u32,
+    line: &str,
+    width: &str,
+    color: &str,
+    fill: Option<&str>,
+) {
+    border_fill_sides(
+        out,
+        id,
+        [
+            (line, width, color),
+            (line, width, color),
+            (line, width, color),
+            (line, width, color),
+        ],
+        fill,
+    );
+}
+
+fn border_fill_sides(
+    out: &mut String,
+    id: u32,
+    borders: [(&str, &str, &str); 4],
+    fill: Option<&str>,
+) {
     let _ = write!(
         out,
         r##"<hh:borderFill id="{id}" threeD="0" shadow="0" centerLine="NONE" breakCellSeparateLine="0"><hh:slash type="NONE" Crooked="0" isCounter="0"/><hh:backSlash type="NONE" Crooked="0" isCounter="0"/>"##,
     );
-    for side in ["leftBorder", "rightBorder", "topBorder", "bottomBorder"] {
+    for (side, (line, width, color)) in ["leftBorder", "rightBorder", "topBorder", "bottomBorder"]
+        .into_iter()
+        .zip(borders)
+    {
         let _ = write!(
             out,
-            r##"<hh:{side} type="{line}" width="{width}" color="#000000"/>"##,
+            r##"<hh:{side} type="{line}" width="{width}" color="{color}"/>"##,
         );
     }
     out.push_str(r##"<hh:diagonal type="SOLID" width="0.1 mm" color="#000000"/>"##);
@@ -240,10 +302,10 @@ fn border_fill(out: &mut String, id: u32, line: &str, width: &str, fill: Option<
     out.push_str("</hh:borderFill>");
 }
 
-fn char_pr(out: &mut String, id: u32, height: u32, bold: bool) {
+fn char_pr(out: &mut String, id: u32, height: u32, bold: bool, color: &str) {
     let _ = write!(
         out,
-        r##"<hh:charPr id="{id}" height="{height}" textColor="#000000" shadeColor="none" useFontSpace="0" useKerning="0" symMark="NONE" borderFillIDRef="2">"##,
+        r##"<hh:charPr id="{id}" height="{height}" textColor="{color}" shadeColor="none" useFontSpace="0" useKerning="0" symMark="NONE" borderFillIDRef="2">"##,
     );
     lang_attrs(out, "hh:fontRef", "0");
     lang_attrs(out, "hh:ratio", "100");
@@ -258,6 +320,17 @@ fn char_pr(out: &mut String, id: u32, height: u32, bold: bool) {
     );
 }
 
+fn title_char_pr(accent: Option<Accent>) -> u8 {
+    match accent {
+        Some(Accent::Good) => 4,
+        Some(Accent::Vulnerable) => 5,
+        Some(Accent::Manual) => 6,
+        Some(Accent::NotApplicable) => 7,
+        Some(Accent::Unreadable) => 8,
+        None => 3,
+    }
+}
+
 fn lang_attrs(out: &mut String, tag: &str, value: &str) {
     let _ = write!(
         out,
@@ -265,16 +338,42 @@ fn lang_attrs(out: &mut String, tag: &str, value: &str) {
     );
 }
 
-/// Paragraph shapes: 0 left, 1 center, 2 right.
+/// Paragraph shapes: 0 left, 1 center, 2 right, 3 record title with space
+/// below, 4 notice with the shaded background and left bar.
 fn para_properties(out: &mut String) {
-    out.push_str(r##"<hh:paraProperties itemCnt="3">"##);
-    for (id, horizontal) in [(0, "LEFT"), (1, "CENTER"), (2, "RIGHT")] {
-        let _ = write!(
-            out,
-            r##"<hh:paraPr id="{id}" tabPrIDRef="0" condense="0" fontLineHeight="0" snapToGrid="1" suppressLineNumbers="0" checked="0" textDir="LTR"><hh:align horizontal="{horizontal}" vertical="BASELINE"/><hh:heading type="NONE" idRef="0" level="0"/><hh:breakSetting breakLatinWord="KEEP_WORD" breakNonLatinWord="KEEP_WORD" widowOrphan="0" keepWithNext="0" keepLines="0" pageBreakBefore="0" lineWrap="BREAK"/><hh:autoSpacing eAsianEng="0" eAsianNum="0"/><hp:switch><hp:case hp:required-namespace="http://www.hancom.co.kr/hwpml/2016/HwpUnitChar">{MARGIN_AND_SPACING}</hp:case><hp:default>{MARGIN_AND_SPACING}</hp:default></hp:switch><hh:border borderFillIDRef="2" offsetLeft="0" offsetRight="0" offsetTop="0" offsetBottom="0" connect="0" ignoreMargin="0"/></hh:paraPr>"##,
-        );
-    }
+    out.push_str(r##"<hh:paraProperties itemCnt="5">"##);
+    para_pr(out, 0, "LEFT", 0, 0, 0, 0, false, 2, 0, 0, 0, 0);
+    para_pr(out, 1, "CENTER", 0, 0, 0, 0, false, 2, 0, 0, 0, 0);
+    para_pr(out, 2, "RIGHT", 0, 0, 0, 0, false, 2, 0, 0, 0, 0);
+    para_pr(out, 3, "LEFT", 0, 0, 0, 450, true, 2, 0, 0, 0, 0);
+    para_pr(out, 4, "LEFT", 0, 0, 0, 0, false, 5, 900, 900, 450, 450);
     out.push_str("</hh:paraProperties>");
+}
+
+#[allow(clippy::too_many_arguments)]
+fn para_pr(
+    out: &mut String,
+    id: u32,
+    horizontal: &str,
+    left: u32,
+    right: u32,
+    prev: u32,
+    next: u32,
+    keep_with_next: bool,
+    border_fill: u32,
+    offset_left: u32,
+    offset_right: u32,
+    offset_top: u32,
+    offset_bottom: u32,
+) {
+    let margin = format!(
+        r##"<hh:margin><hc:intent value="0" unit="HWPUNIT"/><hc:left value="{left}" unit="HWPUNIT"/><hc:right value="{right}" unit="HWPUNIT"/><hc:prev value="{prev}" unit="HWPUNIT"/><hc:next value="{next}" unit="HWPUNIT"/></hh:margin>{LINE_SPACING}"##
+    );
+    let _ = write!(
+        out,
+        r##"<hh:paraPr id="{id}" tabPrIDRef="0" condense="0" fontLineHeight="0" snapToGrid="1" suppressLineNumbers="0" checked="0" textDir="LTR"><hh:align horizontal="{horizontal}" vertical="BASELINE"/><hh:heading type="NONE" idRef="0" level="0"/><hh:breakSetting breakLatinWord="KEEP_WORD" breakNonLatinWord="KEEP_WORD" widowOrphan="0" keepWithNext="{}" keepLines="0" pageBreakBefore="0" lineWrap="BREAK"/><hh:autoSpacing eAsianEng="0" eAsianNum="0"/><hp:switch><hp:case hp:required-namespace="http://www.hancom.co.kr/hwpml/2016/HwpUnitChar">{margin}</hp:case><hp:default>{margin}</hp:default></hp:switch><hh:border borderFillIDRef="{border_fill}" offsetLeft="{offset_left}" offsetRight="{offset_right}" offsetTop="{offset_top}" offsetBottom="{offset_bottom}" connect="0" ignoreMargin="0"/></hh:paraPr>"##,
+        u8::from(keep_with_next),
+    );
 }
 
 fn section(document: &Document) -> String {
@@ -360,7 +459,11 @@ impl Section {
                     }
                 }
                 Block::Paragraph(paragraph) => {
-                    self.paragraph(0, &paragraph.text, 0, 1);
+                    let para_pr = match paragraph.kind {
+                        ParagraphKind::Text => 0,
+                        ParagraphKind::Notice => 4,
+                    };
+                    self.paragraph(para_pr, &paragraph.text, 0, 1);
                 }
                 Block::List(items) => {
                     for item in items {
@@ -408,10 +511,11 @@ impl Section {
         self.body.push_str("</hp:p>");
     }
 
-    /// One item of the record list: its title in bold, then every labeled
-    /// part in reading order.
+    /// One item of the record list: its title in bold with the status colour,
+    /// then every labeled part in reading order.
     fn record(&mut self, record: &Record) {
-        self.paragraph(0, &record.title, 3, 3);
+        let title_pr = title_char_pr(record.accent);
+        self.paragraph(3, &record.title, title_pr, title_pr);
         for item in &record.items {
             match item {
                 RecordItem::Field(field) => {

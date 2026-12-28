@@ -11,7 +11,9 @@ use rust_xlsxwriter::{
 };
 
 use crate::text::{columns, instant};
-use crate::{Align, Block, Document, Error, Font, ParagraphKind, Record, RecordItem, Sheet};
+use crate::{
+    Accent, Align, Block, Document, Error, Font, ParagraphKind, Record, RecordItem, Sheet,
+};
 
 /// How many columns a paragraph or a value spans.
 const TEXT_COLUMNS: u16 = 4;
@@ -26,7 +28,7 @@ const MAX_ROW_HEIGHT: f64 = 400.;
 /// The cell formats of a workbook.
 struct Styles {
     bold: CellFormat,
-    headings: [CellFormat; 2],
+    headings: [CellFormat; 3],
     notice: CellFormat,
     text: CellFormat,
     table_header: CellFormat,
@@ -35,11 +37,14 @@ struct Styles {
     table_cell: CellFormat,
     table_center: CellFormat,
     table_end: CellFormat,
+    status: [CellFormat; 5],
 }
 
 impl Styles {
     fn new(font: Font) -> Self {
-        let base = CellFormat::new().set_font_size(10.0);
+        let base = CellFormat::new()
+            .set_font_size(10.0)
+            .set_font_color(Color::RGB(0x1B1F24));
         let base = match font {
             Font::System => base.set_font_name("맑은 고딕"),
             Font::Pretendard => base.set_font_name("Pretendard"),
@@ -52,23 +57,45 @@ impl Styles {
                 .set_align(align)
         };
         let heading = |size: f64| base.clone().set_bold().set_font_size(size);
+        let table_border = |format: CellFormat| {
+            format
+                .set_border(FormatBorder::Thin)
+                .set_border_color(Color::RGB(0xC9CED6))
+        };
         let header = |align: FormatAlign| {
-            wrapped(align)
-                .set_bold()
-                .set_background_color(Color::RGB(0xEDEDED))
-                .set_border_bottom(FormatBorder::Medium)
+            table_border(
+                wrapped(align)
+                    .set_bold()
+                    .set_background_color(Color::RGB(0xF1F3F6)),
+            )
+        };
+        let cell = |align: FormatAlign| table_border(wrapped(align));
+        let status = |text_color: u32, background: u32| {
+            table_border(wrapped(FormatAlign::Left))
+                .set_font_color(Color::RGB(text_color))
+                .set_background_color(Color::RGB(background))
         };
         Self {
             bold: base.clone().set_bold(),
-            headings: [heading(14.0), heading(11.0)],
-            notice: wrapped(FormatAlign::Left).set_background_color(Color::RGB(0xFFF7E0)),
+            headings: [heading(16.5), heading(13.5), heading(11.25)],
+            notice: wrapped(FormatAlign::Left)
+                .set_background_color(Color::RGB(0xFFF8E5))
+                .set_border_left(FormatBorder::Thick)
+                .set_border_left_color(Color::RGB(0x9A6700)),
             text: wrapped(FormatAlign::Left),
             table_header: header(FormatAlign::Left),
             table_header_center: header(FormatAlign::Center),
             table_header_end: header(FormatAlign::Right),
-            table_cell: wrapped(FormatAlign::Left).set_border_bottom(FormatBorder::Hair),
-            table_center: wrapped(FormatAlign::Center).set_border_bottom(FormatBorder::Hair),
-            table_end: wrapped(FormatAlign::Right).set_border_bottom(FormatBorder::Hair),
+            table_cell: cell(FormatAlign::Left),
+            table_center: cell(FormatAlign::Center),
+            table_end: cell(FormatAlign::Right),
+            status: [
+                status(0x1A7F37, 0xE8F5EC),
+                status(0xB42318, 0xFDECEA),
+                status(0x9A6700, 0xFFF4DE),
+                status(0x8C959F, 0xF1F3F5),
+                status(0x57606A, 0xECEFF2),
+            ],
         }
     }
 
@@ -85,6 +112,16 @@ impl Styles {
             Align::Start => &self.table_cell,
             Align::Center => &self.table_center,
             Align::End => &self.table_end,
+        }
+    }
+
+    fn status_cell(&self, accent: Accent) -> &CellFormat {
+        match accent {
+            Accent::Good => &self.status[0],
+            Accent::Vulnerable => &self.status[1],
+            Accent::Manual => &self.status[2],
+            Accent::NotApplicable => &self.status[3],
+            Accent::Unreadable => &self.status[4],
         }
     }
 }
@@ -182,10 +219,13 @@ impl SheetWriter<'_> {
     }
 
     /// Writes a header row and the rows under it; returns the last row.
+    /// `status` names the column and per-row accents whose cells take the
+    /// status colour.
     fn table(
         &mut self,
         header: &[(String, Align)],
         rows: &[Vec<(String, Align)>],
+        status: Option<(usize, &[Option<Accent>])>,
     ) -> Result<u32, Error> {
         for (column, (text, align)) in header.iter().enumerate() {
             let column = u16::try_from(column).map_err(|error| Error::Xlsx(error.to_string()))?;
@@ -193,11 +233,20 @@ impl SheetWriter<'_> {
         }
         self.row += 1;
         let mut last = self.row - 1;
-        for row in rows {
+        for (row_index, row) in rows.iter().enumerate() {
             for (column, (text, align)) in row.iter().enumerate() {
                 let column =
                     u16::try_from(column).map_err(|error| Error::Xlsx(error.to_string()))?;
-                self.write(column, column, text, self.styles.table_cell(*align), true)?;
+                let accent = status.and_then(|(status_column, accents)| {
+                    (column as usize == status_column)
+                        .then(|| accents.get(row_index).copied().flatten())
+                        .flatten()
+                });
+                let format = match accent {
+                    Some(accent) => self.styles.status_cell(accent),
+                    None => self.styles.table_cell(*align),
+                };
+                self.write(column, column, text, format, true)?;
             }
             last = self.row;
             self.row += 1;
@@ -224,7 +273,13 @@ fn write_sheet(worksheet: &mut Worksheet, sheet: &Sheet, styles: &Styles) -> Res
                 if writer.row > 0 {
                     writer.row += 1;
                 }
-                let size = if *level <= 2 { 0 } else { 1 };
+                let size = if *level <= 1 {
+                    0
+                } else if *level == 2 {
+                    1
+                } else {
+                    2
+                };
                 writer.paragraph(&text.flat(), &styles.headings[size])?;
             }
             Block::Fields(fields) => {
@@ -264,7 +319,7 @@ fn write_sheet(worksheet: &mut Worksheet, sheet: &Sheet, styles: &Styles) -> Res
                     })
                     .collect();
                 let first = writer.row;
-                let last = writer.table(&header, &rows)?;
+                let last = writer.table(&header, &rows, None)?;
                 if writer.table.is_none() {
                     writer.table = Some((first, last, last_column(&header)));
                 }
@@ -278,8 +333,12 @@ fn write_sheet(worksheet: &mut Worksheet, sheet: &Sheet, styles: &Styles) -> Res
                     .iter()
                     .map(|record| record_cells(record, &columns))
                     .collect();
+                let accents: Vec<Option<Accent>> =
+                    records.items.iter().map(|record| record.accent).collect();
+                let status = (!columns.is_empty() && !accents.is_empty())
+                    .then_some((1usize, accents.as_slice()));
                 let first = writer.row;
-                let last = writer.table(&header, &rows)?;
+                let last = writer.table(&header, &rows, status)?;
                 if writer.table.is_none() {
                     writer.table = Some((first, last, last_column(&header)));
                 }

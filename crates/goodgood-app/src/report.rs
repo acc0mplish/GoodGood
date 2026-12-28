@@ -10,7 +10,7 @@ use goodgood_core::audit::report as core_report;
 use goodgood_core::audit::report::{HistoryEntry, Options};
 use goodgood_core::audit::{Area, Finding, Profile, Report, Severity, Status, Summary, catalog};
 use goodgood_document::{
-    Align, Cell, Document, Field, Font, Record, Sheet, Span, Table, Text as DocText,
+    Accent, Align, Cell, Document, Field, Font, Record, Sheet, Span, Table, Text as DocText,
 };
 
 /// The report file formats the program writes.
@@ -408,7 +408,14 @@ fn item_record(finding: &Finding, text: core_report::Text, options: &Options) ->
         finding.id,
         text(&core_report::title_key(finding.id, "title"))
     );
-    let mut record = Record::new(bold_text(&title));
+    let accent = match finding.status {
+        Status::Good => Accent::Good,
+        Status::Vulnerable => Accent::Vulnerable,
+        Status::Manual => Accent::Manual,
+        Status::NotApplicable => Accent::NotApplicable,
+        Status::Unreadable => Accent::Unreadable,
+    };
+    let mut record = Record::new(bold_text(&title)).accent(accent);
     record = record.field(
         column("status"),
         doc_text(&core_report::status_text(finding, text)),
@@ -1073,6 +1080,32 @@ mod tests {
                 .last()
                 .is_some_and(|page| page.contains("audit.report.items")),
             "the last page is not the items heading: {pages:?}"
+        );
+    }
+
+    #[test]
+    fn item_records_take_the_status_colour_accent() {
+        use goodgood_document::Accent;
+        let report = sample();
+        let options = goodgood_core::audit::report::Options::default();
+        let built = document(&report, &lookup, &options, &[], Font::System);
+        let records = built.sheets[1]
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                Block::Records(records) => Some(&records.items),
+                _ => None,
+            })
+            .expect("items sheet records");
+        let accents: Vec<Option<Accent>> = records.iter().map(|record| record.accent).collect();
+        assert_eq!(
+            accents,
+            [
+                Some(Accent::Vulnerable),
+                Some(Accent::Good),
+                Some(Accent::Manual),
+                Some(Accent::Unreadable),
+            ]
         );
     }
 

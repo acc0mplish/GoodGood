@@ -230,6 +230,70 @@ fn build_font(slot_idx: usize, slot: &FontSlot, ordinal: usize) -> Result<Prepar
     })
 }
 
+fn rounded_path(x: f32, y: f32, w: f32, h: f32, radius: f32) -> String {
+    let r = radius.max(0.0).min(w / 2.0).min(h / 2.0);
+    if r <= 0.0 {
+        return format!("{} {} {} {} re", num(x), num(y), num(w), num(h));
+    }
+    let k = r * 0.552_284_8;
+    let mut path = String::new();
+    let _ = write!(
+        path,
+        "{} {} m {} {} l ",
+        num(x + r),
+        num(y + h),
+        num(x + w - r),
+        num(y + h)
+    );
+    let _ = write!(
+        path,
+        "{} {} {} {} {} {} c ",
+        num(x + w - r + k),
+        num(y + h),
+        num(x + w),
+        num(y + h - r + k),
+        num(x + w),
+        num(y + h - r)
+    );
+    let _ = write!(
+        path,
+        "{} {} l {} {} {} {} {} {} c ",
+        num(x + w),
+        num(y + r),
+        num(x + w),
+        num(y + r - k),
+        num(x + w - r + k),
+        num(y),
+        num(x + w - r),
+        num(y)
+    );
+    let _ = write!(
+        path,
+        "{} {} l {} {} {} {} {} {} c ",
+        num(x + r),
+        num(y),
+        num(x + r - k),
+        num(y),
+        num(x),
+        num(y + r - k),
+        num(x),
+        num(y + r)
+    );
+    let _ = write!(
+        path,
+        "{} {} l {} {} {} {} {} {} c h",
+        num(x),
+        num(y + h - r),
+        num(x),
+        num(y + h - r + k),
+        num(x + r - k),
+        num(y + h),
+        num(x + r),
+        num(y + h)
+    );
+    path
+}
+
 fn page_content(page: &Page, fonts: &[PreparedFont]) -> Vec<u8> {
     let resources: BTreeMap<usize, &str> = fonts
         .iter()
@@ -251,33 +315,24 @@ fn page_content(page: &Page, fonts: &[PreparedFont]) -> Vec<u8> {
                 fill,
                 stroke,
                 line_width,
+                radius,
             } => {
                 if in_text {
                     out.push_str("ET\n");
                     in_text = false;
                 }
                 let pdf_y = PAGE_HEIGHT - (y + h);
+                let path = rounded_path(*x, pdf_y, *w, *h, *radius);
                 if let Some(color) = fill {
-                    let _ = writeln!(
-                        out,
-                        "{} rg {} {} {} {} re f",
-                        color_string(*color),
-                        num(*x),
-                        num(pdf_y),
-                        num(*w),
-                        num(*h)
-                    );
+                    let _ = writeln!(out, "{} rg {} f", color_string(*color), path);
                 }
                 if let Some(color) = stroke {
                     let _ = writeln!(
                         out,
-                        "{} RG {} w {} {} {} {} re S",
+                        "{} RG {} w {} S",
                         color_string(*color),
                         format_number(*line_width, 2),
-                        num(*x),
-                        num(pdf_y),
-                        num(*w),
-                        num(*h)
+                        path
                     );
                 }
             }

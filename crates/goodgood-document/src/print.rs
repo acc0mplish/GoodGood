@@ -46,6 +46,8 @@ pub enum Op {
         fill: Option<[f32; 3]>,
         stroke: Option<[f32; 3]>,
         line_width: f32,
+        /// Corner radius in points; zero draws square corners.
+        radius: f32,
     },
     /// An empty box drawn for a character no font has.
     Missing {
@@ -117,6 +119,7 @@ pub fn pages(document: &Document) -> Result<Pages, crate::Error> {
                     fill,
                     stroke,
                     line_width,
+                    radius,
                 } => ops.push(Op::Rect {
                     x,
                     y,
@@ -125,6 +128,7 @@ pub fn pages(document: &Document) -> Result<Pages, crate::Error> {
                     fill,
                     stroke,
                     line_width,
+                    radius,
                 }),
                 LayoutOp::Missing { x, y, w, h } => {
                     missing_glyphs += 1;

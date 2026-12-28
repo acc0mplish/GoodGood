@@ -150,19 +150,26 @@ pub(super) fn save(
     };
     let options = options(sensitive, asset_id, report.checked_at);
     let font = font_from_preferences(app);
-    let output = match document_report::encode(format, &report, &i18n::text, &options, &[], font) {
-        Ok(output) => output,
-        Err(error) => {
-            log::warn!(
-                "audit report not encoded; format={}; error={}",
-                format.extension(),
-                error
-            );
-            return Outcome::Failed {
-                error: error.to_string(),
-            };
-        }
+    let pictures = if matches!(format, Format::Json | Format::Csv) {
+        Vec::new()
+    } else {
+        goodgood_core::audit::evidence::pictures(&report, &i18n::text, &options, &[])
     };
+    let output =
+        match document_report::encode(format, &report, &i18n::text, &options, &[], &pictures, font)
+        {
+            Ok(output) => output,
+            Err(error) => {
+                log::warn!(
+                    "audit report not encoded; format={}; error={}",
+                    format.extension(),
+                    error
+                );
+                return Outcome::Failed {
+                    error: error.to_string(),
+                };
+            }
+        };
     match save_bytes(&target, &output.bytes, overwrite) {
         Ok(()) => {
             log::info!(

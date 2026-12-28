@@ -240,7 +240,7 @@ fn run(
 }
 
 /// The items without a picture, together by reason.
-fn write_missed(missed: &[(&str, Miss)], out: &mut dyn Write) -> Result<(), CliError> {
+pub(super) fn write_missed(missed: &[(&str, Miss)], out: &mut dyn Write) -> Result<(), CliError> {
     if missed.is_empty() {
         return Ok(());
     }
@@ -260,7 +260,7 @@ fn write_missed(missed: &[(&str, Miss)], out: &mut dyn Write) -> Result<(), CliE
     Ok(())
 }
 
-fn refused(what: &str, refusal: Refusal) -> CliError {
+pub(super) fn refused(what: &str, refusal: Refusal) -> CliError {
     CliError::runtime(tr!(
         "cli.audit.evidenceRefused",
         file = what,

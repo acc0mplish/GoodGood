@@ -497,7 +497,11 @@ struct AdvancedEntry {
     entry: String,
     name: String,
     command: String,
+    /// The primary path shown and used as the display name's fallback.
     path: Option<String>,
+    /// Every target when one registry value lists several files, such as
+    /// comma-separated `AppInit_DLLs` entries.
+    paths: Vec<String>,
     /// `None` where Windows has no default to compare with.
     is_default: Option<bool>,
     machine: bool,
@@ -513,18 +517,33 @@ fn finish_with(entries: Vec<AdvancedEntry>, lookup: &dyn PathLookup) -> Vec<Star
         .map(|entry| {
             let mut exists = false;
             let (mut publisher, mut description): (Option<String>, Option<String>) = (None, None);
-            if let Some(path) = entry.path.as_deref() {
-                let target = Path::new(path);
-                if !lookup.checkable(target) {
-                    // An unchecked target is not reported as missing.
-                    exists = true;
-                } else if lookup.file_exists(target) {
-                    exists = true;
-                    if !lookup.expired() {
-                        let info = version_info(path);
-                        publisher = info.company;
-                        description = info.description;
+            let targets: Vec<&str> = if entry.paths.is_empty() {
+                entry.path.as_deref().into_iter().collect()
+            } else {
+                entry.paths.iter().map(String::as_str).collect()
+            };
+            if !targets.is_empty() {
+                let mut all_exist = true;
+                let mut metadata_path = None;
+                for path in targets {
+                    let target = Path::new(path);
+                    if !lookup.checkable(target) {
+                        // An unchecked target is not reported as missing.
+                        continue;
                     }
+                    if lookup.file_exists(target) {
+                        metadata_path.get_or_insert(path);
+                    } else {
+                        all_exist = false;
+                    }
+                }
+                exists = all_exist;
+                if let Some(path) = metadata_path
+                    && !lookup.expired()
+                {
+                    let info = version_info(path);
+                    publisher = info.company;
+                    description = info.description;
                 }
             }
             let name = if entry.name.is_empty() {
@@ -589,6 +608,7 @@ fn read_run_once(
             name: String::new(),
             command,
             path,
+            paths: Vec::new(),
             is_default: None,
             machine,
         });
@@ -620,6 +640,7 @@ fn read_winlogon(
             name: "Shell".into(),
             command: command.clone(),
             path,
+            paths: Vec::new(),
             is_default: Some(winlogon_shell_is_default(&command)),
             machine,
         });
@@ -639,6 +660,7 @@ fn read_winlogon(
             name: "Userinit".into(),
             command: command.clone(),
             path,
+            paths: Vec::new(),
             is_default: Some(winlogon_userinit_is_default(&command, system_root)),
             machine,
         });
@@ -668,15 +690,15 @@ fn read_appinit(
             return;
         }
         let command = value.trim().to_owned();
-        let path = (!command.is_empty())
-            .then(|| exe_in(&command, budget))
-            .flatten();
+        let paths = appinit_dll_paths(&command);
+        let path = paths.first().cloned();
         out.push(AdvancedEntry {
             location,
             entry: "AppInit_DLLs".into(),
             name: "AppInit_DLLs".into(),
             command: command.clone(),
             path,
+            paths,
             is_default: Some(appinit_dlls_is_default(&command)),
             machine: true,
         });
@@ -695,6 +717,7 @@ fn read_appinit(
             name: "LoadAppInit_DLLs".into(),
             command: command.clone(),
             path: None,
+            paths: Vec::new(),
             is_default: Some(load_appinit_is_default(&command)),
             machine: true,
         });
@@ -743,6 +766,7 @@ fn ifeo_entry(
         name,
         command: command.to_owned(),
         path,
+        paths: Vec::new(),
         is_default: Some(false),
         machine: true,
     }
@@ -766,6 +790,7 @@ fn read_boot_execute(out: &mut Vec<AdvancedEntry>, budget: &mut Budget) {
         command,
         // The entries are native programs named without a path.
         path: None,
+        paths: Vec::new(),
         is_default: Some(boot_execute_is_default(&parts)),
         machine: true,
     });
@@ -795,6 +820,7 @@ fn read_lsa(out: &mut Vec<AdvancedEntry>, budget: &mut Budget) {
             name: name.into(),
             command: limit_text(parts.join(" ")),
             path: None,
+            paths: Vec::new(),
             is_default: Some(lsa_packages_are_default(name, &parts)),
             machine: true,
         });
@@ -970,6 +996,7 @@ fn build_clsid_entries(
             name,
             command,
             path: resolved.dll,
+            paths: Vec::new(),
             is_default: None,
             machine,
         });
@@ -1027,6 +1054,17 @@ fn winlogon_userinit_is_default(value: &str, system_root: &str) -> bool {
 
 fn appinit_dlls_is_default(value: &str) -> bool {
     value.trim().is_empty()
+}
+
+/// `AppInit_DLLs` is a comma-separated list of DLL paths, each shown and
+/// checked separately instead of treating the whole value as one path.
+fn appinit_dll_paths(value: &str) -> Vec<String> {
+    value
+        .split(',')
+        .map(|part| part.trim().trim_matches('"').trim())
+        .filter(|part| !part.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 fn load_appinit_is_default(value: &str) -> bool {
@@ -1111,6 +1149,7 @@ mod tests {
             name: "test".into(),
             command: "test".into(),
             path: Some(path.into()),
+            paths: Vec::new(),
             is_default: None,
             machine: true,
         };
@@ -1155,6 +1194,60 @@ mod tests {
         let items = finish_with(vec![entry(r"C:\Missing\app.exe")], &local);
         assert!(!items[0].exists);
         assert_eq!(local.calls.get(), 1);
+    }
+
+    #[test]
+    fn appinit_dll_lists_are_split_and_checked_per_target() {
+        assert_eq!(
+            appinit_dll_paths(r#""C:\Fake\one.dll", C:\Fake\two.dll, ,"#),
+            [r"C:\Fake\one.dll".to_owned(), r"C:\Fake\two.dll".to_owned()]
+        );
+        assert!(appinit_dll_paths("  ").is_empty());
+        struct Files {
+            present: Vec<&'static str>,
+            calls: std::cell::Cell<usize>,
+        }
+        impl PathLookup for Files {
+            fn expired(&self) -> bool {
+                false
+            }
+            fn is_network(&self, _path: &Path) -> bool {
+                false
+            }
+            fn file_exists(&self, path: &Path) -> bool {
+                self.calls.set(self.calls.get() + 1);
+                let path = path.to_string_lossy();
+                self.present.iter().any(|name| *name == path)
+            }
+        }
+        let entry = |paths: &[&'static str]| AdvancedEntry {
+            location: "appInit64",
+            entry: "AppInit_DLLs".into(),
+            name: "AppInit_DLLs".into(),
+            command: paths.join(","),
+            path: paths.first().map(|path| (*path).to_owned()),
+            paths: paths.iter().map(|path| (*path).to_owned()).collect(),
+            is_default: Some(false),
+            machine: true,
+        };
+        let targets = [r"C:\Fake\one.dll", r"C:\Fake\two.dll"];
+        let both = Files {
+            present: targets.to_vec(),
+            calls: std::cell::Cell::new(0),
+        };
+        let items = finish_with(vec![entry(&targets)], &both);
+        assert!(items[0].exists);
+        assert_eq!(items[0].path.as_deref(), Some(targets[0]));
+        assert_eq!(items[0].name, "AppInit_DLLs");
+        assert_eq!(both.calls.get(), 2);
+
+        let partial = Files {
+            present: vec![targets[0]],
+            calls: std::cell::Cell::new(0),
+        };
+        let items = finish_with(vec![entry(&targets)], &partial);
+        assert!(!items[0].exists);
+        assert_eq!(partial.calls.get(), 2);
     }
 
     #[test]
@@ -1307,6 +1400,7 @@ mod tests {
             name: "test".into(),
             command: "test".into(),
             path: Some(path.into()),
+            paths: Vec::new(),
             is_default: None,
             machine: true,
         };

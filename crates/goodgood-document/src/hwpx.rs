@@ -90,13 +90,15 @@ const HALF_EM: u32 = 500;
 const LINE_HEIGHT: u32 = 1_600;
 
 pub fn encode(document: &Document) -> Result<Vec<u8>, Error> {
+    let (section_xml, images) = section(document);
+    let content_xml = content(document, &images);
     let parts = [
         ("version.xml", version()),
         ("META-INF/container.xml", container()),
         ("META-INF/manifest.xml", manifest()),
-        ("Contents/content.hpf", content(document)),
+        ("Contents/content.hpf", content_xml),
         ("Contents/header.xml", header(document)),
-        ("Contents/section0.xml", section(document)),
+        ("Contents/section0.xml", section_xml),
     ];
     let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
     writer
@@ -110,6 +112,15 @@ pub fn encode(document: &Document) -> Result<Vec<u8>, Error> {
             .start_file(name, options(CompressionMethod::Deflated))
             .map_err(zip_error)?;
         writer.write_all(bytes.as_bytes()).map_err(Error::Io)?;
+    }
+    for (name, png) in &images {
+        writer
+            .start_file(
+                format!("BinData/{name}.png"),
+                options(CompressionMethod::Deflated),
+            )
+            .map_err(zip_error)?;
+        writer.write_all(png).map_err(Error::Io)?;
     }
     let cursor = writer.finish().map_err(zip_error)?;
     Ok(cursor.into_inner())
@@ -149,8 +160,8 @@ fn manifest() -> String {
 }
 
 /// The package description: the title and language, and the header and the
-/// section in reading order.
-fn content(document: &Document) -> String {
+/// section in reading order, with an item for every embedded picture.
+fn content(document: &Document, images: &[(String, Vec<u8>)]) -> String {
     let mut out =
         String::from(r##"<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><opf:package "##);
     out.push_str(NAMESPACES);
@@ -166,7 +177,16 @@ fn content(document: &Document) -> String {
     xml(language, &mut out);
     out.push_str("</opf:language></opf:metadata>");
     out.push_str(
-        r##"<opf:manifest><opf:item id="header" href="Contents/header.xml" media-type="application/xml"/><opf:item id="section0" href="Contents/section0.xml" media-type="application/xml"/></opf:manifest><opf:spine><opf:itemref idref="header" linear="yes"/><opf:itemref idref="section0" linear="yes"/></opf:spine></opf:package>"##,
+        r##"<opf:manifest><opf:item id="header" href="Contents/header.xml" media-type="application/xml"/><opf:item id="section0" href="Contents/section0.xml" media-type="application/xml"/>"##,
+    );
+    for (name, _) in images {
+        let _ = write!(
+            out,
+            r##"<opf:item id="{name}" href="BinData/{name}.png" media-type="image/png" isEmbeded="1"/>"##,
+        );
+    }
+    out.push_str(
+        r##"</opf:manifest><opf:spine><opf:itemref idref="header" linear="yes"/><opf:itemref idref="section0" linear="yes"/></opf:spine></opf:package>"##,
     );
     out
 }
@@ -377,7 +397,7 @@ fn para_pr(
     );
 }
 
-fn section(document: &Document) -> String {
+fn section(document: &Document) -> (String, Vec<(String, Vec<u8>)>) {
     let mut section = Section::new();
     for sheet in &document.sheets {
         section.sheet(sheet);
@@ -388,7 +408,7 @@ fn section(document: &Document) -> String {
     out.push('>');
     out.push_str(&section.body);
     out.push_str("</hs:sec>");
-    out
+    (out, section.images)
 }
 
 /// The section while it is written.
@@ -396,6 +416,8 @@ struct Section {
     body: String,
     next_paragraph: u32,
     next_table: u32,
+    next_picture: u32,
+    images: Vec<(String, Vec<u8>)>,
     page_break: bool,
     first_sheet: bool,
 }
@@ -406,11 +428,22 @@ impl Section {
             body: String::new(),
             next_paragraph: 0,
             next_table: 1,
+            next_picture: 1_000_000,
+            images: Vec::new(),
             page_break: false,
             first_sheet: true,
         };
         section.page_setup();
         section
+    }
+
+    /// Stores one picture among the package's BinData and returns its object
+    /// id and manifest id.
+    fn add_picture(&mut self, png: &[u8]) -> (u32, String) {
+        self.next_picture += 1;
+        let manifest = format!("image{}", self.images.len() + 1);
+        self.images.push((manifest.clone(), png.to_vec()));
+        (self.next_picture, manifest)
     }
 
     fn paragraph_id(&mut self) -> u32 {
@@ -517,14 +550,22 @@ impl Section {
 
     /// One item of the record list as a bordered table box: the title merged
     /// across both columns in bold with the status colour, then a label cell
-    /// and a value cell for every part in reading order.
+    /// and a value cell for every part in reading order. A picture takes a
+    /// merged row of its own.
     fn record(&mut self, record: &Record) {
         let title_pr = title_char_pr(record.accent);
-        let mut rows: Vec<(Text, Text)> = Vec::with_capacity(record.items.len());
+        enum Row {
+            Labeled(Text, Text),
+            Picture { png: Vec<u8> },
+        }
+        let mut rows: Vec<Row> = Vec::with_capacity(record.items.len());
+        let mut labeled: Vec<(Text, Text)> = Vec::new();
         for item in &record.items {
             match item {
                 RecordItem::Field(field) => {
-                    rows.push((Text::from(field.label.clone()), field.value.clone()));
+                    let pair = (Text::from(field.label.clone()), field.value.clone());
+                    labeled.push(pair.clone());
+                    rows.push(Row::Labeled(pair.0, pair.1));
                 }
                 RecordItem::List { label, items } => {
                     let mut value = Text::default();
@@ -534,19 +575,33 @@ impl Section {
                         }
                         value.0.extend(bulleted(item).0);
                     }
-                    rows.push((Text::from(label.clone()), value));
+                    let pair = (Text::from(label.clone()), value);
+                    labeled.push(pair.clone());
+                    rows.push(Row::Labeled(pair.0, pair.1));
                 }
                 RecordItem::Blank(label) => {
-                    rows.push((Text::from(label.clone()), Text::default()));
+                    let pair = (Text::from(label.clone()), Text::default());
+                    labeled.push(pair.clone());
+                    rows.push(Row::Labeled(pair.0, pair.1));
+                }
+                RecordItem::Picture { png, .. } if crate::picture::size(png).is_some() => {
+                    rows.push(Row::Picture { png: png.clone() });
                 }
                 RecordItem::Picture { .. } => {}
             }
         }
-        let widths = record_widths(&rows);
+        let widths = record_widths(&labeled);
         let title_height = row_height(&[&record.title], &[TEXT_WIDTH]);
         let heights: Vec<u32> = rows
             .iter()
-            .map(|(label, value)| row_height(&[label, value], &widths))
+            .map(|row| match row {
+                Row::Labeled(label, value) => row_height(&[label, value], &widths),
+                Row::Picture { png } => {
+                    let (w, h) = crate::picture::size(png).unwrap_or_default();
+                    let (_, height) = picture_size(w, h);
+                    height + 2 * CELL_MARGIN_Y
+                }
+            })
             .collect();
         let total_height = title_height + heights.iter().sum::<u32>();
         let row_count = rows.len() + 1;
@@ -573,16 +628,57 @@ impl Section {
             |body| push_runs(body, &record.title, title_pr, title_pr),
         );
         self.body.push_str("</hp:tr>");
-        for (row_index, (label, value)) in rows.iter().enumerate() {
-            let row = (row_index + 1) as u32;
+        for (row_index, row) in rows.iter().enumerate() {
+            let row_number = (row_index + 1) as u32;
             let height = heights[row_index];
             self.body.push_str("<hp:tr>");
-            self.cell(row, 0, 1, 1, widths[0], height, false, 3, "TOP", |body| {
-                push_runs(body, label, 1, 1)
-            });
-            self.cell(row, 1, 1, 1, widths[1], height, false, 3, "TOP", |body| {
-                push_runs(body, value, 0, 1)
-            });
+            match row {
+                Row::Labeled(label, value) => {
+                    self.cell(
+                        row_number,
+                        0,
+                        1,
+                        1,
+                        widths[0],
+                        height,
+                        false,
+                        3,
+                        "TOP",
+                        |body| push_runs(body, label, 1, 1),
+                    );
+                    self.cell(
+                        row_number,
+                        1,
+                        1,
+                        1,
+                        widths[1],
+                        height,
+                        false,
+                        3,
+                        "TOP",
+                        |body| push_runs(body, value, 0, 1),
+                    );
+                }
+                Row::Picture { png } => {
+                    let (pixel_width, pixel_height) = crate::picture::size(png).unwrap_or((1, 1));
+                    let (width, picture_height) = picture_size(pixel_width, pixel_height);
+                    let (object_id, manifest_id) = self.add_picture(png);
+                    self.cell(
+                        row_number,
+                        0,
+                        2,
+                        1,
+                        TEXT_WIDTH,
+                        height,
+                        false,
+                        3,
+                        "CENTER",
+                        |body| {
+                            push_picture(body, object_id, &manifest_id, width, picture_height);
+                        },
+                    );
+                }
+            }
             self.body.push_str("</hp:tr>");
         }
         self.body.push_str("</hp:tbl></hp:run></hp:p>");
@@ -715,6 +811,37 @@ impl Section {
         }
         self.body.push_str("</hp:tr>");
     }
+}
+
+/// Fits a picture inside the cell's text width and a page's worth of height,
+/// in HWPUNIT, keeping its ratio.
+fn picture_size(width: u32, height: u32) -> (u32, u32) {
+    /// Keeps a tall picture from being taller than most of a page.
+    const MAX_PICTURE_HEIGHT: u32 = 45_000;
+    let available = TEXT_WIDTH.saturating_sub(2 * CELL_MARGIN_X).max(1);
+    let width = u64::from(width.max(1));
+    let height = u64::from(height.max(1));
+    let available = u64::from(available);
+    let max_height = u64::from(MAX_PICTURE_HEIGHT);
+    let (fit_width, fit_height) = if max_height * width >= available * height {
+        let fit_height = (available * height + width / 2) / width;
+        (available, fit_height.min(max_height))
+    } else {
+        let fit_width = (max_height * width + height / 2) / height;
+        (fit_width.min(available), max_height)
+    };
+    (
+        u32::try_from(fit_width).unwrap_or(1).max(1),
+        u32::try_from(fit_height).unwrap_or(1).max(1),
+    )
+}
+
+/// A `<hp:pic>` with its `<hc:img>` pointing at the manifest item.
+fn push_picture(out: &mut String, id: u32, manifest_id: &str, w: u32, h: u32) {
+    let _ = write!(
+        out,
+        r##"<hp:run charPrIDRef="0"><hp:pic id="{id}" zOrder="0" numberingType="PICTURE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" href="" groupLevel="0" instid="{id}" reverse="0"><hp:offset x="0" y="0"/><hp:orgSz width="{w}" height="{h}"/><hp:curSz width="{w}" height="{h}"/><hp:flip horizontal="0" vertical="0"/><hp:rotationInfo angle="0" centerX="0" centerY="0" rotateimage="1"/><hp:renderingInfo><hc:transMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0" e7="0" e8="0" e9="1"/><hc:scaMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0" e7="0" e8="0" e9="1"/><hc:rotMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0" e7="0" e8="0" e9="1"/></hp:renderingInfo><hp:imgRect><hc:pt0 x="0" y="0"/><hc:pt1 x="{w}" y="0"/><hc:pt2 x="{w}" y="{h}"/><hc:pt3 x="0" y="{h}"/></hp:imgRect><hp:imgClip left="0" right="0" top="0" bottom="0"/><hp:inMargin left="0" right="0" top="0" bottom="0"/><hp:imgDim dimwidth="{w}" dimheight="{h}"/><hc:img binaryItemIDRef="{manifest_id}" bright="0" contrast="0" effect="REAL_PIC" alpha="255"/><hp:effects/><hp:sz width="{w}" widthRelTo="ABSOLUTE" height="{h}" heightRelTo="ABSOLUTE" protect="0"/><hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/><hp:outMargin left="0" right="0" top="0" bottom="0"/></hp:pic></hp:run>"##
+    );
 }
 
 /// `label: ` in bold, then the value.

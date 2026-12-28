@@ -59,6 +59,21 @@ pub fn sample(font: Font) -> Document {
     document
 }
 
+/// A small RGB PNG for picture tests.
+pub fn picture(width: u32, height: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, width, height);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().expect("png header");
+    let pixels: Vec<u8> = (0..width * height)
+        .flat_map(|index| [(index % 251) as u8, 128, 64])
+        .collect();
+    writer.write_image_data(&pixels).expect("png data");
+    writer.finish().expect("png finish");
+    out
+}
+
 /// A sheet that starts with its table, so the table can freeze and filter.
 pub fn table_first(font: Font) -> Document {
     let mut document = Document::new("표", "en-US", "2026-12-28T00:00:00Z", font);

@@ -294,7 +294,7 @@ fn rounded_path(x: f32, y: f32, w: f32, h: f32, radius: f32) -> String {
     path
 }
 
-fn page_content(page: &Page, fonts: &[PreparedFont]) -> Vec<u8> {
+fn page_content(page: &Page, fonts: &[PreparedFont], images: &[(String, usize)]) -> Vec<u8> {
     let resources: BTreeMap<usize, &str> = fonts
         .iter()
         .map(|font| (font.slot, font.resource.as_str()))
@@ -305,6 +305,7 @@ fn page_content(page: &Page, fonts: &[PreparedFont]) -> Vec<u8> {
         .collect();
     let mut out = String::new();
     let mut in_text = false;
+    let mut image_at = 0usize;
     for op in &page.ops {
         match op {
             Op::Rect {
@@ -350,6 +351,24 @@ fn page_content(page: &Page, fonts: &[PreparedFont]) -> Vec<u8> {
                     num(*w),
                     num(*h)
                 );
+            }
+            Op::Image { x, y, w, h, .. } => {
+                if in_text {
+                    out.push_str("ET\n");
+                    in_text = false;
+                }
+                if let Some((name, _)) = images.get(image_at) {
+                    let pdf_y = PAGE_HEIGHT - (y + h);
+                    let _ = writeln!(
+                        out,
+                        "q {} 0 0 {} {} {} cm /{name} Do Q",
+                        num(*w),
+                        num(*h),
+                        num(*x),
+                        num(pdf_y)
+                    );
+                }
+                image_at += 1;
             }
             Op::Text(text) => {
                 let (Some(resource), Some(map)) = (resources.get(&text.font), maps.get(&text.font))
@@ -497,19 +516,55 @@ pub fn encode(document: &Document) -> Result<(Vec<u8>, Notes), Error> {
         format!("/Font << {} >>", entries.join(" "))
     };
 
-    let mut page_ids = Vec::new();
+    let mut page_image_refs: Vec<Vec<(String, usize)>> = Vec::new();
+    let mut next_image = 0usize;
     for page in &pages.pages {
-        let content = page_content(page, &prepared);
+        let mut refs = Vec::new();
+        for op in &page.ops {
+            if let Op::Image { png, .. } = op {
+                let decoded = crate::picture::decode(png)
+                    .ok_or_else(|| Error::Pdf("picture is not a PNG".into()))?;
+                next_image += 1;
+                let name = format!("Im{next_image}");
+                let id = objects.len() + 1;
+                objects.push(stream_object(
+                    &format!(
+                        "/Type /XObject /Subtype /Image /Width {} /Height {} \
+                         /ColorSpace /DeviceRGB /BitsPerComponent 8",
+                        decoded.width, decoded.height
+                    ),
+                    &decoded.rgb,
+                ));
+                refs.push((name, id));
+            }
+        }
+        page_image_refs.push(refs);
+    }
+
+    let mut page_ids = Vec::new();
+    for (page_index, page) in pages.pages.iter().enumerate() {
+        let images = &page_image_refs[page_index];
+        let content = page_content(page, &prepared, images);
         let content_id = objects.len() + 1;
         objects.push(stream_object("", &content));
         let page_id = objects.len() + 1;
+        let mut resources = font_dict.clone();
+        if !images.is_empty() {
+            if !resources.is_empty() {
+                resources.push(' ');
+            }
+            let entries: Vec<String> = images
+                .iter()
+                .map(|(name, id)| format!("/{name} {id} 0 R"))
+                .collect();
+            let _ = write!(resources, "/XObject << {} >>", entries.join(" "));
+        }
         objects.push(
             format!(
                 "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] \
-                 /Resources << {} >> /Contents {} 0 R >>",
+                 /Resources << {resources} >> /Contents {} 0 R >>",
                 num(PAGE_WIDTH),
                 num(PAGE_HEIGHT),
-                font_dict,
                 content_id
             )
             .into_bytes(),

@@ -539,6 +539,7 @@ impl Section {
                 RecordItem::Blank(label) => {
                     rows.push((Text::from(label.clone()), Text::default()));
                 }
+                RecordItem::Picture { .. } => {}
             }
         }
         let widths = record_widths(&rows);

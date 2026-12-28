@@ -2373,6 +2373,7 @@ dependencies = [
  "brotli",
  "flate2",
  "log",
+ "png 0.17.16",
  "quick-xml",
  "rust_xlsxwriter",
  "sha2 0.10.9",

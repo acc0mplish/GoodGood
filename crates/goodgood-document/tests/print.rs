@@ -170,6 +170,40 @@ fn text_lines_of(page: &goodgood_document::print::Page) -> Vec<String> {
 }
 
 #[test]
+fn printer_pages_carry_record_pictures_as_rgb() {
+    let png = support::picture(4, 2);
+    let mut document = Document::new("그림", "ko-KR", "2026-12-28T00:00:00Z", Font::Pretendard);
+    let sheet = document.sheet("항목");
+    sheet.records(
+        "항목",
+        vec![
+            goodgood_document::Record::new("W-01")
+                .field("상태", "양호")
+                .picture(png, Some(Text::plain("증적"))),
+        ],
+    );
+    let pdf = encode(Format::Pdf, &document).expect("encode pdf");
+    let printer = pages(&document).expect("layout for print");
+    assert_eq!(printer.page_count(), pdf_page_count(&pdf));
+    let images: Vec<_> = printer
+        .pages
+        .iter()
+        .flat_map(|page| &page.ops)
+        .filter_map(|op| match op {
+            Op::Image {
+                width, height, rgb, ..
+            } => Some((*width, *height, rgb.as_slice())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(images.len(), 1);
+    assert_eq!(images[0].0, 4);
+    assert_eq!(images[0].1, 2);
+    assert_eq!(images[0].2.len(), 4 * 2 * 3);
+    assert_eq!(&images[0].2[..3], &[0, 128, 64]);
+}
+
+#[test]
 fn a_character_no_font_has_is_an_empty_box() {
     let mut document = Document::new("빈 상자", "ko-KR", "2026-12-28T00:00:00Z", Font::Pretendard);
     let sheet = document.sheet("본문");

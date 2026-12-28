@@ -8,6 +8,7 @@ pub mod font;
 pub mod hwpx;
 pub mod layout;
 pub mod pdf;
+mod picture;
 pub mod print;
 mod resolve;
 pub mod text;
@@ -326,6 +327,8 @@ pub enum RecordItem {
     List { label: String, items: Vec<Text> },
     /// The label of empty ruled lines left for the reader to write on.
     Blank(String),
+    /// A PNG picture and the caption under it.
+    Picture { png: Vec<u8>, caption: Option<Text> },
 }
 
 impl Record {
@@ -360,12 +363,18 @@ impl Record {
         self
     }
 
+    pub fn picture(mut self, png: Vec<u8>, caption: Option<Text>) -> Self {
+        self.items.push(RecordItem::Picture { png, caption });
+        self
+    }
+
     /// The label of every column of the item, in reading order.
     pub fn labels(&self) -> impl Iterator<Item = &str> {
-        self.items.iter().map(|item| match item {
-            RecordItem::Field(field) => field.label.as_str(),
-            RecordItem::List { label, .. } => label.as_str(),
-            RecordItem::Blank(label) => label.as_str(),
+        self.items.iter().filter_map(|item| match item {
+            RecordItem::Field(field) => Some(field.label.as_str()),
+            RecordItem::List { label, .. } => Some(label.as_str()),
+            RecordItem::Blank(label) => Some(label.as_str()),
+            RecordItem::Picture { .. } => None,
         })
     }
 }

@@ -1476,6 +1476,63 @@ fn item_cards_are_not_split_at_page_boundaries() {
 }
 
 #[test]
+fn record_pictures_become_pdf_image_objects_and_draw_operators() {
+    let mut document = Document::new("그림", "ko-KR", "2026-12-28T00:00:00Z", Font::Pretendard);
+    let sheet = document.sheet("항목");
+    sheet.records(
+        "항목",
+        vec![
+            Record::new("W-01")
+                .field("상태", "양호")
+                .picture(support::picture(4, 2), Some(Text::plain("증적"))),
+            Record::new("W-02")
+                .field("상태", "취약")
+                .picture(support::picture(2, 4), None),
+            Record::new("W-03")
+                .field("상태", "양호")
+                .picture(Vec::new(), None),
+        ],
+    );
+    let (bytes, _) = encode_ok(&document);
+    let pdf = parse_pdf(&bytes);
+    let images: Vec<&Vec<u8>> = pdf
+        .objects
+        .values()
+        .filter(|body| find(body, b"/Subtype /Image", 0).is_some())
+        .collect();
+    assert_eq!(images.len(), 2, "empty pictures are left out");
+    for body in &images {
+        assert!(find(body, b"/ColorSpace /DeviceRGB", 0).is_some());
+        assert!(find(body, b"/BitsPerComponent 8", 0).is_some());
+        assert!(!stream_bytes(body).is_empty());
+    }
+    let page_list = pages(&pdf);
+    let content: String = page_list
+        .iter()
+        .map(|page| String::from_utf8_lossy(&page.content).into_owned())
+        .collect();
+    assert_eq!(content.matches(" cm /Im").count(), 2, "{content}");
+    assert!(content.contains(" Do Q"), "{content}");
+    // The image resource is defined on the page that draws it.
+    let resources: Vec<String> = pdf
+        .objects
+        .values()
+        .filter(|body| find(body, b"/Type /Page ", 0).is_some())
+        .map(|body| String::from_utf8_lossy(body).into_owned())
+        .collect();
+    let xobjects: Vec<&String> = resources
+        .iter()
+        .filter(|body| body.contains("/XObject << "))
+        .collect();
+    assert!(!xobjects.is_empty(), "image resources missing");
+    for body in xobjects {
+        assert!(body.contains("/Im1 "), "{body}");
+    }
+    let (again, _) = encode_ok(&document);
+    assert_eq!(bytes, again, "two encodings differ");
+}
+
+#[test]
 fn a_record_taller_than_a_page_is_split() {
     let mut document = Document::new("긴 카드", "ko-KR", "2026-12-28T00:00:00Z", Font::Pretendard);
     let sheet = document.sheet("점검 결과");

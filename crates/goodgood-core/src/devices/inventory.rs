@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::judge::{self, DeviceContext, Judgment, Outcome, Reason};
 use super::ports::UsbPorts;
-use super::{Device, DeviceKind, DeviceList, LinkReadStatus, PrivateText};
+use super::{Device, DeviceKind, DeviceList, LinkReadStatus, PerformanceIdentity, PrivateText};
 use crate::device_problems::{self, NO_PROBLEM, Problem};
 use crate::smbios::{MemorySpeedNote, Smbios, VmKind};
 
@@ -50,6 +50,8 @@ pub struct ListedDevice {
     pub wireless: bool,
     pub integrated_graphics: bool,
     pub virtual_machine: bool,
+    /// Performance collector identifiers for page navigation; not saved or logged.
+    pub performance: PerformanceIdentity,
 }
 
 impl ListedDevice {
@@ -101,7 +103,9 @@ pub fn read() -> Inventory {
     let list = super::list_detailed();
     let smbios = crate::smbios::read();
     let virtual_machine = smbios.virtual_machine();
-    build(list, smbios, virtual_machine)
+    let mut inventory = build(list, smbios, virtual_machine);
+    super::identity::attach(&mut inventory.devices);
+    inventory
 }
 
 /// Builds the bundle from values already read. Pure so tests can supply
@@ -171,6 +175,7 @@ fn listed(device: Device, virtual_machine: Option<VmKind>) -> ListedDevice {
         wireless,
         integrated_graphics,
         virtual_machine: virtual_machine.is_some(),
+        performance: PerformanceIdentity::default(),
     }
 }
 

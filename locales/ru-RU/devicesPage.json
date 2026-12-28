@@ -71,7 +71,8 @@
     "slow": "Медленное подключение",
     "normal": "Норма",
     "unknown": "Неизвестно",
-    "problemCode": "Код проблемы {code}"
+    "problemCode": "Код проблемы {code}",
+    "problemBelow": "Внутри проблем: {count}"
   },
   "category": {
     "all": "Все",

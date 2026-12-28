@@ -71,7 +71,8 @@
     "slow": "느린 연결",
     "normal": "정상",
     "unknown": "알 수 없음",
-    "problemCode": "문제 코드 {code}"
+    "problemCode": "문제 코드 {code}",
+    "problemBelow": "문제 {count}개 포함"
   },
   "category": {
     "all": "전체",

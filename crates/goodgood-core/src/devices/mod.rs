@@ -11,6 +11,8 @@
 mod classify;
 pub mod dropout;
 pub mod export;
+mod identity;
+pub use identity::PerformanceIdentity;
 pub mod inventory;
 pub mod judge;
 mod links;

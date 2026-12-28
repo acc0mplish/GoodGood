@@ -4,8 +4,8 @@
 use super::super::devices::{
     BUSES, CATEGORIES, DEVICE_VIEWS, DeviceFilter, DeviceGroup, DevicesAction, PortsSummary,
     STATUS_FILTERS, SaveFormat, bus_key, category_icon, category_key, device_log_related,
-    hardware_id_copy, link_speed_text, performance_target, port_speed_text, ports_summary,
-    problem_code_text, status_look, system_summary,
+    hardware_id_copy, link_speed_text, performance_target, port_speed_text, ports_in_display_order,
+    ports_summary, problem_code_text, status_look, system_summary,
 };
 use super::*;
 use crate::commands::devices::{DeviceEntry, DropoutListView, MemoryModuleView, ProblemView};
@@ -418,6 +418,7 @@ impl Desktop {
             .flex()
             .flex_col()
             .gap(px(2.))
+            .line_height(theme::line_height())
             .child(
                 div()
                     .flex()
@@ -428,6 +429,7 @@ impl Desktop {
                         div()
                             .flex_1()
                             .min_w_0()
+                            .line_height(theme::line_height())
                             .text_color(p.muted)
                             .child(title.clone()),
                     )
@@ -437,12 +439,14 @@ impl Desktop {
                 div()
                     .text_size(theme::font(30.))
                     .font_weight(theme::LABEL_WEIGHT)
+                    .line_height(theme::line_height())
                     .whitespace_normal()
                     .child(figure),
             )
             .child(
                 div()
                     .text_size(theme::font(12.))
+                    .line_height(theme::line_height())
                     .text_color(p.muted)
                     .whitespace_normal()
                     .child(note),
@@ -456,6 +460,7 @@ impl Desktop {
                 .flex_col()
                 .items_stretch()
                 .justify_start()
+                .line_height(theme::line_height())
                 .rounded(px(8.))
                 .border_1()
                 .border_color(p.stroke)
@@ -471,6 +476,7 @@ impl Desktop {
                 .devices_card()
                 .w_full()
                 .min_w(px(0.))
+                .line_height(theme::line_height())
                 .child(body)
                 .into_any_element(),
         }
@@ -788,7 +794,10 @@ impl Desktop {
                     );
                 }
                 let mut list = div().flex().flex_col().gap(px(8.));
-                for (position, connector) in self.devices.ports.connectors.iter().enumerate() {
+                for (position, connector) in ports_in_display_order(&self.devices.ports.connectors)
+                    .into_iter()
+                    .enumerate()
+                {
                     let state_key = if connector.in_use {
                         "devicesPage.ports.inUse"
                     } else if connector.user_connectable {
@@ -812,16 +821,14 @@ impl Desktop {
                         .child(field(
                             "devicesPage.ports.supported",
                             port_speed_text(connector.maximum),
-                        ))
-                        .child(field(
+                        ));
+                    if connector.type_c {
+                        card = card.child(field(
                             "devicesPage.ports.typeC",
-                            label(if connector.type_c {
-                                "devicesPage.ports.yes"
-                            } else {
-                                "devicesPage.ports.no"
-                            }),
-                        ))
-                        .child(field("devicesPage.ports.state", label(state_key)));
+                            label("devicesPage.ports.yes"),
+                        ));
+                    }
+                    card = card.child(field("devicesPage.ports.state", label(state_key)));
                     if !connector.confirmed {
                         card = card.child(
                             div()
@@ -830,8 +837,8 @@ impl Desktop {
                                 .child(label("devicesPage.ports.unconfirmedTag")),
                         );
                     }
-                    card =
-                        card.child(match connector.device {
+                    let device_line =
+                        match connector.device {
                             Some(index) => {
                                 let name = self
                                     .devices
@@ -844,6 +851,7 @@ impl Desktop {
                                 )))
                                 .flex()
                                 .items_center()
+                                .justify_start()
                                 .gap(px(4.))
                                 .min_w_0()
                                 .rounded(px(4.))
@@ -859,29 +867,34 @@ impl Desktop {
                                         cx,
                                     )
                                 }));
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(2.))
-                                    .child(
-                                        div()
-                                            .text_size(theme::font(12.))
-                                            .text_color(p.muted)
-                                            .child(label("devicesPage.ports.device")),
-                                    )
-                                    .child(button)
-                                    .into_any_element()
+                                Some(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .items_start()
+                                        .gap(px(2.))
+                                        .child(
+                                            div()
+                                                .text_size(theme::font(12.))
+                                                .text_color(p.muted)
+                                                .child(label("devicesPage.ports.device")),
+                                        )
+                                        .child(button)
+                                        .into_any_element(),
+                                )
                             }
-                            None => field(
-                                "devicesPage.ports.device",
-                                label(if connector.in_use {
-                                    "devicesPage.ports.unknownDevice"
-                                } else {
-                                    "devicesPage.ports.noDevice"
-                                }),
-                            )
-                            .into_any_element(),
-                        });
+                            None if connector.in_use => Some(
+                                field(
+                                    "devicesPage.ports.device",
+                                    label("devicesPage.ports.unknownDevice"),
+                                )
+                                .into_any_element(),
+                            ),
+                            None => None,
+                        };
+                    if let Some(line) = device_line {
+                        card = card.child(line);
+                    }
                     list = list.child(card);
                 }
                 column = column.child(list);

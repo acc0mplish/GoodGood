@@ -338,6 +338,111 @@ mod tests {
         assert_eq!(value["devices"][0]["kind"], "storage");
         assert!(value["devices"][0].get("displayName").is_none());
         assert!(value["devices"][0].get("instanceId").is_none());
+        let top: std::collections::BTreeSet<&str> = value
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            top,
+            std::collections::BTreeSet::from([
+                "createdAt",
+                "devices",
+                "links",
+                "summary",
+                "system"
+            ])
+        );
+        let device: std::collections::BTreeSet<&str> = value["devices"][0]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            device,
+            std::collections::BTreeSet::from([
+                "bus",
+                "currentSpeed",
+                "driverDate",
+                "driverProvider",
+                "driverVersion",
+                "hardwareId",
+                "judgment",
+                "kind",
+                "manufacturer",
+                "maximumSpeed",
+                "model",
+                "portMaximum",
+                "problem",
+                "problemCode",
+                "software"
+            ])
+        );
+    }
+
+    #[test]
+    fn json_output_fields_are_unchanged_with_performance_identities() {
+        crate::catalog::register();
+        let device = goodgood_core::devices::Device {
+            group: 0,
+            kind: DeviceKind::Storage,
+            bus: DeviceBus::Usb,
+            display_name: None,
+            manufacturer: Some("Contoso".to_owned()),
+            description: Some("Disk".to_owned()),
+            hardware_id: None,
+            parent: None,
+            instance_id: goodgood_core::devices::inventory::private_text(r"TEST\DISK\1".to_owned()),
+            problem_code: Some(0),
+            software: false,
+            driver: None,
+            link: None,
+        };
+        let mut inventory = inventory::build(
+            goodgood_core::devices::DeviceList {
+                devices: vec![device],
+                links: goodgood_core::devices::LinkReadStatus::Complete,
+                ports: Default::default(),
+            },
+            goodgood_core::smbios::Smbios::default(),
+            None,
+        );
+        let plain = export::build(&inventory, true, 0);
+        inventory.devices[0].performance = goodgood_core::devices::PerformanceIdentity {
+            disk_number: Some(3),
+            adapter_luid: Some("7001".to_owned()),
+            interface_id: Some("2".to_owned()),
+        };
+        let identified = export::build(&inventory, true, 0);
+        let encoded = |report: &Report| {
+            let mut out = Vec::new();
+            show(report, true, None, &mut out).unwrap();
+            let value: serde_json::Value = serde_json::from_slice(&out).unwrap();
+            let mut keys: Vec<String> = value
+                .as_object()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect::<Vec<_>>();
+            keys.sort();
+            let mut device_keys: Vec<String> = value["devices"][0]
+                .as_object()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect::<Vec<_>>();
+            device_keys.sort();
+            (keys, device_keys)
+        };
+        assert_eq!(encoded(&plain), encoded(&identified));
+        let mut out = Vec::new();
+        show(&identified, true, None, &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        for hidden in ["performance", "diskNumber", "adapterLuid", "interfaceId"] {
+            assert!(!text.contains(hidden), "CLI JSON leaked {hidden}");
+        }
     }
 
     #[test]

@@ -71,7 +71,8 @@
     "slow": "低速な接続",
     "normal": "正常",
     "unknown": "不明",
-    "problemCode": "問題コード {code}"
+    "problemCode": "問題コード {code}",
+    "problemBelow": "問題 {count} 件を含む"
   },
   "category": {
     "all": "すべて",

@@ -36,6 +36,10 @@ use crate::util::from_wide;
 mod metadata;
 pub use metadata::DirectXInfo;
 
+pub(crate) fn adapter_luid_for_node(node: u32) -> Option<u64> {
+    metadata::adapter_luid_for_node(node)
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GpuInfo {

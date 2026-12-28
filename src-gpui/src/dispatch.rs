@@ -374,11 +374,13 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             crate::commands::stop_devices_watch();
             Ok(Value::Null)
         }
-        "set_device_dropout" => {
-            crate::commands::set_device_dropout(host.clone(), argument::<bool>(&args, "enabled")?)
-                .map(|value| serde_json::to_value(value).expect("serializable command response"))
-                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
-        }
+        "set_device_dropout" => crate::commands::set_device_dropout(
+            host.clone(),
+            argument::<bool>(&args, "enabled")?,
+            argument::<u64>(&args, "sequence")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "device_dropouts" => Ok(serde_json::to_value(crate::commands::device_dropouts(
             host.clone(),
         ))

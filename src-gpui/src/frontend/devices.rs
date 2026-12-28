@@ -1004,6 +1004,20 @@ impl DeviceState {
         self.groups.iter().map(DeviceGroup::row).collect()
     }
 
+    /// Attempts one watch start; a failed attempt leaves the state open to a
+    /// retry when the page is shown again or on the next tick.
+    pub(super) fn try_start_watch(&mut self, attempt: impl FnOnce() -> Result<(), String>) -> bool {
+        if self.watch_active {
+            return false;
+        }
+        if attempt().is_ok() {
+            self.watch_active = true;
+            true
+        } else {
+            false
+        }
+    }
+
     /// Whether filters or a search narrow the list (the software toggle is a
     /// view choice, not a narrowing filter).
     pub(super) fn narrowing(&self) -> bool {
@@ -1389,12 +1403,20 @@ impl Desktop {
     }
 
     fn devices_start_watch(&mut self) {
-        if self.options.fixture.is_some() || !self.devices_enabled() || self.devices.watch_active {
+        if self.options.fixture.is_some() || !self.devices_enabled() {
             return;
         }
-        if crate::dispatch::invoke(&self.host, "watch_devices", json!({})).is_ok() {
-            self.devices.watch_active = true;
-        }
+        let host = self.host.clone();
+        self.devices.try_start_watch(|| {
+            crate::dispatch::invoke(&host, "watch_devices", json!({}))
+                .map(|_| ())
+                .map_err(|error| {
+                    error
+                        .as_str()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| "watchFailed".to_owned())
+                })
+        });
     }
 
     fn devices_stop_watch(&mut self) {
@@ -2036,6 +2058,30 @@ mod tests {
 
     fn view_from_inventory(inventory: &inventory::Inventory) -> DeviceListView {
         DeviceListView::from_inventory(inventory)
+    }
+
+    #[test]
+    fn failed_watch_start_stays_retryable_until_it_succeeds() {
+        let mut state = super::DeviceState::default();
+        let mut attempts = 0;
+        assert!(!state.try_start_watch(|| {
+            attempts += 1;
+            Err("watchFailed".to_owned())
+        }));
+        assert!(!state.watch_active);
+        assert_eq!(attempts, 1);
+        assert!(state.try_start_watch(|| {
+            attempts += 1;
+            Ok(())
+        }));
+        assert!(state.watch_active);
+        assert_eq!(attempts, 2);
+        let called = std::cell::Cell::new(false);
+        assert!(!state.try_start_watch(|| {
+            called.set(true);
+            Ok(())
+        }));
+        assert!(!called.get(), "an active watch is not started twice");
     }
 
     #[test]

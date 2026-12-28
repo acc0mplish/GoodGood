@@ -904,52 +904,69 @@ fn locked<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().unwrap_or_else(|error| error.into_inner())
 }
 
-/// Starts the single device change subscription. The thread sleeps until
-/// Windows reports a change and unregisters on its own, so stopping never
-/// blocks the screen thread.
-pub(crate) fn watch_devices(host: crate::native_runtime::Host) -> Result<(), String> {
-    let mut slot = locked(&WATCH);
-    if slot.is_some() {
+/// Starts a single watch through `subscribe`, registering synchronously so a
+/// failed registration is reported instead of leaving an empty slot behind.
+fn install_watch<T: Send + 'static>(
+    slot: &Mutex<Option<SharedWatch>>,
+    subscribe: impl FnOnce() -> Option<T>,
+    run: impl FnOnce(T, SharedWatch) + Send + 'static,
+) -> Result<(), String> {
+    let mut guard = locked(slot);
+    if guard.is_some() {
         return Ok(());
     }
+    let Some(subscription) = subscribe() else {
+        return Err("watchFailed".to_owned());
+    };
     let watch = SharedWatch::default();
     let own = watch.clone();
     std::thread::Builder::new()
         .name("goodgood-device-watch-ui".into())
-        .spawn(move || {
-            let Some(devices) = devices::DeviceWatch::subscribe() else {
-                // Another visit to the page tries again.
-                locked(&WATCH).take_if(|current| Arc::ptr_eq(current, &own));
-                return;
-            };
-            {
-                let mut state = locked(&own);
-                if state.stopped {
-                    return;
-                }
-                state.stop = Some(devices.stopper());
-            }
-            while devices.changed() {
-                if locked(&own).stopped {
-                    return;
-                }
-                let _ = host.emit("devices-changed", serde_json::json!({}));
-            }
-        })
+        .spawn(move || run(subscription, own))
         .map_err(|_| "watchFailed".to_owned())?;
-    *slot = Some(watch);
+    *guard = Some(watch);
     Ok(())
 }
 
-/// Tells the watch thread to end its subscription; it does not wait for it.
-pub(crate) fn stop_watch() {
-    if let Some(watch) = locked(&WATCH).take() {
+fn stop_watch_in(slot: &Mutex<Option<SharedWatch>>) {
+    if let Some(watch) = locked(slot).take() {
         let mut state = locked(&watch);
         state.stopped = true;
         if let Some(stop) = &state.stop {
             stop.stop();
         }
     }
+}
+
+/// Starts the single device change subscription. Registration happens on the
+/// calling worker thread because `CM_Register_Notification` only registers;
+/// the thread sleeps until Windows reports a change and unregisters on its
+/// own, so stopping never blocks the screen thread.
+pub(crate) fn watch_devices(host: crate::native_runtime::Host) -> Result<(), String> {
+    install_watch(
+        &WATCH,
+        devices::DeviceWatch::subscribe,
+        move |devices, watch| {
+            {
+                let mut state = locked(&watch);
+                if state.stopped {
+                    return;
+                }
+                state.stop = Some(devices.stopper());
+            }
+            while devices.changed() {
+                if locked(&watch).stopped {
+                    return;
+                }
+                let _ = host.emit("devices-changed", serde_json::json!({}));
+            }
+        },
+    )
+}
+
+/// Tells the watch thread to end its subscription; it does not wait for it.
+pub(crate) fn stop_watch() {
+    stop_watch_in(&WATCH);
 }
 
 #[cfg(test)]
@@ -1254,6 +1271,19 @@ mod tests {
     fn stopping_without_a_watch_is_safe() {
         stop_watch();
         stop_watch();
+    }
+
+    #[test]
+    fn failed_subscription_leaves_the_watch_retryable() {
+        let slot = std::sync::Mutex::new(None);
+        let failed = super::install_watch(&slot, || None::<()>, |_, _| {});
+        assert_eq!(failed, Err("watchFailed".to_owned()));
+        assert!(super::locked(&slot).is_none());
+        let succeeded = super::install_watch(&slot, || Some(()), |_, _| {});
+        assert_eq!(succeeded, Ok(()));
+        assert!(super::locked(&slot).is_some());
+        super::stop_watch_in(&slot);
+        assert!(super::locked(&slot).is_none());
     }
 
     #[derive(Default)]

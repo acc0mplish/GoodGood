@@ -1,5 +1,5 @@
-//! Writes one sample report as XLSX and HWPX, to check them in Excel and
-//! Hangul.
+//! Writes one sample report as XLSX, HWPX and PDF, to check them in Excel,
+//! Hangul and a PDF viewer.
 //!
 //! Usage: cargo run -p goodgood-document --example sample -- <directory>
 
@@ -11,7 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let directory = PathBuf::from(std::env::args().nth(1).ok_or("a directory is needed")?);
     std::fs::create_dir_all(&directory)?;
     let document = sample();
-    for format in [Format::Xlsx, Format::Hwpx] {
+    for format in [Format::Xlsx, Format::Hwpx, Format::Pdf] {
         let bytes = encode(format, &document)?;
         let path = directory.join(format!("sample.{}", format.extension()));
         std::fs::write(&path, &bytes)?;

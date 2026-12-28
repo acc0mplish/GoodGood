@@ -81,7 +81,7 @@ goodgood-document::font (번들 글꼴) ──┬─► pdf::encode()           
 - 파일은 `crates/goodgood-document/fonts/`에 눌린 채로 넣고 `scripts/fonts.mjs`가 공개 배포본에서 만든다. 원본의 SHA-256을 기록해 두고 테스트가 푼 바이트와 비교한다. 글꼴은 고치지 않는다. Freesentation은 저장소의 최신 릴리스 표시가 v1.006이지만 `main`에 나중에 올라온 `Freesentation-2.001.zip`(커밋 `85ae41bf`, SHA-256 `73c859c9…aacd84`)을 고정한다. 푼 바이트는 `Box::leak`으로 `&'static [u8]`을 만들어 두고 family마다 한 번만 푼다. 텍스트 시스템은 글꼴 데이터의 포인터를 그대로 들고 쓰므로 `Cow::Owned`로 넘기지 않는다.
 - **화면**: 설정에서 고른 글꼴이 번들 글꼴이면 세 파일을 풀어 텍스트 시스템의 `add_fonts`에 `Cow::Borrowed`로 올린다. family마다 한 번만 올린다. 굵기는 500을 Medium 파일로, 600과 700을 Bold 파일로 그린다. `installed_font`와 `fallbacks`가 family를 고를 때 번들 이름을 `theme.json` 목록 앞에 붙이고, 둘의 `OnceLock` 캐시는 고른 글꼴을 키로 두어 글꼴을 바꾸면 비운다. 시작할 때는 `Prefs::load` 뒤 `theme::apply` 앞에 올리고, 설정을 바꿀 때는 캐시를 비운 뒤 테마를 다시 적용해 다시 그린다. 고정 폭 글꼴은 그대로다. 줄 높이는 글꼴 크기의 1.4배로 고정돼 있어 행 높이는 바뀌지 않는다. 표의 열 폭 캐시는 `tables.rs`의 `restyled`에 `cx.theme().font_family`를 더해 글꼴이 바뀌면 다시 재고, 셀 캐시는 글자 크기를 바꿀 때와 같이 무효화한다. 작업 표시줄과 알림 영역의 글자는 GDI의 시스템 글꼴 그대로다.
 - **리포트**: PDF는 고른 글꼴을 부분집합으로 넣는다. 시스템 글꼴을 골랐을 때 PDF는 Pretendard를 넣는다. 시스템 글꼴은 파일에 넣을 수 없고 어느 머신에서 만들어도 같은 파일이 나와야 하기 때문이다. HWPX와 XLSX는 글꼴 이름을 적는데, 시스템 글꼴일 때 "맑은 고딕"을 적는다. 받는 쪽에 그 글꼴이 없거나 GDI 이름만 보는 프로그램이면 기본 글꼴로 보여준다(Freesentation의 GDI 이름은 굵기마다 "Freesentation 4 Regular"처럼 나뉘어 있다).
-- **한글이 아닌 글자**: 화면은 지금처럼 언어별 글꼴 목록으로 대신한다. PDF는 번들 글꼴에 없는 글자를 `%WINDIR%\Fonts`의 후보 파일(`malgun.ttf`·`malgunbd.ttf`, `YuGothR.ttc`·`YuGothB.ttc`의 첫 면, `meiryo.ttc`의 첫 면, `seguisym.ttf`)에서 찾아 그 글자만 넣는다. 파일이 없으면 건너뛰고, OS/2 `fsType`에 0x0002(삽입 금지)나 0x0100(부분집합 금지)이 있으면 넣지 않고 못 찾은 글자로 센다. 후보 파일은 64 MB까지 읽고 재분석 지점은 거부하며 로그에는 파일 이름만 적는다. 어느 글꼴에도 없는 글자는 인코더가 빈 사각형을 직접 그린다(Freesentation의 `.notdef`는 윤곽이 비어 있다). CLI는 그 글자 수를 경고로 알린다.
+- **한글이 아닌 글자**: 화면은 지금처럼 언어별 글꼴 목록으로 대신한다. PDF는 번들 글꼴에 없는 글자를 `%WINDIR%\Fonts`의 후보 파일(`malgun.ttf`·`malgunbd.ttf`, `YuGothR.ttc`·`YuGothB.ttc`의 첫 면, `meiryo.ttc`의 첫 면, `seguisym.ttf`)에서 찾아 그 글자만 넣는다. 파일이 없으면 건너뛰고, OS/2 `fsType`에 0x0002(삽입 금지)나 0x0100(부분집합 금지)이 있으면 넣지 않고 못 찾은 글자로 센다. 후보 파일은 64 MB까지 읽고 재분석 지점은 거부하며 로그에는 파일 이름만 적는다. 가나는 일본어 글꼴 후보(Yu Gothic, Meiryo)가 있으면 그 글꼴로, 없으면 번들 글꼴로 그린다. 어느 글꼴에도 없는 글자는 인코더가 빈 사각형을 직접 그린다(Freesentation의 `.notdef`는 윤곽이 비어 있다). CLI는 그 글자 수를 경고로 알린다.
 - **고지**: `THIRD-PARTY-NOTICES.txt`에 두 글꼴의 라이선스 전문을 그대로 넣는다. Pretendard의 라이선스는 예약 글꼴 이름 "Pretendard"를 선언하고, Freesentation은 이름표의 저작권 줄(`Copyright © 2024 PT&`)이 라이선스 파일과 달라 둘 다 적는다.
 
 ## 형식별 설계
@@ -175,6 +175,8 @@ goodgood-document::font (번들 글꼴) ──┬─► pdf::encode()           
 | HWPX 시료를 한글에서 열어 보기 | 확인함(2026-12-28). 표와 글씨가 맑은 고딕으로 보인다 |
 | XLSX 시료를 엑셀에서 열어 보기 | 확인함(2026-12-28). 표와 글씨가 정상으로 보인다 |
 | `goodgood-document`의 모델, XLSX·HWPX 인코더, 글꼴 번들 | 구현함 |
-| PDF 인코더, 리포트 연결과 CLI | 구현하지 않음 |
+| PDF 시료를 Windows PDF 렌더러로 그려 보기 | 확인함(2026-12-28). 두 쪽 모두 한글·굵은 제목·표 머리글·쪽 번호가 보인다 |
+| PDF 인코더(쪽 배치 포함) | 구현함 |
+| 리포트 연결과 CLI | 구현하지 않음 |
 | 설정의 글꼴 항목 | 구현하지 않음 |
 | 화면의 리포트 저장 단추와 인쇄 | 구현하지 않음 |

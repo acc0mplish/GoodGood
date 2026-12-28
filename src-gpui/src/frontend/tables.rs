@@ -465,16 +465,20 @@ fn cell(row: &Row, field: &Field) -> String {
             &raw["link"][field.key],
         )),
         CellKind::DeviceStatus => {
-            let status = text(raw, "statusKey");
-            if status == "problem" {
-                raw["problemCode"].as_u64().map_or_else(
-                    || label("devicesPage.status.problem"),
-                    |code| super::devices::problem_code_text(code as u32),
-                )
-            } else if status.is_empty() {
-                missing()
+            if let Some(count) = raw["problemBelow"].as_u64().filter(|count| *count > 0) {
+                super::devices::problem_below_text(count)
             } else {
-                label(&format!("devicesPage.status.{status}"))
+                let status = text(raw, "statusKey");
+                if status == "problem" {
+                    raw["problemCode"].as_u64().map_or_else(
+                        || label("devicesPage.status.problem"),
+                        |code| super::devices::problem_code_text(code as u32),
+                    )
+                } else if status.is_empty() {
+                    missing()
+                } else {
+                    label(&format!("devicesPage.status.{status}"))
+                }
             }
         }
         CellKind::ContainerState => label(&format!("containers.state.{}", text(raw, "state"))),
@@ -975,7 +979,10 @@ fn cell_samples(page: &str, key: &str) -> Vec<String> {
             tr!("devicesPage.link.mbps", speed = 480),
             label("devicesPage.link.usbAtLeast10"),
         ],
-        ("devices", "status") => vec![tr!("devicesPage.status.problemCode", code = 28)],
+        ("devices", "status") => vec![
+            tr!("devicesPage.status.problemCode", code = 28),
+            tr!("devicesPage.status.problemBelow", count = 12),
+        ],
         _ => Vec::new(),
     }
 }

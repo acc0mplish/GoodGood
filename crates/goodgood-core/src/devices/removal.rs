@@ -108,7 +108,7 @@ fn interface_key(path: &str) -> String {
 }
 
 /// Extracts the device instance ID from a disk interface symbolic link.
-fn instance_id_from_interface(path: &str) -> Option<String> {
+pub(super) fn instance_id_from_interface(path: &str) -> Option<String> {
     let trimmed = path.trim_end_matches('\0');
     let trimmed = trimmed
         .strip_prefix(r"\\?\")

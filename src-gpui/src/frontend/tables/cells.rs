@@ -509,8 +509,15 @@ impl NativeTable {
                 );
             }
             CellKind::DeviceStatus => {
-                let (name, color) =
-                    crate::frontend::devices::status_look(text(&row.raw, "statusKey"), p);
+                let below = row.raw["problemBelow"]
+                    .as_u64()
+                    .is_some_and(|count| count > 0);
+                let status = if below {
+                    "problem"
+                } else {
+                    text(&row.raw, "statusKey")
+                };
+                let (name, color) = crate::frontend::devices::status_look(status, p);
                 element = element.child(
                     pill(color.opacity(0.35), color.opacity(0.12))
                         .child(theme::icon(name, color).size(px(13.)))

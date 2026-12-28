@@ -1384,6 +1384,41 @@ mod tests {
         }
     }
 
+    #[test]
+    fn performance_identities_stay_out_of_saved_reports_and_console() {
+        let plain = sample_inventory();
+        let report = build(&plain, true, 123);
+        let mut identified = sample_inventory();
+        for listed in &mut identified.devices {
+            listed.performance = crate::devices::PerformanceIdentity {
+                disk_number: Some(7),
+                adapter_luid: Some("7001".to_owned()),
+                interface_id: Some("2".to_owned()),
+            };
+        }
+        let with_ids = build(&identified, true, 123);
+        assert_eq!(
+            serde_json::to_value(&report).unwrap(),
+            serde_json::to_value(&with_ids).unwrap()
+        );
+        assert_eq!(
+            csv(&report, &identity, &Options::default()),
+            csv(&with_ids, &identity, &Options::default())
+        );
+        assert_eq!(
+            html(&report, &identity, &Options::default()),
+            html(&with_ids, &identity, &Options::default())
+        );
+        assert_eq!(
+            console_text(&report, &identity, &Options::default()),
+            console_text(&with_ids, &identity, &Options::default())
+        );
+        let text = serde_json::to_string(&with_ids).unwrap();
+        for hidden in ["performance", "diskNumber", "adapterLuid", "interfaceId"] {
+            assert!(!text.contains(hidden), "report leaked {hidden}");
+        }
+    }
+
     fn locale_json(locale: &str, file: &str) -> serde_json::Value {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../locales")

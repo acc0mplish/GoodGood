@@ -71,7 +71,8 @@
     "slow": "Slow connection",
     "normal": "Working",
     "unknown": "Unknown",
-    "problemCode": "Problem code {code}"
+    "problemCode": "Problem code {code}",
+    "problemBelow": "Includes {count} problem"
   },
   "category": {
     "all": "All",

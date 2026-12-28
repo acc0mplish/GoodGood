@@ -661,7 +661,7 @@ pub(super) fn build_tree_rows(
     query: &str,
     sort: &str,
     descending: bool,
-    expanded: &HashSet<String>,
+    collapsed: &HashSet<String>,
 ) -> Vec<Row> {
     let devices: Vec<goodgood_core::devices::Device> =
         entries.iter().map(core_device_from_entry).collect();
@@ -707,6 +707,17 @@ pub(super) fn build_tree_rows(
         .iter()
         .map(|node| node.children.clone())
         .collect();
+    // Count problem devices below each node so a collapsed row can show that
+    // some are hidden inside it.
+    let mut subtree_problems = vec![0usize; count];
+    for index in (0..count).rev() {
+        let own = usize::from(boolean(&raws[tree.nodes[index].device], "problem"));
+        let mut total = own;
+        for &child in &children[index] {
+            total += subtree_problems[child];
+        }
+        subtree_problems[index] = total;
+    }
     let compare = |left: usize, right: usize| {
         let a = &raws[tree.nodes[left].device];
         let b = &raws[tree.nodes[right].device];
@@ -748,9 +759,16 @@ pub(super) fn build_tree_rows(
         let node = &tree.nodes[index];
         let key = &keys[index];
         let expandable = children[index].iter().any(|&child| keep[child]);
-        let is_expanded = expandable && (narrowing || expanded.contains(key));
+        let is_expanded = expandable && (narrowing || !collapsed.contains(key));
         let mut raw = raws[node.device].clone();
         raw["dim"] = json!(keep[index] && !matched[index]);
+        if expandable && !is_expanded {
+            let own = usize::from(boolean(&raws[node.device], "problem"));
+            let below = subtree_problems[index].saturating_sub(own);
+            if below > 0 {
+                raw["problemBelow"] = json!(below);
+            }
+        }
         let mut row = Row::item(
             raw,
             key.clone(),
@@ -818,6 +836,29 @@ pub(super) fn problem_code_text(code: u32) -> String {
     tr!("devicesPage.status.problemCode", code = code)
 }
 
+pub(super) fn problem_below_text(count: u64) -> String {
+    tr!("devicesPage.status.problemBelow", count = count)
+}
+
+/// Empty connectors first, connectors in use after, each keeping the input order.
+pub(super) fn ports_in_display_order(
+    connectors: &[goodgood_core::devices::ports::UsbConnector],
+) -> Vec<&goodgood_core::devices::ports::UsbConnector> {
+    let mut ordered: Vec<_> = connectors.iter().collect();
+    ordered.sort_by_key(|connector| connector.in_use);
+    ordered
+}
+
+/// The dropout record list is read only on the devices page or while its
+/// settings section is shown.
+pub(super) fn dropout_list_viewing(
+    page: &str,
+    devices_enabled: bool,
+    settings_section: &str,
+) -> bool {
+    (page == "devices" && devices_enabled) || (page == "settings" && settings_section == "language")
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -845,14 +886,16 @@ pub(super) struct DeviceState {
     pub view: String,
     /// Whether the saved layout has been read this run.
     pub view_loaded: bool,
-    /// Expanded tree rows by devnode key; not saved (keys could outlive a read).
-    pub tree_expanded: HashSet<String>,
+    /// Collapsed tree rows by devnode key; not saved (keys could outlive a read).
+    pub tree_collapsed: HashSet<String>,
     /// Whether the empty USB ports list replaces the details pane.
     pub ports_open: bool,
     /// The watcher state last requested from the host; `Some(false)` at rest.
     pub dropout_sent: Option<bool>,
-    /// Whether the dropout record list was requested this run.
-    pub dropouts_requested: bool,
+    /// Screen-thread sequence number for watcher requests.
+    pub dropout_sequence: u64,
+    /// Whether the dropout record list was requested for the current view.
+    pub dropouts_viewed: bool,
     pub kind: String,
     pub bus: String,
     pub status: String,
@@ -880,10 +923,11 @@ impl Default for DeviceState {
             show_software: false,
             view: "category".into(),
             view_loaded: false,
-            tree_expanded: HashSet::new(),
+            tree_collapsed: HashSet::new(),
             ports_open: false,
             dropout_sent: Some(false),
-            dropouts_requested: false,
+            dropout_sequence: 0,
+            dropouts_viewed: false,
             kind: "all".into(),
             bus: "all".into(),
             status: "all".into(),
@@ -1018,7 +1062,14 @@ impl DeviceState {
     }
 
     pub(super) fn device_count(&self) -> usize {
-        self.counts.total.saturating_sub(self.hidden_software())
+        if self.show_software {
+            self.groups.len()
+        } else {
+            self.groups
+                .iter()
+                .filter(|group| !group.hidden_by_default)
+                .count()
+        }
     }
 
     pub(super) fn problem_count(&self) -> usize {
@@ -1042,7 +1093,7 @@ impl DeviceState {
                 .filter(|entry| self.show_software || !entry.hidden_by_default)
                 .count()
         } else {
-            self.groups.len()
+            self.device_count()
         }
     }
 
@@ -1228,12 +1279,13 @@ impl Desktop {
             return;
         }
         self.devices.dropout_sent = Some(target);
+        self.devices.dropout_sequence = self.devices.dropout_sequence.wrapping_add(1);
         if self.options.fixture.is_some() {
             return;
         }
         self.request(
             "set_device_dropout",
-            json!({"enabled": target}),
+            json!({"enabled": target, "sequence": self.devices.dropout_sequence}),
             None,
             window,
             cx,
@@ -1259,12 +1311,17 @@ impl Desktop {
         );
     }
 
-    fn devices_load_dropouts_once(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.devices.dropouts_requested || self.options.fixture.is_some() {
-            return;
+    fn devices_maybe_read_dropouts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let viewing =
+            dropout_list_viewing(&self.page, self.devices_enabled(), &self.settings_section);
+        if viewing {
+            if !self.devices.dropouts_viewed {
+                self.devices.dropouts_viewed = true;
+                self.devices_refresh_dropouts(window, cx);
+            }
+        } else {
+            self.devices.dropouts_viewed = false;
         }
-        self.devices.dropouts_requested = true;
-        self.devices_refresh_dropouts(window, cx);
     }
 
     /// Asks before deleting the saved dropout records, as history deletion does.
@@ -1314,7 +1371,7 @@ impl Desktop {
             &self.query,
             &self.sort,
             self.descending,
-            &self.devices.tree_expanded,
+            &self.devices.tree_collapsed,
         )
     }
 
@@ -1342,9 +1399,9 @@ impl Desktop {
         };
         let expand = expand.unwrap_or(!row.expanded);
         if expand {
-            self.devices.tree_expanded.insert(key.to_owned());
+            self.devices.tree_collapsed.remove(key);
         } else {
-            self.devices.tree_expanded.remove(key);
+            self.devices.tree_collapsed.insert(key.to_owned());
         }
         self.rebuild_rows(false, cx);
     }
@@ -1395,6 +1452,7 @@ impl Desktop {
         self.devices.active_epoch = goodgood_core::standby::active();
         self.devices.seen_standby = true;
         self.devices_sync_dropout(window, cx);
+        self.devices.dropouts_viewed = true;
         self.devices_refresh_dropouts(window, cx);
         if self.options.fixture.is_some() {
             if !self.devices.loaded {
@@ -1448,7 +1506,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         self.devices_sync_dropout(window, cx);
-        self.devices_load_dropouts_once(window, cx);
+        self.devices_maybe_read_dropouts(window, cx);
         let on_page = self.page == "devices" && self.devices_enabled();
         let shown = on_page && visible;
         if !shown {
@@ -1764,7 +1822,10 @@ impl Desktop {
             self.devices_sync_dropout(window, cx);
             self.pending
                 .retain(|_, pending| pending.command != "list_devices");
+            let sequence = self.devices.dropout_sequence;
             self.devices = DeviceState::default();
+            self.devices.dropout_sequence = sequence;
+            self.devices.dropout_sent = Some(false);
             self.data.remove("devices");
             self.selected.remove("devices");
             if self.page == "devices" {
@@ -1915,9 +1976,9 @@ fn devices_save_failure(reason: &str, code: Option<u32>) -> String {
 mod tests {
     use super::{
         DEVICES_PREFERENCE, DeviceStatus, PortsSummary, build_tree_rows, device_copy_row,
-        device_copy_text, device_log_related, devnode_key, group_devices, group_key,
-        hardware_id_copy, link_speed_text, performance_target, port_speed_text, ports_summary,
-        system_summary,
+        device_copy_text, device_log_related, devnode_key, dropout_list_viewing, group_devices,
+        group_key, hardware_id_copy, link_speed_text, performance_target, port_speed_text,
+        ports_in_display_order, ports_summary, system_summary,
     };
     use crate::commands::devices::{
         DeviceEntry, DeviceListView, DeviceView, JudgmentView, ProblemView, SystemView,
@@ -2350,6 +2411,8 @@ mod tests {
         assert_eq!(state.ports.connectors.len(), 6);
         assert_eq!(state.ports.empty, 3);
         assert_eq!(state.ports.unconfirmed, 1);
+        assert_eq!(state.device_count(), 10);
+        assert_eq!(state.total_items(), 10);
         let hub_key = devnode_key(r"USB\VID_0009&PID_0010\MOCKHUB0001");
         let rows = build_tree_rows(
             &state.entries,
@@ -2358,7 +2421,7 @@ mod tests {
             "",
             "name",
             false,
-            &HashSet::from([hub_key.clone()]),
+            &HashSet::new(),
         );
         assert!(rows.iter().any(|row| row.key == hub_key && row.expanded));
         assert!(rows.iter().any(|row| row.depth == 1));
@@ -2414,6 +2477,7 @@ mod tests {
             "dropout.empty",
             "dropout.gap",
             "dropout.unknownModel",
+            "status.problemBelow",
             "menu.viewInPerformance",
             "menu.viewInLogs",
             "log.relatedName",
@@ -2673,6 +2737,24 @@ mod tests {
         let child_key = devnode_key(child_id);
         let software_key = devnode_key(software_id);
         let leaf_key = devnode_key(leaf_id);
+        let all_open = build_tree_rows(
+            &entries,
+            false,
+            &[("software", "hide".into())],
+            "",
+            "name",
+            false,
+            &HashSet::new(),
+        );
+        assert_eq!(
+            all_open
+                .iter()
+                .map(|row| row.key.as_str())
+                .collect::<Vec<_>>(),
+            [root_key.as_str(), child_key.as_str(), leaf_key.as_str()]
+        );
+        assert!(all_open[0].expandable && all_open[0].expanded);
+        assert_eq!(all_open[1].depth, 1);
         let folded = build_tree_rows(
             &entries,
             false,
@@ -2680,7 +2762,7 @@ mod tests {
             "",
             "name",
             false,
-            &Default::default(),
+            &HashSet::from([root_key.clone()]),
         );
         assert_eq!(
             folded
@@ -2691,7 +2773,6 @@ mod tests {
         );
         assert!(folded[0].expandable && !folded[0].expanded);
         assert_eq!(folded[1].depth, 0);
-        let opened = HashSet::from([root_key.clone()]);
         let unfolded = build_tree_rows(
             &entries,
             false,
@@ -2699,7 +2780,7 @@ mod tests {
             "",
             "name",
             false,
-            &opened,
+            &HashSet::new(),
         );
         assert_eq!(
             unfolded
@@ -2717,7 +2798,7 @@ mod tests {
             "",
             "name",
             false,
-            &HashSet::from([software_key.clone()]),
+            &HashSet::new(),
         );
         assert!(shown.iter().any(|row| row.key == software_key));
         let child = shown.iter().find(|row| row.key == leaf_key).unwrap();
@@ -2730,6 +2811,56 @@ mod tests {
                 .depth,
             0
         );
+    }
+
+    #[test]
+    fn collapsed_tree_row_reports_a_problem_below_it() {
+        let root_id = r"TEST\ROOT\1";
+        let child_id = r"TEST\CHILD\2";
+        let mut child = named(
+            2,
+            child_id,
+            Some(root_id),
+            false,
+            DeviceKind::Mouse,
+            "Broken Mouse",
+        );
+        child.device.problem_code = Some(28);
+        child.problem = Some(ProblemView {
+            code: 28,
+            meaning_key: "devices.problem.28.meaning".into(),
+            check_key: "devices.problem.28.check".into(),
+            is_error: true,
+            is_disabled: false,
+        });
+        let entries = vec![
+            named(1, root_id, None, false, DeviceKind::Hub, "A Root Hub"),
+            child,
+        ];
+        let root_key = devnode_key(root_id);
+        let rows = build_tree_rows(
+            &entries,
+            false,
+            &[("software", "hide".into())],
+            "",
+            "name",
+            false,
+            &HashSet::from([root_key.clone()]),
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].key, root_key);
+        assert_eq!(rows[0].raw["problemBelow"], 1);
+        // Expanding the row clears the collapsed summary.
+        let open = build_tree_rows(
+            &entries,
+            false,
+            &[("software", "hide".into())],
+            "",
+            "name",
+            false,
+            &HashSet::new(),
+        );
+        assert!(open.iter().all(|row| row.raw.get("problemBelow").is_none()));
     }
 
     #[test]
@@ -2899,6 +3030,42 @@ mod tests {
             label("devicesPage.ports.speed11")
         );
         assert_eq!(port_speed_text(None), label("devicesPage.link.notReported"));
+    }
+
+    #[test]
+    fn dropout_records_are_read_only_while_a_relevant_view_is_open() {
+        assert!(dropout_list_viewing("devices", true, "rules"));
+        assert!(!dropout_list_viewing("devices", false, "language"));
+        assert!(dropout_list_viewing("settings", false, "language"));
+        assert!(!dropout_list_viewing("settings", true, "rules"));
+        assert!(!dropout_list_viewing("processes", true, "language"));
+    }
+
+    #[test]
+    fn empty_usb_ports_are_listed_before_ports_in_use() {
+        let connector = |port, in_use| goodgood_core::devices::ports::UsbConnector {
+            hub: 0,
+            port,
+            companion_hub: None,
+            companion_port: None,
+            maximum: None,
+            type_c: false,
+            user_connectable: true,
+            in_use,
+            device: None,
+            confirmed: true,
+        };
+        let connectors = vec![
+            connector(1, true),
+            connector(2, false),
+            connector(3, true),
+            connector(4, false),
+        ];
+        let ordered: Vec<u32> = ports_in_display_order(&connectors)
+            .into_iter()
+            .map(|connector| connector.port)
+            .collect();
+        assert_eq!(ordered, [2, 4, 1, 3]);
     }
 
     #[test]

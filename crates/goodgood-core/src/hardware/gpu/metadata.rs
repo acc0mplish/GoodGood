@@ -174,12 +174,7 @@ fn drivers() -> HashMap<u64, Driver> {
         if unsafe { SetupDiEnumDeviceInfo(set.0, index, &mut device) }.is_err() {
             break;
         }
-        let luid = [&DISPLAY_ADAPTER_LUID, &DEVPKEY_Device_AdapterLuid]
-            .into_iter()
-            .find_map(|key| {
-                property::bytes(device.DevInst, key)
-                    .and_then(|(kind, bytes)| adapter_luid(kind, &bytes))
-            });
+        let luid = adapter_luid_for_node(device.DevInst);
         let Some(luid) = luid else {
             continue;
         };
@@ -188,6 +183,16 @@ fn drivers() -> HashMap<u64, Driver> {
         drivers.entry(luid).or_insert(Driver { version, date });
     }
     drivers
+}
+
+/// The adapter LUID property of one display devnode, for the same lookup the
+/// performance collector uses.
+pub(crate) fn adapter_luid_for_node(node: u32) -> Option<u64> {
+    [&DISPLAY_ADAPTER_LUID, &DEVPKEY_Device_AdapterLuid]
+        .into_iter()
+        .find_map(|key| {
+            property::bytes(node, key).and_then(|(kind, bytes)| adapter_luid(kind, &bytes))
+        })
 }
 
 fn adapter_luid(kind: DEVPROPTYPE, bytes: &[u8]) -> Option<u64> {

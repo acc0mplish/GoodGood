@@ -1284,8 +1284,12 @@ pub fn stop_devices_watch() {
 }
 
 /// Starts or stops recording external storage dropouts; off removes the watcher.
-pub fn set_device_dropout(app: crate::native_runtime::Host, enabled: bool) -> Result<(), String> {
-    devices::set_device_dropout(&app, enabled)
+pub fn set_device_dropout(
+    app: crate::native_runtime::Host,
+    enabled: bool,
+    sequence: u64,
+) -> Result<(), String> {
+    devices::set_device_dropout(&app, enabled, sequence)
 }
 
 /// Saved external storage dropouts, newest first with the total count.

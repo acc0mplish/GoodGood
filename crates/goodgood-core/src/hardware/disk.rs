@@ -30,6 +30,18 @@ use access::DeviceHandle;
 
 const IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS: u32 = 0x0056_0000;
 
+/// Present disk interface paths from PnP, without opening any device.
+pub(crate) fn interface_paths() -> Option<Vec<String>> {
+    discovery::enumerate_interfaces()
+        .map(|entries| entries.into_iter().map(|entry| entry.path).collect())
+}
+
+/// Reads one disk interface's physical drive number through the protected handle.
+pub(crate) fn interface_number(path: &str) -> Result<u32, u32> {
+    let interface = DeviceHandle::open(path)?;
+    interface.read(|raw, _| discovery::device_number(raw))
+}
+
 pub(super) fn bus_name(code: u32) -> &'static str {
     match code {
         1 => "scsi",

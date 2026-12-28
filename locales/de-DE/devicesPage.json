@@ -71,7 +71,8 @@
     "slow": "Langsame Verbindung",
     "normal": "In Ordnung",
     "unknown": "Unbekannt",
-    "problemCode": "Problemcode {code}"
+    "problemCode": "Problemcode {code}",
+    "problemBelow": "{count} Problem enthalten"
   },
   "category": {
     "all": "Alle",

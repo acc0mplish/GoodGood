@@ -71,7 +71,8 @@
     "slow": "Connexion lente",
     "normal": "Correct",
     "unknown": "Inconnu",
-    "problemCode": "Code de problème {code}"
+    "problemCode": "Code de problème {code}",
+    "problemBelow": "Contient {count} problème"
   },
   "category": {
     "all": "Tous",

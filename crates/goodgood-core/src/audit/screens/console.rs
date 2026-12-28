@@ -1670,4 +1670,78 @@ mod tests {
         assert!(service_name("EventLog").is_some());
         assert!(service_name("GoodGoodNoSuchService").is_none());
     }
+
+    #[test]
+    fn each_fixed_drive_needs_its_own_file_system_line() {
+        let drives = ['C', 'D'];
+        let good =
+            "Microsoft Windows\n[C:]\nFile System Name : NTFS\n[D:]\nFile System Name : ReFS\n";
+        assert!(expected(Expect::Volumes, &drives, good));
+        let denied = "[C:]\nAccess is denied.\n[D:]\nFile System Name : NTFS\n";
+        assert!(!expected(Expect::Volumes, &drives, denied));
+        let one = "[C:]\nFile System Name : NTFS\n";
+        assert!(!expected(Expect::Volumes, &drives, one));
+        assert!(!expected(Expect::Volumes, &[], good));
+        let echoed = "echo [C:] & fsutil [D:]\n[C:]\nFile System Name : NTFS\n[D:]\nFile System Name : FAT32\n";
+        assert!(expected(Expect::Volumes, &drives, echoed));
+    }
+
+    #[test]
+    fn updates_need_a_hotfix_identifier() {
+        let table = "HotFixID Description InstalledOn\n-------- ----------- -----------\nKB5063878 Security Update 2026-12-01";
+        assert!(expected(Expect::Updates, &[], table));
+        assert!(!expected(
+            Expect::Updates,
+            &[],
+            "Get-HotFix : The term 'Get-HotFix' is not recognized"
+        ));
+        assert!(has_hotfix("KB12345"));
+        assert!(!has_hotfix("KB12") && !has_hotfix("KBA12345"));
+    }
+
+    #[test]
+    fn console_commands_are_built_from_system_tools() {
+        let volumes = shell_command(Shell::Volumes, &['C', 'D']).unwrap();
+        assert!(volumes.contains("fsutil.exe"));
+        assert!(volumes.contains("findstr.exe"));
+        assert!(volumes.contains("volumeinfo C:"));
+        assert!(volumes.contains("volumeinfo D:"));
+        assert!(volumes.contains("[D:]"));
+        assert!(shell_command(Shell::Volumes, &[]).is_none());
+        let updates = shell_command(Shell::Updates, &[]).unwrap();
+        assert!(updates.contains("powershell.exe"));
+        assert!(updates.contains("-EncodedCommand"));
+        assert_eq!(encode_utf16_base64("A"), "QQA=");
+    }
+
+    #[test]
+    fn a_setting_is_found_by_its_words_in_any_language() {
+        let words = [
+            "Empty Temporary Internet Files folder when browser is closed",
+            "브라우저를 닫을 때 임시 인터넷 파일 폴더 비우기",
+            "一時インターネット ファイルのフォルダーを空にする",
+            "Ordner „Temporäre Internetdateien“ beim Schließen des Browsers leeren",
+            "Vaciar la carpeta Archivos temporales de Internet al cerrar el explorador",
+            "Vider le dossier Fichiers Internet temporaires à la fermeture du navigateur",
+            "Очищать папку временных файлов Интернета при закрытии обозревателя",
+        ];
+        for word in words {
+            assert!(
+                names_setting(
+                    word,
+                    &[
+                        "temporary internet files",
+                        "임시 인터넷 파일",
+                        "一時インターネット",
+                        "internetdateien",
+                        "temporales de internet",
+                        "internet temporaires",
+                        "файлов интернета"
+                    ]
+                ),
+                "{word}"
+            );
+        }
+        assert!(!names_setting("Use TLS 1.2", &["temporary internet files"]));
+    }
 }

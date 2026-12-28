@@ -641,6 +641,71 @@ mod tests {
     }
 
     #[test]
+    fn console_views_open_the_command_they_show() {
+        for (session, step) in steps() {
+            match step.view {
+                View::Console(expect) => {
+                    assert!(session.program == "cmd.exe" && session.shell.is_some());
+                    let shell = session.shell.unwrap();
+                    let matches = matches!(
+                        (expect, shell),
+                        (Expect::Volumes, Shell::Volumes) | (Expect::Updates, Shell::Updates)
+                    );
+                    assert!(matches, "{} {:?}", session.label, step.items);
+                }
+                _ => assert!(session.shell.is_none(), "{}", session.label),
+            }
+        }
+    }
+
+    #[test]
+    fn new_pc_screens_check_what_their_items_read() {
+        let find = |item: &'static str| {
+            steps()
+                .find(|(_, step)| step.items.contains(&item))
+                .unwrap_or_else(|| panic!("{item}"))
+        };
+        let (session, step) = find("PC-06");
+        assert_eq!(session.label, "programs");
+        assert_eq!(
+            session.arguments,
+            ["shell32.dll,Control_RunDLL", "appwiz.cpl"]
+        );
+        assert!(!session.admin);
+        assert_eq!(step.view, View::Window(Sign::List));
+
+        let (session, step) = find("PC-07");
+        assert_eq!(session.label, "fileSystems");
+        assert!(session.admin);
+        assert_eq!(session.program, "cmd.exe");
+        assert_eq!(session.shell, Some(Shell::Volumes));
+        assert_eq!(step.view, View::Console(Expect::Volumes));
+
+        let (session, step) = find("PC-09");
+        assert_eq!(session.label, "internetOptions");
+        assert_eq!(
+            session.arguments,
+            ["shell32.dll,Control_RunDLL", "inetcpl.cpl"]
+        );
+        assert!(!session.admin);
+        assert_eq!(
+            step.view,
+            View::Page {
+                index: 6,
+                of: 7,
+                sign: Some(Sign::CheckBox(TEMPORARY_INTERNET_FILES)),
+            }
+        );
+
+        let (session, step) = find("PC-10");
+        assert_eq!(session.label, "updates");
+        assert!(!session.admin);
+        assert_eq!(session.program, "cmd.exe");
+        assert_eq!(session.shell, Some(Shell::Updates));
+        assert_eq!(step.view, View::Console(Expect::Updates));
+    }
+
+    #[test]
     fn windows_that_show_a_secret_are_never_opened() {
         for item in ["W-30", "W-31", "W-52", "PC-12"] {
             assert!(!covers(item), "{item}");
@@ -717,5 +782,120 @@ mod tests {
         assert_eq!(items, ["W-05", "W-09"]);
         assert!(taken.shots.iter().all(|shot| shot.names));
         assert_eq!(taken.missed, [("PC-01", Miss::NoView)]);
+    }
+
+    const DOC: &str = include_str!("../../../../docs/development/kisa-evidence-screens.md");
+
+    fn doc_rows(heading: &str) -> Vec<Vec<String>> {
+        let mut inside = false;
+        let mut table = false;
+        let mut rows = Vec::new();
+        for line in DOC.lines() {
+            if line.starts_with("## ") {
+                inside = line.trim() == heading;
+                table = false;
+                continue;
+            }
+            if !inside {
+                continue;
+            }
+            let trimmed = line.trim();
+            if !trimmed.starts_with('|') {
+                if table {
+                    break;
+                }
+                continue;
+            }
+            let cells: Vec<String> = trimmed
+                .trim_matches('|')
+                .split('|')
+                .map(|cell| cell.trim().to_owned())
+                .collect();
+            if cells
+                .iter()
+                .all(|cell| cell.chars().all(|ch| ch == '-' || ch == ':'))
+            {
+                table = true;
+                continue;
+            }
+            if table {
+                rows.push(cells);
+            }
+        }
+        rows
+    }
+
+    fn doc_items(heading: &str) -> HashSet<&'static str> {
+        let mut items = HashSet::new();
+        for row in doc_rows(heading) {
+            if let Some(cell) = row.get(2) {
+                for word in cell.split_whitespace() {
+                    if let Some(item) = catalog::find(word) {
+                        items.insert(item.id);
+                    }
+                }
+            }
+        }
+        items
+    }
+
+    fn doc_count(name: &str) -> (usize, usize, usize) {
+        let prefix = format!("| {name} |");
+        let line = DOC
+            .lines()
+            .find(|line| line.starts_with(&prefix))
+            .unwrap_or_else(|| panic!("{name}"));
+        let values: Vec<usize> = line
+            .trim_matches('|')
+            .split('|')
+            .skip(1)
+            .map(|cell| cell.trim().parse().unwrap())
+            .collect();
+        (values[0], values[1], values[2])
+    }
+
+    #[test]
+    fn the_document_lists_the_same_items_as_the_code() {
+        let covered: HashSet<&'static str> = catalog::items(Profile::Server)
+            .iter()
+            .chain(catalog::items(Profile::Pc))
+            .map(|item| item.id)
+            .filter(|item| covers(item))
+            .collect();
+        let shown = doc_items("## 찍음");
+        assert_eq!(shown, covered);
+        let next = doc_items("## 다음 단계");
+        let left = doc_items("## 찍지 않음");
+        let mut all = HashSet::new();
+        for (name, items) in [("찍음", &shown), ("다음 단계", &next), ("찍지 않음", &left)]
+        {
+            for item in items {
+                assert!(
+                    all.insert(*item),
+                    "{item} in more than one section of {name}"
+                );
+            }
+            let per = |profile: Profile| {
+                catalog::items(profile)
+                    .iter()
+                    .filter(|item| items.contains(item.id))
+                    .count()
+            };
+            let expected = (items.len(), per(Profile::Server), per(Profile::Pc));
+            assert_eq!(doc_count(name), expected, "{name}");
+        }
+        assert_eq!(
+            all.len(),
+            catalog::items(Profile::Server).len() + catalog::items(Profile::Pc).len()
+        );
+        let admin: HashSet<&'static str> = steps()
+            .filter(|(session, _)| session.admin)
+            .flat_map(|(_, step)| step.items.iter().copied())
+            .collect();
+        assert!(
+            DOC.contains(&format!("{}개 항목은 관리자 권한이 필요하다.", admin.len())),
+            "{}",
+            admin.len()
+        );
     }
 }

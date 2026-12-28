@@ -90,6 +90,10 @@ pub(crate) struct TextOp {
     pub size: f32,
     pub font: usize,
     pub glyphs: Vec<u16>,
+    /// The character of each glyph, so a printer can draw the text again.
+    pub chars: Vec<char>,
+    /// The advance of each glyph in points, as the layout measured it.
+    pub advances: Vec<f32>,
     pub color: [f32; 3],
 }
 
@@ -111,6 +115,7 @@ struct Wrapped {
 
 #[derive(Clone, Copy, Debug)]
 struct Placed {
+    ch: char,
     font: Option<usize>,
     gid: u16,
     advance: f32,
@@ -178,6 +183,7 @@ fn wrap_chars(
             lines.push(std::mem::take(&mut current));
         }
         current.items.push(Placed {
+            ch: styled.ch,
             font: resolved.font,
             gid: resolved.gid,
             advance,
@@ -310,12 +316,16 @@ fn emit_line(
             Some(font) => {
                 let start = pen;
                 let mut glyphs = Vec::new();
+                let mut chars = Vec::new();
+                let mut advances = Vec::new();
                 while index < line.items.len() {
                     let next = line.items[index];
                     if next.font != Some(font) {
                         break;
                     }
                     glyphs.push(next.gid);
+                    chars.push(next.ch);
+                    advances.push(next.advance);
                     pen += next.advance;
                     index += 1;
                 }
@@ -325,6 +335,8 @@ fn emit_line(
                     size,
                     font,
                     glyphs,
+                    chars,
+                    advances,
                     color,
                 }));
             }

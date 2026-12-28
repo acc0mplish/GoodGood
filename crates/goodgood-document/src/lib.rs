@@ -8,6 +8,8 @@ pub mod font;
 pub mod hwpx;
 pub mod layout;
 pub mod pdf;
+pub mod print;
+mod resolve;
 pub mod text;
 pub mod xlsx;
 

@@ -695,6 +695,7 @@
       "window": "Zone cliente de la fenêtre",
       "systemScale": "Mise à l’échelle de Windows",
       "fontSize": "Taille de police",
+      "fontFamily": "Police",
       "language": "Langue de l’interface",
       "refresh": "Intervalle d’actualisation au premier plan",
       "paused": "Échantillonnage en pause",
@@ -730,6 +731,11 @@
     "scaleDesc": "Ajuste texte, icônes et contrôles de 80 % à 150 %.",
     "fontTitle": "Taille de la police",
     "fontDesc": "Règle la police de base de 11 à 20 px ; titres et textes secondaires suivent.",
+    "fontFamilyTitle": "Police",
+    "fontFamilyDesc": "Choisit la police de l’interface parmi Système, Pretendard et Freesentation ; s’applique immédiatement.",
+    "fontFamilySystem": "Police du système",
+    "fontFamilyPretendard": "Pretendard",
+    "fontFamilyFreesentation": "Freesentation",
     "reset": "Réinitialiser",
     "saveFailed": "Impossible d’enregistrer les préférences d’interface. Vérifiez que le dossier de configuration est accessible en écriture."
   }

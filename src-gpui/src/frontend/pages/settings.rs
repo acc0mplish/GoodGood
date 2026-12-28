@@ -774,6 +774,25 @@ impl Desktop {
         )
     }
 
+    fn font_family_setting(&self, cx: &mut Context<Self>) -> AnyElement {
+        let families = appearance::FontFamily::ALL;
+        let current = self.font_family;
+        self.select(
+            "settings-font-family",
+            label("settings.appearance.fontFamilyTitle"),
+            families
+                .iter()
+                .map(|family| label(family.label_key()))
+                .collect(),
+            families.iter().position(|family| *family == current),
+            false,
+            move |this, index, window, cx| {
+                this.preference("fontFamily", json!(families[index].id()), window, cx);
+            },
+            cx,
+        )
+    }
+
     pub(in crate::frontend) fn tray_page_setting(&self, cx: &mut Context<Self>) -> AnyElement {
         let modes = ["current", "default"];
         let current = self.prefs.get::<String>("trayPage", "current".into());
@@ -1424,6 +1443,17 @@ impl Desktop {
                         false,
                         window,
                         cx,
+                    ),
+                ));
+                cards.push((
+                    CardWidth::Simple,
+                    self.setting_text(
+                        "fontFamily",
+                        "TypeIcon",
+                        "settings.appearance.fontFamilyTitle",
+                        "settings.appearance.fontFamilyDesc",
+                        vec![self.font_family_setting(cx)],
+                        false,
                     ),
                 ));
                 cards.push((
@@ -2644,6 +2674,8 @@ impl Desktop {
     fn settings_import_applied(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ui_scale = appearance::SCALE.load(&self.prefs);
         self.font_size = appearance::FONT_SIZE.load(&self.prefs);
+        self.font_family = appearance::FontFamily::load(&self.prefs);
+        appearance::apply_font_family(self.font_family, cx);
         appearance::apply_font_size(self.font_size);
         let scale = self.ui_scale;
         window.defer(cx, move |window, cx| {
@@ -5378,7 +5410,7 @@ impl Desktop {
                     .flex()
                     .flex_col()
                     .gap(px(4.))
-                    .child(self.dialog_title(label("settings.shortcuts.title")))
+                    .child(self.dialog_title(label("settings.shortcuts.title"), cx))
                     .child(
                         div()
                             .text_size(theme::font(12.))

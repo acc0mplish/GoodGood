@@ -661,6 +661,7 @@
       "window": "ウィンドウのクライアント領域",
       "systemScale": "Windows の拡大率",
       "fontSize": "文字サイズ",
+      "fontFamily": "フォント",
       "language": "表示言語",
       "refresh": "前面表示時の更新間隔",
       "paused": "サンプリングの一時停止",
@@ -696,6 +697,11 @@
     "scaleDesc": "テキスト、アイコン、コントロールを 80%～150% に調整します。",
     "fontTitle": "文字サイズ",
     "fontDesc": "基本の文字サイズを 11–20 px にし、見出しと補助文字も比例させます。",
+    "fontFamilyTitle": "フォント",
+    "fontFamilyDesc": "画面のフォントをシステム、Pretendard、Freesentation から選びます。すぐに適用されます。",
+    "fontFamilySystem": "システム フォント",
+    "fontFamilyPretendard": "Pretendard",
+    "fontFamilyFreesentation": "Freesentation",
     "reset": "リセット",
     "saveFailed": "画面の設定を保存できませんでした。設定フォルダーに書き込み可能か確認してください。"
   }

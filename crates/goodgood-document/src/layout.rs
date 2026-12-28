@@ -2,48 +2,104 @@
 //! pages. The layout is independent of the PDF writer and is driven by glyph
 //! widths resolved through [`Glyphs`], so the same calculations serve the PDF
 //! encoder and a printer.
+//!
+//! The visual tokens follow the HTML report stylesheet: the same text colour,
+//! heading sizes and underline, two-column definition grids, table borders and
+//! header shading, notices, item cards and blank ruled lines.
 
 use crate::text::Text;
-use crate::{Align, Block, Cell, Document, Field, ParagraphKind, Record, RecordItem, Sheet, Table};
+use crate::{
+    Accent, Align, Block, Cell, Document, Field, ParagraphKind, Record, RecordItem, Sheet, Table,
+};
 
 pub(crate) const PAGE_WIDTH: f32 = 595.28;
 pub(crate) const PAGE_HEIGHT: f32 = 841.84;
 
-const MARGIN_LEFT: f32 = 48.0;
-const MARGIN_RIGHT: f32 = 48.0;
+// HTML print pages use 14 mm margins.
+const MARGIN: f32 = 14.0 * 72.0 / 25.4;
+const MARGIN_LEFT: f32 = MARGIN;
+const MARGIN_RIGHT: f32 = MARGIN;
 const TEXT_WIDTH: f32 = PAGE_WIDTH - MARGIN_LEFT - MARGIN_RIGHT;
-const MARGIN_TOP: f32 = 58.0;
-const MARGIN_BOTTOM: f32 = 58.0;
+const MARGIN_TOP: f32 = MARGIN;
+const MARGIN_BOTTOM: f32 = MARGIN;
 const CONTENT_BOTTOM: f32 = PAGE_HEIGHT - MARGIN_BOTTOM;
 const FOOTER_BASELINE: f32 = PAGE_HEIGHT - 28.0;
+const HEADER_TOP: f32 = 18.0;
 
-const BODY_SIZE: f32 = 10.0;
-const LINE_HEIGHT: f32 = 15.0;
-const FIELD_LABEL_WIDTH: f32 = 120.0;
-const FIELD_GAP: f32 = 8.0;
-const BULLET_INDENT: f32 = 14.0;
+// Sizes are HTML pixels converted to points at 0.75 pt per pixel.
+const BODY_SIZE: f32 = 10.5; // 14px
+const LINE_HEIGHT: f32 = 15.75; // 1.5 line height
+const H1_SIZE: f32 = 16.5; // 22px
+const H1_LEADING: f32 = 24.75;
+const H2_SIZE: f32 = 13.5; // 18px
+const H2_LEADING: f32 = 20.25;
+const H3_SIZE: f32 = 11.25; // 15px
+const H3_LEADING: f32 = 16.875;
+const H2_MARGIN_TOP: f32 = 21.0; // 28px
+const H2_PADDING_BOTTOM: f32 = 3.0; // 4px
+const H2_BORDER: f32 = 1.5; // 2px
+const H3_MARGIN_BOTTOM: f32 = 4.5; // 6px
+const BULLET_INDENT: f32 = 13.5; // 18px
 
-const CELL_SIZE: f32 = 10.0;
-const CELL_LINE_HEIGHT: f32 = 14.0;
-const CELL_PAD_X: f32 = 4.0;
-const CELL_PAD_Y: f32 = 3.0;
+const FIELD_GAP: f32 = 9.0; // 12px
+const ROW_GAP: f32 = 1.5; // 2px
+
+const CELL_SIZE: f32 = 10.5;
+const CELL_LINE_HEIGHT: f32 = 15.75;
+const CELL_PAD_X: f32 = 6.0; // 8px
+const CELL_PAD_Y: f32 = 3.0; // 4px
+const CELL_BORDER: f32 = 0.75; // 1px
 const COLUMN_MIN_WIDTH: f32 = 24.0;
 
-const NOTICE_BAR: f32 = 3.0;
-const NOTICE_PAD_X: f32 = 8.0;
-const NOTICE_PAD_Y: f32 = 4.0;
+const NOTICE_BAR: f32 = 3.0; // 4px
+const NOTICE_PAD_X: f32 = 9.0; // 12px
+const NOTICE_PAD_Y: f32 = 4.5; // 6px
+const NOTICE_MARGIN_Y: f32 = 6.0; // 8px
+
+const CARD_BORDER: f32 = 0.75; // 1px
+const CARD_ACCENT_WIDTH: f32 = 4.5; // 6px
+const CARD_PADDING_X: f32 = 9.0; // 12px
+const CARD_PADDING_Y: f32 = 7.5; // 10px
+const CARD_RADIUS: f32 = 3.0; // 4px
+const CARD_MARGIN_Y: f32 = 7.5; // 10px
+const CARD_TITLE_GAP: f32 = 4.5; // 6px
+const CARD_VERTICAL_CHROME: f32 = 2.0 * (CARD_BORDER + CARD_PADDING_Y);
+
+const BLANK_MIN_HEIGHT: f32 = 2.4 * BODY_SIZE;
+const BLANK_LINE_HEIGHT: f32 = 0.75; // 1px
 
 const HEADER_SIZE: f32 = 8.5;
 const HEADER_LEADING: f32 = 11.0;
 const FOOTER_SIZE: f32 = 9.0;
 const FOOTER_LEADING: f32 = 11.0;
 
-const COLOR_TEXT: [f32; 3] = [0.0, 0.0, 0.0];
-const COLOR_MUTED: [f32; 3] = [0.4, 0.4, 0.4];
-const COLOR_NOTICE_BG: [f32; 3] = [1.0, 0.9686, 0.8784];
-const COLOR_NOTICE_BAR: [f32; 3] = [0.85, 0.64, 0.0];
-const COLOR_TABLE_HEADER: [f32; 3] = [0.9294, 0.9294, 0.9294];
-const COLOR_TABLE_BORDER: [f32; 3] = [0.63, 0.63, 0.63];
+const fn rgb(r: u8, g: u8, b: u8) -> [f32; 3] {
+    [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0]
+}
+
+const COLOR_TEXT: [f32; 3] = rgb(0x1b, 0x1f, 0x24);
+const COLOR_MUTED: [f32; 3] = rgb(0x57, 0x60, 0x6a);
+const COLOR_NOTICE_BG: [f32; 3] = rgb(0xff, 0xf8, 0xe5);
+const COLOR_NOTICE_BAR: [f32; 3] = rgb(0x9a, 0x67, 0x00);
+const COLOR_TABLE_HEADER: [f32; 3] = rgb(0xf1, 0xf3, 0xf6);
+const COLOR_TABLE_BORDER: [f32; 3] = rgb(0xc9, 0xce, 0xd6);
+const COLOR_BLANK_LINE: [f32; 3] = rgb(0x8c, 0x95, 0x9f);
+const COLOR_ACCENT_GOOD: [f32; 3] = rgb(0x1a, 0x7f, 0x37);
+const COLOR_ACCENT_VULNERABLE: [f32; 3] = rgb(0xb4, 0x23, 0x18);
+const COLOR_ACCENT_MANUAL: [f32; 3] = rgb(0x9a, 0x67, 0x00);
+const COLOR_ACCENT_NOT_APPLICABLE: [f32; 3] = rgb(0x8c, 0x95, 0x9f);
+const COLOR_ACCENT_UNREADABLE: [f32; 3] = rgb(0x57, 0x60, 0x6a);
+
+fn accent_color(accent: Option<Accent>) -> [f32; 3] {
+    match accent {
+        Some(Accent::Good) => COLOR_ACCENT_GOOD,
+        Some(Accent::Vulnerable) => COLOR_ACCENT_VULNERABLE,
+        Some(Accent::Manual) => COLOR_ACCENT_MANUAL,
+        Some(Accent::NotApplicable) => COLOR_ACCENT_NOT_APPLICABLE,
+        Some(Accent::Unreadable) => COLOR_ACCENT_UNREADABLE,
+        None => COLOR_TABLE_BORDER,
+    }
+}
 
 /// What a character resolves to in the font registry.
 #[derive(Clone, Copy, Debug)]
@@ -71,6 +127,7 @@ pub(crate) enum Op {
         fill: Option<[f32; 3]>,
         stroke: Option<[f32; 3]>,
         line_width: f32,
+        radius: f32,
     },
     /// An empty box drawn for a character no font has.
     Missing {
@@ -272,6 +329,12 @@ fn measure_text(glyphs: &mut dyn Glyphs, text: &Text, size: f32, force_bold: boo
         .fold(0.0, f32::max)
 }
 
+fn measure_plain(glyphs: &mut dyn Glyphs, text: &str, size: f32, bold: bool) -> f32 {
+    text.split('\n')
+        .map(|line| measure_line(glyphs, &plain_chars(line, bold), size))
+        .fold(0.0, f32::max)
+}
+
 #[derive(Clone, Copy)]
 struct LineStyle {
     size: f32,
@@ -367,16 +430,43 @@ fn emit_line(
     }
 }
 
-fn fill_rect(ops: &mut Vec<Op>, x: f32, y: f32, w: f32, h: f32, color: [f32; 3]) {
+fn push_rect(
+    ops: &mut Vec<Op>,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    fill: Option<[f32; 3]>,
+    stroke: Option<[f32; 3]>,
+    line_width: f32,
+    radius: f32,
+) {
     ops.push(Op::Rect {
         x,
         y,
         w,
         h,
-        fill: Some(color),
-        stroke: None,
-        line_width: 0.0,
+        fill,
+        stroke,
+        line_width,
+        radius,
     });
+}
+
+fn fill_rect(ops: &mut Vec<Op>, x: f32, y: f32, w: f32, h: f32, color: [f32; 3]) {
+    push_rect(ops, x, y, w, h, Some(color), None, 0.0, 0.0);
+}
+
+fn fill_round_rect(
+    ops: &mut Vec<Op>,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    color: [f32; 3],
+    radius: f32,
+) {
+    push_rect(ops, x, y, w, h, Some(color), None, 0.0, radius);
 }
 
 fn stroke_rect(
@@ -388,15 +478,20 @@ fn stroke_rect(
     color: [f32; 3],
     line_width: f32,
 ) {
-    ops.push(Op::Rect {
-        x,
-        y,
-        w,
-        h,
-        fill: None,
-        stroke: Some(color),
-        line_width,
-    });
+    push_rect(ops, x, y, w, h, None, Some(color), line_width, 0.0);
+}
+
+fn stroke_round_rect(
+    ops: &mut Vec<Op>,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    color: [f32; 3],
+    line_width: f32,
+    radius: f32,
+) {
+    push_rect(ops, x, y, w, h, None, Some(color), line_width, radius);
 }
 
 struct RowLayout {
@@ -409,10 +504,28 @@ struct CellLayout {
     align: Align,
 }
 
+#[derive(Clone)]
+struct DlValue {
+    line: Wrapped,
+    indent: bool,
+    bullet: bool,
+}
+
+struct DlSlot {
+    label: Vec<Wrapped>,
+    value: Option<DlValue>,
+    height: f32,
+    blank: bool,
+    gap_before: f32,
+}
+
 struct Flow<'a> {
     glyphs: &'a mut dyn Glyphs,
     pages: Vec<Page>,
     y: f32,
+    /// A card's bottom margin is already in `y`; the next card must not add
+    /// another top margin on top of it.
+    after_card: bool,
 }
 
 impl<'a> Flow<'a> {
@@ -421,6 +534,7 @@ impl<'a> Flow<'a> {
             glyphs,
             pages: vec![Page::default()],
             y: MARGIN_TOP,
+            after_card: false,
         }
     }
 
@@ -431,6 +545,7 @@ impl<'a> Flow<'a> {
     fn new_page(&mut self) {
         self.pages.push(Page::default());
         self.y = MARGIN_TOP;
+        self.after_card = false;
     }
 
     fn ensure(&mut self, height: f32) {
@@ -484,30 +599,83 @@ impl<'a> Flow<'a> {
                     if self.page_has_content() {
                         self.new_page();
                     }
+                    self.after_card = false;
                 }
             }
         }
     }
 
     fn heading(&mut self, level: u8, text: &Text) {
-        let (size, leading) = if level <= 1 {
-            (20.0, 28.0)
-        } else if level <= 2 {
-            (16.0, 22.0)
-        } else {
-            (12.0, 18.0)
-        };
-        let lines = wrap_text(self.glyphs, text, TEXT_WIDTH, size, true);
-        if self.page_has_content() {
+        self.after_card = false;
+        if level <= 1 {
+            let lines = wrap_text(self.glyphs, text, TEXT_WIDTH, H1_SIZE, true);
+            if self.page_has_content() {
+                self.y += 6.0;
+            }
+            for line in &lines {
+                self.emit_flow_line(
+                    line,
+                    MARGIN_LEFT,
+                    TEXT_WIDTH,
+                    H1_SIZE,
+                    H1_LEADING,
+                    Align::Start,
+                );
+            }
             self.y += 6.0;
+        } else if level <= 2 {
+            let lines = wrap_text(self.glyphs, text, TEXT_WIDTH, H2_SIZE, true);
+            let total = lines.len() as f32 * H2_LEADING + H2_PADDING_BOTTOM + H2_BORDER;
+            if self.page_has_content() {
+                let top_margin = H2_MARGIN_TOP;
+                if self.y + top_margin + total > CONTENT_BOTTOM {
+                    self.new_page();
+                } else {
+                    self.y += top_margin;
+                }
+            }
+            self.ensure(total);
+            for line in &lines {
+                let top = self.y;
+                emit_line(
+                    self.ops(),
+                    line,
+                    MARGIN_LEFT,
+                    TEXT_WIDTH,
+                    top,
+                    LineStyle::new(H2_SIZE, H2_LEADING),
+                );
+                self.y = top + H2_LEADING;
+            }
+            self.y += H2_PADDING_BOTTOM;
+            let underline_top = self.y;
+            fill_rect(
+                self.ops(),
+                MARGIN_LEFT,
+                underline_top,
+                TEXT_WIDTH,
+                H2_BORDER,
+                COLOR_TEXT,
+            );
+            self.y += H2_BORDER + 6.0;
+        } else {
+            let lines = wrap_text(self.glyphs, text, TEXT_WIDTH, H3_SIZE, true);
+            for line in &lines {
+                self.emit_flow_line(
+                    line,
+                    MARGIN_LEFT,
+                    TEXT_WIDTH,
+                    H3_SIZE,
+                    H3_LEADING,
+                    Align::Start,
+                );
+            }
+            self.y += H3_MARGIN_BOTTOM;
         }
-        for line in &lines {
-            self.emit_flow_line(line, MARGIN_LEFT, TEXT_WIDTH, size, leading, Align::Start);
-        }
-        self.y += 4.0;
     }
 
     fn paragraph(&mut self, text: &Text, kind: ParagraphKind) {
+        self.after_card = false;
         match kind {
             ParagraphKind::Text => {
                 let lines = wrap_text(self.glyphs, text, TEXT_WIDTH, BODY_SIZE, false);
@@ -527,6 +695,9 @@ impl<'a> Flow<'a> {
     }
 
     fn notice(&mut self, text: &Text) {
+        if self.page_has_content() {
+            self.y += NOTICE_MARGIN_Y;
+        }
         let inner_x = MARGIN_LEFT + NOTICE_BAR + NOTICE_PAD_X;
         let inner_width = TEXT_WIDTH - NOTICE_BAR - 2.0 * NOTICE_PAD_X;
         let lines = wrap_text(self.glyphs, text, inner_width, BODY_SIZE, false);
@@ -575,44 +746,180 @@ impl<'a> Flow<'a> {
                 self.new_page();
             }
         }
+        self.y += NOTICE_MARGIN_Y;
     }
 
     fn fields(&mut self, fields: &[Field]) {
-        for field in fields {
-            self.field_row(&field.label, &field.value);
+        self.after_card = false;
+        if fields.is_empty() {
+            return;
+        }
+        let labels: Vec<&str> = fields.iter().map(|field| field.label.as_str()).collect();
+        let natural = labels
+            .iter()
+            .map(|label| measure_plain(self.glyphs, label, BODY_SIZE, true))
+            .fold(0.0, f32::max);
+        let label_width = natural.min((TEXT_WIDTH - FIELD_GAP - 1.0).max(0.0));
+        let value_width = (TEXT_WIDTH - label_width - FIELD_GAP).max(1.0);
+        let dd_x = MARGIN_LEFT + label_width + FIELD_GAP;
+        let slots = self.build_field_slots(fields, label_width, value_width);
+        for slot in &slots {
+            self.ensure_slot(slot);
+            if slot.gap_before > 0.0 {
+                self.y += slot.gap_before;
+            }
+            let top = self.y;
+            self.draw_dl_slot(top, slot, MARGIN_LEFT, label_width, dd_x, value_width);
+            self.y = top + slot.height;
         }
     }
 
-    fn field_row(&mut self, label: &str, value: &Text) {
-        let label_width = FIELD_LABEL_WIDTH;
-        let value_width = TEXT_WIDTH - label_width - FIELD_GAP;
-        let label_lines = wrap_plain(self.glyphs, label, label_width, BODY_SIZE, true);
-        let value_lines = wrap_text(self.glyphs, value, value_width, BODY_SIZE, false);
-        let rows = label_lines.len().max(value_lines.len());
-        for row in 0..rows {
-            self.ensure(LINE_HEIGHT);
-            let top = self.y;
-            if let Some(line) = label_lines.get(row) {
-                emit_line(
-                    self.ops(),
-                    line,
-                    MARGIN_LEFT,
-                    label_width,
-                    top,
-                    LineStyle::new(BODY_SIZE, LINE_HEIGHT),
-                );
+    fn ensure_slot(&mut self, slot: &DlSlot) {
+        let needed = slot.gap_before + slot.height;
+        self.ensure(needed);
+    }
+
+    fn build_field_slots(
+        &mut self,
+        fields: &[Field],
+        label_width: f32,
+        value_width: f32,
+    ) -> Vec<DlSlot> {
+        let mut slots = Vec::new();
+        for (index, field) in fields.iter().enumerate() {
+            let label_lines = wrap_plain(self.glyphs, &field.label, label_width, BODY_SIZE, true);
+            let value_lines = wrap_text(self.glyphs, &field.value, value_width, BODY_SIZE, false);
+            append_labeled_slots(
+                &mut slots,
+                label_lines,
+                value_lines
+                    .into_iter()
+                    .map(|line| DlValue {
+                        line,
+                        indent: false,
+                        bullet: false,
+                    })
+                    .collect(),
+                index > 0,
+            );
+        }
+        slots
+    }
+
+    fn build_record_slots(
+        &mut self,
+        record: &Record,
+        label_width: f32,
+        value_width: f32,
+    ) -> Vec<DlSlot> {
+        let mut slots = Vec::new();
+        let bullet_width = (value_width - BULLET_INDENT).max(1.0);
+        for (index, item) in record.items.iter().enumerate() {
+            let gap_before = index > 0;
+            match item {
+                RecordItem::Field(field) => {
+                    let label_lines =
+                        wrap_plain(self.glyphs, &field.label, label_width, BODY_SIZE, true);
+                    let value_lines =
+                        wrap_text(self.glyphs, &field.value, value_width, BODY_SIZE, false);
+                    append_labeled_slots(
+                        &mut slots,
+                        label_lines,
+                        value_lines
+                            .into_iter()
+                            .map(|line| DlValue {
+                                line,
+                                indent: false,
+                                bullet: false,
+                            })
+                            .collect(),
+                        gap_before,
+                    );
+                }
+                RecordItem::List { label, items } => {
+                    let label_lines = wrap_plain(self.glyphs, label, label_width, BODY_SIZE, true);
+                    let mut value_lines = Vec::new();
+                    for item in items {
+                        let lines = wrap_text(self.glyphs, item, bullet_width, BODY_SIZE, false);
+                        for (line_index, line) in lines.into_iter().enumerate() {
+                            value_lines.push(DlValue {
+                                line,
+                                indent: true,
+                                bullet: line_index == 0,
+                            });
+                        }
+                    }
+                    append_labeled_slots(&mut slots, label_lines, value_lines, gap_before);
+                }
+                RecordItem::Blank(label) => {
+                    let label_lines = wrap_plain(self.glyphs, label, label_width, BODY_SIZE, true);
+                    let height = (label_lines.len() as f32 * LINE_HEIGHT).max(BLANK_MIN_HEIGHT);
+                    slots.push(DlSlot {
+                        label: label_lines,
+                        value: None,
+                        height,
+                        blank: true,
+                        gap_before: if gap_before { ROW_GAP } else { 0.0 },
+                    });
+                }
             }
-            if let Some(line) = value_lines.get(row) {
-                emit_line(
-                    self.ops(),
-                    line,
-                    MARGIN_LEFT + label_width + FIELD_GAP,
-                    value_width,
-                    top,
-                    LineStyle::new(BODY_SIZE, LINE_HEIGHT),
-                );
+        }
+        slots
+    }
+
+    fn draw_dl_slot(
+        &mut self,
+        top: f32,
+        slot: &DlSlot,
+        label_x: f32,
+        label_width: f32,
+        dd_x: f32,
+        value_width: f32,
+    ) {
+        for (index, label_line) in slot.label.iter().enumerate() {
+            let line_top = top + index as f32 * LINE_HEIGHT;
+            emit_line(
+                self.ops(),
+                label_line,
+                label_x,
+                label_width,
+                line_top,
+                LineStyle::new(BODY_SIZE, LINE_HEIGHT),
+            );
+        }
+        if let Some(value) = &slot.value {
+            let indent = if value.indent { BULLET_INDENT } else { 0.0 };
+            if value.bullet {
+                let bullet = wrap_plain(self.glyphs, "•", BULLET_INDENT, BODY_SIZE, false);
+                if let Some(line) = bullet.first() {
+                    emit_line(
+                        self.ops(),
+                        line,
+                        dd_x,
+                        BULLET_INDENT,
+                        top,
+                        LineStyle::new(BODY_SIZE, LINE_HEIGHT),
+                    );
+                }
             }
-            self.y = top + LINE_HEIGHT;
+            emit_line(
+                self.ops(),
+                &value.line,
+                dd_x + indent,
+                (value_width - indent).max(1.0),
+                top,
+                LineStyle::new(BODY_SIZE, LINE_HEIGHT),
+            );
+        }
+        if slot.blank {
+            fill_rect(
+                self.ops(),
+                dd_x,
+                top + slot.height - BLANK_LINE_HEIGHT,
+                value_width,
+                BLANK_LINE_HEIGHT,
+                COLOR_BLANK_LINE,
+            );
         }
     }
 
@@ -651,62 +958,178 @@ impl<'a> Flow<'a> {
     }
 
     fn list(&mut self, items: &[Text]) {
+        self.after_card = false;
         self.bullets(items);
     }
 
     fn record(&mut self, record: &Record) {
-        if self.page_has_content() {
-            self.y += 4.0;
-        }
-        let title_lines = wrap_text(self.glyphs, &record.title, TEXT_WIDTH, 11.0, true);
-        for line in &title_lines {
-            self.emit_flow_line(line, MARGIN_LEFT, TEXT_WIDTH, 11.0, 17.0, Align::Start);
-        }
-        for item in &record.items {
-            match item {
-                RecordItem::Field(field) => self.field_row(&field.label, &field.value),
-                RecordItem::List { label, items } => {
-                    let label_lines = wrap_plain(self.glyphs, label, TEXT_WIDTH, BODY_SIZE, true);
-                    for line in &label_lines {
-                        self.emit_flow_line(
-                            line,
-                            MARGIN_LEFT,
-                            TEXT_WIDTH,
-                            BODY_SIZE,
-                            LINE_HEIGHT,
-                            Align::Start,
-                        );
-                    }
-                    self.bullets(items);
-                }
-                RecordItem::Blank(label) => {
-                    let label_lines = wrap_plain(self.glyphs, label, TEXT_WIDTH, BODY_SIZE, true);
-                    for line in &label_lines {
-                        self.emit_flow_line(
-                            line,
-                            MARGIN_LEFT,
-                            TEXT_WIDTH,
-                            BODY_SIZE,
-                            LINE_HEIGHT,
-                            Align::Start,
-                        );
-                    }
-                    for _ in 0..2 {
-                        self.ensure(LINE_HEIGHT);
-                        let top = self.y;
-                        fill_rect(
-                            self.ops(),
-                            MARGIN_LEFT,
-                            top + LINE_HEIGHT - 2.0,
-                            TEXT_WIDTH,
-                            0.6,
-                            COLOR_TABLE_BORDER,
-                        );
-                        self.y = top + LINE_HEIGHT;
-                    }
+        let content_x = MARGIN_LEFT + CARD_ACCENT_WIDTH + CARD_PADDING_X;
+        let content_width = TEXT_WIDTH - CARD_ACCENT_WIDTH - CARD_BORDER - 2.0 * CARD_PADDING_X;
+        let accent = accent_color(record.accent);
+
+        let natural = record
+            .labels()
+            .map(|label| measure_plain(self.glyphs, label, BODY_SIZE, true))
+            .fold(0.0, f32::max);
+        let label_width = natural.min((content_width - FIELD_GAP - 1.0).max(0.0));
+        let value_width = (content_width - label_width - FIELD_GAP).max(1.0);
+        let dd_x = content_x + label_width + FIELD_GAP;
+
+        let title_lines = wrap_text(self.glyphs, &record.title, content_width, H3_SIZE, true);
+        let slots = self.build_record_slots(record, label_width, value_width);
+
+        let title_height = title_lines.len() as f32 * H3_LEADING;
+        let title_gap = if slots.is_empty() {
+            0.0
+        } else {
+            CARD_TITLE_GAP
+        };
+        let slots_height: f32 = slots.iter().map(|slot| slot.gap_before + slot.height).sum();
+        let content_height = title_height + title_gap + slots_height;
+        let card_height = content_height + CARD_VERTICAL_CHROME;
+        let page_height = CONTENT_BOTTOM - MARGIN_TOP;
+
+        if card_height <= page_height {
+            if self.page_has_content() {
+                let top_margin = if self.after_card { 0.0 } else { CARD_MARGIN_Y };
+                if self.y + top_margin + card_height > CONTENT_BOTTOM {
+                    self.new_page();
+                } else {
+                    self.y += top_margin;
                 }
             }
+            self.after_card = false;
+            let top = self.y;
+            self.draw_card_frame(top, card_height, accent);
+            let mut cursor = top + CARD_BORDER + CARD_PADDING_Y;
+            for line in &title_lines {
+                emit_line(
+                    self.ops(),
+                    line,
+                    content_x,
+                    content_width,
+                    cursor,
+                    LineStyle::new(H3_SIZE, H3_LEADING),
+                );
+                cursor += H3_LEADING;
+            }
+            cursor += title_gap;
+            for slot in &slots {
+                cursor += slot.gap_before;
+                self.draw_dl_slot(cursor, slot, content_x, label_width, dd_x, value_width);
+                cursor += slot.height;
+            }
+            self.y = top + card_height + CARD_MARGIN_Y;
+            self.after_card = true;
+            return;
         }
+
+        // A card taller than a page is split between pages.
+        if self.page_has_content() {
+            self.new_page();
+        }
+        let content_top = MARGIN_TOP + CARD_BORDER + CARD_PADDING_Y;
+        let content_bottom = CONTENT_BOTTOM - CARD_BORDER - CARD_PADDING_Y;
+        let mut chunks: Vec<(usize, usize, bool, f32)> = Vec::new();
+        let mut index = 0usize;
+        let mut first = true;
+        loop {
+            let mut y = content_top;
+            if first {
+                y += title_height + title_gap;
+            }
+            let start = index;
+            let mut placed = false;
+            while index < slots.len() {
+                let slot = &slots[index];
+                let gap = if placed {
+                    slot.gap_before
+                } else if start > 0 {
+                    0.0
+                } else {
+                    slot.gap_before
+                };
+                if y + gap + slot.height > content_bottom + 0.001 && placed {
+                    break;
+                }
+                y += gap + slot.height;
+                index += 1;
+                placed = true;
+            }
+            let end = index;
+            chunks.push((start, end, first, y - content_top));
+            if index >= slots.len() {
+                break;
+            }
+            first = false;
+        }
+        let last_chunk = chunks.len().saturating_sub(1);
+        for (chunk_index, (start, end, first_chunk, chunk_content_height)) in
+            chunks.into_iter().enumerate()
+        {
+            if chunk_index > 0 {
+                self.new_page();
+            }
+            let top = self.y;
+            let card_height = chunk_content_height + CARD_VERTICAL_CHROME;
+            self.draw_card_frame(top, card_height, accent);
+            let mut cursor = top + CARD_BORDER + CARD_PADDING_Y;
+            if first_chunk {
+                for line in &title_lines {
+                    emit_line(
+                        self.ops(),
+                        line,
+                        content_x,
+                        content_width,
+                        cursor,
+                        LineStyle::new(H3_SIZE, H3_LEADING),
+                    );
+                    cursor += H3_LEADING;
+                }
+                cursor += title_gap;
+            }
+            let mut placed = false;
+            for slot in &slots[start..end] {
+                let gap = if placed {
+                    slot.gap_before
+                } else if start > 0 {
+                    0.0
+                } else {
+                    slot.gap_before
+                };
+                cursor += gap;
+                self.draw_dl_slot(cursor, slot, content_x, label_width, dd_x, value_width);
+                cursor += slot.height;
+                placed = true;
+            }
+            self.y = top + card_height;
+            if chunk_index == last_chunk {
+                self.y += CARD_MARGIN_Y;
+                self.after_card = true;
+            }
+        }
+    }
+
+    fn draw_card_frame(&mut self, top: f32, height: f32, accent: [f32; 3]) {
+        stroke_round_rect(
+            self.ops(),
+            MARGIN_LEFT,
+            top,
+            TEXT_WIDTH,
+            height,
+            COLOR_TABLE_BORDER,
+            CARD_BORDER,
+            CARD_RADIUS,
+        );
+        fill_round_rect(
+            self.ops(),
+            MARGIN_LEFT,
+            top,
+            CARD_ACCENT_WIDTH,
+            height,
+            accent,
+            CARD_RADIUS,
+        );
     }
 
     fn column_widths(&mut self, header: &[Cell], rows: &[Vec<Cell>], columns: usize) -> Vec<f32> {
@@ -721,23 +1144,40 @@ impl<'a> Flow<'a> {
                 natural[column] = natural[column].max(width);
             }
         }
-        let minimum = COLUMN_MIN_WIDTH;
-        if minimum * columns as f32 >= TEXT_WIDTH {
-            return vec![TEXT_WIDTH / columns as f32; columns];
+        if columns == 1 {
+            return vec![TEXT_WIDTH];
         }
-        let extra = TEXT_WIDTH - minimum * columns as f32;
-        let weights: Vec<f32> = natural
-            .iter()
-            .map(|width| (width + 2.0 * CELL_PAD_X).max(1.0))
+        // The first column never wraps: it takes its content width and the
+        // remaining columns share the rest.
+        let others_min = COLUMN_MIN_WIDTH * (columns - 1) as f32;
+        let max_first = (TEXT_WIDTH - others_min).max(COLUMN_MIN_WIDTH);
+        let first = (natural[0] + 2.0 * CELL_PAD_X + 0.01).clamp(COLUMN_MIN_WIDTH, max_first);
+        let remaining = (TEXT_WIDTH - first).max(0.0);
+        let mut widths = vec![0.0f32; columns];
+        widths[0] = first;
+        if remaining <= others_min {
+            let share = remaining / (columns - 1) as f32;
+            for width in &mut widths[1..] {
+                *width = share;
+            }
+            return widths;
+        }
+        let extra = remaining - others_min;
+        let weights: Vec<f32> = (1..columns)
+            .map(|column| (natural[column] + 2.0 * CELL_PAD_X).max(1.0))
             .collect();
         let total: f32 = weights.iter().sum::<f32>().max(1.0);
-        let mut widths: Vec<f32> = weights
-            .iter()
-            .map(|weight| minimum + extra * weight / total)
-            .collect();
-        let used: f32 = widths[..widths.len() - 1].iter().sum();
-        if let Some(last) = widths.last_mut() {
-            *last = (TEXT_WIDTH - used).max(1.0);
+        let mut used = 0.0;
+        let others = columns - 1;
+        for (index, weight) in weights.iter().enumerate() {
+            let width = if index + 1 == others {
+                (remaining - used).max(1.0)
+            } else {
+                let width = COLUMN_MIN_WIDTH + extra * weight / total;
+                used += width;
+                width
+            };
+            widths[index + 1] = width;
         }
         widths
     }
@@ -776,7 +1216,7 @@ impl<'a> Flow<'a> {
         top: f32,
         header: bool,
     ) {
-        let height = take.max(1) as f32 * CELL_LINE_HEIGHT + 2.0 * CELL_PAD_Y;
+        let height = Self::row_height(take.max(1));
         let mut x = MARGIN_LEFT;
         for (column, cell) in row.cells.iter().enumerate() {
             let width = widths.get(column).copied().unwrap_or(0.0);
@@ -798,7 +1238,15 @@ impl<'a> Flow<'a> {
                     );
                 }
             }
-            stroke_rect(self.ops(), x, top, width, height, COLOR_TABLE_BORDER, 0.5);
+            stroke_rect(
+                self.ops(),
+                x,
+                top,
+                width,
+                height,
+                COLOR_TABLE_BORDER,
+                CELL_BORDER,
+            );
             x += width;
         }
     }
@@ -839,6 +1287,7 @@ impl<'a> Flow<'a> {
     }
 
     fn table(&mut self, table: &Table) {
+        self.after_card = false;
         let columns = table
             .header
             .len()
@@ -963,6 +1412,32 @@ impl<'a> Flow<'a> {
     }
 }
 
+fn append_labeled_slots(
+    slots: &mut Vec<DlSlot>,
+    label_lines: Vec<Wrapped>,
+    value_lines: Vec<DlValue>,
+    gap_before: bool,
+) {
+    let count = label_lines.len().max(value_lines.len()).max(1);
+    let mut labels = label_lines.into_iter();
+    let mut values = value_lines.into_iter();
+    for index in 0..count {
+        let label = labels.next().into_iter().collect();
+        let value = values.next();
+        slots.push(DlSlot {
+            label,
+            value,
+            height: LINE_HEIGHT,
+            blank: false,
+            gap_before: if gap_before && index == 0 {
+                ROW_GAP
+            } else {
+                0.0
+            },
+        });
+    }
+}
+
 /// Lays out every sheet of the document and draws the header, footer and page
 /// numbers on the finished pages.
 pub(crate) fn paginate(document: &Document, glyphs: &mut dyn Glyphs) -> Pages {
@@ -991,6 +1466,7 @@ pub(crate) fn paginate(document: &Document, glyphs: &mut dyn Glyphs) -> Pages {
         glyphs,
         pages,
         y: _,
+        after_card: _,
     } = &mut flow;
     let header_lines = document.header.as_ref().map(|header| {
         let mut lines = wrap_text(*glyphs, header, TEXT_WIDTH, HEADER_SIZE, false);
@@ -1010,7 +1486,7 @@ pub(crate) fn paginate(document: &Document, glyphs: &mut dyn Glyphs) -> Pages {
             && let Some(lines) = &header_lines
         {
             for (line_index, line) in lines.iter().enumerate() {
-                let top = 18.0 + line_index as f32 * HEADER_LEADING;
+                let top = HEADER_TOP + line_index as f32 * HEADER_LEADING;
                 emit_line(
                     ops,
                     line,

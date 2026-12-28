@@ -186,3 +186,67 @@ fn a_character_no_font_has_is_an_empty_box() {
     let text = joined_text(&printer);
     assert!(text.contains('A') && text.contains('B'));
 }
+
+fn color_is(actual: [f32; 3], expected: [u8; 3]) -> bool {
+    actual
+        .iter()
+        .zip(expected)
+        .all(|(actual, expected)| (actual - f32::from(expected) / 255.0).abs() < 0.001)
+}
+
+#[test]
+fn printer_pages_carry_card_borders_colors_and_two_column_positions() {
+    use goodgood_document::{Accent, Record};
+    let mut document = Document::new("카드", "ko-KR", "2026-09-28T00:00:00Z", Font::Pretendard);
+    let sheet = document.sheet("점검 결과");
+    sheet.records(
+        "항목",
+        vec![
+            Record::new("Item")
+                .accent(Accent::Vulnerable)
+                .field("status", "vulnerable")
+                .field("long label", "value here"),
+        ],
+    );
+    let printer = pages(&document).expect("layout for print");
+    let ops: Vec<&Op> = printer.pages.iter().flat_map(|page| &page.ops).collect();
+    assert!(ops.iter().any(|op| matches!(
+        op,
+        Op::Rect {
+            stroke: Some(color),
+            radius,
+            ..
+        } if *radius > 0.0 && color_is(*color, [0xc9, 0xce, 0xd6])
+    )));
+    assert!(ops.iter().any(|op| matches!(
+        op,
+        Op::Rect {
+            fill: Some(color),
+            ..
+        } if color_is(*color, [0xb4, 0x23, 0x18])
+    )));
+    let text_at = |wanted: &str| -> (f32, f32) {
+        ops.iter()
+            .find_map(|op| match op {
+                Op::Text(text) => {
+                    let value: String = text.glyphs.iter().map(|glyph| glyph.ch).collect();
+                    (value == wanted)
+                        .then_some((text.x, text.glyphs.iter().map(|g| g.advance).sum()))
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing text {wanted}"))
+    };
+    let (status_x, status_width) = text_at("status");
+    let (long_x, long_width) = text_at("long label");
+    assert!((status_x - long_x).abs() < 0.01);
+    let (value_x, _) = text_at("vulnerable");
+    let (other_value_x, _) = text_at("value here");
+    assert!((value_x - other_value_x).abs() < 0.01);
+    let max_label = status_width.max(long_width);
+    let expected = status_x + max_label + 12.0 * 0.75;
+    assert!(
+        (value_x - expected).abs() < 0.05,
+        "value x {value_x} is not after label x {status_x} plus width {max_label}"
+    );
+}

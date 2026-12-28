@@ -20,9 +20,9 @@ use windows::Win32::Graphics::Gdi::{
     AddFontMemResourceEx, CLIP_DEFAULT_PRECIS, CreateFontW, CreatePen, CreateSolidBrush,
     DEFAULT_CHARSET, DEFAULT_QUALITY, DeleteDC, DeleteObject, ETO_OPTIONS, ExtTextOutW,
     FF_DONTCARE, FW_BOLD, FW_NORMAL, FillRect, GetDeviceCaps, GetStockObject, HDC, HFONT, HORZRES,
-    LOGPIXELSX, LOGPIXELSY, NULL_BRUSH, OUT_DEFAULT_PRECIS, PHYSICALOFFSETX, PHYSICALOFFSETY,
-    PS_SOLID, Rectangle, SelectObject, SetBkMode, SetTextAlign, SetTextColor, TA_BASELINE, TA_LEFT,
-    TRANSPARENT, VERTRES,
+    LOGPIXELSX, LOGPIXELSY, NULL_BRUSH, NULL_PEN, OUT_DEFAULT_PRECIS, PHYSICALOFFSETX,
+    PHYSICALOFFSETY, PS_SOLID, Rectangle, RoundRect, SelectObject, SetBkMode, SetTextAlign,
+    SetTextColor, TA_BASELINE, TA_LEFT, TRANSPARENT, VERTRES,
 };
 
 /// `DOCINFOW` from wingdi.h.
@@ -387,7 +387,17 @@ fn cancelled_error() -> bool {
     matches!(unsafe { GetLastError() }.0, 1223 | 1220 | 2)
 }
 
-fn draw_rect(hdc: HDC, fit: &PageFit, x: f32, y: f32, w: f32, h: f32, color: [f32; 3]) -> bool {
+#[allow(clippy::too_many_arguments)]
+fn draw_rect(
+    hdc: HDC,
+    fit: &PageFit,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    color: [f32; 3],
+    radius: f32,
+) -> bool {
     let left = fit.x(x).round() as i32;
     let top = fit.y(y).round() as i32;
     let right = (fit.x(x + w).round() as i32).max(left + 1);
@@ -395,6 +405,18 @@ fn draw_rect(hdc: HDC, fit: &PageFit, x: f32, y: f32, w: f32, h: f32, color: [f3
     let brush = unsafe { CreateSolidBrush(color_ref(color)) };
     if brush.is_invalid() {
         return false;
+    }
+    if radius > 0.0 {
+        let corner = ((fit.length(radius * 2.0)).round() as i32).max(1);
+        unsafe {
+            let old_pen = SelectObject(hdc, GetStockObject(NULL_PEN));
+            let old_brush = SelectObject(hdc, brush.into());
+            let _ = RoundRect(hdc, left, top, right, bottom, corner, corner);
+            let _ = SelectObject(hdc, old_brush);
+            let _ = SelectObject(hdc, old_pen);
+            let _ = DeleteObject(brush.into());
+        }
+        return true;
     }
     let rect = RECT {
         left,
@@ -419,6 +441,7 @@ fn stroke_rect(
     h: f32,
     color: [f32; 3],
     line_width: f32,
+    radius: f32,
 ) -> bool {
     let left = fit.x(x).round() as i32;
     let top = fit.y(y).round() as i32;
@@ -432,7 +455,12 @@ fn stroke_rect(
     unsafe {
         let old_pen = SelectObject(hdc, pen.into());
         let old_brush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
-        let _ = Rectangle(hdc, left, top, right, bottom);
+        if radius > 0.0 {
+            let corner = ((fit.length(radius * 2.0)).round() as i32).max(1);
+            let _ = RoundRect(hdc, left, top, right, bottom, corner, corner);
+        } else {
+            let _ = Rectangle(hdc, left, top, right, bottom);
+        }
         let _ = SelectObject(hdc, old_brush);
         let _ = SelectObject(hdc, old_pen);
         let _ = DeleteObject(pen.into());
@@ -501,20 +529,21 @@ fn draw_page(
                 fill,
                 stroke,
                 line_width,
+                radius,
             } => {
                 if let Some(color) = fill
-                    && !draw_rect(hdc, fit, *x, *y, *w, *h, *color)
+                    && !draw_rect(hdc, fit, *x, *y, *w, *h, *color, *radius)
                 {
                     return Err("could not fill a rectangle".into());
                 }
                 if let Some(color) = stroke
-                    && !stroke_rect(hdc, fit, *x, *y, *w, *h, *color, *line_width)
+                    && !stroke_rect(hdc, fit, *x, *y, *w, *h, *color, *line_width, *radius)
                 {
                     return Err("could not stroke a rectangle".into());
                 }
             }
             Op::Missing { x, y, w, h } => {
-                if !stroke_rect(hdc, fit, *x, *y, *w, *h, [0.0, 0.0, 0.0], 0.6) {
+                if !stroke_rect(hdc, fit, *x, *y, *w, *h, [0.0, 0.0, 0.0], 0.6, 0.0) {
                     return Err("could not draw an empty box".into());
                 }
             }

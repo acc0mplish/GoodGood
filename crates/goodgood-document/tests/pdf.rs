@@ -913,6 +913,44 @@ fn bundled_font_missing_char_uses_a_system_fallback_when_available() {
 }
 
 #[test]
+fn kana_uses_a_japanese_fallback_before_malgun() {
+    let windows = std::env::var_os("WINDIR").filter(|value| !value.is_empty());
+    let dir = match windows {
+        Some(windows) => std::path::PathBuf::from(windows).join("Fonts"),
+        None => std::path::PathBuf::from(r"C:\Windows\Fonts"),
+    };
+    let japanese = ["YuGothR.ttc", "YuGothB.ttc", "meiryo.ttc"];
+    let any = japanese
+        .iter()
+        .any(|name| std::fs::symlink_metadata(dir.join(name)).is_ok());
+    if !any {
+        eprintln!(
+            "skipping Japanese fallback test: no Japanese font in {}",
+            dir.display()
+        );
+        return;
+    }
+    let mut document = Document::new("가나", "ja-JP", "2026-12-28T00:00:00Z", Font::Pretendard);
+    let sheet = document.sheet("본문");
+    sheet.paragraph("あいう漢字");
+    let (bytes, notes) = encode_ok(&document);
+    assert_eq!(notes.missing_glyphs, 0);
+    let pdf = parse_pdf(&bytes);
+    let fonts = font_subset_objects(&pdf);
+    let bases: Vec<&str> = fonts.iter().map(|font| font.0.as_str()).collect();
+    assert!(
+        bases
+            .iter()
+            .any(|name| name.contains("YuGothic") || name.contains("Meiryo")),
+        "Japanese text did not use a Japanese font: {bases:?}"
+    );
+    assert!(
+        !bases.iter().any(|name| name.contains("MalgunGothic")),
+        "Japanese text fell back to MalgunGothic: {bases:?}"
+    );
+}
+
+#[test]
 fn the_same_document_gives_the_same_bytes_and_checked_at_is_used() {
     let document = support::sample(Font::Freesentation);
     let (first, _) = encode_ok(&document);

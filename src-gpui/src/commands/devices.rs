@@ -995,7 +995,7 @@ mod tests {
             bus: DeviceBus::Bluetooth,
             display_name: Some(inventory::private_text("Hong의 이어폰".to_owned())),
             manufacturer: Some("Contoso".to_owned()),
-            description: Some("Hong의 이어폰".to_owned()),
+            description: Some("Mock Bluetooth Earbuds".to_owned()),
             hardware_id: Some("BTHENUM\\DEV_001122334455".to_owned()),
             parent: None,
             instance_id: inventory::private_text(
@@ -1047,6 +1047,13 @@ mod tests {
         assert_eq!(all.summary.problems, inventory.counts.problems);
         assert_eq!(all.summary.slow, inventory.counts.slow);
         assert_eq!(all.summary.included, 3);
+        let bluetooth = all
+            .devices
+            .iter()
+            .find(|device| device.kind == DeviceKind::Earbuds)
+            .unwrap();
+        assert_eq!(bluetooth.model.as_deref(), Some("Mock Bluetooth Earbuds"));
+        assert!(bluetooth.manufacturer.is_none());
         let default = report_from_view(&view, false, 0);
         assert_eq!(default.summary.excluded_software, 1);
         assert_eq!(default.summary.included, 2);

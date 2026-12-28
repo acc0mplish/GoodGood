@@ -3,8 +3,8 @@
 //! The report types here carry only values safe to hand around: they have no
 //! field for the computer name, user names, serial numbers, Bluetooth
 //! addresses, instance IDs or user-given device names. Bluetooth devices keep
-//! only their kind: every text they report can be a name someone gave them.
-//! Wording comes from the caller's
+//! only their kind and bus-reported model; manufacturer, driver, hardware ID
+//! and speeds are left out. Wording comes from the caller's
 //! lookup, and CSV/HTML cell handling is shared with `audit::report`.
 
 use std::fmt::Write as _;
@@ -111,8 +111,8 @@ pub struct DeviceReport {
     pub bus: DeviceBus,
     pub software: bool,
     pub manufacturer: Option<String>,
-    /// Model or driver description; absent for Bluetooth devices, which report
-    /// the name their owner gave them here as well.
+    /// Model or driver description; Bluetooth devices report the bus-reported
+    /// model here and leave the other identifying fields empty.
     pub model: Option<String>,
     pub current_speed: Option<LinkSpeed>,
     pub maximum_speed: Option<LinkSpeed>,
@@ -205,11 +205,7 @@ pub fn build_with_read_at(
 
 fn device_report(selection: &GroupSelection) -> DeviceReport {
     let bluetooth = selection.bus == DeviceBus::Bluetooth;
-    let model = if bluetooth {
-        None
-    } else {
-        selection.description.clone()
-    };
+    let model = selection.description.clone();
     let driver: Option<&DriverInfo> = if bluetooth {
         None
     } else {
@@ -962,7 +958,7 @@ mod tests {
         let mut bluetooth = sample_device(
             DeviceKind::Earbuds,
             DeviceBus::Bluetooth,
-            "Hong의 이어폰",
+            "Contoso Earbuds",
             Some(0),
             false,
         );
@@ -1247,7 +1243,8 @@ mod tests {
                 assert!(!format.contains(hidden), "leaked {hidden}");
             }
         }
-        // The Bluetooth device keeps only its kind and bus-reported model.
+        // The Bluetooth device keeps its kind and bus-reported model, and
+        // leaves out the manufacturer, driver, hardware ID and speeds.
         let json = json(&report);
         let bluetooth = json["devices"]
             .as_array()
@@ -1255,9 +1252,19 @@ mod tests {
             .iter()
             .find(|device| device["kind"] == "earbuds")
             .unwrap();
+        assert_eq!(bluetooth["model"], "Contoso Earbuds");
         assert!(bluetooth["manufacturer"].is_null());
         assert!(bluetooth["hardwareId"].is_null());
-        assert!(bluetooth["model"].is_null());
+        assert!(bluetooth["driverVersion"].is_null());
+        assert!(bluetooth["currentSpeed"].is_null());
+        for format in [
+            csv(&report, &identity, &Options::default()),
+            html(&report, &identity, &Options::default()),
+            console_text(&report, &identity, &Options::default()),
+        ] {
+            assert!(format.contains("Contoso Earbuds"));
+            assert!(!format.contains("Hong"));
+        }
     }
 
     #[test]

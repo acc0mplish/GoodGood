@@ -32,6 +32,10 @@ const VIEW_WIDE: f32 = 1200.;
 fn logs_buttons(view: logs::model::View, text_open: bool, file: bool) -> (bool, bool, bool) {
     (true, !text_open && view != logs::model::View::Key, !file)
 }
+/// The logs page keeps its view switch even while installation logs are open.
+fn logs_views_shown(page: &str, _text_open: bool) -> bool {
+    page == "logs"
+}
 /// The refresh rates on offer, in milliseconds.
 const INTERVALS: [u64; 4] = [500, 1000, 2000, 5000];
 /// Where a menu opens from its control.
@@ -849,7 +853,7 @@ impl Desktop {
     }
     /// The logs page's view switch, beside the brand.
     fn logs_views(&self, window: &Window, cx: &Context<Self>) -> Option<Div> {
-        if self.page != "logs" || self.logs.text_open {
+        if !logs_views_shown(&self.page, self.logs.text_open) {
             return None;
         }
         let mut views = vec![
@@ -2414,7 +2418,7 @@ pub(in crate::frontend) fn status_uptime(seconds: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::logs_buttons;
+    use super::{logs_buttons, logs_views_shown};
     use crate::frontend::logs::model::View;
 
     #[test]
@@ -2423,5 +2427,13 @@ mod tests {
         assert_eq!(logs_buttons(View::Key, false, false), (true, false, true));
         assert_eq!(logs_buttons(View::All, true, false), (true, false, true));
         assert_eq!(logs_buttons(View::Groups, false, true), (true, true, false));
+    }
+
+    #[test]
+    fn the_logs_view_switch_stays_visible_while_text_logs_are_open() {
+        assert!(logs_views_shown("logs", false));
+        assert!(logs_views_shown("logs", true));
+        assert!(!logs_views_shown("processes", false));
+        assert!(!logs_views_shown("processes", true));
     }
 }

@@ -11,10 +11,19 @@ use crate::commands::devices::{
 use goodgood_core::devices::LinkReadStatus;
 use goodgood_core::devices::inventory::Counts;
 use goodgood_core::devices::judge::Outcome;
+use goodgood_core::devices::tree;
 use goodgood_core::devices::{DeviceBus, DeviceCategory, DeviceLink, LinkSpeed};
+use goodgood_core::event_log::related::Related;
+use std::collections::HashSet;
 
 /// The preference that shows the page; on until turned off.
 pub(super) const DEVICES_PREFERENCE: &str = "devices.page";
+/// The saved layout choice: `category` rows or the connection tree.
+pub(super) const DEVICES_VIEW_PREFERENCE: &str = "devices.view";
+/// Whether external storage dropouts are recorded; off until turned on.
+pub(super) const DEVICE_DROPOUT_PREFERENCE: &str = "devices.dropout";
+/// Layout choices of the device list.
+pub(super) const DEVICE_VIEWS: [&str; 2] = ["category", "tree"];
 /// Category order for labels, filters and sorting.
 pub(super) const CATEGORIES: [&str; 10] = [
     "system",
@@ -181,21 +190,31 @@ fn representative_index(members: &[DeviceEntry]) -> usize {
         .map_or(0, |(index, _)| index)
 }
 
-/// A row key that stays with the device when others come and go; the group
-/// number is only its place in one read. Instance IDs can hold a serial number,
-/// so the key is a digest that means nothing outside this run.
-fn group_key(members: &[DeviceEntry]) -> String {
+/// A row key that stays with the device when others come and go; group
+/// numbers are only their places in one read. Instance IDs can hold a serial
+/// number, so the key is a digest that means nothing outside this run.
+fn device_digest(instance_id: &str) -> String {
     use std::hash::{BuildHasher, RandomState};
     static RUN: std::sync::OnceLock<RandomState> = std::sync::OnceLock::new();
+    format!(
+        "device:{:016x}",
+        RUN.get_or_init(RandomState::new)
+            .hash_one(instance_id.to_ascii_lowercase())
+    )
+}
+
+/// The row key of one Device Manager entry (one devnode).
+pub(super) fn devnode_key(instance_id: &str) -> String {
+    device_digest(instance_id)
+}
+
+fn group_key(members: &[DeviceEntry]) -> String {
     let first = members
         .iter()
         .map(|member| member.device.instance_id.to_ascii_lowercase())
         .min()
         .unwrap_or_default();
-    format!(
-        "device:{:016x}",
-        RUN.get_or_init(RandomState::new).hash_one(first)
-    )
+    device_digest(&first)
 }
 
 /// The best name a group's devnodes offer: the chosen node's display name,
@@ -259,6 +278,40 @@ fn group_judgment(members: &[DeviceEntry]) -> Option<JudgmentView> {
         }
     }
     worst.cloned()
+}
+
+/// How a reported speed reads; a missing report says so and is never inferred.
+/// How the empty USB ports figure stands: a count, or that no hub could be read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PortsSummary {
+    Known { empty: usize, unconfirmed: usize },
+    Unread,
+}
+
+/// The empty USB ports summary. A list without any connector means no hub was
+/// read; `empty` then cannot say zero ports exist.
+pub(super) fn ports_summary(
+    ports: &goodgood_core::devices::ports::UsbPorts,
+    links: LinkReadStatus,
+) -> PortsSummary {
+    if ports.connectors.is_empty() || links == LinkReadStatus::Unavailable {
+        PortsSummary::Unread
+    } else {
+        PortsSummary::Known {
+            empty: ports.empty,
+            unconfirmed: ports.unconfirmed,
+        }
+    }
+}
+
+/// A USB connector's supported speed as the USB port properties distinguish it.
+pub(super) fn port_speed_text(speed: Option<LinkSpeed>) -> String {
+    match speed {
+        Some(LinkSpeed::Usb { mbps }) if mbps >= 5_000 => label("devicesPage.ports.speed3"),
+        Some(LinkSpeed::Usb { mbps }) if mbps >= 480 => label("devicesPage.ports.speed20"),
+        Some(LinkSpeed::Usb { mbps }) if mbps > 0 => label("devicesPage.ports.speed11"),
+        _ => label("devicesPage.link.notReported"),
+    }
 }
 
 /// How a reported speed reads; a missing report says so and is never inferred.
@@ -456,6 +509,270 @@ pub(super) fn group_devices(devices: &[DeviceEntry]) -> Vec<DeviceGroup> {
         .collect()
 }
 
+fn core_device_from_entry(entry: &DeviceEntry) -> goodgood_core::devices::Device {
+    let device = &entry.device;
+    goodgood_core::devices::Device {
+        group: device.group,
+        kind: device.kind,
+        bus: device.bus,
+        display_name: device
+            .display_name
+            .clone()
+            .map(goodgood_core::devices::inventory::private_text),
+        manufacturer: device.manufacturer.clone(),
+        description: device.description.clone(),
+        hardware_id: device.hardware_id.clone(),
+        parent: device
+            .parent
+            .clone()
+            .map(goodgood_core::devices::inventory::private_text),
+        instance_id: goodgood_core::devices::inventory::private_text(device.instance_id.clone()),
+        problem_code: device.problem_code,
+        software: device.software,
+        driver: device.driver.clone(),
+        link: device.link,
+    }
+}
+
+/// The performance device id for a physical device group, using only the
+/// identifiers the performance collector already holds: a disk number, an
+/// adapter LUID or a network interface LUID. A matching name alone never links
+/// devices, and an absent or ambiguous match hides the action.
+pub(super) fn performance_target(group: &DeviceGroup, hardware: &Value) -> Option<String> {
+    let unique = |mut targets: HashSet<String>| -> Option<String> {
+        if targets.len() == 1 {
+            targets.drain().next()
+        } else {
+            None
+        }
+    };
+    match group.category {
+        DeviceCategory::Storage => {
+            let numbers: HashSet<u32> = group
+                .members
+                .iter()
+                .filter_map(|member| member.device.disk_number)
+                .collect();
+            if numbers.is_empty() {
+                return None;
+            }
+            let targets = values(&hardware["disks"])
+                .iter()
+                .filter_map(|disk| {
+                    let number = u32::try_from(disk["info"]["index"].as_u64()?).ok()?;
+                    numbers.contains(&number).then(|| format!("disk:{number}"))
+                })
+                .collect();
+            unique(targets)
+        }
+        DeviceCategory::Graphics => {
+            let ids: HashSet<&str> = group
+                .members
+                .iter()
+                .filter_map(|member| member.device.adapter_luid.as_deref())
+                .collect();
+            if ids.is_empty() {
+                return None;
+            }
+            let targets = values(&hardware["gpus"])
+                .iter()
+                .filter_map(|gpu| {
+                    let id = text(&gpu["info"], "id");
+                    (!id.is_empty() && ids.contains(id)).then(|| format!("gpu:{id}"))
+                })
+                .collect();
+            unique(targets)
+        }
+        DeviceCategory::Network => {
+            let ids: HashSet<&str> = group
+                .members
+                .iter()
+                .filter_map(|member| member.device.interface_id.as_deref())
+                .collect();
+            if ids.is_empty() {
+                return None;
+            }
+            let targets = values(&hardware["nics"])
+                .iter()
+                .filter_map(|nic| {
+                    let id = text(&nic["info"], "id");
+                    (!id.is_empty() && ids.contains(id)).then(|| format!("nic:{id}"))
+                })
+                .collect();
+            unique(targets)
+        }
+        _ => None,
+    }
+}
+
+/// Device installation and driver events in the System log: PnP start and
+/// install events and service/driver start failures. Never carries a device
+/// instance ID or name.
+pub(super) fn device_log_related() -> Related {
+    Related {
+        channels: vec!["System"],
+        ids: vec![(410, 411), (7000, 7046), (20001, 20003)],
+        providers: vec![
+            "Microsoft-Windows-Kernel-PnP",
+            "Microsoft-Windows-UserPnp",
+            "Service Control Manager",
+        ],
+        subject: None,
+    }
+}
+
+/// One devnode as a tree row's raw values (its own name and status).
+fn tree_entry_row(entry: &DeviceEntry) -> Value {
+    let mut raw = DeviceGroup::build(entry.device.group, vec![entry.clone()]).row();
+    raw["key"] = json!(devnode_key(&entry.device.instance_id));
+    raw["treeView"] = json!(true);
+    raw
+}
+
+fn entry_matches_query(raw: &Value, query: &str) -> bool {
+    let parsed = query::parse(query, &[]);
+    let needle = parsed.text;
+    if needle.is_empty() {
+        return true;
+    }
+    let number_query = needle.parse::<u64>().ok();
+    let contains = |value: &str| value.to_lowercase().contains(&needle);
+    let category = label(&format!("devicesPage.category.{}", text(raw, "kindKey")));
+    let connection = label(&format!("devicesPage.connection.{}", text(raw, "busKey")));
+    let status = label(&format!("devicesPage.status.{}", text(raw, "statusKey")));
+    number_query.is_some_and(|number| raw["problemCode"].as_u64() == Some(number))
+        || contains(text(raw, "name"))
+        || contains(text(raw, "description"))
+        || contains(text(raw, "manufacturer"))
+        || contains(text(raw, "hardwareId"))
+        || contains(&category)
+        || contains(&connection)
+        || contains(&status)
+}
+
+/// Builds the connection tree's visible rows: every device is one Device
+/// Manager entry, software devices follow the toggle, and a search or filter
+/// keeps matches with only the ancestors they need (those ancestors are dimmed).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn build_tree_rows(
+    entries: &[DeviceEntry],
+    show_software: bool,
+    filters: &[(&'static str, String)],
+    query: &str,
+    sort: &str,
+    descending: bool,
+    expanded: &HashSet<String>,
+) -> Vec<Row> {
+    let devices: Vec<goodgood_core::devices::Device> =
+        entries.iter().map(core_device_from_entry).collect();
+    let refs: Vec<&goodgood_core::devices::Device> = devices.iter().collect();
+    let tree: tree::DeviceTree = tree::build(&refs, |index| {
+        !show_software && entries[index].hidden_by_default
+    });
+    let count = tree.nodes.len();
+    if count == 0 {
+        return Vec::new();
+    }
+    let raws: Vec<Value> = entries.iter().map(tree_entry_row).collect();
+    let keys: Vec<String> = tree
+        .nodes
+        .iter()
+        .map(|node| devnode_key(&entries[node.device].device.instance_id))
+        .collect();
+    let narrowing = !query.trim().is_empty()
+        || filters
+            .iter()
+            .any(|(column, choice)| *column != "software" && choice != "all");
+    let matched: Vec<bool> = tree
+        .nodes
+        .iter()
+        .map(|node| {
+            let raw = &raws[node.device];
+            filters
+                .iter()
+                .all(|(column, choice)| DeviceState::filter_matches(raw, column, choice))
+                && entry_matches_query(raw, query)
+        })
+        .collect();
+    let mut keep = matched.clone();
+    for index in (0..count).rev() {
+        if keep[index]
+            && let Some(parent) = tree.nodes[index].parent
+        {
+            keep[parent] = true;
+        }
+    }
+    let mut children: Vec<Vec<usize>> = tree
+        .nodes
+        .iter()
+        .map(|node| node.children.clone())
+        .collect();
+    let compare = |left: usize, right: usize| {
+        let a = &raws[tree.nodes[left].device];
+        let b = &raws[tree.nodes[right].device];
+        let problem = (!boolean(a, "problem")).cmp(&(!boolean(b, "problem")));
+        if problem != std::cmp::Ordering::Equal {
+            return problem;
+        }
+        let order = if sort == "name" {
+            super::collation::compare(text(a, "name"), text(b, "name"))
+        } else {
+            match (&a[sort], &b[sort]) {
+                (Value::Number(x), Value::Number(y)) => x
+                    .as_f64()
+                    .unwrap_or(0.)
+                    .total_cmp(&y.as_f64().unwrap_or(0.)),
+                (Value::Null, Value::Null) => std::cmp::Ordering::Equal,
+                (Value::Null, Value::Number(y)) => 0f64.total_cmp(&y.as_f64().unwrap_or(0.)),
+                (Value::Number(x), Value::Null) => x.as_f64().unwrap_or(0.).total_cmp(&0f64),
+                (x, y) => {
+                    super::collation::compare(x.as_str().unwrap_or(""), y.as_str().unwrap_or(""))
+                }
+            }
+        };
+        if descending { order.reverse() } else { order }
+    };
+    let mut roots: Vec<usize> = (0..count)
+        .filter(|&index| tree.nodes[index].parent.is_none())
+        .collect();
+    roots.sort_by(|&a, &b| compare(a, b));
+    for list in &mut children {
+        list.sort_by(|&a, &b| compare(a, b));
+    }
+    let mut out = Vec::new();
+    let mut stack: Vec<usize> = roots.into_iter().rev().collect();
+    while let Some(index) = stack.pop() {
+        if !keep[index] {
+            continue;
+        }
+        let node = &tree.nodes[index];
+        let key = &keys[index];
+        let expandable = children[index].iter().any(|&child| keep[child]);
+        let is_expanded = expandable && (narrowing || expanded.contains(key));
+        let mut raw = raws[node.device].clone();
+        raw["dim"] = json!(keep[index] && !matched[index]);
+        let mut row = Row::item(
+            raw,
+            key.clone(),
+            text(&raws[node.device], "name").to_owned(),
+        );
+        row.depth = node.depth;
+        row.expandable = expandable;
+        row.expanded = is_expanded;
+        out.push(row);
+        if is_expanded {
+            let mut listed: Vec<usize> = children[index]
+                .iter()
+                .copied()
+                .filter(|&child| keep[child])
+                .collect();
+            listed.reverse();
+            stack.extend(listed);
+        }
+    }
+    out
+}
+
 /// The hardware ID copied from a device: the public manufacturer and product
 /// number only, never the instance ID or display name.
 pub(super) fn hardware_id_copy(group: &DeviceGroup) -> Option<String> {
@@ -517,12 +834,25 @@ pub(super) struct DeviceState {
     pub counts: Counts,
     pub links: LinkReadStatus,
     pub system: SystemView,
+    pub ports: goodgood_core::devices::ports::UsbPorts,
     pub loaded: bool,
     pub failed: bool,
     pub unresponsive: bool,
     pub read_started: Option<Instant>,
     pub read_at: Option<i64>,
     pub show_software: bool,
+    /// Saved layout: `category` (grouped rows) or `tree` (one row per devnode).
+    pub view: String,
+    /// Whether the saved layout has been read this run.
+    pub view_loaded: bool,
+    /// Expanded tree rows by devnode key; not saved (keys could outlive a read).
+    pub tree_expanded: HashSet<String>,
+    /// Whether the empty USB ports list replaces the details pane.
+    pub ports_open: bool,
+    /// The watcher state last requested from the host; `Some(false)` at rest.
+    pub dropout_sent: Option<bool>,
+    /// Whether the dropout record list was requested this run.
+    pub dropouts_requested: bool,
     pub kind: String,
     pub bus: String,
     pub status: String,
@@ -541,12 +871,19 @@ impl Default for DeviceState {
             counts: Counts::default(),
             links: LinkReadStatus::Complete,
             system: SystemView::default(),
+            ports: goodgood_core::devices::ports::UsbPorts::default(),
             loaded: false,
             failed: false,
             unresponsive: false,
             read_started: None,
             read_at: None,
             show_software: false,
+            view: "category".into(),
+            view_loaded: false,
+            tree_expanded: HashSet::new(),
+            ports_open: false,
+            dropout_sent: Some(false),
+            dropouts_requested: false,
             kind: "all".into(),
             bus: "all".into(),
             status: "all".into(),
@@ -566,6 +903,7 @@ impl DeviceState {
         self.counts = view.counts;
         self.links = view.links;
         self.system = view.system;
+        self.ports = view.ports;
         self.loaded = true;
         self.failed = false;
         self.unresponsive = false;
@@ -580,6 +918,7 @@ impl DeviceState {
             counts: self.counts,
             links: self.links,
             system: self.system.clone(),
+            ports: self.ports.clone(),
         }
     }
 
@@ -587,8 +926,68 @@ impl DeviceState {
         self.groups.iter().find(|group| group.key == key)
     }
 
+    /// The physical device group a row key names, whether it is a grouped row
+    /// key or the key of one tree (devnode) row.
+    pub(super) fn group_for_key(&self, key: &str) -> Option<&DeviceGroup> {
+        if let Some(group) = self.group(key) {
+            return Some(group);
+        }
+        let entry = self
+            .entries
+            .iter()
+            .find(|entry| devnode_key(&entry.device.instance_id) == key)?;
+        self.groups
+            .iter()
+            .find(|group| group.group == entry.device.group)
+    }
+
+    /// The row key that selects `entry` in the current layout.
+    pub(super) fn selection_key_for_entry(&self, index: usize) -> Option<String> {
+        let entry = self.entries.get(index)?;
+        if self.view == "tree" {
+            return Some(devnode_key(&entry.device.instance_id));
+        }
+        self.groups
+            .iter()
+            .find(|group| group.group == entry.device.group)
+            .map(|group| group.key.clone())
+    }
+
+    /// Keeps the same physical device selected when the layout changes.
+    pub(super) fn translate_selection(&self, from: &str, to: &str, key: &str) -> Option<String> {
+        if from == to {
+            return Some(key.to_owned());
+        }
+        if to == "tree" {
+            let group = self.group(key)?;
+            let member = group.members.get(group.representative)?;
+            return Some(devnode_key(&member.device.instance_id));
+        }
+        let entry = self
+            .entries
+            .iter()
+            .find(|entry| devnode_key(&entry.device.instance_id) == key)
+            .or_else(|| {
+                self.entries.iter().find(|entry| {
+                    self.groups
+                        .iter()
+                        .any(|group| group.key == key && group.group == entry.device.group)
+                })
+            })?;
+        self.groups
+            .iter()
+            .find(|group| group.group == entry.device.group)
+            .map(|group| group.key.clone())
+    }
+
     pub(super) fn row_values(&self) -> Vec<Value> {
         self.groups.iter().map(DeviceGroup::row).collect()
+    }
+
+    /// Whether filters or a search narrow the list (the software toggle is a
+    /// view choice, not a narrowing filter).
+    pub(super) fn narrowing(&self) -> bool {
+        self.kind != "all" || self.bus != "all" || self.status != "all"
     }
 
     pub(super) fn filters(&self) -> Vec<(&'static str, String)> {
@@ -632,6 +1031,19 @@ impl DeviceState {
 
     pub(super) fn devnode_count(&self) -> usize {
         self.counts.total
+    }
+
+    /// The rows the layout can show before filters: physical groups in the
+    /// category view, individual entries in the tree.
+    pub(super) fn total_items(&self) -> usize {
+        if self.view == "tree" {
+            self.entries
+                .iter()
+                .filter(|entry| self.show_software || !entry.hidden_by_default)
+                .count()
+        } else {
+            self.groups.len()
+        }
     }
 
     pub(super) fn links_partial(&self) -> bool {
@@ -752,6 +1164,14 @@ pub(super) enum DevicesAction {
     /// The summary cards: clear the other filters and show only this status.
     OnlyStatus(&'static str),
     ToggleSoftware(bool),
+    /// Switch between grouped rows and the connection tree.
+    SetView(String),
+    /// Show or close the connector list in the details pane.
+    ShowPorts(bool),
+    /// Select the device at this position in the sorted list.
+    SelectEntry(usize),
+    /// Turn external storage dropout recording on or off.
+    SetDropout(bool),
     /// Save the shown data as CSV or HTML; filters and search do not apply.
     Save(SaveFormat),
 }
@@ -781,6 +1201,152 @@ pub(super) enum DeviceFilter {
 impl Desktop {
     pub(in crate::frontend) fn devices_enabled(&self) -> bool {
         self.prefs.get(DEVICES_PREFERENCE, true)
+    }
+
+    /// The saved dropout recording setting; off by default.
+    pub(in crate::frontend) fn device_dropout_preference(&self) -> bool {
+        self.prefs.get(DEVICE_DROPOUT_PREFERENCE, false)
+    }
+
+    /// Recording runs only with both the page and the setting on.
+    pub(in crate::frontend) fn device_dropout_target(&self) -> bool {
+        crate::commands::devices::dropout_target(
+            self.devices_enabled(),
+            self.device_dropout_preference(),
+        )
+    }
+
+    /// Tells the host when the desired watcher state changes; the host
+    /// creates and drops the watcher on its worker thread.
+    pub(in crate::frontend) fn devices_sync_dropout(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let target = self.device_dropout_target();
+        if self.devices.dropout_sent == Some(target) {
+            return;
+        }
+        self.devices.dropout_sent = Some(target);
+        if self.options.fixture.is_some() {
+            return;
+        }
+        self.request(
+            "set_device_dropout",
+            json!({"enabled": target}),
+            None,
+            window,
+            cx,
+        );
+    }
+
+    /// Asks the host for the saved dropout records; skipped in fixtures, which
+    /// carry their own copy.
+    pub(in crate::frontend) fn devices_refresh_dropouts(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.options.fixture.is_some() {
+            return;
+        }
+        self.request(
+            "device_dropouts",
+            json!({}),
+            Some("deviceDropouts"),
+            window,
+            cx,
+        );
+    }
+
+    fn devices_load_dropouts_once(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.devices.dropouts_requested || self.options.fixture.is_some() {
+            return;
+        }
+        self.devices.dropouts_requested = true;
+        self.devices_refresh_dropouts(window, cx);
+    }
+
+    /// Asks before deleting the saved dropout records, as history deletion does.
+    pub(in crate::frontend) fn confirm_clear_device_dropouts(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ask(
+            label("settings.devices.dropout.clearConfirmTitle"),
+            label("settings.devices.dropout.clearConfirmBody"),
+            label("settings.devices.dropout.clear"),
+            true,
+            |this, window, cx| {
+                this.devices_perform_clear_dropouts(window, cx);
+            },
+            window,
+            cx,
+        );
+    }
+
+    pub(in crate::frontend) fn devices_perform_clear_dropouts(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.options.fixture.is_some() {
+            if let Some(value) = self.data.get_mut("deviceDropouts") {
+                value["records"] = json!([]);
+                value["total"] = json!(0);
+            }
+            cx.notify();
+            return;
+        }
+        self.ui.busy.insert("clearDeviceDropouts".into());
+        self.request("clear_device_dropouts", json!({}), None, window, cx);
+    }
+
+    /// Rows of the connection tree as the current filters, search and order
+    /// show them.
+    pub(in crate::frontend) fn devices_tree_rows(&self) -> Vec<Row> {
+        let filters = self.devices.filters();
+        build_tree_rows(
+            &self.devices.entries,
+            self.devices.show_software,
+            &filters,
+            &self.query,
+            &self.sort,
+            self.descending,
+            &self.devices.tree_expanded,
+        )
+    }
+
+    /// Folds or unfolds one tree row. While a search or filter narrows the
+    /// list every row with a match below it stays open, as in the process tree.
+    pub(in crate::frontend) fn devices_tree_expand(
+        &mut self,
+        key: &str,
+        expand: Option<bool>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.page != "devices"
+            || self.devices.view != "tree"
+            || !self.query.trim().is_empty()
+            || self.devices.narrowing()
+        {
+            return;
+        }
+        let Some(row) = self
+            .rows
+            .iter()
+            .find(|row| row.key == key && row.expandable)
+        else {
+            return;
+        };
+        let expand = expand.unwrap_or(!row.expanded);
+        if expand {
+            self.devices.tree_expanded.insert(key.to_owned());
+        } else {
+            self.devices.tree_expanded.remove(key);
+        }
+        self.rebuild_rows(false, cx);
     }
 
     fn devices_window_visible(&self) -> bool {
@@ -817,8 +1383,19 @@ impl Desktop {
         if !self.devices_enabled() {
             return;
         }
+        if !self.devices.view_loaded {
+            let view: String = self.prefs.get(DEVICES_VIEW_PREFERENCE, "category".into());
+            self.devices.view = if DEVICE_VIEWS.contains(&view.as_str()) {
+                view
+            } else {
+                "category".into()
+            };
+            self.devices.view_loaded = true;
+        }
         self.devices.active_epoch = goodgood_core::standby::active();
         self.devices.seen_standby = true;
+        self.devices_sync_dropout(window, cx);
+        self.devices_refresh_dropouts(window, cx);
         if self.options.fixture.is_some() {
             if !self.devices.loaded {
                 if let Some(value) = self.data.get("devices").cloned() {
@@ -830,6 +1407,7 @@ impl Desktop {
                     self.devices.counts = Counts::default();
                     self.devices.links = LinkReadStatus::Complete;
                     self.devices.system = SystemView::default();
+                    self.devices.ports = Default::default();
                     self.devices.read_at = Some(now_ms());
                 }
             }
@@ -869,6 +1447,8 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.devices_sync_dropout(window, cx);
+        self.devices_load_dropouts_once(window, cx);
         let on_page = self.page == "devices" && self.devices_enabled();
         let shown = on_page && visible;
         if !shown {
@@ -901,6 +1481,7 @@ impl Desktop {
             };
             if woke && shown {
                 self.devices_refresh(window, cx);
+                self.devices_refresh_dropouts(window, cx);
             }
         }
         self.devices.active_epoch = epoch;
@@ -991,6 +1572,7 @@ impl Desktop {
             return;
         }
         self.devices_refresh(window, cx);
+        self.devices_refresh_dropouts(window, cx);
     }
 
     pub(in crate::frontend) fn devices_action(
@@ -1000,7 +1582,10 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         match action {
-            DevicesAction::Refresh => self.devices_refresh(window, cx),
+            DevicesAction::Refresh => {
+                self.devices_refresh(window, cx);
+                self.devices_refresh_dropouts(window, cx);
+            }
             DevicesAction::Filter(kind, choice) => match kind {
                 DeviceFilter::Kind => {
                     self.devices.kind = if CATEGORIES.contains(&choice) {
@@ -1032,12 +1617,73 @@ impl Desktop {
                 } else {
                     "all".into()
                 };
+                self.devices.ports_open = false;
                 self.query.clear();
                 self.search
                     .update(cx, |search, cx| search.set_value("", window, cx));
                 self.queries.insert("devices".into(), String::new());
             }
             DevicesAction::ToggleSoftware(on) => self.devices.show_software = on,
+            DevicesAction::SetView(view) => {
+                let view = if DEVICE_VIEWS.contains(&view.as_str()) {
+                    view
+                } else {
+                    "category".into()
+                };
+                if view != self.devices.view {
+                    if let Some(key) = self.selected.get("devices").cloned() {
+                        match self
+                            .devices
+                            .translate_selection(&self.devices.view, &view, &key)
+                        {
+                            Some(translated) => {
+                                self.selected.insert("devices".into(), translated);
+                            }
+                            None => {
+                                self.selected.remove("devices");
+                            }
+                        }
+                    }
+                    self.devices.view = view;
+                    self.prefs.set(DEVICES_VIEW_PREFERENCE, &self.devices.view);
+                }
+            }
+            DevicesAction::ShowPorts(open) => {
+                self.devices.ports_open = open;
+                if open {
+                    self.selected.remove("devices");
+                }
+            }
+            DevicesAction::SelectEntry(index) => {
+                if let Some(key) = self.devices.selection_key_for_entry(index) {
+                    self.devices.ports_open = false;
+                    self.last_select = None;
+                    self.selected.insert("devices".into(), key);
+                }
+            }
+            DevicesAction::SetDropout(on) => {
+                self.prefs.set(DEVICE_DROPOUT_PREFERENCE, on);
+                self.devices_sync_dropout(window, cx);
+                if !on {
+                    let total = self
+                        .data
+                        .get("deviceDropouts")
+                        .and_then(|value| value["total"].as_u64());
+                    if total != Some(0) {
+                        self.ask(
+                            label("settings.devices.dropout.confirmTitle"),
+                            label("settings.devices.dropout.confirmBody"),
+                            label("settings.devices.dropout.confirmDelete"),
+                            true,
+                            |this, window, cx| this.devices_perform_clear_dropouts(window, cx),
+                            window,
+                            cx,
+                        );
+                    }
+                } else {
+                    self.devices_refresh_dropouts(window, cx);
+                }
+            }
             DevicesAction::Save(format) => self.devices_save(format, window, cx),
         }
         if self.page == "devices" {
@@ -1115,6 +1761,7 @@ impl Desktop {
         self.prefs.set(DEVICES_PREFERENCE, on);
         if !on {
             self.devices_stop_watch();
+            self.devices_sync_dropout(window, cx);
             self.pending
                 .retain(|_, pending| pending.command != "list_devices");
             self.devices = DeviceState::default();
@@ -1123,6 +1770,8 @@ impl Desktop {
             if self.page == "devices" {
                 self.act(Action::Page(PAGES[0].0.into()), window, cx);
             }
+        } else {
+            self.devices_sync_dropout(window, cx);
         }
         cx.notify();
     }
@@ -1138,6 +1787,7 @@ impl Desktop {
                 self.devices.counts = Counts::default();
                 self.devices.links = LinkReadStatus::Complete;
                 self.devices.system = SystemView::default();
+                self.devices.ports = Default::default();
                 self.devices.read_at = None;
             }
         }
@@ -1164,32 +1814,81 @@ impl Desktop {
         )
     }
 
-    /// The device's right-click menu: copy its public hardware ID, or open
-    /// Device Manager.
+    /// The device's right-click menu: tree folding, moving to performance or
+    /// logs with evidence, copying its public hardware ID, or opening Device
+    /// Manager.
     pub(in crate::frontend) fn device_row_menu(&self, row: &Row) -> Vec<MenuItem> {
         let hardware_id = text(&row.raw, "hardwareId").to_owned();
-        vec![
+        let mut items = Vec::new();
+        if self.devices.view == "tree" && row.expandable {
+            let locked = !self.query.trim().is_empty() || self.devices.narrowing();
+            for (expand, name, glyph) in [
+                (true, "common.expand", "ChevronDown"),
+                (false, "common.collapse", "ChevronRight"),
+            ] {
+                items.push(
+                    MenuItem::new(label(name), Action::TreeExpand(row.key.clone(), expand))
+                        .icon(glyph)
+                        .disabled(locked || row.expanded == expand),
+                );
+            }
+            items.push(MenuItem::separator());
+        }
+        if let Some(group) = self.devices.group_for_key(&row.key) {
+            let mut moves = Vec::new();
+            if let Some(target) = performance_target(group, &self.snapshot["hardware"]) {
+                moves.push(
+                    MenuItem::new(
+                        label("devicesPage.menu.viewInPerformance"),
+                        Action::Device(target),
+                    )
+                    .icon("GaugeIcon"),
+                );
+            }
+            if group.problem && self.logs_enabled() {
+                moves.push(
+                    MenuItem::new(
+                        label("devicesPage.menu.viewInLogs"),
+                        Action::Logs(super::logs::LogsAction::Related(
+                            label("devicesPage.log.relatedName"),
+                            device_log_related(),
+                        )),
+                    )
+                    .icon("NotesIcon"),
+                );
+            }
+            if !moves.is_empty() {
+                items.extend(moves);
+                items.push(MenuItem::separator());
+            }
+        }
+        items.push(
             MenuItem::new(
                 label("devicesPage.menu.copyHardwareId"),
                 Action::Copy(hardware_id.clone(), "devicesPage.copyWhat.hardwareId"),
             )
             .icon("CopyIcon")
             .disabled(hardware_id.is_empty()),
+        );
+        items.push(
             MenuItem::new(
                 label("devicesPage.menu.openDeviceManager"),
                 Action::Invoke("open_device_manager".into(), json!({})),
             )
             .icon("ExternalLinkIcon"),
-        ]
+        );
+        items
     }
 
     /// The shown device list as copied text, using only public fields.
     pub(in crate::frontend) fn devices_copy_list(&self) -> Option<String> {
+        let mut seen = HashSet::new();
         let groups: Vec<&DeviceGroup> = self
             .rows
             .iter()
             .filter(|row| row.section.is_none())
-            .filter_map(|row| self.devices.group(&row.key))
+            .filter_map(|row| self.devices.group_for_key(&row.key))
+            .filter(|group| seen.insert(group.key.clone()))
             .collect();
         (!groups.is_empty()).then(|| device_copy_text(&groups))
     }
@@ -1197,7 +1896,7 @@ impl Desktop {
     /// The selected device row as copied text, without its header.
     pub(in crate::frontend) fn devices_copy_selected(&self) -> Option<String> {
         let key = self.selected.get("devices")?;
-        self.devices.group(key).map(device_copy_row)
+        self.devices.group_for_key(key).map(device_copy_row)
     }
 }
 
@@ -1215,8 +1914,10 @@ fn devices_save_failure(reason: &str, code: Option<u32>) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        DEVICES_PREFERENCE, DeviceStatus, device_copy_row, device_copy_text, group_devices,
-        group_key, hardware_id_copy, link_speed_text, system_summary,
+        DEVICES_PREFERENCE, DeviceStatus, PortsSummary, build_tree_rows, device_copy_row,
+        device_copy_text, device_log_related, devnode_key, group_devices, group_key,
+        hardware_id_copy, link_speed_text, performance_target, port_speed_text, ports_summary,
+        system_summary,
     };
     use crate::commands::devices::{
         DeviceEntry, DeviceListView, DeviceView, JudgmentView, ProblemView, SystemView,
@@ -1231,6 +1932,7 @@ mod tests {
         Device, DeviceBus, DeviceCategory, DeviceKind, DeviceList, LinkReadStatus, LinkSpeed,
     };
     use goodgood_core::smbios::Smbios;
+    use std::collections::HashSet;
 
     fn core_device(group: u32, kind: DeviceKind, bus: DeviceBus) -> Device {
         Device {
@@ -1290,6 +1992,7 @@ mod tests {
             counts: Counts::default(),
             links: LinkReadStatus::Complete,
             system: SystemView::default(),
+            ports: Default::default(),
         }
     }
 
@@ -1597,6 +2300,7 @@ mod tests {
         let text = std::fs::read_to_string(path).unwrap();
         let value: serde_json::Value = serde_json::from_str(&text).unwrap();
         let view: DeviceListView = serde_json::from_value(value["devices"].clone()).unwrap();
+        let hardware = value["snapshot"]["hardware"].clone();
         let groups = group_devices(&view.devices);
         assert!(
             groups
@@ -1632,7 +2336,7 @@ mod tests {
         assert_eq!(state.hidden_software(), 2);
         assert_eq!(state.problem_count(), 3);
         assert_eq!(state.slow_count(), 1);
-        assert_eq!(state.devnode_count(), 12);
+        assert_eq!(state.devnode_count(), 13);
         assert_eq!(state.links, LinkReadStatus::Partial);
         assert!(state.links_partial());
         assert_eq!(state.system.memory_modules.len(), 2);
@@ -1643,6 +2347,151 @@ mod tests {
                 .is_some_and(|note| note.meaning_key == "devices.memory.note.belowRated")
         }));
         assert_eq!(state.system.board.manufacturer.as_deref(), Some("Contoso"));
+        assert_eq!(state.ports.connectors.len(), 6);
+        assert_eq!(state.ports.empty, 3);
+        assert_eq!(state.ports.unconfirmed, 1);
+        let hub_key = devnode_key(r"USB\VID_0009&PID_0010\MOCKHUB0001");
+        let rows = build_tree_rows(
+            &state.entries,
+            false,
+            &[("software", "hide".into())],
+            "",
+            "name",
+            false,
+            &HashSet::from([hub_key.clone()]),
+        );
+        assert!(rows.iter().any(|row| row.key == hub_key && row.expanded));
+        assert!(rows.iter().any(|row| row.depth == 1));
+        assert!(rows.iter().any(|row| row.raw["dim"] == false));
+        let targets: std::collections::BTreeSet<String> = state
+            .groups
+            .iter()
+            .filter_map(|group| performance_target(group, &hardware))
+            .collect();
+        assert!(targets.contains("disk:0"));
+        assert!(targets.contains("gpu:7001"));
+        assert!(targets.contains("nic:1"));
+        let dropouts: crate::commands::devices::DropoutListView =
+            serde_json::from_value(value["deviceDropouts"].clone()).unwrap();
+        assert_eq!(dropouts.records.len(), 3);
+        assert_eq!(dropouts.total, 3);
+    }
+
+    #[test]
+    fn new_device_page_and_settings_keys_exist_in_every_language() {
+        let page_keys = [
+            "view.category",
+            "view.tree",
+            "figure.ports",
+            "figure.portsNote",
+            "figure.portsUnconfirmed",
+            "ports.title",
+            "ports.description",
+            "ports.unread",
+            "ports.unreadNote",
+            "ports.emptyCount",
+            "ports.unconfirmed",
+            "ports.unconfirmedTag",
+            "ports.location",
+            "ports.supported",
+            "ports.speed11",
+            "ports.speed20",
+            "ports.speed3",
+            "ports.typeC",
+            "ports.yes",
+            "ports.no",
+            "ports.state",
+            "ports.emptyState",
+            "ports.inUse",
+            "ports.internal",
+            "ports.device",
+            "ports.noDevice",
+            "ports.unknownDevice",
+            "dropout.title",
+            "dropout.heading",
+            "dropout.off",
+            "dropout.openSettings",
+            "dropout.empty",
+            "dropout.gap",
+            "dropout.unknownModel",
+            "menu.viewInPerformance",
+            "menu.viewInLogs",
+            "log.relatedName",
+            "detail.viewInPerformance",
+            "detail.viewInLogs",
+        ];
+        let settings_keys = [
+            "devices.dropout.title",
+            "devices.dropout.desc",
+            "devices.dropout.clear",
+            "devices.dropout.clearConfirmTitle",
+            "devices.dropout.clearConfirmBody",
+            "devices.dropout.cleared",
+            "devices.dropout.clearError",
+            "devices.dropout.error",
+            "devices.dropout.confirmTitle",
+            "devices.dropout.confirmBody",
+            "devices.dropout.confirmDelete",
+        ];
+        let placeholders = |value: &str| -> std::collections::BTreeSet<String> {
+            let mut found = std::collections::BTreeSet::new();
+            let mut rest = value;
+            while let Some(start) = rest.find('{') {
+                let after = &rest[start + 1..];
+                let Some(end) = after.find('}') else {
+                    break;
+                };
+                found.insert(after[..end].to_owned());
+                rest = &after[end + 1..];
+            }
+            found
+        };
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../locales");
+        let lookup = |catalog: &serde_json::Value, key: &str| -> String {
+            key.split('.')
+                .try_fold(catalog, |value, part| value.get(part))
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+                .unwrap_or_else(|| panic!("missing key {key}"))
+        };
+        let source_page: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(root.join("ko-KR/devicesPage.json")).unwrap(),
+        )
+        .unwrap();
+        let source_settings: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(root.join("ko-KR/settings.json")).unwrap(),
+        )
+        .unwrap();
+        for locale in [
+            "ko-KR", "en-US", "es-ES", "de-DE", "ja-JP", "fr-FR", "ru-RU",
+        ] {
+            let page: serde_json::Value = serde_json::from_str(
+                &std::fs::read_to_string(root.join(locale).join("devicesPage.json")).unwrap(),
+            )
+            .unwrap();
+            let settings: serde_json::Value = serde_json::from_str(
+                &std::fs::read_to_string(root.join(locale).join("settings.json")).unwrap(),
+            )
+            .unwrap();
+            for key in page_keys {
+                let value = lookup(&page, key);
+                assert!(!value.is_empty(), "{locale} devicesPage {key} is empty");
+                assert_eq!(
+                    placeholders(&value),
+                    placeholders(&lookup(&source_page, key)),
+                    "{locale} devicesPage {key} placeholders"
+                );
+            }
+            for key in settings_keys {
+                let value = lookup(&settings, key);
+                assert!(!value.is_empty(), "{locale} settings {key} is empty");
+                assert_eq!(
+                    placeholders(&value),
+                    placeholders(&lookup(&source_settings, key)),
+                    "{locale} settings {key} placeholders"
+                );
+            }
+        }
     }
 
     #[test]
@@ -1681,6 +2530,7 @@ mod tests {
             counts: Counts::default(),
             links: LinkReadStatus::Complete,
             system,
+            ports: Default::default(),
         };
         let mut state = super::DeviceState::default();
         state.install(view);
@@ -1774,5 +2624,375 @@ mod tests {
             run("", &[("bus", "usb"), ("software", "hide")], "name").len(),
             2
         );
+    }
+
+    fn named(
+        group: u32,
+        id: &str,
+        parent: Option<&str>,
+        software: bool,
+        kind: DeviceKind,
+        name: &str,
+    ) -> DeviceEntry {
+        let mut raw = core_device(group, kind, DeviceBus::Usb);
+        raw.instance_id = inventory::private_text(id.to_owned());
+        raw.parent = parent.map(|value| inventory::private_text(value.to_owned()));
+        raw.software = software;
+        raw.display_name = Some(inventory::private_text(name.to_owned()));
+        raw.description = Some(name.to_owned());
+        entry_from_core(raw)
+    }
+
+    #[test]
+    fn tree_rows_fold_unfold_and_hide_software_with_lifted_children() {
+        let root_id = r"TEST\ROOT\1";
+        let child_id = r"TEST\CHILD\2";
+        let software_id = r"TEST\SOFTWARE\3";
+        let leaf_id = r"TEST\LEAF\4";
+        let entries = vec![
+            named(1, root_id, None, false, DeviceKind::Hub, "A Root Hub"),
+            named(
+                2,
+                child_id,
+                Some(root_id),
+                false,
+                DeviceKind::Mouse,
+                "B Child Mouse",
+            ),
+            named(3, software_id, None, true, DeviceKind::Other, "C Software"),
+            named(
+                4,
+                leaf_id,
+                Some(software_id),
+                false,
+                DeviceKind::Keyboard,
+                "Z Leaf",
+            ),
+        ];
+        let root_key = devnode_key(root_id);
+        let child_key = devnode_key(child_id);
+        let software_key = devnode_key(software_id);
+        let leaf_key = devnode_key(leaf_id);
+        let folded = build_tree_rows(
+            &entries,
+            false,
+            &[("software", "hide".into())],
+            "",
+            "name",
+            false,
+            &Default::default(),
+        );
+        assert_eq!(
+            folded
+                .iter()
+                .map(|row| row.key.as_str())
+                .collect::<Vec<_>>(),
+            [root_key.as_str(), leaf_key.as_str()]
+        );
+        assert!(folded[0].expandable && !folded[0].expanded);
+        assert_eq!(folded[1].depth, 0);
+        let opened = HashSet::from([root_key.clone()]);
+        let unfolded = build_tree_rows(
+            &entries,
+            false,
+            &[("software", "hide".into())],
+            "",
+            "name",
+            false,
+            &opened,
+        );
+        assert_eq!(
+            unfolded
+                .iter()
+                .map(|row| row.key.as_str())
+                .collect::<Vec<_>>(),
+            [root_key.as_str(), child_key.as_str(), leaf_key.as_str()]
+        );
+        assert!(unfolded[0].expanded);
+        assert_eq!(unfolded[1].depth, 1);
+        let shown = build_tree_rows(
+            &entries,
+            true,
+            &[("software", "show".into())],
+            "",
+            "name",
+            false,
+            &HashSet::from([software_key.clone()]),
+        );
+        assert!(shown.iter().any(|row| row.key == software_key));
+        let child = shown.iter().find(|row| row.key == leaf_key).unwrap();
+        assert_eq!(child.depth, 1);
+        assert_eq!(
+            shown
+                .iter()
+                .find(|row| row.key == software_key)
+                .unwrap()
+                .depth,
+            0
+        );
+    }
+
+    #[test]
+    fn tree_rows_keep_matches_with_dimmed_ancestors_and_filter_children() {
+        let root_id = r"TEST\ROOT\1";
+        let child_id = r"TEST\CHILD\2";
+        let sibling_id = r"TEST\SIBLING\3";
+        let entries = vec![
+            named(1, root_id, None, false, DeviceKind::Hub, "Root Hub"),
+            named(
+                2,
+                child_id,
+                Some(root_id),
+                false,
+                DeviceKind::Storage,
+                "Matching Disk",
+            ),
+            named(
+                3,
+                sibling_id,
+                Some(root_id),
+                false,
+                DeviceKind::Mouse,
+                "Other Mouse",
+            ),
+        ];
+        let root_key = devnode_key(root_id);
+        let child_key = devnode_key(child_id);
+        let searched = build_tree_rows(
+            &entries,
+            false,
+            &[("software", "hide".into())],
+            "Matching",
+            "name",
+            false,
+            &Default::default(),
+        );
+        assert_eq!(
+            searched
+                .iter()
+                .map(|row| row.key.as_str())
+                .collect::<Vec<_>>(),
+            [root_key.as_str(), child_key.as_str()]
+        );
+        assert!(searched[0].expanded);
+        assert!(searched[0].raw["dim"].as_bool().unwrap());
+        assert!(!searched[1].raw["dim"].as_bool().unwrap());
+        let filtered = build_tree_rows(
+            &entries,
+            false,
+            &[("kind", "storage".into())],
+            "",
+            "name",
+            false,
+            &Default::default(),
+        );
+        assert_eq!(
+            filtered
+                .iter()
+                .map(|row| row.key.as_str())
+                .collect::<Vec<_>>(),
+            [root_key.as_str(), child_key.as_str()]
+        );
+        assert!(filtered[0].raw["dim"].as_bool().unwrap());
+    }
+
+    #[test]
+    fn switching_the_layout_keeps_the_same_device_selected() {
+        let first_id = r"TEST\MOUSE\1";
+        let second_id = r"TEST\MOUSE\2";
+        let entries = vec![
+            named(1, first_id, None, false, DeviceKind::Mouse, "Mouse"),
+            named(
+                1,
+                second_id,
+                None,
+                false,
+                DeviceKind::Mouse,
+                "Mouse Interface",
+            ),
+        ];
+        let mut state = super::DeviceState::default();
+        state.install(list_view(entries));
+        let category_key = group_key(&state.entries[..1]);
+        assert_eq!(state.groups[0].key, category_key);
+        let tree_key = state
+            .translate_selection("category", "tree", &category_key)
+            .expect("tree key");
+        assert_eq!(tree_key, devnode_key(first_id));
+        assert_eq!(
+            state.translate_selection("tree", "category", &tree_key),
+            Some(category_key)
+        );
+        // A single-entry group keeps one key in both layouts.
+        let mut one = super::DeviceState::default();
+        one.install(list_view(vec![named(
+            9,
+            r"TEST\ONE\9",
+            None,
+            false,
+            DeviceKind::Keyboard,
+            "Keyboard",
+        )]));
+        assert_eq!(
+            one.translate_selection("category", "tree", &one.groups[0].key),
+            Some(one.groups[0].key.clone())
+        );
+    }
+
+    #[test]
+    fn empty_usb_ports_have_a_value_unconfirmed_and_unread_state() {
+        let connector = |confirmed| goodgood_core::devices::ports::UsbConnector {
+            hub: 0,
+            port: 1,
+            companion_hub: None,
+            companion_port: None,
+            maximum: Some(LinkSpeed::Usb { mbps: 5_000 }),
+            type_c: false,
+            user_connectable: true,
+            in_use: false,
+            device: None,
+            confirmed,
+        };
+        let ports = |connectors, empty, unconfirmed| goodgood_core::devices::ports::UsbPorts {
+            connectors,
+            empty,
+            unconfirmed,
+        };
+        assert_eq!(
+            ports_summary(
+                &ports(vec![connector(true)], 2, 0),
+                LinkReadStatus::Complete
+            ),
+            PortsSummary::Known {
+                empty: 2,
+                unconfirmed: 0
+            }
+        );
+        assert_eq!(
+            ports_summary(
+                &ports(vec![connector(true), connector(false)], 2, 1),
+                LinkReadStatus::Partial
+            ),
+            PortsSummary::Known {
+                empty: 2,
+                unconfirmed: 1
+            }
+        );
+        assert_eq!(
+            ports_summary(&ports(Vec::new(), 0, 0), LinkReadStatus::Unavailable),
+            PortsSummary::Unread
+        );
+        assert_eq!(
+            ports_summary(&ports(Vec::new(), 0, 0), LinkReadStatus::Complete),
+            PortsSummary::Unread
+        );
+        assert_eq!(
+            port_speed_text(Some(LinkSpeed::Usb { mbps: 5_000 })),
+            label("devicesPage.ports.speed3")
+        );
+        assert_eq!(
+            port_speed_text(Some(LinkSpeed::Usb { mbps: 480 })),
+            label("devicesPage.ports.speed20")
+        );
+        assert_eq!(
+            port_speed_text(Some(LinkSpeed::Usb { mbps: 12 })),
+            label("devicesPage.ports.speed11")
+        );
+        assert_eq!(port_speed_text(None), label("devicesPage.link.notReported"));
+    }
+
+    #[test]
+    fn performance_links_a_device_only_on_matching_numbers_or_identifiers() {
+        let hardware = serde_json::json!({
+            "disks": [
+                {"info": {"index": 0, "model": "Same Disk"}},
+                {"info": {"index": 1, "model": "Same Disk"}},
+            ],
+            "gpus": [{"info": {"id": "7001"}}],
+            "nics": [{"info": {"id": "1"}}],
+        });
+        let target = |entry: DeviceEntry| {
+            let groups = group_devices(&[entry]);
+            performance_target(&groups[0], &hardware)
+        };
+        // Two disks with the same name are not linked by name alone.
+        let mut disk = named(
+            1,
+            r"SCSI\DISK\ONE",
+            None,
+            false,
+            DeviceKind::Storage,
+            "Same Disk",
+        );
+        assert_eq!(target(disk.clone()), None);
+        disk.device.disk_number = Some(1);
+        assert_eq!(target(disk.clone()), Some("disk:1".into()));
+        disk.device.disk_number = Some(7);
+        assert_eq!(target(disk), None);
+
+        let mut gpu = named(
+            2,
+            r"PCI\VEN_1&DEV_2\ONE",
+            None,
+            false,
+            DeviceKind::Graphics,
+            "Graphics",
+        );
+        assert_eq!(target(gpu.clone()), None);
+        gpu.device.adapter_luid = Some("7001".into());
+        assert_eq!(target(gpu.clone()), Some("gpu:7001".into()));
+        gpu.device.adapter_luid = Some("9999".into());
+        assert_eq!(target(gpu), None);
+
+        let mut nic = named(
+            3,
+            r"USB\VID_1&PID_2\ONE",
+            None,
+            false,
+            DeviceKind::Network,
+            "Network",
+        );
+        assert_eq!(target(nic.clone()), None);
+        nic.device.interface_id = Some("1".into());
+        assert_eq!(target(nic.clone()), Some("nic:1".into()));
+        nic.device.interface_id = Some("2".into());
+        assert_eq!(target(nic), None);
+    }
+
+    #[test]
+    fn device_logs_conditions_match_install_and_driver_events_only() {
+        use goodgood_core::event_log::{Audit, Event, Level};
+        let event = |channel: &str, provider: &str, id: u16| Event {
+            record: 1,
+            time: 0,
+            id,
+            level: Level::Information,
+            audit: Some(Audit::Success),
+            channel: channel.into(),
+            provider: provider.into(),
+            data: Box::from(""),
+        };
+        let related = device_log_related();
+        assert!(related.subject.is_none());
+        for admitted in [
+            event("System", "Microsoft-Windows-UserPnp", 20001),
+            event("System", "Microsoft-Windows-UserPnp", 20003),
+            event("System", "Microsoft-Windows-Kernel-PnP", 410),
+            event("System", "Microsoft-Windows-Kernel-PnP", 411),
+            event("System", "Service Control Manager", 7000),
+            event("System", "Service Control Manager", 7031),
+            event("System", "Service Control Manager", 7046),
+        ] {
+            assert!(related.admits(&admitted), "{admitted:?}");
+        }
+        for rejected in [
+            event("Application", "Microsoft-Windows-UserPnp", 20001),
+            event("System", "Other Provider", 20001),
+            event("System", "Microsoft-Windows-UserPnp", 20004),
+            event("System", "Microsoft-Windows-Kernel-PnP", 412),
+            event("System", "Service Control Manager", 7047),
+        ] {
+            assert!(!related.admits(&rejected), "{rejected:?}");
+        }
     }
 }

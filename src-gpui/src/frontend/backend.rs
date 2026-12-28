@@ -1155,6 +1155,9 @@ impl Desktop {
                         self.audit.revealed = None;
                     }
                     self.selected.insert(self.page.clone(), key.clone());
+                    if self.page == "devices" {
+                        self.devices.ports_open = false;
+                    }
                     self.last_select = Some((key.clone(), Instant::now()));
                     if self.page == "processes" {
                         self.details_track(&key, window, cx);
@@ -1181,6 +1184,11 @@ impl Desktop {
                         "collapsedSections",
                         self.sections.iter().collect::<Vec<_>>(),
                     );
+                } else if self.page == "devices" {
+                    if self.devices.view == "tree" {
+                        self.devices_tree_expand(&key, None, cx);
+                    }
+                    return;
                 } else if self.view == "tree" {
                     if let Some(row) = self
                         .rows
@@ -1200,6 +1208,10 @@ impl Desktop {
                 self.rebuild_rows(self.holds_order(), cx);
             }
             Action::TreeExpand(key, expand) => {
+                if self.page == "devices" {
+                    self.devices_tree_expand(&key, Some(expand), cx);
+                    return;
+                }
                 if self.page != "processes"
                     || self.view != "tree"
                     || !self.query.trim().is_empty()
@@ -1785,11 +1797,17 @@ impl Desktop {
             cx.stop_propagation();
             return;
         }
-        if matches!(key, "left" | "right") && self.page == "processes" {
+        if matches!(key, "left" | "right")
+            && (self.page == "processes" || (self.page == "devices" && self.devices.view == "tree"))
+        {
             if let Some(index) = selected {
                 let row = self.rows[index].clone();
-                if row.expandable && row.expanded == (key == "left") && self.query.trim().is_empty()
-                {
+                let can_fold = if self.page == "devices" {
+                    self.query.trim().is_empty() && !self.devices.narrowing()
+                } else {
+                    self.query.trim().is_empty()
+                };
+                if row.expandable && row.expanded == (key == "left") && can_fold {
                     self.act(Action::Fold(row.key), window, cx);
                 } else {
                     let next = if key == "right" && row.expanded {

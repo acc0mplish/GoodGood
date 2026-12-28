@@ -2160,6 +2160,8 @@ impl Desktop {
                     open: false,
                 },
             )
+        } else if self.page == "devices" && self.devices.view == "tree" {
+            self.devices_tree_rows()
         } else {
             let page = self.page.clone();
             let spec = self.list_spec(&page, first_column(&page));
@@ -2535,7 +2537,9 @@ impl Desktop {
                     TableEvent::DoubleClickedRow(index) => {
                         if let Some(row) = this.rows.get(*index) {
                             let row = row.clone();
-                            if this.page == "processes" {
+                            if this.page == "processes"
+                                || (this.page == "devices" && this.devices.view == "tree")
+                            {
                                 // A heading already folded on this press (`SelectRow`).
                                 if row.expandable && row.section.is_none() {
                                     this.act(Action::Fold(row.key.clone()), window, cx);

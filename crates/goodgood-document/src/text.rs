@@ -123,9 +123,15 @@ pub struct Instant {
     pub second: u8,
 }
 
-/// Reads `YYYY-MM-DD` with an optional `THH:MM[:SS]` and zone.
+/// Reads `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM:SS[Z]`, nothing more.
+///
+/// Dates must exist in the calendar and be years a spreadsheet can hold
+/// (1900 through 9999).
 pub fn instant(text: &str) -> Option<Instant> {
     let bytes = text.as_bytes();
+    if !matches!(bytes.len(), 10 | 19 | 20) {
+        return None;
+    }
     let number = |from: usize, to: usize| -> Option<u32> {
         let digits = bytes.get(from..to)?;
         if digits.iter().all(u8::is_ascii_digit) {
@@ -138,15 +144,27 @@ pub fn instant(text: &str) -> Option<Instant> {
             None
         }
     };
-    let year = i32::try_from(number(0, 4)?).ok()?;
-    let month = u8::try_from(number(5, 7)?).ok()?;
-    let day = u8::try_from(number(8, 10)?).ok()?;
-    if !matches!(text.as_bytes().get(4), Some(b'-'))
-        || !matches!(text.as_bytes().get(7), Some(b'-'))
-    {
+    if bytes[4] != b'-' || bytes[7] != b'-' {
         return None;
     }
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+    let year = i32::try_from(number(0, 4)?).ok()?;
+    if !(1900..=9999).contains(&year) {
+        return None;
+    }
+    let month = u8::try_from(number(5, 7)?).ok()?;
+    let day = u8::try_from(number(8, 10)?).ok()?;
+    if !(1..=12).contains(&month) {
+        return None;
+    }
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if day == 0 || day > days {
         return None;
     }
     let mut at = Instant {
@@ -157,13 +175,17 @@ pub fn instant(text: &str) -> Option<Instant> {
         minute: 0,
         second: 0,
     };
-    if bytes.get(10) == Some(&b'T') || bytes.get(10) == Some(&b' ') {
+    if bytes.len() >= 19 {
+        if bytes[10] != b'T' || bytes[13] != b':' || bytes[16] != b':' {
+            return None;
+        }
         at.hour = u8::try_from(number(11, 13)?).ok()?;
         at.minute = u8::try_from(number(14, 16)?).ok()?;
-        if bytes.get(16) == Some(&b':') {
-            at.second = u8::try_from(number(17, 19)?).ok()?;
+        at.second = u8::try_from(number(17, 19)?).ok()?;
+        if at.hour > 23 || at.minute > 59 || at.second > 59 {
+            return None;
         }
-        if at.hour > 23 || at.minute > 59 || at.second > 60 {
+        if bytes.len() == 20 && bytes[19] != b'Z' {
             return None;
         }
     }
@@ -231,14 +253,22 @@ mod tests {
     }
 
     #[test]
-    fn a_moment_reads_with_or_without_a_time() {
+    fn a_moment_reads_only_the_strict_forms() {
         let full = instant("2026-12-28T09:30:07Z").unwrap();
         assert_eq!((full.year, full.month, full.day), (2026, 12, 28));
         assert_eq!((full.hour, full.minute, full.second), (9, 30, 7));
+        let no_zone = instant("2026-12-28T09:30:07").unwrap();
+        assert_eq!((no_zone.hour, no_zone.minute, no_zone.second), (9, 30, 7));
         let day = instant("2026-12-28").unwrap();
         assert_eq!((day.hour, day.minute, day.second), (0, 0, 0));
-        let minute = instant("2026-12-28 09:30+09:00").unwrap();
-        assert_eq!(minute.minute, 30);
+        for text in [
+            "1900-01-01",
+            "2000-02-29",
+            "9999-12-31T23:59:59Z",
+            "2024-02-29",
+        ] {
+            assert!(instant(text).is_some(), "{text}");
+        }
     }
 
     #[test]
@@ -250,6 +280,21 @@ mod tests {
             "2026-13-01",
             "2026-12-28T25:00",
             "abcd-ef-gh",
+            "2026-12-28 ",
+            "2026-12-28x",
+            "2026-12-28 09:30:07",
+            "2026-12-28T09:30:07Zx",
+            "2026-12-28T09:30:07+09:00",
+            "2026-12-28T09:30:07z",
+            "2026-12-28T24:00:00",
+            "2026-12-28T09:60:00",
+            "2026-12-28T09:30:60",
+            "2026-02-29",
+            "2026-02-31",
+            "2026-04-31",
+            "1900-02-29",
+            "1899-12-31",
+            "10000-01-01",
         ] {
             assert!(instant(text).is_none(), "{text}");
         }

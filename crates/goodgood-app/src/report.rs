@@ -180,17 +180,12 @@ pub fn document(
         .checked_at
         .clone()
         .unwrap_or_else(|| core_report::utc(report.checked_at));
-    // Document metadata keeps an ISO moment; a localized display time falls
-    // back to the check's UTC time so the spreadsheet writer can read it.
-    let metadata_time = if goodgood_document::text::instant(&checked_at).is_some() {
-        checked_at.clone()
-    } else {
-        core_report::utc(report.checked_at)
-    };
+    // Metadata always comes from the report's own UTC time; a localized
+    // display string belongs only in the field.
     let mut document = Document::new(
         title.clone(),
         goodgood_core::i18n::locale().tag(),
-        filtered(&metadata_time),
+        core_report::utc(report.checked_at),
         font,
     );
     document.header = Some(doc_text(&title));
@@ -1201,20 +1196,43 @@ mod tests {
     }
 
     #[test]
-    fn a_localized_checked_time_falls_back_to_utc_for_metadata() {
-        let report = sample();
+    fn metadata_takes_the_reports_utc_time_and_display_keeps_the_local_string() {
+        let mut report = sample();
+        report.checked_at = 1_735_689_600_000;
+        let utc = goodgood_core::audit::report::utc(report.checked_at);
         let options = goodgood_core::audit::report::Options {
-            checked_at: Some("12/28/2026 5:06:15 PM (UTC+09:00)".into()),
+            checked_at: Some("2026-12-28 17:06:15 (UTC+09:00)".into()),
             ..Default::default()
         };
         let built = document(&report, &lookup, &options, &[], Font::System);
-        assert_eq!(built.checked_at, "1970-01-01T00:00:00Z");
-        assert!(encode(Format::Xlsx, &report, &lookup, &options, &[], Font::System).is_ok());
-        let iso = goodgood_core::audit::report::Options {
-            checked_at: Some("2026-12-28T09:30:07Z".into()),
+        assert_eq!(built.checked_at, utc);
+        let shown = all_text(&built);
+        assert!(shown.contains("2026-12-28 17:06:15 (UTC+09:00)"), "{shown}");
+        let xlsx = encode(Format::Xlsx, &report, &lookup, &options, &[], Font::System).unwrap();
+        let core = zip_parts(&xlsx.bytes)
+            .into_iter()
+            .find(|(name, _)| name == "docProps/core.xml")
+            .map(|(_, data)| String::from_utf8(data).unwrap())
+            .expect("core properties");
+        assert!(core.contains(&utc[..19]), "{core}");
+        let pdf = encode(Format::Pdf, &report, &lookup, &options, &[], Font::System).unwrap();
+        let digits: String = utc.chars().filter(char::is_ascii_digit).collect();
+        let pdf_bytes = String::from_utf8_lossy(&pdf.bytes);
+        assert!(
+            pdf_bytes.contains(&format!("/CreationDate (D:{digits}Z)")),
+            "PDF metadata did not use the UTC time"
+        );
+
+        // A display string that is not a valid spreadsheet date stays out of
+        // the metadata, so encoding does not fail with a date range error.
+        let invalid = goodgood_core::audit::report::Options {
+            checked_at: Some("2026-02-31".into()),
             ..Default::default()
         };
-        let built = document(&report, &lookup, &iso, &[], Font::System);
-        assert_eq!(built.checked_at, "2026-12-28T09:30:07Z");
+        let built = document(&report, &lookup, &invalid, &[], Font::System);
+        assert_eq!(built.checked_at, utc);
+        assert!(all_text(&built).contains("2026-02-31"));
+        assert!(encode(Format::Xlsx, &report, &lookup, &invalid, &[], Font::System).is_ok());
+        assert!(encode(Format::Pdf, &report, &lookup, &invalid, &[], Font::System).is_ok());
     }
 }

@@ -105,7 +105,7 @@
     "unread": "Con permisos estándar no se leen todos los valores, así que este elemento no se puede revisar. Se puede comprobar en GoodGood ejecutado como administrador.",
     "unreadElevated": "No se pudieron leer todos los valores, así que este elemento no se puede revisar.",
     "manualTitle": "Corregir elementos de comprobación manual",
-    "manualBody": "Los elementos de comprobación manual ({items}) no se pudieron determinar como vulnerables automáticamente. Revise los valores actuales y los nuevos antes de continuar. Al aplicar una corrección se guardan los valores actuales y se cambian los ajustes.",
+    "manualBody": "Los elementos de comprobación manual ({items}) no se pudieron determinar como vulnerables automáticamente. Revise los valores actuales y los nuevos antes de continuar. Al aplicar una corrección se guardan los valores actuales y se cambian los ajustes.\n{changes}",
     "manualConfirm": "Continuar",
     "manualItem": "Elemento de comprobación manual. Revise los valores actuales y nuevos antes de aplicar."
   },

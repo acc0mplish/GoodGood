@@ -175,12 +175,31 @@ impl Review {
         }
     }
 
+    /// The steps of the present choice: the preview's while it is there, else
+    /// what was offered. Confirmation, warnings and row notes follow what
+    /// applying would actually do.
+    fn effective_steps(&self) -> &[Value] {
+        match self.current() {
+            Some(Ok(plan)) => values(&plan["steps"]),
+            _ => self.offered_steps(),
+        }
+    }
+
     /// The preview, only while it is the one of the present choice.
     fn current(&self) -> Option<&Plan> {
         self.preview
             .as_ref()
             .filter(|(items, _)| items.iter().eq(self.chosen.iter()))
             .map(|(_, plan)| plan)
+    }
+
+    /// The chosen items that cannot be undone under `steps`.
+    fn irreversible_chosen(&self, steps: &[Value]) -> BTreeSet<String> {
+        steps
+            .iter()
+            .filter(|step| irreversible(step) && self.chosen.contains(text(step, "item")))
+            .map(|step| text(step, "item").to_owned())
+            .collect()
     }
 
     /// What is to be read next: `Some(None)` everything that can be offered,
@@ -255,19 +274,31 @@ impl Review {
             return;
         };
         if items.iter().eq(self.chosen.iter()) {
+            let before = self.irreversible_chosen(self.effective_steps());
             self.preview = Some((items, plan));
+            let after = self.irreversible_chosen(self.effective_steps());
+            // Confirming stands for the changes it was given for: one the
+            // preview newly shows as irreversible asks again.
+            if !after.is_subset(&before) {
+                self.confirmed = false;
+            }
         }
     }
 
     fn choose(&mut self, id: &str) {
-        let Some(step) = self
+        if !self
             .offered_steps()
             .iter()
-            .find(|step| text(step, "item") == id && selectable(step))
-        else {
+            .any(|step| text(step, "item") == id && selectable(step))
+        {
             return;
-        };
-        let asks_again = irreversible(step);
+        }
+        // The item's step of the present choice, if its preview has one, else
+        // what was offered.
+        let asks_again = self
+            .shown(id)
+            .and_then(|(step, _)| step)
+            .is_some_and(irreversible);
         if !self.chosen.remove(id) {
             self.chosen.insert(id.to_owned());
         }
@@ -292,14 +323,35 @@ impl Review {
     }
 
     fn needs_confirmation(&self) -> bool {
-        self.offered_steps()
+        self.effective_steps()
             .iter()
             .any(|step| irreversible(step) && self.chosen.contains(text(step, "item")))
     }
 
     /// The chosen items whose result is manual, which applying warns about.
     fn manual_chosen(&self) -> Vec<String> {
-        manual_warning(self.offered_steps(), &self.chosen)
+        manual_warning(self.effective_steps(), &self.chosen)
+    }
+
+    /// The chosen manual items' settings and values for the warning, one
+    /// change per line.
+    fn manual_changes(&self) -> String {
+        let mut lines = Vec::new();
+        for step in self.effective_steps() {
+            let item = text(step, "item");
+            if !boolean(step, "manual") || !self.chosen.contains(item) {
+                continue;
+            }
+            let mut listed = false;
+            for change in values(&step["changes"]) {
+                listed = true;
+                lines.push(warning_line(item, change));
+            }
+            if !listed {
+                lines.push(item_title(item));
+            }
+        }
+        lines.join("\n")
     }
 
     /// What applying sends and does; None while the values of the present
@@ -416,6 +468,20 @@ fn after_text(change: &Value) -> String {
     } else {
         setting_text(&change["after"], text(change, "unit"))
     }
+}
+
+/// One change of a manual item's warning: the item, the setting and the value
+/// it has and the one it would get.
+fn warning_line(item: &str, change: &Value) -> String {
+    let target = text(change, "target");
+    let key = report::target_key(target);
+    let name = label(&key);
+    let name = if name == key { target.to_owned() } else { name };
+    format!(
+        "{item} {name}: {} → {}",
+        setting_text(&change["before"], text(change, "unit")),
+        after_text(change)
+    )
 }
 
 fn skip_text(skipped: &Value) -> String {
@@ -589,12 +655,12 @@ impl Desktop {
         else {
             return;
         };
-        let manual = self
+        let (manual, changes) = self
             .audit
             .remedy
             .review
             .as_ref()
-            .map(Review::manual_chosen)
+            .map(|review| (review.manual_chosen(), review.manual_changes()))
             .unwrap_or_default();
         if manual.is_empty() {
             self.close_overlay(window, cx);
@@ -602,7 +668,11 @@ impl Desktop {
             return;
         }
         let title = label("auditPage.review.manualTitle");
-        let body = tr!("auditPage.review.manualBody", items = manual.join(", "));
+        let body = tr!(
+            "auditPage.review.manualBody",
+            items = manual.join(", "),
+            changes = changes
+        );
         let confirm = label("auditPage.review.manualConfirm");
         self.ask(
             title,
@@ -1114,6 +1184,8 @@ impl Desktop {
                             .child(grade)
                     })),
             );
+        let cannot_undo = step.is_some_and(irreversible);
+        let manual = step.is_some_and(|step| boolean(step, "manual"));
         let changes = step.map_or(&[][..], |step| values(&step["changes"]));
         for change in changes {
             let value = |content: String| div().w(px(VALUE)).flex_shrink_0().child(content);
@@ -1147,10 +1219,10 @@ impl Desktop {
                 tr!("auditPage.review.effect", effect = effect),
             ));
         }
-        if irreversible(offered) {
+        if cannot_undo {
             column = column.child(note(p.danger, label("auditPage.review.irreversible")));
         }
-        if boolean(offered, "manual") {
+        if manual {
             column = column.child(note(p.caution, label("auditPage.review.manualItem")));
         }
         for skip in left_of(plan, &id) {
@@ -1171,7 +1243,7 @@ impl Desktop {
             .py(px(6.))
             .rounded(px(4.))
             .line_height(theme::line_height())
-            .when(irreversible(offered), |b| {
+            .when(cannot_undo, |b| {
                 b.border_1().border_color(p.danger.opacity(0.6))
             })
             .role(Role::CheckBox)
@@ -1195,7 +1267,7 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     // Named imports keep the glob-imported GPUI `test` macro out of scope.
-    use super::{End, Review, ending, left_alone, left_of, manual_warning};
+    use super::{End, Review, boolean, ending, left_alone, left_of, manual_warning};
     use serde_json::{Value, json};
 
     fn step(item: &str, reversible: bool) -> Value {
@@ -1473,6 +1545,96 @@ mod tests {
         let (args, sent) = review.to_apply().unwrap();
         assert_eq!(args["items"], json!(["W-52"]));
         assert_eq!(sent.items, ["W-52"]);
+    }
+
+    #[test]
+    fn a_change_offered_as_reversible_is_confirmed_when_the_preview_is_not() {
+        let mut review = Review::all(9);
+        review.arrived(None, preview(&[step("W-10", true), step("W-52", true)]));
+        review.choose("W-52");
+        assert!(!review.needs_confirmation());
+        review.arrived(
+            items(&["W-10", "W-52"]),
+            preview(&[step("W-10", true), step("W-52", false)]),
+        );
+        assert!(review.needs_confirmation());
+        assert!(review.to_apply().is_none());
+        review.confirmed = true;
+        let (args, sent) = review.to_apply().unwrap();
+        assert_eq!(args["items"], json!(["W-10", "W-52"]));
+        assert!(sent.items.contains(&"W-52".to_owned()));
+    }
+
+    #[test]
+    fn a_change_the_preview_newly_makes_irreversible_clears_confirmation() {
+        let mut review = Review::all(10);
+        review.arrived(
+            None,
+            preview(&[step("W-10", true), step("W-04", false), step("W-52", true)]),
+        );
+        review.choose("W-04");
+        review.choose("W-52");
+        review.confirmed = true;
+        review.arrived(
+            items(&["W-04", "W-10", "W-52"]),
+            preview(&[step("W-10", true), step("W-04", false), step("W-52", false)]),
+        );
+        assert!(!review.confirmed);
+        assert!(review.to_apply().is_none());
+    }
+
+    #[test]
+    fn a_change_offered_as_vulnerable_warns_when_the_preview_is_manual() {
+        let mut review = Review::all(11);
+        review.arrived(None, preview(&[step("W-10", true)]));
+        review.arrived(items(&["W-10"]), preview(&[step("W-10", true)]));
+        assert_eq!(review.manual_chosen(), Vec::<String>::new());
+        let mut manual = step("W-10", true);
+        manual["manual"] = json!(true);
+        review.arrived(items(&["W-10"]), preview(&[manual]));
+        assert_eq!(review.manual_chosen(), ["W-10"]);
+        assert!(boolean(review.shown("W-10").unwrap().0.unwrap(), "manual"));
+    }
+
+    #[test]
+    fn the_manual_warning_lists_current_and_new_values_per_item() {
+        let mut review = Review::all(12);
+        let manual_step = |item: &str, before: &str, after: &str| {
+            json!({
+                "item": item,
+                "effect": "now",
+                "manual": true,
+                "changes": [{
+                    "target": "time.ntpServer",
+                    "unit": "",
+                    "before": {"type": "text", "value": before},
+                    "after": {"type": "text", "value": after},
+                    "reversible": true
+                }]
+            })
+        };
+        review.arrived(
+            None,
+            preview(&[manual_step("W-10", "a", "b"), manual_step("W-04", "c", "d")]),
+        );
+        review.choose("W-10");
+        review.choose("W-04");
+        review.arrived(
+            items(&["W-04", "W-10"]),
+            preview(&[manual_step("W-10", "a", "b"), manual_step("W-04", "c", "d")]),
+        );
+        let lines = review.manual_changes();
+        let lines: Vec<&str> = lines.lines().collect();
+        assert_eq!(lines.len(), 2);
+        let line_of = |item: &str| {
+            lines
+                .iter()
+                .find(|line| line.starts_with(item))
+                .copied()
+                .unwrap_or_else(|| panic!("no line for {item}"))
+        };
+        assert!(line_of("W-10").contains('a') && line_of("W-10").contains('b'));
+        assert!(line_of("W-04").contains('c') && line_of("W-04").contains('d'));
     }
 
     #[test]

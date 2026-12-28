@@ -105,7 +105,7 @@
     "unread": "Not all values can be read with standard rights, so this item cannot be reviewed. It can be checked in GoodGood run as administrator.",
     "unreadElevated": "Not all values could be read, so this item cannot be reviewed.",
     "manualTitle": "Remedy manually checked items",
-    "manualBody": "Manually checked items ({items}) could not be judged vulnerable automatically. Check the current and new values before continuing. Applying a remedy saves the current values and changes the settings.",
+    "manualBody": "Manually checked items ({items}) could not be judged vulnerable automatically. Check the current and new values before continuing. Applying a remedy saves the current values and changes the settings.\n{changes}",
     "manualConfirm": "Continue",
     "manualItem": "Manually checked item. Check the current and new values before applying."
   },

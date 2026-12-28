@@ -17,6 +17,8 @@ skrifa = { version = "0.44", default-features = false, features = ["std"] }
 subsetter = { version = "0.2.6", default-features = false }
 # Deflates PDF streams; the same version the application already links.
 flate2 = "1"
+# Decodes report pictures for PDF image objects and the printer page list.
+png = "0.17"
 log = "0.4"
 
 [dev-dependencies]

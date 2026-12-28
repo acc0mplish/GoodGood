@@ -544,6 +544,92 @@ fn text_char_pr(section: &str, text: &str) -> String {
 }
 
 #[test]
+fn record_pictures_are_bindata_parts_referenced_by_manifest_and_section() {
+    use goodgood_document::{Document, Record, Text};
+    let mut document = Document::new("그림", "ko-KR", "2026-12-28T00:00:00Z", Font::System);
+    let sheet = document.sheet("항목별 결과");
+    let first = support::picture(8, 4);
+    let second = support::picture(4, 8);
+    sheet.records(
+        "점검 항목",
+        vec![
+            Record::new("W-01 계정 정책")
+                .field("상태", "양호")
+                .picture(first.clone(), Some(Text::plain("증적"))),
+            Record::new("W-02 암호 정책")
+                .field("상태", "취약")
+                .picture(second.clone(), None),
+        ],
+    );
+    let bytes = encode(Format::Hwpx, &document).expect("encode hwpx");
+    let encoded_again = encode(Format::Hwpx, &document).expect("encode hwpx");
+    assert_eq!(bytes, encoded_again, "two encodings differ");
+
+    let entries = parts(&bytes);
+    let names: Vec<&str> = entries.iter().map(|(name, _, _)| name.as_str()).collect();
+    for base in PARTS {
+        assert!(names.contains(&base), "missing {base}");
+    }
+    let data = |name: &str| -> Vec<u8> {
+        entries
+            .iter()
+            .find(|(entry, _, _)| entry == name)
+            .unwrap_or_else(|| panic!("missing {name}"))
+            .2
+            .clone()
+    };
+    assert_eq!(data("BinData/image1.png"), first);
+    assert_eq!(data("BinData/image2.png"), second);
+    let content = part(&entries, "Contents/content.hpf");
+    let section = part(&entries, "Contents/section0.xml");
+    well_formed(content);
+    well_formed(section);
+    assert!(content.contains(
+        r#"<opf:item id="image1" href="BinData/image1.png" media-type="image/png" isEmbeded="1"/>"#
+    ));
+    assert!(content.contains(
+        r#"<opf:item id="image2" href="BinData/image2.png" media-type="image/png" isEmbeded="1"/>"#
+    ));
+    let manifest_ids = defined(content, "item");
+    let refs = references(section, "img", "binaryItemIDRef");
+    assert_eq!(refs, ["image1", "image2"]);
+    for reference in &refs {
+        assert!(manifest_ids.contains(reference), "unresolved {reference}");
+    }
+    let pic_ids = references(section, "pic", "id");
+    assert_eq!(pic_ids.len(), 2);
+    assert_ne!(pic_ids[0], pic_ids[1], "picture ids repeat");
+    assert_eq!(section.matches("<hp:pic ").count(), 2);
+    // The wider picture fits the text width; the taller one fits the height.
+    assert!(
+        section.contains(r#"<hp:orgSz width="53292" height="26646"/>"#),
+        "{section}"
+    );
+    assert!(
+        section.contains(r#"<hp:orgSz width="22500" height="45000"/>"#),
+        "{section}"
+    );
+    let pic_width = 53292u32;
+    assert!(pic_width <= 53_858);
+
+    // An empty picture is left out entirely.
+    let mut empty = Document::new("빈 그림", "ko-KR", "2026-12-28T00:00:00Z", Font::System);
+    empty.sheet("항목별 결과").records(
+        "점검 항목",
+        vec![
+            Record::new("W-01")
+                .field("상태", "양호")
+                .picture(Vec::new(), Some(Text::plain("증적"))),
+        ],
+    );
+    let bytes = encode(Format::Hwpx, &empty).expect("encode hwpx");
+    let entries = parts(&bytes);
+    let names: Vec<&str> = entries.iter().map(|(name, _, _)| name.as_str()).collect();
+    assert_eq!(names, PARTS);
+    assert!(!part(&entries, "Contents/section0.xml").contains("<hp:pic "));
+}
+
+#[test]
 fn header_colours_tables_notices_and_item_titles_follow_the_stylesheet() {
     use goodgood_document::{Accent, Document, Record};
     let mut document = Document::new("색", "ko-KR", "2026-12-28T00:00:00Z", Font::System);

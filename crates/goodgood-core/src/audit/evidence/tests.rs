@@ -8,7 +8,7 @@ use serde_json::Value;
 use super::{
     Attachment, BEFORE, Earlier, HistoryEntry, Mark, MarkStyle, Options, Refusal, Request, Table,
     Writing, base64, change, check, check_folder, clean_png, compared, flatten, history_line,
-    image, page, prepare, save, sha256, sheet, tables,
+    image, page, pictures, prepare, save, sha256, sheet, tables,
 };
 use crate::audit::{
     Domain, Fact, FactValue, Finding, OsInfo, Profile, Report, SCHEMA, STANDARD, Status, Summary,
@@ -434,6 +434,26 @@ fn a_picture_grows_with_its_text() {
     let short = height(&sheet);
     sheet.table[0][1] = "a\\".repeat(400);
     assert!(height(&sheet) > short);
+}
+
+#[test]
+fn the_report_pictures_are_one_png_per_item_and_unmarked() {
+    let now = report(2, Status::Good, 5);
+    let options = Options::default();
+    let drawn = pictures(&now, &key, &options, &[]);
+    assert_eq!(drawn.len(), now.findings.len());
+    for (item, png) in &drawn {
+        assert!(now.findings.iter().any(|finding| finding.id == item));
+        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"), "{item}");
+    }
+    // Without a mark they are the same bytes as the evidence folder's pictures.
+    let folder = Folder::new("report-pictures");
+    let target = folder.0.join("evidence");
+    save(&target, &request(&now, None, &[], &options), &key).unwrap();
+    for (item, png) in &drawn {
+        let saved = fs::read(target.join("images").join(format!("{item}.png"))).unwrap();
+        assert_eq!(&saved, png, "{item}");
+    }
 }
 
 #[test]

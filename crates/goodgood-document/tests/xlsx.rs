@@ -325,6 +325,117 @@ fn record_columns_follow_the_order_of_builder_calls() {
 }
 
 #[test]
+fn record_pictures_go_into_the_evidence_column_and_extra_rows() {
+    use goodgood_document::{Document, Record, Text};
+    let mut document = Document::new("그림", "ko-KR", "2026-12-28T00:00:00Z", Font::System);
+    let sheet = document.sheet("항목별 결과");
+    sheet.records(
+        "점검 항목",
+        vec![
+            Record::new("W-01")
+                .field("상태", "양호")
+                .picture(support::picture(8, 4), Some(Text::plain("증적")))
+                .picture(support::picture(4, 4), None),
+            Record::new("W-02")
+                .field("상태", "취약")
+                .picture(support::picture(2, 6), Some(Text::plain("증적"))),
+        ],
+    );
+    let bytes = encode(Format::Xlsx, &document).expect("encode xlsx");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.as_slice())).expect("zip");
+    let names: Vec<String> = (0..archive.len())
+        .map(|index| {
+            archive
+                .by_index(index)
+                .expect("entry")
+                .name()
+                .expect("name")
+                .into_owned()
+        })
+        .collect();
+    let media: Vec<&String> = names
+        .iter()
+        .filter(|name| name.starts_with("xl/media/"))
+        .collect();
+    assert_eq!(media.len(), 3, "{names:?}");
+    let parsed = parse(&bytes);
+    let cells = &parsed.sheets[0];
+    let (header_row, _) = cells
+        .iter()
+        .find(|(_, value)| value.as_str() == "점검 항목")
+        .map(|(position, _)| *position)
+        .expect("records header");
+    let header_columns: BTreeMap<u32, &str> = cells
+        .iter()
+        .filter(|((row, _), _)| *row == header_row)
+        .map(|((_, column), value)| (*column, value.as_str()))
+        .collect();
+    assert_eq!(header_columns.values().last(), Some(&"증적"));
+    let row_of = |title: &str| {
+        cells
+            .iter()
+            .find(|(_, value)| value.as_str() == title)
+            .map(|((row, _), _)| *row)
+            .unwrap_or_else(|| panic!("missing row {title}"))
+    };
+    let first = row_of("W-01");
+    let second = row_of("W-02");
+    assert_eq!(
+        second,
+        first + 2,
+        "W-01's second picture takes the row below it"
+    );
+    let sheet_xml = entry(&mut archive, "xl/worksheets/sheet1.xml");
+    for row in [first, first + 1, second] {
+        let marker = format!(r#"<row r="{}""#, row + 1);
+        let at = sheet_xml
+            .find(&marker)
+            .unwrap_or_else(|| panic!("missing row {}: {sheet_xml}", row + 1));
+        let tag = &sheet_xml[at..];
+        let tag = &tag[..tag.find('>').expect("row tag end")];
+        assert!(tag.contains("ht=\""), "picture row has no height: {tag}");
+    }
+    let drawing = entry(&mut archive, "xl/drawings/drawing1.xml");
+    assert_eq!(drawing.matches("<xdr:from>").count(), 3, "{drawing}");
+    assert!(
+        drawing.contains(&format!("<xdr:row>{}</xdr:row>", first + 1)),
+        "{drawing}"
+    );
+
+    // A record with no picture keeps the columns it had before.
+    let mut plain = Document::new("빈 그림", "ko-KR", "2026-12-28T00:00:00Z", Font::System);
+    plain.sheet("항목별 결과").records(
+        "점검 항목",
+        vec![
+            Record::new("W-01")
+                .field("상태", "양호")
+                .picture(Vec::new(), Some(Text::plain("증적"))),
+        ],
+    );
+    let bytes = encode(Format::Xlsx, &plain).expect("encode xlsx");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.as_slice())).expect("zip");
+    let names: Vec<String> = (0..archive.len())
+        .map(|index| {
+            archive
+                .by_index(index)
+                .expect("entry")
+                .name()
+                .expect("name")
+                .into_owned()
+        })
+        .collect();
+    assert!(
+        !names.iter().any(|name| name.starts_with("xl/media/")),
+        "{names:?}"
+    );
+    let parsed = parse(&bytes);
+    assert!(
+        !parsed.sheets[0].values().any(|value| value == "증적"),
+        "empty picture added an evidence column"
+    );
+}
+
+#[test]
 fn table_header_cells_keep_their_alignment() {
     let document = support::sample(Font::System);
     let bytes = encode(Format::Xlsx, &document).expect("encode xlsx");

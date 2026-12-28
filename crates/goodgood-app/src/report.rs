@@ -166,11 +166,14 @@ fn status_headers(text: core_report::Text) -> Vec<Cell> {
 
 /// The document model in the order of the HTML report: the summary and
 /// breakdowns, each item as a record, and the history when there is one.
+/// `pictures` holds PNG bytes by item number; the pictures of an item go into
+/// its record in the order given.
 pub fn document(
     report: &Report,
     text: core_report::Text,
     options: &Options,
     history: &[HistoryEntry],
+    pictures: &[(String, Vec<u8>)],
     font: Font,
 ) -> Document {
     let report_label = |key: &str| filtered(&text(&format!("audit.report.{key}")));
@@ -343,7 +346,7 @@ pub fn document(
         let records = report
             .findings
             .iter()
-            .map(|finding| item_record(finding, text, options))
+            .map(|finding| item_record(finding, text, options, pictures))
             .collect();
         sheet.records(column("title"), records);
     }
@@ -401,7 +404,12 @@ fn breakdown<K: Copy + PartialEq>(
     });
 }
 
-fn item_record(finding: &Finding, text: core_report::Text, options: &Options) -> Record {
+fn item_record(
+    finding: &Finding,
+    text: core_report::Text,
+    options: &Options,
+    pictures: &[(String, Vec<u8>)],
+) -> Record {
     let column = |key: &str| filtered(&text(&format!("audit.report.column.{key}")));
     let title = format!(
         "{} {}",
@@ -465,6 +473,12 @@ fn item_record(finding: &Finding, text: core_report::Text, options: &Options) ->
     if matches!(finding.status, Status::Vulnerable | Status::Manual) {
         record = record.blank(column("exception"));
     }
+    let caption = doc_text(&text("audit.evidence.picture"));
+    for (item, png) in pictures {
+        if item == finding.id {
+            record = record.picture(png.clone(), Some(caption.clone()));
+        }
+    }
     record
 }
 
@@ -476,16 +490,19 @@ pub fn encode(
     text: core_report::Text,
     options: &Options,
     history: &[HistoryEntry],
+    pictures: &[(String, Vec<u8>)],
     font: Font,
 ) -> Result<Output, Error> {
     if let Some(core) = format.core() {
-        let rendered = core_report::render_with_history(core, report, text, options, history);
+        let rendered = core_report::render_with_history_and_pictures(
+            core, report, text, options, history, pictures,
+        );
         return Ok(Output {
             bytes: rendered.into_bytes(),
             missing_glyphs: 0,
         });
     }
-    let document = document(report, text, options, history, font);
+    let document = document(report, text, options, history, pictures, font);
     let document_format = match format {
         Format::Pdf => goodgood_document::Format::Pdf,
         Format::Hwpx => goodgood_document::Format::Hwpx,
@@ -890,6 +907,11 @@ mod tests {
                                         out.push_str(label);
                                         out.push('\n');
                                     }
+                                    goodgood_document::RecordItem::Picture { caption, .. } => {
+                                        if let Some(caption) = caption {
+                                            push_text(&mut out, caption);
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -938,7 +960,7 @@ mod tests {
     fn documents_hide_sensitive_values_unless_asked() {
         let report = sample();
         let options = goodgood_core::audit::report::Options::default();
-        let hidden_document = document(&report, &lookup, &options, &[], Font::System);
+        let hidden_document = document(&report, &lookup, &options, &[], &[], Font::System);
         let hidden = all_text(&hidden_document);
         assert!(!hidden.contains(SECRET), "{hidden}");
         assert!(!hidden.contains(PATH), "{hidden}");
@@ -946,7 +968,7 @@ mod tests {
             include_sensitive: true,
             ..options
         };
-        let shown_document = document(&report, &lookup, &shown_options, &[], Font::System);
+        let shown_document = document(&report, &lookup, &shown_options, &[], &[], Font::System);
         let shown = all_text(&shown_document);
         assert!(shown.contains(SECRET) && shown.contains(PATH), "{shown}");
     }
@@ -973,7 +995,7 @@ mod tests {
             effect: Some("restart"),
             partial: true,
         }];
-        let built = document(&report, &lookup, &options, &history, Font::System);
+        let built = document(&report, &lookup, &options, &history, &[], Font::System);
         assert_eq!(
             built.sheets[0].blocks.first(),
             Some(&Block::Heading(1, DocText::plain("audit.report.title")))
@@ -1001,6 +1023,7 @@ mod tests {
             &lookup,
             &options,
             &history,
+            &[],
             Font::System,
         )
         .unwrap();
@@ -1030,6 +1053,7 @@ mod tests {
             &lookup,
             &options,
             &history,
+            &[],
             Font::System,
         )
         .unwrap();
@@ -1054,7 +1078,16 @@ mod tests {
         report.findings.clear();
         report.summary = Summary::of(&report.findings);
         let options = goodgood_core::audit::report::Options::default();
-        let pdf = encode(Format::Pdf, &report, &lookup, &options, &[], Font::System).unwrap();
+        let pdf = encode(
+            Format::Pdf,
+            &report,
+            &lookup,
+            &options,
+            &[],
+            &[],
+            Font::System,
+        )
+        .unwrap();
         let pages = pdf_page_texts(&pdf.bytes);
         assert!(pages.len() >= 2, "the items sheet still has its heading");
         let total = pages.len();
@@ -1083,12 +1116,208 @@ mod tests {
         );
     }
 
+    /// A one-pixel PNG, for the formats that carry pictures.
+    fn picture() -> Vec<u8> {
+        const DATA: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+        let value = |byte: u8| -> u32 {
+            match byte {
+                b'A'..=b'Z' => u32::from(byte - b'A'),
+                b'a'..=b'z' => u32::from(byte - b'a') + 26,
+                b'0'..=b'9' => u32::from(byte - b'0') + 52,
+                b'+' => 62,
+                b'/' => 63,
+                _ => 0,
+            }
+        };
+        let mut out = Vec::new();
+        let mut acc = 0u32;
+        let mut bits = 0u32;
+        for &byte in DATA.as_bytes() {
+            if byte == b'=' {
+                break;
+            }
+            acc = (acc << 6) | value(byte);
+            bits += 6;
+            if bits >= 8 {
+                bits -= 8;
+                out.push((acc >> bits) as u8);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn item_pictures_go_into_every_report_format_and_empty_is_left_out() {
+        let report = sample();
+        let options = goodgood_core::audit::report::Options::default();
+        let png = picture();
+        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+        let pictures = [
+            ("W-01".to_owned(), png.clone()),
+            ("W-01".to_owned(), png.clone()),
+            ("W-02".to_owned(), png.clone()),
+        ];
+        let built = document(&report, &lookup, &options, &[], &pictures, Font::System);
+        let records = built.sheets[1]
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                Block::Records(records) => Some(&records.items),
+                _ => None,
+            })
+            .expect("items sheet records");
+        let picture_count = |record: &goodgood_document::Record| {
+            record
+                .items
+                .iter()
+                .filter(|item| matches!(item, goodgood_document::RecordItem::Picture { .. }))
+                .count()
+        };
+        assert_eq!(picture_count(&records[0]), 2);
+        assert_eq!(picture_count(&records[1]), 1);
+        assert_eq!(picture_count(&records[2]), 0);
+
+        let html = encode(
+            Format::Html,
+            &report,
+            &lookup,
+            &options,
+            &[],
+            &pictures,
+            Font::System,
+        )
+        .unwrap();
+        let html = String::from_utf8(html.bytes).unwrap();
+        assert_eq!(html.matches("<img ").count(), 3, "{html}");
+        assert_eq!(html.matches("data:image/png;base64,").count(), 3);
+
+        let pdf = encode(
+            Format::Pdf,
+            &report,
+            &lookup,
+            &options,
+            &[],
+            &pictures,
+            Font::System,
+        )
+        .unwrap();
+        let pdf_text = String::from_utf8_lossy(&pdf.bytes);
+        assert_eq!(pdf_text.matches("/Subtype /Image").count(), 3);
+        assert!(pdf_text.contains("/XObject << /Im1 "), "{pdf_text}");
+
+        let xlsx = encode(
+            Format::Xlsx,
+            &report,
+            &lookup,
+            &options,
+            &[],
+            &pictures,
+            Font::System,
+        )
+        .unwrap();
+        let parts = zip_parts(&xlsx.bytes);
+        let media = parts
+            .iter()
+            .filter(|(name, _)| name.starts_with("xl/media/"))
+            .count();
+        assert!(media >= 1, "no media part");
+        let drawing = parts
+            .iter()
+            .find(|(name, _)| name == "xl/drawings/drawing1.xml")
+            .map(|(_, data)| String::from_utf8_lossy(data).into_owned())
+            .expect("drawing1.xml");
+        assert_eq!(drawing.matches("<xdr:from>").count(), 3, "{drawing}");
+
+        let hwpx = encode(
+            Format::Hwpx,
+            &report,
+            &lookup,
+            &options,
+            &[],
+            &pictures,
+            Font::System,
+        )
+        .unwrap();
+        let parts = zip_parts(&hwpx.bytes);
+        let images = parts
+            .iter()
+            .filter(|(name, _)| name.starts_with("BinData/"))
+            .count();
+        assert_eq!(images, 3);
+        let section = parts
+            .iter()
+            .find(|(name, _)| name == "Contents/section0.xml")
+            .map(|(_, data)| String::from_utf8_lossy(data).into_owned())
+            .expect("section0.xml");
+        assert_eq!(section.matches("<hp:pic ").count(), 3);
+        let content = parts
+            .iter()
+            .find(|(name, _)| name == "Contents/content.hpf")
+            .map(|(_, data)| String::from_utf8_lossy(data).into_owned())
+            .expect("content.hpf");
+        assert_eq!(content.matches("isEmbeded=\"1\"").count(), 3);
+
+        // No pictures: nothing is added to any format.
+        let empty = encode(
+            Format::Html,
+            &report,
+            &lookup,
+            &options,
+            &[],
+            &[],
+            Font::System,
+        )
+        .unwrap();
+        assert!(!String::from_utf8(empty.bytes).unwrap().contains("<img "));
+        let pdf = encode(
+            Format::Pdf,
+            &report,
+            &lookup,
+            &options,
+            &[],
+            &[],
+            Font::System,
+        )
+        .unwrap();
+        assert!(!String::from_utf8_lossy(&pdf.bytes).contains("/Subtype /Image"));
+        let xlsx = encode(
+            Format::Xlsx,
+            &report,
+            &lookup,
+            &options,
+            &[],
+            &[],
+            Font::System,
+        )
+        .unwrap();
+        assert!(
+            !zip_parts(&xlsx.bytes)
+                .iter()
+                .any(|(name, _)| name.starts_with("xl/media/"))
+        );
+        let hwpx = encode(
+            Format::Hwpx,
+            &report,
+            &lookup,
+            &options,
+            &[],
+            &[],
+            Font::System,
+        )
+        .unwrap();
+        assert!(
+            !zip_parts(&hwpx.bytes)
+                .iter()
+                .any(|(name, _)| name.starts_with("BinData/"))
+        );
+    }
+
     #[test]
     fn item_records_take_the_status_colour_accent() {
         use goodgood_document::Accent;
         let report = sample();
         let options = goodgood_core::audit::report::Options::default();
-        let built = document(&report, &lookup, &options, &[], Font::System);
+        let built = document(&report, &lookup, &options, &[], &[], Font::System);
         let records = built.sheets[1]
             .blocks
             .iter()
@@ -1139,9 +1368,27 @@ mod tests {
                 last = at;
             }
         };
-        let html = encode(Format::Html, &report, &short, &options, &[], Font::System).unwrap();
+        let html = encode(
+            Format::Html,
+            &report,
+            &short,
+            &options,
+            &[],
+            &[],
+            Font::System,
+        )
+        .unwrap();
         assert_order("html", &String::from_utf8(html.bytes).unwrap());
-        let hwpx = encode(Format::Hwpx, &report, &short, &options, &[], Font::System).unwrap();
+        let hwpx = encode(
+            Format::Hwpx,
+            &report,
+            &short,
+            &options,
+            &[],
+            &[],
+            Font::System,
+        )
+        .unwrap();
         let parts = zip_parts(&hwpx.bytes);
         let section = parts
             .iter()
@@ -1149,7 +1396,16 @@ mod tests {
             .map(|(_, data)| String::from_utf8(data.clone()).unwrap())
             .expect("section0.xml");
         assert_order("hwpx", &section);
-        let pdf = encode(Format::Pdf, &report, &short, &options, &[], Font::System).unwrap();
+        let pdf = encode(
+            Format::Pdf,
+            &report,
+            &short,
+            &options,
+            &[],
+            &[],
+            Font::System,
+        )
+        .unwrap();
         assert_order("pdf", &pdf_text(&pdf.bytes));
     }
 
@@ -1169,7 +1425,7 @@ mod tests {
             }
         };
         for format in [Format::Hwpx, Format::Xlsx, Format::Pdf] {
-            let hidden = encode(format, &report, &key, &options, &[], Font::System).unwrap();
+            let hidden = encode(format, &report, &key, &options, &[], &[], Font::System).unwrap();
             let texts = parts_text(format, &hidden.bytes);
             assert!(!texts.is_empty(), "{format:?}");
             for content in &texts {
@@ -1182,7 +1438,16 @@ mod tests {
                 include_sensitive: true,
                 ..options.clone()
             };
-            let shown = encode(format, &report, &key, &shown_options, &[], Font::System).unwrap();
+            let shown = encode(
+                format,
+                &report,
+                &key,
+                &shown_options,
+                &[],
+                &[],
+                Font::System,
+            )
+            .unwrap();
             let texts = parts_text(format, &shown.bytes);
             let found = texts
                 .iter()
@@ -1208,8 +1473,9 @@ mod tests {
             Format::Xlsx,
             Format::Pdf,
         ] {
-            let first = encode(format, &report, &lookup, &options, &[], Font::System).unwrap();
-            let second = encode(format, &report, &lookup, &options, &[], Font::System).unwrap();
+            let first = encode(format, &report, &lookup, &options, &[], &[], Font::System).unwrap();
+            let second =
+                encode(format, &report, &lookup, &options, &[], &[], Font::System).unwrap();
             assert_eq!(
                 Sha256::digest(&first.bytes),
                 Sha256::digest(&second.bytes),
@@ -1222,7 +1488,7 @@ mod tests {
     fn the_history_sheet_appears_only_with_history() {
         let report = sample();
         let options = goodgood_core::audit::report::Options::default();
-        let plain = document(&report, &lookup, &options, &[], Font::System);
+        let plain = document(&report, &lookup, &options, &[], &[], Font::System);
         assert_eq!(plain.sheets.len(), 2);
         let history = [goodgood_core::audit::report::HistoryEntry {
             item: "W-01".into(),
@@ -1234,7 +1500,7 @@ mod tests {
             effect: Some("restart"),
             partial: true,
         }];
-        let with_history = document(&report, &lookup, &options, &history, Font::System);
+        let with_history = document(&report, &lookup, &options, &history, &[], Font::System);
         assert_eq!(with_history.sheets.len(), 3);
         let text = all_text(&with_history);
         assert!(text.contains("W-01") && text.contains("old") && text.contains("new"));
@@ -1244,6 +1510,7 @@ mod tests {
             &lookup,
             &options,
             &history,
+            &[],
             Font::System,
         )
         .unwrap();
@@ -1253,7 +1520,16 @@ mod tests {
             .map(|(_, data)| String::from_utf8(data).unwrap())
             .expect("workbook");
         assert_eq!(workbook.matches("<sheet ").count(), 1);
-        let encoded = encode(Format::Xlsx, &report, &lookup, &options, &[], Font::System).unwrap();
+        let encoded = encode(
+            Format::Xlsx,
+            &report,
+            &lookup,
+            &options,
+            &[],
+            &[],
+            Font::System,
+        )
+        .unwrap();
         let workbook = zip_parts(&encoded.bytes)
             .into_iter()
             .find(|(name, _)| name == "xl/workbook.xml")
@@ -1271,7 +1547,8 @@ mod tests {
             (Format::Json, goodgood_core::audit::report::Format::Json),
             (Format::Csv, goodgood_core::audit::report::Format::Csv),
         ] {
-            let output = encode(format, &report, &lookup, &options, &[], Font::System).unwrap();
+            let output =
+                encode(format, &report, &lookup, &options, &[], &[], Font::System).unwrap();
             let expected = goodgood_core::audit::report::render(core, &report, &lookup, &options);
             assert_eq!(output.bytes, expected.into_bytes(), "{format:?}");
             assert_eq!(output.missing_glyphs, 0);
@@ -1287,18 +1564,36 @@ mod tests {
             checked_at: Some("2026-12-28 17:06:15 (UTC+09:00)".into()),
             ..Default::default()
         };
-        let built = document(&report, &lookup, &options, &[], Font::System);
+        let built = document(&report, &lookup, &options, &[], &[], Font::System);
         assert_eq!(built.checked_at, utc);
         let shown = all_text(&built);
         assert!(shown.contains("2026-12-28 17:06:15 (UTC+09:00)"), "{shown}");
-        let xlsx = encode(Format::Xlsx, &report, &lookup, &options, &[], Font::System).unwrap();
+        let xlsx = encode(
+            Format::Xlsx,
+            &report,
+            &lookup,
+            &options,
+            &[],
+            &[],
+            Font::System,
+        )
+        .unwrap();
         let core = zip_parts(&xlsx.bytes)
             .into_iter()
             .find(|(name, _)| name == "docProps/core.xml")
             .map(|(_, data)| String::from_utf8(data).unwrap())
             .expect("core properties");
         assert!(core.contains(&utc[..19]), "{core}");
-        let pdf = encode(Format::Pdf, &report, &lookup, &options, &[], Font::System).unwrap();
+        let pdf = encode(
+            Format::Pdf,
+            &report,
+            &lookup,
+            &options,
+            &[],
+            &[],
+            Font::System,
+        )
+        .unwrap();
         let digits: String = utc.chars().filter(char::is_ascii_digit).collect();
         let pdf_bytes = String::from_utf8_lossy(&pdf.bytes);
         assert!(
@@ -1312,10 +1607,32 @@ mod tests {
             checked_at: Some("2026-02-31".into()),
             ..Default::default()
         };
-        let built = document(&report, &lookup, &invalid, &[], Font::System);
+        let built = document(&report, &lookup, &invalid, &[], &[], Font::System);
         assert_eq!(built.checked_at, utc);
         assert!(all_text(&built).contains("2026-02-31"));
-        assert!(encode(Format::Xlsx, &report, &lookup, &invalid, &[], Font::System).is_ok());
-        assert!(encode(Format::Pdf, &report, &lookup, &invalid, &[], Font::System).is_ok());
+        assert!(
+            encode(
+                Format::Xlsx,
+                &report,
+                &lookup,
+                &invalid,
+                &[],
+                &[],
+                Font::System
+            )
+            .is_ok()
+        );
+        assert!(
+            encode(
+                Format::Pdf,
+                &report,
+                &lookup,
+                &invalid,
+                &[],
+                &[],
+                Font::System
+            )
+            .is_ok()
+        );
     }
 }

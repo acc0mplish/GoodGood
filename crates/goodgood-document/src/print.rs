@@ -56,6 +56,16 @@ pub enum Op {
         w: f32,
         h: f32,
     },
+    /// A picture as RGB bytes, top row first.
+    Image {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        width: u32,
+        height: u32,
+        rgb: Vec<u8>,
+    },
     Text(Text),
 }
 
@@ -133,6 +143,19 @@ pub fn pages(document: &Document) -> Result<Pages, crate::Error> {
                 LayoutOp::Missing { x, y, w, h } => {
                     missing_glyphs += 1;
                     ops.push(Op::Missing { x, y, w, h });
+                }
+                LayoutOp::Image { x, y, w, h, png } => {
+                    if let Some(decoded) = crate::picture::decode(&png) {
+                        ops.push(Op::Image {
+                            x,
+                            y,
+                            w,
+                            h,
+                            width: decoded.width,
+                            height: decoded.height,
+                            rgb: decoded.rgb,
+                        });
+                    }
                 }
                 LayoutOp::Text(text) => {
                     let slot = registry

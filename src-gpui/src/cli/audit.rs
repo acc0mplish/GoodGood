@@ -8,7 +8,9 @@ use goodgood_app::report::{self as document_report, Format, Output};
 use goodgood_core::{
     audit::{
         self, Profile, Report, Status,
+        evidence::{self as core_evidence, Attachment, MAX_ATTACHMENTS, Refusal},
         report::{self, HistoryEntry, Options},
+        screens::{self, Miss, Progress},
     },
     i18n, tr,
 };
@@ -43,6 +45,10 @@ struct Save {
     asset_id: Option<String>,
     include_sensitive: bool,
     overwrite: bool,
+    /// Item number and PNG file.
+    attach: Vec<(String, PathBuf)>,
+    /// Also photographs the Windows windows of the items.
+    capture: bool,
 }
 
 pub(super) fn cmd_audit(args: &[String], json: bool, out: &mut dyn Write) -> Result<(), CliError> {
@@ -74,6 +80,8 @@ fn parse(args: &[String], mut json: bool) -> Result<Command, CliError> {
     let mut asset_id = None;
     let mut include_sensitive = false;
     let mut overwrite = false;
+    let mut attach = Vec::new();
+    let mut capture = false;
     while index < args.len() {
         match args[index].as_str() {
             "--json" => {
@@ -112,6 +120,19 @@ fn parse(args: &[String], mut json: bool) -> Result<Command, CliError> {
                 overwrite = true;
                 index += 1;
             }
+            "--attach" if saving => {
+                let given = value(args, &mut index, "--attach")?;
+                let (item, file) = given
+                    .split_once('=')
+                    .filter(|(_, file)| !file.is_empty())
+                    .ok_or_else(|| invalid("--attach", given))?;
+                let item = item.trim().to_ascii_uppercase();
+                attach.push((item, PathBuf::from(file)));
+            }
+            "--capture" if saving => {
+                capture = true;
+                index += 1;
+            }
             other => return Err(CliError::usage(tr!("cli.unknownOption", option = other))),
         }
     }
@@ -134,6 +155,8 @@ fn parse(args: &[String], mut json: bool) -> Result<Command, CliError> {
         asset_id,
         include_sensitive,
         overwrite,
+        attach,
+        capture,
     }))
 }
 
@@ -252,18 +275,67 @@ fn save(request: &Save, out: &mut dyn Write) -> Result<(), CliError> {
     if !request.overwrite && request.out.exists() {
         return Err(exists(&request.out));
     }
+    if request.attach.len() > MAX_ATTACHMENTS {
+        return Err(evidence::refused("--attach", Refusal::TooMany));
+    }
+    let mut attachments = request
+        .attach
+        .iter()
+        .map(|(item, file)| {
+            Attachment::read(item, file).map_err(|refusal| {
+                evidence::refused(&format!("{item}={}", file.display()), refusal)
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let report = audit::run(request.profile);
+    check_attachments(&report, &attachments, "--attach")?;
+    let mut missed = Vec::new();
+    let mut captured = 0usize;
+    if request.capture {
+        if !request.json {
+            write_text(out, &i18n::text("cli.audit.screensTaking"))?;
+        }
+        let items: Vec<&str> = report.findings.iter().map(|finding| finding.id).collect();
+        let taken = screens::take(&items, request.include_sensitive, &Progress::new());
+        missed = taken.missed;
+        let room = MAX_ATTACHMENTS - attachments.len();
+        captured = taken.shots.len().min(room);
+        missed.extend(
+            taken.shots[captured..]
+                .iter()
+                .map(|shot| (shot.item, Miss::Limit)),
+        );
+        missed.dedup();
+        attachments.extend(taken.shots.into_iter().take(room).map(|shot| {
+            let at = local_time(shot.taken_at);
+            Attachment::of(shot, at)
+        }));
+        check_attachments(&report, &attachments, "--capture")?;
+    }
     let options = Options {
         include_sensitive: request.include_sensitive,
         asset_id: request.asset_id.clone(),
         checked_at: local_time(report.checked_at),
+    };
+    let history: &[HistoryEntry] = &[];
+    let pictures = if uses_pictures(request.format) {
+        let mut pictures = core_evidence::pictures(&report, &i18n::text, &options, history);
+        pictures.extend(
+            attachments
+                .iter()
+                .map(|one| (one.item().to_owned(), one.png().to_vec())),
+        );
+        pictures
+    } else {
+        Vec::new()
     };
     let output = write_report(
         &request.out,
         request.format,
         &report,
         &options,
-        &[],
+        history,
+        &pictures,
         font_from_settings(),
         request.overwrite,
     )?;
@@ -278,14 +350,49 @@ fn save(request: &Save, out: &mut dyn Write) -> Result<(), CliError> {
                 "includeSensitive": request.include_sensitive,
                 "summary": report.summary,
                 "missingGlyphs": output.missing_glyphs,
+                "pictures": pictures.len(),
+                "screens": request.capture.then(|| json!({
+                    "taken": captured,
+                    "missed": missed
+                        .iter()
+                        .map(|(item, miss)| json!({"item": item, "reason": miss.code()}))
+                        .collect::<Vec<_>>(),
+                })),
             }),
         );
+    }
+    if request.capture {
+        write_text(out, &tr!("cli.audit.screensTaken", count = captured))?;
+        evidence::write_missed(&missed, out)?;
     }
     write_text(out, &tr!("cli.audit.saved", path = path))?;
     if request.include_sensitive {
         write_text(out, &i18n::text("audit.report.sensitiveShown"))?;
     }
     warn_missing_glyphs(output.missing_glyphs, out)
+}
+
+fn uses_pictures(format: Format) -> bool {
+    matches!(
+        format,
+        Format::Html | Format::Pdf | Format::Hwpx | Format::Xlsx
+    )
+}
+
+fn check_attachments(
+    report: &Report,
+    attachments: &[Attachment],
+    option: &str,
+) -> Result<(), CliError> {
+    core_evidence::check(report, attachments).map_err(|refusal| {
+        let foreign = |one: &&Attachment| !report.findings.iter().any(|f| f.id == one.item());
+        let item = attachments
+            .iter()
+            .find(foreign)
+            .filter(|_| refusal == Refusal::UnknownItem)
+            .map_or_else(String::new, |one| format!(" {}", one.item()));
+        evidence::refused(&format!("{option}{item}"), refusal)
+    })
 }
 
 /// Warns when characters had no glyph and were drawn as empty boxes.
@@ -296,12 +403,14 @@ fn warn_missing_glyphs(missing_glyphs: usize, out: &mut dyn Write) -> Result<(),
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn write_report(
     path: &Path,
     format: Format,
     report: &Report,
     options: &Options,
     history: &[HistoryEntry],
+    pictures: &[(String, Vec<u8>)],
     font: Font,
     overwrite: bool,
 ) -> Result<Output, CliError> {
@@ -312,8 +421,16 @@ fn write_report(
             error = error
         ))
     };
-    let output = document_report::encode(format, report, &i18n::text, options, history, font)
-        .map_err(|error| write_failure(&error.to_string()))?;
+    let output = document_report::encode(
+        format,
+        report,
+        &i18n::text,
+        options,
+        history,
+        pictures,
+        font,
+    )
+    .map_err(|error| write_failure(&error.to_string()))?;
     report::save_bytes(path, &output.bytes, overwrite).map_err(|error| {
         if error.kind() == io::ErrorKind::AlreadyExists && !overwrite {
             exists(path)
@@ -479,6 +596,7 @@ mod tests {
         assert_eq!(plain.format, Format::Csv);
         assert!(!plain.include_sensitive && !plain.overwrite);
         assert_eq!(plain.asset_id, None);
+        assert!(plain.attach.is_empty() && !plain.capture);
 
         let Command::Save(full) = parse(
             &args(&[
@@ -493,6 +611,11 @@ mod tests {
                 "--overwrite",
                 "--profile",
                 "server",
+                "--attach",
+                "w-01=a=b.png",
+                "--attach",
+                "W-02=c.png",
+                "--capture",
             ]),
             true,
         )
@@ -503,6 +626,24 @@ mod tests {
         assert_eq!(full.asset_id.as_deref(), Some("SRV-7"));
         assert!(full.include_sensitive && full.overwrite && full.json);
         assert_eq!(full.profile, Some(Profile::Server));
+        assert_eq!(
+            full.attach,
+            [
+                ("W-01".to_owned(), PathBuf::from("a=b.png")),
+                ("W-02".to_owned(), PathBuf::from("c.png")),
+            ]
+        );
+        assert!(full.capture);
+        for (format, uses) in [
+            (Format::Html, true),
+            (Format::Json, false),
+            (Format::Csv, false),
+            (Format::Pdf, true),
+            (Format::Hwpx, true),
+            (Format::Xlsx, true),
+        ] {
+            assert_eq!(uses_pictures(format), uses, "{format:?}");
+        }
         assert_eq!(format_of(Path::new("report")), Format::Html);
         for (name, expected) in [
             ("pdf", Format::Pdf),
@@ -552,6 +693,8 @@ mod tests {
             &["report", "--out", ""],
             &["report", "--out", "a", "--format", "docx"],
             &["report", "--out", "a", "--asset-id", " "],
+            &["report", "--out", "a", "--attach", "W-01"],
+            &["report", "--out", "a", "--attach", "W-01="],
             &["report", "--out", "a", "--only", "vulnerable"],
         ] {
             let error = parse(&args(wrong), false).expect_err("usage error");
@@ -703,6 +846,11 @@ mod tests {
                                     goodgood_document::RecordItem::Blank(label) => {
                                         out.push_str(label);
                                     }
+                                    goodgood_document::RecordItem::Picture { caption, .. } => {
+                                        if let Some(caption) = caption {
+                                            out.push_str(&caption.flat());
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -776,15 +924,21 @@ mod tests {
             checked_at: None,
         };
         let hidden_document =
-            goodgood_app::report::document(&report, &i18n::text, &options, &[], Font::System);
+            goodgood_app::report::document(&report, &i18n::text, &options, &[], &[], Font::System);
         let hidden_text = document_text(&hidden_document);
         assert!(!hidden_text.contains(SECRET), "{hidden_text}");
         let shown_options = Options {
             include_sensitive: true,
             ..options.clone()
         };
-        let shown_document =
-            goodgood_app::report::document(&report, &i18n::text, &shown_options, &[], Font::System);
+        let shown_document = goodgood_app::report::document(
+            &report,
+            &i18n::text,
+            &shown_options,
+            &[],
+            &[],
+            Font::System,
+        );
         assert!(document_text(&shown_document).contains(SECRET));
 
         for (format, extension) in [
@@ -794,9 +948,28 @@ mod tests {
         ] {
             let first = directory.join(format!("first.{extension}"));
             let second = directory.join(format!("second.{extension}"));
-            let output =
-                write_report(&first, format, &report, &options, &[], Font::System, false).unwrap();
-            write_report(&second, format, &report, &options, &[], Font::System, false).unwrap();
+            let output = write_report(
+                &first,
+                format,
+                &report,
+                &options,
+                &[],
+                &[],
+                Font::System,
+                false,
+            )
+            .unwrap();
+            write_report(
+                &second,
+                format,
+                &report,
+                &options,
+                &[],
+                &[],
+                Font::System,
+                false,
+            )
+            .unwrap();
             let first_bytes = fs::read(&first).unwrap();
             let second_bytes = fs::read(&second).unwrap();
             assert_eq!(first_bytes, output.bytes, "{extension}");
@@ -812,6 +985,7 @@ mod tests {
                 &i18n::text,
                 &options,
                 &[],
+                &[],
                 Font::System,
             )
             .unwrap();
@@ -825,6 +999,7 @@ mod tests {
             &report,
             &options,
             &[],
+            &[],
             Font::System,
             false,
         )
@@ -834,6 +1009,7 @@ mod tests {
             Format::Hwpx,
             &report,
             &options,
+            &[],
             &[],
             Font::System,
             false,
@@ -845,6 +1021,7 @@ mod tests {
             Format::Hwpx,
             &report,
             &options,
+            &[],
             &[],
             Font::System,
             true,

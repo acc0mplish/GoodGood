@@ -17,12 +17,13 @@ use super::{evidence, report};
 
 use windows::Win32::Foundation::{COLORREF, GetLastError, GlobalFree, HGLOBAL, RECT};
 use windows::Win32::Graphics::Gdi::{
-    AddFontMemResourceEx, CLIP_DEFAULT_PRECIS, CreateFontW, CreatePen, CreateSolidBrush,
-    DEFAULT_CHARSET, DEFAULT_QUALITY, DeleteDC, DeleteObject, ETO_OPTIONS, ExtTextOutW,
-    FF_DONTCARE, FW_BOLD, FW_NORMAL, FillRect, GetDeviceCaps, GetStockObject, HDC, HFONT, HORZRES,
-    LOGPIXELSX, LOGPIXELSY, NULL_BRUSH, NULL_PEN, OUT_DEFAULT_PRECIS, PHYSICALOFFSETX,
-    PHYSICALOFFSETY, PS_SOLID, Rectangle, RoundRect, SelectObject, SetBkMode, SetTextAlign,
-    SetTextColor, TA_BASELINE, TA_LEFT, TRANSPARENT, VERTRES,
+    AddFontMemResourceEx, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CLIP_DEFAULT_PRECIS, CreateFontW,
+    CreatePen, CreateSolidBrush, DEFAULT_CHARSET, DEFAULT_QUALITY, DIB_RGB_COLORS, DeleteDC,
+    DeleteObject, ETO_OPTIONS, ExtTextOutW, FF_DONTCARE, FW_BOLD, FW_NORMAL, FillRect,
+    GetDeviceCaps, GetStockObject, HDC, HFONT, HORZRES, LOGPIXELSX, LOGPIXELSY, NULL_BRUSH,
+    NULL_PEN, OUT_DEFAULT_PRECIS, PHYSICALOFFSETX, PHYSICALOFFSETY, PS_SOLID, Rectangle, RoundRect,
+    SRCCOPY, SelectObject, SetBkMode, SetTextAlign, SetTextColor, StretchDIBits, TA_BASELINE,
+    TA_LEFT, TRANSPARENT, VERTRES,
 };
 
 /// `DOCINFOW` from wingdi.h.
@@ -509,6 +510,60 @@ fn draw_text(
     Ok(true)
 }
 
+#[allow(clippy::too_many_arguments)]
+fn draw_image(
+    hdc: HDC,
+    fit: &PageFit,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    width: u32,
+    height: u32,
+    rgb: &[u8],
+) -> bool {
+    if width == 0 || height == 0 || rgb.len() < width as usize * height as usize * 3 {
+        return true;
+    }
+    let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
+    for pixel in rgb.as_chunks::<3>().0 {
+        pixels.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 0]);
+    }
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width as i32,
+            biHeight: -(height as i32),
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let left = fit.x(x).round() as i32;
+    let top = fit.y(y).round() as i32;
+    let right = (fit.x(x + w).round() as i32).max(left + 1);
+    let bottom = (fit.y(y + h).round() as i32).max(top + 1);
+    unsafe {
+        StretchDIBits(
+            hdc,
+            left,
+            top,
+            right - left,
+            bottom - top,
+            0,
+            0,
+            width as i32,
+            height as i32,
+            Some(pixels.as_ptr().cast()),
+            &info,
+            DIB_RGB_COLORS,
+            SRCCOPY,
+        ) != 0
+    }
+}
+
 fn draw_page(
     hdc: HDC,
     fit: &PageFit,
@@ -545,6 +600,19 @@ fn draw_page(
             Op::Missing { x, y, w, h } => {
                 if !stroke_rect(hdc, fit, *x, *y, *w, *h, [0.0, 0.0, 0.0], 0.6, 0.0) {
                     return Err("could not draw an empty box".into());
+                }
+            }
+            Op::Image {
+                x,
+                y,
+                w,
+                h,
+                width,
+                height,
+                rgb,
+            } => {
+                if !draw_image(hdc, fit, *x, *y, *w, *h, *width, *height, rgb) {
+                    return Err("could not draw a picture".into());
                 }
             }
             Op::Text(text) => {
@@ -726,7 +794,9 @@ pub(super) fn job(
         checked_at: crate::cli::local_time(report.checked_at),
     };
     let font = report::font_from_preferences(app);
-    let document = goodgood_app::report::document(&report, &i18n::text, &options, &[], font);
+    let pictures = goodgood_core::audit::evidence::pictures(&report, &i18n::text, &options, &[]);
+    let document =
+        goodgood_app::report::document(&report, &i18n::text, &options, &[], &pictures, font);
     let pages = match print_pages::pages(&document) {
         Ok(pages) => pages,
         Err(error) => {

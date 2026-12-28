@@ -67,6 +67,9 @@ const CARD_VERTICAL_CHROME: f32 = 2.0 * (CARD_BORDER + CARD_PADDING_Y);
 
 const BLANK_MIN_HEIGHT: f32 = 2.4 * BODY_SIZE;
 const BLANK_LINE_HEIGHT: f32 = 0.75; // 1px
+/// The tallest a picture is drawn on a page, in points.
+const MAX_PICTURE_HEIGHT: f32 = 300.0;
+const PICTURE_CAPTION_GAP: f32 = 3.0;
 
 const HEADER_SIZE: f32 = 8.5;
 const HEADER_LEADING: f32 = 11.0;
@@ -135,6 +138,14 @@ pub(crate) enum Op {
         y: f32,
         w: f32,
         h: f32,
+    },
+    /// A PNG picture at a rectangle in points from the top left.
+    Image {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        png: Vec<u8>,
     },
     Text(TextOp),
 }
@@ -518,7 +529,15 @@ struct DlSlot {
     value: Option<DlValue>,
     height: f32,
     blank: bool,
+    picture: Option<PictureSlot>,
     gap_before: f32,
+}
+
+struct PictureSlot {
+    png: Vec<u8>,
+    w: f32,
+    h: f32,
+    caption: Vec<Wrapped>,
 }
 
 struct Flow<'a> {
@@ -816,6 +835,7 @@ impl<'a> Flow<'a> {
     ) -> Vec<DlSlot> {
         let mut slots = Vec::new();
         let bullet_width = (value_width - BULLET_INDENT).max(1.0);
+        let content_width = label_width + FIELD_GAP + value_width;
         for (index, item) in record.items.iter().enumerate() {
             let gap_before = index > 0;
             match item {
@@ -861,6 +881,42 @@ impl<'a> Flow<'a> {
                         value: None,
                         height,
                         blank: true,
+                        picture: None,
+                        gap_before: if gap_before { ROW_GAP } else { 0.0 },
+                    });
+                }
+                RecordItem::Picture { png, caption } => {
+                    let Some((pixel_width, pixel_height)) = crate::picture::size(png) else {
+                        continue;
+                    };
+                    let width = pixel_width as f32;
+                    let height = pixel_height as f32;
+                    let scale = (content_width / width).min(MAX_PICTURE_HEIGHT / height);
+                    let w = width * scale;
+                    let h = height * scale;
+                    let caption = caption
+                        .as_ref()
+                        .filter(|caption| !caption.is_empty())
+                        .map(|caption| {
+                            wrap_text(self.glyphs, caption, content_width, CELL_SIZE, false)
+                        })
+                        .unwrap_or_default();
+                    let caption_height = if caption.is_empty() {
+                        0.0
+                    } else {
+                        PICTURE_CAPTION_GAP + caption.len() as f32 * CELL_LINE_HEIGHT
+                    };
+                    slots.push(DlSlot {
+                        label: Vec::new(),
+                        value: None,
+                        height: h + caption_height,
+                        blank: false,
+                        picture: Some(PictureSlot {
+                            png: png.clone(),
+                            w,
+                            h,
+                            caption,
+                        }),
                         gap_before: if gap_before { ROW_GAP } else { 0.0 },
                     });
                 }
@@ -878,6 +934,29 @@ impl<'a> Flow<'a> {
         dd_x: f32,
         value_width: f32,
     ) {
+        if let Some(picture) = &slot.picture {
+            self.ops().push(Op::Image {
+                x: label_x,
+                y: top,
+                w: picture.w,
+                h: picture.h,
+                png: picture.png.clone(),
+            });
+            let content_width = label_width + FIELD_GAP + value_width;
+            let mut caption_top = top + picture.h + PICTURE_CAPTION_GAP;
+            for line in &picture.caption {
+                emit_line(
+                    self.ops(),
+                    line,
+                    label_x,
+                    content_width,
+                    caption_top,
+                    LineStyle::new(CELL_SIZE, CELL_LINE_HEIGHT).muted(),
+                );
+                caption_top += CELL_LINE_HEIGHT;
+            }
+            return;
+        }
         for (index, label_line) in slot.label.iter().enumerate() {
             let line_top = top + index as f32 * LINE_HEIGHT;
             emit_line(
@@ -1431,6 +1510,7 @@ fn append_labeled_slots(
             value,
             height: LINE_HEIGHT,
             blank: false,
+            picture: None,
             gap_before: if gap_before && index == 0 {
                 ROW_GAP
             } else {

@@ -64,7 +64,8 @@ fn read_import(path: &Path) -> Result<ImportedConfig, CliError> {
 
 /// Writes an exported configuration from `config` to `target`.
 fn export_dir(config: &Path, target: &Path) -> Result<usize, CliError> {
-    let settings = crate::settings::SettingsStore::load(config.join("settings.json")).get();
+    let settings =
+        crate::settings::SettingsStore::load_read_only(config.join("settings.json")).get();
     let preferences =
         goodgood_app::preferences::load(&config.join("preferences.json")).unwrap_or_default();
     let bytes = transfer::export(
@@ -345,6 +346,22 @@ mod tests {
             std::fs::read(config.join("preferences.json")).unwrap(),
             prefs_before
         );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn export_leaves_a_damaged_settings_file_in_place() {
+        let root = scratch("damaged-export");
+        let config = root.join("config");
+        std::fs::create_dir_all(&config).unwrap();
+        let damaged = b"{\"onboarding\": 1, \"lang";
+        std::fs::write(config.join("settings.json"), damaged).unwrap();
+        let target = root.join("out.json");
+        let bytes = export_dir(&config, &target).unwrap();
+        assert!(bytes > 0);
+        assert_eq!(std::fs::read(config.join("settings.json")).unwrap(), damaged);
+        assert!(!config.join("settings.json.bad").exists());
+        assert!(target.exists());
         std::fs::remove_dir_all(root).unwrap();
     }
 

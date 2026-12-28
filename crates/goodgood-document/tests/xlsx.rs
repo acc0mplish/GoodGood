@@ -288,6 +288,43 @@ fn the_model_comes_back_from_the_file() {
 }
 
 #[test]
+fn record_columns_follow_the_order_of_builder_calls() {
+    let mut document =
+        goodgood_document::Document::new("순서", "ko-KR", "2026-12-28T00:00:00Z", Font::System);
+    let sheet = document.sheet("항목");
+    sheet.records(
+        "항목",
+        vec![
+            goodgood_document::Record::new("W-01")
+                .field("첫째", "1")
+                .list("목록", vec![goodgood_document::Text::from("증적")])
+                .field("마지막", "3")
+                .blank("예외"),
+        ],
+    );
+    let bytes = encode(Format::Xlsx, &document).expect("encode xlsx");
+    let parsed = parse(&bytes);
+    let cells = &parsed.sheets[0];
+    let (header_row, _) = cells
+        .iter()
+        .find(|(_, value)| value.as_str() == "목록")
+        .map(|(position, _)| *position)
+        .expect("the list column");
+    let mut ordered: Vec<(u32, &str)> = cells
+        .iter()
+        .filter(|((row, _), _)| *row == header_row)
+        .map(|((_, column), value)| (*column, value.as_str()))
+        .collect();
+    ordered.sort_by_key(|(column, _)| *column);
+    let names: Vec<&str> = ordered.iter().map(|(_, value)| *value).collect();
+    assert_eq!(
+        names,
+        ["항목", "첫째", "목록", "마지막", "예외"],
+        "{names:?}"
+    );
+}
+
+#[test]
 fn the_same_document_gives_the_same_bytes() {
     let document = support::sample(Font::Pretendard);
     let first = encode(Format::Xlsx, &document).expect("encode");

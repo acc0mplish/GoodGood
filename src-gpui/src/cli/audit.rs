@@ -686,18 +686,22 @@ mod tests {
                         out.push_str(&records.title);
                         for record in &records.items {
                             out.push_str(&record.title.flat());
-                            for field in &record.fields {
-                                out.push_str(&field.label);
-                                out.push_str(&field.value.flat());
-                            }
-                            if let Some((label, items)) = &record.list {
-                                out.push_str(label);
-                                for item in items {
-                                    out.push_str(&item.flat());
+                            for item in &record.items {
+                                match item {
+                                    goodgood_document::RecordItem::Field(field) => {
+                                        out.push_str(&field.label);
+                                        out.push_str(&field.value.flat());
+                                    }
+                                    goodgood_document::RecordItem::List { label, items } => {
+                                        out.push_str(label);
+                                        for item in items {
+                                            out.push_str(&item.flat());
+                                        }
+                                    }
+                                    goodgood_document::RecordItem::Blank(label) => {
+                                        out.push_str(label);
+                                    }
                                 }
-                            }
-                            if let Some(blank) = &record.blank {
-                                out.push_str(blank);
                             }
                         }
                     }

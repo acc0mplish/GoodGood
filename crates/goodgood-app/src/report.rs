@@ -448,7 +448,7 @@ fn item_record(finding: &Finding, text: core_report::Text, options: &Options) ->
             .into_iter()
             .map(|(label, value)| doc_text(&format!("{label}: {value}")))
             .collect();
-        record.list = Some((column("evidence"), items));
+        record = record.list(column("evidence"), items);
     }
     for name in ["criterion", "remedy", "impact"] {
         record = record.field(
@@ -458,7 +458,7 @@ fn item_record(finding: &Finding, text: core_report::Text, options: &Options) ->
     }
     // The guide lets a justified exception count as good: leave room for it.
     if matches!(finding.status, Status::Vulnerable | Status::Manual) {
-        record.blank = Some(column("exception"));
+        record = record.blank(column("exception"));
     }
     record
 }
@@ -496,6 +496,7 @@ pub fn encode(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::io::Read;
     use std::path::Path;
 
@@ -607,6 +608,225 @@ mod tests {
         out.push('\n');
     }
 
+    fn find_bytes(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+        haystack
+            .get(from..)?
+            .windows(needle.len())
+            .position(|window| window == needle)
+            .map(|position| position + from)
+    }
+
+    fn rfind_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+        if needle.is_empty() || haystack.len() < needle.len() {
+            return None;
+        }
+        (0..=haystack.len() - needle.len())
+            .rev()
+            .find(|&start| &haystack[start..start + needle.len()] == needle)
+    }
+
+    fn pdf_objects(bytes: &[u8]) -> BTreeMap<usize, Vec<u8>> {
+        let startxref = rfind_bytes(bytes, b"startxref").expect("startxref");
+        let rest = std::str::from_utf8(&bytes[startxref + 9..]).expect("trailer");
+        let xref: usize = rest
+            .trim()
+            .lines()
+            .next()
+            .expect("xref offset")
+            .trim()
+            .parse()
+            .expect("xref number");
+        let after = &bytes[xref + 5..];
+        let line_end = after
+            .iter()
+            .position(|&byte| byte == b'\n')
+            .expect("xref header");
+        let header = std::str::from_utf8(&after[..line_end]).expect("xref header utf8");
+        let count: usize = header[2..].parse().expect("object count");
+        let mut position = xref + 5 + line_end + 1 + 20;
+        let mut offsets = Vec::new();
+        for id in 1..count {
+            let entry = &bytes[position..position + 20];
+            let offset: usize = std::str::from_utf8(&entry[..10])
+                .expect("offset text")
+                .parse()
+                .expect("offset");
+            offsets.push((id, offset));
+            position += 20;
+        }
+        let mut objects = BTreeMap::new();
+        for (index, (id, offset)) in offsets.iter().enumerate() {
+            let header = format!("{id} 0 obj\n");
+            let body_start = offset + header.len();
+            let body_end = offsets
+                .get(index + 1)
+                .map(|(_, next)| *next)
+                .unwrap_or(xref);
+            let slice = &bytes[body_start..body_end];
+            let body = slice
+                .strip_suffix(b"\nendobj\n")
+                .expect("object ends with endobj");
+            objects.insert(*id, body.to_vec());
+        }
+        objects
+    }
+
+    fn pdf_stream(object: &[u8]) -> Vec<u8> {
+        let marker = b"\nstream\n";
+        let start = find_bytes(object, marker, 0).expect("stream marker");
+        let end = rfind_bytes(object, b"\nendstream").expect("endstream marker");
+        let payload = &object[start + marker.len()..end];
+        if find_bytes(&object[..start], b"/Filter /FlateDecode", 0).is_some() {
+            let mut out = Vec::new();
+            flate2::read::ZlibDecoder::new(payload)
+                .read_to_end(&mut out)
+                .expect("inflate stream");
+            out
+        } else {
+            payload.to_vec()
+        }
+    }
+
+    fn pdf_ref(object: &[u8], key: &[u8]) -> usize {
+        let start = find_bytes(object, key, 0).expect("reference key") + key.len();
+        let rest = &object[start..];
+        let mut end = 0;
+        while rest.get(end).is_some_and(u8::is_ascii_digit) {
+            end += 1;
+        }
+        std::str::from_utf8(&rest[..end])
+            .expect("reference digits")
+            .parse()
+            .expect("reference number")
+    }
+
+    fn pdf_tounicode(cmap: &[u8]) -> BTreeMap<u16, char> {
+        let text = std::str::from_utf8(cmap).expect("cmap utf8");
+        let mut map = BTreeMap::new();
+        let mut in_block = false;
+        for line in text.lines() {
+            let line = line.trim();
+            if line.ends_with("beginbfchar") {
+                in_block = true;
+                continue;
+            }
+            if line.starts_with("endbfchar") {
+                in_block = false;
+                continue;
+            }
+            if !in_block {
+                continue;
+            }
+            let mut parts = line.split("> <");
+            let Some(first) = parts.next() else { continue };
+            let Some(second) = parts.next() else { continue };
+            let source = first.trim_start_matches('<').trim_end_matches('>');
+            let target = second.trim_end_matches('>');
+            let Ok(gid) = u16::from_str_radix(source, 16) else {
+                continue;
+            };
+            let mut units = Vec::new();
+            let mut valid = true;
+            for chunk in target.as_bytes().chunks(4) {
+                let Ok(part) = std::str::from_utf8(chunk) else {
+                    valid = false;
+                    break;
+                };
+                let Ok(unit) = u16::from_str_radix(part, 16) else {
+                    valid = false;
+                    break;
+                };
+                units.push(unit);
+            }
+            if !valid {
+                continue;
+            }
+            let Ok(decoded) = String::from_utf16(&units) else {
+                continue;
+            };
+            let mut chars = decoded.chars();
+            if let (Some(ch), None) = (chars.next(), chars.next()) {
+                map.insert(gid, ch);
+            }
+        }
+        map
+    }
+
+    /// The drawn text of every page in content order, decoded with ToUnicode.
+    fn pdf_text(bytes: &[u8]) -> String {
+        let objects = pdf_objects(bytes);
+        let pages = String::from_utf8_lossy(objects.get(&2).expect("page tree")).into_owned();
+        let kids_start = pages.find("/Kids [").expect("kids start") + "/Kids [".len();
+        let kids_end = pages[kids_start..].find(']').expect("kids end") + kids_start;
+        let page_ids: Vec<usize> = pages[kids_start..kids_end]
+            .split_whitespace()
+            .filter_map(|token| token.parse::<usize>().ok())
+            .filter(|id| *id > 0)
+            .collect();
+        let mut out = String::new();
+        for page_id in page_ids {
+            let page = objects.get(&page_id).expect("page object");
+            let page_text = String::from_utf8_lossy(page).into_owned();
+            let fonts_start =
+                page_text.find("/Font << ").expect("font resources") + "/Font << ".len();
+            let fonts_end = page_text[fonts_start..]
+                .find(" >>")
+                .expect("font resources end")
+                + fonts_start;
+            let mut maps: BTreeMap<String, BTreeMap<u16, char>> = BTreeMap::new();
+            let mut tokens = page_text[fonts_start..fonts_end].split_whitespace();
+            while let (Some(name), Some(id), Some(generation), Some(reference)) =
+                (tokens.next(), tokens.next(), tokens.next(), tokens.next())
+            {
+                assert_eq!(generation, "0");
+                assert_eq!(reference, "R");
+                let type0 = objects
+                    .get(&id.parse::<usize>().expect("font object id"))
+                    .expect("font object");
+                let cmap_id = pdf_ref(type0, b"/ToUnicode ");
+                let cmap = pdf_stream(objects.get(&cmap_id).expect("ToUnicode object"));
+                maps.insert(
+                    name.trim_start_matches('/').to_owned(),
+                    pdf_tounicode(&cmap),
+                );
+            }
+            let content_id = pdf_ref(page, b"/Contents ");
+            let content = pdf_stream(objects.get(&content_id).expect("content object"));
+            let content = String::from_utf8_lossy(&content).into_owned();
+            let mut current_font = String::new();
+            for line in content.lines() {
+                if let Some(before_tf) = line.find(" Tf ")
+                    && let Some(slash) = line[..before_tf].rfind('/')
+                {
+                    current_font = line[slash + 1..before_tf]
+                        .chars()
+                        .take_while(|ch| ch.is_ascii_alphanumeric())
+                        .collect();
+                }
+                let Some(start) = line.find('<') else {
+                    continue;
+                };
+                let Some(offset) = line[start..].find('>') else {
+                    continue;
+                };
+                let hex = &line[start + 1..start + offset];
+                if let Some(map) = maps.get(&current_font) {
+                    for chunk in hex.as_bytes().chunks(4) {
+                        let gid =
+                            u16::from_str_radix(std::str::from_utf8(chunk).expect("glyph hex"), 16)
+                                .expect("glyph id");
+                        match map.get(&gid) {
+                            Some(ch) => out.push(*ch),
+                            None => out.push('\u{FFFD}'),
+                        }
+                    }
+                    out.push('\n');
+                }
+            }
+        }
+        out
+    }
+
     fn all_text(document: &goodgood_document::Document) -> String {
         let mut out = String::new();
         for sheet in &document.sheets {
@@ -641,21 +861,25 @@ mod tests {
                         out.push('\n');
                         for record in &records.items {
                             push_text(&mut out, &record.title);
-                            for field in &record.fields {
-                                out.push_str(&field.label);
-                                out.push('\n');
-                                push_text(&mut out, &field.value);
-                            }
-                            if let Some((label, items)) = &record.list {
-                                out.push_str(label);
-                                out.push('\n');
-                                for item in items {
-                                    push_text(&mut out, item);
+                            for item in &record.items {
+                                match item {
+                                    goodgood_document::RecordItem::Field(field) => {
+                                        out.push_str(&field.label);
+                                        out.push('\n');
+                                        push_text(&mut out, &field.value);
+                                    }
+                                    goodgood_document::RecordItem::List { label, items } => {
+                                        out.push_str(label);
+                                        out.push('\n');
+                                        for item in items {
+                                            push_text(&mut out, item);
+                                        }
+                                    }
+                                    goodgood_document::RecordItem::Blank(label) => {
+                                        out.push_str(label);
+                                        out.push('\n');
+                                    }
                                 }
-                            }
-                            if let Some(blank) = &record.blank {
-                                out.push_str(blank);
-                                out.push('\n');
                             }
                         }
                     }
@@ -714,6 +938,50 @@ mod tests {
         let shown_document = document(&report, &lookup, &shown_options, &[], Font::System);
         let shown = all_text(&shown_document);
         assert!(shown.contains(SECRET) && shown.contains(PATH), "{shown}");
+    }
+
+    #[test]
+    fn item_parts_keep_the_html_order_in_every_format() {
+        let report = sample();
+        let options = goodgood_core::audit::report::Options::default();
+        // Short labels stay on one line in the PDF layout.
+        let short = |key: &str| match key {
+            "audit.report.column.reason" => "reason".to_owned(),
+            "audit.report.column.evidence" => "evidence".to_owned(),
+            "audit.report.column.criterion" => "criterion".to_owned(),
+            "audit.report.column.remedy" => "remedy".to_owned(),
+            "audit.report.column.impact" => "impact".to_owned(),
+            "audit.items.W-01.title" => "itemtitle".to_owned(),
+            other => other.to_owned(),
+        };
+        let labels = ["reason", "evidence", "criterion", "remedy", "impact"];
+        let marker = "W-01 itemtitle";
+        let assert_order = |what: &str, text: &str| {
+            let item_at = text
+                .find(marker)
+                .unwrap_or_else(|| panic!("{what}: no W-01 item title"));
+            let section = &text[item_at..];
+            let mut last = 0;
+            for label in labels {
+                let at = section
+                    .find(label)
+                    .unwrap_or_else(|| panic!("{what}: missing {label}"));
+                assert!(at >= last, "{what}: {label} comes before the previous part");
+                last = at;
+            }
+        };
+        let html = encode(Format::Html, &report, &short, &options, &[], Font::System).unwrap();
+        assert_order("html", &String::from_utf8(html.bytes).unwrap());
+        let hwpx = encode(Format::Hwpx, &report, &short, &options, &[], Font::System).unwrap();
+        let parts = zip_parts(&hwpx.bytes);
+        let section = parts
+            .iter()
+            .find(|(name, _)| name == "Contents/section0.xml")
+            .map(|(_, data)| String::from_utf8(data.clone()).unwrap())
+            .expect("section0.xml");
+        assert_order("hwpx", &section);
+        let pdf = encode(Format::Pdf, &report, &short, &options, &[], Font::System).unwrap();
+        assert_order("pdf", &pdf_text(&pdf.bytes));
     }
 
     #[test]

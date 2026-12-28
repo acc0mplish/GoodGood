@@ -301,35 +301,54 @@ pub struct Records {
 pub struct Record {
     /// The item's heading, such as its number and title.
     pub title: Text,
-    pub fields: Vec<Field>,
+    /// The item's parts in reading order.
+    pub items: Vec<RecordItem>,
+}
+
+/// A labeled part of a [`Record`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum RecordItem {
+    /// A label and its value.
+    Field(Field),
     /// Labeled lines that go together, such as the evidence.
-    pub list: Option<(String, Vec<Text>)>,
+    List { label: String, items: Vec<Text> },
     /// The label of empty ruled lines left for the reader to write on.
-    pub blank: Option<String>,
+    Blank(String),
 }
 
 impl Record {
     pub fn new(title: impl Into<Text>) -> Self {
         Self {
             title: title.into(),
-            fields: Vec::new(),
-            list: None,
-            blank: None,
+            items: Vec::new(),
         }
     }
 
     pub fn field(mut self, label: impl Into<String>, value: impl Into<Text>) -> Self {
-        self.fields.push(Field::new(label, value));
+        self.items.push(RecordItem::Field(Field::new(label, value)));
+        self
+    }
+
+    pub fn list(mut self, label: impl Into<String>, items: Vec<Text>) -> Self {
+        self.items.push(RecordItem::List {
+            label: label.into(),
+            items,
+        });
+        self
+    }
+
+    pub fn blank(mut self, label: impl Into<String>) -> Self {
+        self.items.push(RecordItem::Blank(label.into()));
         self
     }
 
     /// The label of every column of the item, in reading order.
     pub fn labels(&self) -> impl Iterator<Item = &str> {
-        self.fields
-            .iter()
-            .map(|field| field.label.as_str())
-            .chain(self.list.as_ref().map(|(label, _)| label.as_str()))
-            .chain(self.blank.as_deref())
+        self.items.iter().filter_map(|item| match item {
+            RecordItem::Field(field) => Some(field.label.as_str()),
+            RecordItem::List { label, .. } => Some(label.as_str()),
+            RecordItem::Blank(label) => Some(label.as_str()),
+        })
     }
 }
 

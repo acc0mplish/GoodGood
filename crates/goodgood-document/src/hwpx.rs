@@ -13,7 +13,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
 use crate::text::{columns, xml};
-use crate::{Align, Block, Document, Error, Font, Record, Sheet, Text};
+use crate::{Align, Block, Document, Error, Font, Record, RecordItem, Sheet, Text};
 
 /// The XML namespaces every part declares, as Hancom Office Hangul writes them.
 const NAMESPACES: &str = concat!(
@@ -404,23 +404,27 @@ impl Section {
     }
 
     /// One item of the record list: its title in bold, then every labeled
-    /// value.
+    /// part in reading order.
     fn record(&mut self, record: &Record) {
         self.paragraph(0, &record.title, 3, 3);
-        for field in &record.fields {
-            let text = labeled(&field.label, &field.value);
-            self.paragraph(0, &text, 0, 1);
-        }
-        if let Some((label, items)) = &record.list {
-            let text = Text::from(vec![crate::text::Span::bold(label.clone())]);
-            self.paragraph(0, &text, 1, 1);
-            for item in items {
-                self.paragraph(0, &bulleted(item), 0, 1);
+        for item in &record.items {
+            match item {
+                RecordItem::Field(field) => {
+                    let text = labeled(&field.label, &field.value);
+                    self.paragraph(0, &text, 0, 1);
+                }
+                RecordItem::List { label, items } => {
+                    let text = Text::from(vec![crate::text::Span::bold(label.clone())]);
+                    self.paragraph(0, &text, 1, 1);
+                    for item in items {
+                        self.paragraph(0, &bulleted(item), 0, 1);
+                    }
+                }
+                RecordItem::Blank(label) => {
+                    let text = Text::from(vec![crate::text::Span::bold(format!("{label}: "))]);
+                    self.paragraph(0, &text, 0, 1);
+                }
             }
-        }
-        if let Some(label) = &record.blank {
-            let text = Text::from(vec![crate::text::Span::bold(format!("{label}: "))]);
-            self.paragraph(0, &text, 0, 1);
         }
     }
 

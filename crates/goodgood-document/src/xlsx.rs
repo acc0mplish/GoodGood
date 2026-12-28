@@ -11,7 +11,7 @@ use rust_xlsxwriter::{
 };
 
 use crate::text::{columns, instant};
-use crate::{Align, Block, Document, Error, Font, ParagraphKind, Record, Sheet};
+use crate::{Align, Block, Document, Error, Font, ParagraphKind, Record, RecordItem, Sheet};
 
 /// How many columns a paragraph or a value spans.
 const TEXT_COLUMNS: u16 = 4;
@@ -299,20 +299,18 @@ fn record_cells(record: &Record, columns: &[String]) -> Vec<(String, Align)> {
     cells.push((record.title.flat(), Align::Start));
     for column in columns {
         let text = record
-            .fields
+            .items
             .iter()
-            .find(|field| field.label == *column)
-            .map(|field| field.value.flat())
-            .or_else(|| {
-                record.list.as_ref().and_then(|(label, items)| {
-                    (label == column).then(|| {
-                        items
-                            .iter()
-                            .map(|item| item.flat())
-                            .collect::<Vec<_>>()
-                            .join("\n")
-                    })
-                })
+            .find_map(|item| match item {
+                RecordItem::Field(field) if field.label == *column => Some(field.value.flat()),
+                RecordItem::List { label, items } if label == column => Some(
+                    items
+                        .iter()
+                        .map(|item| item.flat())
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                ),
+                _ => None,
             })
             .unwrap_or_default();
         cells.push((text, Align::Start));

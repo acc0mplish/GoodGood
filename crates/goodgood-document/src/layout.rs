@@ -4,7 +4,7 @@
 //! encoder and a printer.
 
 use crate::text::Text;
-use crate::{Align, Block, Cell, Document, Field, ParagraphKind, Record, Sheet, Table};
+use crate::{Align, Block, Cell, Document, Field, ParagraphKind, Record, RecordItem, Sheet, Table};
 
 pub(crate) const PAGE_WIDTH: f32 = 595.28;
 pub(crate) const PAGE_HEIGHT: f32 = 841.84;
@@ -647,47 +647,49 @@ impl<'a> Flow<'a> {
         for line in &title_lines {
             self.emit_flow_line(line, MARGIN_LEFT, TEXT_WIDTH, 11.0, 17.0, Align::Start);
         }
-        for field in &record.fields {
-            self.field_row(&field.label, &field.value);
-        }
-        if let Some((label, items)) = &record.list {
-            let label_lines = wrap_plain(self.glyphs, label, TEXT_WIDTH, BODY_SIZE, true);
-            for line in &label_lines {
-                self.emit_flow_line(
-                    line,
-                    MARGIN_LEFT,
-                    TEXT_WIDTH,
-                    BODY_SIZE,
-                    LINE_HEIGHT,
-                    Align::Start,
-                );
-            }
-            self.bullets(items);
-        }
-        if let Some(label) = &record.blank {
-            let label_lines = wrap_plain(self.glyphs, label, TEXT_WIDTH, BODY_SIZE, true);
-            for line in &label_lines {
-                self.emit_flow_line(
-                    line,
-                    MARGIN_LEFT,
-                    TEXT_WIDTH,
-                    BODY_SIZE,
-                    LINE_HEIGHT,
-                    Align::Start,
-                );
-            }
-            for _ in 0..2 {
-                self.ensure(LINE_HEIGHT);
-                let top = self.y;
-                fill_rect(
-                    self.ops(),
-                    MARGIN_LEFT,
-                    top + LINE_HEIGHT - 2.0,
-                    TEXT_WIDTH,
-                    0.6,
-                    COLOR_TABLE_BORDER,
-                );
-                self.y = top + LINE_HEIGHT;
+        for item in &record.items {
+            match item {
+                RecordItem::Field(field) => self.field_row(&field.label, &field.value),
+                RecordItem::List { label, items } => {
+                    let label_lines = wrap_plain(self.glyphs, label, TEXT_WIDTH, BODY_SIZE, true);
+                    for line in &label_lines {
+                        self.emit_flow_line(
+                            line,
+                            MARGIN_LEFT,
+                            TEXT_WIDTH,
+                            BODY_SIZE,
+                            LINE_HEIGHT,
+                            Align::Start,
+                        );
+                    }
+                    self.bullets(items);
+                }
+                RecordItem::Blank(label) => {
+                    let label_lines = wrap_plain(self.glyphs, label, TEXT_WIDTH, BODY_SIZE, true);
+                    for line in &label_lines {
+                        self.emit_flow_line(
+                            line,
+                            MARGIN_LEFT,
+                            TEXT_WIDTH,
+                            BODY_SIZE,
+                            LINE_HEIGHT,
+                            Align::Start,
+                        );
+                    }
+                    for _ in 0..2 {
+                        self.ensure(LINE_HEIGHT);
+                        let top = self.y;
+                        fill_rect(
+                            self.ops(),
+                            MARGIN_LEFT,
+                            top + LINE_HEIGHT - 2.0,
+                            TEXT_WIDTH,
+                            0.6,
+                            COLOR_TABLE_BORDER,
+                        );
+                        self.y = top + LINE_HEIGHT;
+                    }
+                }
             }
         }
     }

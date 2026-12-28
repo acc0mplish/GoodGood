@@ -5,7 +5,11 @@
 //! and stays in memory for the life of the process.
 
 use std::io::Read;
+use std::path::PathBuf;
 use std::sync::OnceLock;
+
+use skrifa::instance::{LocationRef, Size};
+use skrifa::{FontRef, MetadataProvider, Tag};
 
 use crate::Error;
 
@@ -100,6 +104,279 @@ impl Family {
 
 static PRETENDARD: OnceLock<Result<Faces, String>> = OnceLock::new();
 static FREESENTATION: OnceLock<Result<Faces, String>> = OnceLock::new();
+
+/// The largest font file the PDF encoder reads from the system.
+pub(crate) const MAX_FONT_FILE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// One system fallback font candidate, named by file so the order is fixed.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Candidate {
+    pub file: &'static str,
+    /// The PostScript-safe name written to the PDF.
+    pub name: &'static str,
+    pub bold: bool,
+}
+
+/// The system fallback fonts, in the fixed order the design names them.
+pub(crate) const CANDIDATES: [Candidate; 6] = [
+    Candidate {
+        file: "malgun.ttf",
+        name: "MalgunGothic",
+        bold: false,
+    },
+    Candidate {
+        file: "malgunbd.ttf",
+        name: "MalgunGothic-Bold",
+        bold: true,
+    },
+    Candidate {
+        file: "YuGothR.ttc",
+        name: "YuGothic-Regular",
+        bold: false,
+    },
+    Candidate {
+        file: "YuGothB.ttc",
+        name: "YuGothic-Bold",
+        bold: true,
+    },
+    Candidate {
+        file: "meiryo.ttc",
+        name: "Meiryo",
+        bold: false,
+    },
+    Candidate {
+        file: "seguisym.ttf",
+        name: "SegoeUISymbol",
+        bold: false,
+    },
+];
+
+/// What the PDF encoder reads from a font file.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FontInfo {
+    pub units_per_em: f32,
+    pub glyph_count: u16,
+    pub ascent: f32,
+    pub descent: f32,
+    pub bbox: [f32; 4],
+    pub fs_type: u16,
+}
+
+fn be_i16(bytes: &[u8], offset: usize) -> Option<i16> {
+    Some(i16::from_be_bytes([
+        *bytes.get(offset)?,
+        *bytes.get(offset + 1)?,
+    ]))
+}
+
+fn be_u16(bytes: &[u8], offset: usize) -> Option<u16> {
+    Some(u16::from_be_bytes([
+        *bytes.get(offset)?,
+        *bytes.get(offset + 1)?,
+    ]))
+}
+
+/// Reads the metrics, bounding box and embedding permissions with skrifa.
+pub(crate) fn inspect(data: &[u8]) -> Result<FontInfo, String> {
+    let font = FontRef::from_index(data, 0).map_err(|error| error.to_string())?;
+    let metrics = font.metrics(Size::unscaled(), LocationRef::default());
+    let units_per_em = metrics.units_per_em as f32;
+    if units_per_em <= 0.0 {
+        return Err("units per em is zero".into());
+    }
+    let glyph_count = metrics.glyph_count;
+    let head = font
+        .table_data(Tag::new(b"head"))
+        .ok_or_else(|| "no head table".to_string())?;
+    let head = head.as_bytes();
+    let bbox = [
+        f32::from(be_i16(head, 36).ok_or_else(|| "short head table".to_string())?),
+        f32::from(be_i16(head, 40).ok_or_else(|| "short head table".to_string())?),
+        f32::from(be_i16(head, 44).ok_or_else(|| "short head table".to_string())?),
+        f32::from(be_i16(head, 48).ok_or_else(|| "short head table".to_string())?),
+    ];
+    let fs_type = font
+        .table_data(Tag::new(b"OS/2"))
+        .and_then(|table| be_u16(table.as_bytes(), 8))
+        .unwrap_or(0);
+    if font.table_data(Tag::new(b"glyf")).is_none() || font.table_data(Tag::new(b"loca")).is_none()
+    {
+        return Err("not a TrueType outline font".into());
+    }
+    Ok(FontInfo {
+        units_per_em,
+        glyph_count,
+        ascent: metrics.ascent,
+        descent: metrics.descent,
+        bbox,
+        fs_type,
+    })
+}
+
+/// The glyph of `ch` and its advance in font units, when the font has one.
+pub(crate) fn lookup_glyph(data: &[u8], info: &FontInfo, ch: char) -> Option<(u16, f32)> {
+    let font = FontRef::from_index(data, 0).ok()?;
+    let gid = font.charmap().map(ch)?;
+    let id = gid.to_u32();
+    if id == 0 || id >= u32::from(info.glyph_count) {
+        return None;
+    }
+    let advance = font
+        .glyph_metrics(Size::unscaled(), LocationRef::default())
+        .advance_width(gid)
+        .unwrap_or(0.0);
+    Some((u16::try_from(id).ok()?, advance))
+}
+
+/// The glyph numbers of the components a composite glyph draws.
+pub(crate) fn components(data: &[u8], info: &FontInfo, gid: u16) -> Vec<u16> {
+    let Ok(font) = FontRef::from_index(data, 0) else {
+        return Vec::new();
+    };
+    let Some(head) = font.table_data(Tag::new(b"head")) else {
+        return Vec::new();
+    };
+    let long_loca = matches!(be_i16(head.as_bytes(), 50), Some(value) if value != 0);
+    let (Some(loca), Some(glyf)) = (
+        font.table_data(Tag::new(b"loca")),
+        font.table_data(Tag::new(b"glyf")),
+    ) else {
+        return Vec::new();
+    };
+    let (loca, glyf) = (loca.as_bytes(), glyf.as_bytes());
+    let count = usize::from(info.glyph_count);
+    let index = usize::from(gid);
+    if index >= count {
+        return Vec::new();
+    }
+    let offset = |at: usize| -> Option<(usize, usize)> {
+        let next = at + 1;
+        if long_loca {
+            Some((
+                usize::try_from(u32::from_be_bytes(
+                    loca.get(at * 4..at * 4 + 4)?.try_into().ok()?,
+                ))
+                .ok()?,
+                usize::try_from(u32::from_be_bytes(
+                    loca.get(next * 4..next * 4 + 4)?.try_into().ok()?,
+                ))
+                .ok()?,
+            ))
+        } else {
+            Some((
+                usize::from(be_u16(loca, at * 2)?) * 2,
+                usize::from(be_u16(loca, next * 2)?) * 2,
+            ))
+        }
+    };
+    let Some((start, end)) = offset(index) else {
+        return Vec::new();
+    };
+    let Some(body) = glyf.get(start..end) else {
+        return Vec::new();
+    };
+    if body.len() < 10 || be_i16(body, 0).unwrap_or(0) >= 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut at = 10usize;
+    while let Some(flags) = be_u16(body, at) {
+        let Some(component) = be_u16(body, at + 2) else {
+            break;
+        };
+        out.push(component);
+        at += 4;
+        at += if flags & 0x0001 != 0 { 4 } else { 2 };
+        if flags & 0x0008 != 0 {
+            at += 2;
+        } else if flags & 0x0040 != 0 {
+            at += 4;
+        } else if flags & 0x0080 != 0 {
+            at += 8;
+        }
+        if flags & 0x0020 == 0 {
+            break;
+        }
+    }
+    out
+}
+
+/// The directory system fallback fonts are read from.
+pub(crate) fn fonts_dir() -> PathBuf {
+    match std::env::var_os("WINDIR") {
+        Some(windows) if !windows.is_empty() => PathBuf::from(windows).join("Fonts"),
+        _ => PathBuf::from(r"C:\Windows\Fonts"),
+    }
+}
+
+fn is_reparse(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        metadata.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    {
+        metadata.file_type().is_symlink()
+    }
+}
+
+/// Reads a candidate system font, rejecting links, large files and restricted
+/// embedding. Only the file name is logged, never the directory.
+pub(crate) fn read_candidate(candidate: &Candidate) -> Option<Vec<u8>> {
+    let path = fonts_dir().join(candidate.file);
+    let metadata = match std::fs::symlink_metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(_) => {
+            log::debug!("fallback font {}: missing", candidate.file);
+            return None;
+        }
+    };
+    if is_reparse(&metadata) {
+        log::info!("fallback font {}: reparse point", candidate.file);
+        return None;
+    }
+    if !metadata.is_file() {
+        log::info!("fallback font {}: not a file", candidate.file);
+        return None;
+    }
+    if metadata.len() > MAX_FONT_FILE_BYTES {
+        log::info!("fallback font {}: too large", candidate.file);
+        return None;
+    }
+    let file = match std::fs::File::open(&path) {
+        Ok(file) => file,
+        Err(_) => {
+            log::info!("fallback font {}: unreadable", candidate.file);
+            return None;
+        }
+    };
+    let mut data = Vec::new();
+    if file
+        .take(MAX_FONT_FILE_BYTES + 1)
+        .read_to_end(&mut data)
+        .is_err()
+    {
+        log::info!("fallback font {}: unreadable", candidate.file);
+        return None;
+    }
+    if data.len() as u64 > MAX_FONT_FILE_BYTES {
+        log::info!("fallback font {}: too large", candidate.file);
+        return None;
+    }
+    let info = match inspect(&data) {
+        Ok(info) => info,
+        Err(reason) => {
+            log::info!("fallback font {}: {reason}", candidate.file);
+            return None;
+        }
+    };
+    if info.fs_type & 0x0002 != 0 || info.fs_type & 0x0100 != 0 {
+        log::info!("fallback font {}: embedding restricted", candidate.file);
+        return None;
+    }
+    Some(data)
+}
 
 fn unpack(family: Family, packed: [&'static [u8]; 3]) -> Result<Faces, String> {
     let unpack = |bytes: &'static [u8]| -> Result<&'static [u8], String> {

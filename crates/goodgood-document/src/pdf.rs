@@ -462,6 +462,44 @@ pub fn encode(document: &Document) -> Result<(Vec<u8>, Notes), Error> {
         page_ids.push(page_id);
     }
 
+    let outline_part = if pages.outlines.is_empty() {
+        String::new()
+    } else {
+        let root_id = objects.len() + 1;
+        let first_item = root_id + 1;
+        let last_item = root_id + pages.outlines.len();
+        objects.push(
+            format!(
+                "<< /Type /Outlines /First {first_item} 0 R /Last {last_item} 0 R /Count {} >>",
+                pages.outlines.len()
+            )
+            .into_bytes(),
+        );
+        for (index, outline) in pages.outlines.iter().enumerate() {
+            let item_id = root_id + 1 + index;
+            let page_index = outline.page.min(page_ids.len().saturating_sub(1));
+            let page_id = page_ids[page_index];
+            let mut body = format!(
+                "<< /Title <{}> /Parent {root_id} 0 R",
+                utf16_hex(&outline.title)
+            );
+            if index > 0 {
+                let _ = write!(body, " /Prev {} 0 R", item_id - 1);
+            }
+            if index + 1 < pages.outlines.len() {
+                let _ = write!(body, " /Next {} 0 R", item_id + 1);
+            }
+            let _ = write!(body, " /Dest [{page_id} 0 R /Fit] >>");
+            objects.push(body.into_bytes());
+        }
+        format!(" /Outlines {root_id} 0 R")
+    };
+    objects[0] = format!(
+        "<< /Type /Catalog /Pages 2 0 R /Lang {}{outline_part} >>",
+        pdf_literal(&document.language)
+    )
+    .into_bytes();
+
     let info_id = objects.len() + 1;
     let creation = format!(
         "D:{:04}{:02}{:02}{:02}{:02}{:02}Z",

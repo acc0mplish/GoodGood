@@ -310,7 +310,7 @@ fn every_block_and_text_comes_back_in_the_section() {
 }
 
 #[test]
-fn every_sheet_starts_with_its_name_and_later_sheets_on_a_new_page() {
+fn sheets_do_not_repeat_their_names_and_later_sheets_start_on_a_new_page() {
     use goodgood_document::{Document, Font};
     let mut document = Document::new("제목", "ko-KR", "2026-12-28T00:00:00Z", Font::System);
     document.sheet("요약").paragraph("첫 내용");
@@ -319,12 +319,19 @@ fn every_sheet_starts_with_its_name_and_later_sheets_on_a_new_page() {
     let entries = parts(&bytes);
     let section = part(&entries, "Contents/section0.xml");
     let all = texts(section).join("\n");
-    for expected in ["요약", "첫 내용", "점검 결과", "둘째 내용"] {
+    for expected in ["첫 내용", "둘째 내용"] {
         assert!(all.contains(expected), "missing {expected:?} in {all}");
     }
+    assert!(
+        !all.contains("요약") && !all.contains("점검 결과"),
+        "sheet names were written as paragraphs: {all}"
+    );
+    let content = part(&entries, "Contents/content.hpf");
+    assert!(content.contains("<opf:title>제목</opf:title>"));
+    assert!(!content.contains("요약") && !content.contains("점검 결과"));
     assert_eq!(section.matches(r#"pageBreak="1""#).count(), 1);
-    // The break belongs to the paragraph that carries the second sheet's name.
-    let at = section.find("점검 결과").expect("second sheet name");
+    // The break belongs to the first paragraph of the second sheet.
+    let at = section.find("둘째 내용").expect("second sheet content");
     let opened = &section[..at];
     let paragraph = opened.rfind("<hp:p ").expect("paragraph start");
     assert!(opened[paragraph..].contains(r#"pageBreak="1""#));

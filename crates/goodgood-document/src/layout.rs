@@ -102,9 +102,18 @@ pub(crate) struct Page {
     pub ops: Vec<Op>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Pages {
     pub pages: Vec<Page>,
+    /// Where each sheet starts, in page order.
+    pub outlines: Vec<Outline>,
+}
+
+/// A sheet's bookmark: its name and the page it starts on.
+#[derive(Clone, Debug)]
+pub(crate) struct Outline {
+    pub title: String,
+    pub page: usize,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -477,7 +486,9 @@ impl<'a> Flow<'a> {
     }
 
     fn heading(&mut self, level: u8, text: &Text) {
-        let (size, leading) = if level <= 2 {
+        let (size, leading) = if level <= 1 {
+            (20.0, 28.0)
+        } else if level <= 2 {
             (16.0, 22.0)
         } else {
             (12.0, 18.0)
@@ -952,14 +963,26 @@ impl<'a> Flow<'a> {
 /// numbers on the finished pages.
 pub(crate) fn paginate(document: &Document, glyphs: &mut dyn Glyphs) -> Pages {
     let mut flow = Flow::new(glyphs);
+    let mut outlines = Vec::new();
     for (index, sheet) in document.sheets.iter().enumerate() {
         if index > 0 && flow.page_has_content() {
             flow.new_page();
         }
+        outlines.push(Outline {
+            title: sheet.name.clone(),
+            page: flow.pages.len() - 1,
+        });
         flow.sheet(sheet);
     }
-
+    while flow.pages.len() > 1 && flow.pages.last().is_some_and(|page| page.ops.is_empty()) {
+        flow.pages.pop();
+    }
     let total = flow.pages.len();
+    for outline in &mut outlines {
+        if outline.page >= total {
+            outline.page = total - 1;
+        }
+    }
     let Flow {
         glyphs,
         pages,
@@ -1031,5 +1054,6 @@ pub(crate) fn paginate(document: &Document, glyphs: &mut dyn Glyphs) -> Pages {
 
     Pages {
         pages: std::mem::take(pages),
+        outlines,
     }
 }

@@ -297,6 +297,7 @@ struct Section {
     next_paragraph: u32,
     next_table: u32,
     page_break: bool,
+    first_sheet: bool,
 }
 
 impl Section {
@@ -306,6 +307,7 @@ impl Section {
             next_paragraph: 0,
             next_table: 1,
             page_break: false,
+            first_sheet: true,
         };
         section.page_setup();
         section
@@ -339,13 +341,12 @@ impl Section {
     }
 
     fn sheet(&mut self, sheet: &Sheet) {
-        // The sheet name is the section title; every sheet after the first
-        // starts on a new page.
-        if self.next_paragraph > 1 {
+        // The sheet's heading is a block of its own; every sheet after the
+        // first starts on a new page.
+        if !self.first_sheet {
             self.page_break = true;
         }
-        let title = Text::plain(sheet.name.clone());
-        self.paragraph(0, &title, 2, 2);
+        self.first_sheet = false;
         for block in &sheet.blocks {
             match block {
                 Block::Heading(level, text) => {

@@ -198,6 +198,7 @@ pub fn document(
 
     {
         let sheet = document.sheet(report_label("summary"));
+        sheet.heading(1, doc_text(&title));
         let mut fields = vec![field(
             &report_label("column.standard"),
             &report_label("standardName"),
@@ -343,6 +344,7 @@ pub fn document(
 
     {
         let sheet = document.sheet(report_label("items"));
+        sheet.heading(2, doc_text(&report_label("items")));
         let records = report
             .findings
             .iter()
@@ -353,6 +355,7 @@ pub fn document(
 
     if !history.is_empty() {
         let sheet = document.sheet(report_label("history"));
+        sheet.heading(2, doc_text(&report_label("history")));
         let headers = core_report::history_headers(text)
             .iter()
             .map(|header| cell(header))
@@ -938,6 +941,103 @@ mod tests {
         let shown_document = document(&report, &lookup, &shown_options, &[], Font::System);
         let shown = all_text(&shown_document);
         assert!(shown.contains(SECRET) && shown.contains(PATH), "{shown}");
+    }
+
+    fn utf16_hex(text: &str) -> String {
+        let mut out = String::from("FEFF");
+        for unit in text.encode_utf16() {
+            out.push_str(&format!("{unit:04X}"));
+        }
+        out
+    }
+
+    #[test]
+    fn documents_start_with_the_title_and_have_section_and_bookmark_titles() {
+        let report = sample();
+        let options = goodgood_core::audit::report::Options::default();
+        let history = [goodgood_core::audit::report::HistoryEntry {
+            item: "W-01".into(),
+            target: "lsa.value".into(),
+            was: Status::Vulnerable,
+            result: "applied",
+            before: "old".into(),
+            after: "new".into(),
+            effect: Some("restart"),
+            partial: true,
+        }];
+        let built = document(&report, &lookup, &options, &history, Font::System);
+        assert_eq!(
+            built.sheets[0].blocks.first(),
+            Some(&Block::Heading(1, DocText::plain("audit.report.title")))
+        );
+        assert_eq!(
+            built.sheets[1].blocks.first(),
+            Some(&Block::Heading(2, DocText::plain("audit.report.items")))
+        );
+        assert_eq!(
+            built.sheets[2].blocks.first(),
+            Some(&Block::Heading(2, DocText::plain("audit.report.history")))
+        );
+        assert_eq!(
+            built.sheets[0]
+                .blocks
+                .iter()
+                .filter(|block| matches!(block, Block::Heading(2, text) if text.flat() == "audit.report.summary"))
+                .count(),
+            1
+        );
+
+        let pdf = encode(
+            Format::Pdf,
+            &report,
+            &lookup,
+            &options,
+            &history,
+            Font::System,
+        )
+        .unwrap();
+        let text = pdf_text(&pdf.bytes);
+        assert!(
+            text.trim_start().starts_with("audit.report.title"),
+            "page 1 does not start with the document title: {text}"
+        );
+        assert!(
+            text.contains("audit.report.items") && text.contains("audit.report.history"),
+            "section titles missing from PDF: {text}"
+        );
+        let pdf_bytes = String::from_utf8_lossy(&pdf.bytes);
+        assert!(pdf_bytes.contains("/Type /Outlines"), "no PDF outlines");
+        for name in [
+            "audit.report.summary",
+            "audit.report.items",
+            "audit.report.history",
+        ] {
+            let title = format!("/Title <{}>", utf16_hex(name));
+            assert!(pdf_bytes.contains(&title), "no bookmark titled {name}");
+        }
+
+        let hwpx = encode(
+            Format::Hwpx,
+            &report,
+            &lookup,
+            &options,
+            &history,
+            Font::System,
+        )
+        .unwrap();
+        let parts = zip_parts(&hwpx.bytes);
+        let section = parts
+            .iter()
+            .find(|(name, _)| name == "Contents/section0.xml")
+            .map(|(_, data)| String::from_utf8(data.clone()).unwrap())
+            .expect("section0.xml");
+        assert!(section.contains("audit.report.items"));
+        assert!(section.contains("audit.report.history"));
+        assert_eq!(
+            section.matches("audit.report.summary").count(),
+            1,
+            "the summary title is duplicated in HWPX: {section}"
+        );
     }
 
     #[test]

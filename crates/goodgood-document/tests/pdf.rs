@@ -140,6 +140,77 @@ fn extract_ref(object: &[u8], key: &[u8]) -> usize {
         .expect("reference number")
 }
 
+fn page_object_ids(pdf: &Pdf) -> Vec<usize> {
+    let tree = String::from_utf8_lossy(&pdf.objects[&2]).into_owned();
+    let start = tree.find("/Kids [").expect("kids start") + "/Kids [".len();
+    let end = tree[start..].find(']').expect("kids end") + start;
+    let tokens: Vec<&str> = tree[start..end].split_whitespace().collect();
+    let mut ids = Vec::new();
+    let mut index = 0;
+    while index + 2 < tokens.len() {
+        if tokens[index + 1] == "0" && tokens[index + 2] == "R" {
+            ids.push(tokens[index].parse().expect("page id"));
+            index += 3;
+        } else {
+            index += 1;
+        }
+    }
+    ids
+}
+
+fn utf16_title(object: &[u8]) -> String {
+    let text = String::from_utf8_lossy(object);
+    let start = text.find("/Title <").expect("title start") + "/Title <".len();
+    let end = text[start..].find('>').expect("title end") + start;
+    let hex = &text[start..end];
+    assert!(hex.starts_with("FEFF"), "title is not UTF-16BE: {hex}");
+    let units: Vec<u16> = hex
+        .as_bytes()
+        .chunks(4)
+        .map(|chunk| {
+            u16::from_str_radix(std::str::from_utf8(chunk).expect("hex"), 16).expect("unit")
+        })
+        .collect();
+    String::from_utf16(&units)
+        .expect("utf16")
+        .trim_start_matches('\u{FEFF}')
+        .to_owned()
+}
+
+#[test]
+fn the_outline_bookmarks_each_sheet_on_its_first_page() {
+    let mut document = Document::new("책갈피", "ko-KR", "2026-12-28T00:00:00Z", Font::Pretendard);
+    for name in ["첫째 시트", "둘째 시트", "셋째 시트"] {
+        let sheet = document.sheet(name);
+        sheet.heading(2, format!("{name} 본문"));
+    }
+    let (bytes, _) = encode_ok(&document);
+    let pdf = parse_pdf(&bytes);
+    let page_ids = page_object_ids(&pdf);
+    assert_eq!(page_ids.len(), 3);
+    let catalog = &pdf.objects[&1];
+    let root_id = extract_ref(catalog, b"/Outlines ");
+    let root = String::from_utf8_lossy(&pdf.objects[&root_id]);
+    assert!(root.contains("/Type /Outlines"), "{root}");
+    assert!(root.contains("/Count 3"), "{root}");
+    let names = ["첫째 시트", "둘째 시트", "셋째 시트"];
+    let mut outline_id = extract_ref(root.as_bytes(), b"/First ");
+    for (index, name) in names.iter().enumerate() {
+        let body = pdf.objects.get(&outline_id).expect("outline item");
+        assert_eq!(&utf16_title(body), name);
+        assert_eq!(
+            extract_ref(body, b"/Dest ["),
+            page_ids[index],
+            "bookmark {index} does not point at its sheet's first page"
+        );
+        if index + 1 < names.len() {
+            outline_id = extract_ref(body, b"/Next ");
+        } else {
+            assert!(find(body, b"/Next ", 0).is_none());
+        }
+    }
+}
+
 struct Page {
     fonts: BTreeMap<String, usize>,
     content: Vec<u8>,

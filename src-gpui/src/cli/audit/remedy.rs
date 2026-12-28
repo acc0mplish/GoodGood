@@ -303,6 +303,30 @@ fn add_items(items: &mut Vec<String>, given: &str) -> Result<(), CliError> {
 
 // ---- apply -------------------------------------------------------------------
 
+/// Whether `path` is inside `folder`. Windows compares path components without
+/// regard to letter case, as its file systems do.
+fn inside(path: &Path, folder: &Path) -> bool {
+    let absolute = |path: &Path| std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let (path, folder) = (absolute(path), absolute(folder));
+    let mut parts = path.components();
+    folder.components().all(|wanted| {
+        parts
+            .next()
+            .is_some_and(|found| same_component(found, wanted))
+    })
+}
+
+#[cfg(windows)]
+fn same_component(found: std::path::Component<'_>, wanted: std::path::Component<'_>) -> bool {
+    found.as_os_str().to_string_lossy().to_lowercase()
+        == wanted.as_os_str().to_string_lossy().to_lowercase()
+}
+
+#[cfg(not(windows))]
+fn same_component(found: std::path::Component<'_>, wanted: std::path::Component<'_>) -> bool {
+    found == wanted
+}
+
 fn apply_items(
     request: &Apply,
     machine: &mut dyn Machine,
@@ -329,11 +353,11 @@ fn apply_items(
     if let Some(folder) = &request.evidence {
         evidence::check_folder(folder)?;
         // The hashes would leave that report out.
-        let inside = |path: &PathBuf| {
-            let whole = |path: &Path| std::path::absolute(path).unwrap_or_else(|_| path.into());
-            whole(path).starts_with(whole(folder))
-        };
-        if request.out.as_ref().is_some_and(inside) {
+        if request
+            .out
+            .as_ref()
+            .is_some_and(|path| inside(path, folder))
+        {
             return Err(CliError::usage(tr!("cli.audit.outInEvidence")));
         }
     }
@@ -1781,6 +1805,26 @@ mod tests {
             assert!(machine.calls.borrow().is_empty());
         }
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_report_path_inside_the_evidence_folder_is_compared_without_case() {
+        use super::inside;
+        use std::path::Path;
+        for (out, folder, expected) in [
+            (r"C:\report\e\after.html", r"C:\report\E", true),
+            (r"C:\report\E\after.html", r"c:\report\e", true),
+            (r"C:\report\E", r"c:\report\e", true),
+            (r"C:\report\elsewhere\after.html", r"C:\report\E", false),
+            (r"C:\report\EE\after.html", r"C:\report\E", false),
+        ] {
+            assert_eq!(
+                inside(Path::new(out), Path::new(folder)),
+                expected,
+                "{out} in {folder}"
+            );
+        }
     }
 
     #[test]

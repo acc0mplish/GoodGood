@@ -103,7 +103,11 @@
     "rereading": "Reading the values for the selection again…",
     "rereadFailed": "The values for the selection could not be read. Review again.",
     "unread": "Not all values can be read with standard rights, so this item cannot be reviewed. It can be checked in GoodGood run as administrator.",
-    "unreadElevated": "Not all values could be read, so this item cannot be reviewed."
+    "unreadElevated": "Not all values could be read, so this item cannot be reviewed.",
+    "manualTitle": "Remedy manually checked items",
+    "manualBody": "Manually checked items ({items}) could not be judged vulnerable automatically. Check the current and new values before continuing. Applying a remedy saves the current values and changes the settings.",
+    "manualConfirm": "Continue",
+    "manualItem": "Manually checked item. Check the current and new values before applying."
   },
   "value": {
     "never": "No limit",
@@ -153,7 +157,6 @@
     "policy": "Needs a policy file",
     "guide": "Follow the remedy method above.",
     "administrator": "Check with administrator rights",
-    "manual": "Owner confirmation needed",
     "busy": "Checking, remedying, capturing or saving"
   },
   "menu": {

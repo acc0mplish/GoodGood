@@ -876,6 +876,10 @@ impl Desktop {
             "auditReview" => self.audit_review_closed(),
             _ => {}
         }
+        #[cfg(feature = "remediation")]
+        if closed.kind == "confirm" {
+            self.audit_review_after_confirm(window, cx);
+        }
         if closed.kind == "inspect" {
             self.inspect_closed();
         }

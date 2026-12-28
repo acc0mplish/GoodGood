@@ -742,9 +742,7 @@ mod tests {
         // A blank or overlong identifier still follows the validity rule.
         fs::write(
             store.path(),
-            format!(
-                "{{\"id\":\" \\r\\n \",\"disappearedAt\":10,\"returnedAt\":20,\"kind\":\"storage\",\"model\":null}}\n"
-            ),
+            "{\"id\":\" \\r\\n \",\"disappearedAt\":10,\"returnedAt\":20,\"kind\":\"storage\",\"model\":null}\n",
         )
         .unwrap();
         assert!(store.load().is_empty());

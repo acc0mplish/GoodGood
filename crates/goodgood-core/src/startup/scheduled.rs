@@ -23,7 +23,7 @@ use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::{BSTR, Interface, PCWSTR, PWSTR};
 
-use super::{Apartment, StartupItem, TriggerInfo};
+use super::{Apartment, PathLookup, StartupItem, TriggerInfo};
 use crate::actions::ActionError;
 use crate::meta::{MetaStore, VersionInfo, version_info};
 use crate::util::wide;
@@ -226,6 +226,7 @@ pub(super) fn list(meta: &MetaStore) -> Vec<StartupItem> {
     let current_sid = current_user_sid();
     let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
     let deadline = Instant::now() + TIME_LIMIT;
+    let paths = super::PathContext::new(deadline);
     let mut visited = HashSet::new();
     let mut stack = vec![(root, 0usize)];
     let mut out = Vec::new();
@@ -263,6 +264,7 @@ pub(super) fn list(meta: &MetaStore) -> Vec<StartupItem> {
                     current_sid.as_deref(),
                     &system_root,
                     meta,
+                    &paths,
                 ) {
                     out.push(item);
                 }
@@ -375,6 +377,7 @@ fn inspect_task(
     current_sid: Option<&str>,
     system_root: &str,
     meta: &MetaStore,
+    paths: &dyn PathLookup,
 ) -> Option<StartupItem> {
     let task_name = unsafe { task.Name() }.ok()?.to_string();
     if task_name.is_empty() {
@@ -396,27 +399,21 @@ fn inspect_task(
     }
 
     let definition: ITaskDefinition = unsafe { task.Definition() }.ok()?;
-    let triggers = read_triggers(&definition, current_sid)?;
+    let triggers = read_triggers(&definition, current_sid, paths)?;
     if !triggers.matches_startup() {
         return None;
     }
 
-    let (command, path, extra_actions) = read_exec_action(&definition)?;
-    let exists = path.as_deref().is_some_and(|p| Path::new(p).is_file());
-    let (publisher, description, icon, is_os_binary) = match path.as_deref().filter(|_| exists) {
-        Some(exe) => {
-            let v = version_info(exe);
-            let os_bin = is_os_component(exe, &v, system_root);
-            let icon = meta.get_or_request(exe).and_then(|m| m.icon);
-            (v.company, v.description, icon, os_bin)
-        }
-        None => (None, None, None, false),
-    };
+    let (command, path, extra_actions) = read_exec_action(&definition, paths)?;
+    let (exists, publisher, description, icon, is_os_binary) =
+        inspect_target(path.as_deref(), paths, system_root, &version_info, &|exe| {
+            meta.get_or_request(exe).and_then(|m| m.icon)
+        });
     if excluded_task(folder_path, task_hidden(&definition), is_os_binary) {
         return None;
     }
 
-    let principal = read_principal(&definition, current_sid);
+    let principal = read_principal(&definition, current_sid, paths);
     let (location, machine) = classify_scope(&triggers, principal);
     let (enabled, blocked) = match unsafe { task.Enabled() } {
         Ok(flag) => (flag.as_bool(), None),
@@ -442,6 +439,35 @@ fn inspect_task(
         advanced: false,
         is_default: None,
     })
+}
+
+/// A task target's existence and metadata, skipping remote paths and checks
+/// past the deadline without reporting an unchecked target as missing.
+#[allow(clippy::type_complexity)]
+fn inspect_target(
+    path: Option<&str>,
+    lookup: &dyn PathLookup,
+    system_root: &str,
+    version: &dyn Fn(&str) -> VersionInfo,
+    icon: &dyn Fn(&str) -> Option<u32>,
+) -> (bool, Option<String>, Option<String>, Option<u32>, bool) {
+    let Some(exe) = path else {
+        return (false, None, None, None, false);
+    };
+    let target = Path::new(exe);
+    if !lookup.checkable(target) {
+        return (true, None, None, None, false);
+    }
+    if !lookup.file_exists(target) {
+        return (false, None, None, None, false);
+    }
+    if lookup.expired() {
+        return (true, None, None, None, false);
+    }
+    let v = version(exe);
+    let is_os_binary = is_os_component(exe, &v, system_root);
+    let icon = if lookup.expired() { None } else { icon(exe) };
+    (true, v.company, v.description, icon, is_os_binary)
 }
 
 /// Whether the task's settings hide it from Task Scheduler's own views.
@@ -486,6 +512,7 @@ fn is_os_component(path: &str, version: &VersionInfo, system_root: &str) -> bool
 fn read_triggers(
     definition: &ITaskDefinition,
     current_sid: Option<&str>,
+    paths: &dyn PathLookup,
 ) -> Option<TriggerSummary> {
     let collection: ITriggerCollection = unsafe { definition.Triggers() }.ok()?;
     let mut count = 0i32;
@@ -522,7 +549,7 @@ fn read_triggers(
                 let _ = unsafe { logon.UserId(&mut user_id) };
             }
             let raw_user = user_id.to_string();
-            match classify_account(raw_user.trim(), current_sid) {
+            match classify_account(raw_user.trim(), current_sid, || paths.expired()) {
                 None | Some(Subject::BroadGroup) | Some(Subject::SystemService) => {
                     summary.any_user_logon = true;
                 }
@@ -544,7 +571,11 @@ fn trigger_start_boundary(trigger: &ITrigger) -> Option<String> {
     (!text.trim().is_empty()).then_some(text)
 }
 
-fn read_principal(definition: &ITaskDefinition, current_sid: Option<&str>) -> PrincipalSummary {
+fn read_principal(
+    definition: &ITaskDefinition,
+    current_sid: Option<&str>,
+    paths: &dyn PathLookup,
+) -> PrincipalSummary {
     let Ok(principal): Result<IPrincipal, _> = (unsafe { definition.Principal() }) else {
         return PrincipalSummary::default();
     };
@@ -565,7 +596,7 @@ fn read_principal(definition: &ITaskDefinition, current_sid: Option<&str>) -> Pr
         }
     };
     PrincipalSummary {
-        subject: classify_account(account.trim(), current_sid),
+        subject: classify_account(account.trim(), current_sid, || paths.expired()),
         highest_run_level: run_level == TASK_RUNLEVEL_HIGHEST,
     }
 }
@@ -588,7 +619,10 @@ fn classify_scope(triggers: &TriggerSummary, principal: PrincipalSummary) -> (&'
 }
 
 /// The first executable action and how many other actions the task has.
-fn read_exec_action(definition: &ITaskDefinition) -> Option<(String, Option<String>, u32)> {
+fn read_exec_action(
+    definition: &ITaskDefinition,
+    paths: &dyn PathLookup,
+) -> Option<(String, Option<String>, u32)> {
     let actions: IActionCollection = unsafe { definition.Actions() }.ok()?;
     let mut count = 0i32;
     unsafe { actions.Count(&mut count) }.ok()?;
@@ -619,6 +653,7 @@ fn read_exec_action(definition: &ITaskDefinition) -> Option<(String, Option<Stri
             &raw_path.to_string(),
             &raw_args.to_string(),
             &raw_dir.to_string(),
+            paths,
         );
     }
     let (command, path) = first?;
@@ -630,18 +665,22 @@ fn resolve_exec_command(
     raw_path: &str,
     raw_args: &str,
     raw_dir: &str,
+    lookup: &dyn PathLookup,
 ) -> Option<(String, Option<String>)> {
     let search_path = std::env::var_os("PATH");
     let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-    resolve_exec_command_with(
+    let mut fallback = |path: &str, lookup: &dyn PathLookup| {
+        super::exe_from_command_lookup(path, search_path.as_deref(), lookup)
+    };
+    resolve_exec_command_with_lookup(
         raw_path,
         raw_args,
         raw_dir,
         &super::expand,
         &system_root,
         search_path.as_deref(),
-        &|path: &Path| path.is_file(),
-        &super::exe_from_command,
+        lookup,
+        &mut fallback,
     )
 }
 
@@ -660,6 +699,25 @@ fn unquote_program(expanded_path: &str) -> Option<&str> {
     Some(unquoted)
 }
 
+#[cfg(test)]
+struct FileProbe<'a>(&'a dyn Fn(&Path) -> bool);
+
+#[cfg(test)]
+impl PathLookup for FileProbe<'_> {
+    fn expired(&self) -> bool {
+        false
+    }
+
+    fn is_network(&self, _path: &Path) -> bool {
+        false
+    }
+
+    fn file_exists(&self, path: &Path) -> bool {
+        (self.0)(path)
+    }
+}
+
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 fn resolve_exec_command_with(
     raw_path: &str,
@@ -671,12 +729,36 @@ fn resolve_exec_command_with(
     is_file: &dyn Fn(&Path) -> bool,
     fallback_exe: &dyn Fn(&str) -> Option<String>,
 ) -> Option<(String, Option<String>)> {
+    let lookup = FileProbe(is_file);
+    let mut fallback = |command: &str, _: &dyn PathLookup| fallback_exe(command);
+    resolve_exec_command_with_lookup(
+        raw_path,
+        raw_args,
+        raw_dir,
+        expand,
+        system_root,
+        search_path,
+        &lookup,
+        &mut fallback,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn resolve_exec_command_with_lookup(
+    raw_path: &str,
+    raw_args: &str,
+    raw_dir: &str,
+    expand: &dyn Fn(&str) -> String,
+    system_root: &str,
+    search_path: Option<&std::ffi::OsStr>,
+    lookup: &dyn PathLookup,
+    fallback_exe: &mut dyn FnMut(&str, &dyn PathLookup) -> Option<String>,
+) -> Option<(String, Option<String>)> {
     let expanded_path = expand(raw_path.trim());
     let unquoted = unquote_program(&expanded_path)?;
     let expanded_args = expand(raw_args.trim());
 
-    if let Some(resolved) = task_program_with(unquoted, raw_dir, system_root, search_path, is_file)
-    {
+    if let Some(resolved) = task_program_with(unquoted, raw_dir, system_root, search_path, lookup) {
         let command = if expanded_args.is_empty() {
             format!("\"{resolved}\"")
         } else {
@@ -686,7 +768,7 @@ fn resolve_exec_command_with(
     }
 
     // Some tasks put arguments in <Command> instead of <Arguments>.
-    let exe = fallback_exe(&expanded_path);
+    let exe = fallback_exe(&expanded_path, lookup);
     let combined = if expanded_args.is_empty() {
         expanded_path
     } else {
@@ -706,12 +788,12 @@ fn task_program_with(
     raw_dir: &str,
     system_root: &str,
     search_path: Option<&std::ffi::OsStr>,
-    is_file: &dyn Fn(&Path) -> bool,
+    lookup: &dyn PathLookup,
 ) -> Option<String> {
     let path = Path::new(program);
     if !program.contains(['\\', '/', ':']) {
         let directory = Some(Path::new(raw_dir.trim())).filter(|dir| dir.is_absolute());
-        if let Some(found) = find_program(program, directory, system_root, search_path, is_file) {
+        if let Some(found) = find_program(program, directory, system_root, search_path, lookup) {
             return Some(found);
         }
         // A blank may separate arguments put in the program instead: the
@@ -724,13 +806,13 @@ fn task_program_with(
         let file = directory.map_or_else(|| path.to_path_buf(), |dir| dir.join(path));
         return Some(file.to_string_lossy().into_owned());
     }
-    if path.is_absolute() && path.extension().is_none() && !is_file(path) {
+    if path.is_absolute() && path.extension().is_none() && !lookup.is_file(path) {
         let exe = path.with_extension("exe");
-        if is_file(&exe) {
+        if lookup.is_file(&exe) {
             return Some(exe.to_string_lossy().into_owned());
         }
     }
-    (!program.contains([' ', '\t']) || is_file(path)).then(|| program.to_owned())
+    (!program.contains([' ', '\t']) || lookup.is_file(path)).then(|| program.to_owned())
 }
 
 fn find_program(
@@ -738,7 +820,7 @@ fn find_program(
     directory: Option<&Path>,
     system_root: &str,
     search_path: Option<&std::ffi::OsStr>,
-    is_file: &dyn Fn(&Path) -> bool,
+    lookup: &dyn PathLookup,
 ) -> Option<String> {
     let dirs = directory
         .map(Path::to_path_buf)
@@ -755,9 +837,12 @@ fn find_program(
         .is_none()
         .then(|| format!("{program}.exe"));
     for dir in dirs {
+        if lookup.expired() {
+            break;
+        }
         for name in std::iter::once(program).chain(with_exe.as_deref()) {
             let file = dir.join(name);
-            if is_file(&file) {
+            if lookup.is_file(&file) {
                 return Some(
                     std::path::absolute(&file)
                         .unwrap_or(file)
@@ -839,7 +924,7 @@ fn sid_to_string(sid: PSID) -> Option<String> {
     (!s.is_empty()).then(|| s.to_ascii_uppercase())
 }
 
-fn resolve_account_sid(account: &str) -> Option<String> {
+fn resolve_account_sid(account: &str, expired: impl Fn() -> bool) -> Option<String> {
     let trimmed = account.trim();
     if trimmed.is_empty() {
         return None;
@@ -865,6 +950,9 @@ fn resolve_account_sid(account: &str) -> Option<String> {
         _ => {}
     }
 
+    if expired() {
+        return None;
+    }
     let name_w = wide(trimmed);
     let mut sid_len = 0u32;
     let mut domain_len = 0u32;
@@ -880,7 +968,7 @@ fn resolve_account_sid(account: &str) -> Option<String> {
             &mut kind,
         )
     };
-    if sid_len == 0 || sid_len > 1024 || domain_len > 1024 {
+    if sid_len == 0 || sid_len > 1024 || domain_len > 1024 || expired() {
         return None;
     }
     let mut sid_buf = vec![0u8; sid_len as usize];
@@ -912,11 +1000,15 @@ fn classify_sid(sid: &str, current_sid: Option<&str>) -> Subject {
     }
 }
 
-fn classify_account(account: &str, current_sid: Option<&str>) -> Option<Subject> {
+fn classify_account(
+    account: &str,
+    current_sid: Option<&str>,
+    expired: impl Fn() -> bool,
+) -> Option<Subject> {
     if account.trim().is_empty() {
         return None;
     }
-    Some(match resolve_account_sid(account) {
+    Some(match resolve_account_sid(account, expired) {
         Some(sid) => classify_sid(&sid, current_sid),
         None => Subject::OtherUser,
     })
@@ -1075,10 +1167,19 @@ mod tests {
     #[test]
     fn account_names_with_multibyte_prefixes_are_classified() {
         assert_eq!(
-            classify_account("Üser Audit", None),
+            classify_account("Üser Audit", None, || false),
             Some(Subject::OtherUser)
         );
-        assert_eq!(resolve_account_sid("s-1-5-18").as_deref(), Some("S-1-5-18"));
+        assert_eq!(
+            resolve_account_sid("s-1-5-18", || false).as_deref(),
+            Some("S-1-5-18")
+        );
+        // Past the deadline only the cheap built-in names are resolved.
+        assert_eq!(
+            resolve_account_sid("s-1-5-18", || true).as_deref(),
+            Some("S-1-5-18")
+        );
+        assert_eq!(resolve_account_sid(r"Contoso\Someone", || true), None);
     }
 
     #[test]
@@ -1174,6 +1275,114 @@ mod tests {
 
     fn fallback(command: &str) -> Option<String> {
         Some(format!("fallback:{command}"))
+    }
+
+    struct FakePath {
+        remote: bool,
+        expired: bool,
+        files: Vec<String>,
+        calls: std::cell::RefCell<Vec<String>>,
+    }
+
+    impl PathLookup for FakePath {
+        fn expired(&self) -> bool {
+            self.expired
+        }
+
+        fn is_network(&self, path: &Path) -> bool {
+            self.remote && path.to_string_lossy().starts_with(r"\\")
+        }
+
+        fn file_exists(&self, path: &Path) -> bool {
+            let text = path.to_string_lossy().into_owned();
+            self.calls.borrow_mut().push(text.clone());
+            self.files.iter().any(|file| file == &text)
+        }
+    }
+
+    #[test]
+    fn network_task_targets_skip_file_version_and_account_lookups() {
+        let remote = FakePath {
+            remote: true,
+            expired: false,
+            files: Vec::new(),
+            calls: std::cell::RefCell::new(Vec::new()),
+        };
+        let probes = std::cell::Cell::new(0);
+        let version = |_: &str| {
+            probes.set(probes.get() + 1);
+            VersionInfo::default()
+        };
+        let icon = |_: &str| {
+            probes.set(probes.get() + 1);
+            None
+        };
+        let (exists, publisher, description, icon_id, os_binary) = inspect_target(
+            Some(r"\\server\share\app.exe"),
+            &remote,
+            r"C:\Windows",
+            &version,
+            &icon,
+        );
+        assert!(exists);
+        assert_eq!((publisher, description, icon_id), (None, None, None));
+        assert!(!os_binary);
+        assert_eq!(probes.get(), 0);
+        assert!(remote.calls.borrow().is_empty());
+
+        let local = FakePath {
+            remote: false,
+            expired: false,
+            files: vec![r"C:\apps\app.exe".into()],
+            calls: std::cell::RefCell::new(Vec::new()),
+        };
+        let version = |_: &str| VersionInfo {
+            company: Some("Contoso".into()),
+            ..VersionInfo::default()
+        };
+        let icon = |_: &str| Some(7);
+        let (exists, publisher, _, icon_id, _) = inspect_target(
+            Some(r"C:\apps\app.exe"),
+            &local,
+            r"C:\Windows",
+            &version,
+            &icon,
+        );
+        assert!(exists);
+        assert_eq!(publisher.as_deref(), Some("Contoso"));
+        assert_eq!(icon_id, Some(7));
+        assert_eq!(local.calls.borrow().len(), 1);
+
+        let expired = FakePath {
+            remote: false,
+            expired: true,
+            files: Vec::new(),
+            calls: std::cell::RefCell::new(Vec::new()),
+        };
+        let (exists, ..) = inspect_target(
+            Some(r"C:\apps\missing.exe"),
+            &expired,
+            r"C:\Windows",
+            &|_| panic!("version read after the deadline"),
+            &|_| panic!("icon read after the deadline"),
+        );
+        assert!(exists);
+        assert!(expired.calls.borrow().is_empty());
+
+        let mut fallback = |path: &str, _: &dyn PathLookup| Some(format!("fallback:{path}"));
+        let resolved = resolve_exec_command_with_lookup(
+            r"\\server\share\app.exe",
+            "--flag",
+            "",
+            &expand_env,
+            r"C:\Windows",
+            None,
+            &remote,
+            &mut fallback,
+        )
+        .unwrap();
+        assert_eq!(resolved.1.as_deref(), Some(r"\\server\share\app.exe"));
+        assert!(remote.calls.borrow().is_empty());
     }
 
     #[test]

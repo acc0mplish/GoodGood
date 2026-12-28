@@ -553,16 +553,6 @@ fn expand(s: &str) -> String {
 }
 
 /// The executable a command line runs, resolved the way CreateProcess does
-/// for unquoted paths containing spaces, with a plain local check.
-fn exe_from_command(command: &str) -> Option<String> {
-    let lookup = ClosureLookup {
-        file: RefCell::new(|path: &Path| path.is_file()),
-        deadline: None,
-    };
-    exe_from_command_lookup(command, std::env::var_os("PATH").as_deref(), &lookup)
-}
-
-/// The executable a command line runs, resolved the way CreateProcess does
 /// for unquoted paths containing spaces, checking existence through `lookup`.
 pub(super) fn exe_from_command_lookup(
     command: &str,

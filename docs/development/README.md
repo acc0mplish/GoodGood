@@ -35,6 +35,7 @@ README 미리보기는 투명 효과를 사용하는 Windows 11에서 생성합�
 - [Windows 코드 서명](signing.md)
 - [의존성 보안](security.md)
 - [장치 페이지 요구 사항](devices-prd.md)
+- [점검 리포트 파일 형식](kisa-report-formats.md)
 
 ## 수집 데이터 검증
 

@@ -11,7 +11,7 @@ GoodGood の各バージョンにおける、利用者向けの変更内容で�
 - **デバイスページ**： 接続されたデバイス、ドライバーの問題、マザーボード・BIOS・CPU・メモリーモジュールの情報を種類別に表示し、USB と PCIe の現在の速度と対応速度を比較して遅い接続を判定します。項目の絞り込みと並べ替え、デバイスマネージャーの起動、ハードウェア ID のコピーができます。（[#35](https://github.com/acc0mplish/GoodGood/issues/35)、[#36](https://github.com/acc0mplish/GoodGood/issues/36)、[#37](https://github.com/acc0mplish/GoodGood/issues/37)、[#38](https://github.com/acc0mplish/GoodGood/issues/38)）
 - **デバイスの接続構造と記録**： コントローラー、ハブ、ポート、デバイスをツリーで表示し、空き USB ポートと外部ストレージの接続切断記録を表示します。切断記録は設定で有効にし、30 日後に削除され、パフォーマンスとログのページで同じデバイスへ移動できます。（[#40](https://github.com/acc0mplish/GoodGood/issues/40)）
 - **デバイス一覧の保存**： デバイス一覧を CSV と HTML に保存し、画面のないサーバーでも `--cli devices` で同じ一覧を出力・保存します。シリアル番号、Bluetooth アドレス、コンピューター名、ユーザーが付けた名前は既定では含めません。（[#39](https://github.com/acc0mplish/GoodGood/issues/39)）
-- **セキュリティ点検の対応**： セキュリティ点検の項目一覧のメニューと詳細から、その項目だけを選んだ対応確認ウィンドウを開いて適用・取り消しができます。対応機能は配布ビルドに既定で含まれます。（[#34](https://github.com/acc0mplish/GoodGood/issues/34)）
+- **セキュリティ点検の対応**： セキュリティ点検の項目一覧のメニューと詳細から、その項目だけを選んだ対応確認ウィンドウを開いて適用・取り消しができます。対応機能は配布ビルドに既定で含まれます。手動確認の項目も警告を確認してから対応できます。（[#34](https://github.com/acc0mplish/GoodGood/issues/34)、[#43](https://github.com/acc0mplish/GoodGood/issues/43)）
 - **設定のエクスポートとインポート**： 変更した設定と画面構成を `.json` ファイルでエクスポート・インポートし、コマンドラインからも使えます。インポートを終えると現在の画面にすぐ反映されます。（[#18](https://github.com/acc0mplish/GoodGood/issues/18)）
 - **スタートアップの拡張**： 予約済みタスクと RunOnce、Winlogon、AppInit_DLLs、イメージ実行オプションなどの高度な自動実行の場所を読み取り専用で表示します。（[#20](https://github.com/acc0mplish/GoodGood/issues/20)、[#32](https://github.com/acc0mplish/GoodGood/issues/32)）
 - **履歴の管理**： 選んだ期間のシステムとプロセスの履歴を CSV 二つにエクスポートし、過去の日付の履歴ファイルをバックグラウンドで圧縮してディスク使用量を減らします。（[#21](https://github.com/acc0mplish/GoodGood/issues/21)、[#33](https://github.com/acc0mplish/GoodGood/issues/33)）

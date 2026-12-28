@@ -22,7 +22,7 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
@@ -45,6 +45,15 @@ pub const MAX_TRACKED: usize = 128;
 
 /// Maximum number of records kept in the file.
 pub const MAX_RECORDS: usize = 1000;
+
+/// Largest record file read; comfortably above a full 1,000-record file.
+const MAX_FILE_BYTES: u64 = 1024 * 1024;
+
+/// Maximum characters kept for a stored record identifier.
+const MAX_ID_CHARS: usize = 128;
+
+/// Maximum characters kept for a stored driver model.
+const MAX_MODEL_CHARS: usize = super::text::MAX_TEXT_CHARS;
 
 /// Record file name under the storage folder.
 pub const FILE_NAME: &str = "device-dropouts.jsonl";
@@ -281,17 +290,32 @@ fn valid_record(record: &DropoutRecord) -> bool {
     !record.id.is_empty() && record.disappeared_at <= record.returned_at
 }
 
+/// Cleans loaded strings as untrusted input: bounded length, no control or
+/// direction-changing characters. Returns `None` when the record is invalid.
+fn sanitized_record(mut record: DropoutRecord) -> Option<DropoutRecord> {
+    record.id = super::text::clean(&record.id, MAX_ID_CHARS)?;
+    record.model = record
+        .model
+        .as_deref()
+        .and_then(|model| super::text::clean(model, MAX_MODEL_CHARS));
+    valid_record(&record).then_some(record)
+}
+
 fn read_records(path: &Path) -> Vec<DropoutRecord> {
-    let Ok(bytes) = fs::read(path) else {
+    let Ok(file) = fs::File::open(path) else {
         return Vec::new();
     };
+    let mut bytes = Vec::new();
+    if file.take(MAX_FILE_BYTES).read_to_end(&mut bytes).is_err() {
+        return Vec::new();
+    }
     let mut records = Vec::new();
     for line in bytes.split(|&byte| byte == b'\n') {
         if line.iter().all(u8::is_ascii_whitespace) {
             continue;
         }
         if let Ok(record) = serde_json::from_slice::<DropoutRecord>(line)
-            && valid_record(&record)
+            && let Some(record) = sanitized_record(record)
         {
             records.push(record);
         }
@@ -299,17 +323,15 @@ fn read_records(path: &Path) -> Vec<DropoutRecord> {
     records
 }
 
-fn retain_recent(records: Vec<DropoutRecord>, now_ms: i64) -> Vec<DropoutRecord> {
+fn retain_recent(mut records: Vec<DropoutRecord>, now_ms: i64) -> Vec<DropoutRecord> {
     let cutoff = now_ms.saturating_sub(RETENTION_MS);
-    let mut kept: Vec<DropoutRecord> = records
-        .into_iter()
-        .filter(|record| record.returned_at >= cutoff)
-        .collect();
-    if kept.len() > MAX_RECORDS {
-        let drop = kept.len() - MAX_RECORDS;
-        kept.drain(..drop);
+    records.retain(|record| record.returned_at >= cutoff);
+    records.sort_by_key(|record| record.returned_at);
+    if records.len() > MAX_RECORDS {
+        let drop = records.len() - MAX_RECORDS;
+        records.drain(..drop);
     }
-    kept
+    records
 }
 
 fn write_atomic(path: &Path, records: &[DropoutRecord]) -> io::Result<()> {
@@ -685,6 +707,91 @@ mod tests {
         assert_eq!(loaded.len(), MAX_RECORDS);
         assert_eq!(loaded.first().unwrap().id, "r5");
         assert_eq!(loaded.last().unwrap().id, format!("r{}", MAX_RECORDS + 4));
+    }
+
+    #[test]
+    fn store_sanitizes_loaded_ids_and_models() {
+        let dir = Dir::new();
+        let store = DropoutStore::new(&dir.0);
+        let raw = DropoutRecord {
+            id: format!("{}\u{202e}\n{:?}", "id".repeat(100), "x"),
+            disappeared_at: 10,
+            returned_at: 20,
+            kind: DeviceKind::Storage,
+            model: Some(format!("\u{0001}Bad\u{202e}Model\n{}", "m".repeat(400))),
+        };
+        fs::write(
+            store.path(),
+            format!("{}\n", serde_json::to_string(&raw).unwrap()),
+        )
+        .unwrap();
+        let loaded = store.load();
+        assert_eq!(loaded.len(), 1);
+        let id = &loaded[0].id;
+        assert!(id.chars().count() <= MAX_ID_CHARS);
+        assert!(!id.chars().any(|c| c.is_control()));
+        assert!(!id.chars().any(|c| ('\u{202a}'..='\u{202e}').contains(&c)));
+        let model = loaded[0].model.as_deref().unwrap();
+        assert!(model.chars().count() <= MAX_MODEL_CHARS);
+        assert!(!model.chars().any(|c| c.is_control()));
+        assert!(
+            !model
+                .chars()
+                .any(|c| ('\u{202a}'..='\u{202e}').contains(&c))
+        );
+        // A blank or overlong identifier still follows the validity rule.
+        fs::write(
+            store.path(),
+            format!(
+                "{{\"id\":\" \\r\\n \",\"disappearedAt\":10,\"returnedAt\":20,\"kind\":\"storage\",\"model\":null}}\n"
+            ),
+        )
+        .unwrap();
+        assert!(store.load().is_empty());
+    }
+
+    #[test]
+    fn store_reads_no_more_than_the_file_size_limit() {
+        let dir = Dir::new();
+        let store = DropoutStore::new(&dir.0);
+        let record = record("after-limit", 10, 20);
+        let line = serde_json::to_string(&record).unwrap();
+        // The record starts after the read limit and must not be read.
+        let mut bytes = vec![b'\n'; MAX_FILE_BYTES as usize];
+        bytes.extend_from_slice(line.as_bytes());
+        bytes.push(b'\n');
+        fs::write(store.path(), bytes).unwrap();
+        assert!(store.load().is_empty());
+        // The same record inside the limit is read.
+        fs::write(store.path(), format!("{line}\n")).unwrap();
+        assert_eq!(store.load(), vec![record]);
+    }
+
+    #[test]
+    fn store_retention_keeps_newest_records_when_file_order_is_shuffled() {
+        let dir = Dir::new();
+        let store = DropoutStore::new(&dir.0);
+        let now = 1_800_000_000_000i64;
+        let sample = |index: usize| {
+            let at = now - (MAX_RECORDS as i64 - index as i64) * 1_000;
+            record(&format!("r{index}"), at, at)
+        };
+        let records: Vec<DropoutRecord> = (0..MAX_RECORDS + 4).map(sample).collect();
+        let shuffled: Vec<DropoutRecord> = records.iter().rev().cloned().collect();
+        write_atomic(store.path(), &shuffled).unwrap();
+        let kept = store.retain(now).unwrap();
+        assert_eq!(kept.len(), MAX_RECORDS);
+        assert_eq!(kept.first().unwrap().id, "r4");
+        assert_eq!(kept.last().unwrap().id, format!("r{}", MAX_RECORDS + 3));
+        assert!(
+            kept.iter()
+                .any(|record| record.id == format!("r{}", MAX_RECORDS + 3))
+        );
+        // Retention by age also works regardless of file order.
+        let old = record("old", now - RETENTION_MS - 1, now - RETENTION_MS - 1);
+        let edge = record("edge", now - RETENTION_MS, now - RETENTION_MS);
+        write_atomic(store.path(), &[edge.clone(), old]).unwrap();
+        assert_eq!(store.retain(now).unwrap(), vec![edge]);
     }
 
     #[test]

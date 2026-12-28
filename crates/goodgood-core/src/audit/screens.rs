@@ -34,6 +34,9 @@ pub enum Miss {
     NoView,
     /// The place does not list the policy, group or service.
     NoRow,
+    /// The window lacks the setting, file system record or update it was opened
+    /// to show.
+    NoContent,
     /// Windows drew nothing.
     Blank,
     /// It shows names of accounts or shares, which were not asked for.
@@ -51,6 +54,7 @@ impl Miss {
             Self::NoProgram => "noProgram",
             Self::NoView => "noView",
             Self::NoRow => "noRow",
+            Self::NoContent => "noContent",
             Self::Blank => "blank",
             Self::Names => "names",
             Self::Limit => "limit",
@@ -84,6 +88,26 @@ enum Sign {
     List,
     /// So many places below the first of its tree.
     Places(usize),
+    /// A check box labelled with one of these words, scrolled into the picture.
+    CheckBox(&'static [&'static str]),
+}
+
+/// What the output of a console command must show on its visible screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Expect {
+    /// A file system name beside each fixed drive.
+    Volumes,
+    /// Installed updates with their identifiers.
+    Updates,
+}
+
+/// Commands printed in `cmd.exe /d /k`, whose window stays open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shell {
+    /// `fsutil fsinfo volumeinfo` for each fixed drive.
+    Volumes,
+    /// Installed updates by PowerShell's `Get-HotFix`.
+    Updates,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,7 +115,14 @@ enum View {
     /// As the program opens.
     Window(Sign),
     /// The page of a property sheet that has at least so many.
-    Page { index: usize, of: usize },
+    Page {
+        index: usize,
+        of: usize,
+        /// Something the page itself must show.
+        sign: Option<Sign>,
+    },
+    /// The visible output of a console command, still open.
+    Console(Expect),
     /// A place in a console's tree and its whole list.
     Listing {
         path: &'static [usize],
@@ -130,10 +161,13 @@ struct Session {
     admin: bool,
     class: &'static str,
     steps: &'static [Step],
+    /// The console command it prints instead of opening a window of its own.
+    shell: Option<Shell>,
 }
 
 const CONSOLE: &str = "MMCMainFrame";
 const DIALOG: &str = "#32770";
+const TERMINAL: &str = "ConsoleWindowClass";
 
 const fn place(
     items: &'static [&'static str],
@@ -189,9 +223,19 @@ const fn option(items: &'static [&'static str], rows: &'static [Row]) -> Step {
 }
 
 const fn page(items: &'static [&'static str], index: usize, of: usize, names: bool) -> Step {
+    page_showing(items, index, of, names, None)
+}
+
+const fn page_showing(
+    items: &'static [&'static str],
+    index: usize,
+    of: usize,
+    names: bool,
+    sign: Option<Sign>,
+) -> Step {
     Step {
         items,
-        view: View::Page { index, of },
+        view: View::Page { index, of, sign },
         names,
     }
 }
@@ -215,11 +259,25 @@ const NOT_DEFINED: [Row; 3] = [Policy(92), Policy(205), Policy(415)];
 /// A property sheet, unlike a message, has pages.
 const SHEET: Sign = Sign::Control("SysTabControl32");
 
+/// The words Windows uses for the advanced option that empties the temporary
+/// internet files folder when the browser closes, in the languages it may be
+/// shown in. A setting's label comes from Windows, not from GoodGood's catalogs.
+const TEMPORARY_INTERNET_FILES: &[&str] = &[
+    "temporary internet files",
+    "임시 인터넷 파일",   // i18n-ignore
+    "一時インターネット", // i18n-ignore
+    "internetdateien",
+    "temporales de internet",
+    "internet temporaires",
+    "файлов интернета",
+    "файлы интернета",
+];
+
 #[rustfmt::skip]
 const SESSIONS: &[Session] = &[
     Session {
         label: "securityPolicy", program: "mmc.exe", arguments: &["secpol.msc"],
-        admin: true, class: CONSOLE,
+        admin: true, class: CONSOLE, shell: None,
         steps: &[
             place(&["W-05", "W-09", "PC-01", "PC-02"], &[0, 0], &[Policy(53)], &[0, 1], false),
             place(&["W-04", "W-08"], &[0, 1], &[Policy(58)], &[0, 1], false),
@@ -247,7 +305,7 @@ const SESSIONS: &[Session] = &[
     },
     Session {
         label: "accounts", program: "mmc.exe", arguments: &["lusrmgr.msc"],
-        admin: false, class: CONSOLE,
+        admin: false, class: CONSOLE, shell: None,
         steps: &[
             listing(&["W-03"], &[0], &[0, 1], false),
             Step {
@@ -264,7 +322,7 @@ const SESSIONS: &[Session] = &[
     },
     Session {
         label: "services", program: "mmc.exe", arguments: &["services.msc"],
-        admin: false, class: CONSOLE,
+        admin: false, class: CONSOLE, shell: None,
         steps: &[
             services(&["W-18", "PC-05"], &[
                 // Those of the guide's list that Windows still has.
@@ -282,40 +340,76 @@ const SESSIONS: &[Session] = &[
     },
     Session {
         label: "shares", program: "mmc.exe", arguments: &["fsmgmt.msc"],
-        admin: false, class: CONSOLE,
+        admin: false, class: CONSOLE, shell: None,
         steps: &[listing(&["W-16", "W-17", "PC-04"], &[0], &[0, 1], false)],
     },
     Session {
         label: "disks", program: "mmc.exe", arguments: &["diskmgmt.msc"],
-        admin: true, class: CONSOLE,
-        steps: &[window(&["W-61", "PC-07"], Sign::List, false)],
+        admin: true, class: CONSOLE, shell: None,
+        steps: &[window(&["W-61"], Sign::List, false)],
+    },
+    Session {
+        label: "programs", program: "rundll32.exe",
+        arguments: &["shell32.dll,Control_RunDLL", "appwiz.cpl"],
+        admin: false, class: DIALOG, shell: None,
+        steps: &[window(&["PC-06"], Sign::List, false)],
+    },
+    Session {
+        label: "fileSystems", program: "cmd.exe", arguments: &[],
+        admin: true, class: TERMINAL, shell: Some(Shell::Volumes),
+        steps: &[Step {
+            items: &["PC-07"],
+            view: View::Console(Expect::Volumes),
+            names: false,
+        }],
+    },
+    Session {
+        label: "internetOptions", program: "rundll32.exe",
+        arguments: &["shell32.dll,Control_RunDLL", "inetcpl.cpl"],
+        admin: false, class: DIALOG, shell: None,
+        steps: &[page_showing(
+            &["PC-09"],
+            6,
+            7,
+            false,
+            Some(Sign::CheckBox(TEMPORARY_INTERNET_FILES)),
+        )],
+    },
+    Session {
+        label: "updates", program: "cmd.exe", arguments: &[],
+        admin: false, class: TERMINAL, shell: Some(Shell::Updates),
+        steps: &[Step {
+            items: &["PC-10"],
+            view: View::Console(Expect::Updates),
+            names: false,
+        }],
     },
     Session {
         label: "tasks", program: "mmc.exe", arguments: &["taskschd.msc"],
-        admin: false, class: CONSOLE,
+        admin: false, class: CONSOLE, shell: None,
         steps: &[listing(&["W-37"], &[0], &[], true)],
     },
     Session {
         label: "firewall", program: "mmc.exe", arguments: &["wf.msc"],
-        admin: true, class: CONSOLE,
+        admin: true, class: CONSOLE, shell: None,
         steps: &[window(&["W-64", "PC-15"], Sign::Places(3), false)],
     },
     Session {
         label: "version", program: "winver.exe", arguments: &[],
-        admin: false, class: DIALOG,
+        admin: false, class: DIALOG, shell: None,
         // Names the person Windows is registered to.
         steps: &[window(&["W-27", "PC-11"], Sign::Control("SysLink"), true)],
     },
     Session {
         label: "screenSaver", program: "rundll32.exe",
         arguments: &["shell32.dll,Control_RunDLL", "desk.cpl,,1"],
-        admin: false, class: DIALOG,
+        admin: false, class: DIALOG, shell: None,
         steps: &[window(&["W-47", "PC-16"], SHEET, false)],
     },
     Session {
         label: "clock", program: "rundll32.exe",
         arguments: &["shell32.dll,Control_RunDLL", "timedate.cpl"],
-        admin: false, class: DIALOG,
+        admin: false, class: DIALOG, shell: None,
         // A domain member has no third page: its time comes from the domain.
         // Reports hide the name of the time server.
         steps: &[page(&["W-41"], 2, 3, true)],
@@ -323,17 +417,17 @@ const SESSIONS: &[Session] = &[
     Session {
         // Without the rights the page of the system answers with a message.
         label: "dataSources", program: "odbcad32.exe", arguments: &[],
-        admin: true, class: DIALOG,
+        admin: true, class: DIALOG, shell: None,
         steps: &[page(&["W-35"], 1, 7, true)],
     },
     Session {
         label: "remote", program: "SystemPropertiesRemote.exe", arguments: &[],
-        admin: false, class: DIALOG,
+        admin: false, class: DIALOG, shell: None,
         steps: &[window(&["PC-18"], SHEET, false)],
     },
     Session {
         label: "boot", program: "msconfig.exe", arguments: &[],
-        admin: true, class: DIALOG,
+        admin: true, class: DIALOG, shell: None,
         steps: &[page(&["PC-08"], 1, 5, false)],
     },
 ];
@@ -543,7 +637,7 @@ mod tests {
                 .filter(|item| covers(item.id))
                 .count()
         };
-        assert_eq!((count(Profile::Server), count(Profile::Pc)), (41, 11));
+        assert_eq!((count(Profile::Server), count(Profile::Pc)), (41, 14));
     }
 
     #[test]
@@ -596,6 +690,7 @@ mod tests {
                 Miss::NoProgram,
                 Miss::NoView,
                 Miss::NoRow,
+                Miss::NoContent,
                 Miss::Blank,
                 Miss::Names,
                 Miss::Limit,

@@ -875,6 +875,8 @@ pub(super) struct DeviceState {
     pub bus: String,
     pub status: String,
     pub watch_active: bool,
+    /// Whether a save dialog or write is already in progress.
+    pub saving: bool,
     pub visible: Option<bool>,
     pub active_epoch: Option<goodgood_core::standby::Epoch>,
     pub seen_standby: bool,
@@ -907,6 +909,7 @@ impl Default for DeviceState {
             bus: "all".into(),
             status: "all".into(),
             watch_active: false,
+            saving: false,
             visible: None,
             active_epoch: None,
             seen_standby: false,
@@ -1003,6 +1006,16 @@ impl DeviceState {
 
     pub(super) fn row_values(&self) -> Vec<Value> {
         self.groups.iter().map(DeviceGroup::row).collect()
+    }
+
+    /// Claims the single save attempt; a second click while saving is ignored.
+    pub(super) fn begin_save(&mut self) -> bool {
+        !std::mem::replace(&mut self.saving, true)
+    }
+
+    /// Releases the save attempt after success, cancellation or failure.
+    pub(super) fn finish_save(&mut self) {
+        self.saving = false;
     }
 
     /// Attempts one watch start; a failed attempt leaves the state open to a
@@ -1762,6 +1775,9 @@ impl Desktop {
     /// Writes the shown data to a chosen file on a worker thread, exactly like
     /// the history and logs exports: save dialog, background write, toast.
     fn devices_save(&mut self, format: SaveFormat, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.devices.begin_save() {
+            return;
+        }
         let view = self.devices.view();
         let include_software = self.devices.show_software;
         let host = self.host.clone();
@@ -1776,12 +1792,12 @@ impl Desktop {
             let _ = sender.try_send(result);
         });
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(result) = receiver.recv().await {
-                let _ = this.update_in(cx, |this, _, cx| {
-                    this.devices_saved(result);
-                    cx.notify();
-                });
-            }
+            let result = receiver.recv().await.unwrap_or(Err(Value::Null));
+            let _ = this.update_in(cx, |this, _, cx| {
+                this.devices.finish_save();
+                this.devices_saved(result);
+                cx.notify();
+            });
         })
         .detach();
     }
@@ -2070,6 +2086,24 @@ mod tests {
 
     fn view_from_inventory(inventory: &inventory::Inventory) -> DeviceListView {
         DeviceListView::from_inventory(inventory)
+    }
+
+    #[test]
+    fn save_attempts_are_serialized_until_finished() {
+        let mut state = super::DeviceState::default();
+        assert!(state.begin_save());
+        assert!(
+            !state.begin_save(),
+            "a second click is ignored while saving"
+        );
+        state.finish_save();
+        assert!(state.begin_save(), "a finished save releases the guard");
+        state.finish_save();
+        assert!(
+            state.begin_save(),
+            "cancellation or failure also releases it"
+        );
+        state.finish_save();
     }
 
     #[test]

@@ -7,6 +7,17 @@ static START_ARGS: OnceLock<Vec<String>> = OnceLock::new();
 static DEFERRED: Mutex<Option<bool>> = Mutex::new(None);
 static FAILURE: OnceLock<String> = OnceLock::new();
 
+/// Runs the window-station check before administrator routing: a
+/// non-interactive session must fail in this process with its own exit code
+/// instead of handing off to a routed copy that fails the same check.
+pub fn route_after_desktop_check(
+    desktop: Result<(), crate::platform::NonInteractiveSession>,
+    route: impl FnOnce() -> bool,
+) -> Result<bool, crate::platform::NonInteractiveSession> {
+    desktop?;
+    Ok(route())
+}
+
 /// Before single-instance ownership and before any window: relaunches through
 /// the grant when it is enabled. Returns whether this process should end.
 pub fn route(id: &str, args: &[String]) -> bool {
@@ -316,10 +327,31 @@ pub fn wait_for_previous(args: &[String]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Continue, LogPeriod, audit_arguments, audit_continue};
+    use super::{Continue, LogPeriod, audit_arguments, audit_continue, route_after_desktop_check};
+    use crate::platform::NonInteractiveSession;
+    use std::cell::Cell;
 
     fn split(line: &str) -> Vec<String> {
         line.split(' ').map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn a_non_interactive_session_ends_before_administrator_routing() {
+        let session = NonInteractiveSession {
+            session_id: Some(0),
+            station_flags: Some(0),
+        };
+        let routed = Cell::new(false);
+        assert_eq!(
+            route_after_desktop_check(Err(session.clone()), || {
+                routed.set(true);
+                true
+            }),
+            Err(session)
+        );
+        assert!(!routed.get());
+        assert_eq!(route_after_desktop_check(Ok(()), || true), Ok(true));
+        assert_eq!(route_after_desktop_check(Ok(()), || false), Ok(false));
     }
 
     #[test]

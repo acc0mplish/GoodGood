@@ -208,7 +208,7 @@ pub(super) fn verify(path: &Path, expected: &Manifest) -> Result<File> {
             format!(
                 "{}; path={}",
                 goodgood_core::diagnostics::code(result as u32),
-                goodgood_core::diagnostics::path(path)
+                crate::util::log_path(path)
             ),
         );
         return Err(SIGNATURE_INVALID);

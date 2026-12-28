@@ -2,9 +2,10 @@ use std::{
     cell::RefCell,
     rc::Rc,
     sync::{
-        Arc,
+        Arc, Condvar, Mutex as StdMutex,
         atomic::{AtomicBool, Ordering},
     },
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context as _, Result, anyhow};
@@ -29,10 +30,36 @@ use windows::{
 
 use crate::SafeHwnd;
 
+#[derive(Default)]
+struct DialogActivity {
+    active: StdMutex<usize>,
+    idle: Condvar,
+}
+
+/// Keeps a native dialog thread counted as active until the thread finishes.
+struct DialogThreadActivity {
+    activity: Arc<DialogActivity>,
+}
+
+impl Drop for DialogThreadActivity {
+    fn drop(&mut self) {
+        let mut active = self
+            .activity
+            .active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *active = active.saturating_sub(1);
+        if *active == 0 {
+            self.activity.idle.notify_all();
+        }
+    }
+}
+
 pub(crate) struct DialogOwner {
     hwnd: HWND,
     closed: Arc<AtomicBool>,
     serialization: Mutex<()>,
+    activity: Arc<DialogActivity>,
 }
 
 impl DialogOwner {
@@ -41,11 +68,72 @@ impl DialogOwner {
             hwnd,
             closed: Arc::new(AtomicBool::new(false)),
             serialization: Mutex::new(()),
+            activity: Arc::new(DialogActivity::default()),
         })
     }
 
     pub(crate) fn close(&self) {
         self.closed.store(true, Ordering::Release);
+    }
+
+    fn begin_dialog(&self) -> DialogThreadActivity {
+        let mut active = self
+            .activity
+            .active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *active += 1;
+        DialogThreadActivity {
+            activity: self.activity.clone(),
+        }
+    }
+
+    /// Waits on a stopped message loop for native dialog threads to finish.
+    /// Sent messages still reach this thread while waiting, because a native
+    /// modal loop synchronously messages its owner before it can close.
+    pub(crate) fn wait_for_dialogs(&self, timeout: Duration) -> bool {
+        let started = Instant::now();
+        loop {
+            let active = self
+                .activity
+                .active
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if *active == 0 {
+                return true;
+            }
+            let remaining = timeout.saturating_sub(started.elapsed());
+            if remaining.is_zero() {
+                return false;
+            }
+            drop(active);
+            let mut message = MSG::default();
+            unsafe {
+                // Dispatch sent messages to this thread's windows without
+                // removing queued messages meant for the normal message loop.
+                let _ = PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+            }
+            let active = self
+                .activity
+                .active
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if *active == 0 {
+                return true;
+            }
+            let remaining = timeout.saturating_sub(started.elapsed());
+            if remaining.is_zero() {
+                return false;
+            }
+            let (active, _) = self
+                .activity
+                .idle
+                .wait_timeout(active, remaining.min(Duration::from_millis(10)))
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if *active == 0 {
+                return true;
+            }
+        }
     }
 
     pub(crate) async fn when_idle(&self) {
@@ -109,12 +197,14 @@ pub(crate) fn show_dialog<T: Send + 'static>(
             if sender.is_canceled() || cancellation.is_requested() {
                 return;
             }
+            let activity = owner.as_ref().map(|owner| owner.begin_dialog());
             let (result_sender, mut result_receiver) = oneshot::channel();
             let thread = std::thread::Builder::new()
                 .name("windows-native-dialog".into())
                 .spawn({
                     let cancellation = cancellation.clone();
                     move || {
+                        let _activity = activity;
                         let result = (|| {
                             let _apartment = Apartment::new()?;
                             let _timer = CancellationTimer::new(cancellation.clone())?;
@@ -290,6 +380,25 @@ mod tests {
         assert!(first.is_requested());
         assert!(second.is_requested());
         assert!(Cancellation::new(Some(&owner)).is_requested());
+    }
+
+    #[test]
+    fn waiting_for_dialogs_times_out_until_the_thread_finishes() {
+        let owner = DialogOwner::new(HWND::default());
+        let first = owner.begin_dialog();
+        let second = owner.begin_dialog();
+        assert!(!owner.wait_for_dialogs(Duration::from_millis(20)));
+        owner.close();
+        assert!(!owner.wait_for_dialogs(Duration::from_millis(20)));
+        drop(first);
+        assert!(!owner.wait_for_dialogs(Duration::from_millis(20)));
+        let finish = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(30));
+            drop(second);
+        });
+        assert!(owner.wait_for_dialogs(Duration::from_secs(2)));
+        finish.join().unwrap();
+        assert!(owner.wait_for_dialogs(Duration::ZERO));
     }
 
     #[test]

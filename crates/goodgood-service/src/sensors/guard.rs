@@ -145,7 +145,7 @@ impl<F: Files> Store for Disk<F> {
                 format!(
                     "{}; path={}",
                     goodgood_core::diagnostics::code(code),
-                    goodgood_core::diagnostics::path(&self.path)
+                    crate::util::log_path(&self.path)
                 ),
             );
         }

@@ -173,7 +173,7 @@ pub fn disk_details(index: u32) -> goodgood_core::hardware::disk_details::DiskDe
             _ => DiskQueryState::Unavailable,
         },
         Ok(Routed::Absent) => DiskQueryState::ServiceUnavailable,
-        Ok(Routed::Outdated) => DiskQueryState::ServiceOutdated,
+        Ok(Routed::Outdated(_)) => DiskQueryState::ServiceOutdated,
         Err(_) => DiskQueryState::Unavailable,
     };
     local.queries.push(DiskQueryStatus {
@@ -200,6 +200,24 @@ pub fn request(operation: Operation) -> Result<Option<Reply>, String> {
         .map_err(util::message)
 }
 
+/// Why the privileged service refused an operation without running it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutdatedReason {
+    /// The service speaks an older IPC protocol.
+    Protocol,
+    /// The service speaks this protocol but rejected this client image.
+    ClientImage,
+}
+
+impl OutdatedReason {
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Protocol => "incompatible protocol",
+            Self::ClientImage => "client image mismatch",
+        }
+    }
+}
+
 /// How the privileged service took an operation of the host.
 pub enum Routed {
     /// No service runs for this account: the host acts with its own rights.
@@ -207,7 +225,7 @@ pub enum Routed {
     /// The service rejected the protocol or client image without running it:
     /// the host may act with its own rights; where those fall short, the
     /// service needs an update.
-    Outdated,
+    Outdated(OutdatedReason),
     Replied(Box<Reply>),
 }
 
@@ -219,7 +237,8 @@ pub fn route(operation: Operation) -> Result<Routed, String> {
     };
     match pipe::request(PIPE_NAME, pid, operation) {
         Ok(reply) => Ok(Routed::Replied(Box::new(reply))),
-        Err(util::INCOMPATIBLE | util::CLIENT_MISMATCH) => Ok(Routed::Outdated),
+        Err(util::INCOMPATIBLE) => Ok(Routed::Outdated(OutdatedReason::Protocol)),
+        Err(util::CLIENT_MISMATCH) => Ok(Routed::Outdated(OutdatedReason::ClientImage)),
         Err(e) => Err(util::message(e)),
     }
 }
@@ -250,6 +269,23 @@ pub fn status_issue(status: &ServiceStatus) -> Option<std::borrow::Cow<'static, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn outdated_reasons_are_recorded_separately() {
+        let protocol = OutdatedReason::Protocol;
+        let image = OutdatedReason::ClientImage;
+        assert_eq!(protocol.description(), "incompatible protocol");
+        assert_eq!(image.description(), "client image mismatch");
+        assert_ne!(protocol.description(), image.description());
+        assert!(
+            goodgood_core::diagnostics::code(util::INCOMPATIBLE)
+                .starts_with("incompatible protocol;")
+        );
+        assert!(
+            goodgood_core::diagnostics::code(util::CLIENT_MISMATCH)
+                .starts_with("client image mismatch;")
+        );
+    }
 
     #[test]
     fn status_issue_names_the_cause_in_fixed_words() {

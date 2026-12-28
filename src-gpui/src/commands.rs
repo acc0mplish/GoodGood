@@ -23,7 +23,7 @@ use goodgood_core::rules::{ProcessRule, RuleEngine, RuleStats};
 use goodgood_core::services::{ServiceAction, ServiceInfo, StartType};
 use goodgood_core::startup::{self, StartupItem};
 use goodgood_core::tr;
-use goodgood_service::{Operation, Reply, Routed, ServiceStatus};
+use goodgood_service::{Operation, OutdatedReason, Reply, Routed, ServiceStatus};
 use serde::Serialize;
 
 use crate::hotkey::HotkeyError;
@@ -450,12 +450,17 @@ fn privileged<T>(
     }
     let routed = goodgood_service::route(operation.1).map_err(ActionError::Os);
     let routed = action_result(operation.0, "service routing", routed)?;
-    let source = match &routed {
-        Routed::Absent => "local fallback (no service)",
-        Routed::Outdated => "local fallback (incompatible service)",
-        Routed::Replied(_) => "privileged service",
-    };
+    let source = route_source(&routed);
     action_result(operation.0, source, settle(routed, replied, local))
+}
+
+fn route_source(routed: &Routed) -> &'static str {
+    match routed {
+        Routed::Absent => "local fallback (no service)",
+        Routed::Outdated(OutdatedReason::Protocol) => "local fallback (incompatible protocol)",
+        Routed::Outdated(OutdatedReason::ClientImage) => "local fallback (client image mismatch)",
+        Routed::Replied(_) => "privileged service",
+    }
 }
 
 fn action_result<T>(
@@ -480,10 +485,8 @@ fn settle<T>(
 ) -> Result<T, ActionError> {
     match routed {
         Routed::Absent => local(),
-        Routed::Outdated => {
-            if !OUTDATED_LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed) {
-                log::warn!("privileged service: incompatible protocol; acting with own rights");
-            }
+        Routed::Outdated(reason) => {
+            warn_outdated_once(reason);
             outdated(local())
         }
         Routed::Replied(reply) => match *reply {
@@ -493,7 +496,24 @@ fn settle<T>(
     }
 }
 
-static OUTDATED_LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Says once per mismatch why the service was bypassed: a protocol or client
+/// image mismatch. A later mismatch of the other kind is still recorded.
+fn warn_outdated_once(reason: OutdatedReason) {
+    static LOGGED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+    let bit = match reason {
+        OutdatedReason::Protocol => 0x1,
+        OutdatedReason::ClientImage => 0x2,
+    };
+    if std::sync::atomic::AtomicU8::fetch_or(&LOGGED, bit, std::sync::atomic::Ordering::Relaxed)
+        & bit
+        == 0
+    {
+        log::warn!(
+            "privileged service: {}; acting with own rights",
+            reason.description()
+        );
+    }
+}
 
 /// The outdated service refused the operation without running it, so it ran
 /// here: where GoodGood's own rights fall short, updating the service helps, and
@@ -2693,16 +2713,39 @@ mod tests {
 
     #[test]
     fn a_denial_while_the_service_is_outdated_asks_for_its_update() {
-        assert!(matches!(
-            settle(Routed::Outdated, done, denied),
-            Err(ActionError::ServiceOutdated)
-        ));
-        // Other failures and success are what they are.
-        assert!(matches!(
-            settle(Routed::Outdated, done, || Err(ActionError::NotFound)),
-            Err(ActionError::NotFound)
-        ));
-        assert!(matches!(settle(Routed::Outdated, done, || Ok(())), Ok(())));
+        for reason in [OutdatedReason::Protocol, OutdatedReason::ClientImage] {
+            assert!(matches!(
+                settle(Routed::Outdated(reason), done, denied),
+                Err(ActionError::ServiceOutdated)
+            ));
+            // Other failures and success are what they are.
+            assert!(matches!(
+                settle(Routed::Outdated(reason), done, || Err(
+                    ActionError::NotFound
+                )),
+                Err(ActionError::NotFound)
+            ));
+            assert!(matches!(
+                settle(Routed::Outdated(reason), done, || Ok(())),
+                Ok(())
+            ));
+            assert_ne!(
+                route_source(&Routed::Outdated(reason)),
+                "privileged service"
+            );
+        }
+        assert_ne!(
+            route_source(&Routed::Outdated(OutdatedReason::Protocol)),
+            route_source(&Routed::Outdated(OutdatedReason::ClientImage))
+        );
+        assert_eq!(
+            route_source(&Routed::Outdated(OutdatedReason::Protocol)),
+            "local fallback (incompatible protocol)"
+        );
+        assert_eq!(
+            route_source(&Routed::Outdated(OutdatedReason::ClientImage)),
+            "local fallback (client image mismatch)"
+        );
     }
 
     #[test]

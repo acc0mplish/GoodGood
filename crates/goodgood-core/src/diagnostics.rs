@@ -20,6 +20,7 @@ pub fn code(value: u32) -> String {
         0x2000_0005 => "task manager replacement active",
         0x2000_0006 => "task manager replacement conflict",
         0x2000_0007 => "task manager replacement update failed",
+        0x2000_000d => "client image mismatch",
         0x2000_0101 => "driver download failed",
         0x2000_0102 => "driver package invalid",
         0x2000_0103 => "driver signature invalid",
@@ -149,8 +150,55 @@ fn named(part: &std::path::Component<'_>, expected: &str) -> bool {
     normal_name(part).is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case(expected))
 }
 
+fn is_volume_name(name: &std::ffi::OsStr) -> bool {
+    let name = name.to_string_lossy();
+    name.get(..7)
+        .is_some_and(|head| head.eq_ignore_ascii_case("volume{"))
+        && name.ends_with('}')
+}
+
+fn prefix_is_volume(part: &std::path::Component<'_>) -> bool {
+    if !matches!(part, std::path::Component::Prefix(_)) {
+        return false;
+    }
+    let raw = part.as_os_str().to_string_lossy();
+    let rest = raw
+        .strip_prefix(r"\\?\")
+        .or_else(|| raw.strip_prefix(r"\\.\"))
+        .unwrap_or(&raw);
+    let rest = rest.trim_end_matches('\\');
+    let last = rest.rsplit('\\').next().unwrap_or(rest);
+    is_volume_name(std::ffi::OsStr::new(last))
+}
+
+fn is_volume_component(part: &std::path::Component<'_>) -> bool {
+    normal_name(part).is_some_and(is_volume_name)
+}
+
+/// The `Users` component directly below the root of a rooted prefix path:
+/// a drive, share, verbatim disk or volume GUID path. A volume GUID may be
+/// carried by the verbatim prefix itself or be its first normal component.
+fn rooted_users(parts: &[std::path::Component<'_>]) -> Option<usize> {
+    if !matches!(parts.first(), Some(std::path::Component::Prefix(_))) {
+        return None;
+    }
+    let mut index = 1;
+    if matches!(parts.get(index), Some(std::path::Component::RootDir)) {
+        index += 1;
+    }
+    if !prefix_is_volume(&parts[0]) && parts.get(index).is_some_and(is_volume_component) {
+        index += 1;
+    }
+    (parts.get(index).is_some_and(|part| named(part, "Users"))
+        && matches!(parts.get(index + 1), Some(std::path::Component::Normal(_))))
+    .then_some(index)
+}
+
 /// The `Users` component of a drive, share, verbatim or device path.
 fn users_folder(parts: &[std::path::Component<'_>]) -> Option<usize> {
+    if let Some(index) = rooted_users(parts) {
+        return Some(index);
+    }
     let prefix_root = matches!(parts.first(), Some(std::path::Component::Prefix(_)))
         && matches!(parts.get(1), Some(std::path::Component::RootDir));
     let device_root = matches!(parts.first(), Some(std::path::Component::RootDir))
@@ -596,6 +644,22 @@ mod tests {
                 r"\\?\GLOBALROOT\Device\HarddiskVolume3\Users\<user>\a",
             ),
             (
+                r"\\?\Volume{01234567-89ab-cdef-0123-456789abcdef}\Users\Someone\a",
+                r"\\?\Volume{01234567-89ab-cdef-0123-456789abcdef}\Users\<user>\a",
+            ),
+            (
+                r"\\?\volume{01234567-89ab-cdef-0123-456789abcdef}\Users\ADMINI~1\a",
+                r"\\?\volume{01234567-89ab-cdef-0123-456789abcdef}\Users\<user>\a",
+            ),
+            (
+                r"\\?\Volume{01234567-89ab-cdef-0123-456789abcdef}\Users\Public\a",
+                r"\\?\Volume{01234567-89ab-cdef-0123-456789abcdef}\Users\Public\a",
+            ),
+            (
+                r"\\.\Volume{01234567-89ab-cdef-0123-456789abcdef}\Users\Someone\a",
+                r"\\.\Volume{01234567-89ab-cdef-0123-456789abcdef}\Users\<user>\a",
+            ),
+            (
                 r"\\server\share\Users\Someone\a",
                 r"\\server\share\Users\<user>\a",
             ),
@@ -656,6 +720,16 @@ mod tests {
             shown(r"C:\Windows\system32\config\systemprofile\x", system),
             r"C:\Windows\system32\config\systemprofile\x"
         );
+    }
+
+    #[test]
+    fn service_client_image_mismatch_is_named_and_kept_apart_from_protocol_mismatch() {
+        let image = code(0x2000_000d);
+        let protocol = code(0x2000_0003);
+        assert!(image.starts_with("client image mismatch;"), "{image}");
+        assert!(protocol.starts_with("incompatible protocol;"), "{protocol}");
+        assert!(!image.contains("native failure"), "{image}");
+        assert_ne!(image, protocol);
     }
 
     #[test]

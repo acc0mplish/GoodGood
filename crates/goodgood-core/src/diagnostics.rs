@@ -20,6 +20,7 @@ pub fn code(value: u32) -> String {
         0x2000_0005 => "task manager replacement active",
         0x2000_0006 => "task manager replacement conflict",
         0x2000_0007 => "task manager replacement update failed",
+        0x2000_000d => "client image mismatch",
         0x2000_0101 => "driver download failed",
         0x2000_0102 => "driver package invalid",
         0x2000_0103 => "driver signature invalid",
@@ -719,6 +720,16 @@ mod tests {
             shown(r"C:\Windows\system32\config\systemprofile\x", system),
             r"C:\Windows\system32\config\systemprofile\x"
         );
+    }
+
+    #[test]
+    fn service_client_image_mismatch_is_named_and_kept_apart_from_protocol_mismatch() {
+        let image = code(0x2000_000d);
+        let protocol = code(0x2000_0003);
+        assert!(image.starts_with("client image mismatch;"), "{image}");
+        assert!(protocol.starts_with("incompatible protocol;"), "{protocol}");
+        assert!(!image.contains("native failure"), "{image}");
+        assert_ne!(image, protocol);
     }
 
     #[test]

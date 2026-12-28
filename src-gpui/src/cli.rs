@@ -1157,7 +1157,7 @@ fn privileged(
 ) -> Result<(), ActionError> {
     match goodgood_service::route(operation).map_err(ActionError::Os)? {
         Routed::Absent => local(),
-        Routed::Outdated => local().map_err(|error| match error {
+        Routed::Outdated(_) => local().map_err(|error| match error {
             ActionError::AccessDenied => ActionError::ServiceOutdated,
             error => error,
         }),

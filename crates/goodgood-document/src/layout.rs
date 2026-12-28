@@ -430,6 +430,7 @@ fn emit_line(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn push_rect(
     ops: &mut Vec<Op>,
     x: f32,
@@ -481,6 +482,7 @@ fn stroke_rect(
     push_rect(ops, x, y, w, h, None, Some(color), line_width, 0.0);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn stroke_round_rect(
     ops: &mut Vec<Op>,
     x: f32,

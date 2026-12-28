@@ -9,14 +9,28 @@
     "userTask": "Geplante Aufgabe",
     "commonTask": "Geplante Aufgabe",
     "systemTask": "Geplante Aufgabe",
-    "otherTask": "Geplante Aufgabe"
+    "otherTask": "Geplante Aufgabe",
+    "hkcuRunOnce": "RunOnce (aktueller Benutzer)",
+    "hklmRunOnce": "RunOnce (alle Benutzer)",
+    "hklmRunOnce32": "RunOnce (alle Benutzer, 32 Bit)",
+    "hklmWinlogon": "Winlogon (alle Benutzer)",
+    "hkcuWinlogon": "Winlogon (aktueller Benutzer)",
+    "appInit64": "AppInit_DLLs (64 Bit)",
+    "appInit32": "AppInit_DLLs (32 Bit)",
+    "ifeoDebugger": "IFEO-Debugger",
+    "bootExecute": "Sitzungs-Manager",
+    "lsaPackages": "LSA-Pakete",
+    "shellExecuteHooks": "ShellExecuteHooks",
+    "shellIconOverlay": "ShellIconOverlayIdentifiers",
+    "browserHelpers": "Browserhilfsobjekt"
   },
   "locationFilter": {
     "all": "Alle",
     "registry": "Registry",
     "folder": "Startordner",
     "package": "App-Paket",
-    "task": "Geplante Aufgabe"
+    "task": "Geplante Aufgabe",
+    "advanced": "Erweiterte Speicherorte"
   },
   "menu": {
     "copyCommand": "Befehl kopieren",
@@ -83,5 +97,10 @@
   "loading": "Autostart-Apps werden gelesen…",
   "noMatch": "Keine passenden Autostart-Apps",
   "summary": "{enabled} von {total} aktiviert",
-  "note": "Das Deaktivieren verwendet denselben Schalter wie Start-Apps in Task-Manager und kann rückgängig gemacht werden. Elemente für alle Benutzer benötigen Administratorrechte."
+  "note": "Das Deaktivieren verwendet denselben Schalter wie Start-Apps in Task-Manager und kann rückgängig gemacht werden. Elemente für alle Benutzer benötigen Administratorrechte.",
+  "advancedSummary": "{changed} von {total} weichen vom Standard ab",
+  "advancedNote": "Erweiterte Speicherorte sind schreibgeschützt. Eine Abweichung vom Standard bedeutet nicht, dass ein Element schädlich ist.",
+  "default": "Standard",
+  "notDefault": "Weicht vom Standard ab",
+  "goodgoodTaskManager": "GoodGood-Task-Manager-Ersetzung"
 }

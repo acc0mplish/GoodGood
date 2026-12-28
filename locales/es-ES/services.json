@@ -21,6 +21,15 @@
     "running": "En ejecución",
     "stopped": "Detenido"
   },
+  "kind": {
+    "service": "Servicio",
+    "kernelDriver": "Controlador del kernel",
+    "fileSystemDriver": "Controlador del sistema de archivos"
+  },
+  "kindFilter": {
+    "all": "Servicios y controladores",
+    "drivers": "Controladores"
+  },
   "search": "Buscar nombre, descripción o PID",
   "control": {
     "start": "Iniciar servicio",
@@ -43,7 +52,9 @@
   },
   "column": {
     "display": "Servicio",
+    "kind": "Tipo",
     "startType": "Tipo de inicio",
+    "path": "Ruta del archivo",
     "description": "Descripción"
   },
   "loading": "Leyendo servicios…",

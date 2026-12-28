@@ -2,7 +2,8 @@
   "search": "Rechercher un numéro ou un nom",
   "view": {
     "overview": "Vue d’ensemble",
-    "items": "Points"
+    "items": "Points",
+    "back": "Retour à la vue d’ensemble"
   },
   "start": "Lancer l’audit",
   "startStandard": "Vérifier avec les droits actuels",
@@ -146,6 +147,19 @@
     "confirm": "Rétablir en administrateur",
     "lastTitle": "Rétablir les valeurs d’avant le dernier correctif",
     "lastBody": "Rétablit seulement les points qui viennent d’être appliqués ({items}). Une valeur non enregistrée, comme un mot de passe supprimé, n’est pas restaurée. La vérification est ensuite relancée."
+  },
+  "remedy": {
+    "section": "Correctif",
+    "apply": "Appliquer le correctif…",
+    "policy": "Fichier de stratégie requis",
+    "guide": "Suivre la méthode de correction ci-dessus.",
+    "administrator": "Vérification en administrateur requise",
+    "manual": "Confirmation du responsable requise",
+    "busy": "Vérification, correction, capture ou enregistrement en cours"
+  },
+  "menu": {
+    "copyItem": "Copier le numéro et le nom du point",
+    "copyWhat": "numéro et nom du point"
   },
   "evidence": {
     "button": "Enregistrer les preuves…",

@@ -33,6 +33,7 @@ goodgood.exe --cli --json processes --filter svchost
 | `audit` | KISA 2026 Windows 취약점 점검을 실행해 요약과 항목 표를 출력합니다. `--profile server\|pc`(생략하면 Windows 종류에 따라 선택), `--only vulnerable`. [보안 점검](#보안-점검)을 참고합니다. |
 | `audit report --out <경로>` | 점검 결과를 파일로 저장합니다. `--format html\|json\|csv`, `--asset-id <값>`, `--include-sensitive`, `--overwrite`, `--profile server\|pc` |
 | `audit evidence --out <폴더>` | 제출용 증적 폴더를 저장합니다. `--before <이전 report.json>`, `--attach <번호>=<PNG 파일>`(여러 번 지정 가능), `--capture`, `--logs`, `--mark title\|watermark\|none`, `--asset-id <값>`, `--include-sensitive`, `--profile server\|pc`. [증적 폴더](#증적-폴더)를 참고합니다. |
+| `devices` | 연결된 장치 목록과 판정 결과를 요약과 표로 출력합니다. `--all`, `--out <경로>`, `--overwrite`, `--json`. [장치 목록](#장치-목록)을 참고합니다. |
 | `settings export <파일>` | 현재 설정과 화면 기본 설정을 설정 파일 JSON로 내보냅니다. [설정 내보내기와 가져오기](#설정-내보내기와-가져오기)를 참고합니다. |
 | `settings import <파일>` | 설정 파일을 확인해 이 계정의 설정과 화면 기본 설정에 적용합니다. |
 | `version` | 버전을 출력합니다. |
@@ -47,7 +48,7 @@ goodgood.exe --cli --json audit --profile server --only vulnerable
 goodgood.exe --cli audit report --out C:\reports\srv01.html --asset-id SRV01
 ```
 
-- 점검은 설정을 읽기만 하며 조치 명령은 없습니다. 점검을 마치면 취약 항목이 있어도 종료 코드는 `0`이므로, 자동화에서는 `--json` 결과의 `summary`나 `findings[].status`로 판정합니다.
+- 점검은 설정을 읽기만 합니다. 조치 기능은 기본으로 켜져 배포 빌드에 `audit apply`, `audit rollback`, `audit history` 명령이 들어가며, 기능을 끈 빌드(`--no-default-features`)에는 점검 명령만 있습니다. 점검을 마치면 취약 항목이 있어도 종료 코드는 `0`이므로, 자동화에서는 `--json` 결과의 `summary`나 `findings[].status`로 판정합니다.
 - `audit`의 표와 JSON은 계정 이름, 공유, 경로처럼 민감한 값을 항상 가립니다. `--only vulnerable`은 항목 목록만 줄이며 요약은 전체 점검 항목을 셉니다.
 - 파일 형식은 `--format`으로, 생략하면 확장자(`.json`, `.csv`, 그 밖에는 HTML)로 정합니다. HTML은 외부 자원과 스크립트가 없는 한 파일이며 인쇄할 수 있습니다. CSV는 UTF-8 BOM으로 저장하고 수식으로 해석될 수 있는 셀 앞에 `'`를 붙이며, 고지 문구는 담지 않습니다.
 - 민감한 값의 원문은 `--include-sensitive`로 저장한 파일에만 들어갑니다. 취약점 목록만으로도 공격에 쓰일 수 있으므로 파일의 접근을 제한합니다.
@@ -82,6 +83,24 @@ goodgood.exe --cli audit evidence --out C:\evidence\srv01-after --asset-id SRV01
 - 폴더는 새로 만들거나 비어 있어야 하며, 새로 만들 때는 상위 폴더가 있어야 합니다. 저장에 실패하면 만든 파일을 지웁니다.
 - `SHA256SUMS.txt`는 만든 뒤 파일이 바뀌었는지 확인하는 용도입니다. 파일을 바꿀 수 있는 사람은 이 파일도 바꿀 수 있으므로, 저장할 때 출력되는 `SHA256SUMS.txt`의 SHA-256을 제출 문서 등 다른 곳에 따로 적어 둡니다.
 
+## 장치 목록
+
+```powershell
+goodgood.exe --cli devices
+goodgood.exe --cli devices --json
+goodgood.exe --cli devices --all --out C:\reports\srv01-devices.csv
+goodgood.exe --cli devices --out C:\reports\srv01-devices.html --overwrite
+```
+
+- 연결된 장치와 드라이버 문제, USB·PCIe 연결 속도 판정을 요약과 표로 출력합니다. 화면과 저장 파일과 같은 물리 장치 묶음 기준의 행과 판정·건수를 씁니다. 관리자 권한, 권한 있는 서비스나 화면이 필요하지 않으며 창을 만들지 않습니다.
+- `--all`을 지정하면 기본으로 숨기는 소프트웨어 장치도 포함합니다. 문제 코드가 있는 소프트웨어 장치는 기본으로도 표시하며, 기본 형식에서는 표에서 뺀 소프트웨어 장치 수를 함께 적습니다.
+- `--out <경로>`를 지정하면 파일로 저장합니다. 확장자가 `.csv`이면 CSV로, 그 밖에는 HTML로 저장합니다. HTML은 외부 파일과 스크립트가 없는 한 파일이며 인쇄할 수 있습니다. CSV는 UTF-8 BOM으로 저장하고 수식으로 해석될 수 있는 셀 앞에 `'`를 붙입니다.
+- `--json`은 저장 파일과 같은 구조체를 JSON으로 출력하며, `--out`과 함께 쓰면 저장 결과와 요약을 JSON으로 출력합니다. 기존 파일은 `--overwrite`를 지정해야 덮어쓰며 링크는 따라가지 않습니다. 잘못된 인수는 종료 코드 `2`, 저장 실패는 `1`입니다.
+- 값이 없는 항목은 "보고하지 않음"으로 적습니다. USB 10,000은 "10 Gbps 이상", USB 1은 "1.5 Mbps"로 적습니다. PCIe·USB 연결 속도를 일부만 읽었거나 하나도 읽지 못했으면 그 사실을 적습니다.
+- 저장 파일과 JSON에는 만든 시각(`createdAt`)과 연결 속도를 읽은 시각(`readAt`)을 함께 적습니다. 명령줄 실행에서는 두 시각 모두 조회 시각입니다.
+- 파일에는 컴퓨터 이름, 사용자 이름, 일련번호, 블루투스 주소, 인스턴스 ID, 사용자가 붙인 장치 이름이 들어가지 않습니다. 일반 장치는 제조사와 모델 또는 드라이버 설명을, 블루투스 장치는 보고하는 이름이 사용자가 붙인 이름일 수 있으므로 종류와 버스가 보고한 모델만 적고 제조사·드라이버·하드웨어 ID·속도는 비우며, 하드웨어 ID는 일반 장치에서 제조사와 제품 번호까지만 적습니다. 일련번호를 선택해 넣는 옵션은 아직 없습니다.
+- 메인보드, BIOS, CPU와 메모리 모듈 정보도 같은 파일에 들어가며, 가상 머신이면 메모리 속도 참고를 적지 않습니다.
+
 ## 설정 내보내기와 가져오기
 
 ```powershell
@@ -91,7 +110,7 @@ goodgood.exe --cli settings import C:\deploy\goodgood-settings.json
 
 여러 PC에 같은 설정을 배포할 때 씁니다. 파일 형식과 담는 항목, 가져오기 규칙은 [설정](settings.md#설정-내보내기가져오기)의 “설정 내보내기·가져오기” 절과 같습니다. 설정 파일은 `%APPDATA%\<식별자>\settings.json`과 `preferences.json`을 읽어 만들며, 가져오기는 형식과 크기(최대 1 MiB), 프록시 주소, 바로 가기 조합을 확인한 뒤 화면 기본 설정 파일과 설정 파일을 차례로 바꿉니다. 설정 저장에 실패하면 화면 기본 설정을 되돌리고 되돌리지 못하면 오류로 알립니다. 형식이 틀리거나 손상된 파일은 아무것도 바꾸지 않습니다.
 
-- 가져오기는 앱이 실행 중이면 거부하고 이유를 출력합니다. 실행 중인 앱은 메모리의 설정을 다음 저장 때 다시 덮어쓰므로 앱을 종료한 뒤 실행합니다. 내보내기는 앱 설정 파일을 원자적으로 읽으므로 실행 중에도 할 수 있습니다.
+- 가져오기는 앱이 실행 중이면 거부하고 이유를 출력합니다. 실행 중인 앱은 메모리의 설정을 다음 저장 때 다시 덮어쓰므로 앱을 종료한 뒤 실행합니다. 내보내기는 앱 설정 파일을 원자적으로 읽으므로 실행 중에도 할 수 있습니다. 설정 파일이 손상되었으면 기본값으로 내보내고 파일을 옮기지 않습니다.
 - 이 컴퓨터의 제외 항목(온보딩·지난 버전 상태, 커널 센서, 창 위치, 실행했던 프로그램 목록)과 화면 기본 설정 허용 목록 밖의 키는 그대로 두며, 꺼져 있던 커널 센서와 자동 업데이트 확인은 가져오기만으로 켜지지 않습니다.
 - `--json`은 `exported`, `path`, `bytes` 또는 `imported`, `changedSettings`, `changedPreferences`, `rules`, `unknownKeys`를 한 줄로 출력합니다. 사람이 읽는 출력은 바뀐 설정 수, 화면 기본 설정 수, 함께 가져온 규칙 수, 무시한 알 수 없는 항목 수를 알립니다.
 

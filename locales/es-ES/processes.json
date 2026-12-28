@@ -253,6 +253,13 @@
   },
   "suspended": "Suspendido",
   "netRates": "Envío {sent}, recepción {received}",
+  "networkStatus": {
+    "collecting": "Recopilando el tráfico de red.",
+    "accessDenied": "Ejecute GoodGood como administrador para ver el tráfico de red por proceso.",
+    "noSlots": "No hay una sesión de seguimiento de eventos disponible, así que no se puede medir el tráfico de red; se reintentará automáticamente.",
+    "eventLoss": "Se perdieron eventos de red recientes, por lo que las lecturas de tráfico pueden estar incompletas.",
+    "failed": "No se pudo recopilar el tráfico de red."
+  },
   "section": {
     "apps": "Aplicaciones",
     "background": "Procesos en segundo plano",

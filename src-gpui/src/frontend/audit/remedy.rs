@@ -3,7 +3,7 @@
 //! that `audit_apply` and `audit_rollback` start.
 use super::super::dialogs::Modal;
 use super::super::*;
-use super::AuditAction;
+use super::{AuditAction, NEEDS_POLICY};
 use goodgood_core::audit::{catalog, report};
 use gpui_kit::component::{ActiveTheme, dialog::Dialog};
 use std::{collections::BTreeSet, rc::Rc};
@@ -14,9 +14,6 @@ pub(in crate::frontend) const REVIEW_WIDTH: f32 = 720.;
 pub(in crate::frontend) const REVIEW_EDGE: f32 = 24.;
 /// The room of each of the two value columns.
 const VALUE: f32 = 150.;
-/// Items whose values a program cannot decide: only a policy file gives them.
-const NEEDS_POLICY: [&str; 4] = ["W-18", "PC-05", "W-41", "W-57"];
-
 #[derive(Default)]
 pub(in crate::frontend) struct Remedy {
     /// The open review dialog.
@@ -25,6 +22,8 @@ pub(in crate::frontend) struct Remedy {
     sent: Sent,
     /// How the last apply or rollback ended, shown over the page.
     pub(super) outcome: Option<Outcome>,
+    /// Counts dialogs opened, so answers for an earlier one are dropped.
+    session: u64,
 }
 
 /// A plan as `audit_plan` answered it.
@@ -33,6 +32,10 @@ type Plan = Result<Rc<Value>, ()>;
 /// The review dialog's plans and what is chosen of them.
 #[derive(Default)]
 struct Review {
+    /// The item this dialog was opened for alone; None for the whole list.
+    item: Option<String>,
+    /// Identifies the dialog's requests so answers for an earlier one are dropped.
+    session: u64,
     /// Every item that can be offered. None while it is being read.
     offered: Option<Plan>,
     /// The plan of the chosen items alone, which is what applying them does,
@@ -135,6 +138,25 @@ fn irreversible(step: &Value) -> bool {
 }
 
 impl Review {
+    fn all(session: u64) -> Self {
+        Self {
+            session,
+            ..Self::default()
+        }
+    }
+
+    /// A dialog opened for one item alone: only that item is listed and
+    /// chosen, including one that needs approval.
+    fn one(item: String, session: u64) -> Self {
+        let mut review = Self {
+            item: Some(item.clone()),
+            session,
+            ..Self::default()
+        };
+        review.chosen.insert(item);
+        review
+    }
+
     fn offered_steps(&self) -> &[Value] {
         match &self.offered {
             Some(Ok(plan)) => values(&plan["steps"]),
@@ -153,6 +175,9 @@ impl Review {
     /// What is to be read next: `Some(None)` everything that can be offered,
     /// `Some(Some(items))` the plan of the choice.
     fn wanted(&self) -> Option<Option<Vec<String>>> {
+        if let Some(item) = &self.item {
+            return self.offered.is_none().then(|| Some(vec![item.clone()]));
+        }
         match &self.offered {
             None => Some(None),
             Some(Ok(_)) if !self.chosen.is_empty() && self.current().is_none() => {
@@ -165,8 +190,43 @@ impl Review {
     /// Takes the answer for `items`. Everything offered starts with the
     /// automatic items chosen, never what cannot be undone. The plan of an
     /// earlier choice is dropped.
+    #[cfg(test)]
     fn arrived(&mut self, items: Option<Vec<String>>, plan: Result<Value, Value>) {
+        self.arrived_for(None, items, plan);
+    }
+
+    /// Takes an answer if it belongs to this dialog; a late answer for an
+    /// earlier one, or for another item, is dropped.
+    fn arrived_for(
+        &mut self,
+        session: Option<u64>,
+        items: Option<Vec<String>>,
+        plan: Result<Value, Value>,
+    ) {
+        if session.is_some_and(|session| session != self.session) {
+            return;
+        }
         let plan = plan.map(Rc::new).map_err(|_| ());
+        if let Some(scope) = self.item.clone() {
+            let Some(items) = items else {
+                return;
+            };
+            if items.len() != 1 || items[0] != scope {
+                return;
+            }
+            match plan {
+                Ok(plan) => {
+                    self.offered = Some(Ok(plan.clone()));
+                    self.preview = Some((items, Ok(plan)));
+                    self.confirmed = false;
+                }
+                Err(()) => {
+                    self.offered = Some(Err(()));
+                    self.preview = None;
+                }
+            }
+            return;
+        }
         let Some(items) = items else {
             self.offered = Some(plan);
             self.preview = None;
@@ -364,6 +424,46 @@ fn item_title(id: &str) -> String {
 }
 
 impl Desktop {
+    /// Whether a check, change, capture or evidence save is keeping the
+    /// audit page's remedy controls unavailable.
+    pub(in crate::frontend) fn audit_remedy_busy(&self) -> bool {
+        self.audit_running()
+            || self.audit_changing()
+            || self
+                .pending
+                .values()
+                .any(|pending| pending.command == "audit_evidence")
+    }
+
+    /// Opens the review dialog for one item alone, selecting it on the page.
+    pub(in crate::frontend) fn audit_remedy_open(
+        &mut self,
+        item: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.audit_enabled() || self.audit_remedy_busy() {
+            return;
+        }
+        let ready = self
+            .audit_report()
+            .and_then(|report| super::finding(report, &item))
+            .is_some_and(|found| {
+                matches!(
+                    super::remedy_state(&item, text(found, "status"), false),
+                    super::RemedyOffer::Ready
+                )
+            });
+        if !ready {
+            return;
+        }
+        if self.selected.get("audit") != Some(&item) {
+            self.audit.revealed = None;
+            self.selected.insert("audit".into(), item.clone());
+        }
+        self.open_dialog("auditReview", json!({"item": item}), window, cx);
+    }
+
     pub(in crate::frontend) fn audit_review(
         &mut self,
         window: &mut Window,
@@ -373,8 +473,20 @@ impl Desktop {
             self.open_dialog("auditReview", json!({}), window, cx);
         }
     }
-    pub(in crate::frontend) fn audit_review_prepare(&mut self) {
-        self.audit.remedy.review = Some(Review::default());
+    pub(in crate::frontend) fn audit_review_prepare(&mut self, args: &Value) {
+        // Answers for a dialog opened before this one are no longer wanted.
+        self.pending
+            .retain(|_, pending| pending.command != "audit_plan");
+        self.audit.remedy.session = self.audit.remedy.session.wrapping_add(1);
+        let session = self.audit.remedy.session;
+        let item = args["item"]
+            .as_str()
+            .filter(|item| !item.is_empty())
+            .map(str::to_owned);
+        self.audit.remedy.review = Some(match item {
+            Some(item) => Review::one(item, session),
+            None => Review::all(session),
+        });
     }
     /// Reads what the open dialog lacks; reading changes nothing. One read is
     /// in flight at a time, and its answer asks for the next.
@@ -383,12 +495,18 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(items) = self.audit.remedy.review.as_ref().and_then(Review::wanted) else {
+        let Some((items, session)) = self
+            .audit
+            .remedy
+            .review
+            .as_ref()
+            .and_then(|review| Some((review.wanted()?, review.session)))
+        else {
             return;
         };
         self.request(
             "audit_plan",
-            json!({ "items": items }),
+            json!({ "items": items, "generation": session }),
             Some("auditPlan"),
             window,
             cx,
@@ -396,6 +514,8 @@ impl Desktop {
     }
     pub(in crate::frontend) fn audit_review_closed(&mut self) {
         self.audit.remedy.review = None;
+        self.pending
+            .retain(|_, pending| pending.command != "audit_plan");
     }
 
     /// The answers of `audit_plan`, `audit_apply` and `audit_rollback`.
@@ -416,7 +536,9 @@ impl Desktop {
                         .filter_map(|item| item.as_str().map(str::to_owned))
                         .collect()
                 });
-                review.arrived(items, result);
+                review.arrived_for(args["generation"].as_u64(), items, result);
+            }
+            if self.audit.remedy.review.is_some() {
                 self.audit_review_read(window, cx);
             }
         } else if self.audit_enabled() {
@@ -778,6 +900,12 @@ impl Desktop {
             values(&report["findings"])
                 .iter()
                 .filter(|finding| text(finding, "status") == "vulnerable")
+                .filter(|finding| {
+                    review
+                        .item
+                        .as_deref()
+                        .is_none_or(|item| text(finding, "id") == item)
+                })
                 .map(|finding| text(finding, "id"))
                 .filter(|id| {
                     catalog::find(id).is_some_and(|item| {
@@ -1145,5 +1273,78 @@ mod tests {
         for code in [6, 7, 8] {
             assert!(!run("failed", code).may_have_changed(), "{code}");
         }
+    }
+
+    #[test]
+    fn a_single_item_review_keeps_only_that_item_chosen_and_applied() {
+        // An earlier whole review had another item selected.
+        let mut whole = Review::all(1);
+        whole.arrived(None, preview(&[step("W-10", true), step("W-04", true)]));
+        whole.choose("W-04");
+        assert!(whole.chosen.contains("W-10"));
+
+        // The next dialog remembers only its own item.
+        let mut one = Review::one("W-04".into(), 2);
+        assert_eq!(
+            one.chosen.iter().map(String::as_str).collect::<Vec<_>>(),
+            ["W-04"]
+        );
+        assert_eq!(one.wanted(), items(&["W-04"]).map(Some));
+        one.arrived_for(Some(2), items(&["W-04"]), preview(&[step("W-04", true)]));
+        assert_eq!(one.wanted(), None);
+        let (args, sent) = one.to_apply().unwrap();
+        assert_eq!(args["items"], json!(["W-04"]));
+        assert_eq!(sent.items, ["W-04"]);
+        assert!(one.shown("W-04").unwrap().0.is_some());
+    }
+
+    #[test]
+    fn a_single_approved_item_is_selected_with_its_affected_changes() {
+        let mut review = Review::one("W-04".into(), 3);
+        // Approval items would not start selected in a whole review.
+        review.arrived_for(Some(3), items(&["W-04"]), preview(&[step("W-04", true)]));
+        assert!(review.chosen.contains("W-04"));
+        assert_eq!(review.wanted(), None);
+        let (_, sent) = review.to_apply().unwrap();
+        assert_eq!(sent.items, ["W-04"]);
+    }
+
+    #[test]
+    fn an_irreversible_single_item_still_asks_for_confirmation() {
+        let mut review = Review::one("W-52".into(), 4);
+        review.arrived_for(Some(4), items(&["W-52"]), preview(&[step("W-52", false)]));
+        assert!(review.needs_confirmation());
+        assert!(review.to_apply().is_none());
+        review.confirmed = true;
+        let (args, sent) = review.to_apply().unwrap();
+        assert_eq!(args["items"], json!(["W-52"]));
+        assert_eq!(sent.items, ["W-52"]);
+    }
+
+    #[test]
+    fn late_answers_from_an_earlier_dialog_or_another_item_are_ignored() {
+        let offered = json!({
+            "steps": [step("W-10", true), step("W-04", true)],
+            "skipped": [],
+        });
+        let mut whole = Review::all(2);
+        whole.arrived_for(Some(1), None, Ok(offered.clone()));
+        assert!(whole.offered.is_none());
+        assert_eq!(whole.wanted(), Some(None));
+        whole.arrived_for(Some(2), None, Ok(offered.clone()));
+        assert!(whole.offered.is_some());
+        assert!(whole.chosen.contains("W-10"));
+        assert!(!whole.chosen.contains("W-04"));
+
+        let mut one = Review::one("W-04".into(), 3);
+        // An answer of the whole review and one for another item change nothing.
+        one.arrived_for(Some(2), None, Ok(offered));
+        one.arrived_for(Some(3), items(&["W-10"]), preview(&[step("W-10", true)]));
+        assert!(one.offered.is_none());
+        assert!(one.to_apply().is_none());
+        assert_eq!(one.wanted(), items(&["W-04"]).map(Some));
+        one.arrived_for(Some(3), items(&["W-04"]), preview(&[step("W-04", true)]));
+        let (args, _) = one.to_apply().unwrap();
+        assert_eq!(args["items"], json!(["W-04"]));
     }
 }

@@ -569,6 +569,7 @@ mod tests {
             processes: vec![],
             sessions: Vec::new(),
             process_network: false,
+            local_network: Default::default(),
         };
         client.enrich(&mut snapshot, true, Duration::from_secs(1));
         let shared = client.cache.clone();
@@ -682,6 +683,7 @@ mod tests {
             processes: vec![],
             sessions: Vec::new(),
             process_network: false,
+            local_network: Default::default(),
         };
         snapshot.hardware.power.package = Some(99.0);
         snapshot.hardware.core_mhz = vec![4200];
@@ -723,6 +725,7 @@ mod tests {
             processes: vec![],
             sessions: Vec::new(),
             process_network: false,
+            local_network: Default::default(),
         };
         client.enrich(&mut snapshot, false, Duration::from_secs(1));
         assert!(snapshot.hardware.cpu_sensors.is_none());

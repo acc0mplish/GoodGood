@@ -8,7 +8,9 @@ use gpui::FrameRequestSource;
 use gpui_util::ResultExt;
 use windows::Win32::{
     Foundation::{HANDLE, HWND},
-    Graphics::Dwm::{DWM_TIMING_INFO, DwmFlush, DwmGetCompositionTimingInfo},
+    Graphics::Dwm::{
+        DWM_TIMING_INFO, DwmFlush, DwmGetCompositionTimingInfo, DwmIsCompositionEnabled,
+    },
     System::{
         LibraryLoader::{GetModuleHandleW, GetProcAddress},
         Performance::QueryPerformanceFrequency,
@@ -34,6 +36,54 @@ fn compositor_clock() -> Option<CompositorClock> {
 
 pub(crate) fn compositor_clock_available() -> bool {
     compositor_clock().is_some()
+}
+
+/// Whether `dwm.exe` is composing the desktop. It is always on in a healthy
+/// session, but it can crash or be ended, and until Windows starts it again
+/// there is none. The compositor clock keeps reporting ticks meanwhile and
+/// `Present1` keeps succeeding, so neither tells.
+///
+/// That `DwmIsCompositionEnabled` turns FALSE then is observed, not promised:
+/// its documentation says that it is always TRUE from Windows 8 on. It was
+/// seen on Windows builds 26100 and 26300 after `dwm.exe` was ended, and in
+/// session 0, which has no compositor. Should a build answer TRUE regardless,
+/// or the call fail, windows go on drawing; a live compositor-loss test notices.
+pub(crate) fn compositor_running() -> bool {
+    unsafe { DwmIsCompositionEnabled() }.map_or(true, |enabled| enabled.as_bool())
+}
+
+/// Whether frames of a window have somewhere to go, given whether the
+/// compositor is running. A window without a redirection bitmap is presented
+/// through DirectComposition. Presenting it without a compositor returns
+/// `S_OK`, shows nothing and leaves composition and sync handles open in this
+/// process for every frame (Windows build 26100 and later) until the device is
+/// destroyed. HWND swap chains of ordinary windows leave nothing behind and
+/// keep drawing.
+pub(crate) fn frames_reach_compositor(direct_composition: bool, compositor: bool) -> bool {
+    compositor || !direct_composition
+}
+
+/// Whether a tracked window is worth driving frames for: shown, not minimized
+/// and able to reach the screen. Minimized and hidden windows take the same
+/// stopped path as windows drawn through a missing compositor.
+pub(crate) fn window_presentable(
+    visible: bool,
+    minimized: bool,
+    direct_composition: bool,
+    compositor: bool,
+) -> bool {
+    visible && !minimized && frames_reach_compositor(direct_composition, compositor)
+}
+
+pub(crate) fn note_compositor(running: bool) {
+    if running {
+        log::info!(target: "goodgood::graphics", "Desktop compositor is running again");
+    } else {
+        log::warn!(
+            target: "goodgood::graphics",
+            "Desktop compositor is not running; windows shown through it pause drawing"
+        );
+    }
 }
 
 static QPC_TICKS_PER_SECOND: LazyLock<u64> = LazyLock::new(|| {
@@ -266,5 +316,22 @@ mod tests {
             f: Box::new(|| false),
         };
         assert_eq!(provider.wait_for_vsync(), FrameRequestSource::LocalSchedule);
+    }
+
+    #[test]
+    fn only_windows_without_a_redirection_bitmap_need_the_compositor() {
+        assert!(frames_reach_compositor(true, true));
+        assert!(!frames_reach_compositor(true, false));
+        assert!(frames_reach_compositor(false, true));
+        assert!(frames_reach_compositor(false, false));
+    }
+
+    #[test]
+    fn missing_compositor_stops_direct_composition_windows_like_minimized_ones() {
+        assert!(window_presentable(true, false, true, true));
+        assert!(!window_presentable(true, false, true, false));
+        assert!(window_presentable(true, false, false, false));
+        assert!(!window_presentable(false, false, false, true));
+        assert!(!window_presentable(true, true, false, true));
     }
 }

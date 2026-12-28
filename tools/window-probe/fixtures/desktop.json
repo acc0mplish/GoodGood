@@ -365,6 +365,16 @@
               "fd00::51",
               "fd00::7a3c:91ff:fe40:22b0",
               "fe80::7a3c:91ff:fe40:22b0%12"
+            ],
+            "ipv4Gateways": [
+              "192.0.2.1"
+            ],
+            "ipv6Gateways": [
+              "2001:db8::1"
+            ],
+            "dnsServers": [
+              "192.0.2.53",
+              "2001:db8::53"
             ]
           },
           "rx": 1202119.5695849834,
@@ -381,7 +391,10 @@
             "ipv4": [
               "172.25.80.1"
             ],
-            "ipv6": []
+            "ipv6": [],
+            "ipv4Gateways": [],
+            "ipv6Gateways": [],
+            "dnsServers": []
           },
           "rx": 7222.375619925658,
           "tx": 1174.7692501892725
@@ -4730,6 +4743,452 @@
     "elevated": false,
     "updated": false,
     "taskManager": false
+  },
+  "devices": {
+    "devices": [
+      {
+        "group": 1,
+        "kind": "mouse",
+        "bus": "usb",
+        "displayName": "Emily's Optical Mouse",
+        "instanceId": "USB\\VID_045E&PID_0825\\MOCKSERIAL0001",
+        "parent": "USB\\VID_0009&PID_0010\\MOCKHUB0001",
+        "manufacturer": "Contoso",
+        "description": "USB Optical Mouse",
+        "hardwareId": "USB\\VID_045E&PID_0825",
+        "problemCode": 0,
+        "software": false,
+        "driver": {
+          "service": "mouhid",
+          "version": "10.0.22621.1",
+          "date": "2024-01-15",
+          "provider": "Contoso",
+          "inf": "oem12.inf"
+        },
+        "link": {
+          "current": { "bus": "usb", "mbps": 10000 },
+          "maximum": { "bus": "usb", "mbps": 10000 }
+        }
+      },
+      {
+        "group": 1,
+        "kind": "mouse",
+        "bus": "usb",
+        "displayName": "HID Keyboard Device",
+        "instanceId": "USB\\VID_045E&PID_0825\\MOCKSERIAL0002",
+        "parent": "USB\\VID_0009&PID_0010\\MOCKHUB0001",
+        "manufacturer": "Contoso",
+        "description": "USB Keyboard Interface",
+        "hardwareId": "USB\\VID_045E&PID_0825",
+        "problemCode": 0,
+        "software": false,
+        "driver": null,
+        "link": null,
+        "judgment": {
+          "outcome": "notJudged",
+          "reason": "linkNotReported",
+          "meaningKey": "devices.reason.linkNotReported.meaning",
+          "checkKey": "devices.reason.linkNotReported.check"
+        }
+      },
+      {
+        "group": 2,
+        "kind": "storage",
+        "bus": "usb",
+        "displayName": "Mock USB 3.0 Flash Drive",
+        "instanceId": "USB\\VID_0002&PID_0003\\MOCKSERIAL0003",
+        "parent": "USB\\VID_0009&PID_0010\\MOCKHUB0001",
+        "manufacturer": "Fabrikam",
+        "description": "USB Mass Storage Device",
+        "hardwareId": "USB\\VID_0002&PID_0003",
+        "problemCode": 0,
+        "software": false,
+        "driver": {
+          "service": "disk",
+          "version": "10.0.22621.1",
+          "date": "2024-02-20",
+          "provider": "Fabrikam",
+          "inf": "disk.inf"
+        },
+        "link": {
+          "current": { "bus": "usb", "mbps": 5000 },
+          "maximum": { "bus": "usb", "mbps": 10000 },
+          "portMaximum": { "bus": "usb", "mbps": 5000 },
+          "usbPairing": "single"
+        },
+        "judgment": {
+          "outcome": "problem",
+          "reason": "usbCauseUnknown",
+          "meaningKey": "devices.reason.usbCauseUnknown.meaning",
+          "checkKey": "devices.reason.usbCauseUnknown.check"
+        }
+      },
+      {
+        "group": 3,
+        "kind": "graphics",
+        "bus": "pcie",
+        "displayName": "Mock Graphics Card",
+        "instanceId": "PCI\\VEN_0001&DEV_0004\\MOCKSERIAL0004",
+        "adapterLuid": "7001",
+        "manufacturer": "Contoso",
+        "description": "Mock Graphics Adapter",
+        "hardwareId": "PCI\\VEN_0001&DEV_0004",
+        "problemCode": 0,
+        "software": false,
+        "driver": {
+          "service": "mockgpu",
+          "version": "32.0.100.1000",
+          "date": "2024-03-04",
+          "provider": "Contoso",
+          "inf": "oem31.inf"
+        },
+        "link": {
+          "current": { "bus": "pcie", "generation": 4, "lanes": 16 },
+          "maximum": { "bus": "pcie", "generation": 4, "lanes": 16 }
+        }
+      },
+      {
+        "group": 4,
+        "kind": "storage",
+        "bus": "storage",
+        "displayName": "Mock NVMe SSD",
+        "instanceId": "SCSI\\DISK&VEN_FABRIKAM\\MOCKSERIAL0005",
+        "diskNumber": 0,
+        "manufacturer": "Fabrikam",
+        "description": "Mock NVMe Controller",
+        "hardwareId": "PCI\\VEN_0002&DEV_0005",
+        "problemCode": 0,
+        "software": false,
+        "driver": {
+          "service": "stornvme",
+          "version": "10.0.22621.1",
+          "date": "2024-01-10",
+          "provider": "Fabrikam",
+          "inf": "stornvme.inf"
+        },
+        "link": null
+      },
+      {
+        "group": 5,
+        "kind": "bluetoothRadio",
+        "bus": "bluetooth",
+        "displayName": "Mock Bluetooth Radio",
+        "instanceId": "USB\\VID_0003&PID_0006\\MOCKSERIAL0006",
+        "manufacturer": "Contoso",
+        "description": "Bluetooth Adapter",
+        "hardwareId": "USB\\VID_0003&PID_0006",
+        "problemCode": 0,
+        "software": false,
+        "driver": null,
+        "link": null
+      },
+      {
+        "group": 6,
+        "kind": "unknown",
+        "bus": "pcie",
+        "displayName": "Mock PCIe Device",
+        "instanceId": "PCI\\VEN_0004&DEV_0007\\MOCKSERIAL0007",
+        "manufacturer": "Contoso",
+        "description": "PCI Device",
+        "hardwareId": "PCI\\VEN_0004&DEV_0007",
+        "problemCode": 28,
+        "problem": {
+          "code": 28,
+          "meaningKey": "devices.problem.28.meaning",
+          "checkKey": "devices.problem.28.check",
+          "isError": true,
+          "isDisabled": false
+        },
+        "software": false,
+        "driver": null,
+        "link": null
+      },
+      {
+        "group": 7,
+        "kind": "network",
+        "bus": "usb",
+        "displayName": "Mock USB Network Adapter",
+        "instanceId": "USB\\VID_0005&PID_0008\\MOCKSERIAL0008",
+        "parent": "USB\\VID_0009&PID_0010\\MOCKHUB0001",
+        "interfaceId": "1",
+        "manufacturer": "Fabrikam",
+        "description": "USB Ethernet Adapter",
+        "hardwareId": "USB\\VID_0005&PID_0008",
+        "problemCode": 43,
+        "problem": {
+          "code": 43,
+          "meaningKey": "devices.problem.43.meaning",
+          "checkKey": "devices.problem.43.check",
+          "isError": true,
+          "isDisabled": false
+        },
+        "software": false,
+        "driver": null,
+        "link": null,
+        "judgment": {
+          "outcome": "notJudged",
+          "reason": "linkNotReported",
+          "meaningKey": "devices.reason.linkNotReported.meaning",
+          "checkKey": "devices.reason.linkNotReported.check"
+        }
+      },
+      {
+        "group": 8,
+        "kind": "pen",
+        "bus": "usb",
+        "displayName": "Mock Pen Tablet",
+        "instanceId": "USB\\VID_0006&PID_0009\\MOCKSERIAL0009",
+        "parent": "USB\\VID_0009&PID_0010\\MOCKHUB0001",
+        "manufacturer": "Contoso",
+        "description": "Mock Pen Tablet",
+        "hardwareId": "USB\\VID_0006&PID_0009",
+        "problemCode": 22,
+        "problem": {
+          "code": 22,
+          "meaningKey": "devices.problem.22.meaning",
+          "checkKey": "devices.problem.22.check",
+          "isError": false,
+          "isDisabled": true
+        },
+        "software": false,
+        "driver": null,
+        "link": null,
+        "judgment": {
+          "outcome": "notJudged",
+          "reason": "linkNotReported",
+          "meaningKey": "devices.reason.linkNotReported.meaning",
+          "checkKey": "devices.reason.linkNotReported.check"
+        }
+      },
+      {
+        "group": 9,
+        "kind": "other",
+        "bus": "other",
+        "displayName": "Mock Software Device",
+        "instanceId": "SWD\\MOCKSOFTWARE\\0001",
+        "manufacturer": "Contoso",
+        "description": "Mock Software Component",
+        "hardwareId": null,
+        "problemCode": 0,
+        "software": true,
+        "hiddenByDefault": true,
+        "driver": null,
+        "link": null
+      },
+      {
+        "group": 10,
+        "kind": "soundCard",
+        "bus": "other",
+        "displayName": "Mock Audio Software Component",
+        "instanceId": "SWD\\MOCKAUDIO\\0002",
+        "manufacturer": "Contoso",
+        "description": "Mock Audio Effect",
+        "hardwareId": null,
+        "problemCode": 0,
+        "software": true,
+        "hiddenByDefault": true,
+        "driver": null,
+        "link": null
+      },
+      {
+        "group": 11,
+        "kind": "other",
+        "bus": "other",
+        "displayName": "Mock Software Driver Host",
+        "instanceId": "SWD\\MOCKHOST\\0003",
+        "manufacturer": "Contoso",
+        "description": "Mock Software Interface",
+        "hardwareId": null,
+        "problemCode": 43,
+        "problem": {
+          "code": 43,
+          "meaningKey": "devices.problem.43.meaning",
+          "checkKey": "devices.problem.43.check",
+          "isError": true,
+          "isDisabled": false
+        },
+        "software": true,
+        "driver": null,
+        "link": null
+      },
+      {
+        "group": 12,
+        "kind": "hub",
+        "bus": "usb",
+        "displayName": "Mock USB Hub",
+        "instanceId": "USB\\VID_0009&PID_0010\\MOCKHUB0001",
+        "manufacturer": "Contoso",
+        "description": "USB 3.0 Hub",
+        "hardwareId": "USB\\VID_0009&PID_0010",
+        "problemCode": 0,
+        "software": false,
+        "driver": null,
+        "link": null
+      }
+    ],
+    "ports": {
+      "connectors": [
+        {
+          "hub": 0,
+          "port": 1,
+          "companionHub": null,
+          "companionPort": null,
+          "maximum": { "bus": "usb", "mbps": 5000 },
+          "typeC": false,
+          "userConnectable": true,
+          "inUse": false,
+          "device": null,
+          "confirmed": true
+        },
+        {
+          "hub": 0,
+          "port": 2,
+          "companionHub": 1,
+          "companionPort": 4,
+          "maximum": { "bus": "usb", "mbps": 480 },
+          "typeC": false,
+          "userConnectable": true,
+          "inUse": true,
+          "device": 2,
+          "confirmed": true
+        },
+        {
+          "hub": 0,
+          "port": 3,
+          "companionHub": null,
+          "companionPort": null,
+          "maximum": { "bus": "usb", "mbps": 5000 },
+          "typeC": true,
+          "userConnectable": true,
+          "inUse": false,
+          "device": null,
+          "confirmed": true
+        },
+        {
+          "hub": 1,
+          "port": 1,
+          "companionHub": null,
+          "companionPort": null,
+          "maximum": { "bus": "usb", "mbps": 480 },
+          "typeC": false,
+          "userConnectable": true,
+          "inUse": true,
+          "device": 0,
+          "confirmed": true
+        },
+        {
+          "hub": 1,
+          "port": 2,
+          "companionHub": null,
+          "companionPort": null,
+          "maximum": { "bus": "usb", "mbps": 5000 },
+          "typeC": true,
+          "userConnectable": true,
+          "inUse": false,
+          "device": null,
+          "confirmed": true
+        },
+        {
+          "hub": 1,
+          "port": 3,
+          "companionHub": null,
+          "companionPort": null,
+          "maximum": null,
+          "typeC": false,
+          "userConnectable": true,
+          "inUse": false,
+          "device": null,
+          "confirmed": false
+        }
+      ],
+      "empty": 3,
+      "unconfirmed": 1
+    },
+    "counts": {
+      "total": 13,
+      "software": 2,
+      "problems": 3,
+      "slow": 1,
+      "disabled": 1
+    },
+    "links": "partial",
+    "system": {
+      "board": {
+        "manufacturer": "Contoso",
+        "product": "Mock Board X",
+        "version": "1.0"
+      },
+      "bios": {
+        "manufacturer": "Contoso",
+        "version": "1.2.3",
+        "releaseDate": "2025-01-02"
+      },
+      "processor": {
+        "manufacturer": "Contoso",
+        "name": "Mock Example CPU",
+        "socket": "LGA1700",
+        "cores": 8,
+        "threads": 16,
+        "baseMhz": 3000,
+        "maxMhz": 4500
+      },
+      "memoryModules": [
+        {
+          "slot": "DIMM_A1",
+          "bank": "BANK 0",
+          "sizeMb": 16384,
+          "kind": "DDR4",
+          "formFactor": "DIMM",
+          "ratedMts": 3200,
+          "configuredMts": 3200,
+          "manufacturer": "Contoso",
+          "partNumber": "PART-ONE",
+          "speedNote": null
+        },
+        {
+          "slot": "DIMM_B1",
+          "bank": "BANK 1",
+          "sizeMb": 16384,
+          "kind": "DDR4",
+          "formFactor": "DIMM",
+          "ratedMts": 3200,
+          "configuredMts": 2133,
+          "manufacturer": "Fabrikam",
+          "partNumber": "PART-TWO",
+          "speedNote": {
+            "meaningKey": "devices.memory.note.belowRated",
+            "checkKey": "devices.memory.note.belowRatedCheck"
+          }
+        }
+      ],
+      "virtualMachine": null
+    }
+  },
+  "deviceDropouts": {
+    "records": [
+      {
+        "id": "fixture-dropout-a",
+        "disappearedAt": 1792731800000,
+        "returnedAt": 1792731808500,
+        "kind": "storage",
+        "model": "Fabrikam External SSD"
+      },
+      {
+        "id": "fixture-dropout-b",
+        "disappearedAt": 1792731000000,
+        "returnedAt": 1792731042000,
+        "kind": "storage",
+        "model": "Contoso Portable HDD"
+      },
+      {
+        "id": "fixture-dropout-c",
+        "disappearedAt": 1792730000000,
+        "returnedAt": 1792730003100,
+        "kind": "storage",
+        "model": "Fabrikam External SSD"
+      }
+    ],
+    "total": 3
   },
   "services": [
     {

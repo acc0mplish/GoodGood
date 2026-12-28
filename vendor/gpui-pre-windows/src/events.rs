@@ -48,11 +48,19 @@ pub(crate) fn acknowledge_hidden_paint(handle: HWND) -> bool {
         if IsWindowVisible(handle).as_bool() {
             return false;
         }
+    }
+    acknowledge_paint_region(handle);
+    true
+}
+
+/// Takes the update region so a window that is not drawn now does not keep
+/// producing `WM_PAINT`.
+fn acknowledge_paint_region(handle: HWND) {
+    unsafe {
         let mut paint = PAINTSTRUCT::default();
         BeginPaint(handle, &mut paint);
         let _ = EndPaint(handle, &paint);
     }
-    true
 }
 
 /// Coordinates window draws on the UI thread. Owned by the platform and
@@ -368,6 +376,12 @@ impl WindowsWindowInner {
     fn handle_paint_msg(&self, handle: HWND) -> Option<isize> {
         if acknowledge_hidden_paint(handle) {
             // Nothing to present; showing the window draws it again.
+            return Some(0);
+        }
+        if !self.state.compositor_reachable() {
+            // DirectComposition windows stop drawing while no compositor runs,
+            // as hidden ones do. The frame clock redraws them when it returns.
+            acknowledge_paint_region(handle);
             return Some(0);
         }
         self.draw_window(handle, false)
@@ -1675,6 +1689,15 @@ impl WindowsWindowInner {
 
     #[inline]
     fn draw_window(&self, handle: HWND, force_render: bool) -> Option<isize> {
+        if !self.state.compositor_reachable() {
+            // Keep a forced render and pending GPUI damage for the frame the
+            // frame clock drives once the compositor returns.
+            if force_render {
+                self.state.force_render_pending.set(true);
+            }
+            unsafe { ValidateRect(Some(handle), None).ok().log_err() };
+            return Some(0);
+        }
         crate::frame_trace::record(1, u64::from(force_render));
         let Some(_guard) = self.state.draw_coordinator.try_begin_draw() else {
             log::debug!("deferring re-entrant draw of window {handle:?}");

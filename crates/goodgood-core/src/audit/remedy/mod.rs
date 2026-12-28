@@ -1,7 +1,8 @@
 //! Remedies for the audited items, and undoing them.
 //!
-//! Compiled only with the `remediation` feature, which no shipped build turns
-//! on: nothing here has run against a real server yet. A change is made only by
+//! Compiled only with the `remediation` feature, which is on by default and in
+//! shipped builds; `--no-default-features` turns it off. Nothing here has run
+//! against a real server yet. A change is made only by
 //! an elevated process a person or a deployment command started for it, only
 //! after the values it replaces were saved, and only for the settings listed in
 //! `targets`: neither a policy file nor a saved record can name another one.

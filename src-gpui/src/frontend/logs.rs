@@ -120,6 +120,32 @@ pub(in crate::frontend) fn key_failed(reading: bool, has_summary: bool) -> bool 
 /// The preference that shows the logs page; on until turned off.
 pub(super) const LOGS_PREFERENCE: &str = "logs.page";
 pub(in crate::frontend) type ChannelCache = RefCell<Option<(String, Arc<Vec<String>>)>>;
+/// The filters and source choices that a page view keeps across view switches.
+#[derive(Clone, Debug, PartialEq)]
+struct PageFilters {
+    conditions: model::Conditions,
+    channels: Vec<String>,
+    period: model::Period,
+}
+/// The page filters before an item was opened and the filters it opened with.
+#[derive(Clone, Debug)]
+struct ItemReturn {
+    before: PageFilters,
+    opened: PageFilters,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct FilterChange {
+    conditions: bool,
+    sources: bool,
+    query: bool,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::frontend) struct MainViewEffect {
+    pub(in crate::frontend) start: bool,
+    pub(in crate::frontend) recompute: bool,
+    pub(in crate::frontend) sync_range: bool,
+    pub(in crate::frontend) query_changed: bool,
+}
 pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) view: model::View,
     pub(in crate::frontend) period: model::Period,
@@ -180,6 +206,7 @@ pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) other_selected: Option<usize>,
     pub(in crate::frontend) other_input: Option<Subscription>,
     pub(in crate::frontend) other_filtered: ChannelCache,
+    item_return: Option<ItemReturn>,
 }
 impl Default for LogsState {
     fn default() -> Self {
@@ -242,6 +269,7 @@ impl Default for LogsState {
             other_selected: None,
             other_input: None,
             other_filtered: RefCell::new(None),
+            item_return: None,
         }
     }
 }
@@ -331,6 +359,83 @@ impl LogsState {
                     self.detail = Some((key, result));
                 }
             }
+        }
+    }
+    fn page_filters(&self) -> PageFilters {
+        PageFilters {
+            conditions: self.conditions.clone(),
+            channels: self.channels.clone(),
+            period: self.period,
+        }
+    }
+    fn set_page_filters(&mut self, filters: PageFilters) {
+        self.conditions = filters.conditions;
+        self.channels = filters.channels;
+        self.period = filters.period;
+    }
+    /// Captures the page filters before an item view replaces or narrows them.
+    fn begin_item_view(&self) -> PageFilters {
+        self.page_filters()
+    }
+    /// Remembers the filters an opened item left, keeping the first view before it.
+    fn mark_item_view(&mut self, before: PageFilters) {
+        let opened = self.page_filters();
+        match &mut self.item_return {
+            Some(item) => item.opened = opened,
+            None => {
+                self.item_return = Some(ItemReturn { before, opened });
+            }
+        }
+    }
+    fn restore_main_filters(&mut self) -> FilterChange {
+        if self.file.is_some() {
+            return FilterChange::default();
+        }
+        let Some(item) = self.item_return.take() else {
+            return FilterChange::default();
+        };
+        let current = self.page_filters();
+        if current != item.opened {
+            return FilterChange::default();
+        }
+        let change = FilterChange {
+            conditions: current.conditions != item.before.conditions,
+            sources: current.channels != item.before.channels
+                || current.period != item.before.period,
+            query: current.conditions.query != item.before.conditions.query,
+        };
+        self.set_page_filters(item.before);
+        change
+    }
+    /// Returns to a main view: closes text logs, drops opened-item filters that
+    /// the user has not changed since, and clears the event detail selection.
+    fn show_main_view(&mut self, view: model::View, left_file: bool) -> MainViewEffect {
+        let was_text = self.text_open;
+        let was_key = self.view == model::View::Key;
+        if was_text {
+            self.text_open = false;
+            self.text.close();
+        }
+        let change = self.restore_main_filters();
+        self.selected = None;
+        self.detail = None;
+        self.revealed = None;
+        self.pending_full = None;
+        self.pending_select = None;
+        let changed = self.view != view;
+        self.view = view;
+        let key = view == model::View::Key;
+        let sync_range = left_file || was_text || change.sources;
+        if changed || was_text || change.conditions || change.sources {
+            self.last_range = None;
+        }
+        let start = sync_range || was_key != key;
+        let recompute = !start && change.conditions;
+        MainViewEffect {
+            start,
+            recompute,
+            sync_range,
+            query_changed: change.query,
         }
     }
 }
@@ -437,6 +542,7 @@ fn closes_file(action: &LogsAction) -> bool {
             | LogsAction::KeyTopic(_)
             | LogsAction::KeyRecent(_)
             | LogsAction::TextOpen
+            | LogsAction::View(model::View::Key)
     )
 }
 /// Actions that change what live updates would mean turn them off first.
@@ -1447,6 +1553,7 @@ impl Desktop {
         self.logs_close_dialogs(window, cx);
         self.logs.text_open = false;
         self.logs.text.close();
+        let before = self.logs.begin_item_view();
         let channels = related
             .channels
             .iter()
@@ -1457,6 +1564,7 @@ impl Desktop {
         self.logs.channels = channels;
         self.logs.conditions = model::Conditions::for_related(name, related);
         self.logs_clear_details();
+        self.logs.mark_item_view(before);
         self.logs_live_stop();
         if self.page == "logs" {
             self.logs_set_query(String::new(), window, cx);
@@ -1474,6 +1582,7 @@ impl Desktop {
     }
     fn logs_open_topic(&mut self, t: known::Topic, w: &mut Window, c: &mut Context<Self>) {
         self.logs_close_dialogs(w, c);
+        let before = self.logs.begin_item_view();
         let (channels, conditions) = key::topic_conditions(t);
         self.logs.view = model::View::All;
         self.logs.channels = channels;
@@ -1483,6 +1592,7 @@ impl Desktop {
         self.logs.text_open = false;
         self.logs.text.close();
         self.logs_set_query(String::new(), w, c);
+        self.logs.mark_item_view(before);
         self.logs_sync_range();
         self.logs_start(w, c);
         c.notify();
@@ -1518,19 +1628,25 @@ impl Desktop {
         if close_file_noop(&action, self.logs.file.is_some()) {
             return;
         }
+        let left_file = self.logs.file.is_some() && closes_file(&action);
         if closes_file(&action) {
             self.logs_drop_file(window, cx);
         }
         self.logs.stop_live_for(&action);
         match action {
             LogsAction::View(view) => {
-                if self.logs.file.is_some() && view == model::View::Key {
-                    return;
+                let effect = self.logs.show_main_view(view, left_file);
+                if effect.query_changed {
+                    let query = self.logs.conditions.query.clone();
+                    self.logs_set_query(query, window, cx);
                 }
-                let was_key = self.logs.view == model::View::Key;
-                self.logs_set_view(view);
-                if was_key != (self.logs.view == model::View::Key) {
+                if effect.sync_range {
+                    self.logs_sync_range();
+                }
+                if effect.start {
                     self.logs_start(window, cx);
+                } else if effect.recompute {
+                    self.logs_recompute(cx);
                 }
             }
             LogsAction::Sort(column) => {
@@ -1671,12 +1787,14 @@ impl Desktop {
                         ),
                     )
                 };
+                let before = self.logs.begin_item_view();
                 push_unique(&mut self.logs.conditions.narrow.ids, (id, id));
                 push_unique(&mut self.logs.conditions.narrow.providers, provider);
                 if let Some((name, related)) = target {
                     self.logs.conditions.related = Some((name, related));
                 }
                 self.logs_set_view(model::View::All);
+                self.logs.mark_item_view(before);
                 self.logs_recompute(cx);
             }
             LogsAction::Tab(tab) => self.logs.tab = tab,
@@ -1747,12 +1865,14 @@ impl Desktop {
             }
             LogsAction::OtherConfirm => self.logs_confirm_other(window, cx),
             LogsAction::Around(time) => {
+                let before = self.logs.begin_item_view();
                 if self.logs.view == model::View::Groups {
                     let (view, key) = around_target(&self.logs, time);
                     self.logs_set_view(view);
                     self.logs.pending_select = key;
                 }
                 self.logs_change(cx, |c| c.around(time));
+                self.logs.mark_item_view(before);
             }
             LogsAction::HelpPick(choice) => self.logs_help_pick(choice, window, cx),
         }
@@ -1830,17 +1950,18 @@ impl Desktop {
 }
 #[cfg(test)]
 mod tests {
-    use super::model::{Period, Shown, View};
+    use super::model::{Conditions, Period, Shown, View};
     use super::{
-        F5Action, LogsAction, LogsState, Signal, TextRefresh, Waited, accept_result, around_target,
-        close_file_noop, closes_file, elevate_period, f5_plan, key_at, key_failed, key_in,
-        key_loading, key_of, live_failed, older_end, reselect, security_hidden, security_hidden_in,
-        shown_text, shown_text_in, text_refresh, wanted_keys, wanted_keys_in,
+        F5Action, LogsAction, LogsState, MainViewEffect, Signal, TextRefresh, Waited,
+        accept_result, around_target, close_file_noop, closes_file, elevate_period, f5_plan,
+        key_at, key_failed, key_in, key_loading, key_of, live_failed, older_end, reselect,
+        security_hidden, security_hidden_in, shown_text, shown_text_in, text_refresh, wanted_keys,
+        wanted_keys_in,
     };
     use crate::admin::LogPeriod;
     use goodgood_core::event_log::{Event, Failure, Level, known, related};
     use std::collections::HashMap;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     #[test]
@@ -2074,13 +2195,197 @@ mod tests {
         assert!(closes_file(&LogsAction::KeyTopic(known::Topic::LogCleared)));
         assert!(closes_file(&LogsAction::KeyRecent(0)));
         assert!(closes_file(&LogsAction::TextOpen));
+        assert!(closes_file(&LogsAction::View(View::Key)));
         assert!(!closes_file(&LogsAction::Period(Period::Day)));
         assert!(!closes_file(&LogsAction::Refresh));
         assert!(!closes_file(&LogsAction::View(View::All)));
+        assert!(!closes_file(&LogsAction::View(View::Groups)));
         assert!(!closes_file(&LogsAction::OpenFilter));
         assert!(!closes_file(&LogsAction::FilterProvider("Disk".into())));
         assert!(!closes_file(&LogsAction::FilterApply));
         assert!(!closes_file(&LogsAction::Around(10)));
+    }
+    fn topic_state(topic: known::Topic) -> LogsState {
+        let mut state = LogsState {
+            view: View::Key,
+            conditions: Conditions {
+                query: "disk".into(),
+                ..Conditions::default()
+            },
+            ..LogsState::default()
+        };
+        let before = state.begin_item_view();
+        let (channels, conditions) = super::key::topic_conditions(topic);
+        state.view = View::All;
+        state.channels = channels;
+        state.conditions = conditions;
+        state.selected = Some(0);
+        state.revealed = Some(key_of(&event("System", 10)));
+        state.detail = Some((key_of(&event("System", 10)), Err(Failure::Missing)));
+        state.pending_select = Some(("System".into(), 10));
+        state.mark_item_view(before);
+        state
+    }
+    #[test]
+    fn returning_from_a_topic_card_restores_the_main_view_and_clears_details() {
+        let mut state = topic_state(known::Topic::LogCleared);
+        let effect = state.show_main_view(View::Key, false);
+        assert_eq!(state.view, View::Key);
+        assert_eq!(state.channels, ["System", "Application"]);
+        assert_eq!(state.period, Period::Week);
+        assert_eq!(
+            state.conditions,
+            Conditions {
+                query: "disk".into(),
+                ..Conditions::default()
+            }
+        );
+        assert_eq!(state.selected, None);
+        assert_eq!(state.detail, None);
+        assert_eq!(state.revealed, None);
+        assert_eq!(state.pending_select, None);
+        assert!(effect.start && effect.sync_range && effect.query_changed);
+        assert!(!effect.recompute);
+    }
+    #[test]
+    fn choosing_the_open_all_view_from_a_group_returns_to_the_unfiltered_list() {
+        let original = Conditions {
+            levels: vec![Level::Error],
+            ..Conditions::default()
+        };
+        let mut state = LogsState {
+            view: View::Groups,
+            conditions: original.clone(),
+            ..LogsState::default()
+        };
+        let before = state.begin_item_view();
+        state.conditions.narrow.ids.push((7031, 7031));
+        state
+            .conditions
+            .narrow
+            .providers
+            .push("Service Control Manager".into());
+        state.view = View::All;
+        state.mark_item_view(before);
+        let effect = state.show_main_view(View::All, false);
+        assert_eq!(state.view, View::All);
+        assert_eq!(state.conditions, original);
+        assert!(effect.recompute);
+        assert!(!effect.start && !effect.sync_range && !effect.query_changed);
+    }
+    #[test]
+    fn returning_from_related_logs_restores_the_previous_filters_and_sources() {
+        let mut state = LogsState {
+            view: View::Groups,
+            channels: vec!["System".into(), "Application".into()],
+            period: Period::Week,
+            conditions: Conditions {
+                query: "svc".into(),
+                ..Conditions::default()
+            },
+            ..LogsState::default()
+        };
+        let original = state.conditions.clone();
+        let before = state.begin_item_view();
+        state.view = View::All;
+        state.period = Period::Month;
+        state.channels = vec!["System".into()];
+        let related = related::service("Print").expect("related");
+        state.conditions = Conditions::for_related("Print".into(), related);
+        state.mark_item_view(before);
+        let effect = state.show_main_view(View::All, false);
+        assert_eq!(state.view, View::All);
+        assert_eq!(state.conditions, original);
+        assert_eq!(state.channels, ["System", "Application"]);
+        assert_eq!(state.period, Period::Week);
+        assert!(effect.start && effect.sync_range && effect.query_changed);
+    }
+    #[test]
+    fn returning_from_around_restores_the_previous_period_scope() {
+        let mut state = LogsState {
+            view: View::All,
+            conditions: Conditions {
+                levels: vec![Level::Error],
+                ..Conditions::default()
+            },
+            ..LogsState::default()
+        };
+        let original = state.conditions.clone();
+        state.selected = Some(1);
+        let before = state.begin_item_view();
+        state.conditions.around(1_000);
+        state.mark_item_view(before);
+        let effect = state.show_main_view(View::All, false);
+        assert_eq!(state.conditions, original);
+        assert_eq!(state.selected, None);
+        assert!(effect.recompute && !effect.start);
+    }
+    #[test]
+    fn filters_changed_after_opening_an_item_are_kept_when_returning() {
+        let mut state = topic_state(known::Topic::LogCleared);
+        state.conditions.toggle_level(Level::Information);
+        let edited = state.conditions.clone();
+        let effect = state.show_main_view(View::All, false);
+        assert_eq!(state.view, View::All);
+        assert_eq!(state.conditions, edited);
+        assert_eq!(state.channels, ["Security", "System"]);
+        assert_eq!(effect, MainViewEffect::default());
+    }
+    #[test]
+    fn choosing_a_view_closes_the_installation_log_view() {
+        let mut state = LogsState::default();
+        state.begin_text_file(PathBuf::from("setup.log"));
+        assert!(state.text_open);
+        assert!(!state.text.recent.is_empty());
+        let effect = state.show_main_view(View::Key, false);
+        assert!(!state.text_open);
+        assert!(!state.text.recent.is_empty());
+        assert_eq!(state.view, View::Key);
+        assert!(effect.start && effect.sync_range);
+    }
+    #[test]
+    fn choosing_a_view_closes_a_selected_event_detail() {
+        let mut state = LogsState {
+            view: View::All,
+            selected: Some(2),
+            detail: Some((key_of(&event("System", 10)), Err(Failure::Missing))),
+            revealed: Some(key_of(&event("System", 10))),
+            ..LogsState::default()
+        };
+        let effect = state.show_main_view(View::All, false);
+        assert_eq!(state.view, View::All);
+        assert_eq!(state.selected, None);
+        assert_eq!(state.detail, None);
+        assert_eq!(state.revealed, None);
+        assert_eq!(effect, MainViewEffect::default());
+    }
+    #[test]
+    fn a_saved_file_keeps_its_own_view_until_it_is_closed() {
+        let mut state = LogsState {
+            view: View::Groups,
+            conditions: Conditions {
+                query: "disk".into(),
+                ..Conditions::default()
+            },
+            ..LogsState::default()
+        };
+        let original = state.conditions.clone();
+        let before = state.begin_item_view();
+        state.conditions.narrow.ids.push((7031, 7031));
+        state.view = View::All;
+        state.mark_item_view(before);
+        state.open_file(PathBuf::from("saved.evtx"));
+        let effect = state.show_main_view(View::Groups, false);
+        assert!(state.file.is_some());
+        assert_eq!(state.view, View::Groups);
+        assert_eq!(state.conditions, Conditions::default());
+        assert_eq!(effect, MainViewEffect::default());
+        state.close_file();
+        assert_eq!(state.view, View::All);
+        assert_eq!(state.conditions.narrow.ids, [(7031, 7031)]);
+        state.show_main_view(View::Groups, false);
+        assert_eq!(state.view, View::Groups);
+        assert_eq!(state.conditions, original);
     }
     #[test]
     fn actions_that_change_the_view_stop_live_and_cancel_its_thread() {

@@ -32,6 +32,10 @@ const VIEW_WIDE: f32 = 1200.;
 fn logs_buttons(view: logs::model::View, text_open: bool, file: bool) -> (bool, bool, bool) {
     (true, !text_open && view != logs::model::View::Key, !file)
 }
+/// The logs page keeps its view switch even while installation logs are open.
+fn logs_views_shown(page: &str, _text_open: bool) -> bool {
+    page == "logs"
+}
 /// The refresh rates on offer, in milliseconds.
 const INTERVALS: [u64; 4] = [500, 1000, 2000, 5000];
 /// Where a menu opens from its control.
@@ -849,7 +853,7 @@ impl Desktop {
     }
     /// The logs page's view switch, beside the brand.
     fn logs_views(&self, window: &Window, cx: &Context<Self>) -> Option<Div> {
-        if self.page != "logs" || self.logs.text_open {
+        if !logs_views_shown(&self.page, self.logs.text_open) {
             return None;
         }
         let mut views = vec![
@@ -1345,7 +1349,7 @@ impl Desktop {
         // frame, and the copy then holds the rows as they are at the click.
         if matches!(
             self.page.as_str(),
-            "processes" | "services" | "startup" | "network" | "containers"
+            "processes" | "services" | "startup" | "network" | "containers" | "devices"
         ) {
             items.push(
                 MenuItem::new(
@@ -1503,7 +1507,7 @@ impl Desktop {
     pub(in crate::frontend) fn has_search(&self) -> bool {
         matches!(
             self.page.as_str(),
-            "processes" | "services" | "startup" | "network" | "containers" | "logs"
+            "processes" | "services" | "startup" | "network" | "containers" | "devices" | "logs"
         ) || (self.page == "audit" && self.audit_report().is_some())
     }
     /// Pages with controls of their own in the page bar (`.page-controls`).
@@ -1652,7 +1656,8 @@ impl Desktop {
             .selected
             .get("services")
             .and_then(|name| services.iter().find(|s| text(s, "name") == name));
-        let pending = selected.is_none_or(|s| text(s, "state").ends_with("Pending"));
+        let driver = selected.is_some_and(super::lists::service_is_driver);
+        let pending = driver || selected.is_none_or(|s| text(s, "state").ends_with("Pending"));
         let mut row = div().flex().items_center().gap_2();
         for (id, glyph, action, title, disabled) in [
             (
@@ -2413,7 +2418,7 @@ pub(in crate::frontend) fn status_uptime(seconds: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::logs_buttons;
+    use super::{logs_buttons, logs_views_shown};
     use crate::frontend::logs::model::View;
 
     #[test]
@@ -2422,5 +2427,13 @@ mod tests {
         assert_eq!(logs_buttons(View::Key, false, false), (true, false, true));
         assert_eq!(logs_buttons(View::All, true, false), (true, false, true));
         assert_eq!(logs_buttons(View::Groups, false, true), (true, true, false));
+    }
+
+    #[test]
+    fn the_logs_view_switch_stays_visible_while_text_logs_are_open() {
+        assert!(logs_views_shown("logs", false));
+        assert!(logs_views_shown("logs", true));
+        assert!(!logs_views_shown("processes", false));
+        assert!(!logs_views_shown("processes", true));
     }
 }

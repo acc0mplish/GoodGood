@@ -142,11 +142,26 @@ impl CellSpec {
             | CellKind::ContainerState
             | CellKind::Protocol
             | CellKind::AuditGrade
-            | CellKind::AuditStatus => return spec,
+            | CellKind::AuditStatus
+            | CellKind::DeviceStatus => return spec,
             CellKind::AuditText | CellKind::AuditDim => {
                 spec.truncate = true;
                 spec.hint_area = HintArea::Text;
                 if field.kind == CellKind::AuditDim {
+                    spec.color = Some(p.faint);
+                }
+            }
+            CellKind::DeviceKind | CellKind::DeviceBus => {
+                spec.truncate = true;
+                spec.hint_area = HintArea::Text;
+                if field.kind == CellKind::DeviceBus {
+                    spec.color = Some(p.faint);
+                }
+            }
+            CellKind::DeviceLink => {
+                spec.truncate = true;
+                spec.hint_area = HintArea::Text;
+                if row.raw["link"][field.key].is_null() {
                     spec.color = Some(p.faint);
                 }
             }
@@ -170,6 +185,7 @@ impl CellSpec {
             }
             CellKind::Dim
             | CellKind::ServicePid
+            | CellKind::ServiceKind
             | CellKind::StartupLocation
             | CellKind::StartupTrigger
             | CellKind::ProcessText
@@ -346,6 +362,7 @@ impl NativeTable {
                 | CellKind::Protocol
                 | CellKind::AuditGrade
                 | CellKind::AuditStatus
+                | CellKind::DeviceStatus
                 | CellKind::Signature
         );
         if column > 0 && (row.section.is_some() || !marked) {
@@ -376,52 +393,61 @@ impl NativeTable {
             .flatten();
         match field.kind {
             CellKind::Enabled => {
-                let enabled = boolean(&row.raw, "enabled");
-                let blocked = !row.raw["blocked"].is_null();
-                let id = row.raw["id"].clone();
-                let item_name = text(&row.raw, "name").to_owned();
-                let switch =
-                    gpui_kit::component::switch::Switch::new(("startup-toggle", row_index))
-                        .checked(enabled)
-                        .disabled(blocked)
-                        .small()
-                        .accessibility_label(if enabled {
-                            tr!("startup.toggle.disable", name = &item_name)
-                        } else {
-                            tr!("startup.toggle.enable", name = &item_name)
-                        })
-                        .on_click(move |_, window, cx| {
-                            let owner = owner.clone();
-                            let id = id.clone();
-                            let item_name = item_name.clone();
-                            window.defer(cx, move |window, cx| {
-                                let _ = owner.update(cx, |this, cx| {
-                                    this.act(
-                                Action::Invoke(
-                                    "set_startup_enabled".into(),
-                                    json!({"id": id, "name": item_name, "enabled": !enabled}),
-                                ),
-                                window,
-                                cx,
-                            )
+                if boolean(&row.raw, "advanced") {
+                    let changed = row.raw["isDefault"].as_bool() == Some(false);
+                    element = element.child(
+                        plain()
+                            .when(!changed, |d| d.text_color(p.muted))
+                            .child(value),
+                    );
+                } else {
+                    let enabled = boolean(&row.raw, "enabled");
+                    let blocked = !row.raw["blocked"].is_null();
+                    let id = row.raw["id"].clone();
+                    let item_name = text(&row.raw, "name").to_owned();
+                    let switch =
+                        gpui_kit::component::switch::Switch::new(("startup-toggle", row_index))
+                            .checked(enabled)
+                            .disabled(blocked)
+                            .small()
+                            .accessibility_label(if enabled {
+                                tr!("startup.toggle.disable", name = &item_name)
+                            } else {
+                                tr!("startup.toggle.enable", name = &item_name)
+                            })
+                            .on_click(move |_, window, cx| {
+                                let owner = owner.clone();
+                                let id = id.clone();
+                                let item_name = item_name.clone();
+                                window.defer(cx, move |window, cx| {
+                                    let _ = owner.update(cx, |this, cx| {
+                                        this.act(
+                                    Action::Invoke(
+                                        "set_startup_enabled".into(),
+                                        json!({"id": id, "name": item_name, "enabled": !enabled}),
+                                    ),
+                                    window,
+                                    cx,
+                                )
+                                    });
                                 });
                             });
-                        });
-                let state = plain().when(!enabled, |d| d.text_color(faint)).child(value);
-                element = match hint {
-                    // A blocked switch says why over itself and its state (`.switch-cell`).
-                    Some(hint) => element.child(
-                        self.hinted(
-                            plain().flex().items_center().gap_2().min_w_0(),
-                            row,
-                            field.key,
-                            hint,
-                        )
-                        .child(switch)
-                        .child(state),
-                    ),
-                    None => element.gap_2().child(switch).child(state),
-                };
+                    let state = plain().when(!enabled, |d| d.text_color(faint)).child(value);
+                    element = match hint {
+                        // A blocked switch says why over itself and its state (`.switch-cell`).
+                        Some(hint) => element.child(
+                            self.hinted(
+                                plain().flex().items_center().gap_2().min_w_0(),
+                                row,
+                                field.key,
+                                hint,
+                            )
+                            .child(switch)
+                            .child(state),
+                        ),
+                        None => element.gap_2().child(switch).child(state),
+                    };
+                }
             }
             CellKind::ServiceState => {
                 let state = text(&row.raw, "state");
@@ -482,6 +508,22 @@ impl NativeTable {
                         .child(value),
                 );
             }
+            CellKind::DeviceStatus => {
+                let below = row.raw["problemBelow"]
+                    .as_u64()
+                    .is_some_and(|count| count > 0);
+                let status = if below {
+                    "problem"
+                } else {
+                    text(&row.raw, "statusKey")
+                };
+                let (name, color) = crate::frontend::devices::status_look(status, p);
+                element = element.child(
+                    pill(color.opacity(0.35), color.opacity(0.12))
+                        .child(theme::icon(name, color).size(px(13.)))
+                        .child(value),
+                );
+            }
             CellKind::Protocol => {
                 element = element
                     .gap(px(6.))
@@ -514,6 +556,24 @@ impl NativeTable {
         Content::Element(element.into_any_element())
     }
 }
+/// Both directions' rates for the process network hint; a direction that was
+/// not measured reads as missing, not as zero.
+fn network_rates_hint(sent: Option<f64>, received: Option<f64>, bits: bool) -> Option<String> {
+    if sent.is_none() && received.is_none() {
+        return None;
+    }
+    let rate = |value: Option<f64>| {
+        value
+            .map(|value| charts::net_rate(value, bits))
+            .unwrap_or_else(|| label("format.missing"))
+    };
+    Some(tr!(
+        "processes.netRates",
+        sent = rate(sent),
+        received = rate(received)
+    ))
+}
+
 fn icon_id(raw: &Value) -> Option<u32> {
     raw["webView"]["hostIcon"]
         .as_u64()
@@ -682,18 +742,18 @@ impl NativeTable {
             // The busiest engine, which the figure is the share of.
             ("processes", "gpu") => row.gpu_usage().engine.clone().filter(|e| !e.is_empty()),
             ("processes", "net") => {
+                let sent = row.metric("netSent");
+                let received = row.metric("netReceived");
+                if sent.is_none() && received.is_none() {
+                    return None;
+                }
                 let owner = self.owner.upgrade()?;
                 let bits = owner
                     .read(cx)
                     .prefs
                     .get::<String>("netUnit", "bytes".into())
                     == "bits";
-                let rate = |key| charts::net_rate(row.metric(key).unwrap_or(0.), bits);
-                Some(tr!(
-                    "processes.netRates",
-                    sent = rate("netSent"),
-                    received = rate("netReceived")
-                ))
+                network_rates_hint(sent, received, bits)
             }
             // The process a running service lives in.
             ("services", "pid") => {
@@ -926,8 +986,9 @@ impl NativeTable {
                 ));
         }
         let processes = self.page == "processes";
+        let tree_row = processes || (self.page == "devices" && boolean(&row.raw, "treeView"));
         let mut element = element.gap_2();
-        if processes {
+        if tree_row {
             element = element.pl(px(6. + inset + row.depth as f32 * 20.));
             element = if row.expandable {
                 // The button carries the margin itself: a wrapper for it would
@@ -945,6 +1006,12 @@ impl NativeTable {
                     .flex_shrink_0()
                     .child(icon("ContainerIcon", p.glyph)),
             );
+        } else if self.page == "devices" {
+            let category = text(&row.raw, "kindKey");
+            element = element.child(plain().relative().size_4().flex_shrink_0().child(icon(
+                crate::frontend::devices::category_icon(category),
+                p.glyph,
+            )));
         } else if !matches!(self.page.as_str(), "services" | "audit") {
             let image = facts
                 .icon_id
@@ -971,6 +1038,7 @@ impl NativeTable {
             .truncate()
             .when(group, |d| d.font_weight(theme::LABEL_WEIGHT))
             .when(processes && facts.suspended, |d| d.text_color(p.muted))
+            .when(boolean(&row.raw, "dim"), |d| d.text_color(p.muted))
             .when(off, |d| d.text_color(p.muted));
         // The name and the marks after it carry their own `title`s.
         element = element.child(if near {
@@ -1092,6 +1160,7 @@ impl NativeTable {
 mod tests {
     use super::{
         CellKind, CellSpec, CellValues, Field, HintArea, NameFacts, Row, Track, display_cell,
+        network_rates_hint,
     };
     use gpui_kit::component::{Theme, ThemeMode};
     use gpui_kit::{px, rgb};
@@ -1255,6 +1324,37 @@ mod tests {
             assert_eq!(start.color, Some(style.palette.io));
             assert_eq!(start.hint_area, HintArea::None);
         });
+    }
+
+    #[test]
+    fn network_hint_shows_a_missing_direction_as_missing() {
+        use goodgood_core::tr;
+        let missing = crate::frontend::theme::label("format.missing");
+        assert_eq!(
+            network_rates_hint(None, Some(2048.), false),
+            Some(tr!(
+                "processes.netRates",
+                sent = missing.clone(),
+                received = crate::frontend::charts::net_rate(2048., false)
+            ))
+        );
+        assert_eq!(
+            network_rates_hint(Some(1024.), None, true),
+            Some(tr!(
+                "processes.netRates",
+                sent = crate::frontend::charts::net_rate(1024., true),
+                received = missing
+            ))
+        );
+        assert_eq!(network_rates_hint(None, None, false), None);
+        assert_eq!(
+            network_rates_hint(Some(1024.), Some(2048.), false),
+            Some(tr!(
+                "processes.netRates",
+                sent = crate::frontend::charts::net_rate(1024., false),
+                received = crate::frontend::charts::net_rate(2048., false)
+            ))
+        );
     }
 
     #[test]

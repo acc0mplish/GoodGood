@@ -484,6 +484,7 @@ mod tests {
             hardware: Default::default(),
             sessions: Vec::new(),
             process_network: false,
+            local_network: Default::default(),
             processes: vec![crate::ProcessRow {
                 pid: std::process::id(),
                 create_time: 1,
@@ -503,6 +504,7 @@ mod tests {
             hardware: Default::default(),
             sessions: Vec::new(),
             process_network: false,
+            local_network: Default::default(),
             processes: Vec::new(),
         };
         watch.record(&snapshot).unwrap();
@@ -537,6 +539,7 @@ mod tests {
             hardware: Default::default(),
             sessions: Vec::new(),
             process_network: false,
+            local_network: Default::default(),
             processes: keys
                 .iter()
                 .map(|&(pid, created)| crate::ProcessRow {

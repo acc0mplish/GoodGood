@@ -1,0 +1,203 @@
+{
+  "search": "名前、製造元、ハードウェア ID を検索",
+  "loading": "デバイスを読み込み中…",
+  "failed": "デバイスを読み込めませんでした。",
+  "unresponsive": "デバイス一覧が応答していません。",
+  "empty": "接続されているデバイスはありません。",
+  "noMatch": "条件に一致するデバイスはありません。",
+  "clearFilter": "フィルターをクリア",
+  "refresh": "再読み込み",
+  "readAt": "最終読み込み {time}",
+  "unnamed": "名前のないデバイス",
+  "showSoftware": "ソフトウェア デバイスを表示",
+  "showSoftwareCount": "ソフトウェア デバイスを表示 ({count} 件非表示)",
+  "softwareHidden": "非表示のソフトウェア デバイス {count} 件",
+  "linksPartial": "一部の USB ハブが応答しなかったため、速度をすべて読み込めませんでした。",
+  "linksUnavailable": "PCIe と USB のリンク速度を読み取れませんでした。速度の値なしで表示します。",
+  "itemCount": "デバイス {shown} / 全 {total} 件",
+  "view": {
+    "category": "種類別",
+    "tree": "接続構成"
+  },
+  "footer": {
+    "summary": "デバイス {devices} 件 · デバイス マネージャーの項目 {devnodes} 件 · 非表示のソフトウェア デバイス {hidden} 件"
+  },
+  "figure": {
+    "devices": "デバイス",
+    "problems": "問題",
+    "slow": "低速リンク",
+    "devnodeNote": "デバイス マネージャーの項目 合計 {count} 件",
+    "problemNote": "問題コードがあるデバイス",
+    "slowNote": "最大速度より低速で接続されたデバイス",
+    "ports": "空き USB ポート",
+    "portsNote": "Windows がユーザー接続可能と報告した空きポート",
+    "portsUnconfirmed": "確認できなかったコネクタ: {count} 件"
+  },
+  "ports": {
+    "title": "空き USB ポート",
+    "description": "Windows がユーザーが接続できると報告したポートです。マザーボード内部の端子が含まれる場合があります。",
+    "unread": "読み込めません",
+    "unreadNote": "USB ハブを読み込めませんでした。",
+    "emptyCount": "空きポート数",
+    "unconfirmed": "確認できなかったコネクタ: {count} 件",
+    "unconfirmedTag": "未確認",
+    "location": "ハブ {hub}、ポート {port}",
+    "supported": "対応速度",
+    "speed11": "1.1",
+    "speed20": "2.0",
+    "speed3": "3.x",
+    "typeC": "USB-C",
+    "yes": "はい",
+    "no": "いいえ",
+    "state": "状態",
+    "emptyState": "空き",
+    "inUse": "使用中",
+    "internal": "内部端子",
+    "device": "接続されたデバイス",
+    "noDevice": "接続されたデバイスなし",
+    "unknownDevice": "不明なデバイス"
+  },
+  "filter": {
+    "kind": "種類",
+    "connection": "接続",
+    "status": "状態",
+    "all": "すべて",
+    "slow": "低速リンク",
+    "button": "{name}: {value}"
+  },
+  "status": {
+    "all": "すべて",
+    "problem": "問題",
+    "disabled": "無効",
+    "slow": "低速な接続",
+    "normal": "正常",
+    "unknown": "不明",
+    "problemCode": "問題コード {code}",
+    "problemBelow": "問題 {count} 件を含む"
+  },
+  "category": {
+    "all": "すべて",
+    "system": "システム",
+    "memory": "メモリ",
+    "storage": "ストレージ",
+    "graphics": "グラフィック",
+    "usb": "USB",
+    "network": "ネットワーク",
+    "audio": "オーディオ",
+    "input": "入力",
+    "bluetooth": "Bluetooth",
+    "other": "その他"
+  },
+  "connection": {
+    "all": "すべて",
+    "system": "システム",
+    "memory": "メモリ",
+    "usb": "USB",
+    "pcie": "PCIe",
+    "storage": "ストレージ",
+    "bluetooth": "Bluetooth",
+    "display": "ディスプレイ",
+    "audio": "オーディオ",
+    "network": "ネットワーク",
+    "other": "その他"
+  },
+  "link": {
+    "notReported": "報告なし",
+    "pcie": "PCIe {generation}.0 x{lanes}",
+    "gbps": "{speed} Gbps",
+    "mbps": "{speed} Mbps",
+    "usbAtLeast10": "10 Gbps 以上",
+    "usbLow": "1.5 Mbps"
+  },
+  "column": {
+    "name": "デバイス",
+    "category": "種類",
+    "connection": "接続",
+    "current": "現在の速度",
+    "maximum": "最大速度",
+    "status": "状態"
+  },
+  "menu": {
+    "copyHardwareId": "ハードウェア ID をコピー",
+    "openDeviceManager": "デバイス マネージャーを開く",
+    "viewInPerformance": "パフォーマンスで表示",
+    "viewInLogs": "ログで表示"
+  },
+  "copyWhat": {
+    "hardwareId": "ハードウェア ID"
+  },
+  "copy": {
+    "description": "ドライバーの説明",
+    "manufacturer": "製造元",
+    "hardwareId": "ハードウェア ID"
+  },
+  "problem": {
+    "noDescription": "説明なし"
+  },
+  "openFailed": "デバイス マネージャーを開けませんでした ({code})。",
+  "system": {
+    "title": "このコンピューター"
+  },
+  "save": {
+    "button": "保存",
+    "csv": "CSV として保存",
+    "html": "HTML として保存",
+    "title": "デバイス一覧を保存",
+    "csvFilter": "CSV ファイル",
+    "htmlFilter": "HTML ファイル",
+    "saved": "保存しました",
+    "error": {
+      "denied": "保存する権限がありません",
+      "other": "保存できませんでした (エラー {code})",
+      "unknown": "保存できませんでした"
+    }
+  },
+  "dropout": {
+    "title": "切断",
+    "heading": "切断 {total} 件",
+    "off": "切断記録はオフです。",
+    "openSettings": "設定でオンにする",
+    "empty": "記録はありません。",
+    "gap": "{seconds} 秒",
+    "unknownModel": "不明なストレージ デバイス",
+    "replugNote": "手で抜いて 60 秒以内に再接続した場合は、接続が切れた場合と区別できません。"
+  },
+  "log": {
+    "relatedName": "デバイスのインストールとドライバー"
+  },
+  "detail": {
+    "empty": "デバイスを選択すると、接続、ドライバー、ハードウェア ID が表示されます。",
+    "close": "閉じる",
+    "problem": "問題",
+    "disabled": "ユーザーがこのデバイスを無効にしています。",
+    "slowTitle": "低速リンク",
+    "slow": "最大速度より低速で接続されています。ポートとケーブルを確認します。",
+    "judgment": "速度判定",
+    "judge": {
+      "problem": "問題",
+      "note": "参考",
+      "notJudged": "判定なし"
+    },
+    "pcieReadAt": "PCIe のリンク速度は {time} に読み込んだ値です。",
+    "connection": "接続",
+    "bus": "接続: {value}",
+    "current": "現在の速度: {value}",
+    "maximum": "最大速度: {value}",
+    "software": "ソフトウェア デバイス",
+    "grouped": "グループ化された項目",
+    "driver": "ドライバー",
+    "driverName": "ドライバー",
+    "driverVersion": "バージョン",
+    "driverDate": "日付",
+    "driverProvider": "提供元",
+    "driverInf": "INF",
+    "field": "{name}: {value}",
+    "noDriver": "ドライバー情報を読み込めませんでした。",
+    "noHardwareId": "ハードウェア ID なし",
+    "hardwareId": "ハードウェア ID",
+    "copyHardwareId": "ハードウェア ID をコピー",
+    "openDeviceManager": "デバイス マネージャーを開く",
+    "viewInPerformance": "パフォーマンスで表示",
+    "viewInLogs": "ログで表示"
+  }
+}

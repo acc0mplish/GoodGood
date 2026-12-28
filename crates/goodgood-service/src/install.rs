@@ -592,7 +592,7 @@ pub(crate) fn new_protected_file(path: &Path) -> Result<fs::File> {
             format!(
                 "{}; path={}",
                 goodgood_core::diagnostics::code(*code),
-                goodgood_core::diagnostics::path(path)
+                crate::util::log_path(path)
             ),
         )
     })?;
@@ -800,7 +800,7 @@ fn management_lock(dir: &Path) -> Result<fs::File> {
                 format!(
                     "{}; path={}",
                     goodgood_core::diagnostics::code(*code),
-                    goodgood_core::diagnostics::path(&dir.join(LOCK_FILE))
+                    crate::util::log_path(&dir.join(LOCK_FILE))
                 ),
             )
         })

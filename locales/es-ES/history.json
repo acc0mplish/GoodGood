@@ -23,6 +23,20 @@
     "average": "Media {value}%"
   },
   "export": {
+    "button": "Exportar",
+    "systemTitle": "Guardar CSV del historial del sistema",
+    "processTitle": "Guardar CSV del historial de procesos",
+    "csvFilter": "Archivo CSV",
+    "systemFile": "goodgood-history-system.csv",
+    "processFile": "goodgood-history-process.csv",
+    "saved": "Se exportó el historial.",
+    "error": {
+      "denied": "No hay permiso para guardar.",
+      "invalid": "El periodo de exportación no es válido.",
+      "sameFile": "Los dos archivos tienen la misma ruta. Guarde con otro nombre.",
+      "other": "No se pudo guardar (error {code}).",
+      "unknown": "No se pudo guardar."
+    },
     "copy": "Copiar historial",
     "copied": "historial",
     "time": "Hora",

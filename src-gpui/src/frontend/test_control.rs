@@ -1100,6 +1100,204 @@ impl Desktop {
         if control["audit"] == "run" {
             self.act(Action::Audit(audit::AuditAction::Run), window, cx);
         }
+        // Selects an audit item by number, showing the items view.
+        if let Some(id) = control["auditItem"].as_str() {
+            self.act(
+                Action::Audit(audit::AuditAction::Item(id.to_owned())),
+                window,
+                cx,
+            );
+        }
+        // Device read and watch states for layout tests: refresh, a change
+        // signal, or the failure and timeout views.
+        if let Some(action) = control["devices"].as_str() {
+            match action {
+                "refresh" => self.act(Action::Devices(devices::DevicesAction::Refresh), window, cx),
+                "changed" => self.devices_changed(window, cx),
+                "selectSlow" => {
+                    if let Some(key) = self
+                        .rows
+                        .iter()
+                        .find(|row| boolean(&row.raw, "slow"))
+                        .map(|row| row.key.clone())
+                    {
+                        self.act(Action::Select(key), window, cx);
+                    }
+                }
+                "selectFirst" => {
+                    if let Some(key) = self.rows.first().map(|row| row.key.clone()) {
+                        self.act(Action::Select(key), window, cx);
+                    }
+                }
+                "clear" => {
+                    self.selected.remove("devices");
+                    cx.notify();
+                }
+                "viewCategory" => self.act(
+                    Action::Devices(devices::DevicesAction::SetView("category".into())),
+                    window,
+                    cx,
+                ),
+                "viewTree" => self.act(
+                    Action::Devices(devices::DevicesAction::SetView("tree".into())),
+                    window,
+                    cx,
+                ),
+                "ports" => self.act(
+                    Action::Devices(devices::DevicesAction::ShowPorts(true)),
+                    window,
+                    cx,
+                ),
+                "closePorts" => self.act(
+                    Action::Devices(devices::DevicesAction::ShowPorts(false)),
+                    window,
+                    cx,
+                ),
+                "dropouts" => {
+                    self.selected.remove("devices");
+                    self.devices.ports_open = false;
+                    cx.notify();
+                }
+                "dropoutOn" => self.act(
+                    Action::Devices(devices::DevicesAction::SetDropout(true)),
+                    window,
+                    cx,
+                ),
+                "dropoutOff" => self.act(
+                    Action::Devices(devices::DevicesAction::SetDropout(false)),
+                    window,
+                    cx,
+                ),
+                "vm" => {
+                    self.devices.system.virtual_machine =
+                        Some(crate::commands::devices::VirtualMachineView {
+                            kind: crate::commands::devices::VmView::HyperV,
+                            name_key: "devices.virtualMachine.hyperV".into(),
+                            meaning_key: "devices.reason.virtualMachine.meaning".into(),
+                            check_key: "devices.reason.virtualMachine.check".into(),
+                        });
+                    cx.notify();
+                }
+                "noVm" => {
+                    self.devices.system.virtual_machine = None;
+                    cx.notify();
+                }
+                "partialLinks" => {
+                    self.devices.links = goodgood_core::devices::LinkReadStatus::Partial;
+                    cx.notify();
+                }
+                "fail" => {
+                    self.devices.failed = true;
+                    self.devices.unresponsive = false;
+                    self.devices.read_started = None;
+                    cx.notify();
+                }
+                "unresponsive" => {
+                    self.devices.unresponsive = true;
+                    cx.notify();
+                }
+                _ => {}
+            }
+        }
+        if let Some(label) = control["dumpDevices"].as_str() {
+            let groups: Vec<Value> = self
+                .devices
+                .groups
+                .iter()
+                .map(|group| {
+                    json!({
+                        "key": group.key,
+                        "name": group.name,
+                        "category": devices::category_key(group.category),
+                        "connection": devices::bus_key(group.bus),
+                        "status": group.status.key(),
+                        "problem": group.problem,
+                        "slow": group.slow,
+                        "software": group.software,
+                        "hiddenByDefault": group.hidden_by_default,
+                        "judgment": group.judgment.as_ref().map(|judgment| json!({
+                            "outcome": judgment.outcome,
+                            "reason": judgment.reason,
+                        })),
+                        "problemCodes": group.problems.iter().map(|problem| problem.code).collect::<Vec<_>>(),
+                        "members": group.members.len(),
+                    })
+                })
+                .collect();
+            let system = devices::system_summary(&self.devices.system)
+                .into_iter()
+                .map(|section| {
+                    json!({
+                        "title": section.title_key,
+                        "fields": section.fields.iter().map(|(key, value)| json!({
+                            "key": key,
+                            "missing": value.is_none(),
+                        })).collect::<Vec<_>>(),
+                    })
+                })
+                .collect::<Vec<_>>();
+            let row_list: Vec<Value> = self
+                .rows
+                .iter()
+                .map(|row| {
+                    json!({
+                        "key": row.key,
+                        "name": row.title,
+                        "depth": row.depth,
+                        "expandable": row.expandable,
+                        "expanded": row.expanded,
+                        "dim": row.raw["dim"].as_bool().unwrap_or(false),
+                    })
+                })
+                .collect();
+            let dropouts = self
+                .data
+                .get("deviceDropouts")
+                .and_then(|value| {
+                    serde_json::from_value::<crate::commands::devices::DropoutListView>(
+                        value.clone(),
+                    )
+                    .ok()
+                })
+                .unwrap_or_default();
+            println!(
+                "{}",
+                json!({
+                    "event": "devices",
+                    "label": label,
+                    "loaded": self.devices.loaded,
+                    "failed": self.devices.failed,
+                    "unresponsive": self.devices.unresponsive,
+                    "hiddenSoftware": self.devices.hidden_software(),
+                    "deviceCount": self.devices.device_count(),
+                    "devnodes": self.devices.devnode_count(),
+                    "problemCount": self.devices.problem_count(),
+                    "slowCount": self.devices.slow_count(),
+                    "counts": self.devices.counts,
+                    "links": self.devices.links,
+                    "linksPartial": self.devices.links_partial(),
+                    "virtualMachine": self.devices.system.virtual_machine,
+                    "memoryModules": self.devices.system.memory_modules.len(),
+                    "system": system,
+                    "groups": groups,
+                    "rows": self.rows.len(),
+                    "rowList": row_list,
+                    "view": self.devices.view,
+                    "portsOpen": self.devices.ports_open,
+                    "selected": self.selected.get("devices"),
+                    "ports": {
+                        "connectors": self.devices.ports.connectors.len(),
+                        "empty": self.devices.ports.empty,
+                        "unconfirmed": self.devices.ports.unconfirmed,
+                    },
+                    "dropouts": {
+                        "total": dropouts.total,
+                        "shown": dropouts.records.len(),
+                    },
+                    "dropoutOn": self.device_dropout_target(),
+                })
+            );
+        }
         // A saved event log, opened without the native file dialog.
         if let Some(path) = control["logsFile"].as_str() {
             self.logs_file_open(path.into(), window, cx);
@@ -1165,6 +1363,12 @@ impl Desktop {
         // What a right press on that row does; `pointer` presses on it for real.
         if let Some(index) = control["rowMenu"].as_u64() {
             self.open_row_menu(index as usize, window, cx);
+        }
+        // Opens the row menu of the audit item with this number.
+        if let Some(id) = control["auditRowMenu"].as_str()
+            && let Some(index) = self.rows.iter().position(|row| row.key == id)
+        {
+            self.open_row_menu(index, window, cx);
         }
         if control["dismiss"].as_bool() == Some(true) {
             self.act(Action::CloseOverlay, window, cx);

@@ -34,6 +34,7 @@ enum CellKind {
     ConnectionDirection,
     ConnectionScope,
     ServiceState,
+    ServiceKind,
     StartType,
     Enabled,
     StartupLocation,
@@ -56,6 +57,11 @@ enum CellKind {
     AuditDim,
     AuditGrade,
     AuditStatus,
+    /// A device's category, connection, speed and status.
+    DeviceKind,
+    DeviceBus,
+    DeviceLink,
+    DeviceStatus,
 }
 /// A CSS grid track from the tables: a fixed width or `minmax(min, fr)`.
 #[derive(Clone, Copy, PartialEq)]
@@ -115,6 +121,7 @@ fn fields(page: &str, sources: columns::Sources, _available: f32) -> Vec<Field> 
                 Flex(220., 1.3),
             ),
             ("name", "common.name", Dim, Flex(110., 0.6)),
+            ("kind", "services.column.kind", ServiceKind, Fixed(140.)),
             ("pid", "processes.column.pid.label", ServicePid, Fixed(72.)),
             ("state", "common.status", ServiceState, Fixed(104.)),
             (
@@ -123,11 +130,12 @@ fn fields(page: &str, sources: columns::Sources, _available: f32) -> Vec<Field> 
                 StartType,
                 Fixed(160.),
             ),
+            ("path", "services.column.path", MonoDim, Flex(200., 1.2)),
             (
                 "description",
                 "services.column.description",
                 Dim,
-                Flex(200., 1.6),
+                Flex(200., 1.3),
             ),
         ],
         "startup" => vec![
@@ -241,6 +249,39 @@ fn fields(page: &str, sources: columns::Sources, _available: f32) -> Vec<Field> 
             ),
         ],
         // The number first: it is how the guide names an item.
+        "devices" => vec![
+            ("name", "devicesPage.column.name", Name, Flex(220., 1.6)),
+            (
+                "kind",
+                "devicesPage.column.category",
+                DeviceKind,
+                Fixed(112.),
+            ),
+            (
+                "bus",
+                "devicesPage.column.connection",
+                DeviceBus,
+                Fixed(104.),
+            ),
+            (
+                "current",
+                "devicesPage.column.current",
+                DeviceLink,
+                Fixed(120.),
+            ),
+            (
+                "maximum",
+                "devicesPage.column.maximum",
+                DeviceLink,
+                Fixed(120.),
+            ),
+            (
+                "status",
+                "devicesPage.column.status",
+                DeviceStatus,
+                Fixed(132.),
+            ),
+        ],
         "audit" => vec![
             ("id", "auditPage.column.id", Name, Fixed(72.)),
             ("title", "auditPage.column.title", AuditText, Flex(180., 1.)),
@@ -404,6 +445,42 @@ fn cell(row: &Row, field: &Field) -> String {
             let value = text(raw, &format!("{}Key", field.key));
             label(&format!("audit.{}.{value}", field.key))
         }
+        CellKind::DeviceKind => {
+            let key = text(raw, "kindKey");
+            if key.is_empty() {
+                missing()
+            } else {
+                label(&format!("devicesPage.category.{key}"))
+            }
+        }
+        CellKind::DeviceBus => {
+            let key = text(raw, "busKey");
+            if key.is_empty() {
+                missing()
+            } else {
+                label(&format!("devicesPage.connection.{key}"))
+            }
+        }
+        CellKind::DeviceLink => super::devices::link_speed_text(super::devices::parse_link_speed(
+            &raw["link"][field.key],
+        )),
+        CellKind::DeviceStatus => {
+            if let Some(count) = raw["problemBelow"].as_u64().filter(|count| *count > 0) {
+                super::devices::problem_below_text(count)
+            } else {
+                let status = text(raw, "statusKey");
+                if status == "problem" {
+                    raw["problemCode"].as_u64().map_or_else(
+                        || label("devicesPage.status.problem"),
+                        |code| super::devices::problem_code_text(code as u32),
+                    )
+                } else if status.is_empty() {
+                    missing()
+                } else {
+                    label(&format!("devicesPage.status.{status}"))
+                }
+            }
+        }
         CellKind::ContainerState => label(&format!("containers.state.{}", text(raw, "state"))),
         CellKind::Name => row.title.clone(),
         CellKind::ProcessText => row
@@ -503,6 +580,13 @@ fn cell(row: &Row, field: &Field) -> String {
             .map(|v| theme::bytes(v, true))
             .unwrap_or_else(missing),
         CellKind::ServiceState => label(&format!("services.state.{}", text(raw, "state"))),
+        CellKind::ServiceKind => {
+            let kind = text(raw, "kind");
+            label(&format!(
+                "services.kind.{}",
+                if kind.is_empty() { "service" } else { kind }
+            ))
+        }
         CellKind::StartType => {
             if raw["startType"].is_null() {
                 missing()
@@ -510,13 +594,23 @@ fn cell(row: &Row, field: &Field) -> String {
                 label(&format!("services.startType.{}", text(raw, "startType")))
             }
         }
-        CellKind::Enabled => label(if text(raw, "blocked") == "unavailable" {
-            "startup.unavailable"
-        } else if boolean(raw, "enabled") {
-            "common.enabled"
-        } else {
-            "common.disabled"
-        }),
+        CellKind::Enabled => {
+            if boolean(raw, "advanced") {
+                match raw["isDefault"].as_bool() {
+                    Some(true) => label("startup.default"),
+                    Some(false) => label("startup.notDefault"),
+                    None => missing(),
+                }
+            } else {
+                label(if text(raw, "blocked") == "unavailable" {
+                    "startup.unavailable"
+                } else if boolean(raw, "enabled") {
+                    "common.enabled"
+                } else {
+                    "common.disabled"
+                })
+            }
+        }
         CellKind::StartupLocation => label(&format!("startup.location.{}", text(raw, "location"))),
         CellKind::StartupTrigger => super::lists::startup_trigger_texts(raw).join(" · "),
         CellKind::Protocol => text(raw, "protocol").to_uppercase(),
@@ -802,6 +896,11 @@ fn cell_labels(kind: CellKind) -> (&'static str, &'static [&'static str], f32) {
             ],
             14.,
         ),
+        CellKind::ServiceKind => (
+            "services.kind",
+            &["service", "kernelDriver", "fileSystemDriver"],
+            0.,
+        ),
         CellKind::StartType => (
             "services.startType",
             &[
@@ -859,6 +958,9 @@ fn cell_labels(kind: CellKind) -> (&'static str, &'static [&'static str], f32) {
         // The pill's padding, border and icon.
         CellKind::AuditGrade => ("audit.grade", &super::audit::GRADES, 32.),
         CellKind::AuditStatus => ("audit.status", &super::audit::STATUSES, 34.),
+        CellKind::DeviceKind => ("devicesPage.category", &super::devices::CATEGORIES, 0.),
+        CellKind::DeviceBus => ("devicesPage.connection", &super::devices::BUSES, 0.),
+        CellKind::DeviceStatus => ("devicesPage.status", &super::devices::STATUSES, 34.),
         _ => ("", &[], 0.),
     }
 }
@@ -869,6 +971,18 @@ fn cell_labels(kind: CellKind) -> (&'static str, &'static [&'static str], f32) {
 fn cell_samples(page: &str, key: &str) -> Vec<String> {
     match (page, key) {
         ("containers", "created") => pages::date_time_samples(),
+        ("startup", "enabled") => vec![label("startup.default"), label("startup.notDefault")],
+        ("devices", "current" | "maximum") => vec![
+            label("devicesPage.link.notReported"),
+            tr!("devicesPage.link.pcie", generation = 4, lanes = 16),
+            tr!("devicesPage.link.gbps", speed = 5),
+            tr!("devicesPage.link.mbps", speed = 480),
+            label("devicesPage.link.usbAtLeast10"),
+        ],
+        ("devices", "status") => vec![
+            tr!("devicesPage.status.problemCode", code = 28),
+            tr!("devicesPage.status.problemBelow", count = 12),
+        ],
         _ => Vec::new(),
     }
 }
@@ -901,7 +1015,7 @@ impl NativeTable {
                     let (prefix, keys, beside) = cell_labels(field.kind);
                     let content = cell_samples(page, field.key)
                         .iter()
-                        .map(|text| width(text, 13.))
+                        .map(|text| width(text, 13.) + beside)
                         .fold(0., f32::max);
                     keys.iter()
                         .map(|key| width(&label(&format!("{prefix}.{key}")), 13.) + beside)
@@ -2053,6 +2167,8 @@ impl Desktop {
                     open: false,
                 },
             )
+        } else if self.page == "devices" && self.devices.view == "tree" {
+            self.devices_tree_rows()
         } else {
             let page = self.page.clone();
             let spec = self.list_spec(&page, first_column(&page));
@@ -2071,6 +2187,10 @@ impl Desktop {
                     "containers" => self.data.get(&page).map(|read| values(&read["containers"])),
                     "audit" => {
                         items = self.audit_rows();
+                        Some(items.as_slice())
+                    }
+                    "devices" => {
+                        items = self.devices.row_values();
                         Some(items.as_slice())
                     }
                     _ => None,
@@ -2424,7 +2544,9 @@ impl Desktop {
                     TableEvent::DoubleClickedRow(index) => {
                         if let Some(row) = this.rows.get(*index) {
                             let row = row.clone();
-                            if this.page == "processes" {
+                            if this.page == "processes"
+                                || (this.page == "devices" && this.devices.view == "tree")
+                            {
                                 // A heading already folded on this press (`SelectRow`).
                                 if row.expandable && row.section.is_none() {
                                     this.act(Action::Fold(row.key.clone()), window, cx);
@@ -2480,6 +2602,8 @@ impl Desktop {
                 self.details_display_width(window)
             } else if self.page == "audit" {
                 self.audit_pane_width(window)
+            } else if self.page == "devices" {
+                self.devices_pane_width(window)
             } else {
                 0.
             })
@@ -2602,19 +2726,30 @@ impl Desktop {
         let Some(filter) = all_filters().find(|filter| filter.preference == preference) else {
             return;
         };
-        let choice = if filter.offers(choice) { choice } else { "all" };
+        let choice = if filter.offers(choice) {
+            choice
+        } else {
+            filter.default_choice
+        };
         self.filters.insert(filter.preference, choice.into());
         self.prefs.set(filter.preference, choice);
         self.rebuild_rows(false, cx);
     }
-    /// Sets every column filter of `page`'s list back to "all".
+    /// Sets every column filter of `page`'s list back to its default.
     pub(in crate::frontend) fn clear_filters(&mut self, page: &str, cx: &mut Context<Self>) {
         if page == "audit" {
             self.audit.filters = Default::default();
         }
+        if page == "devices" {
+            self.devices.kind = "all".into();
+            self.devices.bus = "all".into();
+            self.devices.status = "all".into();
+            self.devices.show_software = true;
+        }
         for filter in column_filters(page) {
-            self.filters.insert(filter.preference, "all".into());
-            self.prefs.set(filter.preference, "all");
+            self.filters
+                .insert(filter.preference, filter.default_choice.into());
+            self.prefs.set(filter.preference, filter.default_choice);
         }
         self.rebuild_rows(false, cx);
     }
@@ -2622,7 +2757,7 @@ impl Desktop {
     pub(in crate::frontend) fn list_copyable(&self) -> bool {
         matches!(
             self.page.as_str(),
-            "processes" | "services" | "startup" | "network" | "containers"
+            "processes" | "services" | "startup" | "network" | "containers" | "devices"
         ) && self.rows.iter().any(|row| row.section.is_none())
     }
     /// The current list page's columns as the table shows them, and whether
@@ -2644,6 +2779,9 @@ impl Desktop {
         if !self.list_copyable() {
             return None;
         }
+        if self.page == "devices" {
+            return self.devices_copy_list();
+        }
         let (fields, bits) = self.copy_fields();
         let header = fields.iter().map(|field| field.label.clone());
         let rows = self
@@ -2663,6 +2801,9 @@ impl Desktop {
     pub(in crate::frontend) fn selected_row_text(&self) -> Option<String> {
         if !self.list_copyable() {
             return None;
+        }
+        if self.page == "devices" {
+            return self.devices_copy_selected();
         }
         let key = self.selected.get(&self.page)?;
         let row = self
@@ -2903,12 +3044,19 @@ impl Desktop {
                 let bits = self.prefs.get::<String>("netUnit", "bytes".into()) == "bits";
                 let total = processes
                     .iter()
-                    .map(|p| number(p, "netSent") + number(p, "netReceived"))
-                    .sum::<f64>();
-                if total < 1. {
-                    "0".into()
-                } else {
-                    theme::network(total, bits)
+                    .filter_map(|p| {
+                        let sent = model::process_metric(p, "netSent");
+                        let received = model::process_metric(p, "netReceived");
+                        match (sent, received) {
+                            (None, None) => None,
+                            (sent, received) => Some(sent.unwrap_or(0.) + received.unwrap_or(0.)),
+                        }
+                    })
+                    .reduce(|a, b| a + b);
+                match total {
+                    None => label("format.missing"),
+                    Some(total) if total < 1. => "0".into(),
+                    Some(total) => theme::network(total, bits),
                 }
             }
             "threads" => theme::count(number(sys, "threadCount")),
@@ -2950,6 +3098,7 @@ impl Desktop {
             "startup" => (label("startup.noMatch"), None),
             "containers" => self.containers_empty(),
             "audit" => self.audit_empty(),
+            "devices" => self.devices_empty(),
             "network" if self.connections.as_deref().is_none_or(Value::is_null) => {
                 (label("connections.loading"), None)
             }
@@ -2979,6 +3128,7 @@ pub(super) fn initial_sort(page: &str) -> (String, bool) {
         "network" => ("localPort".into(), false),
         "history" => ("cpu".into(), true),
         "audit" => ("id".into(), false),
+        "devices" => ("status".into(), false),
         _ => ("name".into(), false),
     }
 }
@@ -2994,9 +3144,11 @@ fn sort_columns(page: &str) -> Option<SortColumns> {
             &[
                 ("displayName", "display"),
                 ("name", "name"),
+                ("kind", "kind"),
                 ("pid", "pid"),
                 ("state", "state"),
                 ("startType", "start"),
+                ("path", "path"),
             ],
         ),
         "startup" => (
@@ -3039,6 +3191,17 @@ fn sort_columns(page: &str) -> Option<SortColumns> {
                 ("remotePort", "rport"),
                 ("service", "service"),
                 ("state", "state"),
+            ],
+        ),
+        "devices" => (
+            "devices",
+            &[
+                ("name", "name"),
+                ("kind", "kind"),
+                ("bus", "bus"),
+                ("current", "current"),
+                ("maximum", "maximum"),
+                ("status", "status"),
             ],
         ),
         "history" => (
@@ -3101,6 +3264,8 @@ pub(super) fn sort_preference(page: &str, key: &str, descending: bool) -> Option
 pub(super) struct ColumnFilter {
     pub column: &'static str,
     pub preference: &'static str,
+    /// The choice in force when none is saved; usually "all".
+    pub default_choice: &'static str,
     /// The first choice, "all", leaves the list whole.
     pub choices: &'static [(&'static str, &'static str)],
 }
@@ -3113,24 +3278,39 @@ impl ColumnFilter {
         format!("{COLUMN_FILTER}.{}", self.column)
     }
 }
-const SERVICE_FILTERS: &[ColumnFilter] = &[ColumnFilter {
-    column: "state",
-    preference: "services.filter",
-    choices: &[
-        ("all", "services.filter.all"),
-        ("running", "services.filter.running"),
-        ("stopped", "services.filter.stopped"),
-    ],
-}];
+const SERVICE_FILTERS: &[ColumnFilter] = &[
+    ColumnFilter {
+        column: "state",
+        preference: "services.filter",
+        default_choice: "all",
+        choices: &[
+            ("all", "services.filter.all"),
+            ("running", "services.filter.running"),
+            ("stopped", "services.filter.stopped"),
+        ],
+    },
+    ColumnFilter {
+        column: "kind",
+        preference: "services.kindFilter",
+        default_choice: "services",
+        choices: &[
+            ("services", "services.kind.service"),
+            ("drivers", "services.kindFilter.drivers"),
+            ("all", "services.kindFilter.all"),
+        ],
+    },
+];
 const STARTUP_FILTERS: &[ColumnFilter] = &[ColumnFilter {
     column: "location",
     preference: "startup.locationFilter",
+    default_choice: "all",
     choices: &[
         ("all", "startup.locationFilter.all"),
         ("registry", "startup.locationFilter.registry"),
         ("folder", "startup.locationFilter.folder"),
         ("package", "startup.locationFilter.package"),
         ("task", "startup.locationFilter.task"),
+        ("advanced", "startup.locationFilter.advanced"),
     ],
 }];
 /// Protocols as the table names them: "tcp6" is TCP over IPv6.
@@ -3138,6 +3318,7 @@ const CONNECTION_FILTERS: &[ColumnFilter] = &[
     ColumnFilter {
         column: "protocol",
         preference: "connections.protocolFilter",
+        default_choice: "all",
         choices: &[
             ("all", "connections.filter.all.label"),
             ("tcp", "connections.protocolFilter.tcp"),
@@ -3149,6 +3330,7 @@ const CONNECTION_FILTERS: &[ColumnFilter] = &[
     ColumnFilter {
         column: "direction",
         preference: "connections.directionFilter",
+        default_choice: "all",
         choices: &[
             ("all", "connections.filter.all.label"),
             ("listen", "connections.direction.listen"),
@@ -3161,6 +3343,7 @@ const CONNECTION_FILTERS: &[ColumnFilter] = &[
     ColumnFilter {
         column: "scope",
         preference: "connections.scopeFilter",
+        default_choice: "all",
         choices: &[
             ("all", "connections.filter.all.label"),
             ("any", "connections.scope.any"),
@@ -3172,6 +3355,7 @@ const CONNECTION_FILTERS: &[ColumnFilter] = &[
     ColumnFilter {
         column: "state",
         preference: "connections.filter",
+        default_choice: "all",
         choices: &[
             ("all", "connections.filter.all.label"),
             ("listen", "connections.filter.listen.label"),
@@ -3212,8 +3396,13 @@ pub(super) const COLUMN_FILTER: &str = "column-filter";
 pub(super) fn saved_filters(prefs: &prefs::Prefs) -> HashMap<&'static str, String> {
     all_filters()
         .filter_map(|filter| {
-            let saved = prefs.get::<String>(filter.preference, "all".into());
-            (saved != "all" && filter.offers(&saved)).then_some((filter.preference, saved))
+            let saved = prefs.get::<String>(filter.preference, filter.default_choice.into());
+            let saved = if filter.offers(&saved) {
+                saved
+            } else {
+                filter.default_choice.to_owned()
+            };
+            (filter.default_choice != "all" || saved != "all").then_some((filter.preference, saved))
         })
         .collect()
 }
@@ -3301,7 +3490,14 @@ mod tests {
             restore_sort("startup", &json!({"id":"state","desc":true})),
             Some(("enabled".into(), true))
         );
-        for page in ["services", "startup", "network", "containers", "history"] {
+        for page in [
+            "services",
+            "startup",
+            "network",
+            "containers",
+            "history",
+            "devices",
+        ] {
             let (table, columns) = sort_columns(page).unwrap();
             for (field, _) in columns {
                 let (key, value) = sort_preference(page, field, true).unwrap();
@@ -3390,6 +3586,7 @@ mod tests {
         assert!(!sortable("services", "description"));
         assert!(!sortable("startup", "command"));
         assert!(sortable("services", "startType") && sortable("processes", "threads"));
+        assert!(sortable("devices", "status"));
         assert_eq!(sort_preference("services", "description", false), None);
         // The interface's validator: unsortable or unknown columns and malformed
         // values give way to the default order.
@@ -3432,6 +3629,10 @@ mod tests {
                 .get("connections.protocolFilter")
                 .map(String::as_str),
             Some("tcp6")
+        );
+        assert_eq!(
+            filters.get("services.kindFilter").map(String::as_str),
+            Some("services")
         );
         assert!(!filters.contains_key("connections.filter"));
     }

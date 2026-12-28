@@ -52,6 +52,24 @@
     "desc": "Muestra los registros de eventos de Windows en una página de solo lectura.",
     "tip": "Lee los registros solo mientras la página está abierta y no los borra ni cambia la configuración. El contenido no sale de este equipo."
   },
+  "devices": {
+    "title": "Página de dispositivos",
+    "desc": "Muestra los dispositivos conectados y los problemas de controlador en una página de solo lectura.",
+    "tip": "Lee solo mientras la página está abierta y no cambia ningún dispositivo. Los nombres de dispositivos y los ID de instancia no se guardan en registros, configuración ni archivos guardados.",
+    "dropout": {
+      "title": "Registro de desconexiones de almacenamiento externo",
+      "desc": "Registra cuándo un dispositivo de almacenamiento externo se desconecta y vuelve en 60 segundos. Guarda la hora, el fabricante y el producto, y un identificador que solo significa algo en este PC durante 30 días. También se registra, sin distinguirlo, si se desconecta y vuelve a conectar en 60 segundos, y apagar la página de dispositivos lo detiene.",
+      "clear": "Borrar registros",
+      "clearConfirmTitle": "¿Borrar los registros de desconexiones?",
+      "clearConfirmBody": "Se eliminarán todos los registros de desconexiones guardados. No se puede deshacer.",
+      "cleared": "Registros de desconexiones borrados.",
+      "clearError": "No se pudieron borrar los registros de desconexiones: {error}",
+      "error": "No se pudo cambiar el registro de desconexiones: {error}",
+      "confirmTitle": "Registro de desconexiones",
+      "confirmBody": "¿Borrar los registros de desconexiones existentes? Cancelar los conserva.",
+      "confirmDelete": "Borrar registros"
+    }
+  },
   "language": {
     "title": "Idioma de la interfaz",
     "desc": "Se aplica al instante. «Igual que Windows» sigue el idioma de visualización.",

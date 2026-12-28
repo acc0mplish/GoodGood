@@ -2,7 +2,8 @@
   "search": "Search item number or name",
   "view": {
     "overview": "Overview",
-    "items": "Items"
+    "items": "Items",
+    "back": "Back to overview"
   },
   "start": "Start audit",
   "startStandard": "Check with current rights",
@@ -145,6 +146,19 @@
     "confirm": "Undo as administrator",
     "lastTitle": "Undo the remedies just applied",
     "lastBody": "Undoes only the items just applied ({items}). A value that was not saved, such as a deleted password, is not restored. The check runs again afterwards."
+  },
+  "remedy": {
+    "section": "Remedy",
+    "apply": "Apply remedy…",
+    "policy": "Needs a policy file",
+    "guide": "Follow the remedy method above.",
+    "administrator": "Check with administrator rights",
+    "manual": "Owner confirmation needed",
+    "busy": "Checking, remedying, capturing or saving"
+  },
+  "menu": {
+    "copyItem": "Copy item number and name",
+    "copyWhat": "item number and name"
   },
   "evidence": {
     "button": "Save evidence…",

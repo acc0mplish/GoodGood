@@ -1104,6 +1104,7 @@ impl DirectXRenderer {
         // minimized, so only a composed, visible window keeps the old frame.
         let keep_showing = directx_devices.software != self.software
             && !hwnd_swap_chain
+            && crate::vsync::compositor_running()
             && self
                 .devices
                 .as_ref()

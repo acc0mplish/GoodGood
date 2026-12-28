@@ -117,12 +117,54 @@ pub(super) const DEFAULTS: [&str; 11] = [
     "handles",
 ];
 
+/// The local ETW collection state, as the snapshot reports it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::frontend) enum NetworkStatus {
+    #[default]
+    Unknown,
+    Starting,
+    Running,
+    AccessDenied,
+    NoSlots,
+    EventLoss,
+    Other,
+}
+
+impl NetworkStatus {
+    pub(in crate::frontend) fn of(snapshot: &Value) -> Self {
+        match text(snapshot, "localNetwork") {
+            "starting" | "collecting" => Self::Starting,
+            "running" => Self::Running,
+            "accessDenied" => Self::AccessDenied,
+            "noSlots" | "noSessionSlots" | "systemLoggersFull" | "sessionsFull"
+            | "providerLimit" => Self::NoSlots,
+            "eventLoss" => Self::EventLoss,
+            "other" | "otherFailure" | "stopped" => Self::Other,
+            _ => Self::Unknown,
+        }
+    }
+
+    /// A short reason for the user, when the state needs one.
+    pub(in crate::frontend) fn reason_key(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Starting => "processes.networkStatus.collecting",
+            Self::AccessDenied => "processes.networkStatus.accessDenied",
+            Self::NoSlots => "processes.networkStatus.noSlots",
+            Self::EventLoss => "processes.networkStatus.eventLoss",
+            Self::Other => "processes.networkStatus.failed",
+            Self::Running | Self::Unknown => return None,
+        })
+    }
+}
+
 /// The optional sources of process columns that the snapshot measures.
 /// Selected columns of an unmeasured category stay selected but hidden.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Sources {
     /// Per-process network traffic, measured locally or by the service.
     pub network: bool,
+    /// Local ETW state behind the network availability message.
+    pub network_status: NetworkStatus,
     /// A GPU the performance page lists; without one, the software renderer
     /// of a machine without a GPU is not reported as GPU usage.
     pub gpu: bool,
@@ -131,12 +173,14 @@ pub(super) struct Sources {
 impl Sources {
     pub(super) const ALL: Self = Self {
         network: true,
+        network_status: NetworkStatus::Running,
         gpu: true,
     };
 
     pub(super) fn of(snapshot: &Value) -> Self {
         Self {
             network: boolean(snapshot, "processNetwork"),
+            network_status: NetworkStatus::of(snapshot),
             gpu: !values(&snapshot["hardware"]["gpus"]).is_empty(),
         }
     }
@@ -146,6 +190,17 @@ impl Sources {
             "network" => self.network,
             "gpu" => self.gpu,
             _ => true,
+        }
+    }
+
+    /// The catalog key that says why a category's selected columns are hidden.
+    pub(super) fn unavailable_label(self, category: &str) -> String {
+        if category == "network"
+            && let Some(key) = self.network_status.reason_key()
+        {
+            key.to_owned()
+        } else {
+            format!("processes.columns.{category}Unavailable")
         }
     }
 }
@@ -379,6 +434,7 @@ mod tests {
 
     const WITHOUT_NETWORK: Sources = Sources {
         network: false,
+        network_status: super::NetworkStatus::Unknown,
         gpu: true,
     };
 
@@ -471,6 +527,7 @@ mod tests {
             Sources::of(&snapshot),
             Sources {
                 network: true,
+                network_status: super::NetworkStatus::Unknown,
                 gpu: false
             }
         );
@@ -492,6 +549,36 @@ mod tests {
         for key in ["gpu", "gpuEngine", "gpuDedicated", "gpuShared"] {
             assert!(shown.contains(&key));
         }
+    }
+
+    #[test]
+    fn full_tracing_slots_explain_the_hidden_network_columns() {
+        use super::NetworkStatus;
+        let unavailable = Sources::of(&json!({"processNetwork":false}));
+        assert_eq!(
+            unavailable.unavailable_label("network"),
+            "processes.columns.networkUnavailable"
+        );
+        for (state, key) in [
+            ("accessDenied", "processes.networkStatus.accessDenied"),
+            ("noSlots", "processes.networkStatus.noSlots"),
+            ("systemLoggersFull", "processes.networkStatus.noSlots"),
+            ("sessionsFull", "processes.networkStatus.noSlots"),
+            ("providerLimit", "processes.networkStatus.noSlots"),
+            ("eventLoss", "processes.networkStatus.eventLoss"),
+            ("other", "processes.networkStatus.failed"),
+        ] {
+            let sources = Sources::of(&json!({"localNetwork": state}));
+            assert_eq!(sources.network_status.reason_key(), Some(key), "{state}");
+            assert_eq!(sources.unavailable_label("network"), key, "{state}");
+            assert_eq!(
+                sources.unavailable_label("gpu"),
+                "processes.columns.gpuUnavailable"
+            );
+        }
+        let running = Sources::of(&json!({"processNetwork":true,"localNetwork":"running"}));
+        assert_eq!(running.network_status, NetworkStatus::Running);
+        assert_eq!(running.network_status.reason_key(), None);
     }
 
     #[test]

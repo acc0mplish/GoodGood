@@ -157,6 +157,76 @@ pub(super) enum AuditAction {
     Item(String),
     /// Shows or hides the sensitive values of the selected item.
     Reveal,
+    /// Opens the review dialog for this item alone.
+    #[cfg(feature = "remediation")]
+    Remedy(String),
+}
+
+/// Items whose values a program cannot decide: only a policy file gives them.
+#[cfg(any(feature = "remediation", test))]
+pub(super) const NEEDS_POLICY: [&str; 4] = ["W-18", "PC-05", "W-41", "W-57"];
+
+/// Why an item cannot be remedied from the page now.
+#[cfg(any(feature = "remediation", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RemedyBlock {
+    Busy,
+    Policy,
+    Guide,
+    Administrator,
+    Manual,
+}
+
+#[cfg(any(feature = "remediation", test))]
+impl RemedyBlock {
+    /// The locale key of the reason shown beside the button and in the menu.
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            Self::Busy => "auditPage.remedy.busy",
+            Self::Policy => "auditPage.remedy.policy",
+            Self::Guide => "auditPage.remedy.guide",
+            Self::Administrator => "auditPage.remedy.administrator",
+            Self::Manual => "auditPage.remedy.manual",
+        }
+    }
+}
+
+/// What the item's menu entry and details button offer.
+#[cfg(any(feature = "remediation", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RemedyOffer {
+    Hidden,
+    Ready,
+    Blocked(RemedyBlock),
+}
+
+/// Whether an item can be opened in the review dialog, and why not. Good and
+/// not-applicable items show nothing; every other item is blocked while a
+/// check, change, capture or evidence save is running, and otherwise follows
+/// its result and grade.
+#[cfg(any(feature = "remediation", test))]
+pub(super) fn remedy_state(id: &str, status: &str, busy: bool) -> RemedyOffer {
+    if matches!(status, "good" | "notApplicable") {
+        return RemedyOffer::Hidden;
+    }
+    if busy {
+        return RemedyOffer::Blocked(RemedyBlock::Busy);
+    }
+    match status {
+        "unreadable" => RemedyOffer::Blocked(RemedyBlock::Administrator),
+        "manual" => RemedyOffer::Blocked(RemedyBlock::Manual),
+        "vulnerable" => {
+            if NEEDS_POLICY.contains(&id) {
+                return RemedyOffer::Blocked(RemedyBlock::Policy);
+            }
+            match catalog::find(id).map(|item| item.grade) {
+                Some(Grade::Auto | Grade::Approve) => RemedyOffer::Ready,
+                Some(Grade::Impact | Grade::Guide) => RemedyOffer::Blocked(RemedyBlock::Guide),
+                None => RemedyOffer::Hidden,
+            }
+        }
+        _ => RemedyOffer::Hidden,
+    }
 }
 
 /// A report's rows and their counts, shared with the frame that draws them.
@@ -181,6 +251,35 @@ pub(super) struct AuditState {
     evidence: evidence::Evidence,
     #[cfg(feature = "remediation")]
     remedy: remedy::Remedy,
+}
+
+impl AuditState {
+    /// Shows the items view narrowed to `filters`.
+    pub(super) fn narrow(&mut self, filters: Filters) {
+        self.items = true;
+        self.filters = filters;
+    }
+    /// Shows the items view (true) or the overview. Returns whether the
+    /// search term must be cleared: the overview has no list to search, and a
+    /// term left in the box would open the items view again when it changes.
+    pub(super) fn show(&mut self, items: bool) -> bool {
+        self.items = items;
+        !items
+    }
+    /// Selects `id` in the items view, without filters or a search term.
+    pub(super) fn select(&mut self, id: &str) {
+        self.items = true;
+        self.filters = Filters::default();
+        self.scroll_to = Some(id.to_owned());
+    }
+    /// A change of the search box: any text opens the items view, where the
+    /// search applies.
+    pub(super) fn search_changed(&mut self, query: &str) {
+        self.revealed = None;
+        if !query.trim().is_empty() {
+            self.items = true;
+        }
+    }
 }
 
 /// The report's findings as the table's rows. `severity`, `area`, `grade` and
@@ -463,23 +562,29 @@ impl Desktop {
                 self.audit_attach_pick(item, window, cx);
                 return;
             }
-            AuditAction::View(items) => self.audit.items = items,
+            #[cfg(feature = "remediation")]
+            AuditAction::Remedy(item) => {
+                self.audit_remedy_open(item, window, cx);
+                return;
+            }
+            AuditAction::View(items) => {
+                if self.audit.show(items) {
+                    self.clear_audit_search(window, cx);
+                }
+            }
             AuditAction::Filter(kind, choice) => match kind {
                 FilterKind::Status => self.audit.filters.status = choice,
                 FilterKind::Area => self.audit.filters.area = choice,
                 FilterKind::Severity => self.audit.filters.severity = choice,
             },
             AuditAction::Narrow(filters) => {
-                self.audit.items = true;
-                self.audit.filters = filters;
+                self.audit.narrow(filters);
                 self.clear_audit_search(window, cx);
             }
             AuditAction::Item(id) => {
-                self.audit.items = true;
-                self.audit.filters = Filters::default();
+                self.audit.select(&id);
                 self.clear_audit_search(window, cx);
-                self.selected.insert("audit".into(), id.clone());
-                self.audit.scroll_to = Some(id);
+                self.selected.insert("audit".into(), id);
                 self.rebuild_rows(false, cx);
                 cx.notify();
                 return;
@@ -516,7 +621,9 @@ impl Desktop {
 mod tests {
     // Named imports keep the glob-imported GPUI `test` macro out of scope.
     use super::super::lists::{ListSpec, list_rows};
-    use super::{Filters, Stats, first_to_fix, item_rows};
+    use super::{
+        AuditState, Filters, RemedyBlock, RemedyOffer, Stats, first_to_fix, item_rows, remedy_state,
+    };
     use goodgood_core::i18n::Locale;
     use serde_json::{Value, json};
     use std::collections::HashMap;
@@ -617,5 +724,104 @@ mod tests {
         assert_eq!(by_result[..4], ["W-04", "W-10", "W-42", "W-63"]);
         assert_eq!(by_result[4..], ["W-01", "W-02", "W-19"]);
         assert_eq!(found(Filters::default(), "", "severity", true)[0], "W-42");
+    }
+
+    #[test]
+    fn remedy_availability_covers_every_result_grade_and_busy_state() {
+        for (block, key) in [
+            (RemedyBlock::Busy, "auditPage.remedy.busy"),
+            (RemedyBlock::Policy, "auditPage.remedy.policy"),
+            (RemedyBlock::Guide, "auditPage.remedy.guide"),
+            (RemedyBlock::Administrator, "auditPage.remedy.administrator"),
+            (RemedyBlock::Manual, "auditPage.remedy.manual"),
+        ] {
+            assert_eq!(block.key(), key);
+        }
+        // Auto, approve, impact and guidance grades, plus every item that
+        // needs a policy file.
+        let grades = [
+            ("W-10", RemedyOffer::Ready),
+            ("W-04", RemedyOffer::Ready),
+            ("W-11", RemedyOffer::Blocked(RemedyBlock::Guide)),
+            ("W-01", RemedyOffer::Blocked(RemedyBlock::Guide)),
+            ("W-18", RemedyOffer::Blocked(RemedyBlock::Policy)),
+            ("PC-05", RemedyOffer::Blocked(RemedyBlock::Policy)),
+            ("W-41", RemedyOffer::Blocked(RemedyBlock::Policy)),
+            ("W-57", RemedyOffer::Blocked(RemedyBlock::Policy)),
+        ];
+        for (id, vulnerable) in grades {
+            // Good and not applicable hide the entry, even while busy.
+            for busy in [false, true] {
+                assert_eq!(remedy_state(id, "good", busy), RemedyOffer::Hidden);
+                assert_eq!(remedy_state(id, "notApplicable", busy), RemedyOffer::Hidden);
+            }
+            // Busy takes precedence over every shown reason.
+            assert_eq!(
+                remedy_state(id, "vulnerable", true),
+                RemedyOffer::Blocked(RemedyBlock::Busy)
+            );
+            assert_eq!(
+                remedy_state(id, "idle", true),
+                RemedyOffer::Blocked(RemedyBlock::Busy)
+            );
+            for busy in [false, true] {
+                assert_eq!(
+                    remedy_state(id, "unreadable", busy),
+                    if busy {
+                        RemedyOffer::Blocked(RemedyBlock::Busy)
+                    } else {
+                        RemedyOffer::Blocked(RemedyBlock::Administrator)
+                    }
+                );
+                assert_eq!(
+                    remedy_state(id, "manual", busy),
+                    if busy {
+                        RemedyOffer::Blocked(RemedyBlock::Busy)
+                    } else {
+                        RemedyOffer::Blocked(RemedyBlock::Manual)
+                    }
+                );
+            }
+            assert_eq!(remedy_state(id, "vulnerable", false), vulnerable);
+        }
+        assert_eq!(
+            remedy_state("unknown", "vulnerable", false),
+            RemedyOffer::Hidden
+        );
+        assert_eq!(remedy_state("unknown", "idle", false), RemedyOffer::Hidden);
+    }
+
+    #[test]
+    fn returning_to_the_overview_from_the_items_clears_the_search_and_stays() {
+        let mut audit = AuditState::default();
+        assert!(!audit.items);
+        // "Show all items" in the overview opens the narrowed items view.
+        audit.narrow(Filters::default());
+        assert!(audit.items);
+        // The overview clears the search term so it cannot reopen the items view.
+        assert!(audit.show(false));
+        assert!(!audit.items);
+        audit.search_changed("");
+        assert!(!audit.items);
+        // Filters and a selection do not keep the items view open.
+        audit.narrow(Filters {
+            status: "vulnerable",
+            area: "account",
+            severity: "high",
+        });
+        assert!(audit.items);
+        audit.select("W-04");
+        assert_eq!(audit.filters, Filters::default());
+        assert_eq!(audit.scroll_to.as_deref(), Some("W-04"));
+        assert!(audit.show(false));
+        assert!(!audit.items);
+        // Typing a search term from the overview opens the items view again.
+        audit.revealed = Some("W-04".into());
+        audit.search_changed("W-04");
+        assert!(audit.items);
+        assert!(audit.revealed.is_none());
+        assert!(audit.show(false));
+        audit.search_changed("");
+        assert!(!audit.items);
     }
 }

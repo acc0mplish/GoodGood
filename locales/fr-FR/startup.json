@@ -9,14 +9,28 @@
     "userTask": "Tâche planifiée",
     "commonTask": "Tâche planifiée",
     "systemTask": "Tâche planifiée",
-    "otherTask": "Tâche planifiée"
+    "otherTask": "Tâche planifiée",
+    "hkcuRunOnce": "RunOnce (utilisateur actuel)",
+    "hklmRunOnce": "RunOnce (tous les utilisateurs)",
+    "hklmRunOnce32": "RunOnce (tous les utilisateurs, 32 bits)",
+    "hklmWinlogon": "Winlogon (tous les utilisateurs)",
+    "hkcuWinlogon": "Winlogon (utilisateur actuel)",
+    "appInit64": "AppInit_DLLs (64 bits)",
+    "appInit32": "AppInit_DLLs (32 bits)",
+    "ifeoDebugger": "Débogueur IFEO",
+    "bootExecute": "Gestionnaire de session",
+    "lsaPackages": "Paquets LSA",
+    "shellExecuteHooks": "ShellExecuteHooks",
+    "shellIconOverlay": "ShellIconOverlayIdentifiers",
+    "browserHelpers": "Objet d’assistance du navigateur"
   },
   "locationFilter": {
     "all": "Tout",
     "registry": "Registre",
     "folder": "Dossier de démarrage",
     "package": "Package d’application",
-    "task": "Tâche planifiée"
+    "task": "Tâche planifiée",
+    "advanced": "Emplacements avancés"
   },
   "menu": {
     "copyCommand": "Copier la commande",
@@ -83,5 +97,10 @@
   "loading": "Lecture des applications de démarrage…",
   "noMatch": "Aucune application correspondante",
   "summary": "Activés : {enabled} sur {total}",
-  "note": "La désactivation utilise le même commutateur que les applications de démarrage dans Gestionnaire des tâches et peut être annulée. Les éléments destinés à tous les utilisateurs nécessitent des droits d’administrateur."
+  "note": "La désactivation utilise le même commutateur que les applications de démarrage dans Gestionnaire des tâches et peut être annulée. Les éléments destinés à tous les utilisateurs nécessitent des droits d’administrateur.",
+  "advancedSummary": "Différents de la valeur par défaut : {changed} sur {total}",
+  "advancedNote": "Les emplacements avancés sont en lecture seule. Une différence avec la valeur par défaut ne signifie pas qu’un élément est malveillant.",
+  "default": "Par défaut",
+  "notDefault": "Diffère de la valeur par défaut",
+  "goodgoodTaskManager": "Remplacement du Gestionnaire des tâches par GoodGood"
 }

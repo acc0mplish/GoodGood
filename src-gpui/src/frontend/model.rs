@@ -610,7 +610,14 @@ impl Row {
                 .members
                 .iter()
                 .filter(|p| number(p, "createTime") >= 0.)
-                .map(|p| number(p, "netReceived") + number(p, "netSent"))
+                .filter_map(|p| {
+                    let sent = process_metric(p, "netSent");
+                    let received = process_metric(p, "netReceived");
+                    match (sent, received) {
+                        (None, None) => None,
+                        (sent, received) => Some(sent.unwrap_or(0.) + received.unwrap_or(0.)),
+                    }
+                })
                 .reduce(|sum, value| sum + value);
         }
         if key == "gpu"
@@ -2710,6 +2717,14 @@ mod tests {
         assert_eq!(rows[0].metric("cpu"), Some(40.));
         assert_eq!(rows[0].metric("mem"), Some(1500.));
         assert_eq!(rows[0].metric("net"), Some(1500.));
+        // A missing network reading is not zero, including for a single row.
+        let unmeasured = vec![
+            json!({"pid":3,"ppid":9,"createTime":3,"name":"app.exe","netSent":null,"netReceived":null}),
+        ];
+        let row = Row::process(unmeasured[0].clone(), 0);
+        assert_eq!(row.metric("net"), None);
+        let rows = rows_of(&unmeasured, "apps", "", "cpu", true, &HashMap::new());
+        assert_eq!(rows[0].metric("net"), None);
 
         let mut timeline = Timeline::new();
         for (index, stale) in [false, true, false].into_iter().enumerate() {
@@ -2810,6 +2825,24 @@ mod tests {
                 (4000., Some(69.)),
                 (5000., None),
             ]
+        );
+    }
+    #[test]
+    fn a_stopped_gpu_fan_is_recorded_as_zero_and_an_unknown_fan_keeps_its_gap() {
+        let mut timeline = Timeline::new();
+        for (index, fan) in [json!(0), json!(null), json!(900)].into_iter().enumerate() {
+            timeline.push(
+                &json!({
+                    "timestamp": (index + 1) * 1000,
+                    "hardware": {"gpus": [{"info": {"id": "gpu-1"}, "fanRpm": fan}]}
+                }),
+                1000.,
+            );
+        }
+        let points = timeline.points("hardware.gpus.gpu-1.fanRpm").unwrap();
+        assert_eq!(
+            points.iter().map(|point| point.1).collect::<Vec<_>>(),
+            [Some(0.), None, Some(900.)]
         );
     }
     /// A two-user machine: alice (the interface's user) in session 1, bob

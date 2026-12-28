@@ -2,7 +2,8 @@
   "search": "Buscar por número o nombre",
   "view": {
     "overview": "Resumen",
-    "items": "Elementos"
+    "items": "Elementos",
+    "back": "Volver al resumen"
   },
   "start": "Iniciar auditoría",
   "startStandard": "Comprobar con los permisos actuales",
@@ -146,6 +147,19 @@
     "confirm": "Deshacer como administrador",
     "lastTitle": "Deshacer las correcciones recién aplicadas",
     "lastBody": "Deshace solo los elementos recién aplicados ({items}). No se restaura lo que no se guardó, como una contraseña eliminada. Al terminar se vuelve a comprobar."
+  },
+  "remedy": {
+    "section": "Corrección",
+    "apply": "Aplicar corrección…",
+    "policy": "Requiere un archivo de directiva",
+    "guide": "Siga el método de corrección anterior.",
+    "administrator": "Requiere comprobación como administrador",
+    "manual": "Requiere confirmación del responsable",
+    "busy": "Comprobando, corrigiendo, capturando o guardando"
+  },
+  "menu": {
+    "copyItem": "Copiar número y nombre del elemento",
+    "copyWhat": "número y nombre del elemento"
   },
   "evidence": {
     "button": "Guardar evidencias…",

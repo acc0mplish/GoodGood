@@ -122,8 +122,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let (sent, received) = bytes.get(&pid).copied().unwrap_or_default();
                 let elapsed = t.duration_since(last_raw).as_secs_f64().max(0.001);
                 last_raw = t;
-                snapshot.processes[0].net_sent = (sent as f64 / elapsed) as u64;
-                snapshot.processes[0].net_received = (received as f64 / elapsed) as u64;
+                snapshot.processes[0].net_sent = Some((sent as f64 / elapsed) as u64);
+                snapshot.processes[0].net_received = Some((received as f64 / elapsed) as u64);
                 local_raw = serde_json::json!({
                     "ownSent":sent,"ownReceived":received,"activePids":bytes.len(),
                     "allBytes":bytes.values().map(|(s,r)| u128::from(*s) + u128::from(*r)).sum::<u128>(),

@@ -1,8 +1,9 @@
-//! Windows services through the Service Control Manager.
+//! Windows services and drivers through the Service Control Manager.
 //!
-//! Status for every service is one `EnumServicesStatusExW` call. Static
-//! configuration (start type, binary path, description) costs three RPCs per
-//! service, so it is cached and refreshed only occasionally.
+//! Status for every service is one `EnumServicesStatusExW` call; drivers are
+//! enumerated separately only when asked for. Static configuration (start
+//! type, binary path, description) costs three RPCs per service, so it is
+//! cached and refreshed only occasionally. Drivers are read-only.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -20,10 +21,10 @@ use windows::Win32::System::Services::{
     QueryServiceStatusEx, SC_ENUM_PROCESS_INFO, SC_HANDLE, SC_MANAGER_CONNECT,
     SC_MANAGER_ENUMERATE_SERVICE, SC_STATUS_PROCESS_INFO, SERVICE_CHANGE_CONFIG,
     SERVICE_CONFIG_DELAYED_AUTO_START_INFO, SERVICE_CONFIG_DESCRIPTION, SERVICE_CONTROL_STOP,
-    SERVICE_DELAYED_AUTO_START_INFO, SERVICE_DESCRIPTIONW, SERVICE_ERROR, SERVICE_NO_CHANGE,
-    SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_START, SERVICE_START_TYPE,
-    SERVICE_STATE_ALL, SERVICE_STATUS, SERVICE_STATUS_PROCESS, SERVICE_STOP, SERVICE_WIN32,
-    StartServiceW,
+    SERVICE_DELAYED_AUTO_START_INFO, SERVICE_DESCRIPTIONW, SERVICE_DRIVER, SERVICE_ERROR,
+    SERVICE_NO_CHANGE, SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_START,
+    SERVICE_START_TYPE, SERVICE_STATE_ALL, SERVICE_STATUS, SERVICE_STATUS_PROCESS, SERVICE_STOP,
+    SERVICE_WIN32, StartServiceW,
 };
 use windows::core::{PCWSTR, PWSTR};
 
@@ -35,6 +36,10 @@ const CONFIG_TTL: Duration = Duration::from_secs(60);
 const SERVICE_ACCEPT_STOP: u32 = 0x1;
 const SERVICE_WIN32_SHARE_PROCESS: u32 = 0x20;
 const SERVICE_STOPPED: u32 = 1;
+const SERVICE_KERNEL_DRIVER: u32 = 0x1;
+const SERVICE_FILE_SYSTEM_DRIVER: u32 = 0x2;
+const SERVICE_ADAPTER: u32 = 0x4;
+const SERVICE_RECOGNIZER_DRIVER: u32 = 0x8;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,6 +47,8 @@ pub struct ServiceInfo {
     /// Key name, e.g. `Dnscache`.
     pub name: String,
     pub display_name: String,
+    /// `service` | `kernelDriver` | `fileSystemDriver`.
+    pub kind: &'static str,
     pub description: Option<Arc<str>>,
     /// `stopped` | `startPending` | `stopPending` | `running` | `continuePending` | `pausePending` | `paused`
     pub state: &'static str,
@@ -94,6 +101,7 @@ struct ConfigCache {
 #[derive(Default)]
 pub struct ServiceCatalog {
     configs: Mutex<ConfigCache>,
+    kinds: Mutex<HashMap<String, &'static str>>,
 }
 
 /// Closes a service or SCM handle on drop.
@@ -135,10 +143,35 @@ unsafe fn pwstr(p: PWSTR) -> Option<String> {
 }
 
 impl ServiceCatalog {
+    /// Lists services only; drivers cost a second enumeration.
     pub fn list(&self) -> Result<Vec<ServiceInfo>, ActionError> {
+        self.list_with(false)
+    }
+
+    /// Lists services, and drivers too when `include_drivers` is set. Drivers
+    /// are not enumerated at all otherwise.
+    pub fn list_with(&self, include_drivers: bool) -> Result<Vec<ServiceInfo>, ActionError> {
         let scm = open_scm()?;
-        let mut buf = AlignedBuf::with_capacity(256 * 1024);
         let mut out = Vec::new();
+        self.append(&scm, SERVICE_WIN32, &mut out)?;
+        if include_drivers && let Err(error) = self.append(&scm, SERVICE_DRIVER, &mut out) {
+            crate::diagnostics::windows_failure("services EnumServicesStatusExW drivers", &error);
+        }
+        out.sort_by(|a, b| {
+            a.display_name
+                .to_lowercase()
+                .cmp(&b.display_name.to_lowercase())
+        });
+        Ok(out)
+    }
+
+    fn append(
+        &self,
+        scm: &Handle,
+        service_type: ENUM_SERVICE_TYPE,
+        out: &mut Vec<ServiceInfo>,
+    ) -> Result<(), windows::core::Error> {
+        let mut buf = AlignedBuf::with_capacity(256 * 1024);
         let mut resume = 0u32;
         loop {
             let (mut needed, mut count) = (0u32, 0u32);
@@ -148,7 +181,7 @@ impl ServiceCatalog {
                 EnumServicesStatusExW(
                     scm.0,
                     SC_ENUM_PROCESS_INFO,
-                    SERVICE_WIN32,
+                    service_type,
                     SERVICE_STATE_ALL,
                     Some(bytes),
                     &mut needed,
@@ -164,7 +197,7 @@ impl ServiceCatalog {
                 )
             };
             for e in entries {
-                out.push(self.describe(&scm, e));
+                out.push(self.describe(scm, e));
             }
             match r {
                 Ok(()) => break,
@@ -174,27 +207,25 @@ impl ServiceCatalog {
                 {
                     buf.grow_to(needed as usize + 4096);
                 }
-                Err(err) => return Err(err.into()),
+                Err(err) => return Err(err),
             }
         }
-        out.sort_by(|a, b| {
-            a.display_name
-                .to_lowercase()
-                .cmp(&b.display_name.to_lowercase())
-        });
-        Ok(out)
+        Ok(())
     }
 
     fn describe(&self, scm: &Handle, e: &ENUM_SERVICE_STATUS_PROCESSW) -> ServiceInfo {
         let name = unsafe { pwstr(e.lpServiceName) }.unwrap_or_default();
         let st = &e.ServiceStatusProcess;
+        let kind = service_kind(st.dwServiceType.0);
+        self.kinds.lock().unwrap().insert(name.to_lowercase(), kind);
         let config = self.config(scm, &name);
         ServiceInfo {
             display_name: config
                 .display_name
                 .clone()
-                .or_else(|| unsafe { pwstr(e.lpDisplayName) })
+                .or_else(|| unsafe { pwstr(e.lpDisplayName) }.and_then(readable))
                 .unwrap_or_else(|| name.clone()),
+            kind,
             description: config.description.clone(),
             state: state_name(st.dwCurrentState.0),
             start_type: config.start_type,
@@ -205,6 +236,15 @@ impl ServiceCatalog {
             shared: st.dwServiceType.0 & SERVICE_WIN32_SHARE_PROCESS != 0,
             name,
         }
+    }
+
+    /// The kind this catalog last listed for `name`, if it has listed it.
+    pub fn known_kind(&self, name: &str) -> Option<&'static str> {
+        self.kinds
+            .lock()
+            .unwrap()
+            .get(&name.to_lowercase())
+            .copied()
     }
 
     fn config(&self, scm: &Handle, name: &str) -> Arc<Config> {
@@ -230,6 +270,7 @@ impl ServiceCatalog {
     /// Forgets cached configuration, e.g. after changing a start type.
     pub fn invalidate(&self, name: &str) {
         self.configs.lock().unwrap().entries.remove(name);
+        self.kinds.lock().unwrap().remove(&name.to_lowercase());
     }
 
     pub fn control(&self, name: &str, action: ServiceAction) -> Result<(), ActionError> {
@@ -246,7 +287,8 @@ impl ServiceCatalog {
 
     pub fn set_start_type(&self, name: &str, start: StartType) -> Result<(), ActionError> {
         let scm = open_scm()?;
-        let svc = open_service(&scm, name, SERVICE_CHANGE_CONFIG)?;
+        let svc = open_service(&scm, name, SERVICE_CHANGE_CONFIG | SERVICE_QUERY_STATUS)?;
+        ensure_mutable(&svc)?;
         let code = match start {
             StartType::Auto | StartType::AutoDelayed => 2,
             StartType::Manual => 3,
@@ -285,7 +327,8 @@ impl ServiceCatalog {
 }
 
 fn start(scm: &Handle, name: &str) -> Result<(), ActionError> {
-    let svc = open_service(scm, name, SERVICE_START)?;
+    let svc = open_service(scm, name, SERVICE_START | SERVICE_QUERY_STATUS)?;
+    ensure_mutable(&svc)?;
     unsafe { StartServiceW(svc.0, None) }?;
     Ok(())
 }
@@ -294,6 +337,7 @@ fn start(scm: &Handle, name: &str) -> Result<(), ActionError> {
 /// (needed before starting it again on restart).
 fn stop(scm: &Handle, name: &str, wait: bool) -> Result<(), ActionError> {
     let svc = open_service(scm, name, SERVICE_STOP | SERVICE_QUERY_STATUS)?;
+    ensure_mutable(&svc)?;
     let mut status = SERVICE_STATUS::default();
     unsafe { ControlService(svc.0, SERVICE_CONTROL_STOP, &mut status) }?;
     if !wait {
@@ -335,18 +379,21 @@ fn query_config(scm: &Handle, name: &str) -> Option<Config> {
                 4 => Some("disabled"),
                 _ => None,
             };
-            config.path = unsafe { pwstr(c.lpBinaryPathName) }.map(Into::into);
+            config.path = unsafe { pwstr(c.lpBinaryPathName) }
+                .map(|path| resolve_image_path(&path, &system_root()).into());
             config.account = unsafe { pwstr(c.lpServiceStartName) }.map(Into::into);
         }
     }
 
     if let Some(buf) = query_config2(&svc, SERVICE_CONFIG_DESCRIPTION) {
         let d = unsafe { &*(buf.as_ptr() as *const SERVICE_DESCRIPTIONW) };
-        config.description = unsafe { pwstr(d.lpDescription) }.map(Into::into);
+        config.description = unsafe { pwstr(d.lpDescription) }
+            .and_then(readable)
+            .map(Into::into);
     }
     if let Some(key) = registry_key(name) {
-        config.display_name = mui_string(&key, "DisplayName");
-        if let Some(d) = mui_string(&key, "Description") {
+        config.display_name = mui_string(&key, "DisplayName").and_then(readable);
+        if let Some(d) = mui_string(&key, "Description").and_then(readable) {
             config.description = Some(d.into());
         }
     }
@@ -389,6 +436,19 @@ fn registry_key(name: &str) -> Option<RegKey> {
 
 /// Reads a registry string, resolving `@file.dll,-id` references in the
 /// caller's UI language.
+/// An indirect string (`@file,-id;fallback`) that Windows could not load
+/// leaves only its fallback worth showing, when it has one.
+fn readable(text: String) -> Option<String> {
+    let indirect = text.strip_prefix('@').filter(|rest| rest.contains(",-"));
+    match indirect {
+        Some(rest) => rest
+            .split_once(';')
+            .map(|(_, fallback)| fallback.trim().to_owned())
+            .filter(|fallback| !fallback.is_empty()),
+        None => Some(text),
+    }
+}
+
 fn mui_string(key: &RegKey, value: &str) -> Option<String> {
     let v = wide(value);
     let mut buf = vec![0u16; 2048];
@@ -433,5 +493,155 @@ fn state_name(state: u32) -> &'static str {
         6 => "pausePending",
         7 => "paused",
         _ => "stopped",
+    }
+}
+
+fn service_kind(service_type: u32) -> &'static str {
+    if service_type & SERVICE_FILE_SYSTEM_DRIVER != 0 {
+        "fileSystemDriver"
+    } else if service_type & (SERVICE_KERNEL_DRIVER | SERVICE_ADAPTER | SERVICE_RECOGNIZER_DRIVER)
+        != 0
+    {
+        "kernelDriver"
+    } else {
+        "service"
+    }
+}
+
+fn is_driver_type(service_type: u32) -> bool {
+    service_kind(service_type) != "service"
+}
+
+/// Drivers are read-only: starting, stopping and changing their start type
+/// are refused before any change reaches the SCM. The kind is read from the
+/// open service, so a request that skipped the list cannot slip past.
+fn mutable_for(service_type: u32) -> Result<(), ActionError> {
+    if is_driver_type(service_type) {
+        Err(ActionError::Refused)
+    } else {
+        Ok(())
+    }
+}
+
+fn ensure_mutable(svc: &Handle) -> Result<(), ActionError> {
+    let mut buf = vec![0u8; std::mem::size_of::<SERVICE_STATUS_PROCESS>()];
+    let mut needed = 0u32;
+    unsafe { QueryServiceStatusEx(svc.0, SC_STATUS_PROCESS_INFO, Some(&mut buf), &mut needed) }?;
+    let st = unsafe { std::ptr::read_unaligned(buf.as_ptr() as *const SERVICE_STATUS_PROCESS) };
+    mutable_for(st.dwServiceType.0)
+}
+
+fn system_root() -> String {
+    std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())
+}
+
+fn strip_prefix_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    let head = text.get(..prefix.len())?;
+    head.eq_ignore_ascii_case(prefix)
+        .then(|| &text[prefix.len()..])
+}
+
+/// Driver image paths are stored relative to the Windows root or behind the
+/// NT `\??\` object prefix; show a path a person can open.
+fn resolve_image_path(raw: &str, system_root: &str) -> String {
+    let (prefix, path) = match raw.strip_prefix('"') {
+        Some(rest) => ("\"", rest),
+        None => ("", raw),
+    };
+    let root = system_root.trim_end_matches(['\\', '/']);
+    if let Some(rest) = strip_prefix_ci(path, r"\??\") {
+        let rest = if let Some(unc) = strip_prefix_ci(rest, r"UNC\") {
+            format!(r"\\{unc}")
+        } else {
+            rest.to_owned()
+        };
+        return format!("{prefix}{rest}");
+    }
+    if let Some(rest) = strip_prefix_ci(path, r"\SystemRoot\") {
+        return format!("{prefix}{root}\\{rest}");
+    }
+    if let Some(rest) = strip_prefix_ci(path, r"SystemRoot\") {
+        return format!("{prefix}{root}\\{rest}");
+    }
+    if let Some(rest) = strip_prefix_ci(path, r"System32\") {
+        return format!("{prefix}{root}\\System32\\{rest}");
+    }
+    raw.to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unloaded_indirect_strings_fall_back_to_their_text_or_nothing() {
+        let read = |text: &str| readable(text.to_owned());
+        assert_eq!(read("Print Spooler").as_deref(), Some("Print Spooler"));
+        assert_eq!(
+            read("@todo.dll,-100;Example Protocol").as_deref(),
+            Some("Example Protocol")
+        );
+        assert_eq!(read(r"@%SystemRoot%\System32\drivers\x.sys,-1"), None);
+        assert_eq!(read("@todo.dll,-100; "), None);
+        assert_eq!(read("@home sync").as_deref(), Some("@home sync"));
+    }
+
+    #[test]
+    fn drivers_are_told_from_services_and_kernel_from_file_system() {
+        assert_eq!(service_kind(0x10), "service");
+        assert_eq!(service_kind(0x20), "service");
+        assert_eq!(service_kind(0x110), "service");
+        assert_eq!(service_kind(0x1), "kernelDriver");
+        assert_eq!(service_kind(0x2), "fileSystemDriver");
+        assert_eq!(service_kind(0x4), "kernelDriver");
+        assert_eq!(service_kind(0x8), "kernelDriver");
+        assert!(is_driver_type(0x1) && is_driver_type(0x2));
+        assert!(!is_driver_type(0x10) && !is_driver_type(0x20));
+    }
+
+    #[test]
+    fn image_paths_are_resolved_from_the_windows_prefixes() {
+        let root = r"C:\Windows";
+        for (raw, expected) in [
+            (
+                r"\SystemRoot\System32\drivers\disk.sys",
+                r"C:\Windows\System32\drivers\disk.sys",
+            ),
+            (
+                r"System32\drivers\disk.sys",
+                r"C:\Windows\System32\drivers\disk.sys",
+            ),
+            (
+                r"\??\C:\Windows\System32\drivers\disk.sys",
+                r"C:\Windows\System32\drivers\disk.sys",
+            ),
+            (r"\??\UNC\server\share\disk.sys", r"\\server\share\disk.sys"),
+            (
+                r#""\SystemRoot\System32\svchost.exe" -k netsvcs"#,
+                r#""C:\Windows\System32\svchost.exe" -k netsvcs"#,
+            ),
+            (
+                r"C:\Windows\System32\drivers\disk.sys",
+                r"C:\Windows\System32\drivers\disk.sys",
+            ),
+        ] {
+            assert_eq!(resolve_image_path(raw, root), expected, "{raw}");
+        }
+        assert_eq!(
+            resolve_image_path(r"\SYSTEMROOT\System32\drivers\x.sys", r"D:\Win"),
+            r"D:\Win\System32\drivers\x.sys"
+        );
+    }
+
+    /// The guard runs before any SCM change, and both the local catalog and
+    /// the privileged service call it.
+    #[test]
+    fn drivers_are_refused_for_control_and_start_type_changes() {
+        for driver in [0x1, 0x2, 0x4, 0x8] {
+            assert!(matches!(mutable_for(driver), Err(ActionError::Refused)));
+        }
+        for service in [0x10, 0x20, 0x30, 0x110] {
+            assert!(mutable_for(service).is_ok());
+        }
     }
 }

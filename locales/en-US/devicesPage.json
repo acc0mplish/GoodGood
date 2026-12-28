@@ -1,0 +1,203 @@
+{
+  "search": "Search name, manufacturer or hardware ID",
+  "loading": "Reading devices…",
+  "failed": "Devices could not be read.",
+  "unresponsive": "The device list is not responding.",
+  "empty": "No devices are connected.",
+  "noMatch": "No device matches.",
+  "clearFilter": "Clear filters",
+  "refresh": "Read again",
+  "readAt": "Last read {time}",
+  "unnamed": "Unnamed device",
+  "showSoftware": "Show software devices",
+  "showSoftwareCount": "Show software devices ({count} hidden)",
+  "softwareHidden": "Software devices hidden: {count}",
+  "linksPartial": "Some USB hubs did not respond, so not all speeds could be read.",
+  "linksUnavailable": "PCIe and USB link speeds could not be read. Devices are shown without speed values.",
+  "itemCount": "Devices: {shown} of {total}",
+  "view": {
+    "category": "By kind",
+    "tree": "Connection tree"
+  },
+  "footer": {
+    "summary": "Devices: {devices} · Device Manager entries: {devnodes} · Software devices hidden: {hidden}"
+  },
+  "figure": {
+    "devices": "Devices",
+    "problems": "Problems",
+    "slow": "Slow links",
+    "devnodeNote": "Device Manager entries in total: {count}",
+    "problemNote": "Devices with a problem code",
+    "slowNote": "Devices linked below their maximum speed",
+    "ports": "Empty USB ports",
+    "portsNote": "Empty ports Windows reports as user-connectable",
+    "portsUnconfirmed": "Unconfirmed connectors: {count}"
+  },
+  "ports": {
+    "title": "Empty USB ports",
+    "description": "Ports Windows reports the user can plug into. Mainboard internal connectors may be included.",
+    "unread": "Not read",
+    "unreadNote": "USB hubs could not be read.",
+    "emptyCount": "Empty ports",
+    "unconfirmed": "Unconfirmed connectors: {count}",
+    "unconfirmedTag": "Not confirmed",
+    "location": "Hub {hub}, port {port}",
+    "supported": "Supported speed",
+    "speed11": "1.1",
+    "speed20": "2.0",
+    "speed3": "3.x",
+    "typeC": "USB-C",
+    "yes": "Yes",
+    "no": "No",
+    "state": "State",
+    "emptyState": "Empty",
+    "inUse": "In use",
+    "internal": "Internal connector",
+    "device": "Connected device",
+    "noDevice": "No connected device",
+    "unknownDevice": "Unknown device"
+  },
+  "filter": {
+    "kind": "Category",
+    "connection": "Connection",
+    "status": "Status",
+    "all": "All",
+    "slow": "Slow links",
+    "button": "{name}: {value}"
+  },
+  "status": {
+    "all": "All",
+    "problem": "Problem",
+    "disabled": "Disabled",
+    "slow": "Slow connection",
+    "normal": "Working",
+    "unknown": "Unknown",
+    "problemCode": "Problem code {code}",
+    "problemBelow": "Includes {count} problem"
+  },
+  "category": {
+    "all": "All",
+    "system": "System",
+    "memory": "Memory",
+    "storage": "Storage",
+    "graphics": "Graphics",
+    "usb": "USB",
+    "network": "Network",
+    "audio": "Audio",
+    "input": "Input",
+    "bluetooth": "Bluetooth",
+    "other": "Other"
+  },
+  "connection": {
+    "all": "All",
+    "system": "System",
+    "memory": "Memory",
+    "usb": "USB",
+    "pcie": "PCIe",
+    "storage": "Storage",
+    "bluetooth": "Bluetooth",
+    "display": "Display",
+    "audio": "Audio",
+    "network": "Network",
+    "other": "Other"
+  },
+  "link": {
+    "notReported": "Not reported",
+    "pcie": "PCIe {generation}.0 x{lanes}",
+    "gbps": "{speed} Gbps",
+    "mbps": "{speed} Mbps",
+    "usbAtLeast10": "10 Gbps or faster",
+    "usbLow": "1.5 Mbps"
+  },
+  "column": {
+    "name": "Device",
+    "category": "Category",
+    "connection": "Connection",
+    "current": "Current speed",
+    "maximum": "Maximum speed",
+    "status": "Status"
+  },
+  "menu": {
+    "copyHardwareId": "Copy hardware ID",
+    "openDeviceManager": "Open Device Manager",
+    "viewInPerformance": "View in Performance",
+    "viewInLogs": "View in Logs"
+  },
+  "copyWhat": {
+    "hardwareId": "hardware ID"
+  },
+  "copy": {
+    "description": "Driver description",
+    "manufacturer": "Manufacturer",
+    "hardwareId": "Hardware ID"
+  },
+  "problem": {
+    "noDescription": "No description"
+  },
+  "openFailed": "Could not open Device Manager ({code}).",
+  "system": {
+    "title": "This computer"
+  },
+  "save": {
+    "button": "Save",
+    "csv": "Save as CSV",
+    "html": "Save as HTML",
+    "title": "Save device list",
+    "csvFilter": "CSV files",
+    "htmlFilter": "HTML files",
+    "saved": "Saved",
+    "error": {
+      "denied": "No permission to save",
+      "other": "Could not save (error {code})",
+      "unknown": "Could not save"
+    }
+  },
+  "dropout": {
+    "title": "Dropouts",
+    "heading": "Dropouts: {total}",
+    "off": "Dropout recording is off.",
+    "openSettings": "Turn on in Settings",
+    "empty": "No records.",
+    "gap": "{seconds} s",
+    "unknownModel": "Unknown storage device",
+    "replugNote": "Unplugging a device by hand and reconnecting it within 60 seconds cannot be distinguished from a dropout."
+  },
+  "log": {
+    "relatedName": "Device installation and drivers"
+  },
+  "detail": {
+    "empty": "Select a device to see its connection, driver and hardware ID.",
+    "close": "Close",
+    "problem": "Problem",
+    "disabled": "The user disabled this device.",
+    "slowTitle": "Slow link",
+    "slow": "Linked below its maximum speed. Check the port and cable.",
+    "judgment": "Speed judgment",
+    "judge": {
+      "problem": "Problem",
+      "note": "Reference",
+      "notJudged": "Not judged"
+    },
+    "pcieReadAt": "PCIe link speeds are the values read at {time}.",
+    "connection": "Connection",
+    "bus": "Connection: {value}",
+    "current": "Current speed: {value}",
+    "maximum": "Maximum speed: {value}",
+    "software": "Software device",
+    "grouped": "Grouped items",
+    "driver": "Driver",
+    "driverName": "Driver",
+    "driverVersion": "Version",
+    "driverDate": "Date",
+    "driverProvider": "Provider",
+    "driverInf": "INF",
+    "field": "{name}: {value}",
+    "noDriver": "Driver information could not be read.",
+    "noHardwareId": "No hardware ID",
+    "hardwareId": "Hardware ID",
+    "copyHardwareId": "Copy hardware ID",
+    "openDeviceManager": "Open Device Manager",
+    "viewInPerformance": "View in Performance",
+    "viewInLogs": "View in Logs"
+  }
+}

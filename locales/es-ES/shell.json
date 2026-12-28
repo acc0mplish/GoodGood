@@ -11,6 +11,7 @@
     "services": "Servicios",
     "startup": "Inicio",
     "network": "Conexiones",
+    "devices": "Dispositivos",
     "containers": "Contenedores",
     "audit": "Auditoría de seguridad",
     "logs": "Registros",

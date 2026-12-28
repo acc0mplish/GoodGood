@@ -1,0 +1,203 @@
+{
+  "search": "Name, Hersteller oder Hardware-ID suchen",
+  "loading": "Geräte werden gelesen…",
+  "failed": "Die Geräte konnten nicht gelesen werden.",
+  "unresponsive": "Die Geräteliste antwortet nicht.",
+  "empty": "Es sind keine Geräte verbunden.",
+  "noMatch": "Kein Gerät passt.",
+  "clearFilter": "Filter zurücksetzen",
+  "refresh": "Erneut lesen",
+  "readAt": "Zuletzt gelesen: {time}",
+  "unnamed": "Unbenanntes Gerät",
+  "showSoftware": "Softwaregeräte anzeigen",
+  "showSoftwareCount": "Softwaregeräte anzeigen ({count} ausgeblendet)",
+  "softwareHidden": "Ausgeblendete Softwaregeräte: {count}",
+  "linksPartial": "Einige USB-Hubs haben nicht geantwortet, daher konnten nicht alle Geschwindigkeiten gelesen werden.",
+  "linksUnavailable": "PCIe- und USB-Verbindungsgeschwindigkeiten konnten nicht gelesen werden. Geräte werden ohne Geschwindigkeitswerte angezeigt.",
+  "itemCount": "Geräte: {shown} von {total}",
+  "view": {
+    "category": "Nach Art",
+    "tree": "Verbindungsbaum"
+  },
+  "footer": {
+    "summary": "Geräte: {devices} · Geräte-Manager-Einträge: {devnodes} · Ausgeblendete Softwaregeräte: {hidden}"
+  },
+  "figure": {
+    "devices": "Geräte",
+    "problems": "Probleme",
+    "slow": "Langsame Verbindungen",
+    "devnodeNote": "Geräte-Manager-Einträge insgesamt: {count}",
+    "problemNote": "Geräte mit Problemcode",
+    "slowNote": "Geräte unterhalb ihrer Höchstgeschwindigkeit verbunden",
+    "ports": "Leere USB-Anschlüsse",
+    "portsNote": "Leere Anschlüsse, die Windows als vom Benutzer nutzbar meldet",
+    "portsUnconfirmed": "Nicht bestätigte Steckverbinder: {count}"
+  },
+  "ports": {
+    "title": "Leere USB-Anschlüsse",
+    "description": "Anschlüsse, die Windows als vom Benutzer nutzbar meldet. Interne Anschlüsse des Mainboards können enthalten sein.",
+    "unread": "Nicht gelesen",
+    "unreadNote": "USB-Hubs konnten nicht gelesen werden.",
+    "emptyCount": "Leere Anschlüsse",
+    "unconfirmed": "Nicht bestätigte Steckverbinder: {count}",
+    "unconfirmedTag": "Nicht bestätigt",
+    "location": "Hub {hub}, Anschluss {port}",
+    "supported": "Unterstützte Geschwindigkeit",
+    "speed11": "1.1",
+    "speed20": "2.0",
+    "speed3": "3.x",
+    "typeC": "USB-C",
+    "yes": "Ja",
+    "no": "Nein",
+    "state": "Status",
+    "emptyState": "Leer",
+    "inUse": "Belegt",
+    "internal": "Interner Anschluss",
+    "device": "Verbundenes Gerät",
+    "noDevice": "Kein Gerät verbunden",
+    "unknownDevice": "Unbekanntes Gerät"
+  },
+  "filter": {
+    "kind": "Kategorie",
+    "connection": "Verbindung",
+    "status": "Status",
+    "all": "Alle",
+    "slow": "Langsame Verbindungen",
+    "button": "{name}: {value}"
+  },
+  "status": {
+    "all": "Alle",
+    "problem": "Problem",
+    "disabled": "Deaktiviert",
+    "slow": "Langsame Verbindung",
+    "normal": "In Ordnung",
+    "unknown": "Unbekannt",
+    "problemCode": "Problemcode {code}",
+    "problemBelow": "{count} Problem enthalten"
+  },
+  "category": {
+    "all": "Alle",
+    "system": "System",
+    "memory": "Arbeitsspeicher",
+    "storage": "Speicher",
+    "graphics": "Grafik",
+    "usb": "USB",
+    "network": "Netzwerk",
+    "audio": "Audio",
+    "input": "Eingabe",
+    "bluetooth": "Bluetooth",
+    "other": "Sonstige"
+  },
+  "connection": {
+    "all": "Alle",
+    "system": "System",
+    "memory": "Arbeitsspeicher",
+    "usb": "USB",
+    "pcie": "PCIe",
+    "storage": "Speicher",
+    "bluetooth": "Bluetooth",
+    "display": "Anzeige",
+    "audio": "Audio",
+    "network": "Netzwerk",
+    "other": "Sonstige"
+  },
+  "link": {
+    "notReported": "Nicht gemeldet",
+    "pcie": "PCIe {generation}.0 x{lanes}",
+    "gbps": "{speed} Gbps",
+    "mbps": "{speed} Mbps",
+    "usbAtLeast10": "10 Gbps oder schneller",
+    "usbLow": "1.5 Mbps"
+  },
+  "column": {
+    "name": "Gerät",
+    "category": "Kategorie",
+    "connection": "Verbindung",
+    "current": "Aktuelle Geschwindigkeit",
+    "maximum": "Maximale Geschwindigkeit",
+    "status": "Status"
+  },
+  "menu": {
+    "copyHardwareId": "Hardware-ID kopieren",
+    "openDeviceManager": "Geräte-Manager öffnen",
+    "viewInPerformance": "In der Leistungsanalyse anzeigen",
+    "viewInLogs": "In Protokollen anzeigen"
+  },
+  "copyWhat": {
+    "hardwareId": "Hardware-ID"
+  },
+  "copy": {
+    "description": "Treiberbeschreibung",
+    "manufacturer": "Hersteller",
+    "hardwareId": "Hardware-ID"
+  },
+  "problem": {
+    "noDescription": "Keine Beschreibung"
+  },
+  "openFailed": "Der Geräte-Manager konnte nicht geöffnet werden ({code}).",
+  "system": {
+    "title": "Dieser Computer"
+  },
+  "save": {
+    "button": "Speichern",
+    "csv": "Als CSV speichern",
+    "html": "Als HTML speichern",
+    "title": "Geräteliste speichern",
+    "csvFilter": "CSV-Dateien",
+    "htmlFilter": "HTML-Dateien",
+    "saved": "Gespeichert",
+    "error": {
+      "denied": "Keine Berechtigung zum Speichern",
+      "other": "Speichern fehlgeschlagen (Fehler {code})",
+      "unknown": "Speichern fehlgeschlagen"
+    }
+  },
+  "dropout": {
+    "title": "Trennungen",
+    "heading": "Trennungen: {total}",
+    "off": "Die Trennungsaufzeichnung ist aus.",
+    "openSettings": "In den Einstellungen einschalten",
+    "empty": "Keine Aufzeichnungen.",
+    "gap": "{seconds} s",
+    "unknownModel": "Unbekanntes Speichergerät",
+    "replugNote": "Ein von Hand abgezogenes und innerhalb von 60 Sekunden wieder angeschlossenes Gerät lässt sich nicht von einem Verbindungsabbruch unterscheiden."
+  },
+  "log": {
+    "relatedName": "Geräteinstallation und Treiber"
+  },
+  "detail": {
+    "empty": "Wählen Sie ein Gerät aus, um Verbindung, Treiber und Hardware-ID zu sehen.",
+    "close": "Schließen",
+    "problem": "Problem",
+    "disabled": "Der Benutzer hat dieses Gerät deaktiviert.",
+    "slowTitle": "Langsame Verbindung",
+    "slow": "Unterhalb der Höchstgeschwindigkeit verbunden. Anschluss und Kabel prüfen.",
+    "judgment": "Geschwindigkeitsbeurteilung",
+    "judge": {
+      "problem": "Problem",
+      "note": "Hinweis",
+      "notJudged": "Nicht beurteilt"
+    },
+    "pcieReadAt": "PCIe-Verbindungsgeschwindigkeiten sind die um {time} gelesenen Werte.",
+    "connection": "Verbindung",
+    "bus": "Verbindung: {value}",
+    "current": "Aktuelle Geschwindigkeit: {value}",
+    "maximum": "Maximale Geschwindigkeit: {value}",
+    "software": "Softwaregerät",
+    "grouped": "Gruppierte Einträge",
+    "driver": "Treiber",
+    "driverName": "Treiber",
+    "driverVersion": "Version",
+    "driverDate": "Datum",
+    "driverProvider": "Anbieter",
+    "driverInf": "INF",
+    "field": "{name}: {value}",
+    "noDriver": "Treiberinformationen konnten nicht gelesen werden.",
+    "noHardwareId": "Keine Hardware-ID",
+    "hardwareId": "Hardware-ID",
+    "copyHardwareId": "Hardware-ID kopieren",
+    "openDeviceManager": "Geräte-Manager öffnen",
+    "viewInPerformance": "In der Leistungsanalyse anzeigen",
+    "viewInLogs": "In Protokollen anzeigen"
+  }
+}

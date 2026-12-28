@@ -585,14 +585,15 @@ impl Rates {
             }
         }
         for p in processes.iter_mut() {
-            p.net_sent = 0;
-            p.net_received = 0;
-            if let Some(&(created, sent, received)) = self.values.get(&p.pid)
-                && created == p.create_time
-            {
-                p.net_sent = sent;
-                p.net_received = received;
-            }
+            let value = self
+                .values
+                .get(&p.pid)
+                .filter(|value| value.0 == p.create_time)
+                .map(|value| (value.1, value.2));
+            (p.net_sent, p.net_received) = match value {
+                Some((sent, received)) => (Some(sent), Some(received)),
+                None => (None, None),
+            };
         }
         if advance {
             self.identities = processes.iter().map(|p| (p.pid, p.create_time)).collect();
@@ -678,8 +679,24 @@ impl NetworkClient {
         *self.cache.lock().unwrap_or_else(|p| p.into_inner()) = CachedNetwork::default();
     }
 
+    /// Start the service lease only after the local ETW decision is known; a
+    /// pending local attempt must not open a second session.
+    pub fn local_decided(&self, state: goodgood_core::collector::NetworkState) {
+        use goodgood_core::collector::NetworkState;
+        if !matches!(
+            state,
+            NetworkState::Starting | NetworkState::Running | NetworkState::Unknown
+        ) && let Some(tx) = &self.tx
+        {
+            let _ = tx.try_send(());
+        }
+    }
+
     /// Called only by the sampler; this never performs IPC or waits for it.
     pub fn enrich(&mut self, snapshot: &mut Snapshot, interval: Duration) {
+        if snapshot.local_network == goodgood_core::collector::NetworkState::Starting {
+            return;
+        }
         if snapshot.process_network {
             self.rates = Rates::default();
             return;
@@ -935,8 +952,8 @@ mod tests {
             gpu_engines: Vec::new(),
             gpu_dedicated: Some(0),
             gpu_shared: Some(0),
-            net_sent: 0,
-            net_received: 0,
+            net_sent: None,
+            net_received: None,
             threads: 1,
             handles: 1,
             session_id: 1,
@@ -963,29 +980,29 @@ mod tests {
         let mut rates = Rates::default();
         let mut processes = vec![process(42, 10)];
         rates.apply(frame("a", 1, 5000), &mut processes);
-        assert_eq!(processes[0].net_sent, 0);
+        assert_eq!(processes[0].net_sent, None);
         rates.apply(frame("a", 2, 6000), &mut processes);
         assert_eq!(
             (processes[0].net_sent, processes[0].net_received),
-            (1000, 2000)
+            (Some(1000), Some(2000))
         );
         // A fast UI refresh must neither count the same bytes twice nor flash 0.
         rates.apply(frame("a", 2, 6000), &mut processes);
-        assert_eq!(processes[0].net_sent, 1000);
+        assert_eq!(processes[0].net_sent, Some(1000));
         // Hidden windows sample every five seconds.
         rates.apply(frame("a", 7, 11000), &mut processes);
-        assert_eq!(processes[0].net_sent, 1000);
+        assert_eq!(processes[0].net_sent, Some(1000));
         processes[0].create_time = 20;
         rates.apply(frame("a", 7, 11000), &mut processes);
-        assert_eq!(processes[0].net_sent, 0);
+        assert_eq!(processes[0].net_sent, None);
         rates.apply(frame("a", 8, 90000), &mut processes);
-        assert_eq!(processes[0].net_sent, 0);
+        assert_eq!(processes[0].net_sent, None);
         rates.apply(frame("a", 9, 91000), &mut processes);
-        assert_eq!(processes[0].net_sent, 1000);
+        assert_eq!(processes[0].net_sent, Some(1000));
         rates.apply(frame("b", 1, 900000), &mut processes);
-        assert_eq!(processes[0].net_sent, 0);
+        assert_eq!(processes[0].net_sent, None);
         rates.apply(frame("b", 2, 901000), &mut processes);
-        assert_eq!(processes[0].net_sent, 1000);
+        assert_eq!(processes[0].net_sent, Some(1000));
     }
 
     #[test]
@@ -1004,7 +1021,7 @@ mod tests {
             if tick >= 1 {
                 assert_eq!(
                     (processes[0].net_sent, processes[0].net_received),
-                    ((2 * tick - 1) * 500, (2 * tick - 1) * 1000),
+                    (Some((2 * tick - 1) * 500), Some((2 * tick - 1) * 1000)),
                     "tick {tick}"
                 );
             }
@@ -1018,7 +1035,10 @@ mod tests {
                 }),
                 &mut processes,
             );
-            assert_eq!((processes[0].net_sent, processes[0].net_received), (0, 0));
+            assert_eq!(
+                (processes[0].net_sent, processes[0].net_received),
+                (Some(0), Some(0))
+            );
         }
     }
 
@@ -1036,15 +1056,15 @@ mod tests {
         rates.apply(sample("a", 1_000_000, 0), &mut processes);
         rates.apply(sample("a", 1_500_000, 500_000), &mut processes);
         rates.apply(sample("a", 1_999_000, 999_000), &mut processes);
-        assert_eq!(processes[0].net_sent, 1_000_000);
+        assert_eq!(processes[0].net_sent, Some(1_000_000));
         rates.apply(sample("a", 1_999_000, 999_000), &mut processes);
-        assert_eq!(processes[0].net_sent, 1_000_000);
+        assert_eq!(processes[0].net_sent, Some(1_000_000));
         rates.apply(sample("a", 2_200_000, 999_000), &mut processes);
-        assert_eq!(processes[0].net_sent, 1_000_000);
+        assert_eq!(processes[0].net_sent, Some(1_000_000));
         rates.apply(sample("a", 2_500_000, 999_000), &mut processes);
-        assert_eq!(processes[0].net_sent, 0);
+        assert_eq!(processes[0].net_sent, Some(0));
         rates.apply(sample("b", 10, 0), &mut processes);
-        assert_eq!(processes[0].net_sent, 0);
+        assert_eq!(processes[0].net_sent, None);
     }
 
     #[test]
@@ -1069,7 +1089,7 @@ mod tests {
         );
         assert_eq!(
             (processes[0].net_sent, processes[0].net_received),
-            (1000, 2000)
+            (Some(1000), Some(2000))
         );
     }
 
@@ -1082,6 +1102,7 @@ mod tests {
             processes: vec![process(42, 10)],
             sessions: Vec::new(),
             process_network: false,
+            local_network: goodgood_core::collector::NetworkState::Unknown,
         }
     }
 
@@ -1135,6 +1156,35 @@ mod tests {
         client.enrich(&mut s, Duration::from_secs(5));
         assert!(!s.process_network);
         drop(guard);
+    }
+
+    #[test]
+    fn pending_local_network_does_not_acquire_a_service_lease() {
+        use goodgood_core::collector::NetworkState;
+        let (tx, rx) = mpsc::channel();
+        let mut client = NetworkClient::with_reader(move || {
+            tx.send(()).unwrap();
+            None
+        });
+        let mut s = snapshot();
+        s.local_network = NetworkState::Starting;
+        s.process_network = true;
+        client.enrich(&mut s, Duration::from_secs(1));
+        assert!(s.process_network);
+        assert_eq!(rx.try_recv(), Err(mpsc::TryRecvError::Empty));
+        // Dropping joins the reader and closes the channel without a request.
+        drop(client);
+        assert_eq!(rx.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+
+        let (tx, rx) = mpsc::channel();
+        let client = NetworkClient::with_reader(move || {
+            tx.send(()).unwrap();
+            None
+        });
+        s.local_network = NetworkState::AccessDenied;
+        client.local_decided(s.local_network);
+        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        drop(client);
     }
 }
 

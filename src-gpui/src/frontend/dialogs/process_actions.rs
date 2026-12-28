@@ -855,7 +855,8 @@ impl Desktop {
             .as_ref()
             .filter(|modal| modal.kind == "dump")
             .is_some_and(|modal| {
-                !boolean(&modal.args, "running") && modal.args["info"].is_object()
+                !boolean(&modal.args, "running")
+                    && dump_folder_ready(&modal.args, modal.error.is_some())
             });
         if !ready || self.ui.busy.contains("pick") {
             return;
@@ -875,15 +876,7 @@ impl Desktop {
             if boolean(&modal.args, "running") {
                 return;
             }
-            modal.args["folder"] = json!(path);
-            modal.args["picked"] = json!(true);
-            modal.args["info"] = Value::Null;
-            modal.error = None;
-            json!({
-                "pid": modal.args["pid"],
-                "createTime": modal.args["createTime"],
-                "folder": path,
-            })
+            begin_dump_info_check(&mut modal.args, &mut modal.error, path)
         };
         self.request("dump_info", request, None, window, cx);
         window.refresh();
@@ -1075,9 +1068,8 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         if let Some(modal) = self.modal.as_mut().filter(|modal| modal.kind == "dump")
-            && dump_info_failure_matches(&modal.args, args)
+            && apply_dump_info_failure(&mut modal.args, &mut modal.error, args, message)
         {
-            modal.error = Some(message);
             window.refresh();
             cx.notify();
         }
@@ -1240,7 +1232,7 @@ impl Desktop {
                 .on_click(cx.listener(|this, _, window, cx| this.dump_cancel(window, cx))),
             )
         } else {
-            let ready = info.is_object();
+            let ready = dump_folder_ready(&modal.args, modal.error.is_some());
             self.dialog_footer()
                 .child(
                     self.btn(
@@ -1281,6 +1273,41 @@ impl Desktop {
     }
 }
 
+/// Whether the folder can be chosen or checked again: either the room check
+/// answered, or it failed and the error asks for another folder.
+fn dump_folder_ready(args: &Value, failed: bool) -> bool {
+    args["info"].is_object() || failed
+}
+
+/// Starts checking a picked folder, clearing the previous answer so the
+/// picker stays disabled until the new answer arrives.
+fn begin_dump_info_check(args: &mut Value, error: &mut Option<String>, path: &str) -> Value {
+    args["folder"] = json!(path);
+    args["picked"] = json!(true);
+    args["info"] = Value::Null;
+    *error = None;
+    json!({
+        "pid": args["pid"],
+        "createTime": args["createTime"],
+        "folder": path,
+    })
+}
+
+/// Applies a failure only when it belongs to the current check, so a late
+/// failure from another dialog or an earlier folder is ignored.
+fn apply_dump_info_failure(
+    args: &mut Value,
+    error: &mut Option<String>,
+    request: &Value,
+    message: String,
+) -> bool {
+    if !dump_info_failure_matches(args, request) {
+        return false;
+    }
+    *error = Some(message);
+    true
+}
+
 /// Whether a failed `dump_info` request was sent for the dialog's current
 /// process instance and folder; a late failure from another dialog or an
 /// earlier folder is ignored.
@@ -1293,7 +1320,10 @@ fn dump_info_failure_matches(modal_args: &Value, request: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     // Named imports keep the glob-imported GPUI `test` macro out of scope.
-    use super::dump_info_failure_matches;
+    use super::{
+        apply_dump_info_failure, begin_dump_info_check, dump_folder_ready,
+        dump_info_failure_matches,
+    };
     use serde_json::{Value, json};
 
     #[test]
@@ -1310,5 +1340,64 @@ mod tests {
             &b,
             &json!({"pid":200,"createTime":2,"folder":Value::Null})
         ));
+    }
+
+    #[test]
+    fn a_failed_folder_check_can_pick_another_folder_and_retry() {
+        let mut args = json!({
+            "pid": 100,
+            "createTime": 1,
+            "folder": Value::Null,
+            "info": Value::Null,
+        });
+        let mut error = None;
+        // Loading the first estimate does not enable the picker yet.
+        assert!(!dump_folder_ready(&args, error.is_some()));
+
+        // The default folder check failed: choosing a folder is available.
+        let request = json!({"pid":100,"createTime":1,"folder":Value::Null});
+        assert!(apply_dump_info_failure(
+            &mut args,
+            &mut error,
+            &request,
+            "failed".into()
+        ));
+        assert!(dump_folder_ready(&args, error.is_some()));
+
+        // A folder was picked and is being checked: the picker waits.
+        let request = begin_dump_info_check(&mut args, &mut error, "C:\\dumps");
+        assert!(error.is_none());
+        assert!(!dump_folder_ready(&args, error.is_some()));
+        assert_eq!(request["folder"], "C:\\dumps");
+
+        // That folder's check failed: another folder can be picked.
+        assert!(apply_dump_info_failure(
+            &mut args,
+            &mut error,
+            &request,
+            "denied".into()
+        ));
+        assert!(dump_folder_ready(&args, error.is_some()));
+
+        // Retrying with another folder clears the old error and request.
+        let request = begin_dump_info_check(&mut args, &mut error, "D:\\dumps");
+        assert!(error.is_none());
+        assert!(!dump_folder_ready(&args, error.is_some()));
+        assert_eq!(args["folder"], "D:\\dumps");
+        assert_eq!(request["folder"], "D:\\dumps");
+
+        // A late failure for the earlier folder does not replace this check.
+        let old = json!({"pid":100,"createTime":1,"folder":"C:\\dumps"});
+        assert!(!apply_dump_info_failure(
+            &mut args,
+            &mut error,
+            &old,
+            "stale".into()
+        ));
+        assert!(error.is_none());
+
+        // A successful answer enables the picker again.
+        args["info"] = json!({"folder":"D:\\dumps","sufficient":true});
+        assert!(dump_folder_ready(&args, error.is_some()));
     }
 }

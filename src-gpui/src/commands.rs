@@ -14,7 +14,7 @@ use goodgood_core::docker::{ContainerView, Shared as DockerState};
 use goodgood_core::filelock::{self, LockReport};
 use goodgood_core::hardware::disk_details::guard::{Begin, Guard};
 use goodgood_core::hardware::disk_details::{DiskDetails, DiskQuery, DiskQueryState};
-use goodgood_core::history::{self, HistoryMoment, HistoryPoint, HistoryUsage};
+use goodgood_core::history::{self as core_history, HistoryMoment, HistoryPoint, HistoryUsage};
 use goodgood_core::inspect::{self, InspectReply};
 use goodgood_core::installed_apps::{self, FolderApps, InstalledApps};
 use goodgood_core::rules::events::EventsView;
@@ -23,7 +23,7 @@ use goodgood_core::rules::{ProcessRule, RuleEngine, RuleStats};
 use goodgood_core::services::{ServiceAction, ServiceInfo, StartType};
 use goodgood_core::startup::{self, StartupItem};
 use goodgood_core::tr;
-use goodgood_service::{Operation, Reply, Routed, ServiceStatus};
+use goodgood_service::{Operation, OutdatedReason, Reply, Routed, ServiceStatus};
 use serde::Serialize;
 
 use crate::hotkey::HotkeyError;
@@ -36,7 +36,9 @@ use crate::updater::{self, UpdateStatus};
 use crate::{AppState, HistoryDir, Latest, shell};
 
 pub(crate) mod autostart;
+pub(crate) mod devices;
 pub(crate) mod evidence;
+pub(crate) mod history;
 pub(crate) mod logs;
 
 pub fn desktop_shell() -> Option<crate::explorer::Identity> {
@@ -448,12 +450,17 @@ fn privileged<T>(
     }
     let routed = goodgood_service::route(operation.1).map_err(ActionError::Os);
     let routed = action_result(operation.0, "service routing", routed)?;
-    let source = match &routed {
-        Routed::Absent => "local fallback (no service)",
-        Routed::Outdated => "local fallback (incompatible service)",
-        Routed::Replied(_) => "privileged service",
-    };
+    let source = route_source(&routed);
     action_result(operation.0, source, settle(routed, replied, local))
+}
+
+fn route_source(routed: &Routed) -> &'static str {
+    match routed {
+        Routed::Absent => "local fallback (no service)",
+        Routed::Outdated(OutdatedReason::Protocol) => "local fallback (incompatible protocol)",
+        Routed::Outdated(OutdatedReason::ClientImage) => "local fallback (client image mismatch)",
+        Routed::Replied(_) => "privileged service",
+    }
 }
 
 fn action_result<T>(
@@ -478,10 +485,8 @@ fn settle<T>(
 ) -> Result<T, ActionError> {
     match routed {
         Routed::Absent => local(),
-        Routed::Outdated => {
-            if !OUTDATED_LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed) {
-                log::warn!("privileged service: incompatible protocol; acting with own rights");
-            }
+        Routed::Outdated(reason) => {
+            warn_outdated_once(reason);
             outdated(local())
         }
         Routed::Replied(reply) => match *reply {
@@ -491,7 +496,24 @@ fn settle<T>(
     }
 }
 
-static OUTDATED_LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Says once per mismatch why the service was bypassed: a protocol or client
+/// image mismatch. A later mismatch of the other kind is still recorded.
+fn warn_outdated_once(reason: OutdatedReason) {
+    static LOGGED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+    let bit = match reason {
+        OutdatedReason::Protocol => 0x1,
+        OutdatedReason::ClientImage => 0x2,
+    };
+    if std::sync::atomic::AtomicU8::fetch_or(&LOGGED, bit, std::sync::atomic::Ordering::Relaxed)
+        & bit
+        == 0
+    {
+        log::warn!(
+            "privileged service: {}; acting with own rights",
+            reason.description()
+        );
+    }
+}
 
 /// The outdated service refused the operation without running it, so it ran
 /// here: where GoodGood's own rights fall short, updating the service helps, and
@@ -1252,6 +1274,54 @@ pub fn list_containers(state: State<'_, DockerState>) -> ContainerView {
     state.read()
 }
 
+/// Every present device with judgments, system information and counts, for the
+/// devices page.
+pub fn list_devices() -> Result<devices::DeviceListView, String> {
+    devices::list_devices()
+}
+
+/// Saves the shown device list as CSV or HTML to a chosen file.
+pub fn devices_save(
+    view: crate::commands::devices::DeviceListView,
+    include_software: bool,
+    format: String,
+) -> crate::commands::devices::Saved {
+    devices::save(&view, include_software, &format)
+}
+
+/// Opens Windows Device Manager with standard rights.
+pub fn open_device_manager(app: crate::native_runtime::Host) -> Result<(), String> {
+    devices::open_device_manager(app)
+}
+
+/// Follows device arrivals and removals until `stop_devices_watch`.
+pub fn watch_devices(app: crate::native_runtime::Host) -> Result<(), String> {
+    devices::watch_devices(app)
+}
+
+pub fn stop_devices_watch() {
+    devices::stop_watch();
+}
+
+/// Starts or stops recording external storage dropouts; off removes the watcher.
+pub fn set_device_dropout(
+    app: crate::native_runtime::Host,
+    enabled: bool,
+    sequence: u64,
+) -> Result<(), String> {
+    devices::set_device_dropout(&app, enabled, sequence)
+}
+
+/// Saved external storage dropouts, newest first with the total count.
+pub fn device_dropouts(app: crate::native_runtime::Host) -> devices::DropoutListView {
+    devices::device_dropouts(&app)
+}
+
+/// Deletes the saved external storage dropout records.
+pub fn clear_device_dropouts(app: crate::native_runtime::Host) -> Result<(), String> {
+    devices::clear_device_dropouts(&app)
+}
+
 /// One read-only security audit (`goodgood_core::audit`), run when the user
 /// presses the button and never polled. Not in the interface-thread list in
 /// `frontend/backend.rs`, so it runs on its own thread.
@@ -1259,12 +1329,16 @@ pub fn run_audit() -> goodgood_core::audit::Report {
     let generation = evidence::generation();
     let report = goodgood_core::audit::run(None);
     evidence::keep(generation, &report);
+    #[cfg(feature = "remediation")]
+    remedy::remember(&report);
     report
 }
 
 /// Drops the reports kept for the evidence folder: the page was turned off.
 pub fn audit_forget() {
     evidence::forget();
+    #[cfg(feature = "remediation")]
+    remedy::forget();
 }
 
 /// Screenshots for one item, chosen in a native dialog and checked at once.
@@ -1434,6 +1508,17 @@ mod remedy {
     /// values again and not the whole check. The elevated run checks afresh and
     /// compares the plans.
     static CHECKED: Mutex<Option<Report>> = Mutex::new(None);
+
+    /// Keeps the report of the page's check, so a review opened afterwards
+    /// plans from the values the page shows and not an earlier check.
+    pub(super) fn remember(report: &Report) {
+        *CHECKED.lock().unwrap_or_else(PoisonError::into_inner) = Some(report.clone());
+    }
+
+    /// Drops the kept report when the page is turned off.
+    pub(super) fn forget() {
+        *CHECKED.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
 
     pub(super) fn plan(items: Option<Vec<String>>) -> Value {
         let checked = || CHECKED.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1667,15 +1752,58 @@ mod remedy {
 
     #[cfg(test)]
     mod tests {
-        use super::{Ran, apply_arguments, ending, offered, rollback_arguments, unread, view};
+        use super::{
+            Ran, apply_arguments, ending, forget, offered, remember, rollback_arguments, unread,
+            view,
+        };
         use goodgood_core::audit::remedy::{
             Change, Kind, Setting, Target,
             plan::{Edit, Effect, Plan, Skip, Skipped, Step},
         };
-        use goodgood_core::audit::{Finding, Status};
+        use goodgood_core::audit::{
+            Domain, Finding, OsInfo, Profile, Report, SCHEMA, STANDARD, Status, Summary,
+        };
 
         fn items(ids: &[&str]) -> Vec<String> {
             ids.iter().map(|id| id.to_string()).collect()
+        }
+
+        fn report(checked_at: i64) -> Report {
+            let findings = vec![Finding::new("PC-02", Status::Good)];
+            Report {
+                schema: SCHEMA,
+                standard: STANDARD,
+                profile: Profile::Pc,
+                os: OsInfo {
+                    name: String::new(),
+                    build: 0,
+                    revision: 0,
+                    server_core: false,
+                },
+                domain: Domain::Standalone,
+                elevated: false,
+                checked_at,
+                duration_ms: 0,
+                summary: Summary::of(&findings),
+                findings,
+            }
+        }
+
+        #[test]
+        fn audit_plan_remember_keeps_the_latest_check_and_forget_drops_it() {
+            let checked = || {
+                super::CHECKED
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .map(|r| r.checked_at)
+            };
+            remember(&report(10));
+            assert_eq!(checked(), Some(10));
+            remember(&report(20));
+            assert_eq!(checked(), Some(20));
+            forget();
+            assert_eq!(checked(), None);
         }
 
         #[test]
@@ -1828,7 +1956,7 @@ pub fn power_schemes() -> goodgood_core::power::PlanList {
 
 /// Unix ms of the first and last recorded frame.
 pub fn history_range(dir: State<'_, HistoryDir>) -> Option<(i64, i64)> {
-    history::range(&dir.0)
+    core_history::range(&dir.0)
 }
 
 pub fn history_series(
@@ -1837,19 +1965,25 @@ pub fn history_series(
     to: i64,
     buckets: usize,
 ) -> Vec<HistoryPoint> {
-    history::series(&dir.0, from, to, buckets.min(4096))
+    core_history::series(&dir.0, from, to, buckets.min(4096))
 }
 
 pub fn history_moment(dir: State<'_, HistoryDir>, ts: i64) -> Option<HistoryMoment> {
-    history::moment(&dir.0, ts)
+    core_history::moment(&dir.0, ts)
 }
 
 pub fn history_usage(dir: State<'_, HistoryDir>) -> HistoryUsage {
-    let mut usage = history::usage(&dir.0);
+    let mut usage = core_history::usage(&dir.0);
     usage.bytes = usage
         .bytes
         .saturating_add(goodgood_core::watch::WatchRecorder::storage_bytes(&dir.0));
     usage
+}
+
+/// Exports the chosen period into system and process CSV files picked with
+/// the native save dialogs.
+pub fn history_export(dir: State<'_, HistoryDir>, from: i64, to: i64) -> history::Saved {
+    history::export(&dir.0, from, to)
 }
 
 /// Explicit observation runs on the sampler, where its file and instance handle live.
@@ -2089,8 +2223,25 @@ pub fn open_log_dir(app: crate::native_runtime::Host) -> Result<(), String> {
 
 // ---- Services -----------------------------------------------------------------
 
-pub fn list_services(state: State<'_, AppState>) -> Result<Vec<ServiceInfo>, ActionError> {
-    action_result("list Windows services", "local", state.services.list())
+pub fn list_services(
+    state: State<'_, AppState>,
+    drivers: bool,
+) -> Result<Vec<ServiceInfo>, ActionError> {
+    action_result(
+        "list Windows services",
+        "local",
+        state.services.list_with(drivers),
+    )
+}
+
+/// Drivers are read-only. Refuse a known driver before asking the privileged
+/// service or the SCM; the catalog checks the service type again for requests
+/// that arrive before any list.
+fn mutable_service_kind(kind: Option<&str>) -> Result<(), ActionError> {
+    match kind {
+        Some("kernelDriver" | "fileSystemDriver") => Err(ActionError::Refused),
+        _ => Ok(()),
+    }
 }
 
 pub fn control_service(
@@ -2098,6 +2249,7 @@ pub fn control_service(
     name: String,
     action: ServiceAction,
 ) -> Result<(), ActionError> {
+    mutable_service_kind(state.services.known_kind(&name))?;
     let result = privileged(
         &state,
         Operation::ControlService {
@@ -2120,6 +2272,7 @@ pub fn set_service_start_type(
     name: String,
     start_type: StartType,
 ) -> Result<(), ActionError> {
+    mutable_service_kind(state.services.known_kind(&name))?;
     privileged(
         &state,
         Operation::ServiceStartType {
@@ -2560,16 +2713,39 @@ mod tests {
 
     #[test]
     fn a_denial_while_the_service_is_outdated_asks_for_its_update() {
-        assert!(matches!(
-            settle(Routed::Outdated, done, denied),
-            Err(ActionError::ServiceOutdated)
-        ));
-        // Other failures and success are what they are.
-        assert!(matches!(
-            settle(Routed::Outdated, done, || Err(ActionError::NotFound)),
-            Err(ActionError::NotFound)
-        ));
-        assert!(matches!(settle(Routed::Outdated, done, || Ok(())), Ok(())));
+        for reason in [OutdatedReason::Protocol, OutdatedReason::ClientImage] {
+            assert!(matches!(
+                settle(Routed::Outdated(reason), done, denied),
+                Err(ActionError::ServiceOutdated)
+            ));
+            // Other failures and success are what they are.
+            assert!(matches!(
+                settle(Routed::Outdated(reason), done, || Err(
+                    ActionError::NotFound
+                )),
+                Err(ActionError::NotFound)
+            ));
+            assert!(matches!(
+                settle(Routed::Outdated(reason), done, || Ok(())),
+                Ok(())
+            ));
+            assert_ne!(
+                route_source(&Routed::Outdated(reason)),
+                "privileged service"
+            );
+        }
+        assert_ne!(
+            route_source(&Routed::Outdated(OutdatedReason::Protocol)),
+            route_source(&Routed::Outdated(OutdatedReason::ClientImage))
+        );
+        assert_eq!(
+            route_source(&Routed::Outdated(OutdatedReason::Protocol)),
+            "local fallback (incompatible protocol)"
+        );
+        assert_eq!(
+            route_source(&Routed::Outdated(OutdatedReason::ClientImage)),
+            "local fallback (client image mismatch)"
+        );
     }
 
     #[test]
@@ -2584,6 +2760,38 @@ mod tests {
         assert!(matches!(
             settle(replied, done, || unreachable!("acted locally")),
             Err(ActionError::AccessDenied)
+        ));
+    }
+
+    #[test]
+    fn drivers_are_refused_before_privileged_service_control() {
+        for driver in ["kernelDriver", "fileSystemDriver"] {
+            assert!(matches!(
+                mutable_service_kind(Some(driver)),
+                Err(ActionError::Refused)
+            ));
+        }
+        assert!(mutable_service_kind(Some("service")).is_ok());
+        assert!(mutable_service_kind(None).is_ok());
+    }
+
+    #[test]
+    fn advanced_startup_commands_refuse_toggling_and_deleting() {
+        assert!(matches!(
+            set_startup_enabled("hklmWinlogon|Shell".into(), false),
+            Err(ActionError::Refused)
+        ));
+        assert!(matches!(
+            set_startup_enabled("hkcuRunOnce|Updater".into(), true),
+            Err(ActionError::Refused)
+        ));
+        assert!(matches!(
+            delete_startup_item("ifeoDebugger|taskmgr.exe".into()),
+            Err(ActionError::Refused)
+        ));
+        assert!(matches!(
+            delete_startup_item("bootExecute|BootExecute".into()),
+            Err(ActionError::Refused)
         ));
     }
 

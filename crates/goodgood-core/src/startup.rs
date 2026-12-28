@@ -2,19 +2,23 @@
 //! folders, packaged startup tasks and non-system scheduled tasks. Each source
 //! retains its own identity and Windows enabled/disabled state.
 
+mod advanced;
 mod packaged;
 mod scheduled;
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
+use std::time::Instant;
 
 use serde::Serialize;
 use windows::Win32::Foundation::{
     ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, FILETIME, MAX_PATH,
     WIN32_ERROR,
 };
-use windows::Win32::Storage::FileSystem::{DELETE, FILE_FLAG_OPEN_REPARSE_POINT};
+use windows::Win32::Storage::FileSystem::{DELETE, FILE_FLAG_OPEN_REPARSE_POINT, GetDriveTypeW};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
     IPersistFile, STGM_READ,
@@ -37,6 +41,122 @@ use crate::meta::{MetaStore, version_info};
 use crate::util::{from_wide, wide};
 
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved";
+
+/// Whether `path` names a location on another machine, given a check for
+/// mapped drives. Reads and checks nothing itself.
+pub(super) fn is_network_path(path: &str, mut remote_drive: impl FnMut(char) -> bool) -> bool {
+    let normalized = path.trim().trim_matches('"').replace('/', "\\");
+    if normalized.starts_with(r"\\") {
+        if normalized
+            .get(..8)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(r"\\?\UNC\"))
+        {
+            return true;
+        }
+        return !normalized.starts_with(r"\\?\") && !normalized.starts_with(r"\\.\");
+    }
+    let bytes = normalized.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return remote_drive(bytes[0].to_ascii_uppercase() as char);
+    }
+    false
+}
+
+/// Whether a drive letter is a mapped network drive, remembered in `cache`.
+pub(super) fn remote_drive(letter: char, cache: &mut HashMap<char, bool>) -> bool {
+    if let Some(remote) = cache.get(&letter) {
+        return *remote;
+    }
+    let root = wide(&format!("{letter}:\\"));
+    // `DRIVE_REMOTE` from winbase.h.
+    const DRIVE_REMOTE: u32 = 4;
+    let remote = unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) == DRIVE_REMOTE };
+    cache.insert(letter, remote);
+    remote
+}
+
+/// Checks path existence while skipping remote paths and checks past a
+/// deadline, so an unresponsive share cannot hold up the startup list.
+pub(super) trait PathLookup {
+    fn expired(&self) -> bool;
+    fn is_network(&self, path: &Path) -> bool;
+    fn file_exists(&self, path: &Path) -> bool;
+
+    fn checkable(&self, path: &Path) -> bool {
+        !self.expired() && !self.is_network(path)
+    }
+
+    fn is_file(&self, path: &Path) -> bool {
+        self.checkable(path) && self.file_exists(path)
+    }
+}
+
+/// The production lookup: a deadline and mapped-drive checks cached for one
+/// pass. `None` deadline means only remote paths are skipped.
+pub(super) struct PathContext {
+    deadline: Option<Instant>,
+    remote_drives: RefCell<HashMap<char, bool>>,
+}
+
+impl PathContext {
+    pub(super) fn new(deadline: Instant) -> Self {
+        Self {
+            deadline: Some(deadline),
+            remote_drives: RefCell::new(HashMap::new()),
+        }
+    }
+
+    pub(super) fn without_deadline() -> Self {
+        Self {
+            deadline: None,
+            remote_drives: RefCell::new(HashMap::new()),
+        }
+    }
+}
+
+impl PathLookup for PathContext {
+    fn expired(&self) -> bool {
+        self.deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+    }
+
+    fn is_network(&self, path: &Path) -> bool {
+        let mut cache = self.remote_drives.borrow_mut();
+        is_network_path(&path.to_string_lossy(), |letter| {
+            remote_drive(letter, &mut cache)
+        })
+    }
+
+    fn file_exists(&self, path: &Path) -> bool {
+        path.is_file()
+    }
+}
+
+/// A plain local file check for tests that inject their own predicate.
+#[cfg(test)]
+struct ClosureLookup<F> {
+    file: RefCell<F>,
+}
+
+#[cfg(test)]
+impl<F: FnMut(&Path) -> bool> PathLookup for ClosureLookup<F> {
+    fn expired(&self) -> bool {
+        false
+    }
+
+    fn is_network(&self, _path: &Path) -> bool {
+        false
+    }
+
+    fn file_exists(&self, path: &Path) -> bool {
+        (self.file.borrow_mut())(path)
+    }
+}
+
+/// Used by classic startup entries so a network target never blocks the list.
+fn classic_paths() -> PathContext {
+    PathContext::without_deadline()
+}
 
 #[derive(Debug, Clone, Copy)]
 struct Location {
@@ -131,6 +251,10 @@ pub struct StartupItem {
     pub publisher: Option<String>,
     pub description: Option<String>,
     pub icon: Option<u32>,
+    /// From one of the read-only advanced locations.
+    pub advanced: bool,
+    /// For an advanced entry, whether it holds the Windows default value.
+    pub is_default: Option<bool>,
 }
 
 /// Locations of scheduled tasks, as opposed to Run keys, Startup folders and
@@ -198,23 +322,36 @@ fn open_key(
 
 pub fn list(meta: &MetaStore) -> Vec<StartupItem> {
     let mut out = Vec::new();
+    let paths = classic_paths();
     for loc in LOCATIONS {
         let entries = match (loc.key, loc.folder) {
-            (Some(key), _) => registry_entries(loc.root, key),
+            (Some(key), _) => registry_entries(loc.root, key, &paths),
             (None, Some(folder)) => folder_entries(folder),
             _ => Vec::new(),
         };
         let approved = open_key(loc.root, &format!(r"{APPROVED}\{}", loc.approved), KEY_READ);
         for (name, command, path) in entries {
             let enabled = approved.as_ref().is_none_or(|k| is_enabled(k, &name));
-            let exists = path.as_deref().is_some_and(|p| Path::new(p).is_file());
-            let (publisher, description, icon) = match path.as_deref().filter(|_| exists) {
-                Some(p) => {
-                    let v = version_info(p);
-                    let icon = meta.get_or_request(p).and_then(|m| m.icon);
-                    (v.company, v.description, icon)
-                }
-                None => (None, None, None),
+            let checked = path.as_deref().and_then(|p| {
+                let p = Path::new(p);
+                paths.checkable(p).then(|| paths.file_exists(p))
+            });
+            let exists = match (checked, path.is_some()) {
+                (Some(found), _) => found,
+                (None, true) => true,
+                (None, false) => false,
+            };
+            let (publisher, description, icon) = if checked == Some(true) && !paths.expired() {
+                let p = path.as_deref().unwrap_or_default();
+                let v = version_info(p);
+                let icon = if paths.expired() {
+                    None
+                } else {
+                    meta.get_or_request(p).and_then(|m| m.icon)
+                };
+                (v.company, v.description, icon)
+            } else {
+                (None, None, None)
             };
             out.push(StartupItem {
                 id: format!("{}|{}", loc.id, name),
@@ -237,11 +374,14 @@ pub fn list(meta: &MetaStore) -> Vec<StartupItem> {
                 publisher,
                 description,
                 icon,
+                advanced: false,
+                is_default: None,
             });
         }
     }
     out.extend(packaged::list(meta));
     out.extend(scheduled::list(meta));
+    out.extend(advanced::list());
     out
 }
 
@@ -306,10 +446,15 @@ fn enum_value(key: &Key, index: u32, name: &mut [u16], data: Option<&mut [u16]>)
     }
 }
 
-fn registry_entries(root: HKEY, path: &str) -> Vec<(String, String, Option<String>)> {
+fn registry_entries(
+    root: HKEY,
+    path: &str,
+    lookup: &dyn PathLookup,
+) -> Vec<(String, String, Option<String>)> {
     let Some(key) = open_key(root, path, KEY_READ) else {
         return Vec::new();
     };
+    let search_path = std::env::var_os("PATH");
     let mut out = Vec::new();
     let mut name = vec![0u16; 16384];
     let mut data = vec![0u16; 32 * 1024];
@@ -357,7 +502,7 @@ fn registry_entries(root: HKEY, path: &str) -> Vec<(String, String, Option<Strin
         if command.is_empty() {
             continue;
         }
-        let path = exe_from_command(&command);
+        let path = exe_from_command_lookup(&command, search_path.as_deref(), lookup);
         out.push((name, command, path));
     }
     out
@@ -407,22 +552,42 @@ fn expand(s: &str) -> String {
 }
 
 /// The executable a command line runs, resolved the way CreateProcess does
-/// for unquoted paths containing spaces.
-fn exe_from_command(command: &str) -> Option<String> {
-    exe_from_command_with_path(command, std::env::var_os("PATH").as_deref())
+/// for unquoted paths containing spaces, checking existence through `lookup`.
+pub(super) fn exe_from_command_lookup(
+    command: &str,
+    search_path: Option<&std::ffi::OsStr>,
+    lookup: &dyn PathLookup,
+) -> Option<String> {
+    program_of_with_lookup(command, search_path, lookup)
 }
 
+#[cfg(test)]
 fn exe_from_command_with_path(
     command: &str,
     search_path: Option<&std::ffi::OsStr>,
 ) -> Option<String> {
-    program_of(command, search_path, Path::is_file)
+    let lookup = ClosureLookup {
+        file: RefCell::new(|path: &Path| path.is_file()),
+    };
+    exe_from_command_lookup(command, search_path, &lookup)
 }
 
+#[cfg(test)]
 fn program_of(
     command: &str,
     search_path: Option<&std::ffi::OsStr>,
-    mut is_file: impl FnMut(&Path) -> bool,
+    is_file: impl FnMut(&Path) -> bool,
+) -> Option<String> {
+    let lookup = ClosureLookup {
+        file: RefCell::new(is_file),
+    };
+    program_of_with_lookup(command, search_path, &lookup)
+}
+
+fn program_of_with_lookup(
+    command: &str,
+    search_path: Option<&std::ffi::OsStr>,
+    lookup: &dyn PathLookup,
 ) -> Option<String> {
     let cmd = command.trim();
     let first = if let Some(rest) = cmd.strip_prefix('"') {
@@ -447,15 +612,17 @@ fn program_of(
             if named.is_none() && file_extension(candidate).is_some() {
                 named = Some(candidate);
             }
-            if is_file(Path::new(candidate)) {
+            if lookup.is_file(Path::new(candidate)) {
                 return Some(candidate.to_owned());
             }
             let with_exe = format!("{candidate}.exe");
-            if !candidate.to_ascii_lowercase().ends_with(".exe") && is_file(Path::new(&with_exe)) {
+            if !candidate.to_ascii_lowercase().ends_with(".exe")
+                && lookup.is_file(Path::new(&with_exe))
+            {
                 return Some(with_exe);
             }
         }
-        if let Some(found) = find_executable(first, None, search_path) {
+        if let Some(found) = find_executable(first, None, search_path, lookup) {
             return Some(found);
         }
         // The words after a bare command cannot be the rest of its path.
@@ -466,7 +633,7 @@ fn program_of(
         });
         return Some(named.unwrap_or(first).to_owned());
     };
-    let found = find_executable(first, Some(Path::new("")), search_path);
+    let found = find_executable(first, Some(Path::new("")), search_path, lookup);
     Some(found.unwrap_or_else(|| first.to_owned()))
 }
 
@@ -506,6 +673,7 @@ fn find_executable(
     first: &str,
     directory: Option<&Path>,
     search_path: Option<&std::ffi::OsStr>,
+    lookup: &dyn PathLookup,
 ) -> Option<String> {
     if !first.contains(['\\', '/', ':']) {
         let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
@@ -524,9 +692,12 @@ fn find_executable(
             .is_none()
             .then(|| format!("{first}.exe"));
         for dir in dirs {
+            if lookup.expired() {
+                break;
+            }
             for name in std::iter::once(first).chain(with_exe.as_deref()) {
                 let file = dir.join(name);
-                if file.is_file() {
+                if lookup.is_file(&file) {
                     return Some(
                         std::path::absolute(&file)
                             .unwrap_or(file)
@@ -588,6 +759,9 @@ pub fn set_enabled(id: &str, enabled: bool) -> Result<(), ActionError> {
     if scheduled::is_task_location(loc_id) {
         return scheduled::set_enabled(name, enabled);
     }
+    if advanced::is_location(loc_id) {
+        return Err(ActionError::Refused);
+    }
     let loc = LOCATIONS
         .iter()
         .find(|l| l.id == loc_id)
@@ -641,6 +815,9 @@ pub fn delete(id: &str) -> Result<(), ActionError> {
     }
     if scheduled::is_task_location(loc_id) {
         return scheduled::delete(name);
+    }
+    if advanced::is_location(loc_id) {
+        return Err(ActionError::Refused);
     }
     let loc = LOCATIONS
         .iter()
@@ -851,7 +1028,8 @@ mod tests {
         key.set("huge", &"a".repeat(LARGEST_VALUE / 2 + 1));
         key.set("blank", "  ");
         key.set("after", "after.exe");
-        let mut entries = registry_entries(HKEY_CURRENT_USER, &key.0);
+        let mut entries =
+            registry_entries(HKEY_CURRENT_USER, &key.0, &PathContext::without_deadline());
         drop(key);
         entries.sort();
         let names: Vec<_> = entries.iter().map(|entry| entry.0.as_str()).collect();
@@ -883,7 +1061,16 @@ mod tests {
         assert!(names.iter().all(|len| *len <= 260 + ".exe".len()));
         // A short one is looked up whole, and a long first word still is.
         assert_eq!(asked(r"C:\GoodGoodMissing\a b").0.len(), 4);
-        assert_eq!(asked(&"a".repeat(1000)).0, [1000, 1004]);
+        let first = "a".repeat(1000);
+        let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let system32 = Path::new(&root).join("System32");
+        let expected = [
+            first.len(),
+            first.len() + ".exe".len(),
+            system32.join(&first).as_os_str().len(),
+            system32.join(format!("{first}.exe")).as_os_str().len(),
+        ];
+        assert_eq!(asked(&first).0, expected);
     }
 
     #[test]
@@ -1023,6 +1210,73 @@ mod tests {
         );
     }
 
+    struct FakeLookup {
+        remote: bool,
+        expired: bool,
+        files: std::cell::RefCell<Vec<String>>,
+        calls: std::cell::RefCell<Vec<String>>,
+    }
+
+    impl FakeLookup {
+        fn new(remote: bool, expired: bool) -> Self {
+            Self {
+                remote,
+                expired,
+                files: std::cell::RefCell::new(Vec::new()),
+                calls: std::cell::RefCell::new(Vec::new()),
+            }
+        }
+    }
+
+    impl PathLookup for FakeLookup {
+        fn expired(&self) -> bool {
+            self.expired
+        }
+
+        fn is_network(&self, path: &Path) -> bool {
+            self.remote && path.to_string_lossy().starts_with(r"\\")
+        }
+
+        fn file_exists(&self, path: &Path) -> bool {
+            let text = path.to_string_lossy().into_owned();
+            self.calls.borrow_mut().push(text.clone());
+            let text = text.to_lowercase();
+            self.files
+                .borrow()
+                .iter()
+                .any(|file| file.to_lowercase() == text)
+        }
+    }
+
+    #[test]
+    fn network_command_paths_skip_file_checks_without_touching_the_network() {
+        let lookup = FakeLookup::new(true, false);
+        let command = r"\\server\share\Contoso Tool\agent.exe /run";
+        assert_eq!(
+            exe_from_command_lookup(command, None, &lookup).as_deref(),
+            Some(r"\\server\share\Contoso Tool\agent.exe")
+        );
+        assert!(lookup.calls.borrow().is_empty());
+        // A PATH entry on a share is skipped too.
+        let search = std::env::join_paths([r"\\server\share\bin"]).unwrap();
+        let found = exe_from_command_lookup("ContosoTool /arg", Some(&search), &lookup);
+        assert_eq!(found.as_deref(), Some("ContosoTool"));
+        assert!(
+            lookup
+                .calls
+                .borrow()
+                .iter()
+                .all(|path| !path.starts_with(r"\\"))
+        );
+        // Past the deadline no local existence check runs either.
+        let expired = FakeLookup::new(false, true);
+        assert_eq!(
+            exe_from_command_lookup(r"C:\Tools\app.exe /arg", None, &expired).as_deref(),
+            Some(r"C:\Tools\app.exe")
+        );
+        assert!(expired.calls.borrow().is_empty());
+    }
+
     #[test]
     fn bare_commands_search_path_in_order_with_optional_exe_extension() {
         let dir = std::env::temp_dir().join(unique("goodgood-path-"));
@@ -1157,5 +1411,31 @@ mod tests {
             ));
         }
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn advanced_locations_refuse_toggling_and_deleting_before_touching_the_registry() {
+        for id in [
+            "hkcuRunOnce|Updater",
+            "hklmRunOnce32|Updater",
+            "hklmWinlogon|Shell",
+            "hkcuWinlogon|Userinit",
+            "appInit64|AppInit_DLLs",
+            "appInit64|LoadAppInit_DLLs",
+            "appInit32|AppInit_DLLs",
+            "ifeoDebugger|taskmgr.exe",
+            "bootExecute|BootExecute",
+            "lsaPackages|Notification Packages",
+            "shellExecuteHooks|{00000000-0000-0000-0000-000000000001}",
+            "shellIconOverlay|Overlay",
+            "browserHelpers|{00000000-0000-0000-0000-000000000002}",
+        ] {
+            assert!(advanced::is_location(id.split_once('|').unwrap().0), "{id}");
+            assert!(
+                matches!(set_enabled(id, false), Err(ActionError::Refused)),
+                "{id}"
+            );
+            assert!(matches!(delete(id), Err(ActionError::Refused)), "{id}");
+        }
     }
 }

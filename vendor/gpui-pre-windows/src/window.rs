@@ -65,6 +65,10 @@ pub struct WindowsWindowState {
 
     pub callbacks: Callbacks,
     pub frame_signal: Arc<PlatformFrameSignal>,
+    /// Whether the window presents through DirectComposition (no redirection bitmap).
+    pub(crate) direct_composition: bool,
+    /// The desktop compositor state read by the frame clock worker.
+    pub(crate) compositor: Arc<AtomicBool>,
     pub input_handler: Cell<Option<PlatformInputHandler>>,
     pub ime_enabled: Cell<bool>,
     pub pending_surrogate: Cell<Option<u16>>,
@@ -109,6 +113,7 @@ pub struct WindowsWindowState {
 
 pub(crate) struct WindowsWindowInner {
     pub(crate) hwnd: HWND,
+    destroyed: Cell<bool>,
     pub(crate) dialog_owner: Rc<crate::dialog::DialogOwner>,
     drop_target_helper: IDropTargetHelper,
     pub(crate) state: WindowsWindowState,
@@ -136,6 +141,8 @@ impl WindowsWindowState {
         min_size: Option<Size<Pixels>>,
         appearance: WindowAppearance,
         disable_direct_composition: bool,
+        direct_composition: bool,
+        compositor: Arc<AtomicBool>,
         invalidate_devices: Arc<AtomicBool>,
         draw_coordinator: Rc<DrawCoordinator>,
     ) -> Result<Self> {
@@ -188,6 +195,8 @@ impl WindowsWindowState {
             min_size,
             callbacks,
             frame_signal: Arc::new(PlatformFrameSignal::new()),
+            direct_composition,
+            compositor,
             input_handler: Cell::new(input_handler),
             ime_enabled: Cell::new(true),
             pending_surrogate: Cell::new(pending_surrogate),
@@ -220,6 +229,15 @@ impl WindowsWindowState {
     #[inline]
     pub(crate) fn is_fullscreen(&self) -> bool {
         self.fullscreen.get().is_some()
+    }
+
+    /// Whether frames of this window can reach the screen now. A window drawn
+    /// through DirectComposition does not draw while no compositor runs.
+    pub(crate) fn compositor_reachable(&self) -> bool {
+        crate::vsync::frames_reach_compositor(
+            self.direct_composition,
+            self.compositor.load(std::sync::atomic::Ordering::Acquire),
+        )
     }
 
     pub(crate) fn is_maximized(&self) -> bool {
@@ -303,12 +321,15 @@ impl WindowsWindowInner {
             context.min_size,
             context.appearance,
             context.disable_direct_composition,
+            context.direct_composition,
+            context.compositor.clone(),
             context.invalidate_devices.clone(),
             context.draw_coordinator.clone(),
         )?;
 
         Ok(Rc::new(Self {
             hwnd,
+            destroyed: Cell::new(false),
             dialog_owner: crate::dialog::DialogOwner::new(hwnd),
             drop_target_helper: context.drop_target_helper.clone(),
             state,
@@ -435,6 +456,29 @@ pub(crate) struct Callbacks {
     pub(crate) appearance_changed: Cell<Option<Box<dyn FnMut()>>>,
 }
 
+struct CreationCleanup {
+    hwnd: HWND,
+    armed: bool,
+}
+
+impl CreationCleanup {
+    fn new(hwnd: HWND) -> Self {
+        Self { hwnd, armed: true }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for CreationCleanup {
+    fn drop(&mut self) {
+        if self.armed {
+            destroy_window(self.hwnd);
+        }
+    }
+}
+
 struct WindowCreateContext {
     inner: Option<Result<Rc<WindowsWindowInner>>>,
     handle: AnyWindowHandle,
@@ -453,6 +497,8 @@ struct WindowCreateContext {
     platform_window_handle: HWND,
     appearance: WindowAppearance,
     disable_direct_composition: bool,
+    direct_composition: bool,
+    compositor: Arc<AtomicBool>,
     directx_devices: DirectXDevices,
     invalidate_devices: Arc<AtomicBool>,
     draw_coordinator: Rc<DrawCoordinator>,
@@ -481,6 +527,7 @@ impl WindowsWindow {
             main_receiver,
             platform_window_handle,
             disable_direct_composition,
+            compositor,
             directx_devices,
             invalidate_devices,
             draw_coordinator,
@@ -535,7 +582,9 @@ impl WindowsWindow {
 
             (dwexstyle, dwstyle)
         };
-        if !disable_direct_composition && !gpui::windows_opaque_window_requested() {
+        let direct_composition =
+            !disable_direct_composition && !gpui::windows_opaque_window_requested();
+        if direct_composition {
             dwexstyle |= WS_EX_NOREDIRECTIONBITMAP;
         }
 
@@ -566,6 +615,8 @@ impl WindowsWindow {
             platform_window_handle,
             appearance,
             disable_direct_composition,
+            direct_composition,
+            compositor,
             directx_devices,
             invalidate_devices,
             draw_coordinator,
@@ -590,8 +641,9 @@ impl WindowsWindow {
 
         // Failure to create a `WindowsWindowState` can cause window creation to fail,
         // so check the inner result first.
-        let this = context.inner.take().transpose()?;
         let hwnd = creation_result?;
+        let mut cleanup = CreationCleanup::new(hwnd);
+        let this = context.inner.take().transpose()?;
         let this = this.unwrap();
 
         register_drag_drop(&this)?;
@@ -613,6 +665,7 @@ impl WindowsWindow {
             }));
         }
 
+        cleanup.disarm();
         Ok(Self(this))
     }
 }
@@ -635,6 +688,9 @@ impl rwh::HasDisplayHandle for WindowsWindow {
 
 impl Drop for WindowsWindow {
     fn drop(&mut self) {
+        if self.0.destroyed.get() {
+            return;
+        }
         self.0.dialog_owner.close();
         unsafe { ShowWindowAsync(self.0.hwnd, SW_HIDE).ok().log_err() };
         // `DestroyWindow` below sends `WM_SHOWWINDOW`; without a callback the
@@ -646,10 +702,8 @@ impl Drop for WindowsWindow {
             .executor
             .spawn(async move {
                 this.dialog_owner.when_idle().await;
-                let handle = this.hwnd;
-                unsafe {
-                    RevokeDragDrop(handle).log_err();
-                    DestroyWindow(handle).log_err();
+                if !this.destroyed.get() {
+                    destroy_window(this.hwnd);
                 }
             })
             .detach();
@@ -1102,6 +1156,12 @@ impl PlatformWindow for WindowsWindow {
     }
 
     fn draw(&self, scene: &Scene) {
+        if !self.state.compositor_reachable() {
+            // The next frame after the compositor returns draws the scene
+            // again; keep a forced render request from being lost meanwhile.
+            self.state.force_render_pending.set(true);
+            return;
+        }
         let mut renderer = self.state.renderer.borrow_mut();
         // Display-change broadcasts can arrive inside a renderer COM call.
         if self.state.chart_display_dirty.replace(false) {
@@ -1541,6 +1601,7 @@ unsafe extern "system" fn window_procedure(
     let inner = unsafe { &*ptr };
     let result = if let Some(inner) = inner.upgrade() {
         if msg == WM_NCDESTROY {
+            inner.destroyed.set(true);
             inner.dialog_owner.close();
         }
         inner.handle_msg(hwnd, msg, wparam, lparam)

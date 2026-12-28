@@ -250,6 +250,13 @@
   },
   "suspended": "Angehalten",
   "netRates": "{sent} senden, {received} empfangen",
+  "networkStatus": {
+    "collecting": "Netzwerkverkehr wird erfasst.",
+    "accessDenied": "Führen Sie GoodGood als Administrator aus, um den Netzwerkverkehr je Prozess zu sehen.",
+    "noSlots": "Keine Sitzung zur Ereignisablaufverfolgung verfügbar; der Netzwerkverkehr kann nicht gemessen werden. Ein erneuter Versuch erfolgt automatisch.",
+    "eventLoss": "Kürzlich sind Netzwerkereignisse verloren gegangen; die Verkehrswerte können unvollständig sein.",
+    "failed": "Der Netzwerkverkehr konnte nicht erfasst werden."
+  },
   "section": {
     "apps": "Apps",
     "background": "Hintergrundprozesse",

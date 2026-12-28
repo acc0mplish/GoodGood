@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use windows::ApplicationModel::Package;
 use windows::Data::Xml::Dom::{IXmlNode, XmlDocument, XmlLoadSettings};
 use windows::Management::Deployment::PackageManager;
-use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_INVALID_DATA};
+use windows::Win32::Foundation::{CO_E_SERVER_STOPPING, ERROR_FILE_NOT_FOUND, ERROR_INVALID_DATA};
 use windows::Win32::System::Registry::{
     HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_DWORD, REG_OPTION_NON_VOLATILE,
     REG_VALUE_TYPE, RegCreateKeyExW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
@@ -64,7 +64,19 @@ impl Drop for Apartment {
 fn activate<T: Interface + RuntimeName>() -> windows::core::Result<T> {
     // Projection constructors cache factories for the process, but this module's
     // temporary apartments can unload their DLLs. Keep activation apartment-local.
-    unsafe { RoActivateInstance(&HSTRING::from(T::NAME)) }?.cast()
+    let name = HSTRING::from(T::NAME);
+    let mut tries = 0;
+    loop {
+        match unsafe { RoActivateInstance(&name) } {
+            // Another thread is leaving the process's last multithreaded
+            // apartment; activation works again once that has closed.
+            Err(error) if error.code() == CO_E_SERVER_STOPPING && tries < 20 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            result => return result?.cast(),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -286,6 +298,8 @@ fn package_tasks(package: &Package) -> windows::core::Result<Vec<PackagedItem>> 
                     .filter(|s| !s.is_empty()),
                 description: None,
                 icon: None,
+                advanced: false,
+                is_default: None,
             },
         });
     }

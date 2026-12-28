@@ -512,6 +512,11 @@
     "linkSpeed": "Verbindungsgeschwindigkeit",
     "ipv4": "IPv4-Adresse",
     "ipv6": "IPv6-Adresse",
+    "ipv4Gateway": "IPv4-Standardgateway",
+    "ipv6Gateway": "IPv6-Standardgateway",
+    "dns": "DNS-Server",
+    "copyAddress": "Adresse kopieren",
+    "copiedAddress": "Adresse",
     "mac": "Physikalische Adresse"
   },
   "gpu": {

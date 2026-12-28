@@ -3,6 +3,7 @@ mod about;
 mod audit;
 pub(in crate::frontend) mod components;
 mod details;
+mod devices;
 mod history;
 mod logs;
 pub(in crate::frontend) mod performance;
@@ -182,6 +183,7 @@ impl Desktop {
             "settings" => self.settings_view(window, cx),
             "about" => self.about_view(window, cx),
             "audit" => self.audit_view(window, cx),
+            "devices" => self.devices_view(window, cx),
             "logs" => self.logs_view(window, cx),
             "network" if self.network_view == "traffic" => self.traffic_view(window, cx),
             "services" | "startup" | "network" | "containers" => {
@@ -234,7 +236,12 @@ impl Desktop {
                 let footer = match self.page.as_str() {
                     "containers" => self.containers_footer(),
                     "services" => {
-                        let items = self.data.get("services").map(values).unwrap_or_default();
+                        let items: Vec<&Value> = self
+                            .rows
+                            .iter()
+                            .filter(|row| row.section.is_none())
+                            .map(|row| &row.raw)
+                            .collect();
                         let running = items
                             .iter()
                             .filter(|s| text(s, "state") == "running")
@@ -245,12 +252,36 @@ impl Desktop {
                         ))
                     }
                     "startup" => {
-                        let items = self.data.get("startup").map(values).unwrap_or_default();
-                        let enabled = items.iter().filter(|s| boolean(s, "enabled")).count();
-                        Some((
-                            tr!("startup.summary", enabled = enabled, total = items.len()),
-                            label("startup.note"),
-                        ))
+                        let items: Vec<&Value> = self
+                            .rows
+                            .iter()
+                            .filter(|row| row.section.is_none())
+                            .map(|row| &row.raw)
+                            .collect();
+                        if self
+                            .filters
+                            .get("startup.locationFilter")
+                            .is_some_and(|choice| choice == "advanced")
+                        {
+                            let changed = items
+                                .iter()
+                                .filter(|s| s["isDefault"].as_bool() == Some(false))
+                                .count();
+                            Some((
+                                tr!(
+                                    "startup.advancedSummary",
+                                    changed = changed,
+                                    total = items.len()
+                                ),
+                                label("startup.advancedNote"),
+                            ))
+                        } else {
+                            let enabled = items.iter().filter(|s| boolean(s, "enabled")).count();
+                            Some((
+                                tr!("startup.summary", enabled = enabled, total = items.len()),
+                                label("startup.note"),
+                            ))
+                        }
                     }
                     _ => None,
                 };
@@ -298,7 +329,7 @@ impl Desktop {
             .filters
             .get(filter.preference)
             .map(String::as_str)
-            .unwrap_or("all");
+            .unwrap_or(filter.default_choice);
         filter
             .choices
             .iter()
@@ -339,6 +370,29 @@ impl Desktop {
                     cx,
                 ),
             );
+            let can_export = !self.history_exporting
+                && self
+                    .data
+                    .get("historySeries")
+                    .is_some_and(|series| !values(series).is_empty());
+            row = row.child(
+                self.btn(
+                    "history-export",
+                    label("history.export.button"),
+                    Some("DownloadIcon"),
+                    widgets::Tone::Plain,
+                )
+                .disabled(!can_export)
+                .when(!can_export, |button| button.opacity(0.6))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.act(
+                        Action::Preference("historyExport".into(), Value::Null),
+                        window,
+                        cx,
+                    )
+                }))
+                .tooltip(|window, cx| widgets::tooltip(label("history.export.button"), window, cx)),
+            );
             if self.history_cursor.is_some() {
                 // A plain `.btn` whose text is not a `.btn-text`: it keeps its
                 // label at every compact level of the page bar.
@@ -378,6 +432,20 @@ impl Desktop {
             }
             "auditPage" => {
                 self.set_audit_page(value.as_bool().unwrap_or(false), window, cx);
+                return;
+            }
+            "devicesPage" => {
+                self.set_devices_page(value.as_bool().unwrap_or(true), window, cx);
+                return;
+            }
+            "devices.dropout" => {
+                self.act(
+                    Action::Devices(super::devices::DevicesAction::SetDropout(
+                        value.as_bool().unwrap_or(false),
+                    )),
+                    window,
+                    cx,
+                );
                 return;
             }
             "logsPage" => {
@@ -646,6 +714,10 @@ impl Desktop {
                 }
                 return;
             }
+            "historyExport" => {
+                self.history_export(window, cx);
+                return;
+            }
             "copyList" => {
                 if let Some(text) = self.list_text() {
                     self.act(Action::Copy(text, "shell.more.listCopied"), window, cx);
@@ -753,6 +825,16 @@ impl Desktop {
             }
             _ if key.starts_with("filter.") => {
                 self.set_filter(&key[7..], value.as_str().unwrap_or("all"), cx);
+                if key == "filter.services.kindFilter" {
+                    let drivers = self.services_show_drivers();
+                    self.request(
+                        "list_services",
+                        json!({"drivers": drivers}),
+                        Some("services"),
+                        window,
+                        cx,
+                    );
+                }
                 cx.notify();
                 return;
             }

@@ -21,6 +21,15 @@
     "running": "Работающие",
     "stopped": "Остановленные"
   },
+  "kind": {
+    "service": "Служба",
+    "kernelDriver": "Драйвер ядра",
+    "fileSystemDriver": "Драйвер файловой системы"
+  },
+  "kindFilter": {
+    "all": "Службы и драйверы",
+    "drivers": "Драйверы"
+  },
   "search": "Поиск по названию, описанию или PID",
   "control": {
     "start": "Запустить службу",
@@ -43,7 +52,9 @@
   },
   "column": {
     "display": "Служба",
+    "kind": "Тип",
     "startType": "Тип запуска",
+    "path": "Путь к файлу",
     "description": "Описание"
   },
   "loading": "Чтение служб…",

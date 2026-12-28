@@ -228,8 +228,33 @@ fn startup_location_group(location: &str) -> &'static str {
         "userFolder" | "commonFolder" => "folder",
         "package" => "package",
         "userTask" | "commonTask" | "systemTask" | "otherTask" => "task",
+        "hkcuRunOnce" | "hklmRunOnce" | "hklmRunOnce32" | "hklmWinlogon" | "hkcuWinlogon"
+        | "appInit64" | "appInit32" | "ifeoDebugger" | "bootExecute" | "lsaPackages"
+        | "shellExecuteHooks" | "shellIconOverlay" | "browserHelpers" => "advanced",
         _ => "",
     }
+}
+
+/// Whether an advanced startup entry is read-only and therefore cannot be
+/// toggled or deleted from the page.
+pub(super) fn startup_editable(raw: &Value) -> bool {
+    !boolean(raw, "advanced") && raw["blocked"].is_null()
+}
+
+/// Whether a service row is a driver rather than a Win32 service.
+pub(super) fn service_is_driver(raw: &Value) -> bool {
+    let kind = text(raw, "kind");
+    kind == "kernelDriver" || kind == "fileSystemDriver"
+}
+
+/// Whether a service kind filter choice needs drivers enumerated at all.
+fn services_kind_wants_drivers(choice: Option<&str>) -> bool {
+    matches!(choice, Some("drivers" | "all"))
+}
+
+fn service_kind_of(raw: &Value) -> &str {
+    let kind = text(raw, "kind");
+    if kind.is_empty() { "service" } else { kind }
 }
 
 /// A derived network label and its localized spelling, for search and sorting.
@@ -334,6 +359,10 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
             .filter(|pid| *pid != 0)
             .and_then(|pid| owners.get(&pid))
     };
+    let advanced_startup = spec
+        .filters
+        .iter()
+        .any(|(column, choice)| *column == "location" && choice == "advanced");
     let mut rows: Vec<Row> = source
         .iter()
         .filter(|raw| {
@@ -343,6 +372,7 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
                         && owner(raw).is_none_or(|p| !rules.hides(&p.name, p.windows))
                 })
         })
+        .filter(|raw| page != "startup" || advanced_startup || !boolean(raw, "advanced"))
         .filter(|raw| {
             spec.filters.iter().all(|(column, choice)| match *column {
                 // "tcp6" is TCP over IPv6, "tcp" over IPv4.
@@ -353,8 +383,21 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
                     text(raw, "protocol") == protocol && boolean(raw, "ipv6") == ipv6
                 }
                 "state" if network => connection_state_matches(text(raw, "state"), choice),
+                "kind" if page == "services" => match choice.as_str() {
+                    "services" => service_kind_of(raw) == "service",
+                    "drivers" => service_is_driver(raw),
+                    _ => service_kind_of(raw) == choice,
+                },
                 "location" if page == "startup" => {
-                    startup_location_group(text(raw, "location")) == choice
+                    let advanced = boolean(raw, "advanced");
+                    if choice == "advanced" {
+                        advanced
+                    } else {
+                        !advanced && startup_location_group(text(raw, "location")) == choice
+                    }
+                }
+                column if page == "devices" => {
+                    super::devices::DeviceState::filter_matches(raw, column, choice)
                 }
                 column => text(raw, column) == choice,
             })
@@ -384,6 +427,12 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
                     let id = text(raw, "id").to_owned();
                     (id.clone(), id, None)
                 }
+                // A device row is one physical device, keyed by its group.
+                "devices" => (
+                    text(raw, "key").to_owned(),
+                    text(raw, "name").to_owned(),
+                    None,
+                ),
                 "network" => {
                     let key = connection_key(raw);
                     let process = owner(raw);
@@ -444,6 +493,23 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
                             || contains(&label(&format!("containers.state.{}", text(raw, "state"))))
                     }
                     "audit" => contains(text(raw, "id")) || contains(text(raw, "title")),
+                    "devices" => {
+                        let category =
+                            label(&format!("devicesPage.category.{}", text(raw, "kindKey")));
+                        let connection =
+                            label(&format!("devicesPage.connection.{}", text(raw, "busKey")));
+                        let status =
+                            label(&format!("devicesPage.status.{}", text(raw, "statusKey")));
+                        number_query
+                            .is_some_and(|number| raw["problemCode"].as_u64() == Some(number))
+                            || contains(text(raw, "name"))
+                            || contains(text(raw, "description"))
+                            || contains(text(raw, "manufacturer"))
+                            || contains(text(raw, "hardwareId"))
+                            || contains(&category)
+                            || contains(&connection)
+                            || contains(&status)
+                    }
                     "startup" => {
                         contains(text(raw, "name"))
                             || contains(text(raw, "entry"))
@@ -559,6 +625,10 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
         }
     });
     let mut rows: Vec<Row> = ordered.into_iter().map(|(_, row)| row).collect();
+    // Problem devices stay at the top whatever the chosen column sorts by.
+    if page == "devices" {
+        rows.sort_by_key(|row| !boolean(&row.raw, "problem"));
+    }
     rows.sort_by_key(|row| !row.pinned);
     rows
 }
@@ -596,6 +666,11 @@ impl Desktop {
         self.connections_read = self.connections_read.wrapping_add(1);
         true
     }
+    /// Whether the services page's kind filter asks for drivers, which are
+    /// enumerated only then.
+    pub(in crate::frontend) fn services_show_drivers(&self) -> bool {
+        services_kind_wants_drivers(self.filters.get("services.kindFilter").map(String::as_str))
+    }
     /// What a list page's rows are shown with.
     pub(in crate::frontend) fn list_spec(&self, page: &str, first: &'static str) -> ListSpec {
         ListSpec {
@@ -607,16 +682,20 @@ impl Desktop {
                 self.queries.get(page).cloned().unwrap_or_default()
             },
             // The audit page's filters are its own, not in column headers.
-            filters: if page == "audit" {
-                self.audit.filters.list()
-            } else {
-                super::tables::column_filters(page)
+            filters: match page {
+                "audit" => self.audit.filters.list(),
+                "devices" => self.devices.filters(),
+                _ => super::tables::column_filters(page)
                     .iter()
                     .filter_map(|filter| {
-                        let choice = self.filters.get(filter.preference)?;
-                        (choice != "all").then(|| (filter.column, choice.clone()))
+                        let choice = self
+                            .filters
+                            .get(filter.preference)
+                            .map(String::as_str)
+                            .unwrap_or(filter.default_choice);
+                        (choice != "all").then(|| (filter.column, choice.to_owned()))
                     })
-                    .collect()
+                    .collect(),
             },
             sort: if page == self.page {
                 self.sort.clone()
@@ -811,7 +890,10 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     // Not the glob: the frontend's imports bring GPUI's own `test` attribute.
-    use super::{ListSpec, Row, list_rows, owners};
+    use super::{
+        ListSpec, Row, list_rows, owners, service_is_driver, services_kind_wants_drivers,
+        startup_editable,
+    };
     use serde_json::{Value, json};
     use std::collections::HashMap;
 
@@ -1216,5 +1298,73 @@ mod tests {
         assert_eq!(shown("folder"), ["Kiosk", "Note"]);
         assert_eq!(shown("package"), ["Contoso"]);
         assert_eq!(shown("task"), ["Agent", "AllLogon", "Guest", "Sync"]);
+    }
+
+    #[test]
+    fn service_kind_filter_shows_services_by_default_and_drivers_only_when_asked() {
+        let source = vec![
+            json!({"name":"Spooler","displayName":"Print Spooler","kind":"service","state":"running"}),
+            json!({"name":"Legacy","displayName":"Legacy service","state":"running"}),
+            json!({"name":"disk","displayName":"Disk Driver","kind":"kernelDriver","state":"running"}),
+            json!({"name":"ntfs","displayName":"NTFS","kind":"fileSystemDriver","state":"running"}),
+        ];
+        let shown = |page: &str, filters: &[(&'static str, &str)]| {
+            let mut list = spec("name", false, "", json!({}));
+            list.page = page.into();
+            list.filters = filters
+                .iter()
+                .map(|(column, choice)| (*column, (*choice).to_owned()))
+                .collect();
+            let mut names: Vec<_> = list_rows(&list, &source, &HashMap::new())
+                .into_iter()
+                .map(|row| row.title)
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(
+            shown("services", &[("kind", "services")]),
+            ["Legacy service", "Print Spooler"]
+        );
+        assert_eq!(
+            shown("services", &[("kind", "drivers")]),
+            ["Disk Driver", "NTFS"]
+        );
+        assert!(service_is_driver(&source[2]) && service_is_driver(&source[3]));
+        assert!(!service_is_driver(&source[0]) && !service_is_driver(&source[1]));
+        assert!(!services_kind_wants_drivers(None));
+        assert!(!services_kind_wants_drivers(Some("services")));
+        assert!(services_kind_wants_drivers(Some("drivers")));
+        assert!(services_kind_wants_drivers(Some("all")));
+    }
+
+    #[test]
+    fn advanced_startup_locations_are_hidden_until_the_advanced_filter() {
+        let source = vec![
+            json!({"id":"hkcuRun|Run","name":"Run","location":"hkcuRun","advanced":false}),
+            json!({"id":"hklmWinlogon|Shell","name":"Shell","location":"hklmWinlogon","advanced":true}),
+            json!({"id":"ifeoDebugger|taskmgr.exe","name":"GoodGood","location":"ifeoDebugger","advanced":true}),
+        ];
+        let shown = |filters: &[(&'static str, &str)]| {
+            let mut list = spec("name", false, "", json!({}));
+            list.page = "startup".into();
+            list.filters = filters
+                .iter()
+                .map(|(column, choice)| (*column, (*choice).to_owned()))
+                .collect();
+            let mut names: Vec<_> = list_rows(&list, &source, &HashMap::new())
+                .into_iter()
+                .map(|row| row.title)
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(shown(&[]), ["Run"]);
+        assert_eq!(shown(&[("location", "registry")]), ["Run"]);
+        assert_eq!(shown(&[("location", "advanced")]), ["GoodGood", "Shell"]);
+        assert!(startup_editable(&source[0]));
+        assert!(!startup_editable(&source[1]));
+        assert!(!startup_editable(&source[2]));
+        assert!(!startup_editable(&json!({"blocked":"managed"})));
     }
 }

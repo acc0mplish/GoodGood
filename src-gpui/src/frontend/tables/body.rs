@@ -414,6 +414,11 @@ fn row(
     let selected = frame.selection == TableSelection::Row(index);
     let right_clicked = frame.right_clicked == Some(index);
     let bordered = selected || index + 1 != frame.rows || !frame.filled;
+    let dim = state
+        .delegate()
+        .rows
+        .get(index)
+        .is_some_and(|row| boolean(&row.raw, "dim"));
     let mut tr = state.delegate_mut().render_tr(index, window, cx);
     let style = tr.style().clone();
     let theme = cx.theme();
@@ -439,6 +444,7 @@ fn row(
                 row.bg(hover)
             }
         })
+        .when(dim, |row| row.opacity(0.55))
         .child(Cells {
             frame: frame.clone(),
             row: index,

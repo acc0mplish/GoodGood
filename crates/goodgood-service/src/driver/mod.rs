@@ -137,10 +137,10 @@ impl Inspection {
             self.device_version
         );
         if let Some(path) = &self.image_path {
-            summary += &format!("; image_path={}", goodgood_core::diagnostics::path(path));
+            summary += &format!("; image_path={}", crate::util::log_path(path));
         }
         if let Some(path) = &self.failed_path {
-            summary += &format!("; failed_path={}", goodgood_core::diagnostics::path(path));
+            summary += &format!("; failed_path={}", crate::util::log_path(path));
         }
         if let Some(check) = &self.path_check {
             summary += &format!("; path_check={check:?}");

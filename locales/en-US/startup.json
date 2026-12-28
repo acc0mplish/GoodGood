@@ -9,14 +9,28 @@
     "userTask": "Scheduled task",
     "commonTask": "Scheduled task",
     "systemTask": "Scheduled task",
-    "otherTask": "Scheduled task"
+    "otherTask": "Scheduled task",
+    "hkcuRunOnce": "RunOnce (current user)",
+    "hklmRunOnce": "RunOnce (all users)",
+    "hklmRunOnce32": "RunOnce (all users, 32-bit)",
+    "hklmWinlogon": "Winlogon (all users)",
+    "hkcuWinlogon": "Winlogon (current user)",
+    "appInit64": "AppInit_DLLs (64-bit)",
+    "appInit32": "AppInit_DLLs (32-bit)",
+    "ifeoDebugger": "IFEO debugger",
+    "bootExecute": "Session Manager",
+    "lsaPackages": "LSA packages",
+    "shellExecuteHooks": "ShellExecuteHooks",
+    "shellIconOverlay": "ShellIconOverlayIdentifiers",
+    "browserHelpers": "Browser helper object"
   },
   "locationFilter": {
     "all": "All",
     "registry": "Registry",
     "folder": "Startup folder",
     "package": "App package",
-    "task": "Scheduled task"
+    "task": "Scheduled task",
+    "advanced": "Advanced locations"
   },
   "menu": {
     "copyCommand": "Copy command",
@@ -83,5 +97,10 @@
   "loading": "Reading startup apps…",
   "noMatch": "No matching startup apps",
   "summary": "{enabled} of {total} enabled",
-  "note": "Disabling uses the same switch as Startup apps in Task Manager and can be undone. Items for all users need administrator rights."
+  "note": "Disabling uses the same switch as Startup apps in Task Manager and can be undone. Items for all users need administrator rights.",
+  "advancedSummary": "{changed} of {total} differ from the default",
+  "advancedNote": "Advanced locations are read-only. Differing from the default does not mean an item is malicious.",
+  "default": "Default",
+  "notDefault": "Differs from default",
+  "goodgoodTaskManager": "GoodGood Task Manager replacement"
 }

@@ -6,7 +6,7 @@ pub mod guard;
 mod io;
 mod legacy;
 mod nvme;
-mod pcie;
+pub(crate) mod pcie;
 mod scsi;
 
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -18,8 +18,16 @@ pub use ata_health::{AtaHealth, AtaMetric, AtaMetricSource};
 pub use legacy::{SmartHealth, SmartSource};
 pub use scsi::{ScsiCounter, ScsiIdentity};
 
+#[cfg(windows)]
+pub(in crate::hardware) use io::HealthLog;
 pub use nvme::{NvmeHealth, NvmeIdentity, NvmeTemperature, NvmeThermalManagement, NvmeVersion};
 pub use pcie::{PcieLink, PcieLinkRate};
+
+/// Driver service of the controller above the disk, from the PnP tree.
+#[cfg(windows)]
+pub(in crate::hardware) fn controller_service(index: u32) -> Option<String> {
+    pcie::controller_service(index)
+}
 
 /// NVMe counters are 128-bit. Decimal strings survive JSON and UI round trips.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

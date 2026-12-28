@@ -34,7 +34,8 @@
   "startup": {
     "managed": "Diese App erlaubt keine manuellen Änderungen an dieser Startaufgabe.",
     "unavailable": "Der Status dieser Startaufgabe konnte nicht bestätigt werden. Es wurden keine Änderungen vorgenommen.",
-    "changed": "Der Status der Startaufgabe hat sich geändert. Aktualisieren Sie und versuchen Sie es erneut."
+    "changed": "Der Status der Startaufgabe hat sich geändert. Aktualisieren Sie und versuchen Sie es erneut.",
+    "goodgoodTaskManager": "GoodGood-Task-Manager-Ersetzung"
   },
   "host": {
     "desktopShellTerminate": "Der Desktop-Explorer kann nicht direkt beendet werden. Verwenden Sie „Neu starten“.",

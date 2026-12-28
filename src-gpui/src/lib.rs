@@ -68,10 +68,9 @@ pub(crate) fn stop_network_session() {
 /// The rules runner that owns the power arbiter. Set once at startup outside test runs.
 static POWER_RULES: OnceLock<Arc<RuleRunner>> = OnceLock::new();
 /// Restores the power plan GoodGood switched. Called from the app quit handler
-/// (which also runs on Windows session end, where GPUI then calls
-/// `process::exit` without returning here), from the updater's `process::exit`,
-/// and at the end of `run`. Safe to call more than once and does not wait for
-/// the rules worker.
+/// (which also runs synchronously on Windows session end before the message
+/// loop exits), from the updater's `process::exit`, and at the end of `run`.
+/// Safe to call more than once and does not wait for the rules worker.
 pub(crate) fn release_power_rules() {
     if let Some(rules) = POWER_RULES.get() {
         rules.release_power();
@@ -200,9 +199,29 @@ pub fn run() -> anyhow::Result<()> {
         return Ok(());
     }
     let launch_args = std::env::args().collect::<Vec<_>>();
-    admin::wait_for_previous(&launch_args);
-    if admin::route(&options.identifier, &launch_args) {
-        return Ok(());
+    match admin::route_after_desktop_check(platform::require_interactive_desktop(), || {
+        admin::wait_for_previous(&launch_args);
+        admin::route(&options.identifier, &launch_args)
+    }) {
+        Ok(true) => return Ok(()),
+        Ok(false) => {}
+        Err(session) => {
+            if let Ok(directory) = host.path().app_log_dir()
+                && logging::init(
+                    directory.join("diagnostics"),
+                    std::env::args().any(|arg| arg == "--startup-trace"),
+                )
+                .is_ok()
+            {
+                log::error!(
+                    "cannot start desktop interface: window station is not interactive; session={}; station_flags={}",
+                    session.session_label(),
+                    session.station_flags_label(),
+                );
+                log::logger().flush();
+            }
+            return Err(anyhow::anyhow!("{session}"));
+        }
     }
     let _owner = match instance::acquire(&options.identifier, &launch_args) {
         Ok(Some(owner)) => owner,
@@ -237,15 +256,6 @@ pub fn run() -> anyhow::Result<()> {
     );
     let elevated = goodgood_core::privilege::is_elevated();
     diagnostics::log_environment(elevated);
-    if let Err(session) = platform::require_interactive_desktop() {
-        log::error!(
-            "cannot start desktop interface: window station is not interactive; session={}; station_flags={}",
-            session.session_label(),
-            session.station_flags_label(),
-        );
-        log::logger().flush();
-        return Err(anyhow::anyhow!("{session}"));
-    }
     if !options.test {
         diagnostics::log_privileged_state();
     }
@@ -299,10 +309,11 @@ pub fn run() -> anyhow::Result<()> {
                         });
                     collector.set_signatures(signatures);
                     if !test {
-                        let owned = collector.enable_process_network(
+                        collector.defer_process_network(
                             NETWORK_SESSION.get().expect("network identity initialized"),
+                            elevated,
+                            |owned| NETWORK_OWNED.store(owned, Ordering::Release),
                         );
-                        NETWORK_OWNED.store(owned, Ordering::Release);
                     }
                     collector
                 }
@@ -397,6 +408,7 @@ pub fn run() -> anyhow::Result<()> {
     let output = goodgood_core::diagnostics::startup_phase("graphics.event-loop", || {
         frontend::run(host.clone(), options)
     });
+    commands::devices::finish_dropout_stop();
     commands::shutdown_dump(host.state::<AppState>());
     shell::shutdown(&host);
     instance::shutdown(&host);

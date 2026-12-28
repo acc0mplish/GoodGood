@@ -1401,6 +1401,7 @@ mod tests {
 
     #[test]
     fn failure_codes_have_no_digit_separators() {
+        crate::catalog::register();
         let text = failure_text(&Failure::Other(4317));
         assert!(text.contains("4317"), "{text}");
         assert!(!text.contains("4,317"), "{text}");

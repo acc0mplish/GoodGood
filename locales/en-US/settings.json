@@ -52,6 +52,24 @@
     "desc": "Shows Windows event logs on a read-only page.",
     "tip": "Reads logs only while the page is open and never clears logs or changes settings. Log contents are not sent off this computer."
   },
+  "devices": {
+    "title": "Devices page",
+    "desc": "Shows connected devices and driver problems on a read-only page.",
+    "tip": "Reads only while the page is open and never changes a device. Device names and instance IDs are not written to logs, settings or saved files.",
+    "dropout": {
+      "title": "External storage dropout recording",
+      "desc": "Records when an external storage device drops out and returns within 60 seconds. Keeps the time, manufacturer and product, and an identifier meaningful only on this PC for 30 days. Unplugging and reconnecting within 60 seconds is recorded without distinguishing it, and turning off the Devices page stops it.",
+      "clear": "Clear records",
+      "clearConfirmTitle": "Clear dropout records?",
+      "clearConfirmBody": "All saved dropout records are deleted. This cannot be undone.",
+      "cleared": "Dropout records cleared.",
+      "clearError": "Dropout records could not be cleared: {error}",
+      "error": "Could not change dropout recording: {error}",
+      "confirmTitle": "Dropout recording",
+      "confirmBody": "Clear the existing dropout records? Cancel keeps them.",
+      "confirmDelete": "Clear records"
+    }
+  },
   "language": {
     "title": "Display language",
     "desc": "Applies at once. “Same as Windows” follows the display language.",

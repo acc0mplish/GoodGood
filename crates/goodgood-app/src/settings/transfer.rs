@@ -45,6 +45,7 @@ pub const ALLOWED_PREFERENCES: &[&str] = &[
     "tableSort.startup",
     "tableSort.containers",
     "tableSort.network",
+    "tableSort.devices",
     "interval",
     "processColumns",
     "processVisibility",
@@ -65,7 +66,11 @@ pub const ALLOWED_PREFERENCES: &[&str] = &[
     "containers.page",
     "audit.page",
     "logs.page",
+    "devices.page",
+    "devices.view",
+    "devices.dropout",
     "services.filter",
+    "services.kindFilter",
     "startup.locationFilter",
     "connections.protocolFilter",
     "connections.directionFilter",
@@ -112,6 +117,7 @@ pub const EXCLUDED_PREFERENCES: &[&str] = &[
     "rowMarks.history",
     "rowMarks.audit",
     "rowMarks.logs",
+    "rowMarks.devices",
     "update.from",
     "update.announced",
     "updateDismissed",
@@ -430,7 +436,9 @@ fn portable_preferences(preferences: &Preferences) -> Preferences {
     preferences
         .iter()
         .filter(|(key, _)| valid_key(key) && portable_preference(key))
-        .map(|(key, value)| (key.clone(), value.clone()))
+        .filter_map(|(key, value)| {
+            validate_preference(key, value).map(|value| (key.clone(), value))
+        })
         .collect()
 }
 
@@ -482,6 +490,351 @@ fn parse_settings(raw: &Value, unknown: &mut usize) -> Result<Settings, Transfer
     Ok(settings)
 }
 
+fn boolean(value: &Value) -> Option<Value> {
+    value.is_boolean().then(|| value.clone())
+}
+
+fn optional_boolean(value: &Value) -> Option<Value> {
+    (value.is_null() || value.is_boolean()).then(|| value.clone())
+}
+
+fn one_of(value: &Value, choices: &[&str]) -> Option<Value> {
+    let text = value.as_str()?;
+    choices.contains(&text).then(|| value.clone())
+}
+
+fn integer_in(value: &Value, low: i64, high: i64) -> Option<Value> {
+    let number = value.as_f64()?;
+    (number.is_finite() && number.fract() == 0. && number >= low as f64 && number <= high as f64)
+        .then(|| Value::from(number as i64))
+}
+
+fn integer_choice(value: &Value, choices: &[i64]) -> Option<Value> {
+    let number = value.as_f64()?;
+    (number.is_finite()
+        && number.fract() == 0.
+        && number >= i64::MIN as f64
+        && number <= i64::MAX as f64)
+        .then_some(number as i64)
+        .filter(|number| choices.contains(number))
+        .map(Value::from)
+}
+
+fn number_in(value: &Value, low: f64, high: f64) -> Option<Value> {
+    let number = value.as_f64()?;
+    (number.is_finite() && number >= low && number <= high).then(|| value.clone())
+}
+
+const PROCESS_COLUMNS: &[&str] = &[
+    "name",
+    "imageName",
+    "pid",
+    "ppid",
+    "path",
+    "description",
+    "company",
+    "version",
+    "signature",
+    "architecture",
+    "elevated",
+    "commandLine",
+    "sessionId",
+    "createTime",
+    "threads",
+    "handles",
+    "suspended",
+    "efficiency",
+    "cpu",
+    "cpuTime",
+    "cpuUserTime",
+    "cpuKernelTime",
+    "basePriority",
+    "mem",
+    "workingSet",
+    "peakWorkingSet",
+    "commit",
+    "virtualSize",
+    "pageFaults",
+    "memoryPriority",
+    "diskRead",
+    "diskWrite",
+    "io",
+    "ioRead",
+    "ioWrite",
+    "ioOther",
+    "ioReadTotal",
+    "ioWriteTotal",
+    "ioOtherTotal",
+    "ioPriority",
+    "net",
+    "netReceived",
+    "netSent",
+    "gpu",
+    "gpuEngine",
+    "gpuDedicated",
+    "gpuShared",
+];
+
+const SERVICES_SORTS: &[&str] = &["display", "name", "kind", "pid", "state", "start", "path"];
+const STARTUP_SORTS: &[&str] = &["name", "publisher", "state", "location", "trigger"];
+const CONTAINERS_SORTS: &[&str] = &[
+    "name", "state", "cpu", "memory", "netRx", "netTx", "blkRead", "blkWrite", "pids", "image",
+    "created",
+];
+const NETWORK_SORTS: &[&str] = &[
+    "process",
+    "pid",
+    "proto",
+    "direction",
+    "scope",
+    "local",
+    "lport",
+    "remote",
+    "rport",
+    "service",
+    "state",
+];
+const DEVICES_SORTS: &[&str] = &["name", "kind", "bus", "current", "maximum", "status"];
+
+fn sort_preference(value: &Value, key_name: &str, columns: &[&str]) -> Option<Value> {
+    let object = value.as_object()?;
+    let key = object.get(key_name)?.as_str()?;
+    let descending = object.get("desc")?.as_bool()?;
+    if !columns.contains(&key) {
+        return None;
+    }
+    let mut sort = Map::new();
+    sort.insert(key_name.to_owned(), Value::String(key.to_owned()));
+    sort.insert("desc".to_owned(), Value::Bool(descending));
+    Some(Value::Object(sort))
+}
+
+fn string_list(value: &Value, allowed: &[&str]) -> Option<Value> {
+    let array = value.as_array()?;
+    let mut out = Vec::with_capacity(array.len());
+    for item in array {
+        let text = item.as_str()?;
+        if !allowed.contains(&text) {
+            return None;
+        }
+        out.push(Value::String(text.to_owned()));
+    }
+    Some(Value::Array(out))
+}
+
+fn process_columns(value: &Value) -> Option<Value> {
+    let object = value.as_object()?;
+    let mut out = Map::new();
+    for key in ["selected", "order"] {
+        if let Some(list) = object.get(key) {
+            out.insert(key.to_owned(), string_list(list, PROCESS_COLUMNS)?);
+        }
+    }
+    for key in ["autoWidth", "fullWidth"] {
+        if let Some(flag) = object.get(key) {
+            out.insert(key.to_owned(), boolean(flag)?);
+        }
+    }
+    for key in ["widths", "overrides"] {
+        if let Some(widths) = object.get(key) {
+            let widths = widths.as_object()?;
+            let mut clean = Map::new();
+            for (column, width) in widths {
+                if !PROCESS_COLUMNS.contains(&column.as_str()) {
+                    return None;
+                }
+                let width = width.as_f64()?;
+                if !width.is_finite() || !(48. ..=1200.).contains(&width) {
+                    return None;
+                }
+                clean.insert(column.clone(), width.into());
+            }
+            out.insert(key.to_owned(), Value::Object(clean));
+        }
+    }
+    (!out.is_empty()).then_some(Value::Object(out))
+}
+
+fn process_visibility(value: &Value) -> Option<Value> {
+    let object = value.as_object()?;
+    let mut out = Map::new();
+    for key in ["keep", "hide"] {
+        let Some(list) = object.get(key) else {
+            continue;
+        };
+        let list = list.as_array()?;
+        if list.len() > 128 {
+            return None;
+        }
+        let mut names = Vec::with_capacity(list.len());
+        let mut length = 0usize;
+        for name in list {
+            let name = name.as_str()?;
+            length = length.saturating_add(name.len());
+            if name.is_empty()
+                || name.len() > 260
+                || length > 32_768
+                || name
+                    .chars()
+                    .any(|c| c.is_control() || "\\/:*?\"<>|".contains(c))
+            {
+                return None;
+            }
+            names.push(Value::String(name.to_owned()));
+        }
+        out.insert(key.to_owned(), Value::Array(names));
+    }
+    (!out.is_empty()).then_some(Value::Object(out))
+}
+
+fn gpu_engines(value: &Value) -> Option<Value> {
+    let object = value.as_object()?;
+    let mut out = Map::new();
+    for (model, choice) in object {
+        if model.is_empty() {
+            return None;
+        }
+        let choice = choice.as_object()?;
+        let mut clean = Map::new();
+        if let Some(smart) = choice.get("smart") {
+            clean.insert("smart".to_owned(), boolean(smart)?);
+        }
+        if let Some(count) = choice.get("count") {
+            clean.insert(
+                "count".to_owned(),
+                if count.is_null() {
+                    Value::Null
+                } else {
+                    integer_in(count, 1, 1024)?
+                },
+            );
+        }
+        if let Some(order) = choice.get("order") {
+            let order = order.as_array()?;
+            if order.iter().any(|entry| !entry.is_string()) {
+                return None;
+            }
+            clean.insert("order".to_owned(), Value::Array(order.clone()));
+        }
+        out.insert(model.clone(), Value::Object(clean));
+    }
+    Some(Value::Object(out))
+}
+
+/// Checks one portable preference's value by type and range; invalid values
+/// are dropped instead of stored or exported again.
+fn validate_preference(key: &str, value: &Value) -> Option<Value> {
+    match key {
+        "uiScale" => integer_in(value, 80, 150),
+        "fontSize" => integer_in(value, 11, 20),
+        "navPosition" => one_of(value, &["top", "side"]),
+        "navExpanded" => boolean(value),
+        "navWidth" => number_in(value, 150., 320.),
+        "detailsPanel" => match value {
+            Value::Bool(_) => Some(value.clone()),
+            _ => one_of(value, &["open", "auto", "closed"]),
+        },
+        "detailsWidth" => number_in(value, 300., 560.),
+        "perfSideWidth" => number_in(value, 200., 440.),
+        "trafficDetailWidth" => number_in(value, 300., 680.),
+        "view" => one_of(value, &["apps", "tree", "list"]),
+        "networkView" => one_of(value, &["connections", "traffic"]),
+        "sort" => sort_preference(value, "key", PROCESS_COLUMNS),
+        "tableSort.services" => sort_preference(value, "id", SERVICES_SORTS),
+        "tableSort.startup" => sort_preference(value, "id", STARTUP_SORTS),
+        "tableSort.containers" => sort_preference(value, "id", CONTAINERS_SORTS),
+        "tableSort.network" => sort_preference(value, "id", NETWORK_SORTS),
+        "tableSort.devices" => sort_preference(value, "id", DEVICES_SORTS),
+        "interval" => integer_choice(value, &[500, 1000, 2000, 5000]),
+        "processColumns" => process_columns(value),
+        "processVisibility" => process_visibility(value),
+        "hideSystem.processes" | "hideSystem.network" => boolean(value),
+        "collapsedSections" => string_list(value, &["apps", "background", "windows"]),
+        "groupByUser" => one_of(value, &["auto", "on", "off"]),
+        "holdOrderOnHover" => boolean(value),
+        "netUnit" => one_of(value, &["bytes", "bits"]),
+        "motion.ui" | "motion.window" | "motion.charts" => optional_boolean(value),
+        "motion.chartMode" => {
+            if value.is_null() {
+                Some(Value::Null)
+            } else {
+                one_of(value, &["fluid", "balanced", "pixel", "off"])
+            }
+        }
+        "startPage" => {
+            if value.is_null() {
+                Some(Value::Null)
+            } else {
+                one_of(
+                    value,
+                    &[
+                        "processes",
+                        "performance",
+                        "services",
+                        "startup",
+                        "network",
+                        "history",
+                    ],
+                )
+            }
+        }
+        "trayPage" => one_of(value, &["current", "default"]),
+        "vitalsMode" => one_of(value, &["auto", "show", "hide"]),
+        "memory.releaseHidden" => integer_choice(value, &[0, 1, 10, 30]),
+        "containers.page" | "audit.page" | "logs.page" | "devices.page" => boolean(value),
+        "devices.view" => one_of(value, &["category", "tree"]),
+        "devices.dropout" => boolean(value),
+        "services.filter" => one_of(value, &["all", "running", "stopped"]),
+        "services.kindFilter" => one_of(value, &["services", "drivers", "all"]),
+        "startup.locationFilter" => one_of(
+            value,
+            &["all", "registry", "folder", "package", "task", "advanced"],
+        ),
+        "connections.protocolFilter" => one_of(value, &["all", "tcp", "tcp6", "udp", "udp6"]),
+        "connections.directionFilter" => one_of(
+            value,
+            &["all", "listen", "inbound", "outbound", "loopback", "bound"],
+        ),
+        "connections.scopeFilter" => {
+            one_of(value, &["all", "any", "loopback", "private", "public"])
+        }
+        "connections.filter" => one_of(
+            value,
+            &[
+                "all",
+                "listen",
+                "established",
+                "syn",
+                "closing",
+                "timeWait",
+                "closed",
+            ],
+        ),
+        "cpuMode" => one_of(value, &["overall", "logical"]),
+        "cpuPage" | "diskPage" => one_of(value, &["overview", "details"]),
+        "coreFilter" => one_of(value, &["all", "p", "e", "lp"]),
+        "cpuKernelTime" => boolean(value),
+        "gpuEngines" => gpu_engines(value),
+        "gpuLayout" => one_of(value, &["grid", "focus", "rows"]),
+        "gpuEngineShare" => number_in(value, 0.3, 0.85),
+        "overviewHardwareVisible"
+        | "overviewTipsExpanded"
+        | "trafficGuide"
+        | "trafficGrouped"
+        | "star.remind"
+        | "notice.trayRate"
+        | "notice.minimizedRate" => boolean(value),
+        "audit.evidenceMark" => {
+            if value.is_null() {
+                Some(Value::Null)
+            } else {
+                one_of(value, &["titleBar", "watermark"])
+            }
+        }
+        _ => Some(value.clone()),
+    }
+}
+
 fn parse_preferences(raw: &Value, unknown: &mut usize) -> Result<Preferences, TransferError> {
     let Some(object) = raw.as_object() else {
         return Err(TransferError::Corrupt);
@@ -489,7 +842,9 @@ fn parse_preferences(raw: &Value, unknown: &mut usize) -> Result<Preferences, Tr
     let mut preferences = Preferences::new();
     for (key, value) in object {
         if valid_key(key) && portable_preference(key) {
-            preferences.insert(key.clone(), value.clone());
+            if let Some(value) = validate_preference(key, value) {
+                preferences.insert(key.clone(), value);
+            }
         } else if valid_key(key) && !excluded_preference(key) {
             *unknown += 1;
         }
@@ -676,8 +1031,11 @@ pub fn merge_preferences(imported: &Preferences, local: &Preferences) -> Prefere
         }
     }
     for key in ALLOWED_PREFERENCES {
-        if let Some(value) = imported.get(*key) {
-            merged.insert((*key).to_owned(), value.clone());
+        if let Some(value) = imported
+            .get(*key)
+            .and_then(|value| validate_preference(key, value))
+        {
+            merged.insert((*key).to_owned(), value);
         }
     }
     merged
@@ -1011,7 +1369,7 @@ mod tests {
                 "unknownFutureSetting": "ignored"
             },
             "preferences": {
-                "navPosition": "left",
+                "navPosition": "side",
                 "history.kinds": {"apps": ["other.exe"]},
                 "auditBefore": "C:/other/report.json",
                 "page": "history",
@@ -1021,7 +1379,7 @@ mod tests {
         let imported = parse(&serde_json::to_vec(&file).unwrap()).unwrap();
         assert_eq!(imported.unknown_keys, 3);
         assert_eq!(imported.rules(), 1);
-        assert_eq!(imported.preferences["navPosition"], "left");
+        assert_eq!(imported.preferences["navPosition"], "side");
         assert!(!imported.preferences.contains_key("futurePreference"));
         assert!(!imported.preferences.contains_key("auditBefore"));
         assert!(!imported.preferences.contains_key("page"));
@@ -1042,7 +1400,7 @@ mod tests {
         assert_eq!(planned.settings.desktop_monitor.opacity, 100);
         // Local-only preferences survive; portable imported ones apply; keys
         // outside the allow-list in the file are ignored.
-        assert_eq!(planned.preferences["navPosition"], "left");
+        assert_eq!(planned.preferences["navPosition"], "side");
         assert_eq!(
             planned.preferences[HISTORY_KINDS]["apps"],
             json!(["contoso.exe"])
@@ -1167,6 +1525,198 @@ mod tests {
         });
         let imported = parse(&serde_json::to_vec(&file).unwrap()).unwrap();
         assert_eq!(imported.settings.update_proxy, "https://proxy.example/");
+    }
+
+    #[test]
+    fn invalid_imported_preferences_are_dropped_by_type_and_range() {
+        let file = json!({
+            "format": FORMAT_NAME,
+            "formatVersion": 1,
+            "settings": {},
+            "preferences": {
+                "uiScale": "크게",
+                "fontSize": 999,
+                "navPosition": "bogus",
+                "navWidth": -10,
+                "detailsPanel": "bogus",
+                "view": "bogus",
+                "networkView": "bogus",
+                "interval": 1234,
+                "collapsedSections": "apps",
+                "memory.releaseHidden": -1,
+                "devices.view": "bogus",
+                "services.filter": "bogus",
+                "sort": {"key": "bogus", "desc": true},
+                "tableSort.services": {"id": "bogus", "desc": true},
+                "processColumns": {"selected": "name"},
+                "processVisibility": {"keep": "a.exe"},
+                "gpuEngines": "bogus",
+                "gpuEngineShare": 5.0,
+                "audit.evidenceMark": "bogus",
+                "motion.chartMode": "bogus",
+                "startPage": "settings",
+                "cpuPage": "bogus"
+            }
+        });
+        let imported = parse(&serde_json::to_vec(&file).unwrap()).unwrap();
+        assert!(
+            imported.preferences.is_empty(),
+            "{:?}",
+            imported.preferences
+        );
+        assert_eq!(imported.unknown_keys, 0);
+        let local = Preferences::from([
+            ("uiScale".to_owned(), json!(125)),
+            ("navPosition".to_owned(), json!("top")),
+        ]);
+        let planned = plan(&imported, &Settings::default(), &local);
+        assert!(!planned.preferences.contains_key("uiScale"));
+        assert!(!planned.preferences.contains_key("navPosition"));
+        assert_eq!(planned.changed_preferences, 2);
+    }
+
+    #[test]
+    fn every_allowed_preference_has_a_validated_value() {
+        let sort = json!({"key": "cpu", "desc": true});
+        let table_sort = json!({"id": "name", "desc": false});
+        let samples: Vec<(&str, Value)> = vec![
+            ("uiScale", json!(125)),
+            ("fontSize", json!(13)),
+            ("navPosition", json!("side")),
+            ("navExpanded", json!(true)),
+            ("navWidth", json!(184.)),
+            ("detailsPanel", json!("auto")),
+            ("detailsWidth", json!(400.)),
+            ("perfSideWidth", json!(248.)),
+            ("trafficDetailWidth", json!(400.)),
+            ("view", json!("tree")),
+            ("networkView", json!("traffic")),
+            ("sort", sort.clone()),
+            ("tableSort.services", table_sort.clone()),
+            ("tableSort.startup", table_sort.clone()),
+            ("tableSort.containers", table_sort.clone()),
+            ("tableSort.network", json!({"id": "lport", "desc": true})),
+            ("tableSort.devices", table_sort),
+            ("interval", json!(2000)),
+            (
+                "processColumns",
+                json!({"selected": ["name", "cpu"], "order": ["name", "cpu"],
+                    "autoWidth": true, "widths": {"cpu": 70.0}, "overrides": {},
+                    "fullWidth": false}),
+            ),
+            (
+                "processVisibility",
+                json!({"keep": ["explorer.exe"], "hide": ["helper.exe"]}),
+            ),
+            ("hideSystem.processes", json!(true)),
+            ("hideSystem.network", json!(false)),
+            ("collapsedSections", json!(["apps", "background"])),
+            ("groupByUser", json!("off")),
+            ("holdOrderOnHover", json!(true)),
+            ("netUnit", json!("bits")),
+            ("motion.ui", json!(false)),
+            ("motion.window", Value::Null),
+            ("motion.charts", json!(true)),
+            ("motion.chartMode", json!("balanced")),
+            ("startPage", json!("history")),
+            ("trayPage", json!("default")),
+            ("vitalsMode", json!("hide")),
+            ("memory.releaseHidden", json!(10)),
+            ("containers.page", json!(true)),
+            ("audit.page", json!(false)),
+            ("logs.page", json!(true)),
+            ("devices.page", json!(true)),
+            ("devices.view", json!("tree")),
+            ("devices.dropout", json!(true)),
+            ("services.filter", json!("running")),
+            ("services.kindFilter", json!("drivers")),
+            ("startup.locationFilter", json!("advanced")),
+            ("connections.protocolFilter", json!("tcp6")),
+            ("connections.directionFilter", json!("outbound")),
+            ("connections.scopeFilter", json!("private")),
+            ("connections.filter", json!("established")),
+            ("cpuMode", json!("logical")),
+            ("cpuPage", json!("details")),
+            ("diskPage", json!("details")),
+            ("coreFilter", json!("e")),
+            ("cpuKernelTime", json!(false)),
+            (
+                "gpuEngines",
+                json!({"GPU 0": {"smart": true, "count": null, "order": ["3D"]}}),
+            ),
+            ("gpuLayout", json!("focus")),
+            ("gpuEngineShare", json!(0.6)),
+            ("overviewHardwareVisible", json!(true)),
+            ("overviewTipsExpanded", json!(false)),
+            ("trafficGuide", json!(true)),
+            ("trafficGrouped", json!(false)),
+            ("audit.evidenceMark", Value::Null),
+            ("star.remind", json!(true)),
+            ("notice.trayRate", json!(false)),
+            ("notice.minimizedRate", json!(true)),
+        ];
+        assert_eq!(samples.len(), ALLOWED_PREFERENCES.len());
+        for (key, value) in &samples {
+            assert!(portable_preference(key), "{key} is not portable");
+            assert_eq!(
+                validate_preference(key, value).as_ref(),
+                Some(value),
+                "{key} rejected its valid sample"
+            );
+        }
+        for key in ALLOWED_PREFERENCES {
+            assert!(
+                samples.iter().any(|(sample, _)| sample == key),
+                "missing sample for {key}"
+            );
+        }
+        // Invalid values for any of them are dropped.
+        for key in ALLOWED_PREFERENCES {
+            assert_eq!(
+                validate_preference(key, &json!({"unexpected": true})),
+                None,
+                "{key} accepted an invalid value"
+            );
+        }
+    }
+
+    #[test]
+    fn valid_imported_preferences_are_normalized_and_counted() {
+        let file = json!({
+            "format": FORMAT_NAME,
+            "formatVersion": 1,
+            "settings": {},
+            "preferences": {
+                "uiScale": 125.0,
+                "interval": 500.0,
+                "memory.releaseHidden": 30.0,
+                "tableSort.services": {"id": "start", "desc": true},
+                "sort": {"key": "mem", "desc": false},
+                "gpuEngineShare": 0.85,
+                "devices.view": "category"
+            }
+        });
+        let imported = parse(&serde_json::to_vec(&file).unwrap()).unwrap();
+        assert_eq!(imported.preferences["uiScale"], json!(125));
+        assert_eq!(imported.preferences["interval"], json!(500));
+        assert_eq!(imported.preferences["memory.releaseHidden"], json!(30));
+        assert_eq!(
+            imported.preferences["tableSort.services"],
+            json!({"id": "start", "desc": true})
+        );
+        assert_eq!(
+            imported.preferences["sort"],
+            json!({"key": "mem", "desc": false})
+        );
+        let local = Preferences::from([
+            ("uiScale".to_owned(), json!(125)),
+            ("interval".to_owned(), json!(1000)),
+        ]);
+        let planned = plan(&imported, &Settings::default(), &local);
+        assert_eq!(planned.preferences["uiScale"], json!(125));
+        assert_eq!(planned.preferences["interval"], json!(500));
+        assert!(!planned.preferences.contains_key("navPosition"));
+        assert_eq!(planned.changed_preferences, 6);
     }
 
     #[test]
@@ -1541,6 +2091,7 @@ mod tests {
             "tableSort.containers",
             "tableSort.network",
             "tableSort.history",
+            "tableSort.devices",
             "rowMarks.processes",
             "rowMarks.services",
             "rowMarks.startup",
@@ -1550,6 +2101,7 @@ mod tests {
             "rowMarks.history",
             "rowMarks.audit",
             "rowMarks.logs",
+            "rowMarks.devices",
             "notice.trayRate",
             "notice.minimizedRate",
             HISTORY_KINDS,
@@ -1564,6 +2116,7 @@ mod tests {
         }
         // Actions that only drive an effect and are not stored preferences.
         let action_only = [
+            "historyExport",
             "auditPage",
             "clearSearch",
             "columnsCategory",
@@ -1572,6 +2125,7 @@ mod tests {
             "copyList",
             "copyMoment",
             "deleteNote",
+            "devicesPage",
             "fitProcessColumn",
             "finishOnboarding",
             "goToService",
@@ -1609,5 +2163,30 @@ mod tests {
                 "{key} is in both lists"
             );
         }
+    }
+
+    #[test]
+    fn device_view_and_dropout_preferences_travel_in_exports() {
+        let preferences = BTreeMap::from([
+            ("devices.page".to_owned(), json!(false)),
+            ("devices.view".to_owned(), json!("tree")),
+            ("devices.dropout".to_owned(), json!(true)),
+        ]);
+        for key in ["devices.page", "devices.view", "devices.dropout"] {
+            assert!(portable_preference(key), "{key} missing from allow-list");
+        }
+        let bytes = export(
+            &Settings::default(),
+            &preferences,
+            "2026.12.1",
+            "2026-12-10T04:00:00Z",
+        )
+        .unwrap();
+        let raw: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(raw["preferences"]["devices.page"], false);
+        assert_eq!(raw["preferences"]["devices.view"], "tree");
+        assert_eq!(raw["preferences"]["devices.dropout"], true);
+        let imported = parse(&bytes).unwrap();
+        assert_eq!(imported.preferences, preferences);
     }
 }

@@ -1,0 +1,203 @@
+{
+  "search": "Rechercher un nom, un fabricant ou un ID matériel",
+  "loading": "Lecture des appareils…",
+  "failed": "Les appareils n’ont pas pu être lus.",
+  "unresponsive": "La liste des appareils ne répond pas.",
+  "empty": "Aucun appareil n’est connecté.",
+  "noMatch": "Aucun appareil ne correspond.",
+  "clearFilter": "Effacer les filtres",
+  "refresh": "Relire",
+  "readAt": "Dernière lecture {time}",
+  "unnamed": "Appareil sans nom",
+  "showSoftware": "Afficher les appareils logiciels",
+  "showSoftwareCount": "Afficher les appareils logiciels ({count} masqués)",
+  "softwareHidden": "Appareils logiciels masqués : {count}",
+  "linksPartial": "Certains concentrateurs USB n’ont pas répondu, les vitesses n’ont donc pas toutes pu être lues.",
+  "linksUnavailable": "Les vitesses de liaison PCIe et USB n’ont pas pu être lues. Les périphériques sont affichés sans valeurs de vitesse.",
+  "itemCount": "Appareils : {shown} sur {total}",
+  "view": {
+    "category": "Par type",
+    "tree": "Arborescence des connexions"
+  },
+  "footer": {
+    "summary": "Appareils : {devices} · Entrées du Gestionnaire de périphériques : {devnodes} · Appareils logiciels masqués : {hidden}"
+  },
+  "figure": {
+    "devices": "Appareils",
+    "problems": "Problèmes",
+    "slow": "Liaisons lentes",
+    "devnodeNote": "Entrées du Gestionnaire de périphériques au total : {count}",
+    "problemNote": "Appareils avec un code de problème",
+    "slowNote": "Appareils connectés sous leur vitesse maximale",
+    "ports": "Ports USB libres",
+    "portsNote": "Ports libres que Windows signale comme utilisables par l’utilisateur",
+    "portsUnconfirmed": "Connecteurs non confirmés : {count}"
+  },
+  "ports": {
+    "title": "Ports USB libres",
+    "description": "Ports que Windows signale comme utilisables par l’utilisateur. Des connecteurs internes de la carte mère peuvent être inclus.",
+    "unread": "Non lu",
+    "unreadNote": "Les concentrateurs USB n’ont pas pu être lus.",
+    "emptyCount": "Ports libres",
+    "unconfirmed": "Connecteurs non confirmés : {count}",
+    "unconfirmedTag": "Non confirmé",
+    "location": "Concentrateur {hub}, port {port}",
+    "supported": "Vitesse prise en charge",
+    "speed11": "1.1",
+    "speed20": "2.0",
+    "speed3": "3.x",
+    "typeC": "USB-C",
+    "yes": "Oui",
+    "no": "Non",
+    "state": "État",
+    "emptyState": "Libre",
+    "inUse": "Utilisé",
+    "internal": "Connecteur interne",
+    "device": "Appareil connecté",
+    "noDevice": "Aucun appareil connecté",
+    "unknownDevice": "Appareil inconnu"
+  },
+  "filter": {
+    "kind": "Catégorie",
+    "connection": "Connexion",
+    "status": "État",
+    "all": "Tous",
+    "slow": "Liaisons lentes",
+    "button": "{name} : {value}"
+  },
+  "status": {
+    "all": "Tous",
+    "problem": "Problème",
+    "disabled": "Désactivé",
+    "slow": "Connexion lente",
+    "normal": "Correct",
+    "unknown": "Inconnu",
+    "problemCode": "Code de problème {code}",
+    "problemBelow": "Contient {count} problème"
+  },
+  "category": {
+    "all": "Tous",
+    "system": "Système",
+    "memory": "Mémoire",
+    "storage": "Stockage",
+    "graphics": "Graphique",
+    "usb": "USB",
+    "network": "Réseau",
+    "audio": "Audio",
+    "input": "Entrée",
+    "bluetooth": "Bluetooth",
+    "other": "Autre"
+  },
+  "connection": {
+    "all": "Tous",
+    "system": "Système",
+    "memory": "Mémoire",
+    "usb": "USB",
+    "pcie": "PCIe",
+    "storage": "Stockage",
+    "bluetooth": "Bluetooth",
+    "display": "Écran",
+    "audio": "Audio",
+    "network": "Réseau",
+    "other": "Autre"
+  },
+  "link": {
+    "notReported": "Non signalé",
+    "pcie": "PCIe {generation}.0 x{lanes}",
+    "gbps": "{speed} Gbps",
+    "mbps": "{speed} Mbps",
+    "usbAtLeast10": "10 Gbps ou plus",
+    "usbLow": "1.5 Mbps"
+  },
+  "column": {
+    "name": "Appareil",
+    "category": "Catégorie",
+    "connection": "Connexion",
+    "current": "Vitesse actuelle",
+    "maximum": "Vitesse maximale",
+    "status": "État"
+  },
+  "menu": {
+    "copyHardwareId": "Copier l’ID matériel",
+    "openDeviceManager": "Ouvrir le Gestionnaire de périphériques",
+    "viewInPerformance": "Afficher dans Performances",
+    "viewInLogs": "Afficher dans Journaux"
+  },
+  "copyWhat": {
+    "hardwareId": "ID matériel"
+  },
+  "copy": {
+    "description": "Description du pilote",
+    "manufacturer": "Fabricant",
+    "hardwareId": "ID matériel"
+  },
+  "problem": {
+    "noDescription": "Aucune description"
+  },
+  "openFailed": "Le Gestionnaire de périphériques n’a pas pu être ouvert ({code}).",
+  "system": {
+    "title": "Cet ordinateur"
+  },
+  "save": {
+    "button": "Enregistrer",
+    "csv": "Enregistrer au format CSV",
+    "html": "Enregistrer au format HTML",
+    "title": "Enregistrer la liste des appareils",
+    "csvFilter": "Fichiers CSV",
+    "htmlFilter": "Fichiers HTML",
+    "saved": "Enregistré",
+    "error": {
+      "denied": "Aucune autorisation d’enregistrement",
+      "other": "Enregistrement impossible (erreur {code})",
+      "unknown": "Enregistrement impossible"
+    }
+  },
+  "dropout": {
+    "title": "Déconnexions",
+    "heading": "Déconnexions : {total}",
+    "off": "L’historique des déconnexions est désactivé.",
+    "openSettings": "Activer dans les réglages",
+    "empty": "Aucun enregistrement.",
+    "gap": "{seconds} s",
+    "unknownModel": "Stockage inconnu",
+    "replugNote": "Un appareil débranché à la main puis rebranché en 60 secondes ne peut pas être distingué d’une déconnexion."
+  },
+  "log": {
+    "relatedName": "Installation des appareils et pilotes"
+  },
+  "detail": {
+    "empty": "Sélectionnez un appareil pour voir sa connexion, son pilote et son ID matériel.",
+    "close": "Fermer",
+    "problem": "Problème",
+    "disabled": "L’utilisateur a désactivé cet appareil.",
+    "slowTitle": "Liaison lente",
+    "slow": "Connecté sous sa vitesse maximale. Vérifiez le port et le câble.",
+    "judgment": "Évaluation de la vitesse",
+    "judge": {
+      "problem": "Problème",
+      "note": "Référence",
+      "notJudged": "Non évalué"
+    },
+    "pcieReadAt": "Les vitesses de liaison PCIe sont les valeurs lues à {time}.",
+    "connection": "Connexion",
+    "bus": "Connexion : {value}",
+    "current": "Vitesse actuelle : {value}",
+    "maximum": "Vitesse maximale : {value}",
+    "software": "Appareil logiciel",
+    "grouped": "Éléments regroupés",
+    "driver": "Pilote",
+    "driverName": "Pilote",
+    "driverVersion": "Version",
+    "driverDate": "Date",
+    "driverProvider": "Fournisseur",
+    "driverInf": "INF",
+    "field": "{name} : {value}",
+    "noDriver": "Les informations du pilote n’ont pas pu être lues.",
+    "noHardwareId": "Aucun ID matériel",
+    "hardwareId": "ID matériel",
+    "copyHardwareId": "Copier l’ID matériel",
+    "openDeviceManager": "Ouvrir le Gestionnaire de périphériques",
+    "viewInPerformance": "Afficher dans Performances",
+    "viewInLogs": "Afficher dans Journaux"
+  }
+}

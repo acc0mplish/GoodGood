@@ -4,12 +4,11 @@ use std::mem::{offset_of, size_of};
 
 use serde::{Deserialize, Serialize};
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
-    CM_Get_DevNode_PropertyW, CM_Get_Device_IDW, CM_Get_Parent, CR_SUCCESS, DIGCF_DEVICEINTERFACE,
-    DIGCF_PRESENT, HDEVINFO, SP_DEVICE_INTERFACE_DATA, SP_DEVICE_INTERFACE_DETAIL_DATA_W,
-    SP_DEVINFO_DATA, SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInterfaces,
-    SetupDiGetClassDevsW, SetupDiGetDeviceInterfaceDetailW,
+    CM_Get_Device_IDW, CM_Get_Parent, CR_SUCCESS, DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, HDEVINFO,
+    SP_DEVICE_INTERFACE_DATA, SP_DEVICE_INTERFACE_DETAIL_DATA_W, SP_DEVINFO_DATA,
+    SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsW,
+    SetupDiGetDeviceInterfaceDetailW,
 };
-use windows::Win32::Devices::Properties::{DEVPROP_TYPE_UINT32, DEVPROPTYPE};
 use windows::Win32::Foundation::DEVPROPKEY;
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
@@ -17,11 +16,17 @@ use windows::Win32::Storage::FileSystem::{
 use windows::Win32::System::Ioctl::IOCTL_STORAGE_GET_DEVICE_NUMBER;
 use windows::core::{GUID, PCWSTR};
 
+use crate::devices::property;
 use crate::util::{AlignedBuf, OwnedHandle};
 
 const DISK_INTERFACE: GUID = GUID::from_u128(0x53f56307_b6bf_11d0_94f2_00a0c91efb8b);
 // Windows SDK pciprop.h, DEVPKEY_PciDevice_{Current,Max}Link{Speed,Width}.
 const PCI_PROPERTIES: GUID = GUID::from_u128(0x3ab22e31_8264_4b4e_9af5_a8d2d8e33e62);
+// DEVPKEY_Device_Service (devpkey.h).
+const DEVICE_SERVICE: DEVPROPKEY = DEVPROPKEY {
+    fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0),
+    pid: 6,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,19 +55,48 @@ impl Drop for DeviceSet {
 }
 
 pub(super) fn query(index: u32) -> Option<PcieLink> {
-    let mut node = disk_node(index)?;
+    query_node(disk_node(index)?)
+}
+
+/// Reads the link properties reported by the nearest PCI node at or above
+/// `node`. The endpoint is stopped at even if it exposes no link properties,
+/// so a bridge's link describes another connection in the device tree.
+pub(crate) fn query_node(node: u32) -> Option<PcieLink> {
+    let pci = pci_node(node)?;
+    let current = rate(property(pci, 9), property(pci, 10));
+    let maximum = rate(property(pci, 11), property(pci, 12));
+    (current.is_some() || maximum.is_some()).then_some(PcieLink { current, maximum })
+}
+
+fn pci_node(mut node: u32) -> Option<u32> {
     for _ in 0..16 {
         let mut id = [0u16; 512];
         if unsafe { CM_Get_Device_IDW(node, &mut id, 0) } != CR_SUCCESS {
             return None;
         }
         if id.starts_with(&[b'P' as u16, b'C' as u16, b'I' as u16, b'\\' as u16]) {
-            // Stop at the endpoint even if it exposes no link properties; a bridge's
-            // link would describe another connection in the device tree.
-            let current = rate(property(node, 9), property(node, 10));
-            let maximum = rate(property(node, 11), property(node, 12));
-            return (current.is_some() || maximum.is_some())
-                .then_some(PcieLink { current, maximum });
+            return Some(node);
+        }
+        let mut parent = 0;
+        if unsafe { CM_Get_Parent(&mut parent, node, 0) } != CR_SUCCESS || parent == node {
+            return None;
+        }
+        node = parent;
+    }
+    None
+}
+
+/// Driver service of the controller above the disk, read from the PnP tree
+/// without opening the disk.
+pub(super) fn controller_service(index: u32) -> Option<String> {
+    let mut node = disk_node(index)?;
+    for _ in 0..16 {
+        if let Some(service) = property::string_lossy(node, &DEVICE_SERVICE)
+            && !service.is_empty()
+            && !service.eq_ignore_ascii_case("disk")
+            && !service.eq_ignore_ascii_case("partmgr")
+        {
+            return Some(service);
         }
         let mut parent = 0;
         if unsafe { CM_Get_Parent(&mut parent, node, 0) } != CR_SUCCESS || parent == node {
@@ -78,21 +112,7 @@ fn property(node: u32, pid: u32) -> Option<u32> {
         fmtid: PCI_PROPERTIES,
         pid,
     };
-    let mut value = [0u8; 4];
-    let mut size = value.len() as u32;
-    let mut kind = DEVPROPTYPE::default();
-    let status = unsafe {
-        CM_Get_DevNode_PropertyW(
-            node,
-            &key,
-            &mut kind,
-            Some(value.as_mut_ptr()),
-            &mut size,
-            0,
-        )
-    };
-    (status == CR_SUCCESS && size == 4 && kind == DEVPROP_TYPE_UINT32)
-        .then(|| u32::from_le_bytes(value))
+    property::u32(node, &key)
 }
 
 fn rate(generation: Option<u32>, lanes: Option<u32>) -> Option<PcieLinkRate> {

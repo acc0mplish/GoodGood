@@ -21,6 +21,15 @@
     "running": "실행 중",
     "stopped": "중지됨"
   },
+  "kind": {
+    "service": "서비스",
+    "kernelDriver": "커널 드라이버",
+    "fileSystemDriver": "파일 시스템 드라이버"
+  },
+  "kindFilter": {
+    "all": "서비스, 드라이버",
+    "drivers": "드라이버"
+  },
   "search": "이름, 설명 또는 PID 검색",
   "control": {
     "start": "서비스 시작",
@@ -43,7 +52,9 @@
   },
   "column": {
     "display": "서비스",
+    "kind": "유형",
     "startType": "시작 유형",
+    "path": "파일 경로",
     "description": "설명"
   },
   "loading": "서비스를 읽는 중…",

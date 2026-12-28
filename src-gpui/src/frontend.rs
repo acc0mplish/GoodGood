@@ -7,6 +7,7 @@ mod charts;
 mod collation;
 mod columns;
 mod containers;
+mod devices;
 mod diagnostic_summary;
 mod dialogs;
 mod flip;
@@ -68,12 +69,13 @@ use theme::{Palette, icon, label};
 /// Minutes hidden before the window gives its memory back; 0 for never.
 const RELEASE_HIDDEN_MINUTES: [u64; 4] = [0, 1, 10, 30];
 const DEFAULT_RELEASE_HIDDEN_MINUTES: u64 = 10;
-const PAGES: [(&str, &str); 12] = [
+const PAGES: [(&str, &str); 13] = [
     ("processes", "ProcessesIcon"),
     ("performance", "PulseIcon"),
     ("services", "ServicesIcon"),
     ("startup", "PowerIcon"),
     ("network", "GlobeIcon"),
+    ("devices", "KernelIcon"),
     ("containers", "ContainerIcon"),
     ("audit", "ShieldCheckIcon"),
     ("logs", "NotesIcon"),
@@ -104,6 +106,7 @@ struct OptionalPages {
     containers: bool,
     audit: bool,
     logs: bool,
+    devices: bool,
 }
 impl OptionalPages {
     /// Whether `page` can be listed and opened.
@@ -112,6 +115,7 @@ impl OptionalPages {
             "containers" => self.containers,
             "audit" => self.audit,
             "logs" => self.logs,
+            "devices" => self.devices,
             _ => true,
         }
     }
@@ -183,6 +187,8 @@ enum Action {
     NetworkView(String),
     /// The security audit page's controls.
     Audit(audit::AuditAction),
+    /// The devices page's controls.
+    Devices(devices::DevicesAction),
     /// The logs page's controls.
     #[allow(dead_code)] // The page view issues this action.
     Logs(logs::LogsAction),
@@ -510,10 +516,14 @@ struct Desktop {
     history_range: String,
     history_metric: String,
     history_cursor: Option<i64>,
+    /// An export's save dialogs or writing are in progress.
+    history_exporting: bool,
     history_hover: Option<i64>,
     settings_section: String,
     /// The security audit page's view, filters and errors (`audit`).
     audit: audit::AuditState,
+    /// The devices page's grouped list, filters and read state (`devices`).
+    devices: devices::DeviceState,
     /// The logs page's view, filters and errors (`logs`).
     logs: logs::LogsState,
     /// The tray's open flyouts (`tray`).
@@ -611,6 +621,7 @@ impl Desktop {
                     containers: prefs.get(CONTAINERS_PREFERENCE, false),
                     audit: prefs.get(audit::AUDIT_PREFERENCE, true),
                     logs: prefs.get(logs::LOGS_PREFERENCE, true),
+                    devices: prefs.get(devices::DEVICES_PREFERENCE, true),
                 },
             ),
             page_epoch: 0,
@@ -737,9 +748,11 @@ impl Desktop {
             history_range: "1h".into(),
             history_metric: "cpu".into(),
             history_cursor: None,
+            history_exporting: false,
             history_hover: None,
             settings_section: "language".into(),
             audit: audit::AuditState::default(),
+            devices: devices::DeviceState::default(),
             logs: logs::LogsState::default(),
             tray: tray::Flyouts::default(),
             monitors: monitors::Monitors::default(),
@@ -758,10 +771,8 @@ impl Desktop {
                     this.query = this.search.read(cx).value().to_string();
                     // The overview has no list to search: the items view does.
                     if this.page == "audit" {
-                        this.audit.revealed = None;
-                        if !this.query.trim().is_empty() {
-                            this.audit.items = true;
-                        }
+                        let query = this.query.clone();
+                        this.audit.search_changed(&query);
                     }
                     if this.page == "logs" {
                         this.logs.conditions.query = this.query.clone();
@@ -876,9 +887,10 @@ impl Desktop {
                             return;
                         }
                         this.tick_ui(window, cx);
-                        if this.host.get_window("main").is_some_and(|w| {
+                        let visible = this.host.get_window("main").is_some_and(|w| {
                             w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false)
-                        }) {
+                        });
+                        if visible {
                             this.hidden_since = None;
                             if this.last_poll.elapsed() >= this.poll_interval() {
                                 this.last_poll = Instant::now();
@@ -901,6 +913,7 @@ impl Desktop {
                         } else {
                             this.release_hidden_memory(window, cx);
                         }
+                        this.devices_tick(visible, window, cx);
                     })
                     .is_err()
                 {
@@ -927,6 +940,9 @@ impl Desktop {
         }
         this.sync_signature_checks();
         this.poll_page(window, cx);
+        if this.page == "devices" {
+            this.devices_open(window, cx);
+        }
         this.apply_motion(cx);
         this
     }
@@ -1045,18 +1061,21 @@ pub fn run(host: Host, options: Options) -> anyhow::Result<()> {
             }
             cx.on_app_quit(move |_| {
                 owner.exit(0);
+                // Release the device notification without blocking the quit path.
+                crate::commands::devices::stop_watch();
+                crate::commands::devices::stop_dropout_watcher_async();
                 // Stop a memory dump and briefly wait for its partial file to be
                 // removed before the process ends.
                 crate::commands::shutdown_dump(owner.state::<crate::AppState>());
-                // Windows session end (log off, shutdown, Restart Manager) runs these
-                // handlers and then ends the process without returning to `run`.
+                // Windows session end (log off, shutdown, Restart Manager) runs
+                // these handlers synchronously before the message loop exits.
                 crate::release_power_rules();
                 crate::window_state::flush();
                 // Preferences are written in the background: finish before exit.
                 prefs::flush(Duration::from_secs(2));
                 // At the end of the Windows session the process may end before
-                // the end of `run`. A network session left then has a name no
-                // later logon looks for.
+                // the platform closes its windows. A network session left then
+                // has a name no later logon looks for.
                 crate::stop_network_session();
                 async {}
             })
@@ -1190,7 +1209,7 @@ mod tests {
         for (page, _) in PAGES {
             assert_eq!(
                 SHORTCUT_PAGES.contains(&page),
-                !matches!(page, "containers" | "audit" | "logs"),
+                !matches!(page, "containers" | "audit" | "logs" | "devices"),
                 "{page}"
             );
         }
@@ -1205,6 +1224,10 @@ mod tests {
         };
         let audit = OptionalPages { audit: true, ..off };
         let logs = OptionalPages { logs: true, ..off };
+        let devices = OptionalPages {
+            devices: true,
+            ..off
+        };
         let both = OptionalPages {
             containers: true,
             audit: true,
@@ -1214,11 +1237,17 @@ mod tests {
             containers: true,
             audit: true,
             logs: true,
+            devices: true,
         };
-        assert_eq!(navigation_pages(off).len(), PAGES.len() - 3);
-        for (optional, page) in [(containers, "containers"), (audit, "audit"), (logs, "logs")] {
+        assert_eq!(navigation_pages(off).len(), PAGES.len() - 4);
+        for (optional, page) in [
+            (containers, "containers"),
+            (audit, "audit"),
+            (logs, "logs"),
+            (devices, "devices"),
+        ] {
             let listed = navigation_pages(optional);
-            assert_eq!(listed.len(), PAGES.len() - 2);
+            assert_eq!(listed.len(), PAGES.len() - 3);
             assert!(listed.iter().any(|(name, _)| *name == page));
             // Neither a saved page nor a start can land on it while it is off.
             assert_eq!(reachable_page(page.into(), off), "processes");
@@ -1230,15 +1259,23 @@ mod tests {
             assert_eq!(reachable_page("logs".into(), optional), "processes");
             assert_eq!(reachable_page("logs".into(), logs), "logs");
         }
-        // After Connections and Containers, before History: audit, then logs.
+        // After Connections: the devices page, then containers, audit and logs
+        // before History.
         let names: Vec<_> = navigation_pages(all)
             .iter()
             .map(|(page, _)| *page)
             .collect();
         let at = names.iter().position(|page| *page == "audit").unwrap();
         assert_eq!(
-            names[at - 2..=at + 2],
-            ["network", "containers", "audit", "logs", "history"]
+            names[at - 3..=at + 2],
+            [
+                "network",
+                "devices",
+                "containers",
+                "audit",
+                "logs",
+                "history"
+            ]
         );
         assert_eq!(reachable_page("history".into(), off), "history");
     }

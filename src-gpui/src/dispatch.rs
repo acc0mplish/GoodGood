@@ -355,6 +355,39 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             host.state(),
         ))
         .expect("serializable command response")),
+        "list_devices" => crate::commands::list_devices()
+            .map(|value| serde_json::to_value(value).expect("serializable command response"))
+            .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "devices_save" => Ok(serde_json::to_value(crate::commands::devices_save(
+            argument::<crate::commands::devices::DeviceListView>(&args, "view")?,
+            argument::<bool>(&args, "includeSoftware")?,
+            argument::<String>(&args, "format")?,
+        ))
+        .expect("serializable command response")),
+        "open_device_manager" => crate::commands::open_device_manager(host.clone())
+            .map(|value| serde_json::to_value(value).expect("serializable command response"))
+            .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "watch_devices" => crate::commands::watch_devices(host.clone())
+            .map(|value| serde_json::to_value(value).expect("serializable command response"))
+            .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "stop_devices_watch" => {
+            crate::commands::stop_devices_watch();
+            Ok(Value::Null)
+        }
+        "set_device_dropout" => crate::commands::set_device_dropout(
+            host.clone(),
+            argument::<bool>(&args, "enabled")?,
+            argument::<u64>(&args, "sequence")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "device_dropouts" => Ok(serde_json::to_value(crate::commands::device_dropouts(
+            host.clone(),
+        ))
+        .expect("serializable command response")),
+        "clear_device_dropouts" => crate::commands::clear_device_dropouts(host.clone())
+            .map(|value| serde_json::to_value(value).expect("serializable command response"))
+            .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "run_audit" => Ok(serde_json::to_value(crate::commands::run_audit())
             .expect("serializable command response")),
         "audit_forget" => {
@@ -449,6 +482,12 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             serde_json::to_value(crate::commands::history_usage(host.state()))
                 .expect("serializable command response"),
         ),
+        "history_export" => Ok(serde_json::to_value(crate::commands::history_export(
+            host.state(),
+            argument::<i64>(&args, "from")?,
+            argument::<i64>(&args, "to")?,
+        ))
+        .expect("serializable command response")),
         "watch_process" => crate::commands::watch_process(
             host.state(),
             host.state(),
@@ -526,9 +565,11 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         "open_log_dir" => crate::commands::open_log_dir(host.clone())
             .map(|value| serde_json::to_value(value).expect("serializable command response"))
             .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
-        "list_services" => crate::commands::list_services(host.state())
-            .map(|value| serde_json::to_value(value).expect("serializable command response"))
-            .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "list_services" => {
+            crate::commands::list_services(host.state(), argument::<bool>(&args, "drivers")?)
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
         "control_service" => crate::commands::control_service(
             host.state(),
             argument::<String>(&args, "name")?,

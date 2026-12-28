@@ -284,7 +284,7 @@ fn partial_count(report: &Report) -> usize {
 }
 
 /// `YYYY-MM-DDTHH:MM:SSZ` for Unix milliseconds.
-pub(super) fn utc(ms: i64) -> String {
+pub(crate) fn utc(ms: i64) -> String {
     let seconds = ms.div_euclid(1000);
     let (days, rest) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
     // Civil date from a day count, with the year starting in March.
@@ -572,7 +572,7 @@ fn csv_rows(report: &Report, text: Text, options: &Options, history: &[HistoryEn
 }
 
 /// Quotes a cell, and marks one a spreadsheet would run as a formula as text.
-fn cell(value: &str) -> String {
+pub(crate) fn cell(value: &str) -> String {
     let formula = value.starts_with([
         '=', '+', '-', '@', '\t', '\r', '\n', '\u{ff1d}', '\u{ff0b}', '\u{ff0d}', '\u{ff20}',
     ]);
@@ -590,7 +590,7 @@ pub(crate) fn push_row(out: &mut String, values: &[String]) {
 
 /// Escapes text for element content and quoted attributes. Control and
 /// direction-override characters could disguise an account or path name.
-pub(super) fn escape(value: &str) -> String {
+pub(crate) fn escape(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for character in value.chars() {
         match character {
@@ -608,7 +608,7 @@ pub(super) fn escape(value: &str) -> String {
     out
 }
 
-pub(super) const STYLE: &str = "\
+pub(crate) const STYLE: &str = "\
 body{font-family:'Segoe UI','Malgun Gothic','Yu Gothic UI',sans-serif;font-size:14px;line-height:1.5;color:#1b1f24;background:#fff;max-width:980px;margin:0 auto;padding:24px}\
 h1{font-size:22px}h2{font-size:18px;margin-top:28px;border-bottom:2px solid #1b1f24;padding-bottom:4px}h3{font-size:15px;margin:0 0 6px}\
 table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #c9ced6;padding:4px 8px;text-align:left;vertical-align:top}th{background:#f1f3f6}th,td:first-child{white-space:nowrap}\
@@ -620,7 +620,7 @@ ul{margin:0;padding-left:18px}.notice{border-left:4px solid #9a6700;background:#
 @media print{@page{margin:14mm}body{max-width:none;padding:0;font-size:11px}.item,tr{break-inside:avoid}h2,h3{break-after:avoid}thead{display:table-header-group}th,.item,.notice{-webkit-print-color-adjust:exact;print-color-adjust:exact}}";
 
 /// A table whose cells are escaped here.
-pub(super) fn table(out: &mut String, headers: &[String], rows: &[Vec<String>]) {
+pub(crate) fn table(out: &mut String, headers: &[String], rows: &[Vec<String>]) {
     out.push_str("<table><thead><tr>");
     for header in headers {
         let _ = write!(out, "<th>{}</th>", escape(header));
@@ -636,7 +636,7 @@ pub(super) fn table(out: &mut String, headers: &[String], rows: &[Vec<String>]) 
     out.push_str("</tbody></table>\n");
 }
 
-pub(super) fn term(out: &mut String, name: &str, value: &str) {
+pub(crate) fn term(out: &mut String, name: &str, value: &str) {
     let _ = write!(out, "<dt>{}</dt><dd>{}</dd>", escape(name), escape(value));
 }
 

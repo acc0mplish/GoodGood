@@ -3325,13 +3325,47 @@ impl Desktop {
         let all = *state.read(cx);
         let total = list.len();
         let p = self.palette;
+        let copy_name = label("performance.network.copyAddress");
+        let shown = if all { total } else { SHOWN };
         div()
             .flex()
             .flex_col()
             .children(
                 list.into_iter()
-                    .take(if all { total } else { SHOWN })
-                    .map(|address| div().child(address)),
+                    .take(shown)
+                    .enumerate()
+                    .map(|(index, address)| {
+                        let value = address.clone();
+                        let tip = copy_name.clone();
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(div().min_w_0().child(address))
+                            .child(
+                                Button::new(SharedString::from(format!("{id}-copy-{index}")))
+                                    .size(px(20.))
+                                    .flex_shrink_0()
+                                    .rounded(px(4.))
+                                    .text_color(p.muted)
+                                    .hover(move |style| style.bg(p.hover))
+                                    .accessibility_label(tip.clone())
+                                    .tooltip(move |window, cx| {
+                                        widgets::tooltip(tip.clone(), window, cx)
+                                    })
+                                    .child(icon("CopyIcon", p.muted).size(px(12.)))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.act(
+                                            Action::Copy(
+                                                value.clone(),
+                                                "performance.network.copiedAddress",
+                                            ),
+                                            window,
+                                            cx,
+                                        )
+                                    })),
+                            )
+                    }),
             )
             .when(total > SHOWN, |d| {
                 let owner = cx.entity().downgrade();
@@ -3408,6 +3442,24 @@ impl Desktop {
             window,
             cx,
         );
+        let ipv4_gateways = self.addresses(
+            format!("nic-{}-ipv4-gateway", text(info, "id")),
+            addresses(&info["ipv4Gateways"]),
+            window,
+            cx,
+        );
+        let ipv6_gateways = self.addresses(
+            format!("nic-{}-ipv6-gateway", text(info, "id")),
+            addresses(&info["ipv6Gateways"]),
+            window,
+            cx,
+        );
+        let dns_servers = self.addresses(
+            format!("nic-{}-dns", text(info, "id")),
+            addresses(&info["dnsServers"]),
+            window,
+            cx,
+        );
         let rows = vec![
             (
                 label("performance.network.connectionType"),
@@ -3433,6 +3485,9 @@ impl Desktop {
             ),
             (label("performance.network.ipv4"), ipv4),
             (label("performance.network.ipv6"), ipv6),
+            (label("performance.network.ipv4Gateway"), ipv4_gateways),
+            (label("performance.network.ipv6Gateway"), ipv6_gateways),
+            (label("performance.network.dns"), dns_servers),
             (
                 label("performance.network.mac"),
                 plain(

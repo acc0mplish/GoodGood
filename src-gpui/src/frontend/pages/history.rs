@@ -218,6 +218,17 @@ fn span_of(range: &str) -> i64 {
         .unwrap_or(&RANGES[0])
         .1
 }
+/// The window an export covers: the answered window when it belongs to the
+/// chosen range, otherwise the newest window of that range at `now`.
+fn export_window(window: Option<&Value>, range: &str, now: i64) -> (i64, i64) {
+    if let Some(window) = window
+        && window["range"] == json!(range)
+        && let (Some(from), Some(to)) = (window["from"].as_i64(), window["to"].as_i64())
+    {
+        return (from, to);
+    }
+    (now - span_of(range), now)
+}
 /// How often a range moves on to the present: 10 s to 5 min, coarser views less often.
 fn refresh_every(span: i64) -> i64 {
     (span / 360).clamp(10_000, 5 * MINUTE)
@@ -407,6 +418,69 @@ impl Desktop {
     pub(in crate::frontend) fn moment_text(&self) -> Option<String> {
         moment_table(self.data.get("historyMoment")?)
     }
+    /// Exports the shown period's system and process frames as two CSV files
+    /// through the host's save dialogs and streaming writer.
+    pub(in crate::frontend) fn history_export(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if std::mem::replace(&mut self.history_exporting, true) {
+            return;
+        }
+        let (from, to) = export_window(
+            self.data.get("historyWindow"),
+            &self.history_range,
+            now_ms(),
+        );
+        let host = self.host.clone();
+        let (sender, receiver) = smol::channel::unbounded::<Result<Value, Value>>();
+        std::thread::spawn(move || {
+            let args = json!({"from": from, "to": to});
+            let result = crate::dispatch::invoke(&host, "history_export", args);
+            let _ = sender.try_send(result);
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            // A closed channel means the export thread ended without an answer.
+            let result = receiver.recv().await.unwrap_or(Err(Value::Null));
+            let _ = this.update_in(cx, |this, _, cx| {
+                this.history_exporting = false;
+                this.history_exported(result);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    fn history_exported(&mut self, result: Result<Value, Value>) {
+        let Ok(value) = result else {
+            self.notify_toast(
+                widgets::ToastKind::Error,
+                label("history.export.error.unknown"),
+            );
+            return;
+        };
+        match value.get("state").and_then(Value::as_str) {
+            Some("cancelled") => {}
+            Some("saved") => {
+                self.notify_toast(widgets::ToastKind::Success, label("history.export.saved"))
+            }
+            Some("failed") => {
+                let reason = value.get("reason").and_then(Value::as_str).unwrap_or("");
+                let code = value
+                    .get("code")
+                    .and_then(Value::as_u64)
+                    .and_then(|code| u32::try_from(code).ok());
+                self.notify_toast(
+                    widgets::ToastKind::Error,
+                    history_export_failure(reason, code),
+                );
+            }
+            _ => self.notify_toast(
+                widgets::ToastKind::Error,
+                label("history.export.error.unknown"),
+            ),
+        }
+    }
     /// Queries the newest window of the range and the processes of the shown moment (the
     /// picked one, else the present). The window follows the present, every 10 s to 5 min,
     /// whether or not a moment is picked; a new range starts from its newest window at
@@ -493,6 +567,9 @@ impl Desktop {
         let (Some(from), Some(to)) = (args["from"].as_i64(), args["to"].as_i64()) else {
             return;
         };
+        if let Some(window) = self.data.get_mut("historyWindow") {
+            window["range"] = args["range"].clone();
+        }
         let cursor = kept(self.history_cursor, from, to).filter(|_| {
             self.data
                 .get("historySelection")
@@ -1090,6 +1167,20 @@ impl Desktop {
             window,
             cx,
         );
+        let network_hint = {
+            let status = columns::NetworkStatus::of(&self.snapshot);
+            let shown = boolean(&self.snapshot, "processNetwork");
+            if status != columns::NetworkStatus::Unknown
+                && (matches!(
+                    status,
+                    columns::NetworkStatus::EventLoss | columns::NetworkStatus::Starting
+                ) || !shown)
+            {
+                status.reason_key()
+            } else {
+                None
+            }
+        };
         let foot = div()
             .flex()
             .flex_wrap()
@@ -1111,6 +1202,9 @@ impl Desktop {
                             .child(moment_label(ts)),
                     ),
                 )
+            })
+            .when_some(network_hint, |d, key| {
+                d.child(div().text_color(p.faint).child(label(key)))
             })
             .child(if recording_off {
                 let text = label("history.off");
@@ -1247,8 +1341,8 @@ impl Desktop {
         let selected = window.use_keyed_state("history-selected", cx, |_, _| None::<String>);
         let stored = sort.read(cx).clone();
         let selected_key = selected.read(cx).clone();
-        // Per-process network needs administrator rights; without it the column is all zeros.
-        let has_net = processes.iter().any(|row| number(row, "net") > 0.);
+        // The network column appears when the frame has a measurement, even zero.
+        let has_net = processes.iter().any(|row| row["net"].is_number());
         let mut columns: Vec<(&str, String, f32, Option<&str>)> = vec![
             ("name", label("common.name"), 0., None),
             ("pid", label("processes.column.pid.label"), 72., None),
@@ -1450,7 +1544,10 @@ impl Desktop {
                 .child(cell(96., true).child(theme::memory(number(row, "mem"))))
                 .child(cell(92., true).child(quiet_rate(number(row, "io"))));
             if has_net {
-                line = line.child(cell(92., true).child(quiet_net(number(row, "net"), bits)));
+                line = line.child(cell(92., true).child(match row["net"].as_f64() {
+                    Some(net) => quiet_net(net, bits),
+                    None => label("format.missing"),
+                }));
             }
             line = line.child(cell(70., true).child(theme::cpu(number(row, "gpu"))));
             let select = selected.clone();
@@ -1490,6 +1587,21 @@ impl Desktop {
                 p.dark,
             )))
             .into_any_element()
+    }
+}
+
+fn history_export_failure(reason: &str, code: Option<u32>) -> String {
+    match (reason, code) {
+        ("denied", _) => label("history.export.error.denied"),
+        ("invalid", _) => label("history.export.error.invalid"),
+        ("sameFile", _) => label("history.export.error.sameFile"),
+        _ => match code {
+            Some(code) => tr!(
+                "history.export.error.other",
+                code = theme::count(f64::from(code))
+            ),
+            None => label("history.export.error.unknown"),
+        },
     }
 }
 
@@ -1585,8 +1697,9 @@ fn history_table(records: &[Value]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        DAY, EXPORT, HOUR, MINUTE, bucket_of, frame_at, history_table, joins, kept, plan_load,
-        point_at, recorded_target, refresh_every, selected_frame, selected_point, span_of, stepped,
+        DAY, EXPORT, HOUR, MINUTE, bucket_of, export_window, frame_at, history_table, joins, kept,
+        plan_load, point_at, recorded_target, refresh_every, selected_frame, selected_point,
+        span_of, stepped,
     };
     use super::{MOMENT, moment_table};
     use serde_json::{Value, json};
@@ -1790,6 +1903,33 @@ mod tests {
         assert_eq!(every, [10_000, MINUTE, 4 * MINUTE, 5 * MINUTE]);
         // An unknown range reads as the first.
         assert_eq!(span_of("2h"), HOUR);
+    }
+
+    #[test]
+    fn export_uses_the_chosen_ranges_window_even_before_its_answer() {
+        let hour = json!({"range": "1h", "from": NOW - HOUR, "to": NOW, "buckets": 600});
+        assert_eq!(
+            export_window(Some(&hour), "1h", NOW + 1_000),
+            (NOW - HOUR, NOW)
+        );
+        // Right after choosing another range the previous answer is still on
+        // screen; the export covers the chosen range's newest window instead.
+        assert_eq!(
+            export_window(Some(&hour), "6h", NOW + 2_000),
+            (NOW + 2_000 - 6 * HOUR, NOW + 2_000)
+        );
+        assert_eq!(
+            export_window(None, "24h", NOW + 3_000),
+            (NOW + 3_000 - DAY, NOW + 3_000)
+        );
+        let week = json!({"range": "7d", "from": NOW - 7 * DAY, "to": NOW, "buckets": 600});
+        assert_eq!(
+            export_window(Some(&week), "7d", NOW + 4_000),
+            (NOW - 7 * DAY, NOW)
+        );
+        // A window tagged with another range is ignored.
+        let other = json!({"range": "6h", "from": NOW - 6 * HOUR, "to": NOW});
+        assert_eq!(export_window(Some(&other), "1h", NOW), (NOW - HOUR, NOW));
     }
 
     #[test]

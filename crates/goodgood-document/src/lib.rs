@@ -6,6 +6,7 @@
 
 pub mod font;
 pub mod hwpx;
+pub mod layout;
 pub mod pdf;
 pub mod text;
 pub mod xlsx;

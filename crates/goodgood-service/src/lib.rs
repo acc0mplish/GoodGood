@@ -277,10 +277,14 @@ mod tests {
         assert_eq!(protocol.description(), "incompatible protocol");
         assert_eq!(image.description(), "client image mismatch");
         assert_ne!(protocol.description(), image.description());
-        assert!(goodgood_core::diagnostics::code(util::INCOMPATIBLE)
-            .starts_with("incompatible protocol;"));
-        assert!(goodgood_core::diagnostics::code(util::CLIENT_MISMATCH)
-            .starts_with("client image mismatch;"));
+        assert!(
+            goodgood_core::diagnostics::code(util::INCOMPATIBLE)
+                .starts_with("incompatible protocol;")
+        );
+        assert!(
+            goodgood_core::diagnostics::code(util::CLIENT_MISMATCH)
+                .starts_with("client image mismatch;")
+        );
     }
 
     #[test]

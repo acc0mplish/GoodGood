@@ -2720,7 +2720,9 @@ mod tests {
             ));
             // Other failures and success are what they are.
             assert!(matches!(
-                settle(Routed::Outdated(reason), done, || Err(ActionError::NotFound)),
+                settle(Routed::Outdated(reason), done, || Err(
+                    ActionError::NotFound
+                )),
                 Err(ActionError::NotFound)
             ));
             assert!(matches!(

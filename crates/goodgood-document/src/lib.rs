@@ -6,6 +6,7 @@
 
 pub mod font;
 pub mod hwpx;
+pub mod pdf;
 pub mod text;
 pub mod xlsx;
 
@@ -18,6 +19,7 @@ use std::fmt;
 pub enum Format {
     Xlsx,
     Hwpx,
+    Pdf,
 }
 
 impl Format {
@@ -26,6 +28,7 @@ impl Format {
         match self {
             Self::Xlsx => "xlsx",
             Self::Hwpx => "hwpx",
+            Self::Pdf => "pdf",
         }
     }
 
@@ -34,6 +37,7 @@ impl Format {
         match extension.to_ascii_lowercase().as_str() {
             "xlsx" => Some(Self::Xlsx),
             "hwpx" => Some(Self::Hwpx),
+            "pdf" => Some(Self::Pdf),
             _ => None,
         }
     }
@@ -73,6 +77,10 @@ pub struct Document {
     /// keep a creation time take it from here instead of the current time.
     pub checked_at: String,
     pub font: Font,
+    /// A line drawn at the top of every page after the first.
+    pub header: Option<Text>,
+    /// A line drawn at the bottom of every page, before the page number.
+    pub footer: Option<Text>,
     pub sheets: Vec<Sheet>,
 }
 
@@ -88,6 +96,8 @@ impl Document {
             language: language.into(),
             checked_at: checked_at.into(),
             font,
+            header: None,
+            footer: None,
             sheets: Vec::new(),
         }
     }
@@ -330,6 +340,8 @@ pub enum Error {
     Io(std::io::Error),
     /// A bundled font could not be unpacked.
     Font(String),
+    /// The document could not be laid out or written as PDF.
+    Pdf(String),
 }
 
 impl fmt::Display for Error {
@@ -338,6 +350,7 @@ impl fmt::Display for Error {
             Self::Xlsx(message) => write!(f, "spreadsheet: {message}"),
             Self::Io(error) => write!(f, "file part: {error}"),
             Self::Font(message) => write!(f, "font: {message}"),
+            Self::Pdf(message) => write!(f, "pdf: {message}"),
         }
     }
 }
@@ -350,10 +363,23 @@ impl From<std::io::Error> for Error {
     }
 }
 
+/// What an encoder could not draw exactly as asked.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Notes {
+    /// Characters drawn as an empty box because no font had a glyph for them.
+    pub missing_glyphs: usize,
+}
+
 /// Writes the document in the format.
 pub fn encode(format: Format, document: &Document) -> Result<Vec<u8>, Error> {
+    encode_with_notes(format, document).map(|(bytes, _)| bytes)
+}
+
+/// Writes the document in the format and returns what was approximated.
+pub fn encode_with_notes(format: Format, document: &Document) -> Result<(Vec<u8>, Notes), Error> {
     match format {
-        Format::Xlsx => xlsx::encode(document),
-        Format::Hwpx => hwpx::encode(document),
+        Format::Xlsx => xlsx::encode(document).map(|bytes| (bytes, Notes::default())),
+        Format::Hwpx => hwpx::encode(document).map(|bytes| (bytes, Notes::default())),
+        Format::Pdf => pdf::encode(document),
     }
 }

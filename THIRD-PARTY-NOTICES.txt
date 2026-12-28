@@ -8903,7 +8903,7 @@ copied, modified, or distributed except according to those terms.
 적용 대상: Freesentation 2.001
 ================================================================================
 
-Copyright © 2024 PT& (글꼴 이름표)
+Copyright © 2024 PT&
 Copyright 2024 The Freesentation Authors (https://freesentation.blog/)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

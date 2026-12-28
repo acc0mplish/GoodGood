@@ -109,8 +109,8 @@ function fonts() {
       license: "SIL OFL 1.1",
       url: "https://github.com/Freesentation/freesentation",
       // The license file names the authors; the font's own name table carries
-      // this copyright line, so both are kept.
-      texts: [`Copyright © 2024 PT& (글꼴 이름표)\n${ofl("OFL-Freesentation.txt")}`],
+      // this copyright line, so both are kept verbatim.
+      texts: [`Copyright © 2024 PT&\n${ofl("OFL-Freesentation.txt")}`],
     },
   ];
 }

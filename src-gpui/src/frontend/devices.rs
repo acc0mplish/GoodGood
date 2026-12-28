@@ -2282,8 +2282,10 @@ mod tests {
 
     #[test]
     fn link_notices_distinguish_partial_unavailable_and_complete() {
-        let mut state = super::DeviceState::default();
-        state.links = LinkReadStatus::Complete;
+        let mut state = super::DeviceState {
+            links: LinkReadStatus::Complete,
+            ..Default::default()
+        };
         assert_eq!(state.links_notice_key(), None);
         state.links = LinkReadStatus::Partial;
         let partial = state.links_notice_key().expect("partial notice");

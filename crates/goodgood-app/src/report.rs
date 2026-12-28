@@ -751,7 +751,7 @@ mod tests {
     }
 
     /// The drawn text of every page in content order, decoded with ToUnicode.
-    fn pdf_text(bytes: &[u8]) -> String {
+    fn pdf_page_texts(bytes: &[u8]) -> Vec<String> {
         let objects = pdf_objects(bytes);
         let pages = String::from_utf8_lossy(objects.get(&2).expect("page tree")).into_owned();
         let kids_start = pages.find("/Kids [").expect("kids start") + "/Kids [".len();
@@ -761,7 +761,7 @@ mod tests {
             .filter_map(|token| token.parse::<usize>().ok())
             .filter(|id| *id > 0)
             .collect();
-        let mut out = String::new();
+        let mut out = Vec::new();
         for page_id in page_ids {
             let page = objects.get(&page_id).expect("page object");
             let page_text = String::from_utf8_lossy(page).into_owned();
@@ -792,6 +792,7 @@ mod tests {
             let content = pdf_stream(objects.get(&content_id).expect("content object"));
             let content = String::from_utf8_lossy(&content).into_owned();
             let mut current_font = String::new();
+            let mut page_out = String::new();
             for line in content.lines() {
                 if let Some(before_tf) = line.find(" Tf ")
                     && let Some(slash) = line[..before_tf].rfind('/')
@@ -814,15 +815,20 @@ mod tests {
                             u16::from_str_radix(std::str::from_utf8(chunk).expect("glyph hex"), 16)
                                 .expect("glyph id");
                         match map.get(&gid) {
-                            Some(ch) => out.push(*ch),
-                            None => out.push('\u{FFFD}'),
+                            Some(ch) => page_out.push(*ch),
+                            None => page_out.push('\u{FFFD}'),
                         }
                     }
-                    out.push('\n');
+                    page_out.push('\n');
                 }
             }
+            out.push(page_out);
         }
         out
+    }
+
+    fn pdf_text(bytes: &[u8]) -> String {
+        pdf_page_texts(bytes).join("\n")
     }
 
     fn all_text(document: &goodgood_document::Document) -> String {
@@ -1032,6 +1038,41 @@ mod tests {
             section.matches("audit.report.summary").count(),
             1,
             "the summary title is duplicated in HWPX: {section}"
+        );
+    }
+
+    #[test]
+    fn a_report_without_findings_has_no_blank_pages() {
+        let mut report = sample();
+        report.findings.clear();
+        report.summary = Summary::of(&report.findings);
+        let options = goodgood_core::audit::report::Options::default();
+        let pdf = encode(Format::Pdf, &report, &lookup, &options, &[], Font::System).unwrap();
+        let pages = pdf_page_texts(&pdf.bytes);
+        assert!(pages.len() >= 2, "the items sheet still has its heading");
+        let total = pages.len();
+        for (index, page) in pages.iter().enumerate() {
+            let number = format!("{} / {total}", index + 1);
+            assert!(
+                page.contains(&number),
+                "page {} missing page number: {page}",
+                index + 1
+            );
+            let mut rest = page.replace(&number, "");
+            for chrome in ["audit.report.title", "audit.report.standardName"] {
+                rest = rest.replace(chrome, "");
+            }
+            assert!(
+                !rest.trim().is_empty(),
+                "page {} is blank: {page}",
+                index + 1
+            );
+        }
+        assert!(
+            pages
+                .last()
+                .is_some_and(|page| page.contains("audit.report.items")),
+            "the last page is not the items heading: {pages:?}"
         );
     }
 

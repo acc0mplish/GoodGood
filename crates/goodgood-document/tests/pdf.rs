@@ -1126,6 +1126,22 @@ fn sample_document_contains_every_block() {
 }
 
 #[test]
+fn a_trailing_empty_sheet_does_not_add_a_blank_page() {
+    let mut document = Document::new("빈 꼬리", "ko-KR", "2026-12-28T00:00:00Z", Font::Pretendard);
+    let sheet = document.sheet("본문");
+    sheet.paragraph("내용");
+    let empty = document.sheet("빈 목록");
+    empty.records("항목", Vec::new());
+    let (bytes, _) = encode_ok(&document);
+    let pdf = parse_pdf(&bytes);
+    let page_list = pages(&pdf);
+    assert_eq!(page_list.len(), 1, "empty sheet left a blank trailing page");
+    let text = page_text(&pdf, &page_list[0]);
+    assert!(text.contains("내용"));
+    assert!(text.contains("1 / 1"));
+}
+
+#[test]
 fn fields_keep_the_label_and_value() {
     let mut document = Document::new("필드", "ko-KR", "2026-12-28T00:00:00Z", Font::Pretendard);
     let sheet = document.sheet("요약");

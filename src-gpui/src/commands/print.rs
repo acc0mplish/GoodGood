@@ -526,7 +526,7 @@ fn draw_image(
         return true;
     }
     let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
-    for pixel in rgb.chunks_exact(3) {
+    for pixel in rgb.as_chunks::<3>().0 {
         pixels.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 0]);
     }
     let info = BITMAPINFO {

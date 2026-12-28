@@ -403,6 +403,7 @@ fn warn_missing_glyphs(missing_glyphs: usize, out: &mut dyn Write) -> Result<(),
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn write_report(
     path: &Path,
     format: Format,

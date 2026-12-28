@@ -1,8 +1,10 @@
 //! The font families shipped with the program.
 //!
-//! The files are unmodified TrueType fonts under the SIL Open Font License,
-//! stored brotli-compressed by `scripts/fonts.mjs`. A family is unpacked once
-//! and stays in memory for the life of the process.
+//! The files are TrueType fonts under the SIL Open Font License, stored
+//! brotli-compressed by `scripts/fonts.mjs`. Pretendard's files are
+//! unmodified; FreeSentation's have only their name table normalized so the
+//! three weights form one family. A family is unpacked once and stays in
+//! memory for the life of the process.
 
 use std::io::Read;
 use std::path::PathBuf;

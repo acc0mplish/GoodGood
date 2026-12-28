@@ -91,8 +91,32 @@ function vendored() {
   });
 }
 
-function render(rust, native) {
-  const all = [...rust, ...native];
+/** The bundled font families of goodgood-document; their files are uncompressed here. */
+function fonts() {
+  const dir = join(root, "crates/goodgood-document/fonts");
+  const ofl = (file) => readFileSync(join(dir, file), "utf8");
+  return [
+    {
+      name: "Pretendard",
+      version: "1.3.9",
+      license: "SIL OFL 1.1",
+      url: "https://github.com/orioncactus/pretendard",
+      texts: [ofl("OFL-Pretendard.txt")],
+    },
+    {
+      name: "Freesentation",
+      version: "2.001",
+      license: "SIL OFL 1.1",
+      url: "https://github.com/Freesentation/freesentation",
+      // The license file names the authors; the font's own name table carries
+      // this copyright line, so both are kept.
+      texts: [`Copyright © 2024 PT& (글꼴 이름표)\n${ofl("OFL-Freesentation.txt")}`],
+    },
+  ];
+}
+
+function render(rust, native, bundled) {
+  const all = [...rust, ...native, ...bundled];
   const byName = (a, b) => a.name.localeCompare(b.name, "en") || a.version.localeCompare(b.version, "en");
   const line = (p) => `  ${p.name} ${p.version}(${p.license})${p.url}`;
   const rule = "=".repeat(80);
@@ -112,6 +136,9 @@ function render(rust, native) {
     "",
     `커널 센서 모듈(${native.length}개 구성 요소)`,
     ...native.sort(byName).map(line),
+    "",
+    `번들 글꼴(${bundled.length}개)`,
+    ...bundled.sort(byName).map(line),
   ];
 
   // Most texts are the same license with a different copyright line. Each
@@ -159,7 +186,7 @@ function render(rust, native) {
   return `${out.join("\n")}\n`;
 }
 
-const text = render(crates(), [...vendored(),{name:"Native installer templates (Tauri-derived)",version:"2.12.3",license:"MIT OR Apache-2.0",url:"https://github.com/tauri-apps/tauri",texts:[readFileSync(join(root,"packaging/windows/LICENSE-TAURI-MIT"),"utf8"),readFileSync(join(root,"packaging/windows/LICENSE-TAURI-APACHE"),"utf8")]}]);
+const text = render(crates(), [...vendored(),{name:"Native installer templates (Tauri-derived)",version:"2.12.3",license:"MIT OR Apache-2.0",url:"https://github.com/tauri-apps/tauri",texts:[readFileSync(join(root,"packaging/windows/LICENSE-TAURI-MIT"),"utf8"),readFileSync(join(root,"packaging/windows/LICENSE-TAURI-APACHE"),"utf8")]}], fonts());
 const path = join(root, OUT);
 if (process.argv.includes("--check")) {
   if (!existsSync(path) || readFileSync(path, "utf8") !== text) {

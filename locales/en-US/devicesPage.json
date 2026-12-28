@@ -159,7 +159,8 @@
     "openSettings": "Turn on in Settings",
     "empty": "No records.",
     "gap": "{seconds} s",
-    "unknownModel": "Unknown storage device"
+    "unknownModel": "Unknown storage device",
+    "replugNote": "Unplugging a device by hand and reconnecting it within 60 seconds cannot be distinguished from a dropout."
   },
   "log": {
     "relatedName": "Device installation and drivers"

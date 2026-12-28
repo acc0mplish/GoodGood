@@ -159,7 +159,8 @@
     "openSettings": "In den Einstellungen einschalten",
     "empty": "Keine Aufzeichnungen.",
     "gap": "{seconds} s",
-    "unknownModel": "Unbekanntes Speichergerät"
+    "unknownModel": "Unbekanntes Speichergerät",
+    "replugNote": "Ein von Hand abgezogenes und innerhalb von 60 Sekunden wieder angeschlossenes Gerät lässt sich nicht von einem Verbindungsabbruch unterscheiden."
   },
   "log": {
     "relatedName": "Geräteinstallation und Treiber"

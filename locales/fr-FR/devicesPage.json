@@ -159,7 +159,8 @@
     "openSettings": "Activer dans les réglages",
     "empty": "Aucun enregistrement.",
     "gap": "{seconds} s",
-    "unknownModel": "Stockage inconnu"
+    "unknownModel": "Stockage inconnu",
+    "replugNote": "Un appareil débranché à la main puis rebranché en 60 secondes ne peut pas être distingué d’une déconnexion."
   },
   "log": {
     "relatedName": "Installation des appareils et pilotes"

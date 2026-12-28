@@ -159,7 +159,8 @@
     "openSettings": "設定でオンにする",
     "empty": "記録はありません。",
     "gap": "{seconds} 秒",
-    "unknownModel": "不明なストレージ デバイス"
+    "unknownModel": "不明なストレージ デバイス",
+    "replugNote": "手で抜いて 60 秒以内に再接続した場合は、接続が切れた場合と区別できません。"
   },
   "log": {
     "relatedName": "デバイスのインストールとドライバー"

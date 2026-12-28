@@ -1349,7 +1349,12 @@ impl Desktop {
             .cloned()
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default();
-        let mut dropout_body = div().flex().flex_col().gap(px(8.));
+        let mut dropout_body = div().flex().flex_col().gap(px(8.)).child(
+            div()
+                .text_size(theme::font(12.))
+                .text_color(p.muted)
+                .child(label("devicesPage.dropout.replugNote")),
+        );
         if !self.device_dropout_target() {
             let settings_button = self
                 .btn_small(

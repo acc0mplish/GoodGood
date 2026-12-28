@@ -159,7 +159,8 @@
     "openSettings": "설정에서 켜기",
     "empty": "기록이 없습니다.",
     "gap": "{seconds}초",
-    "unknownModel": "알 수 없는 저장 장치"
+    "unknownModel": "알 수 없는 저장 장치",
+    "replugNote": "직접 뽑았다가 60초 안에 다시 꽂은 경우는 구분할 수 없습니다."
   },
   "log": {
     "relatedName": "장치 설치와 드라이버"

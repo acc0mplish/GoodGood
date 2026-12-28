@@ -12,6 +12,7 @@ const RECOVERY_CONSOLE: &str =
     r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Setup\RecoveryConsole";
 const EXPLORER_POLICY: &str = r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
 const TCPIP: &str = r"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters";
+const NETBT: &str = r"SYSTEM\CurrentControlSet\Services\NetBT\Parameters";
 const TIME_PARAMETERS: &str = r"SYSTEM\CurrentControlSet\Services\W32Time\Parameters";
 const TIME_CLIENT: &str = r"SYSTEM\CurrentControlSet\Services\W32Time\TimeProviders\NtpClient";
 
@@ -265,6 +266,13 @@ pub static TARGETS: &[Target] = &[
         },
     },
     Target {
+        id: "netbt.noNameReleaseOnDemand",
+        kind: Kind::Dword {
+            path: NETBT,
+            name: "NoNameReleaseOnDemand",
+        },
+    },
+    Target {
         id: "time.type",
         kind: Kind::Text {
             path: TIME_PARAMETERS,
@@ -470,16 +478,6 @@ pub static TIME_POLICY_CLIENT: Target = probe(
     },
 );
 
-/// Where Windows documents the value the guide puts under TCP/IP; the W-54
-/// check accepts either.
-pub static NETBT_NO_NAME_RELEASE: Target = probe(
-    "probe.netBtNoNameRelease",
-    Kind::Dword {
-        path: r"SYSTEM\CurrentControlSet\Services\NetBT\Parameters",
-        name: "NoNameReleaseOnDemand",
-    },
-);
-
 /// A policy's log size in KB, which overrides the channel's own.
 pub static LOG_SIZE_POLICIES: [(&str, Target); 3] = [
     (
@@ -536,7 +534,6 @@ mod tests {
             &TIME_POLICY_TYPE,
             &TIME_POLICY_SERVER,
             &TIME_POLICY_CLIENT,
-            &NETBT_NO_NAME_RELEASE,
         ]
         .into_iter()
         .chain(LOG_SIZE_POLICIES.iter().map(|(_, target)| target))

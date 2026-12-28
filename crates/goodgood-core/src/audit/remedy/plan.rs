@@ -309,6 +309,11 @@ impl Planner<'_> {
         let (Some(item), Some(finding)) = (catalog::find(id), found) else {
             return self.skip(id, Skip::UnknownItem.into());
         };
+        // A check that could not read the item is already a reason not to
+        // rely on it, even though the step filter leaves it out.
+        if finding.status == Status::Unreadable {
+            self.unreadable.insert(item.id);
+        }
         if let Err(refusal) = self.step(item.id, item.grade, finding) {
             if refusal.reason == Skip::Unreadable {
                 self.unreadable.insert(item.id);
@@ -338,6 +343,11 @@ impl Planner<'_> {
         let mut after = draft.after;
         for (target, setting) in draft.changes {
             let before = self.value(target)?;
+            // Applying refuses a step whose saved or new value its target
+            // cannot hold, so the plan leaves it out instead of offering it.
+            if !super::apply::fits(target, &before) || !super::apply::fits(target, &setting) {
+                return Err(Skip::Unreadable.into());
+            }
             if let Some((_, earlier)) = self.planned.get(target.id) {
                 after = after.or(Some(earlier));
             }
@@ -606,7 +616,13 @@ impl Planner<'_> {
         if self.planned_item(&["W-50"]).is_some() || self.system.restart_pending("W-50")? {
             return Err(Skip::NeedsRestart.into());
         }
-        if self.unreadable.contains("W-42") {
+        if self.unreadable.contains("W-42")
+            || self
+                .report
+                .findings
+                .iter()
+                .any(|f| f.id == "W-42" && f.status == Status::Unreadable)
+        {
             return Err(Skip::Unreadable.into());
         }
         for target in targets::TARGETS {
@@ -696,7 +712,7 @@ impl Planner<'_> {
             draft.text("time.ntpServer", &wanted);
             reconfigured = true;
         }
-        if self.number(target("time.ntpClientEnabled"))? == Some(0) {
+        if self.number(target("time.ntpClientEnabled"))? != Some(1) {
             draft.number("time.ntpClientEnabled", 1);
             reconfigured = true;
         }
@@ -746,9 +762,10 @@ impl Planner<'_> {
         self.require(draft, "tcpip.keepAliveTime", 300_000, |v| {
             v.is_some_and(|time| (1..=300_000).contains(&time))
         })?;
-        if self.number(&targets::NETBT_NO_NAME_RELEASE)? != Some(1) {
-            self.require(draft, "tcpip.noNameReleaseOnDemand", 1, |v| v == Some(1))?;
-        }
+        // The guide names TCP/IP while Windows documents NetBT: write both,
+        // so whichever one Windows reads is set.
+        self.require(draft, "tcpip.noNameReleaseOnDemand", 1, |v| v == Some(1))?;
+        self.require(draft, "netbt.noNameReleaseOnDemand", 1, |v| v == Some(1))?;
         draft.effect = Effect::Restart;
         Ok(())
     }
@@ -890,10 +907,12 @@ mod tests {
             let id = if id.starts_with("probe.") {
                 [
                     &targets::CLUSTER_SERVICE,
+                    &targets::TIME_POLICY_TYPE,
                     &targets::TIME_POLICY_SERVER,
-                    &targets::LOG_SIZE_POLICIES[1].1,
+                    &targets::TIME_POLICY_CLIENT,
                 ]
                 .into_iter()
+                .chain(targets::LOG_SIZE_POLICIES.iter().map(|(_, target)| target))
                 .find(|probe| probe.id == id)
                 .unwrap()
                 .id
@@ -950,7 +969,6 @@ mod tests {
                 ("printers.addPrinterDrivers", 0),
                 ("recoveryConsole.securityLevel", 1),
                 ("explorer.noDriveTypeAutoRun", 145),
-                ("time.ntpClientEnabled", 0),
             ] {
                 fake.number(id, value);
             }
@@ -1059,6 +1077,12 @@ mod tests {
     /// The criteria of the checks, restated: their judges are private to them.
     fn passes(item: &str, fake: &Fake) -> bool {
         let n = |id: &str| fake.held(id);
+        // The check treats a missing Enabled value as on, not as zero.
+        let client_enabled = || match fake.values.get("time.ntpClientEnabled") {
+            None | Some(Setting::Missing) => true,
+            Some(Setting::Number(value)) => *value != 0,
+            other => panic!("time.ntpClientEnabled: {other:?}"),
+        };
         let off = |name: &str| {
             fake.values[target(&format!("service.{name}")).id] == service(Start::Disabled, false)
         };
@@ -1079,7 +1103,11 @@ mod tests {
             "W-04" => (1..=5).contains(&n("lockout.threshold")),
             "W-05" => n("template.clearTextPassword") == 0,
             "W-07" => n("lsa.everyoneIncludesAnonymous") == 0,
-            "W-08" => n("lockout.duration") >= 3600 && n("lockout.window") >= 3600,
+            "W-08" => {
+                n("lockout.threshold") != 0
+                    && n("lockout.duration") >= 3600
+                    && n("lockout.window") >= 3600
+            }
             "W-09" => {
                 n("password.minLength") >= 8
                     && password_age()
@@ -1100,7 +1128,7 @@ mod tests {
             "W-41" => {
                 is("time.type", "NTP")
                     && is("time.ntpServer", "time.example.org,0x8")
-                    && n("time.ntpClientEnabled") != 0
+                    && client_enabled()
                     && fake.values["service.W32Time"] == service(Start::Auto, true)
             }
             "W-42" => ["application", "security", "system"]
@@ -1119,6 +1147,7 @@ mod tests {
                     && n("tcpip.enableDeadGwDetect") == 0
                     && (1..=300_000).contains(&n("tcpip.keepAliveTime"))
                     && n("tcpip.noNameReleaseOnDemand") == 1
+                    && n("netbt.noNameReleaseOnDemand") == 1
             }
             "W-55" => n("printers.addPrinterDrivers") == 1,
             "W-57" => {
@@ -1183,6 +1212,7 @@ mod tests {
             ("tcpip.enableDeadGwDetect", 0),
             ("tcpip.keepAliveTime", 60_000),
             ("tcpip.noNameReleaseOnDemand", 1),
+            ("netbt.noNameReleaseOnDemand", 1),
         ] {
             fake.number(id, value);
         }
@@ -1422,6 +1452,19 @@ mod tests {
         assert_eq!(plan.steps[1].after, Some("W-04"));
         // All three in each step, since they are written together.
         assert!(plan.steps.iter().all(|step| step.edits.len() == 3));
+        // Each record owns what its own item changed.
+        let changed = |step: &Step| -> Vec<&'static str> {
+            step.edits
+                .iter()
+                .filter(|edit| edit.before != edit.change.setting)
+                .map(|edit| edit.change.target.id)
+                .collect()
+        };
+        assert_eq!(changed(&plan.steps[0]), ["lockout.threshold"]);
+        assert_eq!(
+            changed(&plan.steps[1]),
+            ["lockout.duration", "lockout.window"]
+        );
         fake.carry_out(&plan);
         assert!(passes("W-04", &fake) && passes("W-08", &fake));
         // Newest first, each finds what it wrote and puts back what it saw.
@@ -1438,7 +1481,19 @@ mod tests {
         // Either one alone brings all three.
         for item in ["W-04", "W-08"] {
             let mut fake = Fake::weak();
-            fake.carry_out(&planned(&fake, &[item]));
+            let plan = planned(&fake, &[item]);
+            let changed: Vec<_> = plan.steps[0]
+                .edits
+                .iter()
+                .filter(|edit| edit.before != edit.change.setting)
+                .map(|edit| edit.change.target.id)
+                .collect();
+            assert_eq!(
+                changed,
+                ["lockout.threshold", "lockout.duration", "lockout.window"],
+                "{item}"
+            );
+            fake.carry_out(&plan);
             assert!(passes("W-04", &fake) && passes("W-08", &fake), "{item}");
         }
     }
@@ -1556,7 +1611,7 @@ mod tests {
         // Account management wants failures, logon both.
         fake.number("audit.userAccountManagement", 1);
         fake.number("audit.logon", 3);
-        fake.number("audit.logoff", 4);
+        fake.number("audit.logoff", 2);
         fake.carry_out(&planned(&fake, &["W-40"]));
         assert_eq!(fake.held("audit.userAccountManagement"), 3);
         assert_eq!(fake.held("audit.logon"), 3);
@@ -1758,5 +1813,106 @@ mod tests {
             .map(|edit| edit.change.target.id)
             .collect();
         assert_eq!(changed, ["winlogon.autoAdminLogon"]);
+    }
+
+    #[test]
+    fn no_name_release_is_written_where_both_the_guide_and_windows_read_it() {
+        let mut fake = Fake::weak();
+        let plan = planned(&fake, &["W-54"]);
+        let changed: Vec<_> = plan.steps[0]
+            .edits
+            .iter()
+            .map(|edit| edit.change.target.id)
+            .collect();
+        assert!(
+            changed.contains(&"tcpip.noNameReleaseOnDemand"),
+            "{changed:?}"
+        );
+        assert!(
+            changed.contains(&"netbt.noNameReleaseOnDemand"),
+            "{changed:?}"
+        );
+        fake.carry_out(&plan);
+        assert_eq!(fake.held("tcpip.noNameReleaseOnDemand"), 1);
+        assert_eq!(fake.held("netbt.noNameReleaseOnDemand"), 1);
+        assert!(passes("W-54", &fake));
+        // Having the Windows value already set does not skip the guide's key.
+        let mut fake = Fake::weak();
+        fake.number("netbt.noNameReleaseOnDemand", 1);
+        let plan = planned(&fake, &["W-54"]);
+        let changed: Vec<_> = plan.steps[0]
+            .edits
+            .iter()
+            .map(|edit| edit.change.target.id)
+            .collect();
+        assert!(changed.contains(&"tcpip.noNameReleaseOnDemand"));
+        assert!(!changed.contains(&"netbt.noNameReleaseOnDemand"));
+        fake.carry_out(&plan);
+        assert_eq!(fake.held("tcpip.noNameReleaseOnDemand"), 1);
+        assert_eq!(fake.held("netbt.noNameReleaseOnDemand"), 1);
+    }
+
+    #[test]
+    fn auditing_waits_for_log_sizes_the_check_could_not_read() {
+        let mut fake = Fake::weak();
+        fake.number("lsa.crashOnAuditFail", 0);
+        let mut report = report(Profile::Server, &["W-40"]);
+        let w42 = report.findings.iter_mut().find(|f| f.id == "W-42").unwrap();
+        w42.status = Status::Unreadable;
+        let alone = plan(&report, &approve(&["W-40"]), &fake);
+        assert_eq!(alone.steps, []);
+        assert_eq!(skips(&alone), [("W-40", Skip::Unreadable)]);
+        let both = plan(&report, &approve(&["W-40", "W-42"]), &fake);
+        assert_eq!(both.steps, []);
+        assert!(skips(&both).contains(&("W-40", Skip::Unreadable)));
+    }
+
+    #[test]
+    fn a_missing_ntp_client_enabled_value_is_written_as_on() {
+        let mut fake = Fake::weak();
+        fake.values.remove("time.ntpClientEnabled");
+        let plan = planned(&fake, &["W-41"]);
+        let edit = plan.steps[0]
+            .edits
+            .iter()
+            .find(|edit| edit.change.target.id == "time.ntpClientEnabled")
+            .unwrap();
+        assert_eq!(edit.before, Setting::Missing);
+        assert_eq!(edit.change.setting, Setting::Number(1));
+        assert_eq!(plan.steps[0].effect, Effect::Restart);
+        fake.carry_out(&plan);
+        assert_eq!(fake.held("time.ntpClientEnabled"), 1);
+        assert!(passes("W-41", &fake));
+        // The check treats absence as on.
+        let mut missing = Fake::weak();
+        missing.values.remove("time.ntpClientEnabled");
+        missing.set("time.type", text("NTP"));
+        missing.set("time.ntpServer", text("time.example.org,0x8"));
+        assert!(passes("W-41", &missing));
+    }
+
+    #[test]
+    fn values_applying_would_refuse_are_left_out_of_the_plan() {
+        let mut fake = Fake::weak();
+        let large = "x".repeat(32 * 1024 + 1);
+        fake.set("winlogon.autoAdminLogon", text(&large));
+        let plan = planned(&fake, &["W-52"]);
+        assert_eq!(plan.steps, []);
+        assert_eq!(skips(&plan), [("W-52", Skip::Unreadable)]);
+        // At the limit it still fits.
+        fake.set("winlogon.autoAdminLogon", text(&"x".repeat(32 * 1024)));
+        assert_eq!(items(&planned(&fake, &["W-52"])), ["W-52"]);
+
+        let mut fake = Fake::weak();
+        fake.number("eventLog.security", 0);
+        let plan = planned(&fake, &["W-42"]);
+        assert_eq!(plan.steps, []);
+        assert_eq!(skips(&plan), [("W-42", Skip::Unreadable)]);
+
+        let mut fake = Fake::weak();
+        fake.number("lockout.threshold", 1000);
+        let plan = planned(&fake, &["W-04"]);
+        assert_eq!(plan.steps, []);
+        assert_eq!(skips(&plan), [("W-04", Skip::Unreadable)]);
     }
 }

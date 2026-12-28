@@ -40,18 +40,8 @@ fn win32(error: &windows::core::Error) -> u32 {
 
 /// Refuses a setting its target cannot hold.
 fn check(change: &Change) -> Result<(), Error> {
-    let fits = match (change.target.kind, &change.setting) {
-        (Kind::Dword { .. }, Setting::Number(_) | Setting::Missing) => true,
-        (Kind::Text { .. }, Setting::Text(text)) => !text.contains('\0'),
-        (Kind::Text { .. }, Setting::Missing) => true,
-        (Kind::Secret { .. }, Setting::Secret | Setting::Missing) => true,
-        (Kind::Account(_) | Kind::LogSize(_), Setting::Number(_)) => true,
-        (Kind::Template(_) | Kind::Guest, Setting::Number(value)) => *value <= 1,
-        (Kind::Audit(_), Setting::Number(value)) => *value <= 3,
-        (Kind::Service(_), Setting::Service(_) | Setting::Missing) => true,
-        _ => false,
-    };
-    fits.then_some(())
+    super::apply::fits(change.target, &change.setting)
+        .then_some(())
         .ok_or(Error::new("write", ERROR_INVALID_PARAMETER))
 }
 

@@ -77,7 +77,6 @@ GoodGood은 Windows 작업 관리자입니다. Rust 수집 계층 `goodgood-core
 - 워크플로의 action은 커밋 SHA로 고정하고 줄 끝 주석에 해당 버전 번호를 적습니다. 업그레이드할 때 `gh api repos/<owner>/<repo>/git/ref/tags/<tag>`로 새 태그를 확인하고(주석 태그는 한 단계 더 해석), 버전 태그로 되돌리지 않습니다.
 - 의존성을 추가, 삭제, 업그레이드한 뒤에는 `node scripts/notices.mjs`를 실행하고 `THIRD-PARTY-NOTICES.txt`를 커밋합니다. CI가 최신 상태인지 검사합니다.
 - 로그(`%LOCALAPPDATA%\<식별자>\logs\diagnostics\goodgood.log`)는 공개 결함 보고에 첨부됩니다. 시작 정보, 실패 단계, 원래 오류 코드와 필요한 실제 경로를 기록합니다. 경로는 실패에 직접 관여한 파일, 디렉터리, 레지스트리 키로 한정하고 `diagnostics::path`로 길이를 제한해 이스케이프합니다. 임의의 오류 텍스트에서 경로를 추출하지 않습니다. 프로세스 명령줄, 자격 증명, URL 매개변수, 계정 이름, 파일 내용, 걸러지지 않은 예외 원문은 쓰지 않습니다. 반복되는 실패는 `diagnostics::warn`으로 빈도를 제한하고, 소진되는 전역 횟수 상한은 쓰지 않습니다.
-- 가속 프록시 프리셋은 `crates/goodgood-app/src/config.rs`의 `PROXY_PRESETS`에서만 정의하고 업데이터와 설정 페이지가 함께 씁니다. 새 프록시를 넣기 전에 실제 Release 파일로 그것이 돌려주는 내용이 직접 연결과 바이트 단위로 같은지 실측합니다.
 - 개발 머신에서 패키징된 설치 프로그램을 실행하지 않습니다. 설치된 GoodGood의 제거 항목과 바로 가기를 덮어쓰기 때문입니다. 설치와 제거는 `release.yml`의 자동 설치 시험과 사용자의 가상 머신 확인에 의존합니다. 제거 훅의 분기 로직은 NSIS의 makensis로 서비스 레지스트리 항목과 Program Files 경로를 바꾼 시험용 패키지를 만들어 확인할 수 있으며, 이때는 scratchpad에만 씁니다.
 
 ## 성능 측정

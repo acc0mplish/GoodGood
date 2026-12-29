@@ -55,11 +55,6 @@
     "stable": "안정판",
     "beta": "베타",
     "betaHint": "베타는 시험판도 받습니다. 새 기능을 더 빨리 쓸 수 있지만 안정성이 낮을 수 있습니다.",
-    "route": "다운로드 소스",
-    "routeAuto": "자동",
-    "routeDirect": "GitHub만",
-    "routeProxy": "GitHub 프록시만",
-    "proxyNotice": "GitHub 프록시는 제3자가 운영하며 이 PC의 IP 주소와 내려받는 파일을 볼 수 있습니다. 서명 검사가 업데이트 변조를 막습니다.",
     "unavailable": "이 버전은 스스로 업데이트할 수 없습니다."
   },
   "privilege": {

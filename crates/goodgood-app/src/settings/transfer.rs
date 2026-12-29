@@ -12,7 +12,6 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::Settings;
-use crate::config::{ProxyError, normalize_proxy, strip_proxy_credentials};
 use crate::preferences::{Preferences, valid_key};
 
 /// The format's name and version written on export and checked on import.
@@ -143,7 +142,7 @@ fn excluded_preference(key: &str) -> bool {
 }
 
 /// Settings fields that travel with the configuration, in file order.
-const ALLOWED_SETTINGS: [&str; 20] = [
+const ALLOWED_SETTINGS: [&str; 18] = [
     "language",
     "theme",
     "closeToTray",
@@ -160,13 +159,18 @@ const ALLOWED_SETTINGS: [&str; 20] = [
     "history",
     "updateCheck",
     "updateChannel",
-    "updateRoute",
-    "updateProxy",
     "whatsNew",
     "hardwareAcceleration",
 ];
-/// Settings fields kept on the local machine and left out of the file.
-const EXCLUDED_SETTINGS: [&str; 3] = ["onboarding", "seenVersion", "kernelSensors"];
+/// Settings fields kept on the local machine and left out of the file. The
+/// update download source and proxy keys are from older exports and ignored.
+const EXCLUDED_SETTINGS: [&str; 5] = [
+    "onboarding",
+    "seenVersion",
+    "kernelSensors",
+    "updateRoute",
+    "updateProxy",
+];
 const ALLOWED_DESKTOP_MONITOR: [&str; 6] = [
     "enabled",
     "metrics",
@@ -190,7 +194,6 @@ pub enum TransferError {
         version: u64,
     },
     Corrupt,
-    Proxy(ProxyError),
 }
 
 impl From<std::io::Error> for TransferError {
@@ -212,9 +215,6 @@ impl TransferError {
             Self::NotGoodGoodSettings => "notGoodGoodSettings",
             Self::NewerVersion { .. } => "newerVersion",
             Self::Corrupt => "corrupt",
-            Self::Proxy(ProxyError::Invalid) => "proxyInvalid",
-            Self::Proxy(ProxyError::NotHttps) => "proxyNotHttps",
-            Self::Proxy(ProxyError::Query) => "proxyQuery",
         }
     }
 }
@@ -248,38 +248,23 @@ pub struct ImportPlan {
     pub unknown_keys: usize,
 }
 
-/// The update settings an import changes, for the confirmation box. The proxy
-/// is reduced to its host name so a confirmation never shows its path.
+/// The update settings an import changes, for the confirmation box.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateChanges {
     pub channel: bool,
-    pub route: bool,
-    pub proxy_changed: bool,
-    pub proxy_host: Option<String>,
 }
 
 impl UpdateChanges {
     pub fn any(&self) -> bool {
-        self.channel || self.route || self.proxy_changed
+        self.channel
     }
 }
 
 /// Compares the update check settings after an import with the local ones.
 pub fn update_changes(after: &Settings, before: &Settings) -> UpdateChanges {
-    let proxy_changed = after.update_proxy != before.update_proxy;
-    let proxy_host = proxy_changed
-        .then(|| {
-            url::Url::parse(&after.update_proxy)
-                .ok()
-                .and_then(|url| url.host_str().map(str::to_owned))
-        })
-        .flatten();
     UpdateChanges {
         channel: after.update_channel != before.update_channel,
-        route: after.update_route != before.update_route,
-        proxy_changed,
-        proxy_host,
     }
 }
 
@@ -405,7 +390,7 @@ fn filter_imported_object(
 }
 
 /// The settings as they enter an export: only allow-listed fields, without
-/// the desktop monitor's screen position or proxy credentials.
+/// the desktop monitor's screen position.
 fn portable_settings_value(settings: &Settings) -> serde_json::Result<Value> {
     let saved = serde_json::to_value(settings)?;
     let mut portable = Map::new();
@@ -416,16 +401,6 @@ fn portable_settings_value(settings: &Settings) -> serde_json::Result<Value> {
         let value = match key {
             "desktopMonitor" => filter_object(value, &ALLOWED_DESKTOP_MONITOR),
             "taskbarMonitor" => filter_object(value, &ALLOWED_TASKBAR_MONITOR),
-            "updateProxy" => {
-                let Some(proxy) = value.as_str() else {
-                    continue;
-                };
-                let stripped = strip_proxy_credentials(proxy);
-                match normalize_proxy(&stripped) {
-                    Ok(proxy) => Value::String(proxy),
-                    Err(_) => continue,
-                }
-            }
             _ => value.clone(),
         };
         portable.insert(key.to_owned(), value);
@@ -486,8 +461,6 @@ fn parse_settings(raw: &Value, unknown: &mut usize) -> Result<Settings, Transfer
     let mut settings: Settings =
         serde_json::from_value(Value::Object(filtered)).map_err(|_| TransferError::Corrupt)?;
     settings.migrate();
-    let proxy = strip_proxy_credentials(&settings.update_proxy);
-    settings.update_proxy = normalize_proxy(&proxy).map_err(TransferError::Proxy)?;
     Ok(settings)
 }
 
@@ -1164,7 +1137,6 @@ mod tests {
         let mut settings = custom_local_settings();
         settings.theme = Theme::Dark;
         settings.close_to_tray = false;
-        settings.update_proxy = "https://user:secret@proxy.example/gh/".into();
         settings.desktop_monitor.enabled = true;
         settings.desktop_monitor.opacity = 80;
         settings.taskbar_monitor.style = TaskbarStyle::Figures;
@@ -1229,7 +1201,8 @@ mod tests {
         }
         assert_eq!(exported["theme"], "dark");
         assert_eq!(exported["closeToTray"], false);
-        assert_eq!(exported["updateProxy"], "https://proxy.example/gh/");
+        assert!(exported.get("updateProxy").is_none());
+        assert!(exported.get("updateRoute").is_none());
         let text = String::from_utf8_lossy(&bytes);
         assert!(!text.contains("secret"));
         assert!(exported["desktopMonitor"].get("position").is_none());
@@ -1274,65 +1247,14 @@ mod tests {
     }
 
     #[test]
-    fn export_omits_an_update_proxy_that_is_not_a_valid_url() {
-        for bad in [
-            "",
-            "not a url",
-            "http://proxy.example/",
-            "https://p.example/?x=1",
-        ] {
-            let settings = Settings {
-                update_proxy: bad.into(),
-                ..Settings::default()
-            };
-            let bytes = export(
-                &settings,
-                &Preferences::new(),
-                "1.0.0",
-                "2026-12-10T04:00:00Z",
-            )
-            .unwrap();
-            let raw: Value = serde_json::from_slice(&bytes).unwrap();
-            assert!(
-                raw["settings"].get("updateProxy").is_none(),
-                "exported {bad}"
-            );
-        }
-        // A valid proxy still travels without its credentials and normalized.
-        let settings = Settings {
-            update_proxy: "https://user:secret@proxy.example/gh".into(),
-            ..Settings::default()
-        };
-        let bytes = export(
-            &settings,
-            &Preferences::new(),
-            "1.0.0",
-            "2026-12-10T04:00:00Z",
-        )
-        .unwrap();
-        let raw: Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(raw["settings"]["updateProxy"], "https://proxy.example/gh/");
-    }
-
-    #[test]
-    fn update_changes_names_the_proxy_by_host_only() {
+    fn update_changes_report_only_the_channel() {
         let before = Settings::default();
         let mut after = before.clone();
         assert!(!update_changes(&after, &before).any());
         after.update_channel = UpdateChannel::Beta;
-        after.update_route = crate::settings::UpdateRoute::Proxy;
-        after.update_proxy = "https://user:secret@proxy.example/private/path/".into();
         let changes = update_changes(&after, &before);
         assert!(changes.channel);
-        assert!(changes.route);
-        assert!(changes.proxy_changed);
-        assert_eq!(changes.proxy_host.as_deref(), Some("proxy.example"));
         assert!(changes.any());
-        // Turning the proxy off still reports the change, without a host.
-        after.update_proxy = String::new();
-        let changes = update_changes(&after, &before);
-        assert!(changes.proxy_changed);
-        assert_eq!(changes.proxy_host, None);
     }
 
     #[test]
@@ -1494,20 +1416,8 @@ mod tests {
                 "trayInterval": 30000,
                 "desktopMonitor": {"opacity": 55, "locked": true},
                 "hotkey": "",
+                "updateRoute": "proxy",
                 "updateProxy": "http://not-https.example/"
-            },
-            "preferences": {}
-        });
-        let error = parse(&serde_json::to_vec(&file).unwrap()).unwrap_err();
-        assert_eq!(error, TransferError::Proxy(ProxyError::NotHttps));
-        let file = json!({
-            "format": FORMAT_NAME,
-            "formatVersion": 1,
-            "settings": {
-                "minimizedInterval": 3000,
-                "trayInterval": 30000,
-                "desktopMonitor": {"opacity": 55, "locked": true},
-                "hotkey": ""
             },
             "preferences": {}
         });
@@ -1518,15 +1428,8 @@ mod tests {
         assert!(imported.settings.desktop_monitor.locked);
         assert_eq!(imported.settings.hotkey, crate::settings::DEFAULT_HOTKEY);
         assert!(!imported.settings.hotkey_enabled);
-        // Proxy credentials in a hand-edited file are not kept either.
-        let file = json!({
-            "format": FORMAT_NAME,
-            "formatVersion": 1,
-            "settings": {"updateProxy": "https://user:secret@proxy.example"},
-            "preferences": {}
-        });
-        let imported = parse(&serde_json::to_vec(&file).unwrap()).unwrap();
-        assert_eq!(imported.settings.update_proxy, "https://proxy.example/");
+        // The removed proxy keys of older files are ignored, not unknown.
+        assert_eq!(imported.unknown_keys, 0);
     }
 
     #[test]
@@ -1774,8 +1677,6 @@ mod tests {
             history: false,
             update_check: false,
             update_channel: UpdateChannel::Beta,
-            update_route: crate::settings::UpdateRoute::Proxy,
-            update_proxy: "https://proxy.example/gh/".into(),
             whats_new: false,
             hardware_acceleration: false,
             ..Settings::default()
@@ -2147,7 +2048,6 @@ mod tests {
             "uiMotion",
             "updateChannel",
             "updateCheck",
-            "updateRoute",
             "windowMotion",
         ];
         let mut missing = Vec::new();

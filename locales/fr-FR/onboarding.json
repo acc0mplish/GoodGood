@@ -55,11 +55,6 @@
     "stable": "Stable",
     "beta": "Bêta",
     "betaHint": "Le canal Bêta reçoit aussi les préversions. Il donne accès plus tôt aux nouvelles fonctions, mais peut être moins stable.",
-    "route": "Source de téléchargement",
-    "routeAuto": "Automatique",
-    "routeDirect": "GitHub uniquement",
-    "routeProxy": "Via le proxy GitHub uniquement",
-    "proxyNotice": "Les proxys GitHub sont exploités par des tiers, qui peuvent voir l’adresse IP de ce PC et les fichiers téléchargés. La vérification de signature protège contre les mises à jour modifiées.",
     "unavailable": "Cette version ne peut pas se mettre à jour."
   },
   "privilege": {

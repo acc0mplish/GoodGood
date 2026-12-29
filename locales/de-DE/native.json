@@ -57,9 +57,6 @@
   "updater": {
     "devBuild": "Dev-Builds suchen nicht nach Updates.",
     "noPublicKey": "Für diese Version ist kein öffentlicher Schlüssel zur Prüfung der Updatesignatur konfiguriert. Updates können nicht überprüft werden.",
-    "proxyInvalid": "Ungültige Proxy-Adresse",
-    "proxyNotHttps": "Die Proxy-Adresse muss mit https:// beginnen",
-    "proxyQuery": "Die Proxy-Adresse darf weder „?“ noch „#“ enthalten.",
     "signatureFailed": "Das Update hat die Signaturüberprüfung nicht bestanden und wurde verworfen",
     "notFound": "Keine Update-Informationen gefunden",
     "timeout": "Zeitüberschreitung bei der Verbindung",

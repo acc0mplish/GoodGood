@@ -58,9 +58,6 @@
   "updater": {
     "devBuild": "Las compilaciones de desarrollo no buscan actualizaciones.",
     "noPublicKey": "Esta versión no tiene configurada la clave pública de firma de actualizaciones, por lo que no se pueden verificar las actualizaciones.",
-    "proxyInvalid": "Dirección proxy no válida",
-    "proxyNotHttps": "La dirección del proxy debe comenzar con https://",
-    "proxyQuery": "La dirección del proxy no puede contener «?» ni «#».",
     "signatureFailed": "La actualización falló en la verificación de firma y fue descartada",
     "notFound": "No se encontró información de actualización",
     "timeout": "Se agotó el tiempo de conexión",

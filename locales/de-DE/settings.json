@@ -337,9 +337,6 @@
     "confirmUnknown": "{count} unbekannte Schlüssel werden ignoriert.",
     "confirmUpdate": "Auch die Update-Einstellungen ändern sich: {fields}.",
     "confirmUpdateChannel": "Kanal",
-    "confirmUpdateRoute": "Downloadquelle",
-    "confirmUpdateProxy": "Proxy",
-    "confirmUpdateProxyHost": "Proxy {host}",
     "confirmAccept": "Importieren",
     "errors": {
       "tooLarge": "Die Einstellungsdatei ist zu groß (höchstens 1 MiB).",
@@ -348,9 +345,6 @@
       "corrupt": "Die Einstellungsdatei ist beschädigt.",
       "io": "Die Einstellungsdatei konnte nicht gelesen oder geschrieben werden.",
       "hotkeyInvalid": "Die Tastenkombination ist ungültig, daher wurde nichts importiert.",
-      "proxyInvalid": "Die Proxy-Adresse ist ungültig.",
-      "proxyNotHttps": "Die Proxy-Adresse muss https verwenden.",
-      "proxyQuery": "Die Proxy-Adresse darf keine Abfrage und kein Fragment haben.",
       "exportFailed": "Einstellungen konnten nicht exportiert werden.",
       "importFailed": "Einstellungen konnten nicht importiert werden.",
       "rollbackFailed": "Die Einstellungen konnten nicht gespeichert und die Oberflächenvoreinstellungen auch nicht wiederhergestellt werden."
@@ -591,10 +585,9 @@
     "detail": {
       "ready": "Die Installation erfordert Administratorrechte; GoodGood wird dabei beendet.",
       "portable": "Die portable Version wird nicht automatisch aktualisiert. Laden Sie die neue Version von der Release-Seite herunter.",
-      "downloaded": "{received} von {source} heruntergeladen.",
-      "downloadedOf": "{received} von {total} von {source} heruntergeladen.",
+      "downloaded": "{received} heruntergeladen.",
+      "downloadedOf": "{received} von {total} heruntergeladen.",
       "checked": "Zuletzt überprüft: {time}.",
-      "checkedFrom": "Zuletzt überprüft: {time}, von {source}.",
       "source": "Updates stammen aus GitHub Releases; die Signatur wird vor der Installation geprüft."
     },
     "restart": "Neu starten und aktualisieren",
@@ -614,26 +607,6 @@
       "desc": "Beta erhält Funktionen früher, ist aber womöglich weniger stabil.",
       "stable": "Stabil",
       "beta": "Beta"
-    },
-    "route": {
-      "label": "Downloadquelle",
-      "desc": "Legt fest, wie Update-Anfragen GitHub erreichen.",
-      "tip": "Der GitHub-Proxy wird von Dritten betrieben und sieht die IP dieses PCs und heruntergeladene Dateien.",
-      "auto": "Automatisch (GitHub, dann Proxys)",
-      "direct": "Nur GitHub",
-      "proxy": "Nur über GitHub-Proxy"
-    },
-    "proxy": {
-      "label": "GitHub-Proxy",
-      "fallback": "Ist GitHub nicht erreichbar, folgen dieser Proxy und die eingebauten.",
-      "only": "Sendet alle Update-Anfragen über diesen Proxy.",
-      "custom": "Benutzerdefiniert…"
-    },
-    "custom": {
-      "title": "Benutzerdefinierter Proxy",
-      "desc": "Ein https-Präfix vor GitHub-URLs.",
-      "label": "Benutzerdefinierte Proxy-URL",
-      "save": "Speichern"
     },
     "star": {
       "title": "Stern-Erinnerung",

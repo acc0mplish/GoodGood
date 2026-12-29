@@ -328,7 +328,7 @@ mod tests {
             ),
             (
                 "settings".into(),
-                json!({"kernelSensors":false, "minimizedInterval":10000, "trayInterval":5000, "updateProxy":"private-proxy", "rules":["private-rule"]}),
+                json!({"kernelSensors":false, "minimizedInterval":10000, "trayInterval":5000, "hotkey":"private-hotkey", "rules":["private-rule"]}),
             ),
             (
                 "taskmgr".into(),

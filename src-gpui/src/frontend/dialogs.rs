@@ -381,11 +381,6 @@ impl Desktop {
                 self.preference("settingsSection", json!("rules"), window, cx);
                 return;
             }
-            "proxy" => {
-                self.ui.proxy_draft = Some(text(&args, "updateProxy").to_owned());
-                self.preference("settingsSection", json!("update"), window, cx);
-                return;
-            }
             "sensors" => {
                 self.set_sensors(boolean(&args, "enabled"), window, cx);
                 return;

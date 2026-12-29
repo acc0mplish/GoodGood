@@ -486,18 +486,6 @@ pub enum UpdateChannel {
     Beta,
 }
 
-/// How update requests reach GitHub.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum UpdateRoute {
-    /// GitHub first, then the proxies.
-    #[default]
-    Auto,
-    Direct,
-    /// Only the chosen proxy.
-    Proxy,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -543,9 +531,6 @@ pub struct Settings {
     /// Check for updates in the background.
     pub update_check: bool,
     pub update_channel: UpdateChannel,
-    pub update_route: UpdateRoute,
-    /// GitHub proxy prefix, e.g. `https://gh-proxy.com/`.
-    pub update_proxy: String,
     /// Show what a new version changed on its first start; off, a notice
     /// says it was updated instead.
     pub whats_new: bool,
@@ -576,8 +561,6 @@ impl Default for Settings {
             kernel_sensors: false,
             update_check: true,
             update_channel: UpdateChannel::default(),
-            update_route: UpdateRoute::default(),
-            update_proxy: crate::config::PROXY_PRESETS[0].into(),
             whats_new: true,
             hardware_acceleration: true,
         }
@@ -830,7 +813,7 @@ mod tests {
                 110,
             ),
         ];
-        const CARD_KEYS: [&str; 47] = [
+        const CARD_KEYS: [&str; 43] = [
             "vitals.desc",
             "visibility.desc",
             "userGroups.desc",
@@ -868,10 +851,6 @@ mod tests {
             "update.auto.desc",
             "update.whatsNew.desc",
             "update.channel.desc",
-            "update.route.desc",
-            "update.proxy.fallback",
-            "update.proxy.only",
-            "update.custom.desc",
             "update.star.desc",
             "sensors.desc",
             "administrator.desc",
@@ -924,6 +903,19 @@ mod tests {
         );
         assert!(!store.get().kernel_sensors);
         std::fs::remove_dir(directory).unwrap();
+    }
+
+    #[test]
+    fn removed_proxy_settings_are_ignored_on_load() {
+        let settings: Settings = serde_json::from_str(
+            r#"{"updateRoute": "proxy", "updateProxy": "https://gh-proxy.com/", "updateCheck": false, "updateChannel": "beta"}"#,
+        )
+        .unwrap();
+        assert!(!settings.update_check);
+        assert_eq!(settings.update_channel, UpdateChannel::Beta);
+        let saved = serde_json::to_value(&settings).unwrap();
+        assert!(saved.get("updateRoute").is_none());
+        assert!(saved.get("updateProxy").is_none());
     }
 
     #[test]

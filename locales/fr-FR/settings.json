@@ -337,9 +337,6 @@
     "confirmUnknown": "Ignore {count} clés inconnues.",
     "confirmUpdate": "Les réglages de mise à jour changent aussi : {fields}.",
     "confirmUpdateChannel": "canal",
-    "confirmUpdateRoute": "source de téléchargement",
-    "confirmUpdateProxy": "proxy",
-    "confirmUpdateProxyHost": "proxy {host}",
     "confirmAccept": "Importer",
     "errors": {
       "tooLarge": "Le fichier de paramètres est trop volumineux (1 MiB au plus).",
@@ -348,9 +345,6 @@
       "corrupt": "Le fichier de paramètres est endommagé.",
       "io": "Impossible de lire ou d’écrire le fichier de paramètres.",
       "hotkeyInvalid": "Le raccourci n’est pas valide ; rien n’a été importé.",
-      "proxyInvalid": "L’adresse du proxy n’est pas valide.",
-      "proxyNotHttps": "L’adresse du proxy doit utiliser https.",
-      "proxyQuery": "L’adresse du proxy ne doit pas avoir de requête ni de fragment.",
       "exportFailed": "Impossible d’exporter les paramètres.",
       "importFailed": "Impossible d’importer les paramètres.",
       "rollbackFailed": "Impossible d’enregistrer les paramètres, et les préférences d’interface n’ont pas pu être rétablies."
@@ -601,10 +595,9 @@
     "detail": {
       "ready": "L’installation exige des droits d’administrateur ; GoodGood se ferme pendant l’opération.",
       "portable": "La version portable ne se met pas à jour automatiquement. Téléchargez la nouvelle version depuis la page de publication.",
-      "downloaded": "Téléchargé {received} depuis {source}.",
-      "downloadedOf": "Téléchargé {received} de {total} à partir de {source}.",
+      "downloaded": "Téléchargé {received}.",
+      "downloadedOf": "Téléchargé {received} de {total}.",
       "checked": "Dernière vérification : {time}.",
-      "checkedFrom": "Dernière vérification : {time}, de {source}.",
       "source": "Mises à jour depuis les versions GitHub ; signature vérifiée avant l’installation."
     },
     "restart": "Redémarrer et mettre à jour",
@@ -624,26 +617,6 @@
       "desc": "La bêta reçoit les nouveautés plus tôt mais peut être moins stable.",
       "stable": "Stable",
       "beta": "Bêta"
-    },
-    "route": {
-      "label": "Source de téléchargement",
-      "desc": "Choisit le chemin des requêtes de mise à jour vers GitHub.",
-      "tip": "Le proxy GitHub est exploité par un tiers et peut voir l’IP de ce PC et les fichiers téléchargés.",
-      "auto": "Automatique (GitHub, puis les proxys)",
-      "direct": "GitHub uniquement",
-      "proxy": "Via le proxy GitHub uniquement"
-    },
-    "proxy": {
-      "label": "Proxy GitHub",
-      "fallback": "Si GitHub est injoignable, essaie ce proxy puis les proxy intégrés.",
-      "only": "Envoie toutes les requêtes de mise à jour via ce proxy.",
-      "custom": "Personnalisé…"
-    },
-    "custom": {
-      "title": "Proxy personnalisé",
-      "desc": "Préfixe https ajouté avant les URL GitHub.",
-      "label": "Adresse du proxy personnalisé",
-      "save": "Enregistrer"
     },
     "star": {
       "title": "Rappel d’étoile",

@@ -30,7 +30,7 @@ use crate::hotkey::HotkeyError;
 use crate::sampler::Control;
 use crate::settings::{
     BACKGROUND_INTERVALS, Language, MONITOR_OPACITIES, Reading, SettingsStore, SettingsView,
-    TaskbarPlace, TaskbarStyle, Theme, TrayIcon, TrayMenu, UpdateChannel, UpdateRoute,
+    TaskbarPlace, TaskbarStyle, Theme, TrayIcon, TrayMenu, UpdateChannel,
 };
 use crate::updater::{self, UpdateStatus};
 use crate::{AppState, HistoryDir, Latest, shell};
@@ -2312,18 +2312,13 @@ pub fn set_update_settings(
     app: crate::native_runtime::Host,
     check: bool,
     channel: UpdateChannel,
-    route: UpdateRoute,
-    proxy: String,
 ) -> Result<SettingsView, String> {
-    let proxy = updater::normalize_proxy(&proxy)?;
     let store = app.state::<SettingsStore>();
     let previous = store.get().update_channel;
     store
         .update(|s| {
             s.update_check = check;
             s.update_channel = channel;
-            s.update_route = route;
-            s.update_proxy = proxy;
         })
         .map_err(|e| e.to_string())?;
     // A downloaded update belongs to the old channel; look at the new one now.

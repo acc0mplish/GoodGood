@@ -337,9 +337,6 @@
     "confirmUnknown": "알 수 없는 항목 {count}개는 무시합니다.",
     "confirmUpdate": "업데이트 확인 설정도 바뀝니다: {fields}.",
     "confirmUpdateChannel": "채널",
-    "confirmUpdateRoute": "경로",
-    "confirmUpdateProxy": "프록시",
-    "confirmUpdateProxyHost": "프록시 {host}",
     "confirmAccept": "가져오기",
     "errors": {
       "tooLarge": "설정 파일이 너무 큽니다(최대 1 MiB).",
@@ -348,9 +345,6 @@
       "corrupt": "설정 파일이 손상되었습니다.",
       "io": "설정 파일을 읽거나 쓰지 못했습니다.",
       "hotkeyInvalid": "바로 가기 조합을 사용할 수 없어 가져오지 않았습니다.",
-      "proxyInvalid": "프록시 주소가 올바르지 않습니다.",
-      "proxyNotHttps": "프록시 주소는 https를 사용해야 합니다.",
-      "proxyQuery": "프록시 주소에는 쿼리나 조각이 없어야 합니다.",
       "exportFailed": "설정을 내보내지 못했습니다.",
       "importFailed": "설정을 가져오지 못했습니다.",
       "rollbackFailed": "설정을 저장하지 못했고 화면 기본 설정도 되돌리지 못했습니다."
@@ -561,10 +555,9 @@
     "detail": {
       "ready": "설치하려면 관리자 권한이 필요하며, 설치하는 동안 GoodGood이 종료됩니다.",
       "portable": "포터블 버전은 자동으로 업데이트되지 않습니다. 릴리스 페이지에서 새 버전을 다운로드하십시오.",
-      "downloaded": "{source}에서 {received}을(를) 다운로드했습니다.",
-      "downloadedOf": "{source}에서 {total} 중 {received}을(를) 다운로드했습니다.",
+      "downloaded": "{received}을(를) 다운로드했습니다.",
+      "downloadedOf": "{total} 중 {received}을(를) 다운로드했습니다.",
       "checked": "마지막 확인: {time}.",
-      "checkedFrom": "마지막 확인: {time}, {source}에서.",
       "source": "업데이트는 GitHub Releases에서 받으며, 설치 전에 서명을 확인합니다."
     },
     "restart": "다시 시작하고 업데이트",
@@ -584,26 +577,6 @@
       "desc": "베타는 새 기능을 더 빨리 받지만 안정성이 낮을 수 있습니다.",
       "stable": "안정판",
       "beta": "베타"
-    },
-    "route": {
-      "label": "다운로드 소스",
-      "desc": "업데이트 요청이 GitHub로 가는 경로를 정합니다.",
-      "tip": "GitHub 프록시는 제3자가 운영하며 이 PC의 IP 주소와 내려받는 파일을 볼 수 있습니다.",
-      "auto": "자동(GitHub, 그다음 프록시)",
-      "direct": "GitHub만",
-      "proxy": "GitHub 프록시만"
-    },
-    "proxy": {
-      "label": "GitHub 프록시",
-      "fallback": "GitHub에 연결할 수 없으면 이 프록시와 기본 제공 프록시를 시도합니다.",
-      "only": "모든 업데이트 요청을 이 프록시로 보냅니다.",
-      "custom": "사용자 지정…"
-    },
-    "custom": {
-      "title": "사용자 지정 프록시",
-      "desc": "GitHub URL 앞에 붙는 https 접두사입니다.",
-      "label": "사용자 지정 프록시 URL",
-      "save": "저장"
     },
     "star": {
       "title": "별표 알림",

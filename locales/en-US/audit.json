@@ -1076,7 +1076,9 @@
       "programs": "Programs and Features",
       "fileSystems": "Command Prompt (file system)",
       "internetOptions": "Internet Options",
-      "updates": "Command Prompt (update history)"
+      "updates": "Command Prompt (update history)",
+      "antivirus": "Antivirus Status",
+      "autorun": "AutoPlay Settings"
     },
     "miss": {
       "needsAdmin": "Administrator rights are required.",

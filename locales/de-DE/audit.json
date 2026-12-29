@@ -1076,7 +1076,9 @@
       "programs": "Programme und Features",
       "fileSystems": "Eingabeaufforderung (Dateisystem)",
       "internetOptions": "Internetoptionen",
-      "updates": "Eingabeaufforderung (Updateverlauf)"
+      "updates": "Eingabeaufforderung (Updateverlauf)",
+      "antivirus": "Antivirusstatus",
+      "autorun": "AutoPlay-Einstellungen"
     },
     "miss": {
       "needsAdmin": "Administratorrechte sind erforderlich.",

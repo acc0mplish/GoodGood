@@ -26,6 +26,10 @@
     "resetOrder": "Restore default order",
     "restore": "Restore default view"
   },
+  "sensor": {
+    "extremes": "Min–max {values}",
+    "reset": "Reset minimum and maximum"
+  },
   "cpu": {
     "coreType": "Core type",
     "coreKind": {
@@ -326,6 +330,15 @@
     "performanceUnavailable": "Disk performance counters are temporarily unavailable.",
     "volumeCounters": "Performance statistics come from volume {volumes} and cover that volume.",
     "volumeCountersMultiple": "Read/write rates and response time are aggregated from volumes {volumes}; active time is unavailable.",
+    "volumeSpace": {
+      "title": "Volume space",
+      "usage": "{percent}% used",
+      "usedOf": "Used {used} / {total}",
+      "free": "Free {free}",
+      "lowSpace": "Low space",
+      "open": "Open {letter} in Explorer",
+      "unavailable": "Volume space cannot be read."
+    },
     "openFailed": "This disk could not be opened.",
     "errorCode": "Windows error code {code}",
     "health": "Health",
@@ -406,6 +419,19 @@
     },
     "smart": "SMART attributes",
     "smartSource": "NVMe health log",
+    "summaryCopy": "Copy summary",
+    "summaryCopied": "Disk summary",
+    "smartHistory": {
+      "title": "SMART history",
+      "since": "vs. {day}",
+      "remainingLife": "Remaining life {delta}%",
+      "reallocated": "Reallocated sectors {delta}",
+      "pending": "Pending sectors {delta}",
+      "mediaErrors": "Media errors {delta}",
+      "day": "Date",
+      "life": "Remaining life",
+      "maxTemperature": "Max temperature"
+    },
     "group": {
       "health": "Health",
       "usage": "Usage",
@@ -517,6 +543,15 @@
     "mac": "Physical address"
   },
   "gpu": {
+    "processList": "GPU processes",
+    "processListCount": "Top {count}",
+    "processListEmpty": "No process is using this GPU, or per-process GPU usage cannot be collected.",
+    "processColumnName": "Process",
+    "processColumnPid": "PID",
+    "processColumnEngine": "Engine",
+    "processColumnUsage": "GPU %",
+    "processColumnDedicated": "Dedicated VRAM",
+    "processColumnShared": "Shared VRAM",
     "utilizationHint": "Based on the busiest engine and may differ from driver readings.",
     "utilSource": {
       "windows": "Windows engines",

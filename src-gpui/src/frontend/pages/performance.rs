@@ -1978,10 +1978,19 @@ impl Desktop {
                 .collect(),
             cx,
         );
+        let controls = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(pages)
+            .when(self.cpu_page == "details", |d| {
+                d.child(self.sensor_reset_button("cpu-sensor-reset", cx))
+            })
+            .into_any_element();
         let mut out = vec![self.perf_head(
             label("common.resource.cpu"),
             Some(text(cpu, "name").into()),
-            Some(pages),
+            Some(controls),
             cx,
         )];
         if self.cpu_page == "details" {
@@ -3116,7 +3125,15 @@ impl Desktop {
             .flex()
             .items_center()
             .gap(px(8.))
+            .child(self.sensor_reset_button("disk-sensor-reset", cx))
             .child(pages)
+            .when_some(
+                info["index"]
+                    .as_u64()
+                    .filter(|_| details)
+                    .and_then(|index| self.disk_summary_button(index, cx)),
+                |d, button| d.child(button),
+            )
             .when_some(info["index"].as_u64().filter(|_| details), |d, index| {
                 d.child(self.disk_refresh_button("disk-details-refresh", index, cx))
             })
@@ -3213,11 +3230,18 @@ impl Desktop {
             ),
         ];
         if let Some(celsius) = disk["temperature"].as_f64().filter(|v| *v != 0.) {
+            let scope = info["index"]
+                .as_u64()
+                .map(|index| format!("disk:{index}"))
+                .unwrap_or_default();
+            let extremes = self.extremes_text(&scope, "temperature", "°C", |value| {
+                format!("{}", value.round())
+            });
             stats.push(self.stat(
                 label("common.resource.temperature"),
                 format!("{}", celsius.round()),
                 Some("°C".into()),
-                None,
+                extremes,
                 cx,
             ));
         }
@@ -3265,7 +3289,7 @@ impl Desktop {
                 plain(format!("{warning} °C")),
             ));
         }
-        vec![
+        let mut out = vec![
             head,
             self.chart_view(
                 "disk-active",
@@ -3306,8 +3330,154 @@ impl Desktop {
                     ),
                 )
                 .into_any_element(),
-            self.perf_stats(stats, rows, false, window),
-        ]
+        ];
+        if !values(&info["volumes"]).is_empty() {
+            out.push(
+                div()
+                    .mt(px(18.))
+                    .flex_shrink_0()
+                    .child(self.volume_spaces_card(values(&disk["volumeSpaces"]), cx))
+                    .into_any_element(),
+            );
+        }
+        out.push(self.perf_stats(stats, rows, false, window));
+        out
+    }
+    /// Each mounted volume's usage bar and free space; pressing a row opens
+    /// the drive in Explorer.
+    fn volume_spaces_card(&self, spaces: &[Value], cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        if spaces.is_empty() {
+            return self.card(
+                label("performance.disk.volumeSpace.title"),
+                None,
+                None,
+                false,
+                div()
+                    .text_size(theme::font(12.))
+                    .text_color(p.muted)
+                    .child(label("performance.disk.volumeSpace.unavailable")),
+            );
+        }
+        let mut rows = Vec::new();
+        for space in spaces {
+            let letter = text(space, "letter");
+            if letter.is_empty() {
+                continue;
+            }
+            let total = space["totalBytes"].as_f64().unwrap_or(0.);
+            let used = space["usedBytes"].as_f64().unwrap_or(0.);
+            let free = space["freeBytes"].as_f64().unwrap_or(0.);
+            let percent = space["usagePercent"].as_f64();
+            let low = boolean(space, "lowSpace");
+            let color = if low { p.caution } else { p.io };
+            let level = (percent.unwrap_or(0.) / 100.).clamp(0., 1.) as f32;
+            let tip = tr!("performance.disk.volumeSpace.open", letter = letter);
+            let target = letter.to_owned();
+            let usage = percent
+                .map(|value| {
+                    tr!(
+                        "performance.disk.volumeSpace.usage",
+                        percent = format!("{}", value.round())
+                    )
+                })
+                .unwrap_or_else(missing);
+            let used_text = tr!(
+                "performance.disk.volumeSpace.usedOf",
+                used = theme::bytes(used, false),
+                total = theme::bytes(total, false)
+            );
+            let free_text = tr!(
+                "performance.disk.volumeSpace.free",
+                free = theme::bytes(free, false)
+            );
+            rows.push(
+                div()
+                    .id(SharedString::from(format!("disk-volume-{letter}")))
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .px(px(8.))
+                    .py(px(7.))
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(p.hover))
+                    .tooltip(move |window, cx| widgets::tooltip(tip.clone(), window, cx))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.act(
+                            Action::Invoke("open_drive".into(), json!({"letter": target.clone()})),
+                            window,
+                            cx,
+                        );
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .font_weight(theme::LABEL_WEIGHT)
+                                    .child(letter.to_owned()),
+                            )
+                            .when(low, |d| {
+                                d.child(
+                                    div()
+                                        .px(px(6.))
+                                        .py(px(1.))
+                                        .rounded(px(4.))
+                                        .border_1()
+                                        .border_color(p.caution.opacity(0.35))
+                                        .bg(p.caution.opacity(0.14))
+                                        .text_color(p.caution)
+                                        .text_size(theme::font(11.))
+                                        .child(label("performance.disk.volumeSpace.lowSpace")),
+                                )
+                            })
+                            .child(div().flex_1())
+                            .child(
+                                div()
+                                    .text_size(theme::font(12.))
+                                    .text_color(if low { p.caution } else { p.muted })
+                                    .child(usage),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .relative()
+                            .h(px(7.))
+                            .rounded(px(4.))
+                            .bg(p.stroke_strong)
+                            .child(
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .bottom_0()
+                                    .left_0()
+                                    .w(relative(level))
+                                    .rounded(px(4.))
+                                    .bg(color),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .gap(px(8.))
+                            .text_size(theme::font(11.))
+                            .text_color(p.muted)
+                            .child(used_text)
+                            .child(free_text),
+                    ),
+            );
+        }
+        self.card(
+            label("performance.disk.volumeSpace.title"),
+            None,
+            None,
+            false,
+            div().flex().flex_col().gap(px(4.)).children(rows),
+        )
     }
     /// Addresses past the first three fold behind a toggle.
     fn addresses(

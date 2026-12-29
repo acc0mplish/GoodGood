@@ -17,7 +17,30 @@
   "itemCount": "Devices: {shown} of {total}",
   "view": {
     "category": "By kind",
-    "tree": "Connection tree"
+    "tree": "Connection tree",
+    "driverStore": "Driver store"
+  },
+  "driverStore": {
+    "title": "Driver store",
+    "readOnly": "Read-only diagnosis. Packages are not deleted automatically.",
+    "loading": "Reading the driver store…",
+    "unavailable": "Driver store information cannot be read.",
+    "empty": "No published third-party driver packages were found.",
+    "total": "Total {count} · {size}",
+    "olderUnused": "Older unused {count} · {size}",
+    "duplicateUnused": "Duplicate unused {count} · {size}",
+    "packageCount": "Packages: {count}",
+    "inf": "INF",
+    "provider": "Provider",
+    "class": "Class",
+    "version": "Version",
+    "date": "Date",
+    "size": "Size",
+    "status": "Status",
+    "inUse": "In use",
+    "unused": "Not in use",
+    "olderTag": "Older",
+    "duplicateTag": "Duplicate"
   },
   "footer": {
     "summary": "Devices: {devices} · Device Manager entries: {devnodes} · Software devices hidden: {hidden}"

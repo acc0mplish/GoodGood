@@ -450,6 +450,7 @@ impl Desktop {
         let gpu = &self.snapshot["hardware"]["gpus"][device.index];
         let info = &gpu["info"];
         let prefix = format!("hardware.gpus.{}", device.index);
+        let scope = format!("gpu:{}", text(info, "id"));
         let engines = values(&info["engines"])
             .iter()
             .filter_map(Value::as_str)
@@ -495,10 +496,11 @@ impl Desktop {
             map[&model_name] = next.to_json();
             Action::Preference("gpuEngines".into(), map)
         };
+        let controls = self.sensor_reset_button("gpu-sensor-reset", cx);
         let mut out = vec![self.perf_head(
             format!("{} {}", label("common.resource.gpu"), device.index),
             Some(model_name.clone()),
-            None,
+            Some(controls),
             cx,
         )];
         if engines.len() > 1 {
@@ -865,6 +867,15 @@ impl Desktop {
         let reading = |value: &Value, key: &str| value[key].as_f64();
         let gb_pair = |used: f64, total: f64| format!("{} / {}", gb(used), gb(total));
         let source = gpu["utilSource"].as_str().unwrap_or("windows");
+        let separator = label("common.listSeparator");
+        let util_note = [
+            Some(label(&format!("performance.gpu.utilSource.{source}"))),
+            self.extremes_text(&scope, "util", "%", |value| format!("{}", value.round())),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(&separator);
         let mut stats = vec![
             self.hinted(
                 "gpu-stat-util",
@@ -873,7 +884,7 @@ impl Desktop {
                     label("performance.gpu.utilization"),
                     format!("{}", number(gpu, "util").round()),
                     Some("%".into()),
-                    Some(label(&format!("performance.gpu.utilSource.{source}"))),
+                    (!util_note.is_empty()).then_some(util_note),
                     cx,
                 ),
             ),
@@ -897,7 +908,9 @@ impl Desktop {
                 label("performance.gpu.temperature"),
                 format!("{}", celsius.round()),
                 Some("°C".into()),
-                None,
+                self.extremes_text(&scope, "temperature", "°C", |value| {
+                    format!("{}", value.round())
+                }),
                 cx,
             ));
         }
@@ -906,7 +919,7 @@ impl Desktop {
                 label("performance.gpu.fan"),
                 theme::count(rpm),
                 Some("RPM".into()),
-                None,
+                self.extremes_text(&scope, "fanRpm", "RPM", theme::count),
                 cx,
             ));
         }
@@ -989,8 +1002,36 @@ impl Desktop {
                 ));
             }
         }
+        let figure_note = |id: &str| -> Option<String> {
+            match id {
+                "gpu-stat-clock" => self.extremes_text(&scope, "clockMhz", "MHz", clock),
+                "gpu-stat-memory-clock" => {
+                    self.extremes_text(&scope, "memoryClockMhz", "MHz", clock)
+                }
+                "gpu-stat-unslice-clock" => {
+                    self.extremes_text(&scope, "sensor.unsliceClockMhz", "MHz", clock)
+                }
+                "gpu-stat-voltage" => self.extremes_text(&scope, "voltageMv", "V", |millivolts| {
+                    crate::regional::number!("{:.3}", millivolts / 1000.)
+                }),
+                "gpu-stat-vid" => self.extremes_text(&scope, "coreVidMv", "V", |millivolts| {
+                    crate::regional::number!("{:.3}", millivolts / 1000.)
+                }),
+                "gpu-stat-gt-activity" => {
+                    self.extremes_text(&scope, "sensor.gtActivityPercent", "%", |percent| {
+                        crate::regional::number!("{percent:.1}")
+                    })
+                }
+                "gpu-stat-media-activity" => {
+                    self.extremes_text(&scope, "sensor.mediaActivityPercent", "%", |percent| {
+                        crate::regional::number!("{percent:.1}")
+                    })
+                }
+                _ => None,
+            }
+        };
         for (id, title, value, unit, hint) in figures {
-            let stat = self.stat(label(title), value, Some(unit.into()), None, cx);
+            let stat = self.stat(label(title), value, Some(unit.into()), figure_note(id), cx);
             stats.push(self.hinted(id, hint.map(label), stat));
         }
         if let Some(watts) = reading(gpu, "boardPower") {
@@ -998,7 +1039,7 @@ impl Desktop {
                 label("performance.gpu.power"),
                 charts::watts(watts),
                 Some("W".into()),
-                None,
+                self.extremes_text(&scope, "boardPower", "W", charts::watts),
                 cx,
             ));
         } else if let Some(percent) = reading(gpu, "power").filter(|v| *v != 0.) {
@@ -1006,7 +1047,9 @@ impl Desktop {
                 label("performance.gpu.power"),
                 format!("{}", percent.round()),
                 Some("% TDP".into()),
-                None,
+                self.extremes_text(&scope, "power", "% TDP", |value| {
+                    format!("{}", value.round())
+                }),
                 cx,
             ));
         }
@@ -1140,7 +1183,151 @@ impl Desktop {
                 "performance.gpu.kernelEnable"
             })));
         }
+        out.push(self.gpu_processes(device, info, cx));
         out
+    }
+    /// The busiest processes using this adapter, with a click to their process row.
+    fn gpu_processes(&self, device: &Device, info: &Value, cx: &mut Context<Self>) -> AnyElement {
+        const LIMIT: usize = 12;
+        let p = self.palette;
+        let processes = values(&self.snapshot["processes"]);
+        let luid = text(info, "id");
+        let prefix = format!("GPU {}", device.index);
+        let rows = crate::frontend::gpu_usage::adapter_processes(processes, luid, &prefix, LIMIT);
+        if rows.is_empty() {
+            return self.card(
+                label("performance.gpu.processList"),
+                None,
+                None,
+                false,
+                div()
+                    .text_size(theme::font(12.))
+                    .text_color(p.muted)
+                    .child(label("performance.gpu.processListEmpty")),
+            );
+        }
+        let header = div()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .px(px(10.))
+            .py(px(7.))
+            .border_b_1()
+            .border_color(p.stroke)
+            .text_size(theme::font(12.))
+            .text_color(p.muted)
+            .whitespace_nowrap()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(120.))
+                    .child(label("performance.gpu.processColumnName")),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(64.))
+                    .text_right()
+                    .child(label("performance.gpu.processColumnPid")),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(120.))
+                    .child(label("performance.gpu.processColumnEngine")),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(64.))
+                    .text_right()
+                    .child(label("performance.gpu.processColumnUsage")),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(96.))
+                    .text_right()
+                    .child(label("performance.gpu.processColumnDedicated")),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(96.))
+                    .text_right()
+                    .child(label("performance.gpu.processColumnShared")),
+            );
+        let mut table = div().flex().flex_col().child(header);
+        let count = rows.len();
+        for row in rows {
+            let process = &processes[row.index];
+            let pid = process["pid"].as_u64().unwrap_or(0);
+            let create_time = if process["createTime"].is_null() {
+                Value::Null
+            } else {
+                process["createTime"].clone()
+            };
+            let engine = row.usage.engine.clone().unwrap_or_else(missing);
+            let usage = crate::regional::number!("{:.0}", row.usage.gpu);
+            let dedicated = row
+                .dedicated
+                .map(|value| theme::bytes(value, false))
+                .unwrap_or_else(missing);
+            let shared = row
+                .shared
+                .map(|value| theme::bytes(value, false))
+                .unwrap_or_else(missing);
+            let title = model::title(process);
+            table = table.child(
+                div()
+                    .id(SharedString::from(format!("gpu-process-{pid}")))
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .px(px(10.))
+                    .py(px(7.))
+                    .border_b_1()
+                    .border_color(p.stroke)
+                    .text_size(theme::font(12.))
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(p.hover))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.act(
+                            Action::Preference(
+                                "revealProcess".into(),
+                                json!({"pid": pid, "createTime": create_time.clone()}),
+                            ),
+                            window,
+                            cx,
+                        );
+                    }))
+                    .child(div().flex_1().min_w(px(120.)).truncate().child(title))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(64.))
+                            .text_right()
+                            .child(pid.to_string()),
+                    )
+                    .child(div().flex_none().w(px(120.)).truncate().child(engine))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(64.))
+                            .text_right()
+                            .child(format!("{usage}%")),
+                    )
+                    .child(div().flex_none().w(px(96.)).text_right().child(dedicated))
+                    .child(div().flex_none().w(px(96.)).text_right().child(shared)),
+            );
+        }
+        self.card(
+            label("performance.gpu.processList"),
+            None,
+            Some(tr!("performance.gpu.processListCount", count = count)),
+            false,
+            div().min_w(px(0.)).child(table),
+        )
     }
 }
 

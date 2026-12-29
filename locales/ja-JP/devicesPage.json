@@ -17,7 +17,30 @@
   "itemCount": "デバイス {shown} / 全 {total} 件",
   "view": {
     "category": "種類別",
-    "tree": "接続構成"
+    "tree": "接続構成",
+    "driverStore": "ドライバー ストア"
+  },
+  "driverStore": {
+    "title": "ドライバー ストア",
+    "readOnly": "読み取り専用の診断です。パッケージは自動的に削除されません。",
+    "loading": "ドライバー ストアを読み込んでいます…",
+    "unavailable": "ドライバー ストアの情報を読み取れません。",
+    "empty": "公開されているサードパーティ ドライバー パッケージはありません。",
+    "total": "合計 {count} 件 · {size}",
+    "olderUnused": "古い未使用 {count} 件 · {size}",
+    "duplicateUnused": "重複した未使用 {count} 件 · {size}",
+    "packageCount": "パッケージ {count} 件",
+    "inf": "INF",
+    "provider": "プロバイダー",
+    "class": "クラス",
+    "version": "バージョン",
+    "date": "日付",
+    "size": "サイズ",
+    "status": "状態",
+    "inUse": "使用中",
+    "unused": "未使用",
+    "olderTag": "古い",
+    "duplicateTag": "重複"
   },
   "footer": {
     "summary": "デバイス {devices} 件 · デバイス マネージャーの項目 {devnodes} 件 · 非表示のソフトウェア デバイス {hidden} 件"

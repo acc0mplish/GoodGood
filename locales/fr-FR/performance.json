@@ -28,6 +28,10 @@
     "resetOrder": "Rétablir l’ordre par défaut",
     "restore": "Rétablir l’affichage par défaut"
   },
+  "sensor": {
+    "extremes": "Min–max {values}",
+    "reset": "Réinitialiser les minimums et maximums"
+  },
   "cpu": {
     "coreType": "Type de cœur",
     "coreKind": {
@@ -303,6 +307,15 @@
     "performanceUnavailable": "Les compteurs de performances du disque sont temporairement indisponibles.",
     "volumeCounters": "Les statistiques de performances proviennent du volume {volumes} et couvrent ce volume.",
     "volumeCountersMultiple": "Les débits de lecture et d’écriture et le temps de réponse sont agrégés pour les volumes {volumes} ; le temps d’activité est indisponible.",
+    "volumeSpace": {
+      "title": "Espace des volumes",
+      "usage": "{percent} % utilisé",
+      "usedOf": "Utilisé {used} / {total}",
+      "free": "Libre {free}",
+      "lowSpace": "Espace faible",
+      "open": "Ouvrir {letter} dans l’Explorateur",
+      "unavailable": "L’espace des volumes ne peut pas être lu."
+    },
     "title": "Disque {index}",
     "titleVolumes": "Disque {index} ({volumes})",
     "removableMedia": "Amovible",
@@ -414,6 +427,19 @@
     },
     "smart": "Attributs SMART",
     "smartSource": "Journal de santé NVMe",
+    "summaryCopy": "Copier le résumé",
+    "summaryCopied": "Résumé du disque",
+    "smartHistory": {
+      "title": "Historique SMART",
+      "since": "par rapport au {day}",
+      "remainingLife": "Vie restante {delta} %",
+      "reallocated": "Secteurs réalloués {delta}",
+      "pending": "Secteurs en attente {delta}",
+      "mediaErrors": "Erreurs média {delta}",
+      "day": "Date",
+      "life": "Vie restante",
+      "maxTemperature": "Température max."
+    },
     "group": {
       "health": "État de santé",
       "usage": "Utilisation",
@@ -525,6 +551,15 @@
     "mac": "Adresse physique"
   },
   "gpu": {
+    "processList": "Processus du GPU",
+    "processListCount": "{count} premiers",
+    "processListEmpty": "Aucun processus n’utilise ce GPU ou l’utilisation du GPU par processus ne peut pas être collectée.",
+    "processColumnName": "Processus",
+    "processColumnPid": "PID",
+    "processColumnEngine": "Moteur",
+    "processColumnUsage": "GPU %",
+    "processColumnDedicated": "VRAM dédiée",
+    "processColumnShared": "VRAM partagée",
     "utilizationHint": "Basé sur le moteur le plus chargé et peut différer des mesures du pilote.",
     "utilSource": {
       "windows": "Moteurs Windows",

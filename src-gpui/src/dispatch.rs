@@ -121,6 +121,8 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         .expect("serializable command response")),
         "disk_details" => crate::commands::disk_details(
             host.state(),
+            host.state(),
+            host.state(),
             argument::<u32>(&args, "index")?,
             argument::<bool>(&args, "manual")?,
         )
@@ -186,6 +188,9 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
                 .map(|value| serde_json::to_value(value).expect("serializable command response"))
                 .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
         }
+        "open_drive" => crate::commands::open_drive(argument::<String>(&args, "letter")?)
+            .map(|value| serde_json::to_value(value).expect("serializable command response"))
+            .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "get_settings" => Ok(
             serde_json::to_value(crate::commands::get_settings(host.clone()))
                 .expect("serializable command response"),
@@ -357,6 +362,10 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         "list_devices" => crate::commands::list_devices()
             .map(|value| serde_json::to_value(value).expect("serializable command response"))
             .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "list_driver_store" => Ok(serde_json::to_value(crate::commands::list_driver_store(
+            argument::<Vec<String>>(&args, "activeInfs")?,
+        ))
+        .expect("serializable command response")),
         "devices_save" => Ok(serde_json::to_value(crate::commands::devices_save(
             argument::<crate::commands::devices::DeviceListView>(&args, "view")?,
             argument::<bool>(&args, "includeSoftware")?,

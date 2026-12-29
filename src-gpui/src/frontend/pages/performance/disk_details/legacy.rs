@@ -73,7 +73,7 @@ fn ata_name(id: u64, details: &Value) -> String {
     label(&format!("performance.disk.ata.{key}"))
 }
 
-fn assess_legacy(health: &Value, summary: &Value) -> (&'static str, Vec<&'static str>) {
+pub(super) fn assess_legacy(health: &Value, summary: &Value) -> (&'static str, Vec<&'static str>) {
     let mut reasons = Vec::new();
     let spare_low = summary["availableSparePercent"]
         .as_u64()

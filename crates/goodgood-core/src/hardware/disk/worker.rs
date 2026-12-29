@@ -131,6 +131,7 @@ impl SampleOutput {
             temperature: self.temperature,
             temperature_warning: self.temperature_warning,
             performance_volumes: self.performance_volumes,
+            volume_spaces: Vec::new(),
         }
     }
 }
@@ -744,6 +745,7 @@ pub(super) fn empty_stats(info: std::sync::Arc<DiskInfo>) -> DiskStats {
         temperature: None,
         temperature_warning: None,
         performance_volumes: None,
+        volume_spaces: Vec::new(),
     }
 }
 

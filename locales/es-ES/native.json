@@ -42,6 +42,7 @@
     "desktopShellTerminate": "El Explorador que gestiona el escritorio no se puede finalizar directamente. Utilice «Reiniciar».",
     "serviceReply": "El servicio privilegiado ha devuelto un resultado no reconocido; actualice el servicio",
     "fileMissing": "El archivo no existe",
+    "invalidDrive": "La letra de unidad no es válida",
     "samplerStalled": "El subproceso de muestreo no responde",
     "pickFolder": "Seleccione una carpeta para verificar",
     "pickFile": "Seleccione un archivo para verificar",

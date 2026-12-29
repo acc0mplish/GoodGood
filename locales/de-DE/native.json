@@ -41,6 +41,7 @@
     "desktopShellTerminate": "Der Desktop-Explorer kann nicht direkt beendet werden. Verwenden Sie „Neu starten“.",
     "serviceReply": "Der privilegierte Dienst hat ein unbekanntes Ergebnis zurückgegeben. Aktualisieren Sie den Dienst",
     "fileMissing": "Die Datei existiert nicht",
+    "invalidDrive": "Der Laufwerksbuchstabe ist ungültig",
     "samplerStalled": "Der Sampling-Thread antwortet nicht",
     "pickFolder": "Wählen Sie einen zu überprüfenden Ordner aus",
     "pickFile": "Wählen Sie eine zu überprüfende Datei aus",

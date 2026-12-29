@@ -24,6 +24,10 @@
     "resetOrder": "既定の順序に戻す",
     "restore": "既定の表示に戻す"
   },
+  "sensor": {
+    "extremes": "最小・最大 {values}",
+    "reset": "最小・最大をリセット"
+  },
   "cpu": {
     "coreType": "コアタイプ",
     "coreKind": {
@@ -295,6 +299,15 @@
     "performanceUnavailable": "ディスク パフォーマンス カウンターは一時的に利用できません。",
     "volumeCounters": "ボリューム {volumes} のパフォーマンス統計を表示しています。統計の対象範囲はこのボリュームです。",
     "volumeCountersMultiple": "ボリューム {volumes} の読み取り・書き込み速度と応答時間を集計しています。アクティブ時間は取得できません。",
+    "volumeSpace": {
+      "title": "ボリューム容量",
+      "usage": "{percent}% 使用",
+      "usedOf": "使用 {used} / {total}",
+      "free": "空き {free}",
+      "lowSpace": "空き容量不足",
+      "open": "{letter} をエクスプローラーで開く",
+      "unavailable": "ボリュームの容量情報を読み取れません。"
+    },
     "title": "ディスク {index}",
     "titleVolumes": "ディスク {index}（{volumes}）",
     "removableMedia": "取り外し可能",
@@ -404,6 +417,19 @@
     },
     "smart": "SMART 属性",
     "smartSource": "NVMe ヘルスログ",
+    "summaryCopy": "概要をコピー",
+    "summaryCopied": "ディスク概要",
+    "smartHistory": {
+      "title": "SMART 履歴",
+      "since": "{day} との比較",
+      "remainingLife": "残り寿命 {delta}%",
+      "reallocated": "代替処理済みセクター {delta}",
+      "pending": "保留中セクター {delta}",
+      "mediaErrors": "メディアエラー {delta}",
+      "day": "日付",
+      "life": "残り寿命",
+      "maxTemperature": "最高温度"
+    },
     "group": {
       "health": "正常性",
       "usage": "使用状況",
@@ -515,6 +541,15 @@
     "mac": "物理アドレス"
   },
   "gpu": {
+    "processList": "GPU 使用プロセス",
+    "processListCount": "上位 {count} 件",
+    "processListEmpty": "この GPU を使用しているプロセスがないか、プロセス別の GPU 使用率を収集できません。",
+    "processColumnName": "プロセス",
+    "processColumnPid": "PID",
+    "processColumnEngine": "エンジン",
+    "processColumnUsage": "GPU %",
+    "processColumnDedicated": "専用 VRAM",
+    "processColumnShared": "共有 VRAM",
     "utilizationHint": "最も負荷の高いエンジンを基準とし、ドライバーの測定値と異なる場合があります。",
     "utilSource": {
       "windows": "Windowsエンジン",

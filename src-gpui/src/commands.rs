@@ -386,14 +386,39 @@ pub fn inspect_process(pid: u32, create_time: i64, kind: String) -> InspectReply
     inspect::inspect(pid, create_time, &kind)
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskDetailsResponse {
+    #[serde(flatten)]
+    details: DiskDetails,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    smart_history: Option<goodgood_core::hardware::disk_details::smart_history::SmartHistoryView>,
+}
+
 /// Reads one disk behind the crash guard. `manual` is true only for a read the
-/// user asked for; an automatic read stays paused while a marker exists.
+/// user asked for; an automatic read stays paused while a marker exists. With
+/// history recording on, the day's SMART snapshot and its changes are kept.
 pub fn disk_details(
     guard: State<'_, Guard>,
+    settings: State<'_, SettingsStore>,
+    history: State<'_, HistoryDir>,
     index: u32,
     manual: bool,
-) -> Result<DiskDetails, serde_json::Value> {
-    guarded(&guard, index, manual, goodgood_service::disk_details)
+) -> Result<DiskDetailsResponse, serde_json::Value> {
+    let details = guarded(&guard, index, manual, goodgood_service::disk_details)?;
+    let smart_history = if settings.get().history {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+        goodgood_core::hardware::disk_details::smart_history::record(&history.0, &details, now)
+    } else {
+        None
+    };
+    Ok(DiskDetailsResponse {
+        details,
+        smart_history,
+    })
 }
 
 /// A read is definitive unless the service query came back `Unavailable`
@@ -680,6 +705,19 @@ pub fn reveal_in_explorer(path: String) -> Result<(), String> {
     // `/select,"path"` form verbatim, hence raw_arg.
     std::process::Command::new("explorer.exe")
         .raw_arg(format!("/select,\"{path}\""))
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Opens a local drive root in Explorer.
+pub fn open_drive(letter: String) -> Result<(), String> {
+    let bytes = letter.as_bytes();
+    if bytes.len() != 2 || !bytes[0].is_ascii_uppercase() || bytes[1] != b':' {
+        return Err(tr!("host.invalidDrive"));
+    }
+    std::process::Command::new("explorer.exe")
+        .raw_arg(format!("{letter}\\"))
         .spawn()
         .map(|_| ())
         .map_err(|e| e.to_string())
@@ -1280,6 +1318,18 @@ pub fn list_containers(state: State<'_, DockerState>) -> ContainerView {
 /// devices page.
 pub fn list_devices() -> Result<devices::DeviceListView, String> {
     devices::list_devices()
+}
+
+/// Read-only inventory of published third-party driver packages in the
+/// DriverStore. `active_infs` names the INF files present devices currently use.
+pub fn list_driver_store(
+    active_infs: Vec<String>,
+) -> goodgood_core::devices::driver_store::DriverStoreView {
+    let active: std::collections::HashSet<String> = active_infs
+        .into_iter()
+        .map(|inf| inf.to_ascii_lowercase())
+        .collect();
+    goodgood_core::devices::driver_store::read(&active)
 }
 
 /// Saves the shown device list as CSV or HTML to a chosen file.

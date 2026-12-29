@@ -17,7 +17,30 @@
   "itemCount": "장치 {shown}개 / 전체 {total}개",
   "view": {
     "category": "종류별",
-    "tree": "연결 구조"
+    "tree": "연결 구조",
+    "driverStore": "드라이버 저장소"
+  },
+  "driverStore": {
+    "title": "드라이버 저장소",
+    "readOnly": "읽기 전용 진단입니다. 패키지를 자동으로 삭제하지 않습니다.",
+    "loading": "드라이버 저장소를 읽는 중…",
+    "unavailable": "드라이버 저장소 정보를 읽을 수 없습니다.",
+    "empty": "게시된 타사 드라이버 패키지가 없습니다.",
+    "total": "전체 {count}개 · {size}",
+    "olderUnused": "구버전 미사용 {count}개 · {size}",
+    "duplicateUnused": "중복 미사용 {count}개 · {size}",
+    "packageCount": "패키지 {count}개",
+    "inf": "INF",
+    "provider": "제공자",
+    "class": "종류",
+    "version": "버전",
+    "date": "날짜",
+    "size": "용량",
+    "status": "상태",
+    "inUse": "사용 중",
+    "unused": "사용 안 함",
+    "olderTag": "구버전",
+    "duplicateTag": "중복"
   },
   "footer": {
     "summary": "장치 {devices}개 · 전체 장치 관리자 항목 {devnodes}개 · 소프트웨어 장치 {hidden}개 숨김"

@@ -30,6 +30,10 @@
     "resetOrder": "Восстановить порядок по умолчанию",
     "restore": "Восстановить вид по умолчанию"
   },
+  "sensor": {
+    "extremes": "Мин.–макс. {values}",
+    "reset": "Сбросить минимумы и максимумы"
+  },
   "cpu": {
     "coreType": "Тип ядра",
     "coreKind": {
@@ -307,6 +311,15 @@
     "performanceUnavailable": "Счётчики производительности диска временно недоступны.",
     "volumeCounters": "Показана статистика производительности тома {volumes}; она охватывает этот том.",
     "volumeCountersMultiple": "Показаны суммарные скорости чтения и записи и среднее время отклика для томов {volumes}; время активности недоступно.",
+    "volumeSpace": {
+      "title": "Место на томах",
+      "usage": "{percent}% занято",
+      "usedOf": "Занято {used} / {total}",
+      "free": "Свободно {free}",
+      "lowSpace": "Мало места",
+      "open": "Открыть {letter} в Проводнике",
+      "unavailable": "Не удаётся прочитать место на томах."
+    },
     "title": "Диск {index}",
     "titleVolumes": "Диск {index} ({volumes})",
     "removableMedia": "Съёмный носитель",
@@ -419,6 +432,19 @@
     },
     "smart": "Атрибуты SMART",
     "smartSource": "Журнал состояния NVMe",
+    "summaryCopy": "Копировать сводку",
+    "summaryCopied": "Сводка диска",
+    "smartHistory": {
+      "title": "История SMART",
+      "since": "по сравнению с {day}",
+      "remainingLife": "Остаток ресурса {delta}%",
+      "reallocated": "Переназначенные сектора {delta}",
+      "pending": "Ожидающие сектора {delta}",
+      "mediaErrors": "Ошибки носителя {delta}",
+      "day": "Дата",
+      "life": "Остаток ресурса",
+      "maxTemperature": "Макс. температура"
+    },
     "group": {
       "health": "Состояние",
       "usage": "Использование",
@@ -530,6 +556,15 @@
     "mac": "Физический адрес"
   },
   "gpu": {
+    "processList": "Процессы GPU",
+    "processListCount": "Топ-{count}",
+    "processListEmpty": "Нет процессов, использующих этот GPU, или не удаётся собрать использование GPU по процессам.",
+    "processColumnName": "Процесс",
+    "processColumnPid": "PID",
+    "processColumnEngine": "Движок",
+    "processColumnUsage": "GPU %",
+    "processColumnDedicated": "Выделенная видеопамять",
+    "processColumnShared": "Общая видеопамять",
     "utilizationHint": "Основано на наиболее загруженном механизме и может отличаться от данных драйвера.",
     "utilSource": {
       "windows": "Механизмы Windows",

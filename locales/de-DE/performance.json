@@ -26,6 +26,10 @@
     "resetOrder": "Standardreihenfolge wiederherstellen",
     "restore": "Standardansicht wiederherstellen"
   },
+  "sensor": {
+    "extremes": "Min.–Max. {values}",
+    "reset": "Minimum und Maximum zurücksetzen"
+  },
   "cpu": {
     "coreType": "Kerntyp",
     "coreKind": {
@@ -299,6 +303,15 @@
     "performanceUnavailable": "Festplattenleistungsindikatoren sind vorübergehend nicht verfügbar.",
     "volumeCounters": "Die Leistungsdaten stammen vom Volume {volumes} und beziehen sich auf dieses Volume.",
     "volumeCountersMultiple": "Lese- und Schreibraten sowie Antwortzeit werden für die Volumes {volumes} zusammengefasst; die aktive Zeit ist nicht verfügbar.",
+    "volumeSpace": {
+      "title": "Volumenspeicher",
+      "usage": "{percent}% belegt",
+      "usedOf": "Belegt {used} / {total}",
+      "free": "Frei {free}",
+      "lowSpace": "Wenig Speicher",
+      "open": "{letter} im Explorer öffnen",
+      "unavailable": "Der Volumenspeicher kann nicht gelesen werden."
+    },
     "title": "Datenträger {index}",
     "titleVolumes": "Datenträger {index} ({volumes})",
     "removableMedia": "Wechselmedium",
@@ -409,6 +422,19 @@
     },
     "smart": "SMART-Attribute",
     "smartSource": "NVMe Gesundheitsprotokoll",
+    "summaryCopy": "Zusammenfassung kopieren",
+    "summaryCopied": "Datenträgerzusammenfassung",
+    "smartHistory": {
+      "title": "SMART-Verlauf",
+      "since": "gegenüber {day}",
+      "remainingLife": "Restlebensdauer {delta} %",
+      "reallocated": "Neu zugewiesene Sektoren {delta}",
+      "pending": "Ausstehende Sektoren {delta}",
+      "mediaErrors": "Medienfehler {delta}",
+      "day": "Datum",
+      "life": "Restlebensdauer",
+      "maxTemperature": "Höchsttemperatur"
+    },
     "group": {
       "health": "Zustand",
       "usage": "Verwendung",
@@ -520,6 +546,15 @@
     "mac": "Physikalische Adresse"
   },
   "gpu": {
+    "processList": "GPU-Prozesse",
+    "processListCount": "Top {count}",
+    "processListEmpty": "Kein Prozess nutzt diese GPU oder die GPU-Nutzung pro Prozess kann nicht erfasst werden.",
+    "processColumnName": "Prozess",
+    "processColumnPid": "PID",
+    "processColumnEngine": "Engine",
+    "processColumnUsage": "GPU %",
+    "processColumnDedicated": "Dedizierter VRAM",
+    "processColumnShared": "Gemeinsamer VRAM",
     "utilizationHint": "Basiert auf der am stärksten ausgelasteten Engine und kann von Treiberwerten abweichen.",
     "utilSource": {
       "windows": "Windows-Engines",

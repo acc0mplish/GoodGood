@@ -7,7 +7,9 @@ use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet, VecDeque};
 mod sensor_layout;
+mod sensor_ranges;
 pub use sensor_layout::SensorLayout;
+pub use sensor_ranges::SensorRanges;
 
 pub fn number(value: &Value, key: &str) -> f64 {
     value.get(key).and_then(Value::as_f64).unwrap_or(0.)

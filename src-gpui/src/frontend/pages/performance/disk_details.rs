@@ -191,6 +191,157 @@ fn time_of_day(ms: u64) -> String {
         })
         .unwrap_or_else(|_| missing())
 }
+/// A UTC day count as a local calendar date.
+fn day_text(day: i64) -> String {
+    time::OffsetDateTime::from_unix_timestamp(day.saturating_mul(86_400))
+        .map(|t| format!("{:04}-{:02}-{:02}", t.year(), u8::from(t.month()), t.day()))
+        .unwrap_or_else(|_| missing())
+}
+/// A summary of the disk's identity, state and main SMART figures for copying.
+/// The serial number is masked by default, as it is on screen.
+pub(super) fn disk_summary(details: &Value) -> String {
+    let mut lines = Vec::new();
+    let mut line = |name: String, value: String| {
+        lines.push(format!("{name}: {value}"));
+    };
+    let or_missing = |value: Option<String>| value.unwrap_or_else(missing);
+    line(
+        label("performance.disk.model"),
+        or_missing(identity_text(details, "model").map(String::from)),
+    );
+    line(
+        label("performance.disk.firmware"),
+        or_missing(identity_text(details, "firmwareRevision").map(String::from)),
+    );
+    let serial = identity_text(details, "serialNumber").map(|_| "•".repeat(12));
+    line(label("performance.disk.serial"), or_missing(serial));
+    line(
+        label("performance.disk.interface"),
+        interface(text(&details["identity"], "bus")),
+    );
+    let status = if details["nvmeHealth"].is_object() {
+        Some(label(&format!(
+            "performance.disk.status.{}",
+            assess(&details["nvmeHealth"]).0.key()
+        )))
+    } else if details["smartHealth"].is_object() {
+        Some(label(&format!(
+            "performance.disk.status.{}",
+            legacy::assess_legacy(&details["smartHealth"], &details["ataHealth"]).0
+        )))
+    } else {
+        None
+    };
+    line(label("common.status"), or_missing(status));
+    let temperature = details["nvmeHealth"]["temperature"]["celsius"]
+        .as_f64()
+        .or_else(|| details["smartHealth"]["temperatureCelsius"].as_f64())
+        .or_else(|| details["ataHealth"]["temperatureCelsius"].as_f64())
+        .filter(|value| value.is_finite() && *value != 0.);
+    line(
+        label("common.resource.temperature"),
+        temperature
+            .map(|value| format!("{} °C", value.round()))
+            .unwrap_or_else(missing),
+    );
+    let life = details["nvmeHealth"]["remainingLifePercent"]
+        .as_u64()
+        .or_else(|| details["ataHealth"]["remainingLifePercent"].as_u64());
+    line(
+        label("performance.disk.smartHistory.life"),
+        life.map(|value| format!("{value}%"))
+            .unwrap_or_else(missing),
+    );
+    if details["nvmeHealth"].is_object() {
+        let health = &details["nvmeHealth"];
+        let mut attribute = |key: &str, value: String| {
+            line(label(&format!("performance.disk.attribute.{key}")), value);
+        };
+        let bits = health["criticalWarning"].as_u64().unwrap_or(0);
+        attribute("criticalWarning", format!("0x{bits:02X}"));
+        attribute("availableSpare", percent(&health["availableSparePercent"]));
+        attribute("percentageUsed", percent(&health["percentageUsed"]));
+        attribute("mediaErrors", grouped(&health["mediaErrors"]));
+        let bytes = |key: &str| {
+            counter(&health[key])
+                .map(fmt_capacity)
+                .unwrap_or_else(missing)
+        };
+        attribute("dataUnitsRead", bytes("hostReadBytes"));
+        attribute("dataUnitsWritten", bytes("hostWrittenBytes"));
+        attribute("powerOnHours", grouped(&health["powerOnHours"]));
+        attribute("unsafeShutdowns", grouped(&health["unsafeShutdowns"]));
+    } else if details["ataHealth"].is_object() {
+        let health = &details["ataHealth"];
+        let mut attribute = |key: &str, value: String| line(label(key), value);
+        attribute(
+            "performance.disk.ata.reallocated",
+            grouped(&health["reallocatedSectors"]),
+        );
+        attribute(
+            "performance.disk.ata.pending",
+            grouped(&health["pendingSectors"]),
+        );
+        attribute(
+            "performance.disk.uncorrectableErrors",
+            grouped(&health["uncorrectableErrors"]),
+        );
+        let bytes = |key: &str| {
+            counter(&health[key])
+                .map(fmt_capacity)
+                .unwrap_or_else(missing)
+        };
+        attribute("performance.disk.totalRead", bytes("hostReadBytes"));
+        attribute("performance.disk.totalWritten", bytes("hostWrittenBytes"));
+        attribute(
+            "performance.disk.powerOnHours",
+            grouped(&health["powerOnHours"]),
+        );
+        attribute(
+            "performance.disk.unsafeShutdowns",
+            grouped(&health["unsafeShutdowns"]),
+        );
+    }
+    lines.join("\n")
+}
+fn signed_delta(delta: i64) -> String {
+    format!("{delta:+}")
+}
+/// Badges for changes against the previous recorded day.
+fn change_badges(changes: &Value) -> Vec<String> {
+    let mut badges = Vec::new();
+    if let Some(delta) = changes["remainingLifeDelta"].as_i64().filter(|d| *d < 0) {
+        badges.push(tr!(
+            "performance.disk.smartHistory.remainingLife",
+            delta = signed_delta(delta)
+        ));
+    }
+    if let Some(delta) = changes["reallocatedDelta"]
+        .as_u64()
+        .filter(|delta| *delta > 0)
+    {
+        badges.push(tr!(
+            "performance.disk.smartHistory.reallocated",
+            delta = signed_delta(delta as i64)
+        ));
+    }
+    if let Some(delta) = changes["pendingDelta"].as_u64().filter(|delta| *delta > 0) {
+        badges.push(tr!(
+            "performance.disk.smartHistory.pending",
+            delta = signed_delta(delta as i64)
+        ));
+    }
+    if let Some(delta) = changes["mediaErrorsDelta"]
+        .as_u64()
+        .filter(|delta| *delta > 0)
+    {
+        badges.push(tr!(
+            "performance.disk.smartHistory.mediaErrors",
+            delta = signed_delta(delta as i64)
+        ));
+    }
+    badges
+}
 /// The drive's condition and the reasons for it, as keys under
 /// `performance.disk.reason`: the controller's critical warnings, spare
 /// below its threshold, unrecovered media errors and a worn-out endurance
@@ -564,6 +715,159 @@ impl Desktop {
             self.read_disk_details(index, false, window, cx);
         }
     }
+    /// The head's button copying a masked summary of the loaded details.
+    pub(super) fn disk_summary_button(
+        &self,
+        index: u64,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let summary = disk_summary(self.data.get(&key(index))?);
+        let name = label("performance.disk.summaryCopy");
+        Some(
+            self.btn_small(
+                "disk-summary-copy",
+                name.clone(),
+                Some("CopyIcon"),
+                widgets::Tone::Ghost,
+            )
+            .accessibility_label(name.clone())
+            .tooltip(move |window, cx| widgets::tooltip(name.clone(), window, cx))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.act(
+                    Action::Copy(summary.clone(), "performance.disk.summaryCopied"),
+                    window,
+                    cx,
+                )
+            }))
+            .into_any_element(),
+        )
+    }
+    /// The daily SMART history and its change badges.
+    fn disk_history(&self, history: &Value) -> AnyElement {
+        let p = self.palette;
+        let mut body = div().flex().flex_col().gap(px(12.));
+        let changes = &history["changes"];
+        if changes.is_object() {
+            let badges = change_badges(changes);
+            if !badges.is_empty() {
+                let since = changes["sinceDay"]
+                    .as_i64()
+                    .map(day_text)
+                    .unwrap_or_else(missing);
+                body = body.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(
+                            div()
+                                .text_size(theme::font(11.))
+                                .text_color(p.muted)
+                                .child(tr!("performance.disk.smartHistory.since", day = since)),
+                        )
+                        .children(badges.into_iter().map(|badge| {
+                            div()
+                                .px(px(7.))
+                                .py(px(1.))
+                                .rounded(px(4.))
+                                .border_1()
+                                .border_color(p.caution.opacity(0.35))
+                                .bg(p.caution.opacity(0.14))
+                                .text_color(p.caution)
+                                .text_size(theme::font(11.))
+                                .child(badge)
+                        })),
+                );
+            }
+        }
+        let snapshots = values(&history["snapshots"]);
+        if !snapshots.is_empty() {
+            let header_cell = |text: String, width: f32, end: bool| {
+                div()
+                    .flex_none()
+                    .w(px(width))
+                    .when(end, |d| d.text_right())
+                    .child(text)
+                    .into_any_element()
+            };
+            let line = |cells: Vec<AnyElement>, header: bool| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .px(px(10.))
+                    .py(px(6.))
+                    .border_b_1()
+                    .border_color(p.stroke)
+                    .text_size(theme::font(11.))
+                    .when(header, |d| d.text_color(p.muted))
+                    .children(cells)
+            };
+            let mut table = div().flex().flex_col().child(line(
+                vec![
+                    header_cell(label("performance.disk.smartHistory.day"), 86., false),
+                    header_cell(label("performance.disk.smartHistory.life"), 64., true),
+                    header_cell(
+                        label("performance.disk.smartHistory.maxTemperature"),
+                        72.,
+                        true,
+                    ),
+                    header_cell(label("performance.disk.ata.reallocated"), 78., true),
+                    header_cell(label("performance.disk.ata.pending"), 78., true),
+                    header_cell(label("performance.disk.mediaErrors"), 78., true),
+                ],
+                true,
+            ));
+            let cell = |text: String, width: f32, end: bool| {
+                div()
+                    .flex_none()
+                    .w(px(width))
+                    .when(end, |d| d.text_right())
+                    .child(text)
+                    .into_any_element()
+            };
+            for snapshot in snapshots.iter().rev().take(14) {
+                let day = snapshot["day"]
+                    .as_i64()
+                    .map(day_text)
+                    .unwrap_or_else(missing);
+                let life = snapshot["remainingLifePercent"]
+                    .as_u64()
+                    .map(|value| format!("{value}%"))
+                    .unwrap_or_else(missing);
+                let temperature = snapshot["maxTemperatureCelsius"]
+                    .as_f64()
+                    .map(|value| format!("{} °C", value.round()))
+                    .unwrap_or_else(missing);
+                let count = |key: &str| {
+                    snapshot[key]
+                        .as_u64()
+                        .map(|value| crate::regional::digits(&value.to_string()))
+                        .unwrap_or_else(missing)
+                };
+                table = table.child(line(
+                    vec![
+                        cell(day, 86., false),
+                        cell(life, 64., true),
+                        cell(temperature, 72., true),
+                        cell(count("reallocatedSectors"), 78., true),
+                        cell(count("pendingSectors"), 78., true),
+                        cell(count("mediaErrors"), 78., true),
+                    ],
+                    false,
+                ));
+            }
+            body = body.child(table);
+        }
+        self.card(
+            label("performance.disk.smartHistory.title"),
+            None,
+            None,
+            false,
+            body.into_any_element(),
+        )
+    }
     /// The head's button reading the details again.
     pub(super) fn disk_refresh_button(
         &self,
@@ -682,6 +986,9 @@ impl Desktop {
             ));
         } else if details["smartHealth"].is_object() {
             cards.extend(self.disk_legacy_attributes(details, width, window, cx));
+        }
+        if details["smartHistory"].is_object() {
+            cards.push(self.disk_history(&details["smartHistory"]));
         }
         div()
             .flex()
@@ -1393,10 +1700,60 @@ impl Desktop {
 mod tests {
     // Not a glob: GPUI's own `test` attribute would shadow the standard one.
     use super::{
-        Arrangement, Condition, Sheet, Value, arrange, assess, attributes, balance, grouped,
-        identity_text, interface, label, link, sector, temperature_condition,
+        Arrangement, Condition, Sheet, Value, arrange, assess, attributes, balance, change_badges,
+        day_text, disk_summary, grouped, identity_text, interface, label, link, sector,
+        signed_delta, temperature_condition,
     };
     use serde_json::json;
+
+    #[test]
+    fn summary_masks_the_serial_and_includes_key_figures() {
+        let details = json!({
+            "identity": {
+                "model": "WidgetSSD",
+                "firmwareRevision": "1.2.3",
+                "serialNumber": "SECRETSERIAL",
+                "bus": "nvme"
+            },
+            "nvmeHealth": {
+                "criticalWarning": 0,
+                "availableSparePercent": 100,
+                "spareThresholdPercent": 10,
+                "percentageUsed": 2,
+                "remainingLifePercent": 98,
+                "temperature": {"kelvin": 324, "celsius": 51.0},
+                "mediaErrors": "4",
+                "hostReadBytes": "1000000000000",
+                "hostWrittenBytes": "2000000000000",
+                "powerOnHours": 1234,
+                "unsafeShutdowns": 2
+            }
+        });
+        let summary = disk_summary(&details);
+        assert!(summary.contains("WidgetSSD"));
+        assert!(summary.contains("1.2.3"));
+        assert!(summary.contains("98%"));
+        assert!(summary.contains("51"));
+        assert!(summary.contains("0x00"));
+        assert!(summary.contains(&"\u{2022}".repeat(12)));
+        assert!(!summary.contains("SECRETSERIAL"));
+    }
+
+    #[test]
+    fn history_changes_become_signed_badges() {
+        let changes = json!({
+            "sinceDay": 19723,
+            "remainingLifeDelta": -3,
+            "reallocatedDelta": 2,
+            "mediaErrorsDelta": 1
+        });
+        let badges = change_badges(&changes);
+        assert_eq!(badges.len(), 3);
+        assert_eq!(signed_delta(2), "+2");
+        assert_eq!(signed_delta(-3), "-3");
+        assert!(change_badges(&json!({"sinceDay": 1})).is_empty());
+        assert_eq!(day_text(19723), "2024-01-01");
+    }
 
     #[test]
     fn iscsi_bus_has_its_interface_name() {

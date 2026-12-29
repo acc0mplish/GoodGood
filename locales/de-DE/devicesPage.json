@@ -17,7 +17,30 @@
   "itemCount": "Geräte: {shown} von {total}",
   "view": {
     "category": "Nach Art",
-    "tree": "Verbindungsbaum"
+    "tree": "Verbindungsbaum",
+    "driverStore": "Treiber-Store"
+  },
+  "driverStore": {
+    "title": "Treiber-Store",
+    "readOnly": "Schreibgeschützte Diagnose. Pakete werden nicht automatisch gelöscht.",
+    "loading": "Treiber-Store wird gelesen…",
+    "unavailable": "Informationen zum Treiber-Store können nicht gelesen werden.",
+    "empty": "Keine veröffentlichten Drittanbieter-Treiberpakete gefunden.",
+    "total": "Gesamt {count} · {size}",
+    "olderUnused": "Ältere ungenutzt {count} · {size}",
+    "duplicateUnused": "Doppelt ungenutzt {count} · {size}",
+    "packageCount": "Pakete: {count}",
+    "inf": "INF",
+    "provider": "Anbieter",
+    "class": "Klasse",
+    "version": "Version",
+    "date": "Datum",
+    "size": "Größe",
+    "status": "Status",
+    "inUse": "In Verwendung",
+    "unused": "Nicht verwendet",
+    "olderTag": "Älter",
+    "duplicateTag": "Doppelt"
   },
   "footer": {
     "summary": "Geräte: {devices} · Geräte-Manager-Einträge: {devnodes} · Ausgeblendete Softwaregeräte: {hidden}"

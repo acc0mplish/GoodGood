@@ -1035,6 +1035,12 @@ pub fn clear(dir: &Path) -> io::Result<()> {
             delete_or_schedule(&path)?;
         }
     }
+    // The daily SMART snapshots live in the same folder and clear with the history.
+    match fs::remove_file(dir.join(crate::hardware::disk_details::smart_history::FILE_NAME)) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
     Ok(())
 }
 

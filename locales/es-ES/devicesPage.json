@@ -17,7 +17,30 @@
   "itemCount": "Dispositivos: {shown} de {total}",
   "view": {
     "category": "Por tipo",
-    "tree": "Árbol de conexiones"
+    "tree": "Árbol de conexiones",
+    "driverStore": "Almacén de controladores"
+  },
+  "driverStore": {
+    "title": "Almacén de controladores",
+    "readOnly": "Diagnóstico de solo lectura. Los paquetes no se eliminan automáticamente.",
+    "loading": "Leyendo el almacén de controladores…",
+    "unavailable": "No se puede leer la información del almacén de controladores.",
+    "empty": "No se encontraron paquetes de controladores de terceros publicados.",
+    "total": "Total {count} · {size}",
+    "olderUnused": "Antiguos sin uso {count} · {size}",
+    "duplicateUnused": "Duplicados sin uso {count} · {size}",
+    "packageCount": "Paquetes: {count}",
+    "inf": "INF",
+    "provider": "Proveedor",
+    "class": "Clase",
+    "version": "Versión",
+    "date": "Fecha",
+    "size": "Tamaño",
+    "status": "Estado",
+    "inUse": "En uso",
+    "unused": "Sin uso",
+    "olderTag": "Antiguo",
+    "duplicateTag": "Duplicado"
   },
   "footer": {
     "summary": "Dispositivos: {devices} · Entradas del Administrador de dispositivos: {devnodes} · Dispositivos de software ocultos: {hidden}"

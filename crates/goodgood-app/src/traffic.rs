@@ -53,7 +53,7 @@ const CHUNK: usize = 16 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// The default port the proxy listens on when the page starts it. It avoids
 /// the ports development servers and common proxies usually take.
-pub const DEFAULT_PORT: u16 = 18765;
+pub const DEFAULT_PORT: u16 = 4663;
 
 /// Reads a port number or an address such as `127.0.0.1:8080` or
 /// `[::1]:8080`, ignoring leading and trailing whitespace. The port must be
@@ -2434,7 +2434,7 @@ mod tests {
     #[test]
     fn port_text_reads_numbers_and_addresses_in_range() {
         assert_eq!(parse_port("8080"), Some(8080));
-        assert_eq!(parse_port(" 18765 "), Some(18765));
+        assert_eq!(parse_port(" 4663 "), Some(4663));
         assert_eq!(parse_port("1"), Some(1));
         assert_eq!(parse_port("65535"), Some(65535));
         assert_eq!(parse_port("127.0.0.1:8080"), Some(8080));
@@ -2467,10 +2467,10 @@ mod tests {
     fn saved_ports_read_numbers_and_strings_only() {
         let port = |value: serde_json::Value| port_from_value(&value);
         assert_eq!(port(json!(8080)), Some(8080));
-        assert_eq!(port(json!(18765)), Some(18765));
+        assert_eq!(port(json!(4663)), Some(4663));
         assert_eq!(port(json!(65535)), Some(65535));
         assert_eq!(port(json!("8080")), Some(8080));
-        assert_eq!(port(json!(" 18765 ")), Some(18765));
+        assert_eq!(port(json!(" 4663 ")), Some(4663));
         assert_eq!(port(json!("127.0.0.1:8080")), Some(8080));
         assert_eq!(port(json!("[::1]:8080")), Some(8080));
         for bad in [

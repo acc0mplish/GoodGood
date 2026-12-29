@@ -2067,7 +2067,7 @@ mod tests {
     #[test]
     fn a_traffic_start_accepts_a_port_or_an_address_in_range() {
         assert_eq!(traffic_start_port("8080"), Some(8080));
-        assert_eq!(traffic_start_port(" 18765 "), Some(18765));
+        assert_eq!(traffic_start_port(" 4663 "), Some(4663));
         assert_eq!(traffic_start_port("127.0.0.1:8080"), Some(8080));
         assert_eq!(traffic_start_port("[::1]:65535"), Some(65535));
         for bad in ["", "0", "65536", "-1", "abc", "127.0.0.1:0", "127.0.0.1:"] {

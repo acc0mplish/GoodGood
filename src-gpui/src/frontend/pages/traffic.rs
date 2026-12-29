@@ -2816,9 +2816,9 @@ mod tests {
     #[::core::prelude::v1::test]
     fn the_traffic_address_uses_a_valid_typed_port_or_the_default() {
         let default = goodgood_app::traffic::DEFAULT_PORT;
-        assert_eq!(default, 18765);
+        assert_eq!(default, 4663);
         assert_eq!(address_port(Some("8080")), 8080);
-        assert_eq!(address_port(Some(" 18765 ")), 18765);
+        assert_eq!(address_port(Some(" 4663 ")), 4663);
         assert_eq!(address_port(Some("127.0.0.1:9001")), 9001);
         assert_eq!(address_port(Some("[::1]:65535")), 65535);
         for bad in [

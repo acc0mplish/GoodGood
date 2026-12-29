@@ -1498,7 +1498,7 @@ mod tests {
             ("detailsWidth", json!(400.)),
             ("perfSideWidth", json!(248.)),
             ("trafficDetailWidth", json!(400.)),
-            ("trafficPort", json!(18765)),
+            ("trafficPort", json!(4663)),
             ("view", json!("tree")),
             ("networkView", json!("traffic")),
             ("sort", sort.clone()),
@@ -1596,7 +1596,7 @@ mod tests {
             (json!(8080), json!(8080)),
             (json!("8080"), json!(8080)),
             (json!("127.0.0.1:8081"), json!(8081)),
-            (json!(" [::1]:18765 "), json!(18765)),
+            (json!(" [::1]:4663 "), json!(4663)),
             (json!("65535"), json!(65535)),
         ] {
             let file = json!({

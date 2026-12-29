@@ -1030,6 +1030,12 @@ pub fn rule_stats(state: State<'_, AppState>) -> HashMap<String, RuleStats> {
     state.rules.stats()
 }
 
+/// Holds or releases the manual keep-awake timer's request. The power worker
+/// combines it with the running rules' requests so neither overrides the other.
+pub fn set_awake(state: State<'_, AppState>, keep: Option<goodgood_core::power::KeepAwake>) {
+    state.rules.set_manual_keep_awake(keep);
+}
+
 /// Exports the current settings and interface preferences to a JSON file
 /// chosen with the save dialog (or `path` when given). Returns whether a file
 /// was written.

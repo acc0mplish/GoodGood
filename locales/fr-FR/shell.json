@@ -188,5 +188,23 @@
     "saveTitle": "Enregistrer l’instantané de l’état du système",
     "loadTitle": "Charger l’instantané de l’état du système",
     "filter": "Instantanés GoodGood"
+  },
+  "awake": {
+    "title": "Empêcher la veille",
+    "presets": {
+      "30m": "30 min",
+      "1h": "1 heure",
+      "2h": "2 heures",
+      "indefinite": "Illimité"
+    },
+    "keepDisplay": "Garder l’écran allumé",
+    "allowDisplayOff": "Autoriser l’extinction de l’écran",
+    "indefinite": "Veille empêchée sans limite",
+    "remaining": "Veille empêchée {time}",
+    "remainingHoursMinutes": "{hours} h {minutes} min restantes",
+    "remainingMinutes": "{minutes} min restantes",
+    "remainingSeconds": "{seconds} s restantes",
+    "turnOff": "Désactiver l’empêchement de veille",
+    "turnOffHint": "Cliquez pour désactiver l’empêchement de veille"
   }
 }

@@ -1407,6 +1407,36 @@ impl Desktop {
             );
         }
         items.push(MenuItem::separator());
+        let mut awake_items: Vec<MenuItem> = super::awake::PRESETS
+            .into_iter()
+            .map(|preset| {
+                MenuItem::new(
+                    label(preset.label_key()),
+                    Action::Preference("awake".into(), json!(preset.key())),
+                )
+                .checked(self.awake.active() && self.awake.preset == Some(preset))
+            })
+            .collect();
+        awake_items.push(MenuItem::separator());
+        awake_items.push(MenuItem::new(
+            label(if self.awake.display {
+                "shell.awake.allowDisplayOff"
+            } else {
+                "shell.awake.keepDisplay"
+            }),
+            Action::Preference("awakeDisplay".into(), Value::Null),
+        ));
+        if self.awake.active() {
+            awake_items.push(MenuItem::new(
+                label("shell.awake.turnOff"),
+                Action::Preference("awake".into(), json!("off")),
+            ));
+        }
+        items.push(
+            MenuItem::new(label("shell.awake.title"), Action::CloseOverlay)
+                .icon("TimerIcon")
+                .submenu(awake_items),
+        );
         items.push(
             MenuItem::new(
                 label("settings.shortcuts.title"),
@@ -1808,6 +1838,7 @@ impl Desktop {
             badge_color.opacity(0.4)
         };
         let hint = label(&format!("shell.elevation.{privilege}Hint"));
+        let awake = self.awake_indicator(cx);
         div()
             .pt(px(6.))
             .pb(px(8.))
@@ -1856,6 +1887,7 @@ impl Desktop {
                     )
                 },
             )
+            .when_some(awake, |d, awake| d.child(awake))
             .child(self.refresh_control(cx))
             .child(
                 div()

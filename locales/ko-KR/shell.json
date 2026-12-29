@@ -188,5 +188,23 @@
     "saveTitle": "시스템 상태 스냅숏 저장",
     "loadTitle": "시스템 상태 스냅숏 불러오기",
     "filter": "GoodGood 스냅숏"
+  },
+  "awake": {
+    "title": "절전 방지",
+    "presets": {
+      "30m": "30분",
+      "1h": "1시간",
+      "2h": "2시간",
+      "indefinite": "무기한"
+    },
+    "keepDisplay": "화면 켜짐 유지",
+    "allowDisplayOff": "화면 꺼짐 허용",
+    "indefinite": "무기한 유지 중",
+    "remaining": "절전 방지 {time}",
+    "remainingHoursMinutes": "{hours}시간 {minutes}분 남음",
+    "remainingMinutes": "{minutes}분 남음",
+    "remainingSeconds": "{seconds}초 남음",
+    "turnOff": "절전 방지 끄기",
+    "turnOffHint": "클릭하면 절전 방지를 끕니다"
   }
 }

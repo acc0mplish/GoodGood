@@ -703,6 +703,14 @@ impl Desktop {
                 }
                 return;
             }
+            "awake" => {
+                self.awake_choice(value.as_str().unwrap_or("off"), window, cx);
+                return;
+            }
+            "awakeDisplay" => {
+                self.awake_choice("display", window, cx);
+                return;
+            }
             "clearSearch" => {
                 self.query.clear();
                 self.search.update(cx, |s, cx| s.set_value("", window, cx));

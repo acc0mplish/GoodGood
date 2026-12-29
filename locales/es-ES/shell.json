@@ -188,5 +188,23 @@
     "saveTitle": "Guardar instantánea del estado del sistema",
     "loadTitle": "Cargar instantánea del estado del sistema",
     "filter": "Instantáneas de GoodGood"
+  },
+  "awake": {
+    "title": "Evitar suspensión",
+    "presets": {
+      "30m": "30 min",
+      "1h": "1 hora",
+      "2h": "2 horas",
+      "indefinite": "Indefinido"
+    },
+    "keepDisplay": "Mantener pantalla encendida",
+    "allowDisplayOff": "Permitir apagar pantalla",
+    "indefinite": "Suspensión evitada indefinidamente",
+    "remaining": "Evitar suspensión {time}",
+    "remainingHoursMinutes": "Quedan {hours} h {minutes} min",
+    "remainingMinutes": "Quedan {minutes} min",
+    "remainingSeconds": "Quedan {seconds} s",
+    "turnOff": "Desactivar evitar suspensión",
+    "turnOffHint": "Haga clic para desactivar evitar suspensión"
   }
 }

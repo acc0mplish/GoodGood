@@ -188,5 +188,23 @@
     "saveTitle": "システム状態スナップショットを保存",
     "loadTitle": "システム状態スナップショットを読み込む",
     "filter": "GoodGood スナップショット"
+  },
+  "awake": {
+    "title": "スリープ防止",
+    "presets": {
+      "30m": "30 分",
+      "1h": "1 時間",
+      "2h": "2 時間",
+      "indefinite": "無期限"
+    },
+    "keepDisplay": "画面をオンのままにする",
+    "allowDisplayOff": "画面オフを許可",
+    "indefinite": "無期限にスリープ防止中",
+    "remaining": "スリープ防止 {time}",
+    "remainingHoursMinutes": "残り {hours} 時間 {minutes} 分",
+    "remainingMinutes": "残り {minutes} 分",
+    "remainingSeconds": "残り {seconds} 秒",
+    "turnOff": "スリープ防止をオフにする",
+    "turnOffHint": "クリックでスリープ防止をオフにします"
   }
 }

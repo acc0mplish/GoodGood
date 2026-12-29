@@ -213,6 +213,8 @@
     "update": "新しいバージョン {version} の準備ができました",
     "updateHint": "更新内容を確認してインストール",
     "install": "更新",
+    "awake": "スリープ防止",
+    "awakeTurnOff": "スリープ防止をオフにする",
     "settings": "通知領域の設定",
     "quit": "GoodGood を終了"
   },

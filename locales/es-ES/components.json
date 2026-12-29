@@ -213,6 +213,8 @@
     "update": "La versión {version} está lista",
     "updateHint": "Ver las novedades e instalar",
     "install": "Actualizar",
+    "awake": "Evitar suspensión",
+    "awakeTurnOff": "Desactivar evitar suspensión",
     "settings": "Configuración de la bandeja",
     "quit": "Salir de GoodGood"
   },

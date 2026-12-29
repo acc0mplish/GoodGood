@@ -188,5 +188,23 @@
     "saveTitle": "Сохранить снимок состояния системы",
     "loadTitle": "Загрузить снимок состояния системы",
     "filter": "Снимки GoodGood"
+  },
+  "awake": {
+    "title": "Не давать засыпать",
+    "presets": {
+      "30m": "30 мин",
+      "1h": "1 час",
+      "2h": "2 часа",
+      "indefinite": "Бессрочно"
+    },
+    "keepDisplay": "Не выключать экран",
+    "allowDisplayOff": "Разрешить выключение экрана",
+    "indefinite": "Бессрочно не даёт заснуть",
+    "remaining": "Без сна: {time}",
+    "remainingHoursMinutes": "Осталось {hours} ч {minutes} мин",
+    "remainingMinutes": "Осталось {minutes} мин",
+    "remainingSeconds": "Осталось {seconds} с",
+    "turnOff": "Отключить режим без сна",
+    "turnOffHint": "Нажмите, чтобы отключить режим без сна"
   }
 }

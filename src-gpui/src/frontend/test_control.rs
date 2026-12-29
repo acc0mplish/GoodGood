@@ -55,6 +55,11 @@ impl Desktop {
                 cx,
             );
         }
+        // Manual keep-awake timer control: "30m", "1h", "2h", "indefinite",
+        // "display" or "off".
+        if let Some(choice) = control["awake"].as_str() {
+            self.awake_choice(choice, window, cx);
+        }
         // Mock snapshot state for layout and navigation tests.
         if let Some(snapshot) = control.get("snapshot") {
             if let Some(baseline) = snapshot.get("baseline") {

@@ -213,6 +213,8 @@
     "update": "Version {version} is ready",
     "updateHint": "See what changed and install",
     "install": "Update",
+    "awake": "Keep awake",
+    "awakeTurnOff": "Turn off keep awake",
     "settings": "Tray settings",
     "quit": "Exit GoodGood"
   },

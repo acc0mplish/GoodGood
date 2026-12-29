@@ -213,6 +213,8 @@
     "update": "버전 {version} 준비됨",
     "updateHint": "변경 내용을 확인하고 설치",
     "install": "업데이트",
+    "awake": "절전 방지",
+    "awakeTurnOff": "절전 방지 끄기",
     "settings": "알림 영역 설정",
     "quit": "GoodGood 종료"
   },

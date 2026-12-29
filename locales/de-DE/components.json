@@ -213,6 +213,8 @@
     "update": "Version {version} ist bereit",
     "updateHint": "Neuerungen ansehen und installieren",
     "install": "Aktualisieren",
+    "awake": "Wachhalten",
+    "awakeTurnOff": "Wachhalten ausschalten",
     "settings": "Einstellungen für den Infobereich",
     "quit": "GoodGood beenden"
   },

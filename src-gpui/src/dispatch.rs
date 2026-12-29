@@ -318,6 +318,13 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             serde_json::to_value(crate::commands::rule_stats(host.state()))
                 .expect("serializable command response"),
         ),
+        "set_awake" => {
+            crate::commands::set_awake(
+                host.state(),
+                argument::<Option<goodgood_core::power::KeepAwake>>(&args, "keep")?,
+            );
+            Ok(Value::Null)
+        }
         "export_settings" => crate::commands::export_settings(
             host.clone(),
             argument::<serde_json::Value>(&args, "preferences")?,

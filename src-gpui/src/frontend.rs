@@ -2,6 +2,7 @@
 mod appearance;
 mod assets;
 mod audit;
+mod awake;
 mod backend;
 mod charts;
 mod collation;
@@ -536,6 +537,8 @@ struct Desktop {
     palette_selected: usize,
     /// The system state snapshot baseline and comparison (`snapshot`).
     snapshots: snapshot::Snapshots,
+    /// The manual keep-awake timer (`awake`).
+    awake: awake::Awake,
     /// The desktop monitor's window (`monitors`).
     monitors: monitors::Monitors,
     /// Whether background signature checks were last enabled.
@@ -765,6 +768,7 @@ impl Desktop {
             tray: tray::Flyouts::default(),
             palette_selected: 0,
             snapshots: snapshot::Snapshots::default(),
+            awake: awake::Awake::default(),
             monitors: monitors::Monitors::default(),
             signature_checks_on: false,
             ui_scale: appearance::SCALE.load(&prefs),

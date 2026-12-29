@@ -188,5 +188,23 @@
     "saveTitle": "Save system state snapshot",
     "loadTitle": "Load system state snapshot",
     "filter": "GoodGood snapshots"
+  },
+  "awake": {
+    "title": "Keep awake",
+    "presets": {
+      "30m": "30 min",
+      "1h": "1 hour",
+      "2h": "2 hours",
+      "indefinite": "Indefinite"
+    },
+    "keepDisplay": "Keep display on",
+    "allowDisplayOff": "Allow display off",
+    "indefinite": "Kept awake indefinitely",
+    "remaining": "Keep awake {time}",
+    "remainingHoursMinutes": "{hours} h {minutes} min left",
+    "remainingMinutes": "{minutes} min left",
+    "remainingSeconds": "{seconds} s left",
+    "turnOff": "Turn off keep awake",
+    "turnOffHint": "Click to turn off keep awake"
   }
 }

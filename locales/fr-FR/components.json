@@ -213,6 +213,8 @@
     "update": "La version {version} est prête",
     "updateHint": "Voir les nouveautés et installer",
     "install": "Mettre à jour",
+    "awake": "Empêcher la veille",
+    "awakeTurnOff": "Désactiver l’empêchement de veille",
     "settings": "Paramètres de la zone de notification",
     "quit": "Quitter GoodGood"
   },

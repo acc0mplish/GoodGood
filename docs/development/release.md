@@ -171,6 +171,8 @@ Windows Authenticode의 시험 연동은 [Windows 코드 서명](signing.md)을 
 
 릴리스 단계는 `goodgood-update-signer`로 최종 설치 패키지에 서명하고 `node scripts/release.mjs check-signature`와 `resources/app.json`의 공개 키로 검증합니다. 로컬에서 설치 패키지를 빌드할 때는 `start.bat build installer`를 씁니다.
 
+키를 새로 만들어야 하면 `cargo run -p update-signer --example keygen`으로 빈 암호의 키 쌍을 만들고, 첫 줄(공개 키 상자)을 `resources/app.json`의 `updater.pubkey`에, 둘째 줄(개인 키 상자)을 git이 무시하는 `.keys/goodgood-update-signing.key`에 둔다. 새 키로 바꾸면 이미 설치된 이전 판은 자기 안의 옛 공개 키로만 검증하므로 한 번 수동으로 새 설치본을 설치해야 자동 업데이트를 받는다.
+
 업데이트 대화 상자에 표시할 업데이트 내용도 서명합니다. `node scripts/release.mjs release-notes <버전> release-notes.json`은 그 버전과 그 이전 최근 15개 버전의 `changelog/ko-KR.md` 항목을 JSON으로 쓰며, 각 항목에는 `translations`로 언어 태그별 같은 버전의 번역을 붙입니다(아직 초안인 번역은 붙이지 않고 0.3 이전 버전은 이 필드를 무시합니다). 전체 크기가 애플리케이션이 받아들이는 512 KiB를 넘으면 오래된 버전을 생략합니다. `cargo run -p goodgood-update-signer -- <버전> <파일>`은 같은 개인 키로 서명하고 버전 번호를 신뢰 주석에 쓰며 `check-signature`로 다시 검증합니다. 서명 도구는 기존 Base64 개인 키 텍스트를 받으므로 환경 변수에 키의 Base64 내용을 넣어야 합니다. 애플리케이션은 서명 검증을 통과하고 버전 번호가 일치하는 업데이트 내용만 표시하고 인터페이스 언어에 따라 번역을 고릅니다. 해당 번역이 없으면 한국어가 아닌 인터페이스는 영어를 표시하고 영어도 없으면 한국어 원문을 표시합니다.
 
 ## 업데이트 채널

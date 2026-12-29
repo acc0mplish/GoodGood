@@ -49,6 +49,7 @@
     "exportHar": "Verkehr als HAR exportieren",
     "saveTrafficBody": "Verkehrsinhalt speichern",
     "harFilter": "HTTP-Archiv",
+    "importHar": "Traffic-HAR importieren",
     "pickProgramFolder": "Ordner mit Programmen auswählen",
     "programFilter": "Programme und Verknüpfungen",
     "invalidInterval": "Dieses Aktualisierungsintervall wird nicht unterstützt",

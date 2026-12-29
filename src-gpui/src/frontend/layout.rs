@@ -1250,6 +1250,14 @@ impl Desktop {
                         cx,
                     ))
                     .child(self.tool_button(
+                        "traffic-import",
+                        label("connections.traffic.importHar"),
+                        Some("OpenFolderIcon"),
+                        Action::Traffic("importHar".into(), Value::Null),
+                        false,
+                        cx,
+                    ))
+                    .child(self.tool_button(
                         "traffic-guide",
                         label("connections.traffic.guide.open"),
                         Some("InfoIcon"),

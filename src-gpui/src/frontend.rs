@@ -443,6 +443,12 @@ struct Desktop {
     traffic_detail: Option<Value>,
     traffic_detail_id: Option<u64>,
     traffic_detail_loading: bool,
+    /// The first request chosen for a side-by-side comparison.
+    traffic_compare: Option<u64>,
+    /// The comparison shown in the details area while set.
+    traffic_diff: Option<Value>,
+    /// A replay or HAR import is in flight.
+    traffic_replaying: bool,
     /// A start, stop, clear or CA install is in flight.
     traffic_busy: bool,
     traffic_error: Option<String>,
@@ -692,6 +698,9 @@ impl Desktop {
             traffic_detail: None,
             traffic_detail_id: None,
             traffic_detail_loading: false,
+            traffic_compare: None,
+            traffic_diff: None,
+            traffic_replaying: false,
             traffic_busy: false,
             traffic_error: None,
             traffic_guide: prefs.get("trafficGuide", true),

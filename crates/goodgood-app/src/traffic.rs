@@ -54,6 +54,15 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// The default port the proxy listens on when the page starts it. It avoids
 /// the ports development servers and common proxies usually take.
 pub const DEFAULT_PORT: u16 = 4663;
+/// The largest HAR document read from disk, in bytes.
+pub const HAR_FILE_LIMIT: usize = 32 * 1024 * 1024;
+/// The most entries imported from one HAR document.
+pub const HAR_ENTRY_LIMIT: usize = 1000;
+/// The longest request or response body kept from one HAR entry.
+const HAR_BODY_LIMIT: usize = 2 * 1024 * 1024;
+/// The most lines each side of a body comparison keeps before falling back
+/// to a simple pairing.
+const DIFF_LINE_LIMIT: usize = 2000;
 
 /// Reads a port number or an address such as `127.0.0.1:8080` or
 /// `[::1]:8080`, ignoring leading and trailing whitespace. The port must be
@@ -112,7 +121,7 @@ pub struct Snapshot {
     pub rows: Option<Vec<Summary>>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Summary {
     pub id: u64,
@@ -168,6 +177,36 @@ pub struct Detail {
     pub request: PayloadView,
     pub response: PayloadView,
     pub frames: Vec<Frame>,
+}
+
+/// One aligned line of a side-by-side comparison. `kind` is `same`, `changed`,
+/// `removed` (left only) or `added` (right only).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffRow {
+    pub left: Option<String>,
+    pub right: Option<String>,
+    pub kind: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffSection {
+    pub changed: bool,
+    pub rows: Vec<DiffRow>,
+}
+
+/// Two exchanges compared side by side, with JSON bodies formatted and
+/// headers ordered by name so only real differences remain.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestDiff {
+    pub a: Summary,
+    pub b: Summary,
+    pub request_headers: DiffSection,
+    pub response_headers: DiffSection,
+    pub request_body: DiffSection,
+    pub response_body: DiffSection,
 }
 
 /// A captured request or response body ready to be written to a file.
@@ -267,12 +306,26 @@ impl Exchange {
     }
 }
 
-#[derive(Default)]
 struct History {
     rows: VecDeque<Exchange>,
     next_id: u64,
     revision: u64,
     error: Option<String>,
+    /// How many rows the list holds; 400 while capturing, the imported count
+    /// for an offline HAR view.
+    limit: usize,
+}
+
+impl Default for History {
+    fn default() -> Self {
+        Self {
+            rows: VecDeque::new(),
+            next_id: 0,
+            revision: 0,
+            error: None,
+            limit: MAX_ROWS,
+        }
+    }
 }
 
 struct Ca {
@@ -496,30 +549,31 @@ impl Traffic {
         {
             let mut history = self.inner.history.lock().unwrap();
             history.rows.clear();
+            history.limit = MAX_ROWS;
             history.revision = history.revision.wrapping_add(1);
         }
         self.status()
     }
 
     pub fn status(&self) -> Status {
-        let (count, revision) = {
+        let (count, revision, limit) = {
             let history = self.inner.history.lock().unwrap();
-            (history.rows.len(), history.revision)
+            (history.rows.len(), history.revision, history.limit)
         };
-        self.inner.status_at(count, revision)
+        self.inner.status_at(count, revision, limit)
     }
 
     /// The history as of `since`; rows are sent only when it changed.
     pub fn snapshot(&self, since: u64) -> Snapshot {
-        let (rows, count, revision) = {
+        let (rows, count, revision, limit) = {
             let history = self.inner.history.lock().unwrap();
             let revision = history.revision;
             let rows = (revision != since || since == 0 && !history.rows.is_empty())
                 .then(|| history.rows.iter().rev().map(Exchange::summary).collect());
-            (rows, history.rows.len(), revision)
+            (rows, history.rows.len(), revision, history.limit)
         };
         Snapshot {
-            status: self.inner.status_at(count, revision),
+            status: self.inner.status_at(count, revision, limit),
             rows,
         }
     }
@@ -587,6 +641,145 @@ impl Traffic {
         })
     }
 
+    /// Replaces the history with the entries of a HAR 1.2 document so that an
+    /// exported or shared capture can be inspected without starting the proxy.
+    /// Documents larger than `HAR_FILE_LIMIT` or with more than
+    /// `HAR_ENTRY_LIMIT` entries are refused.
+    pub fn import_har(&self, text: &str) -> Result<usize, &'static str> {
+        if text.len() > HAR_FILE_LIMIT {
+            return Err("harTooLarge");
+        }
+        let value: serde_json::Value = serde_json::from_str(text).map_err(|_| "harInvalid")?;
+        let mut history = self.inner.history.lock().unwrap();
+        let mut next = history.next_id;
+        let rows = har_exchanges(&value, &mut next)?;
+        if rows.is_empty() {
+            return Err("harEmpty");
+        }
+        let count = rows.len();
+        history.next_id = next;
+        history.rows = rows.into_iter().collect();
+        history.limit = count;
+        history.revision = history.revision.wrapping_add(1);
+        log::info!("traffic HAR loaded; entries={count}");
+        Ok(count)
+    }
+
+    /// Sends a captured request again on the user's behalf and appends the
+    /// response as a new row. Network failures are recorded as an error row so
+    /// the attempt stays visible; only unsupported requests return an error.
+    pub fn replay(&self, id: u64) -> Result<u64, &'static str> {
+        let plan = {
+            let history = self.inner.history.lock().unwrap();
+            let at = history.rows.partition_point(|row| row.id < id);
+            let row = history
+                .rows
+                .get(at)
+                .filter(|row| row.id == id)
+                .ok_or("notFound")?;
+            replay_plan(row)?
+        };
+        let started = Instant::now();
+        let outcome = send_replay(&plan, self.inner.client.as_ref());
+        let elapsed = started.elapsed().as_millis() as u64;
+        let time = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+        let (host, path) = split_url(&plan.url);
+        let request = Payload {
+            headers: plan.original_headers.clone(),
+            bytes: plan.body.clone(),
+            size: plan.original_size.max(plan.body.len()),
+            complete: true,
+            ended: true,
+        };
+        let mut history = self.inner.history.lock().unwrap();
+        history.next_id += 1;
+        let new_id = history.next_id;
+        let exchange = match outcome {
+            Ok((head, payload)) => {
+                let content_type = header_value(&head.headers, "content-type")
+                    .and_then(|value| value.split(';').next().map(|part| part.trim().to_owned()))
+                    .unwrap_or_default();
+                log::info!(
+                    "traffic replay finished; status={}; elapsed_ms={elapsed}",
+                    head.status
+                );
+                Exchange {
+                    id: new_id,
+                    time,
+                    method: plan.method.clone(),
+                    url: plan.url.clone(),
+                    host,
+                    path,
+                    version: "HTTP/1.1".into(),
+                    content_type,
+                    status: Some(head.status),
+                    reason: head.reason,
+                    response_version: head.version,
+                    elapsed_ms: Some(elapsed),
+                    error: None,
+                    websocket: false,
+                    finished: true,
+                    started: Instant::now(),
+                    request,
+                    response: payload,
+                    frames: Vec::new(),
+                }
+            }
+            Err(code) => {
+                log::info!("traffic replay failed; reason={code}");
+                Exchange {
+                    id: new_id,
+                    time,
+                    method: plan.method.clone(),
+                    url: plan.url.clone(),
+                    host,
+                    path,
+                    version: "HTTP/1.1".into(),
+                    content_type: String::new(),
+                    status: None,
+                    reason: String::new(),
+                    response_version: String::new(),
+                    elapsed_ms: Some(elapsed),
+                    error: Some(code.to_owned()),
+                    websocket: false,
+                    finished: true,
+                    started: Instant::now(),
+                    request,
+                    response: Payload::default(),
+                    frames: Vec::new(),
+                }
+            }
+        };
+        history.rows.push_back(exchange);
+        let cap = MAX_ROWS + HAR_ENTRY_LIMIT;
+        while history.rows.len() > cap {
+            history.rows.pop_front();
+        }
+        history.limit = history.limit.max(history.rows.len()).min(cap);
+        history.revision = history.revision.wrapping_add(1);
+        Ok(new_id)
+    }
+
+    /// Compares two captured exchanges side by side. Headers are ordered by
+    /// name and JSON bodies are formatted so only real differences remain.
+    pub fn diff(&self, a: u64, b: u64) -> Result<RequestDiff, &'static str> {
+        let history = self.inner.history.lock().unwrap();
+        let find = |id: u64| {
+            let at = history.rows.partition_point(|row| row.id < id);
+            history
+                .rows
+                .get(at)
+                .filter(|row| row.id == id)
+                .map(Exchange::detail)
+        };
+        let left = find(a).ok_or("notFound")?;
+        let right = find(b).ok_or("notFound")?;
+        Ok(diff_details(&left, &right))
+    }
+
     /// The CA certificate as DER, for checking or installing it in the
     /// current user's root store. Reading the store is the caller's choice;
     /// nothing here writes to it.
@@ -604,7 +797,7 @@ impl Inner {
         drop(live);
         live_error.or_else(|| self.history.lock().unwrap().error.clone())
     }
-    fn status_at(&self, count: usize, revision: u64) -> Status {
+    fn status_at(&self, count: usize, revision: u64, max_rows: usize) -> Status {
         let (running, port) = {
             let live = self.live.lock().unwrap();
             live.as_ref()
@@ -621,7 +814,7 @@ impl Inner {
             error: self.live_error(),
             count,
             revision,
-            max_rows: MAX_ROWS,
+            max_rows,
         }
     }
     fn begin(&self, head: &RequestHead, url: &str, scheme: &str, peer: SocketAddr) -> u64 {
@@ -663,6 +856,7 @@ impl Inner {
         while history.rows.len() > MAX_ROWS {
             history.rows.pop_front();
         }
+        history.limit = MAX_ROWS;
         history.revision = history.revision.wrapping_add(1);
         let _ = scheme;
         let _ = peer;
@@ -713,6 +907,934 @@ impl Inner {
             .unwrap()
             .insert(host.to_owned(), config.clone());
         Some(config)
+    }
+}
+
+struct ReplayPlan {
+    method: String,
+    url: String,
+    host: String,
+    port: u16,
+    tls: bool,
+    path: String,
+    headers: Vec<(String, String)>,
+    original_headers: Vec<(String, String)>,
+    original_size: usize,
+    body: Vec<u8>,
+}
+
+fn replay_plan(row: &Exchange) -> Result<ReplayPlan, &'static str> {
+    if row.websocket || row.method.eq_ignore_ascii_case("CONNECT") {
+        return Err("replayUnsupported");
+    }
+    let parsed = url::Url::parse(&row.url).map_err(|_| "replayUnsupported")?;
+    let tls = match parsed.scheme() {
+        "http" => false,
+        "https" => true,
+        _ => return Err("replayUnsupported"),
+    };
+    let host = parsed
+        .host_str()
+        .filter(|host| !host.is_empty())
+        .ok_or("replayUnsupported")?
+        .to_owned();
+    let port = parsed.port_or_known_default().ok_or("replayUnsupported")?;
+    if row.request.size > row.request.bytes.len() {
+        // The stored request body is only a prefix; sending it would change
+        // the request.
+        return Err("replayBodyTooLarge");
+    }
+    let mut path = parsed.path().to_owned();
+    if path.is_empty() {
+        path.push('/');
+    }
+    if let Some(query) = parsed.query() {
+        path.push('?');
+        path.push_str(query);
+    }
+    let method = if row.method.trim().is_empty() {
+        "GET".to_owned()
+    } else {
+        row.method.clone()
+    };
+    let skip = |name: &str| {
+        matches!(
+            name.to_ascii_lowercase().as_str(),
+            "host"
+                | "content-length"
+                | "connection"
+                | "keep-alive"
+                | "proxy-connection"
+                | "proxy-authorization"
+                | "transfer-encoding"
+                | "expect"
+                | "upgrade"
+                | "sec-websocket-key"
+                | "sec-websocket-version"
+                | "sec-websocket-extensions"
+                | "accept-encoding"
+        )
+    };
+    let headers = row
+        .request
+        .headers
+        .iter()
+        .filter(|(name, _)| !skip(name))
+        .cloned()
+        .collect();
+    Ok(ReplayPlan {
+        method,
+        url: row.url.clone(),
+        host,
+        port,
+        tls,
+        path,
+        headers,
+        original_headers: row.request.headers.clone(),
+        original_size: row.request.size,
+        body: row.request.bytes.clone(),
+    })
+}
+
+trait SyncStream: Read + Write {}
+impl<T: Read + Write> SyncStream for T {}
+
+fn sync_read_error(error: &io::Error, tls: bool) -> &'static str {
+    match error.kind() {
+        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => "replayTimeout",
+        _ if tls => "replayTlsFailed",
+        _ => "replayResponseFailed",
+    }
+}
+
+fn sync_write_error(error: &io::Error, tls: bool) -> &'static str {
+    match error.kind() {
+        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => "replayTimeout",
+        _ if tls => "replayTlsFailed",
+        _ => "replayConnectFailed",
+    }
+}
+
+fn sync_fill(
+    stream: &mut dyn SyncStream,
+    buffer: &mut Vec<u8>,
+    tls: bool,
+) -> Result<usize, &'static str> {
+    let mut chunk = [0u8; CHUNK];
+    match stream.read(&mut chunk) {
+        Ok(read) => {
+            buffer.extend_from_slice(&chunk[..read]);
+            Ok(read)
+        }
+        Err(error) => Err(sync_read_error(&error, tls)),
+    }
+}
+
+fn find_head_end(buffer: &[u8]) -> Option<usize> {
+    if let Some(index) = buffer.windows(4).position(|window| window == b"\r\n\r\n") {
+        return Some(index + 4);
+    }
+    buffer
+        .windows(2)
+        .position(|window| window == b"\n\n")
+        .map(|index| index + 2)
+}
+
+fn read_sync_head(
+    stream: &mut dyn SyncStream,
+    buffer: &mut Vec<u8>,
+    tls: bool,
+) -> Result<Vec<u8>, &'static str> {
+    loop {
+        if let Some(end) = find_head_end(buffer) {
+            let head = buffer[..end].to_vec();
+            buffer.drain(..end);
+            return Ok(head);
+        }
+        if buffer.len() > HEAD_LIMIT {
+            return Err("replayResponseFailed");
+        }
+        if sync_fill(stream, buffer, tls)? == 0 {
+            return Err(if tls {
+                "replayTlsFailed"
+            } else {
+                "replayResponseFailed"
+            });
+        }
+    }
+}
+
+fn sync_take_line(
+    stream: &mut dyn SyncStream,
+    buffer: &mut Vec<u8>,
+    tls: bool,
+) -> Result<Vec<u8>, &'static str> {
+    loop {
+        if let Some(index) = buffer.iter().position(|&byte| byte == b'\n') {
+            let line = buffer[..=index].to_vec();
+            buffer.drain(..=index);
+            return Ok(line);
+        }
+        if buffer.len() > HEAD_LIMIT {
+            return Err("replayResponseFailed");
+        }
+        if sync_fill(stream, buffer, tls)? == 0 {
+            return Err("replayResponseFailed");
+        }
+    }
+}
+
+fn sync_take(
+    stream: &mut dyn SyncStream,
+    buffer: &mut Vec<u8>,
+    count: usize,
+    tls: bool,
+) -> Result<Vec<u8>, &'static str> {
+    while buffer.len() < count {
+        if sync_fill(stream, buffer, tls)? == 0 {
+            return Err("replayResponseFailed");
+        }
+    }
+    let bytes = buffer[..count].to_vec();
+    buffer.drain(..count);
+    Ok(bytes)
+}
+
+struct SyncBody {
+    bytes: Vec<u8>,
+    size: usize,
+    complete: bool,
+}
+
+impl SyncBody {
+    fn new() -> Self {
+        Self {
+            bytes: Vec::new(),
+            size: 0,
+            complete: true,
+        }
+    }
+    fn push(&mut self, data: &[u8]) {
+        self.size = self.size.saturating_add(data.len());
+        let room = BODY_LIMIT.saturating_sub(self.bytes.len());
+        if room > 0 {
+            self.bytes.extend_from_slice(&data[..data.len().min(room)]);
+        }
+    }
+}
+
+fn read_sync_exact(
+    stream: &mut dyn SyncStream,
+    buffer: &mut Vec<u8>,
+    length: usize,
+    tls: bool,
+) -> Result<SyncBody, &'static str> {
+    let mut body = SyncBody::new();
+    let mut remaining = length;
+    while remaining > 0 {
+        if body.bytes.len() >= BODY_LIMIT {
+            body.size = length;
+            body.complete = false;
+            return Ok(body);
+        }
+        if buffer.is_empty() && sync_fill(stream, buffer, tls)? == 0 {
+            return Err("replayResponseFailed");
+        }
+        let take = remaining
+            .min(buffer.len())
+            .min(BODY_LIMIT - body.bytes.len());
+        body.bytes.extend_from_slice(&buffer[..take]);
+        buffer.drain(..take);
+        body.size += take;
+        remaining -= take;
+    }
+    Ok(body)
+}
+
+fn read_sync_chunked(
+    stream: &mut dyn SyncStream,
+    buffer: &mut Vec<u8>,
+    tls: bool,
+) -> Result<SyncBody, &'static str> {
+    let mut body = SyncBody::new();
+    loop {
+        let line = sync_take_line(stream, buffer, tls)?;
+        let size = parse_chunk_size(&line).map_err(|_| "replayResponseFailed")?;
+        if size == 0 {
+            loop {
+                let line = sync_take_line(stream, buffer, tls)?;
+                if line == b"\r\n" || line == b"\n" {
+                    break;
+                }
+            }
+            return Ok(body);
+        }
+        let mut remaining = size;
+        while remaining > 0 {
+            if buffer.is_empty() && sync_fill(stream, buffer, tls)? == 0 {
+                return Err("replayResponseFailed");
+            }
+            let take = remaining.min(buffer.len());
+            body.push(&buffer[..take]);
+            buffer.drain(..take);
+            remaining -= take;
+        }
+        if body.bytes.len() >= BODY_LIMIT {
+            body.complete = false;
+            return Ok(body);
+        }
+        let _ = sync_take(stream, buffer, 2, tls)?;
+    }
+}
+
+fn read_sync_to_end(
+    stream: &mut dyn SyncStream,
+    buffer: &mut Vec<u8>,
+    tls: bool,
+) -> Result<SyncBody, &'static str> {
+    let mut body = SyncBody::new();
+    if !buffer.is_empty() {
+        body.push(buffer);
+        buffer.clear();
+    }
+    if body.bytes.len() >= BODY_LIMIT {
+        body.complete = false;
+        return Ok(body);
+    }
+    let mut chunk = [0u8; CHUNK];
+    loop {
+        match stream.read(&mut chunk) {
+            Ok(0) => return Ok(body),
+            Ok(read) => {
+                body.push(&chunk[..read]);
+                if body.bytes.len() >= BODY_LIMIT {
+                    body.complete = false;
+                    return Ok(body);
+                }
+            }
+            Err(error) => return Err(sync_read_error(&error, tls)),
+        }
+    }
+}
+
+fn send_replay(
+    plan: &ReplayPlan,
+    client: Option<&Arc<ClientConfig>>,
+) -> Result<(ResponseHead, Payload), &'static str> {
+    use std::net::ToSocketAddrs;
+    let addresses = (plan.host.as_str(), plan.port)
+        .to_socket_addrs()
+        .map_err(|_| "replayConnectFailed")?;
+    let mut connected = None;
+    for address in addresses {
+        if let Ok(stream) = std::net::TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
+            connected = Some(stream);
+            break;
+        }
+    }
+    let tcp = connected.ok_or("replayConnectFailed")?;
+    let _ = tcp.set_nodelay(true);
+    let _ = tcp.set_read_timeout(Some(CONNECT_TIMEOUT));
+    let _ = tcp.set_write_timeout(Some(CONNECT_TIMEOUT));
+    let mut stream: Box<dyn SyncStream> = if plan.tls {
+        let config = client.ok_or("rootsUnavailable")?.clone();
+        let name = ServerName::try_from(plan.host.clone()).map_err(|_| "replayTlsFailed")?;
+        let connection =
+            rustls::ClientConnection::new(config, name).map_err(|_| "replayTlsFailed")?;
+        Box::new(rustls::StreamOwned::new(connection, tcp))
+    } else {
+        Box::new(tcp)
+    };
+    let authority = header_host(&plan.host, plan.port, if plan.tls { 443 } else { 80 });
+    let mut head = format!(
+        "{} {} HTTP/1.1\r\nHost: {authority}\r\n",
+        plan.method, plan.path
+    );
+    for (name, value) in &plan.headers {
+        head.push_str(name);
+        head.push_str(": ");
+        head.push_str(value);
+        head.push_str("\r\n");
+    }
+    if !plan.body.is_empty() || matches!(plan.method.as_str(), "POST" | "PUT" | "PATCH") {
+        head.push_str(&format!("Content-Length: {}\r\n", plan.body.len()));
+    }
+    head.push_str("Connection: close\r\n\r\n");
+    stream
+        .write_all(head.as_bytes())
+        .map_err(|error| sync_write_error(&error, plan.tls))?;
+    if !plan.body.is_empty() {
+        stream
+            .write_all(&plan.body)
+            .map_err(|error| sync_write_error(&error, plan.tls))?;
+    }
+    let _ = stream.flush();
+    let mut buffer = Vec::new();
+    let response = loop {
+        let raw = read_sync_head(&mut *stream, &mut buffer, plan.tls)?;
+        let response = parse_response_head(&raw).map_err(|_| "replayResponseFailed")?;
+        if response.status < 200 && response.status != 101 {
+            continue;
+        }
+        break response;
+    };
+    let no_body = plan.method.eq_ignore_ascii_case("HEAD")
+        || matches!(response.status, 101 | 204 | 304)
+        || (100..200).contains(&response.status);
+    let chunked = header_value(&response.headers, "transfer-encoding").is_some_and(|value| {
+        value
+            .split(',')
+            .any(|part| part.trim().eq_ignore_ascii_case("chunked"))
+    });
+    let length = header_value(&response.headers, "content-length")
+        .and_then(|value| value.trim().parse::<usize>().ok());
+    let body = if no_body {
+        SyncBody::new()
+    } else if chunked {
+        read_sync_chunked(&mut *stream, &mut buffer, plan.tls)?
+    } else if let Some(length) = length {
+        read_sync_exact(&mut *stream, &mut buffer, length, plan.tls)?
+    } else {
+        read_sync_to_end(&mut *stream, &mut buffer, plan.tls)?
+    };
+    let payload = Payload {
+        headers: response.headers.clone(),
+        bytes: body.bytes,
+        size: body.size,
+        complete: body.complete,
+        ended: true,
+    };
+    Ok((response, payload))
+}
+
+fn har_exchanges(
+    value: &serde_json::Value,
+    next_id: &mut u64,
+) -> Result<Vec<Exchange>, &'static str> {
+    let entries = value
+        .get("log")
+        .and_then(|log| log.get("entries"))
+        .and_then(serde_json::Value::as_array)
+        .ok_or("harInvalid")?;
+    if entries.len() > HAR_ENTRY_LIMIT {
+        return Err("harTooManyEntries");
+    }
+    let mut rows = Vec::new();
+    let mut id = *next_id;
+    for entry in entries {
+        let candidate = id.saturating_add(1);
+        if let Some(row) = har_exchange(entry, candidate) {
+            id = candidate;
+            rows.push(row);
+        }
+    }
+    *next_id = id;
+    Ok(rows)
+}
+
+fn har_headers_of(value: Option<&serde_json::Value>) -> Vec<(String, String)> {
+    value
+        .and_then(serde_json::Value::as_array)
+        .map(|headers| {
+            headers
+                .iter()
+                .filter_map(|header| {
+                    let name = header.get("name")?.as_str()?.trim();
+                    let value = header
+                        .get("value")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default();
+                    (!name.is_empty()).then(|| (name.to_owned(), value.to_owned()))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn har_body_bytes(text: &str, encoding: Option<&str>) -> Vec<u8> {
+    let bytes = if encoding == Some("base64") {
+        decode_base64(text).unwrap_or_else(|| text.as_bytes().to_vec())
+    } else {
+        text.as_bytes().to_vec()
+    };
+    let room = bytes.len().min(HAR_BODY_LIMIT);
+    bytes[..room].to_vec()
+}
+
+fn har_exchange(entry: &serde_json::Value, id: u64) -> Option<Exchange> {
+    let request = entry.get("request")?;
+    let url = request.get("url")?.as_str()?.trim().to_owned();
+    let method = request.get("method")?.as_str()?.trim().to_owned();
+    if url.is_empty() || method.is_empty() {
+        return None;
+    }
+    let parsed = url::Url::parse(&url).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https" | "ws" | "wss") {
+        return None;
+    }
+    let request_headers = har_headers_of(request.get("headers"));
+    let mut request_bytes = Vec::new();
+    if let Some(post) = request.get("postData")
+        && let Some(text) = post.get("text").and_then(serde_json::Value::as_str)
+    {
+        request_bytes = har_body_bytes(
+            text,
+            post.get("encoding").and_then(serde_json::Value::as_str),
+        );
+    }
+    let request_body_size = request
+        .get("bodySize")
+        .and_then(serde_json::Value::as_u64)
+        .map(|size| size as usize)
+        .unwrap_or(0);
+    let request_payload = Payload {
+        headers: request_headers,
+        size: request_body_size.max(request_bytes.len()),
+        bytes: request_bytes,
+        complete: true,
+        ended: true,
+    };
+    let response = entry.get("response")?;
+    let status = response
+        .get("status")
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|value| u16::try_from(value).ok())
+        .filter(|&status| status > 0);
+    let reason = response
+        .get("statusText")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let mut response_headers = har_headers_of(response.get("headers"));
+    // HAR content text is already decoded, so a Content-Encoding header
+    // would be applied twice when the preview decodes it.
+    response_headers.retain(|(name, _)| !name.eq_ignore_ascii_case("content-encoding"));
+    let mut response_bytes = Vec::new();
+    let mut declared_size = 0usize;
+    let mut mime = String::new();
+    if let Some(content) = response.get("content") {
+        mime = content
+            .get("mimeType")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .split(';')
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
+        if let Some(text) = content.get("text").and_then(serde_json::Value::as_str) {
+            declared_size = content
+                .get("size")
+                .and_then(serde_json::Value::as_u64)
+                .map(|size| size as usize)
+                .unwrap_or(0);
+            response_bytes = har_body_bytes(
+                text,
+                content.get("encoding").and_then(serde_json::Value::as_str),
+            );
+        }
+    }
+    if mime.is_empty() {
+        mime = header_from(&response_headers, "content-type")
+            .map(|value| {
+                value
+                    .split(';')
+                    .next()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned()
+            })
+            .unwrap_or_default();
+    }
+    let response_body_size = response
+        .get("bodySize")
+        .and_then(serde_json::Value::as_u64)
+        .map(|size| size as usize)
+        .unwrap_or(0);
+    let response_size = declared_size
+        .max(response_bytes.len())
+        .max(response_body_size);
+    let mut frames = Vec::new();
+    if let Some(messages) = entry
+        .get("_webSocketMessages")
+        .and_then(serde_json::Value::as_array)
+    {
+        for message in messages.iter().take(MAX_FRAMES) {
+            let kind = message
+                .get("opcode")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("TEXT")
+                .to_owned();
+            let text = message
+                .get("data")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            let size = text.len();
+            let truncated = size > FRAME_LIMIT;
+            let shown: String = if truncated {
+                text.chars().take(FRAME_LIMIT).collect()
+            } else {
+                text
+            };
+            frames.push(Frame {
+                time: message
+                    .get("time")
+                    .and_then(serde_json::Value::as_f64)
+                    .map(|value| value.max(0.) as u64)
+                    .unwrap_or(0),
+                direction: if message.get("type").and_then(serde_json::Value::as_str)
+                    == Some("send")
+                {
+                    "sent".into()
+                } else {
+                    "received".into()
+                },
+                kind,
+                text: shown,
+                size,
+                truncated,
+            });
+        }
+    }
+    let websocket = !frames.is_empty() || matches!(parsed.scheme(), "ws" | "wss");
+    let status = status.or(websocket.then_some(101));
+    let elapsed_ms = entry
+        .get("time")
+        .and_then(serde_json::Value::as_f64)
+        .filter(|time| time.is_finite() && *time >= 0.)
+        .map(|time| time.round() as u64);
+    let finished = !entry
+        .get("_pending")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    let error = entry
+        .get("_error")
+        .and_then(serde_json::Value::as_str)
+        .filter(|error| !error.is_empty())
+        .map(str::to_owned);
+    let time = entry
+        .get("startedDateTime")
+        .and_then(serde_json::Value::as_str)
+        .and_then(parse_iso8601)
+        .unwrap_or(0);
+    let version = request
+        .get("httpVersion")
+        .and_then(serde_json::Value::as_str)
+        .filter(|version| !version.is_empty())
+        .unwrap_or("HTTP/1.1")
+        .to_owned();
+    let response_version = response
+        .get("httpVersion")
+        .and_then(serde_json::Value::as_str)
+        .filter(|version| !version.is_empty())
+        .unwrap_or("HTTP/1.1")
+        .to_owned();
+    let (host, path) = split_url(&url);
+    Some(Exchange {
+        id,
+        time,
+        method,
+        url,
+        host,
+        path,
+        version,
+        content_type: mime,
+        status,
+        reason,
+        response_version,
+        elapsed_ms,
+        error,
+        websocket,
+        finished,
+        started: Instant::now(),
+        request: request_payload,
+        response: Payload {
+            headers: response_headers,
+            bytes: response_bytes,
+            size: response_size,
+            complete: finished,
+            ended: true,
+        },
+        frames,
+    })
+}
+
+fn parse_iso8601(text: &str) -> Option<u64> {
+    let text = text.trim();
+    let bytes = text.as_bytes();
+    if bytes.len() < 19
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !matches!(bytes[10], b'T' | b't' | b' ')
+        || bytes[13] != b':'
+        || bytes[16] != b':'
+    {
+        return None;
+    }
+    let year: i64 = text.get(0..4)?.parse().ok()?;
+    let month: u32 = text.get(5..7)?.parse().ok()?;
+    let day: u32 = text.get(8..10)?.parse().ok()?;
+    let hour: u32 = text.get(11..13)?.parse().ok()?;
+    let minute: u32 = text.get(14..16)?.parse().ok()?;
+    let second: u32 = text.get(17..19)?.parse().ok()?;
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 60
+    {
+        return None;
+    }
+    let mut rest = &text[19..];
+    let mut millis = 0u64;
+    if let Some(fraction) = rest.strip_prefix('.') {
+        let digits: String = fraction.chars().take_while(char::is_ascii_digit).collect();
+        if digits.is_empty() {
+            return None;
+        }
+        let scaled: String = digits
+            .chars()
+            .chain(std::iter::repeat_n('0', 3))
+            .take(3)
+            .collect();
+        millis = scaled.parse().ok()?;
+        rest = &fraction[digits.len()..];
+    }
+    let offset: i64 = if rest.is_empty() || rest.eq_ignore_ascii_case("z") {
+        0
+    } else {
+        let sign = match rest.as_bytes()[0] {
+            b'+' => 1i64,
+            b'-' => -1,
+            _ => return None,
+        };
+        let body = rest.get(1..)?;
+        let (hours, minutes) = if let Some((hours, minutes)) = body.split_once(':') {
+            (hours, minutes)
+        } else if body.len() == 4 {
+            (body.get(..2)?, body.get(2..)?)
+        } else if body.len() == 2 {
+            (body, "0")
+        } else {
+            return None;
+        };
+        let hours: i64 = hours.parse().ok()?;
+        let minutes: i64 = minutes.parse().ok()?;
+        if hours > 23 || minutes > 59 {
+            return None;
+        }
+        sign * (hours * 3600 + minutes * 60)
+    };
+    let days = days_from_civil(year, month, day);
+    let seconds = days * 86_400 + hour as i64 * 3600 + minute as i64 * 60 + second as i64 - offset;
+    if seconds < 0 {
+        return None;
+    }
+    Some(seconds as u64 * 1000 + millis)
+}
+
+fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let year = year - i64::from(month <= 2);
+    let era = if year >= 0 { year } else { year - 399 } / 400;
+    let year_of_era = year - era * 400;
+    let month = i64::from(month);
+    let day_of_year = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + i64::from(day) - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
+
+fn diff_details(left: &Detail, right: &Detail) -> RequestDiff {
+    RequestDiff {
+        a: left.summary.clone(),
+        b: right.summary.clone(),
+        request_headers: diff_headers(&left.request.headers, &right.request.headers),
+        response_headers: diff_headers(&left.response.headers, &right.response.headers),
+        request_body: diff_bodies(&left.request, &right.request),
+        response_body: diff_bodies(&left.response, &right.response),
+    }
+}
+
+fn header_lines(headers: &[(String, String)]) -> Vec<String> {
+    let mut lines: Vec<String> = headers
+        .iter()
+        .map(|(name, value)| format!("{}: {}", name.trim().to_ascii_lowercase(), value.trim()))
+        .collect();
+    lines.sort();
+    lines
+}
+
+fn diff_headers(left: &[(String, String)], right: &[(String, String)]) -> DiffSection {
+    diff_lines(
+        &header_lines(left).join("\n"),
+        &header_lines(right).join("\n"),
+    )
+}
+
+fn body_text(payload: &PayloadView) -> String {
+    if payload.binary {
+        return format!("[binary {} bytes]", payload.size);
+    }
+    if payload.text.is_empty() {
+        return String::new();
+    }
+    match serde_json::from_str::<serde_json::Value>(&payload.text) {
+        Ok(value) => serde_json::to_string_pretty(&value).unwrap_or_else(|_| payload.text.clone()),
+        Err(_) => payload.text.clone(),
+    }
+}
+
+fn diff_bodies(left: &PayloadView, right: &PayloadView) -> DiffSection {
+    diff_lines(&body_text(left), &body_text(right))
+}
+
+fn diff_lines(left: &str, right: &str) -> DiffSection {
+    let left_lines: Vec<&str> = if left.is_empty() {
+        Vec::new()
+    } else {
+        left.lines().collect()
+    };
+    let right_lines: Vec<&str> = if right.is_empty() {
+        Vec::new()
+    } else {
+        right.lines().collect()
+    };
+    let changed = left_lines != right_lines;
+    if !changed {
+        let rows = left_lines
+            .iter()
+            .map(|line| DiffRow {
+                left: Some((*line).to_owned()),
+                right: Some((*line).to_owned()),
+                kind: "same".into(),
+            })
+            .collect();
+        return DiffSection { changed, rows };
+    }
+    if left_lines.len() > DIFF_LINE_LIMIT || right_lines.len() > DIFF_LINE_LIMIT {
+        return DiffSection {
+            changed,
+            rows: pair_lines(&left_lines, &right_lines),
+        };
+    }
+    let n = left_lines.len();
+    let m = right_lines.len();
+    let mut table = vec![vec![0u16; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            table[i][j] = if left_lines[i] == right_lines[j] {
+                table[i + 1][j + 1].saturating_add(1)
+            } else {
+                table[i + 1][j].max(table[i][j + 1])
+            };
+        }
+    }
+    let mut rows = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    while i < n || j < m {
+        if i < n && j < m && left_lines[i] == right_lines[j] {
+            rows.push(DiffRow {
+                left: Some(left_lines[i].to_owned()),
+                right: Some(right_lines[j].to_owned()),
+                kind: "same".into(),
+            });
+            i += 1;
+            j += 1;
+        } else if j < m && (i == n || table[i][j + 1] >= table[i + 1][j]) {
+            rows.push(DiffRow {
+                left: None,
+                right: Some(right_lines[j].to_owned()),
+                kind: "added".into(),
+            });
+            j += 1;
+        } else {
+            rows.push(DiffRow {
+                left: Some(left_lines[i].to_owned()),
+                right: None,
+                kind: "removed".into(),
+            });
+            i += 1;
+        }
+    }
+    DiffSection {
+        changed,
+        rows: pair_changes(rows),
+    }
+}
+
+fn pair_lines(left: &[&str], right: &[&str]) -> Vec<DiffRow> {
+    let count = left.len().max(right.len());
+    let mut rows = Vec::with_capacity(count);
+    for index in 0..count {
+        let left = left.get(index).map(|line| (*line).to_owned());
+        let right = right.get(index).map(|line| (*line).to_owned());
+        let kind = match (&left, &right) {
+            (Some(a), Some(b)) if a == b => "same",
+            (Some(_), Some(_)) => "changed",
+            (Some(_), None) => "removed",
+            (None, Some(_)) => "added",
+            (None, None) => continue,
+        };
+        rows.push(DiffRow {
+            left,
+            right,
+            kind: kind.into(),
+        });
+    }
+    rows
+}
+
+fn pair_changes(rows: Vec<DiffRow>) -> Vec<DiffRow> {
+    let mut out = Vec::new();
+    let mut run: Vec<DiffRow> = Vec::new();
+    for row in rows {
+        if row.kind == "same" {
+            flush_changes(&mut run, &mut out);
+            out.push(row);
+        } else {
+            run.push(row);
+        }
+    }
+    flush_changes(&mut run, &mut out);
+    out
+}
+
+fn flush_changes(run: &mut Vec<DiffRow>, out: &mut Vec<DiffRow>) {
+    if run.is_empty() {
+        return;
+    }
+    let mut removed = Vec::new();
+    let mut added = Vec::new();
+    for row in run.drain(..) {
+        match row.kind.as_str() {
+            "removed" => {
+                if let Some(left) = row.left {
+                    removed.push(left);
+                }
+            }
+            "added" => {
+                if let Some(right) = row.right {
+                    added.push(right);
+                }
+            }
+            _ => {}
+        }
+    }
+    let count = removed.len().max(added.len());
+    for index in 0..count {
+        let left = removed.get(index).cloned();
+        let right = added.get(index).cloned();
+        let kind = match (&left, &right) {
+            (Some(_), Some(_)) => "changed",
+            (Some(_), None) => "removed",
+            (None, Some(_)) => "added",
+            (None, None) => continue,
+        };
+        out.push(DiffRow {
+            left,
+            right,
+            kind: kind.into(),
+        });
     }
 }
 
@@ -3054,6 +4176,371 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn sample_har(entries: serde_json::Value) -> String {
+        json!({
+            "log": {
+                "version": "1.2",
+                "creator": {"name": "test", "version": "1"},
+                "entries": entries,
+            }
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn iso8601_import_handles_offsets_and_fractions() {
+        assert_eq!(parse_iso8601("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(
+            parse_iso8601("2000-01-01T00:00:00.123Z"),
+            Some(946_684_800_123)
+        );
+        assert_eq!(
+            parse_iso8601("2026-01-02T03:04:05.678+09:00"),
+            parse_iso8601("2026-01-01T18:04:05.678Z")
+        );
+        assert_eq!(
+            parse_iso8601("2026-01-02T03:04:05-0130"),
+            parse_iso8601("2026-01-02T04:34:05Z")
+        );
+        assert_eq!(
+            parse_iso8601("2026-01-02t03:04:05.5z"),
+            parse_iso8601("2026-01-02T03:04:05.500Z")
+        );
+        for bad in [
+            "",
+            "not a date",
+            "2026-13-02T03:04:05Z",
+            "2026-01-02T03:04:05+25:00",
+            "2026-01-02 03:04",
+            "2026-01-02T03:04:05.xyz",
+        ] {
+            assert_eq!(parse_iso8601(bad), None, "{bad}");
+        }
+        for ms in [0u64, 1, 946_684_800_123, 1_767_290_645_678] {
+            assert_eq!(parse_iso8601(&iso8601(ms)), Some(ms));
+        }
+    }
+
+    #[test]
+    fn har_imports_entries_and_reports_detail() {
+        let dir = temp_dir("har");
+        let traffic = Traffic::new(&dir);
+        let har = sample_har(json!([
+            {
+                "startedDateTime": "2000-01-01T00:00:00.123Z",
+                "time": 12.6,
+                "request": {
+                    "method": "POST",
+                    "url": "https://api.test/v1/items?x=1",
+                    "httpVersion": "HTTP/1.1",
+                    "headers": [{"name": "Content-Type", "value": "application/json"}],
+                    "postData": {"mimeType": "application/json", "text": "{\"a\":1}"},
+                    "bodySize": 7
+                },
+                "response": {
+                    "status": 201,
+                    "statusText": "Created",
+                    "httpVersion": "HTTP/2",
+                    "headers": [
+                        {"name": "Content-Type", "value": "application/json"},
+                        {"name": "Content-Encoding", "value": "gzip"}
+                    ],
+                    "content": {"size": 11, "mimeType": "application/json", "text": "{\"ok\":true}"},
+                    "bodySize": 11
+                }
+            },
+            {
+                "startedDateTime": "2000-01-01T00:00:01.000Z",
+                "time": 5,
+                "request": {
+                    "method": "GET",
+                    "url": "wss://ws.test/socket",
+                    "httpVersion": "HTTP/1.1",
+                    "headers": []
+                },
+                "response": {
+                    "status": 101,
+                    "statusText": "Switching Protocols",
+                    "httpVersion": "HTTP/1.1",
+                    "headers": [],
+                    "content": {"size": 0, "mimeType": ""},
+                    "bodySize": 0
+                },
+                "_webSocketMessages": [
+                    {"type": "send", "time": 1000, "opcode": "TEXT", "data": "ping"}
+                ]
+            }
+        ]));
+        let count = traffic.import_har(&har).unwrap();
+        assert_eq!(count, 2);
+        let snapshot = traffic.snapshot(0);
+        assert_eq!(snapshot.status.count, 2);
+        assert_eq!(snapshot.status.max_rows, 2);
+        let rows = snapshot.rows.unwrap();
+        assert_eq!(rows[0].id, 2);
+        assert_eq!(rows[1].id, 1);
+        let first = traffic.detail(1).unwrap();
+        assert_eq!(first.summary.method, "POST");
+        assert_eq!(first.summary.url, "https://api.test/v1/items?x=1");
+        assert_eq!(first.summary.host, "api.test");
+        assert_eq!(first.summary.path, "/v1/items?x=1");
+        assert_eq!(first.summary.status, Some(201));
+        assert_eq!(first.summary.content_type, "application/json");
+        assert_eq!(first.summary.elapsed_ms, Some(13));
+        assert_eq!(
+            first.summary.time,
+            parse_iso8601("2000-01-01T00:00:00.123Z").unwrap()
+        );
+        assert_eq!(first.request.text, "{\"a\":1}");
+        assert_eq!(first.request.size, 7);
+        assert_eq!(first.response.text, "{\"ok\":true}");
+        assert_eq!(first.response.size, 11);
+        assert!(
+            first
+                .response
+                .headers
+                .iter()
+                .all(|(name, _)| !name.eq_ignore_ascii_case("content-encoding"))
+        );
+        let ws = traffic.detail(2).unwrap();
+        assert!(ws.summary.websocket);
+        assert_eq!(ws.summary.status, Some(101));
+        assert_eq!(ws.frames.len(), 1);
+        assert_eq!(ws.frames[0].direction, "sent");
+        assert_eq!(ws.frames[0].text, "ping");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn har_import_validates_size_count_and_shape() {
+        let dir = temp_dir("har-limits");
+        let traffic = Traffic::new(&dir);
+        assert_eq!(traffic.import_har("not json"), Err("harInvalid"));
+        assert_eq!(traffic.import_har("{}"), Err("harInvalid"));
+        assert_eq!(traffic.import_har(&sample_har(json!([]))), Err("harEmpty"));
+        let huge = format!("{} ", " ".repeat(HAR_FILE_LIMIT));
+        assert_eq!(traffic.import_har(&huge), Err("harTooLarge"));
+        let many: Vec<serde_json::Value> = (0..=HAR_ENTRY_LIMIT)
+            .map(|_| {
+                json!({
+                    "request": {"method": "GET", "url": "http://a.test/"},
+                    "response": {"status": 200}
+                })
+            })
+            .collect();
+        assert_eq!(
+            traffic.import_har(&sample_har(json!(many))),
+            Err("harTooManyEntries")
+        );
+        let mixed = sample_har(json!([
+            {
+                "request": {"method": "GET", "url": "ftp://a.test/"},
+                "response": {"status": 200}
+            },
+            {
+                "request": {"method": "GET", "url": "http://a.test/ok"},
+                "response": {"status": 200}
+            }
+        ]));
+        assert_eq!(traffic.import_har(&mixed), Ok(1));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn replay_sends_the_request_and_appends_the_response() {
+        use std::io::BufRead as _;
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let origin = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+            let mut head = String::new();
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line == "\r\n" || line.is_empty() {
+                    break;
+                }
+                head.push_str(&line);
+            }
+            let length = head
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse::<usize>().ok())?
+                })
+                .unwrap_or(0);
+            let mut body = vec![0u8; length];
+            reader.read_exact(&mut body).unwrap();
+            let response = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}";
+            let _ = stream.write_all(response);
+            (head, String::from_utf8_lossy(&body).into_owned())
+        });
+        let dir = temp_dir("replay");
+        let traffic = Traffic::new(&dir);
+        let har = sample_har(json!([{
+            "startedDateTime": "2000-01-01T00:00:00.000Z",
+            "time": 3,
+            "request": {
+                "method": "POST",
+                "url": format!("http://127.0.0.1:{port}/submit?x=1"),
+                "httpVersion": "HTTP/1.1",
+                "headers": [
+                    {"name": "Host", "value": format!("127.0.0.1:{port}")},
+                    {"name": "Content-Type", "value": "text/plain"},
+                    {"name": "Accept-Encoding", "value": "gzip"},
+                    {"name": "Connection", "value": "keep-alive"},
+                    {"name": "X-Test", "value": "one"}
+                ],
+                "postData": {"mimeType": "text/plain", "text": "hello"},
+                "bodySize": 5
+            },
+            "response": {
+                "status": 200,
+                "statusText": "OK",
+                "httpVersion": "HTTP/1.1",
+                "headers": [],
+                "content": {"size": 0, "mimeType": ""},
+                "bodySize": 0
+            }
+        }]));
+        assert_eq!(traffic.import_har(&har), Ok(1));
+        let id = traffic.replay(1).unwrap();
+        assert_eq!(id, 2);
+        let (head, body) = origin.join().unwrap();
+        assert!(head.starts_with("POST /submit?x=1 HTTP/1.1\r\n"));
+        assert!(head.contains("X-Test: one\r\n"));
+        assert!(head.contains("Content-Length: 5\r\n"));
+        assert!(!head.contains("Accept-Encoding"));
+        assert!(!head.contains("keep-alive"));
+        assert_eq!(body, "hello");
+        let detail = traffic.detail(2).unwrap();
+        assert_eq!(detail.summary.status, Some(200));
+        assert_eq!(detail.summary.method, "POST");
+        assert_eq!(
+            detail.summary.url,
+            format!("http://127.0.0.1:{port}/submit?x=1")
+        );
+        assert_eq!(detail.response.text, "{\"ok\":true}");
+        assert!(detail.summary.error.is_none());
+        assert_eq!(traffic.snapshot(0).status.count, 2);
+        assert_eq!(traffic.detail(1).unwrap().request.text, "hello");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn replay_refuses_unsupported_requests_and_truncated_bodies() {
+        let dir = temp_dir("replay-errors");
+        let traffic = Traffic::new(&dir);
+        let har = sample_har(json!([
+            {
+                "request": {"method": "CONNECT", "url": "https://a.test/", "headers": []},
+                "response": {"status": 200}
+            },
+            {
+                "request": {"method": "GET", "url": "ws://a.test/socket", "headers": []},
+                "response": {"status": 101}
+            },
+            {
+                "request": {
+                    "method": "POST",
+                    "url": "http://127.0.0.1:9/x",
+                    "headers": [],
+                    "postData": {"text": "short"},
+                    "bodySize": 500
+                },
+                "response": {"status": 200}
+            }
+        ]));
+        assert_eq!(traffic.import_har(&har), Ok(3));
+        assert_eq!(traffic.replay(1), Err("replayUnsupported"));
+        assert_eq!(traffic.replay(2), Err("replayUnsupported"));
+        assert_eq!(traffic.replay(3), Err("replayBodyTooLarge"));
+        assert_eq!(traffic.replay(99), Err("notFound"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn request_diff_normalizes_headers_and_formats_json() {
+        let dir = temp_dir("diff");
+        let traffic = Traffic::new(&dir);
+        let har = sample_har(json!([
+            {
+                "request": {
+                    "method": "POST",
+                    "url": "http://a.test/x",
+                    "headers": [
+                        {"name": "X-B", "value": "2"},
+                        {"name": "X-A", "value": "1"}
+                    ],
+                    "postData": {"text": "{\"b\":1,\"a\":2}", "mimeType": "application/json"}
+                },
+                "response": {
+                    "status": 200,
+                    "headers": [{"name": "Content-Type", "value": "application/json"}],
+                    "content": {
+                        "size": 11,
+                        "mimeType": "application/json",
+                        "text": "{\"ok\":true}"
+                    }
+                }
+            },
+            {
+                "request": {
+                    "method": "POST",
+                    "url": "http://a.test/x",
+                    "headers": [
+                        {"name": "x-a", "value": "1"},
+                        {"name": "x-b", "value": "2"}
+                    ],
+                    "postData": {
+                        "text": "{\n  \"a\": 2,\n  \"b\": 1\n}",
+                        "mimeType": "application/json"
+                    }
+                },
+                "response": {
+                    "status": 200,
+                    "headers": [
+                        {"name": "Content-Type", "value": "application/json"},
+                        {"name": "X-New", "value": "3"}
+                    ],
+                    "content": {
+                        "size": 12,
+                        "mimeType": "application/json",
+                        "text": "{\"ok\":false}"
+                    }
+                }
+            }
+        ]));
+        assert_eq!(traffic.import_har(&har), Ok(2));
+        let diff = traffic.diff(1, 2).unwrap();
+        assert!(!diff.request_headers.changed);
+        assert!(
+            diff.request_headers
+                .rows
+                .iter()
+                .all(|row| row.kind == "same")
+        );
+        assert!(!diff.request_body.changed);
+        assert!(diff.response_headers.changed);
+        assert!(
+            diff.response_headers
+                .rows
+                .iter()
+                .any(|row| { row.kind == "added" && row.right.as_deref() == Some("x-new: 3") })
+        );
+        assert!(diff.response_body.changed);
+        assert!(
+            diff.response_body
+                .rows
+                .iter()
+                .any(|row| row.kind == "changed")
+        );
+        assert_eq!(traffic.diff(1, 9).err(), Some("notFound"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

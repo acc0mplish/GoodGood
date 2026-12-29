@@ -248,6 +248,28 @@
     "follow": "新しい行を追う",
     "empty": "表示するインストール ログがありません",
     "fileEmpty": "ファイルは空です",
+    "matches": {
+      "title": "一致した行 {count}",
+      "scanning": "検索中",
+      "cut": "先頭の {count} 件のみ表示",
+      "none": "一致する行はありません",
+      "collapse": "折りたたむ",
+      "expand": "展開"
+    },
+    "bookmark": {
+      "add": "ブックマーク",
+      "remove": "ブックマークを解除",
+      "previous": "前のブックマーク",
+      "next": "次のブックマーク",
+      "only": "ブックマークのみ"
+    },
+    "highlighters": {
+      "label": "ハイライター",
+      "error": "エラーの行",
+      "warning": "警告の行",
+      "hint": "強調するキーワード",
+      "add": "追加"
+    },
     "failure": {
       "unreadable": "ファイルを読み込めませんでした",
       "notText": "テキストファイルではありません"

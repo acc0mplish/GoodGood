@@ -248,6 +248,28 @@
     "follow": "Neue Zeilen folgen",
     "empty": "Keine Installationsprotokolle anzuzeigen",
     "fileEmpty": "Die Datei ist leer",
+    "matches": {
+      "title": "Trefferzeilen: {count}",
+      "scanning": "Suche läuft",
+      "cut": "Nur die ersten {count} Treffer werden angezeigt",
+      "none": "Keine Trefferzeilen",
+      "collapse": "Einklappen",
+      "expand": "Ausklappen"
+    },
+    "bookmark": {
+      "add": "Lesezeichen",
+      "remove": "Lesezeichen entfernen",
+      "previous": "Vorheriges Lesezeichen",
+      "next": "Nächstes Lesezeichen",
+      "only": "Nur Lesezeichen"
+    },
+    "highlighters": {
+      "label": "Hervorhebungen",
+      "error": "Fehlerzeilen",
+      "warning": "Warnzeilen",
+      "hint": "Hervorzuhebendes Schlüsselwort",
+      "add": "Hinzufügen"
+    },
     "failure": {
       "unreadable": "Die Datei konnte nicht gelesen werden",
       "notText": "Keine Textdatei"

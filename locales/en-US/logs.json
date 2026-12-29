@@ -248,6 +248,28 @@
     "follow": "Follow new lines",
     "empty": "No installation logs to show",
     "fileEmpty": "The file is empty",
+    "matches": {
+      "title": "Matching lines: {count}",
+      "scanning": "Searching",
+      "cut": "Only the first {count} matches are shown",
+      "none": "No matching lines",
+      "collapse": "Collapse",
+      "expand": "Expand"
+    },
+    "bookmark": {
+      "add": "Bookmark",
+      "remove": "Remove bookmark",
+      "previous": "Previous bookmark",
+      "next": "Next bookmark",
+      "only": "Bookmarks only"
+    },
+    "highlighters": {
+      "label": "Highlighters",
+      "error": "Error lines",
+      "warning": "Warning lines",
+      "hint": "Keyword to highlight",
+      "add": "Add"
+    },
     "failure": {
       "unreadable": "Could not read the file",
       "notText": "Not a text file"

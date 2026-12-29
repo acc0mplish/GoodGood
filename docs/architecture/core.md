@@ -75,7 +75,7 @@
 - **해석** (`known.rs`, `filter.rs`, `list.rs`, `related.rs`): 주요 이벤트는 7가지 주제의 13종 이벤트이며 실패 이유, 로그온 유형, 예외와 Windows Update 코드를 풀이합니다. `filter::xpath`가 기간, 수준, 감사 결과, ID, 원본 조건을 Windows XPath로 만들고 조건은 20개까지입니다. `list`는 `id`, `source`, `level`, `channel` 검색 키, 수준별 건수, 구간별 막대와 묶음을 계산하고 `related`는 서비스, `.exe` 프로세스와 보안 점검 W-04, W-40, W-42의 관련 조건을 만듭니다.
 - **구독** (`live.rs`): `EvtSubscribe`의 `EvtSubscribeToFutureEvents`로 지금부터 기록되는 이벤트만 받아 64건씩 넘깁니다. 300 ms마다 취소 플래그를 확인하며 이 함수는 부른 스레드를 붙잡습니다.
 - **저장** (`csv.rs`, `channels.rs`): CSV는 BOM으로 시작해 이벤트 표 8열(time, level, channel, source, id, record, name, subject)과 묶음 표 9열(level, channel, source, id, name, subject, count, first, last)을 쓰며 본문과 계정을 넣지 않고 보안 로그의 대상 칸을 비웁니다. 수식으로 읽힐 셀은 `audit::report::push_row`로 막습니다. `.evtx` 저장은 `EvtExportLog`에 채널이나 파일과 조건식을 넘깁니다.
-- **텍스트 로그** (`text_log.rs`, `text_log/`): Windows 서비스 관리와 설치 로그 8종을 나열하고 `index`가 줄 위치로 색인해 보이는 줄만 디코딩합니다. UTF-8, UTF-16LE·BE와 CP949를 구분하고 줄은 64 KiB, 전체 줄 수는 5,000,000까지 다룹니다. `search`는 문제 줄과 검색어 줄을 찾고 `refresh`는 추가, 변화 없음과 파일 재생성을 판별합니다.
+- **텍스트 로그** (`text_log.rs`, `text_log/`): Windows 서비스 관리와 설치 로그 8종을 나열하고 `index`가 줄 위치로 색인해 보이는 줄만 디코딩합니다. UTF-8, UTF-16LE·BE와 CP949를 구분하고 줄은 64 KiB, 전체 줄 수는 5,000,000까지 다룹니다. `search`는 문제 줄과 검색어 줄을 찾고 `find_all`은 검색어에 맞는 앞쪽 줄을 상한까지 차례로 돌려주며 `refresh`는 추가, 변화 없음과 파일 재생성을 판별합니다.
 - **스레드 규칙**: `reader::Handle`은 `EVT_HANDLE`을 감싸 `Send`이지만 여러 스레드가 함께 쓰지 않고 한 번에 한 스레드만 사용합니다. 질의 핸들은 만든 스레드에서만 사용하고, 읽기는 호출자가 만든 별도 스레드에서 진행 중 취소 플래그를 확인하며 진행합니다. 본문 생성은 화면 스레드와 분리된 전용 `event messages` 스레드가 맡고, 4초 동안 응답하지 않는 원본은 포기해 최대 4개의 막힌 스레드만 남기고 그 원본의 이벤트는 값으로 표시합니다. 실시간 구독은 채널마다 독립 스레드에서 돌며 취소로 끝납니다.
 
 ## 프로세스 부가 카운트

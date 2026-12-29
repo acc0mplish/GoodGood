@@ -248,6 +248,28 @@
     "follow": "새 줄 따라가기",
     "empty": "표시할 설치 로그가 없습니다",
     "fileEmpty": "빈 파일입니다",
+    "matches": {
+      "title": "일치한 줄 {count}",
+      "scanning": "찾는 중",
+      "cut": "앞의 {count}건까지만 표시",
+      "none": "일치하는 줄이 없습니다",
+      "collapse": "접기",
+      "expand": "펼치기"
+    },
+    "bookmark": {
+      "add": "책갈피",
+      "remove": "책갈피 해제",
+      "previous": "이전 책갈피",
+      "next": "다음 책갈피",
+      "only": "책갈피만 보기"
+    },
+    "highlighters": {
+      "label": "하이라이터",
+      "error": "오류 줄",
+      "warning": "경고 줄",
+      "hint": "강조할 키워드",
+      "add": "추가"
+    },
     "failure": {
       "unreadable": "파일을 읽지 못했습니다",
       "notText": "텍스트 파일이 아닙니다"

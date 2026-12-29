@@ -809,6 +809,9 @@ impl Desktop {
                         this.logs.conditions.query = this.query.clone();
                         this.logs.help_closed = false;
                         this.logs.help_selected = None;
+                        if this.logs.text_open && this.logs.text.path.is_some() {
+                            this.text_matches_start(cx);
+                        }
                         this.logs_recompute(cx);
                     }
                     this.rebuild_rows(false, cx);

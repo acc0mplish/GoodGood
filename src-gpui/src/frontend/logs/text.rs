@@ -6,7 +6,7 @@ use goodgood_core::text_log::index::{Growth, Index};
 use goodgood_core::text_log::line::{self, Format};
 use goodgood_core::text_log::search;
 use gpui_kit::*;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
 use std::io::{self, ErrorKind, Read as _};
 use std::ops::Range;
@@ -21,6 +21,20 @@ const FOLLOW_EVERY: Duration = Duration::from_secs(1);
 const COPY_WHAT: &str = "shell.more.rowCopied";
 const MOST_RECENT: usize = 5;
 const BINARY_HEAD: usize = 4 * 1024;
+/// The most matching lines collected for the bottom split list.
+pub(in crate::frontend) const MATCH_LIMIT: usize = 1_000;
+/// The most custom highlighters kept.
+pub(in crate::frontend) const HIGHLIGHTER_LIMIT: usize = 8;
+/// The number of different background colours custom highlighters cycle through.
+pub(in crate::frontend) const HIGHLIGHTER_COLORS: u8 = 5;
+/// One text highlighter: built-in error/warning rows or a keyword pattern with
+/// its own colour.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::frontend) enum Highlighter {
+    Error,
+    Warning,
+    Keyword { pattern: String, color: u8 },
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::frontend) enum TextAction {
     Entries,
@@ -31,6 +45,16 @@ pub(in crate::frontend) enum TextAction {
     Find { problem: bool, forward: bool },
     Follow(bool),
     Copy,
+    Jump(usize),
+    MatchesCollapsed(bool),
+    Bookmark(Option<usize>),
+    BookmarkStep { forward: bool },
+    BookmarkOnly(bool),
+    HighlightersOpen(bool),
+    ToggleErrorHighlighter,
+    ToggleWarningHighlighter,
+    AddHighlighter,
+    RemoveHighlighter(usize),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::frontend) enum Notice {
@@ -106,6 +130,17 @@ pub(in crate::frontend) struct TextState {
     pub(in crate::frontend) scroll: UniformListScrollHandle,
     reading: RequestQueue,
     visible: Option<Span>,
+    pub(in crate::frontend) matches: Vec<(usize, String)>,
+    pub(in crate::frontend) matches_collapsed: bool,
+    pub(in crate::frontend) matches_scanning: bool,
+    pub(in crate::frontend) matches_cut: bool,
+    matches_seq: u64,
+    matches_cancel: Arc<AtomicBool>,
+    pub(in crate::frontend) matches_scroll: UniformListScrollHandle,
+    pub(in crate::frontend) bookmarks: BTreeSet<usize>,
+    pub(in crate::frontend) bookmark_only: bool,
+    pub(in crate::frontend) highlighters: Vec<Highlighter>,
+    pub(in crate::frontend) highlighters_open: bool,
 }
 impl Drop for TextState {
     fn drop(&mut self) {
@@ -280,6 +315,16 @@ impl TextState {
         self.notice = None;
         self.reading = RequestQueue::default();
         self.visible = None;
+        self.matches.clear();
+        self.matches_collapsed = false;
+        self.matches_scanning = false;
+        self.matches_cut = false;
+        self.matches_seq = self.matches_seq.wrapping_add(1);
+        self.matches_cancel.store(true, Ordering::Relaxed);
+        self.matches_cancel = Arc::new(AtomicBool::new(false));
+        self.matches_scroll = UniformListScrollHandle::new();
+        self.bookmarks.clear();
+        self.bookmark_only = false;
     }
     fn advance(&mut self, path: Option<PathBuf>, busy: bool) -> (u64, Arc<AtomicBool>) {
         self.cancel.store(true, Ordering::Relaxed);
@@ -346,6 +391,80 @@ impl TextState {
             return false;
         }
         self.reading.submit(missing(range, self.lines, &self.rows))
+    }
+    /// Requests the bookmarked lines under the visible part of the bookmark-only
+    /// list, which are not contiguous in the file.
+    fn request_bookmarks(&mut self, range: Span) -> bool {
+        let lines: Vec<usize> = self
+            .bookmarks
+            .iter()
+            .copied()
+            .skip(range.start)
+            .take(range.end.saturating_sub(range.start))
+            .collect();
+        self.visible = match (lines.first(), lines.last()) {
+            (Some(first), Some(last)) => Some(*first..last.saturating_add(1)),
+            _ => Some(0..0),
+        };
+        if self.index.is_none() || self.failure.is_some() {
+            return false;
+        }
+        let mut ranges = Spans::new();
+        for line in lines {
+            if self.rows.contains_key(&line) || line >= self.lines {
+                continue;
+            }
+            match ranges.last_mut() {
+                Some(open) if open.end == line => open.end = line.saturating_add(1),
+                _ => ranges.push(line..line.saturating_add(1)),
+            }
+        }
+        self.reading.submit(ranges)
+    }
+    fn bookmark_step(&self, forward: bool) -> Option<usize> {
+        match (self.selected, forward) {
+            (Some(selected), true) => self
+                .bookmarks
+                .range(selected.saturating_add(1)..)
+                .next()
+                .copied(),
+            (Some(selected), false) => self.bookmarks.range(..selected).next_back().copied(),
+            (None, true) => self.bookmarks.iter().next().copied(),
+            (None, false) => self.bookmarks.iter().next_back().copied(),
+        }
+    }
+    /// Moves the selection to `row` and scrolls the upper list to it.
+    fn jump(&mut self, row: usize) {
+        if row >= self.lines {
+            return;
+        }
+        self.selected = Some(row);
+        self.notice = None;
+        let target = if self.bookmark_only {
+            match self.bookmarks.iter().position(|&line| line == row) {
+                Some(position) => position,
+                None => return,
+            }
+        } else {
+            row
+        };
+        self.scroll.scroll_to_item(target, ScrollStrategy::Center);
+    }
+    fn apply_matches(
+        &mut self,
+        generation: u64,
+        seq: u64,
+        matches: Vec<(usize, String)>,
+        cut: bool,
+    ) -> bool {
+        if self.generation != generation || self.matches_seq != seq {
+            return false;
+        }
+        self.matches = matches;
+        self.matches_cut = cut;
+        self.matches_scanning = false;
+        self.matches_scroll = UniformListScrollHandle::new();
+        true
     }
     fn resume(&mut self) -> bool {
         let Some(range) = self.visible.clone() else {
@@ -421,6 +540,11 @@ impl TextState {
                 self.format = format;
                 self.rows.clear();
                 self.selected = None;
+                self.bookmarks.clear();
+                self.bookmark_only = false;
+                self.matches.clear();
+                self.matches_cut = false;
+                self.matches_scanning = false;
                 self.notice = Some(Notice::Replaced);
                 self.generation = self.generation.wrapping_add(1);
                 self.reading = RequestQueue::default();
@@ -429,6 +553,14 @@ impl TextState {
         }
     }
 }
+fn toggle_highlighter(list: &mut Vec<Highlighter>, item: Highlighter) {
+    if let Some(position) = list.iter().position(|kept| *kept == item) {
+        list.remove(position);
+    } else {
+        list.push(item);
+    }
+}
+
 fn text_background<T: Send + 'static>(
     cx: &mut Context<Desktop>,
     work: impl FnOnce() -> T + Send + 'static,
@@ -471,10 +603,162 @@ impl Desktop {
             TextAction::Find { problem, forward } => self.text_find(problem, forward, cx),
             TextAction::Follow(on) => self.text_follow(on, cx),
             TextAction::Copy => self.text_copy(window, cx),
+            TextAction::Jump(row) => {
+                self.logs.text.jump(row);
+                cx.notify();
+            }
+            TextAction::MatchesCollapsed(collapsed) => {
+                self.logs.text.matches_collapsed = collapsed;
+                cx.notify();
+            }
+            TextAction::Bookmark(row) => {
+                let state = &mut self.logs.text;
+                if let Some(line) = row.or(state.selected).filter(|&line| line < state.lines) {
+                    if !state.bookmarks.remove(&line) {
+                        state.bookmarks.insert(line);
+                    }
+                }
+                cx.notify();
+            }
+            TextAction::BookmarkStep { forward } => {
+                if let Some(row) = self.logs.text.bookmark_step(forward) {
+                    self.logs.text.jump(row);
+                    cx.notify();
+                }
+            }
+            TextAction::BookmarkOnly(on) => {
+                let state = &mut self.logs.text;
+                state.bookmark_only = on;
+                state.scroll = UniformListScrollHandle::new();
+                state.visible = None;
+                cx.notify();
+            }
+            TextAction::HighlightersOpen(on) => {
+                if on && !self.forms.contains_key("logsTextHighlighter") {
+                    self.form("logsTextHighlighter", "", window, cx);
+                }
+                self.logs.text.highlighters_open = on;
+                cx.notify();
+            }
+            TextAction::ToggleErrorHighlighter => {
+                toggle_highlighter(&mut self.logs.text.highlighters, Highlighter::Error);
+                cx.notify();
+            }
+            TextAction::ToggleWarningHighlighter => {
+                toggle_highlighter(&mut self.logs.text.highlighters, Highlighter::Warning);
+                cx.notify();
+            }
+            TextAction::AddHighlighter => {
+                let pattern = self
+                    .forms
+                    .get("logsTextHighlighter")
+                    .map(|input| input.read(cx).value().trim().to_owned())
+                    .unwrap_or_default();
+                if !pattern.is_empty() {
+                    let highlighters = &mut self.logs.text.highlighters;
+                    let custom = highlighters
+                        .iter()
+                        .filter(|item| matches!(item, Highlighter::Keyword { .. }))
+                        .count();
+                    let duplicate = highlighters.iter().any(|item| {
+                        matches!(item, Highlighter::Keyword { pattern: kept, .. }
+                            if kept.eq_ignore_ascii_case(&pattern))
+                    });
+                    if !duplicate && custom < HIGHLIGHTER_LIMIT {
+                        let color = (custom as u8) % HIGHLIGHTER_COLORS;
+                        highlighters.push(Highlighter::Keyword { pattern, color });
+                        if let Some(input) = self.forms.get("logsTextHighlighter").cloned() {
+                            input.update(cx, |state, cx| state.set_value("", window, cx));
+                        }
+                    }
+                }
+                cx.notify();
+            }
+            TextAction::RemoveHighlighter(index) => {
+                if index < self.logs.text.highlighters.len() {
+                    self.logs.text.highlighters.remove(index);
+                }
+                cx.notify();
+            }
         }
     }
-    pub(in crate::frontend) fn text_visible(&mut self, range: Span, cx: &mut Context<Self>) {
-        if self.logs.text.request(range) {
+    /// Scans the open text log for the current search term in the background
+    /// so the bottom split list can show every matching line.
+    pub(in crate::frontend) fn text_matches_start(&mut self, cx: &mut Context<Self>) {
+        let state = &mut self.logs.text;
+        state.matches_seq = state.matches_seq.wrapping_add(1);
+        let seq = state.matches_seq;
+        state.matches_cancel.store(true, Ordering::Relaxed);
+        let cancel = Arc::new(AtomicBool::new(false));
+        state.matches_cancel = cancel.clone();
+        let query = self.query.clone();
+        let Some(index) = state.index.clone().filter(|_| !query.is_empty()) else {
+            state.matches.clear();
+            state.matches_scanning = false;
+            state.matches_cut = false;
+            cx.notify();
+            return;
+        };
+        let generation = state.generation;
+        state.matches_scanning = true;
+        state.matches_cut = false;
+        cx.notify();
+        text_background(
+            cx,
+            move || {
+                let mut matches = Vec::new();
+                let result = {
+                    let guard = index.lock().map_err(|_| files::Access::Unreadable);
+                    match guard {
+                        Ok(guard) => {
+                            search::find_all(&guard, &query, MATCH_LIMIT, &cancel, |line, text| {
+                                matches.push((line, text.to_owned()));
+                            })
+                            .map_err(io_access)
+                            .map(|_| matches)
+                        }
+                        Err(failure) => Err(failure),
+                    }
+                };
+                let cut = result
+                    .as_ref()
+                    .is_ok_and(|matches| matches.len() >= MATCH_LIMIT);
+                (result, cut)
+            },
+            move |this, (result, cut), cx| {
+                if this.logs.text.generation != generation {
+                    return;
+                }
+                match result {
+                    Ok(matches) => {
+                        if this.logs.text.apply_matches(generation, seq, matches, cut) {
+                            cx.notify();
+                        }
+                    }
+                    Err(failure) => {
+                        if this.logs.text.matches_seq == seq {
+                            this.logs.text.matches_scanning = false;
+                            this.logs.text.matches.clear();
+                            this.logs.text.failure = Some(failure.into());
+                            cx.notify();
+                        }
+                    }
+                }
+            },
+        );
+    }
+    pub(in crate::frontend) fn text_visible(
+        &mut self,
+        range: Span,
+        bookmark_only: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let read = if bookmark_only {
+            self.logs.text.request_bookmarks(range)
+        } else {
+            self.logs.text.request(range)
+        };
+        if read {
             self.text_read(cx);
         }
     }
@@ -506,6 +790,7 @@ impl Desktop {
             move || open_file(&path, &cancel),
             move |this, result, cx| {
                 if this.logs.text.apply_open(generation, result) {
+                    this.text_matches_start(cx);
                     cx.notify();
                 }
             },
@@ -806,5 +1091,29 @@ mod tests {
         assert!(!looks_binary(&[0xFF, 0xFE, b'a', 0, b'\n', 0]));
         assert!(!looks_binary(&[0xFE, 0xFF, 0, b'a', 0, b'\n']));
         assert!(looks_binary(&[0xEF, 0xBB, 0xBF, b'a', 0]));
+    }
+    #[test]
+    fn bookmarks_step_and_request_only_bookmarked_lines() {
+        let (mut state, generation, path) = opened("a\nb\nc\nd\n");
+        state.bookmarks.extend([0, 3]);
+        assert_eq!(state.bookmark_step(true), Some(0));
+        assert_eq!(state.bookmark_step(false), Some(3));
+        state.selected = Some(0);
+        assert_eq!(state.bookmark_step(true), Some(3));
+        assert_eq!(state.bookmark_step(false), None);
+        state.selected = Some(2);
+        assert_eq!(state.bookmark_step(true), Some(3));
+        assert_eq!(state.bookmark_step(false), Some(0));
+        assert!(state.request_bookmarks(0..2));
+        assert_eq!(state.reading.active, Some(vec![0..1, 3..4]));
+        assert!(state.apply_lines(generation, Ok(vec![(0, "a".into()), (3, "d".into())])));
+        assert!(!state.request_bookmarks(0..2));
+        state.bookmark_only = true;
+        state.jump(3);
+        assert_eq!(state.selected, Some(3));
+        assert!(state.apply_matches(generation, state.matches_seq, vec![(0, "a".into())], false));
+        assert_eq!(state.matches.len(), 1);
+        assert!(!state.apply_matches(generation, state.matches_seq.wrapping_sub(1), vec![], false));
+        let _ = std::fs::remove_file(path);
     }
 }

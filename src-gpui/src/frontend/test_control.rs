@@ -55,6 +55,22 @@ impl Desktop {
                 cx,
             );
         }
+        // Mock snapshot state for layout and navigation tests.
+        if let Some(snapshot) = control.get("snapshot") {
+            if let Some(baseline) = snapshot.get("baseline") {
+                self.snapshots.baseline = Some(baseline.clone());
+            }
+            if let Some(diff) = snapshot.get("diff") {
+                self.snapshots.diff = Some(diff.clone());
+            }
+            if let Some(category) = snapshot["category"].as_str() {
+                self.snapshots.category = category.to_owned();
+            }
+            if let Some(error) = snapshot.get("error") {
+                self.snapshots.error = Some(error.as_str().unwrap_or_default().to_owned());
+            }
+            cx.notify();
+        }
         // An item of the desktop monitor's menu, as if chosen: the ones
         // that change its settings.
         if let Some(item) = control["desktopMonitorMenu"]

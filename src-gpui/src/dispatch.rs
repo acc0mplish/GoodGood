@@ -324,6 +324,28 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         )
         .map(|value| serde_json::to_value(value).expect("serializable command response"))
         .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "capture_state_snapshot" => {
+            crate::commands::capture_state_snapshot(host.clone(), host.state())
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
+        "save_state_snapshot" => crate::commands::save_state_snapshot(
+            argument::<goodgood_core::state_snapshot::SystemSnapshot>(&args, "snapshot")?,
+            argument::<Option<String>>(&args, "path")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "load_state_snapshot" => {
+            crate::commands::load_state_snapshot(argument::<Option<String>>(&args, "path")?)
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
+        "compare_state_snapshots" => crate::commands::compare_state_snapshots(
+            argument::<goodgood_core::state_snapshot::SystemSnapshot>(&args, "baseline")?,
+            argument::<goodgood_core::state_snapshot::SystemSnapshot>(&args, "current")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "pick_settings_import" => crate::commands::pick_settings_import(
             host.clone(),
             argument::<serde_json::Value>(&args, "preferences")?,

@@ -134,7 +134,59 @@
       "fileLock": "Prozesse mit einer Datei suchen",
       "pause": "Aktualisierung pausieren",
       "resume": "Aktualisierung fortsetzen",
-      "shortcuts": "Tastenkürzel anzeigen"
+      "shortcuts": "Tastenkürzel anzeigen",
+      "snapshot": "Systemzustands-Schnappschuss vergleichen"
     }
+  },
+  "snapshot": {
+    "title": "Systemzustands-Schnappschuss",
+    "desc": "Starteinträge, Dienste, lauschende Ports und Prozesse vor und nach dem Installieren oder Ändern von Einstellungen vergleichen.",
+    "privacy": "Kontonamen und Befehlszeilen werden nicht gespeichert; die Datei wird nur am gewählten Ort geschrieben.",
+    "capture": "Ausgangs-Schnappschuss aufnehmen",
+    "compare": "Mit aktuellem Zustand vergleichen",
+    "save": "Speichern",
+    "load": "Laden",
+    "baselineReady": "Ausgangs-Schnappschuss vorhanden",
+    "baselineMissing": "Kein Ausgangs-Schnappschuss",
+    "diffHint": "Nehmen Sie einen Ausgangs-Schnappschuss auf und vergleichen Sie ihn mit dem aktuellen Zustand.",
+    "empty": "Keine geänderten Einträge.",
+    "enabled": "Aktiviert",
+    "disabled": "Deaktiviert",
+    "categories": {
+      "processes": "Prozesse",
+      "services": "Dienste",
+      "startup": "Startprogramme",
+      "ports": "Lauschende Ports"
+    },
+    "kinds": {
+      "added": "Hinzugefügt",
+      "removed": "Entfernt",
+      "changed": "Geändert"
+    },
+    "detail": {
+      "before": "Vorher: {value}",
+      "after": "Nachher: {value}"
+    },
+    "notices": {
+      "baseline": "Ausgangs-Schnappschuss aufgenommen.",
+      "loaded": "Ausgangs-Schnappschuss geladen.",
+      "saved": "Schnappschuss gespeichert.",
+      "compared": "Mit dem aktuellen Zustand verglichen."
+    },
+    "errors": {
+      "capture": "Der Systemzustand konnte nicht gelesen werden.",
+      "notReady": "Der Systemzustand wird noch gelesen. Versuchen Sie es bald erneut.",
+      "io": "Die Datei konnte nicht gelesen oder geschrieben werden.",
+      "corrupt": "Keine gültige Schnappschussdatei.",
+      "version": "Diese Version kann die Schnappschussdatei nicht lesen.",
+      "tooLarge": "Die Schnappschussdatei ist zu groß.",
+      "serialize": "Der Schnappschuss konnte nicht erstellt werden.",
+      "failed": "Der Vorgang wurde nicht abgeschlossen.",
+      "noBaseline": "Nehmen Sie zuerst einen Ausgangs-Schnappschuss auf.",
+      "busy": "Warten Sie, bis der andere Vorgang abgeschlossen ist, und versuchen Sie es erneut."
+    },
+    "saveTitle": "Systemzustands-Schnappschuss speichern",
+    "loadTitle": "Systemzustands-Schnappschuss laden",
+    "filter": "GoodGood-Schnappschüsse"
   }
 }

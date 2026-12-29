@@ -36,6 +36,7 @@ mod release_notes;
 mod scrollbar;
 mod shift;
 mod signatures;
+mod snapshot;
 mod star;
 mod tables;
 mod test_control;
@@ -533,6 +534,8 @@ struct Desktop {
     tray: tray::Flyouts,
     /// The command palette's selected result (`palette`).
     palette_selected: usize,
+    /// The system state snapshot baseline and comparison (`snapshot`).
+    snapshots: snapshot::Snapshots,
     /// The desktop monitor's window (`monitors`).
     monitors: monitors::Monitors,
     /// Whether background signature checks were last enabled.
@@ -761,6 +764,7 @@ impl Desktop {
             logs: logs::LogsState::default(),
             tray: tray::Flyouts::default(),
             palette_selected: 0,
+            snapshots: snapshot::Snapshots::default(),
             monitors: monitors::Monitors::default(),
             signature_checks_on: false,
             ui_scale: appearance::SCALE.load(&prefs),

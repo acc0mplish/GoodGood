@@ -134,7 +134,59 @@
       "fileLock": "Find processes using a file",
       "pause": "Pause updates",
       "resume": "Resume updates",
-      "shortcuts": "View keyboard shortcuts"
+      "shortcuts": "View keyboard shortcuts",
+      "snapshot": "Compare system state snapshot"
     }
+  },
+  "snapshot": {
+    "title": "System state snapshot",
+    "desc": "Compare startup items, services, listening ports and processes before and after installing or changing settings.",
+    "privacy": "Account names and command lines are not saved; the file is written only to the location you choose.",
+    "capture": "Capture baseline snapshot",
+    "compare": "Compare with current",
+    "save": "Save",
+    "load": "Load",
+    "baselineReady": "Baseline snapshot available",
+    "baselineMissing": "No baseline snapshot",
+    "diffHint": "Capture a baseline snapshot, then compare it with the current state.",
+    "empty": "No changed items.",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "categories": {
+      "processes": "Processes",
+      "services": "Services",
+      "startup": "Startup programs",
+      "ports": "Listening ports"
+    },
+    "kinds": {
+      "added": "Added",
+      "removed": "Removed",
+      "changed": "Changed"
+    },
+    "detail": {
+      "before": "Before: {value}",
+      "after": "After: {value}"
+    },
+    "notices": {
+      "baseline": "Baseline snapshot captured.",
+      "loaded": "Baseline snapshot loaded.",
+      "saved": "Snapshot saved.",
+      "compared": "Compared with the current state."
+    },
+    "errors": {
+      "capture": "Could not read the system state.",
+      "notReady": "System state is still being read. Try again shortly.",
+      "io": "Could not read or write the file.",
+      "corrupt": "Not a valid snapshot file.",
+      "version": "This snapshot file cannot be read by this version.",
+      "tooLarge": "The snapshot file is too large.",
+      "serialize": "Could not build the snapshot.",
+      "failed": "The operation did not finish.",
+      "noBaseline": "Capture a baseline snapshot first.",
+      "busy": "Wait for the other operation to finish and try again."
+    },
+    "saveTitle": "Save system state snapshot",
+    "loadTitle": "Load system state snapshot",
+    "filter": "GoodGood snapshots"
   }
 }

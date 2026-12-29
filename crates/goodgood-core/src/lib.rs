@@ -45,6 +45,7 @@ pub mod signatures;
 pub mod smbios;
 pub mod standby;
 pub mod startup;
+pub mod state_snapshot;
 pub mod system;
 pub mod text_log;
 pub mod theme;

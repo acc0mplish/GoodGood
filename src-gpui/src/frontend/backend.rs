@@ -192,6 +192,22 @@ impl Desktop {
             }
             return;
         }
+        if pending.command == "capture_state_snapshot" {
+            self.snapshot_captured(&pending.args, result, window, cx);
+            return;
+        }
+        if pending.command == "compare_state_snapshots" {
+            self.snapshot_compared(result, cx);
+            return;
+        }
+        if pending.command == "save_state_snapshot" {
+            self.snapshot_saved(result, cx);
+            return;
+        }
+        if pending.command == "load_state_snapshot" {
+            self.snapshot_loaded(result, cx);
+            return;
+        }
         if pending.command == "open_traffic_browser" {
             self.traffic_error = result.err().map(|error| {
                 error

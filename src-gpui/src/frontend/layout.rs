@@ -1350,6 +1350,11 @@ impl Desktop {
             )
             .icon("LockIcon")
             .detail(label("shell.more.fileLockDetail")),
+            MenuItem::new(
+                label("shell.snapshot.title"),
+                Action::Dialog("snapshot".into(), json!({})),
+            )
+            .icon("CameraIcon"),
         ];
         // Built when chosen, not when the menu opens: a long list costs a
         // frame, and the copy then holds the rows as they are at the click.

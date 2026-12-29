@@ -1066,6 +1066,111 @@ pub fn export_settings(
     Ok(true)
 }
 
+// ---- System state snapshots ------------------------------------------------------
+
+const SNAPSHOT_MAX_BYTES: u64 = 16 * 1024 * 1024;
+
+fn unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as u64)
+}
+
+/// Captures a read-only state snapshot from the latest sample and the service,
+/// startup and connection readers. Account names, command lines and service
+/// paths are not stored.
+pub fn capture_state_snapshot(
+    app: crate::native_runtime::Host,
+    state: State<'_, AppState>,
+) -> Result<goodgood_core::state_snapshot::SystemSnapshot, String> {
+    let processes = {
+        let latest = app.state::<Latest>();
+        let guard = latest.0.read().map_err(|_| "capture".to_owned())?;
+        let processes = guard
+            .as_ref()
+            .map(|snapshot| snapshot.processes.clone())
+            .ok_or_else(|| "notReady".to_owned())?;
+        drop(guard);
+        processes
+    };
+    let services = state
+        .services
+        .list_with(true)
+        .map_err(|_| "capture".to_owned())?;
+    let startup = goodgood_core::startup::list(&state.meta);
+    let connections = goodgood_core::connections::list();
+    Ok(goodgood_core::state_snapshot::SystemSnapshot::from_sources(
+        unix_ms(),
+        &processes,
+        &services,
+        &startup,
+        &connections,
+    ))
+}
+
+/// Saves a snapshot as JSON. Returns false when the save dialog was cancelled.
+pub fn save_state_snapshot(
+    snapshot: goodgood_core::state_snapshot::SystemSnapshot,
+    path: Option<String>,
+) -> Result<bool, String> {
+    let path = match path {
+        Some(path) => std::path::PathBuf::from(path),
+        None => {
+            let Some(path) = rfd::FileDialog::new()
+                .set_title(tr!("shell.snapshot.saveTitle"))
+                .add_filter(tr!("shell.snapshot.filter"), &["json"])
+                .set_file_name("goodgood-snapshot.json")
+                .save_file()
+            else {
+                return Ok(false);
+            };
+            path
+        }
+    };
+    let bytes = serde_json::to_vec_pretty(&snapshot).map_err(|_| "serialize".to_owned())?;
+    goodgood_app::settings::transfer::write_file(&path, &bytes).map_err(|_| "io".to_owned())?;
+    Ok(true)
+}
+
+/// Loads a snapshot from a JSON file. Returns null when the open dialog was
+/// cancelled.
+pub fn load_state_snapshot(
+    path: Option<String>,
+) -> Result<Option<goodgood_core::state_snapshot::SystemSnapshot>, String> {
+    let path = match path {
+        Some(path) => std::path::PathBuf::from(path),
+        None => {
+            let Some(path) = rfd::FileDialog::new()
+                .set_title(tr!("shell.snapshot.loadTitle"))
+                .add_filter(tr!("shell.snapshot.filter"), &["json"])
+                .pick_file()
+            else {
+                return Ok(None);
+            };
+            path
+        }
+    };
+    let metadata = std::fs::metadata(&path).map_err(|_| "io".to_owned())?;
+    if metadata.len() > SNAPSHOT_MAX_BYTES {
+        return Err("tooLarge".into());
+    }
+    let bytes = std::fs::read(&path).map_err(|_| "io".to_owned())?;
+    let snapshot: goodgood_core::state_snapshot::SystemSnapshot =
+        serde_json::from_slice(&bytes).map_err(|_| "corrupt".to_owned())?;
+    if snapshot.version != goodgood_core::state_snapshot::VERSION {
+        return Err("version".into());
+    }
+    Ok(Some(snapshot))
+}
+
+/// Compares two snapshots and returns only added, removed and changed entries.
+pub fn compare_state_snapshots(
+    baseline: goodgood_core::state_snapshot::SystemSnapshot,
+    current: goodgood_core::state_snapshot::SystemSnapshot,
+) -> Result<goodgood_core::state_snapshot::Diff, String> {
+    Ok(goodgood_core::state_snapshot::diff(&baseline, &current))
+}
+
 /// The settings file read and validated by the preview, kept until the
 /// confirmation is answered so applying never reads the file again.
 struct PendingImport {

@@ -146,6 +146,11 @@ impl Desktop {
             "KeyboardIcon",
             PaletteAction::Dialog("shortcuts"),
         );
+        command(
+            "shell.palette.commands.snapshot",
+            "CameraIcon",
+            PaletteAction::Dialog("snapshot"),
+        );
         let group = label("shell.palette.groups.settings");
         for (section, title) in [
             ("language", "settings.language.title"),

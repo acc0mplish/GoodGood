@@ -134,7 +134,59 @@
       "fileLock": "Buscar procesos que usan un archivo",
       "pause": "Pausar actualizaciones",
       "resume": "Reanudar actualizaciones",
-      "shortcuts": "Ver atajos de teclado"
+      "shortcuts": "Ver atajos de teclado",
+      "snapshot": "Comparar instantánea del estado del sistema"
     }
+  },
+  "snapshot": {
+    "title": "Instantánea del estado del sistema",
+    "desc": "Compare elementos de inicio, servicios, puertos en escucha y procesos antes y después de instalar o cambiar la configuración.",
+    "privacy": "No se guardan nombres de cuenta ni líneas de comandos; el archivo solo se escribe en la ubicación que elija.",
+    "capture": "Capturar instantánea base",
+    "compare": "Comparar con el estado actual",
+    "save": "Guardar",
+    "load": "Cargar",
+    "baselineReady": "Instantánea base disponible",
+    "baselineMissing": "Sin instantánea base",
+    "diffHint": "Capture una instantánea base y compárela con el estado actual.",
+    "empty": "No hay elementos cambiados.",
+    "enabled": "Habilitado",
+    "disabled": "Deshabilitado",
+    "categories": {
+      "processes": "Procesos",
+      "services": "Servicios",
+      "startup": "Programas de inicio",
+      "ports": "Puertos en escucha"
+    },
+    "kinds": {
+      "added": "Añadido",
+      "removed": "Eliminado",
+      "changed": "Cambiado"
+    },
+    "detail": {
+      "before": "Antes: {value}",
+      "after": "Después: {value}"
+    },
+    "notices": {
+      "baseline": "Instantánea base capturada.",
+      "loaded": "Instantánea base cargada.",
+      "saved": "Instantánea guardada.",
+      "compared": "Comparado con el estado actual."
+    },
+    "errors": {
+      "capture": "No se pudo leer el estado del sistema.",
+      "notReady": "Aún se está leyendo el estado del sistema. Inténtelo de nuevo en un momento.",
+      "io": "No se pudo leer o escribir el archivo.",
+      "corrupt": "No es un archivo de instantánea válido.",
+      "version": "Esta versión no puede leer este archivo de instantánea.",
+      "tooLarge": "El archivo de instantánea es demasiado grande.",
+      "serialize": "No se pudo crear la instantánea.",
+      "failed": "La operación no terminó.",
+      "noBaseline": "Capture primero una instantánea base.",
+      "busy": "Espere a que termine la otra operación e inténtelo de nuevo."
+    },
+    "saveTitle": "Guardar instantánea del estado del sistema",
+    "loadTitle": "Cargar instantánea del estado del sistema",
+    "filter": "Instantáneas de GoodGood"
   }
 }

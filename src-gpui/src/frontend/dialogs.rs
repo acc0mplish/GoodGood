@@ -600,6 +600,10 @@ impl Desktop {
                         ));
                     }
                 }
+                "snapshot" => {
+                    self.snapshots.error = None;
+                    self.snapshots.notice = None;
+                }
                 "task" => {
                     self.form("value", text(&args, "command"), window, cx);
                     if let Some(input) = self.forms.get("value").cloned() {
@@ -1286,6 +1290,10 @@ impl Desktop {
             "palette" => {
                 let dialog = self.surface(dialog, id, 640., 64., window, cx);
                 self.palette_dialog(dialog, id, window, cx)
+            }
+            "snapshot" => {
+                let dialog = self.surface(dialog, id, 960., 28., window, cx);
+                self.snapshot_dialog(dialog, id, window, cx)
             }
             "onboarding" => {
                 // Only its own buttons and Escape close the onboarding.

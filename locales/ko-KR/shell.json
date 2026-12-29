@@ -134,7 +134,59 @@
       "fileLock": "파일을 사용하는 프로세스 찾기",
       "pause": "업데이트 일시 중지",
       "resume": "업데이트 다시 시작",
-      "shortcuts": "키보드 바로 가기 보기"
+      "shortcuts": "키보드 바로 가기 보기",
+      "snapshot": "시스템 상태 스냅숏 비교"
     }
+  },
+  "snapshot": {
+    "title": "시스템 상태 스냅숏",
+    "desc": "설치나 설정 변경 전후의 시작 항목, 서비스, 수신 포트와 프로세스 변화를 비교합니다.",
+    "privacy": "계정 이름과 명령줄은 저장하지 않으며, 파일은 선택한 위치에만 저장합니다.",
+    "capture": "기준 스냅숏 찍기",
+    "compare": "현재와 비교",
+    "save": "저장",
+    "load": "불러오기",
+    "baselineReady": "기준 스냅숏 있음",
+    "baselineMissing": "기준 스냅숏 없음",
+    "diffHint": "기준 스냅숏을 찍은 뒤 현재 상태와 비교합니다.",
+    "empty": "변경된 항목이 없습니다.",
+    "enabled": "사용",
+    "disabled": "사용 안 함",
+    "categories": {
+      "processes": "프로세스",
+      "services": "서비스",
+      "startup": "시작 프로그램",
+      "ports": "수신 포트"
+    },
+    "kinds": {
+      "added": "추가됨",
+      "removed": "제거됨",
+      "changed": "변경됨"
+    },
+    "detail": {
+      "before": "이전: {value}",
+      "after": "이후: {value}"
+    },
+    "notices": {
+      "baseline": "기준 스냅숏을 찍었습니다.",
+      "loaded": "기준 스냅숏을 불러왔습니다.",
+      "saved": "스냅숏을 저장했습니다.",
+      "compared": "현재 상태와 비교했습니다."
+    },
+    "errors": {
+      "capture": "시스템 상태를 읽지 못했습니다.",
+      "notReady": "아직 시스템 상태를 읽는 중입니다. 잠시 뒤 다시 시도하십시오.",
+      "io": "파일을 읽거나 쓰지 못했습니다.",
+      "corrupt": "올바른 스냅숏 파일이 아닙니다.",
+      "version": "이 버전에서는 읽을 수 없는 스냅숏 파일입니다.",
+      "tooLarge": "스냅숏 파일이 너무 큽니다.",
+      "serialize": "스냅숏을 만들지 못했습니다.",
+      "failed": "작업을 마치지 못했습니다.",
+      "noBaseline": "먼저 기준 스냅숏을 찍으십시오.",
+      "busy": "다른 작업을 마친 뒤 다시 시도하십시오."
+    },
+    "saveTitle": "시스템 상태 스냅숏 저장",
+    "loadTitle": "시스템 상태 스냅숏 불러오기",
+    "filter": "GoodGood 스냅숏"
   }
 }

@@ -134,7 +134,59 @@
       "fileLock": "Rechercher les processus utilisant un fichier",
       "pause": "Mettre les mises à jour en pause",
       "resume": "Reprendre les mises à jour",
-      "shortcuts": "Voir les raccourcis clavier"
+      "shortcuts": "Voir les raccourcis clavier",
+      "snapshot": "Comparer l’instantané de l’état du système"
     }
+  },
+  "snapshot": {
+    "title": "Instantané de l’état du système",
+    "desc": "Comparez les éléments de démarrage, services, ports en écoute et processus avant et après une installation ou un changement de paramètres.",
+    "privacy": "Les noms de compte et les lignes de commande ne sont pas enregistrés ; le fichier n’est écrit qu’à l’emplacement choisi.",
+    "capture": "Capturer un instantané de référence",
+    "compare": "Comparer à l’état actuel",
+    "save": "Enregistrer",
+    "load": "Charger",
+    "baselineReady": "Instantané de référence disponible",
+    "baselineMissing": "Aucun instantané de référence",
+    "diffHint": "Capturez un instantané de référence, puis comparez-le à l’état actuel.",
+    "empty": "Aucun élément modifié.",
+    "enabled": "Actif",
+    "disabled": "Désactivé",
+    "categories": {
+      "processes": "Processus",
+      "services": "Services",
+      "startup": "Programmes de démarrage",
+      "ports": "Ports en écoute"
+    },
+    "kinds": {
+      "added": "Ajouté",
+      "removed": "Supprimé",
+      "changed": "Modifié"
+    },
+    "detail": {
+      "before": "Avant : {value}",
+      "after": "Après : {value}"
+    },
+    "notices": {
+      "baseline": "Instantané de référence capturé.",
+      "loaded": "Instantané de référence chargé.",
+      "saved": "Instantané enregistré.",
+      "compared": "Comparé à l’état actuel."
+    },
+    "errors": {
+      "capture": "Impossible de lire l’état du système.",
+      "notReady": "L’état du système est en cours de lecture. Réessayez dans un instant.",
+      "io": "Impossible de lire ou d’écrire le fichier.",
+      "corrupt": "Fichier d’instantané non valide.",
+      "version": "Cette version ne peut pas lire ce fichier d’instantané.",
+      "tooLarge": "Le fichier d’instantané est trop volumineux.",
+      "serialize": "Impossible de créer l’instantané.",
+      "failed": "L’opération ne s’est pas terminée.",
+      "noBaseline": "Capturez d’abord un instantané de référence.",
+      "busy": "Attendez la fin de l’autre opération puis réessayez."
+    },
+    "saveTitle": "Enregistrer l’instantané de l’état du système",
+    "loadTitle": "Charger l’instantané de l’état du système",
+    "filter": "Instantanés GoodGood"
   }
 }

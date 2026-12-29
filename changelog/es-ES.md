@@ -4,6 +4,34 @@
 
 Cambios visibles para el usuario en cada versión de GoodGood. La numeración sigue el formato 2026.11.0: el año, el mes y el orden de la versión dentro de ese mes. Este archivo es una traducción del [registro de cambios en coreano](ko-KR.md), con correspondencia entrada por entrada.
 
+## [2026.12.3](https://github.com/acc0mplish/GoodGood/compare/v2026.12.2...v2026.12.3) - 2026-12-30
+
+### Cambios incompatibles
+
+- **Servicio con privilegios**: El protocolo del servicio sube a la versión 14 para incluir el límite de uso de CPU de las reglas de procesos. El instalador actualiza el servicio junto con la aplicación; si solo se sustituye el ejecutable portátil, reinstale el servicio con privilegios en Configuración → Permisos.
+
+### Nuevas funciones
+
+- **Paleta de comandos**: Pulse Ctrl+K en cualquier página para buscar y ejecutar páginas, procesos en ejecución, servicios, puertos a la escucha, ajustes y comandos principales. Se maneja con flechas, Enter y Esc sin interferir con la búsqueda Ctrl+F. ([#45](https://github.com/acc0mplish/GoodGood/issues/45))
+- **Lista de procesos**: El selector de ventana permite señalar una ventana en pantalla para encontrar su proceso propietario. Los procesos recién iniciados y recién cerrados se resaltan brevemente, y se muestran la columna de puertos a la escucha y las insignias de estado del archivo (ausente del disco, temporal sin firma). ([#46](https://github.com/acc0mplish/GoodGood/issues/46), [#47](https://github.com/acc0mplish/GoodGood/issues/47), [#55](https://github.com/acc0mplish/GoodGood/issues/55), [#70](https://github.com/acc0mplish/GoodGood/issues/70))
+- **Inspección de procesos**: Se abre como panel acoplado bajo la lista en lugar de un diálogo modal para comparar procesos. Añade la pestaña de variables de entorno, reproducción de audio con silencio y volumen, y cálculo, copia y enlace de consulta externa del SHA-256 del ejecutable. ([#48](https://github.com/acc0mplish/GoodGood/issues/48), [#61](https://github.com/acc0mplish/GoodGood/issues/61), [#63](https://github.com/acc0mplish/GoodGood/issues/63), [#64](https://github.com/acc0mplish/GoodGood/issues/64))
+- **Reglas de procesos**: Las reglas admiten un límite de uso de CPU (10–95%) aplicado mediante un objeto de trabajo de Windows. ([#60](https://github.com/acc0mplish/GoodGood/issues/60))
+- **Historial**: Arrastre sobre las curvas para ampliar un intervalo y use Ctrl+rueda o las teclas +/− para ampliar o reducir el eje temporal. El intervalo ampliado se aplica de forma coherente a la consulta de momento y a la exportación CSV. ([#50](https://github.com/acc0mplish/GoodGood/issues/50))
+- **Rendimiento**: Muestra los valores mínimo y máximo de la sesión por sensor con botones de reinicio, la lista de procesos que usan la GPU seleccionada y, en la vista de disco, barras de uso por volumen con avisos de poco espacio. ([#53](https://github.com/acc0mplish/GoodGood/issues/53), [#54](https://github.com/acc0mplish/GoodGood/issues/54), [#66](https://github.com/acc0mplish/GoodGood/issues/66))
+- **Discos y dispositivos**: Los detalles del disco añaden la copia del resumen SMART y el historial de cambios diarios; la página de dispositivos diagnostica paquetes antiguos y duplicados de DriverStore y su espacio ocupado. ([#67](https://github.com/acc0mplish/GoodGood/issues/67), [#68](https://github.com/acc0mplish/GoodGood/issues/68))
+- **Conexiones**: Las conexiones se agrupan por aplicación o proceso y las conexiones recién abiertas se resaltan brevemente. ([#52](https://github.com/acc0mplish/GoodGood/issues/52))
+- **Registros**: Abra varios archivos .evtx combinados por orden temporal, cambie la zona horaria mostrada y guarde preajustes de filtros. Los registros de texto añaden una lista dividida de líneas coincidentes, marcadores de línea y varios resaltadores. ([#56](https://github.com/acc0mplish/GoodGood/issues/56), [#57](https://github.com/acc0mplish/GoodGood/issues/57))
+- **Tráfico**: Importe archivos .har para verlos sin conexión, reenvíe solicitudes y compare encabezados y cuerpos de dos solicitudes. ([#58](https://github.com/acc0mplish/GoodGood/issues/58))
+- **Contenedores**: Los contenedores se agrupan por proyecto de Compose y un panel de detalles de solo lectura muestra puertos, montajes, redes, política de reinicio y uso reciente. ([#59](https://github.com/acc0mplish/GoodGood/issues/59))
+- **Alertas y escritorio**: Añade alertas de umbral de recursos con duración mínima e historial de alertas, un temporizador de mantenimiento despierto y la ocultación automática del monitor de escritorio mientras se ejecuta una aplicación a pantalla completa. El atajo global opcional para cerrar la aplicación en primer plano está desactivado de forma predeterminada. ([#51](https://github.com/acc0mplish/GoodGood/issues/51), [#62](https://github.com/acc0mplish/GoodGood/issues/62), [#49](https://github.com/acc0mplish/GoodGood/issues/49), [#69](https://github.com/acc0mplish/GoodGood/issues/69))
+- **Instantánea del estado del sistema**: Compare una instantánea de referencia con el estado actual para ver elementos de inicio, servicios, puertos a la escucha y procesos añadidos, eliminados o cambiados, y guarde o cargue instantáneas en JSON. ([#65](https://github.com/acc0mplish/GoodGood/issues/65))
+
+### Correcciones
+
+- **Informe de auditoría**: Guardar e imprimir el informe incluye las pantallas adjuntas y las capturas de Windows, y las acciones de guardado se unifican en un solo menú. Los elementos vulnerables y de comprobación manual admiten un motivo de excepción, y se corrigen el bloqueo de la impresión y la vuelta desde la vista de un elemento de registro.
+- **Imágenes de evidencia**: La marca de agua se reduce a tres marcas en diagonal, y los diálogos de guardado aparecen sobre la ventana principal y funcionan en el segundo guardado.
+- **Revisión de acciones**: El diálogo de revisión de acciones es un 30% más ancho para dar más espacio a la lista y a los valores anteriores y posteriores.
+
 ## [2026.12.2](https://github.com/acc0mplish/GoodGood/compare/v2026.12.1...v2026.12.2) - 2026-12-29
 
 ### Nuevas funciones

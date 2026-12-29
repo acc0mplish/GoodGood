@@ -4,6 +4,34 @@
 
 User-visible changes in each GoodGood release. Version numbers follow the 2026.11.0 format: the year, the month and the order of the release within that month. This file is translated from the [Korean changelog](ko-KR.md), entry for entry.
 
+## [2026.12.3](https://github.com/acc0mplish/GoodGood/compare/v2026.12.2...v2026.12.3) - 2026-12-30
+
+### Breaking changes
+
+- **Privileged service**: The service protocol is now 14 to carry the CPU usage cap of process rules. The installer updates the service with the app; when only the portable executable is replaced, reinstall the privileged service in Settings → Privileges.
+
+### Features
+
+- **Command palette**: Press Ctrl+K on any page to find and run pages, running processes, services, listening ports, settings and main commands. Use the arrow keys, Enter and Esc; it does not conflict with Ctrl+F search. ([#45](https://github.com/acc0mplish/GoodGood/issues/45))
+- **Process list**: Pick a window with the window picker to find its owning process. Newly started and just-exited processes are briefly highlighted, and the listening ports column and file state badges (missing from disk, temporary unsigned) are shown. ([#46](https://github.com/acc0mplish/GoodGood/issues/46), [#47](https://github.com/acc0mplish/GoodGood/issues/47), [#55](https://github.com/acc0mplish/GoodGood/issues/55), [#70](https://github.com/acc0mplish/GoodGood/issues/70))
+- **Process inspection**: Opens as a docked panel under the list instead of a modal dialog so you can switch between processes. Adds an environment tab, audio playback with mute and volume controls, and SHA-256 calculation, copying and an external lookup link for the executable. ([#48](https://github.com/acc0mplish/GoodGood/issues/48), [#61](https://github.com/acc0mplish/GoodGood/issues/61), [#63](https://github.com/acc0mplish/GoodGood/issues/63), [#64](https://github.com/acc0mplish/GoodGood/issues/64))
+- **Process rules**: Rules gain an optional CPU usage cap (10–95%) enforced with a Windows Job Object. ([#60](https://github.com/acc0mplish/GoodGood/issues/60))
+- **History**: Drag on history curves to zoom into a range, and zoom the time axis with Ctrl+wheel or the +/− keys. The zoomed range applies consistently to moment details and CSV export. ([#50](https://github.com/acc0mplish/GoodGood/issues/50))
+- **Performance**: Shows per-sensor session minimum and maximum values with reset buttons, processes using the selected GPU, and per-volume usage bars with low-space warnings on the disk view. ([#53](https://github.com/acc0mplish/GoodGood/issues/53), [#54](https://github.com/acc0mplish/GoodGood/issues/54), [#66](https://github.com/acc0mplish/GoodGood/issues/66))
+- **Disks and devices**: Disk details add a SMART summary copy button and daily change history; the Devices page diagnoses old and duplicate DriverStore packages and their disk usage. ([#67](https://github.com/acc0mplish/GoodGood/issues/67), [#68](https://github.com/acc0mplish/GoodGood/issues/68))
+- **Connections**: Connections can be grouped by app or process, and newly opened connections are briefly highlighted. ([#52](https://github.com/acc0mplish/GoodGood/issues/52))
+- **Logs**: Open several .evtx files merged in time order, switch the displayed time zone, and save filter presets. Text logs add a split list of matching lines, line bookmarks and multiple highlighters. ([#56](https://github.com/acc0mplish/GoodGood/issues/56), [#57](https://github.com/acc0mplish/GoodGood/issues/57))
+- **Traffic**: Import .har files for offline viewing, replay requests, and compare headers and bodies of two requests. ([#58](https://github.com/acc0mplish/GoodGood/issues/58))
+- **Containers**: Containers are grouped by Compose project, and a read-only details panel shows ports, mounts, networks, restart policy and recent usage. ([#59](https://github.com/acc0mplish/GoodGood/issues/59))
+- **Alerts and desktop**: Adds resource threshold alerts with duration conditions and alert history, a timed keep-awake timer, and automatic hiding of the desktop monitor while a full-screen app runs. The optional global shortcut that force-quits the foreground app is off by default. ([#51](https://github.com/acc0mplish/GoodGood/issues/51), [#62](https://github.com/acc0mplish/GoodGood/issues/62), [#49](https://github.com/acc0mplish/GoodGood/issues/49), [#69](https://github.com/acc0mplish/GoodGood/issues/69))
+- **System state snapshot**: Compare a baseline snapshot with the current state to see added, removed and changed startup items, services, listening ports and processes, and save or load snapshots as JSON. ([#65](https://github.com/acc0mplish/GoodGood/issues/65))
+
+### Fixes
+
+- **Audit report**: Report saving and printing now include attached screens and captured Windows screens, and the save actions are combined into one menu. Vulnerable and manual items accept an exception reason, and the print hang and returning from a log item view are fixed.
+- **Evidence images**: The watermark is reduced to three marks along the diagonal, and save dialogs now open on top of the main window and work on the second save.
+- **Remedy review**: The remedy review dialog is 30% wider so the list and before/after values have more room.
+
 ## [2026.12.2](https://github.com/acc0mplish/GoodGood/compare/v2026.12.1...v2026.12.2) - 2026-12-29
 
 ### Features

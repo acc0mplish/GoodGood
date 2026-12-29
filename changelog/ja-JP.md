@@ -4,6 +4,34 @@
 
 GoodGood の各バージョンにおける、利用者向けの変更内容です。バージョン番号は、年と月、その月のリリース順を付けた 2026.11.0 形式に従います。このファイルは[韓国語の更新履歴](ko-KR.md)を翻訳したもので、各項目が原文に対応しています。
 
+## [2026.12.3](https://github.com/acc0mplish/GoodGood/compare/v2026.12.2...v2026.12.3) - 2026-12-30
+
+### 互換性のない変更
+
+- **特権サービス**: プロセスルールの CPU 使用率上限に対応するため、サービスのプロトコルを 14 に上げました。インストーラーでアップグレードするとサービスも更新されます。ポータブル版の実行ファイルだけを差し替えた場合は、設定 → 権限で特権サービスを再インストールします。
+
+### 新機能
+
+- **コマンドパレット**: どのページでも Ctrl+K でページ、実行中のプロセス、サービス、待受ポート、設定項目、主なコマンドを検索して実行できます。矢印キー、Enter、Esc で操作でき、Ctrl+F の検索と競合しません。（[#45](https://github.com/acc0mplish/GoodGood/issues/45)）
+- **プロセス一覧**: ウィンドウ選択ツールで画面のウィンドウを指定し、所有プロセスを探せます。起動したばかりのプロセスと終了したばかりのプロセスを短く強調し、待受ポート列と実行ファイルの状態バッジ（ディスクにない、一時フォルダー・未署名）を表示します。（[#46](https://github.com/acc0mplish/GoodGood/issues/46)、[#47](https://github.com/acc0mplish/GoodGood/issues/47)、[#55](https://github.com/acc0mplish/GoodGood/issues/55)、[#70](https://github.com/acc0mplish/GoodGood/issues/70)）
+- **プロセス検査**: モーダルダイアログの代わりに一覧の下のドッキングパネルで開き、別のプロセスに切り替えて比較できます。環境変数タブ、音声再生の表示とミュート・音量調整、実行ファイルの SHA-256 計算・コピーと外部照会リンクを追加しました。（[#48](https://github.com/acc0mplish/GoodGood/issues/48)、[#61](https://github.com/acc0mplish/GoodGood/issues/61)、[#63](https://github.com/acc0mplish/GoodGood/issues/63)、[#64](https://github.com/acc0mplish/GoodGood/issues/64)）
+- **プロセスルール**: ルールに CPU 使用率の上限（10–95%）を追加し、Windows ジョブオブジェクトで制限します。（[#60](https://github.com/acc0mplish/GoodGood/issues/60)）
+- **履歴**: 履歴グラフをドラッグした範囲に拡大し、Ctrl+ホイールや +/− キーで時間軸を拡大・縮小できます。拡大した範囲は時点の照会と CSV 出力にも一貫して適用されます。（[#50](https://github.com/acc0mplish/GoodGood/issues/50)）
+- **パフォーマンス**: センサーごとのセッション最小・最大値とリセットボタン、選択した GPU を使うプロセス一覧、ディスク表示のボリュームごとの使用量バーと空き容量不足の警告を表示します。（[#53](https://github.com/acc0mplish/GoodGood/issues/53)、[#54](https://github.com/acc0mplish/GoodGood/issues/54)、[#66](https://github.com/acc0mplish/GoodGood/issues/66)）
+- **ディスクとデバイス**: ディスク詳細に SMART 概要のコピーと日次の変化履歴を追加し、デバイスページでドライバーストアの古いパッケージ・重複パッケージと使用容量を診断します。（[#67](https://github.com/acc0mplish/GoodGood/issues/67)、[#68](https://github.com/acc0mplish/GoodGood/issues/68)）
+- **接続**: 接続をアプリ・プロセスごとにまとめて表示し、新しく開いた接続をしばらく強調します。（[#52](https://github.com/acc0mplish/GoodGood/issues/52)）
+- **ログ**: 複数の .evtx ファイルを時刻順にまとめて開き、表示タイムゾーンを切り替え、フィルターのプリセットを保存できます。インストール・テキストログに一致行の分割リスト、行ブックマーク、複数ハイライターを追加しました。（[#56](https://github.com/acc0mplish/GoodGood/issues/56)、[#57](https://github.com/acc0mplish/GoodGood/issues/57)）
+- **トラフィック**: .har ファイルを読み込んでオフラインで表示し、リクエストを再送信したり、2 つのリクエストのヘッダーと本文を比較したりできます。（[#58](https://github.com/acc0mplish/GoodGood/issues/58)）
+- **コンテナ**: Compose プロジェクトごとにまとめて表示し、選択したコンテナのポート、マウント、ネットワーク、再起動ポリシー、最近の使用量を読み取り専用パネルで確認できます。（[#59](https://github.com/acc0mplish/GoodGood/issues/59)）
+- **通知とデスクトップ**: 継続時間条件を付けたリソースしきい値の通知と通知履歴、時間指定のスリープ防止タイマー、全画面アプリの実行中にデスクトップモニターを自動で隠す機能を追加しました。前面のアプリを即時終了するグローバルショートカットは既定でオフです。（[#51](https://github.com/acc0mplish/GoodGood/issues/51)、[#62](https://github.com/acc0mplish/GoodGood/issues/62)、[#49](https://github.com/acc0mplish/GoodGood/issues/49)、[#69](https://github.com/acc0mplish/GoodGood/issues/69)）
+- **システム状態スナップショット**: 基準スナップショットと現在の状態を比較し、スタートアップ項目、サービス、待受ポート、プロセスの追加・削除・変更を表示します。JSON で保存・読み込みできます。（[#65](https://github.com/acc0mplish/GoodGood/issues/65)）
+
+### 修正
+
+- **監査レポート**: レポートの保存と印刷に添付画面と Windows 画面の撮影画像を含め、保存メニューを 1 つにまとめました。脆弱・手動確認の項目に例外理由を入力でき、印刷が止まる問題とログ項目画面から戻る操作を修正しました。
+- **証跡画像**: 透かしを対角線上の 3 か所に減らし、保存ダイアログがメインウィンドウの上に開き、2 回目の保存もできるようにしました。
+- **措置レビュー**: 措置レビューダイアログを 30% 広げ、一覧と措置前後の値を見やすくしました。
+
 ## [2026.12.2](https://github.com/acc0mplish/GoodGood/compare/v2026.12.1...v2026.12.2) - 2026-12-29
 
 ### 新機能

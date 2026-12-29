@@ -4,6 +4,34 @@
 
 Für Benutzer sichtbare Änderungen der einzelnen GoodGood-Versionen. Die Versionsnummern folgen dem Format 2026.11.0: das Jahr, der Monat und die Ordnungszahl der Veröffentlichung in diesem Monat. Diese Datei ist eine Übersetzung des [koreanischen Änderungsprotokolls](ko-KR.md) und entspricht ihm Eintrag für Eintrag.
 
+## [2026.12.3](https://github.com/acc0mplish/GoodGood/compare/v2026.12.2...v2026.12.3) - 2026-12-30
+
+### Inkompatible Änderungen
+
+- **Privilegierter Dienst**: Das Dienstprotokoll ist jetzt 14, um die CPU-Auslastungsgrenze von Prozessregeln zu übertragen. Das Installationsprogramm aktualisiert den Dienst mit der App; wenn nur die portable EXE ersetzt wird, installieren Sie den privilegierten Dienst unter Einstellungen → Berechtigungen neu.
+
+### Neue Funktionen
+
+- **Befehlspalette**: Drücken Sie auf jeder Seite Ctrl+K, um Seiten, laufende Prozesse, Dienste, lauschende Ports, Einstellungen und wichtige Befehle zu finden und auszuführen. Bedienung mit Pfeiltasten, Enter und Esc, ohne die Ctrl+F-Suche zu stören. ([#45](https://github.com/acc0mplish/GoodGood/issues/45))
+- **Prozessliste**: Mit der Fensterauswahl ein Fenster auf dem Bildschirm wählen und den besitzenden Prozess finden. Neu gestartete und gerade beendete Prozesse werden kurz hervorgehoben; die Spalte für lauschende Ports und Dateistatus-Abzeichen (auf dem Datenträger fehlend, temporär unsigniert) werden angezeigt. ([#46](https://github.com/acc0mplish/GoodGood/issues/46), [#47](https://github.com/acc0mplish/GoodGood/issues/47), [#55](https://github.com/acc0mplish/GoodGood/issues/55), [#70](https://github.com/acc0mplish/GoodGood/issues/70))
+- **Prozessprüfung**: Öffnet als angedocktes Panel unter der Liste statt als modales Dialogfeld, sodass Sie zwischen Prozessen wechseln können. Neu sind der Umgebungsvariablen-Tab, Audiowiedergabe mit Stummschaltung und Lautstärke sowie SHA-256-Berechnung, Kopieren und externer Abfragelink für die ausführbare Datei. ([#48](https://github.com/acc0mplish/GoodGood/issues/48), [#61](https://github.com/acc0mplish/GoodGood/issues/61), [#63](https://github.com/acc0mplish/GoodGood/issues/63), [#64](https://github.com/acc0mplish/GoodGood/issues/64))
+- **Prozessregeln**: Regeln erhalten eine optionale CPU-Auslastungsgrenze (10–95 %), die über ein Windows-Job-Objekt durchgesetzt wird. ([#60](https://github.com/acc0mplish/GoodGood/issues/60))
+- **Verlauf**: Ziehen Sie auf Verlaufskurven, um einen Bereich zu vergrößern, und zoomen Sie die Zeitachse mit Ctrl+Mausrad oder +/−. Der vergrößerte Bereich gilt einheitlich für Zeitpunktdetails und CSV-Export. ([#50](https://github.com/acc0mplish/GoodGood/issues/50))
+- **Leistung**: Zeigt Minimal- und Maximalwerte der Sitzung je Sensor mit Zurücksetzen-Schaltflächen, Prozesse, die die gewählte GPU nutzen, und in der Datenträgeransicht Füllstandsbalken je Volume mit Warnungen bei wenig Speicherplatz. ([#53](https://github.com/acc0mplish/GoodGood/issues/53), [#54](https://github.com/acc0mplish/GoodGood/issues/54), [#66](https://github.com/acc0mplish/GoodGood/issues/66))
+- **Datenträger und Geräte**: Datenträgerdetails erhalten eine Schaltfläche zum Kopieren der SMART-Zusammenfassung und einen täglichen Änderungsverlauf; die Geräteseite diagnostiziert alte und doppelte DriverStore-Pakete und deren Speicherbelegung. ([#67](https://github.com/acc0mplish/GoodGood/issues/67), [#68](https://github.com/acc0mplish/GoodGood/issues/68))
+- **Verbindungen**: Verbindungen lassen sich nach App oder Prozess gruppieren; neu geöffnete Verbindungen werden kurz hervorgehoben. ([#52](https://github.com/acc0mplish/GoodGood/issues/52))
+- **Protokolle**: Mehrere .evtx-Dateien zeitlich zusammengeführt öffnen, die angezeigte Zeitzone wechseln und Filtervoreinstellungen speichern. Textprotokolle erhalten eine geteilte Liste übereinstimmender Zeilen, Zeilenlesezeichen und mehrere Hervorhebungen. ([#56](https://github.com/acc0mplish/GoodGood/issues/56), [#57](https://github.com/acc0mplish/GoodGood/issues/57))
+- **Datenverkehr**: .har-Dateien zur Offline-Ansicht importieren, Anfragen erneut senden und Kopfzeilen sowie Inhalte zweier Anfragen vergleichen. ([#58](https://github.com/acc0mplish/GoodGood/issues/58))
+- **Container**: Container werden nach Compose-Projekt gruppiert; ein schreibgeschütztes Detailpanel zeigt Ports, Mounts, Netzwerke, Neustartrichtlinie und aktuelle Nutzung. ([#59](https://github.com/acc0mplish/GoodGood/issues/59))
+- **Warnungen und Desktop**: Fügt Schwellenwertwarnungen für Ressourcen mit Dauerbedingung und Warnungsverlauf, einen zeitgesteuerten Wachhalten-Timer und das automatische Ausblenden des Desktop-Monitors bei einer Vollbild-App hinzu. Das optionale globale Kürzel zum sofortigen Beenden der Vordergrund-App ist standardmäßig aus. ([#51](https://github.com/acc0mplish/GoodGood/issues/51), [#62](https://github.com/acc0mplish/GoodGood/issues/62), [#49](https://github.com/acc0mplish/GoodGood/issues/49), [#69](https://github.com/acc0mplish/GoodGood/issues/69))
+- **Systemstatus-Snapshot**: Vergleicht einen Basis-Snapshot mit dem aktuellen Zustand und zeigt hinzugefügte, entfernte und geänderte Startelemente, Dienste, lauschende Ports und Prozesse; Snapshots lassen sich als JSON speichern und laden. ([#65](https://github.com/acc0mplish/GoodGood/issues/65))
+
+### Fehlerbehebungen
+
+- **Prüfbericht**: Speichern und Drucken enthalten nun angehängte Bildschirme und aufgenommene Windows-Bildschirme, und die Speicheraktionen sind in einem Menü zusammengefasst. Schwachstellen- und manuelle Einträge akzeptieren eine Ausnahmebegründung; das Hängenbleiben beim Drucken und die Rückkehr aus einer Protokolleintrag-Ansicht wurden behoben.
+- **Nachweisbilder**: Das Wasserzeichen besteht nur noch aus drei Markierungen entlang der Diagonale; Speicherdialoge erscheinen über dem Hauptfenster und funktionieren auch beim zweiten Speichern.
+- **Behebungsprüfung**: Das Dialogfeld zur Behebungsprüfung ist 30 % breiter, damit Liste und Vorher/Nachher-Werte mehr Platz haben.
+
 ## [2026.12.2](https://github.com/acc0mplish/GoodGood/compare/v2026.12.1...v2026.12.2) - 2026-12-29
 
 ### Neue Funktionen

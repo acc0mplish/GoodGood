@@ -4,6 +4,34 @@
 
 GoodGood 각 버전에서 사용자가 확인할 수 있는 변경 사항입니다. 버전 번호는 연도와 월, 그 달의 릴리즈 순서를 붙인 2026.11.0 형식을 따릅니다. 이 파일이 원문이며, 다른 언어의 변경 기록은 이 파일을 항목별로 번역한 것입니다.
 
+## [2026.12.3](https://github.com/acc0mplish/GoodGood/compare/v2026.12.2...v2026.12.3) - 2026-12-30
+
+### 호환성 깨는 변경
+
+- **권한 있는 서비스**: 프로세스 규칙의 CPU 사용률 상한을 위해 서비스 프로토콜을 14로 올렸습니다. 설치 관리자로 업그레이드하면 서비스도 함께 업데이트되며, 포터블 실행 파일만 바꾼 경우 설정 → 권한에서 권한 있는 서비스를 다시 설치합니다.
+
+### 새 기능
+
+- **전역 명령 팔레트**: 어느 페이지에서나 Ctrl+K로 페이지, 실행 중인 프로세스·서비스·수신 포트, 설정 항목과 주요 명령을 찾아 실행합니다. 방향 키와 Enter, Esc로 조작하며 Ctrl+F 검색과 충돌하지 않습니다. ([#45](https://github.com/acc0mplish/GoodGood/issues/45))
+- **프로세스 목록**: 창 선택 조준기로 화면의 창을 지정해 소유 프로세스를 찾습니다. 새 프로세스와 방금 종료된 프로세스는 짧게 강조하고, 수신 대기 포트 열과 실행 파일 상태 배지(디스크에 없음, 임시·무서명)를 표시합니다. ([#46](https://github.com/acc0mplish/GoodGood/issues/46), [#47](https://github.com/acc0mplish/GoodGood/issues/47), [#55](https://github.com/acc0mplish/GoodGood/issues/55), [#70](https://github.com/acc0mplish/GoodGood/issues/70))
+- **프로세스 검사**: 모달 대화 상자 대신 목록 아래 도킹 패널로 열어 다른 프로세스로 옮겨 가며 비교합니다. 환경 변수 탭과 오디오 재생 표시·음소거·볼륨 조절, 실행 파일 SHA-256 계산·복사와 외부 조회 링크를 더합니다. ([#48](https://github.com/acc0mplish/GoodGood/issues/48), [#61](https://github.com/acc0mplish/GoodGood/issues/61), [#63](https://github.com/acc0mplish/GoodGood/issues/63), [#64](https://github.com/acc0mplish/GoodGood/issues/64))
+- **프로세스 규칙**: 규칙에 CPU 사용률 상한(10–95%)을 추가해 Windows Job Object로 제한합니다. ([#60](https://github.com/acc0mplish/GoodGood/issues/60))
+- **기록**: 기록 곡선에서 드래그한 구간을 확대하고 Ctrl+휠이나 +/− 키로 시간축을 확대·축소합니다. 확대한 구간도 시점 조회와 CSV 내보내기에 일관되게 적용합니다. ([#50](https://github.com/acc0mplish/GoodGood/issues/50))
+- **성능**: 센서별 세션 최소·최대값과 초기화 단추, GPU를 사용하는 프로세스 목록, 디스크 볼륨별 사용량 막대와 공간 부족 경고를 표시합니다. ([#53](https://github.com/acc0mplish/GoodGood/issues/53), [#54](https://github.com/acc0mplish/GoodGood/issues/54), [#66](https://github.com/acc0mplish/GoodGood/issues/66))
+- **디스크와 장치**: 디스크 세부 정보에 SMART 요약 복사와 일일 변화 이력을 추가하고, 장치 페이지에서 드라이버 저장소의 구버전·중복 패키지와 점유 용량을 진단합니다. ([#67](https://github.com/acc0mplish/GoodGood/issues/67), [#68](https://github.com/acc0mplish/GoodGood/issues/68))
+- **연결**: 연결 페이지를 앱·프로세스별로 묶어 보고 새로 열린 연결을 잠시 강조합니다. ([#52](https://github.com/acc0mplish/GoodGood/issues/52))
+- **로그**: 여러 `.evtx` 파일을 시간순으로 합쳐 보고 표시 시간대를 바꾸며 필터 프리셋을 저장합니다. 설치·텍스트 로그에 일치한 줄 분할 창, 줄 책갈피와 다중 하이라이터를 추가합니다. ([#56](https://github.com/acc0mplish/GoodGood/issues/56), [#57](https://github.com/acc0mplish/GoodGood/issues/57))
+- **트래픽**: `.har` 파일을 불러와 오프라인으로 보고, 요청을 다시 보내거나 두 요청의 헤더·본문을 비교합니다. ([#58](https://github.com/acc0mplish/GoodGood/issues/58))
+- **컨테이너**: Compose 프로젝트별로 묶어 보고 선택한 컨테이너의 포트·마운트·네트워크·재시작 정책과 최근 사용량을 읽기 전용으로 확인합니다. ([#59](https://github.com/acc0mplish/GoodGood/issues/59))
+- **알림과 데스크톱**: 지속 시간 조건을 둔 자원 임계값 경고와 경고 이력, 시간 지정 절전 방지 타이머, 전체 화면 앱 실행 중 데스크톱 모니터 자동 숨김을 추가합니다. 포그라운드 앱을 즉시 종료하는 전역 단축키는 기본으로 꺼져 있습니다. ([#51](https://github.com/acc0mplish/GoodGood/issues/51), [#62](https://github.com/acc0mplish/GoodGood/issues/62), [#49](https://github.com/acc0mplish/GoodGood/issues/49), [#69](https://github.com/acc0mplish/GoodGood/issues/69))
+- **시스템 상태 스냅숏**: 기준 스냅숏과 현재 상태를 비교해 시작 항목, 서비스, 수신 포트와 프로세스의 추가·제거·변경을 보여 주고 JSON으로 저장·불러옵니다. ([#65](https://github.com/acc0mplish/GoodGood/issues/65))
+
+### 수정
+
+- **점검 리포트**: 리포트 저장과 인쇄에 첨부한 화면과 Windows 화면 촬영본을 넣고 저장 메뉴를 하나로 합쳤습니다. 취약·수동 확인 항목에 예외 사유를 입력할 수 있으며, 인쇄가 멈추던 문제와 로그 항목 화면에서 돌아가는 길을 고쳤습니다.
+- **증적 이미지**: 워터마크를 대각선 위 세 곳으로 줄여 화면을 덜 가리게 하고, 저장 대화 상자가 주 창 위에 뜨고 두 번째 저장도 되게 했습니다.
+- **조치 검토**: 조치 검토 대화 상자를 30% 키워 목록과 조치 전후 값을 넓게 보여 줍니다.
+
 ## [2026.12.2](https://github.com/acc0mplish/GoodGood/compare/v2026.12.1...v2026.12.2) - 2026-12-29
 
 ### 새 기능

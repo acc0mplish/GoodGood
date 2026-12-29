@@ -206,5 +206,14 @@
     "remainingSeconds": "{seconds} s left",
     "turnOff": "Turn off keep awake",
     "turnOffHint": "Click to turn off keep awake"
+  },
+  "foregroundKill": {
+    "killed": "Process ended: {name}",
+    "protected": "Protected process, not ended: {name}",
+    "protectedUnknown": "Protected process, not ended.",
+    "accessDenied": "Access denied; could not end the process: {name}",
+    "notFound": "Already exited or not found: {name}",
+    "failed": "Could not end the process: {name}",
+    "noWindow": "No active window to end a process for."
   }
 }

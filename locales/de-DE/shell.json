@@ -206,5 +206,14 @@
     "remainingSeconds": "Noch {seconds} Sek.",
     "turnOff": "Wachhalten ausschalten",
     "turnOffHint": "Klicken, um das Wachhalten auszuschalten"
+  },
+  "foregroundKill": {
+    "killed": "Prozess beendet: {name}",
+    "protected": "Geschützter Prozess, nicht beendet: {name}",
+    "protectedUnknown": "Geschützter Prozess, nicht beendet.",
+    "accessDenied": "Keine Berechtigung; Prozess konnte nicht beendet werden: {name}",
+    "notFound": "Bereits beendet oder nicht gefunden: {name}",
+    "failed": "Prozess konnte nicht beendet werden: {name}",
+    "noWindow": "Kein aktives Fenster zum Beenden eines Prozesses."
   }
 }

@@ -152,6 +152,10 @@
   "hotkey": {
     "title": "Show or hide GoodGood",
     "desc": "A global shortcut that works in most programs.",
+    "killHotkey": {
+      "title": "Force-quit the foreground app",
+      "desc": "Ends the active window's process immediately when a full-screen app stops responding. Off by default."
+    },
     "help": "Press and release a key combination to save it. Esc cancels; Backspace turns the shortcut off.",
     "recording": "Press a new key combination…",
     "change": "Change",

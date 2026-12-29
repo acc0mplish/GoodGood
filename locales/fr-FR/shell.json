@@ -206,5 +206,14 @@
     "remainingSeconds": "{seconds} s restantes",
     "turnOff": "Désactiver l’empêchement de veille",
     "turnOffHint": "Cliquez pour désactiver l’empêchement de veille"
+  },
+  "foregroundKill": {
+    "killed": "Processus terminé : {name}",
+    "protected": "Processus protégé, non terminé : {name}",
+    "protectedUnknown": "Processus protégé, non terminé.",
+    "accessDenied": "Accès refusé ; impossible de terminer le processus : {name}",
+    "notFound": "Déjà arrêté ou introuvable : {name}",
+    "failed": "Impossible de terminer le processus : {name}",
+    "noWindow": "Aucune fenêtre active pour terminer un processus."
   }
 }

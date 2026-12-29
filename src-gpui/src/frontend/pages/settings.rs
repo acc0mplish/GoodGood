@@ -4,7 +4,8 @@ use super::*;
 use crate::frontend::recorder::{self, Effect, Mods, Verdict};
 use crate::frontend::recorder::{hotkey_error_text, issue_text};
 use crate::frontend::widgets::{
-    ButtonExt, HotkeyMessage, HotkeyMode, ToastKind, Tone, service_connected, service_state,
+    ButtonExt, HotkeyMessage, HotkeyMode, HotkeyTarget, ToastKind, Tone, service_connected,
+    service_state,
 };
 use gpui_kit::base::ElementExt;
 
@@ -1742,7 +1743,14 @@ impl Desktop {
                 cards.push((CardWidth::Full, self.components_link(cx)));
             }
             "hotkey" => {
-                cards.push((CardWidth::Full, self.hotkey_card(settings, window, cx)));
+                cards.push((
+                    CardWidth::Full,
+                    self.hotkey_card(settings, HotkeyTarget::Main, window, cx),
+                ));
+                cards.push((
+                    CardWidth::Full,
+                    self.hotkey_card(settings, HotkeyTarget::Kill, window, cx),
+                ));
                 let view = self
                     .btn(
                         "shortcuts",
@@ -4063,29 +4071,77 @@ impl Desktop {
 
     // ---- Hotkey card ------------------------------------------------------------
 
-    /// The show/hide hotkey: the combination and a switch on top; below,
-    /// while recording, confirming or refusing, what is going on.
+    /// A global hotkey card: the combination and a switch on top; below,
+    /// while recording, confirming or refusing, what is going on. `target`
+    /// chooses the show/hide hotkey or the optional foreground-kill hotkey.
     fn hotkey_card(
         &self,
         settings: &Value,
+        target: HotkeyTarget,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = self.palette;
         let card = &self.ui.hotkey;
-        let mode = card.mode;
-        let hotkey = text(settings, "hotkey").to_owned();
-        let enabled = boolean(settings, "hotkeyEnabled");
-        let flash = card
-            .flash
-            .map(|at| 1. - (at.elapsed().as_secs_f32() / 1.2).min(1.))
-            .unwrap_or(0.);
+        let (
+            hotkey_field,
+            enabled_field,
+            error_field,
+            default_field,
+            title_key,
+            desc_key,
+            prefix,
+            setting_id,
+            tint_key,
+        ) = match target {
+            HotkeyTarget::Main => (
+                "hotkey",
+                "hotkeyEnabled",
+                "hotkeyError",
+                "defaultHotkey",
+                "settings.hotkey.title",
+                "settings.hotkey.desc",
+                "hotkey-",
+                "setting-hotkey",
+                "hotkey",
+            ),
+            HotkeyTarget::Kill => (
+                "killHotkey",
+                "killHotkeyEnabled",
+                "killHotkeyError",
+                "defaultKillHotkey",
+                "settings.killHotkey.title",
+                "settings.killHotkey.desc",
+                "kill-hotkey-",
+                "setting-kill-hotkey",
+                "killHotkey",
+            ),
+        };
+        let owns = card.target == target;
+        let mode = if owns { card.mode } else { HotkeyMode::Idle };
+        let done = owns.then(|| card.done.clone()).flatten();
+        let message = if owns { card.message.clone() } else { None };
+        let candidate = if owns {
+            card.candidate.clone()
+        } else {
+            String::new()
+        };
+        let switching = owns && card.switching;
+        let hotkey = text(settings, hotkey_field).to_owned();
+        let enabled = boolean(settings, enabled_field);
+        let flash = if owns {
+            card.flash
+                .map(|at| 1. - (at.elapsed().as_secs_f32() / 1.2).min(1.))
+                .unwrap_or(0.)
+        } else {
+            0.
+        };
         if flash > 0. {
             window.request_animation_frame();
         }
-        let error_text = match &card.message {
-            None if mode == HotkeyMode::Idle && card.done.is_none() => {
-                hotkey_error_text(&settings["hotkeyError"])
+        let error_text = match &message {
+            None if mode == HotkeyMode::Idle && done.is_none() => {
+                hotkey_error_text(&settings[error_field])
             }
             None => None,
             Some(HotkeyMessage::Error(error)) => hotkey_error_text(error),
@@ -4106,7 +4162,7 @@ impl Desktop {
             },
             _ => None,
         };
-        let note = match &card.message {
+        let note = match &message {
             Some(HotkeyMessage::MaybeTaken) => Some(label("settings.hotkey.hint.maybeTaken")),
             Some(HotkeyMessage::Hint(recorder::Hint::LockKey)) => {
                 Some(label("settings.hotkey.hint.lockKey"))
@@ -4116,7 +4172,7 @@ impl Desktop {
             }
             _ => None,
         };
-        let warning = match &card.message {
+        let warning = match &message {
             Some(HotkeyMessage::Warning(warnings, shortcut)) => Some(
                 warnings
                     .iter()
@@ -4133,35 +4189,37 @@ impl Desktop {
         };
         let confirming =
             mode == HotkeyMode::Confirm || (mode == HotkeyMode::Saving && warning.is_some());
-        let failed =
-            enabled && matches!(text(&settings["hotkeyError"], "kind"), "taken" | "failed");
-        let open = mode != HotkeyMode::Idle || card.done.is_some() || error_text.is_some();
+        let failed = enabled && matches!(text(&settings[error_field], "kind"), "taken" | "failed");
+        let open = mode != HotkeyMode::Idle || done.is_some() || error_text.is_some();
         let idle = mode == HotkeyMode::Idle;
+        let change_id = format!("{prefix}change");
+        let enabled_id = format!("{prefix}enabled");
         let head = div()
             .flex()
             .items_center()
             .gap(px(16.))
             .px(px(16.))
             .py(px(14.))
-            .child(
-                div()
-                    .w(px(20.))
-                    .flex_shrink_0()
-                    .child(self.glyph("KeyboardIcon")),
-            )
+            .child(div().w(px(20.)).flex_shrink_0().child(self.glyph(
+                if target == HotkeyTarget::Main {
+                    "KeyboardIcon"
+                } else {
+                    "EndIcon"
+                },
+            )))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .child(label("settings.hotkey.title"))
+                    .child(label(title_key))
                     .child(
                         div()
                             .mt(px(2.))
                             .text_size(theme::font(12.))
                             .text_color(p.muted)
-                            .child(label("settings.hotkey.desc")),
+                            .child(label(desc_key)),
                     ),
             )
             .child(
@@ -4173,28 +4231,30 @@ impl Desktop {
                     .child(self.keycaps(&recorder::shortcut_keys(&hotkey), !enabled, flash))
                     .child(
                         self.btn(
-                            "hotkey-change",
+                            change_id.clone(),
                             label("settings.hotkey.change"),
                             None,
                             Tone::Plain,
                         )
-                        .track_focus(&self.focus_for("hotkey-change", cx))
+                        .track_focus(&self.focus_for(&change_id, cx))
                         .inert_dimmed(!idle)
-                        .on_click(cx.listener(|this, _, window, cx| this.begin_hotkey(window, cx))),
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| this.begin_hotkey(target, window, cx),
+                        )),
                     )
                     .child(self.toggle(
-                        "hotkey-enabled",
-                        label("settings.hotkey.title"),
+                        enabled_id,
+                        label(title_key),
                         enabled,
-                        !idle || card.switching,
-                        |this, on, window, cx| this.set_hotkey_enabled(on, window, cx),
+                        !idle || switching,
+                        move |this, on, window, cx| this.set_hotkey_enabled(target, on, window, cx),
                         window,
                         cx,
                     )),
             );
         let mut note_column = div()
             .flex_1()
-            .min_w_0()
+            .min_w(px(0.))
             .flex()
             .flex_col()
             .items_start()
@@ -4202,7 +4262,7 @@ impl Desktop {
             .py(px(4.))
             .text_size(theme::font(12.))
             .text_color(p.muted);
-        if let Some((off, saved, _)) = &card.done {
+        if let Some((off, saved, _)) = &done {
             let line = div()
                 .flex()
                 .items_center()
@@ -4213,9 +4273,9 @@ impl Desktop {
                 line.child(label("settings.hotkey.done.off"))
             } else {
                 line.child(self.rich(
-                    tr!("settings.hotkey.done.saved", keys = ""),
+                    tr!("settings.hotkey.done.saved", keys = "\u{1}"),
                     vec![(
-                        '',
+                        '\u{1}',
                         self.keycaps(&recorder::shortcut_keys(saved), false, 0.),
                     )],
                 ))
@@ -4250,7 +4310,7 @@ impl Desktop {
                     self.keycaps(&parts, false, 0.)
                 }
             } else {
-                self.keycaps(&recorder::shortcut_keys(&card.candidate), false, 0.)
+                self.keycaps(&recorder::shortcut_keys(&candidate), false, 0.)
             };
             note_column = note_column.child(keys);
         }
@@ -4276,15 +4336,16 @@ impl Desktop {
         }
         let mut controls = div().flex_shrink_0().flex().items_center().gap(px(8.));
         if confirming {
+            let again_id = format!("{prefix}again");
             controls = controls
                 .child(
                     self.btn(
-                        "hotkey-rerecord",
+                        format!("{prefix}rerecord"),
                         label("settings.hotkey.rerecord"),
                         None,
                         Tone::Plain,
                     )
-                    .track_focus(&self.focus_for("hotkey-again", cx))
+                    .track_focus(&self.focus_for(&again_id, cx))
                     .inert(mode == HotkeyMode::Saving)
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.ui.hotkey.message = None;
@@ -4293,7 +4354,7 @@ impl Desktop {
                 )
                 .child(
                     self.btn(
-                        "hotkey-use",
+                        format!("{prefix}use"),
                         label("settings.hotkey.confirmUse"),
                         None,
                         Tone::Accent,
@@ -4306,11 +4367,11 @@ impl Desktop {
                 );
         }
         if mode == HotkeyMode::Recording {
-            let default = text(settings, "defaultHotkey").to_owned();
+            let default = text(settings, default_field).to_owned();
             if !default.is_empty() && hotkey != default {
                 controls = controls.child(
                     self.btn(
-                        "hotkey-reset",
+                        format!("{prefix}reset"),
                         label("settings.hotkey.reset"),
                         None,
                         Tone::Plain,
@@ -4320,26 +4381,36 @@ impl Desktop {
                     })),
                 );
             }
+            let cancel_id = format!("{prefix}cancel");
             controls = controls.child(
-                self.btn("hotkey-cancel", label("common.cancel"), None, Tone::Plain)
-                    .track_focus(&self.focus_for("hotkey-cancel", cx))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.finish_hotkey(true, false, window, cx)
-                    })),
+                self.btn(
+                    format!("{prefix}cancel"),
+                    label("common.cancel"),
+                    None,
+                    Tone::Plain,
+                )
+                .track_focus(&self.focus_for(&cancel_id, cx))
+                .on_click(
+                    cx.listener(|this, _, window, cx| this.finish_hotkey(true, false, window, cx)),
+                ),
             );
         }
         if idle && failed {
+            let resume = match target {
+                HotkeyTarget::Main => "resume_hotkey",
+                HotkeyTarget::Kill => "resume_kill_hotkey",
+            };
             controls = controls.child(
                 self.btn(
-                    "hotkey-retry",
+                    format!("{prefix}retry"),
                     label("settings.hotkey.retry"),
                     None,
                     Tone::Plain,
                 )
-                .on_click(cx.listener(|this, _, window, cx| {
+                .on_click(cx.listener(move |this, _, window, cx| {
                     this.ui.hotkey.done = None;
                     this.ui.hotkey.message = None;
-                    this.request("resume_hotkey", json!({}), Some("settings"), window, cx);
+                    this.request(resume, json!({}), Some("settings"), window, cx);
                 })),
             );
         }
@@ -4368,10 +4439,10 @@ impl Desktop {
                     |drawer, delta| drawer.opacity(delta).mt(px((1. - delta) * -6.)),
                 )
         });
-        let tint = self.located_tint("hotkey");
+        let tint = self.located_tint(tint_key);
         let (border, fill) = self.located_colors(tint);
         let card = div()
-            .id("setting-hotkey")
+            .id(SharedString::from(setting_id))
             .col_span_full()
             .flex()
             .flex_col()
@@ -4382,7 +4453,7 @@ impl Desktop {
             .overflow_hidden()
             .child(head)
             .children(drawer)
-            .when(!idle, |card| {
+            .when(!idle && owns, |card| {
                 card.capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                     this.hotkey_key(event, true, window, cx);
                 }))
@@ -4399,8 +4470,8 @@ impl Desktop {
                         this.hotkey_modifiers(event, window, cx);
                     },
                 ))
-                .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                    if this.ui.hotkey.mode != HotkeyMode::Idle {
+                .on_mouse_down_out(cx.listener(move |this, _, window, cx| {
+                    if this.ui.hotkey.mode != HotkeyMode::Idle && this.ui.hotkey.target == target {
                         this.finish_hotkey(true, false, window, cx);
                     }
                 }))
@@ -4421,12 +4492,14 @@ impl Desktop {
 
     pub(in crate::frontend) fn begin_hotkey(
         &mut self,
+        target: HotkeyTarget,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.ui.hotkey.mode != HotkeyMode::Idle {
             return;
         }
+        self.ui.hotkey.target = target;
         self.ui.hotkey.session += 1;
         self.ui.hotkey.done = None;
         self.ui.hotkey.message = None;
@@ -4440,15 +4513,21 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let target = self.ui.hotkey.target;
+        let (suspend, prefix) = match target {
+            HotkeyTarget::Main => ("suspend_hotkey", "hotkey-"),
+            HotkeyTarget::Kill => ("suspend_kill_hotkey", "kill-hotkey-"),
+        };
         // Each start renews the host's wait for the hotkey to come back.
-        self.request("suspend_hotkey", json!({}), None, window, cx);
+        self.request(suspend, json!({}), None, window, cx);
         let card = &mut self.ui.hotkey;
         card.recording = from.unwrap_or_default();
         card.candidate.clear();
         card.mode = HotkeyMode::Recording;
         card.last_key = Some(Instant::now());
         card.quiet_since = None;
-        self.focus_for("hotkey-cancel", cx).focus(window, cx);
+        self.focus_for(&format!("{prefix}cancel"), cx)
+            .focus(window, cx);
         cx.notify();
     }
 
@@ -4460,6 +4539,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let target = self.ui.hotkey.target;
         let card = &mut self.ui.hotkey;
         card.session += 1;
         card.mode = HotkeyMode::Idle;
@@ -4470,10 +4550,15 @@ impl Desktop {
         if !keep_message {
             card.message = None;
         }
+        let (resume_command, prefix) = match target {
+            HotkeyTarget::Main => ("resume_hotkey", "hotkey-"),
+            HotkeyTarget::Kill => ("resume_kill_hotkey", "kill-hotkey-"),
+        };
         if resume {
-            self.request("resume_hotkey", json!({}), Some("settings"), window, cx);
+            self.request(resume_command, json!({}), Some("settings"), window, cx);
         }
-        self.focus_for("hotkey-change", cx).focus(window, cx);
+        self.focus_for(&format!("{prefix}change"), cx)
+            .focus(window, cx);
         cx.notify();
     }
 
@@ -4484,6 +4569,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let target = self.ui.hotkey.target;
         let card = &mut self.ui.hotkey;
         card.session += 1;
         card.mode = HotkeyMode::Idle;
@@ -4495,16 +4581,26 @@ impl Desktop {
         if !off {
             card.flash = Some(Instant::now());
         }
-        self.focus_for("hotkey-change", cx).focus(window, cx);
+        let prefix = match target {
+            HotkeyTarget::Main => "hotkey-",
+            HotkeyTarget::Kill => "kill-hotkey-",
+        };
+        self.focus_for(&format!("{prefix}change"), cx)
+            .focus(window, cx);
         cx.notify();
     }
 
     fn save_hotkey(&mut self, hotkey: String, window: &mut Window, cx: &mut Context<Self>) {
+        let target = self.ui.hotkey.target;
+        let command = match target {
+            HotkeyTarget::Main => "set_hotkey",
+            HotkeyTarget::Kill => "set_kill_hotkey",
+        };
         let card = &mut self.ui.hotkey;
         card.candidate = hotkey.clone();
         card.mode = HotkeyMode::Saving;
         self.request(
-            "set_hotkey",
+            command,
             json!({"hotkey":hotkey}),
             Some("settings"),
             window,
@@ -4513,17 +4609,22 @@ impl Desktop {
         cx.notify();
     }
 
-    fn set_hotkey_enabled(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn set_hotkey_enabled(
+        &mut self,
+        target: HotkeyTarget,
+        on: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let command = match target {
+            HotkeyTarget::Main => "set_hotkey_enabled",
+            HotkeyTarget::Kill => "set_kill_hotkey_enabled",
+        };
+        self.ui.hotkey.target = target;
         self.ui.hotkey.done = None;
         self.ui.hotkey.message = None;
         self.ui.hotkey.switching = true;
-        self.request(
-            "set_hotkey_enabled",
-            json!({"enabled":on}),
-            Some("settings"),
-            window,
-            cx,
-        );
+        self.request(command, json!({"enabled":on}), Some("settings"), window, cx);
     }
 
     fn attempt_hotkey(&mut self, hotkey: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -4532,13 +4633,19 @@ impl Desktop {
                 self.ui.hotkey.message = Some(HotkeyMessage::Issue(issue, hotkey));
             }
             Verdict::Warn(warnings) => {
+                let target = self.ui.hotkey.target;
                 let card = &mut self.ui.hotkey;
                 card.candidate = hotkey.clone();
                 card.message = Some(HotkeyMessage::Warning(warnings, hotkey));
                 card.mode = HotkeyMode::Confirm;
                 card.last_key = Some(Instant::now());
-                self.request("suspend_hotkey", json!({}), None, window, cx);
-                self.focus_for("hotkey-again", cx).focus(window, cx);
+                let (suspend, prefix) = match target {
+                    HotkeyTarget::Main => ("suspend_hotkey", "hotkey-"),
+                    HotkeyTarget::Kill => ("suspend_kill_hotkey", "kill-hotkey-"),
+                };
+                self.request(suspend, json!({}), None, window, cx);
+                self.focus_for(&format!("{prefix}again"), cx)
+                    .focus(window, cx);
             }
             Verdict::Ok => self.save_hotkey(hotkey, window, cx),
         }
@@ -4605,11 +4712,16 @@ impl Desktop {
         match effect {
             Effect::Cancel => self.finish_hotkey(true, false, window, cx),
             Effect::Disable => {
+                let target = self.ui.hotkey.target;
+                let command = match target {
+                    HotkeyTarget::Main => "set_hotkey_enabled",
+                    HotkeyTarget::Kill => "set_kill_hotkey_enabled",
+                };
                 self.ui.hotkey.mode = HotkeyMode::Saving;
                 self.ui.hotkey.candidate.clear();
                 self.ui.errors.insert("hotkeyOff".into(), "1".into());
                 self.request(
-                    "set_hotkey_enabled",
+                    command,
                     json!({"enabled":false}),
                     Some("settings"),
                     window,
@@ -4844,13 +4956,18 @@ impl Desktop {
                 self.data.remove("historyUsage");
                 self.request("history_usage", json!({}), Some("historyUsage"), window, cx);
             }
-            "set_hotkey" => {
+            "set_hotkey" | "set_kill_hotkey" => {
                 if self.ui.hotkey.mode == HotkeyMode::Saving {
-                    let saved = text(value, "hotkey").to_owned();
+                    let field = if command == "set_kill_hotkey" {
+                        "killHotkey"
+                    } else {
+                        "hotkey"
+                    };
+                    let saved = text(value, field).to_owned();
                     self.succeed_hotkey(false, saved, window, cx);
                 }
             }
-            "set_hotkey_enabled" => {
+            "set_hotkey_enabled" | "set_kill_hotkey_enabled" => {
                 self.ui.hotkey.switching = false;
                 if self.ui.errors.remove("hotkeyOff").is_some() {
                     self.succeed_hotkey(true, String::new(), window, cx);
@@ -4968,12 +5085,13 @@ impl Desktop {
                 );
                 self.request("history_usage", json!({}), Some("historyUsage"), window, cx);
             }
-            "set_hotkey" | "set_hotkey_enabled" => {
+            "set_hotkey" | "set_hotkey_enabled" | "set_kill_hotkey" | "set_kill_hotkey_enabled" => {
                 self.ui.hotkey.switching = false;
                 let off = self.ui.errors.remove("hotkeyOff").is_some();
                 let kind = text(error, "kind").to_owned();
                 self.ui.hotkey.message = Some(HotkeyMessage::Error(error.clone()));
-                if command == "set_hotkey"
+                let recording_command = matches!(command, "set_hotkey" | "set_kill_hotkey");
+                if recording_command
                     && self.ui.hotkey.mode == HotkeyMode::Saving
                     && matches!(kind.as_str(), "taken" | "failed" | "invalid")
                 {

@@ -51,9 +51,18 @@ pub(in crate::frontend) struct OpenSelect {
     pub scroll: ScrollHandle,
 }
 
+/// Which global hotkey the settings card edits.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(in crate::frontend) enum HotkeyTarget {
+    #[default]
+    Main,
+    Kill,
+}
+
 /// The show/hide hotkey card's recording session.
 #[derive(Default)]
 pub(in crate::frontend) struct HotkeyCard {
+    pub target: HotkeyTarget,
     pub mode: HotkeyMode,
     pub recording: recorder::Recording,
     pub message: Option<HotkeyMessage>,

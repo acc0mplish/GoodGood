@@ -206,5 +206,14 @@
     "remainingSeconds": "残り {seconds} 秒",
     "turnOff": "スリープ防止をオフにする",
     "turnOffHint": "クリックでスリープ防止をオフにします"
+  },
+  "foregroundKill": {
+    "killed": "プロセスを終了しました: {name}",
+    "protected": "保護されたプロセスのため終了しませんでした: {name}",
+    "protectedUnknown": "保護されたプロセスのため終了しませんでした。",
+    "accessDenied": "権限がないため終了できませんでした: {name}",
+    "notFound": "すでに終了しているか見つかりません: {name}",
+    "failed": "プロセスを終了できませんでした: {name}",
+    "noWindow": "終了するプロセスのアクティブ ウィンドウがありません。"
   }
 }

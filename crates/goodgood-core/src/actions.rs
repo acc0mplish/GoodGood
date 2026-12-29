@@ -20,6 +20,7 @@ use windows::Win32::System::Threading::{
     ProcessPowerThrottling, REALTIME_PRIORITY_CLASS, SetPriorityClass, SetProcessAffinityMask,
     SetProcessInformation, TerminateProcess, WaitForSingleObject,
 };
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
 use crate::process::list_lineage;
 use crate::util::{OwnedHandle, filetime_ticks, ticks_to_unix_ms};
@@ -150,6 +151,122 @@ pub fn terminate(pid: u32, create_time: i64, allow_critical: bool) -> Result<(),
     permit_termination(criticality(&handle), allow_critical)?;
     unsafe { TerminateProcess(handle.0, 1) }?;
     Ok(())
+}
+
+/// Image names the foreground-kill hotkey never terminates: Windows' core
+/// processes, the Windows shell and desktop compositor, and GoodGood itself.
+pub fn protected_image(name: &str) -> bool {
+    let name = name.to_lowercase();
+    matches!(
+        name.as_str(),
+        "system"
+            | "system idle process"
+            | "idle"
+            | "registry"
+            | "memory compression"
+            | "secure system"
+            | "smss.exe"
+            | "csrss.exe"
+            | "wininit.exe"
+            | "winlogon.exe"
+            | "services.exe"
+            | "lsass.exe"
+            | "lsaiso.exe"
+            | "lsm.exe"
+            | "fontdrvhost.exe"
+            | "dwm.exe"
+            | "explorer.exe"
+    ) || name.starts_with("goodgood")
+}
+
+/// The outcome of forcing the foreground window's process to exit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "outcome", rename_all = "camelCase")]
+pub enum ForegroundKill {
+    Killed {
+        name: String,
+    },
+    /// A protected image, a critical process or GoodGood itself.
+    Protected {
+        name: String,
+    },
+    AccessDenied {
+        name: String,
+    },
+    NotFound {
+        name: String,
+    },
+    Failed {
+        name: String,
+    },
+    NoWindow,
+}
+
+fn creation_time(handle: &OwnedHandle) -> Option<i64> {
+    let (mut created, mut exited, mut kernel, mut user) = Default::default();
+    unsafe { GetProcessTimes(handle.0, &mut created, &mut exited, &mut kernel, &mut user) }.ok()?;
+    let created: FILETIME = created;
+    Some(ticks_to_unix_ms(filetime_ticks(created)))
+}
+
+fn foreground_pid() -> Option<u32> {
+    let hwnd = unsafe { GetForegroundWindow() };
+    if hwnd.0.is_null() {
+        return None;
+    }
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    (pid != 0).then_some(pid)
+}
+
+/// Terminates the process owning the foreground window, unless it is on the
+/// protected list, critical to Windows, or GoodGood itself.
+pub fn kill_foreground_process() -> ForegroundKill {
+    let Some(pid) = foreground_pid() else {
+        return ForegroundKill::NoWindow;
+    };
+    let current = unsafe { GetCurrentProcessId() };
+    let handle = match open_instance_quiet(pid, 0, PROCESS_QUERY_LIMITED_INFORMATION) {
+        Ok(handle) => handle,
+        Err(ActionError::AccessDenied) => {
+            return ForegroundKill::AccessDenied {
+                name: process_name_for(pid),
+            };
+        }
+        Err(ActionError::NotFound) => {
+            return ForegroundKill::NotFound {
+                name: process_name_for(pid),
+            };
+        }
+        Err(_) => {
+            return ForegroundKill::Failed {
+                name: process_name_for(pid),
+            };
+        }
+    };
+    let name = image_name(handle.0).unwrap_or_else(|_| process_name_for(pid));
+    let created = creation_time(&handle).unwrap_or(0);
+    if pid == current || pid == 4 || protected_image(&name) {
+        return ForegroundKill::Protected { name };
+    }
+    match terminate(pid, created, false) {
+        Ok(()) => ForegroundKill::Killed { name },
+        Err(ActionError::AccessDenied) => ForegroundKill::AccessDenied { name },
+        Err(ActionError::Critical | ActionError::CriticalityUnknown | ActionError::Refused) => {
+            ForegroundKill::Protected { name }
+        }
+        Err(ActionError::NotFound) => ForegroundKill::NotFound { name },
+        Err(_) => ForegroundKill::Failed { name },
+    }
+}
+
+/// Best-effort name for a process we could not open (such as an elevated app
+/// when GoodGood is standard); empty when the sampled list does not know it.
+fn process_name_for(pid: u32) -> String {
+    open_instance_quiet(pid, 0, PROCESS_QUERY_LIMITED_INFORMATION)
+        .ok()
+        .and_then(|handle| image_name(handle.0).ok())
+        .unwrap_or_default()
 }
 
 /// Ends process instances (`pid`, `create_time`) and waits up to `wait` for
@@ -1163,6 +1280,31 @@ mod tests {
         use std::io::Read;
         let mut byte = [0u8];
         let _ = std::io::stdin().read(&mut byte);
+    }
+
+    #[test]
+    fn foreground_kill_protects_system_shell_and_goodgood_images() {
+        for name in [
+            "System",
+            "System Idle Process",
+            "Registry",
+            "smss.exe",
+            "csrss.exe",
+            "wininit.exe",
+            "winlogon.exe",
+            "services.exe",
+            "lsass.exe",
+            "fontdrvhost.exe",
+            "dwm.exe",
+            "EXPLORER.EXE",
+            "GoodGood.exe",
+            "goodgood-service-123.exe",
+        ] {
+            assert!(protected_image(name), "{name}");
+        }
+        for name in ["notepad.exe", "game.exe", "chrome.exe", "Code.exe"] {
+            assert!(!protected_image(name), "{name}");
+        }
     }
 
     #[test]

@@ -206,5 +206,14 @@
     "remainingSeconds": "Quedan {seconds} s",
     "turnOff": "Desactivar evitar suspensión",
     "turnOffHint": "Haga clic para desactivar evitar suspensión"
+  },
+  "foregroundKill": {
+    "killed": "Proceso finalizado: {name}",
+    "protected": "Proceso protegido, no se finalizó: {name}",
+    "protectedUnknown": "Proceso protegido, no se finalizó.",
+    "accessDenied": "Permiso denegado; no se pudo finalizar el proceso: {name}",
+    "notFound": "Ya finalizó o no se encontró: {name}",
+    "failed": "No se pudo finalizar el proceso: {name}",
+    "noWindow": "No hay ventana activa para finalizar un proceso."
   }
 }

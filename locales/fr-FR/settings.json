@@ -152,6 +152,10 @@
   "hotkey": {
     "title": "Afficher ou masquer GoodGood",
     "desc": "Raccourci global qui fonctionne dans la plupart des programmes.",
+    "killHotkey": {
+      "title": "Forcer la fermeture de l’application au premier plan",
+      "desc": "Termine immédiatement le processus de la fenêtre active lorsqu’une application en plein écran ne répond plus. Désactivé par défaut."
+    },
     "help": "Appuyez et relâchez une combinaison de touches pour l’enregistrer. Esc annule ; Retour arrière désactive le raccourci.",
     "recording": "Appuyez sur une nouvelle combinaison de touches…",
     "change": "Modifier",

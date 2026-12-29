@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 pub mod transfer;
 
 pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Escape";
+/// Suggested combination for the optional foreground-kill hotkey; off until enabled.
+pub const DEFAULT_KILL_HOTKEY: &str = "Ctrl+Alt+F4";
 /// The cadences on offer while minimized or in the tray, ms (Settings and the
 /// onboarding offer the same list).
 pub const BACKGROUND_INTERVALS: [u64; 6] = [500, 1000, 2000, 5000, 10_000, 30_000];
@@ -525,6 +527,11 @@ pub struct Settings {
     pub hotkey: String,
     /// Whether `hotkey` is registered; turning it off keeps the combination.
     pub hotkey_enabled: bool,
+    /// Optional global shortcut that terminates the foreground app; off by default.
+    #[serde(deserialize_with = "lenient_kill_hotkey")]
+    pub kill_hotkey: String,
+    /// Whether `kill_hotkey` is registered; turning it off keeps the combination.
+    pub kill_hotkey_enabled: bool,
     /// Priority and efficiency mode rules, applied as programs start.
     pub rules: Vec<ProcessRule>,
     /// Record history for the history page.
@@ -559,6 +566,8 @@ impl Default for Settings {
             taskbar_monitor: TaskbarMonitor::default(),
             hotkey: DEFAULT_HOTKEY.into(),
             hotkey_enabled: true,
+            kill_hotkey: DEFAULT_KILL_HOTKEY.into(),
+            kill_hotkey_enabled: false,
             rules: Vec::new(),
             history: true,
             kernel_sensors: false,
@@ -578,6 +587,10 @@ impl Settings {
         if self.hotkey.is_empty() {
             self.hotkey = DEFAULT_HOTKEY.into();
             self.hotkey_enabled = false;
+        }
+        if self.kill_hotkey.is_empty() {
+            self.kill_hotkey = DEFAULT_KILL_HOTKEY.into();
+            self.kill_hotkey_enabled = false;
         }
         // A hand edit to an interval on offer nowhere.
         for ms in [&mut self.minimized_interval, &mut self.tray_interval] {
@@ -608,6 +621,13 @@ fn lenient_hotkey<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::E
     })
 }
 
+fn lenient_kill_hotkey<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::String(hotkey) => hotkey,
+        _ => DEFAULT_KILL_HOTKEY.into(),
+    })
+}
+
 /// What the settings page shows: stored settings plus live state.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -618,6 +638,8 @@ pub struct SettingsView<E> {
     /// Why the hotkey is not active (e.g. taken by another app).
     pub hotkey_error: Option<E>,
     pub default_hotkey: &'static str,
+    pub kill_hotkey_error: Option<E>,
+    pub default_kill_hotkey: &'static str,
 }
 
 pub struct SettingsStore {
@@ -1092,6 +1114,32 @@ mod tests {
             serde_json::from_str(r#"{"hotkey": 5, "closeToTray": false}"#).unwrap();
         assert_eq!(settings.hotkey, DEFAULT_HOTKEY);
         assert!(!settings.close_to_tray);
+    }
+
+    #[test]
+    fn kill_hotkey_is_off_by_default_and_round_trips() {
+        let settings = Settings::default();
+        assert_eq!(settings.kill_hotkey, DEFAULT_KILL_HOTKEY);
+        assert!(!settings.kill_hotkey_enabled);
+        let old: Settings = serde_json::from_str(r#"{"closeToTray": false}"#).unwrap();
+        assert_eq!(old.kill_hotkey, DEFAULT_KILL_HOTKEY);
+        assert!(!old.kill_hotkey_enabled);
+        let saved = Settings {
+            kill_hotkey: "Ctrl+Alt+KeyK".into(),
+            kill_hotkey_enabled: true,
+            ..Settings::default()
+        };
+        let read: Settings = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        assert_eq!(read.kill_hotkey, "Ctrl+Alt+KeyK");
+        assert!(read.kill_hotkey_enabled);
+        let weird: Settings =
+            serde_json::from_str(r#"{"killHotkey": 5, "closeToTray": false}"#).unwrap();
+        assert_eq!(weird.kill_hotkey, DEFAULT_KILL_HOTKEY);
+        assert!(!weird.close_to_tray);
+        let mut cleared: Settings = serde_json::from_str(r#"{"killHotkey": ""}"#).unwrap();
+        cleared.migrate();
+        assert_eq!(cleared.kill_hotkey, DEFAULT_KILL_HOTKEY);
+        assert!(!cleared.kill_hotkey_enabled);
     }
 
     #[test]

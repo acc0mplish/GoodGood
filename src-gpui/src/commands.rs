@@ -692,6 +692,8 @@ fn settings_view(app: &crate::native_runtime::Host) -> SettingsView {
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         hotkey_error: crate::hotkey::error(app),
         default_hotkey: crate::settings::DEFAULT_HOTKEY,
+        kill_hotkey_error: crate::hotkey::kill_error(app),
+        default_kill_hotkey: crate::settings::DEFAULT_KILL_HOTKEY,
     }
 }
 
@@ -991,6 +993,37 @@ pub fn suspend_hotkey(app: crate::native_runtime::Host) {
 /// another program held.
 pub fn resume_hotkey(app: crate::native_runtime::Host) -> SettingsView {
     crate::hotkey::resume(&app);
+    settings_view(&app)
+}
+
+/// Replaces the foreground-kill hotkey and turns it on. On failure the old one
+/// stays.
+pub fn set_kill_hotkey(
+    app: crate::native_runtime::Host,
+    hotkey: String,
+) -> Result<SettingsView, HotkeyError> {
+    crate::hotkey::set_kill(&app, &hotkey)?;
+    Ok(settings_view(&app))
+}
+
+/// Turns the foreground-kill hotkey on or off, keeping the combination.
+pub fn set_kill_hotkey_enabled(
+    app: crate::native_runtime::Host,
+    enabled: bool,
+) -> Result<SettingsView, HotkeyError> {
+    crate::hotkey::set_kill_enabled(&app, enabled)?;
+    Ok(settings_view(&app))
+}
+
+/// Frees the foreground-kill hotkey while the settings page records a new one.
+pub fn suspend_kill_hotkey(app: crate::native_runtime::Host) {
+    crate::hotkey::suspend_kill(&app);
+}
+
+/// Registers the saved foreground-kill hotkey again: after recording, or to
+/// retry one that another program held.
+pub fn resume_kill_hotkey(app: crate::native_runtime::Host) -> SettingsView {
+    crate::hotkey::resume_kill_hotkey(&app);
     settings_view(&app)
 }
 

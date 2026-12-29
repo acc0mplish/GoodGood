@@ -68,6 +68,8 @@ GoodGood을 표시하거나 숨기는 전역 바로 가기는 기본값 Ctrl+Alt
 - 시스템 예약 조합과 Ctrl+C, Ctrl+V 같은 자주 쓰는 편집 키는 기록할 때 충돌을 알립니다. Ctrl+Shift+Esc의 설정 진입점은 “권한 → 작업 관리자 대체”에 있습니다. Ctrl이 붙은 Pause는 Windows가 Break로 인식하므로 다른 주 키를 고릅니다.
 - 주 키와 입력할 수 있는 키 이름은 현재 Windows 키보드 배열로 매핑되고 키릴 문자와 AZERTY, QWERTZ, 일본어 배열의 기호 키를 지원하며, 인터페이스 언어를 바꿔도 저장한 조합을 유지합니다. AltGr 문자 입력과 Ctrl+Alt 조합은 Windows 매핑을 공유할 수 있으므로 Ctrl+Shift 같은 조합을 골라 충돌을 줄입니다. 일부 자주 쓰는 조합은 저장 전에 확인을 요청합니다.
 
+“포그라운드 앱 강제 종료” 전역 바로 가기는 기본값으로 꺼져 있고 같은 설정 페이지에서 켜고 조합을 바꿉니다(기본 조합 Ctrl+Alt+F4). 켜져 있을 때 단축키를 누르면 현재 활성 창의 소유 프로세스를 즉시 종료합니다. 시스템 (System, Idle, Registry, smss.exe, csrss.exe, wininit.exe, winlogon.exe, services.exe, lsass.exe, lsaiso.exe, lsm.exe, fontdrvhost.exe), explorer.exe, dwm.exe, GoodGood 자신과 GoodGood 서비스 프로세스는 보호 목록으로 절대 종료하지 않으며, Windows가 중요한 프로세스로 판정한 경우에도 종료하지 않았음을 알립니다. 성공, 보호, 권한 거부, 이미 종료됨과 실패 결과를 짧은 알림으로 안내합니다. 명시적으로 켠 경우에만 전역 바로 가기를 등록하므로 기본 상태에서는 다른 프로그램이나 키 입력에 관여하지 않습니다.
+
 배경 실측과 절충은 [전역 바로 가기](../design/hotkey.md)를 참고합니다.
 
 ## 권한

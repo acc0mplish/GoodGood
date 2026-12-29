@@ -302,6 +302,25 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             serde_json::to_value(crate::commands::resume_hotkey(host.clone()))
                 .expect("serializable command response"),
         ),
+        "set_kill_hotkey" => {
+            crate::commands::set_kill_hotkey(host.clone(), argument::<String>(&args, "hotkey")?)
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
+        "set_kill_hotkey_enabled" => crate::commands::set_kill_hotkey_enabled(
+            host.clone(),
+            argument::<bool>(&args, "enabled")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "suspend_kill_hotkey" => {
+            crate::commands::suspend_kill_hotkey(host.clone());
+            Ok(Value::Null)
+        }
+        "resume_kill_hotkey" => Ok(serde_json::to_value(crate::commands::resume_kill_hotkey(
+            host.clone(),
+        ))
+        .expect("serializable command response")),
         "set_autostart" => {
             crate::commands::set_autostart(host.clone(), argument::<bool>(&args, "enabled")?)
                 .map(|value| serde_json::to_value(value).expect("serializable command response"))

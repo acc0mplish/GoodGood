@@ -70,10 +70,14 @@ impl Desktop {
                 | "set_paused"
                 | "set_hotkey"
                 | "set_hotkey_enabled"
+                | "set_kill_hotkey"
+                | "set_kill_hotkey_enabled"
                 // In order with the check started after it.
                 | "audit_forget"
                 | "suspend_hotkey"
                 | "resume_hotkey"
+                | "suspend_kill_hotkey"
+                | "resume_kill_hotkey"
                 | "quit"
                 | "task_manager_ready"
                 | "apply_settings_import"
@@ -505,6 +509,28 @@ impl Desktop {
                 }
                 "goodgood-restored" => self.restored(&event.value, window, cx),
                 "goodgood-hotkey-changed" => self.hotkey_changed(window, cx),
+                "goodgood-foreground-kill" => {
+                    let outcome = text(&event.value, "outcome").to_owned();
+                    let name = text(&event.value, "name").to_owned();
+                    let kind = match outcome.as_str() {
+                        "killed" => ToastKind::Success,
+                        "accessDenied" | "failed" => ToastKind::Error,
+                        _ => ToastKind::Info,
+                    };
+                    let message = match outcome.as_str() {
+                        "protected" if name.is_empty() => {
+                            label("shell.foregroundKill.protectedUnknown")
+                        }
+                        "protected" => tr!("shell.foregroundKill.protected", name = name),
+                        "killed" => tr!("shell.foregroundKill.killed", name = name),
+                        "accessDenied" => tr!("shell.foregroundKill.accessDenied", name = name),
+                        "notFound" => tr!("shell.foregroundKill.notFound", name = name),
+                        "failed" => tr!("shell.foregroundKill.failed", name = name),
+                        _ => label("shell.foregroundKill.noWindow"),
+                    };
+                    self.notify_toast(kind, message);
+                    changed = true;
+                }
                 "goodgood-show-update" => self.open_dialog("update", json!({}), window, cx),
                 "goodgood-tray-panel" => {
                     self.tray_flyout(super::tray::Kind::Panel, &event.value, window, cx)

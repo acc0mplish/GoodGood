@@ -6,7 +6,7 @@ pub(super) mod rule_events;
 use gpui_kit::base::ElementExt;
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::dialog::{Dialog, DialogEntrance};
-use widgets::{ButtonExt, Field, Handler, Toast, ToastKind, Tone};
+use widgets::{ButtonExt, Field, Handler, HotkeyTarget, Toast, ToastKind, Tone};
 
 /// What confirming a generic confirmation does.
 #[derive(Clone)]
@@ -374,7 +374,7 @@ impl Desktop {
             }
             "hotkey" => {
                 self.preference("settingsSection", json!("hotkey"), window, cx);
-                self.begin_hotkey(window, cx);
+                self.begin_hotkey(HotkeyTarget::Main, window, cx);
                 return;
             }
             "rule" => {

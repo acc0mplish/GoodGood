@@ -890,7 +890,10 @@ impl Desktop {
             self.show_update_notice(text(&status, "state"), text(&status, "version"));
         }
         if control["recordHotkey"].as_bool() == Some(true) {
-            self.begin_hotkey(window, cx);
+            self.begin_hotkey(widgets::HotkeyTarget::Main, window, cx);
+        }
+        if control["recordKillHotkey"].as_bool() == Some(true) {
+            self.begin_hotkey(widgets::HotkeyTarget::Kill, window, cx);
         }
         if self.options.fixture.is_some()
             && let Some(keys) = control["keys"].as_array()

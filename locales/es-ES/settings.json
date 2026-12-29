@@ -152,6 +152,10 @@
   "hotkey": {
     "title": "Mostrar u ocultar GoodGood",
     "desc": "Atajo global que funciona en la mayoría de los programas.",
+    "killHotkey": {
+      "title": "Forzar cierre de la aplicación en primer plano",
+      "desc": "Finaliza de inmediato el proceso de la ventana activa cuando una aplicación en pantalla completa deja de responder. Desactivado de forma predeterminada."
+    },
     "help": "Pulse y suelte una combinación de teclas para guardarla. Esc cancela; Backspace desactiva el atajo.",
     "recording": "Presione una nueva combinación de teclas…",
     "change": "Cambiar",

@@ -152,6 +152,10 @@
   "hotkey": {
     "title": "GoodGood ein- oder ausblenden",
     "desc": "Globale Tastenkombination, die in den meisten Programmen wirkt.",
+    "killHotkey": {
+      "title": "App im Vordergrund sofort beenden",
+      "desc": "Beendet den Prozess des aktiven Fensters sofort, wenn eine Vollbild-App nicht mehr reagiert. Standardmäßig aus."
+    },
     "help": "Drücken Sie eine Tastenkombination und lassen Sie sie wieder los, um sie zu speichern. Esc bricht ab; Mit der Rücktaste wird die Tastenkombination deaktiviert.",
     "recording": "Drücken Sie eine neue Tastenkombination…",
     "change": "Ändern",

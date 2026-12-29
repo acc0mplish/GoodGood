@@ -206,5 +206,14 @@
     "remainingSeconds": "{seconds}초 남음",
     "turnOff": "절전 방지 끄기",
     "turnOffHint": "클릭하면 절전 방지를 끕니다"
+  },
+  "foregroundKill": {
+    "killed": "프로세스를 종료했습니다: {name}",
+    "protected": "보호된 프로세스여서 종료하지 않았습니다: {name}",
+    "protectedUnknown": "보호된 프로세스여서 종료하지 않았습니다.",
+    "accessDenied": "권한이 없어 종료하지 못했습니다: {name}",
+    "notFound": "이미 종료되었거나 찾을 수 없습니다: {name}",
+    "failed": "프로세스를 종료하지 못했습니다: {name}",
+    "noWindow": "활성 창이 없어 종료할 프로세스를 찾지 못했습니다."
   }
 }

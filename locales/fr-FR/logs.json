@@ -34,6 +34,14 @@
     "end": "Fin",
     "dateHint": "YYYY-MM-DD HH:MM",
     "apply": "Appliquer",
+    "presets": "Préréglages de filtre",
+    "presetNameHint": "Nom du préréglage",
+    "presetSave": "Enregistrer",
+    "presetDelete": "Supprimer le préréglage",
+    "noPresets": "Aucun préréglage enregistré",
+    "presetNameRequired": "Saisissez un nom de préréglage.",
+    "presetFull": "Jusqu’à 20 préréglages peuvent être enregistrés.",
+    "presetSaved": "Préréglage de filtre enregistré",
     "error": {
       "idNumber": "Un ID doit être un nombre compris entre 0 et 65535.",
       "idRange": "La première valeur d’une plage ne doit pas dépasser la dernière.",
@@ -43,6 +51,10 @@
       "dateReversed": "Le début est postérieur à la fin.",
       "dateBoth": "Saisissez à la fois un début et une fin."
     }
+  },
+  "zone": {
+    "local": "Heure locale",
+    "utc": "UTC"
   },
   "menu": {
     "other": "Autre journal…",
@@ -161,6 +173,7 @@
     "confirmSearchIgnored": "Le texte de recherche n’est pas appliqué.",
     "saved": "Enregistré",
     "banner": "Affichage du fichier {name}. Ce n’est pas le journal actuel de ce PC.",
+    "bannerMany": "Affichage de {count} fichiers ensemble. Ce ne sont pas les journaux actuels de ce PC.",
     "count": "{count} événements",
     "return": "Revenir aux journaux de ce PC",
     "periodAll": "Fichier entier",

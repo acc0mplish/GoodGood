@@ -3271,6 +3271,7 @@ mod tests {
             channel: channel.into(),
             provider: provider.into(),
             data: Box::from(""),
+            file: None,
         };
         let related = device_log_related();
         assert!(related.subject.is_none());

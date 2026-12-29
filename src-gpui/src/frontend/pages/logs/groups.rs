@@ -281,6 +281,7 @@ pub(super) fn bars(this: &Desktop, window: &mut Window, cx: &mut Context<Desktop
             state.hover
         }
     };
+    let zone = this.logs.zone;
     let tip = hover.and_then(|index| {
         let bin = tip_bins.get(index)?;
         let (start, end) = bin_span(from, to, count, index)?;
@@ -288,8 +289,8 @@ pub(super) fn bars(this: &Desktop, window: &mut Window, cx: &mut Context<Desktop
             index,
             tr!(
                 "logs.bar.tip",
-                from = short_time(start),
-                to = short_time(end),
+                from = short_time(start, zone),
+                to = short_time(end, zone),
                 errors = theme::count(bin[0] as f64),
                 warnings = theme::count(bin[1] as f64),
                 others = theme::count(bin[2] as f64)
@@ -338,8 +339,8 @@ pub(super) fn bars(this: &Desktop, window: &mut Window, cx: &mut Context<Desktop
                     .justify_between()
                     .text_size(theme::font(11.))
                     .text_color(p.faint)
-                    .child(short_time(from))
-                    .child(short_time(to)),
+                    .child(short_time(from, zone))
+                    .child(short_time(to, zone)),
             ),
     )
 }
@@ -351,6 +352,7 @@ pub(super) fn list(this: &mut Desktop, window: &mut Window, cx: &mut Context<Des
     let rows = this.logs.shown.clone();
     let multi = multi_channel(this.logs.file.is_some(), &this.logs.channels, &rows);
     let chosen = this.logs.selected;
+    let zone = this.logs.zone;
     let owner = cx.entity().downgrade();
     let base = this.logs.scroll.0.borrow().base_handle.clone();
     let list = uniform_list(
@@ -422,7 +424,7 @@ pub(super) fn list(this: &mut Desktop, window: &mut Window, cx: &mut Context<Des
                         .truncate()
                         .text_color(p.muted)
                         .font_features(tabular.clone())
-                        .child(short_time(group.last));
+                        .child(short_time(group.last, zone));
                     let id_cell = div()
                         .w(px(ID_WIDTH))
                         .flex_shrink_0()

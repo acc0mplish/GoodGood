@@ -70,7 +70,7 @@
 
 `event_log`는 Windows 이벤트 로그를 읽기 전용으로 다룹니다. 이벤트는 채널, 원본과 ID로 식별하고 목록에는 최신순으로 최대 50,000건을 보관합니다(`reader::MOST`).
 
-- **읽기** (`reader.rs`, `channels.rs`): `EvtQuery`로 채널이나 `.evtx` 파일을 최신순으로 열고 `EvtNext`로 한 번에 256건을 읽다가 일부 채널이 거부하면 묶음을 줄입니다. 실패는 `Denied`, `Missing`, `Query`, `Other`로 나누고 `Outcome`에 잘림, 취소와 중단 오류 코드를 남깁니다. `channels`는 관리·운영 채널만 나열하고 Debug와 Analytic 채널은 제외합니다.
+- **읽기** (`reader.rs`, `channels.rs`): `EvtQuery`로 채널이나 `.evtx` 파일을 최신순으로 열고 `EvtNext`로 한 번에 256건을 읽다가 일부 채널이 거부하면 묶음을 줄입니다. 파일에서 읽은 이벤트는 `Event::file`에 그 파일 경로를 남기며 `Key::of`가 여러 파일을 합친 목록에서도 원래 파일을 고릅니다. 실패는 `Denied`, `Missing`, `Query`, `Other`로 나누고 `Outcome`에 잘림, 취소와 중단 오류 코드를 남깁니다. `channels`는 관리·운영 채널만 나열하고 Debug와 Analytic 채널은 제외합니다.
 - **본문** (`detail.rs`, `messages.rs`, `xml.rs`, `codes.rs`): 원본별 메시지 파일을 `EvtOpenPublisherMetadata`로 열고 `EvtFormatMessage`로 본문을 만듭니다. 본문과 XML은 64 KiB로 제한하고 제어 문자와 방향 문자를 보이는 기호로 바꿉니다. XML에서 필드와 컴퓨터 이름을 읽고, `FormatMessageW`로 Win32·HRESULT와 `ntdll.dll`의 NTSTATUS 설명을 조회합니다.
 - **해석** (`known.rs`, `filter.rs`, `list.rs`, `related.rs`): 주요 이벤트는 7가지 주제의 13종 이벤트이며 실패 이유, 로그온 유형, 예외와 Windows Update 코드를 풀이합니다. `filter::xpath`가 기간, 수준, 감사 결과, ID, 원본 조건을 Windows XPath로 만들고 조건은 20개까지입니다. `list`는 `id`, `source`, `level`, `channel` 검색 키, 수준별 건수, 구간별 막대와 묶음을 계산하고 `related`는 서비스, `.exe` 프로세스와 보안 점검 W-04, W-40, W-42의 관련 조건을 만듭니다.
 - **구독** (`live.rs`): `EvtSubscribe`의 `EvtSubscribeToFutureEvents`로 지금부터 기록되는 이벤트만 받아 64건씩 넘깁니다. 300 ms마다 취소 플래그를 확인하며 이 함수는 부른 스레드를 붙잡습니다.

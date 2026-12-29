@@ -29,12 +29,11 @@ const WIDE_MIN: f32 = 1200.;
 mod helpers {
     use super::*;
 
-    pub(super) fn short_time(ms: i64) -> String {
+    pub(super) fn short_time(ms: i64, zone: model::LogZone) -> String {
         let Ok(value) = time::OffsetDateTime::from_unix_timestamp(ms.div_euclid(1000)) else {
             return label("format.missing");
         };
-        let offset = time::UtcOffset::local_offset_at(value).unwrap_or(time::UtcOffset::UTC);
-        let v = value.to_offset(offset);
+        let v = value.to_offset(zone.offset_at(ms));
         let date = format!("{:02}-{:02}", u8::from(v.month()), v.day());
         format!("{date} {:02}:{:02}:{:02}", v.hour(), v.minute(), v.second())
     }
@@ -222,7 +221,7 @@ mod helpers {
         (one_line(&visible(&event.data)), true)
     }
 
-    pub(super) fn tag_name(tag: &model::Tag) -> String {
+    pub(super) fn tag_name(tag: &model::Tag, zone: model::LogZone) -> String {
         match tag {
             model::Tag::Id(a, b) if a == b => tr!("logs.tag.id", value = a),
             model::Tag::Id(a, b) => tr!("logs.tag.idRange", from = a, to = b),
@@ -233,8 +232,8 @@ mod helpers {
             }
             model::Tag::Zoom(from, to) => tr!(
                 "logs.tag.zoom",
-                from = short_time(*from),
-                to = short_time(*to)
+                from = short_time(*from, zone),
+                to = short_time(*to, zone)
             ),
             model::Tag::Related(name) => {
                 tr!("logs.tag.related", name = name.as_str())
@@ -488,8 +487,37 @@ impl Desktop {
             label("logs.period.custom"),
             Action::Logs(LogsAction::OpenFilter),
         ));
-        let period_text = io::period_text(self.logs.period, file);
+        let period_text = io::period_text(self.logs.period, file, self.logs.zone);
         let period_dd = self.drop_down("logs-period", period_text, items, cx);
+        let zone = self.logs.zone;
+        let mut zone_items = vec![
+            MenuItem::new(
+                label("logs.zone.local"),
+                Action::Logs(LogsAction::Zone(model::LogZone::Local)),
+            )
+            .checked(zone == model::LogZone::Local),
+            MenuItem::new(
+                label("logs.zone.utc"),
+                Action::Logs(LogsAction::Zone(model::LogZone::Utc)),
+            )
+            .checked(zone == model::LogZone::Utc),
+            MenuItem::separator(),
+        ];
+        for seconds in model::COMMON_ZONE_OFFSETS {
+            zone_items.push(
+                MenuItem::new(
+                    model::offset_text(seconds),
+                    Action::Logs(LogsAction::Zone(model::LogZone::Fixed(seconds))),
+                )
+                .checked(zone == model::LogZone::Fixed(seconds)),
+            );
+        }
+        let zone_text = match zone {
+            model::LogZone::Local => label("logs.zone.local"),
+            model::LogZone::Utc => label("logs.zone.utc"),
+            model::LogZone::Fixed(seconds) => model::offset_text(seconds),
+        };
+        let zone_dd = self.drop_down("logs-zone", zone_text, zone_items, cx);
         let narrow = &self.logs.conditions.narrow;
         let filter_active = !narrow.ids.is_empty()
             || !narrow.without_ids.is_empty()
@@ -536,6 +564,7 @@ impl Desktop {
                 .border_color(p.stroke)
                 .children(channel_dd)
                 .child(period_dd)
+                .child(zone_dd)
                 .into_any_element();
         }
         let live_on = self.logs.live.on;
@@ -788,6 +817,7 @@ impl Desktop {
             .children(channel_dd)
             .children(buttons)
             .child(period_dd)
+            .child(zone_dd)
             .child(filter_button)
             .child(live_button)
             .child(right);
@@ -862,7 +892,7 @@ impl Desktop {
                 .bg(p.control_face)
                 .text_size(theme::font(12.))
                 .text_color(p.ink);
-            row = row.child(pill.child(tag_name(tag)).child(x));
+            row = row.child(pill.child(tag_name(tag, self.logs.zone)).child(x));
         }
         let clear = self.btn_small("logs-clear-all", label("logs.clearAll"), None, Tone::Ghost);
         let clear =
@@ -1093,7 +1123,7 @@ impl Desktop {
         if let Some(list) = &self.logs.oldest {
             for (channel, value) in list {
                 let detail = match value {
-                    Ok(Some(time)) => tr!("logs.oldest", time = short_time(*time)),
+                    Ok(Some(time)) => tr!("logs.oldest", time = short_time(*time, self.logs.zone)),
                     Ok(None) => label("logs.key.noEvents"),
                     Err(failure) => failure_text(failure),
                 };
@@ -1147,6 +1177,7 @@ impl Desktop {
         let p = self.palette;
         let multi = multi_channel(self.logs.file.is_some(), &self.logs.channels, shown);
         let chosen = self.logs.selected;
+        let zone = self.logs.zone;
         let owner = cx.entity().downgrade();
         let (events, rows) = (events.clone(), shown.clone());
         let base = self.logs.scroll.0.borrow().base_handle.clone();
@@ -1185,7 +1216,7 @@ impl Desktop {
                             .truncate()
                             .text_color(p.muted)
                             .font_features(tabular.clone())
-                            .child(short_time(event.time));
+                            .child(short_time(event.time, zone));
                         let text_cell = div()
                             .flex_1()
                             .min_w_0()
@@ -1322,7 +1353,7 @@ impl Desktop {
         let latest = tr!(
             "logs.more.latest",
             count = count,
-            time = short_time(shown.from)
+            time = short_time(shown.from, self.logs.zone)
         );
         let older = tr!("logs.more.older", count = count);
         let older = self.btn_small("logs-older", older, None, Tone::Plain);

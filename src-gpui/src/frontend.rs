@@ -794,6 +794,8 @@ impl Desktop {
         if this.page != "processes" {
             (this.sort, this.descending) = tables::saved_sort(&this.page, &this.prefs);
         }
+        let saved_presets = this.prefs.get::<Value>("logPresets", Value::Null);
+        this.logs.presets = logs::model::parse_presets(&saved_presets);
         this.subscriptions.push(
             cx.subscribe_in(&search, window, |this, _, event, window, cx| match event {
                 InputEvent::Change => {

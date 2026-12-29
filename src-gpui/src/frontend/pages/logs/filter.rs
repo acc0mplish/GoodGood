@@ -133,6 +133,8 @@ impl Desktop {
         self.form("logsFilterId", &id_text, window, cx);
         self.form("logsFilterStart", &start_text, window, cx);
         self.form("logsFilterEnd", &end_text, window, cx);
+        self.form("logsPresetName", "", window, cx);
+        self.logs.preset_error = None;
         self.logs.filter_providers = providers;
         self.logs.filter_provider_choices = if self.logs.view == model::View::Key {
             Vec::new()
@@ -170,7 +172,111 @@ impl Desktop {
     pub(crate) fn logs_close_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.logs.filter_open = false;
         self.logs.filter_errors = [None; 3];
+        self.logs.preset_error = None;
         self.logs_restore_filter_focus(window, cx);
+        cx.notify();
+    }
+
+    /// Saves the dialog's ID and source selection together with the current
+    /// levels and search text under the typed name. No file path or channel
+    /// is stored.
+    pub(in crate::frontend) fn logs_save_preset(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let _ = window;
+        let name = self
+            .forms
+            .get("logsPresetName")
+            .map(|input| input.read(cx).value().trim().to_owned())
+            .unwrap_or_default();
+        if name.is_empty() {
+            self.logs.preset_error = Some("logs.filterDialog.presetNameRequired");
+            cx.notify();
+            return;
+        }
+        let id_text = self
+            .forms
+            .get("logsFilterId")
+            .map(|input| input.read(cx).value().to_string())
+            .unwrap_or_default();
+        let (ids, without_ids) = match lf::parse_ids(&id_text) {
+            Ok(parsed) => parsed,
+            Err(IdError::Number) => {
+                self.logs.preset_error = Some("logs.filterDialog.error.idNumber");
+                cx.notify();
+                return;
+            }
+            Err(IdError::Range) => {
+                self.logs.preset_error = Some("logs.filterDialog.error.idRange");
+                cx.notify();
+                return;
+            }
+            Err(IdError::Many) => {
+                self.logs.preset_error = Some("logs.filterDialog.error.idMany");
+                cx.notify();
+                return;
+            }
+        };
+        let mut preset = model::Preset::from_conditions(name, &self.logs.conditions);
+        preset.ids = ids;
+        preset.without_ids = without_ids;
+        preset.providers = self.logs.filter_providers.clone();
+        match model::save_preset(&mut self.logs.presets, preset) {
+            Ok(()) => {
+                self.logs.preset_error = None;
+                self.prefs
+                    .set("logPresets", model::presets_value(&self.logs.presets));
+                self.notify_toast(
+                    widgets::ToastKind::Success,
+                    label("logs.filterDialog.presetSaved"),
+                );
+            }
+            Err(()) => {
+                self.logs.preset_error = Some("logs.filterDialog.presetFull");
+            }
+        }
+        cx.notify();
+    }
+
+    pub(in crate::frontend) fn logs_apply_preset(
+        &mut self,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(preset) = self
+            .logs
+            .presets
+            .iter()
+            .find(|preset| preset.name == name)
+            .cloned()
+        else {
+            return;
+        };
+        preset.apply(&mut self.logs.conditions);
+        self.logs.filter_providers = preset.providers.clone();
+        self.logs.filter_provider_choices = if self.logs.view == model::View::Key {
+            Vec::new()
+        } else {
+            top_providers(&self.logs.events, &self.logs.filter_providers)
+        };
+        let id_text = lf::format_ids(&preset.ids, &preset.without_ids);
+        if let Some(input) = self.forms.get("logsFilterId").cloned() {
+            input.update(cx, |state, cx| state.set_value(id_text, window, cx));
+        }
+        self.logs_set_query(preset.query.clone(), window, cx);
+        self.logs.preset_error = None;
+        self.logs_close_filter(window, cx);
+        self.logs_recompute(cx);
+        cx.notify();
+    }
+
+    pub(in crate::frontend) fn logs_delete_preset(&mut self, name: &str, cx: &mut Context<Self>) {
+        model::remove_preset(&mut self.logs.presets, name);
+        self.prefs
+            .set("logPresets", model::presets_value(&self.logs.presets));
         cx.notify();
     }
 
@@ -331,7 +437,12 @@ impl Desktop {
         let keys: &[&str] = if self.logs.other_open {
             &["logsChannelSearch"]
         } else if self.logs.filter_open {
-            &["logsFilterId", "logsFilterStart", "logsFilterEnd"]
+            &[
+                "logsFilterId",
+                "logsFilterStart",
+                "logsFilterEnd",
+                "logsPresetName",
+            ]
         } else {
             return false;
         };
@@ -468,6 +579,114 @@ impl Desktop {
             &scroll,
             p.dark,
         ));
+        let presets = self.logs.presets.clone();
+        let mut preset_list = div()
+            .id("logs-presets")
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .max_h(px(120.))
+            .overflow_y_scroll()
+            .on_scroll(|_, _, cx| cx.stop_propagation());
+        if presets.is_empty() {
+            preset_list = preset_list.child(
+                div()
+                    .px(px(8.))
+                    .py(px(4.))
+                    .text_size(theme::font(12.))
+                    .text_color(p.muted)
+                    .child(label("logs.filterDialog.noPresets")),
+            );
+        }
+        for preset in presets {
+            let name = preset.name.clone();
+            let apply_name = name.clone();
+            let delete_name = name.clone();
+            preset_list = preset_list.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(
+                        Button::new(SharedString::from(format!("logs-preset-{name}")))
+                            .flex_1()
+                            .min_w_0()
+                            .h(px(28.))
+                            .px(px(8.))
+                            .rounded(px(4.))
+                            .flex()
+                            .items_center()
+                            .text_size(theme::font(12.))
+                            .text_color(p.ink)
+                            .hover(move |style| style.bg(p.hover))
+                            .child(div().flex_1().min_w_0().truncate().child(name.clone()))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.act(
+                                    Action::Logs(LogsAction::PresetApply(apply_name.clone())),
+                                    window,
+                                    cx,
+                                )
+                            })),
+                    )
+                    .child(
+                        Button::new(SharedString::from(format!("logs-preset-delete-{name}")))
+                            .h(px(28.))
+                            .px(px(6.))
+                            .rounded(px(4.))
+                            .flex()
+                            .items_center()
+                            .hover(move |style| style.bg(p.hover))
+                            .accessibility_label(label("logs.filterDialog.presetDelete"))
+                            .child(icon("TrashIcon", p.muted).size(px(13.)))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.act(
+                                    Action::Logs(LogsAction::PresetDelete(delete_name.clone())),
+                                    window,
+                                    cx,
+                                )
+                            })),
+                    ),
+            );
+        }
+        let save = self
+            .btn_small(
+                "logs-preset-save",
+                label("logs.filterDialog.presetSave"),
+                None,
+                Tone::Plain,
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.act(Action::Logs(LogsAction::PresetSave), window, cx)
+            }));
+        let mut preset_name_row = div().flex().items_center().gap(px(6.));
+        if let Some(state) = self.forms.get("logsPresetName") {
+            preset_name_row =
+                preset_name_row.child(div().flex_1().min_w_0().child(self.text_field(
+                    state,
+                    widgets::input(state),
+                    Field::Boxed,
+                    label("logs.filterDialog.presetNameHint").into(),
+                    true,
+                    window,
+                    cx,
+                )));
+        }
+        preset_name_row = preset_name_row.child(save);
+        let mut presets_section = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(heading("logs.filterDialog.presets"))
+            .child(preset_list)
+            .child(preset_name_row);
+        if let Some(error) = self.logs.preset_error {
+            presets_section = presets_section.child(
+                div()
+                    .text_size(theme::font(11.))
+                    .text_color(p.danger)
+                    .child(label(error)),
+            );
+        }
         let cancel = self
             .btn(
                 "logs-filter-cancel",
@@ -499,7 +718,7 @@ impl Desktop {
         let card = div()
             .id("logs-filter-dialog")
             .w(px(440.))
-            .max_h(px(540.))
+            .max_h(px(640.))
             .flex()
             .flex_col()
             .gap(px(12.))
@@ -520,7 +739,19 @@ impl Desktop {
                     this.act(Action::Logs(LogsAction::FilterClose), window, cx);
                 } else if key == "enter" && this.logs_filter_typing(window, cx) {
                     cx.stop_propagation();
-                    this.act(Action::Logs(LogsAction::FilterApply), window, cx);
+                    let preset_typing = this
+                        .forms
+                        .get("logsPresetName")
+                        .is_some_and(|input| input.read(cx).focus_handle(cx).is_focused(window));
+                    this.act(
+                        Action::Logs(if preset_typing {
+                            LogsAction::PresetSave
+                        } else {
+                            LogsAction::FilterApply
+                        }),
+                        window,
+                        cx,
+                    );
                 }
             }))
             .child(
@@ -532,6 +763,7 @@ impl Desktop {
             .when(!key_view, |card| card.child(id))
             .child(div().flex().gap(px(8.)).child(start).child(end))
             .when(!key_view, |card| card.child(sources))
+            .child(presets_section)
             .child(
                 div()
                     .flex()

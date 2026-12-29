@@ -87,4 +87,7 @@ pub struct Event {
     pub provider: Arc<str>,
     /// The event's values, one per line, cut short when long.
     pub data: Box<str>,
+    /// The saved file this event was read from; `None` for this computer's
+    /// live logs. A list may merge several files, so each event keeps its own.
+    pub file: Option<Arc<PathBuf>>,
 }

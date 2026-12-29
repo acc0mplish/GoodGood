@@ -34,6 +34,14 @@
     "end": "End",
     "dateHint": "YYYY-MM-DD HH:MM",
     "apply": "Apply",
+    "presets": "Filter presets",
+    "presetNameHint": "Preset name",
+    "presetSave": "Save",
+    "presetDelete": "Delete preset",
+    "noPresets": "No saved presets",
+    "presetNameRequired": "Enter a preset name.",
+    "presetFull": "Up to 20 presets can be saved.",
+    "presetSaved": "Filter preset saved",
     "error": {
       "idNumber": "An ID must be a number from 0 to 65535.",
       "idRange": "A range's first value must not be greater than its last.",
@@ -43,6 +51,10 @@
       "dateReversed": "The start is later than the end.",
       "dateBoth": "Enter both a start and an end."
     }
+  },
+  "zone": {
+    "local": "Local time",
+    "utc": "UTC"
   },
   "menu": {
     "other": "Other log…",
@@ -161,6 +173,7 @@
     "confirmSearchIgnored": "The search text is not applied.",
     "saved": "Saved",
     "banner": "Viewing the file {name}. This is not the current log of this PC.",
+    "bannerMany": "Viewing {count} files together. These are not this PC's current logs.",
     "count": "{count} events",
     "return": "Return to this PC's logs",
     "periodAll": "Whole file",

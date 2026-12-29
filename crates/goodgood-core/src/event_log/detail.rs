@@ -28,9 +28,10 @@ impl Key {
     pub fn of(source: &Source, event: &Event) -> Self {
         Self {
             // A list may join several logs; the event says which one it is from.
-            source: match source {
-                Source::Channel(_) => Source::Channel(event.channel.to_string()),
-                Source::File(path) => Source::File(path.clone()),
+            source: match (event.file.as_ref(), source) {
+                (Some(file), _) => Source::File((**file).clone()),
+                (None, Source::File(path)) => Source::File(path.clone()),
+                (None, Source::Channel(_)) => Source::Channel(event.channel.to_string()),
             },
             record: event.record,
             provider: event.provider.clone(),
@@ -302,6 +303,32 @@ mod tests {
     use crate::event_log::{Event, Failure, Source};
     use std::borrow::Cow;
     use std::sync::atomic::AtomicBool;
+
+    #[test]
+    fn key_of_uses_the_events_own_file() {
+        let first = std::path::PathBuf::from("first.evtx");
+        let second = std::path::PathBuf::from("second.evtx");
+        let event = Event {
+            file: Some(std::sync::Arc::new(second.clone())),
+            ..crate::event_log::known::sample("System", "Disk", 1, "")
+        };
+        assert_eq!(
+            Key::of(&Source::File(first.clone()), &event).source,
+            Source::File(second)
+        );
+        let channel = Event {
+            file: None,
+            ..crate::event_log::known::sample("System", "Disk", 2, "")
+        };
+        assert_eq!(
+            Key::of(&Source::File(first), &channel).source,
+            Source::File(std::path::PathBuf::from("first.evtx"))
+        );
+        assert_eq!(
+            Key::of(&Source::Channel("Ignored".into()), &channel).source,
+            Source::Channel("System".into())
+        );
+    }
 
     fn events(channel: &str, limit: usize) -> (Source, Vec<Event>) {
         let source = Source::Channel(channel.into());

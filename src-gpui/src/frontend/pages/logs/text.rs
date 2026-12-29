@@ -430,7 +430,7 @@ impl Desktop {
                     let bytes = text_box(bytes, 12., p.muted);
                     let col = col.child(bytes.font_features(theme::tabular()));
                     if *modified > 0 {
-                        let when = text_box(short_time(*modified), 11., p.faint);
+                        let when = text_box(short_time(*modified, self.logs.zone), 11., p.faint);
                         col.child(when.font_features(theme::tabular()))
                     } else {
                         col

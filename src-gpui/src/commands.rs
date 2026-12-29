@@ -1378,8 +1378,8 @@ pub fn logs_elevate(
     crate::admin::reopen_elevated(&app, crate::admin::Continue::Logs(period))
 }
 
-/// Picks an event log file to open; None when the dialog is cancelled.
-pub fn logs_pick_open() -> Option<String> {
+/// Picks one or more event log files to open; None when the dialog is cancelled.
+pub fn logs_pick_open() -> Option<Vec<String>> {
     logs::pick_open()
 }
 

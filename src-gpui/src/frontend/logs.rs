@@ -69,6 +69,11 @@ pub(super) enum LogsAction {
     /// Back to the page or main view an item view was opened from.
     Back,
     HelpPick(filter::HelpChoice),
+    /// How event times are displayed.
+    Zone(model::LogZone),
+    PresetSave,
+    PresetApply(String),
+    PresetDelete(String),
 }
 #[allow(dead_code)] // The page view chooses a tab.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -157,6 +162,13 @@ pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) channels: Vec<String>,
     pub(in crate::frontend) conditions: model::Conditions,
     pub(in crate::frontend) file: Option<PathBuf>,
+    /// Every opened `.evtx` file; `file` is the first of them while open.
+    pub(in crate::frontend) files: Vec<PathBuf>,
+    /// How event times are shown (`LogZone`).
+    pub(in crate::frontend) zone: model::LogZone,
+    /// Saved filter presets from the preferences, conditions only.
+    pub(in crate::frontend) presets: Vec<model::Preset>,
+    pub(in crate::frontend) preset_error: Option<&'static str>,
     pub(in crate::frontend) saved: Option<model::SavedView>,
     pub(in crate::frontend) events: Arc<Vec<Event>>,
     pub(in crate::frontend) shown: Arc<model::Shown>,
@@ -223,6 +235,10 @@ impl Default for LogsState {
             channels: DEFAULT_CHANNELS.iter().map(|name| (*name).into()).collect(),
             conditions: model::Conditions::default(),
             file: None,
+            files: Vec::new(),
+            zone: model::LogZone::Local,
+            presets: Vec::new(),
+            preset_error: None,
             saved: None,
             events: Arc::new(Vec::new()),
             shown: Arc::new(model::Shown::default()),
@@ -816,7 +832,12 @@ impl Desktop {
         .detach();
     }
     /// Sets the logs search text everywhere it is kept.
-    fn logs_set_query(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::frontend) fn logs_set_query(
+        &mut self,
+        query: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.logs.conditions.query = query.clone();
         self.queries.insert("logs".into(), query.clone());
         self.query = query.clone();
@@ -942,20 +963,24 @@ impl Desktop {
             to,
             ..Filter::default()
         };
-        let sources: Vec<(String, Source)> = match &self.logs.file {
-            Some(path) => {
-                let name = path.file_name().map_or_else(
-                    || path.to_string_lossy().into_owned(),
-                    |name| name.to_string_lossy().into_owned(),
-                );
-                vec![(name, io::source(Some(path), ""))]
-            }
-            None => self
-                .logs
+        let sources: Vec<(String, Source)> = if self.logs.files.is_empty() {
+            self.logs
                 .channels
                 .iter()
                 .map(|channel| (channel.clone(), io::source(None, channel)))
-                .collect(),
+                .collect()
+        } else {
+            self.logs
+                .files
+                .iter()
+                .map(|path| {
+                    let name = path.file_name().map_or_else(
+                        || path.to_string_lossy().into_owned(),
+                        |name| name.to_string_lossy().into_owned(),
+                    );
+                    (name, Source::File(path.clone()))
+                })
+                .collect()
         };
         let query = match xpath(&filter) {
             Ok(query) => query,
@@ -1890,6 +1915,15 @@ impl Desktop {
             LogsAction::FilterProvider(name) => self.logs_toggle_provider(name, cx),
             LogsAction::FilterApply => self.logs_apply_filter(window, cx),
             LogsAction::FilterClose => self.logs_close_filter(window, cx),
+            LogsAction::Zone(zone) => {
+                if self.logs.zone != zone {
+                    self.logs.zone = zone;
+                    cx.notify();
+                }
+            }
+            LogsAction::PresetSave => self.logs_save_preset(window, cx),
+            LogsAction::PresetApply(name) => self.logs_apply_preset(&name, window, cx),
+            LogsAction::PresetDelete(name) => self.logs_delete_preset(&name, cx),
             LogsAction::OtherOpen => self.logs_open_other(window, cx),
             LogsAction::OtherClose => self.logs_close_other(window, cx),
             LogsAction::OtherPick(name) => {
@@ -2026,6 +2060,7 @@ mod tests {
             channel: channel.into(),
             provider: "Disk".into(),
             data: "".into(),
+            file: None,
         }
     }
     #[test]

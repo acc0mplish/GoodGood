@@ -148,12 +148,11 @@ fn message_missing(detail: &Detail) -> String {
     label(key)
 }
 
-fn full_time(ms: i64) -> String {
+fn full_time(ms: i64, zone: model::LogZone) -> String {
     let Ok(value) = time::OffsetDateTime::from_unix_timestamp(ms.div_euclid(1000)) else {
         return label("format.missing");
     };
-    let offset = time::UtcOffset::local_offset_at(value).unwrap_or(time::UtcOffset::UTC);
-    let local = value.to_offset(offset);
+    let local = value.to_offset(zone.offset_at(ms));
     let stamp = crate::regional::date_time(local);
     format!("{stamp}.{:03}", ms.rem_euclid(1000))
 }
@@ -171,7 +170,7 @@ fn copy_line(name: &str, value: &str) -> String {
     }
 }
 
-fn summary_copy(event: &Event, detail: &Detail) -> String {
+fn summary_copy(event: &Event, detail: &Detail, zone: model::LogZone) -> String {
     let mut lines: Vec<String> = Vec::new();
     if let Some(key) = known::key(event) {
         lines.push(label(&format!("logEvents.name.{key}")));
@@ -188,7 +187,7 @@ fn summary_copy(event: &Event, detail: &Detail) -> String {
     for (name, value, text) in code_explanations(detail) {
         lines.push(code_line(&name, &value, text));
     }
-    let time = full_time(event.time);
+    let time = full_time(event.time, zone);
     let channel = channel_name(&event.channel);
     lines.push(copy_line(&label("logs.details.time"), &time));
     lines.push(copy_line(&label("logs.details.channel"), &channel));
@@ -202,9 +201,9 @@ fn summary_copy(event: &Event, detail: &Detail) -> String {
     lines.join("\n")
 }
 
-fn detail_copy(event: &Event, detail: &Detail, tab: Tab) -> Option<String> {
+fn detail_copy(event: &Event, detail: &Detail, tab: Tab, zone: model::LogZone) -> Option<String> {
     let text = match tab {
-        Tab::Summary => summary_copy(event, detail),
+        Tab::Summary => summary_copy(event, detail, zone),
         Tab::Original => detail.message.clone().unwrap_or_default(),
         Tab::Xml => detail.xml.clone(),
     };
@@ -287,7 +286,7 @@ impl Desktop {
         }
         let event = chosen_event(&self.logs)?;
         let detail = detail_result(&self.logs, event)?.as_ref().ok()?;
-        detail_copy(event, detail, tab)
+        detail_copy(event, detail, tab, self.logs.zone)
     }
 
     pub(super) fn logs_details(
@@ -502,7 +501,11 @@ impl Desktop {
             let body = code_body(explained, &p);
             column = column.child(section("CriterionIcon", title, body, &p));
         }
-        let time = fact_row(&label("logs.details.time"), &full_time(event.time), &p);
+        let time = fact_row(
+            &label("logs.details.time"),
+            &full_time(event.time, self.logs.zone),
+            &p,
+        );
         let channel = channel_name(&event.channel);
         let channel = fact_row(&label("logs.details.channel"), &visible(&channel), &p);
         let computer = fact_row(&label("logs.details.computer"), &detail.computer, &p);

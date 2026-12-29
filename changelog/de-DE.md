@@ -40,6 +40,7 @@ Für Benutzer sichtbare Änderungen der einzelnen GoodGood-Versionen. Die Versio
 - **Abhängigkeitssicherheit**: Aktualisiert heapless, serde_json und url auf Versionen mit behobenen Sicherheitshinweisen. ([#9](https://github.com/acc0mplish/GoodGood/issues/9))
 - **Prüfungsnachweise**: Erfasst die Windows-Bildschirme für PC-06, PC-07, PC-09, PC-10, PC-13, PC-14 und PC-17 automatisch und zentriert die ausgewählte Zeile in Listen.
 - **Updates**: Update-Prüfung und -Download verbinden sich direkt mit GitHub; die Beschleunigungs-Proxy-Einstellungen entfallen. Wird die Update-Information nicht gefunden, erscheint statt eines HTTP-Fehlers eine Erklärung.
+- **Traffic-Proxy-Port**: Das Portfeld liest den Port jetzt auch aus einer Adresse (`127.0.0.1:8080`) oder alten gespeicherten Werten korrekt und der Standardport ist jetzt 4663. Jeder Port von 1 bis 65535 kann verwendet werden.
 
 ### Bekannte Einschränkungen
 

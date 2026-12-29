@@ -40,6 +40,7 @@ Modifications visibles par les utilisateurs dans chaque version de GoodGood. Les
 - **Sécurité des dépendances**: Met à jour heapless, serde_json et url vers des versions corrigeant les avis de sécurité. ([#9](https://github.com/acc0mplish/GoodGood/issues/9))
 - **Captures de preuve de l'audit**: Prend automatiquement les captures Windows des éléments PC-06, PC-07, PC-09, PC-10, PC-13, PC-14 et PC-17, et centre la ligne sélectionnée dans les listes.
 - **Mises à jour**: La vérification et le téléchargement des mises à jour se connectent directement à GitHub et les réglages de proxy d'accélération ont été supprimés. Si les informations de mise à jour sont introuvables, un message explicatif s'affiche à la place d'une erreur HTTP.
+- **Port du proxy de trafic**: Le champ de port lit désormais correctement le port à partir d'une adresse (`127.0.0.1:8080`) ou d'anciennes valeurs enregistrées, et le port par défaut passe à 4663. N'importe quel port entre 1 et 65535 peut être utilisé.
 
 ### Limitations connues
 

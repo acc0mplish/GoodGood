@@ -40,6 +40,7 @@ User-visible changes in each GoodGood release. Version numbers follow the 2026.1
 - **Dependency security**: Updated heapless, serde_json and url to versions that fix security advisories. ([#9](https://github.com/acc0mplish/GoodGood/issues/9))
 - **Audit evidence screens**: Automatically captures the Windows screens for PC-06, PC-07, PC-09, PC-10, PC-13, PC-14 and PC-17, and centers the selected row in lists.
 - **Updates**: Update checks and downloads now connect to GitHub directly, and the acceleration proxy settings are gone. When the update information cannot be found, an explanation appears instead of an HTTP error.
+- **Traffic proxy port**: The port field now reads the port correctly from an address (`127.0.0.1:8080`) or old saved values, and the default port changed to 4663. Any port from 1 to 65535 can be used.
 
 ### Known limitations
 

@@ -754,6 +754,11 @@ impl Desktop {
         let topmost = toggle("desktopTopmost", monitor.topmost, "topmost");
         let locked = toggle("desktopLocked", monitor.locked, "locked");
         let through = toggle("desktopClickThrough", monitor.click_through, "clickThrough");
+        let auto_hide = toggle(
+            "desktopAutoHide",
+            monitor.auto_hide_fullscreen,
+            "autoHideFullscreen",
+        );
         let opacity = self.select(
             "components-desktop-opacity",
             label("components.desktop.opacity.title"),
@@ -822,6 +827,14 @@ impl Desktop {
                 "components.desktop.opacity.title",
                 "components.desktop.opacity.desc",
                 vec![opacity],
+                false,
+            ),
+            self.setting_text(
+                "desktopAutoHide",
+                "EyeOffIcon",
+                "components.desktop.autoHide.title",
+                "components.desktop.autoHide.desc",
+                vec![auto_hide],
                 false,
             ),
         ]

@@ -6,7 +6,7 @@ pub(super) mod rule_events;
 use gpui_kit::base::ElementExt;
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::dialog::{Dialog, DialogEntrance};
-use widgets::{ButtonExt, Field, Handler, Toast, ToastKind, Tone};
+use widgets::{ButtonExt, Field, Handler, HotkeyTarget, Toast, ToastKind, Tone};
 
 /// What confirming a generic confirmation does.
 #[derive(Clone)]
@@ -374,7 +374,7 @@ impl Desktop {
             }
             "hotkey" => {
                 self.preference("settingsSection", json!("hotkey"), window, cx);
-                self.begin_hotkey(window, cx);
+                self.begin_hotkey(HotkeyTarget::Main, window, cx);
                 return;
             }
             "rule" => {
@@ -584,6 +584,26 @@ impl Desktop {
                         },
                     ));
                 }
+                "palette" => {
+                    self.form("paletteSearch", "", window, cx);
+                    self.palette_selected = 0;
+                    if let Some(input) = self.forms.get("paletteSearch").cloned() {
+                        self.ui.input_subscriptions.push(cx.subscribe_in(
+                            &input,
+                            window,
+                            |this, _, event, _, cx| {
+                                if matches!(event, InputEvent::Change) {
+                                    this.palette_selected = 0;
+                                    cx.notify();
+                                }
+                            },
+                        ));
+                    }
+                }
+                "snapshot" => {
+                    self.snapshots.error = None;
+                    self.snapshots.notice = None;
+                }
                 "task" => {
                     self.form("value", text(&args, "command"), window, cx);
                     if let Some(input) = self.forms.get("value").cloned() {
@@ -697,6 +717,11 @@ impl Desktop {
         }
         if kind == "columns"
             && let Some(input) = self.forms.get("columnsSearch")
+        {
+            input.update(cx, |state, cx| state.focus(window, cx));
+        }
+        if kind == "palette"
+            && let Some(input) = self.forms.get("paletteSearch")
         {
             input.update(cx, |state, cx| state.focus(window, cx));
         }
@@ -1255,6 +1280,18 @@ impl Desktop {
         // How far each dialog stays from the window's top and bottom edges
         // (the interface's `max-height`/`height` margins; 16 px by default).
         match modal.kind.as_str() {
+            "palette" => {
+                let dialog = self.surface(dialog, id, 640., 64., window, cx);
+                self.palette_dialog(dialog, id, window, cx)
+            }
+            "snapshot" => {
+                let dialog = self.surface(dialog, id, 960., 28., window, cx);
+                self.snapshot_dialog(dialog, id, window, cx)
+            }
+            "alertHistory" => {
+                let dialog = self.surface(dialog, id, 760., 24., window, cx);
+                self.alert_history_dialog(dialog, id, window, cx)
+            }
             "onboarding" => {
                 // Only its own buttons and Escape close the onboarding.
                 let dialog = self
@@ -2075,11 +2112,30 @@ impl Desktop {
             title,
             text: text.into(),
             actions,
+            click: None,
             born: now,
             expires: Some(now + Duration::from_millis(ms)),
             hovered: false,
             leaving: None,
         });
+        id
+    }
+
+    /// A notice whose text opens something when clicked, beside any buttons.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::frontend) fn toast_clickable(
+        &mut self,
+        kind: ToastKind,
+        title: Option<String>,
+        text: impl Into<String>,
+        ms: u64,
+        actions: Vec<(String, Handler)>,
+        click: Handler,
+    ) -> u64 {
+        let id = self.toast_titled(kind, title, text, ms, actions);
+        if let Some(toast) = self.ui.toasts.iter_mut().find(|toast| toast.id == id) {
+            toast.click = Some(click);
+        }
         id
     }
 
@@ -2129,6 +2185,8 @@ impl Desktop {
         changed |= self.announce_administrator();
         changed |= self.tick_hotkey(window, cx);
         changed |= self.tick_settings();
+        changed |= self.tick_awake(window, cx);
+        self.tick_desktop_monitor_fullscreen(cx);
         if changed {
             window.refresh();
             cx.notify();
@@ -2217,19 +2275,47 @@ impl Desktop {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .map(|d| match &toast.title {
-                                Some(title) => d
-                                    .child(
-                                        div().font_weight(theme::LABEL_WEIGHT).child(title.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .mt(px(3.))
-                                            .line_height(relative(1.5))
-                                            .text_color(p.muted)
-                                            .child(toast.text.clone()),
-                                    ),
-                                None => d.child(toast.text.clone()),
+                            .map(|d| {
+                                let text = div().flex().flex_col().map(|d| match &toast.title {
+                                    Some(title) => d
+                                        .child(
+                                            div()
+                                                .font_weight(theme::LABEL_WEIGHT)
+                                                .child(title.clone()),
+                                        )
+                                        .child(
+                                            div()
+                                                .mt(px(3.))
+                                                .line_height(relative(1.5))
+                                                .text_color(p.muted)
+                                                .child(toast.text.clone()),
+                                        ),
+                                    None => d.child(toast.text.clone()),
+                                });
+                                match &toast.click {
+                                    Some(click) => {
+                                        let click = click.clone();
+                                        d.child(
+                                            div()
+                                                .id(("toast-body", id))
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        if this.ui.toasts.iter().any(|t| {
+                                                            t.id == id && t.leaving.is_some()
+                                                        }) {
+                                                            return;
+                                                        }
+                                                        this.dismiss_toast(id);
+                                                        click(this, window, cx);
+                                                        cx.notify();
+                                                    },
+                                                ))
+                                                .child(text),
+                                        )
+                                    }
+                                    None => d.child(text),
+                                }
                             })
                             .when(!toast.actions.is_empty(), |d| {
                                 d.child(

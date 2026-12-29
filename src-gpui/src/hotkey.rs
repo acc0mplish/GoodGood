@@ -445,6 +445,10 @@ impl Hotkey {
 #[derive(Default)]
 pub struct HotkeyState(Mutex<Hotkey>);
 
+/// The optional foreground-kill hotkey's registration state.
+#[derive(Default)]
+pub struct KillHotkeyState(Mutex<Hotkey>);
+
 /// RegisterHotKey on the main window, from the thread that owns it.
 struct System;
 
@@ -493,11 +497,22 @@ pub fn init(app: &Host, window: &NativeWindow) {
     if let Ok(a) = parse(&saved) {
         store.current.lock().unwrap().hotkey = a.canonical();
     }
+    let saved_kill = store.get().kill_hotkey;
+    if let Ok(a) = parse(&saved_kill) {
+        store.current.lock().unwrap().kill_hotkey = a.canonical();
+    }
     let state = app.state::<HotkeyState>();
     let mut hotkey = state.0.lock().unwrap();
     hotkey.restore(&mut System, saved_hotkey(&store).as_deref());
     if let Some(e) = &hotkey.error {
         log::warn!("hotkey not registered: {}", e.summary());
+    }
+    drop(hotkey);
+    let kill_state = app.state::<KillHotkeyState>();
+    let mut kill = kill_state.0.lock().unwrap();
+    kill.restore(&mut System, saved_kill_hotkey(&store).as_deref());
+    if let Some(e) = &kill.error {
+        log::warn!("foreground kill hotkey not registered: {}", e.summary());
     }
 }
 
@@ -514,8 +529,33 @@ unsafe extern "system" fn hotkey_proc(
         && (wparam.0 as isize) > 0
         && let Some(app) = APP.get()
     {
-        crate::shell::toggle_main(app);
-        return LRESULT(0);
+        let id = wparam.0 as i32;
+        let main = app
+            .state::<HotkeyState>()
+            .0
+            .lock()
+            .unwrap()
+            .registered
+            .map(|a| a.id());
+        if main == Some(id) {
+            crate::shell::toggle_main(app);
+            return LRESULT(0);
+        }
+        let kill = app
+            .state::<KillHotkeyState>()
+            .0
+            .lock()
+            .unwrap()
+            .registered
+            .map(|a| a.id());
+        if kill == Some(id) {
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let result = goodgood_core::actions::kill_foreground_process();
+                let _ = app.emit("goodgood-foreground-kill", result);
+            });
+            return LRESULT(0);
+        }
     }
     unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
 }
@@ -524,6 +564,11 @@ unsafe extern "system" fn hotkey_proc(
 fn saved_hotkey(store: &SettingsStore) -> Option<String> {
     let settings = store.get();
     settings.hotkey_enabled.then_some(settings.hotkey)
+}
+
+fn saved_kill_hotkey(store: &SettingsStore) -> Option<String> {
+    let settings = store.get();
+    settings.kill_hotkey_enabled.then_some(settings.kill_hotkey)
 }
 
 pub fn error(app: &Host) -> Option<HotkeyError> {
@@ -604,6 +649,80 @@ pub fn resume(app: &Host) -> bool {
         .restore(&mut System, saved.as_deref())
 }
 
+pub fn kill_error(app: &Host) -> Option<HotkeyError> {
+    app.state::<KillHotkeyState>()
+        .0
+        .lock()
+        .unwrap()
+        .error
+        .clone()
+}
+
+/// Replaces the foreground-kill hotkey with `text`, turns it on and saves it.
+pub fn set_kill(app: &Host, text: &str) -> Result<(), HotkeyError> {
+    let store = app.state::<SettingsStore>();
+    let state = app.state::<KillHotkeyState>();
+    let result = state.0.lock().unwrap().change(&mut System, text, |value| {
+        store
+            .update(|s| {
+                s.kill_hotkey = value.into();
+                s.kill_hotkey_enabled = true;
+            })
+            .map(|_| ())
+    });
+    if let Err(e) = &result {
+        log::warn!("foreground kill hotkey not changed: {}", e.summary());
+    }
+    result
+}
+
+/// Turns the foreground-kill hotkey on or off and saves that; the combination stays.
+pub fn set_kill_enabled(app: &Host, enabled: bool) -> Result<(), HotkeyError> {
+    let store = app.state::<SettingsStore>();
+    let saved = store.get().kill_hotkey;
+    let state = app.state::<KillHotkeyState>();
+    let result = state
+        .0
+        .lock()
+        .unwrap()
+        .set_enabled(&mut System, enabled, &saved, || {
+            store
+                .update(|s| s.kill_hotkey_enabled = enabled)
+                .map(|_| ())
+        });
+    if let Err(e) = &result {
+        log::warn!(
+            "foreground kill hotkey not turned on or off: {}",
+            e.summary()
+        );
+    }
+    result
+}
+
+fn resume_kill(app: &Host) -> bool {
+    let saved = saved_kill_hotkey(&app.state::<SettingsStore>());
+    let state = app.state::<KillHotkeyState>();
+    state
+        .0
+        .lock()
+        .unwrap()
+        .restore(&mut System, saved.as_deref())
+}
+
+/// Unregisters the foreground-kill hotkey while the page records a new one.
+pub fn suspend_kill(app: &Host) {
+    app.state::<KillHotkeyState>()
+        .0
+        .lock()
+        .unwrap()
+        .suspend(&mut System);
+}
+
+/// Registers the foreground-kill hotkey again after recording.
+pub fn resume_kill_hotkey(app: &Host) {
+    resume_kill(app);
+}
+
 /// Registers the saved hotkey as settings import left it: off when disabled,
 /// otherwise the imported combination; a taken one shows as the card's error.
 pub fn apply_saved(app: &Host) {
@@ -614,7 +733,14 @@ pub fn apply_saved(app: &Host) {
         .lock()
         .unwrap()
         .restore(&mut System, saved.as_deref());
-    if changed {
+    let saved_kill = saved_kill_hotkey(&app.state::<SettingsStore>());
+    let kill_state = app.state::<KillHotkeyState>();
+    let kill_changed = kill_state
+        .0
+        .lock()
+        .unwrap()
+        .restore(&mut System, saved_kill.as_deref());
+    if changed || kill_changed {
         let _ = app.emit(CHANGED_EVENT, ());
     }
 }
@@ -622,7 +748,15 @@ pub fn apply_saved(app: &Host) {
 /// Ends a suspension the page left behind when the window hides.
 pub fn resume_if_suspended(app: &Host) {
     let suspended = app.state::<HotkeyState>().0.lock().unwrap().suspended;
-    if suspended && resume(app) {
+    let kill_suspended = app.state::<KillHotkeyState>().0.lock().unwrap().suspended;
+    let mut changed = false;
+    if suspended {
+        changed |= resume(app);
+    }
+    if kill_suspended {
+        changed |= resume_kill(app);
+    }
+    if changed {
         let _ = app.emit(CHANGED_EVENT, ());
     }
 }
@@ -631,20 +765,31 @@ pub fn resume_if_suspended(app: &Host) {
 /// comes to the front: the program holding it may have quit. Callers may be
 /// on any thread.
 pub fn retry_failed(app: &Host) {
-    let failed = |app: &Host| {
-        let state = app.state::<HotkeyState>();
-        let hotkey = state.0.lock().unwrap();
+    fn failed_hotkey(hotkey: &Hotkey) -> bool {
         !hotkey.suspended
             && matches!(
                 hotkey.error,
                 Some(HotkeyError::Taken { .. } | HotkeyError::Failed { .. })
             )
+    }
+    let failed = |app: &Host| {
+        failed_hotkey(&app.state::<HotkeyState>().0.lock().unwrap())
+            || failed_hotkey(&app.state::<KillHotkeyState>().0.lock().unwrap())
     };
     if failed(app) {
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || {
             // Again on the main thread: a recording may have started since.
-            if failed(&handle) && resume(&handle) {
+            let main_failed = failed_hotkey(&handle.state::<HotkeyState>().0.lock().unwrap());
+            let kill_failed = failed_hotkey(&handle.state::<KillHotkeyState>().0.lock().unwrap());
+            let mut changed = false;
+            if main_failed {
+                changed |= resume(&handle);
+            }
+            if kill_failed {
+                changed |= resume_kill(&handle);
+            }
+            if changed {
                 let _ = handle.emit(CHANGED_EVENT, ());
             }
         });
@@ -743,6 +888,13 @@ mod tests {
     #[test]
     fn default_hotkey_follows_the_rules() {
         let a = parse(crate::settings::DEFAULT_HOTKEY).unwrap();
+        assert_eq!(check(&a), Ok(()));
+    }
+
+    #[test]
+    fn default_kill_hotkey_follows_the_rules() {
+        let a = parse(crate::settings::DEFAULT_KILL_HOTKEY).unwrap();
+        assert_eq!(a.canonical(), "Ctrl+Alt+F4");
         assert_eq!(check(&a), Ok(()));
     }
 

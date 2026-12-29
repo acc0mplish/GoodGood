@@ -206,6 +206,9 @@ struct RuleControl {
     events: EventRing,
     /// The file that keeps them while recording is on.
     events_store: Option<Arc<Mutex<EventStore>>>,
+    /// A manual keep-awake timer's request, beside the rules'.
+    manual_keep: Option<power::KeepAwake>,
+    manual_generation: u64,
     stop: bool,
 }
 
@@ -251,12 +254,14 @@ impl RuleRunner {
                 // that was edited or removed since.
                 let mut reported_power: HashMap<String, PowerState> = HashMap::new();
                 let mut rule_names: HashMap<String, String> = HashMap::new();
+                let mut manual_seen = 0u64;
                 loop {
-                    let (rules, current, power, fresh, store) = {
+                    let (rules, current, power, fresh, store, manual) = {
                         let mut control = state.0.lock().unwrap();
                         while !control.stop
                             && control.pending.is_none()
                             && control.version == version
+                            && control.manual_generation == manual_seen
                         {
                             control = state.1.wait(control).unwrap();
                         }
@@ -274,8 +279,13 @@ impl RuleRunner {
                             control.power.clone(),
                             fresh,
                             control.events_store.clone(),
+                            (control.manual_generation, control.manual_keep),
                         )
                     };
+                    let manual_dirty = manual.0 != manual_seen;
+                    if manual_dirty {
+                        manual_seen = manual.0;
+                    }
                     if current != version {
                         engine.set_rules((*rules).clone());
                         engine.reset_executor();
@@ -303,6 +313,10 @@ impl RuleRunner {
                             }
                             record_events(&state, store.as_ref(), power_events);
                         }
+                    }
+                    if manual_dirty && let Some(power) = &power {
+                        let mut arbiter = power.arbiter.lock().unwrap_or_else(|e| e.into_inner());
+                        let _ = arbiter.set_manual_keep_awake(power.backend.as_ref(), manual.1);
                     }
                     if rules.iter().any(|r| r.enabled && r.has_instance_action()) {
                         let identity = executor.refresh();
@@ -466,6 +480,16 @@ impl RuleRunner {
             let mut arbiter = power.arbiter.lock().unwrap_or_else(|e| e.into_inner());
             arbiter.release(power.backend.as_ref());
         }
+    }
+
+    /// Holds or releases the manual keep-awake timer's request. The power
+    /// worker applies it beside the running rules' requests; test instances
+    /// without the power arbiter attached do nothing.
+    pub fn set_manual_keep_awake(&self, keep: Option<power::KeepAwake>) {
+        let mut control = self.shared.0.lock().unwrap();
+        control.manual_keep = keep;
+        control.manual_generation = control.manual_generation.wrapping_add(1);
+        self.shared.1.notify_one();
     }
 
     pub fn observe(&self, processes: &[ProcessRow]) {
@@ -1348,6 +1372,55 @@ mod power_tests {
         assert_eq!(wanted[0].id, "p");
         assert_eq!(wanted[0].plan, power::parse_guid(PLAN_X));
         assert_eq!(wanted[0].keep, Some(power::KeepAwake::System));
+    }
+
+    struct KeepPower {
+        keep: Arc<Mutex<Option<power::KeepAwake>>>,
+    }
+
+    impl PowerBackend for KeepPower {
+        fn active(&self) -> Result<PlanId, u32> {
+            Ok(plan(1))
+        }
+        fn set_active(&self, _plan: PlanId) -> Result<(), u32> {
+            Ok(())
+        }
+        fn plans(&self) -> Result<Vec<PlanId>, u32> {
+            Ok(vec![plan(1)])
+        }
+        fn set_keep_awake(&self, keep: Option<power::KeepAwake>) -> Result<(), u32> {
+            *self.keep.lock().unwrap() = keep;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn manual_keep_awake_reaches_the_power_worker() {
+        let keep = Arc::new(Mutex::new(None));
+        let dir =
+            std::env::temp_dir().join(format!("goodgood-service-awake-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let marker = dir.join(power::MARKER_FILE);
+        let runner = RuleRunner::with_executor(Blocking {
+            entered: Arc::new(AtomicBool::new(false)),
+            gate: Arc::new((Mutex::new(false), Condvar::new())),
+        });
+        runner.attach_power(marker, Box::new(KeepPower { keep: keep.clone() }));
+        runner.set_manual_keep_awake(Some(power::KeepAwake::Display));
+        let end = Instant::now() + Duration::from_secs(5);
+        while *keep.lock().unwrap() != Some(power::KeepAwake::Display) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(*keep.lock().unwrap(), Some(power::KeepAwake::Display));
+        runner.set_manual_keep_awake(None);
+        let end = Instant::now() + Duration::from_secs(5);
+        while keep.lock().unwrap().is_some() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(*keep.lock().unwrap(), None);
+        runner.release_power();
+        drop(runner);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -294,6 +294,8 @@ pub struct PowerArbiter {
     tracked: Vec<Tracked>,
     episode: Option<Episode>,
     keep: Option<KeepAwake>,
+    /// A manual timer's keep-awake request, beside the running rules'.
+    manual_keep: Option<KeepAwake>,
     /// The keep-awake call failed and has not succeeded since.
     keep_failed: bool,
     refusal: Option<Refusal>,
@@ -323,6 +325,7 @@ impl PowerArbiter {
             tracked: Vec::new(),
             episode: None,
             keep: None,
+            manual_keep: None,
             keep_failed: false,
             refusal: None,
             blocked: false,
@@ -432,6 +435,7 @@ impl PowerArbiter {
         }
         self.released = true;
         self.tracked.clear();
+        self.manual_keep = None;
         let Some(episode) = self.episode.take() else {
             return;
         };
@@ -457,7 +461,7 @@ impl PowerArbiter {
     }
 
     fn settle(&mut self, backend: &dyn PowerBackend, now: Instant) {
-        let want_keep = self.tracked.iter().filter_map(|t| t.keep).max();
+        let want_keep = self.keep_request();
         if want_keep != self.keep {
             match backend.set_keep_awake(want_keep) {
                 Ok(()) => {
@@ -472,6 +476,44 @@ impl PowerArbiter {
         }
         let want_plan = self.winning_plan();
         self.apply_plan(backend, want_plan, now);
+    }
+
+    /// The strongest keep-awake request of the running rules and the manual
+    /// timer.
+    fn keep_request(&self) -> Option<KeepAwake> {
+        self.tracked
+            .iter()
+            .filter_map(|t| t.keep)
+            .chain(self.manual_keep)
+            .max()
+    }
+
+    /// Holds or releases the manual keep-awake request without touching the
+    /// rules' own requests: whichever asks for the stronger state wins.
+    pub fn set_manual_keep_awake(
+        &mut self,
+        backend: &dyn PowerBackend,
+        keep: Option<KeepAwake>,
+    ) -> Result<(), u32> {
+        if self.released {
+            return Ok(());
+        }
+        self.manual_keep = keep;
+        let want_keep = self.keep_request();
+        if want_keep != self.keep {
+            match backend.set_keep_awake(want_keep) {
+                Ok(()) => {
+                    self.keep = want_keep;
+                    self.keep_failed = false;
+                }
+                Err(code) => {
+                    self.keep_failed = true;
+                    self.fail("power.keep_awake_failed", code);
+                    return Err(code);
+                }
+            }
+        }
+        if self.keep_failed { Err(0) } else { Ok(()) }
     }
 
     fn apply_plan(&mut self, backend: &dyn PowerBackend, want: Option<PlanId>, now: Instant) {
@@ -887,6 +929,43 @@ mod tests {
             keeps.iter().filter_map(|k| *k).max(),
             Some(KeepAwake::Display)
         );
+    }
+
+    #[test]
+    fn manual_keep_awake_combines_with_rule_requests() {
+        let dir = scratch("manual-keep");
+        let fake = Fake::with(plan(1), &[plan(1), plan(2)]);
+        let mut arbiter = PowerArbiter::new(marker_path(&dir));
+        // Manual alone asks Windows and releases cleanly, leaving the plan alone.
+        arbiter
+            .set_manual_keep_awake(&fake, Some(KeepAwake::System))
+            .unwrap();
+        assert_eq!(fake.state().keep, Some(KeepAwake::System));
+        assert!(fake.state().set_calls.is_empty());
+        arbiter.set_manual_keep_awake(&fake, None).unwrap();
+        assert_eq!(fake.state().keep, None);
+
+        // A rule asking for the display keeps the display request even when the
+        // manual timer asks for system only; releasing the timer keeps it too.
+        let t0 = Instant::now();
+        arbiter.observe(&fake, t0, &[want("a", None, Some(KeepAwake::Display))]);
+        assert_eq!(fake.state().keep, Some(KeepAwake::Display));
+        arbiter
+            .set_manual_keep_awake(&fake, Some(KeepAwake::System))
+            .unwrap();
+        assert_eq!(fake.state().keep, Some(KeepAwake::Display));
+        arbiter.set_manual_keep_awake(&fake, None).unwrap();
+        assert_eq!(fake.state().keep, Some(KeepAwake::Display));
+
+        // Without a rule, the manual display request remains stronger.
+        arbiter.retire(&fake, &HashSet::new(), t0);
+        assert_eq!(fake.state().keep, None);
+        arbiter
+            .set_manual_keep_awake(&fake, Some(KeepAwake::Display))
+            .unwrap();
+        assert_eq!(fake.state().keep, Some(KeepAwake::Display));
+        arbiter.set_manual_keep_awake(&fake, None).unwrap();
+        assert_eq!(fake.state().keep, None);
     }
 
     #[test]

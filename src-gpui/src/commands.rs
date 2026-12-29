@@ -788,6 +788,8 @@ fn settings_view(app: &crate::native_runtime::Host) -> SettingsView {
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         hotkey_error: crate::hotkey::error(app),
         default_hotkey: crate::settings::DEFAULT_HOTKEY,
+        kill_hotkey_error: crate::hotkey::kill_error(app),
+        default_kill_hotkey: crate::settings::DEFAULT_KILL_HOTKEY,
     }
 }
 
@@ -964,6 +966,7 @@ pub fn set_desktop_monitor(
     topmost: Option<bool>,
     locked: Option<bool>,
     click_through: Option<bool>,
+    auto_hide_fullscreen: Option<bool>,
     opacity: Option<u8>,
     position: Option<[i32; 2]>,
 ) -> Result<SettingsView, String> {
@@ -987,6 +990,9 @@ pub fn set_desktop_monitor(
             }
             if let Some(click_through) = click_through {
                 monitor.click_through = click_through;
+            }
+            if let Some(auto_hide) = auto_hide_fullscreen {
+                monitor.auto_hide_fullscreen = auto_hide;
             }
             if let Some(opacity) = opacity {
                 monitor.opacity = opacity;
@@ -1086,6 +1092,37 @@ pub fn resume_hotkey(app: crate::native_runtime::Host) -> SettingsView {
     settings_view(&app)
 }
 
+/// Replaces the foreground-kill hotkey and turns it on. On failure the old one
+/// stays.
+pub fn set_kill_hotkey(
+    app: crate::native_runtime::Host,
+    hotkey: String,
+) -> Result<SettingsView, HotkeyError> {
+    crate::hotkey::set_kill(&app, &hotkey)?;
+    Ok(settings_view(&app))
+}
+
+/// Turns the foreground-kill hotkey on or off, keeping the combination.
+pub fn set_kill_hotkey_enabled(
+    app: crate::native_runtime::Host,
+    enabled: bool,
+) -> Result<SettingsView, HotkeyError> {
+    crate::hotkey::set_kill_enabled(&app, enabled)?;
+    Ok(settings_view(&app))
+}
+
+/// Frees the foreground-kill hotkey while the settings page records a new one.
+pub fn suspend_kill_hotkey(app: crate::native_runtime::Host) {
+    crate::hotkey::suspend_kill(&app);
+}
+
+/// Registers the saved foreground-kill hotkey again: after recording, or to
+/// retry one that another program held.
+pub fn resume_kill_hotkey(app: crate::native_runtime::Host) -> SettingsView {
+    crate::hotkey::resume_kill_hotkey(&app);
+    settings_view(&app)
+}
+
 pub fn set_autostart(
     app: crate::native_runtime::Host,
     enabled: bool,
@@ -1120,6 +1157,25 @@ pub fn set_rules(
 
 pub fn rule_stats(state: State<'_, AppState>) -> HashMap<String, RuleStats> {
     state.rules.stats()
+}
+
+/// Replaces the resource alert settings; thresholds and durations are made
+/// valid and the interface follows on the next sample.
+pub fn set_alerts(
+    app: crate::native_runtime::Host,
+    alerts: goodgood_core::alerts::AlertsSettings,
+) -> Result<SettingsView, String> {
+    let alerts = alerts.sanitized();
+    app.state::<SettingsStore>()
+        .update(|s| s.alerts = alerts)
+        .map_err(|e| e.to_string())?;
+    Ok(settings_view(&app))
+}
+
+/// Holds or releases the manual keep-awake timer's request. The power worker
+/// combines it with the running rules' requests so neither overrides the other.
+pub fn set_awake(state: State<'_, AppState>, keep: Option<goodgood_core::power::KeepAwake>) {
+    state.rules.set_manual_keep_awake(keep);
 }
 
 /// Exports the current settings and interface preferences to a JSON file
@@ -1160,6 +1216,111 @@ pub fn export_settings(
         .map_err(|error| error.code().to_owned())?;
     log::info!("settings exported; bytes={}", bytes.len());
     Ok(true)
+}
+
+// ---- System state snapshots ------------------------------------------------------
+
+const SNAPSHOT_MAX_BYTES: u64 = 16 * 1024 * 1024;
+
+fn unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as u64)
+}
+
+/// Captures a read-only state snapshot from the latest sample and the service,
+/// startup and connection readers. Account names, command lines and service
+/// paths are not stored.
+pub fn capture_state_snapshot(
+    app: crate::native_runtime::Host,
+    state: State<'_, AppState>,
+) -> Result<goodgood_core::state_snapshot::SystemSnapshot, String> {
+    let processes = {
+        let latest = app.state::<Latest>();
+        let guard = latest.0.read().map_err(|_| "capture".to_owned())?;
+        let processes = guard
+            .as_ref()
+            .map(|snapshot| snapshot.processes.clone())
+            .ok_or_else(|| "notReady".to_owned())?;
+        drop(guard);
+        processes
+    };
+    let services = state
+        .services
+        .list_with(true)
+        .map_err(|_| "capture".to_owned())?;
+    let startup = goodgood_core::startup::list(&state.meta);
+    let connections = goodgood_core::connections::list();
+    Ok(goodgood_core::state_snapshot::SystemSnapshot::from_sources(
+        unix_ms(),
+        &processes,
+        &services,
+        &startup,
+        &connections,
+    ))
+}
+
+/// Saves a snapshot as JSON. Returns false when the save dialog was cancelled.
+pub fn save_state_snapshot(
+    snapshot: goodgood_core::state_snapshot::SystemSnapshot,
+    path: Option<String>,
+) -> Result<bool, String> {
+    let path = match path {
+        Some(path) => std::path::PathBuf::from(path),
+        None => {
+            let Some(path) = rfd::FileDialog::new()
+                .set_title(tr!("shell.snapshot.saveTitle"))
+                .add_filter(tr!("shell.snapshot.filter"), &["json"])
+                .set_file_name("goodgood-snapshot.json")
+                .save_file()
+            else {
+                return Ok(false);
+            };
+            path
+        }
+    };
+    let bytes = serde_json::to_vec_pretty(&snapshot).map_err(|_| "serialize".to_owned())?;
+    goodgood_app::settings::transfer::write_file(&path, &bytes).map_err(|_| "io".to_owned())?;
+    Ok(true)
+}
+
+/// Loads a snapshot from a JSON file. Returns null when the open dialog was
+/// cancelled.
+pub fn load_state_snapshot(
+    path: Option<String>,
+) -> Result<Option<goodgood_core::state_snapshot::SystemSnapshot>, String> {
+    let path = match path {
+        Some(path) => std::path::PathBuf::from(path),
+        None => {
+            let Some(path) = rfd::FileDialog::new()
+                .set_title(tr!("shell.snapshot.loadTitle"))
+                .add_filter(tr!("shell.snapshot.filter"), &["json"])
+                .pick_file()
+            else {
+                return Ok(None);
+            };
+            path
+        }
+    };
+    let metadata = std::fs::metadata(&path).map_err(|_| "io".to_owned())?;
+    if metadata.len() > SNAPSHOT_MAX_BYTES {
+        return Err("tooLarge".into());
+    }
+    let bytes = std::fs::read(&path).map_err(|_| "io".to_owned())?;
+    let snapshot: goodgood_core::state_snapshot::SystemSnapshot =
+        serde_json::from_slice(&bytes).map_err(|_| "corrupt".to_owned())?;
+    if snapshot.version != goodgood_core::state_snapshot::VERSION {
+        return Err("version".into());
+    }
+    Ok(Some(snapshot))
+}
+
+/// Compares two snapshots and returns only added, removed and changed entries.
+pub fn compare_state_snapshots(
+    baseline: goodgood_core::state_snapshot::SystemSnapshot,
+    current: goodgood_core::state_snapshot::SystemSnapshot,
+) -> Result<goodgood_core::state_snapshot::Diff, String> {
+    Ok(goodgood_core::state_snapshot::diff(&baseline, &current))
 }
 
 /// The settings file read and validated by the preview, kept until the

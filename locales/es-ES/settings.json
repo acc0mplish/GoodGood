@@ -125,6 +125,8 @@
     "navigation": "Cambiar de página",
     "pauseTitle": "Pausar mientras se mantiene pulsado",
     "searchTitle": "Buscar procesos",
+    "paletteTitle": "Paleta de comandos",
+    "palette": "Abra la paleta de comandos desde cualquier página para buscar y ejecutar páginas, procesos, servicios, puertos en escucha, ajustes y comandos habituales. Use ↑/↓ para elegir, Enter para ejecutar y Esc para cerrar.",
     "search": "Va a la búsqueda de procesos. La tecla / también funciona sin escribir. El cuadro de búsqueda admite también condiciones por campo, como cpu>50 o state:listen.",
     "runTask": "Inicie un programa o abra un archivo o una carpeta desde cualquier página. No funciona mientras escribe.",
     "pause": "Pausa las actualizaciones mientras se mantiene y se reanuda al soltar.",
@@ -150,6 +152,10 @@
   "hotkey": {
     "title": "Mostrar u ocultar GoodGood",
     "desc": "Atajo global que funciona en la mayoría de los programas.",
+    "killHotkey": {
+      "title": "Forzar cierre de la aplicación en primer plano",
+      "desc": "Finaliza de inmediato el proceso de la ventana activa cuando una aplicación en pantalla completa deja de responder. Desactivado de forma predeterminada."
+    },
     "help": "Pulse y suelte una combinación de teclas para guardarla. Esc cancela; Backspace desactiva el atajo.",
     "recording": "Presione una nueva combinación de teclas…",
     "change": "Cambiar",

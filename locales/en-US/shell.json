@@ -115,5 +115,146 @@
     "body": "It has no in-app updates, no Start menu shortcut or uninstall entry, and doesn't update the privileged service or Task Manager replacement along with GoodGood. The installed version is recommended for everyday use; current settings and history are kept.",
     "releases": "View all releases",
     "github": "Download from GitHub"
+  },
+  "palette": {
+    "label": "Command palette",
+    "placeholder": "Search pages, processes, services, ports or settings",
+    "hint": "↑/↓ to move · Enter to run · Esc to close",
+    "empty": "No matching items.",
+    "groups": {
+      "pages": "Pages",
+      "commands": "Commands",
+      "settings": "Settings",
+      "processes": "Processes",
+      "services": "Services",
+      "ports": "Listening ports"
+    },
+    "commands": {
+      "runTask": "Run new task",
+      "fileLock": "Find processes using a file",
+      "pause": "Pause updates",
+      "resume": "Resume updates",
+      "shortcuts": "View keyboard shortcuts",
+      "snapshot": "Compare system state snapshot"
+    }
+  },
+  "snapshot": {
+    "title": "System state snapshot",
+    "desc": "Compare startup items, services, listening ports and processes before and after installing or changing settings.",
+    "privacy": "Account names and command lines are not saved; the file is written only to the location you choose.",
+    "capture": "Capture baseline snapshot",
+    "compare": "Compare with current",
+    "save": "Save",
+    "load": "Load",
+    "baselineReady": "Baseline snapshot available",
+    "baselineMissing": "No baseline snapshot",
+    "diffHint": "Capture a baseline snapshot, then compare it with the current state.",
+    "empty": "No changed items.",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "categories": {
+      "processes": "Processes",
+      "services": "Services",
+      "startup": "Startup programs",
+      "ports": "Listening ports"
+    },
+    "kinds": {
+      "added": "Added",
+      "removed": "Removed",
+      "changed": "Changed"
+    },
+    "detail": {
+      "before": "Before: {value}",
+      "after": "After: {value}"
+    },
+    "notices": {
+      "baseline": "Baseline snapshot captured.",
+      "loaded": "Baseline snapshot loaded.",
+      "saved": "Snapshot saved.",
+      "compared": "Compared with the current state."
+    },
+    "errors": {
+      "capture": "Could not read the system state.",
+      "notReady": "System state is still being read. Try again shortly.",
+      "io": "Could not read or write the file.",
+      "corrupt": "Not a valid snapshot file.",
+      "version": "This snapshot file cannot be read by this version.",
+      "tooLarge": "The snapshot file is too large.",
+      "serialize": "Could not build the snapshot.",
+      "failed": "The operation did not finish.",
+      "noBaseline": "Capture a baseline snapshot first.",
+      "busy": "Wait for the other operation to finish and try again."
+    },
+    "saveTitle": "Save system state snapshot",
+    "loadTitle": "Load system state snapshot",
+    "filter": "GoodGood snapshots"
+  },
+  "awake": {
+    "title": "Keep awake",
+    "presets": {
+      "30m": "30 min",
+      "1h": "1 hour",
+      "2h": "2 hours",
+      "indefinite": "Indefinite"
+    },
+    "keepDisplay": "Keep display on",
+    "allowDisplayOff": "Allow display off",
+    "indefinite": "Kept awake indefinitely",
+    "remaining": "Keep awake {time}",
+    "remainingHoursMinutes": "{hours} h {minutes} min left",
+    "remainingMinutes": "{minutes} min left",
+    "remainingSeconds": "{seconds} s left",
+    "turnOff": "Turn off keep awake",
+    "turnOffHint": "Click to turn off keep awake"
+  },
+  "foregroundKill": {
+    "killed": "Process ended: {name}",
+    "protected": "Protected process, not ended: {name}",
+    "protectedUnknown": "Protected process, not ended.",
+    "accessDenied": "Access denied; could not end the process: {name}",
+    "notFound": "Already exited or not found: {name}",
+    "failed": "Could not end the process: {name}",
+    "noWindow": "No active window to end a process for."
+  },
+  "alerts": {
+    "title": "Resource threshold alerts",
+    "desc": "Fires only when a condition stays above its threshold for the minimum duration.",
+    "enable": {
+      "title": "Threshold alerts",
+      "desc": "When on, shows in-app notices for the rules below. Off by default."
+    },
+    "history": {
+      "title": "Record warning history",
+      "desc": "Keeps the time, metric, peak and duration of warnings for this session.",
+      "open": "View warning history"
+    },
+    "thresholdLabel": "Threshold",
+    "durationLabel": "Minimum duration",
+    "ruleDesc": "Warns when the value stays at or above this threshold for the minimum duration.",
+    "historyTitle": "Warning history",
+    "historyDesc": "Warnings that fired, newest first.",
+    "historyEmpty": "No warnings recorded.",
+    "historyOff": "Warning history recording is off, so nothing is kept. Turn it on in Settings → Rules.",
+    "seconds": "{seconds} s",
+    "saveFailed": "Could not save alert settings: {error}",
+    "toastTitle": "Threshold alert: {metric}",
+    "toastBody": "Peak {peak}, threshold {threshold}, for {seconds} s",
+    "viewPerformance": "View in Performance",
+    "viewHistory": "View in History",
+    "columns": {
+      "time": "Time",
+      "metric": "Metric",
+      "peak": "Peak",
+      "threshold": "Threshold",
+      "duration": "Duration"
+    },
+    "metrics": {
+      "cpuUsage": { "name": "CPU usage" },
+      "cpuTemperature": { "name": "CPU temperature" },
+      "memoryUsage": { "name": "Memory usage" },
+      "gpuUsage": { "name": "GPU usage" },
+      "gpuTemperature": { "name": "GPU temperature" },
+      "diskTemperature": { "name": "Disk temperature" }
+    }
   }
 }

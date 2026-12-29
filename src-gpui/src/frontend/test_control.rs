@@ -55,11 +55,32 @@ impl Desktop {
                 cx,
             );
         }
+        // Manual keep-awake timer control: "30m", "1h", "2h", "indefinite",
+        // "display" or "off".
+        if let Some(choice) = control["awake"].as_str() {
+            self.awake_choice(choice, window, cx);
+        }
+        // Mock snapshot state for layout and navigation tests.
+        if let Some(snapshot) = control.get("snapshot") {
+            if let Some(baseline) = snapshot.get("baseline") {
+                self.snapshots.baseline = Some(baseline.clone());
+            }
+            if let Some(diff) = snapshot.get("diff") {
+                self.snapshots.diff = Some(diff.clone());
+            }
+            if let Some(category) = snapshot["category"].as_str() {
+                self.snapshots.category = category.to_owned();
+            }
+            if let Some(error) = snapshot.get("error") {
+                self.snapshots.error = Some(error.as_str().unwrap_or_default().to_owned());
+            }
+            cx.notify();
+        }
         // An item of the desktop monitor's menu, as if chosen: the ones
         // that change its settings.
         if let Some(item) = control["desktopMonitorMenu"]
             .as_str()
-            .filter(|item| matches!(*item, "topmost" | "locked" | "hide"))
+            .filter(|item| matches!(*item, "topmost" | "locked" | "autoHide" | "hide"))
         {
             self.desktop_monitor_event(&json!({ "menu": item }), window, cx);
         }
@@ -894,7 +915,10 @@ impl Desktop {
             self.show_update_notice(text(&status, "state"), text(&status, "version"));
         }
         if control["recordHotkey"].as_bool() == Some(true) {
-            self.begin_hotkey(window, cx);
+            self.begin_hotkey(widgets::HotkeyTarget::Main, window, cx);
+        }
+        if control["recordKillHotkey"].as_bool() == Some(true) {
+            self.begin_hotkey(widgets::HotkeyTarget::Kill, window, cx);
         }
         if self.options.fixture.is_some()
             && let Some(keys) = control["keys"].as_array()

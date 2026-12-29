@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 pub mod transfer;
 
 pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Escape";
+/// Suggested combination for the optional foreground-kill hotkey; off until enabled.
+pub const DEFAULT_KILL_HOTKEY: &str = "Ctrl+Alt+F4";
 /// The cadences on offer while minimized or in the tray, ms (Settings and the
 /// onboarding offer the same list).
 pub const BACKGROUND_INTERVALS: [u64; 6] = [500, 1000, 2000, 5000, 10_000, 30_000];
@@ -339,6 +341,8 @@ pub struct DesktopMonitor {
     pub locked: bool,
     /// Clicks pass through it to the windows below.
     pub click_through: bool,
+    /// Hides while a full-screen app runs on the monitor that holds it.
+    pub auto_hide_fullscreen: bool,
     /// Percent; one of `MONITOR_OPACITIES`.
     pub opacity: u8,
     /// Its top-left corner on the virtual screen, physical pixels; none
@@ -363,6 +367,7 @@ impl Default for DesktopMonitor {
             topmost: true,
             locked: false,
             click_through: false,
+            auto_hide_fullscreen: false,
             opacity: 100,
             position: None,
         }
@@ -516,12 +521,20 @@ pub struct Settings {
     pub desktop_monitor: DesktopMonitor,
     #[serde(deserialize_with = "lenient_monitor")]
     pub taskbar_monitor: TaskbarMonitor,
+    /// Sustained resource threshold alerts and their session history.
+    #[serde(deserialize_with = "lenient_alerts")]
+    pub alerts: goodgood_core::alerts::AlertsSettings,
     /// Global shortcut that shows/hides the window, e.g. `Ctrl+Alt+Escape`
     /// (see hotkey.rs); empty disables it.
     #[serde(deserialize_with = "lenient_hotkey")]
     pub hotkey: String,
     /// Whether `hotkey` is registered; turning it off keeps the combination.
     pub hotkey_enabled: bool,
+    /// Optional global shortcut that terminates the foreground app; off by default.
+    #[serde(deserialize_with = "lenient_kill_hotkey")]
+    pub kill_hotkey: String,
+    /// Whether `kill_hotkey` is registered; turning it off keeps the combination.
+    pub kill_hotkey_enabled: bool,
     /// Priority and efficiency mode rules, applied as programs start.
     pub rules: Vec<ProcessRule>,
     /// Record history for the history page.
@@ -554,8 +567,11 @@ impl Default for Settings {
             tray_interval: DEFAULT_BACKGROUND_INTERVAL,
             desktop_monitor: DesktopMonitor::default(),
             taskbar_monitor: TaskbarMonitor::default(),
+            alerts: goodgood_core::alerts::AlertsSettings::default(),
             hotkey: DEFAULT_HOTKEY.into(),
             hotkey_enabled: true,
+            kill_hotkey: DEFAULT_KILL_HOTKEY.into(),
+            kill_hotkey_enabled: false,
             rules: Vec::new(),
             history: true,
             kernel_sensors: false,
@@ -576,6 +592,10 @@ impl Settings {
             self.hotkey = DEFAULT_HOTKEY.into();
             self.hotkey_enabled = false;
         }
+        if self.kill_hotkey.is_empty() {
+            self.kill_hotkey = DEFAULT_KILL_HOTKEY.into();
+            self.kill_hotkey_enabled = false;
+        }
         // A hand edit to an interval on offer nowhere.
         for ms in [&mut self.minimized_interval, &mut self.tray_interval] {
             if !BACKGROUND_INTERVALS.contains(ms) {
@@ -585,6 +605,7 @@ impl Settings {
         if !MONITOR_OPACITIES.contains(&self.desktop_monitor.opacity) {
             self.desktop_monitor.opacity = 100;
         }
+        self.alerts = std::mem::take(&mut self.alerts).sanitized();
     }
 
     /// The sampler's cadences while minimized and while in the tray.
@@ -605,6 +626,20 @@ fn lenient_hotkey<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::E
     })
 }
 
+fn lenient_kill_hotkey<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::String(hotkey) => hotkey,
+        _ => DEFAULT_KILL_HOTKEY.into(),
+    })
+}
+
+fn lenient_alerts<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<goodgood_core::alerts::AlertsSettings, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(goodgood_core::alerts::AlertsSettings::from_value(value))
+}
+
 /// What the settings page shows: stored settings plus live state.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -615,6 +650,8 @@ pub struct SettingsView<E> {
     /// Why the hotkey is not active (e.g. taken by another app).
     pub hotkey_error: Option<E>,
     pub default_hotkey: &'static str,
+    pub kill_hotkey_error: Option<E>,
+    pub default_kill_hotkey: &'static str,
 }
 
 pub struct SettingsStore {
@@ -1027,6 +1064,7 @@ mod tests {
                 topmost: false,
                 locked: true,
                 click_through: true,
+                auto_hide_fullscreen: true,
                 opacity: 70,
                 position: Some([10, 20]),
             },
@@ -1083,11 +1121,91 @@ mod tests {
     }
 
     #[test]
+    fn alerts_start_off_and_read_partial_or_broken_values_leniently() {
+        let old: Settings = serde_json::from_str(r#"{"closeToTray": false}"#).unwrap();
+        assert!(!old.alerts.enabled);
+        assert!(!old.alerts.history);
+        assert_eq!(
+            old.alerts.rules.len(),
+            goodgood_core::alerts::AlertMetric::ALL.len()
+        );
+        let partial: Settings = serde_json::from_str(
+            r#"{"alerts": {"enabled": true, "rules": [{"metric": "cpuUsage", "threshold": 75, "minDurationSecs": 20}]}, "closeToTray": false}"#,
+        )
+        .unwrap();
+        assert!(partial.alerts.enabled);
+        assert!(!partial.alerts.history);
+        assert_eq!(
+            partial
+                .alerts
+                .rule(goodgood_core::alerts::AlertMetric::CpuUsage)
+                .unwrap()
+                .threshold,
+            75.
+        );
+        assert_eq!(
+            partial
+                .alerts
+                .rule(goodgood_core::alerts::AlertMetric::CpuUsage)
+                .unwrap()
+                .min_duration_secs,
+            20
+        );
+        assert_eq!(
+            partial.alerts.rules.len(),
+            goodgood_core::alerts::AlertMetric::ALL.len()
+        );
+        let broken: Settings =
+            serde_json::from_str(r#"{"alerts": 5, "closeToTray": false}"#).unwrap();
+        assert_eq!(
+            broken.alerts,
+            goodgood_core::alerts::AlertsSettings::default()
+        );
+        assert!(!broken.close_to_tray);
+        let saved = Settings {
+            alerts: goodgood_core::alerts::AlertsSettings {
+                enabled: true,
+                history: true,
+                ..Default::default()
+            },
+            ..Settings::default()
+        };
+        let read: Settings = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        assert_eq!(read.alerts, saved.alerts);
+    }
+
+    #[test]
     fn a_hotkey_that_is_not_text_keeps_the_other_settings() {
         let settings: Settings =
             serde_json::from_str(r#"{"hotkey": 5, "closeToTray": false}"#).unwrap();
         assert_eq!(settings.hotkey, DEFAULT_HOTKEY);
         assert!(!settings.close_to_tray);
+    }
+
+    #[test]
+    fn kill_hotkey_is_off_by_default_and_round_trips() {
+        let settings = Settings::default();
+        assert_eq!(settings.kill_hotkey, DEFAULT_KILL_HOTKEY);
+        assert!(!settings.kill_hotkey_enabled);
+        let old: Settings = serde_json::from_str(r#"{"closeToTray": false}"#).unwrap();
+        assert_eq!(old.kill_hotkey, DEFAULT_KILL_HOTKEY);
+        assert!(!old.kill_hotkey_enabled);
+        let saved = Settings {
+            kill_hotkey: "Ctrl+Alt+KeyK".into(),
+            kill_hotkey_enabled: true,
+            ..Settings::default()
+        };
+        let read: Settings = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        assert_eq!(read.kill_hotkey, "Ctrl+Alt+KeyK");
+        assert!(read.kill_hotkey_enabled);
+        let weird: Settings =
+            serde_json::from_str(r#"{"killHotkey": 5, "closeToTray": false}"#).unwrap();
+        assert_eq!(weird.kill_hotkey, DEFAULT_KILL_HOTKEY);
+        assert!(!weird.close_to_tray);
+        let mut cleared: Settings = serde_json::from_str(r#"{"killHotkey": ""}"#).unwrap();
+        cleared.migrate();
+        assert_eq!(cleared.kill_hotkey, DEFAULT_KILL_HOTKEY);
+        assert!(!cleared.kill_hotkey_enabled);
     }
 
     #[test]

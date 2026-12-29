@@ -115,5 +115,146 @@
     "body": "ポータブル版はアプリ内更新に対応しておらず、スタート メニューのショートカットとアンインストール項目もありません。特権サービスとタスク マネージャーの置き換えも GoodGood と一緒には更新されません。普段使いにはインストール版をおすすめします。現在の設定と履歴は引き継がれます。",
     "releases": "すべてのリリースを見る",
     "github": "GitHub からダウンロード"
+  },
+  "palette": {
+    "label": "コマンド パレット",
+    "placeholder": "ページ、プロセス、サービス、ポート、設定を検索",
+    "hint": "↑/↓ 移動 · Enter 実行 · Esc 閉じる",
+    "empty": "一致する項目がありません。",
+    "groups": {
+      "pages": "ページ",
+      "commands": "コマンド",
+      "settings": "設定",
+      "processes": "プロセス",
+      "services": "サービス",
+      "ports": "待ち受けポート"
+    },
+    "commands": {
+      "runTask": "新しいタスクを実行",
+      "fileLock": "ファイルを使用中のプロセスを検索",
+      "pause": "更新を一時停止",
+      "resume": "更新を再開",
+      "shortcuts": "キーボード ショートカットを表示",
+      "snapshot": "システム状態スナップショットを比較"
+    }
+  },
+  "snapshot": {
+    "title": "システム状態スナップショット",
+    "desc": "インストールや設定変更の前後で、スタートアップ項目、サービス、待ち受けポート、プロセスを比較します。",
+    "privacy": "アカウント名とコマンド ラインは保存せず、ファイルは選択した場所にのみ書き込みます。",
+    "capture": "基準スナップショットを取得",
+    "compare": "現在の状態と比較",
+    "save": "保存",
+    "load": "読み込み",
+    "baselineReady": "基準スナップショットあり",
+    "baselineMissing": "基準スナップショットなし",
+    "diffHint": "基準スナップショットを取得してから現在の状態と比較します。",
+    "empty": "変更された項目はありません。",
+    "enabled": "有効",
+    "disabled": "無効",
+    "categories": {
+      "processes": "プロセス",
+      "services": "サービス",
+      "startup": "スタートアップ プログラム",
+      "ports": "待ち受けポート"
+    },
+    "kinds": {
+      "added": "追加",
+      "removed": "削除",
+      "changed": "変更"
+    },
+    "detail": {
+      "before": "変更前: {value}",
+      "after": "変更後: {value}"
+    },
+    "notices": {
+      "baseline": "基準スナップショットを取得しました。",
+      "loaded": "基準スナップショットを読み込みました。",
+      "saved": "スナップショットを保存しました。",
+      "compared": "現在の状態と比較しました。"
+    },
+    "errors": {
+      "capture": "システム状態を読み取れませんでした。",
+      "notReady": "システム状態を読み込んでいます。しばらくしてから再度お試しください。",
+      "io": "ファイルを読み書きできませんでした。",
+      "corrupt": "有効なスナップショット ファイルではありません。",
+      "version": "このバージョンではこのスナップショット ファイルを読み込めません。",
+      "tooLarge": "スナップショット ファイルが大きすぎます。",
+      "serialize": "スナップショットを作成できませんでした。",
+      "failed": "操作を完了できませんでした。",
+      "noBaseline": "先に基準スナップショットを取得してください。",
+      "busy": "別の操作が終わってから再度お試しください。"
+    },
+    "saveTitle": "システム状態スナップショットを保存",
+    "loadTitle": "システム状態スナップショットを読み込む",
+    "filter": "GoodGood スナップショット"
+  },
+  "awake": {
+    "title": "スリープ防止",
+    "presets": {
+      "30m": "30 分",
+      "1h": "1 時間",
+      "2h": "2 時間",
+      "indefinite": "無期限"
+    },
+    "keepDisplay": "画面をオンのままにする",
+    "allowDisplayOff": "画面オフを許可",
+    "indefinite": "無期限にスリープ防止中",
+    "remaining": "スリープ防止 {time}",
+    "remainingHoursMinutes": "残り {hours} 時間 {minutes} 分",
+    "remainingMinutes": "残り {minutes} 分",
+    "remainingSeconds": "残り {seconds} 秒",
+    "turnOff": "スリープ防止をオフにする",
+    "turnOffHint": "クリックでスリープ防止をオフにします"
+  },
+  "foregroundKill": {
+    "killed": "プロセスを終了しました: {name}",
+    "protected": "保護されたプロセスのため終了しませんでした: {name}",
+    "protectedUnknown": "保護されたプロセスのため終了しませんでした。",
+    "accessDenied": "権限がないため終了できませんでした: {name}",
+    "notFound": "すでに終了しているか見つかりません: {name}",
+    "failed": "プロセスを終了できませんでした: {name}",
+    "noWindow": "終了するプロセスのアクティブ ウィンドウがありません。"
+  },
+  "alerts": {
+    "title": "リソースしきい値警告",
+    "desc": "条件が最小継続時間にわたってしきい値を超えた場合のみ通知します。",
+    "enable": {
+      "title": "しきい値警告",
+      "desc": "オンにすると、以下のルールに従ってアプリ内通知を表示します。既定ではオフです。"
+    },
+    "history": {
+      "title": "警告履歴を記録",
+      "desc": "このセッション中に発生した警告の時刻、項目、最大値、継続時間を保存します。",
+      "open": "警告履歴を表示"
+    },
+    "thresholdLabel": "しきい値",
+    "durationLabel": "最小継続時間",
+    "ruleDesc": "このしきい値以上が最小継続時間続くと警告します。",
+    "historyTitle": "警告履歴",
+    "historyDesc": "発生した警告を新しい順に表示します。",
+    "historyEmpty": "記録された警告はありません。",
+    "historyOff": "警告履歴の記録がオフのため保存されません。設定 → ルールでオンにできます。",
+    "seconds": "{seconds} 秒",
+    "saveFailed": "警告設定を保存できませんでした: {error}",
+    "toastTitle": "しきい値警告: {metric}",
+    "toastBody": "最大 {peak}、基準 {threshold}、{seconds} 秒継続",
+    "viewPerformance": "パフォーマンスで表示",
+    "viewHistory": "履歴で表示",
+    "columns": {
+      "time": "時刻",
+      "metric": "項目",
+      "peak": "最大値",
+      "threshold": "しきい値",
+      "duration": "継続時間"
+    },
+    "metrics": {
+      "cpuUsage": { "name": "CPU 使用率" },
+      "cpuTemperature": { "name": "CPU 温度" },
+      "memoryUsage": { "name": "メモリ使用率" },
+      "gpuUsage": { "name": "GPU 使用率" },
+      "gpuTemperature": { "name": "GPU 温度" },
+      "diskTemperature": { "name": "ディスク温度" }
+    }
   }
 }

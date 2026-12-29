@@ -164,10 +164,15 @@
       "title": "Opacité",
       "desc": "Opacité de toute la fenêtre."
     },
+    "autoHide": {
+      "title": "Masquer en plein écran",
+      "desc": "Se masque lorsqu’une application en plein écran s’exécute sur ce moniteur et rétablit sa position et ses paramètres ensuite."
+    },
     "menu": {
       "open": "Ouvrir GoodGood",
       "topmost": "Toujours au premier plan",
       "locked": "Verrouiller la position",
+      "autoHide": "Masquer en plein écran",
       "settings": "Paramètres des composants…",
       "hide": "Désactiver le moniteur de bureau"
     }
@@ -208,6 +213,8 @@
     "update": "La version {version} est prête",
     "updateHint": "Voir les nouveautés et installer",
     "install": "Mettre à jour",
+    "awake": "Empêcher la veille",
+    "awakeTurnOff": "Désactiver l’empêchement de veille",
     "settings": "Paramètres de la zone de notification",
     "quit": "Quitter GoodGood"
   },

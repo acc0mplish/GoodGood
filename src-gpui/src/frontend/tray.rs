@@ -15,6 +15,7 @@
 //! is hidden. Without window motion it appears and goes at once.
 mod monitor;
 
+use super::awake::{AwakeReading, PRESETS};
 use super::monitors::TaskbarPanel;
 use super::pages::components::TaskbarChoice;
 use super::*;
@@ -132,6 +133,7 @@ pub(in crate::frontend) struct Readings {
     version: String,
     /// A right click opens the menu rather than the panel (the card's hint).
     menu: bool,
+    awake: AwakeReading,
 }
 
 /// What the flyouts can ask of the desktop.
@@ -146,6 +148,8 @@ enum Ask {
     Reveal(Value, Value),
     /// A control of the taskbar monitor's panel.
     Taskbar(TaskbarChoice),
+    /// A control of the quick panel's keep-awake timer.
+    Awake(String),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -595,6 +599,19 @@ impl Flyout {
             }
             return;
         }
+        if let Ask::Awake(choice) = &ask {
+            let choice = choice.clone();
+            let desktop = self.desktop.clone();
+            let handle = self.desktop_window;
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, cx| {
+                    let _ = desktop.update(cx, |desktop, cx| {
+                        desktop.awake_choice(&choice, window, cx);
+                    });
+                });
+            });
+            return;
+        }
         let host = self.host.clone();
         let shows = !matches!(ask, Ask::Pause | Ask::Quit);
         if shows {
@@ -622,7 +639,7 @@ impl Flyout {
                         window,
                         cx,
                     ),
-                    Ask::Open | Ask::Update | Ask::Quit | Ask::Taskbar(_) => {}
+                    Ask::Open | Ask::Update | Ask::Quit | Ask::Taskbar(_) | Ask::Awake(_) => {}
                 });
             });
         });
@@ -1015,6 +1032,103 @@ impl Flyout {
         } else {
             ("PauseIcon", label("shell.pause"))
         };
+        let awake = &r.awake;
+        let awake_header = div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(icon("TimerIcon", if awake.active { p.accent } else { p.muted }).size(px(14.)))
+            .child(
+                div()
+                    .flex_1()
+                    .text_size(theme::font(12.))
+                    .font_weight(theme::LABEL_WEIGHT)
+                    .child(label("components.panel.awake")),
+            )
+            .when(awake.active, |d| {
+                d.child(
+                    self.pressable(
+                        "tray-awake-remaining",
+                        label("components.panel.awakeTurnOff"),
+                        Ask::Awake("off".into()),
+                        p.hover,
+                        cx,
+                    )
+                    .h(px(24.))
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(4.))
+                    .bg(p.accent.opacity(0.14))
+                    .text_color(p.accent)
+                    .text_size(theme::font(11.))
+                    .child(awake.remaining.clone()),
+                )
+            })
+            .child(
+                self.pressable(
+                    "tray-awake-display",
+                    label(if awake.display {
+                        "shell.awake.keepDisplay"
+                    } else {
+                        "shell.awake.allowDisplayOff"
+                    }),
+                    Ask::Awake("display".into()),
+                    p.hover,
+                    cx,
+                )
+                .h(px(24.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .rounded(px(4.))
+                .border_1()
+                .border_color(if awake.display {
+                    p.accent.opacity(0.5)
+                } else {
+                    p.stroke
+                })
+                .when(awake.display, |d| {
+                    d.bg(p.accent.opacity(0.14)).text_color(p.accent)
+                })
+                .text_size(theme::font(11.))
+                .child(label(if awake.display {
+                    "shell.awake.keepDisplay"
+                } else {
+                    "shell.awake.allowDisplayOff"
+                })),
+            );
+        let awake_presets =
+            div()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .children(PRESETS.into_iter().map(|preset| {
+                    let active = awake.active && awake.preset == preset.key();
+                    self.pressable(
+                        SharedString::from(format!("tray-awake-{}", preset.key())),
+                        label(preset.label_key()),
+                        Ask::Awake(preset.key().to_owned()),
+                        p.hover,
+                        cx,
+                    )
+                    .h(px(26.))
+                    .px(px(9.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(if active {
+                        p.accent.opacity(0.6)
+                    } else {
+                        p.stroke
+                    })
+                    .when(active, |d| {
+                        d.bg(p.accent.opacity(0.14)).text_color(p.accent)
+                    })
+                    .text_size(theme::font(11.))
+                    .child(label(preset.label_key()))
+                }));
         div()
             .flex()
             .flex_col()
@@ -1038,6 +1152,18 @@ impl Flyout {
                     .child(label("common.resource.cpu")),
             )
             .child(div().flex().flex_col().pb(px(8.)).children(rows))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .px(px(12.))
+                    .py(px(10.))
+                    .border_t_1()
+                    .border_color(p.stroke)
+                    .child(awake_header)
+                    .child(awake_presets),
+            )
             .child(
                 div()
                     .flex()
@@ -1281,6 +1407,7 @@ impl Desktop {
             paused: self.paused,
             version: format!("v{}", self.shown_version()),
             menu: self.data["settings"]["trayMenu"].as_str() == Some("menu"),
+            awake: self.awake.reading(Instant::now()),
         }
     }
 

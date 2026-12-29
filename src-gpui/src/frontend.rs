@@ -1,9 +1,11 @@
 //! Native views share the existing sampling and application services.
 mod activity;
+mod alerts;
 mod appearance;
 mod assets;
 mod audio;
 mod audit;
+mod awake;
 mod backend;
 mod charts;
 mod collation;
@@ -26,6 +28,7 @@ mod model;
 mod monitors;
 mod motion;
 mod pages;
+mod palette;
 mod pick_window;
 mod plain;
 mod portable;
@@ -40,6 +43,7 @@ mod release_notes;
 mod scrollbar;
 mod shift;
 mod signatures;
+mod snapshot;
 mod star;
 mod tables;
 mod test_control;
@@ -555,6 +559,14 @@ struct Desktop {
     logs: logs::LogsState,
     /// The tray's open flyouts (`tray`).
     tray: tray::Flyouts,
+    /// The command palette's selected result (`palette`).
+    palette_selected: usize,
+    /// The system state snapshot baseline and comparison (`snapshot`).
+    snapshots: snapshot::Snapshots,
+    /// The manual keep-awake timer (`awake`).
+    awake: awake::Awake,
+    /// Sustained resource threshold alerts and their session history (`alerts`).
+    alerts: alerts::State,
     /// The desktop monitor's window (`monitors`).
     monitors: monitors::Monitors,
     /// Whether background signature checks were last enabled.
@@ -795,6 +807,10 @@ impl Desktop {
             devices: devices::DeviceState::default(),
             logs: logs::LogsState::default(),
             tray: tray::Flyouts::default(),
+            palette_selected: 0,
+            snapshots: snapshot::Snapshots::default(),
+            awake: awake::Awake::default(),
+            alerts: alerts::State::default(),
             monitors: monitors::Monitors::default(),
             signature_checks_on: false,
             listening_ports_on: false,

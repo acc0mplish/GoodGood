@@ -115,5 +115,146 @@
     "body": "Sie bietet keine Updates in der Anwendung, keine Startmenüverknüpfung und keinen Deinstallationseintrag; der privilegierte Dienst und die Task-Manager-Ersetzung werden nicht zusammen mit GoodGood aktualisiert. Für den täglichen Gebrauch wird die installierte Version empfohlen; Einstellungen und Verlauf bleiben erhalten.",
     "releases": "Alle Releases anzeigen",
     "github": "Von GitHub herunterladen"
+  },
+  "palette": {
+    "label": "Befehlspalette",
+    "placeholder": "Seiten, Prozesse, Dienste, Ports oder Einstellungen suchen",
+    "hint": "↑/↓ zum Bewegen · Enter zum Ausführen · Esc zum Schließen",
+    "empty": "Keine passenden Einträge.",
+    "groups": {
+      "pages": "Seiten",
+      "commands": "Befehle",
+      "settings": "Einstellungen",
+      "processes": "Prozesse",
+      "services": "Dienste",
+      "ports": "Lauschende Ports"
+    },
+    "commands": {
+      "runTask": "Neue Aufgabe ausführen",
+      "fileLock": "Prozesse mit einer Datei suchen",
+      "pause": "Aktualisierung pausieren",
+      "resume": "Aktualisierung fortsetzen",
+      "shortcuts": "Tastenkürzel anzeigen",
+      "snapshot": "Systemzustands-Schnappschuss vergleichen"
+    }
+  },
+  "snapshot": {
+    "title": "Systemzustands-Schnappschuss",
+    "desc": "Starteinträge, Dienste, lauschende Ports und Prozesse vor und nach dem Installieren oder Ändern von Einstellungen vergleichen.",
+    "privacy": "Kontonamen und Befehlszeilen werden nicht gespeichert; die Datei wird nur am gewählten Ort geschrieben.",
+    "capture": "Ausgangs-Schnappschuss aufnehmen",
+    "compare": "Mit aktuellem Zustand vergleichen",
+    "save": "Speichern",
+    "load": "Laden",
+    "baselineReady": "Ausgangs-Schnappschuss vorhanden",
+    "baselineMissing": "Kein Ausgangs-Schnappschuss",
+    "diffHint": "Nehmen Sie einen Ausgangs-Schnappschuss auf und vergleichen Sie ihn mit dem aktuellen Zustand.",
+    "empty": "Keine geänderten Einträge.",
+    "enabled": "Aktiviert",
+    "disabled": "Deaktiviert",
+    "categories": {
+      "processes": "Prozesse",
+      "services": "Dienste",
+      "startup": "Startprogramme",
+      "ports": "Lauschende Ports"
+    },
+    "kinds": {
+      "added": "Hinzugefügt",
+      "removed": "Entfernt",
+      "changed": "Geändert"
+    },
+    "detail": {
+      "before": "Vorher: {value}",
+      "after": "Nachher: {value}"
+    },
+    "notices": {
+      "baseline": "Ausgangs-Schnappschuss aufgenommen.",
+      "loaded": "Ausgangs-Schnappschuss geladen.",
+      "saved": "Schnappschuss gespeichert.",
+      "compared": "Mit dem aktuellen Zustand verglichen."
+    },
+    "errors": {
+      "capture": "Der Systemzustand konnte nicht gelesen werden.",
+      "notReady": "Der Systemzustand wird noch gelesen. Versuchen Sie es bald erneut.",
+      "io": "Die Datei konnte nicht gelesen oder geschrieben werden.",
+      "corrupt": "Keine gültige Schnappschussdatei.",
+      "version": "Diese Version kann die Schnappschussdatei nicht lesen.",
+      "tooLarge": "Die Schnappschussdatei ist zu groß.",
+      "serialize": "Der Schnappschuss konnte nicht erstellt werden.",
+      "failed": "Der Vorgang wurde nicht abgeschlossen.",
+      "noBaseline": "Nehmen Sie zuerst einen Ausgangs-Schnappschuss auf.",
+      "busy": "Warten Sie, bis der andere Vorgang abgeschlossen ist, und versuchen Sie es erneut."
+    },
+    "saveTitle": "Systemzustands-Schnappschuss speichern",
+    "loadTitle": "Systemzustands-Schnappschuss laden",
+    "filter": "GoodGood-Schnappschüsse"
+  },
+  "awake": {
+    "title": "Wachhalten",
+    "presets": {
+      "30m": "30 Min.",
+      "1h": "1 Stunde",
+      "2h": "2 Stunden",
+      "indefinite": "Unbegrenzt"
+    },
+    "keepDisplay": "Display anlassen",
+    "allowDisplayOff": "Display ausschalten erlauben",
+    "indefinite": "Unbegrenzt wach gehalten",
+    "remaining": "Wachhalten {time}",
+    "remainingHoursMinutes": "Noch {hours} Std. {minutes} Min.",
+    "remainingMinutes": "Noch {minutes} Min.",
+    "remainingSeconds": "Noch {seconds} Sek.",
+    "turnOff": "Wachhalten ausschalten",
+    "turnOffHint": "Klicken, um das Wachhalten auszuschalten"
+  },
+  "foregroundKill": {
+    "killed": "Prozess beendet: {name}",
+    "protected": "Geschützter Prozess, nicht beendet: {name}",
+    "protectedUnknown": "Geschützter Prozess, nicht beendet.",
+    "accessDenied": "Keine Berechtigung; Prozess konnte nicht beendet werden: {name}",
+    "notFound": "Bereits beendet oder nicht gefunden: {name}",
+    "failed": "Prozess konnte nicht beendet werden: {name}",
+    "noWindow": "Kein aktives Fenster zum Beenden eines Prozesses."
+  },
+  "alerts": {
+    "title": "Ressourcenschwellen-Warnungen",
+    "desc": "Meldet nur, wenn ein Wert die Schwelle für die Mindestdauer überschreitet.",
+    "enable": {
+      "title": "Schwellenwarnungen",
+      "desc": "Zeigt bei Aktivierung Hinweise in der Anwendung für die Regeln unten. Standardmäßig aus."
+    },
+    "history": {
+      "title": "Warnverlauf aufzeichnen",
+      "desc": "Speichert Uhrzeit, Element, Höchstwert und Dauer von Warnungen für diese Sitzung.",
+      "open": "Warnverlauf anzeigen"
+    },
+    "thresholdLabel": "Schwelle",
+    "durationLabel": "Mindestdauer",
+    "ruleDesc": "Warnt, wenn der Wert für die Mindestdauer auf oder über dieser Schwelle bleibt.",
+    "historyTitle": "Warnverlauf",
+    "historyDesc": "Aufgetretene Warnungen, neueste zuerst.",
+    "historyEmpty": "Keine Warnungen aufgezeichnet.",
+    "historyOff": "Die Verlaufsaufzeichnung ist aus, daher wird nichts gespeichert. In Einstellungen → Regeln aktivieren.",
+    "seconds": "{seconds} Sek.",
+    "saveFailed": "Warneinstellungen konnten nicht gespeichert werden: {error}",
+    "toastTitle": "Schwellenwarnung: {metric}",
+    "toastBody": "Höchstwert {peak}, Schwelle {threshold}, {seconds} Sek.",
+    "viewPerformance": "In Leistung anzeigen",
+    "viewHistory": "Im Verlauf anzeigen",
+    "columns": {
+      "time": "Zeit",
+      "metric": "Element",
+      "peak": "Höchstwert",
+      "threshold": "Schwelle",
+      "duration": "Dauer"
+    },
+    "metrics": {
+      "cpuUsage": { "name": "CPU-Auslastung" },
+      "cpuTemperature": { "name": "CPU-Temperatur" },
+      "memoryUsage": { "name": "Speicherauslastung" },
+      "gpuUsage": { "name": "GPU-Auslastung" },
+      "gpuTemperature": { "name": "GPU-Temperatur" },
+      "diskTemperature": { "name": "Festplattentemperatur" }
+    }
   }
 }

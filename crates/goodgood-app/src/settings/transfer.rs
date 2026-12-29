@@ -143,7 +143,7 @@ fn excluded_preference(key: &str) -> bool {
 }
 
 /// Settings fields that travel with the configuration, in file order.
-const ALLOWED_SETTINGS: [&str; 18] = [
+const ALLOWED_SETTINGS: [&str; 21] = [
     "language",
     "theme",
     "closeToTray",
@@ -154,8 +154,11 @@ const ALLOWED_SETTINGS: [&str; 18] = [
     "trayInterval",
     "desktopMonitor",
     "taskbarMonitor",
+    "alerts",
     "hotkey",
     "hotkeyEnabled",
+    "killHotkey",
+    "killHotkeyEnabled",
     "rules",
     "history",
     "updateCheck",
@@ -172,12 +175,13 @@ const EXCLUDED_SETTINGS: [&str; 5] = [
     "updateRoute",
     "updateProxy",
 ];
-const ALLOWED_DESKTOP_MONITOR: [&str; 6] = [
+const ALLOWED_DESKTOP_MONITOR: [&str; 7] = [
     "enabled",
     "metrics",
     "topmost",
     "locked",
     "clickThrough",
+    "autoHideFullscreen",
     "opacity",
 ];
 const ALLOWED_TASKBAR_MONITOR: [&str; 4] = ["enabled", "metrics", "place", "style"];
@@ -2076,6 +2080,8 @@ mod tests {
         let action_only = [
             "historyExport",
             "auditPage",
+            "awake",
+            "awakeDisplay",
             "clearSearch",
             "columnsCategory",
             "containersPage",

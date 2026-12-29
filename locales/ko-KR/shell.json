@@ -115,5 +115,146 @@
     "body": "앱 내 업데이트, 시작 메뉴 바로 가기, 제거 항목이 없으며 GoodGood과 함께 권한 있는 서비스나 작업 관리자 대체를 업데이트하지 않습니다. 일상적인 사용에는 설치 버전을 권장하며, 현재 설정과 기록은 유지됩니다.",
     "releases": "모든 릴리스 보기",
     "github": "GitHub에서 다운로드"
+  },
+  "palette": {
+    "label": "명령 팔레트",
+    "placeholder": "페이지, 프로세스, 서비스, 포트 또는 설정 검색",
+    "hint": "↑/↓ 이동 · Enter 실행 · Esc 닫기",
+    "empty": "일치하는 항목이 없습니다.",
+    "groups": {
+      "pages": "페이지",
+      "commands": "명령",
+      "settings": "설정",
+      "processes": "프로세스",
+      "services": "서비스",
+      "ports": "수신 포트"
+    },
+    "commands": {
+      "runTask": "새 작업 실행",
+      "fileLock": "파일을 사용하는 프로세스 찾기",
+      "pause": "업데이트 일시 중지",
+      "resume": "업데이트 다시 시작",
+      "shortcuts": "키보드 바로 가기 보기",
+      "snapshot": "시스템 상태 스냅숏 비교"
+    }
+  },
+  "snapshot": {
+    "title": "시스템 상태 스냅숏",
+    "desc": "설치나 설정 변경 전후의 시작 항목, 서비스, 수신 포트와 프로세스 변화를 비교합니다.",
+    "privacy": "계정 이름과 명령줄은 저장하지 않으며, 파일은 선택한 위치에만 저장합니다.",
+    "capture": "기준 스냅숏 찍기",
+    "compare": "현재와 비교",
+    "save": "저장",
+    "load": "불러오기",
+    "baselineReady": "기준 스냅숏 있음",
+    "baselineMissing": "기준 스냅숏 없음",
+    "diffHint": "기준 스냅숏을 찍은 뒤 현재 상태와 비교합니다.",
+    "empty": "변경된 항목이 없습니다.",
+    "enabled": "사용",
+    "disabled": "사용 안 함",
+    "categories": {
+      "processes": "프로세스",
+      "services": "서비스",
+      "startup": "시작 프로그램",
+      "ports": "수신 포트"
+    },
+    "kinds": {
+      "added": "추가됨",
+      "removed": "제거됨",
+      "changed": "변경됨"
+    },
+    "detail": {
+      "before": "이전: {value}",
+      "after": "이후: {value}"
+    },
+    "notices": {
+      "baseline": "기준 스냅숏을 찍었습니다.",
+      "loaded": "기준 스냅숏을 불러왔습니다.",
+      "saved": "스냅숏을 저장했습니다.",
+      "compared": "현재 상태와 비교했습니다."
+    },
+    "errors": {
+      "capture": "시스템 상태를 읽지 못했습니다.",
+      "notReady": "아직 시스템 상태를 읽는 중입니다. 잠시 뒤 다시 시도하십시오.",
+      "io": "파일을 읽거나 쓰지 못했습니다.",
+      "corrupt": "올바른 스냅숏 파일이 아닙니다.",
+      "version": "이 버전에서는 읽을 수 없는 스냅숏 파일입니다.",
+      "tooLarge": "스냅숏 파일이 너무 큽니다.",
+      "serialize": "스냅숏을 만들지 못했습니다.",
+      "failed": "작업을 마치지 못했습니다.",
+      "noBaseline": "먼저 기준 스냅숏을 찍으십시오.",
+      "busy": "다른 작업을 마친 뒤 다시 시도하십시오."
+    },
+    "saveTitle": "시스템 상태 스냅숏 저장",
+    "loadTitle": "시스템 상태 스냅숏 불러오기",
+    "filter": "GoodGood 스냅숏"
+  },
+  "awake": {
+    "title": "절전 방지",
+    "presets": {
+      "30m": "30분",
+      "1h": "1시간",
+      "2h": "2시간",
+      "indefinite": "무기한"
+    },
+    "keepDisplay": "화면 켜짐 유지",
+    "allowDisplayOff": "화면 꺼짐 허용",
+    "indefinite": "무기한 유지 중",
+    "remaining": "절전 방지 {time}",
+    "remainingHoursMinutes": "{hours}시간 {minutes}분 남음",
+    "remainingMinutes": "{minutes}분 남음",
+    "remainingSeconds": "{seconds}초 남음",
+    "turnOff": "절전 방지 끄기",
+    "turnOffHint": "클릭하면 절전 방지를 끕니다"
+  },
+  "foregroundKill": {
+    "killed": "프로세스를 종료했습니다: {name}",
+    "protected": "보호된 프로세스여서 종료하지 않았습니다: {name}",
+    "protectedUnknown": "보호된 프로세스여서 종료하지 않았습니다.",
+    "accessDenied": "권한이 없어 종료하지 못했습니다: {name}",
+    "notFound": "이미 종료되었거나 찾을 수 없습니다: {name}",
+    "failed": "프로세스를 종료하지 못했습니다: {name}",
+    "noWindow": "활성 창이 없어 종료할 프로세스를 찾지 못했습니다."
+  },
+  "alerts": {
+    "title": "리소스 임계값 경고",
+    "desc": "조건이 최소 지속 시간 동안 이어질 때만 알립니다.",
+    "enable": {
+      "title": "임계값 경고 사용",
+      "desc": "켜면 아래 규칙에 맞춰 앱 안 알림을 표시합니다. 기본값은 꺼짐입니다."
+    },
+    "history": {
+      "title": "경고 이력 기록",
+      "desc": "발생한 경고의 시각, 항목, 최대값과 지속 시간을 이번 실행 동안 보관합니다.",
+      "open": "경고 이력 보기"
+    },
+    "thresholdLabel": "임계값",
+    "durationLabel": "최소 지속 시간",
+    "ruleDesc": "이 값 이상이 최소 지속 시간 동안 유지되면 경고합니다.",
+    "historyTitle": "경고 이력",
+    "historyDesc": "발생한 경고를 최신 순으로 보여 줍니다.",
+    "historyEmpty": "기록된 경고가 없습니다.",
+    "historyOff": "경고 이력 기록이 꺼져 있어 기록이 남지 않습니다. 설정 → 규칙에서 켤 수 있습니다.",
+    "seconds": "{seconds}초",
+    "saveFailed": "경고 설정을 저장하지 못했습니다: {error}",
+    "toastTitle": "임계값 경고: {metric}",
+    "toastBody": "최대 {peak}, 기준 {threshold}, {seconds}초 지속",
+    "viewPerformance": "성능에서 보기",
+    "viewHistory": "기록에서 보기",
+    "columns": {
+      "time": "시각",
+      "metric": "항목",
+      "peak": "최대값",
+      "threshold": "기준",
+      "duration": "지속 시간"
+    },
+    "metrics": {
+      "cpuUsage": { "name": "CPU 사용률" },
+      "cpuTemperature": { "name": "CPU 온도" },
+      "memoryUsage": { "name": "메모리 사용률" },
+      "gpuUsage": { "name": "GPU 사용률" },
+      "gpuTemperature": { "name": "GPU 온도" },
+      "diskTemperature": { "name": "디스크 온도" }
+    }
   }
 }

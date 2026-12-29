@@ -292,6 +292,7 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             argument::<Option<bool>>(&args, "topmost")?,
             argument::<Option<bool>>(&args, "locked")?,
             argument::<Option<bool>>(&args, "clickThrough")?,
+            argument::<Option<bool>>(&args, "autoHideFullscreen")?,
             argument::<Option<u8>>(&args, "opacity")?,
             argument::<Option<[i32; 2]>>(&args, "position")?,
         )
@@ -332,6 +333,25 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             serde_json::to_value(crate::commands::resume_hotkey(host.clone()))
                 .expect("serializable command response"),
         ),
+        "set_kill_hotkey" => {
+            crate::commands::set_kill_hotkey(host.clone(), argument::<String>(&args, "hotkey")?)
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
+        "set_kill_hotkey_enabled" => crate::commands::set_kill_hotkey_enabled(
+            host.clone(),
+            argument::<bool>(&args, "enabled")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "suspend_kill_hotkey" => {
+            crate::commands::suspend_kill_hotkey(host.clone());
+            Ok(Value::Null)
+        }
+        "resume_kill_hotkey" => Ok(serde_json::to_value(crate::commands::resume_kill_hotkey(
+            host.clone(),
+        ))
+        .expect("serializable command response")),
         "set_autostart" => {
             crate::commands::set_autostart(host.clone(), argument::<bool>(&args, "enabled")?)
                 .map(|value| serde_json::to_value(value).expect("serializable command response"))
@@ -348,10 +368,45 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             serde_json::to_value(crate::commands::rule_stats(host.state()))
                 .expect("serializable command response"),
         ),
+        "set_alerts" => crate::commands::set_alerts(
+            host.clone(),
+            argument::<goodgood_core::alerts::AlertsSettings>(&args, "alerts")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "set_awake" => {
+            crate::commands::set_awake(
+                host.state(),
+                argument::<Option<goodgood_core::power::KeepAwake>>(&args, "keep")?,
+            );
+            Ok(Value::Null)
+        }
         "export_settings" => crate::commands::export_settings(
             host.clone(),
             argument::<serde_json::Value>(&args, "preferences")?,
             argument::<Option<String>>(&args, "path")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "capture_state_snapshot" => {
+            crate::commands::capture_state_snapshot(host.clone(), host.state())
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
+        "save_state_snapshot" => crate::commands::save_state_snapshot(
+            argument::<goodgood_core::state_snapshot::SystemSnapshot>(&args, "snapshot")?,
+            argument::<Option<String>>(&args, "path")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "load_state_snapshot" => {
+            crate::commands::load_state_snapshot(argument::<Option<String>>(&args, "path")?)
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
+        "compare_state_snapshots" => crate::commands::compare_state_snapshots(
+            argument::<goodgood_core::state_snapshot::SystemSnapshot>(&args, "baseline")?,
+            argument::<goodgood_core::state_snapshot::SystemSnapshot>(&args, "current")?,
         )
         .map(|value| serde_json::to_value(value).expect("serializable command response"))
         .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),

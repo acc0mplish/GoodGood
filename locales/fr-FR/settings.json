@@ -125,6 +125,8 @@
     "navigation": "Changer de page",
     "pauseTitle": "Suspendre pendant l’appui",
     "searchTitle": "Rechercher des processus",
+    "paletteTitle": "Palette de commandes",
+    "palette": "Ouvrez la palette de commandes depuis n’importe quelle page pour trouver et exécuter des pages, processus, services, ports en écoute, paramètres et commandes courantes. ↑/↓ sélectionne, Entrée exécute et Échap ferme.",
     "search": "Va à la recherche de processus. La touche / fonctionne aussi hors saisie. La zone de recherche accepte aussi des conditions par champ, comme cpu>50 ou state:listen.",
     "runTask": "Lancez un programme ou ouvrez un fichier ou un dossier depuis n’importe quelle page. Inactif pendant la saisie.",
     "pause": "Suspend les mises à jour tant que la touche est tenue, reprend au relâchement.",
@@ -150,6 +152,10 @@
   "hotkey": {
     "title": "Afficher ou masquer GoodGood",
     "desc": "Raccourci global qui fonctionne dans la plupart des programmes.",
+    "killHotkey": {
+      "title": "Forcer la fermeture de l’application au premier plan",
+      "desc": "Termine immédiatement le processus de la fenêtre active lorsqu’une application en plein écran ne répond plus. Désactivé par défaut."
+    },
     "help": "Appuyez et relâchez une combinaison de touches pour l’enregistrer. Esc annule ; Retour arrière désactive le raccourci.",
     "recording": "Appuyez sur une nouvelle combinaison de touches…",
     "change": "Modifier",

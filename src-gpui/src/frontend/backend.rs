@@ -70,10 +70,14 @@ impl Desktop {
                 | "set_paused"
                 | "set_hotkey"
                 | "set_hotkey_enabled"
+                | "set_kill_hotkey"
+                | "set_kill_hotkey_enabled"
                 // In order with the check started after it.
                 | "audit_forget"
                 | "suspend_hotkey"
                 | "resume_hotkey"
+                | "suspend_kill_hotkey"
+                | "resume_kill_hotkey"
                 | "quit"
                 | "task_manager_ready"
                 | "apply_settings_import"
@@ -229,6 +233,22 @@ impl Desktop {
             if let Ok(value) = result {
                 self.traffic_arrived(value, window, cx);
             }
+            return;
+        }
+        if pending.command == "capture_state_snapshot" {
+            self.snapshot_captured(&pending.args, result, window, cx);
+            return;
+        }
+        if pending.command == "compare_state_snapshots" {
+            self.snapshot_compared(result, cx);
+            return;
+        }
+        if pending.command == "save_state_snapshot" {
+            self.snapshot_saved(result, cx);
+            return;
+        }
+        if pending.command == "load_state_snapshot" {
+            self.snapshot_loaded(result, cx);
             return;
         }
         if pending.command == "open_traffic_browser" {
@@ -567,6 +587,28 @@ impl Desktop {
                 }
                 "goodgood-restored" => self.restored(&event.value, window, cx),
                 "goodgood-hotkey-changed" => self.hotkey_changed(window, cx),
+                "goodgood-foreground-kill" => {
+                    let outcome = text(&event.value, "outcome").to_owned();
+                    let name = text(&event.value, "name").to_owned();
+                    let kind = match outcome.as_str() {
+                        "killed" => ToastKind::Success,
+                        "accessDenied" | "failed" => ToastKind::Error,
+                        _ => ToastKind::Info,
+                    };
+                    let message = match outcome.as_str() {
+                        "protected" if name.is_empty() => {
+                            label("shell.foregroundKill.protectedUnknown")
+                        }
+                        "protected" => tr!("shell.foregroundKill.protected", name = name),
+                        "killed" => tr!("shell.foregroundKill.killed", name = name),
+                        "accessDenied" => tr!("shell.foregroundKill.accessDenied", name = name),
+                        "notFound" => tr!("shell.foregroundKill.notFound", name = name),
+                        "failed" => tr!("shell.foregroundKill.failed", name = name),
+                        _ => label("shell.foregroundKill.noWindow"),
+                    };
+                    self.notify_toast(kind, message);
+                    changed = true;
+                }
                 "goodgood-show-update" => self.open_dialog("update", json!({}), window, cx),
                 "goodgood-tray-panel" => {
                     self.tray_flyout(super::tray::Kind::Panel, &event.value, window, cx)
@@ -869,6 +911,7 @@ impl Desktop {
             // rebuilt off the UI thread, and only when those changed.
             self.refresh_connections(cx);
         }
+        self.evaluate_alerts(window, cx);
     }
     /// The short tint a process row carries for a new or just-exited process.
     pub(in crate::frontend) fn row_emphasis(
@@ -1679,6 +1722,19 @@ impl Desktop {
     ) {
         let key = event.keystroke.key.as_str();
         let m = event.keystroke.modifiers;
+        if m.control && !m.alt && !m.shift && !m.platform && key == "k" {
+            if self
+                .modal
+                .as_ref()
+                .is_some_and(|modal| modal.kind == "palette")
+            {
+                self.close_overlay(window, cx);
+            } else {
+                self.open_palette(window, cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
         if self.popup.is_some() {
             self.menu_key(key, window, cx);
             cx.stop_propagation();

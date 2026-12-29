@@ -115,5 +115,146 @@
     "body": "Elle ne propose ni mises à jour intégrées, ni raccourci dans le menu Démarrer, ni entrée de désinstallation, et ne met pas à jour le service privilégié ni le remplacement du Gestionnaire des tâches avec GoodGood. La version installée est recommandée pour un usage quotidien ; les paramètres et l’historique actuels sont conservés.",
     "releases": "Voir toutes les versions",
     "github": "Télécharger depuis GitHub"
+  },
+  "palette": {
+    "label": "Palette de commandes",
+    "placeholder": "Rechercher des pages, processus, services, ports ou paramètres",
+    "hint": "↑/↓ pour naviguer · Entrée pour exécuter · Échap pour fermer",
+    "empty": "Aucun résultat.",
+    "groups": {
+      "pages": "Pages",
+      "commands": "Commandes",
+      "settings": "Paramètres",
+      "processes": "Processus",
+      "services": "Services",
+      "ports": "Ports en écoute"
+    },
+    "commands": {
+      "runTask": "Exécuter une nouvelle tâche",
+      "fileLock": "Rechercher les processus utilisant un fichier",
+      "pause": "Mettre les mises à jour en pause",
+      "resume": "Reprendre les mises à jour",
+      "shortcuts": "Voir les raccourcis clavier",
+      "snapshot": "Comparer l’instantané de l’état du système"
+    }
+  },
+  "snapshot": {
+    "title": "Instantané de l’état du système",
+    "desc": "Comparez les éléments de démarrage, services, ports en écoute et processus avant et après une installation ou un changement de paramètres.",
+    "privacy": "Les noms de compte et les lignes de commande ne sont pas enregistrés ; le fichier n’est écrit qu’à l’emplacement choisi.",
+    "capture": "Capturer un instantané de référence",
+    "compare": "Comparer à l’état actuel",
+    "save": "Enregistrer",
+    "load": "Charger",
+    "baselineReady": "Instantané de référence disponible",
+    "baselineMissing": "Aucun instantané de référence",
+    "diffHint": "Capturez un instantané de référence, puis comparez-le à l’état actuel.",
+    "empty": "Aucun élément modifié.",
+    "enabled": "Actif",
+    "disabled": "Désactivé",
+    "categories": {
+      "processes": "Processus",
+      "services": "Services",
+      "startup": "Programmes de démarrage",
+      "ports": "Ports en écoute"
+    },
+    "kinds": {
+      "added": "Ajouté",
+      "removed": "Supprimé",
+      "changed": "Modifié"
+    },
+    "detail": {
+      "before": "Avant : {value}",
+      "after": "Après : {value}"
+    },
+    "notices": {
+      "baseline": "Instantané de référence capturé.",
+      "loaded": "Instantané de référence chargé.",
+      "saved": "Instantané enregistré.",
+      "compared": "Comparé à l’état actuel."
+    },
+    "errors": {
+      "capture": "Impossible de lire l’état du système.",
+      "notReady": "L’état du système est en cours de lecture. Réessayez dans un instant.",
+      "io": "Impossible de lire ou d’écrire le fichier.",
+      "corrupt": "Fichier d’instantané non valide.",
+      "version": "Cette version ne peut pas lire ce fichier d’instantané.",
+      "tooLarge": "Le fichier d’instantané est trop volumineux.",
+      "serialize": "Impossible de créer l’instantané.",
+      "failed": "L’opération ne s’est pas terminée.",
+      "noBaseline": "Capturez d’abord un instantané de référence.",
+      "busy": "Attendez la fin de l’autre opération puis réessayez."
+    },
+    "saveTitle": "Enregistrer l’instantané de l’état du système",
+    "loadTitle": "Charger l’instantané de l’état du système",
+    "filter": "Instantanés GoodGood"
+  },
+  "awake": {
+    "title": "Empêcher la veille",
+    "presets": {
+      "30m": "30 min",
+      "1h": "1 heure",
+      "2h": "2 heures",
+      "indefinite": "Illimité"
+    },
+    "keepDisplay": "Garder l’écran allumé",
+    "allowDisplayOff": "Autoriser l’extinction de l’écran",
+    "indefinite": "Veille empêchée sans limite",
+    "remaining": "Veille empêchée {time}",
+    "remainingHoursMinutes": "{hours} h {minutes} min restantes",
+    "remainingMinutes": "{minutes} min restantes",
+    "remainingSeconds": "{seconds} s restantes",
+    "turnOff": "Désactiver l’empêchement de veille",
+    "turnOffHint": "Cliquez pour désactiver l’empêchement de veille"
+  },
+  "foregroundKill": {
+    "killed": "Processus terminé : {name}",
+    "protected": "Processus protégé, non terminé : {name}",
+    "protectedUnknown": "Processus protégé, non terminé.",
+    "accessDenied": "Accès refusé ; impossible de terminer le processus : {name}",
+    "notFound": "Déjà arrêté ou introuvable : {name}",
+    "failed": "Impossible de terminer le processus : {name}",
+    "noWindow": "Aucune fenêtre active pour terminer un processus."
+  },
+  "alerts": {
+    "title": "Alertes de seuil de ressources",
+    "desc": "N’alerte que lorsqu’une condition dépasse son seuil pendant la durée minimale.",
+    "enable": {
+      "title": "Alertes de seuil",
+      "desc": "Une fois activé, affiche des notifications dans l’application selon les règles ci-dessous. Désactivé par défaut."
+    },
+    "history": {
+      "title": "Enregistrer l’historique des alertes",
+      "desc": "Conserve l’heure, l’élément, le maximum et la durée des alertes pendant cette session.",
+      "open": "Voir l’historique des alertes"
+    },
+    "thresholdLabel": "Seuil",
+    "durationLabel": "Durée minimale",
+    "ruleDesc": "Alerte lorsque la valeur reste supérieure ou égale à ce seuil pendant la durée minimale.",
+    "historyTitle": "Historique des alertes",
+    "historyDesc": "Alertes déclenchées, des plus récentes aux plus anciennes.",
+    "historyEmpty": "Aucune alerte enregistrée.",
+    "historyOff": "L’enregistrement de l’historique est désactivé ; rien n’est conservé. Activez-le dans Paramètres → Règles.",
+    "seconds": "{seconds} s",
+    "saveFailed": "Impossible d’enregistrer les paramètres d’alerte : {error}",
+    "toastTitle": "Alerte de seuil : {metric}",
+    "toastBody": "Maximum {peak}, seuil {threshold}, pendant {seconds} s",
+    "viewPerformance": "Voir dans Performances",
+    "viewHistory": "Voir dans Historique",
+    "columns": {
+      "time": "Heure",
+      "metric": "Élément",
+      "peak": "Maximum",
+      "threshold": "Seuil",
+      "duration": "Durée"
+    },
+    "metrics": {
+      "cpuUsage": { "name": "Utilisation CPU" },
+      "cpuTemperature": { "name": "Température CPU" },
+      "memoryUsage": { "name": "Utilisation mémoire" },
+      "gpuUsage": { "name": "Utilisation GPU" },
+      "gpuTemperature": { "name": "Température GPU" },
+      "diskTemperature": { "name": "Température du disque" }
+    }
   }
 }

@@ -31,6 +31,8 @@ pub(in crate::frontend) struct Toast {
     pub title: Option<String>,
     pub text: String,
     pub actions: Vec<(String, Handler)>,
+    /// Clicking the notice's text runs this, for notices that open a page.
+    pub click: Option<Handler>,
     pub born: Instant,
     /// When it leaves; `None` while the pointer holds it.
     pub expires: Option<Instant>,
@@ -51,9 +53,18 @@ pub(in crate::frontend) struct OpenSelect {
     pub scroll: ScrollHandle,
 }
 
+/// Which global hotkey the settings card edits.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(in crate::frontend) enum HotkeyTarget {
+    #[default]
+    Main,
+    Kill,
+}
+
 /// The show/hide hotkey card's recording session.
 #[derive(Default)]
 pub(in crate::frontend) struct HotkeyCard {
+    pub target: HotkeyTarget,
     pub mode: HotkeyMode,
     pub recording: recorder::Recording,
     pub message: Option<HotkeyMessage>,

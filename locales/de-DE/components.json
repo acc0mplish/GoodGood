@@ -164,10 +164,15 @@
       "title": "Deckkraft",
       "desc": "Deckkraft des gesamten Fensters."
     },
+    "autoHide": {
+      "title": "Bei Vollbild ausblenden",
+      "desc": "Blendet die Anzeige aus, solange eine Vollbild-App auf diesem Monitor läuft, und stellt Position und Einstellungen danach wieder her."
+    },
     "menu": {
       "open": "GoodGood öffnen",
       "topmost": "Immer im Vordergrund",
       "locked": "Position sperren",
+      "autoHide": "Bei Vollbild ausblenden",
       "settings": "Komponenteneinstellungen…",
       "hide": "Desktopanzeige ausschalten"
     }
@@ -208,6 +213,8 @@
     "update": "Version {version} ist bereit",
     "updateHint": "Neuerungen ansehen und installieren",
     "install": "Aktualisieren",
+    "awake": "Wachhalten",
+    "awakeTurnOff": "Wachhalten ausschalten",
     "settings": "Einstellungen für den Infobereich",
     "quit": "GoodGood beenden"
   },

@@ -115,5 +115,146 @@
     "body": "No incluye actualizaciones integradas, acceso directo en el menú Inicio ni entrada de desinstalación, y no actualiza el servicio privilegiado ni la sustitución del Administrador de tareas junto con GoodGood. Para el uso diario se recomienda la versión instalada; la configuración y el historial actuales se conservan.",
     "releases": "Ver todas las versiones",
     "github": "Descargar desde GitHub"
+  },
+  "palette": {
+    "label": "Paleta de comandos",
+    "placeholder": "Buscar páginas, procesos, servicios, puertos o ajustes",
+    "hint": "↑/↓ para mover · Enter para ejecutar · Esc para cerrar",
+    "empty": "No hay resultados.",
+    "groups": {
+      "pages": "Páginas",
+      "commands": "Comandos",
+      "settings": "Ajustes",
+      "processes": "Procesos",
+      "services": "Servicios",
+      "ports": "Puertos en escucha"
+    },
+    "commands": {
+      "runTask": "Ejecutar nueva tarea",
+      "fileLock": "Buscar procesos que usan un archivo",
+      "pause": "Pausar actualizaciones",
+      "resume": "Reanudar actualizaciones",
+      "shortcuts": "Ver atajos de teclado",
+      "snapshot": "Comparar instantánea del estado del sistema"
+    }
+  },
+  "snapshot": {
+    "title": "Instantánea del estado del sistema",
+    "desc": "Compare elementos de inicio, servicios, puertos en escucha y procesos antes y después de instalar o cambiar la configuración.",
+    "privacy": "No se guardan nombres de cuenta ni líneas de comandos; el archivo solo se escribe en la ubicación que elija.",
+    "capture": "Capturar instantánea base",
+    "compare": "Comparar con el estado actual",
+    "save": "Guardar",
+    "load": "Cargar",
+    "baselineReady": "Instantánea base disponible",
+    "baselineMissing": "Sin instantánea base",
+    "diffHint": "Capture una instantánea base y compárela con el estado actual.",
+    "empty": "No hay elementos cambiados.",
+    "enabled": "Habilitado",
+    "disabled": "Deshabilitado",
+    "categories": {
+      "processes": "Procesos",
+      "services": "Servicios",
+      "startup": "Programas de inicio",
+      "ports": "Puertos en escucha"
+    },
+    "kinds": {
+      "added": "Añadido",
+      "removed": "Eliminado",
+      "changed": "Cambiado"
+    },
+    "detail": {
+      "before": "Antes: {value}",
+      "after": "Después: {value}"
+    },
+    "notices": {
+      "baseline": "Instantánea base capturada.",
+      "loaded": "Instantánea base cargada.",
+      "saved": "Instantánea guardada.",
+      "compared": "Comparado con el estado actual."
+    },
+    "errors": {
+      "capture": "No se pudo leer el estado del sistema.",
+      "notReady": "Aún se está leyendo el estado del sistema. Inténtelo de nuevo en un momento.",
+      "io": "No se pudo leer o escribir el archivo.",
+      "corrupt": "No es un archivo de instantánea válido.",
+      "version": "Esta versión no puede leer este archivo de instantánea.",
+      "tooLarge": "El archivo de instantánea es demasiado grande.",
+      "serialize": "No se pudo crear la instantánea.",
+      "failed": "La operación no terminó.",
+      "noBaseline": "Capture primero una instantánea base.",
+      "busy": "Espere a que termine la otra operación e inténtelo de nuevo."
+    },
+    "saveTitle": "Guardar instantánea del estado del sistema",
+    "loadTitle": "Cargar instantánea del estado del sistema",
+    "filter": "Instantáneas de GoodGood"
+  },
+  "awake": {
+    "title": "Evitar suspensión",
+    "presets": {
+      "30m": "30 min",
+      "1h": "1 hora",
+      "2h": "2 horas",
+      "indefinite": "Indefinido"
+    },
+    "keepDisplay": "Mantener pantalla encendida",
+    "allowDisplayOff": "Permitir apagar pantalla",
+    "indefinite": "Suspensión evitada indefinidamente",
+    "remaining": "Evitar suspensión {time}",
+    "remainingHoursMinutes": "Quedan {hours} h {minutes} min",
+    "remainingMinutes": "Quedan {minutes} min",
+    "remainingSeconds": "Quedan {seconds} s",
+    "turnOff": "Desactivar evitar suspensión",
+    "turnOffHint": "Haga clic para desactivar evitar suspensión"
+  },
+  "foregroundKill": {
+    "killed": "Proceso finalizado: {name}",
+    "protected": "Proceso protegido, no se finalizó: {name}",
+    "protectedUnknown": "Proceso protegido, no se finalizó.",
+    "accessDenied": "Permiso denegado; no se pudo finalizar el proceso: {name}",
+    "notFound": "Ya finalizó o no se encontró: {name}",
+    "failed": "No se pudo finalizar el proceso: {name}",
+    "noWindow": "No hay ventana activa para finalizar un proceso."
+  },
+  "alerts": {
+    "title": "Avisos de umbral de recursos",
+    "desc": "Solo avisa cuando una condición supera su umbral durante la duración mínima.",
+    "enable": {
+      "title": "Avisos de umbral",
+      "desc": "Si está activado, muestra avisos en la aplicación para las reglas siguientes. Desactivado de forma predeterminada."
+    },
+    "history": {
+      "title": "Registrar historial de avisos",
+      "desc": "Guarda la hora, el elemento, el máximo y la duración de los avisos durante esta sesión.",
+      "open": "Ver historial de avisos"
+    },
+    "thresholdLabel": "Umbral",
+    "durationLabel": "Duración mínima",
+    "ruleDesc": "Avisa cuando el valor permanece igual o por encima de este umbral durante la duración mínima.",
+    "historyTitle": "Historial de avisos",
+    "historyDesc": "Avisos producidos, del más reciente al más antiguo.",
+    "historyEmpty": "No hay avisos registrados.",
+    "historyOff": "El registro del historial está desactivado, por lo que no se guarda nada. Actívelo en Configuración → Reglas.",
+    "seconds": "{seconds} s",
+    "saveFailed": "No se pudo guardar la configuración de avisos: {error}",
+    "toastTitle": "Aviso de umbral: {metric}",
+    "toastBody": "Máximo {peak}, umbral {threshold}, durante {seconds} s",
+    "viewPerformance": "Ver en Rendimiento",
+    "viewHistory": "Ver en Historial",
+    "columns": {
+      "time": "Hora",
+      "metric": "Elemento",
+      "peak": "Máximo",
+      "threshold": "Umbral",
+      "duration": "Duración"
+    },
+    "metrics": {
+      "cpuUsage": { "name": "Uso de CPU" },
+      "cpuTemperature": { "name": "Temperatura de CPU" },
+      "memoryUsage": { "name": "Uso de memoria" },
+      "gpuUsage": { "name": "Uso de GPU" },
+      "gpuTemperature": { "name": "Temperatura de GPU" },
+      "diskTemperature": { "name": "Temperatura del disco" }
+    }
   }
 }

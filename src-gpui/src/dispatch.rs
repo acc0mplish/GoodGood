@@ -261,6 +261,7 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             argument::<Option<bool>>(&args, "topmost")?,
             argument::<Option<bool>>(&args, "locked")?,
             argument::<Option<bool>>(&args, "clickThrough")?,
+            argument::<Option<bool>>(&args, "autoHideFullscreen")?,
             argument::<Option<u8>>(&args, "opacity")?,
             argument::<Option<[i32; 2]>>(&args, "position")?,
         )

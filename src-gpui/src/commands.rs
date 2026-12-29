@@ -868,6 +868,7 @@ pub fn set_desktop_monitor(
     topmost: Option<bool>,
     locked: Option<bool>,
     click_through: Option<bool>,
+    auto_hide_fullscreen: Option<bool>,
     opacity: Option<u8>,
     position: Option<[i32; 2]>,
 ) -> Result<SettingsView, String> {
@@ -891,6 +892,9 @@ pub fn set_desktop_monitor(
             }
             if let Some(click_through) = click_through {
                 monitor.click_through = click_through;
+            }
+            if let Some(auto_hide) = auto_hide_fullscreen {
+                monitor.auto_hide_fullscreen = auto_hide;
             }
             if let Some(opacity) = opacity {
                 monitor.opacity = opacity;

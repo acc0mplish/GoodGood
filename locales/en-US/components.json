@@ -164,10 +164,15 @@
       "title": "Opacity",
       "desc": "Opacity of the whole window."
     },
+    "autoHide": {
+      "title": "Hide in full-screen apps",
+      "desc": "Hides while a full-screen app runs on this monitor and restores its place and settings when it leaves full screen."
+    },
     "menu": {
       "open": "Open GoodGood",
       "topmost": "Always on top",
       "locked": "Lock position",
+      "autoHide": "Hide in full-screen apps",
       "settings": "Component settings…",
       "hide": "Turn off desktop monitor"
     }

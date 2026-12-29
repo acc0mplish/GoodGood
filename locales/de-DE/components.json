@@ -164,10 +164,15 @@
       "title": "Deckkraft",
       "desc": "Deckkraft des gesamten Fensters."
     },
+    "autoHide": {
+      "title": "Bei Vollbild ausblenden",
+      "desc": "Blendet die Anzeige aus, solange eine Vollbild-App auf diesem Monitor läuft, und stellt Position und Einstellungen danach wieder her."
+    },
     "menu": {
       "open": "GoodGood öffnen",
       "topmost": "Immer im Vordergrund",
       "locked": "Position sperren",
+      "autoHide": "Bei Vollbild ausblenden",
       "settings": "Komponenteneinstellungen…",
       "hide": "Desktopanzeige ausschalten"
     }

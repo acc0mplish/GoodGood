@@ -164,10 +164,15 @@
       "title": "Opacidad",
       "desc": "Opacidad de toda la ventana."
     },
+    "autoHide": {
+      "title": "Ocultar en pantalla completa",
+      "desc": "Se oculta mientras una aplicación a pantalla completa se ejecuta en este monitor y restaura su posición y ajustes al salir."
+    },
     "menu": {
       "open": "Abrir GoodGood",
       "topmost": "Siempre visible",
       "locked": "Bloquear posición",
+      "autoHide": "Ocultar en pantalla completa",
       "settings": "Configuración de componentes…",
       "hide": "Desactivar el monitor de escritorio"
     }

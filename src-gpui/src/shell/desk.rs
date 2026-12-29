@@ -17,10 +17,13 @@ use std::time::Instant;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::{
     ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONULL, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
-    MonitorFromPoint, MonitorFromRect,
+    MonitorFromPoint, MonitorFromRect, MonitorFromWindow,
 };
+use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, ReleaseCapture, SetCapture};
-use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+use windows::Win32::UI::Shell::{
+    DefSubclassProc, QUNS_PRESENTATION_MODE, SHQueryUserNotificationState, SetWindowSubclass,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::PCWSTR;
 
@@ -199,6 +202,11 @@ fn menu(hwnd: HWND) {
                 tr!("components.desktop.menu.locked"),
                 MF_STRING | check(monitor.locked),
             ),
+            (
+                6,
+                tr!("components.desktop.menu.autoHide"),
+                MF_STRING | check(monitor.auto_hide_fullscreen),
+            ),
             (0, String::new(), MF_SEPARATOR),
             (4, tr!("components.desktop.menu.settings"), MF_STRING),
             (5, tr!("components.desktop.menu.hide"), MF_STRING),
@@ -234,6 +242,7 @@ fn menu(hwnd: HWND) {
             3 => "locked",
             4 => "settings",
             5 => "hide",
+            6 => "autoHide",
             _ => return,
         };
         emit(serde_json::json!({ "menu": item }));
@@ -316,4 +325,136 @@ pub fn show(hwnd: HWND, monitor: &DesktopMonitor, x: i32, y: i32, width: i32, he
 pub fn position(hwnd: HWND) -> (i32, i32) {
     let origin = client_origin(hwnd);
     (origin.x, origin.y)
+}
+
+/// Whether a window's rectangle covers its monitor, allowing the few pixels
+/// borderless full-screen windows can miss at fractional scales.
+fn covers(window: [i32; 4], monitor: [i32; 4]) -> bool {
+    const TOLERANCE: i32 = 2;
+    window[0] <= monitor[0] + TOLERANCE
+        && window[1] <= monitor[1] + TOLERANCE
+        && window[2] >= monitor[2] - TOLERANCE
+        && window[3] >= monitor[3] - TOLERANCE
+}
+
+/// Whether the desktop monitor hides for the current foreground state.
+/// Presentation mode covers every display; otherwise only a full-screen
+/// window on the monitor holding the desktop monitor hides it.
+fn hiding_decision(
+    auto_hide: bool,
+    presentation: bool,
+    same_monitor: bool,
+    covers_monitor: bool,
+) -> bool {
+    auto_hide && (presentation || (same_monitor && covers_monitor))
+}
+
+fn monitor_rect(hwnd: HWND) -> Option<[i32; 4]> {
+    let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) };
+    if monitor.is_invalid() {
+        return None;
+    }
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if !unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool() {
+        return None;
+    }
+    Some([
+        info.rcMonitor.left,
+        info.rcMonitor.top,
+        info.rcMonitor.right,
+        info.rcMonitor.bottom,
+    ])
+}
+
+fn is_shell_window(hwnd: HWND) -> bool {
+    let mut buffer = [0u16; 64];
+    let length = unsafe { GetClassNameW(hwnd, &mut buffer) };
+    if length <= 0 {
+        return false;
+    }
+    let class = String::from_utf16_lossy(&buffer[..length as usize]);
+    matches!(
+        class.as_str(),
+        "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+    ) || class.starts_with("Shell_")
+}
+
+/// Whether a foreground full-screen app (or presentation mode) currently
+/// covers the monitor that holds the desktop monitor window.
+pub fn fullscreen_hiding(hwnd: HWND) -> bool {
+    let presentation = matches!(
+        unsafe { SHQueryUserNotificationState() },
+        Ok(state) if state == QUNS_PRESENTATION_MODE
+    );
+    if hiding_decision(true, presentation, false, false) {
+        return true;
+    }
+    let foreground = unsafe { GetForegroundWindow() };
+    if foreground.0.is_null() || foreground == hwnd {
+        return false;
+    }
+    let root = unsafe { GetAncestor(foreground, GA_ROOT) };
+    let target = if root.0.is_null() { foreground } else { root };
+    if target == hwnd || is_shell_window(target) {
+        return false;
+    }
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(target, Some(&mut pid)) };
+    if pid == 0 || pid == unsafe { GetCurrentProcessId() } {
+        return false;
+    }
+    let same_monitor = unsafe { MonitorFromWindow(target, MONITOR_DEFAULTTONULL) }
+        == unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) };
+    let covered = monitor_rect(target).is_some_and(|monitor| {
+        let mut rect = RECT::default();
+        unsafe { GetWindowRect(target, &mut rect) }
+            .is_ok_and(|()| covers([rect.left, rect.top, rect.right, rect.bottom], monitor))
+    });
+    hiding_decision(true, false, same_monitor, covered)
+}
+
+/// Hides or restores the desktop monitor without moving it, changing its
+/// z-order or activating it.
+pub fn set_fullscreen_hidden(hwnd: HWND, hidden: bool) {
+    let flags = if hidden {
+        SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
+    } else {
+        SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
+    };
+    unsafe {
+        let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, flags);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{covers, hiding_decision};
+
+    #[test]
+    fn full_screen_cover_allows_a_small_edge_tolerance() {
+        let monitor = [0, 0, 1920, 1080];
+        assert!(covers([0, 0, 1920, 1080], monitor));
+        assert!(covers([-2, -2, 1922, 1082], monitor));
+        assert!(covers([0, 0, 1918, 1080], monitor));
+        assert!(!covers([0, 0, 1917, 1080], monitor));
+        // A maximized window leaves the taskbar uncovered.
+        assert!(!covers([0, 0, 1920, 1040], monitor));
+        assert!(!covers([100, 100, 1000, 700], monitor));
+    }
+
+    #[test]
+    fn multi_monitor_hides_only_when_the_fullscreen_window_shares_the_monitor() {
+        // Another monitor's full-screen app does not cover the desktop monitor.
+        assert!(!hiding_decision(true, false, false, true));
+        assert!(hiding_decision(true, false, true, true));
+        // Same monitor without full-screen coverage keeps it visible.
+        assert!(!hiding_decision(true, false, true, false));
+        // Presentation mode hides on every display.
+        assert!(hiding_decision(true, true, false, false));
+        // Off unless explicitly enabled.
+        assert!(!hiding_decision(false, true, true, true));
+    }
 }

@@ -75,7 +75,7 @@ impl Desktop {
         // that change its settings.
         if let Some(item) = control["desktopMonitorMenu"]
             .as_str()
-            .filter(|item| matches!(*item, "topmost" | "locked" | "hide"))
+            .filter(|item| matches!(*item, "topmost" | "locked" | "autoHide" | "hide"))
         {
             self.desktop_monitor_event(&json!({ "menu": item }), window, cx);
         }

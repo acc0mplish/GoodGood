@@ -965,6 +965,8 @@ pub(in crate::frontend) struct DeskMonitor {
     gauges: Vec<Gauge>,
     settings: DesktopMonitor,
     hwnd: HWND,
+    /// Hidden because a full-screen app covers this monitor.
+    fullscreen_hidden: bool,
     /// The content's height as last laid out, logical pixels.
     measured: Rc<Cell<f32>>,
     /// The height and scale the window was last given; none until it first
@@ -1000,6 +1002,7 @@ impl DeskMonitor {
             gauges,
             settings,
             hwnd,
+            fullscreen_hidden: false,
             measured: Rc::new(Cell::new(0.)),
             placed: None,
         }
@@ -1013,6 +1016,10 @@ impl DeskMonitor {
         cx: &mut Context<Self>,
     ) {
         let restyled = settings != self.settings;
+        if self.fullscreen_hidden && !settings.auto_hide_fullscreen {
+            self.fullscreen_hidden = false;
+            crate::shell::desk::set_fullscreen_hidden(self.hwnd, false);
+        }
         self.settings = settings;
         if gauges != self.gauges {
             self.gauges = gauges;
@@ -1047,7 +1054,9 @@ impl DeskMonitor {
                 (MARGIN * scale).round() as i32,
             ),
         };
-        crate::shell::desk::show(self.hwnd, &self.settings, x, y, width, tall);
+        if !self.fullscreen_hidden {
+            crate::shell::desk::show(self.hwnd, &self.settings, x, y, width, tall);
+        }
         self.placed = Some((height, scale));
         crate::shell::set_desktop_monitor_shown(true);
         window.bounds_changed(cx);
@@ -1370,12 +1379,44 @@ impl Desktop {
 
     /// A new sample: the monitors that show follow it.
     pub(in crate::frontend) fn refresh_monitors(&mut self, cx: &mut Context<Self>) {
-        if let Some(Open { view, .. }) = self.monitors.desk.clone() {
+        if let Some(Open { view, .. }) = self.monitors.desk.clone()
+            && !view.read(cx).fullscreen_hidden
+        {
             let metrics = view.read(cx).settings.metrics.clone();
             let gauges = gauges(&self.snapshot, &metrics, self.bits());
             view.update(cx, |view, cx| view.set_gauges(gauges, cx));
         }
         self.refresh_taskbar_monitor();
+    }
+
+    /// Hides the desktop monitor while a full-screen app covers its monitor
+    /// and restores it, without activating it, once full screen ends.
+    pub(in crate::frontend) fn tick_desktop_monitor_fullscreen(&mut self, cx: &mut Context<Self>) {
+        let Some(Open { view, .. }) = self.monitors.desk.clone() else {
+            return;
+        };
+        let (auto_hide, hwnd, hidden) = {
+            let view = view.read(cx);
+            (
+                view.settings.auto_hide_fullscreen,
+                view.hwnd,
+                view.fullscreen_hidden,
+            )
+        };
+        if hwnd.0.is_null() {
+            return;
+        }
+        let should_hide = auto_hide && crate::shell::desk::fullscreen_hiding(hwnd);
+        if should_hide != hidden {
+            crate::shell::desk::set_fullscreen_hidden(hwnd, should_hide);
+            view.update(cx, |view, cx| {
+                view.fullscreen_hidden = should_hide;
+                cx.notify();
+            });
+            if !should_hide {
+                self.refresh_monitors(cx);
+            }
+        }
     }
 
     /// The desktop monitor was dragged, or an item of its menu chosen.
@@ -1392,6 +1433,9 @@ impl Desktop {
             match event["menu"].as_str() {
                 Some("topmost") => json!({ "topmost": !current.topmost }),
                 Some("locked") => json!({ "locked": !current.locked }),
+                Some("autoHide") => {
+                    json!({ "autoHideFullscreen": !current.auto_hide_fullscreen })
+                }
                 Some("hide") => json!({ "enabled": false }),
                 Some("settings") => {
                     self.act(Action::Page("components".into()), window, cx);
@@ -1545,6 +1589,8 @@ impl Desktop {
             json!({
                 "visible": unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(view.hwnd).as_bool() },
                 "placed": view.placed.is_some(),
+                "autoHide": view.settings.auto_hide_fullscreen,
+                "fullscreenHidden": view.fullscreen_hidden,
                 "position": [x, y],
                 "rows": view.gauges.iter().map(|gauge| json!({
                     "metric": gauge.reading.text(),

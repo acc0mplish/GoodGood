@@ -2180,6 +2180,7 @@ impl Desktop {
         changed |= self.announce_administrator();
         changed |= self.tick_hotkey(window, cx);
         changed |= self.tick_settings();
+        self.tick_desktop_monitor_fullscreen(cx);
         if changed {
             window.refresh();
             cx.notify();

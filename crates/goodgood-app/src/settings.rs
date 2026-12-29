@@ -339,6 +339,8 @@ pub struct DesktopMonitor {
     pub locked: bool,
     /// Clicks pass through it to the windows below.
     pub click_through: bool,
+    /// Hides while a full-screen app runs on the monitor that holds it.
+    pub auto_hide_fullscreen: bool,
     /// Percent; one of `MONITOR_OPACITIES`.
     pub opacity: u8,
     /// Its top-left corner on the virtual screen, physical pixels; none
@@ -363,6 +365,7 @@ impl Default for DesktopMonitor {
             topmost: true,
             locked: false,
             click_through: false,
+            auto_hide_fullscreen: false,
             opacity: 100,
             position: None,
         }
@@ -1027,6 +1030,7 @@ mod tests {
                 topmost: false,
                 locked: true,
                 click_through: true,
+                auto_hide_fullscreen: true,
                 opacity: 70,
                 position: Some([10, 20]),
             },

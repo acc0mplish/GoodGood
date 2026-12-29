@@ -402,5 +402,13 @@
     "unconfirmedHint": "Die Zertifikatskette der Signatur befindet sich nicht auf diesem Computer und konnte daher nicht geprüft werden.",
     "unknown": "Unbekannt",
     "unknownHint": "Die Signatur konnte nicht geprüft werden, weil die Datei oder die Systemkataloge nicht gelesen werden konnten."
+  },
+  "pickWindow": {
+    "label": "Fenster wählen",
+    "guide": "Klicken Sie auf das Fenster, dessen Prozess Sie finden möchten. Drücken Sie Esc oder die rechte Maustaste, um abzubrechen.",
+    "cancelled": "Die Fensterauswahl wurde abgebrochen.",
+    "empty": "An der gewählten Position befindet sich kein Fenster.",
+    "missing": "Der Prozess des Fensters (PID {pid}) wurde nicht gefunden. Er wurde möglicherweise bereits beendet.",
+    "failed": "Die Fensterauswahl konnte nicht gestartet werden."
   }
 }

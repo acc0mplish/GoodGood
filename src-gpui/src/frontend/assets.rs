@@ -138,6 +138,7 @@ product_icons! {
     "CriticalIcon" => OctagonAlert,
     "CheckIcon" => Check,
     "PointerIcon" => MousePointer2,
+    "PickWindowIcon" => ScanSearch,
     "ColumnsIcon" => Columns3,
     "FontSizeIcon" => ALargeSmall,
     "TypeIcon" => Type,

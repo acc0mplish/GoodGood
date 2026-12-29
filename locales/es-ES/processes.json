@@ -406,5 +406,13 @@
     "unconfirmedHint": "La cadena de certificados de la firma no está en este equipo, por lo que no se pudo verificar.",
     "unknown": "Desconocida",
     "unknownHint": "No se pudo comprobar la firma porque no se pudo leer el archivo ni consultar los catálogos del sistema."
+  },
+  "pickWindow": {
+    "label": "Elegir ventana",
+    "guide": "Haga clic en la ventana cuyo proceso propietario desea buscar. Pulse Esc o el botón derecho del ratón para cancelar.",
+    "cancelled": "Se canceló la selección de ventana.",
+    "empty": "No hay ninguna ventana en la posición seleccionada.",
+    "missing": "No se encontró el proceso propietario de la ventana (PID {pid}). Es posible que haya finalizado.",
+    "failed": "No se pudo iniciar el selector de ventana."
   }
 }

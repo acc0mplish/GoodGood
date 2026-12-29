@@ -202,6 +202,12 @@ pub fn set_listening_ports(state: State<'_, AppState>, enabled: bool) {
         .store(enabled, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Runs the window aimer until a window is chosen, the user cancels or the
+/// aimer times out. Runs on the request's worker thread.
+pub fn pick_window() -> crate::window_pick::PickResult {
+    crate::window_pick::pick()
+}
+
 /// Cancellation and completion of the memory dump being written.
 ///
 /// The interface creates a fresh flag before it asks for a dump, so a cancel

@@ -1187,6 +1187,20 @@ impl Desktop {
                 })
                 .collect();
                 row.child(self.segments("process-view", views, cx))
+                    .child(
+                        self.tool_button(
+                            "pick-window",
+                            String::new(),
+                            Some("PickWindowIcon"),
+                            Action::PickWindow,
+                            self.picker_pending,
+                            cx,
+                        )
+                        .accessibility_label(label("processes.pickWindow.label"))
+                        .tooltip(move |window, cx| {
+                            widgets::tooltip(label("processes.pickWindow.label"), window, cx)
+                        }),
+                    )
                     .child(self.visibility_controls(cx))
                     .child(self.details_button(cx))
             }

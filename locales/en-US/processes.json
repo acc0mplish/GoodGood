@@ -402,5 +402,13 @@
     "unconfirmedHint": "The certificate chain in the signature is not on this computer, so it could not be verified.",
     "unknown": "Unknown",
     "unknownHint": "The signature could not be checked because the file or the system catalogs could not be read."
+  },
+  "pickWindow": {
+    "label": "Pick window",
+    "guide": "Click the window whose owning process you want to find. Press Esc or the right mouse button to cancel.",
+    "cancelled": "Window selection was cancelled.",
+    "empty": "There is no window at the selected position.",
+    "missing": "The process that owns the window (PID {pid}) could not be found. It may have exited.",
+    "failed": "The window aimer could not be started."
   }
 }

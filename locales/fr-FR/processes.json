@@ -406,5 +406,13 @@
     "unconfirmedHint": "La chaîne de certificats de la signature n’est pas sur cet ordinateur ; elle n’a donc pas pu être vérifiée.",
     "unknown": "Inconnu",
     "unknownHint": "La signature n’a pas pu être vérifiée, car le fichier ou les catalogues système n’ont pas pu être lus."
+  },
+  "pickWindow": {
+    "label": "Choisir une fenêtre",
+    "guide": "Cliquez sur la fenêtre dont vous voulez trouver le processus propriétaire. Appuyez sur Échap ou sur le bouton droit de la souris pour annuler.",
+    "cancelled": "La sélection de fenêtre a été annulée.",
+    "empty": "Aucune fenêtre ne se trouve à l’emplacement sélectionné.",
+    "missing": "Le processus propriétaire de la fenêtre (PID {pid}) est introuvable. Il s’est peut-être déjà terminé.",
+    "failed": "Le sélecteur de fenêtre n’a pas pu démarrer."
   }
 }

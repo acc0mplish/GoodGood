@@ -51,6 +51,7 @@ pub mod theme;
 mod util;
 pub mod watch;
 mod webview;
+pub mod window_pick;
 
 pub use collector::{Collector, Snapshot};
 pub use meta::MetaStore;

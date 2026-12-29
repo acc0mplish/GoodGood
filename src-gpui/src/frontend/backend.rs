@@ -312,6 +312,45 @@ impl Desktop {
             self.rule_events_arrived(&pending.args, result, cx);
             return;
         }
+        if pending.command == "pick_window" {
+            self.picker_pending = false;
+            match result {
+                Ok(value) => {
+                    match pick_window::resolve(values(&self.snapshot["processes"]), &value) {
+                        pick_window::Resolved::Process(process) => {
+                            if !self.options.test {
+                                crate::shell::show_main(&self.host);
+                            }
+                            self.reveal(&process, window, cx);
+                        }
+                        pick_window::Resolved::Cancelled => self
+                            .notify_toast(ToastKind::Info, label("processes.pickWindow.cancelled")),
+                        pick_window::Resolved::Empty => {
+                            self.notify_toast(ToastKind::Info, label("processes.pickWindow.empty"))
+                        }
+                        pick_window::Resolved::Missing(pid) => self.notify_toast(
+                            ToastKind::Error,
+                            tr!("processes.pickWindow.missing", pid = pid),
+                        ),
+                    }
+                }
+                Err(error) => {
+                    let message = error
+                        .as_str()
+                        .map(str::to_owned)
+                        .or_else(|| {
+                            error
+                                .get("message")
+                                .and_then(Value::as_str)
+                                .map(str::to_owned)
+                        })
+                        .unwrap_or_else(|| label("processes.pickWindow.failed"));
+                    self.notify_toast(ToastKind::Error, message);
+                }
+            }
+            cx.notify();
+            return;
+        }
         match result {
             Ok(value) if pending.command == "list_connections" => {
                 // The rows are built off the UI thread from the shared list
@@ -1495,6 +1534,19 @@ impl Desktop {
             },
             Action::Invoke(command, args) => self.request(&command, args, None, window, cx),
             Action::Dialog(kind, args) => self.open_dialog(&kind, args, window, cx),
+            Action::PickWindow => {
+                if self.page != "processes" || self.picker_pending {
+                    return;
+                }
+                if self.options.fixture.is_some() {
+                    self.notify_toast(ToastKind::Info, label("processes.pickWindow.empty"));
+                    cx.notify();
+                    return;
+                }
+                self.picker_pending = true;
+                self.notify_toast_for(ToastKind::Info, label("processes.pickWindow.guide"), 10_000);
+                self.request("pick_window", json!({}), None, window, cx);
+            }
             Action::Popup(items) => {
                 self.open_popup(items, window, cx);
             }

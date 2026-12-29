@@ -23,6 +23,7 @@ mod model;
 mod monitors;
 mod motion;
 mod pages;
+mod pick_window;
 mod plain;
 mod portable;
 mod ports;
@@ -182,6 +183,8 @@ enum Action {
     CpuMode(String),
     Invoke(String, Value),
     Dialog(String, Value),
+    /// Starts the window aimer on the process page.
+    PickWindow,
     Popup(Vec<MenuItem>),
     Preference(String, Value),
     /// Switches the connections page between sockets and captured traffic.
@@ -537,6 +540,8 @@ struct Desktop {
     signature_checks_on: bool,
     /// Whether snapshots were last asked for listening ports.
     listening_ports_on: bool,
+    /// The window aimer is running and its result has not arrived.
+    picker_pending: bool,
 }
 impl Desktop {
     fn process_image(&self, id: u32) -> Option<Arc<Image>> {
@@ -763,6 +768,7 @@ impl Desktop {
             monitors: monitors::Monitors::default(),
             signature_checks_on: false,
             listening_ports_on: false,
+            picker_pending: false,
             ui_scale: appearance::SCALE.load(&prefs),
             font_size: appearance::FONT_SIZE.load(&prefs),
             font_family: appearance::FontFamily::load(&prefs),

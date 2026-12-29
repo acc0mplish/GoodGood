@@ -42,9 +42,12 @@ const PAD: i32 = 10;
 /// Tenths of a degree the watermark climbs.
 const SLANT: i32 = 200;
 /// How much of the watermark covers what is under it, of 255.
-const COVER: u32 = 38;
+const COVER: u32 = 30;
 /// Characters of the watermark: an asset id has no limit of its own.
 const LONGEST: usize = 120;
+/// Where along the diagonal the watermark sits, as a share of the picture.
+/// Three sparse marks say whose picture it is without covering the content.
+const PLACES: [f32; 3] = [0.25, 0.5, 0.75];
 
 struct Pixels {
     width: i32,
@@ -151,20 +154,16 @@ fn watermark(pixels: &mut Pixels, line: &str, language: &str) -> Option<()> {
     if extent.cx <= 0 {
         return None;
     }
-    let (across, down) = (extent.cx + 6 * size, 11 * size);
-    // Climbing texts begin below the picture too.
-    let mut top = size;
-    let mut shift = 0;
-    while top < pixels.height + extent.cx {
-        let mut left = size - shift;
-        while left < pixels.width {
-            unsafe {
-                let _ = TextOutW(canvas.dc(), left, top, &units);
-            }
-            left += across;
+    // Three marks along the diagonal when there is room for them; a picture
+    // too small for that gets one in the middle.
+    let fits = pixels.width >= extent.cx * 2 + 2 * PAD && pixels.height >= extent.cy * 3;
+    let places: &[f32] = if fits { &PLACES } else { &[0.5] };
+    for share in places {
+        let left = (share * pixels.width as f32 - extent.cx as f32 / 2.0).round() as i32;
+        let top = (share * pixels.height as f32 - extent.cy as f32 / 2.0).round() as i32;
+        unsafe {
+            let _ = TextOutW(canvas.dc(), left, top, &units);
         }
-        shift = (shift + across / 3) % across;
-        top += down;
     }
     unsafe {
         let _ = GdiFlush();
@@ -215,22 +214,76 @@ mod tests {
     }
 
     #[test]
-    fn a_watermark_is_all_over_and_seen_on_light_and_dark() {
+    fn a_watermark_is_sparse_seen_on_light_and_dark_and_answers_both_corners() {
         for shade in [255, 128, 0] {
             let png = plain(900, 600, shade);
             let marked = draw(&png, Style::Watermark, &["SRV-EXAMPLE", "12:00"], "en-US");
             let marked = decode(&marked.unwrap()).unwrap();
             assert_eq!((marked.width, marked.height), (900, 600));
-            // Each ninth of the picture has some of it.
-            for (row, column) in (0..9).map(|n| (n / 3, n % 3)) {
-                let found = (0..200).any(|y| {
-                    (0..300).any(|x| {
-                        let at = ((row * 200 + y) * 900 + column * 300 + x) * 3;
-                        marked.rgb[at].abs_diff(shade) > 8
-                    })
-                });
-                assert!(found, "{shade} {row} {column}");
+            let changed = |x: usize, y: usize| marked.rgb[(y * 900 + x) * 3].abs_diff(shade) > 8;
+            // Three marks along the diagonal, no more and no fewer.
+            let mut columns = vec![false; 900];
+            let mut count = 0usize;
+            for y in 0..600 {
+                for (x, column) in columns.iter_mut().enumerate() {
+                    if changed(x, y) {
+                        *column = true;
+                        count += 1;
+                    }
+                }
+            }
+            let mut groups = 0;
+            let mut gap = 100;
+            for found in columns {
+                if found {
+                    if gap > 8 {
+                        groups += 1;
+                    }
+                    gap = 0;
+                } else {
+                    gap += 1;
+                }
+            }
+            assert_eq!(groups, 3, "{shade}");
+            // Sparse enough not to cover the content: under 2% of the picture.
+            assert!(count * 50 < 900 * 600, "{shade} {count}");
+            // The diagonal marks leave the opposite corners at rest.
+            for y in 0..100 {
+                for x in 800..900 {
+                    assert!(!changed(x, y), "{shade} top right {x} {y}");
+                }
+            }
+            for y in 500..600 {
+                for x in 0..100 {
+                    assert!(!changed(x, y), "{shade} bottom left {x} {y}");
+                }
             }
         }
+        // A picture too small for three marks gets one in the middle.
+        let png = plain(300, 100, 128);
+        let marked =
+            decode(&draw(&png, Style::Watermark, &["SRV-EXAMPLE", "12:00"], "en-US").unwrap())
+                .unwrap();
+        let mut columns = vec![false; 300];
+        for y in 0..100 {
+            for (x, column) in columns.iter_mut().enumerate() {
+                if marked.rgb[(y * 300 + x) * 3].abs_diff(128) > 8 {
+                    *column = true;
+                }
+            }
+        }
+        let mut groups = 0;
+        let mut gap = 100;
+        for found in columns {
+            if found {
+                if gap > 8 {
+                    groups += 1;
+                }
+                gap = 0;
+            } else {
+                gap += 1;
+            }
+        }
+        assert_eq!(groups, 1);
     }
 }

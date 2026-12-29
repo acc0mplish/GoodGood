@@ -104,19 +104,26 @@ pub(super) fn font_from_preferences(app: &crate::native_runtime::Host) -> Font {
         .unwrap_or(Font::System)
 }
 
-/// Picks a destination with the native dialog; None when it is cancelled.
-pub(super) fn pick(checked_at: i64, format: &str) -> Result<Option<Picked>, String> {
+/// Picks a destination with the native dialog, owned by the main window so
+/// it opens on top of it and stays modal; None when it is cancelled.
+pub(super) fn pick(
+    app: &crate::native_runtime::Host,
+    checked_at: i64,
+    format: &str,
+) -> Result<Option<Picked>, String> {
     let format = Format::from_name(format).ok_or_else(|| tr!("app.invalidRequest"))?;
     let filter = tr!(
         "auditPage.report.filter",
         format = format.extension().to_ascii_uppercase()
     );
-    let Some(path) = rfd::FileDialog::new()
+    let mut dialog = rfd::FileDialog::new()
         .set_title(tr!("auditPage.report.title"))
         .add_filter(filter, &[format.extension()])
-        .set_file_name(default_name(checked_at, format))
-        .save_file()
-    else {
+        .set_file_name(default_name(checked_at, format));
+    if let Some(owner) = app.dialog_owner() {
+        dialog = dialog.set_parent(&owner);
+    }
+    let Some(path) = dialog.save_file() else {
         return Ok(None);
     };
     let exists = path.exists();
@@ -264,6 +271,63 @@ mod tests {
         assert!(blank.include_sensitive);
         assert_eq!(blank.asset_id, None);
         assert_eq!(options(false, None, 0).asset_id, None);
+    }
+
+    #[test]
+    fn the_dispatched_report_request_saves_twice_and_carries_reasons() {
+        use goodgood_core::audit::{
+            Domain, Finding, OsInfo, Profile, Report, SCHEMA, STANDARD, Status, Summary,
+        };
+        let checked_at = 1_798_500_000_000i64;
+        let report = Report {
+            schema: SCHEMA,
+            standard: STANDARD,
+            profile: Profile::Pc,
+            os: OsInfo {
+                name: String::new(),
+                build: 0,
+                revision: 0,
+                server_core: false,
+            },
+            domain: Domain::Standalone,
+            elevated: false,
+            checked_at,
+            duration_ms: 0,
+            summary: Summary::of(&[Finding::new("PC-02", Status::Vulnerable)]),
+            findings: vec![Finding::new("PC-02", Status::Vulnerable)],
+        };
+        let host =
+            crate::native_runtime::Host::new("dev.goodgood.taskmanager.test.save-twice".into());
+        let generation = super::evidence::generation();
+        super::evidence::keep(generation, &report);
+        let folder =
+            std::env::temp_dir().join(format!("goodgood-report-save-twice-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        for format in ["pdf", "hwpx", "xlsx"] {
+            let path = folder.join(format!("report.{format}"));
+            let request = |overwrite: bool| {
+                json!({
+                    "path": path.to_string_lossy(),
+                    "format": format,
+                    "sensitive": false,
+                    "assetId": null,
+                    "checkedAt": checked_at,
+                    "overwrite": overwrite,
+                    "attachments": [],
+                    "exceptions": {"PC-02": "업무상 필요한 예외"},
+                })
+            };
+            let first =
+                crate::dispatch::invoke(&host, "audit_report", request(false)).expect("answer");
+            assert_eq!(first["state"], "saved", "{first}");
+            let second =
+                crate::dispatch::invoke(&host, "audit_report", request(true)).expect("answer");
+            assert_eq!(second["state"], "saved", "{second}");
+            assert!(std::fs::metadata(&path).unwrap().len() > 0);
+        }
+        super::evidence::forget();
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

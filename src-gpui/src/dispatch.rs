@@ -394,6 +394,7 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             Ok(Value::Null)
         }
         "audit_attach_pick" => Ok(serde_json::to_value(crate::commands::audit_attach_pick(
+            host.clone(),
             argument::<String>(&args, "item")?,
         ))
         .expect("serializable command response")),
@@ -431,6 +432,7 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             Ok(Value::Null)
         }
         "audit_evidence" => Ok(serde_json::to_value(crate::commands::audit_evidence(
+            host.clone(),
             argument::<Option<String>>(&args, "assetId")?,
             argument::<crate::commands::evidence::Before>(&args, "before")?,
             argument::<Vec<crate::commands::evidence::Attach>>(&args, "attachments")?,
@@ -442,6 +444,7 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         ))
         .expect("serializable command response")),
         "audit_report_pick" => crate::commands::audit_report_pick(
+            host.clone(),
             argument::<i64>(&args, "checkedAt")?,
             argument::<String>(&args, "format")?,
         )

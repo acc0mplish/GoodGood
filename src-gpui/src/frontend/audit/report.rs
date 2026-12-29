@@ -221,7 +221,7 @@ impl Desktop {
     }
 
     fn audit_report_save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.audit_enabled() || !self.audit_can_save() {
+        if !self.audit_enabled() || !self.audit_can_save() || !self.audit.report.can_save() {
             return;
         }
         if let Some(input) = self.forms.get("value") {

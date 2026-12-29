@@ -1344,8 +1344,11 @@ pub fn audit_forget() {
 }
 
 /// Screenshots for one item, chosen in a native dialog and checked at once.
-pub fn audit_attach_pick(item: String) -> Option<crate::commands::evidence::Picked> {
-    evidence::pick(item)
+pub fn audit_attach_pick(
+    app: crate::native_runtime::Host,
+    item: String,
+) -> Option<crate::commands::evidence::Picked> {
+    evidence::pick(&app, item)
 }
 
 /// Photographs the Windows windows of the report's items, when the user asks
@@ -1405,6 +1408,7 @@ pub fn audit_capture_stop() {
 /// refused.
 #[allow(clippy::too_many_arguments)]
 pub fn audit_evidence(
+    app: crate::native_runtime::Host,
     asset_id: Option<String>,
     before: crate::commands::evidence::Before,
     attachments: Vec<crate::commands::evidence::Attach>,
@@ -1414,25 +1418,29 @@ pub fn audit_evidence(
     checked_at: i64,
     exceptions: std::collections::BTreeMap<String, String>,
 ) -> crate::commands::evidence::Outcome {
-    evidence::save(evidence::Input {
-        asset_id,
-        before,
-        attachments,
-        sensitive,
-        logs,
-        mark,
-        checked_at,
-        exceptions,
-    })
+    evidence::save(
+        &app,
+        evidence::Input {
+            asset_id,
+            before,
+            attachments,
+            sensitive,
+            logs,
+            mark,
+            checked_at,
+            exceptions,
+        },
+    )
 }
 
 /// Picks where to save a report with the native save dialog; None when the
 /// dialog is cancelled. Runs on a worker thread.
 pub fn audit_report_pick(
+    app: crate::native_runtime::Host,
     checked_at: i64,
     format: String,
 ) -> Result<Option<crate::commands::report::Picked>, String> {
-    report::pick(checked_at, &format)
+    report::pick(&app, checked_at, &format)
 }
 
 /// Writes the report the page shows to the chosen file in the chosen format.

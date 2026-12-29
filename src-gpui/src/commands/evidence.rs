@@ -274,11 +274,14 @@ pub struct Picked {
 }
 
 /// None when the dialog is cancelled.
-pub(super) fn pick(item: String) -> Option<Picked> {
-    let files = rfd::FileDialog::new()
+pub(super) fn pick(app: &crate::native_runtime::Host, item: String) -> Option<Picked> {
+    let mut dialog = rfd::FileDialog::new()
         .set_title(tr!("auditPage.evidence.pickTitle"))
-        .add_filter(tr!("auditPage.evidence.pngFilter"), &["png"])
-        .pick_files()?;
+        .add_filter(tr!("auditPage.evidence.pngFilter"), &["png"]);
+    if let Some(owner) = app.dialog_owner() {
+        dialog = dialog.set_parent(&owner);
+    }
+    let files = dialog.pick_files()?;
     Some(inspect(item, files))
 }
 
@@ -570,7 +573,7 @@ fn write(
 }
 
 /// Validates everything, asks for a folder and writes a new one inside it.
-pub(super) fn save(input: Input) -> Outcome {
+pub(super) fn save(app: &crate::native_runtime::Host, input: Input) -> Outcome {
     let (generation, first, last, shots) = {
         let kept = kept();
         (
@@ -584,10 +587,11 @@ pub(super) fn save(input: Input) -> Outcome {
         Ok(prepared) => prepared,
         Err(outcome) => return outcome,
     };
-    let Some(parent) = rfd::FileDialog::new()
-        .set_title(tr!("auditPage.evidence.folderTitle"))
-        .pick_folder()
-    else {
+    let mut dialog = rfd::FileDialog::new().set_title(tr!("auditPage.evidence.folderTitle"));
+    if let Some(owner) = app.dialog_owner() {
+        dialog = dialog.set_parent(&owner);
+    }
+    let Some(parent) = dialog.pick_folder() else {
         return Outcome::Cancelled;
     };
     // The page was turned off while the dialog was open.

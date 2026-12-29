@@ -172,12 +172,53 @@ impl Host {
         let code = self.0.exit.load(Ordering::Acquire);
         (code != i32::MIN).then_some(code)
     }
+    /// The main window as the owner of a native file dialog, when it exists.
+    #[cfg(windows)]
+    pub(crate) fn dialog_owner(&self) -> Option<DialogOwner> {
+        let hwnd = self.0.hwnd.load(Ordering::Acquire);
+        (hwnd != 0).then_some(DialogOwner(hwnd))
+    }
     pub fn autolaunch(&self) -> AutoLaunch {
         AutoLaunch {
             product: self.package_info().name.clone(),
         }
     }
 }
+/// A main window handle that owns a native file dialog opened on a worker.
+#[cfg(windows)]
+#[derive(Clone, Copy)]
+pub(crate) struct DialogOwner(isize);
+
+#[cfg(windows)]
+impl raw_window_handle::HasWindowHandle for DialogOwner {
+    fn window_handle(
+        &self,
+    ) -> std::result::Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError>
+    {
+        let hwnd = std::num::NonZeroIsize::new(self.0)
+            .ok_or(raw_window_handle::HandleError::Unavailable)?;
+        let handle = raw_window_handle::Win32WindowHandle::new(hwnd);
+        Ok(unsafe {
+            raw_window_handle::WindowHandle::borrow_raw(raw_window_handle::RawWindowHandle::Win32(
+                handle,
+            ))
+        })
+    }
+}
+
+#[cfg(windows)]
+impl raw_window_handle::HasDisplayHandle for DialogOwner {
+    fn display_handle(
+        &self,
+    ) -> std::result::Result<raw_window_handle::DisplayHandle<'_>, raw_window_handle::HandleError>
+    {
+        let handle = raw_window_handle::RawDisplayHandle::Windows(
+            raw_window_handle::WindowsDisplayHandle::new(),
+        );
+        Ok(unsafe { raw_window_handle::DisplayHandle::borrow_raw(handle) })
+    }
+}
+
 #[derive(Clone)]
 pub struct NativeWindow {
     host: Host,

@@ -337,9 +337,6 @@
     "confirmUnknown": "It ignores {count} unknown keys.",
     "confirmUpdate": "Update check settings also change: {fields}.",
     "confirmUpdateChannel": "channel",
-    "confirmUpdateRoute": "download source",
-    "confirmUpdateProxy": "proxy",
-    "confirmUpdateProxyHost": "proxy {host}",
     "confirmAccept": "Import",
     "errors": {
       "tooLarge": "The settings file is too large (1 MiB at most).",
@@ -348,9 +345,6 @@
       "corrupt": "The settings file is damaged.",
       "io": "Couldn't read or write the settings file.",
       "hotkeyInvalid": "The shortcut isn't valid, so nothing was imported.",
-      "proxyInvalid": "The proxy address isn't valid.",
-      "proxyNotHttps": "The proxy address must use https.",
-      "proxyQuery": "The proxy address must not have a query or fragment.",
       "exportFailed": "Couldn't export settings.",
       "importFailed": "Couldn't import settings.",
       "rollbackFailed": "Couldn't save the settings, and the interface preferences couldn't be restored either."
@@ -591,10 +585,9 @@
     "detail": {
       "ready": "Installing requires administrator permission; GoodGood exits during it.",
       "portable": "The portable version doesn't update automatically. Download the new version from the release page.",
-      "downloaded": "Downloaded {received} from {source}.",
-      "downloadedOf": "Downloaded {received} of {total} from {source}.",
+      "downloaded": "Downloaded {received}.",
+      "downloadedOf": "Downloaded {received} of {total}.",
       "checked": "Last checked: {time}.",
-      "checkedFrom": "Last checked: {time}, from {source}.",
       "source": "Updates come from GitHub Releases; the signature is verified before installing."
     },
     "restart": "Restart and update",
@@ -614,26 +607,6 @@
       "desc": "Beta gets features sooner but may be less stable.",
       "stable": "Stable",
       "beta": "Beta"
-    },
-    "route": {
-      "label": "Download source",
-      "desc": "Chooses how update requests reach GitHub.",
-      "tip": "The GitHub proxy is run by a third party and can see this PC's IP and downloaded files.",
-      "auto": "Automatic (GitHub, then proxies)",
-      "direct": "GitHub only",
-      "proxy": "GitHub proxy only"
-    },
-    "proxy": {
-      "label": "GitHub proxy",
-      "fallback": "If GitHub is unreachable, tries this proxy, then the built-in ones.",
-      "only": "Sends all update requests through this proxy.",
-      "custom": "Custom…"
-    },
-    "custom": {
-      "title": "Custom proxy",
-      "desc": "An https prefix added before GitHub URLs.",
-      "label": "Custom proxy URL",
-      "save": "Save"
     },
     "star": {
       "title": "Star reminder",

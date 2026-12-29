@@ -38,6 +38,28 @@ pub struct Update {
     pub timeout: Option<Duration>,
     pubkey: String,
 }
+/// What a manifest response status says before reading the body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ManifestStatus {
+    /// Read the body as the manifest.
+    Ok,
+    /// A channel with no newer release.
+    NoContent,
+    /// The release has no manifest (e.g. a release published without one).
+    NotFound,
+    /// Any other status, handled by `error_for_status`.
+    Other,
+}
+
+fn manifest_status(status: reqwest::StatusCode) -> ManifestStatus {
+    match status {
+        reqwest::StatusCode::OK => ManifestStatus::Ok,
+        reqwest::StatusCode::NO_CONTENT => ManifestStatus::NoContent,
+        reqwest::StatusCode::NOT_FOUND => ManifestStatus::NotFound,
+        _ => ManifestStatus::Other,
+    }
+}
+
 fn client(timeout: Duration) -> Result<reqwest::Client, Error> {
     Ok(reqwest::Client::builder()
         .timeout(timeout)
@@ -50,8 +72,10 @@ pub async fn check(
     timeout: Duration,
 ) -> Result<Option<Update>, Error> {
     let response = client(timeout)?.get(endpoint).send().await?;
-    if response.status() == reqwest::StatusCode::NO_CONTENT {
-        return Ok(None);
+    match manifest_status(response.status()) {
+        ManifestStatus::NoContent => return Ok(None),
+        ManifestStatus::NotFound => return Err(Error::ReleaseNotFound),
+        ManifestStatus::Ok | ManifestStatus::Other => {}
     }
     let response = response.error_for_status()?;
     if response
@@ -151,6 +175,22 @@ mod tests {
             ),
             Err(Error::MissingSignedVersion)
         ));
+    }
+    #[test]
+    fn a_missing_manifest_is_reported_as_not_found() {
+        assert_eq!(
+            manifest_status(reqwest::StatusCode::NOT_FOUND),
+            ManifestStatus::NotFound
+        );
+        assert_eq!(
+            manifest_status(reqwest::StatusCode::NO_CONTENT),
+            ManifestStatus::NoContent
+        );
+        assert_eq!(manifest_status(reqwest::StatusCode::OK), ManifestStatus::Ok);
+        assert_eq!(
+            manifest_status(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
+            ManifestStatus::Other
+        );
     }
     #[test]
     fn unsafe_download_schemes_are_rejected() {

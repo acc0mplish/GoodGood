@@ -899,20 +899,11 @@ impl Desktop {
                     });
             }
             "update" => {
-                let save = |key: &'static str, value: Value| {
-                    move |this: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>| {
-                        this.preference(key, value.clone(), window, cx)
-                    }
-                };
                 let channel = text(&settings, "updateChannel").to_owned();
-                let routes = ["auto", "direct", "proxy"];
-                let route = text(&settings, "updateRoute").to_owned();
                 let disabled = self
                     .data
                     .get("updates")
                     .is_some_and(|s| text(s, "state") == "disabled");
-                let save_check = save("updateCheck", Value::Null);
-                let _ = save_check;
                 body = body
                     .child(self.onboarding_heading("UpdateIcon", "update", cx))
                     .child(self.onboarding_row(
@@ -954,26 +945,6 @@ impl Desktop {
                             ),
                         ),
                     )
-                    .child(self.onboarding_row(
-                        label("onboarding.update.route"),
-                        None,
-                        self.select(
-                            "onboarding-route",
-                            label("onboarding.update.route"),
-                            vec![
-                                label("onboarding.update.routeAuto"),
-                                label("onboarding.update.routeDirect"),
-                                label("onboarding.update.routeProxy"),
-                            ],
-                            routes.iter().position(|r| *r == route),
-                            false,
-                            move |this, index, window, cx| {
-                                this.preference("updateRoute", json!(routes[index]), window, cx)
-                            },
-                            cx,
-                        ),
-                    ))
-                    .child(self.onboarding_note(label("onboarding.update.proxyNotice"), false))
                     .when(disabled, |d| {
                         d.child(
                             self.onboarding_note(

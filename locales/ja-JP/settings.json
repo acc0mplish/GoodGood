@@ -337,9 +337,6 @@
     "confirmUnknown": "不明なキー {count} 個は無視します。",
     "confirmUpdate": "更新確認の設定も変わります: {fields}。",
     "confirmUpdateChannel": "チャンネル",
-    "confirmUpdateRoute": "ダウンロード元",
-    "confirmUpdateProxy": "プロキシ",
-    "confirmUpdateProxyHost": "プロキシ {host}",
     "confirmAccept": "インポート",
     "errors": {
       "tooLarge": "設定ファイルが大きすぎます（最大 1 MiB）。",
@@ -348,9 +345,6 @@
       "corrupt": "設定ファイルが壊れています。",
       "io": "設定ファイルを読み書きできませんでした。",
       "hotkeyInvalid": "ショートカットが無効なため、何もインポートしませんでした。",
-      "proxyInvalid": "プロキシのアドレスが正しくありません。",
-      "proxyNotHttps": "プロキシのアドレスは https を使用します。",
-      "proxyQuery": "プロキシのアドレスにクエリやフラグメントは指定できません。",
       "exportFailed": "設定をエクスポートできませんでした。",
       "importFailed": "設定をインポートできませんでした。",
       "rollbackFailed": "設定を保存できず、画面の基本設定も元に戻せませんでした。"
@@ -567,10 +561,9 @@
     "detail": {
       "ready": "インストールには管理者権限が必要で、インストール中は GoodGood が終了します。",
       "portable": "ポータブル版は自動更新に対応していません。リリース ページから新しいバージョンをダウンロードしてください。",
-      "downloaded": "{source} から {received} をダウンロードしました。",
-      "downloadedOf": "{source} から {total} 中 {received} をダウンロードしました。",
+      "downloaded": "{received} をダウンロードしました。",
+      "downloadedOf": "{total} 中 {received} をダウンロードしました。",
       "checked": "最終チェック日：{time}。",
-      "checkedFrom": "最終チェック：{time}、{source} から。",
       "source": "アップデートは GitHub リリースから取得し、インストール前に署名を検証します。"
     },
     "restart": "再起動とアップデート",
@@ -590,26 +583,6 @@
       "desc": "ベータは新機能を早く受け取れますが、安定性が低い場合があります。",
       "stable": "安定版",
       "beta": "ベータ版"
-    },
-    "route": {
-      "label": "ダウンロード元",
-      "desc": "更新リクエストが GitHub に届く経路を選びます。",
-      "tip": "GitHub プロキシはサードパーティが運営し、この PC の IP アドレスと取得ファイルを見られます。",
-      "auto": "自動（GitHub、その後プロキシ）",
-      "direct": "GitHubのみ",
-      "proxy": "GitHub プロキシのみ"
-    },
-    "proxy": {
-      "label": "GitHub プロキシ",
-      "fallback": "GitHub に接続できない場合はこのプロキシ、次に内蔵プロキシを試します。",
-      "only": "すべての更新リクエストをこのプロキシ経由で送ります。",
-      "custom": "カスタム…"
-    },
-    "custom": {
-      "title": "カスタムプロキシ",
-      "desc": "GitHub の URL の前に付ける https プレフィックスです。",
-      "label": "カスタム プロキシ URL",
-      "save": "保存"
     },
     "star": {
       "title": "スターのリマインダー",

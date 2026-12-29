@@ -145,7 +145,6 @@ pub(in crate::frontend) struct UiState {
     pub administrator_announced: bool,
     pub inputs: HashMap<String, Entity<InputState>>,
     pub input_subscriptions: Vec<Subscription>,
-    pub proxy_draft: Option<String>,
     /// A number box's spin button while it is held.
     pub spin: Option<Spin>,
     /// The spin button half under the pointer: its setting and whether it is the up half.

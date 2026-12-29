@@ -55,11 +55,6 @@
     "stable": "Stabil",
     "beta": "Beta",
     "betaHint": "Beta erhält auch Vorabversionen: neue Funktionen früher, aber möglicherweise weniger stabil.",
-    "route": "Downloadquelle",
-    "routeAuto": "Automatisch",
-    "routeDirect": "Nur GitHub",
-    "routeProxy": "Nur über GitHub-Proxy",
-    "proxyNotice": "GitHub-Proxys werden von Dritten betrieben. Sie können die IP-Adresse dieses PCs und die heruntergeladenen Dateien sehen. Die Signaturprüfung schützt vor manipulierten Updates.",
     "unavailable": "Diese Version kann sich nicht selbst aktualisieren."
   },
   "privilege": {

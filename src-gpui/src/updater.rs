@@ -4,10 +4,10 @@
 //! is downloaded right away but installed only when the user asks, because
 //! installing exits GoodGood. Each channel has a manifest attached to the latest
 //! stable release (`latest.json`, `beta.json`, written by the release
-//! workflow), fetched from GitHub or through a GitHub proxy. The
-//! installer must carry a signature from the key in resources/app.json that also
-//! covers its version (the trusted comment's `version:`), so a proxy can
-//! withhold an update but not alter or downgrade one. The release notes the
+//! workflow), fetched directly from GitHub. The installer must carry a
+//! signature from the key in resources/app.json that also covers its version
+//! (the trusted comment's `version:`), so the network can withhold an update
+//! but not alter or downgrade one. The release notes the
 //! update dialog shows are signed the same way; notes that fail the check are
 //! not shown.
 //!
@@ -28,13 +28,10 @@ use crate::update_transport::{Error, Update};
 use goodgood_core::tr;
 use serde::{Deserialize, Serialize};
 
-use crate::settings::{SettingsStore, UpdateChannel, UpdateRoute};
+use crate::settings::{SettingsStore, UpdateChannel};
 
 /// The release repository: every manifest and installer comes from its Releases.
 pub(crate) const REPO: &str = "https://github.com/acc0mplish/GoodGood";
-/// Public GitHub proxies that served release downloads byte for byte when
-/// they were picked (2026-10). They come and go; users can enter their own.
-pub use goodgood_app::config::PROXY_PRESETS;
 /// Passed to the app the installer relaunches.
 pub const UPDATED_ARG: &str = "--updated";
 /// Left by an update started while the window was hidden: the relaunched app
@@ -91,8 +88,6 @@ pub struct UpdateStatus {
     pub error: Option<String>,
     /// Last finished check, Unix ms.
     pub checked_at: Option<i64>,
-    /// Where the last answer came from: "GitHub" or the proxy's host.
-    pub source: Option<String>,
     /// Not an installation (the standalone exe): updates are downloaded by hand.
     pub portable: bool,
 }
@@ -124,7 +119,6 @@ struct Pending {
     date: Option<i64>,
     notes: Option<String>,
     signed_notes: Option<SignedNotes>,
-    source: Option<String>,
 }
 
 /// The verified installer of `version`, on disk.
@@ -412,21 +406,14 @@ pub fn reset(app: &Host) {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ReleaseSource {
     GitHub,
-    Proxy(String),
 }
 
 impl ReleaseSource {
-    fn label(&self) -> String {
-        match self {
-            Self::GitHub => "GitHub".into(),
-            Self::Proxy(prefix) => Url::parse(prefix)
-                .ok()
-                .and_then(|url| url.host_str().map(str::to_owned))
-                .unwrap_or_else(|| "proxy".into()),
-        }
+    fn label(&self) -> &'static str {
+        "GitHub"
     }
 
     fn manifest(&self, channel: UpdateChannel) -> Result<Url, String> {
@@ -434,7 +421,7 @@ impl ReleaseSource {
             UpdateChannel::Stable => "latest.json",
             UpdateChannel::Beta => "beta.json",
         };
-        self.via_github(&format!("{REPO}/releases/latest/download/{file}"))
+        Url::parse(&format!("{REPO}/releases/latest/download/{file}")).map_err(|e| e.to_string())
     }
 
     fn artifact(&self, original: &Url, version: &str) -> Result<Url, String> {
@@ -447,48 +434,14 @@ impl ReleaseSource {
         {
             return Err(tr!("updater.invalidVersion"));
         }
-        self.via_github(&format!("{REPO}/releases/download/v{version}/{file}"))
-    }
-
-    /// The address to request: the proxy prefix in front of the GitHub URL.
-    fn via_github(&self, url: &str) -> Result<Url, String> {
-        let prefix = match self {
-            Self::GitHub => "",
-            Self::Proxy(prefix) => prefix.as_str(),
-        };
-        Url::parse(&format!("{prefix}{url}")).map_err(|e| e.to_string())
+        Url::parse(&format!("{REPO}/releases/download/v{version}/{file}"))
+            .map_err(|e| e.to_string())
     }
 }
 
-/// Updates come from GitHub Releases alone: the chosen source, then the
-/// built-in proxies when the automatic route is on.
-fn sources(route: UpdateRoute, proxy: &str) -> Vec<ReleaseSource> {
-    match route {
-        UpdateRoute::Direct => vec![ReleaseSource::GitHub],
-        UpdateRoute::Proxy => vec![ReleaseSource::Proxy(proxy.into())],
-        UpdateRoute::Auto => {
-            let mut all = vec![ReleaseSource::GitHub, ReleaseSource::Proxy(proxy.into())];
-            all.extend(
-                PROXY_PRESETS
-                    .into_iter()
-                    .filter(|preset| *preset != proxy)
-                    .map(|preset| ReleaseSource::Proxy(preset.into())),
-            );
-            all
-        }
-    }
-}
-
-/// Checks that a proxy prefix is an https URL the GitHub URL can follow.
-pub fn normalize_proxy(proxy: &str) -> Result<String, String> {
-    goodgood_app::config::normalize_proxy(proxy).map_err(|error| {
-        use goodgood_app::config::ProxyError;
-        match error {
-            ProxyError::Invalid => tr!("updater.proxyInvalid"),
-            ProxyError::NotHttps => tr!("updater.proxyNotHttps"),
-            ProxyError::Query => tr!("updater.proxyQuery"),
-        }
-    })
+/// Updates come directly from GitHub Releases.
+fn sources() -> Vec<ReleaseSource> {
+    vec![ReleaseSource::GitHub]
 }
 
 fn describe(e: &Error) -> String {
@@ -540,7 +493,7 @@ impl Failed {
         }
     }
 
-    /// A source address that does not parse (a proxy written into the settings by hand).
+    /// A source address that does not parse.
     fn address(shown: String) -> Self {
         Self {
             shown,
@@ -712,43 +665,33 @@ async fn check_once(app: &Host, generation: u64) {
     }
 
     let settings = app.state::<SettingsStore>().get();
-    let sources = sources(settings.update_route, &settings.update_proxy);
-    // What each source said: for the dialog, and (`causes`) for the log.
+    let source = sources()[0];
+    // What the check said: for the dialog, and (`causes`) for the log.
     let mut failures = Vec::new();
     let mut causes = Vec::new();
-    let mut found = None;
-    for (index, source) in sources.iter().enumerate() {
-        match find(app, settings.update_channel, source).await {
-            Ok(update) => {
-                found = Some((index, update));
-                break;
-            }
-            Err(e) => {
-                failures.push(tr!(
-                    "updater.sourceFailed",
-                    source = source.label(),
-                    error = e.shown
-                ));
-                causes.push(e.logged);
-            }
-        }
-    }
-
     let now = now_ms();
-    let Some((index, update)) = found else {
-        log::warn!("update check failed: {}", causes.join("; "));
-        update_found(app, generation, |inner| {
-            inner.next_check = now + RETRY_AFTER_MS;
-            // A downloaded update can still be installed.
-            if inner.ready.is_none() {
-                inner.status.state = "error";
-                inner.status.error = Some(join(&failures));
-                inner.status.checked_at = Some(now);
-            }
-        });
-        return;
+    let update = match find(app, settings.update_channel, &source).await {
+        Ok(update) => update,
+        Err(e) => {
+            failures.push(tr!(
+                "updater.sourceFailed",
+                source = source.label(),
+                error = e.shown
+            ));
+            causes.push(e.logged);
+            log::warn!("update check failed: {}", causes.join("; "));
+            update_found(app, generation, |inner| {
+                inner.next_check = now + RETRY_AFTER_MS;
+                // A downloaded update can still be installed.
+                if inner.ready.is_none() {
+                    inner.status.state = "error";
+                    inner.status.error = Some(join(&failures));
+                    inner.status.checked_at = Some(now);
+                }
+            });
+            return;
+        }
     };
-    let source = sources[index].label();
     let Some(update) = update else {
         // Nothing newer than this version: a kept installer is no longer
         // offered (a withdrawn release).
@@ -759,7 +702,6 @@ async fn check_once(app: &Host, generation: u64) {
             inner.status = UpdateStatus {
                 state: "upToDate",
                 checked_at: Some(now),
-                source: Some(source),
                 portable: inner.status.portable,
                 ..Default::default()
             };
@@ -805,7 +747,6 @@ async fn check_once(app: &Host, generation: u64) {
             received: size.unwrap_or_default(),
             total: size,
             checked_at: Some(now),
-            source: Some(source),
             portable: inner.status.portable,
             ..Default::default()
         };
@@ -814,17 +755,10 @@ async fn check_once(app: &Host, generation: u64) {
         return;
     }
 
-    // Start with the source that answered, then try the others.
     let original = &update.download_url;
-    let mut order: Vec<_> = sources[index..]
-        .iter()
-        .chain(&sources[..index])
-        .cloned()
-        .collect();
-    order.dedup();
     failures.clear();
     causes.clear();
-    for source in order {
+    for source in [source] {
         let mut attempt = update.clone();
         attempt.download_url = match source.artifact(original, &update.version) {
             Ok(url) => url,
@@ -855,7 +789,6 @@ async fn check_once(app: &Host, generation: u64) {
             .await;
         match result {
             Ok(bytes) => {
-                let host = source.label();
                 let pending = Pending {
                     version: update.version.clone(),
                     channel: settings.update_channel,
@@ -864,7 +797,6 @@ async fn check_once(app: &Host, generation: u64) {
                     date,
                     notes: notes.clone(),
                     signed_notes: signed.clone().filter(|_| releases.is_some()),
-                    source: Some(host.clone()),
                 };
                 match keep(app, pending, &bytes) {
                     Ok(ready) => {
@@ -873,7 +805,6 @@ async fn check_once(app: &Host, generation: u64) {
                             inner.status.state = "ready";
                             inner.status.received = bytes.len() as u64;
                             inner.status.total = Some(bytes.len() as u64);
-                            inner.status.source = Some(host);
                         });
                         if kept {
                             log::info!("update downloaded");
@@ -1081,7 +1012,6 @@ fn restore(app: &Host) {
             date: pending.date,
             received: size,
             total: Some(size),
-            source: pending.source,
             portable: inner.status.portable,
             ..Default::default()
         };
@@ -1312,43 +1242,16 @@ mod tests {
     }
 
     #[test]
-    fn sources_follow_the_route() {
-        let proxy = "https://example.org/";
-        assert_eq!(
-            sources(UpdateRoute::Direct, proxy),
-            vec![ReleaseSource::GitHub]
-        );
-        assert_eq!(
-            sources(UpdateRoute::Proxy, proxy),
-            vec![ReleaseSource::Proxy(proxy.into())]
-        );
-        let auto = sources(UpdateRoute::Auto, PROXY_PRESETS[1]);
-        assert_eq!(auto[0], ReleaseSource::GitHub);
-        assert_eq!(auto[1], ReleaseSource::Proxy(PROXY_PRESETS[1].into()));
-        assert_eq!(auto.len(), 1 + PROXY_PRESETS.len());
-    }
-
-    #[test]
-    fn proxies_prefix_the_github_url() {
-        let direct = ReleaseSource::GitHub
+    fn updates_come_directly_from_github() {
+        assert_eq!(sources(), vec![ReleaseSource::GitHub]);
+        assert_eq!(ReleaseSource::GitHub.label(), "GitHub");
+        let manifest = ReleaseSource::GitHub
             .manifest(UpdateChannel::Stable)
             .unwrap();
         assert_eq!(
-            direct.as_str(),
+            manifest.as_str(),
             format!("{REPO}/releases/latest/download/latest.json")
         );
-        assert_eq!(
-            ReleaseSource::Proxy("https://gh-proxy.com/".into())
-                .manifest(UpdateChannel::Stable)
-                .unwrap()
-                .as_str(),
-            format!("https://gh-proxy.com/{direct}")
-        );
-        assert_eq!(
-            ReleaseSource::Proxy("https://gh-proxy.com/".into()).label(),
-            "gh-proxy.com"
-        );
-        assert_eq!(ReleaseSource::GitHub.label(), "GitHub");
     }
 
     #[test]
@@ -1362,13 +1265,6 @@ mod tests {
             ReleaseSource::GitHub.artifact(&upstream, version).unwrap(),
             upstream
         );
-        assert_eq!(
-            ReleaseSource::Proxy("https://example.org/".into())
-                .artifact(&upstream, version)
-                .unwrap()
-                .as_str(),
-            format!("https://example.org/{upstream}")
-        );
         assert!(ReleaseSource::GitHub.artifact(&upstream, "1.2.2").is_err());
         for (channel, file) in [
             (UpdateChannel::Stable, "latest.json"),
@@ -1378,22 +1274,8 @@ mod tests {
                 ReleaseSource::GitHub.manifest(channel).unwrap().as_str(),
                 format!("{REPO}/releases/latest/download/{file}")
             );
+            assert_eq!(sources(), vec![ReleaseSource::GitHub]);
         }
-    }
-
-    #[test]
-    fn proxy_addresses_are_checked() {
-        assert_eq!(
-            normalize_proxy(" https://p.example ").unwrap(),
-            "https://p.example/"
-        );
-        assert_eq!(
-            normalize_proxy("https://p.example/gh/").unwrap(),
-            "https://p.example/gh/"
-        );
-        assert!(normalize_proxy("http://p.example/").is_err());
-        assert!(normalize_proxy("https://p.example/?u=").is_err());
-        assert!(normalize_proxy("p.example").is_err());
     }
 
     #[test]

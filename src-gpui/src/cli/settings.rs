@@ -4,7 +4,6 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use goodgood_app::config::ProxyError;
 use goodgood_app::preferences::Preferences;
 use goodgood_app::settings::transfer::{self, ImportedConfig, TransferError};
 use goodgood_core::tr;
@@ -44,9 +43,6 @@ fn error_text(error: &TransferError) -> String {
             };
             tr!("cli.settings.error.io", error = detail)
         }
-        TransferError::Proxy(ProxyError::Invalid) => tr!("updater.proxyInvalid"),
-        TransferError::Proxy(ProxyError::NotHttps) => tr!("updater.proxyNotHttps"),
-        TransferError::Proxy(ProxyError::Query) => tr!("updater.proxyQuery"),
     }
 }
 

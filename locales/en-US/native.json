@@ -57,9 +57,6 @@
   "updater": {
     "devBuild": "Dev builds don't check for updates.",
     "noPublicKey": "This build has no update signing public key configured, so updates can't be verified.",
-    "proxyInvalid": "Invalid proxy address",
-    "proxyNotHttps": "The proxy address must start with https://",
-    "proxyQuery": "The proxy address can't contain ? or #",
     "signatureFailed": "The update failed signature verification and was discarded",
     "notFound": "No update information found",
     "timeout": "Connection timed out",

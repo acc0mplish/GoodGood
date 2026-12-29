@@ -182,7 +182,17 @@ GitHub의 최신 안정판 Release는 `releases/latest/download/latest.json`(안
 - 시험판을 릴리스하면 `beta.json`만 그 버전을 가리키게 바꾸어 현재 최신 안정판 Release에 덮어 업로드합니다. 최신 안정판 조회가 분명하게 404를 반환하면 베타 채널은 업데이트를 받지 못하며 릴리스 단계는 경고를 냅니다. 네트워크, 권한 또는 GitHub API 오류는 게시 단계를 실패로 처리하고 안정판이 없는 것으로 보고 건너뛰지 않습니다.
 - 매니페스트는 `node scripts/release.mjs manifest`로 만듭니다. `notes`는 `changelog/ko-KR.md`의 해당 항목에서 가져와 일반 텍스트로 바꾸고 커밋 범위(`core`, `ui` 등)를 지운 값이며 0.2 이전 버전의 표시에 쓰입니다. `goodgood.releaseNotes`와 `goodgood.signature`는 앞 절에서 서명한 업데이트 내용 원문과 그 서명이고 새 버전의 업데이트 대화 상자는 이 두 항목만 읽습니다.
 
-자동 경로는 GitHub에 먼저 접속하고, 접속할 수 없으면 가속 프록시를 차례로 시도합니다. 프록시는 GitHub 주소 앞에 접두사를 붙입니다. [설정 → 업데이트](../guide/settings.md#업데이트)를 참고합니다.
+애플리케이션은 GitHub에 직접 접속해 매니페스트와 설치 패키지를 받습니다. [설정 → 업데이트](../guide/settings.md#업데이트)를 참고합니다.
+
+### 매니페스트 수동 게시
+
+이 저장소에는 `.github/`가 없어 릴리스 단계가 자동으로 매니페스트를 만들지 않습니다. 릴리스 파일을 올린 뒤에는 `GOODGOOD_SIGNING_PRIVATE_KEY`와 `GOODGOOD_SIGNING_PRIVATE_KEY_PASSWORD`를 설정한 환경에서 다음 순서로 매니페스트를 만들어 Release에 올립니다. 개인 키는 명령줄이나 로그에 쓰지 않습니다.
+
+1. 릴리스에 올린 설치 패키지를 내려받아 `goodgood-update-signer`로 서명하고 `node scripts/release.mjs check-signature <버전> <설치 패키지> <서명 파일>`로 확인합니다.
+2. `node scripts/release.mjs release-notes <버전> release-notes.json`으로 업데이트 내용을 만들고 `goodgood-update-signer`로 서명합니다.
+3. `node scripts/release.mjs manifest <버전> <설치 패키지> <서명 파일> release-notes.json <업데이트 내용의 서명 파일> > latest.json`으로 매니페스트를 만듭니다. 안정판이면 같은 내용을 `beta.json`으로도 씁니다.
+4. `gh release upload v<버전> latest.json beta.json --clobber`로 안정판 Release에 올립니다. 시험판이면 현재 최신 안정판 Release에 `beta.json`만 올립니다.
+5. `curl -sL https://github.com/acc0mplish/GoodGood/releases/latest/download/latest.json`으로 새 매니페스트가 보이는지 확인합니다.
 
 ## 릴리스 후 심각한 문제가 발견되었을 때
 
@@ -197,9 +207,9 @@ GitHub의 최신 안정판 Release는 `releases/latest/download/latest.json`(안
    curl -sL https://github.com/acc0mplish/GoodGood/releases/latest/download/latest.json   # version은 이전 버전이어야 함
    ```
 
-   GitHub의 최신 안정판에는 Pre-release가 포함되지 않으므로 `releases/latest/download/`가 이전 안정판의 `latest.json`과 `beta.json`을 가리키고 이전 버전은 확인할 때 "최신 버전입니다"를 받습니다. 이 두 매니페스트만 삭제하지 마십시오. 주소가 404를 반환하면 확인에 실패한 0.2 이후 버전은 이미 내려받은 업데이트를 유지하고 여전히 설치할 수 있으며, 다운로드 경로가 "자동"이면 가속 프록시로 바꾸어 프록시가 캐시한 이전 매니페스트를 받을 수도 있습니다.
+   GitHub의 최신 안정판에는 Pre-release가 포함되지 않으므로 `releases/latest/download/`가 이전 안정판의 `latest.json`과 `beta.json`을 가리키고 이전 버전은 확인할 때 "최신 버전입니다"를 받습니다. 이 두 매니페스트만 삭제하지 마십시오. 주소가 404를 반환하면 확인에 실패한 0.2 이후 버전은 이미 내려받은 업데이트를 유지하고 여전히 설치할 수 있습니다.
 2. 내려받았지만 설치하지 않은 업데이트는 다음 확인이 성공하고 매니페스트가 더 새로운 버전을 제공하지 않을 때 거둡니다. 자동 확인은 시작 후 약 1분에 한 번, 이후 하루에 한 번 실행되므로 그 전까지는 여전히 설치할 수 있습니다.
-3. 다운로드 경로가 "자동"이면 GitHub에 먼저 연결하고 GitHub에 접근할 수 있으면 프록시를 거치지 않습니다. 자동 경로는 이어서 가속 프록시를 씁니다. 릴리스를 거둔 뒤에는 웹사이트를 다시 배포해 다운로드 페이지를 최신 상태로 맞추고 필요하면 거둔 파일의 에지 캐시를 지웁니다. 서드파티 프록시는 이전 매니페스트를 유지할 수 있습니다. 서명은 설치 패키지의 무결성을 검증하고 매니페스트의 신선도는 프록시 캐시가 정하므로 이전 매니페스트가 가리키는 설치 패키지가 Release에 남아 있으면 애플리케이션은 그 버전을 계속 내려받습니다. 상황이 심각하면 그 설치 패키지를 삭제할 수 있고(`gh release delete-asset v2026.11.1 GoodGood_2026.11.1_x64-setup.exe`) GitHub는 곧 404를 반환하지만 프록시가 설치 패키지도 캐시했을 수 있습니다.
+3. 릴리스를 거둔 뒤에는 웹사이트를 다시 배포해 다운로드 페이지를 최신 상태로 맞추고 필요하면 거둔 파일의 에지 캐시를 지웁니다. 서명은 설치 패키지의 무결성을 검증합니다. 상황이 심각하면 그 설치 패키지를 삭제할 수 있고(`gh release delete-asset v2026.11.1 GoodGood_2026.11.1_x64-setup.exe`) GitHub는 곧 404를 반환합니다.
 4. 수정한 뒤 정상 절차로 수정 버전을 릴리스합니다. 새 안정판이 게시되면 Latest가 되고 두 채널이 모두 그것을 가리키며 문제가 있던 버전은 Pre-release로 남고 태그는 그대로 둡니다.
 
 문제가 있는 것이 베타판이면 1단계가 효과가 없습니다. 베타판은 원래 Pre-release이고 릴리스 단계가 그것을 게시할 때 이미 그 매니페스트를 최신 안정판의 `beta.json`에 덮어썼기 때문입니다(안정판의 원래 `beta.json`은 그때 사라집니다). 대신 최신 안정판에서 `latest.json`을 내려받아(그 안정판을 릴리스할 때의 `beta.json`과 내용이 같음) `beta.json`이라는 이름으로 다시 업로드하고 베타 채널의 매니페스트가 그 안정판으로 돌아왔는지 확인합니다.

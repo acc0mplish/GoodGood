@@ -783,10 +783,16 @@ impl Desktop {
                 );
                 return;
             }
-            "updateCheck" | "updateChannel" | "updateRoute" | "updateProxy" => {
+            "updateCheck" | "updateChannel" => {
                 let mut settings = self.data["settings"].clone();
                 settings[key] = value;
-                self.request("set_update_settings",json!({"check":settings["updateCheck"],"channel":settings["updateChannel"],"route":settings["updateRoute"],"proxy":settings["updateProxy"]}),Some("settings"),window,cx);
+                self.request(
+                    "set_update_settings",
+                    json!({"check":settings["updateCheck"],"channel":settings["updateChannel"]}),
+                    Some("settings"),
+                    window,
+                    cx,
+                );
                 return;
             }
             "openDetails" => {

@@ -4,7 +4,7 @@ use super::*;
 use crate::frontend::recorder::{self, Effect, Mods, Verdict};
 use crate::frontend::recorder::{hotkey_error_text, issue_text};
 use crate::frontend::widgets::{
-    ButtonExt, Field, HotkeyMessage, HotkeyMode, ToastKind, Tone, service_connected, service_state,
+    ButtonExt, HotkeyMessage, HotkeyMode, ToastKind, Tone, service_connected, service_state,
 };
 use gpui_kit::base::ElementExt;
 
@@ -2745,19 +2745,6 @@ impl Desktop {
         if boolean(update, "channel") {
             update_fields.push(label("settings.importExport.confirmUpdateChannel"));
         }
-        if boolean(update, "route") {
-            update_fields.push(label("settings.importExport.confirmUpdateRoute"));
-        }
-        if boolean(update, "proxyChanged") {
-            if let Some(host) = update["proxyHost"].as_str().filter(|h| !h.is_empty()) {
-                update_fields.push(tr!(
-                    "settings.importExport.confirmUpdateProxyHost",
-                    host = host
-                ));
-            } else {
-                update_fields.push(label("settings.importExport.confirmUpdateProxy"));
-            }
-        }
         if !update_fields.is_empty() {
             body.push('\n');
             body.push_str(&tr!(
@@ -3796,22 +3783,11 @@ impl Desktop {
         settings[key] = value;
         self.request(
             "set_update_settings",
-            json!({"check":settings["updateCheck"],"channel":settings["updateChannel"],"route":settings["updateRoute"],"proxy":settings["updateProxy"]}),
+            json!({"check":settings["updateCheck"],"channel":settings["updateChannel"]}),
             Some("settings"),
             window,
             cx,
         );
-    }
-
-    fn save_proxy_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(input) = self.ui.inputs.get("proxyDraft").cloned() else {
-            return;
-        };
-        let proxy = input.read(cx).value().trim().to_owned();
-        if proxy.is_empty() || proxy == text(&self.data["settings"], "updateProxy") {
-            return;
-        }
-        self.save_update("updateProxy", json!(proxy), window, cx);
     }
 
     fn update_cards(
@@ -3846,7 +3822,6 @@ impl Desktop {
                 &[("version", &version)],
             )
         };
-        let source = status["source"].as_str().unwrap_or("GitHub").to_owned();
         let detail = match state.as_str() {
             _ if status.is_null() => String::new(),
             "disabled" => text(&status, "error").to_owned(),
@@ -3855,20 +3830,13 @@ impl Desktop {
             "downloading" if total > 0. => tr!(
                 "settings.update.detail.downloadedOf",
                 received = theme::bytes(received, false),
-                total = theme::bytes(total, false),
-                source = source
+                total = theme::bytes(total, false)
             ),
             "downloading" => tr!(
                 "settings.update.detail.downloaded",
-                received = theme::bytes(received, false),
-                source = source
+                received = theme::bytes(received, false)
             ),
             _ => match status["checkedAt"].as_i64() {
-                Some(at) if status["source"].is_string() => tr!(
-                    "settings.update.detail.checkedFrom",
-                    time = short_time(at),
-                    source = source
-                ),
                 Some(at) => tr!("settings.update.detail.checked", time = short_time(at)),
                 None => label("settings.update.detail.source"),
             },
@@ -4076,142 +4044,6 @@ impl Desktop {
                 false,
             ),
         ));
-        let routes = ["auto", "direct", "proxy"];
-        let route = text(settings, "updateRoute").to_owned();
-        let route_select = self.select(
-            "update-route",
-            label("settings.update.route.label"),
-            routes
-                .iter()
-                .map(|r| label(&format!("settings.update.route.{r}")))
-                .collect(),
-            routes.iter().position(|r| *r == route),
-            false,
-            move |this, index, window, cx| {
-                this.save_update("updateRoute", json!(routes[index]), window, cx)
-            },
-            cx,
-        );
-        cards.push((
-            CardWidth::Simple,
-            self.setting_text_hinted(
-                "updateRoute",
-                "GlobeIcon",
-                "settings.update.route.label",
-                "settings.update.route.desc",
-                "settings.update.route.tip",
-                vec![route_select],
-                false,
-            ),
-        ));
-        if route != "direct" {
-            let proxy = text(settings, "updateProxy").to_owned();
-            let presets = crate::updater::PROXY_PRESETS;
-            let custom = self.ui.proxy_draft.is_some() || !presets.contains(&proxy.as_str());
-            let mut options = presets
-                .iter()
-                .map(|preset| {
-                    url::Url::parse(preset)
-                        .ok()
-                        .and_then(|u| u.host_str().map(str::to_owned))
-                        .unwrap_or_else(|| (*preset).to_owned())
-                })
-                .collect::<Vec<_>>();
-            options.push(label("settings.update.proxy.custom"));
-            let selected = if custom {
-                presets.len()
-            } else {
-                presets.iter().position(|p| *p == proxy).unwrap_or(0)
-            };
-            let proxy_select = self.select(
-                "update-proxy",
-                label("settings.update.proxy.label"),
-                options,
-                Some(selected),
-                false,
-                move |this, index, window, cx| {
-                    if index >= presets.len() {
-                        let current = text(&this.data["settings"], "updateProxy").to_owned();
-                        let draft = if presets.contains(&current.as_str()) {
-                            "https://".to_owned()
-                        } else {
-                            current
-                        };
-                        this.ui.inputs.remove("proxyDraft");
-                        this.ui.proxy_draft = Some(draft);
-                    } else {
-                        this.ui.proxy_draft = None;
-                        this.ui.inputs.remove("proxyDraft");
-                        this.save_update("updateProxy", json!(presets[index]), window, cx);
-                    }
-                    cx.notify();
-                },
-                cx,
-            );
-            cards.push((
-                CardWidth::Simple,
-                self.setting_text(
-                    "updateProxy",
-                    "TransferIcon",
-                    "settings.update.proxy.label",
-                    if route == "auto" {
-                        "settings.update.proxy.fallback"
-                    } else {
-                        "settings.update.proxy.only"
-                    },
-                    vec![proxy_select],
-                    false,
-                ),
-            ));
-            if custom {
-                let initial = self.ui.proxy_draft.clone().unwrap_or_else(|| proxy.clone());
-                let input = self.inline_input(
-                    "proxyDraft",
-                    &initial,
-                    |this, window, cx| this.save_proxy_draft(window, cx),
-                    window,
-                    cx,
-                );
-                let draft = input.read(cx).value().trim().to_owned();
-                let form = div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(div().w(px(220.)).child(self.text_field(
-                        &input,
-                        widgets::input(&input),
-                        Field::Boxed,
-                        label("settings.update.custom.label").into(),
-                        true,
-                        window,
-                        cx,
-                    )))
-                    .child(
-                        self.btn(
-                            "proxy-save",
-                            label("settings.update.custom.save"),
-                            None,
-                            Tone::Plain,
-                        )
-                        .inert(draft.is_empty() || draft == proxy)
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.save_proxy_draft(window, cx)),
-                        ),
-                    )
-                    .into_any_element();
-                cards.push((
-                    CardWidth::Full,
-                    self.setting_text(
-                        "customProxy",
-                        "GlobeIcon",
-                        "settings.update.custom.title",
-                        "settings.update.custom.desc",
-                        vec![form],
-                        false,
-                    ),
-                ));
-            }
-        }
         let _ = p;
     }
 
@@ -5037,13 +4869,6 @@ impl Desktop {
             }
             "set_device_dropout" => {
                 self.devices_refresh_dropouts(window, cx);
-            }
-            "set_update_settings" => {
-                let proxy = text(value, "updateProxy");
-                if crate::updater::PROXY_PRESETS.contains(&proxy) {
-                    self.ui.proxy_draft = None;
-                    self.ui.inputs.remove("proxyDraft");
-                }
             }
             _ => {}
         }

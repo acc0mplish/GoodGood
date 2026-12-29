@@ -26,6 +26,10 @@
     "resetOrder": "Restore default order",
     "restore": "Restore default view"
   },
+  "sensor": {
+    "extremes": "Min–max {values}",
+    "reset": "Reset minimum and maximum"
+  },
   "cpu": {
     "coreType": "Core type",
     "coreKind": {

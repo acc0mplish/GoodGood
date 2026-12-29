@@ -28,6 +28,10 @@
     "resetOrder": "Restaurar orden predeterminado",
     "restore": "Restaurar vista predeterminada"
   },
+  "sensor": {
+    "extremes": "Mín.–máx. {values}",
+    "reset": "Restablecer mínimos y máximos"
+  },
   "cpu": {
     "coreType": "Tipo de núcleo",
     "coreKind": {

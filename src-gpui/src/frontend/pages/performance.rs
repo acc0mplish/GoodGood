@@ -1978,10 +1978,19 @@ impl Desktop {
                 .collect(),
             cx,
         );
+        let controls = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(pages)
+            .when(self.cpu_page == "details", |d| {
+                d.child(self.sensor_reset_button("cpu-sensor-reset", cx))
+            })
+            .into_any_element();
         let mut out = vec![self.perf_head(
             label("common.resource.cpu"),
             Some(text(cpu, "name").into()),
-            Some(pages),
+            Some(controls),
             cx,
         )];
         if self.cpu_page == "details" {
@@ -3116,6 +3125,7 @@ impl Desktop {
             .flex()
             .items_center()
             .gap(px(8.))
+            .child(self.sensor_reset_button("disk-sensor-reset", cx))
             .child(pages)
             .when_some(info["index"].as_u64().filter(|_| details), |d, index| {
                 d.child(self.disk_refresh_button("disk-details-refresh", index, cx))
@@ -3213,11 +3223,18 @@ impl Desktop {
             ),
         ];
         if let Some(celsius) = disk["temperature"].as_f64().filter(|v| *v != 0.) {
+            let scope = info["index"]
+                .as_u64()
+                .map(|index| format!("disk:{index}"))
+                .unwrap_or_default();
+            let extremes = self.extremes_text(&scope, "temperature", "°C", |value| {
+                format!("{}", value.round())
+            });
             stats.push(self.stat(
                 label("common.resource.temperature"),
                 format!("{}", celsius.round()),
                 Some("°C".into()),
-                None,
+                extremes,
                 cx,
             ));
         }

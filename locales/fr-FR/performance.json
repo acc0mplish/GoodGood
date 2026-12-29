@@ -28,6 +28,10 @@
     "resetOrder": "Rétablir l’ordre par défaut",
     "restore": "Rétablir l’affichage par défaut"
   },
+  "sensor": {
+    "extremes": "Min–max {values}",
+    "reset": "Réinitialiser les minimums et maximums"
+  },
   "cpu": {
     "coreType": "Type de cœur",
     "coreKind": {

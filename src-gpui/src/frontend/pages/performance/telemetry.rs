@@ -567,8 +567,18 @@ impl Desktop {
             }),
         ])
     }
-    /// A reading: small label, larger value with its unit.
+    /// A reading: small label, larger value with its unit, and the session
+    /// minimum and maximum under it when they were recorded.
     pub(super) fn sensor_reading(&self, name: String, value: String, unit: &str) -> Div {
+        self.sensor_reading_with(name, value, unit, None)
+    }
+    pub(super) fn sensor_reading_with(
+        &self,
+        name: String,
+        value: String,
+        unit: &str,
+        extremes: Option<String>,
+    ) -> Div {
         div()
             .min_w_0()
             .flex()
@@ -600,6 +610,202 @@ impl Desktop {
                             .child(unit.to_owned()),
                     ),
             )
+            .when_some(extremes, |d, extremes| {
+                d.child(
+                    div()
+                        .mt(px(1.))
+                        .text_size(theme::font(10.))
+                        .text_color(self.palette.muted)
+                        .child(extremes),
+                )
+            })
+    }
+    /// The session range of one reading, formatted by `format` and shown
+    /// with its unit.
+    pub(super) fn extremes_text(
+        &self,
+        scope: &str,
+        key: &str,
+        unit: &str,
+        format: impl Fn(f64) -> String,
+    ) -> Option<String> {
+        let extreme = self.sensor_ranges.get(scope, key)?;
+        Some(tr!(
+            "performance.sensor.extremes",
+            values = range(format(extreme.min), format(extreme.max), unit)
+        ))
+    }
+    fn scaled_extremes(
+        &self,
+        scope: &str,
+        key: &str,
+        scale: f64,
+        digits: usize,
+        unit: &str,
+    ) -> Option<String> {
+        self.extremes_text(scope, key, unit, |value| {
+            reading(Some(value * scale), digits)
+        })
+    }
+    /// The button restarting every sensor's session minimum and maximum.
+    pub(super) fn sensor_reset_button(
+        &self,
+        id: &'static str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let name = label("performance.sensor.reset");
+        self.btn_small(id, name.clone(), Some("ResetIcon"), widgets::Tone::Ghost)
+            .accessibility_label(name.clone())
+            .tooltip(move |window, cx| widgets::tooltip(name.clone(), window, cx))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.sensor_ranges.clear();
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+    /// Records this sample's hardware sensor values for the session ranges.
+    pub(in crate::frontend) fn observe_sensor_ranges(&mut self, hw: &Value) {
+        let cpu = &hw["cpu"];
+        let sensors = &hw["cpuSensors"];
+        if !sensors.is_object() {
+            self.sensor_ranges.remove("cpu");
+        } else {
+            let signature = format!(
+                "{}:{}:{}:{}",
+                text(cpu, "vendor"),
+                cpu["family"],
+                cpu["model"],
+                cpu["stepping"]
+            );
+            self.sensor_ranges.sync("cpu", &signature);
+            for field in ["coreVoltage", "coreVid", "controlCelsius"] {
+                self.sensor_ranges
+                    .observe("cpu", field, sensors[field].as_f64());
+            }
+            for metric in values(&sensors["metrics"]) {
+                if let Some(kind) = metric["kind"].as_str() {
+                    self.sensor_ranges.observe(
+                        "cpu",
+                        &format!("metric.{kind}"),
+                        metric["value"].as_f64(),
+                    );
+                }
+            }
+            for ccd in values(&sensors["ccdTemperatures"]) {
+                if let Some(index) = ccd["index"].as_u64() {
+                    self.sensor_ranges.observe(
+                        "cpu",
+                        &format!("ccd.{index}"),
+                        ccd["celsius"].as_f64(),
+                    );
+                }
+            }
+            for core in values(&sensors["cores"]) {
+                let Some(id) = core["core"].as_u64() else {
+                    continue;
+                };
+                let Some(fields) = core.as_object() else {
+                    continue;
+                };
+                for (field, value) in fields {
+                    if matches!(
+                        field.as_str(),
+                        "core" | "group" | "processor" | "efficient" | "limits"
+                    ) {
+                        continue;
+                    }
+                    if let Some(value) = value.as_f64() {
+                        self.sensor_ranges.observe(
+                            "cpu",
+                            &format!("core.{id}.{field}"),
+                            Some(value),
+                        );
+                    }
+                }
+            }
+            for metric in values(&sensors["boardMetrics"]) {
+                if let Some(kind) = metric["kind"].as_str() {
+                    self.sensor_ranges.observe(
+                        "cpu",
+                        &format!("board.{kind}"),
+                        metric["value"].as_f64(),
+                    );
+                }
+            }
+            for fan in values(&sensors["boardFans"]) {
+                if let Some(channel) = fan["channel"].as_u64() {
+                    self.sensor_ranges.observe(
+                        "cpu",
+                        &format!("fan.{channel}"),
+                        fan["rpm"].as_f64(),
+                    );
+                }
+            }
+        }
+        let mut gpu_scopes = Vec::new();
+        for gpu in values(&hw["gpus"]) {
+            let info = &gpu["info"];
+            let id = text(info, "id");
+            if id.is_empty() {
+                continue;
+            }
+            let scope = format!("gpu:{id}");
+            let signature = format!(
+                "{}|{}|{}|{}",
+                text(info, "name"),
+                number(info, "dedicatedTotal"),
+                number(info, "sharedTotal"),
+                text(info, "driverVersion")
+            );
+            self.sensor_ranges.sync(&scope, &signature);
+            gpu_scopes.push(scope.clone());
+            for field in [
+                "util",
+                "temperature",
+                "fanRpm",
+                "clockMhz",
+                "memoryClockMhz",
+                "voltageMv",
+                "coreVidMv",
+                "boardPower",
+                "power",
+            ] {
+                self.sensor_ranges
+                    .observe(&scope, field, gpu[field].as_f64());
+            }
+            let sensors = &gpu["integratedSensors"];
+            if let Some(fields) = sensors.as_object() {
+                for (field, value) in fields {
+                    if let Some(value) = value.as_f64() {
+                        self.sensor_ranges
+                            .observe(&scope, &format!("sensor.{field}"), Some(value));
+                    }
+                }
+            }
+        }
+        self.sensor_ranges
+            .prune_kind("gpu", gpu_scopes.iter().map(String::as_str));
+        let mut disk_scopes = Vec::new();
+        for disk in values(&hw["disks"]) {
+            let info = &disk["info"];
+            let Some(index) = info["index"].as_u64() else {
+                continue;
+            };
+            let scope = format!("disk:{index}");
+            let signature = format!(
+                "{}|{}|{}",
+                text(info, "model"),
+                text(info, "bus"),
+                number(info, "size")
+            );
+            self.sensor_ranges.sync(&scope, &signature);
+            disk_scopes.push(scope.clone());
+            let temperature = disk["temperature"].as_f64().filter(|value| *value != 0.);
+            self.sensor_ranges
+                .observe(&scope, "temperature", temperature);
+        }
+        self.sensor_ranges
+            .prune_kind("disk", disk_scopes.iter().map(String::as_str));
     }
     /// Readings in columns at least 125 px wide.
     pub(super) fn reading_grid(&self, readings: Vec<AnyElement>, width: f32) -> AnyElement {
@@ -629,20 +835,22 @@ impl Desktop {
             if group == "voltage" {
                 if core_voltage {
                     readings.push(
-                        self.sensor_reading(
+                        self.sensor_reading_with(
                             label("performance.cpu.coreVoltage"),
                             reading(sensors["coreVoltage"].as_f64(), 3),
                             "V",
+                            self.scaled_extremes("cpu", "coreVoltage", 1., 3, "V"),
                         )
                         .into_any_element(),
                     );
                 }
                 if sensors["coreVid"].is_number() || self.sensor_layout.has_field("coreVid") {
                     readings.push(
-                        self.sensor_reading(
+                        self.sensor_reading_with(
                             label("performance.cpu.coreVid"),
                             reading(sensors["coreVid"].as_f64(), 3),
                             "V",
+                            self.scaled_extremes("cpu", "coreVid", 1., 3, "V"),
                         )
                         .into_any_element(),
                     );
@@ -653,23 +861,23 @@ impl Desktop {
                     || self.sensor_layout.has_field("controlCelsius")
                 {
                     readings.push(
-                        self.sensor_reading(
+                        self.sensor_reading_with(
                             label("performance.cpu.controlTemperature"),
                             reading(sensors["controlCelsius"].as_f64(), 0),
                             "°C",
+                            self.scaled_extremes("cpu", "controlCelsius", 1., 0, "°C"),
                         )
                         .into_any_element(),
                     );
                 }
                 for ccd in values(&sensors["ccdTemperatures"]) {
+                    let index = ccd["index"].as_u64().unwrap_or(0);
                     readings.push(
-                        self.sensor_reading(
-                            tr!(
-                                "performance.cpu.ccdTemperature",
-                                index = ccd["index"].as_u64().unwrap_or(0) + 1
-                            ),
+                        self.sensor_reading_with(
+                            tr!("performance.cpu.ccdTemperature", index = index + 1),
                             reading(ccd["celsius"].as_f64(), 0),
                             "°C",
+                            self.scaled_extremes("cpu", &format!("ccd.{index}"), 1., 0, "°C"),
                         )
                         .into_any_element(),
                     );
@@ -694,14 +902,20 @@ impl Desktop {
                         _ => "MSR",
                     };
                     let tip = tr!("performance.cpu.source", source = source);
+                    let digits = spec["digits"].as_u64().unwrap_or(1) as usize;
+                    let unit = text(spec, "unit");
                     readings.push(
-                        self.sensor_reading(
+                        self.sensor_reading_with(
                             label(&format!("performance.cpu.metrics.{kind}")),
-                            reading(
-                                metric["value"].as_f64(),
-                                spec["digits"].as_u64().unwrap_or(1) as usize,
+                            reading(metric["value"].as_f64(), digits),
+                            unit,
+                            self.scaled_extremes(
+                                "cpu",
+                                &format!("metric.{kind}"),
+                                1.,
+                                digits,
+                                unit,
                             ),
-                            text(spec, "unit"),
                         )
                         .id(SharedString::from(format!("cpu-metric-{kind}")))
                         .tooltip(move |window, cx| widgets::tooltip(tip.clone(), window, cx))
@@ -822,6 +1036,35 @@ impl Desktop {
             })
             .into_any_element()
     }
+    /// One per-core table figure, with its session range under it when known.
+    fn core_cell(&self, core: &Value, column: &Column) -> AnyElement {
+        let id = core["core"].as_u64().unwrap_or(0);
+        let extremes = self.scaled_extremes(
+            "cpu",
+            &format!("core.{id}.{}", column.field),
+            column.scale,
+            column.digits,
+            column.unit,
+        );
+        let value = cell(core, column);
+        if let Some(extremes) = extremes {
+            div()
+                .flex()
+                .flex_col()
+                .items_end()
+                .child(value)
+                .child(
+                    div()
+                        .text_size(theme::font(10.))
+                        .text_color(self.palette.muted)
+                        .whitespace_nowrap()
+                        .child(extremes),
+                )
+                .into_any_element()
+        } else {
+            div().child(value).into_any_element()
+        }
+    }
     fn core_table(&self, cores: &[Value], _cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
         let columns = columns_of(&CORE_COLUMNS, cores);
@@ -876,7 +1119,7 @@ impl Desktop {
                     })));
                 }
                 for column in &columns {
-                    row.push(plain(cell(core, column)));
+                    row.push(self.core_cell(core, column));
                 }
                 if limit_flags {
                     let flags = values(&core["limits"]);
@@ -965,24 +1208,26 @@ impl Desktop {
         for metric in values(&sensors["boardMetrics"]) {
             let kind = text(metric, "kind");
             let temperature = kind.ends_with("Celsius");
+            let digits = if temperature { 1 } else { 3 };
+            let unit = if temperature { "°C" } else { "V" };
             readings.push(
-                self.sensor_reading(
+                self.sensor_reading_with(
                     label(&format!("performance.cpu.boardMetrics.{kind}")),
-                    reading(metric["value"].as_f64(), if temperature { 1 } else { 3 }),
-                    if temperature { "°C" } else { "V" },
+                    reading(metric["value"].as_f64(), digits),
+                    unit,
+                    self.scaled_extremes("cpu", &format!("board.{kind}"), 1., digits, unit),
                 )
                 .into_any_element(),
             );
         }
         for fan in values(&sensors["boardFans"]) {
+            let channel = fan["channel"].as_u64().unwrap_or(0);
             readings.push(
-                self.sensor_reading(
-                    tr!(
-                        "performance.cpu.fan",
-                        index = fan["channel"].as_u64().unwrap_or(0) + 1
-                    ),
+                self.sensor_reading_with(
+                    tr!("performance.cpu.fan", index = channel + 1),
                     reading(fan["rpm"].as_f64(), 0),
                     "RPM",
+                    self.scaled_extremes("cpu", &format!("fan.{channel}"), 1., 0, "RPM"),
                 )
                 .into_any_element(),
             );
@@ -1077,7 +1322,7 @@ impl Desktop {
                             .into_any_element(),
                     ];
                     for column in &columns {
-                        row.push(div().child(cell(core, column)).into_any_element());
+                        row.push(self.core_cell(core, column));
                     }
                     row
                 })

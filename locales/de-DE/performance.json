@@ -26,6 +26,10 @@
     "resetOrder": "Standardreihenfolge wiederherstellen",
     "restore": "Standardansicht wiederherstellen"
   },
+  "sensor": {
+    "extremes": "Min.–Max. {values}",
+    "reset": "Minimum und Maximum zurücksetzen"
+  },
   "cpu": {
     "coreType": "Kerntyp",
     "coreKind": {

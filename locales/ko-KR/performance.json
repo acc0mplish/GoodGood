@@ -20,6 +20,10 @@
     "resetOrder": "기본 순서 복원",
     "restore": "기본 보기 복원"
   },
+  "sensor": {
+    "extremes": "최소·최대 {values}",
+    "reset": "최소·최대 초기화"
+  },
   "cpu": {
     "coreType": "코어 유형",
     "coreKind": {

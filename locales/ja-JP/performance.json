@@ -24,6 +24,10 @@
     "resetOrder": "既定の順序に戻す",
     "restore": "既定の表示に戻す"
   },
+  "sensor": {
+    "extremes": "最小・最大 {values}",
+    "reset": "最小・最大をリセット"
+  },
   "cpu": {
     "coreType": "コアタイプ",
     "coreKind": {

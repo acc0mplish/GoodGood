@@ -450,6 +450,7 @@ impl Desktop {
         let gpu = &self.snapshot["hardware"]["gpus"][device.index];
         let info = &gpu["info"];
         let prefix = format!("hardware.gpus.{}", device.index);
+        let scope = format!("gpu:{}", text(info, "id"));
         let engines = values(&info["engines"])
             .iter()
             .filter_map(Value::as_str)
@@ -495,10 +496,11 @@ impl Desktop {
             map[&model_name] = next.to_json();
             Action::Preference("gpuEngines".into(), map)
         };
+        let controls = self.sensor_reset_button("gpu-sensor-reset", cx);
         let mut out = vec![self.perf_head(
             format!("{} {}", label("common.resource.gpu"), device.index),
             Some(model_name.clone()),
-            None,
+            Some(controls),
             cx,
         )];
         if engines.len() > 1 {
@@ -865,6 +867,15 @@ impl Desktop {
         let reading = |value: &Value, key: &str| value[key].as_f64();
         let gb_pair = |used: f64, total: f64| format!("{} / {}", gb(used), gb(total));
         let source = gpu["utilSource"].as_str().unwrap_or("windows");
+        let separator = label("common.listSeparator");
+        let util_note = [
+            Some(label(&format!("performance.gpu.utilSource.{source}"))),
+            self.extremes_text(&scope, "util", "%", |value| format!("{}", value.round())),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(&separator);
         let mut stats = vec![
             self.hinted(
                 "gpu-stat-util",
@@ -873,7 +884,7 @@ impl Desktop {
                     label("performance.gpu.utilization"),
                     format!("{}", number(gpu, "util").round()),
                     Some("%".into()),
-                    Some(label(&format!("performance.gpu.utilSource.{source}"))),
+                    (!util_note.is_empty()).then_some(util_note),
                     cx,
                 ),
             ),
@@ -897,7 +908,9 @@ impl Desktop {
                 label("performance.gpu.temperature"),
                 format!("{}", celsius.round()),
                 Some("°C".into()),
-                None,
+                self.extremes_text(&scope, "temperature", "°C", |value| {
+                    format!("{}", value.round())
+                }),
                 cx,
             ));
         }
@@ -906,7 +919,7 @@ impl Desktop {
                 label("performance.gpu.fan"),
                 theme::count(rpm),
                 Some("RPM".into()),
-                None,
+                self.extremes_text(&scope, "fanRpm", "RPM", theme::count),
                 cx,
             ));
         }
@@ -989,8 +1002,36 @@ impl Desktop {
                 ));
             }
         }
+        let figure_note = |id: &str| -> Option<String> {
+            match id {
+                "gpu-stat-clock" => self.extremes_text(&scope, "clockMhz", "MHz", clock),
+                "gpu-stat-memory-clock" => {
+                    self.extremes_text(&scope, "memoryClockMhz", "MHz", clock)
+                }
+                "gpu-stat-unslice-clock" => {
+                    self.extremes_text(&scope, "sensor.unsliceClockMhz", "MHz", clock)
+                }
+                "gpu-stat-voltage" => self.extremes_text(&scope, "voltageMv", "V", |millivolts| {
+                    crate::regional::number!("{:.3}", millivolts / 1000.)
+                }),
+                "gpu-stat-vid" => self.extremes_text(&scope, "coreVidMv", "V", |millivolts| {
+                    crate::regional::number!("{:.3}", millivolts / 1000.)
+                }),
+                "gpu-stat-gt-activity" => {
+                    self.extremes_text(&scope, "sensor.gtActivityPercent", "%", |percent| {
+                        crate::regional::number!("{percent:.1}")
+                    })
+                }
+                "gpu-stat-media-activity" => {
+                    self.extremes_text(&scope, "sensor.mediaActivityPercent", "%", |percent| {
+                        crate::regional::number!("{percent:.1}")
+                    })
+                }
+                _ => None,
+            }
+        };
         for (id, title, value, unit, hint) in figures {
-            let stat = self.stat(label(title), value, Some(unit.into()), None, cx);
+            let stat = self.stat(label(title), value, Some(unit.into()), figure_note(id), cx);
             stats.push(self.hinted(id, hint.map(label), stat));
         }
         if let Some(watts) = reading(gpu, "boardPower") {
@@ -998,7 +1039,7 @@ impl Desktop {
                 label("performance.gpu.power"),
                 charts::watts(watts),
                 Some("W".into()),
-                None,
+                self.extremes_text(&scope, "boardPower", "W", charts::watts),
                 cx,
             ));
         } else if let Some(percent) = reading(gpu, "power").filter(|v| *v != 0.) {
@@ -1006,7 +1047,9 @@ impl Desktop {
                 label("performance.gpu.power"),
                 format!("{}", percent.round()),
                 Some("% TDP".into()),
-                None,
+                self.extremes_text(&scope, "power", "% TDP", |value| {
+                    format!("{}", value.round())
+                }),
                 cx,
             ));
         }

@@ -4,7 +4,7 @@
 
 Modifications visibles par les utilisateurs dans chaque version de GoodGood. Les numéros de version suivent le format 2026.11.0 : l’année, le mois et l’ordre de la version dans le mois. Ce fichier est traduit du [journal des modifications en coréen](ko-KR.md), auquel il correspond entrée par entrée.
 
-## [2026.12.2](https://github.com/acc0mplish/GoodGood/compare/v2026.12.1...v2026.12.2) - 2026-12-28
+## [2026.12.2](https://github.com/acc0mplish/GoodGood/compare/v2026.12.1...v2026.12.2) - 2026-12-29
 
 ### Nouvelles fonctionnalités
 
@@ -20,7 +20,7 @@ Modifications visibles par les utilisateurs dans chaque version de GoodGood. Les
 - **Collecte pendant la veille**: Arrête la collecte pendant la veille moderne et la reprend dès le réveil. Elle ne s'arrête pas dans les sessions Bureau à distance. ([#17](https://github.com/acc0mplish/GoodGood/issues/17))
 - **Paramètres et textes d'aide**: Place les cartes de paramètres sur deux colonnes dans les fenêtres larges et raccourcit les longs textes d'aide, les détails passant dans les infobulles. ([#1](https://github.com/acc0mplish/GoodGood/issues/1), [#2](https://github.com/acc0mplish/GoodGood/issues/2))
 
-- **Formats du rapport d'audit**: Enregistre les résultats de l'audit de sécurité dans six formats — HTML, JSON, CSV, PDF, HWPX et XLSX — et les imprime. Choisir Pretendard ou Freesentation dans l'option Police des paramètres applique la même police à l'écran et aux rapports.
+- **Formats du rapport d'audit**: Enregistre les résultats de l'audit de sécurité dans six formats — HTML, JSON, CSV, PDF, HWPX et XLSX — et les imprime. Les rapports peuvent inclure des images de preuve par élément et des captures jointes ou prises, et reprennent les couleurs et la structure du rapport HTML. Choisir Pretendard ou Freesentation dans l'option Police des paramètres applique la même police à l'écran et aux rapports.
 ### Corrections
 
 - **Navigation entre écrans**: Ajoute un bouton Vue d'ensemble dans la vue des éléments d'audit et permet à la page Journaux de revenir à sa vue principale par le sélecteur de vues après l'ouverture d'un élément. ([#41](https://github.com/acc0mplish/GoodGood/issues/41), [#42](https://github.com/acc0mplish/GoodGood/issues/42))
@@ -38,6 +38,7 @@ Modifications visibles par les utilisateurs dans chaque version de GoodGood. Les
 - **Export de la liste des appareils**: Aligne les groupes d'appareils et les nombres entre l'écran, les fichiers enregistrés et la sortie en ligne de commande; inscrit l'heure de lecture et le modèle Bluetooth dans les fichiers enregistrés; et ne juge pas la vitesse de la mémoire sur les machines virtuelles. ([#36](https://github.com/acc0mplish/GoodGood/issues/36), [#37](https://github.com/acc0mplish/GoodGood/issues/37), [#39](https://github.com/acc0mplish/GoodGood/issues/39), [#40](https://github.com/acc0mplish/GoodGood/issues/40))
 - **Import des paramètres, démarrage et export de l'historique**: Applique immédiatement les paramètres importés à l'écran actuel, maintient les recherches de programmes de démarrage dans la limite de temps sur les chemins réseau et échange ensemble les deux fichiers d'export de l'historique. ([#18](https://github.com/acc0mplish/GoodGood/issues/18), [#20](https://github.com/acc0mplish/GoodGood/issues/20), [#32](https://github.com/acc0mplish/GoodGood/issues/32), [#33](https://github.com/acc0mplish/GoodGood/issues/33))
 - **Sécurité des dépendances**: Met à jour heapless, serde_json et url vers des versions corrigeant les avis de sécurité. ([#9](https://github.com/acc0mplish/GoodGood/issues/9))
+- **Captures de preuve de l'audit**: Prend automatiquement les captures Windows des éléments PC-06, PC-07, PC-09, PC-10, PC-13, PC-14 et PC-17, et centre la ligne sélectionnée dans les listes.
 
 ### Limitations connues
 

@@ -4,7 +4,7 @@
 
 Cambios visibles para el usuario en cada versión de GoodGood. La numeración sigue el formato 2026.11.0: el año, el mes y el orden de la versión dentro de ese mes. Este archivo es una traducción del [registro de cambios en coreano](ko-KR.md), con correspondencia entrada por entrada.
 
-## [2026.12.2](https://github.com/acc0mplish/GoodGood/compare/v2026.12.1...v2026.12.2) - 2026-12-28
+## [2026.12.2](https://github.com/acc0mplish/GoodGood/compare/v2026.12.1...v2026.12.2) - 2026-12-29
 
 ### Nuevas funciones
 
@@ -20,7 +20,7 @@ Cambios visibles para el usuario en cada versión de GoodGood. La numeración si
 - **Recopilación durante la suspensión**: Detiene la recopilación durante Modern Standby y la reanuda al despertar. No se detiene en sesiones de Escritorio remoto. ([#17](https://github.com/acc0mplish/GoodGood/issues/17))
 - **Configuración y textos de ayuda**: Coloca las tarjetas de configuración en dos columnas en ventanas anchas y acorta los textos de ayuda largos, moviendo los detalles a información sobre herramientas. ([#1](https://github.com/acc0mplish/GoodGood/issues/1), [#2](https://github.com/acc0mplish/GoodGood/issues/2))
 
-- **Formatos del informe de auditoría**: Guarda los resultados de la auditoría de seguridad en seis formatos —HTML, JSON, CSV, PDF, HWPX y XLSX— y los imprime. Al elegir Pretendard o Freesentation en la opción de fuente de Configuración, se aplica la misma fuente a la pantalla y a los informes.
+- **Formatos del informe de auditoría**: Guarda los resultados de la auditoría de seguridad en seis formatos —HTML, JSON, CSV, PDF, HWPX y XLSX— y los imprime. Los informes pueden incluir imágenes de evidencia por elemento y capturas adjuntas tomadas o proporcionadas, y usan los mismos colores y estructura que el informe HTML. Al elegir Pretendard o Freesentation en la opción de fuente de Configuración, se aplica la misma fuente a la pantalla y a los informes.
 ### Correcciones
 
 - **Navegación entre pantallas**: Añade un botón de resumen en la vista de elementos de auditoría y permite a la página de Registros volver a su vista principal mediante el selector de vistas tras abrir un elemento. ([#41](https://github.com/acc0mplish/GoodGood/issues/41), [#42](https://github.com/acc0mplish/GoodGood/issues/42))
@@ -38,6 +38,7 @@ Cambios visibles para el usuario en cada versión de GoodGood. La numeración si
 - **Exportación de la lista de dispositivos**: Iguala los grupos de dispositivos y los recuentos entre la pantalla, los archivos guardados y la salida de la línea de comandos; anota la hora de lectura y el modelo Bluetooth en los archivos guardados; y no juzga la velocidad de memoria en máquinas virtuales. ([#36](https://github.com/acc0mplish/GoodGood/issues/36), [#37](https://github.com/acc0mplish/GoodGood/issues/37), [#39](https://github.com/acc0mplish/GoodGood/issues/39), [#40](https://github.com/acc0mplish/GoodGood/issues/40))
 - **Importación de configuración, inicio y exportación de historial**: Aplica la configuración importada a la pantalla actual al instante, mantiene las consultas de programas de inicio dentro del límite de tiempo en rutas de red e intercambia juntos los dos archivos de exportación del historial. ([#18](https://github.com/acc0mplish/GoodGood/issues/18), [#20](https://github.com/acc0mplish/GoodGood/issues/20), [#32](https://github.com/acc0mplish/GoodGood/issues/32), [#33](https://github.com/acc0mplish/GoodGood/issues/33))
 - **Seguridad de dependencias**: Actualiza heapless, serde_json y url a versiones que corrigen avisos de seguridad. ([#9](https://github.com/acc0mplish/GoodGood/issues/9))
+- **Capturas de evidencia de auditoría**: Toma automáticamente las pantallas de Windows de PC-06, PC-07, PC-09, PC-10, PC-13, PC-14 y PC-17, y centra la fila seleccionada en las listas.
 
 ### Limitaciones conocidas
 

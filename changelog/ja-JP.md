@@ -4,7 +4,7 @@
 
 GoodGood の各バージョンにおける、利用者向けの変更内容です。バージョン番号は、年と月、その月のリリース順を付けた 2026.11.0 形式に従います。このファイルは[韓国語の更新履歴](ko-KR.md)を翻訳したもので、各項目が原文に対応しています。
 
-## [2026.12.2](https://github.com/acc0mplish/GoodGood/compare/v2026.12.1...v2026.12.2) - 2026-12-28
+## [2026.12.2](https://github.com/acc0mplish/GoodGood/compare/v2026.12.1...v2026.12.2) - 2026-12-29
 
 ### 新機能
 
@@ -20,7 +20,7 @@ GoodGood の各バージョンにおける、利用者向けの変更内容で�
 - **スリープ中の収集**： Modern Standby 中は収集を止め、戻るとすぐに再開します。リモートデスクトップのセッションでは止めません。（[#17](https://github.com/acc0mplish/GoodGood/issues/17)）
 - **設定と案内文**： 広いウィンドウでは設定カードを二列に並べ、長い案内文を短くして詳しい説明はツールチップに移しました。（[#1](https://github.com/acc0mplish/GoodGood/issues/1)、[#2](https://github.com/acc0mplish/GoodGood/issues/2)）
 
-- **点検レポートの形式**：セキュリティ点検の結果を HTML、JSON、CSV、PDF、HWPX、XLSX の六形式で保存し、プリンターで印刷します。設定の「フォント」で Pretendard または Freesentation を選ぶと、画面とレポートに同じフォントが使われます。
+- **点検レポートの形式**：セキュリティ点検の結果を HTML、JSON、CSV、PDF、HWPX、XLSX の六形式で保存し、プリンターで印刷します。項目ごとの証拠画像と添付・撮影した画面をレポートに含めることができ、文書は HTML レポートと同じ色と構成を使います。設定の「フォント」で Pretendard または Freesentation を選ぶと、画面とレポートに同じフォントが使われます。
 ### 修正
 
 - **画面の移動**： セキュリティ点検の項目表示に概要へ戻るボタンを追加し、ログで項目を開いた後も表示切替で主画面へ戻れるようにしました。（[#41](https://github.com/acc0mplish/GoodGood/issues/41)、[#42](https://github.com/acc0mplish/GoodGood/issues/42)）
@@ -38,6 +38,7 @@ GoodGood の各バージョンにおける、利用者向けの変更内容で�
 - **デバイス一覧の保存**： 画面と保存・コマンドライン出力のデバイスグループと件数を合わせ、保存ファイルに読み取り時刻と Bluetooth モデルを残し、仮想マシンではメモリー速度を判定しません。（[#36](https://github.com/acc0mplish/GoodGood/issues/36)、[#37](https://github.com/acc0mplish/GoodGood/issues/37)、[#39](https://github.com/acc0mplish/GoodGood/issues/39)、[#40](https://github.com/acc0mplish/GoodGood/issues/40)）
 - **設定のインポート、スタートアップ、履歴のエクスポート**： 設定のインポート結果を現在の画面にすぐ反映し、スタートアップの取得がネットワークパスで制限時間を超えないようにし、履歴エクスポートの二つのファイルを一緒に置き換えます。（[#18](https://github.com/acc0mplish/GoodGood/issues/18)、[#20](https://github.com/acc0mplish/GoodGood/issues/20)、[#32](https://github.com/acc0mplish/GoodGood/issues/32)、[#33](https://github.com/acc0mplish/GoodGood/issues/33)）
 - **依存関係のセキュリティ**： セキュリティ勧告のあった heapless、serde_json、url を修正済みのバージョンに上げました。（[#9](https://github.com/acc0mplish/GoodGood/issues/9)）
+- **点検画面の証跡**：PC-06、PC-07、PC-09、PC-10、PC-13、PC-14、PC-17 の Windows 画面を自動で撮影し、一覧で選んだ行が中央に来るようにします。
 
 ### 既知の制限
 

@@ -4,7 +4,7 @@
 
 GoodGood 각 버전에서 사용자가 확인할 수 있는 변경 사항입니다. 버전 번호는 연도와 월, 그 달의 릴리즈 순서를 붙인 2026.11.0 형식을 따릅니다. 이 파일이 원문이며, 다른 언어의 변경 기록은 이 파일을 항목별로 번역한 것입니다.
 
-## [2026.12.2](https://github.com/acc0mplish/GoodGood/compare/v2026.12.1...v2026.12.2) - 2026-12-28
+## [2026.12.2](https://github.com/acc0mplish/GoodGood/compare/v2026.12.1...v2026.12.2) - 2026-12-29
 
 ### 새 기능
 
@@ -20,7 +20,7 @@ GoodGood 각 버전에서 사용자가 확인할 수 있는 변경 사항입니�
 - **절전 중 수집**: Modern Standby 중에는 수집을 멈추고 돌아오면 바로 다시 수집합니다. 원격 데스크톱 세션에서는 멈추지 않습니다. ([#17](https://github.com/acc0mplish/GoodGood/issues/17))
 - **설정과 안내 문구**: 설정 카드를 넓은 창에서 두 열로 배치하고 긴 안내 문구를 짧게 줄여 자세한 설명은 툴팁으로 옮겼습니다. ([#1](https://github.com/acc0mplish/GoodGood/issues/1), [#2](https://github.com/acc0mplish/GoodGood/issues/2))
 
-- **점검 리포트 형식**: 보안 점검 결과를 HTML, JSON, CSV, PDF, HWPX, XLSX 여섯 형식으로 저장하고 프린터로 인쇄합니다. 설정의 “글꼴”에서 Pretendard 또는 Freesentation을 고르면 화면과 리포트에 같은 글꼴이 적용됩니다.
+- **점검 리포트 형식**: 보안 점검 결과를 HTML, JSON, CSV, PDF, HWPX, XLSX 여섯 형식으로 저장하고 프린터로 인쇄합니다. 항목별 증적 그림과 첨부·촬영한 화면을 리포트에 넣을 수 있고, 문서는 HTML 리포트와 같은 색과 구조를 씁니다. 설정의 “글꼴”에서 Pretendard 또는 Freesentation을 고르면 화면과 리포트에 같은 글꼴이 적용됩니다.
 ### 수정
 
 - **화면 이동**: 보안 점검의 항목 보기에서 개요로 돌아가는 "개요 보기" 단추를 더하고 로그에서 항목을 연 뒤에도 보기 전환으로 주 화면에 돌아갈 수 있게 했습니다. ([#41](https://github.com/acc0mplish/GoodGood/issues/41), [#42](https://github.com/acc0mplish/GoodGood/issues/42))
@@ -38,6 +38,7 @@ GoodGood 각 버전에서 사용자가 확인할 수 있는 변경 사항입니�
 - **장치 목록 저장**: 화면과 저장·명령줄 목록의 장치 묶음과 건수를 맞추고 저장 파일에 연결 속도를 읽은 시각과 블루투스 모델을 남기며 가상 머신에서는 메모리 속도를 판정하지 않습니다. ([#36](https://github.com/acc0mplish/GoodGood/issues/36), [#37](https://github.com/acc0mplish/GoodGood/issues/37), [#39](https://github.com/acc0mplish/GoodGood/issues/39), [#40](https://github.com/acc0mplish/GoodGood/issues/40))
 - **설정 가져오기와 시작 프로그램, 기록 내보내기**: 설정 가져오기 결과를 현재 화면에 바로 반영하고 시작 프로그램 조회가 네트워크 경로에서 제한 시간을 넘지 않게 하며 기록 내보내기의 두 파일을 함께 바꿉니다. ([#18](https://github.com/acc0mplish/GoodGood/issues/18), [#20](https://github.com/acc0mplish/GoodGood/issues/20), [#32](https://github.com/acc0mplish/GoodGood/issues/32), [#33](https://github.com/acc0mplish/GoodGood/issues/33))
 - **의존성 보안**: 보안 권고가 있는 heapless, serde_json, url을 고친 버전으로 올렸습니다. ([#9](https://github.com/acc0mplish/GoodGood/issues/9))
+- **점검 화면 증적**: PC-06·PC-07·PC-09·PC-10·PC-13·PC-14·PC-17 항목의 Windows 화면을 자동으로 찍고, 목록에서 고른 행이 가운데에 오도록 맞춥니다.
 
 ### 알려진 제한
 

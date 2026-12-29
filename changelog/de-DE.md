@@ -4,7 +4,7 @@
 
 Für Benutzer sichtbare Änderungen der einzelnen GoodGood-Versionen. Die Versionsnummern folgen dem Format 2026.11.0: das Jahr, der Monat und die Ordnungszahl der Veröffentlichung in diesem Monat. Diese Datei ist eine Übersetzung des [koreanischen Änderungsprotokolls](ko-KR.md) und entspricht ihm Eintrag für Eintrag.
 
-## [2026.12.2](https://github.com/acc0mplish/GoodGood/compare/v2026.12.1...v2026.12.2) - 2026-12-28
+## [2026.12.2](https://github.com/acc0mplish/GoodGood/compare/v2026.12.1...v2026.12.2) - 2026-12-29
 
 ### Neue Funktionen
 
@@ -20,7 +20,7 @@ Für Benutzer sichtbare Änderungen der einzelnen GoodGood-Versionen. Die Versio
 - **Erfassung im Ruhezustand**: Stoppt die Erfassung während Modern Standby und setzt sie nach dem Aufwachen sofort fort. In Remotedesktop-Sitzungen wird sie nicht gestoppt. ([#17](https://github.com/acc0mplish/GoodGood/issues/17))
 - **Einstellungen und Hinweise**: Ordnet Einstellungskarten in breiten Fenstern in zwei Spalten an und kürzt lange Hinweistexte, wobei Details in Kurzhinweise verschoben werden. ([#1](https://github.com/acc0mplish/GoodGood/issues/1), [#2](https://github.com/acc0mplish/GoodGood/issues/2))
 
-- **Prüfbericht-Formate**: Speichert die Ergebnisse der Sicherheitsprüfung in sechs Formaten – HTML, JSON, CSV, PDF, HWPX und XLSX – und druckt sie. Wird in den Einstellungen unter „Schriftart“ Pretendard oder Freesentation gewählt, gilt dieselbe Schriftart für Bildschirm und Berichte.
+- **Prüfbericht-Formate**: Speichert die Ergebnisse der Sicherheitsprüfung in sechs Formaten – HTML, JSON, CSV, PDF, HWPX und XLSX – und druckt sie. Berichte können Nachweisbilder je Eintrag sowie angehängte oder aufgenommene Screenshots enthalten und nutzen dieselben Farben und dieselbe Struktur wie der HTML-Bericht. Wird in den Einstellungen unter „Schriftart“ Pretendard oder Freesentation gewählt, gilt dieselbe Schriftart für Bildschirm und Berichte.
 ### Fehlerbehebungen
 
 - **Bildschirmnavigation**: Fügt in der Prüfungs-Liste eine Schaltfläche für die Übersicht hinzu und erlaubt der Protokollseite nach dem Öffnen eines Eintrags die Rückkehr zur Hauptansicht über die Ansichtsauswahl. ([#41](https://github.com/acc0mplish/GoodGood/issues/41), [#42](https://github.com/acc0mplish/GoodGood/issues/42))
@@ -38,6 +38,7 @@ Für Benutzer sichtbare Änderungen der einzelnen GoodGood-Versionen. Die Versio
 - **Geräteliste speichern**: Gleicht Gerätegruppen und Anzahlen zwischen Bildschirm, gespeicherten Dateien und Befehlszeilenausgabe an, hält Lesezeit und Bluetooth-Modell in gespeicherten Dateien fest und beurteilt die Speichergeschwindigkeit auf virtuellen Maschinen nicht. ([#36](https://github.com/acc0mplish/GoodGood/issues/36), [#37](https://github.com/acc0mplish/GoodGood/issues/37), [#39](https://github.com/acc0mplish/GoodGood/issues/39), [#40](https://github.com/acc0mplish/GoodGood/issues/40))
 - **Einstellungsimport, Autostart und Verlaufsexport**: Wendet importierte Einstellungen sofort auf den aktuellen Bildschirm an, hält Autostart-Abfragen auf Netzwerkpfaden innerhalb des Zeitlimits und tauscht beide Verlaufsexportdateien gemeinsam aus. ([#18](https://github.com/acc0mplish/GoodGood/issues/18), [#20](https://github.com/acc0mplish/GoodGood/issues/20), [#32](https://github.com/acc0mplish/GoodGood/issues/32), [#33](https://github.com/acc0mplish/GoodGood/issues/33))
 - **Abhängigkeitssicherheit**: Aktualisiert heapless, serde_json und url auf Versionen mit behobenen Sicherheitshinweisen. ([#9](https://github.com/acc0mplish/GoodGood/issues/9))
+- **Prüfungsnachweise**: Erfasst die Windows-Bildschirme für PC-06, PC-07, PC-09, PC-10, PC-13, PC-14 und PC-17 automatisch und zentriert die ausgewählte Zeile in Listen.
 
 ### Bekannte Einschränkungen
 

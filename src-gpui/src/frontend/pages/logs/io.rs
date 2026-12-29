@@ -1,7 +1,7 @@
 //! The saved event log file's banner and read failure, above the table.
 use super::*;
 
-pub(super) fn period_text(period: model::Period, file: bool) -> String {
+pub(super) fn period_text(period: model::Period, file: bool, zone: model::LogZone) -> String {
     match period {
         model::Period::Day => label("logs.period.day"),
         model::Period::Week => label("logs.period.week"),
@@ -10,8 +10,8 @@ pub(super) fn period_text(period: model::Period, file: bool) -> String {
         model::Period::All => label("logs.period.all"),
         model::Period::Custom(from, to) => tr!(
             "logs.tag.zoom",
-            from = super::helpers::short_time(from),
-            to = super::helpers::short_time(to)
+            from = super::helpers::short_time(from, zone),
+            to = super::helpers::short_time(to, zone)
         ),
     }
 }
@@ -98,14 +98,28 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let p = self.palette;
-        let path = self.logs.file.as_ref()?;
-        let name = path.file_name().map_or_else(
-            || path.to_string_lossy().into_owned(),
-            |name| name.to_string_lossy().into_owned(),
-        );
-        let path_text = path.display().to_string();
-        let title = tr!("logs.file.banner", name = name);
-        let period = period_text(self.logs.period, true);
+        let files = &self.logs.files;
+        if files.is_empty() {
+            return None;
+        }
+        let title = if files.len() == 1 {
+            let name = files[0].file_name().map_or_else(
+                || files[0].to_string_lossy().into_owned(),
+                |name| name.to_string_lossy().into_owned(),
+            );
+            tr!("logs.file.banner", name = name)
+        } else {
+            tr!(
+                "logs.file.bannerMany",
+                count = theme::count(files.len() as f64)
+            )
+        };
+        let path_text = files
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let period = period_text(self.logs.period, true, self.logs.zone);
         let total = super::helpers::tally_total(&shown.tally);
         let count = tr!("logs.file.count", count = theme::count(total as f64));
         let info = div()

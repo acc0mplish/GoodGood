@@ -52,6 +52,7 @@
     "exportHar": "Экспортировать трафик в HAR",
     "saveTrafficBody": "Сохранить тело трафика",
     "harFilter": "HTTP-архив",
+    "importHar": "Импорт HAR трафика",
     "pickProgramFolder": "Выберите папку с программами",
     "programFilter": "Программы и ярлыки",
     "invalidInterval": "Этот интервал обновления не поддерживается",

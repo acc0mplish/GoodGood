@@ -285,6 +285,7 @@ pub(crate) fn sample(channel: &str, provider: &str, id: u16, data: &str) -> Even
         channel: channel.into(),
         provider: provider.into(),
         data: data.into(),
+        file: None,
     }
 }
 

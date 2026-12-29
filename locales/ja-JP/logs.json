@@ -34,6 +34,14 @@
     "end": "終了",
     "dateHint": "YYYY-MM-DD HH:MM",
     "apply": "適用",
+    "presets": "フィルター プリセット",
+    "presetNameHint": "プリセット名",
+    "presetSave": "保存",
+    "presetDelete": "プリセットを削除",
+    "noPresets": "保存されたプリセットはありません",
+    "presetNameRequired": "プリセット名を入力してください。",
+    "presetFull": "保存できるプリセットは 20 個までです。",
+    "presetSaved": "フィルター プリセットを保存しました",
     "error": {
       "idNumber": "ID は 0 から 65535 の数値にしてください。",
       "idRange": "範囲の先頭の値は末尾の値以下にしてください。",
@@ -43,6 +51,10 @@
       "dateReversed": "開始が終了より後になっています。",
       "dateBoth": "開始と終了の両方を入力してください。"
     }
+  },
+  "zone": {
+    "local": "ローカル時刻",
+    "utc": "UTC"
   },
   "menu": {
     "other": "別のログ…",
@@ -161,6 +173,7 @@
     "confirmSearchIgnored": "検索語は適用されません。",
     "saved": "保存しました",
     "banner": "ファイル {name} を表示しています。この PC の現在のログではありません。",
+    "bannerMany": "{count} 個のファイルをまとめて表示しています。この PC の現在のログではありません。",
     "count": "{count}件のイベント",
     "return": "この PC のログに戻る",
     "periodAll": "ファイル全体",
@@ -235,6 +248,28 @@
     "follow": "新しい行を追う",
     "empty": "表示するインストール ログがありません",
     "fileEmpty": "ファイルは空です",
+    "matches": {
+      "title": "一致した行 {count}",
+      "scanning": "検索中",
+      "cut": "先頭の {count} 件のみ表示",
+      "none": "一致する行はありません",
+      "collapse": "折りたたむ",
+      "expand": "展開"
+    },
+    "bookmark": {
+      "add": "ブックマーク",
+      "remove": "ブックマークを解除",
+      "previous": "前のブックマーク",
+      "next": "次のブックマーク",
+      "only": "ブックマークのみ"
+    },
+    "highlighters": {
+      "label": "ハイライター",
+      "error": "エラーの行",
+      "warning": "警告の行",
+      "hint": "強調するキーワード",
+      "add": "追加"
+    },
     "failure": {
       "unreadable": "ファイルを読み込めませんでした",
       "notText": "テキストファイルではありません"

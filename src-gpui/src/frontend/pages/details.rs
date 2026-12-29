@@ -15,6 +15,13 @@ impl Desktop {
                     .get("network")
                     .is_some_and(|key| !key.is_empty());
         }
+        if self.page == "containers" {
+            return self.details_mode != DetailsMode::Closed
+                && self
+                    .selected
+                    .get("containers")
+                    .is_some_and(|key| !key.is_empty());
+        }
         match self.details_mode {
             DetailsMode::Open => true,
             DetailsMode::Closed => false,
@@ -325,6 +332,9 @@ impl Desktop {
     ) -> AnyElement {
         if self.page == "network" {
             return self.connection_details_view(window, cx);
+        }
+        if self.page == "containers" {
+            return self.container_details_view(window, cx);
         }
         let p = self.palette;
         let key = self.selected.get("processes").cloned().unwrap_or_default();
@@ -765,7 +775,11 @@ impl Desktop {
 
     /// The handle on the pane's left edge: drag it, use the arrow keys, Home or
     /// End, or double-click to go back to the default.
-    fn details_splitter(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::frontend) fn details_splitter(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let p = self.palette;
         let focus = window
             .use_keyed_state("details-splitter-focus", cx, |_, cx| {

@@ -104,6 +104,43 @@ fn clean(text: &str, limit: usize) -> String {
         .collect()
 }
 
+/// One port mapping of a container.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortMapping {
+    pub private_port: u16,
+    pub public_port: Option<u16>,
+    pub ip: Option<String>,
+    pub kind: String,
+}
+
+/// One mounted volume or path of a container. Paths are for the screen only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MountInfo {
+    pub kind: String,
+    pub source: String,
+    pub destination: String,
+    pub read_only: bool,
+}
+
+/// One network a container is attached to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkInfo {
+    pub name: String,
+    pub ip_address: Option<String>,
+    pub gateway: Option<String>,
+}
+
+/// One recent reading of a container's CPU and memory for the mini curve.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryPoint {
+    pub cpu: Option<f64>,
+    pub mem: Option<u64>,
+}
+
 /// A container as `/containers/json` lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -121,6 +158,11 @@ pub struct ListEntry {
     pub status_text: String,
     /// Unix seconds.
     pub created: i64,
+    /// The Docker Compose project from `com.docker.compose.project`, if any.
+    pub project: Option<String>,
+    pub ports: Vec<PortMapping>,
+    pub mounts: Vec<MountInfo>,
+    pub networks: Vec<NetworkInfo>,
 }
 
 impl ListEntry {
@@ -183,6 +225,112 @@ pub fn parse_list(body: &[u8], max: usize) -> Option<(Vec<ListEntry>, usize)> {
             .filter(|name| !name.is_empty())
             .map(|name| clean(&name, MAX_TEXT))
             .unwrap_or_else(|| id.clone());
+        let project = item
+            .get("Labels")
+            .and_then(Value::as_object)
+            .and_then(|labels| labels.get("com.docker.compose.project"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|project| !project.is_empty())
+            .map(|project| clean(project, 128));
+        let mut ports = Vec::new();
+        if let Some(items) = item.get("Ports").and_then(Value::as_array) {
+            for port in items.iter().take(32) {
+                let Some(private_port) = port
+                    .get("PrivatePort")
+                    .and_then(Value::as_u64)
+                    .and_then(|port| u16::try_from(port).ok())
+                else {
+                    continue;
+                };
+                let public_port = port
+                    .get("PublicPort")
+                    .and_then(Value::as_u64)
+                    .and_then(|port| u16::try_from(port).ok());
+                let ip = port
+                    .get("Ip")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|ip| !ip.is_empty())
+                    .map(|ip| clean(ip, 64));
+                let kind = port
+                    .get("Type")
+                    .and_then(Value::as_str)
+                    .unwrap_or("tcp")
+                    .trim()
+                    .to_ascii_lowercase();
+                let kind = if kind.is_empty() {
+                    "tcp".to_owned()
+                } else {
+                    clean(&kind, 8)
+                };
+                ports.push(PortMapping {
+                    private_port,
+                    public_port,
+                    ip,
+                    kind,
+                });
+            }
+        }
+        let mut mounts = Vec::new();
+        if let Some(items) = item.get("Mounts").and_then(Value::as_array) {
+            for mount in items.iter().take(32) {
+                let destination = clean(
+                    mount
+                        .get("Destination")
+                        .and_then(Value::as_str)
+                        .unwrap_or(""),
+                    MAX_TEXT,
+                );
+                if destination.is_empty() {
+                    continue;
+                }
+                let kind = clean(mount.get("Type").and_then(Value::as_str).unwrap_or(""), 24);
+                let source = clean(
+                    mount
+                        .get("Source")
+                        .or_else(|| mount.get("Name"))
+                        .and_then(Value::as_str)
+                        .unwrap_or(""),
+                    MAX_TEXT,
+                );
+                let read_only = mount.get("RW").and_then(Value::as_bool) == Some(false)
+                    || mount
+                        .get("Mode")
+                        .and_then(Value::as_str)
+                        .is_some_and(|mode| mode.split(',').any(|part| part.trim() == "ro"));
+                mounts.push(MountInfo {
+                    kind,
+                    source,
+                    destination,
+                    read_only,
+                });
+            }
+        }
+        let mut networks = Vec::new();
+        if let Some(settings) = item.get("NetworkSettings") {
+            if let Some(entries) = settings.get("Networks").and_then(Value::as_object) {
+                for (name, network) in entries.iter().take(16) {
+                    let name = clean(name.trim(), 128);
+                    if name.is_empty() {
+                        continue;
+                    }
+                    let field = |key: &str| {
+                        network
+                            .get(key)
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|value| !value.is_empty())
+                            .map(|value| clean(value, 64))
+                    };
+                    networks.push(NetworkInfo {
+                        name,
+                        ip_address: field("IPAddress"),
+                        gateway: field("Gateway"),
+                    });
+                }
+            }
+        }
         entries.push(ListEntry {
             full_id: full_id.to_owned(),
             id,
@@ -197,9 +345,25 @@ pub fn parse_list(body: &[u8], max: usize) -> Option<(Vec<ListEntry>, usize)> {
                 MAX_TEXT,
             ),
             created: item.get("Created").and_then(Value::as_i64).unwrap_or(0),
+            project,
+            ports,
+            mounts,
+            networks,
         });
     }
     Some((entries, total))
+}
+
+/// The restart policy name from `/containers/{id}/json` (`no`, `always`,
+/// `on-failure`, `unless-stopped`, or what a later engine calls it).
+pub fn parse_restart_policy(body: &[u8]) -> Option<String> {
+    let value: Value = serde_json::from_slice(body).ok()?;
+    let policy = &value["HostConfig"]["RestartPolicy"];
+    let name = policy.get("Name").and_then(Value::as_str)?.trim();
+    if name.is_empty() {
+        return None;
+    }
+    Some(clean(name, 32))
 }
 
 /// One reading of a container's counters.
@@ -538,6 +702,66 @@ mod tests {
         assert!(parse_list(b"{}", 10).is_none());
         assert!(parse_list(b"", 10).is_none());
         assert_eq!(parse_list(b"[]", 10).unwrap().1, 0);
+    }
+
+    #[test]
+    fn list_reads_compose_project_ports_mounts_and_networks() {
+        let list = bytes(json!([{
+            "Id": "0123456789abcdef0123456789abcdef",
+            "Names": ["/web"],
+            "Image": "nginx",
+            "State": "running",
+            "Labels": {"com.docker.compose.project": "shop"},
+            "Ports": [
+                {"IP": "0.0.0.0", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"},
+                {"PrivatePort": 443, "Type": "udp"}
+            ],
+            "Mounts": [
+                {"Type": "bind", "Source": "/host/data", "Destination": "/data", "RW": false},
+                {"Type": "volume", "Name": "vol", "Destination": "/var/lib", "RW": true}
+            ],
+            "NetworkSettings": {"Networks": {"shop_default": {
+                "IPAddress": "172.18.0.2", "Gateway": "172.18.0.1"
+            }}}
+        }]));
+        let (entries, _) = parse_list(&list, 10).unwrap();
+        let entry = &entries[0];
+        assert_eq!(entry.project.as_deref(), Some("shop"));
+        assert_eq!(entry.ports.len(), 2);
+        assert_eq!(
+            (
+                entry.ports[0].private_port,
+                entry.ports[0].public_port,
+                entry.ports[0].kind.as_str()
+            ),
+            (80, Some(8080), "tcp")
+        );
+        assert_eq!(
+            (entry.ports[1].public_port, entry.ports[1].kind.as_str()),
+            (None, "udp")
+        );
+        assert_eq!(entry.mounts.len(), 2);
+        assert!(entry.mounts[0].read_only && entry.mounts[0].kind == "bind");
+        assert_eq!(entry.mounts[1].source, "vol");
+        assert!(!entry.mounts[1].read_only);
+        assert_eq!(entry.networks[0].name, "shop_default");
+        assert_eq!(entry.networks[0].ip_address.as_deref(), Some("172.18.0.2"));
+        assert_eq!(entry.networks[0].gateway.as_deref(), Some("172.18.0.1"));
+        // An inspection's restart policy.
+        assert_eq!(
+            parse_restart_policy(&bytes(json!({
+                "HostConfig": {"RestartPolicy": {"Name": "unless-stopped"}}
+            }))),
+            Some("unless-stopped".into())
+        );
+        assert_eq!(
+            parse_restart_policy(&bytes(
+                json!({"HostConfig": {"RestartPolicy": {"Name": ""}}})
+            )),
+            None
+        );
+        assert_eq!(parse_restart_policy(b"{}"), None);
+        assert_eq!(parse_restart_policy(b"not json"), None);
     }
 
     #[test]

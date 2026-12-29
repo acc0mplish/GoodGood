@@ -34,6 +34,14 @@
     "end": "Ende",
     "dateHint": "YYYY-MM-DD HH:MM",
     "apply": "Anwenden",
+    "presets": "Filtervoreinstellungen",
+    "presetNameHint": "Name der Voreinstellung",
+    "presetSave": "Speichern",
+    "presetDelete": "Voreinstellung löschen",
+    "noPresets": "Keine gespeicherten Voreinstellungen",
+    "presetNameRequired": "Geben Sie einen Namen für die Voreinstellung ein.",
+    "presetFull": "Es können bis zu 20 Voreinstellungen gespeichert werden.",
+    "presetSaved": "Filtervoreinstellung gespeichert",
     "error": {
       "idNumber": "Eine ID muss eine Zahl von 0 bis 65535 sein.",
       "idRange": "Der erste Wert eines Bereichs darf nicht größer als der letzte sein.",
@@ -43,6 +51,10 @@
       "dateReversed": "Der Beginn liegt nach dem Ende.",
       "dateBoth": "Geben Sie sowohl Beginn als auch Ende ein."
     }
+  },
+  "zone": {
+    "local": "Ortszeit",
+    "utc": "UTC"
   },
   "menu": {
     "other": "Anderes Protokoll…",
@@ -161,6 +173,7 @@
     "confirmSearchIgnored": "Der Suchtext wird nicht angewendet.",
     "saved": "Gespeichert",
     "banner": "Datei {name} wird angezeigt. Dies ist nicht das aktuelle Protokoll dieses PCs.",
+    "bannerMany": "{count} Dateien werden zusammen angezeigt. Dies sind nicht die aktuellen Protokolle dieses PCs.",
     "count": "{count} Ereignisse",
     "return": "Zu den Protokollen dieses PCs zurückkehren",
     "periodAll": "Gesamte Datei",
@@ -235,6 +248,28 @@
     "follow": "Neue Zeilen folgen",
     "empty": "Keine Installationsprotokolle anzuzeigen",
     "fileEmpty": "Die Datei ist leer",
+    "matches": {
+      "title": "Trefferzeilen: {count}",
+      "scanning": "Suche läuft",
+      "cut": "Nur die ersten {count} Treffer werden angezeigt",
+      "none": "Keine Trefferzeilen",
+      "collapse": "Einklappen",
+      "expand": "Ausklappen"
+    },
+    "bookmark": {
+      "add": "Lesezeichen",
+      "remove": "Lesezeichen entfernen",
+      "previous": "Vorheriges Lesezeichen",
+      "next": "Nächstes Lesezeichen",
+      "only": "Nur Lesezeichen"
+    },
+    "highlighters": {
+      "label": "Hervorhebungen",
+      "error": "Fehlerzeilen",
+      "warning": "Warnzeilen",
+      "hint": "Hervorzuhebendes Schlüsselwort",
+      "add": "Hinzufügen"
+    },
     "failure": {
       "unreadable": "Die Datei konnte nicht gelesen werden",
       "notText": "Keine Textdatei"

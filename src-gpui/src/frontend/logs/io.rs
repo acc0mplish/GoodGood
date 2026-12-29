@@ -7,7 +7,17 @@ use std::path::{Path, PathBuf};
 
 impl LogsState {
     /// Shows a saved file over the page, remembering this PC's state first.
+    #[cfg(test)]
     pub(super) fn open_file(&mut self, path: PathBuf) {
+        self.open_files(vec![path]);
+    }
+
+    /// Shows one or more saved event log files merged by time. The page's own
+    /// channels, period, conditions and view are kept until the files close.
+    pub(super) fn open_files(&mut self, paths: Vec<PathBuf>) {
+        let Some(first) = paths.first().cloned() else {
+            return;
+        };
         self.stop_live();
         let _ = self.search.clear();
         if self.file.is_none() {
@@ -18,7 +28,8 @@ impl LogsState {
                 view: self.view,
             });
         }
-        self.file = Some(path);
+        self.file = Some(first);
+        self.files = paths;
         self.period = model::Period::All;
         self.conditions = model::Conditions::default();
         self.channels.clear();
@@ -43,6 +54,7 @@ impl LogsState {
         self.stop_live();
         let _ = self.search.clear();
         self.file = None;
+        self.files.clear();
         self.latest = None;
         self.cancel.store(true, Ordering::Relaxed);
         self.generation = self.generation.wrapping_add(1);
@@ -84,6 +96,8 @@ impl LogsState {
         let recent = std::mem::take(&mut self.text.recent);
         let other_picked = std::mem::take(&mut self.other_picked);
         let item_return = self.item_return.take();
+        let presets = std::mem::take(&mut self.presets);
+        let zone = self.zone;
         let (text_generation, follow_run) = self.text.sequence();
         let search_session = self.search.session;
         let live_session = self.live.session;
@@ -102,6 +116,8 @@ impl LogsState {
         };
         next.other_picked = other_picked;
         next.item_return = item_return;
+        next.presets = presets;
+        next.zone = zone;
         next.text.recent = recent;
         next.text.inherit(text_generation, follow_run);
         next.search.session = search_session;
@@ -171,23 +187,43 @@ impl Desktop {
         self.logs_spawn_command("logs_pick_open", json!({}), window, cx);
     }
 
-    /// Opens an event log file over the page or a text log in the installation log view.
+    /// Opens event log file(s) over the page or a text log in the installation
+    /// log view. Several `.evtx` files are merged by time.
+    pub(in crate::frontend) fn logs_file_open_many(
+        &mut self,
+        paths: Vec<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.logs_close_dialogs(window, cx);
+        let evtx: Vec<PathBuf> = paths
+            .iter()
+            .filter(|path| is_event_log(path))
+            .cloned()
+            .collect();
+        if !evtx.is_empty() {
+            self.logs_event_files_open(evtx, window, cx);
+        } else if let Some(path) = paths.into_iter().next() {
+            self.logs_text_file_open(path, window, cx);
+        }
+    }
+
     pub(in crate::frontend) fn logs_file_open(
         &mut self,
         path: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.logs_close_dialogs(window, cx);
-        if is_event_log(&path) {
-            self.logs_event_file_open(path, window, cx);
-        } else {
-            self.logs_text_file_open(path, window, cx);
-        }
+        self.logs_file_open_many(vec![path], window, cx);
     }
 
-    fn logs_event_file_open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        self.logs.open_file(path);
+    fn logs_event_files_open(
+        &mut self,
+        paths: Vec<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.logs.open_files(paths);
         self.logs.text_open = false;
         self.logs.text.close();
         self.logs_set_query(String::new(), window, cx);
@@ -252,10 +288,21 @@ impl Desktop {
     ) {
         match command {
             "logs_pick_open" => {
-                if let Ok(Value::String(path)) = &result
+                if let Ok(value) = &result
                     && self.page == "logs"
                 {
-                    self.logs_file_open(PathBuf::from(path), window, cx);
+                    let paths: Vec<PathBuf> = match value {
+                        Value::String(path) => vec![PathBuf::from(path)],
+                        Value::Array(items) => items
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .map(PathBuf::from)
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                    if !paths.is_empty() {
+                        self.logs_file_open_many(paths, window, cx);
+                    }
                 }
             }
             "logs_save_csv" | "logs_save_evtx" => self.logs_saved(result),
@@ -287,7 +334,7 @@ impl Desktop {
     }
 
     pub(in crate::frontend) fn logs_can_save_evtx(&self) -> bool {
-        can_save_evtx(self.logs.file.as_deref(), &self.logs.channels)
+        self.logs.files.len() <= 1 && can_save_evtx(self.logs.file.as_deref(), &self.logs.channels)
     }
 
     pub(super) fn logs_save_csv(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -296,10 +343,11 @@ impl Desktop {
         let shown = self.logs.shown.clone();
         let name = save_name(self.logs.file.as_deref(), &self.logs.channels, "csv");
         let host = self.host.clone();
+        let zone = self.logs.zone;
         let (sender, receiver) = smol::channel::unbounded::<Result<Value, Value>>();
         std::thread::spawn(move || {
             let text = |key: &str| label(key);
-            let time = |ms: i64| csv_time(ms);
+            let time = move |ms: i64| csv_time(ms, zone);
             let content = match view {
                 model::View::All => csv::events(&events, &shown.rows, &text, &time),
                 model::View::Groups => csv::groups(&events, &shown.groups, &text, &time),
@@ -398,12 +446,11 @@ fn save_name(file: Option<&Path>, channels: &[String], extension: &str) -> Strin
     format!("{base}.{extension}")
 }
 
-fn csv_time(ms: i64) -> String {
+fn csv_time(ms: i64, zone: model::LogZone) -> String {
     let Ok(value) = time::OffsetDateTime::from_unix_timestamp(ms.div_euclid(1000)) else {
         return ms.to_string();
     };
-    let offset = time::UtcOffset::local_offset_at(value).unwrap_or(time::UtcOffset::UTC);
-    let local = value.to_offset(offset);
+    let local = value.to_offset(zone.offset_at(ms));
     format!(
         "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
         local.year(),
@@ -417,7 +464,7 @@ fn csv_time(ms: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{can_save_evtx, export_query, is_event_log};
+    use super::{can_save_evtx, csv_time, export_query, is_event_log};
     use crate::frontend::logs::LogsState;
     use crate::frontend::logs::model::{Conditions, Period, View};
     use goodgood_core::event_log::Level;
@@ -556,5 +603,37 @@ mod tests {
         assert!(query.contains("TimeCreated"), "{query}");
         assert!(query.contains("1970-01-01T00:00:00.000Z"), "{query}");
         assert!(query.contains("1970-01-01T00:00:01.000Z"), "{query}");
+    }
+
+    #[test]
+    fn opening_several_files_keeps_every_path_and_restores_native_state() {
+        let mut state = native_state();
+        state.open_files(vec![PathBuf::from("a.evtx"), PathBuf::from("b.evtx")]);
+        assert_eq!(state.file.as_deref(), Some(Path::new("a.evtx")));
+        assert_eq!(state.files.len(), 2);
+        assert_eq!(state.period, Period::All);
+        assert!(state.channels.is_empty());
+        state.close_file();
+        assert!(state.files.is_empty());
+        assert!(state.file.is_none());
+        assert_eq!(state.period, Period::Week);
+        assert_eq!(state.channels, ["System"]);
+    }
+
+    #[test]
+    fn csv_times_follow_the_selected_zone() {
+        let ms = 946_684_800_000;
+        assert_eq!(
+            csv_time(ms, crate::frontend::logs::model::LogZone::Utc),
+            "2000-01-01 00:00:00"
+        );
+        assert_eq!(
+            csv_time(ms, crate::frontend::logs::model::LogZone::Fixed(9 * 3600)),
+            "2000-01-01 09:00:00"
+        );
+        assert_eq!(
+            csv_time(ms, crate::frontend::logs::model::LogZone::Fixed(-5 * 3600)),
+            "1999-12-31 19:00:00"
+        );
     }
 }

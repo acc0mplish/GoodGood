@@ -50,6 +50,7 @@
     "exportHar": "Export traffic as HAR",
     "saveTrafficBody": "Save traffic body",
     "harFilter": "HTTP Archive",
+    "importHar": "Import traffic HAR",
     "pickProgramFolder": "Choose a folder that contains programs",
     "programFilter": "Programs and shortcuts",
     "invalidInterval": "This refresh interval isn't supported",

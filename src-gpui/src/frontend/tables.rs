@@ -1905,12 +1905,16 @@ impl TableDelegate for NativeTable {
             });
         }
         let p = Palette::current(cx);
+        let row = &self.rows[index];
         let tint = self
             .group_view
             .tone(index)
-            .map(|tone| tone.color(&p).opacity(groups::HEADING_TINT));
-        let row = &self.rows[index];
-        let (selected, emphasis, searching) = self
+            .map(|tone| tone.color(&p).opacity(groups::HEADING_TINT))
+            .or_else(|| {
+                (self.page == "network" && row.section.is_some())
+                    .then(|| p.accent.opacity(groups::HEADING_TINT))
+            });
+        let (selected, emphasis, fresh, searching) = self
             .owner
             .upgrade()
             .map(|owner| {
@@ -1922,6 +1926,7 @@ impl TableDelegate for NativeTable {
                     (self.page == "processes")
                         .then(|| app.row_emphasis(row, !cx.reduce_motion()))
                         .flatten(),
+                    self.page == "network" && app.is_fresh_connection(row),
                     !app.query.trim().is_empty(),
                 )
             })
@@ -1970,6 +1975,7 @@ impl TableDelegate for NativeTable {
         tr.when_some(refold, |d, refold| d.on_click(refold))
             // A group's heading in its colour (`groups`).
             .when_some(tint, |d, tint| d.bg(tint))
+            .when(fresh, |d| d.bg(p.network.opacity(0.15)))
             .when_some(emphasis, |d, (kind, alpha)| {
                 let color = match kind {
                     activity::Kind::New => p.good,
@@ -2577,7 +2583,11 @@ impl Desktop {
                     TableEvent::DoubleClickedRow(index) => {
                         if let Some(row) = this.rows.get(*index) {
                             let row = row.clone();
-                            if this.page == "processes"
+                            if matches!(this.page.as_str(), "network" | "containers")
+                                && row.section.is_some()
+                            {
+                                // The heading folded on the first click already.
+                            } else if this.page == "processes"
                                 || (this.page == "devices" && this.devices.view == "tree")
                             {
                                 // A heading already folded on this press (`SelectRow`).

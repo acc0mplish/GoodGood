@@ -196,6 +196,7 @@ mod tests {
             channel: channel.into(),
             provider: "Disk".into(),
             data: "".into(),
+            file: None,
         }
     }
 

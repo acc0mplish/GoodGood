@@ -438,6 +438,12 @@ fn row_error_key(code: &str) -> Option<&'static str> {
         "tlsUnavailable" => Some("connections.traffic.error.tlsUnavailable"),
         "tlsTimeout" => Some("connections.traffic.error.tlsTimeout"),
         "tlsHandshakeFailed" => Some("connections.traffic.error.tlsHandshakeFailed"),
+        "replayUnsupported" => Some("connections.traffic.error.replayUnsupported"),
+        "replayBodyTooLarge" => Some("connections.traffic.error.replayBodyTooLarge"),
+        "replayTimeout" => Some("connections.traffic.error.replayTimeout"),
+        "replayConnectFailed" => Some("connections.traffic.error.replayConnectFailed"),
+        "replayTlsFailed" => Some("connections.traffic.error.replayTlsFailed"),
+        "replayResponseFailed" => Some("connections.traffic.error.replayResponseFailed"),
         _ => None,
     }
 }
@@ -458,6 +464,18 @@ fn error_key(code: &str) -> &'static str {
         "bodyDecodeFailed" => "connections.traffic.error.bodyDecodeFailed",
         "bodyWriteFailed" => "connections.traffic.error.bodyWriteFailed",
         "emptyBody" => "connections.traffic.noBody",
+        "harTooLarge" => "connections.traffic.error.harTooLarge",
+        "harReadFailed" => "connections.traffic.error.harReadFailed",
+        "harInvalid" => "connections.traffic.error.harInvalid",
+        "harTooManyEntries" => "connections.traffic.error.harTooManyEntries",
+        "harEmpty" => "connections.traffic.error.harEmpty",
+        "replay" | "replayFailed" => "connections.traffic.error.failed",
+        "replayUnsupported" => "connections.traffic.error.replayUnsupported",
+        "replayBodyTooLarge" => "connections.traffic.error.replayBodyTooLarge",
+        "replayTimeout" => "connections.traffic.error.replayTimeout",
+        "replayConnectFailed" => "connections.traffic.error.replayConnectFailed",
+        "replayTlsFailed" => "connections.traffic.error.replayTlsFailed",
+        "replayResponseFailed" => "connections.traffic.error.replayResponseFailed",
         _ => "connections.traffic.error.failed",
     }
 }
@@ -724,6 +742,54 @@ pub(in crate::frontend) fn traffic_curl(detail: &Value) -> String {
         parts.push(format!("--data-raw {}", shell_quote(&body)));
     }
     parts.join(" ")
+}
+
+/// Whether replaying a request with `method` is safe without asking again.
+pub(in crate::frontend) fn traffic_replay_safe(method: &str) -> bool {
+    matches!(
+        method.trim().to_ascii_uppercase().as_str(),
+        "GET" | "HEAD" | "OPTIONS" | "TRACE"
+    )
+}
+
+/// The request headers and body shown when asking before replaying an unsafe
+/// request, shortened to keep the confirmation dialog readable.
+pub(in crate::frontend) fn traffic_replay_preview(detail: &Value) -> String {
+    let mut out = String::new();
+    let headers = header_pairs(&detail["request"]);
+    if !headers.is_empty() {
+        out.push_str(&headers_text(&headers));
+        out.push('\n');
+    }
+    let body = text(&detail["request"], "text");
+    if !body.is_empty() && !boolean(&detail["request"], "binary") {
+        out.push('\n');
+        out.push_str(body);
+    }
+    let count = out.chars().count();
+    let trimmed: String = out.chars().take(1200).collect();
+    if trimmed.chars().count() < count {
+        format!("{trimmed}…")
+    } else {
+        trimmed
+    }
+}
+
+/// Adds `-host:<host>` to the search text unless that condition is present.
+pub(in crate::frontend) fn traffic_hide_host_query(query: &str, host: &str) -> String {
+    let host = host.trim();
+    let mut tokens: Vec<String> = query.split_whitespace().map(str::to_owned).collect();
+    if host.is_empty() {
+        return tokens.join(" ");
+    }
+    let clause = format!("-host:{host}");
+    if !tokens
+        .iter()
+        .any(|token| token.eq_ignore_ascii_case(&clause))
+    {
+        tokens.push(clause);
+    }
+    tokens.join(" ")
 }
 
 impl Desktop {
@@ -1211,6 +1277,7 @@ impl Desktop {
             let entries = Arc::new(shown.clone());
             let collapsed = collapsed.clone();
             let selected = self.traffic_selected;
+            let compare = self.traffic_compare;
             let owner = cx.entity().downgrade();
             let base = self.traffic_scroll.0.borrow().base_handle.clone();
             let mut header = div()
@@ -1426,6 +1493,17 @@ impl Desktop {
                                     let copy_view = owner.clone();
                                     let copy_tip = label("connections.traffic.copyUrl");
                                     let view = owner.clone();
+                                    let menu_view = owner.clone();
+                                    let menu_host = text(row, "host").to_owned();
+                                    let menu_url = text(row, "url").to_owned();
+                                    let menu_method = method.clone();
+                                    let compare_menu = match compare {
+                                        Some(current) if current == id => {
+                                            label("connections.traffic.compareClear")
+                                        }
+                                        Some(_) => label("connections.traffic.compare"),
+                                        None => label("connections.traffic.comparePick"),
+                                    };
                                     let mut line = div()
                                         .id(("traffic-row", index))
                                         .w_full()
@@ -1453,7 +1531,62 @@ impl Desktop {
                                                     );
                                                 });
                                             }
-                                        });
+                                        })
+                                        .on_mouse_down(
+                                            MouseButton::Right,
+                                            move |event: &MouseDownEvent, window, cx| {
+                                                cx.stop_propagation();
+                                                if let Some(view) = menu_view.upgrade() {
+                                                    let items = vec![
+                                                        MenuItem::new(
+                                                            label("connections.traffic.replay"),
+                                                            Action::Traffic(
+                                                                "replay".into(),
+                                                                json!({
+                                                                    "id": id,
+                                                                    "method": menu_method.clone(),
+                                                                    "url": menu_url.clone(),
+                                                                }),
+                                                            ),
+                                                        )
+                                                        .icon("RefreshIcon"),
+                                                        MenuItem::new(
+                                                            compare_menu.clone(),
+                                                            Action::Traffic(
+                                                                "compare".into(),
+                                                                json!({"id": id}),
+                                                            ),
+                                                        )
+                                                        .icon("TransferIcon"),
+                                                        MenuItem::separator(),
+                                                        MenuItem::new(
+                                                            label("connections.traffic.hideHost"),
+                                                            Action::Traffic(
+                                                                "hideHost".into(),
+                                                                json!(menu_host),
+                                                            ),
+                                                        )
+                                                        .icon("EyeOffIcon"),
+                                                        MenuItem::new(
+                                                            label("connections.traffic.copyUrl"),
+                                                            Action::Copy(
+                                                                menu_url.clone(),
+                                                                "connections.copied.url",
+                                                            ),
+                                                        )
+                                                        .icon("CopyIcon"),
+                                                    ];
+                                                    view.update(cx, |this, cx| {
+                                                        this.open_popup_at(
+                                                            items,
+                                                            event.position,
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    });
+                                                }
+                                            },
+                                        );
                                     if grouped {
                                         line = line.child(
                                             div()
@@ -1970,6 +2103,229 @@ impl Desktop {
             .into_any_element()
     }
 
+    /// Side-by-side comparison of two requests in the details area: the two
+    /// summaries on top and request/response headers and bodies aligned by
+    /// line, with JSON bodies formatted by the host.
+    fn traffic_diff_pane(&self, diff: &Value, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let mono = theme::mono_font(cx);
+        let request_line = |tag: &'static str, summary: &Value| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .min_w_0()
+                .child(
+                    div()
+                        .w(px(78.))
+                        .flex_shrink_0()
+                        .text_size(theme::font(11.))
+                        .text_color(p.faint)
+                        .truncate()
+                        .child(label(tag)),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .font_weight(theme::LABEL_WEIGHT)
+                        .text_color(p.ink)
+                        .child(text(summary, "method").to_owned()),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .font_family(mono.clone())
+                        .text_color(status_color(summary, &p))
+                        .child(status_text(summary)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .font_family(mono.clone())
+                        .text_color(p.muted)
+                        .truncate()
+                        .child(text(summary, "url").to_owned()),
+                )
+        };
+        let header = div()
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .gap(px(5.))
+            .px_3()
+            .pt_3()
+            .pb_2()
+            .border_b_1()
+            .border_color(p.stroke)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .font_weight(theme::LABEL_WEIGHT)
+                            .text_size(theme::font(13.))
+                            .text_color(p.ink)
+                            .child(label("connections.traffic.compareTitle")),
+                    )
+                    .child(
+                        div().ml_auto().child(
+                            self.btn_small(
+                                "traffic-diff-close",
+                                label("common.close"),
+                                Some("CloseIcon"),
+                                widgets::Tone::Ghost,
+                            )
+                            .on_click(cx.listener(
+                                |this, _, window, cx| {
+                                    this.act(
+                                        Action::Traffic("diffClose".into(), Value::Null),
+                                        window,
+                                        cx,
+                                    );
+                                },
+                            )),
+                        ),
+                    ),
+            )
+            .child(request_line("connections.traffic.compareA", &diff["a"]))
+            .child(request_line("connections.traffic.compareB", &diff["b"]));
+        let section = |title: &'static str, empty_key: &'static str, data: &Value| -> AnyElement {
+            let changed = boolean(data, "changed");
+            let rows = data["rows"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            let mut block = div().flex().flex_col().gap(px(3.)).child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .font_weight(theme::LABEL_WEIGHT)
+                            .text_color(p.muted)
+                            .child(label(title)),
+                    )
+                    .child(
+                        div()
+                            .text_size(theme::font(11.))
+                            .text_color(if changed { p.io } else { p.faint })
+                            .child(label(if changed {
+                                "connections.traffic.compareDifferent"
+                            } else {
+                                "connections.traffic.compareSame"
+                            })),
+                    ),
+            );
+            if rows.is_empty() {
+                return block
+                    .child(div().text_color(p.faint).child(label(empty_key)))
+                    .into_any_element();
+            }
+            let mut grid = div().flex().flex_col().gap(px(1.));
+            for row in rows {
+                let kind = text(row, "kind");
+                let (marker, marker_color, left_bg, right_bg) = match kind {
+                    "removed" => ("−", p.danger, Some(p.danger.opacity(0.14)), None),
+                    "added" => ("+", p.network, None, Some(p.network.opacity(0.14))),
+                    "changed" => (
+                        "~",
+                        p.io,
+                        Some(p.danger.opacity(0.14)),
+                        Some(p.network.opacity(0.14)),
+                    ),
+                    _ => (" ", p.faint, None, None),
+                };
+                let cell = |value: Option<&str>, background: Option<Hsla>| {
+                    let mut cell = div()
+                        .flex_1()
+                        .min_w_0()
+                        .px(px(4.))
+                        .py(px(1.))
+                        .rounded(px(3.))
+                        .font_family(mono.clone())
+                        .text_color(p.ink)
+                        .whitespace_normal()
+                        .child(value.unwrap_or("").to_owned());
+                    if let Some(color) = background {
+                        cell = cell.bg(color);
+                    }
+                    cell
+                };
+                grid = grid.child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(6.))
+                        .min_w_0()
+                        .child(
+                            div()
+                                .w(px(10.))
+                                .flex_shrink_0()
+                                .text_color(marker_color)
+                                .child(marker),
+                        )
+                        .child(cell(row["left"].as_str(), left_bg))
+                        .child(div().w(px(1.)).flex_shrink_0().bg(p.stroke))
+                        .child(cell(row["right"].as_str(), right_bg)),
+                );
+            }
+            block = block.child(grid);
+            block.into_any_element()
+        };
+        let body = div()
+            .id("traffic-diff")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.traffic_detail_scroll)
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .p_3()
+            .pr(px(scrollbar::SIZE + 10.))
+            .text_size(theme::font(12.))
+            .text_color(p.ink)
+            .child(section(
+                "connections.traffic.requestHeaders",
+                "connections.traffic.noHeaders",
+                &diff["requestHeaders"],
+            ))
+            .child(section(
+                "connections.traffic.responseHeaders",
+                "connections.traffic.noHeaders",
+                &diff["responseHeaders"],
+            ))
+            .child(section(
+                "connections.traffic.requestBody",
+                "connections.traffic.noBody",
+                &diff["requestBody"],
+            ))
+            .child(section(
+                "connections.traffic.responseBody",
+                "connections.traffic.noBody",
+                &diff["responseBody"],
+            ));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(header)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(body)
+                    .child(scrollbar::scrollbar(
+                        "traffic-diff-scrollbar",
+                        &self.traffic_detail_scroll,
+                        p.dark,
+                    )),
+            )
+            .into_any_element()
+    }
+
     /// The placeholder shown instead of exchange details when nothing is
     /// selected or the selected exchange has not arrived yet.
     fn traffic_detail_placeholder(&self) -> Option<AnyElement> {
@@ -2018,6 +2374,13 @@ impl Desktop {
         let highlights = url_highlights(&url, &p);
         let color = status_color(summary, &p);
         let mut actions = div().flex().items_center().gap_1().ml_auto();
+        let selected_id = summary["id"].as_u64();
+        let comparing = self.traffic_compare;
+        let compare_label = match (comparing, selected_id) {
+            (None, _) => label("connections.traffic.comparePick"),
+            (Some(current), Some(id)) if current == id => label("connections.traffic.compareClear"),
+            (Some(_), _) => label("connections.traffic.compare"),
+        };
         actions = actions
             .child(
                 self.btn_small(
@@ -2039,6 +2402,33 @@ impl Desktop {
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.act(Action::Traffic("copyCurl".into(), Value::Null), window, cx);
+                })),
+            )
+            .child(
+                self.btn_small(
+                    "traffic-replay",
+                    label("connections.traffic.replay"),
+                    Some("RefreshIcon"),
+                    widgets::Tone::Ghost,
+                )
+                .inert(self.traffic_replaying)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.act(Action::Traffic("replay".into(), Value::Null), window, cx);
+                })),
+            )
+            .child(
+                self.btn_small(
+                    "traffic-compare",
+                    compare_label,
+                    Some("TransferIcon"),
+                    if comparing.is_some() {
+                        widgets::Tone::Accent
+                    } else {
+                        widgets::Tone::Ghost
+                    },
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.act(Action::Traffic("compare".into(), Value::Null), window, cx);
                 })),
             )
             .child(
@@ -2118,6 +2508,9 @@ impl Desktop {
 
     fn traffic_detail_pane(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
+        if let Some(diff) = self.traffic_diff.clone() {
+            return self.traffic_diff_pane(&diff, cx);
+        }
         if let Some(placeholder) = self.traffic_detail_placeholder() {
             return placeholder;
         }
@@ -2212,6 +2605,9 @@ impl Desktop {
     /// column because the wide layout has no separate tab.
     fn traffic_detail_wide(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
+        if let Some(diff) = self.traffic_diff.clone() {
+            return self.traffic_diff_pane(&diff, cx);
+        }
         if let Some(placeholder) = self.traffic_detail_placeholder() {
             return placeholder;
         }
@@ -2807,8 +3203,9 @@ mod tests {
     use super::{
         DETAIL_MIN_WIDTH, TrafficItem, UrlPart, address_port, cookies_of, duration_ms_text,
         normalize_status_filter, pretty_json, query_pairs, traffic_curl, traffic_detail_upper,
-        traffic_filter_indices, traffic_items, traffic_methods, traffic_move_target,
-        traffic_wide_at, traffic_window, type_text, url_parts,
+        traffic_filter_indices, traffic_hide_host_query, traffic_items, traffic_methods,
+        traffic_move_target, traffic_replay_preview, traffic_replay_safe, traffic_wide_at,
+        traffic_window, type_text, url_parts,
     };
     use serde_json::json;
     use std::collections::HashSet;
@@ -3138,5 +3535,42 @@ mod tests {
             cookies_of(&headers, true),
             vec![("theme".to_owned(), "dark".to_owned())]
         );
+    }
+
+    #[::core::prelude::v1::test]
+    fn replay_safety_preview_and_hide_host_helpers_work() {
+        assert!(traffic_replay_safe("get"));
+        assert!(traffic_replay_safe(" HEAD "));
+        assert!(traffic_replay_safe("Options"));
+        assert!(!traffic_replay_safe("POST"));
+        assert!(!traffic_replay_safe("DELETE"));
+        assert!(!traffic_replay_safe(""));
+        let detail = json!({
+            "request": {
+                "headers": [["Content-Type", "application/json"], ["X-Note", "1"]],
+                "text": "{\"a\":1}",
+                "binary": false,
+            }
+        });
+        let preview = traffic_replay_preview(&detail);
+        assert!(preview.contains("Content-Type: application/json"));
+        assert!(preview.contains("{\"a\":1}"));
+        let big = json!({
+            "request": {"headers": [], "text": "x".repeat(2000), "binary": false}
+        });
+        assert!(traffic_replay_preview(&big).chars().count() <= 1201);
+        assert_eq!(traffic_hide_host_query("", "api.test"), "-host:api.test");
+        assert_eq!(
+            traffic_hide_host_query("method:get", "api.test"),
+            "method:get -host:api.test"
+        );
+        assert_eq!(
+            traffic_hide_host_query("method:get -host:api.test", "api.test"),
+            "method:get -host:api.test"
+        );
+        assert_eq!(traffic_hide_host_query("  ", "  "), "");
+        let rows = tree_rows();
+        let query = traffic_hide_host_query("", "api.test");
+        assert_eq!(traffic_filter_indices(&rows, &query, "", ""), vec![1]);
     }
 }

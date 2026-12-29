@@ -34,6 +34,14 @@
     "end": "Fin",
     "dateHint": "YYYY-MM-DD HH:MM",
     "apply": "Aplicar",
+    "presets": "Ajustes guardados",
+    "presetNameHint": "Nombre del ajuste",
+    "presetSave": "Guardar",
+    "presetDelete": "Eliminar ajuste",
+    "noPresets": "No hay ajustes guardados",
+    "presetNameRequired": "Escriba un nombre para el ajuste.",
+    "presetFull": "Se pueden guardar hasta 20 ajustes.",
+    "presetSaved": "Ajuste de filtro guardado",
     "error": {
       "idNumber": "El ID debe ser un número entre 0 y 65535.",
       "idRange": "El primer valor del intervalo no debe ser mayor que el último.",
@@ -43,6 +51,10 @@
       "dateReversed": "El inicio es posterior al fin.",
       "dateBoth": "Escriba tanto el inicio como el fin."
     }
+  },
+  "zone": {
+    "local": "Hora local",
+    "utc": "UTC"
   },
   "menu": {
     "other": "Otro registro…",
@@ -161,6 +173,7 @@
     "confirmSearchIgnored": "El texto de búsqueda no se aplica.",
     "saved": "Guardado",
     "banner": "Viendo el archivo {name}. No es el registro actual de este PC.",
+    "bannerMany": "Viendo {count} archivos juntos. No son los registros actuales de este PC.",
     "count": "{count} eventos",
     "return": "Volver a los registros de este PC",
     "periodAll": "Archivo completo",
@@ -235,6 +248,28 @@
     "follow": "Seguir líneas nuevas",
     "empty": "No hay registros de instalación para mostrar",
     "fileEmpty": "El archivo está vacío",
+    "matches": {
+      "title": "Líneas coincidentes: {count}",
+      "scanning": "Buscando",
+      "cut": "Solo se muestran las primeras {count} coincidencias",
+      "none": "No hay líneas coincidentes",
+      "collapse": "Contraer",
+      "expand": "Expandir"
+    },
+    "bookmark": {
+      "add": "Marcador",
+      "remove": "Quitar marcador",
+      "previous": "Marcador anterior",
+      "next": "Marcador siguiente",
+      "only": "Solo marcadores"
+    },
+    "highlighters": {
+      "label": "Resaltadores",
+      "error": "Líneas de error",
+      "warning": "Líneas de advertencia",
+      "hint": "Palabra clave a resaltar",
+      "add": "Añadir"
+    },
     "failure": {
       "unreadable": "No se pudo leer el archivo",
       "notText": "No es un archivo de texto"

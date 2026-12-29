@@ -135,6 +135,258 @@ impl Default for Conditions {
         }
     }
 }
+/// How event times are shown: this computer's local time, UTC, or a fixed
+/// offset from UTC in seconds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::frontend) enum LogZone {
+    #[default]
+    Local,
+    Utc,
+    Fixed(i32),
+}
+/// The fixed offsets offered beside local time and UTC.
+pub(in crate::frontend) const COMMON_ZONE_OFFSETS: [i32; 14] = [
+    -8 * 3600,
+    -7 * 3600,
+    -5 * 3600,
+    -4 * 3600,
+    3600,
+    2 * 3600,
+    3 * 3600,
+    5 * 3600 + 1800,
+    7 * 3600,
+    8 * 3600,
+    9 * 3600,
+    9 * 3600 + 1800,
+    10 * 3600,
+    12 * 3600,
+];
+impl LogZone {
+    pub(in crate::frontend) fn offset_at(self, ms: i64) -> time::UtcOffset {
+        match self {
+            LogZone::Local => time::OffsetDateTime::from_unix_timestamp(ms.div_euclid(1000))
+                .ok()
+                .and_then(|value| time::UtcOffset::local_offset_at(value).ok())
+                .unwrap_or(time::UtcOffset::UTC),
+            LogZone::Utc => time::UtcOffset::UTC,
+            LogZone::Fixed(seconds) => {
+                time::UtcOffset::from_whole_seconds(seconds).unwrap_or(time::UtcOffset::UTC)
+            }
+        }
+    }
+    pub(in crate::frontend) fn key(self) -> String {
+        match self {
+            LogZone::Local => "local".into(),
+            LogZone::Utc => "utc".into(),
+            LogZone::Fixed(seconds) => seconds.to_string(),
+        }
+    }
+    pub(in crate::frontend) fn parse(text: &str) -> Option<Self> {
+        match text {
+            "local" => Some(LogZone::Local),
+            "utc" => Some(LogZone::Utc),
+            other => other
+                .parse::<i32>()
+                .ok()
+                .filter(|seconds| (-12 * 3600..=14 * 3600).contains(seconds))
+                .map(LogZone::Fixed),
+        }
+    }
+}
+/// An offset written as `UTC+09:00` or `UTC-05:00`.
+pub(in crate::frontend) fn offset_text(seconds: i32) -> String {
+    let sign = if seconds < 0 { '-' } else { '+' };
+    let minutes = seconds.abs() / 60;
+    format!("UTC{sign}{:02}:{:02}", minutes / 60, minutes % 60)
+}
+/// The most presets kept.
+pub(in crate::frontend) const PRESET_LIMIT: usize = 20;
+/// A saved log filter: event IDs, sources, levels and search text. No open
+/// file path, channel or account is stored with it.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::frontend) struct Preset {
+    pub(in crate::frontend) name: String,
+    pub(in crate::frontend) ids: Vec<(u16, u16)>,
+    pub(in crate::frontend) without_ids: Vec<u16>,
+    pub(in crate::frontend) providers: Vec<String>,
+    pub(in crate::frontend) without_providers: Vec<String>,
+    pub(in crate::frontend) levels: Vec<Level>,
+    pub(in crate::frontend) audits: Vec<Audit>,
+    pub(in crate::frontend) query: String,
+}
+fn level_key(level: Level) -> &'static str {
+    match level {
+        Level::Critical => "critical",
+        Level::Error => "error",
+        Level::Warning => "warning",
+        Level::Information => "information",
+        Level::Verbose => "verbose",
+    }
+}
+fn level_from_key(key: &str) -> Option<Level> {
+    match key {
+        "critical" => Some(Level::Critical),
+        "error" => Some(Level::Error),
+        "warning" => Some(Level::Warning),
+        "information" => Some(Level::Information),
+        "verbose" => Some(Level::Verbose),
+        _ => None,
+    }
+}
+fn audit_key(audit: Audit) -> &'static str {
+    match audit {
+        Audit::Success => "success",
+        Audit::Failure => "failure",
+    }
+}
+fn audit_from_key(key: &str) -> Option<Audit> {
+    match key {
+        "success" => Some(Audit::Success),
+        "failure" => Some(Audit::Failure),
+        _ => None,
+    }
+}
+impl Preset {
+    pub(in crate::frontend) fn from_conditions(name: String, conditions: &Conditions) -> Self {
+        Self {
+            name,
+            ids: conditions.narrow.ids.clone(),
+            without_ids: conditions.narrow.without_ids.clone(),
+            providers: conditions.narrow.providers.clone(),
+            without_providers: conditions.narrow.without_providers.clone(),
+            levels: conditions.levels.clone(),
+            audits: conditions.audits.clone(),
+            query: conditions.query.clone(),
+        }
+    }
+    pub(in crate::frontend) fn apply(&self, conditions: &mut Conditions) {
+        conditions.narrow.ids = self.ids.clone();
+        conditions.narrow.without_ids = self.without_ids.clone();
+        conditions.narrow.providers = self.providers.clone();
+        conditions.narrow.without_providers = self.without_providers.clone();
+        conditions.levels = self.levels.clone();
+        conditions.audits = self.audits.clone();
+        conditions.query = self.query.clone();
+    }
+    pub(in crate::frontend) fn to_value(&self) -> serde_json::Value {
+        serde_json::json!({
+            "name": self.name,
+            "ids": self.ids,
+            "withoutIds": self.without_ids,
+            "providers": self.providers,
+            "withoutProviders": self.without_providers,
+            "levels": self.levels.iter().map(|l| level_key(*l)).collect::<Vec<_>>(),
+            "audits": self.audits.iter().map(|a| audit_key(*a)).collect::<Vec<_>>(),
+            "query": self.query,
+        })
+    }
+    pub(in crate::frontend) fn from_value(value: &serde_json::Value) -> Option<Self> {
+        let name = value.get("name")?.as_str()?.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let strings = |key: &str| -> Vec<String> {
+            value
+                .get(key)
+                .and_then(serde_json::Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(serde_json::Value::as_str)
+                        .filter(|text| !text.is_empty())
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let ids = value
+            .get("ids")
+            .and_then(serde_json::Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|pair| {
+                        let pair = pair.as_array()?;
+                        let low = u16::try_from(pair.first()?.as_u64()?).ok()?;
+                        let high = u16::try_from(pair.get(1)?.as_u64()?).ok()?;
+                        (low <= high).then_some((low, high))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let without_ids = value
+            .get("withoutIds")
+            .and_then(serde_json::Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| u16::try_from(item.as_u64()?).ok())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let levels = strings("levels")
+            .iter()
+            .filter_map(|key| level_from_key(key))
+            .collect();
+        let audits = strings("audits")
+            .iter()
+            .filter_map(|key| audit_from_key(key))
+            .collect();
+        Some(Self {
+            name: name.to_owned(),
+            ids,
+            without_ids,
+            providers: strings("providers"),
+            without_providers: strings("withoutProviders"),
+            levels,
+            audits,
+            query: value
+                .get("query")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+        })
+    }
+}
+/// Reads saved presets, skipping malformed entries.
+pub(in crate::frontend) fn parse_presets(value: &serde_json::Value) -> Vec<Preset> {
+    value
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Preset::from_value)
+                .take(PRESET_LIMIT)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+pub(in crate::frontend) fn presets_value(presets: &[Preset]) -> serde_json::Value {
+    serde_json::Value::Array(presets.iter().map(Preset::to_value).collect())
+}
+/// Saves a preset under its trimmed name, replacing a preset of that name.
+/// Empty names and a full list are refused.
+pub(in crate::frontend) fn save_preset(
+    presets: &mut Vec<Preset>,
+    mut preset: Preset,
+) -> Result<(), ()> {
+    preset.name = preset.name.trim().to_owned();
+    if preset.name.is_empty() {
+        return Err(());
+    }
+    if let Some(existing) = presets.iter_mut().find(|kept| kept.name == preset.name) {
+        *existing = preset;
+        return Ok(());
+    }
+    if presets.len() >= PRESET_LIMIT {
+        return Err(());
+    }
+    presets.push(preset);
+    Ok(())
+}
+pub(in crate::frontend) fn remove_preset(presets: &mut Vec<Preset>, name: &str) {
+    presets.retain(|preset| preset.name != name);
+}
 /// The page state before a saved event log file was opened.
 #[derive(Clone, Debug)]
 pub(in crate::frontend) struct SavedView {
@@ -492,8 +744,10 @@ pub(in crate::frontend) fn group_related(
 #[cfg(test)]
 mod tests {
     use super::{
-        Conditions, Period, Shown, Sort, SortColumn, Tag, applied_period, drag_range, group_kind,
-        group_related, merge, next_error, next_error_groups, query_range, shown, step,
+        Conditions, LogZone, PRESET_LIMIT, Period, Preset, Shown, Sort, SortColumn, Tag,
+        applied_period, drag_range, group_kind, group_related, merge, next_error,
+        next_error_groups, offset_text, parse_presets, presets_value, query_range, remove_preset,
+        save_preset, shown, step,
     };
     use goodgood_core::event_log::detail::Key;
     use goodgood_core::event_log::related;
@@ -509,6 +763,7 @@ mod tests {
             channel: "System".into(),
             provider: "Disk".into(),
             data: "".into(),
+            file: None,
         }
     }
     fn audit(id: u16, result: Audit, time: i64) -> Event {
@@ -1020,5 +1275,93 @@ mod tests {
         assert_eq!(c.zoom, Some((300_000, 900_000)));
         c.around(i64::MIN);
         assert_eq!(c.zoom, Some((i64::MIN, i64::MIN + 300_000)));
+    }
+    #[test]
+    fn log_zone_offsets_and_keys_roundtrip() {
+        let ms = 946_684_800_123;
+        assert_eq!(LogZone::Utc.offset_at(ms).whole_seconds(), 0);
+        assert_eq!(
+            LogZone::Fixed(9 * 3600).offset_at(ms).whole_seconds(),
+            9 * 3600
+        );
+        assert_eq!(
+            LogZone::Fixed(-5 * 3600 - 1800)
+                .offset_at(ms)
+                .whole_seconds(),
+            -19_800
+        );
+        for zone in [
+            LogZone::Local,
+            LogZone::Utc,
+            LogZone::Fixed(9 * 3600),
+            LogZone::Fixed(-8 * 3600),
+        ] {
+            assert_eq!(LogZone::parse(&zone.key()), Some(zone));
+        }
+        assert_eq!(LogZone::parse("bogus"), None);
+        assert_eq!(LogZone::parse("999999"), None);
+        assert_eq!(offset_text(9 * 3600), "UTC+09:00");
+        assert_eq!(offset_text(5 * 3600 + 1800), "UTC+05:30");
+        assert_eq!(offset_text(-4 * 3600), "UTC-04:00");
+        let before = LogZone::Utc.offset_at(ms).whole_seconds();
+        let after = LogZone::Fixed(9 * 3600).offset_at(ms).whole_seconds();
+        assert_eq!(after - before, 9 * 3600);
+    }
+    #[test]
+    fn presets_store_ids_sources_levels_and_query_only() {
+        let conditions = Conditions {
+            levels: vec![Level::Error, Level::Warning],
+            audits: vec![Audit::Failure],
+            narrow: goodgood_core::event_log::Filter {
+                ids: vec![(4625, 4625)],
+                without_ids: vec![7036],
+                providers: vec!["Service Control Manager".into()],
+                without_providers: vec!["Disk".into()],
+                ..goodgood_core::event_log::Filter::default()
+            },
+            query: "lockout".into(),
+            ..Conditions::default()
+        };
+        let preset = Preset::from_conditions("Logon".into(), &conditions);
+        let value = preset.to_value();
+        let text = value.to_string();
+        assert!(!text.contains("evtx"));
+        assert!(!text.contains("C:\\\\"));
+        let parsed = Preset::from_value(&value).expect("preset");
+        assert_eq!(parsed, preset);
+        let mut list = Vec::new();
+        assert!(save_preset(&mut list, Preset::from_conditions("  ".into(), &conditions)).is_err());
+        save_preset(&mut list, preset.clone()).unwrap();
+        let mut changed = preset.clone();
+        changed.query = "new".into();
+        save_preset(&mut list, changed).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].query, "new");
+        assert_eq!(parse_presets(&presets_value(&list)), list);
+        let mut target = Conditions::default();
+        list[0].apply(&mut target);
+        assert_eq!(target.query, "new");
+        assert_eq!(target.levels, vec![Level::Error, Level::Warning]);
+        assert_eq!(target.audits, vec![Audit::Failure]);
+        assert_eq!(target.narrow.ids, vec![(4625, 4625)]);
+        assert_eq!(target.narrow.without_ids, vec![7036]);
+        assert_eq!(target.narrow.providers, ["Service Control Manager"]);
+        assert_eq!(target.narrow.without_providers, ["Disk"]);
+        remove_preset(&mut list, "Logon");
+        assert!(list.is_empty());
+        for index in 0..PRESET_LIMIT {
+            save_preset(
+                &mut list,
+                Preset::from_conditions(format!("p{index}"), &conditions),
+            )
+            .unwrap();
+        }
+        assert!(
+            save_preset(
+                &mut list,
+                Preset::from_conditions("over".into(), &conditions)
+            )
+            .is_err()
+        );
     }
 }

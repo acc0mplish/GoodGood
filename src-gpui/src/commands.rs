@@ -1533,6 +1533,15 @@ pub fn list_containers(state: State<'_, DockerState>) -> ContainerView {
     state.read()
 }
 
+/// One container's read-only details, fetched with a `GET` when its row is
+/// selected.
+pub fn container_details(
+    state: State<'_, DockerState>,
+    id: String,
+) -> Result<goodgood_core::docker::ContainerDetails, String> {
+    state.details(&id).map_err(str::to_owned)
+}
+
 /// Every present device with judgments, system information and counts, for the
 /// devices page.
 pub fn list_devices() -> Result<devices::DeviceListView, String> {
@@ -1647,8 +1656,8 @@ pub fn logs_elevate(
     crate::admin::reopen_elevated(&app, crate::admin::Continue::Logs(period))
 }
 
-/// Picks an event log file to open; None when the dialog is cancelled.
-pub fn logs_pick_open() -> Option<String> {
+/// Picks one or more event log files to open; None when the dialog is cancelled.
+pub fn logs_pick_open() -> Option<Vec<String>> {
     logs::pick_open()
 }
 
@@ -2946,6 +2955,41 @@ pub fn export_traffic_har(state: State<'_, AppState>) -> Result<bool, String> {
     std::fs::write(&path, bytes).map_err(|_| "harWriteFailed".to_owned())?;
     log::info!("traffic HAR exported; entries={count}");
     Ok(true)
+}
+
+/// Reads a HAR 1.2 document chosen with the native open dialog into the
+/// history for offline inspection. Returns the imported entry count, or
+/// `Ok(None)` when the dialog was cancelled.
+pub fn import_traffic_har(state: State<'_, AppState>) -> Result<Option<usize>, String> {
+    let Some(path) = rfd::FileDialog::new()
+        .set_title(tr!("host.importHar"))
+        .add_filter(tr!("host.harFilter"), &["har"])
+        .pick_file()
+    else {
+        return Ok(None);
+    };
+    let metadata = std::fs::metadata(&path).map_err(|_| "harReadFailed".to_owned())?;
+    if metadata.len() > goodgood_app::traffic::HAR_FILE_LIMIT as u64 {
+        return Err("harTooLarge".into());
+    }
+    let text = std::fs::read_to_string(&path).map_err(|_| "harReadFailed".to_owned())?;
+    let count = state.traffic.import_har(&text).map_err(str::to_owned)?;
+    log::info!("traffic HAR imported; entries={count}");
+    Ok(Some(count))
+}
+
+/// Sends the selected captured request again and returns the new row's id.
+pub fn replay_traffic(state: State<'_, AppState>, id: u64) -> Result<u64, String> {
+    state.traffic.replay(id).map_err(str::to_owned)
+}
+
+/// Compares two captured exchanges side by side.
+pub fn diff_traffic(
+    state: State<'_, AppState>,
+    a: u64,
+    b: u64,
+) -> Result<goodgood_app::traffic::RequestDiff, String> {
+    state.traffic.diff(a, b).map_err(str::to_owned)
 }
 
 /// Writes a captured request or response body, decoded from its content

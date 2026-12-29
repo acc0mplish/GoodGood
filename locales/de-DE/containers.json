@@ -39,6 +39,45 @@
     "unsupportedVersion": "Die API-Version der Docker-Engine liegt außerhalb des unterstützten Bereichs.",
     "error": "Die Liste konnte nicht von der Docker-Engine gelesen werden."
   },
+  "grouping": {
+    "list": "Liste",
+    "projects": "Nach Projekt gruppieren",
+    "standalone": "Kein Compose-Projekt"
+  },
+  "groupSummary": "Laufend {running} · Gesamt {total}",
+  "restart": {
+    "no": "Nicht automatisch neu starten",
+    "always": "Immer neu starten",
+    "onFailure": "Bei Fehler neu starten",
+    "unlessStopped": "Neu starten, bis gestoppt"
+  },
+  "details": {
+    "ports": "Portzuordnungen",
+    "noPorts": "Keine Portzuordnungen",
+    "mounts": "Volume-Einbindungen",
+    "noMounts": "Keine Einbindungen",
+    "networks": "Netzwerke",
+    "noNetworks": "Keine Netzwerke",
+    "restartPolicy": "Neustartrichtlinie",
+    "restartLoading": "Wird gelesen…",
+    "restartUnavailable": "Nicht verfügbar",
+    "readOnly": "Nur lesen",
+    "readWrite": "Lesen/Schreiben",
+    "state": "Status",
+    "image": "Image",
+    "id": "ID",
+    "cpu": "CPU",
+    "memory": "Speicher",
+    "gone": "Dieser Container existiert nicht mehr",
+    "hint": "Wählen Sie einen Container aus, um Ports und Einbindungen zu sehen",
+    "gateway": "Gateway {gateway}",
+    "mount": {
+      "bind": "Bind",
+      "volume": "Volume",
+      "tmpfs": "tmpfs",
+      "other": "Sonstige"
+    }
+  },
   "menu": {
     "copyName": "Namen kopieren",
     "copyId": "ID kopieren",

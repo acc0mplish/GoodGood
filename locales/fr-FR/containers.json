@@ -39,6 +39,45 @@
     "unsupportedVersion": "La version de l’API du moteur Docker est hors de la plage prise en charge.",
     "error": "La liste n’a pas pu être lue depuis le moteur Docker."
   },
+  "grouping": {
+    "list": "Liste",
+    "projects": "Grouper par projet",
+    "standalone": "Sans projet Compose"
+  },
+  "groupSummary": "En cours {running} · Total {total}",
+  "restart": {
+    "no": "Ne pas redémarrer automatiquement",
+    "always": "Toujours redémarrer",
+    "onFailure": "Redémarrer en cas d’échec",
+    "unlessStopped": "Redémarrer sauf s’il est arrêté"
+  },
+  "details": {
+    "ports": "Mappages de ports",
+    "noPorts": "Aucun mappage de ports",
+    "mounts": "Montages de volumes",
+    "noMounts": "Aucun montage",
+    "networks": "Réseaux",
+    "noNetworks": "Aucun réseau",
+    "restartPolicy": "Politique de redémarrage",
+    "restartLoading": "Lecture…",
+    "restartUnavailable": "Indisponible",
+    "readOnly": "Lecture seule",
+    "readWrite": "Lecture/écriture",
+    "state": "État",
+    "image": "Image",
+    "id": "ID",
+    "cpu": "CPU",
+    "memory": "Mémoire",
+    "gone": "Ce conteneur n’existe plus",
+    "hint": "Sélectionnez un conteneur pour voir ses ports et ses montages",
+    "gateway": "Passerelle {gateway}",
+    "mount": {
+      "bind": "Liaison",
+      "volume": "Volume",
+      "tmpfs": "tmpfs",
+      "other": "Autre"
+    }
+  },
   "menu": {
     "copyName": "Copier le nom",
     "copyId": "Copier l’ID",

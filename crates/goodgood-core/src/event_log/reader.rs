@@ -315,6 +315,7 @@ impl Decoder {
             channel: name(at(EvtSystemChannel)),
             provider: name(at(EvtSystemProviderName)),
             data: Box::default(),
+            file: None,
         };
         event.data = self.user.values(handle).map(data).unwrap_or_default();
         Some(event)
@@ -332,6 +333,10 @@ pub fn read(
     let results = open(source, query, false)?;
     let mut decoder = Decoder::new()?;
     let mut outcome = Outcome::default();
+    let file = match source {
+        Source::File(path) => Some(Arc::new(path.clone())),
+        Source::Channel(_) => None,
+    };
     // A screenful first, so that the list appears at once.
     let mut size = 64;
     loop {
@@ -353,7 +358,11 @@ pub fn read(
         let events: Vec<Event> = handles
             .iter()
             .take(room)
-            .filter_map(|handle| decoder.event(handle))
+            .filter_map(|handle| {
+                let mut event = decoder.event(handle)?;
+                event.file = file.clone();
+                Some(event)
+            })
             .collect();
         outcome.count += events.len();
         batch(events);

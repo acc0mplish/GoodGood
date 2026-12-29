@@ -196,6 +196,10 @@ enum Action {
     Preference(String, Value),
     /// Switches the connections page between sockets and captured traffic.
     NetworkView(String),
+    /// Switches the connections list between flat and grouped by app.
+    NetworkGrouped(bool),
+    /// Switches the containers list between flat and grouped by Compose project.
+    ContainerGrouped(bool),
     /// The security audit page's controls.
     Audit(audit::AuditAction),
     /// The devices page's controls.
@@ -445,6 +449,20 @@ struct Desktop {
     connection_build: u64,
     /// The connections page shows captured traffic instead of the socket list.
     network_view: String,
+    /// The connections list is grouped by owning program instead of flat.
+    network_grouped: bool,
+    /// Owning-program groups folded in the grouped connections view.
+    network_collapsed: HashSet<String>,
+    /// The containers list is grouped by Compose project instead of flat.
+    containers_grouped: bool,
+    /// Compose project groups folded in the grouped containers view.
+    containers_collapsed: HashSet<String>,
+    /// Connection keys seen in the previous read, to spot newly opened ones.
+    connection_keys: Option<HashSet<String>>,
+    /// Connections first seen recently, until the highlight fades.
+    recent_connections: HashMap<String, Instant>,
+    /// A timer clearing the recent-connection highlights is running.
+    recent_clear_pending: bool,
     /// The capture proxy's state as last read.
     traffic_status: Value,
     /// Captured exchanges, newest first, as last read.
@@ -455,6 +473,12 @@ struct Desktop {
     traffic_detail: Option<Value>,
     traffic_detail_id: Option<u64>,
     traffic_detail_loading: bool,
+    /// The first request chosen for a side-by-side comparison.
+    traffic_compare: Option<u64>,
+    /// The comparison shown in the details area while set.
+    traffic_diff: Option<Value>,
+    /// A replay or HAR import is in flight.
+    traffic_replaying: bool,
     /// A start, stop, clear or CA install is in flight.
     traffic_busy: bool,
     traffic_error: Option<String>,
@@ -727,6 +751,13 @@ impl Desktop {
             connection_build: 0,
             connection_building: None,
             network_view: prefs.get::<String>("networkView", "connections".into()),
+            network_grouped: prefs.get("networkGrouped", false),
+            network_collapsed: HashSet::new(),
+            containers_grouped: prefs.get("containers.grouped", false),
+            containers_collapsed: HashSet::new(),
+            connection_keys: None,
+            recent_connections: HashMap::new(),
+            recent_clear_pending: false,
             traffic_status: Value::Null,
             traffic_rows: Arc::new(Vec::new()),
             traffic_revision: 0,
@@ -734,6 +765,9 @@ impl Desktop {
             traffic_detail: None,
             traffic_detail_id: None,
             traffic_detail_loading: false,
+            traffic_compare: None,
+            traffic_diff: None,
+            traffic_replaying: false,
             traffic_busy: false,
             traffic_error: None,
             traffic_guide: prefs.get("trafficGuide", true),
@@ -824,6 +858,8 @@ impl Desktop {
         if this.page != "processes" {
             (this.sort, this.descending) = tables::saved_sort(&this.page, &this.prefs);
         }
+        let saved_presets = this.prefs.get::<Value>("logPresets", Value::Null);
+        this.logs.presets = logs::model::parse_presets(&saved_presets);
         this.subscriptions.push(
             cx.subscribe_in(&search, window, |this, _, event, window, cx| match event {
                 InputEvent::Change => {
@@ -837,6 +873,9 @@ impl Desktop {
                         this.logs.conditions.query = this.query.clone();
                         this.logs.help_closed = false;
                         this.logs.help_selected = None;
+                        if this.logs.text_open && this.logs.text.path.is_some() {
+                            this.text_matches_start(cx);
+                        }
                         this.logs_recompute(cx);
                     }
                     this.rebuild_rows(false, cx);

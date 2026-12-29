@@ -322,6 +322,108 @@ impl Desktop {
             cx.notify();
             return;
         }
+        if pending.command == "import_traffic_har" {
+            self.traffic_replaying = false;
+            match result {
+                Ok(value) => {
+                    if let Some(count) = value.as_u64() {
+                        self.traffic_error = None;
+                        self.traffic_selected = None;
+                        self.traffic_detail = None;
+                        self.traffic_detail_id = None;
+                        self.traffic_detail_loading = false;
+                        self.traffic_compare = None;
+                        self.traffic_diff = None;
+                        self.traffic_collapsed.clear();
+                        self.traffic_scroll = UniformListScrollHandle::new();
+                        self.notify_toast(
+                            widgets::ToastKind::Success,
+                            tr!("connections.traffic.harImported", count = count),
+                        );
+                        if self.page == "network" && self.network_view == "traffic" {
+                            self.request(
+                                "traffic_snapshot",
+                                json!({"revision": self.traffic_revision}),
+                                Some("traffic"),
+                                window,
+                                cx,
+                            );
+                        }
+                    }
+                }
+                Err(error) => {
+                    self.traffic_error = Some(error.as_str().unwrap_or("harReadFailed").to_owned());
+                }
+            }
+            cx.notify();
+            return;
+        }
+        if pending.command == "replay_traffic" {
+            self.traffic_replaying = false;
+            match result {
+                Ok(value) => {
+                    if let Some(id) = value.as_u64() {
+                        self.traffic_error = None;
+                        self.traffic_diff = None;
+                        self.notify_toast(
+                            widgets::ToastKind::Success,
+                            label("connections.traffic.replayDone"),
+                        );
+                        if self.page == "network" && self.network_view == "traffic" {
+                            self.request(
+                                "traffic_snapshot",
+                                json!({"revision": self.traffic_revision}),
+                                Some("traffic"),
+                                window,
+                                cx,
+                            );
+                        }
+                        self.act(
+                            Action::Traffic("select".into(), json!({"id": id})),
+                            window,
+                            cx,
+                        );
+                    }
+                }
+                Err(error) => {
+                    self.traffic_error = Some(error.as_str().unwrap_or("replayFailed").to_owned());
+                }
+            }
+            cx.notify();
+            return;
+        }
+        if pending.command == "diff_traffic" {
+            match result {
+                Ok(value) => {
+                    self.traffic_error = None;
+                    self.traffic_diff = Some(value);
+                }
+                Err(error) => {
+                    self.traffic_diff = None;
+                    self.traffic_error = Some(error.as_str().unwrap_or("failed").to_owned());
+                }
+            }
+            cx.notify();
+            return;
+        }
+        if pending.command == "container_details" {
+            if self.page == "containers"
+                && self.containers_enabled()
+                && let Some(key) = pending.args["id"]
+                    .as_str()
+                    .map(|id| format!("containerDetail.{id}"))
+            {
+                let value = match result {
+                    Ok(value) => value,
+                    Err(error) => {
+                        json!({"error": error.as_str().unwrap_or("failed")})
+                    }
+                };
+                self.data.insert(key, value);
+            }
+            cx.notify();
+            return;
+        }
         if matches!(
             pending.command.as_str(),
             "start_traffic" | "stop_traffic" | "clear_traffic" | "install_traffic_ca"
@@ -335,6 +437,8 @@ impl Desktop {
                         self.traffic_selected = None;
                         self.traffic_detail = None;
                         self.traffic_detail_id = None;
+                        self.traffic_compare = None;
+                        self.traffic_diff = None;
                         self.traffic_request_scroll = ScrollHandle::new();
                         self.traffic_response_scroll = ScrollHandle::new();
                         self.traffic_collapsed.clear();
@@ -415,6 +519,7 @@ impl Desktop {
                 // The rows are built off the UI thread from the shared list
                 // and installed when ready; an identical read changes nothing.
                 if self.set_connections(value) {
+                    self.note_new_connections(cx);
                     self.refresh_connections(cx);
                 }
                 return;
@@ -925,6 +1030,15 @@ impl Desktop {
         self.activity
             .emphasis(&row.members, Instant::now(), animated)
     }
+    /// Whether a connection row was first seen within the highlight window.
+    pub(in crate::frontend) fn is_fresh_connection(&self, row: &Row) -> bool {
+        if row.section.is_some() {
+            return false;
+        }
+        self.recent_connections
+            .get(&super::lists::connection_key(&row.raw))
+            .is_some_and(|at| at.elapsed() < super::lists::RECENT_CONNECTION_HIGHLIGHT)
+    }
     /// Whether the Containers page is turned on (`containers.page`, off until
     /// then; a stored value of another type reads as off).
     pub(in crate::frontend) fn containers_enabled(&self) -> bool {
@@ -1233,6 +1347,8 @@ impl Desktop {
                 // left; the page reads them again when it is shown.
                 if self.page == "containers" && page != "containers" {
                     self.data.remove("containers");
+                    self.data
+                        .retain(|key, _| !key.starts_with("containerDetail."));
                 }
                 // Sensitive values are shown only until the page is left.
                 self.audit.revealed = None;
@@ -1312,6 +1428,9 @@ impl Desktop {
                         self.details_track(&key, window, cx);
                         self.inspect_follow_selection(window, cx);
                     }
+                    if self.page == "containers" {
+                        self.container_details_track(&key, window, cx);
+                    }
                 }
             }
             Action::Fold(key) => {
@@ -1334,6 +1453,24 @@ impl Desktop {
                         "collapsedSections",
                         self.sections.iter().collect::<Vec<_>>(),
                     );
+                } else if self.page == "network" && self.network_view == "connections" {
+                    if self.query.trim().is_empty() {
+                        let group = key.strip_prefix("ng:").unwrap_or(&key).to_owned();
+                        if !self.network_collapsed.remove(&group) {
+                            self.network_collapsed.insert(group);
+                        }
+                        self.refresh_connections(cx);
+                    }
+                    return;
+                } else if self.page == "containers" {
+                    if self.query.trim().is_empty() {
+                        let group = key.strip_prefix("cg:").unwrap_or(&key).to_owned();
+                        if !self.containers_collapsed.remove(&group) {
+                            self.containers_collapsed.insert(group);
+                        }
+                        self.rebuild_rows(false, cx);
+                    }
+                    return;
                 } else if self.page == "devices" {
                     if self.devices.view == "tree" {
                         self.devices_tree_expand(&key, None, cx);
@@ -1462,6 +1599,22 @@ impl Desktop {
                         );
                     }
                     self.last_poll = Instant::now();
+                    cx.notify();
+                }
+            }
+            Action::NetworkGrouped(grouped) => {
+                if self.network_grouped != grouped {
+                    self.network_grouped = grouped;
+                    self.prefs.set("networkGrouped", grouped);
+                    self.refresh_connections(cx);
+                    cx.notify();
+                }
+            }
+            Action::ContainerGrouped(grouped) => {
+                if self.containers_grouped != grouped {
+                    self.containers_grouped = grouped;
+                    self.prefs.set("containers.grouped", grouped);
+                    self.rebuild_rows(false, cx);
                     cx.notify();
                 }
             }
@@ -1605,6 +1758,7 @@ impl Desktop {
                     self.traffic_detail = None;
                     self.traffic_detail_id = None;
                     self.traffic_detail_loading = true;
+                    self.traffic_diff = None;
                     self.traffic_detail_scroll = ScrollHandle::new();
                     self.traffic_request_scroll = ScrollHandle::new();
                     self.traffic_response_scroll = ScrollHandle::new();
@@ -1631,6 +1785,136 @@ impl Desktop {
                             );
                         }
                     }
+                }
+                "importHar" => {
+                    if self.traffic_replaying {
+                        return;
+                    }
+                    self.traffic_replaying = true;
+                    self.traffic_error = None;
+                    self.request("import_traffic_har", json!({}), None, window, cx);
+                }
+                "replay" => {
+                    let Some(id) = value["id"].as_u64().or(self.traffic_selected) else {
+                        return;
+                    };
+                    if self.traffic_replaying {
+                        return;
+                    }
+                    let row = self
+                        .traffic_rows
+                        .iter()
+                        .find(|row| row["id"].as_u64() == Some(id));
+                    let method = value["method"]
+                        .as_str()
+                        .map(str::to_owned)
+                        .or_else(|| row.map(|row| text(row, "method").to_owned()))
+                        .unwrap_or_default();
+                    let url = value["url"]
+                        .as_str()
+                        .map(str::to_owned)
+                        .or_else(|| row.map(|row| text(row, "url").to_owned()))
+                        .unwrap_or_default();
+                    if super::pages::traffic::traffic_replay_safe(&method) {
+                        self.traffic_error = None;
+                        self.traffic_replaying = true;
+                        self.request("replay_traffic", json!({"id": id}), None, window, cx);
+                    } else {
+                        let mut body = tr!(
+                            "connections.traffic.replayConfirmBody",
+                            method = if method.is_empty() {
+                                "GET".to_owned()
+                            } else {
+                                method.clone()
+                            },
+                            url = url.clone()
+                        );
+                        if let Some(detail) = self
+                            .traffic_detail
+                            .as_ref()
+                            .filter(|detail| detail["summary"]["id"].as_u64() == Some(id))
+                        {
+                            let preview = super::pages::traffic::traffic_replay_preview(detail);
+                            if !preview.is_empty() {
+                                body.push_str("\n\n");
+                                body.push_str(&preview);
+                            }
+                        }
+                        let title = label("connections.traffic.replayTitle");
+                        let confirm = label("connections.traffic.replay");
+                        self.ask(
+                            title,
+                            body,
+                            confirm,
+                            true,
+                            move |desktop, window, cx| {
+                                if desktop.traffic_replaying {
+                                    return;
+                                }
+                                desktop.traffic_error = None;
+                                desktop.traffic_replaying = true;
+                                desktop.request(
+                                    "replay_traffic",
+                                    json!({"id": id}),
+                                    None,
+                                    window,
+                                    cx,
+                                );
+                            },
+                            window,
+                            cx,
+                        );
+                    }
+                }
+                "compare" => {
+                    let Some(id) = value["id"].as_u64().or(self.traffic_selected) else {
+                        return;
+                    };
+                    match self.traffic_compare {
+                        None => {
+                            self.traffic_compare = Some(id);
+                            self.notify_toast(
+                                widgets::ToastKind::Info,
+                                label("connections.traffic.comparePicked"),
+                            );
+                        }
+                        Some(current) if current == id => {
+                            self.traffic_compare = None;
+                        }
+                        Some(current) => {
+                            self.traffic_error = None;
+                            self.request(
+                                "diff_traffic",
+                                json!({"a": current, "b": id}),
+                                None,
+                                window,
+                                cx,
+                            );
+                        }
+                    }
+                }
+                "diffClose" => {
+                    self.traffic_diff = None;
+                }
+                "hideHost" => {
+                    let host = value
+                        .as_str()
+                        .map(str::to_owned)
+                        .or_else(|| {
+                            self.traffic_rows
+                                .iter()
+                                .find(|row| row["id"].as_u64() == self.traffic_selected)
+                                .map(|row| super::pages::traffic::row_host(row))
+                        })
+                        .unwrap_or_default();
+                    if host.is_empty() || host == "—" {
+                        return;
+                    }
+                    let query = super::pages::traffic::traffic_hide_host_query(&self.query, &host);
+                    self.query = query.clone();
+                    self.search
+                        .update(cx, |state, cx| state.set_value(query, window, cx));
+                    self.traffic_scroll = UniformListScrollHandle::new();
                 }
                 _ => {}
             },

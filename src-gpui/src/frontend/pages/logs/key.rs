@@ -117,7 +117,7 @@ impl Desktop {
                     body = body.child(note(subjects, p.muted, 12.));
                 }
                 if let Some(t) = c.last {
-                    let last = tr!("logs.key.last", time = short_time(t));
+                    let last = tr!("logs.key.last", time = short_time(t, self.logs.zone));
                     body = body.child(note(last, p.muted, 12.));
                 }
                 if let Some(hint) = key_model::zero_hint(topic, &card.value) {
@@ -139,8 +139,8 @@ impl Desktop {
                 {
                     let range = tr!(
                         "logs.key.readRange",
-                        from = short_time(from),
-                        to = short_time(to)
+                        from = short_time(from, self.logs.zone),
+                        to = short_time(to, self.logs.zone)
                     );
                     body = body.child(note(range, p.caution, 11.));
                 }
@@ -195,7 +195,7 @@ impl Desktop {
         body = body.child(head);
         for (channel, oldest, short) in &retention.channels {
             let value = match oldest {
-                Ok(Some(t)) => short_time(*t),
+                Ok(Some(t)) => short_time(*t, self.logs.zone),
                 Ok(None) => label("logs.key.noEvents"),
                 Err(Failure::Denied) => label("logs.key.denied"),
                 Err(f) => failure_text(f),
@@ -300,7 +300,11 @@ impl Desktop {
             row = row.on_click(cx.listener(move |this, _, window, cx| {
                 this.act(Action::Logs(LogsAction::KeyRecent(index)), window, cx)
             }));
-            row = row.child(cell(Some(TIME_WIDTH), short_time(event.time), p.muted));
+            row = row.child(cell(
+                Some(TIME_WIDTH),
+                short_time(event.time, self.logs.zone),
+                p.muted,
+            ));
             row = row.child(cell(Some(120.), kind, p.ink));
             row = row.child(cell(None, content.into_owned(), p.ink));
             row = row.child(cell(Some(SOURCE_WIDTH), provider.into_owned(), p.muted));

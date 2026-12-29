@@ -84,9 +84,48 @@ pub fn next(
     }
     Ok(None)
 }
+/// Visits lines that contain `needle` (case-insensitive), in file order, up
+/// to `limit` matches. Returns how many were visited.
+pub fn find_all(
+    index: &Index,
+    needle: &str,
+    limit: usize,
+    cancel: &AtomicBool,
+    mut visit: impl FnMut(usize, &str),
+) -> io::Result<usize> {
+    if needle.is_empty() || limit == 0 {
+        return Ok(0);
+    }
+    let needle = needle.to_lowercase();
+    let total = index.len();
+    let mut pos = 0;
+    let mut found = 0;
+    while pos < total && found < limit {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        let end = pos.saturating_add(BATCH).min(total);
+        let lines = index.lines(pos..end)?;
+        if lines.is_empty() {
+            break;
+        }
+        for (offset, line) in lines.iter().enumerate() {
+            if line.to_lowercase().contains(&needle) {
+                visit(pos.saturating_add(offset), line);
+                found += 1;
+                if found >= limit {
+                    break;
+                }
+            }
+        }
+        pos = pos.saturating_add(lines.len());
+    }
+    Ok(found)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Want, next};
+    use super::{Want, find_all, next};
     use crate::text_log::index::Index;
     use crate::text_log::line::Format;
     use std::fs;
@@ -208,6 +247,32 @@ mod tests {
         assert_eq!(text.ask_from(f, None, false, Want::Text("second")), Some(1));
         assert_eq!(text.ask_from(f, None, false, Want::Text("absent")), None);
     }
+    #[test]
+    fn find_all_lists_matching_lines_in_order_up_to_limit() {
+        let temp = Temp::new("all", "alpha\nFailed ONE\nbeta\nFAILED two\nomega\n");
+        let index = temp.index();
+        let cancel = AtomicBool::new(false);
+        let mut found = Vec::new();
+        let count = find_all(&index, "failed", 10, &cancel, |line, text| {
+            found.push((line, text.to_owned()));
+        })
+        .unwrap();
+        assert_eq!(count, 2);
+        assert_eq!(found[0].0, 1);
+        assert_eq!(found[1].0, 3);
+        assert!(found[1].1.contains("two"));
+        let mut capped = Vec::new();
+        let count = find_all(&index, "failed", 1, &cancel, |line, _| capped.push(line)).unwrap();
+        assert_eq!((count, capped), (1, vec![1]));
+        let mut none = Vec::new();
+        let count = find_all(&index, "", 5, &cancel, |line, _| none.push(line)).unwrap();
+        assert_eq!(count, 0);
+        assert!(none.is_empty());
+        let cancelled = AtomicBool::new(true);
+        let err = find_all(&index, "failed", 5, &cancelled, |_, _| {}).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::Interrupted);
+    }
+
     #[test]
     fn cancel_interrupts_batches() {
         let temp = Temp::new("cancel", &log());

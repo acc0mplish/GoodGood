@@ -331,6 +331,7 @@ mod tests {
             channel: c.into(),
             provider: p.into(),
             data: d.into(),
+            file: None,
         }
     }
     fn read(ch: &str, events: Vec<Event>, o: Outcome, oldest: Option<i64>) -> ChannelRead {

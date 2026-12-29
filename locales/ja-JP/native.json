@@ -49,6 +49,7 @@
     "exportHar": "トラフィックを HAR として書き出す",
     "saveTrafficBody": "トラフィックの本文を保存",
     "harFilter": "HTTP アーカイブ",
+    "importHar": "トラフィック HAR を読み込む",
     "pickProgramFolder": "プログラムが入っているフォルダーを選択してください",
     "programFilter": "プログラムとショートカット",
     "invalidInterval": "この更新間隔はサポートされていません",

@@ -41,6 +41,7 @@ pub const MAX_HEAD_BYTES: usize = 64 * 1024;
 /// statistics, and the version document.
 pub const MAX_LIST_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_STATS_BYTES: usize = 256 * 1024;
+pub const MAX_DETAIL_BYTES: usize = 512 * 1024;
 pub const MAX_VERSION_BYTES: usize = 64 * 1024;
 /// A chunk's size line (hex digits and extensions) is far shorter in practice.
 const MAX_CHUNK_LINE: usize = 32;

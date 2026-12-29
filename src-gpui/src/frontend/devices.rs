@@ -2837,6 +2837,8 @@ mod tests {
                 marks: serde_json::Value::Null,
                 locale: Locale::EnUs,
                 visibility: None,
+                grouped: false,
+                collapsed_groups: Vec::new(),
             };
             list_rows(&spec, &source, &HashMap::new())
                 .into_iter()
@@ -3314,6 +3316,7 @@ mod tests {
             channel: channel.into(),
             provider: provider.into(),
             data: Box::from(""),
+            file: None,
         };
         let related = device_log_related();
         assert!(related.subject.is_none());

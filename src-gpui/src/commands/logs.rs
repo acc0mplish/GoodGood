@@ -180,16 +180,22 @@ fn finish(outcome: Saved) -> Saved {
     outcome
 }
 
-/// Picks an event or text log file, or None when the dialog is cancelled.
-pub(super) fn pick_open() -> Option<String> {
+/// Picks one or more event or text log files, or None when the dialog is
+/// cancelled.
+pub(super) fn pick_open() -> Option<Vec<String>> {
     rfd::FileDialog::new()
         .set_title(tr!("logs.file.openTitle"))
         .add_filter(tr!("logs.file.openLogsFilter"), &["evtx", "log", "txt"])
         .add_filter(tr!("logs.file.openEvtxFilter"), &["evtx"])
         .add_filter(tr!("logs.file.openTextFilter"), &["log", "txt"])
         .add_filter(tr!("logs.file.openAnyFilter"), &["*"])
-        .pick_file()
-        .map(|path| path.to_string_lossy().into_owned())
+        .pick_files()
+        .map(|paths| {
+            paths
+                .into_iter()
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect()
+        })
 }
 
 /// Saves CSV text to a chosen file; the dialog already asked about replacing it.

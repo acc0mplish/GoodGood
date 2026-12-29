@@ -39,6 +39,45 @@
     "unsupportedVersion": "The Docker engine's API version is outside the supported range.",
     "error": "The list could not be read from the Docker engine."
   },
+  "grouping": {
+    "list": "List",
+    "projects": "Group by project",
+    "standalone": "No Compose project"
+  },
+  "groupSummary": "{running} running · {total} total",
+  "restart": {
+    "no": "Do not restart automatically",
+    "always": "Always restart",
+    "onFailure": "Restart on failure",
+    "unlessStopped": "Restart unless stopped"
+  },
+  "details": {
+    "ports": "Port mappings",
+    "noPorts": "No port mappings",
+    "mounts": "Volume mounts",
+    "noMounts": "No mounts",
+    "networks": "Networks",
+    "noNetworks": "No networks",
+    "restartPolicy": "Restart policy",
+    "restartLoading": "Reading…",
+    "restartUnavailable": "Unavailable",
+    "readOnly": "Read-only",
+    "readWrite": "Read/write",
+    "state": "State",
+    "image": "Image",
+    "id": "ID",
+    "cpu": "CPU",
+    "memory": "Memory",
+    "gone": "This container no longer exists",
+    "hint": "Select a container to see its ports and mounts",
+    "gateway": "Gateway {gateway}",
+    "mount": {
+      "bind": "Bind",
+      "volume": "Volume",
+      "tmpfs": "tmpfs",
+      "other": "Other"
+    }
+  },
   "menu": {
     "copyName": "Copy name",
     "copyId": "Copy ID",

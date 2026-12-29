@@ -1205,6 +1205,26 @@ impl Desktop {
                     .child(self.details_button(cx))
             }
             "services" => row.child(self.service_actions(cx)),
+            "containers" => row
+                .child(self.segments(
+                    "container-grouping",
+                    vec![
+                        (
+                            label("containers.grouping.list"),
+                            None,
+                            Action::ContainerGrouped(false),
+                            !self.containers_grouped,
+                        ),
+                        (
+                            label("containers.grouping.projects"),
+                            None,
+                            Action::ContainerGrouped(true),
+                            self.containers_grouped,
+                        ),
+                    ],
+                    cx,
+                ))
+                .child(self.details_button(cx)),
             "network" => {
                 let view = self.segments(
                     "network-view",
@@ -1264,6 +1284,14 @@ impl Desktop {
                         cx,
                     ))
                     .child(self.tool_button(
+                        "traffic-import",
+                        label("connections.traffic.importHar"),
+                        Some("OpenFolderIcon"),
+                        Action::Traffic("importHar".into(), Value::Null),
+                        false,
+                        cx,
+                    ))
+                    .child(self.tool_button(
                         "traffic-guide",
                         label("connections.traffic.guide.open"),
                         Some("InfoIcon"),
@@ -1272,8 +1300,26 @@ impl Desktop {
                         cx,
                     ))
                 } else {
-                    row.child(self.visibility_controls(cx))
-                        .child(self.details_button(cx))
+                    row.child(self.segments(
+                        "network-grouping",
+                        vec![
+                            (
+                                label("connections.grouping.list"),
+                                None,
+                                Action::NetworkGrouped(false),
+                                !self.network_grouped,
+                            ),
+                            (
+                                label("connections.grouping.apps"),
+                                None,
+                                Action::NetworkGrouped(true),
+                                self.network_grouped,
+                            ),
+                        ],
+                        cx,
+                    ))
+                    .child(self.visibility_controls(cx))
+                    .child(self.details_button(cx))
                 }
             }
             _ => row.child(self.page_controls(compact, window, cx)),

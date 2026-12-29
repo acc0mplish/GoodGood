@@ -47,6 +47,7 @@
     "exportHar": "트래픽 HAR 내보내기",
     "saveTrafficBody": "트래픽 본문 저장",
     "harFilter": "HTTP Archive",
+    "importHar": "트래픽 HAR 가져오기",
     "pickProgramFolder": "프로그램이 들어 있는 폴더 선택",
     "programFilter": "프로그램과 바로 가기",
     "invalidInterval": "이 새로 고침 간격은 지원되지 않습니다",

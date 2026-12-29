@@ -1,4 +1,9 @@
 {
+  "audio": {
+    "mute": "Couper le son",
+    "unmute": "Rétablir le son",
+    "volume": "Volume"
+  },
   "visibility": {
     "toggle": "Masquer les processus système",
     "show": "Afficher les processus système",

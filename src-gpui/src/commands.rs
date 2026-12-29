@@ -395,6 +395,50 @@ pub struct DiskDetailsResponse {
     smart_history: Option<goodgood_core::hardware::disk_details::smart_history::SmartHistoryView>,
 }
 
+/// The per-process audio sessions of the active render endpoints, read with
+/// GoodGood's own rights. No audio device or a failed read is an ordinary
+/// answer without processes.
+pub fn audio_sessions() -> goodgood_core::audio::AudioSnapshot {
+    goodgood_core::audio::snapshot()
+}
+
+/// Mutes or unmutes the audio sessions of the given processes.
+pub fn audio_set_muted(
+    pids: Vec<u32>,
+    muted: bool,
+) -> Result<usize, goodgood_core::audio::AudioError> {
+    goodgood_core::audio::set_muted(&pids, muted)
+}
+
+/// Sets the volume (0 to 1) of the audio sessions of the given processes.
+pub fn audio_set_volume(
+    pids: Vec<u32>,
+    volume: f32,
+) -> Result<usize, goodgood_core::audio::AudioError> {
+    goodgood_core::audio::set_volume(&pids, volume)
+}
+
+/// Computes a file's SHA-256 on request, streaming it; an unchanged file's
+/// digest is reused from memory.
+pub fn file_hash(
+    path: String,
+) -> Result<goodgood_core::file_hash::FileHash, goodgood_core::file_hash::HashError> {
+    goodgood_core::file_hash::sha256(&path)
+}
+
+/// Opens the VirusTotal lookup page of a SHA-256 digest in the default
+/// browser. Only the digest is sent; nothing is uploaded.
+pub fn open_virustotal(hash: String) -> Result<(), String> {
+    let valid = hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit());
+    if !valid {
+        return Err(tr!("app.invalidRequest"));
+    }
+    shell::open_url(&format!(
+        "https://www.virustotal.com/gui/file/{}",
+        hash.to_ascii_lowercase()
+    ))
+}
+
 /// Reads one disk behind the crash guard. `manual` is true only for a read the
 /// user asked for; an automatic read stays paused while a marker exists. With
 /// history recording on, the day's SMART snapshot and its changes are kept.

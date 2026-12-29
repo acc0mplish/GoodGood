@@ -46,7 +46,9 @@
     "location": "파일 위치",
     "commandLine": "명령줄",
     "version": "파일 버전",
-    "signature": "디지털 서명"
+    "signature": "디지털 서명",
+    "hash": "파일 해시",
+    "audio": "오디오"
   },
   "signature": {
     "signer": "서명자",
@@ -91,6 +93,7 @@
   "version": "버전",
   "inspect": {
     "open": "프로세스 검사",
+    "resize": "검사 패널 높이 조절",
     "title": "{name} 검사",
     "pid": "PID {pid}",
     "search": "목록에서 검색",
@@ -107,7 +110,16 @@
       "threads": "스레드",
       "handles": "핸들",
       "modules": "모듈",
-      "memory": "메모리"
+      "memory": "메모리",
+      "environment": "환경 변수"
+    },
+    "env": {
+      "show": "표시",
+      "hide": "숨기기",
+      "copyKey": "이름 복사",
+      "copyValue": "값 복사",
+      "copiedKey": "환경 변수 이름",
+      "copiedValue": "환경 변수 값"
     },
     "access": {
       "denied": "현재 권한으로는 이 프로세스를 열 수 없어 내용을 읽지 못했습니다. 관리자 권한으로 실행 중이거나 다른 사용자의 프로세스일 수 있습니다.",
@@ -144,7 +156,10 @@
       "path": "경로",
       "committed": "커밋됨",
       "protect": "보호",
-      "regions": "영역"
+      "regions": "영역",
+      "key": "이름",
+      "value": "값",
+      "actions": "동작"
     },
     "state": {
       "initialized": "초기화",
@@ -174,5 +189,28 @@
       "mapped": "매핑됨",
       "private": "전용"
     }
+  },
+  "hash": {
+    "calculate": "SHA-256 계산",
+    "recalculate": "다시 계산",
+    "calculating": "계산하는 중입니다.",
+    "copy": "해시 복사",
+    "copied": "SHA-256 해시",
+    "virustotal": "VirusTotal에서 조회",
+    "error": {
+      "notFound": "파일을 찾을 수 없습니다.",
+      "accessDenied": "파일을 읽을 권한이 없습니다.",
+      "directory": "경로가 파일이 아니라 폴더입니다.",
+      "busy": "다른 프로그램이 파일을 사용 중입니다.",
+      "unreadable": "파일을 읽을 수 없습니다."
+    }
+  },
+  "audio": {
+    "mute": "음소거",
+    "unmute": "음소거 해제",
+    "statePlaying": "재생 중",
+    "stateMuted": "음소거됨",
+    "lower": "볼륨 낮추기",
+    "raise": "볼륨 높이기"
   }
 }

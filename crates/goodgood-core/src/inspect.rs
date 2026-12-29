@@ -10,6 +10,7 @@
 //! see `handles.rs`). The process is named by PID and start time, so a PID
 //! that was reused is reported as exited.
 
+mod env;
 mod handles;
 mod memory;
 pub mod model;
@@ -21,12 +22,15 @@ use serde::{Deserialize, Serialize};
 use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessProtectionInformation};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Threading::{
-    GetExitCodeProcess, OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
+    GetExitCodeProcess, OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_QUERY_INFORMATION,
+    PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
 use crate::actions::{self, ActionError};
 use crate::util::OwnedHandle;
-use model::{Allocation, HandleRow, MemoryTotals, ModuleRow, ThreadRow, Truncated, TypeCount};
+use model::{
+    Allocation, EnvRow, HandleRow, MemoryTotals, ModuleRow, ThreadRow, Truncated, TypeCount,
+};
 
 /// Rows each list is cut to, so that a process with a runaway handle or
 /// thread count cannot stall the interface that shows them.
@@ -34,6 +38,7 @@ pub const MAX_THREAD_ROWS: usize = 10_000;
 pub const MAX_HANDLE_ROWS: usize = 10_000;
 pub const MAX_ALLOCATION_ROWS: usize = 20_000;
 pub const MAX_MODULES: usize = 4_096;
+pub const MAX_ENV_VARS: usize = 4_096;
 
 /// What to inspect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -43,6 +48,7 @@ pub enum InspectKind {
     Handles,
     Modules,
     Memory,
+    Environment,
 }
 
 impl InspectKind {
@@ -52,6 +58,7 @@ impl InspectKind {
             "handles" => Some(Self::Handles),
             "modules" => Some(Self::Modules),
             "memory" => Some(Self::Memory),
+            "environment" => Some(Self::Environment),
             _ => None,
         }
     }
@@ -62,6 +69,7 @@ impl InspectKind {
             Self::Handles => "handles",
             Self::Modules => "modules",
             Self::Memory => "memory",
+            Self::Environment => "environment",
         }
     }
 }
@@ -105,6 +113,9 @@ pub enum Body {
     Memory {
         totals: MemoryTotals,
         allocations: Vec<Allocation>,
+    },
+    Environment {
+        rows: Vec<EnvRow>,
     },
 }
 
@@ -164,6 +175,14 @@ pub fn inspect(pid: u32, create_time: i64, kind: &str) -> InspectReply {
             }
             Err(access) => reply.access = access,
         },
+        InspectKind::Environment => match env::read(pid, create_time) {
+            Ok(read) => {
+                reply.partial = read.partial;
+                reply.truncated = read.truncated;
+                reply.body = Body::Environment { rows: read.rows };
+            }
+            Err(access) => reply.access = access,
+        },
         InspectKind::Handles | InspectKind::Modules | InspectKind::Memory => {
             match open(pid, create_time) {
                 Ok(process) => read_process(&mut reply, process.0),
@@ -202,7 +221,7 @@ fn read_process(reply: &mut InspectReply, process: HANDLE) {
                 allocations: read.allocations,
             }
         }),
-        InspectKind::Threads => return,
+        InspectKind::Threads | InspectKind::Environment => return,
     };
     match result {
         Ok(body) => reply.body = body,
@@ -212,11 +231,20 @@ fn read_process(reply: &mut InspectReply, process: HANDLE) {
 
 /// Opens the process instance for query, quietly (a refusal is an answer).
 fn open(pid: u32, create_time: i64) -> Result<OwnedHandle, Access> {
+    open_with(pid, create_time, PROCESS_QUERY_INFORMATION)
+}
+
+/// Opens the process instance with `access`, quietly; a refusal is an answer.
+pub(super) fn open_with(
+    pid: u32,
+    create_time: i64,
+    access: PROCESS_ACCESS_RIGHTS,
+) -> Result<OwnedHandle, Access> {
     // The Idle process is not a process that can be opened.
     if pid == 0 {
         return Err(Access::Protected);
     }
-    match actions::open_instance_quiet(pid, create_time, PROCESS_QUERY_INFORMATION) {
+    match actions::open_instance_quiet(pid, create_time, access) {
         Ok(handle) if has_exited(handle.0) => Err(Access::Exited),
         Ok(handle) => Ok(handle),
         Err(ActionError::NotFound) => Err(Access::Exited),
@@ -278,6 +306,7 @@ mod tests {
             InspectKind::Handles,
             InspectKind::Modules,
             InspectKind::Memory,
+            InspectKind::Environment,
         ] {
             assert_eq!(InspectKind::parse(kind.key()), Some(kind));
         }
@@ -417,6 +446,27 @@ mod tests {
     }
 
     #[test]
+    fn own_environment_block_lists_this_process_variables() {
+        let reply = own("environment");
+        assert_eq!(reply.access, Access::Ok);
+        let Body::Environment { rows } = &reply.body else {
+            panic!("an environment list");
+        };
+        let path = rows
+            .iter()
+            .find(|row| row.key.eq_ignore_ascii_case("Path"))
+            .or_else(|| rows.iter().find(|row| row.key.eq_ignore_ascii_case("PATH")));
+        let path = path.expect("PATH is listed");
+        let expected = std::env::var_os("Path")
+            .or_else(|| std::env::var_os("PATH"))
+            .unwrap_or_default();
+        assert_eq!(std::ffi::OsString::from(&path.value), expected);
+        let serialized = serde_json::to_value(&reply).unwrap();
+        assert_eq!(serialized["body"]["type"], "environment");
+        assert_eq!(serialized["kind"], "environment");
+    }
+
+    #[test]
     fn own_modules_include_the_system_libraries_at_their_real_base() {
         use windows::Win32::System::LibraryLoader::GetModuleHandleW;
         let reply = own("modules");
@@ -478,7 +528,7 @@ mod tests {
     fn an_unidentified_or_reused_instance_is_exited() {
         let me = unsafe { GetCurrentProcessId() };
         // A negative start time is an identity still being resolved.
-        for kind in ["threads", "handles", "modules", "memory"] {
+        for kind in ["threads", "handles", "modules", "memory", "environment"] {
             assert_eq!(inspect(me, -1, kind).access, Access::Exited, "{kind}");
             // A start time that is not this process's: a reused PID.
             assert_eq!(inspect(me, 1, kind).access, Access::Exited, "{kind}");
@@ -517,7 +567,7 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        for kind in ["threads", "handles", "modules", "memory"] {
+        for kind in ["threads", "handles", "modules", "memory", "environment"] {
             assert_eq!(inspect(pid, created, kind).access, Access::Exited, "{kind}");
         }
     }

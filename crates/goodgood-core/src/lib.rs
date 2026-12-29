@@ -8,6 +8,7 @@
 
 pub mod actions;
 pub mod app_windows;
+pub mod audio;
 pub mod audit;
 pub mod collector;
 pub mod connections;
@@ -20,6 +21,7 @@ pub mod disk_process;
 pub mod docker;
 pub mod dump;
 pub mod event_log;
+pub mod file_hash;
 pub mod filelock;
 pub mod gpu_process;
 pub mod handles;

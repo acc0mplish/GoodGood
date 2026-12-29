@@ -1,4 +1,7 @@
 {
+  "zoom": {
+    "reset": "Return to the full range"
+  },
   "range": {
     "hours": {
       "one": "{count} hour",

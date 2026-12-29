@@ -1,4 +1,9 @@
 {
+  "audio": {
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "volume": "Volume"
+  },
   "visibility": {
     "toggle": "Hide system processes",
     "show": "Show system processes",

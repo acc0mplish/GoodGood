@@ -55,7 +55,9 @@
     "location": "Dateispeicherort",
     "commandLine": "Befehlszeile",
     "version": "Dateiversion",
-    "signature": "Digitale Signatur"
+    "signature": "Digitale Signatur",
+    "hash": "Dateihash",
+    "audio": "Audio"
   },
   "signature": {
     "signer": "Unterzeichner",
@@ -100,6 +102,7 @@
   "version": "Version",
   "inspect": {
     "open": "Prozess untersuchen",
+    "resize": "Höhe des Inspektionsbereichs ändern",
     "title": "{name} untersuchen",
     "pid": "PID {pid}",
     "search": "In der Liste suchen",
@@ -116,7 +119,16 @@
       "threads": "Threads",
       "handles": "Handles",
       "modules": "Module",
-      "memory": "Speicher"
+      "memory": "Speicher",
+      "environment": "Umgebungsvariablen"
+    },
+    "env": {
+      "show": "Anzeigen",
+      "hide": "Ausblenden",
+      "copyKey": "Namen kopieren",
+      "copyValue": "Wert kopieren",
+      "copiedKey": "Name der Umgebungsvariable",
+      "copiedValue": "Wert der Umgebungsvariable"
     },
     "access": {
       "denied": "Mit den aktuellen Berechtigungen lässt sich dieser Prozess nicht öffnen, daher konnte sein Inhalt nicht gelesen werden. Er läuft möglicherweise als Administrator oder gehört einem anderen Benutzer.",
@@ -153,7 +165,10 @@
       "path": "Pfad",
       "committed": "Committed",
       "protect": "Schutz",
-      "regions": "Regionen"
+      "regions": "Regionen",
+      "key": "Name",
+      "value": "Wert",
+      "actions": "Aktionen"
     },
     "state": {
       "initialized": "Initialisiert",
@@ -183,5 +198,28 @@
       "mapped": "Zugeordnet",
       "private": "Privat"
     }
+  },
+  "hash": {
+    "calculate": "SHA-256 berechnen",
+    "recalculate": "Neu berechnen",
+    "calculating": "Wird berechnet.",
+    "copy": "Hash kopieren",
+    "copied": "SHA-256-Hash",
+    "virustotal": "Auf VirusTotal suchen",
+    "error": {
+      "notFound": "Die Datei wurde nicht gefunden.",
+      "accessDenied": "Keine Berechtigung zum Lesen der Datei.",
+      "directory": "Der Pfad ist ein Ordner, keine Datei.",
+      "busy": "Ein anderes Programm verwendet die Datei.",
+      "unreadable": "Die Datei kann nicht gelesen werden."
+    }
+  },
+  "audio": {
+    "mute": "Stummschalten",
+    "unmute": "Stummschaltung aufheben",
+    "statePlaying": "Wiedergabe läuft",
+    "stateMuted": "Stummgeschaltet",
+    "lower": "Lautstärke verringern",
+    "raise": "Lautstärke erhöhen"
   }
 }

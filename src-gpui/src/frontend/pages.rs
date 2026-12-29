@@ -74,6 +74,11 @@ impl Desktop {
         let filtered = !self.query.trim().is_empty();
         let accent = self.palette.accent;
         let processes = self.page == "processes";
+        let inspect_panel = if processes {
+            self.inspect_panel_ui(window, cx)
+        } else {
+            None
+        };
         div()
             .flex_1()
             .min_h_0()
@@ -143,6 +148,7 @@ impl Desktop {
                             .children(pane)
                             .children(bar),
                     )
+                    .children(inspect_panel)
                     .when_some(footer, |d, footer| d.child(footer)),
             )
             .into_any_element()
@@ -370,6 +376,35 @@ impl Desktop {
                     cx,
                 ),
             );
+            if let Some((from, to)) = self.history_zoom {
+                row = row
+                    .child(
+                        div()
+                            .h(px(28.))
+                            .px(px(8.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(4.))
+                            .border_1()
+                            .border_color(self.palette.stroke)
+                            .bg(self.palette.layer)
+                            .text_size(theme::font(12.))
+                            .text_color(self.palette.muted)
+                            .font_features(theme::tabular())
+                            .child(history::zoom_label(from, to)),
+                    )
+                    .child(
+                        self.btn(
+                            "history-reset-zoom",
+                            label("history.zoom.reset"),
+                            Some("ResetIcon"),
+                            widgets::Tone::Plain,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.history_reset_zoom(window, cx);
+                        })),
+                    );
+            }
             let can_export = !self.history_exporting
                 && self
                     .data
@@ -515,8 +550,28 @@ impl Desktop {
                 }
                 return;
             }
-            "inspectTab" | "inspectSort" => {
+            "inspectTab" | "inspectSort" | "inspectOpen" | "inspectClose" => {
                 self.inspect_preference(key, &value, window, cx);
+                return;
+            }
+            "audioSetMuted" => {
+                let pids: Vec<u32> = values(value.get("pids").unwrap_or(&Value::Null))
+                    .iter()
+                    .filter_map(|pid| pid.as_u64())
+                    .filter_map(|pid| u32::try_from(pid).ok())
+                    .collect();
+                let muted = boolean(&value, "muted");
+                self.audio_set_muted(pids, muted, window, cx);
+                return;
+            }
+            "audioSetVolume" => {
+                let pids: Vec<u32> = values(value.get("pids").unwrap_or(&Value::Null))
+                    .iter()
+                    .filter_map(|pid| pid.as_u64())
+                    .filter_map(|pid| u32::try_from(pid).ok())
+                    .collect();
+                let volume = number(&value, "volume") as f32;
+                self.audio_set_volume(pids, volume, window, cx);
                 return;
             }
             "columnsCategory" => {
@@ -646,7 +701,16 @@ impl Desktop {
             "historyRange" => {
                 self.history_range = value.as_str().unwrap_or("1h").into();
                 self.history_hover = None;
+                self.history_zoom = None;
+                self.history_zoom_base = None;
+                self.history_brush = None;
                 self.load_history(window, cx);
+            }
+            "historyResetZoom" | "historyZoomIn" | "historyZoomOut" => {
+                if !self.history_preference(key, &value, window, cx) {
+                    self.prefs.set(key, value);
+                }
+                return;
             }
             "historyMetric" => self.history_metric = value.as_str().unwrap_or("cpu").into(),
             "watchProcess" => {
@@ -690,6 +754,9 @@ impl Desktop {
                 self.data.remove("historyPeakAt");
                 self.history_cursor = None;
                 self.history_hover = None;
+                self.history_zoom = None;
+                self.history_zoom_base = None;
+                self.history_brush = None;
                 self.load_history(window, cx);
             }
             "goToService" => {

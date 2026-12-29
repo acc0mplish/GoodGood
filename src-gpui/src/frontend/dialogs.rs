@@ -616,7 +616,6 @@ impl Desktop {
                     // Stale results never survive a reopening.
                     self.data.remove("lockers");
                 }
-                "inspect" => self.inspect_prepare(&args, window, cx),
                 "rulePreview" => self.rule_preview_prepare(&args),
                 "ruleEvents" => self.rule_events_prepare(window, cx),
                 #[cfg(feature = "remediation")]
@@ -681,9 +680,6 @@ impl Desktop {
         }
         if kind == "dump" {
             self.dump_prepare(window, cx);
-        }
-        if kind == "inspect" {
-            self.inspect_start(window, cx);
         }
         if kind == "rulePreview" {
             self.rule_preview_read(window, cx);
@@ -861,7 +857,7 @@ impl Desktop {
         }
         if matches!(
             closed.kind.as_str(),
-            "task" | "columns" | "inspect" | "ruleEvents" | "auditEvidence" | "auditReport"
+            "task" | "columns" | "ruleEvents" | "auditEvidence" | "auditReport"
         ) {
             self.ui.input_subscriptions.clear();
         }
@@ -876,9 +872,6 @@ impl Desktop {
         #[cfg(feature = "remediation")]
         if closed.kind == "confirm" {
             self.audit_review_after_confirm(window, cx);
-        }
-        if closed.kind == "inspect" {
-            self.inspect_closed();
         }
         if !self
             .modal
@@ -1297,17 +1290,6 @@ impl Desktop {
                 let dialog = self.surface(dialog, id, 620., 16., window, cx);
                 self.filelock_dialog(dialog, &modal, window, cx)
             }
-            "inspect" => {
-                let dialog = self.surface(
-                    dialog,
-                    id,
-                    inspect::DIALOG_WIDTH,
-                    inspect::DIALOG_EDGE,
-                    window,
-                    cx,
-                );
-                self.inspect_dialog(dialog, &modal, window, cx)
-            }
             "rulePreview" | "ruleEvents" => {
                 let width = if modal.kind == "rulePreview" {
                     rule_events::DIALOG_WIDTH
@@ -1491,7 +1473,7 @@ impl Desktop {
             "onboarding" => self.onboarding_next(window, cx),
             "license" | "notices" | "shortcuts" | "whatsnew" => self.close_overlay(window, cx),
             "ruleAffinity" => self.apply_rule_affinity(window, cx),
-            "filelock" | "update" | "inspect" | "rulePreview" | "ruleEvents" => {}
+            "filelock" | "update" | "rulePreview" | "ruleEvents" => {}
             // Its buttons act for themselves; nothing is applied by Enter alone.
             #[cfg(feature = "remediation")]
             "auditReview" => {}
@@ -1588,7 +1570,7 @@ impl Desktop {
                 ),
                 cx,
             ),
-            "filelock" | "inspect" | "rulePreview" | "ruleEvents" => return,
+            "filelock" | "rulePreview" | "ruleEvents" => return,
             #[cfg(feature = "remediation")]
             "auditReview" => return,
             "auditEvidence" | "auditReport" => return,

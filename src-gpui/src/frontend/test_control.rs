@@ -715,6 +715,31 @@ impl Desktop {
                     "atEnd":about_max > 0.5 && (about_offset-about_max).abs() < 0.5},
                 "settingsScrollY":f32::from(self.settings_scroll.max_offset().y),"settingsTop":self.settings_scroll.top_item()});
             layout["watch"] = json!(self.data.get("processWatch").map(|watch|json!({"pid":watch["pid"],"state":watch["state"],"mode":watch["mode"],"runs":values(&watch["runs"]).len(),"liveRuns":watch["liveRuns"],"points":values(&watch["points"]).len(),"missing":values(&watch["points"]).iter().filter(|point|point["memory"].is_null()).count()})));
+            layout["history"]["zoom"] = json!(self.history_zoom);
+            layout["history"]["brush"] = json!(self.history_brush);
+            layout["inspectPanel"] = match self.ui.inspect.as_ref() {
+                Some(state) => json!({
+                    "open": true,
+                    "pid": state.pid,
+                    "createTime": state.create_time,
+                    "name": state.name,
+                    "tab": state.tab.key(),
+                    "height": self.inspect_height,
+                    "revealed": state.revealed.len(),
+                    "loading": state.tabs.iter().any(|tab| tab.loading),
+                    "reply": state.tabs.iter().any(|tab| tab.reply.is_some()),
+                }),
+                None => json!({"open": false}),
+            };
+            layout["audio"] = json!({
+                "available": self.audio.available,
+                "playing": self.audio.processes.values().filter(|app| app.active).map(|app| app.pid).collect::<Vec<_>>(),
+                "muted": self.audio.processes.values().filter(|app| app.active && app.muted).map(|app| app.pid).collect::<Vec<_>>(),
+            });
+            layout["fileHash"] = json!({
+                "busy": self.file_hash_busy,
+                "results": self.file_hash.keys().collect::<Vec<_>>(),
+            });
             layout["watchAction"] = json!(self.data.get("watchLastAction"));
             println!("{layout}");
         }

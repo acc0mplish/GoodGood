@@ -1,4 +1,9 @@
 {
+  "audio": {
+    "mute": "Stummschalten",
+    "unmute": "Stummschaltung aufheben",
+    "volume": "Lautstärke"
+  },
   "visibility": {
     "toggle": "Systemprozesse ausblenden",
     "show": "Systemprozesse anzeigen",

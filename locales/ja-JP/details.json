@@ -52,7 +52,9 @@
     "location": "ファイルの場所",
     "commandLine": "コマンドライン",
     "version": "ファイルバージョン",
-    "signature": "デジタル署名"
+    "signature": "デジタル署名",
+    "hash": "ファイル ハッシュ",
+    "audio": "オーディオ"
   },
   "signature": {
     "signer": "署名者",
@@ -97,6 +99,7 @@
   "version": "バージョン",
   "inspect": {
     "open": "プロセスを検査",
+    "resize": "検査パネルの高さを変更",
     "title": "{name} を検査",
     "pid": "PID {pid}",
     "search": "一覧内を検索",
@@ -113,7 +116,16 @@
       "threads": "スレッド",
       "handles": "ハンドル",
       "modules": "モジュール",
-      "memory": "メモリ"
+      "memory": "メモリ",
+      "environment": "環境変数"
+    },
+    "env": {
+      "show": "表示",
+      "hide": "隠す",
+      "copyKey": "名前をコピー",
+      "copyValue": "値をコピー",
+      "copiedKey": "環境変数名",
+      "copiedValue": "環境変数の値"
     },
     "access": {
       "denied": "現在の権限ではこのプロセスを開けないため、内容を読み取れませんでした。管理者として実行中か、別のユーザーのプロセスの可能性があります。",
@@ -150,7 +162,10 @@
       "path": "パス",
       "committed": "コミット済み",
       "protect": "保護",
-      "regions": "領域"
+      "regions": "領域",
+      "key": "名前",
+      "value": "値",
+      "actions": "操作"
     },
     "state": {
       "initialized": "初期化",
@@ -180,5 +195,28 @@
       "mapped": "マップ",
       "private": "プライベート"
     }
+  },
+  "hash": {
+    "calculate": "SHA-256 を計算",
+    "recalculate": "再計算",
+    "calculating": "計算しています。",
+    "copy": "ハッシュをコピー",
+    "copied": "SHA-256 ハッシュ",
+    "virustotal": "VirusTotal で検索",
+    "error": {
+      "notFound": "ファイルが見つかりません。",
+      "accessDenied": "ファイルを読み取る権限がありません。",
+      "directory": "パスはファイルではなくフォルダーです。",
+      "busy": "別のプログラムがファイルを使用中です。",
+      "unreadable": "ファイルを読み取れません。"
+    }
+  },
+  "audio": {
+    "mute": "ミュート",
+    "unmute": "ミュート解除",
+    "statePlaying": "再生中",
+    "stateMuted": "ミュート中",
+    "lower": "音量を下げる",
+    "raise": "音量を上げる"
   }
 }

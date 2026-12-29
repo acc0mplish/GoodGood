@@ -68,10 +68,10 @@ impl Desktop {
 
 /// The selected row resolved against the latest processes, so filtering or
 /// folding the table never makes a running process look exited.
-struct Picked<'a> {
-    process: Option<&'a Value>,
-    members: Vec<&'a Value>,
-    group: bool,
+pub(in crate::frontend) struct Picked<'a> {
+    pub(in crate::frontend) process: Option<&'a Value>,
+    pub(in crate::frontend) members: Vec<&'a Value>,
+    pub(in crate::frontend) group: bool,
 }
 
 /// One computer part in the overview, in the performance page's order.
@@ -199,7 +199,7 @@ impl Desktop {
         .into_any_element()
     }
 
-    fn details_pick(&self, key: &str) -> Option<Picked<'_>> {
+    pub(in crate::frontend) fn details_pick(&self, key: &str) -> Option<Picked<'_>> {
         // A category or user heading selected with the keyboard is no process.
         if key.is_empty()
             || key.starts_with("s:")
@@ -1061,6 +1061,14 @@ impl Desktop {
         {
             body = body.child(section);
         }
+        if !picked.group
+            && let Some(section) = self.details_hash_section(key, process, &mono, cx)
+        {
+            body = body.child(section);
+        }
+        if let Some(section) = self.details_audio(&picked.members, cx) {
+            body = body.child(section);
+        }
         body.into_any_element()
     }
 
@@ -1139,6 +1147,112 @@ impl Desktop {
                 })
                 .into_any_element(),
         )
+    }
+
+    /// The executable's SHA-256, computed only when its button is pressed.
+    fn details_hash_section(
+        &self,
+        key: &str,
+        process: &Value,
+        mono: &SharedString,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        let path = process["path"].as_str().filter(|path| !path.is_empty())?;
+        let p = self.palette;
+        let busy = self.file_hash_busy.as_deref() == Some(key);
+        let saved = self.file_hash.get(key);
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .child(self.details_section_title(label("details.section.hash")));
+        if busy {
+            body = body.child(
+                div()
+                    .text_size(theme::font(12.))
+                    .text_color(p.muted)
+                    .child(label("details.hash.calculating")),
+            );
+        } else {
+            if let Some(entry) = saved {
+                if let Some(hash) = entry["sha256"].as_str().filter(|hash| hash.len() == 64) {
+                    let display = format!("{}\n{}", &hash[..32], &hash[32..]);
+                    body = body.child(
+                        div()
+                            .flex()
+                            .items_start()
+                            .gap(px(4.))
+                            .child(self.details_code("process-hash", &display, mono))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(4.))
+                                    .child(self.details_icon_button(
+                                        "process-hash-copy",
+                                        "CopyIcon",
+                                        label("details.hash.copy"),
+                                        Action::Copy(hash.to_owned(), "details.hash.copied"),
+                                        px(14.),
+                                        cx,
+                                    ))
+                                    .child(self.details_icon_button(
+                                        "process-hash-virustotal",
+                                        "ExternalLinkIcon",
+                                        label("details.hash.virustotal"),
+                                        Action::Invoke(
+                                            "open_virustotal".into(),
+                                            json!({"hash": hash}),
+                                        ),
+                                        px(14.),
+                                        cx,
+                                    )),
+                            ),
+                    );
+                } else {
+                    let reason = text(entry, "error");
+                    let reason_key = match reason {
+                        "notFound" => "details.hash.error.notFound",
+                        "accessDenied" => "details.hash.error.accessDenied",
+                        "directory" => "details.hash.error.directory",
+                        "busy" => "details.hash.error.busy",
+                        _ => "details.hash.error.unreadable",
+                    };
+                    body = body.child(
+                        div()
+                            .text_size(theme::font(12.))
+                            .text_color(p.muted)
+                            .child(label(reason_key)),
+                    );
+                }
+            }
+            let button_label = label(if saved.is_some() {
+                "details.hash.recalculate"
+            } else {
+                "details.hash.calculate"
+            });
+            let path_owned = path.to_owned();
+            let key_owned = key.to_owned();
+            let button = self
+                .btn_small(
+                    "process-hash-calculate",
+                    button_label,
+                    Some("HashIcon"),
+                    widgets::Tone::Plain,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.file_hash_busy = Some(key_owned.clone());
+                    this.request(
+                        "file_hash",
+                        json!({"path": path_owned, "key": key_owned}),
+                        None,
+                        window,
+                        cx,
+                    );
+                    cx.notify();
+                }));
+            body = body.child(div().mt(px(6.)).child(button));
+        }
+        Some(body.into_any_element())
     }
 
     fn details_process_facts(
@@ -1708,7 +1822,7 @@ impl Desktop {
                     .w_full()
                     .on_click(cx.listener({
                         let target = json!({"pid":process["pid"],"createTime":process["createTime"],"name":process["name"]});
-                        move |this, _, window, cx| this.act(Action::Dialog("inspect".into(), target.clone()), window, cx)
+                        move |this, _, window, cx| this.act(Action::Preference("inspectOpen".into(), target.clone()), window, cx)
                     }))
             ));
         }

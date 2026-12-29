@@ -119,6 +119,26 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             argument::<String>(&args, "kind")?,
         ))
         .expect("serializable command response")),
+        "audio_sessions" => Ok(serde_json::to_value(crate::commands::audio_sessions())
+            .expect("serializable command response")),
+        "audio_set_muted" => crate::commands::audio_set_muted(
+            argument::<Vec<u32>>(&args, "pids")?,
+            argument::<bool>(&args, "muted")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "audio_set_volume" => crate::commands::audio_set_volume(
+            argument::<Vec<u32>>(&args, "pids")?,
+            argument::<f32>(&args, "volume")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "file_hash" => crate::commands::file_hash(argument::<String>(&args, "path")?)
+            .map(|value| serde_json::to_value(value).expect("serializable command response"))
+            .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "open_virustotal" => crate::commands::open_virustotal(argument::<String>(&args, "hash")?)
+            .map(|value| serde_json::to_value(value).expect("serializable command response"))
+            .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "disk_details" => crate::commands::disk_details(
             host.state(),
             host.state(),

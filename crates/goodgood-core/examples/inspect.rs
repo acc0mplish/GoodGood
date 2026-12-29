@@ -212,6 +212,14 @@ fn run(pid: u32, create_time: i64, kind: &str, runs: usize, names: bool, check: 
                 totals.image.allocations, totals.mapped.allocations, totals.private.allocations
             );
         }
+        Body::Environment { rows } => {
+            println!("         {} environment variables", rows.len());
+            if names {
+                for row in rows {
+                    println!("           {}", row.key);
+                }
+            }
+        }
         Body::None => {}
     }
 }

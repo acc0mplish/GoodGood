@@ -1347,6 +1347,45 @@ impl Desktop {
                         .collect(),
                 ),
         );
+        // Audio: mute or unmute and set the volume of the playing processes.
+        if let Some((pids, muted, volume)) = self.audio_for_row(row) {
+            items.push(
+                MenuItem::new(
+                    label(if muted {
+                        "processes.audio.unmute"
+                    } else {
+                        "processes.audio.mute"
+                    }),
+                    Action::Preference(
+                        "audioSetMuted".into(),
+                        json!({"pids": pids.clone(), "muted": !muted}),
+                    ),
+                )
+                .icon(if muted { "VolumeXIcon" } else { "Volume2Icon" })
+                .checked(muted),
+            );
+            let levels = [0.0f32, 0.25, 0.5, 0.75, 1.0];
+            items.push(
+                MenuItem::new(label("processes.audio.volume"), Action::CloseOverlay)
+                    .icon("Volume1Icon")
+                    .submenu(
+                        levels
+                            .iter()
+                            .map(|&level| {
+                                let percent = (level * 100.).round() as u32;
+                                MenuItem::new(
+                                    format!("{percent}%"),
+                                    Action::Preference(
+                                        "audioSetVolume".into(),
+                                        json!({"pids": pids.clone(), "volume": level}),
+                                    ),
+                                )
+                                .checked((volume - level).abs() < 0.06)
+                            })
+                            .collect(),
+                    ),
+            );
+        }
         // I/O and memory priority submenus, checked where every member agrees.
         for (kind, levels, glyph) in [
             ("ioPriority", &IO_PRIORITIES[..], "DiskIcon"),
@@ -1512,8 +1551,8 @@ impl Desktop {
             items.push(
                 MenuItem::new(
                     label("details.inspect.open"),
-                    Action::Dialog(
-                        "inspect".into(),
+                    Action::Preference(
+                        "inspectOpen".into(),
                         json!({
                             "pid": row.raw["pid"],
                             "createTime": row.raw["createTime"],

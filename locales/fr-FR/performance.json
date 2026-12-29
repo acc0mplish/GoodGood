@@ -427,6 +427,19 @@
     },
     "smart": "Attributs SMART",
     "smartSource": "Journal de santé NVMe",
+    "summaryCopy": "Copier le résumé",
+    "summaryCopied": "Résumé du disque",
+    "smartHistory": {
+      "title": "Historique SMART",
+      "since": "par rapport au {day}",
+      "remainingLife": "Vie restante {delta} %",
+      "reallocated": "Secteurs réalloués {delta}",
+      "pending": "Secteurs en attente {delta}",
+      "mediaErrors": "Erreurs média {delta}",
+      "day": "Date",
+      "life": "Vie restante",
+      "maxTemperature": "Température max."
+    },
     "group": {
       "health": "État de santé",
       "usage": "Utilisation",

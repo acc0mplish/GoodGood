@@ -432,6 +432,19 @@
     },
     "smart": "Атрибуты SMART",
     "smartSource": "Журнал состояния NVMe",
+    "summaryCopy": "Копировать сводку",
+    "summaryCopied": "Сводка диска",
+    "smartHistory": {
+      "title": "История SMART",
+      "since": "по сравнению с {day}",
+      "remainingLife": "Остаток ресурса {delta}%",
+      "reallocated": "Переназначенные сектора {delta}",
+      "pending": "Ожидающие сектора {delta}",
+      "mediaErrors": "Ошибки носителя {delta}",
+      "day": "Дата",
+      "life": "Остаток ресурса",
+      "maxTemperature": "Макс. температура"
+    },
     "group": {
       "health": "Состояние",
       "usage": "Использование",

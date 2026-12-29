@@ -121,6 +121,8 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         .expect("serializable command response")),
         "disk_details" => crate::commands::disk_details(
             host.state(),
+            host.state(),
+            host.state(),
             argument::<u32>(&args, "index")?,
             argument::<bool>(&args, "manual")?,
         )

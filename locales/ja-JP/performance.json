@@ -417,6 +417,19 @@
     },
     "smart": "SMART 属性",
     "smartSource": "NVMe ヘルスログ",
+    "summaryCopy": "概要をコピー",
+    "summaryCopied": "ディスク概要",
+    "smartHistory": {
+      "title": "SMART 履歴",
+      "since": "{day} との比較",
+      "remainingLife": "残り寿命 {delta}%",
+      "reallocated": "代替処理済みセクター {delta}",
+      "pending": "保留中セクター {delta}",
+      "mediaErrors": "メディアエラー {delta}",
+      "day": "日付",
+      "life": "残り寿命",
+      "maxTemperature": "最高温度"
+    },
     "group": {
       "health": "正常性",
       "usage": "使用状況",

@@ -407,6 +407,19 @@
     },
     "smart": "SMART 특성",
     "smartSource": "NVMe 상태 로그",
+    "summaryCopy": "요약 복사",
+    "summaryCopied": "디스크 요약",
+    "smartHistory": {
+      "title": "SMART 기록",
+      "since": "{day} 대비",
+      "remainingLife": "남은 수명 {delta}%",
+      "reallocated": "재할당 섹터 {delta}",
+      "pending": "보류 중 섹터 {delta}",
+      "mediaErrors": "미디어 오류 {delta}",
+      "day": "날짜",
+      "life": "남은 수명",
+      "maxTemperature": "최고 온도"
+    },
     "group": {
       "health": "상태",
       "usage": "사용량",

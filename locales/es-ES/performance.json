@@ -427,6 +427,19 @@
     },
     "smart": "Atributos de SMART",
     "smartSource": "Registro de estado NVMe",
+    "summaryCopy": "Copiar resumen",
+    "summaryCopied": "Resumen del disco",
+    "smartHistory": {
+      "title": "Historial SMART",
+      "since": "frente a {day}",
+      "remainingLife": "Vida restante {delta} %",
+      "reallocated": "Sectores reasignados {delta}",
+      "pending": "Sectores pendientes {delta}",
+      "mediaErrors": "Errores multimedia {delta}",
+      "day": "Fecha",
+      "life": "Vida restante",
+      "maxTemperature": "Temperatura máxima"
+    },
     "group": {
       "health": "Estado",
       "usage": "Uso",

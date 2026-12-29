@@ -419,6 +419,19 @@
     },
     "smart": "SMART attributes",
     "smartSource": "NVMe health log",
+    "summaryCopy": "Copy summary",
+    "summaryCopied": "Disk summary",
+    "smartHistory": {
+      "title": "SMART history",
+      "since": "vs. {day}",
+      "remainingLife": "Remaining life {delta}%",
+      "reallocated": "Reallocated sectors {delta}",
+      "pending": "Pending sectors {delta}",
+      "mediaErrors": "Media errors {delta}",
+      "day": "Date",
+      "life": "Remaining life",
+      "maxTemperature": "Max temperature"
+    },
     "group": {
       "health": "Health",
       "usage": "Usage",

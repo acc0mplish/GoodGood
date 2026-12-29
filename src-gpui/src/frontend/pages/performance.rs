@@ -3127,6 +3127,13 @@ impl Desktop {
             .gap(px(8.))
             .child(self.sensor_reset_button("disk-sensor-reset", cx))
             .child(pages)
+            .when_some(
+                info["index"]
+                    .as_u64()
+                    .filter(|_| details)
+                    .and_then(|index| self.disk_summary_button(index, cx)),
+                |d, button| d.child(button),
+            )
             .when_some(info["index"].as_u64().filter(|_| details), |d, index| {
                 d.child(self.disk_refresh_button("disk-details-refresh", index, cx))
             })

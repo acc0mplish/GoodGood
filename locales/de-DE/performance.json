@@ -422,6 +422,19 @@
     },
     "smart": "SMART-Attribute",
     "smartSource": "NVMe Gesundheitsprotokoll",
+    "summaryCopy": "Zusammenfassung kopieren",
+    "summaryCopied": "Datenträgerzusammenfassung",
+    "smartHistory": {
+      "title": "SMART-Verlauf",
+      "since": "gegenüber {day}",
+      "remainingLife": "Restlebensdauer {delta} %",
+      "reallocated": "Neu zugewiesene Sektoren {delta}",
+      "pending": "Ausstehende Sektoren {delta}",
+      "mediaErrors": "Medienfehler {delta}",
+      "day": "Datum",
+      "life": "Restlebensdauer",
+      "maxTemperature": "Höchsttemperatur"
+    },
     "group": {
       "health": "Zustand",
       "usage": "Verwendung",

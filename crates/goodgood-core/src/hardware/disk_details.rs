@@ -8,6 +8,7 @@ mod legacy;
 mod nvme;
 pub(crate) mod pcie;
 mod scsi;
+pub mod smart_history;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 

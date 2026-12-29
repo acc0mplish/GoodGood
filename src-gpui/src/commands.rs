@@ -386,14 +386,39 @@ pub fn inspect_process(pid: u32, create_time: i64, kind: String) -> InspectReply
     inspect::inspect(pid, create_time, &kind)
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskDetailsResponse {
+    #[serde(flatten)]
+    details: DiskDetails,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    smart_history: Option<goodgood_core::hardware::disk_details::smart_history::SmartHistoryView>,
+}
+
 /// Reads one disk behind the crash guard. `manual` is true only for a read the
-/// user asked for; an automatic read stays paused while a marker exists.
+/// user asked for; an automatic read stays paused while a marker exists. With
+/// history recording on, the day's SMART snapshot and its changes are kept.
 pub fn disk_details(
     guard: State<'_, Guard>,
+    settings: State<'_, SettingsStore>,
+    history: State<'_, HistoryDir>,
     index: u32,
     manual: bool,
-) -> Result<DiskDetails, serde_json::Value> {
-    guarded(&guard, index, manual, goodgood_service::disk_details)
+) -> Result<DiskDetailsResponse, serde_json::Value> {
+    let details = guarded(&guard, index, manual, goodgood_service::disk_details)?;
+    let smart_history = if settings.get().history {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+        goodgood_core::hardware::disk_details::smart_history::record(&history.0, &details, now)
+    } else {
+        None
+    };
+    Ok(DiskDetailsResponse {
+        details,
+        smart_history,
+    })
 }
 
 /// A read is definitive unless the service query came back `Unavailable`

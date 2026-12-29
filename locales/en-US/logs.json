@@ -255,5 +255,9 @@
       "blueBox": "Upgrade log",
       "setupApiSetup": "Device log during Windows installation"
     }
+  },
+  "itemView": {
+    "banner": "Showing the view opened from an item.",
+    "back": "Back to {name}"
   }
 }

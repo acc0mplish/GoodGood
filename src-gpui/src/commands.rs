@@ -1403,6 +1403,7 @@ pub fn audit_capture_stop() {
 /// Writes the evidence folder into one chosen in a native dialog, from the
 /// report the page shows (`checked_at`). Nothing is written when an input is
 /// refused.
+#[allow(clippy::too_many_arguments)]
 pub fn audit_evidence(
     asset_id: Option<String>,
     before: crate::commands::evidence::Before,
@@ -1411,6 +1412,7 @@ pub fn audit_evidence(
     logs: bool,
     mark: Option<goodgood_core::audit::evidence::MarkStyle>,
     checked_at: i64,
+    exceptions: std::collections::BTreeMap<String, String>,
 ) -> crate::commands::evidence::Outcome {
     evidence::save(evidence::Input {
         asset_id,
@@ -1420,6 +1422,7 @@ pub fn audit_evidence(
         logs,
         mark,
         checked_at,
+        exceptions,
     })
 }
 
@@ -1435,6 +1438,7 @@ pub fn audit_report_pick(
 /// Writes the report the page shows to the chosen file in the chosen format.
 /// The font follows the preferences file as on the command line. Runs on a
 /// worker thread.
+#[allow(clippy::too_many_arguments)]
 pub fn audit_report(
     app: crate::native_runtime::Host,
     path: String,
@@ -1443,27 +1447,32 @@ pub fn audit_report(
     asset_id: Option<String>,
     checked_at: i64,
     overwrite: bool,
+    attachments: Vec<crate::commands::evidence::Attach>,
+    exceptions: std::collections::BTreeMap<String, String>,
 ) -> crate::commands::report::Outcome {
     report::save(
-        &app, &path, &format, sensitive, asset_id, checked_at, overwrite,
+        &app,
+        &path,
+        &format,
+        sensitive,
+        asset_id,
+        checked_at,
+        overwrite,
+        &attachments,
+        exceptions,
     )
 }
 
-/// Shows the printer chooser on the interface thread and returns its device
-/// context for the worker that prints.
-pub fn audit_print_setup(app: crate::native_runtime::Host) -> crate::commands::print::Setup {
-    print::setup(&app)
-}
-
-/// Prints the kept report through the device context chosen by
-/// `audit_print_setup`. Runs on a worker thread and deletes the context.
-pub fn audit_print_job(
+/// Shows the printer chooser and prints the kept report on the chosen device
+/// context. Runs on a worker thread so the interface keeps answering while the
+/// dialog is open and the job spools.
+pub fn audit_print(
     app: crate::native_runtime::Host,
-    dc: i64,
-    printer: String,
     checked_at: i64,
+    attachments: Vec<crate::commands::evidence::Attach>,
+    exceptions: std::collections::BTreeMap<String, String>,
 ) -> crate::commands::print::Outcome {
-    print::job(&app, dc, &printer, checked_at)
+    print::run(&app, checked_at, &attachments, exceptions)
 }
 
 /// Opens the evidence folder written last; the page names no path.

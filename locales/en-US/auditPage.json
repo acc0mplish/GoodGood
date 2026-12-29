@@ -75,7 +75,8 @@
     "remedy": "How to remedy",
     "impact": "Impact",
     "reveal": "Show hidden values",
-    "hide": "Hide values"
+    "hide": "Hide values",
+    "exceptionHint": "Reason to accept this item as an exception."
   },
   "partial": "Partly checked",
   "hidden": "Hidden",
@@ -162,6 +163,9 @@
   "menu": {
     "copyItem": "Copy item number and name",
     "copyWhat": "item number and name"
+  },
+  "save": {
+    "menu": "Save"
   },
   "report": {
     "buttonSave": "Save report…",

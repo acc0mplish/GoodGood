@@ -1,7 +1,7 @@
 //! Saving a report file from the audit page and printing it: the dialog's
 //! format and original-values choices, the destination file, overwriting and
 //! what came of the save or print. The host encodes and writes the file
-//! (`audit_report`) and draws the print pages (`audit_print_job`).
+//! (`audit_report`) and draws the print pages (`audit_print`).
 use super::super::dialogs::Modal;
 use super::super::*;
 use super::AuditAction;
@@ -157,7 +157,7 @@ impl Desktop {
     fn audit_printing(&self) -> bool {
         self.pending
             .values()
-            .any(|pending| pending.command == "audit_print_job")
+            .any(|pending| pending.command == "audit_print")
     }
 
     fn audit_report_busy(&self) -> bool {
@@ -229,9 +229,16 @@ impl Desktop {
                 .report
                 .set_asset_id(input.read(cx).value().to_string());
         }
+        self.audit_exception_flush(cx);
         let checked_at = self.audit_checked_at();
         let needs_confirm = self.audit.report.exists();
-        let args = self.audit.report.save_request(checked_at, needs_confirm);
+        let mut args = self.audit.report.save_request(checked_at, needs_confirm);
+        args["attachments"] = json!(
+            self.audit
+                .evidence
+                .attachments_payload(self.audit.report.sensitive())
+        );
+        args["exceptions"] = self.audit_exceptions_value();
         self.audit.report.notice = None;
         self.close_overlay(window, cx);
         if needs_confirm {
@@ -266,10 +273,15 @@ impl Desktop {
         if !self.audit_enabled() || !self.audit_report_ready() {
             return;
         }
+        self.audit_exception_flush(cx);
         self.audit.report.notice = None;
-        // The printer chooser runs on the interface thread; the job it hands
-        // over runs on a worker thread.
-        self.request("audit_print_setup", json!({}), None, window, cx);
+        // The printer chooser and the job run in one worker thread.
+        let args = json!({
+            "checkedAt": self.audit_checked_at(),
+            "attachments": self.audit.evidence.attachments_payload(false),
+            "exceptions": self.audit_exceptions_value(),
+        });
+        self.request("audit_print", args, None, window, cx);
         cx.notify();
     }
 
@@ -305,47 +317,8 @@ impl Desktop {
                 _ => {}
             },
             "audit_report" => self.audit_report_finished(args, result, window, cx),
-            "audit_print_job" => self.audit_print_finished(result),
+            "audit_print" => self.audit_print_finished(result),
             _ => {}
-        }
-        window.refresh();
-        cx.notify();
-    }
-
-    /// The chooser runs on the interface thread. When a printer was chosen,
-    /// hand its device context to a worker for the drawing.
-    pub(in crate::frontend) fn audit_print_setup_arrived(
-        &mut self,
-        result: Result<Value, Value>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.audit_enabled() {
-            return;
-        }
-        match result {
-            Ok(value) if text(&value, "state") == "selected" => {
-                let args = json!({
-                    "dc": value["dc"],
-                    "printer": value["printer"],
-                    "checkedAt": self.audit_checked_at(),
-                });
-                self.request("audit_print_job", args, Some("auditPrint"), window, cx);
-            }
-            Ok(value) if text(&value, "state") == "failed" => {
-                self.audit.report.notice = Some(Notice::Problems(vec![tr!(
-                    "auditPage.report.printFailed",
-                    error = text(&value, "error")
-                )]));
-            }
-            // Cancelled at the printer chooser: nothing is printed or said.
-            Ok(_) => {}
-            Err(error) => {
-                self.audit.report.notice = Some(Notice::Problems(vec![tr!(
-                    "auditPage.report.printFailed",
-                    error = error.as_str().unwrap_or_default()
-                )]));
-            }
         }
         window.refresh();
         cx.notify();
@@ -450,31 +423,41 @@ impl Desktop {
         }
     }
 
-    /// "Save report…" in the title row.
-    pub(in crate::frontend) fn audit_report_button(
+    /// The entries of the unified "Save" menu.
+    fn audit_save_items(&self) -> Vec<MenuItem> {
+        vec![
+            MenuItem::new(
+                label("auditPage.report.buttonSave"),
+                Action::Audit(AuditAction::Report),
+            ),
+            MenuItem::new(
+                label("auditPage.evidence.button"),
+                Action::Audit(AuditAction::Evidence),
+            ),
+        ]
+    }
+
+    /// The unified "Save" menu in the title row: a report file or the evidence
+    /// folder.
+    pub(in crate::frontend) fn audit_save_menu(
         &self,
         window: &Window,
-        cx: &Context<Self>,
-    ) -> Option<(Button, Pixels)> {
+        cx: &mut Context<Self>,
+    ) -> Option<(AnyElement, Pixels)> {
         if self.page != "audit" || self.audit_report().is_none() || narrow(window) {
             return None;
         }
-        let busy = !self.audit_report_ready();
-        let text = label("auditPage.report.buttonSave");
+        let busy = !self.audit_can_prepare();
+        let text = label("auditPage.save.menu");
         let width = theme::text_width(&text, cx.theme().font_size, window, cx).ceil()
-            + px(16. + 6. + 2. * 12. + 2. + 8.);
-        let button = self
-            .tool_button(
-                "audit-report",
-                text,
-                Some("DocumentIcon"),
-                Action::Audit(AuditAction::Report),
-                false,
-                cx,
-            )
-            .disabled(busy)
-            .when(busy, |b| b.opacity(0.6));
-        Some((button, width))
+            + px(16. + 6. + 6. + 14. - 4. + 2. * 12. + 2. + 8.);
+        let items = self.audit_save_items();
+        let menu = self.drop_down_glyph("audit-save", text, Some("SaveFolderIcon"), items, cx);
+        let menu = div()
+            .when(busy, |d| d.opacity(0.6))
+            .child(menu)
+            .into_any_element();
+        Some((menu, width))
     }
 
     /// "Print" in the title row.
@@ -504,37 +487,40 @@ impl Desktop {
         Some((button, width))
     }
 
-    /// The same buttons where the title row has no room for them.
-    pub(in crate::frontend) fn audit_report_footer(
+    /// The save menu and print where the title row has no room for them.
+    pub(in crate::frontend) fn audit_save_footer(
         &self,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Option<(Button, Button)> {
-        narrow(window).then(|| {
-            let save = self
-                .btn_small(
-                    "audit-report-footer",
-                    label("auditPage.report.buttonSave"),
-                    Some("DocumentIcon"),
-                    Tone::Plain,
-                )
-                .inert_dimmed(!self.audit_report_ready())
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.act(Action::Audit(AuditAction::Report), window, cx)
-                }));
-            let print = self
-                .btn_small(
-                    "audit-print-footer",
-                    label("auditPage.report.buttonPrint"),
-                    None,
-                    Tone::Plain,
-                )
-                .inert_dimmed(!self.audit_report_ready())
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.act(Action::Audit(AuditAction::Print), window, cx)
-                }));
-            (save, print)
-        })
+    ) -> Option<(AnyElement, Button)> {
+        if !narrow(window) || self.audit_report().is_none() {
+            return None;
+        }
+        let busy = !self.audit_can_prepare();
+        let items = self.audit_save_items();
+        let menu = self.drop_down_small(
+            "audit-save",
+            label("auditPage.save.menu"),
+            Some("SaveFolderIcon"),
+            items,
+            cx,
+        );
+        let menu = div()
+            .when(busy, |d| d.opacity(0.6))
+            .child(menu)
+            .into_any_element();
+        let print = self
+            .btn_small(
+                "audit-print-footer",
+                label("auditPage.report.buttonPrint"),
+                None,
+                Tone::Plain,
+            )
+            .inert_dimmed(!self.audit_report_ready())
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.act(Action::Audit(AuditAction::Print), window, cx)
+            }));
+        Some((menu, print))
     }
 
     /// The running save or print, or how the last one ended.

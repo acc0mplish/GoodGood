@@ -66,6 +66,8 @@ pub(super) enum LogsAction {
     OtherPick(String),
     OtherConfirm,
     Around(i64),
+    /// Back to the page or main view an item view was opened from.
+    Back,
     HelpPick(filter::HelpChoice),
 }
 #[allow(dead_code)] // The page view chooses a tab.
@@ -123,6 +125,7 @@ pub(in crate::frontend) type ChannelCache = RefCell<Option<(String, Arc<Vec<Stri
 /// The filters and source choices that a page view keeps across view switches.
 #[derive(Clone, Debug, PartialEq)]
 struct PageFilters {
+    view: model::View,
     conditions: model::Conditions,
     channels: Vec<String>,
     period: model::Period,
@@ -207,6 +210,8 @@ pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) other_input: Option<Subscription>,
     pub(in crate::frontend) other_filtered: ChannelCache,
     item_return: Option<ItemReturn>,
+    /// The page the related logs came from, when they were opened from one.
+    pub(in crate::frontend) return_page: Option<String>,
 }
 impl Default for LogsState {
     fn default() -> Self {
@@ -270,6 +275,7 @@ impl Default for LogsState {
             other_input: None,
             other_filtered: RefCell::new(None),
             item_return: None,
+            return_page: None,
         }
     }
 }
@@ -363,6 +369,7 @@ impl LogsState {
     }
     fn page_filters(&self) -> PageFilters {
         PageFilters {
+            view: self.view,
             conditions: self.conditions.clone(),
             channels: self.channels.clone(),
             period: self.period,
@@ -380,6 +387,7 @@ impl LogsState {
     /// Remembers the filters an opened item left, keeping the first view before it.
     fn mark_item_view(&mut self, before: PageFilters) {
         let opened = self.page_filters();
+        self.return_page = None;
         match &mut self.item_return {
             Some(item) => item.opened = opened,
             None => {
@@ -407,6 +415,14 @@ impl LogsState {
         self.set_page_filters(item.before);
         change
     }
+    /// The view an item view was opened from.
+    pub(in crate::frontend) fn item_origin_view(&self) -> Option<model::View> {
+        self.item_return.as_ref().map(|item| item.before.view)
+    }
+    /// Whether the shown view was opened from an item.
+    pub(in crate::frontend) fn in_item_view(&self) -> bool {
+        self.item_return.is_some()
+    }
     /// Returns to a main view: closes text logs, drops opened-item filters that
     /// the user has not changed since, and clears the event detail selection.
     fn show_main_view(&mut self, view: model::View, left_file: bool) -> MainViewEffect {
@@ -417,6 +433,7 @@ impl LogsState {
             self.text.close();
         }
         let change = self.restore_main_filters();
+        self.return_page = None;
         self.selected = None;
         self.detail = None;
         self.revealed = None;
@@ -1553,6 +1570,7 @@ impl Desktop {
         self.logs_close_dialogs(window, cx);
         self.logs.text_open = false;
         self.logs.text.close();
+        let origin = (self.page != "logs").then(|| self.page.clone());
         let before = self.logs.begin_item_view();
         let channels = related
             .channels
@@ -1565,6 +1583,7 @@ impl Desktop {
         self.logs.conditions = model::Conditions::for_related(name, related);
         self.logs_clear_details();
         self.logs.mark_item_view(before);
+        self.logs.return_page = origin;
         self.logs_live_stop();
         if self.page == "logs" {
             self.logs_set_query(String::new(), window, cx);
@@ -1619,6 +1638,28 @@ impl Desktop {
         let args = serde_json::json!({ "period": period.token() });
         self.request("logs_elevate", args, None, w, c);
     }
+    /// Switches to a main view, restoring the filters before an opened item.
+    fn logs_main_view(
+        &mut self,
+        view: model::View,
+        left_file: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let effect = self.logs.show_main_view(view, left_file);
+        if effect.query_changed {
+            let query = self.logs.conditions.query.clone();
+            self.logs_set_query(query, window, cx);
+        }
+        if effect.sync_range {
+            self.logs_sync_range();
+        }
+        if effect.start {
+            self.logs_start(window, cx);
+        } else if effect.recompute {
+            self.logs_recompute(cx);
+        }
+    }
     pub(in crate::frontend) fn logs_action(
         &mut self,
         action: LogsAction,
@@ -1634,19 +1675,12 @@ impl Desktop {
         }
         self.logs.stop_live_for(&action);
         match action {
-            LogsAction::View(view) => {
-                let effect = self.logs.show_main_view(view, left_file);
-                if effect.query_changed {
-                    let query = self.logs.conditions.query.clone();
-                    self.logs_set_query(query, window, cx);
-                }
-                if effect.sync_range {
-                    self.logs_sync_range();
-                }
-                if effect.start {
-                    self.logs_start(window, cx);
-                } else if effect.recompute {
-                    self.logs_recompute(cx);
+            LogsAction::View(view) => self.logs_main_view(view, left_file, window, cx),
+            LogsAction::Back => {
+                if let Some(page) = self.logs.return_page.take() {
+                    self.act(Action::Page(page), window, cx);
+                } else if let Some(view) = self.logs.item_origin_view() {
+                    self.logs_main_view(view, false, window, cx);
                 }
             }
             LogsAction::Sort(column) => {
@@ -2226,6 +2260,45 @@ mod tests {
         state.mark_item_view(before);
         state
     }
+    #[test]
+    fn going_back_from_an_item_view_returns_to_the_view_it_was_opened_from() {
+        let mut state = LogsState {
+            view: View::Groups,
+            ..Default::default()
+        };
+        let before = state.begin_item_view();
+        assert_eq!(before.view, View::Groups);
+        state.view = View::All;
+        state.mark_item_view(before);
+        assert_eq!(state.item_origin_view(), Some(View::Groups));
+        assert!(state.in_item_view());
+        state.return_page = Some("audit".into());
+        state.show_main_view(View::Groups, false);
+        assert_eq!(state.view, View::Groups);
+        assert!(state.return_page.is_none());
+        assert!(!state.in_item_view());
+
+        // The view before the item is what Back switches to.
+        let mut state = LogsState::default();
+        let before = state.begin_item_view();
+        state.view = View::All;
+        state.mark_item_view(before);
+        let origin = state.item_origin_view().expect("origin view");
+        state.show_main_view(origin, false);
+        assert_eq!(state.view, View::Key);
+    }
+
+    #[test]
+    fn marking_a_new_item_view_forgets_the_page_the_old_one_came_from() {
+        let mut state = LogsState {
+            return_page: Some("audit".into()),
+            ..Default::default()
+        };
+        let before = state.begin_item_view();
+        state.mark_item_view(before);
+        assert!(state.return_page.is_none());
+    }
+
     #[test]
     fn returning_from_a_topic_card_restores_the_main_view_and_clears_details() {
         let mut state = topic_state(known::Topic::LogCleared);

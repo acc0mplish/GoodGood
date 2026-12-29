@@ -1,10 +1,10 @@
 //! Printing an audit report through GDI.
 //!
-//! The print dialog runs on the interface thread and hands its device context
-//! to a worker thread, which draws the same page list as PDF with vector text
-//! and shapes. Bundled fonts are added to the process with
-//! `AddFontMemResourceEx`; system fallback fonts are selected by their GDI
-//! family name.
+//! The print dialog and the drawing both run on worker threads, so the
+//! interface keeps answering while the dialog is open and while the job
+//! spools. The drawing uses the same page list as PDF with vector text and
+//! shapes. Bundled fonts are added to the process with `AddFontMemResourceEx`;
+//! system fallback fonts are selected by their GDI family name.
 
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -49,6 +49,9 @@ unsafe extern "system" {
     #[link_name = "AbortDoc"]
     fn abort_doc(hdc: HDC) -> i32;
 }
+use windows::Win32::System::Com::{
+    COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+};
 use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
 use windows::Win32::UI::Controls::Dialogs::{
     CommDlgExtendedError, PD_NOPAGENUMS, PD_NOSELECTION, PD_RESULT_PRINT, PD_RETURNDC, PRINTDLGEXW,
@@ -223,9 +226,12 @@ unsafe fn device_name(hdevnames: HGLOBAL) -> Option<String> {
     name
 }
 
-/// Shows `PrintDlgExW` on the interface thread. The returned device context is
-/// deleted by the worker that prints with it.
-pub(super) fn setup(app: &crate::native_runtime::Host) -> Setup {
+/// Shows `PrintDlgExW` on a worker thread while the interface keeps pumping
+/// its messages; the dialog is modal to the main window. The returned device
+/// context is deleted by the worker that prints with it.
+fn setup(app: &crate::native_runtime::Host) -> Setup {
+    // Common dialogs may use shell extensions that need COM on this thread.
+    let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
     let owner = app.get_window("main").and_then(|window| window.hwnd().ok());
     let mut dialog = PRINTDLGEXW {
         lStructSize: size_of::<PRINTDLGEXW>() as u32,
@@ -281,6 +287,9 @@ pub(super) fn setup(app: &crate::native_runtime::Host) -> Setup {
         if !dialog.hDevNames.0.is_null() {
             let _ = GlobalFree(Some(dialog.hDevNames));
         }
+    }
+    if com.is_ok() {
+        unsafe { CoUninitialize() };
     }
     match state {
         Setup::Cancelled => log::info!("audit print dialog; state=cancelled"),
@@ -661,16 +670,27 @@ fn print_pages_to(hdc: HDC, printer: &str, pages: &Pages, title: &str) -> Outcom
         offset_y: cap(PHYSICALOFFSETY),
     };
     let fit = fit_page(caps, print_pages::PAGE_WIDTH, print_pages::PAGE_HEIGHT);
-    let output = match unique_output_path() {
-        Ok(path) => path,
-        Err(error) => return Outcome::Failed { error },
+    // Only "Microsoft Print to PDF" writes to a file of ours: a real printer
+    // gets the job through its port, and giving it a file name would divert
+    // the spooled output into that temporary file instead of the printer.
+    let pdf_output_path = if is_microsoft_pdf(printer) {
+        match unique_output_path() {
+            Ok(path) => Some(path),
+            Err(error) => return Outcome::Failed { error },
+        }
+    } else {
+        None
     };
-    let output_wide = wide(&output.to_string_lossy());
+    let output_wide = pdf_output_path
+        .as_ref()
+        .map(|path| wide(&path.to_string_lossy()));
     let document_wide = wide(title);
     let info = DocInfoW {
         cb_size: size_of::<DocInfoW>() as i32,
         doc_name: PCWSTR(document_wide.as_ptr()),
-        output: PCWSTR(output_wide.as_ptr()),
+        output: output_wide
+            .as_ref()
+            .map_or(PCWSTR::null(), |output| PCWSTR(output.as_ptr())),
         datatype: PCWSTR::null(),
         fw_type: 0,
     };
@@ -762,7 +782,7 @@ fn print_pages_to(hdc: HDC, printer: &str, pages: &Pages, title: &str) -> Outcom
             error: format!("EndDoc failed ({})", error.0),
         };
     }
-    let pdf_output = is_microsoft_pdf(printer).then(|| output.to_string_lossy().into_owned());
+    let pdf_output = pdf_output_path.map(|path| path.to_string_lossy().into_owned());
     log::info!(
         "audit report printed; pages={}; bytes_output={}",
         pages.pages.len(),
@@ -776,11 +796,13 @@ fn print_pages_to(hdc: HDC, printer: &str, pages: &Pages, title: &str) -> Outcom
 
 /// Draws the kept report on the printer device context handed over by the
 /// print dialog, on a worker thread. Always deletes the device context.
-pub(super) fn job(
+fn job(
     app: &crate::native_runtime::Host,
     dc: i64,
     printer: &str,
     checked_at: i64,
+    attachments: &[evidence::Attach],
+    exceptions: std::collections::BTreeMap<String, String>,
 ) -> Outcome {
     let device = Dc(HDC(dc as _));
     let Some(report) = evidence::report_at(checked_at) else {
@@ -792,9 +814,22 @@ pub(super) fn job(
         include_sensitive: false,
         asset_id: None,
         checked_at: crate::cli::local_time(report.checked_at),
+        exceptions,
     };
     let font = report::font_from_preferences(app);
-    let pictures = goodgood_core::audit::evidence::pictures(&report, &i18n::text, &options, &[]);
+    // The printout hides original values, so photographs that show names stay out.
+    let attached =
+        match evidence::report_attachments(&report, report.checked_at, attachments, false) {
+            Ok(attached) => attached,
+            Err(error) => return Outcome::Failed { error },
+        };
+    let mut pictures =
+        goodgood_core::audit::evidence::pictures(&report, &i18n::text, &options, &[]);
+    pictures.extend(
+        attached
+            .iter()
+            .map(|one| (one.item().to_owned(), one.png().to_vec())),
+    );
     let document =
         goodgood_app::report::document(&report, &i18n::text, &options, &[], &pictures, font);
     let pages = match print_pages::pages(&document) {
@@ -806,6 +841,29 @@ pub(super) fn job(
         }
     };
     print_pages_to(device.0, printer, &pages, &document.title)
+}
+
+/// Shows the printer chooser and draws the kept report on the chosen device
+/// context in the same worker thread: the context is created, used and deleted
+/// there, and the interface stays free while the dialog is open.
+pub(super) fn run(
+    app: &crate::native_runtime::Host,
+    checked_at: i64,
+    attachments: &[evidence::Attach],
+    exceptions: std::collections::BTreeMap<String, String>,
+) -> Outcome {
+    if evidence::report_at(checked_at).is_none() {
+        return Outcome::Failed {
+            error: tr!("auditPage.report.stale"),
+        };
+    }
+    match setup(app) {
+        Setup::Cancelled => Outcome::Cancelled,
+        Setup::Failed { error } => Outcome::Failed { error },
+        Setup::Selected { dc, printer } => {
+            job(app, dc, &printer, checked_at, attachments, exceptions)
+        }
+    }
 }
 
 #[cfg(test)]

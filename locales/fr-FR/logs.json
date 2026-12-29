@@ -255,5 +255,9 @@
       "blueBox": "Journal de mise à niveau",
       "setupApiSetup": "Journal des périphériques pendant l’installation de Windows"
     }
+  },
+  "itemView": {
+    "banner": "Vue ouverte depuis un élément.",
+    "back": "Retour à {name}"
   }
 }

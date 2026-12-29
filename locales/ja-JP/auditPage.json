@@ -75,7 +75,8 @@
     "remedy": "対処方法",
     "impact": "影響",
     "reveal": "非表示の値を表示",
-    "hide": "値を隠す"
+    "hide": "値を隠す",
+    "exceptionHint": "例外として認める理由を入力します。"
   },
   "partial": "一部のみ確認",
   "hidden": "非表示",
@@ -159,6 +160,9 @@
   "menu": {
     "copyItem": "項目番号と名前をコピー",
     "copyWhat": "項目番号と名前"
+  },
+  "save": {
+    "menu": "保存"
   },
   "report": {
     "buttonSave": "レポートを保存…",

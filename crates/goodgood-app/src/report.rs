@@ -469,9 +469,20 @@ fn item_record(
             doc_text(&text(&core_report::title_key(finding.id, name))),
         );
     }
-    // The guide lets a justified exception count as good: leave room for it.
+    // The guide lets a justified exception count as good: leave room for it,
+    // with what the user wrote when there is a reason.
     if matches!(finding.status, Status::Vulnerable | Status::Manual) {
-        record = record.blank(column("exception"));
+        match options
+            .exceptions
+            .get(finding.id)
+            .map(String::as_str)
+            .filter(|value| !value.trim().is_empty())
+        {
+            Some(value) => {
+                record = record.field(column("exception"), doc_text(value));
+            }
+            None => record = record.blank(column("exception")),
+        }
     }
     let caption = doc_text(&text("audit.evidence.picture"));
     for (item, png) in pictures {
@@ -921,6 +932,58 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn exception_reasons_replace_the_blank_line_in_documents() {
+        let report = sample();
+        let key = |key: &str| key.to_owned();
+        let mut options = goodgood_core::audit::report::Options::default();
+        options
+            .exceptions
+            .insert("W-01".into(), "accepted <reason>".into());
+        options.exceptions.insert("W-02".into(), "not shown".into());
+        let document = document(&report, &key, &options, &[], &[], Font::System);
+        let text = all_text(&document);
+        assert!(
+            text.contains("audit.report.column.exception\naccepted <reason>\n"),
+            "{text}"
+        );
+        assert!(!text.contains("not shown"));
+        let records = document
+            .sheets
+            .iter()
+            .flat_map(|sheet| &sheet.blocks)
+            .find_map(|block| match block {
+                Block::Records(records) => Some(&records.items),
+                _ => None,
+            })
+            .expect("records");
+        let field = |id: &str| {
+            let record = records
+                .iter()
+                .find(|record| record.title.flat().starts_with(id))
+                .expect("record");
+            let value = record.items.iter().find_map(|item| match item {
+                goodgood_document::RecordItem::Field(field)
+                    if field.label == "audit.report.column.exception" =>
+                {
+                    Some(field.value.flat())
+                }
+                _ => None,
+            });
+            let blank = record.items.iter().any(|item| {
+                matches!(
+                    item,
+                    goodgood_document::RecordItem::Blank(label)
+                        if label == "audit.report.column.exception"
+                )
+            });
+            (value, blank)
+        };
+        assert_eq!(field("W-01"), (Some("accepted <reason>".into()), false));
+        assert_eq!(field("W-02"), (None, false));
+        assert_eq!(field("W-03"), (None, true));
     }
 
     #[test]
@@ -1464,6 +1527,7 @@ mod tests {
             include_sensitive: true,
             asset_id: Some("SRV-7".into()),
             checked_at: Some("2026-12-28T09:30:07Z".into()),
+            exceptions: Default::default(),
         };
         for format in [
             Format::Html,

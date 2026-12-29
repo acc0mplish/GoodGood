@@ -75,7 +75,8 @@
     "remedy": "조치 방법",
     "impact": "영향",
     "reveal": "숨긴 값 표시",
-    "hide": "값 숨기기"
+    "hide": "값 숨기기",
+    "exceptionHint": "예외로 인정하는 사유를 적습니다."
   },
   "partial": "일부만 확인",
   "hidden": "숨김",
@@ -159,6 +160,9 @@
   "menu": {
     "copyItem": "항목 번호와 이름 복사",
     "copyWhat": "항목 번호와 이름"
+  },
+  "save": {
+    "menu": "저장"
   },
   "report": {
     "buttonSave": "리포트 저장…",

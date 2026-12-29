@@ -75,7 +75,8 @@
     "remedy": "Cómo corregirlo",
     "impact": "Impacto",
     "reveal": "Mostrar valores ocultos",
-    "hide": "Ocultar valores"
+    "hide": "Ocultar valores",
+    "exceptionHint": "Motivo para aceptar el elemento como excepción."
   },
   "partial": "Comprobado en parte",
   "hidden": "Oculto",
@@ -163,6 +164,9 @@
   "menu": {
     "copyItem": "Copiar número y nombre del elemento",
     "copyWhat": "número y nombre del elemento"
+  },
+  "save": {
+    "menu": "Guardar"
   },
   "report": {
     "buttonSave": "Guardar informe…",

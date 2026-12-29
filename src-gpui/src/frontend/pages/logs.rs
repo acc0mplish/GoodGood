@@ -345,8 +345,10 @@ impl Desktop {
                 .child(details)
         };
         let banner = self.logs_file_banner(&shown, cx);
+        let item_banner = self.logs_item_banner(cx);
         let mut page = div().size_full().min_h_0().flex().flex_col();
         page = page.when_some(banner, |page, banner| page.child(banner));
+        page = page.when_some(item_banner, |page, banner| page.child(banner));
         page = page.child(filter);
         if !tags.is_empty() {
             page = page.child(self.logs_tags(&tags, p, cx));

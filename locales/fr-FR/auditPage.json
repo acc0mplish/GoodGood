@@ -75,7 +75,8 @@
     "remedy": "Comment corriger",
     "impact": "Incidence",
     "reveal": "Afficher les valeurs masquées",
-    "hide": "Masquer les valeurs"
+    "hide": "Masquer les valeurs",
+    "exceptionHint": "Motif d'acceptation de l'élément comme exception."
   },
   "partial": "Vérifié en partie",
   "hidden": "Masqué",
@@ -163,6 +164,9 @@
   "menu": {
     "copyItem": "Copier le numéro et le nom du point",
     "copyWhat": "numéro et nom du point"
+  },
+  "save": {
+    "menu": "Enregistrer"
   },
   "report": {
     "buttonSave": "Enregistrer le rapport…",

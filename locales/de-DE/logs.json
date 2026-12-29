@@ -255,5 +255,9 @@
       "blueBox": "Upgradeprotokoll",
       "setupApiSetup": "Geräteprotokoll während der Windows-Installation"
     }
+  },
+  "itemView": {
+    "banner": "Ansicht, die aus einem Eintrag geöffnet wurde.",
+    "back": "Zurück zu {name}"
   }
 }

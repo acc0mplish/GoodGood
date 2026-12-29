@@ -255,6 +255,12 @@ pub(super) struct AuditState {
     evidence: evidence::Evidence,
     /// The report save dialog's choices and the last result.
     report: report::ReportSave,
+    /// Exception reasons written in the items view, by item number.
+    pub(super) exceptions: std::collections::BTreeMap<String, String>,
+    /// The item the exception box currently edits.
+    exception_item: Option<String>,
+    /// The change subscription of the exception box, replaced with the box.
+    exception_sub: Option<Subscription>,
     #[cfg(feature = "remediation")]
     remedy: remedy::Remedy,
 }
@@ -397,7 +403,92 @@ pub(super) fn finding<'a>(report: &'a Value, id: &str) -> Option<&'a Value> {
         .find(|finding| text(finding, "id") == id)
 }
 
+/// The form key of the item details' exception reason box.
+pub(in crate::frontend) const EXCEPTION_FORM: &str = "auditException";
+
 impl Desktop {
+    /// Makes the exception box edit the selected item when it has a place for
+    /// one (a vulnerable or manual result), keeping what was written before.
+    pub(in crate::frontend) fn audit_exception_sync(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let selected = self
+            .selected
+            .get("audit")
+            .filter(|key| self.rows.iter().any(|row| &row.key == *key))
+            .cloned();
+        let status = selected
+            .as_deref()
+            .and_then(|id| {
+                self.audit_report()
+                    .and_then(|report| finding(report, id))
+                    .map(|found| text(found, "status").to_owned())
+            })
+            .unwrap_or_default();
+        let editable = matches!(status.as_str(), "vulnerable" | "manual");
+        let Some(id) = selected.filter(|_| editable) else {
+            return;
+        };
+        if self.audit.exception_item.as_deref() == Some(id.as_str())
+            && self.forms.contains_key(EXCEPTION_FORM)
+        {
+            return;
+        }
+        let value = self.audit.exceptions.get(&id).cloned().unwrap_or_default();
+        self.audit.exception_item = Some(id);
+        self.form(EXCEPTION_FORM, &value, window, cx);
+        if let Some(input) = self.forms.get(EXCEPTION_FORM).cloned() {
+            self.audit.exception_sub =
+                Some(
+                    cx.subscribe_in(&input, window, |this, input, event, window, cx| {
+                        if !matches!(event, InputEvent::Change) {
+                            return;
+                        }
+                        let Some(item) = this.audit.exception_item.clone() else {
+                            return;
+                        };
+                        let value = input.read(cx).value().to_string();
+                        if value.trim().is_empty() {
+                            this.audit.exceptions.remove(&item);
+                        } else {
+                            this.audit.exceptions.insert(item, value);
+                        }
+                        window.refresh();
+                    }),
+                );
+        }
+    }
+
+    /// Takes what is in the exception box, also while text is still composed.
+    pub(in crate::frontend) fn audit_exception_flush(&mut self, cx: &App) {
+        let Some(item) = self.audit.exception_item.clone() else {
+            return;
+        };
+        let Some(input) = self.forms.get(EXCEPTION_FORM) else {
+            return;
+        };
+        let value = input.read(cx).value().to_string();
+        if value.trim().is_empty() {
+            self.audit.exceptions.remove(&item);
+        } else {
+            self.audit.exceptions.insert(item, value);
+        }
+    }
+
+    /// The exception reasons as the report commands take them.
+    pub(in crate::frontend) fn audit_exceptions_value(&self) -> Value {
+        let mut map = serde_json::Map::new();
+        for (id, reason) in &self.audit.exceptions {
+            let reason = reason.trim();
+            if !reason.is_empty() {
+                map.insert(id.clone(), Value::String(reason.to_owned()));
+            }
+        }
+        Value::Object(map)
+    }
+
     pub(in crate::frontend) fn audit_enabled(&self) -> bool {
         self.prefs.get(AUDIT_PREFERENCE, true)
     }
@@ -485,7 +576,7 @@ impl Desktop {
                         | "audit_evidence"
                         | "audit_report_pick"
                         | "audit_report"
-                        | "audit_print_job"
+                        | "audit_print"
                 ) && pending.cache.as_deref() != Some(BEFORE_PICK)
             });
             self.request("audit_forget", json!({}), None, window, cx);

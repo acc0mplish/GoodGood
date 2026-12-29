@@ -1,6 +1,7 @@
 //! Saving an audit report from the page: the native save dialog, the file
 //! name and filter of each format, and writing the encoded bytes.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use goodgood_app::report::{self as document_report, Format};
@@ -87,6 +88,7 @@ fn options(sensitive: bool, asset_id: Option<String>, report_checked_at: i64) ->
             .map(|id| id.trim().to_owned())
             .filter(|id| !id.is_empty()),
         checked_at: crate::cli::local_time(report_checked_at),
+        ..Options::default()
     }
 }
 
@@ -126,6 +128,7 @@ pub(super) fn pick(checked_at: i64, format: &str) -> Result<Option<Picked>, Stri
 
 /// Encodes the kept report and writes it through `save_bytes`: a temporary
 /// file beside the target replaces it only after the bytes are written.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn save(
     app: &crate::native_runtime::Host,
     path: &str,
@@ -134,6 +137,8 @@ pub(super) fn save(
     asset_id: Option<String>,
     checked_at: i64,
     overwrite: bool,
+    attachments: &[evidence::Attach],
+    exceptions: BTreeMap<String, String>,
 ) -> Outcome {
     let format = match format_of(format) {
         Ok(format) => format,
@@ -148,12 +153,29 @@ pub(super) fn save(
             reason: tr!("auditPage.report.stale"),
         };
     };
-    let options = options(sensitive, asset_id, report.checked_at);
+    let mut options = options(sensitive, asset_id, report.checked_at);
+    options.exceptions = exceptions;
     let font = font_from_preferences(app);
     let pictures = if matches!(format, Format::Json | Format::Csv) {
         Vec::new()
     } else {
-        goodgood_core::audit::evidence::pictures(&report, &i18n::text, &options, &[])
+        let attached = match evidence::report_attachments(
+            &report,
+            report.checked_at,
+            attachments,
+            sensitive,
+        ) {
+            Ok(attached) => attached,
+            Err(reason) => return Outcome::Refused { reason },
+        };
+        let mut pictures =
+            goodgood_core::audit::evidence::pictures(&report, &i18n::text, &options, &[]);
+        pictures.extend(
+            attached
+                .iter()
+                .map(|one| (one.item().to_owned(), one.png().to_vec())),
+        );
+        pictures
     };
     let output =
         match document_report::encode(format, &report, &i18n::text, &options, &[], &pictures, font)

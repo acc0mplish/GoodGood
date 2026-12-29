@@ -1,16 +1,15 @@
 //! The security audit page's views: the states before and during a run, the
 //! overview, the items table with its filters and the selected item's details.
 use super::super::audit::{
-    AREAS, AuditAction, FilterKind, Filters, SEVERITIES, STATUSES, Stats, area_icon, finding,
-    first_to_fix, grade_icon, severity_icon, status_look,
+    AREAS, AuditAction, EXCEPTION_FORM, FilterKind, Filters, SEVERITIES, STATUSES, Stats,
+    area_icon, finding, first_to_fix, grade_icon, severity_icon, status_look,
 };
 #[cfg(feature = "remediation")]
 use super::super::audit::{RemedyOffer, remedy_state};
 use super::*;
 use goodgood_core::audit::{Summary, catalog};
 use goodgood_core::event_log::related;
-use widgets::ButtonExt;
-use widgets::Tone;
+use widgets::{ButtonExt, Field, Tone};
 
 /// Below this content width the overview's table leaves out the current value
 /// and the criterion.
@@ -154,12 +153,8 @@ impl Desktop {
             .children(self.audit_report_banner(cx));
         #[cfg(feature = "remediation")]
         let page = page.children(self.audit_change_banner(cx));
-        let mut buttons = div()
-            .ml_auto()
-            .flex()
-            .gap(px(8.))
-            .children(self.audit_evidence_footer(window, cx));
-        if let Some((save, print)) = self.audit_report_footer(window, cx) {
+        let mut buttons = div().ml_auto().flex().gap(px(8.));
+        if let Some((save, print)) = self.audit_save_footer(window, cx) {
             buttons = buttons.child(save).child(print);
         }
         #[cfg(feature = "remediation")]
@@ -989,8 +984,9 @@ impl Desktop {
         {
             table.update(cx, |state, cx| state.scroll_to_row(index, cx));
         }
+        self.audit_exception_sync(window, cx);
         let width = self.audit_pane_width(window);
-        let details = self.audit_details(cx);
+        let details = self.audit_details(window, cx);
         self.audit_card()
             .flex_1()
             .min_h_0()
@@ -1028,7 +1024,7 @@ impl Desktop {
     }
 
     /// Everything about the selected item.
-    fn audit_details(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn audit_details(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
         // Only a row the list shows: a filtered-out selection leaves the hint.
         let selected = self
@@ -1158,6 +1154,24 @@ impl Desktop {
             if let Some(value) = known(&format!("audit.items.{id}.{field}")) {
                 column = column.child(section(name, title, paragraph(value)));
             }
+        }
+        if matches!(status, "vulnerable" | "manual")
+            && let Some(input) = self.forms.get(EXCEPTION_FORM)
+        {
+            let body = self.text_field(
+                input,
+                widgets::input(input),
+                Field::Boxed,
+                label("auditPage.detail.exceptionHint").into(),
+                true,
+                window,
+                cx,
+            );
+            column = column.child(section(
+                "NoteIcon",
+                "audit.report.column.exception",
+                body.into_any_element(),
+            ));
         }
         let mut evidence = div().flex().flex_wrap().items_center().gap(px(8.));
         evidence = evidence.child(self.audit_attach_section(id, cx));

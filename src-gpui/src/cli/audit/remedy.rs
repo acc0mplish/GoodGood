@@ -421,6 +421,7 @@ fn apply_items(
         include_sensitive,
         asset_id: request.asset_id.clone(),
         checked_at: local_time(report.checked_at),
+        ..Options::default()
     };
     let prepared = request
         .evidence
@@ -615,6 +616,7 @@ fn save_report(
         include_sensitive: request.include_sensitive,
         asset_id: request.asset_id.clone(),
         checked_at: local_time(report.checked_at),
+        ..Options::default()
     };
     let format = format_of(path)
         .core()

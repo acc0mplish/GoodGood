@@ -195,6 +195,7 @@ fn run(
         include_sensitive: command.include_sensitive,
         asset_id: command.asset_id.clone(),
         checked_at: local_time(report.checked_at),
+        ..Options::default()
     };
     let mark = command.mark.0.and_then(Mark::here);
     let tables = if command.logs {

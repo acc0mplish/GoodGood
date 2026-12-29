@@ -255,5 +255,9 @@
       "blueBox": "Registro de actualización",
       "setupApiSetup": "Registro de dispositivos durante la instalación de Windows"
     }
+  },
+  "itemView": {
+    "banner": "Vista abierta desde un elemento.",
+    "back": "Volver a {name}"
   }
 }

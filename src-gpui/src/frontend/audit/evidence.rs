@@ -7,7 +7,7 @@ use super::super::*;
 use super::AuditAction;
 use goodgood_core::audit::evidence::MarkStyle;
 use goodgood_core::audit::evidence::{MAX_ATTACHMENTS, Refusal};
-use gpui_kit::component::{ActiveTheme, dialog::Dialog};
+use gpui_kit::component::dialog::Dialog;
 use widgets::{ButtonExt, Field, Tone};
 
 pub(in crate::frontend) const EVIDENCE_WIDTH: f32 = 560.;
@@ -236,6 +236,22 @@ impl Evidence {
             .collect();
     }
 
+    /// The chosen screens and photographed windows as the host takes them.
+    /// Photographs that show names are left out unless original values are
+    /// included.
+    pub(super) fn attachments_payload(&self, sensitive: bool) -> Vec<Value> {
+        let chosen = self
+            .attachments
+            .iter()
+            .map(|one| json!({"item": one.item, "path": one.path}));
+        let shots = self
+            .shots
+            .iter()
+            .filter(|one| sensitive || !one.names)
+            .map(|one| json!({"shot": one.id}));
+        chosen.chain(shots).collect()
+    }
+
     /// The arguments of `audit_evidence` for the report checked at `present`.
     fn request(&self, present: i64) -> Value {
         let before = match self.before(present) {
@@ -244,16 +260,7 @@ impl Evidence {
             Before::File => json!({"kind": "file", "path": self.file}),
         };
         let asset_id = self.asset_id.trim();
-        let chosen = self
-            .attachments
-            .iter()
-            .map(|one| json!({"item": one.item, "path": one.path}));
-        let shots = self
-            .shots
-            .iter()
-            .filter(|one| self.sensitive || !one.names)
-            .map(|one| json!({"shot": one.id}));
-        let attachments: Vec<Value> = chosen.chain(shots).collect();
+        let attachments = self.attachments_payload(self.sensitive);
         json!({
             "assetId": (!asset_id.is_empty()).then_some(asset_id),
             "before": before,
@@ -321,7 +328,7 @@ impl Desktop {
 
     /// Whether the dialog can be opened: also while its windows are
     /// photographed, to see how far that is and to stop it.
-    fn audit_can_prepare(&self) -> bool {
+    pub(super) fn audit_can_prepare(&self) -> bool {
         self.audit_report().is_some()
             && !self.audit_running()
             && !self.audit_saving()
@@ -522,59 +529,13 @@ impl Desktop {
         if let Some(input) = self.forms.get("value") {
             self.audit.evidence.asset_id = input.read(cx).value().to_string();
         }
-        let args = self.audit.evidence.request(self.audit_checked_at());
+        self.audit_exception_flush(cx);
+        let mut args = self.audit.evidence.request(self.audit_checked_at());
+        args["exceptions"] = self.audit_exceptions_value();
         self.audit.evidence.notice = None;
         self.close_overlay(window, cx);
         self.request("audit_evidence", args, Some("auditEvidence"), window, cx);
         cx.notify();
-    }
-
-    /// "Save evidence" in the title row, and the room it takes from the
-    /// search box. A window too narrow for it has it in the page's footer.
-    pub(in crate::frontend) fn audit_evidence_button(
-        &self,
-        window: &Window,
-        cx: &Context<Self>,
-    ) -> Option<(Button, Pixels)> {
-        if self.page != "audit" || self.audit_report().is_none() || narrow(window) {
-            return None;
-        }
-        let busy = !self.audit_can_prepare();
-        let text = label("auditPage.evidence.button");
-        let width = theme::text_width(&text, cx.theme().font_size, window, cx).ceil()
-            + px(16. + 6. + 2. * 12. + 2. + 8.);
-        let button = self
-            .tool_button(
-                "audit-evidence",
-                text,
-                Some("SaveFolderIcon"),
-                Action::Audit(AuditAction::Evidence),
-                false,
-                cx,
-            )
-            .disabled(busy)
-            .when(busy, |b| b.opacity(0.6));
-        Some((button, width))
-    }
-
-    /// The same button where the title row has no room for it.
-    pub(in crate::frontend) fn audit_evidence_footer(
-        &self,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Option<Button> {
-        narrow(window).then(|| {
-            self.btn_small(
-                "audit-evidence-footer",
-                label("auditPage.evidence.button"),
-                Some("SaveFolderIcon"),
-                Tone::Plain,
-            )
-            .inert_dimmed(!self.audit_can_prepare())
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.act(Action::Audit(AuditAction::Evidence), window, cx)
-            }))
-        })
     }
 
     /// The screenshots of one item, in its details.

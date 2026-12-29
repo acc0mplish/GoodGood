@@ -438,6 +438,7 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             argument::<bool>(&args, "logs")?,
             argument::<Option<goodgood_core::audit::evidence::MarkStyle>>(&args, "mark")?,
             argument::<i64>(&args, "checkedAt")?,
+            argument::<std::collections::BTreeMap<String, String>>(&args, "exceptions")?,
         ))
         .expect("serializable command response")),
         "audit_report_pick" => crate::commands::audit_report_pick(
@@ -454,17 +455,15 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             argument::<Option<String>>(&args, "assetId")?,
             argument::<i64>(&args, "checkedAt")?,
             argument::<bool>(&args, "overwrite")?,
+            argument::<Vec<crate::commands::evidence::Attach>>(&args, "attachments")?,
+            argument::<std::collections::BTreeMap<String, String>>(&args, "exceptions")?,
         ))
         .expect("serializable command response")),
-        "audit_print_setup" => Ok(serde_json::to_value(crate::commands::audit_print_setup(
+        "audit_print" => Ok(serde_json::to_value(crate::commands::audit_print(
             host.clone(),
-        ))
-        .expect("serializable command response")),
-        "audit_print_job" => Ok(serde_json::to_value(crate::commands::audit_print_job(
-            host.clone(),
-            argument::<i64>(&args, "dc")?,
-            argument::<String>(&args, "printer")?,
             argument::<i64>(&args, "checkedAt")?,
+            argument::<Vec<crate::commands::evidence::Attach>>(&args, "attachments")?,
+            argument::<std::collections::BTreeMap<String, String>>(&args, "exceptions")?,
         ))
         .expect("serializable command response")),
         "audit_open_evidence" => crate::commands::audit_open_evidence()

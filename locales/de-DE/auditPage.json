@@ -75,7 +75,8 @@
     "remedy": "Behebung",
     "impact": "Auswirkung",
     "reveal": "Verborgene Werte anzeigen",
-    "hide": "Werte verbergen"
+    "hide": "Werte verbergen",
+    "exceptionHint": "Begründung, warum der Eintrag als Ausnahme gilt."
   },
   "partial": "Teilweise geprüft",
   "hidden": "Verborgen",
@@ -162,6 +163,9 @@
   "menu": {
     "copyItem": "Nummer und Namen des Punktes kopieren",
     "copyWhat": "Nummer und Name des Punktes"
+  },
+  "save": {
+    "menu": "Speichern"
   },
   "report": {
     "buttonSave": "Bericht speichern…",

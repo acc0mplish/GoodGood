@@ -4,6 +4,7 @@
 //! Sensitive facts are hidden unless the caller asks for the original: a list of
 //! account names or shares must not leak through a file that gets passed around.
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
@@ -42,10 +43,25 @@ pub struct Options {
     pub asset_id: Option<String>,
     /// Local time for the page; UTC is written when absent.
     pub checked_at: Option<String>,
+    /// Justification the user wrote for a vulnerable or manual item, by item
+    /// number: shown in its exception reason field instead of an empty line.
+    pub exceptions: BTreeMap<String, String>,
 }
 
 /// One setting a remedy changed, or tried to. The caller writes the values out
 /// and hides what must not be shown: the report knows nothing of remedies.
+/// The justification written for the item, when the report has a place for one.
+fn exception_text<'a>(finding: &Finding, options: &'a Options) -> Option<&'a str> {
+    if !matches!(finding.status, Status::Vulnerable | Status::Manual) {
+        return None;
+    }
+    options
+        .exceptions
+        .get(finding.id)
+        .map(String::as_str)
+        .filter(|text| !text.trim().is_empty())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoryEntry {
     pub item: String,
@@ -592,6 +608,9 @@ fn finding_json(finding: &Finding, text: Text, options: &Options) -> Value {
     for field in ["title", "criterion", "remedy", "impact"] {
         entry[field] = text(&title_key(finding.id, field)).into();
     }
+    if let Some(value) = exception_text(finding, options) {
+        entry["exception"] = value.into();
+    }
     entry
 }
 
@@ -624,6 +643,13 @@ fn csv_rows(report: &Report, text: Text, options: &Options, history: &[HistoryEn
     ]
     .map(|column| text(&format!("audit.report.column.{column}")));
     let mut headers = headers.to_vec();
+    let exceptions = report
+        .findings
+        .iter()
+        .any(|finding| exception_text(finding, options).is_some());
+    if exceptions {
+        headers.push(text("audit.report.column.exception"));
+    }
     if !history.is_empty() {
         headers.extend(
             ["statusBefore", "outcome", "changes"]
@@ -665,6 +691,9 @@ fn csv_rows(report: &Report, text: Text, options: &Options, history: &[HistoryEn
                 text(&format!("audit.grade.{}", grade_code(item.grade)))
             }),
         ];
+        if exceptions {
+            row.push(exception_text(finding, options).unwrap_or("").to_owned());
+        }
         if !history.is_empty() {
             row.extend(history_cells(finding.id, text, history));
         }
@@ -1043,11 +1072,16 @@ fn item_html(
     }
     // The guide lets a justified exception count as good: leave room for it.
     if matches!(finding.status, Status::Vulnerable | Status::Manual) {
-        let _ = write!(
-            out,
-            "<dt>{}</dt><dd class=\"blank\"></dd>",
-            escape(&column("exception"))
-        );
+        match exception_text(finding, options) {
+            Some(value) => term(out, &column("exception"), value),
+            None => {
+                let _ = write!(
+                    out,
+                    "<dt>{}</dt><dd class=\"blank\"></dd>",
+                    escape(&column("exception"))
+                );
+            }
+        }
     }
     out.push_str("</dl>");
     let caption = text("audit.evidence.picture");
@@ -1068,6 +1102,7 @@ fn item_html(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::fs;
 
     use super::{
@@ -1150,6 +1185,7 @@ mod tests {
             include_sensitive: true,
             asset_id: Some("\"><img src=x>".into()),
             checked_at: None,
+            exceptions: Default::default(),
         };
         let key = |key: &str| format!("<{key}>");
         let page = render(Format::Html, &report, &key, &options);
@@ -1298,6 +1334,42 @@ mod tests {
             filter_text("a\n\tb\u{202e}c\u{0}d"),
             "a\n\tb\u{fffd}c\u{fffd}d"
         );
+    }
+
+    #[test]
+    fn an_exception_reason_fills_the_field_only_for_vulnerable_and_manual_items() {
+        let report = sample();
+        let key = |key: &str| format!("[{key}]");
+        let mut options = Options {
+            exceptions: BTreeMap::from([
+                ("W-01".into(), "approved <script> & tested".into()),
+                ("W-99".into(), "hidden other item".into()),
+            ]),
+            ..Options::default()
+        };
+        let html = render(Format::Html, &report, &key, &options);
+        assert!(
+            html.contains(
+                "[audit.report.column.exception]</dt><dd>approved &lt;script&gt; &amp; tested</dd>"
+            ),
+            "{html}"
+        );
+        assert!(!html.contains("hidden other item"));
+        assert_eq!(html.matches("class=\"blank\"").count(), 0);
+        let json = render(Format::Json, &report, &key, &options);
+        assert!(json.contains("\"exception\":\"approved <script> & tested\""));
+        assert!(!json.contains("hidden other item"));
+        let csv = render(Format::Csv, &report, &key, &options);
+        assert!(csv.contains("\"approved <script> & tested\""));
+        assert!(!csv.contains("hidden other item"));
+
+        options.exceptions.clear();
+        let json = render(Format::Json, &report, &key, &options);
+        assert!(!json.contains("\"exception\""));
+        let csv = render(Format::Csv, &report, &key, &options);
+        assert!(!csv.contains("audit.report.column.exception"));
+        let html = render(Format::Html, &report, &key, &options);
+        assert_eq!(html.matches("class=\"blank\"").count(), 1);
     }
 
     #[test]

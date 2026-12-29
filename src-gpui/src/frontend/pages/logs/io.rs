@@ -37,6 +37,61 @@ impl Desktop {
             .into_any_element()
     }
 
+    /// How to leave a view opened from an item: back to the page it came
+    /// from, or to the logs view it was opened from.
+    pub(super) fn logs_item_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.logs.file.is_some() || self.logs.text_open {
+            return None;
+        }
+        if !self.logs.in_item_view() {
+            return None;
+        }
+        let p = self.palette;
+        let name = match &self.logs.return_page {
+            Some(page) => label(&format!("shell.page.{page}")),
+            None => {
+                let view = self.logs.item_origin_view()?;
+                label(match view {
+                    model::View::Key => "logs.view.key",
+                    model::View::Groups => "logs.view.groups",
+                    model::View::All => "logs.view.all",
+                })
+            }
+        };
+        let back = tr!("logs.itemView.back", name = name);
+        let button = self
+            .btn_small("logs-item-back", back, Some("ArrowRightIcon"), Tone::Plain)
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.act(Action::Logs(LogsAction::Back), window, cx)
+            }));
+        Some(
+            div()
+                .flex_shrink_0()
+                .mx(px(12.))
+                .mt(px(8.))
+                .px(px(12.))
+                .py(px(6.))
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .border_1()
+                .border_color(p.accent.opacity(0.4))
+                .rounded(px(6.))
+                .bg(p.accent.opacity(0.08))
+                .text_size(theme::font(12.))
+                .text_color(p.ink)
+                .child(icon("InfoIcon", p.accent).size(px(16.)).flex_shrink_0())
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(label("logs.itemView.banner")),
+                )
+                .child(button)
+                .into_any_element(),
+        )
+    }
+
     pub(super) fn logs_file_banner(
         &self,
         shown: &model::Shown,

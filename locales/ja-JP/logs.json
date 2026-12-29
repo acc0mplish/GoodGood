@@ -255,5 +255,9 @@
       "blueBox": "アップグレード ログ",
       "setupApiSetup": "Windows インストール中のデバイス ログ"
     }
+  },
+  "itemView": {
+    "banner": "項目から開いた画面です。",
+    "back": "{name} に戻る"
   }
 }

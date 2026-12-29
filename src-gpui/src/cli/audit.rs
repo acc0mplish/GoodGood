@@ -316,6 +316,7 @@ fn save(request: &Save, out: &mut dyn Write) -> Result<(), CliError> {
         include_sensitive: request.include_sensitive,
         asset_id: request.asset_id.clone(),
         checked_at: local_time(report.checked_at),
+        ..Options::default()
     };
     let history: &[HistoryEntry] = &[];
     let pictures = if uses_pictures(request.format) {
@@ -742,6 +743,7 @@ mod tests {
                     include_sensitive,
                     asset_id: Some("asset".to_owned()),
                     checked_at: None,
+                    ..Options::default()
                 };
                 for format in [
                     goodgood_core::audit::report::Format::Html,
@@ -922,6 +924,7 @@ mod tests {
             include_sensitive: false,
             asset_id: Some("SRV-1".into()),
             checked_at: None,
+            ..Options::default()
         };
         let hidden_document =
             goodgood_app::report::document(&report, &i18n::text, &options, &[], &[], Font::System);

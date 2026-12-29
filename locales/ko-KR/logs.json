@@ -255,5 +255,9 @@
       "blueBox": "업그레이드 로그",
       "setupApiSetup": "Windows 설치 중 장치 로그"
     }
+  },
+  "itemView": {
+    "banner": "항목을 열어 좁힌 화면입니다.",
+    "back": "{name} 화면으로 돌아가기"
   }
 }

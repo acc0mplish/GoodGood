@@ -366,6 +366,8 @@ pub(super) struct Input {
     pub mark: Option<MarkStyle>,
     /// Of the report the page shows.
     pub checked_at: i64,
+    /// Exception reasons written on the page, by item.
+    pub exceptions: std::collections::BTreeMap<String, String>,
 }
 
 /// Everything read and judged, before a folder is asked for.
@@ -454,6 +456,7 @@ fn prepare(
         include_sensitive: input.sensitive,
         asset_id,
         checked_at: crate::cli::local_time(report.checked_at),
+        exceptions: input.exceptions,
     };
     Ok(Prepared {
         report,
@@ -463,6 +466,69 @@ fn prepare(
         logs: input.logs,
         mark: input.mark.and_then(Mark::here),
     })
+}
+
+/// The screenshots chosen on the page as a report file or a printout shows
+/// them: files read now, photographed windows of the checked report. Names in
+/// a photograph need the original values, like the evidence folder.
+pub(super) fn report_attachments(
+    report: &Report,
+    checked_at: i64,
+    list: &[Attach],
+    sensitive: bool,
+) -> Result<Vec<Attachment>, String> {
+    let kept = kept();
+    pick_report_attachments(
+        kept.last.as_ref().map(|last| last.checked_at),
+        &kept.shots,
+        report,
+        checked_at,
+        list,
+        sensitive,
+    )
+}
+
+/// Takes the chosen screens for a report file or a printout of the check at
+/// `checked_at` from the photographed windows of the last check.
+fn pick_report_attachments(
+    last_checked: Option<i64>,
+    shots: &[(u64, Arc<Shot>)],
+    report: &Report,
+    checked_at: i64,
+    list: &[Attach],
+    sensitive: bool,
+) -> Result<Vec<Attachment>, String> {
+    if list.len() > MAX_ATTACHMENTS {
+        return Err(Refusal::TooMany.text(&i18n::text));
+    }
+    let stale = list.iter().any(|one| matches!(one, Attach::Shot { .. }))
+        && last_checked != Some(checked_at);
+    if stale {
+        return Err(tr!("auditPage.evidence.stale"));
+    }
+    let mut attachments = Vec::with_capacity(list.len());
+    for one in list {
+        match one {
+            Attach::File { item, path } => {
+                let attachment = Attachment::read(item, Path::new(path))
+                    .map_err(|refusal| refusal.text(&i18n::text))?;
+                attachments.push(attachment);
+            }
+            Attach::Shot { shot } => {
+                let (_, shot) = shots
+                    .iter()
+                    .find(|(id, _)| id == shot)
+                    .ok_or_else(|| tr!("auditPage.evidence.stale"))?;
+                if shot.names && !sensitive {
+                    continue;
+                }
+                let taken_at = crate::cli::local_time(shot.taken_at);
+                attachments.push(Attachment::of(Shot::clone(shot), taken_at));
+            }
+        }
+    }
+    evidence::check(report, &attachments).map_err(|refusal| refusal.text(&i18n::text))?;
+    Ok(attachments)
 }
 
 /// A new folder each time; the name says when and nothing about the computer.
@@ -575,7 +641,10 @@ mod tests {
         screens::{Miss, Shot},
     };
 
-    use super::{Attach, Before, Input, Kept, Outcome, by_reason, folder_name, prepare};
+    use super::{
+        Attach, Before, Input, Kept, Outcome, by_reason, folder_name, pick_report_attachments,
+        prepare,
+    };
 
     fn report(checked_at: i64) -> Report {
         let findings = vec![Finding::new("PC-02", Status::Good)];
@@ -639,6 +708,7 @@ mod tests {
             logs: true,
             mark: None,
             checked_at,
+            exceptions: Default::default(),
         }
     }
 
@@ -694,6 +764,34 @@ mod tests {
         kept.forget();
         assert!(kept.shots.is_empty());
         assert_eq!(kept.next_shot, 3);
+    }
+
+    #[test]
+    fn report_attachments_take_the_photographs_of_the_shown_check_and_hide_names() {
+        let report = report(20);
+        let shots = vec![
+            (0u64, Arc::new(Shot::sample("PC-02", false))),
+            (1u64, Arc::new(Shot::sample("PC-02", true))),
+        ];
+        let listed = |ids: &[u64]| -> Vec<Attach> {
+            ids.iter()
+                .map(|shot| Attach::Shot { shot: *shot })
+                .collect()
+        };
+        let hidden =
+            pick_report_attachments(Some(20), &shots, &report, 20, &listed(&[0, 1]), false)
+                .expect("attachments");
+        assert_eq!(hidden.len(), 1);
+        let shown = pick_report_attachments(Some(20), &shots, &report, 20, &listed(&[0, 1]), true)
+            .expect("attachments");
+        assert_eq!(shown.len(), 2);
+        // A photograph of another check, or a number the page no longer has.
+        assert!(
+            pick_report_attachments(Some(10), &shots, &report, 20, &listed(&[0]), true).is_err()
+        );
+        assert!(
+            pick_report_attachments(Some(20), &shots, &report, 20, &listed(&[9]), true).is_err()
+        );
     }
 
     #[test]

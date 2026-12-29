@@ -185,6 +185,8 @@ enum Action {
     Preference(String, Value),
     /// Switches the connections page between sockets and captured traffic.
     NetworkView(String),
+    /// Switches the connections list between flat and grouped by app.
+    NetworkGrouped(bool),
     /// The security audit page's controls.
     Audit(audit::AuditAction),
     /// The devices page's controls.
@@ -433,6 +435,16 @@ struct Desktop {
     connection_build: u64,
     /// The connections page shows captured traffic instead of the socket list.
     network_view: String,
+    /// The connections list is grouped by owning program instead of flat.
+    network_grouped: bool,
+    /// Owning-program groups folded in the grouped connections view.
+    network_collapsed: HashSet<String>,
+    /// Connection keys seen in the previous read, to spot newly opened ones.
+    connection_keys: Option<HashSet<String>>,
+    /// Connections first seen recently, until the highlight fades.
+    recent_connections: HashMap<String, Instant>,
+    /// A timer clearing the recent-connection highlights is running.
+    recent_clear_pending: bool,
     /// The capture proxy's state as last read.
     traffic_status: Value,
     /// Captured exchanges, newest first, as last read.
@@ -691,6 +703,11 @@ impl Desktop {
             connection_build: 0,
             connection_building: None,
             network_view: prefs.get::<String>("networkView", "connections".into()),
+            network_grouped: prefs.get("networkGrouped", false),
+            network_collapsed: HashSet::new(),
+            connection_keys: None,
+            recent_connections: HashMap::new(),
+            recent_clear_pending: false,
             traffic_status: Value::Null,
             traffic_rows: Arc::new(Vec::new()),
             traffic_revision: 0,

@@ -962,6 +962,14 @@ impl NativeTable {
                         .font_weight(theme::LABEL_WEIGHT)
                         .text_color(p.ink),
                 )
+                .when(!row.detail.is_empty(), |d| {
+                    d.child(
+                        plain_text(row.detail.clone())
+                            .flex_shrink_0()
+                            .text_size(theme::font(12.))
+                            .text_color(p.faint),
+                    )
+                })
                 .child(
                     plain()
                         .flex_shrink_0()

@@ -242,6 +242,11 @@
   },
   "exited": "Beendet",
   "unowned": "Kein zugehöriger Prozess",
+  "grouping": {
+    "list": "Liste",
+    "apps": "Nach App gruppieren"
+  },
+  "groupSummary": "Lauschend {listen} · Verbunden {established}",
   "loading": "Verbindungen werden gelesen…",
   "noMatch": "Keine passenden Verbindungen",
   "noMatchPort": "Keine passenden Verbindungen: Kein Programm verwendet Port {port}",

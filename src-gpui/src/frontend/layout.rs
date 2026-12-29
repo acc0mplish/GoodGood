@@ -1266,8 +1266,26 @@ impl Desktop {
                         cx,
                     ))
                 } else {
-                    row.child(self.visibility_controls(cx))
-                        .child(self.details_button(cx))
+                    row.child(self.segments(
+                        "network-grouping",
+                        vec![
+                            (
+                                label("connections.grouping.list"),
+                                None,
+                                Action::NetworkGrouped(false),
+                                !self.network_grouped,
+                            ),
+                            (
+                                label("connections.grouping.apps"),
+                                None,
+                                Action::NetworkGrouped(true),
+                                self.network_grouped,
+                            ),
+                        ],
+                        cx,
+                    ))
+                    .child(self.visibility_controls(cx))
+                    .child(self.details_button(cx))
                 }
             }
             _ => row.child(self.page_controls(compact, window, cx)),

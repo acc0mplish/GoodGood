@@ -242,6 +242,11 @@
   },
   "exited": "Exited",
   "unowned": "No owning process",
+  "grouping": {
+    "list": "List",
+    "apps": "Group by app"
+  },
+  "groupSummary": "Listening {listen} · Established {established}",
   "loading": "Reading connections…",
   "noMatch": "No matching connections",
   "noMatchPort": "No matching connections: no program is using port {port}",

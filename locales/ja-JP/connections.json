@@ -242,6 +242,11 @@
   },
   "exited": "終了済み",
   "unowned": "所有プロセスなし",
+  "grouping": {
+    "list": "一覧",
+    "apps": "アプリごとにグループ化"
+  },
+  "groupSummary": "待機中 {listen} · 接続済み {established}",
   "loading": "接続を読み取り中…",
   "noMatch": "一致する接続がありません",
   "noMatchPort": "一致する接続がありません：ポート {port} を使用しているプログラムはありません",

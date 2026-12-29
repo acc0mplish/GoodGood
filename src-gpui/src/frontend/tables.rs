@@ -1900,11 +1900,15 @@ impl TableDelegate for NativeTable {
             });
         }
         let p = Palette::current(cx);
+        let row = &self.rows[index];
         let tint = self
             .group_view
             .tone(index)
-            .map(|tone| tone.color(&p).opacity(groups::HEADING_TINT));
-        let row = &self.rows[index];
+            .map(|tone| tone.color(&p).opacity(groups::HEADING_TINT))
+            .or_else(|| {
+                (self.page == "network" && row.section.is_some())
+                    .then(|| p.accent.opacity(groups::HEADING_TINT))
+            });
         let (selected, fresh, searching) = self
             .owner
             .upgrade()
@@ -1914,7 +1918,8 @@ impl TableDelegate for NativeTable {
                     app.selected
                         .get(&self.page)
                         .is_some_and(|key| *key == row.key),
-                    self.page == "processes" && app.is_fresh(row),
+                    (self.page == "processes" && app.is_fresh(row))
+                        || (self.page == "network" && app.is_fresh_connection(row)),
                     !app.query.trim().is_empty(),
                 )
             })
@@ -2551,7 +2556,9 @@ impl Desktop {
                     TableEvent::DoubleClickedRow(index) => {
                         if let Some(row) = this.rows.get(*index) {
                             let row = row.clone();
-                            if this.page == "processes"
+                            if this.page == "network" && row.section.is_some() {
+                                // The heading folded on the first click already.
+                            } else if this.page == "processes"
                                 || (this.page == "devices" && this.devices.view == "tree")
                             {
                                 // A heading already folded on this press (`SelectRow`).

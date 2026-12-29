@@ -403,6 +403,7 @@ impl Desktop {
                 // The rows are built off the UI thread from the shared list
                 // and installed when ready; an identical read changes nothing.
                 if self.set_connections(value) {
+                    self.note_new_connections(cx);
                     self.refresh_connections(cx);
                 }
                 return;
@@ -875,6 +876,15 @@ impl Desktop {
                     .is_some_and(|first| *first != 0 && self.sequence.saturating_sub(*first) < 3)
             })
     }
+    /// Whether a connection row was first seen within the highlight window.
+    pub(in crate::frontend) fn is_fresh_connection(&self, row: &Row) -> bool {
+        if row.section.is_some() {
+            return false;
+        }
+        self.recent_connections
+            .get(&super::lists::connection_key(&row.raw))
+            .is_some_and(|at| at.elapsed() < super::lists::RECENT_CONNECTION_HIGHLIGHT)
+    }
     /// Whether the Containers page is turned on (`containers.page`, off until
     /// then; a stored value of another type reads as off).
     pub(in crate::frontend) fn containers_enabled(&self) -> bool {
@@ -1279,6 +1289,15 @@ impl Desktop {
                         "collapsedSections",
                         self.sections.iter().collect::<Vec<_>>(),
                     );
+                } else if self.page == "network" && self.network_view == "connections" {
+                    if self.query.trim().is_empty() {
+                        let group = key.strip_prefix("ng:").unwrap_or(&key).to_owned();
+                        if !self.network_collapsed.remove(&group) {
+                            self.network_collapsed.insert(group);
+                        }
+                        self.refresh_connections(cx);
+                    }
+                    return;
                 } else if self.page == "devices" {
                     if self.devices.view == "tree" {
                         self.devices_tree_expand(&key, None, cx);
@@ -1407,6 +1426,14 @@ impl Desktop {
                         );
                     }
                     self.last_poll = Instant::now();
+                    cx.notify();
+                }
+            }
+            Action::NetworkGrouped(grouped) => {
+                if self.network_grouped != grouped {
+                    self.network_grouped = grouped;
+                    self.prefs.set("networkGrouped", grouped);
+                    self.refresh_connections(cx);
                     cx.notify();
                 }
             }

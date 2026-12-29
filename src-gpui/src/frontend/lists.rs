@@ -63,6 +63,132 @@ pub(super) struct ListSpec {
     /// Titles and the collation order follow the interface language.
     pub locale: Locale,
     pub visibility: Option<visibility::Rules>,
+    /// Network only: connections are grouped by owning program.
+    pub network_grouped: bool,
+    /// Network only: folded owning-program groups, sorted by key.
+    pub network_collapsed: Vec<String>,
+}
+
+/// How long a newly opened connection keeps its pale highlight.
+pub(super) const RECENT_CONNECTION_HIGHLIGHT: std::time::Duration =
+    std::time::Duration::from_millis(2500);
+/// Prefix of the heading rows of the grouped connections view.
+const NETWORK_GROUP_PREFIX: &str = "ng:";
+
+/// The keys in `current` that were not in `previous`. The first read has no
+/// previous keys, so opening the page does not highlight every connection.
+pub(super) fn new_connection_keys(
+    previous: Option<&HashSet<String>>,
+    current: &HashSet<String>,
+) -> Vec<String> {
+    let Some(previous) = previous else {
+        return Vec::new();
+    };
+    let mut added: Vec<String> = current.difference(previous).cloned().collect();
+    added.sort();
+    added
+}
+
+/// The owning-program group of a connection: its program name, unowned, or
+/// exited. The title is the program description or name shown in the heading.
+fn connection_group(raw: &Value, owner: Option<&Owner>) -> (String, String) {
+    if raw["pid"].as_u64() == Some(0) {
+        return ("unowned".into(), label("connections.unowned"));
+    }
+    match owner {
+        Some(owner) if !owner.name.is_empty() => (
+            format!("proc:{}", owner.name.to_lowercase()),
+            if owner.description.is_empty() {
+                owner.name.clone()
+            } else {
+                owner.description.clone()
+            },
+        ),
+        Some(owner) if !owner.description.is_empty() => (
+            format!("desc:{}", owner.description.to_lowercase()),
+            owner.description.clone(),
+        ),
+        _ => ("exited".into(), label("connections.exited")),
+    }
+}
+
+/// Wraps the filtered, ordered connection rows into app groups. Pinned
+/// connections stay pinned and lead their group; groups with pinned rows come
+/// first, the rest follow by title. While searching, every group opens.
+fn group_connection_rows(
+    mut rows: Vec<Row>,
+    owners: &Owners,
+    collapsed: &[String],
+    unlocked: bool,
+) -> Vec<Row> {
+    if rows.is_empty() {
+        return rows;
+    }
+    let mut order: Vec<String> = Vec::new();
+    let mut groups: HashMap<String, (String, Vec<Row>)> = HashMap::new();
+    for row in rows.drain(..) {
+        let owner = row.raw["pid"]
+            .as_u64()
+            .filter(|pid| *pid != 0)
+            .and_then(|pid| owners.get(&pid));
+        let (key, title) = connection_group(&row.raw, owner);
+        if !groups.contains_key(&key) {
+            order.push(key.clone());
+            groups.insert(key.clone(), (title, Vec::new()));
+        }
+        if let Some((_, children)) = groups.get_mut(&key) {
+            children.push(row);
+        }
+    }
+    let mut entries: Vec<(String, String, Vec<Row>)> = order
+        .into_iter()
+        .filter_map(|key| {
+            let (title, children) = groups.remove(&key)?;
+            Some((key, title, children))
+        })
+        .collect();
+    entries.sort_by(|a, b| {
+        let pinned_a = a.2.iter().any(|row| row.pinned);
+        let pinned_b = b.2.iter().any(|row| row.pinned);
+        pinned_b
+            .cmp(&pinned_a)
+            .then_with(|| collation::key(&a.1).cmp(&collation::key(&b.1)))
+            .then_with(|| a.0.cmp(&b.0))
+    });
+    let mut out = Vec::new();
+    for (key, title, mut children) in entries {
+        let total = children.len();
+        let listen = children
+            .iter()
+            .filter(|row| text(&row.raw, "state") == "listen")
+            .count();
+        let established = children
+            .iter()
+            .filter(|row| text(&row.raw, "state") == "established")
+            .count();
+        let expanded = unlocked || !collapsed.iter().any(|collapsed_key| collapsed_key == &key);
+        let mut heading = Row::item(
+            serde_json::json!({"entryCount": total.to_string()}),
+            format!("{NETWORK_GROUP_PREFIX}{key}"),
+            title,
+        );
+        heading.section = Some("network".into());
+        heading.expanded = expanded;
+        heading.detail = tr!(
+            "connections.groupSummary",
+            listen = listen,
+            established = established
+        );
+        out.push(heading);
+        if expanded {
+            children.sort_by_key(|row| !row.pinned);
+            for mut child in children {
+                child.nested = true;
+                out.push(child);
+            }
+        }
+    }
+    out
 }
 
 /// The qualifier keys a list page's search understands.
@@ -630,6 +756,10 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
         rows.sort_by_key(|row| !boolean(&row.raw, "problem"));
     }
     rows.sort_by_key(|row| !row.pinned);
+    if network && spec.network_grouped {
+        let unlocked = !query.is_empty() || !parsed.qualifiers.is_empty();
+        rows = group_connection_rows(rows, owners, &spec.network_collapsed, unlocked);
+    }
     rows
 }
 
@@ -665,6 +795,52 @@ impl Desktop {
         self.connections = Some(Arc::new(list));
         self.connections_read = self.connections_read.wrapping_add(1);
         true
+    }
+    /// Notes which connections appeared since the previous read so that the
+    /// list can highlight them briefly.
+    pub(in crate::frontend) fn note_new_connections(&mut self, cx: &mut Context<Self>) {
+        let current: HashSet<String> = self
+            .connections
+            .as_deref()
+            .map(values)
+            .unwrap_or_default()
+            .iter()
+            .map(connection_key)
+            .collect();
+        let now = Instant::now();
+        let added = new_connection_keys(self.connection_keys.as_ref(), &current);
+        if !added.is_empty() {
+            for key in added {
+                self.recent_connections.insert(key, now);
+            }
+            self.schedule_recent_clear(cx);
+        }
+        self.connection_keys = Some(current);
+        self.recent_connections
+            .retain(|_, at| now.saturating_duration_since(*at) < RECENT_CONNECTION_HIGHLIGHT);
+    }
+    fn schedule_recent_clear(&mut self, cx: &mut Context<Self>) {
+        if self.recent_clear_pending {
+            return;
+        }
+        self.recent_clear_pending = true;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(RECENT_CONNECTION_HIGHLIGHT)
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.recent_clear_pending = false;
+                let now = Instant::now();
+                this.recent_connections.retain(|_, at| {
+                    now.saturating_duration_since(*at) < RECENT_CONNECTION_HIGHLIGHT
+                });
+                if !this.recent_connections.is_empty() {
+                    this.schedule_recent_clear(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
     /// Whether the services page's kind filter asks for drivers, which are
     /// enumerated only then.
@@ -716,6 +892,14 @@ impl Desktop {
             marks: self.marks_of(page),
             locale: goodgood_core::i18n::locale(),
             visibility: self.visibility_rules(page),
+            network_grouped: page == "network" && self.network_grouped,
+            network_collapsed: if page == "network" && self.network_grouped {
+                let mut collapsed: Vec<String> = self.network_collapsed.iter().cloned().collect();
+                collapsed.sort();
+                collapsed
+            } else {
+                Vec::new()
+            },
         }
     }
     /// The connections' owners in the current snapshot, read again only for
@@ -891,11 +1075,11 @@ impl Desktop {
 mod tests {
     // Not the glob: the frontend's imports bring GPUI's own `test` attribute.
     use super::{
-        ListSpec, Row, list_rows, owners, service_is_driver, services_kind_wants_drivers,
-        startup_editable,
+        ListSpec, Row, list_rows, new_connection_keys, owners, service_is_driver,
+        services_kind_wants_drivers, startup_editable,
     };
     use serde_json::{Value, json};
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
 
     fn spec(sort: &str, descending: bool, query: &str, marks: Value) -> ListSpec {
         ListSpec {
@@ -908,6 +1092,8 @@ mod tests {
             marks,
             locale: goodgood_core::i18n::locale(),
             visibility: None,
+            network_grouped: false,
+            network_collapsed: Vec::new(),
         }
     }
     fn connections() -> Vec<Value> {
@@ -1229,6 +1415,8 @@ mod tests {
                 marks: Value::Null,
                 locale: goodgood_core::i18n::locale(),
                 visibility: None,
+                network_grouped: false,
+                network_collapsed: Vec::new(),
             };
             list_rows(
                 &spec,
@@ -1257,6 +1445,8 @@ mod tests {
             marks: Value::Null,
             locale: goodgood_core::i18n::locale(),
             visibility: None,
+            network_grouped: false,
+            network_collapsed: Vec::new(),
         };
         assert_eq!(list_rows(&direction, &connections(), &owners).len(), 1);
         assert_eq!(
@@ -1366,5 +1556,113 @@ mod tests {
         assert!(!startup_editable(&source[1]));
         assert!(!startup_editable(&source[2]));
         assert!(!startup_editable(&json!({"blocked":"managed"})));
+    }
+
+    #[test]
+    fn grouped_connections_collapse_by_program_and_keep_search_and_pins() {
+        let owners = owners(&processes(), &connections());
+        let source = connections();
+        let mut grouped = spec("name", false, "", json!({}));
+        grouped.network_grouped = true;
+        let rows = list_rows(&grouped, &source, &owners);
+        let headings: Vec<&Row> = rows.iter().filter(|row| row.section.is_some()).collect();
+        assert_eq!(headings.len(), 2);
+        let browser = headings
+            .iter()
+            .find(|row| row.key == "ng:proc:browser.exe")
+            .unwrap();
+        let server = headings
+            .iter()
+            .find(|row| row.key == "ng:proc:server.exe")
+            .unwrap();
+        assert_eq!(browser.title, "Browser");
+        assert_eq!(server.title, "server.exe");
+        assert_eq!(browser.raw["entryCount"], "1");
+        assert_eq!(server.raw["entryCount"], "3");
+        assert_eq!(
+            server.detail,
+            crate::frontend::tr!("connections.groupSummary", listen = 1, established = 1)
+        );
+        assert_eq!(
+            rows.iter()
+                .filter(|row| row.section.is_none() && row.nested)
+                .count(),
+            4
+        );
+        // Folding a group hides its connections but keeps its summary line.
+        grouped.network_collapsed = vec!["proc:server.exe".into()];
+        let rows = list_rows(&grouped, &source, &owners);
+        let server = rows
+            .iter()
+            .find(|row| row.key == "ng:proc:server.exe")
+            .unwrap();
+        assert!(!server.expanded);
+        assert_eq!(server.raw["entryCount"], "3");
+        assert!(
+            !rows
+                .iter()
+                .any(|row| row.section.is_none() && row.raw["pid"] == 10)
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.section.is_none() && row.raw["pid"] == 20)
+        );
+        // Searching opens every group and narrows each summary.
+        let mut searched = grouped.clone();
+        searched.query = "state:established".into();
+        let rows = list_rows(&searched, &source, &owners);
+        let server = rows
+            .iter()
+            .find(|row| row.key == "ng:proc:server.exe")
+            .unwrap();
+        assert!(server.expanded);
+        assert_eq!(server.raw["entryCount"], "1");
+        assert_eq!(
+            rows.iter()
+                .filter(|row| row.section.is_none() && row.raw["pid"] == 10)
+                .count(),
+            1
+        );
+        // A pinned connection stays pinned, leads its group, and brings its
+        // group first.
+        let mut pinned = spec("name", false, "", json!({}));
+        pinned.network_grouped = true;
+        pinned.marks = json!({"tcp|server.exe|local|8080": {"pinned": true}});
+        let rows = list_rows(&pinned, &source, &owners);
+        let first_heading = rows.iter().find(|row| row.section.is_some()).unwrap();
+        assert_eq!(first_heading.key, "ng:proc:server.exe");
+        let first_child = rows.iter().find(|row| row.section.is_none()).unwrap();
+        assert!(first_child.pinned);
+        assert_eq!(first_child.raw["localPort"], 8080);
+    }
+
+    #[test]
+    fn grouped_connections_keep_unowned_and_exited_groups() {
+        let source = vec![
+            json!({"protocol":"tcp","ipv6":false,"localAddress":"0.0.0.0","localPort":80,"state":"listen","pid":0,"direction":"listen"}),
+            json!({"protocol":"tcp","ipv6":false,"localAddress":"0.0.0.0","localPort":81,"state":"listen","pid":99,"direction":"listen"}),
+        ];
+        let mut grouped = spec("name", false, "", json!({}));
+        grouped.network_grouped = true;
+        let rows = list_rows(&grouped, &source, &HashMap::new());
+        let keys: Vec<&str> = rows
+            .iter()
+            .filter(|row| row.section.is_some())
+            .map(|row| row.key.as_str())
+            .collect();
+        assert!(keys.contains(&"ng:unowned"));
+        assert!(keys.contains(&"ng:exited"));
+    }
+
+    #[test]
+    fn new_connection_keys_ignore_the_first_read_and_report_added_keys() {
+        let first: HashSet<String> = ["a", "b"].iter().map(|s| (*s).to_owned()).collect();
+        assert!(new_connection_keys(None, &first).is_empty());
+        let second: HashSet<String> = ["b", "c"].iter().map(|s| (*s).to_owned()).collect();
+        assert_eq!(
+            new_connection_keys(Some(&first), &second),
+            vec!["c".to_owned()]
+        );
+        assert!(new_connection_keys(Some(&second), &second).is_empty());
     }
 }

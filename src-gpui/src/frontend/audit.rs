@@ -767,6 +767,8 @@ mod tests {
             marks: Value::Null,
             locale: Locale::EnUs,
             visibility: None,
+            network_grouped: false,
+            network_collapsed: Vec::new(),
         };
         list_rows(&spec, &rows(), &HashMap::new())
             .into_iter()

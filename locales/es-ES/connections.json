@@ -242,6 +242,11 @@
   },
   "exited": "Finalizado",
   "unowned": "Sin proceso asociado",
+  "grouping": {
+    "list": "Lista",
+    "apps": "Agrupar por aplicación"
+  },
+  "groupSummary": "Escuchando {listen} · Establecidas {established}",
   "loading": "Leyendo conexiones…",
   "noMatch": "No hay conexiones coincidentes",
   "noMatchPort": "No hay conexiones coincidentes: ningún programa está utilizando el puerto {port}",

@@ -3475,6 +3475,7 @@ impl Desktop {
             let has_action = !rule["priority"].is_null()
                 || !rule["efficiency"].is_null()
                 || !rule["affinity"].is_null()
+                || !rule["cpuCap"].is_null()
                 || !rule["powerPlan"].is_null()
                 || !rule["keepAwake"].is_null();
             let summary = if !has_action {
@@ -3611,6 +3612,37 @@ impl Desktop {
                     false,
                     move |this, index, window, cx| {
                         this.choose_affinity(&id, &name, &rule_affinity, options[index], window, cx)
+                    },
+                    cx,
+                )
+            };
+            let cpu_cap = {
+                let id = id.clone();
+                let saved = rule["cpuCap"].as_u64().and_then(|v| u8::try_from(v).ok());
+                let mut values: Vec<Option<u8>> = vec![None];
+                values.extend((10u8..=95u8).step_by(5).map(Some));
+                if let Some(saved) = saved
+                    && !values.contains(&Some(saved))
+                {
+                    values.push(Some(saved));
+                }
+                let current = values.iter().position(|value| *value == saved);
+                let options = values
+                    .iter()
+                    .map(|value| match value {
+                        None => label("settings.rules.cpuCap.keep"),
+                        Some(percent) => tr!("settings.rules.cpuCap.option", percent = percent),
+                    })
+                    .collect();
+                let picks = values.clone();
+                self.select(
+                    format!("rule-cpu-cap-{id}"),
+                    tr!("settings.rules.cpuCap.label", name = name),
+                    options,
+                    current,
+                    false,
+                    move |this, index, window, cx| {
+                        this.update_rule(&id, json!({"cpuCap": picks[index]}), window, cx)
                     },
                     cx,
                 )
@@ -3762,10 +3794,10 @@ impl Desktop {
                 }))
                 .into_any_element()
             };
-            let mut controls = vec![priority, efficiency, affinity];
+            let mut controls = vec![priority, efficiency, affinity, cpu_cap];
             controls.extend(reserve);
             controls.extend([power, keep_awake, preview, toggle, delete]);
-            // A rule has up to eight controls: they wrap under the name
+            // A rule has up to nine controls: they wrap under the name
             // instead of squeezing it to a character's width.
             let card = self.setting_wrapping(
                 &format!("rule-{id}"),

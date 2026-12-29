@@ -399,6 +399,11 @@
         "other": "Personalizada: {count} procesadores"
       }
     },
+    "cpuCap": {
+      "label": "Límite de uso de CPU de {name}",
+      "keep": "Sin límite",
+      "option": "{percent}%"
+    },
     "reserve": {
       "label": "Reserva de núcleos de {name}",
       "off": "No reservar",
@@ -503,6 +508,7 @@
         "priority": "Prioridad {from} → {to}",
         "efficiency": "Modo de eficiencia {from} → {to}",
         "affinity": "Afinidad de procesador {from} → {to}",
+        "cpuCap": "Límite de uso de CPU {percent}%",
         "unknownClass": "desconocida",
         "affinityUnsupported": "Afinidad de procesador no compatible",
         "none": "Sin cambios"
@@ -560,6 +566,7 @@
         "priority": "Prioridad",
         "efficiency": "Modo de eficiencia",
         "affinity": "Afinidad de procesador",
+        "cpuCap": "Límite de CPU",
         "separator": ", "
       },
       "kind": {

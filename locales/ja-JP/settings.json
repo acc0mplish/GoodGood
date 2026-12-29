@@ -395,6 +395,11 @@
       "custom": "プロセッサを選択…",
       "selected": "カスタム: プロセッサ {count} 個"
     },
+    "cpuCap": {
+      "label": "{name} の CPU 使用率上限",
+      "keep": "上限なし",
+      "option": "{percent}%"
+    },
     "reserve": {
       "label": "{name} のコア予約",
       "off": "予約しない",
@@ -477,6 +482,7 @@
         "priority": "優先度 {from} → {to}",
         "efficiency": "効率モード {from} → {to}",
         "affinity": "プロセッサ アフィニティ {from} → {to}",
+        "cpuCap": "CPU 使用率上限 {percent}% を適用",
         "unknownClass": "不明",
         "affinityUnsupported": "プロセッサ アフィニティは非対応",
         "none": "変更なし"
@@ -526,6 +532,7 @@
         "priority": "優先度",
         "efficiency": "効率モード",
         "affinity": "プロセッサ アフィニティ",
+        "cpuCap": "CPU 上限",
         "separator": "、"
       },
       "kind": {

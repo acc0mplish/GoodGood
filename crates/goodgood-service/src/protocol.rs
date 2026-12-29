@@ -72,7 +72,14 @@ pub enum Operation {
         efficiency: Option<bool>,
         /// Already resolved by the host to one processor group.
         affinity: Option<AffinityMask>,
+        /// CPU use limit, percent (10–95), through a Job Object hard cap.
+        #[serde(default)]
+        cpu_cap: Option<u8>,
     },
+    /// Drops the Job Objects that hand out CPU caps.
+    ReleaseCpuCaps,
+    /// Closes caps of processes that have exited.
+    PruneCpuCaps,
     Terminate {
         pid: u32,
         create_time: i64,
@@ -163,9 +170,21 @@ impl Operation {
             }
             Self::FindHandles { paths } => goodgood_core::handles::validate_paths(paths)?,
             Self::ApplyRule {
-                pid, create_time, ..
+                pid,
+                create_time,
+                cpu_cap,
+                ..
+            } => {
+                if *pid <= 4 || *pid == std::process::id() || *create_time <= 0 {
+                    return Err(ActionError::Refused);
+                }
+                if cpu_cap.is_some_and(|percent| {
+                    !(rules::CPU_CAP_MIN..=rules::CPU_CAP_MAX).contains(&percent)
+                }) {
+                    return Err(ActionError::Refused);
+                }
             }
-            | Self::Terminate { pid, create_time }
+            Self::Terminate { pid, create_time }
             | Self::Priority {
                 pid, create_time, ..
             }
@@ -221,6 +240,8 @@ impl Operation {
             | Self::NetworkSnapshot
             | Self::SensorSnapshot {}
             | Self::DiskSnapshot {}
+            | Self::ReleaseCpuCaps
+            | Self::PruneCpuCaps
             | Self::RestoreTaskManager => {}
         }
         // A mask must name processors of a group that exists. The host plans
@@ -275,6 +296,7 @@ pub fn execute(operation: Operation, context: &Context, client_pid: u32) -> Repl
             priority,
             efficiency,
             affinity,
+            cpu_cap,
         } => rules::apply_rule(
             &ProcessRule {
                 id: String::new(),
@@ -282,12 +304,21 @@ pub fn execute(operation: Operation, context: &Context, client_pid: u32) -> Repl
                 enabled: true,
                 priority,
                 efficiency,
+                cpu_cap,
                 ..Default::default()
             },
             affinity,
             pid,
             create_time,
         ),
+        Operation::ReleaseCpuCaps => {
+            actions::release_all_cpu_caps();
+            Ok(())
+        }
+        Operation::PruneCpuCaps => {
+            actions::prune_cpu_caps();
+            Ok(())
+        }
         Operation::Ping => {
             return Reply::Pong {
                 version: crate::VERSION.into(),
@@ -686,6 +717,7 @@ mod tests {
             priority: None,
             efficiency: None,
             affinity,
+            cpu_cap: None,
         };
         assert!(apply(None).validate().is_ok());
         assert!(
@@ -726,5 +758,26 @@ mod tests {
             )
             .is_err()
         );
+        // A CPU cap must be within the rule's range.
+        let capped = |percent| Operation::ApplyRule {
+            pid: 1234,
+            create_time: 1,
+            priority: None,
+            efficiency: None,
+            affinity: None,
+            cpu_cap: percent,
+        };
+        assert!(capped(Some(50)).validate().is_ok());
+        assert!(matches!(
+            capped(Some(9)).validate(),
+            Err(ActionError::Refused)
+        ));
+        assert!(matches!(
+            capped(Some(96)).validate(),
+            Err(ActionError::Refused)
+        ));
+        let wire = serde_json::to_string(&capped(Some(40))).unwrap();
+        assert!(wire.contains(r#""cpu_cap":40"#), "{wire}");
+        assert!(serde_json::from_str::<Operation>(&wire).is_ok());
     }
 }

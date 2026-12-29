@@ -398,6 +398,11 @@
         "other": "Benutzerdefiniert: {count} Prozessoren"
       }
     },
+    "cpuCap": {
+      "label": "CPU-Nutzungsgrenze für {name}",
+      "keep": "Keine Begrenzung",
+      "option": "{percent}%"
+    },
     "reserve": {
       "label": "Kernreservierung für {name}",
       "off": "Nicht reservieren",
@@ -495,6 +500,7 @@
         "priority": "Priorität {from} → {to}",
         "efficiency": "Effizienzmodus {from} → {to}",
         "affinity": "Prozessoraffinität {from} → {to}",
+        "cpuCap": "CPU-Nutzungsgrenze {percent}%",
         "unknownClass": "unbekannt",
         "affinityUnsupported": "Prozessoraffinität nicht unterstützt",
         "none": "Keine Änderung"
@@ -550,6 +556,7 @@
         "priority": "Priorität",
         "efficiency": "Effizienzmodus",
         "affinity": "Prozessoraffinität",
+        "cpuCap": "CPU-Grenze",
         "separator": ", "
       },
       "kind": {

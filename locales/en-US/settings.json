@@ -398,6 +398,11 @@
         "other": "Custom: {count} processors"
       }
     },
+    "cpuCap": {
+      "label": "CPU usage limit for {name}",
+      "keep": "No limit",
+      "option": "{percent}%"
+    },
     "reserve": {
       "label": "Core reservation for {name}",
       "off": "Don't reserve",
@@ -495,6 +500,7 @@
         "priority": "Priority {from} → {to}",
         "efficiency": "Efficiency mode {from} → {to}",
         "affinity": "Processor affinity {from} → {to}",
+        "cpuCap": "CPU usage limit {percent}%",
         "unknownClass": "unknown",
         "affinityUnsupported": "Processor affinity not supported",
         "none": "No change"
@@ -550,6 +556,7 @@
         "priority": "Priority",
         "efficiency": "Efficiency mode",
         "affinity": "Processor affinity",
+        "cpuCap": "CPU limit",
         "separator": ", "
       },
       "kind": {

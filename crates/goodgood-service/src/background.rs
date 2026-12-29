@@ -33,6 +33,12 @@ trait Executor: Send + 'static {
     fn last_route(&self) -> Route {
         Route::Local
     }
+    /// Drops every CPU-cap Job Object this executor holds.
+    fn release_cpu_caps(&mut self) {
+        goodgood_core::actions::release_all_cpu_caps();
+    }
+    /// Closes CPU-cap Job Objects of exited processes.
+    fn prune_cpu_caps(&mut self) {}
 }
 
 struct ServiceExecutor {
@@ -98,6 +104,7 @@ impl Executor for ServiceExecutor {
                 priority: rule.priority,
                 efficiency: rule.efficiency,
                 affinity,
+                cpu_cap: rule.cpu_cap,
             },
             TIMEOUT,
         ) {
@@ -121,6 +128,52 @@ impl Executor for ServiceExecutor {
             _ => Err(ActionError::Os(crate::util::message(
                 crate::util::INCOMPATIBLE,
             ))),
+        }
+    }
+
+    fn release_cpu_caps(&mut self) {
+        match self.route.as_ref() {
+            Ok(Some(server)) => {
+                let server = *server;
+                match crate::pipe::request_with_timeout(
+                    self.pipe,
+                    server,
+                    Operation::ReleaseCpuCaps,
+                    TIMEOUT,
+                ) {
+                    Ok(_) => {}
+                    Err(crate::util::INCOMPATIBLE | crate::util::CLIENT_MISMATCH) => {
+                        self.outdated = Some(server);
+                        self.route = Ok(None);
+                        goodgood_core::actions::release_all_cpu_caps();
+                    }
+                    Err(_) => {}
+                }
+            }
+            _ => goodgood_core::actions::release_all_cpu_caps(),
+        }
+    }
+
+    fn prune_cpu_caps(&mut self) {
+        match self.route.as_ref() {
+            Ok(Some(server)) => {
+                let server = *server;
+                match crate::pipe::request_with_timeout(
+                    self.pipe,
+                    server,
+                    Operation::PruneCpuCaps,
+                    TIMEOUT,
+                ) {
+                    Ok(_) => {}
+                    Err(crate::util::INCOMPATIBLE | crate::util::CLIENT_MISMATCH) => {
+                        self.outdated = Some(server);
+                        self.route = Ok(None);
+                        goodgood_core::actions::prune_cpu_caps();
+                    }
+                    Err(_) => {}
+                }
+            }
+            _ => goodgood_core::actions::prune_cpu_caps(),
         }
     }
 }
@@ -226,6 +279,7 @@ impl RuleRunner {
                     if current != version {
                         engine.set_rules((*rules).clone());
                         engine.reset_executor();
+                        executor.release_cpu_caps();
                         version = current;
                         rule_names.retain(|id, _| reported_power.contains_key(id));
                         rule_names.extend(rules.iter().map(|r| (r.id.clone(), r.name.clone())));
@@ -254,6 +308,7 @@ impl RuleRunner {
                         let identity = executor.refresh();
                         if previous_executor != Some(identity) {
                             engine.reset_executor();
+                            executor.release_cpu_caps();
                             previous_executor = Some(identity);
                         }
                     }
@@ -277,6 +332,9 @@ impl RuleRunner {
                     if !outcomes.is_empty() {
                         let events = events_from_outcomes(&outcomes, &routes, now_ms());
                         record_events(&state, store.as_ref(), events);
+                    }
+                    if fresh && rules.iter().any(|r| r.enabled && r.cpu_cap.is_some()) {
+                        executor.prune_cpu_caps();
                     }
                     // Power follows the sample that just arrived; the arbiter lock
                     // is taken after the service calls above, never during them.
@@ -933,6 +991,9 @@ mod tests {
             company: None,
             version: None,
             signature: None,
+            listening_ports: None,
+            image_on_disk: None,
+            image_in_temp: false,
             facts: Default::default(),
             icon: None,
             web_view: None,

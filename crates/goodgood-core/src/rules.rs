@@ -14,6 +14,10 @@ use crate::hardware::{CorePreset, CpuInfo, cpu_info};
 use crate::power::{self, KeepAwake, PowerState};
 use crate::process::ProcessRow;
 
+/// Smallest and largest CPU cap a rule may set, percent.
+pub const CPU_CAP_MIN: u8 = 10;
+pub const CPU_CAP_MAX: u8 = 95;
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessRule {
@@ -31,6 +35,10 @@ pub struct ProcessRule {
     /// in the same processor group.
     #[serde(default, deserialize_with = "lenient_reserve")]
     pub reserve: bool,
+    /// Upper limit on the process's CPU use, percent (10–95), through a
+    /// Windows Job Object hard cap. Read as none when out of range.
+    #[serde(default, deserialize_with = "lenient_cpu_cap")]
+    pub cpu_cap: Option<u8>,
     /// Power plan (canonical GUID text) the machine switches to while the
     /// program runs. Read as none when the text is not a GUID.
     #[serde(default, deserialize_with = "lenient_power_plan")]
@@ -91,6 +99,14 @@ fn lenient_keep_awake<'de, D: Deserializer<'de>>(d: D) -> Result<Option<KeepAwak
     Ok(serde_json::from_value::<KeepAwake>(value).ok())
 }
 
+fn lenient_cpu_cap<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u8>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(value
+        .as_u64()
+        .and_then(|percent| u8::try_from(percent).ok())
+        .filter(|percent| (CPU_CAP_MIN..=CPU_CAP_MAX).contains(percent)))
+}
+
 impl ProcessRule {
     /// Whether applying the rule changes a process at all.
     pub fn has_instance_action(&self) -> bool {
@@ -98,7 +114,7 @@ impl ProcessRule {
     }
 
     fn has_non_affinity_action(&self) -> bool {
-        self.priority.is_some() || self.efficiency.is_some()
+        self.priority.is_some() || self.efficiency.is_some() || self.cpu_cap.is_some()
     }
 
     /// Whether the rule switches the power plan or asks to keep the machine awake
@@ -177,6 +193,8 @@ pub struct Attempted {
     pub priority: bool,
     pub efficiency: bool,
     pub affinity: bool,
+    #[serde(default)]
+    pub cpu_cap: bool,
 }
 
 /// How one check of a process ended; mirrors what `RuleStats` counts.
@@ -322,6 +340,7 @@ impl RuleEngine {
                 priority: rule.priority.is_some(),
                 efficiency: rule.efficiency.is_some(),
                 affinity: matched.affinity.is_some(),
+                cpu_cap: rule.cpu_cap.is_some(),
             };
             if matched.unsupported {
                 self.stats.entry(rule.id.clone()).or_default().unsupported += 1;
@@ -510,6 +529,9 @@ pub fn apply_rule(
     }
     if let Some(mask) = affinity {
         actions::set_affinity(pid, create_time, mask)?;
+    }
+    if let Some(percent) = rule.cpu_cap {
+        actions::set_cpu_cap(pid, create_time, percent)?;
     }
     Ok(())
 }
@@ -967,6 +989,7 @@ mod tests {
                 ..Default::default()
             }
         );
+        assert!(!Attempted::default().cpu_cap);
         let stats = engine.stats()["r"];
         assert_eq!(
             (stats.applied, stats.denied, stats.failed, stats.unsupported),
@@ -1005,6 +1028,56 @@ mod tests {
                 ("both".to_string(), OutcomeKind::Applied, true, false),
             ]
         );
+    }
+
+    #[test]
+    fn cpu_cap_loads_in_range_and_counts_as_an_instance_action() {
+        let rules: Vec<ProcessRule> = serde_json::from_str(
+            r#"[
+                {"id":"a","name":"a.exe","enabled":true,"cpuCap":50},
+                {"id":"b","name":"b.exe","enabled":true,"cpuCap":5},
+                {"id":"c","name":"c.exe","enabled":true,"cpuCap":96},
+                {"id":"d","name":"d.exe","enabled":true,"cpuCap":"50"},
+                {"id":"e","name":"e.exe","enabled":true,"cpuCap":10},
+                {"id":"f","name":"f.exe","enabled":true,"cpuCap":95}
+            ]"#,
+        )
+        .unwrap();
+        assert_eq!(rules[0].cpu_cap, Some(50));
+        assert!(rules[0].has_instance_action());
+        assert_eq!(rules[1].cpu_cap, None);
+        assert_eq!(rules[2].cpu_cap, None);
+        assert_eq!(rules[3].cpu_cap, None);
+        assert_eq!(rules[4].cpu_cap, Some(10));
+        assert_eq!(rules[5].cpu_cap, Some(95));
+        let text = serde_json::to_string(&rules[0]).unwrap();
+        let back: ProcessRule = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, rules[0]);
+        // An old rule without the field still loads.
+        let old: ProcessRule =
+            serde_json::from_str(r#"{"id":"x","name":"x.exe","enabled":true}"#).unwrap();
+        assert_eq!(old.cpu_cap, None);
+        assert!(!old.has_instance_action());
+    }
+
+    #[test]
+    fn a_cpu_cap_only_rule_executes_and_marks_its_attempt() {
+        let mut engine = RuleEngine::default();
+        engine.record_outcomes(true);
+        engine.set_rules(vec![ProcessRule {
+            cpu_cap: Some(40),
+            ..rule("cap", "cap.exe", None, false)
+        }]);
+        let mut calls = Vec::new();
+        engine.apply_with([(9, 9, "cap.exe")], |rule, _, pid, _| {
+            calls.push((rule.cpu_cap, pid));
+            Ok(())
+        });
+        assert_eq!(calls, [(Some(40), 9)]);
+        let outcomes = engine.drain_outcomes();
+        assert!(outcomes[0].attempted.cpu_cap);
+        assert!(!outcomes[0].attempted.priority);
+        assert_eq!(engine.stats()["cap"].applied, 1);
     }
 
     #[test]

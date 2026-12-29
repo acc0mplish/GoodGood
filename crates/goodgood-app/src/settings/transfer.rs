@@ -60,6 +60,7 @@ pub const ALLOWED_PREFERENCES: &[&str] = &[
     "motion.window",
     "motion.charts",
     "motion.chartMode",
+    "processChanges",
     "startPage",
     "trayPage",
     "vitalsMode",
@@ -730,6 +731,7 @@ fn validate_preference(key: &str, value: &Value) -> Option<Value> {
         "collapsedSections" => string_list(value, &["apps", "background", "windows"]),
         "groupByUser" => one_of(value, &["auto", "on", "off"]),
         "holdOrderOnHover" => boolean(value),
+        "processChanges" => boolean(value),
         "netUnit" => one_of(value, &["bytes", "bits"]),
         "motion.ui" | "motion.window" | "motion.charts" => optional_boolean(value),
         "motion.chartMode" => {

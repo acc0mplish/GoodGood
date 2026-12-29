@@ -278,6 +278,8 @@ const PROCESS_QUALIFIERS: &[&str] = &[
     "gmem",
     "signature",
     "audio",
+    "port",
+    "image",
 ];
 
 /// A process's text values for a condition key, lowercase.
@@ -314,6 +316,7 @@ fn qualifier_texts(p: &Value, key: &str) -> Vec<String> {
         }
         "elevated" | "suspended" | "audio" => yes_no(key),
         "signature" => super::signatures::qualifier_tokens(p),
+        "image" => super::image_flags::qualifier_tokens(p),
         // The category the name sort files it under.
         "type" => {
             let kind = if boolean(p, "appWindow") {
@@ -369,6 +372,11 @@ fn qualifier_numbers(p: &Value, key: &str) -> Vec<f64> {
                 (a, b) => vec![a.unwrap_or(0.) + b.unwrap_or(0.)],
             }
         }
+        // Every port the process listens on; `port:8080` or `port:3000..4000`.
+        "port" => super::ports::parse(&p["listeningPorts"])
+            .iter()
+            .map(|entry| f64::from(entry.port))
+            .collect(),
         _ => vec![],
     }
 }
@@ -484,6 +492,9 @@ pub struct Row {
     /// An app group's or section's GPU usage, aggregated per physical engine;
     /// a process row reads its own.
     gpu: Option<GpuUsage>,
+    /// The listening ports the row's processes hold, as the port column shows
+    /// them (`ports::summary`); None when none are listening.
+    pub ports: Option<String>,
     /// The heading of a user's group (its `section` is `USER_SECTION`).
     pub user: Option<UserHeading>,
     /// Inside a user's group: drawn one step in from its heading.
@@ -491,6 +502,7 @@ pub struct Row {
 }
 impl Row {
     fn new(raw: Value, depth: usize, title: String, detail: String, sort_name: SortKey) -> Self {
+        let ports = super::ports::summary_of_process(&raw);
         Self {
             key: identity(&raw),
             sort_name,
@@ -507,6 +519,7 @@ impl Row {
             pinned: false,
             visible_members: None,
             gpu: None,
+            ports,
             user: None,
             nested: false,
         }
@@ -529,6 +542,7 @@ impl Row {
             pinned: false,
             visible_members: None,
             gpu: None,
+            ports: None,
             user: None,
             nested: false,
         }
@@ -568,6 +582,7 @@ impl Row {
                 | "net"
                 | "netSent"
                 | "netReceived"
+                | "listeningPorts"
         ) && columns::definition(key).is_some_and(|column| {
             !matches!(column.format, columns::Format::Name | columns::Format::Text)
                 || columns::rank_levels(key).is_some()
@@ -638,6 +653,9 @@ impl Row {
     pub fn column_text(&self, key: &str) -> Option<&str> {
         if self.section.is_some() {
             return None;
+        }
+        if key == "listeningPorts" {
+            return self.ports.as_deref();
         }
         if key == "gpuEngine"
             && let Some(usage) = &self.gpu
@@ -1087,6 +1105,7 @@ fn group_rows(
                 || contains(text(p, "description"))
                 || contains(text(p, "company"))
                 || contains(text(p, "path"))
+                || super::ports::summary_of_process(p).is_some_and(|ports| contains(&ports))
                 || contains(text(&p["webView"], "hostName"))
                 || contains(text(&p["webView"], "hostDescription"))
                 || web_role(p).is_some_and(|role| contains(&role))
@@ -1174,6 +1193,7 @@ fn group_rows(
                     members.iter().map(|p| GpuUsage::of_process(p)),
                 ));
                 row.members = members.into_iter().cloned().collect();
+                row.ports = super::ports::summary(&super::ports::union(&row.members));
                 row.expandable = true;
                 row.expanded = options.open
                     || options.expanded.contains(&row.key)
@@ -3556,5 +3576,70 @@ mod tests {
         // A search without it builds no parent table, and nothing is left over.
         assert_eq!(found("").len(), 8);
         super::PARENTS.with(|parents| assert!(parents.borrow().is_empty()));
+    }
+
+    #[test]
+    fn listening_ports_merge_in_app_groups_and_are_searchable() {
+        let processes = vec![
+            json!({"pid":1,"createTime":1,"name":"srv.exe","path":"C:\\a\\srv.exe",
+                "listeningPorts":[{"protocol":"tcp","ipv6":false,"address":"0.0.0.0","port":3000}]}),
+            json!({"pid":2,"createTime":2,"name":"srv.exe","path":"C:\\a\\srv.exe",
+                "listeningPorts":[{"protocol":"tcp","ipv6":false,"address":"0.0.0.0","port":3000},
+                    {"protocol":"udp","ipv6":false,"address":"0.0.0.0","port":8080}]}),
+            json!({"pid":3,"createTime":3,"name":"other.exe","path":"C:\\a\\other.exe"}),
+        ];
+        let grouped = rows_of(&processes, "apps", "", "name", false, &HashMap::new());
+        let group = grouped
+            .iter()
+            .find(|row| row.members.len() == 2)
+            .expect("app group");
+        assert_eq!(group.column_text("listeningPorts"), Some("3000, 8080"));
+        let by_port = rows_of(
+            &processes,
+            "list",
+            "port:8080",
+            "pid",
+            false,
+            &HashMap::new(),
+        );
+        assert_eq!(pids(&by_port), [2]);
+        let by_text = rows_of(&processes, "list", "3000", "pid", false, &HashMap::new());
+        assert_eq!(pids(&by_text), [1, 2]);
+        let none = rows_of(
+            &processes,
+            "list",
+            "port:443",
+            "pid",
+            false,
+            &HashMap::new(),
+        );
+        assert!(none.is_empty());
+    }
+
+    #[test]
+    fn image_file_state_is_searchable_through_its_qualifier() {
+        let processes = vec![
+            json!({"pid":1,"createTime":1,"name":"gone.exe","imageOnDisk":false}),
+            json!({"pid":2,"createTime":2,"name":"tool.exe","imageInTemp":true,
+                "signature":{"state":"unsigned"}}),
+            json!({"pid":3,"createTime":3,"name":"plain.exe","imageInTemp":true,
+                "signature":{"state":"embedded"}}),
+        ];
+        let matching = |query: &str| {
+            pids(&rows_of(
+                &processes,
+                "list",
+                query,
+                "pid",
+                false,
+                &HashMap::new(),
+            ))
+        };
+        assert_eq!(matching("image:missing"), [1]);
+        assert_eq!(matching("image:offline"), [1]);
+        assert_eq!(matching("image:tempunsigned"), [2]);
+        assert_eq!(matching("image:temp"), [2, 3]);
+        assert_eq!(matching("-image:missing"), [2, 3]);
+        assert!(matching("image:present").is_empty());
     }
 }

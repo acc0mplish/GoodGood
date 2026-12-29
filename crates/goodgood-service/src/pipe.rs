@@ -1176,6 +1176,7 @@ pub(crate) mod tests {
                     priority: Some(goodgood_core::actions::Priority::AboveNormal),
                     efficiency: Some(true),
                     affinity: None,
+                    cpu_cap: None,
                 })
                 .unwrap(),
             Reply::Error(goodgood_core::actions::ActionError::NotFound)
@@ -1189,6 +1190,7 @@ pub(crate) mod tests {
                     priority: Some(goodgood_core::actions::Priority::AboveNormal),
                     efficiency: Some(true),
                     affinity: None,
+                    cpu_cap: None,
                 })
                 .unwrap(),
             Reply::Done

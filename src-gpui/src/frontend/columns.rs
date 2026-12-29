@@ -23,6 +23,7 @@ pub(super) enum Format {
     Timestamp,
     Boolean,
     Signature,
+    Ports,
 }
 
 #[derive(Clone, Copy)]
@@ -97,6 +98,7 @@ pub(super) const DEFINITIONS: &[Definition] = &[
     column("net", "network", Network, 92., true),
     column("netReceived", "network", Network, 110., true),
     column("netSent", "network", Network, 110., true),
+    column("listeningPorts", "network", Ports, 140., false),
     column("gpu", "gpu", Percent, 70., true),
     column("gpuEngine", "gpu", Text, 140., false),
     column("gpuDedicated", "gpu", Memory, 130., true),
@@ -191,6 +193,12 @@ impl Sources {
             "gpu" => self.gpu,
             _ => true,
         }
+    }
+
+    /// Whether a column has a measured source. Listening ports come from the
+    /// standard socket tables, not from per-process traffic measurement.
+    pub(super) fn shows(self, column: &Definition) -> bool {
+        column.key == "listeningPorts" || self.measures(column.category)
     }
 
     /// The catalog key that says why a category's selected columns are hidden.
@@ -344,11 +352,16 @@ impl Preferences {
         self.selected.iter().any(|key| key == "signature")
     }
 
+    /// Whether listening ports are shown in a column and therefore collected.
+    pub(super) fn shows_listening_ports(&self) -> bool {
+        self.selected.iter().any(|key| key == "listeningPorts")
+    }
+
     pub(super) fn visible(&self, sources: Sources) -> Vec<&'static Definition> {
         self.ordered_selected()
             .into_iter()
             .filter_map(|key| definition(key))
-            .filter(|column| sources.measures(column.category))
+            .filter(|column| sources.shows(column))
             .collect()
     }
 
@@ -482,6 +495,21 @@ mod tests {
                 .len(),
             DEFINITIONS.len()
         );
+    }
+
+    #[test]
+    fn listening_ports_are_an_optional_network_column_shown_without_traffic_data() {
+        let mut preferences = Preferences::default();
+        assert!(!preferences.shows_listening_ports());
+        preferences.set_selected("listeningPorts", true);
+        assert!(preferences.shows_listening_ports());
+        let shown = preferences
+            .visible(WITHOUT_NETWORK)
+            .iter()
+            .map(|column| column.key)
+            .collect::<Vec<_>>();
+        assert!(shown.contains(&"listeningPorts"));
+        assert!(!shown.contains(&"net"));
     }
 
     #[test]

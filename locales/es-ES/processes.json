@@ -133,6 +133,10 @@
       "label": "Firma",
       "title": "Estado de la firma digital del archivo ejecutable. Se comprueba sin conexión; un archivo sin firma no es necesariamente malicioso."
     },
+    "listeningPorts": {
+      "label": "Puertos de escucha",
+      "title": "Puertos TCP en escucha y extremos UDP enlazados por el proceso; se recopilan solo mientras se muestra esta columna."
+    },
     "architecture": {
       "label": "Arquitectura",
       "title": "Arquitectura de procesador con la que se ejecuta el proceso."
@@ -407,5 +411,24 @@
     "unconfirmedHint": "La cadena de certificados de la firma no está en este equipo, por lo que no se pudo verificar.",
     "unknown": "Desconocida",
     "unknownHint": "No se pudo comprobar la firma porque no se pudo leer el archivo ni consultar los catálogos del sistema."
+  },
+  "imageFlags": {
+    "missingBadge": "No está en disco",
+    "missingTitle": "El archivo ejecutable no está en disco",
+    "missingHint": "El archivo ejecutable que ejecuta el proceso no está en su ruta original. Puede seguir ejecutándose desde la memoria.",
+    "tempUnsignedBadge": "Temp., sin firma",
+    "tempUnsignedTitle": "Ejecución sin firma desde una carpeta temporal",
+    "tempUnsignedHint": "El archivo ejecutable está en una carpeta temporal y no tiene firma digital. Que no esté firmado no significa que sea malicioso.",
+    "status": "Estado del archivo",
+    "missing": "El archivo ejecutable no está en disco",
+    "location": "Ubicación del archivo"
+  },
+  "pickWindow": {
+    "label": "Elegir ventana",
+    "guide": "Haga clic en la ventana cuyo proceso propietario desea buscar. Pulse Esc o el botón derecho del ratón para cancelar.",
+    "cancelled": "Se canceló la selección de ventana.",
+    "empty": "No hay ninguna ventana en la posición seleccionada.",
+    "missing": "No se encontró el proceso propietario de la ventana (PID {pid}). Es posible que haya finalizado.",
+    "failed": "No se pudo iniciar el selector de ventana."
   }
 }

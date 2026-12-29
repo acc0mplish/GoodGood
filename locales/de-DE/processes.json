@@ -131,6 +131,10 @@
       "label": "Signatur",
       "title": "Status der digitalen Signatur der ausführbaren Datei. Wird offline geprüft; eine Datei ohne Signatur ist nicht unbedingt schädlich."
     },
+    "listeningPorts": {
+      "label": "Lauschports",
+      "title": "TCP-Ports im Lauschen und gebundene UDP-Endpunkte des Prozesses; werden nur erfasst, solange diese Spalte sichtbar ist."
+    },
     "architecture": {
       "label": "Architektur",
       "title": "Prozessorarchitektur, als die der Prozess ausgeführt wird."
@@ -403,5 +407,24 @@
     "unconfirmedHint": "Die Zertifikatskette der Signatur befindet sich nicht auf diesem Computer und konnte daher nicht geprüft werden.",
     "unknown": "Unbekannt",
     "unknownHint": "Die Signatur konnte nicht geprüft werden, weil die Datei oder die Systemkataloge nicht gelesen werden konnten."
+  },
+  "imageFlags": {
+    "missingBadge": "Nicht auf Datenträger",
+    "missingTitle": "Ausführbare Datei nicht auf dem Datenträger",
+    "missingHint": "Die ausführbare Datei des Prozesses liegt nicht mehr unter ihrem ursprünglichen Pfad. Der Prozess läuft möglicherweise noch aus dem Arbeitsspeicher.",
+    "tempUnsignedBadge": "Temp., unsigniert",
+    "tempUnsignedTitle": "Unsignierter Start aus einem temporären Ordner",
+    "tempUnsignedHint": "Die ausführbare Datei liegt in einem temporären Ordner und hat keine digitale Signatur. Ohne Signatur ist sie nicht unbedingt schädlich.",
+    "status": "Dateizustand",
+    "missing": "Ausführbare Datei nicht auf dem Datenträger",
+    "location": "Dateispeicherort"
+  },
+  "pickWindow": {
+    "label": "Fenster wählen",
+    "guide": "Klicken Sie auf das Fenster, dessen Prozess Sie finden möchten. Drücken Sie Esc oder die rechte Maustaste, um abzubrechen.",
+    "cancelled": "Die Fensterauswahl wurde abgebrochen.",
+    "empty": "An der gewählten Position befindet sich kein Fenster.",
+    "missing": "Der Prozess des Fensters (PID {pid}) wurde nicht gefunden. Er wurde möglicherweise bereits beendet.",
+    "failed": "Die Fensterauswahl konnte nicht gestartet werden."
   }
 }

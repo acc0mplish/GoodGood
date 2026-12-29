@@ -32,11 +32,16 @@ impl Desktop {
     /// Background signature checks run while the process page shows the
     /// signature column.
     pub(in crate::frontend) fn sync_signature_checks(&mut self) {
-        let enabled =
-            self.page == "processes" && columns::Preferences::load(&self.prefs).shows_signatures();
+        let preferences = columns::Preferences::load(&self.prefs);
+        let enabled = self.page == "processes" && preferences.shows_signatures();
         if self.signature_checks_on != enabled {
             self.signature_checks_on = enabled;
             crate::commands::set_signature_checks(self.host.state::<crate::AppState>(), enabled);
+        }
+        let ports = self.page == "processes" && preferences.shows_listening_ports();
+        if self.listening_ports_on != ports {
+            self.listening_ports_on = ports;
+            crate::commands::set_listening_ports(self.host.state::<crate::AppState>(), ports);
         }
     }
     /// The details button's menu: each mode, the current one checked.
@@ -1314,7 +1319,7 @@ impl Desktop {
                 .map(|v| v.to_string())
                 .unwrap_or_else(missing)
         };
-        vec![
+        let mut facts = vec![
             (
                 label("processes.column.pid.label"),
                 selectable("details-pid", plain(&process["pid"])),
@@ -1399,7 +1404,27 @@ impl Desktop {
                     },
                 ),
             ),
-        ]
+        ];
+        let image_badges = crate::frontend::image_flags::badges(std::slice::from_ref(process));
+        if image_badges.contains(&crate::frontend::image_flags::Badge::MissingFile) {
+            facts.push((
+                label("processes.imageFlags.status"),
+                selectable(
+                    "details-image-state",
+                    label("processes.imageFlags.missingTitle"),
+                ),
+            ));
+        }
+        if image_badges.contains(&crate::frontend::image_flags::Badge::TempUnsigned) {
+            facts.push((
+                label("processes.imageFlags.location"),
+                selectable(
+                    "details-image-location",
+                    label("processes.imageFlags.tempUnsignedTitle"),
+                ),
+            ));
+        }
+        facts
     }
 
     /// Resource facts of one process, or of an app group's members added up.

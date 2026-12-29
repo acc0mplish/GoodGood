@@ -133,6 +133,10 @@
       "label": "Signature",
       "title": "État de la signature numérique du fichier exécutable. Vérifié hors ligne ; l’absence de signature ne signifie pas que le fichier est malveillant."
     },
+    "listeningPorts": {
+      "label": "Ports d’écoute",
+      "title": "Ports TCP en écoute et points de terminaison UDP liés par le processus ; collectés uniquement lorsque cette colonne est affichée."
+    },
     "architecture": {
       "label": "Architecture",
       "title": "Architecture de processeur sous laquelle le processus s’exécute."
@@ -407,5 +411,24 @@
     "unconfirmedHint": "La chaîne de certificats de la signature n’est pas sur cet ordinateur ; elle n’a donc pas pu être vérifiée.",
     "unknown": "Inconnu",
     "unknownHint": "La signature n’a pas pu être vérifiée, car le fichier ou les catalogues système n’ont pas pu être lus."
+  },
+  "imageFlags": {
+    "missingBadge": "Absent du disque",
+    "missingTitle": "Fichier exécutable absent du disque",
+    "missingHint": "Le fichier exécutable utilisé par le processus n’est pas à son emplacement d’origine. Il peut encore s’exécuter depuis la mémoire.",
+    "tempUnsignedBadge": "Temp., non signé",
+    "tempUnsignedTitle": "Exécution non signée depuis un dossier temporaire",
+    "tempUnsignedHint": "Le fichier exécutable se trouve dans un dossier temporaire et ne porte pas de signature numérique. L’absence de signature ne signifie pas qu’il est malveillant.",
+    "status": "État du fichier",
+    "missing": "Fichier exécutable absent du disque",
+    "location": "Emplacement du fichier"
+  },
+  "pickWindow": {
+    "label": "Choisir une fenêtre",
+    "guide": "Cliquez sur la fenêtre dont vous voulez trouver le processus propriétaire. Appuyez sur Échap ou sur le bouton droit de la souris pour annuler.",
+    "cancelled": "La sélection de fenêtre a été annulée.",
+    "empty": "Aucune fenêtre ne se trouve à l’emplacement sélectionné.",
+    "missing": "Le processus propriétaire de la fenêtre (PID {pid}) est introuvable. Il s’est peut-être déjà terminé.",
+    "failed": "Le sélecteur de fenêtre n’a pas pu démarrer."
   }
 }

@@ -264,6 +264,10 @@
       "title": "画面のアニメーション",
       "desc": "ページ遷移、選択の移動、アイコンにアニメーションを付けます。"
     },
+    "processChanges": {
+      "title": "プロセスの変化を強調",
+      "desc": "新しく開始されたプロセスの行を一時的に緑、終了したばかりの行を一時的に赤で表示してから通常の背景に戻します。画面のアニメーションがオフの場合はフェードせずに表示します。"
+    },
     "chart": {
       "title": "グラフのアニメーション",
       "desc": "フレーム レートが高いほど滑らかですが、リソースを使います。",
@@ -391,6 +395,11 @@
       "custom": "プロセッサを選択…",
       "selected": "カスタム: プロセッサ {count} 個"
     },
+    "cpuCap": {
+      "label": "{name} の CPU 使用率上限",
+      "keep": "上限なし",
+      "option": "{percent}%"
+    },
     "reserve": {
       "label": "{name} のコア予約",
       "off": "予約しない",
@@ -473,6 +482,7 @@
         "priority": "優先度 {from} → {to}",
         "efficiency": "効率モード {from} → {to}",
         "affinity": "プロセッサ アフィニティ {from} → {to}",
+        "cpuCap": "CPU 使用率上限 {percent}% を適用",
         "unknownClass": "不明",
         "affinityUnsupported": "プロセッサ アフィニティは非対応",
         "none": "変更なし"
@@ -522,6 +532,7 @@
         "priority": "優先度",
         "efficiency": "効率モード",
         "affinity": "プロセッサ アフィニティ",
+        "cpuCap": "CPU 上限",
         "separator": "、"
       },
       "kind": {

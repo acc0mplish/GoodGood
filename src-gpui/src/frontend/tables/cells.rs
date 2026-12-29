@@ -29,6 +29,9 @@ pub(super) struct NameFacts {
     /// muted.
     pub audio: bool,
     pub audio_muted: bool,
+    /// Objective file-state badges of the process rows in this row.
+    pub image_missing: bool,
+    pub temp_unsigned: bool,
 }
 
 impl NameFacts {
@@ -52,6 +55,7 @@ impl NameFacts {
                 .iter()
                 .all(|member| boolean(member, "audioMuted"))
         };
+        let image_badges = crate::frontend::image_flags::badges(&row.members);
         Self {
             efficiency_count,
             all_suspended,
@@ -67,6 +71,9 @@ impl NameFacts {
             startup_missing: !boolean(&row.raw, "exists") && !row.raw["path"].is_null(),
             audio,
             audio_muted,
+            image_missing: image_badges.contains(&crate::frontend::image_flags::Badge::MissingFile),
+            temp_unsigned: image_badges
+                .contains(&crate::frontend::image_flags::Badge::TempUnsigned),
         }
     }
 }
@@ -224,6 +231,13 @@ impl CellSpec {
             CellKind::Signature => {
                 spec.truncate = true;
                 spec.hint_area = HintArea::Text;
+            }
+            CellKind::ListeningPorts => {
+                spec.truncate = true;
+                spec.hint_area = HintArea::Text;
+                if row.ports.is_none() {
+                    spec.color = Some(p.faint);
+                }
             }
             _ => {
                 spec.hint_area = HintArea::Whole;
@@ -803,6 +817,9 @@ impl NativeTable {
             }
             // What the cell shows, localized levels included.
             ("processes", "signature") => crate::frontend::signatures::cell(row).hint,
+            ("processes", "listeningPorts") => {
+                crate::frontend::ports::hint(&crate::frontend::ports::union(&row.members))
+            }
             ("processes", _) if field.kind == CellKind::ProcessText => row
                 .column_text(field.key)
                 .map(|value| columns::shown(field.key, value).into_owned()),
@@ -1199,6 +1216,30 @@ impl NativeTable {
             if facts.all_suspended {
                 element =
                     element.child(tag(label("processes.suspended"), p.stroke_strong, p.muted));
+            }
+            if facts.image_missing {
+                let badge = tag(
+                    label("processes.imageFlags.missingBadge"),
+                    p.io.opacity(0.55),
+                    p.io,
+                );
+                element = element.child(hint(
+                    badge,
+                    "image-missing",
+                    near.then(|| label("processes.imageFlags.missingHint")),
+                ));
+            }
+            if facts.temp_unsigned {
+                let badge = tag(
+                    label("processes.imageFlags.tempUnsignedBadge"),
+                    p.caution.opacity(0.55),
+                    p.caution,
+                );
+                element = element.child(hint(
+                    badge,
+                    "image-temp-unsigned",
+                    near.then(|| label("processes.imageFlags.tempUnsignedHint")),
+                ));
             }
         }
         if self.page == "startup" && facts.startup_missing {

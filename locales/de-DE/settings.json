@@ -264,6 +264,10 @@
       "title": "Oberflächenanimationen",
       "desc": "Animiert Seitenwechsel, Auswahlbewegung und Symbole."
     },
+    "processChanges": {
+      "title": "Prozessänderungen hervorheben",
+      "desc": "Färbt neu gestartete Prozesszeilen kurz grün und gerade beendete kurz rot, bevor sie zum normalen Hintergrund zurückkehren. Ohne Oberflächenanimationen erscheint die Färbung ohne Überblendung."
+    },
     "chart": {
       "title": "Diagrammanimationen",
       "desc": "Höhere Bildraten sind flüssiger, kosten aber mehr Ressourcen.",
@@ -394,6 +398,11 @@
         "other": "Benutzerdefiniert: {count} Prozessoren"
       }
     },
+    "cpuCap": {
+      "label": "CPU-Nutzungsgrenze für {name}",
+      "keep": "Keine Begrenzung",
+      "option": "{percent}%"
+    },
     "reserve": {
       "label": "Kernreservierung für {name}",
       "off": "Nicht reservieren",
@@ -491,6 +500,7 @@
         "priority": "Priorität {from} → {to}",
         "efficiency": "Effizienzmodus {from} → {to}",
         "affinity": "Prozessoraffinität {from} → {to}",
+        "cpuCap": "CPU-Nutzungsgrenze {percent}%",
         "unknownClass": "unbekannt",
         "affinityUnsupported": "Prozessoraffinität nicht unterstützt",
         "none": "Keine Änderung"
@@ -546,6 +556,7 @@
         "priority": "Priorität",
         "efficiency": "Effizienzmodus",
         "affinity": "Prozessoraffinität",
+        "cpuCap": "CPU-Grenze",
         "separator": ", "
       },
       "kind": {

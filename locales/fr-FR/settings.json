@@ -264,6 +264,10 @@
       "title": "Animations de l’interface",
       "desc": "Anime transitions de pages, déplacement de sélection et icônes."
     },
+    "processChanges": {
+      "title": "Surligner les changements de processus",
+      "desc": "Teinte brièvement en vert les nouvelles lignes de processus et en rouge celles qui viennent de se terminer avant de revenir au fond normal. Sans animations de l’interface, la teinte s’affiche sans fondu."
+    },
     "chart": {
       "title": "Animations des graphiques",
       "desc": "Plus d’images par seconde rendent les graphiques plus fluides mais coûtent plus.",
@@ -395,6 +399,11 @@
         "other": "Personnalisée : {count} processeurs"
       }
     },
+    "cpuCap": {
+      "label": "Limite d’utilisation CPU pour {name}",
+      "keep": "Aucune limite",
+      "option": "{percent} %"
+    },
     "reserve": {
       "label": "Réservation de cœurs pour {name}",
       "off": "Ne pas réserver",
@@ -499,6 +508,7 @@
         "priority": "Priorité {from} → {to}",
         "efficiency": "Mode d’efficacité {from} → {to}",
         "affinity": "Affinité processeur {from} → {to}",
+        "cpuCap": "Limite d’utilisation CPU {percent} %",
         "unknownClass": "inconnue",
         "affinityUnsupported": "Affinité processeur non prise en charge",
         "none": "Aucune modification"
@@ -556,6 +566,7 @@
         "priority": "Priorité",
         "efficiency": "Mode d’efficacité",
         "affinity": "Affinité processeur",
+        "cpuCap": "Limite CPU",
         "separator": ", "
       },
       "kind": {

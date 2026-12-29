@@ -264,6 +264,10 @@
       "title": "Animaciones de la interfaz",
       "desc": "Anima transiciones de páginas, selección e iconos."
     },
+    "processChanges": {
+      "title": "Resaltar cambios de procesos",
+      "desc": "Tiñe brevemente de verde las filas de procesos nuevos y de rojo las recién finalizadas antes de volver al fondo normal. Sin animaciones de interfaz, el tinte aparece sin fundido."
+    },
     "chart": {
       "title": "Animaciones de los gráficos",
       "desc": "Más fotogramas dan gráficos más fluidos pero usan más recursos.",
@@ -395,6 +399,11 @@
         "other": "Personalizada: {count} procesadores"
       }
     },
+    "cpuCap": {
+      "label": "Límite de uso de CPU de {name}",
+      "keep": "Sin límite",
+      "option": "{percent}%"
+    },
     "reserve": {
       "label": "Reserva de núcleos de {name}",
       "off": "No reservar",
@@ -499,6 +508,7 @@
         "priority": "Prioridad {from} → {to}",
         "efficiency": "Modo de eficiencia {from} → {to}",
         "affinity": "Afinidad de procesador {from} → {to}",
+        "cpuCap": "Límite de uso de CPU {percent}%",
         "unknownClass": "desconocida",
         "affinityUnsupported": "Afinidad de procesador no compatible",
         "none": "Sin cambios"
@@ -556,6 +566,7 @@
         "priority": "Prioridad",
         "efficiency": "Modo de eficiencia",
         "affinity": "Afinidad de procesador",
+        "cpuCap": "Límite de CPU",
         "separator": ", "
       },
       "kind": {

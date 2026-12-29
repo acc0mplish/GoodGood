@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -204,6 +205,8 @@ pub struct Collector {
     /// `GPU 0 - 3D` labels by adapter LUID and engine, shared by every process.
     engine_labels: HashMap<(u64, Arc<str>), Arc<str>>,
     engine_ids: HashMap<(u64, u32, u32), Arc<str>>,
+    /// Whether rows carry listening ports; set while the column is shown.
+    listening_ports: Arc<AtomicBool>,
     seq: u64,
 }
 
@@ -238,6 +241,7 @@ impl Collector {
             network: LocalNetwork::new(),
             engine_labels: HashMap::new(),
             engine_ids: HashMap::new(),
+            listening_ports: Arc::new(AtomicBool::new(false)),
             seq: 0,
         }
     }
@@ -245,6 +249,16 @@ impl Collector {
     /// Has the rows tell their files' signatures, as `store` checks them.
     pub fn set_signatures(&mut self, store: std::sync::Arc<crate::signatures::SignatureStore>) {
         self.processes.set_signatures(store);
+    }
+
+    /// Has the rows tell whether their files are still on disk.
+    pub fn set_image_states(&mut self, store: std::sync::Arc<crate::image_state::ImageStore>) {
+        self.processes.set_image_states(store);
+    }
+
+    /// Whether each sample maps listening TCP/UDP endpoints onto the rows.
+    pub fn set_listening_ports(&mut self, visible: Arc<AtomicBool>) {
+        self.listening_ports = visible;
     }
 
     /// Standalone probes start the reader immediately.
@@ -301,6 +315,17 @@ impl Collector {
             self.attach_gpu_usage(&mut processes, &mut hardware)
         });
         self.follow_gpu_changes();
+        if self.listening_ports.load(Ordering::Relaxed) {
+            sample_phase("listening-ports", || {
+                let mut by_pid = crate::connections::listening_ports();
+                for p in &mut processes {
+                    p.listening_ports = by_pid
+                        .remove(&p.pid)
+                        .filter(|ports| !ports.is_empty())
+                        .map(|ports| Arc::from(ports.into_boxed_slice()));
+                }
+            });
+        }
         let (process_network, local_network) = {
             let visible = self.network.sample(&mut processes, Instant::now());
             (visible, self.network.state)

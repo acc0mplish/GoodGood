@@ -28,6 +28,7 @@ pub mod handles;
 pub mod hardware;
 pub mod history;
 pub mod i18n;
+pub mod image_state;
 pub mod inspect;
 pub mod installed_apps;
 pub mod meta;
@@ -53,6 +54,7 @@ pub mod theme;
 mod util;
 pub mod watch;
 mod webview;
+pub mod window_pick;
 
 pub use collector::{Collector, Snapshot};
 pub use meta::MetaStore;

@@ -85,6 +85,12 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             );
             Ok(Value::Null)
         }
+        "set_listening_ports" => {
+            crate::commands::set_listening_ports(host.state(), argument::<bool>(&args, "enabled")?);
+            Ok(Value::Null)
+        }
+        "pick_window" => Ok(serde_json::to_value(crate::commands::pick_window())
+            .expect("serializable command response")),
         "begin_dump" => {
             crate::commands::begin_dump(host.state());
             Ok(Value::Null)

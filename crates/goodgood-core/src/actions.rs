@@ -4,9 +4,17 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use std::sync::{Mutex, OnceLock};
 use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessIoPriority};
 use windows::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, FILETIME, STATUS_ACCESS_DENIED,
+    ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, FILETIME, HANDLE, STATUS_ACCESS_DENIED,
+    WAIT_OBJECT_0,
+};
+use windows::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_CPU_RATE_CONTROL_ENABLE,
+    JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP, JOBOBJECT_CPU_RATE_CONTROL_INFORMATION,
+    JOBOBJECT_CPU_RATE_CONTROL_INFORMATION_0, JobObjectCpuRateControlInformation,
+    SetInformationJobObject,
 };
 use windows::Win32::System::Threading::{
     ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS, GetActiveProcessorGroupCount,
@@ -16,9 +24,9 @@ use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_CREATION_FLAGS,
     PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
     PROCESS_POWER_THROTTLING_STATE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION,
-    PROCESS_SUSPEND_RESUME, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, ProcessMemoryPriority,
-    ProcessPowerThrottling, REALTIME_PRIORITY_CLASS, SetPriorityClass, SetProcessAffinityMask,
-    SetProcessInformation, TerminateProcess, WaitForSingleObject,
+    PROCESS_SET_QUOTA, PROCESS_SUSPEND_RESUME, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+    ProcessMemoryPriority, ProcessPowerThrottling, REALTIME_PRIORITY_CLASS, SetPriorityClass,
+    SetProcessAffinityMask, SetProcessInformation, TerminateProcess, WaitForSingleObject,
 };
 
 use crate::process::list_lineage;
@@ -531,6 +539,108 @@ fn affinity_error(error: windows::core::Error) -> ActionError {
     } else {
         error.into()
     }
+}
+
+/// The CPU-rate value a Job Object takes: percent in hundredths (10000 is
+/// 100%).
+pub fn cpu_rate_value(percent: u8) -> Option<u32> {
+    (percent > 0 && percent <= 100).then(|| u32::from(percent) * 100)
+}
+
+struct CpuCapJob {
+    job: OwnedHandle,
+    process: OwnedHandle,
+    percent: u8,
+}
+
+fn cpu_caps() -> &'static Mutex<HashMap<(u32, i64), CpuCapJob>> {
+    static CAPS: OnceLock<Mutex<HashMap<(u32, i64), CpuCapJob>>> = OnceLock::new();
+    CAPS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn cpu_cap_info(percent: u8) -> Result<JOBOBJECT_CPU_RATE_CONTROL_INFORMATION, ActionError> {
+    let cpu_rate = cpu_rate_value(percent).ok_or(ActionError::Refused)?;
+    Ok(JOBOBJECT_CPU_RATE_CONTROL_INFORMATION {
+        ControlFlags: JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP,
+        Anonymous: JOBOBJECT_CPU_RATE_CONTROL_INFORMATION_0 { CpuRate: cpu_rate },
+    })
+}
+
+fn apply_cpu_rate(job: HANDLE, percent: u8) -> Result<(), ActionError> {
+    let info = cpu_cap_info(percent)?;
+    unsafe {
+        SetInformationJobObject(
+            job,
+            JobObjectCpuRateControlInformation,
+            (&info as *const JOBOBJECT_CPU_RATE_CONTROL_INFORMATION).cast(),
+            size_of::<JOBOBJECT_CPU_RATE_CONTROL_INFORMATION>() as u32,
+        )
+    }?;
+    Ok(())
+}
+
+/// Drops jobs whose process has exited. Called whenever CPU caps are applied
+/// or released, and by the rules worker on its rounds.
+pub fn prune_cpu_caps() {
+    let mut caps = cpu_caps().lock().unwrap_or_else(|e| e.into_inner());
+    caps.retain(|_, job| {
+        let event = unsafe { WaitForSingleObject(job.process.0, 0) };
+        event != WAIT_OBJECT_0
+    });
+}
+
+/// Closes every job handing out a CPU cap; the limits end with the handles.
+pub fn release_all_cpu_caps() {
+    cpu_caps().lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// Limits a process instance's CPU use to `percent` of one processor's full
+/// speed (that is, to `percent` percent of the machine's total CPU) with a
+/// Windows Job Object hard cap. A process already capped by GoodGood has its
+/// limit updated in place; a process that cannot be placed in a job (another
+/// job forbids nesting, or the process is protected) is reported as
+/// `AccessDenied` or `Unsupported` without changing anything else.
+pub fn set_cpu_cap(pid: u32, create_time: i64, percent: u8) -> Result<(), ActionError> {
+    if cpu_rate_value(percent).is_none() {
+        return Err(ActionError::Refused);
+    }
+    let mut caps = cpu_caps().lock().unwrap_or_else(|e| e.into_inner());
+    caps.retain(|_, job| {
+        let event = unsafe { WaitForSingleObject(job.process.0, 0) };
+        event != WAIT_OBJECT_0
+    });
+    let key = (pid, create_time);
+    if let Some(existing) = caps.get_mut(&key) {
+        if existing.percent != percent {
+            apply_cpu_rate(existing.job.0, percent)?;
+            existing.percent = percent;
+        }
+        return Ok(());
+    }
+    let process = open_instance(
+        pid,
+        create_time,
+        PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_SYNCHRONIZE,
+    )?;
+    let job = OwnedHandle(unsafe { CreateJobObjectW(None, None) }?);
+    apply_cpu_rate(job.0, percent)?;
+    if let Err(error) = unsafe { AssignProcessToJobObject(job.0, process.0) } {
+        let code = error.code().0 as u32;
+        return Err(match code {
+            5 => ActionError::AccessDenied,
+            50 | 87 => ActionError::Unsupported,
+            _ => ActionError::from(error),
+        });
+    }
+    caps.insert(
+        key,
+        CpuCapJob {
+            job,
+            process,
+            percent,
+        },
+    );
+    Ok(())
 }
 
 /// How long a suspend or resume waits for the live thread states to show it:
@@ -1216,5 +1326,16 @@ mod tests {
             serde_json::to_string(&report).unwrap(),
             r#"{"terminated":2,"failed":3,"criticalityUnknown":0,"serviceOutdated":true}"#
         );
+    }
+
+    #[test]
+    fn cpu_cap_rate_is_hundredths_of_a_percent_in_range() {
+        use super::cpu_rate_value;
+        assert_eq!(cpu_rate_value(10), Some(1000));
+        assert_eq!(cpu_rate_value(50), Some(5000));
+        assert_eq!(cpu_rate_value(95), Some(9500));
+        assert_eq!(cpu_rate_value(100), Some(10000));
+        assert_eq!(cpu_rate_value(0), None);
+        assert_eq!(cpu_rate_value(101), None);
     }
 }

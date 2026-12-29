@@ -351,6 +351,45 @@ impl Desktop {
             self.rule_events_arrived(&pending.args, result, cx);
             return;
         }
+        if pending.command == "pick_window" {
+            self.picker_pending = false;
+            match result {
+                Ok(value) => {
+                    match pick_window::resolve(values(&self.snapshot["processes"]), &value) {
+                        pick_window::Resolved::Process(process) => {
+                            if !self.options.test {
+                                crate::shell::show_main(&self.host);
+                            }
+                            self.reveal(&process, window, cx);
+                        }
+                        pick_window::Resolved::Cancelled => self
+                            .notify_toast(ToastKind::Info, label("processes.pickWindow.cancelled")),
+                        pick_window::Resolved::Empty => {
+                            self.notify_toast(ToastKind::Info, label("processes.pickWindow.empty"))
+                        }
+                        pick_window::Resolved::Missing(pid) => self.notify_toast(
+                            ToastKind::Error,
+                            tr!("processes.pickWindow.missing", pid = pid),
+                        ),
+                    }
+                }
+                Err(error) => {
+                    let message = error
+                        .as_str()
+                        .map(str::to_owned)
+                        .or_else(|| {
+                            error
+                                .get("message")
+                                .and_then(Value::as_str)
+                                .map(str::to_owned)
+                        })
+                        .unwrap_or_else(|| label("processes.pickWindow.failed"));
+                    self.notify_toast(ToastKind::Error, message);
+                }
+            }
+            cx.notify();
+            return;
+        }
         match result {
             Ok(value) if pending.command == "list_connections" => {
                 // The rows are built off the UI thread from the shared list
@@ -571,6 +610,11 @@ impl Desktop {
                 let epoch = self.rows_epoch;
                 let locale = goodgood_core::i18n::locale();
                 let processes = self.page == "processes";
+                let exited: Vec<Value> = if processes {
+                    self.activity.exited_values().cloned().collect()
+                } else {
+                    Vec::new()
+                };
                 // The list the column widths measure, now and then.
                 let measure = self.width_source(Some(tables::WIDTH_ROWS_EVERY));
                 let options = (
@@ -595,23 +639,27 @@ impl Desktop {
                         .then(|| model::UserGroups::grouping(values(&model["sessions"]), options.9))
                         .flatten();
                     let rows = processes.then(|| {
-                        model::process_rows(
-                            values(&model["processes"]),
-                            model::ProcessOptions {
-                                mode: &options.0,
-                                query: &options.1,
-                                sort: &options.2,
-                                descending: options.3,
-                                expanded: &options.4,
-                                tree_expanded: &options.5,
-                                sections: &options.6,
-                                hosted: &options.7,
-                                visibility: options.8.as_ref(),
-                                users: users.as_ref(),
-                                user_folds: &options.10,
-                                open: false,
-                            },
-                        )
+                        let options = model::ProcessOptions {
+                            mode: &options.0,
+                            query: &options.1,
+                            sort: &options.2,
+                            descending: options.3,
+                            expanded: &options.4,
+                            tree_expanded: &options.5,
+                            sections: &options.6,
+                            hosted: &options.7,
+                            visibility: options.8.as_ref(),
+                            users: users.as_ref(),
+                            user_folds: &options.10,
+                            open: false,
+                        };
+                        if exited.is_empty() {
+                            model::process_rows(values(&model["processes"]), options)
+                        } else {
+                            let mut processes = values(&model["processes"]).to_vec();
+                            processes.extend(exited);
+                            model::process_rows(&processes, options)
+                        }
                     });
                     let open = measure.map(|source| source.build(&model));
                     (
@@ -759,8 +807,24 @@ impl Desktop {
                 * 1000.,
         );
         self.sequence = snapshot["seq"].as_u64().unwrap_or(self.sequence + 1);
-        let icon_ids = values(&snapshot["processes"])
+        let start = Instant::now();
+        self.timeline.push(&snapshot, self.interval as f64);
+        self.sensor_layout.observe(&snapshot["hardware"]);
+        self.observe_sensor_ranges(&snapshot["hardware"]);
+        self.work.timeline_us += start.elapsed().as_micros() as u64;
+        let previous = std::mem::replace(&mut self.snapshot, snapshot);
+        self.apply_audio_to_snapshot();
+        let previous_processes = (!previous.is_null()).then(|| values(&previous["processes"]));
+        let enabled = self.prefs.get("processChanges", true);
+        let exited_changed = self.activity.observe(
+            previous_processes,
+            values(&self.snapshot["processes"]),
+            Instant::now(),
+            enabled,
+        );
+        let icon_ids = values(&self.snapshot["processes"])
             .iter()
+            .chain(self.activity.exited_values())
             .flat_map(|process| {
                 [
                     process["icon"].as_u64(),
@@ -775,30 +839,12 @@ impl Desktop {
             .icons
             .borrow_mut()
             .synchronize(icon_ids, |id| self.icon_png(id), window, cx);
-        let start = Instant::now();
-        self.timeline.push(&snapshot, self.interval as f64);
-        self.sensor_layout.observe(&snapshot["hardware"]);
-        self.observe_sensor_ranges(&snapshot["hardware"]);
-        self.work.timeline_us += start.elapsed().as_micros() as u64;
-        let previous = std::mem::replace(&mut self.snapshot, snapshot);
-        self.apply_audio_to_snapshot();
-        // New processes are tinted for a few samples.
-        let start_up = previous.is_null();
-        let seen = std::mem::take(&mut self.first_seen);
-        self.first_seen = values(&self.snapshot["processes"])
-            .iter()
-            .map(|p| {
-                let id = model::identity(p);
-                let first = if start_up {
-                    0
-                } else {
-                    seen.get(&id).copied().unwrap_or(self.sequence)
-                };
-                (id, first)
-            })
-            .collect();
-        self.tree_expanded
-            .retain(|key| self.first_seen.contains_key(key));
+        self.tree_expanded.retain(|key| {
+            self.activity.has_exited(key)
+                || values(&self.snapshot["processes"])
+                    .iter()
+                    .any(|process| model::identity(process) == *key)
+        });
         if !previous.is_null() {
             cx.background_executor()
                 .spawn(async move { drop(previous) })
@@ -813,22 +859,28 @@ impl Desktop {
                 None if rows.is_none() => self.refresh_width_rows(Some(Duration::ZERO), cx),
                 None => {}
             }
-            self.rebuild_rows_prepared(self.holds_order(), rows, cx);
+            if exited_changed {
+                self.rebuild_rows(self.holds_order(), cx);
+            } else {
+                self.rebuild_rows_prepared(self.holds_order(), rows, cx);
+            }
         } else if self.page == "network" {
             // Connections take their owners' names and icons from the sample:
             // rebuilt off the UI thread, and only when those changed.
             self.refresh_connections(cx);
         }
     }
-    /// Whether a row's processes all started within the last three samples.
-    pub(in crate::frontend) fn is_fresh(&self, row: &Row) -> bool {
-        row.section.is_none()
-            && !row.members.is_empty()
-            && row.members.iter().all(|member| {
-                self.first_seen
-                    .get(&model::identity(member))
-                    .is_some_and(|first| *first != 0 && self.sequence.saturating_sub(*first) < 3)
-            })
+    /// The short tint a process row carries for a new or just-exited process.
+    pub(in crate::frontend) fn row_emphasis(
+        &self,
+        row: &Row,
+        animated: bool,
+    ) -> Option<(activity::Kind, f32)> {
+        if row.section.is_some() {
+            return None;
+        }
+        self.activity
+            .emphasis(&row.members, Instant::now(), animated)
     }
     /// Whether the Containers page is turned on (`containers.page`, off until
     /// then; a stored value of another type reads as off).
@@ -1541,6 +1593,19 @@ impl Desktop {
             },
             Action::Invoke(command, args) => self.request(&command, args, None, window, cx),
             Action::Dialog(kind, args) => self.open_dialog(&kind, args, window, cx),
+            Action::PickWindow => {
+                if self.page != "processes" || self.picker_pending {
+                    return;
+                }
+                if self.options.fixture.is_some() {
+                    self.notify_toast(ToastKind::Info, label("processes.pickWindow.empty"));
+                    cx.notify();
+                    return;
+                }
+                self.picker_pending = true;
+                self.notify_toast_for(ToastKind::Info, label("processes.pickWindow.guide"), 10_000);
+                self.request("pick_window", json!({}), None, window, cx);
+            }
             Action::Popup(items) => {
                 self.open_popup(items, window, cx);
             }

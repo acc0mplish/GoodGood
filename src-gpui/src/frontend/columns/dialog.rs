@@ -610,16 +610,19 @@ impl Desktop {
             .flex_col()
             .gap(px(2.))
             .child(head)
-            .when(!sources.measures(category), |section| {
-                section.child(
-                    div()
-                        .px(px(8.))
-                        .pb(px(4.))
-                        .text_size(theme::font(12.))
-                        .text_color(p.muted)
-                        .child(label(&sources.unavailable_label(category))),
-                )
-            })
+            .when(
+                !columns.iter().any(|column| sources.shows(column)),
+                |section| {
+                    section.child(
+                        div()
+                            .px(px(8.))
+                            .pb(px(4.))
+                            .text_size(theme::font(12.))
+                            .text_color(p.muted)
+                            .child(label(&sources.unavailable_label(category))),
+                    )
+                },
+            )
             .children(
                 columns
                     .iter()

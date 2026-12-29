@@ -293,6 +293,9 @@ fn change_text(change: &Change) -> String {
             from = processors_text(from),
             to = processors_text(to)
         ),
+        Change::CpuCap { percent } => {
+            tr!("settings.rules.preview.change.cpuCap", percent = percent)
+        }
     }
 }
 
@@ -351,6 +354,7 @@ fn attempted_text(event: &RuleEvent) -> String {
         (attempted.priority, "priority"),
         (attempted.efficiency, "efficiency"),
         (attempted.affinity, "affinity"),
+        (attempted.cpu_cap, "cpuCap"),
     ]
     .into_iter()
     .filter(|(on, _)| *on)

@@ -99,6 +99,11 @@ pub enum Change {
         from: ProcessorSet,
         to: ProcessorSet,
     },
+    /// The process's CPU use is limited with a Job Object hard cap. The
+    /// preview cannot read an existing cap, so any rule with one sets it.
+    CpuCap {
+        percent: u8,
+    },
 }
 
 /// How applying the rule to this process is expected to end.
@@ -214,6 +219,9 @@ fn instance_changes(rule: &ProcessRule, process: &CurrentProcess) -> Vec<Change>
         && priority != current
     {
         changes.push(Change::Priority { from: current, to });
+    }
+    if let Some(percent) = rule.cpu_cap {
+        changes.push(Change::CpuCap { percent });
     }
     changes
 }
@@ -1001,5 +1009,23 @@ mod tests {
         );
         assert_eq!(ran, HashSet::from([1]));
         assert_eq!(engine.stats()["p"].applied, 1);
+    }
+
+    #[test]
+    fn a_cpu_cap_is_previewed_as_a_change() {
+        let rule = ProcessRule {
+            cpu_cap: Some(40),
+            ..rule("cap", "cap.exe")
+        };
+        let engine = engine(vec![rule]);
+        let processes = [process(1, "cap.exe")];
+        let previewed = run(&engine, &processes, &context());
+        assert_eq!(previewed.rows.len(), 1);
+        assert_eq!(previewed.rows[0].verdict, Verdict::WillChange);
+        assert!(
+            previewed.rows[0]
+                .changes
+                .contains(&Change::CpuCap { percent: 40 })
+        );
     }
 }

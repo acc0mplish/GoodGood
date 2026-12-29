@@ -1568,6 +1568,19 @@ impl Desktop {
     ) {
         let key = event.keystroke.key.as_str();
         let m = event.keystroke.modifiers;
+        if m.control && !m.alt && !m.shift && !m.platform && key == "k" {
+            if self
+                .modal
+                .as_ref()
+                .is_some_and(|modal| modal.kind == "palette")
+            {
+                self.close_overlay(window, cx);
+            } else {
+                self.open_palette(window, cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
         if self.popup.is_some() {
             self.menu_key(key, window, cx);
             cx.stop_propagation();

@@ -125,6 +125,8 @@
     "navigation": "Switch pages",
     "pauseTitle": "Pause while held",
     "searchTitle": "Search processes",
+    "paletteTitle": "Command palette",
+    "palette": "Open the command palette from any page to find and run pages, processes, services, listening ports, settings and common commands. Use ↑/↓ to choose, Enter to run and Esc to close.",
     "search": "Go to process search. The / key also works when not typing. The search box also takes field conditions such as cpu>50 or state:listen.",
     "runTask": "Start a program or open a file or folder from any page. Not while typing.",
     "pause": "Pauses updates while held and resumes when released.",

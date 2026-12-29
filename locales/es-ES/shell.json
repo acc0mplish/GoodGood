@@ -115,5 +115,26 @@
     "body": "No incluye actualizaciones integradas, acceso directo en el menú Inicio ni entrada de desinstalación, y no actualiza el servicio privilegiado ni la sustitución del Administrador de tareas junto con GoodGood. Para el uso diario se recomienda la versión instalada; la configuración y el historial actuales se conservan.",
     "releases": "Ver todas las versiones",
     "github": "Descargar desde GitHub"
+  },
+  "palette": {
+    "label": "Paleta de comandos",
+    "placeholder": "Buscar páginas, procesos, servicios, puertos o ajustes",
+    "hint": "↑/↓ para mover · Enter para ejecutar · Esc para cerrar",
+    "empty": "No hay resultados.",
+    "groups": {
+      "pages": "Páginas",
+      "commands": "Comandos",
+      "settings": "Ajustes",
+      "processes": "Procesos",
+      "services": "Servicios",
+      "ports": "Puertos en escucha"
+    },
+    "commands": {
+      "runTask": "Ejecutar nueva tarea",
+      "fileLock": "Buscar procesos que usan un archivo",
+      "pause": "Pausar actualizaciones",
+      "resume": "Reanudar actualizaciones",
+      "shortcuts": "Ver atajos de teclado"
+    }
   }
 }

@@ -115,5 +115,26 @@
     "body": "It has no in-app updates, no Start menu shortcut or uninstall entry, and doesn't update the privileged service or Task Manager replacement along with GoodGood. The installed version is recommended for everyday use; current settings and history are kept.",
     "releases": "View all releases",
     "github": "Download from GitHub"
+  },
+  "palette": {
+    "label": "Command palette",
+    "placeholder": "Search pages, processes, services, ports or settings",
+    "hint": "↑/↓ to move · Enter to run · Esc to close",
+    "empty": "No matching items.",
+    "groups": {
+      "pages": "Pages",
+      "commands": "Commands",
+      "settings": "Settings",
+      "processes": "Processes",
+      "services": "Services",
+      "ports": "Listening ports"
+    },
+    "commands": {
+      "runTask": "Run new task",
+      "fileLock": "Find processes using a file",
+      "pause": "Pause updates",
+      "resume": "Resume updates",
+      "shortcuts": "View keyboard shortcuts"
+    }
   }
 }

@@ -5177,6 +5177,12 @@ impl Desktop {
                 "Ctrl+F",
             ),
             (
+                "SearchIcon",
+                "settings.shortcuts.paletteTitle",
+                "settings.shortcuts.palette",
+                "Ctrl+K",
+            ),
+            (
                 "RunTaskIcon",
                 "tasks.title",
                 "settings.shortcuts.runTask",

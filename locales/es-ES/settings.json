@@ -125,6 +125,8 @@
     "navigation": "Cambiar de página",
     "pauseTitle": "Pausar mientras se mantiene pulsado",
     "searchTitle": "Buscar procesos",
+    "paletteTitle": "Paleta de comandos",
+    "palette": "Abra la paleta de comandos desde cualquier página para buscar y ejecutar páginas, procesos, servicios, puertos en escucha, ajustes y comandos habituales. Use ↑/↓ para elegir, Enter para ejecutar y Esc para cerrar.",
     "search": "Va a la búsqueda de procesos. La tecla / también funciona sin escribir. El cuadro de búsqueda admite también condiciones por campo, como cpu>50 o state:listen.",
     "runTask": "Inicie un programa o abra un archivo o una carpeta desde cualquier página. No funciona mientras escribe.",
     "pause": "Pausa las actualizaciones mientras se mantiene y se reanuda al soltar.",

@@ -115,5 +115,26 @@
     "body": "Sie bietet keine Updates in der Anwendung, keine Startmenüverknüpfung und keinen Deinstallationseintrag; der privilegierte Dienst und die Task-Manager-Ersetzung werden nicht zusammen mit GoodGood aktualisiert. Für den täglichen Gebrauch wird die installierte Version empfohlen; Einstellungen und Verlauf bleiben erhalten.",
     "releases": "Alle Releases anzeigen",
     "github": "Von GitHub herunterladen"
+  },
+  "palette": {
+    "label": "Befehlspalette",
+    "placeholder": "Seiten, Prozesse, Dienste, Ports oder Einstellungen suchen",
+    "hint": "↑/↓ zum Bewegen · Enter zum Ausführen · Esc zum Schließen",
+    "empty": "Keine passenden Einträge.",
+    "groups": {
+      "pages": "Seiten",
+      "commands": "Befehle",
+      "settings": "Einstellungen",
+      "processes": "Prozesse",
+      "services": "Dienste",
+      "ports": "Lauschende Ports"
+    },
+    "commands": {
+      "runTask": "Neue Aufgabe ausführen",
+      "fileLock": "Prozesse mit einer Datei suchen",
+      "pause": "Aktualisierung pausieren",
+      "resume": "Aktualisierung fortsetzen",
+      "shortcuts": "Tastenkürzel anzeigen"
+    }
   }
 }

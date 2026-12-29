@@ -584,6 +584,22 @@ impl Desktop {
                         },
                     ));
                 }
+                "palette" => {
+                    self.form("paletteSearch", "", window, cx);
+                    self.palette_selected = 0;
+                    if let Some(input) = self.forms.get("paletteSearch").cloned() {
+                        self.ui.input_subscriptions.push(cx.subscribe_in(
+                            &input,
+                            window,
+                            |this, _, event, _, cx| {
+                                if matches!(event, InputEvent::Change) {
+                                    this.palette_selected = 0;
+                                    cx.notify();
+                                }
+                            },
+                        ));
+                    }
+                }
                 "task" => {
                     self.form("value", text(&args, "command"), window, cx);
                     if let Some(input) = self.forms.get("value").cloned() {
@@ -701,6 +717,11 @@ impl Desktop {
         }
         if kind == "columns"
             && let Some(input) = self.forms.get("columnsSearch")
+        {
+            input.update(cx, |state, cx| state.focus(window, cx));
+        }
+        if kind == "palette"
+            && let Some(input) = self.forms.get("paletteSearch")
         {
             input.update(cx, |state, cx| state.focus(window, cx));
         }
@@ -1262,6 +1283,10 @@ impl Desktop {
         // How far each dialog stays from the window's top and bottom edges
         // (the interface's `max-height`/`height` margins; 16 px by default).
         match modal.kind.as_str() {
+            "palette" => {
+                let dialog = self.surface(dialog, id, 640., 64., window, cx);
+                self.palette_dialog(dialog, id, window, cx)
+            }
             "onboarding" => {
                 // Only its own buttons and Escape close the onboarding.
                 let dialog = self

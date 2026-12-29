@@ -23,6 +23,7 @@ mod model;
 mod monitors;
 mod motion;
 mod pages;
+mod palette;
 mod plain;
 mod portable;
 mod prefs;
@@ -530,6 +531,8 @@ struct Desktop {
     logs: logs::LogsState,
     /// The tray's open flyouts (`tray`).
     tray: tray::Flyouts,
+    /// The command palette's selected result (`palette`).
+    palette_selected: usize,
     /// The desktop monitor's window (`monitors`).
     monitors: monitors::Monitors,
     /// Whether background signature checks were last enabled.
@@ -757,6 +760,7 @@ impl Desktop {
             devices: devices::DeviceState::default(),
             logs: logs::LogsState::default(),
             tray: tray::Flyouts::default(),
+            palette_selected: 0,
             monitors: monitors::Monitors::default(),
             signature_checks_on: false,
             ui_scale: appearance::SCALE.load(&prefs),

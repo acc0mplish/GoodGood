@@ -529,6 +529,15 @@
     "mac": "Dirección física"
   },
   "gpu": {
+    "processList": "Procesos de GPU",
+    "processListCount": "Primeros {count}",
+    "processListEmpty": "Ningún proceso usa esta GPU o no se puede recopilar el uso de GPU por proceso.",
+    "processColumnName": "Proceso",
+    "processColumnPid": "PID",
+    "processColumnEngine": "Motor",
+    "processColumnUsage": "GPU %",
+    "processColumnDedicated": "VRAM dedicada",
+    "processColumnShared": "VRAM compartida",
     "utilizationHint": "Se basa en el motor más ocupado y puede diferir de las lecturas del controlador.",
     "utilSource": {
       "windows": "Motores Windows",

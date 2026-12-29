@@ -524,6 +524,15 @@
     "mac": "Physikalische Adresse"
   },
   "gpu": {
+    "processList": "GPU-Prozesse",
+    "processListCount": "Top {count}",
+    "processListEmpty": "Kein Prozess nutzt diese GPU oder die GPU-Nutzung pro Prozess kann nicht erfasst werden.",
+    "processColumnName": "Prozess",
+    "processColumnPid": "PID",
+    "processColumnEngine": "Engine",
+    "processColumnUsage": "GPU %",
+    "processColumnDedicated": "Dedizierter VRAM",
+    "processColumnShared": "Gemeinsamer VRAM",
     "utilizationHint": "Basiert auf der am stärksten ausgelasteten Engine und kann von Treiberwerten abweichen.",
     "utilSource": {
       "windows": "Windows-Engines",

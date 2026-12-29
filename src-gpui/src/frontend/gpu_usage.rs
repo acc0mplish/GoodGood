@@ -41,6 +41,96 @@ impl GpuUsage {
     }
 }
 
+/// One process's use of a single adapter, for the GPU view's process list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AdapterProcess {
+    /// Index in the snapshot's process list.
+    pub index: usize,
+    pub usage: GpuUsage,
+    pub dedicated: Option<f64>,
+    pub shared: Option<f64>,
+}
+
+/// The processes using the adapter with LUID `luid`, busiest engine first.
+/// Only engine contributions on that adapter are counted; older readings that
+/// name only `GPU N - ...` match `label_prefix` (`GPU N`).
+pub fn adapter_processes(
+    processes: &[Value],
+    luid: &str,
+    label_prefix: &str,
+    limit: usize,
+) -> Vec<AdapterProcess> {
+    let prefix = format!("{luid}:");
+    let label_prefix = format!("{label_prefix} - ");
+    let mut rows = Vec::new();
+    for (index, process) in processes.iter().enumerate() {
+        let full = GpuUsage::of_process(process);
+        let mut engines = full
+            .engines
+            .into_iter()
+            .filter(|engine| engine.id.starts_with(&prefix))
+            .collect::<Vec<_>>();
+        if engines.is_empty() {
+            let Some(label) = full.engine.as_deref() else {
+                continue;
+            };
+            let Some(name) = label.strip_prefix(&label_prefix) else {
+                continue;
+            };
+            if !full.gpu.is_finite() || full.gpu <= 0. {
+                continue;
+            }
+            engines.push(EngineUsage {
+                id: format!("legacy:{index}"),
+                name: name.to_owned(),
+                util: full.gpu,
+            });
+        }
+        let mut usage = aggregate([GpuUsage {
+            gpu: f64::NAN,
+            engine: None,
+            engines,
+        }]);
+        if usage.gpu <= 0. {
+            continue;
+        }
+        for engine in &mut usage.engines {
+            if let Some(name) = engine.name.strip_prefix(&label_prefix) {
+                engine.name = name.to_owned();
+            }
+        }
+        usage.engine = usage
+            .engine
+            .as_deref()
+            .map(|name| name.strip_prefix(&label_prefix).unwrap_or(name).to_owned());
+        let bytes = |key: &str| {
+            process[key]
+                .as_f64()
+                .filter(|value| value.is_finite() && *value >= 0.)
+        };
+        rows.push(AdapterProcess {
+            index,
+            usage,
+            dedicated: bytes("gpuDedicated"),
+            shared: bytes("gpuShared"),
+        });
+    }
+    rows.sort_by(|left, right| {
+        right
+            .usage
+            .gpu
+            .total_cmp(&left.usage.gpu)
+            .then_with(|| {
+                let memory =
+                    |row: &AdapterProcess| row.dedicated.unwrap_or(0.) + row.shared.unwrap_or(0.);
+                memory(right).total_cmp(&memory(left))
+            })
+            .then_with(|| left.index.cmp(&right.index))
+    });
+    rows.truncate(limit);
+    rows
+}
+
 /// The busiest physical engine across `rows`, which may themselves be aggregates.
 /// A row without engine contributions counts on its own; invalid readings count as none.
 pub fn aggregate<U: Borrow<GpuUsage>>(rows: impl IntoIterator<Item = U>) -> GpuUsage {
@@ -190,6 +280,40 @@ mod tests {
             .gpu,
             0.,
         );
+    }
+
+    #[test]
+    fn adapter_processes_keep_only_contributions_on_that_adapter() {
+        let processes = [
+            serde_json::json!({"pid":1,"gpu":30,"gpuEngine":"GPU 1 - 3D","gpuEngines":[{"id":"200:0:0","name":"GPU 1 - 3D","util":30}],"gpuDedicated":100,"gpuShared":5}),
+            serde_json::json!({"pid":2,"gpu":60,"gpuEngine":"GPU 0 - 3D","gpuEngines":[{"id":"100:0:0","name":"GPU 0 - 3D","util":20},{"id":"100:0:1","name":"GPU 0 - Copy","util":35}],"gpuDedicated":200}),
+            serde_json::json!({"pid":3,"gpu":45,"gpuEngine":"GPU 0 - 3D","gpuEngines":[{"id":"100:0:0","name":"GPU 0 - 3D","util":45},{"id":"200:0:0","name":"GPU 1 - 3D","util":90}],"gpuShared":10}),
+        ];
+        let rows = adapter_processes(&processes, "100", "GPU 0", 10);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].index, 2);
+        assert_eq!(rows[0].usage.gpu, 45.);
+        assert_eq!(rows[0].usage.engine.as_deref(), Some("3D"));
+        assert_eq!(rows[0].shared, Some(10.));
+        assert_eq!(rows[1].index, 1);
+        assert_eq!(rows[1].usage.gpu, 35.);
+        assert_eq!(rows[1].usage.engine.as_deref(), Some("Copy"));
+        assert_eq!(rows[1].dedicated, Some(200.));
+    }
+
+    #[test]
+    fn adapter_processes_accept_the_old_engine_label_and_cap_the_list() {
+        let processes = [
+            serde_json::json!({"pid":1,"gpu":40,"gpuEngine":"GPU 0 - 3D"}),
+            serde_json::json!({"pid":2,"gpu":80,"gpuEngine":"GPU 1 - 3D"}),
+            serde_json::json!({"pid":3,"gpu":20,"gpuEngine":"GPU 0 - Copy"}),
+        ];
+        let rows = adapter_processes(&processes, "100", "GPU 0", 1);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].index, 0);
+        assert_eq!(rows[0].usage.gpu, 40.);
+        assert_eq!(rows[0].usage.engine.as_deref(), Some("3D"));
+        assert!(adapter_processes(&processes, "999", "GPU 9", 10).is_empty());
     }
 
     #[test]

@@ -1183,7 +1183,151 @@ impl Desktop {
                 "performance.gpu.kernelEnable"
             })));
         }
+        out.push(self.gpu_processes(device, info, cx));
         out
+    }
+    /// The busiest processes using this adapter, with a click to their process row.
+    fn gpu_processes(&self, device: &Device, info: &Value, cx: &mut Context<Self>) -> AnyElement {
+        const LIMIT: usize = 12;
+        let p = self.palette;
+        let processes = values(&self.snapshot["processes"]);
+        let luid = text(info, "id");
+        let prefix = format!("GPU {}", device.index);
+        let rows = crate::frontend::gpu_usage::adapter_processes(processes, luid, &prefix, LIMIT);
+        if rows.is_empty() {
+            return self.card(
+                label("performance.gpu.processList"),
+                None,
+                None,
+                false,
+                div()
+                    .text_size(theme::font(12.))
+                    .text_color(p.muted)
+                    .child(label("performance.gpu.processListEmpty")),
+            );
+        }
+        let header = div()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .px(px(10.))
+            .py(px(7.))
+            .border_b_1()
+            .border_color(p.stroke)
+            .text_size(theme::font(12.))
+            .text_color(p.muted)
+            .whitespace_nowrap()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(120.))
+                    .child(label("performance.gpu.processColumnName")),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(64.))
+                    .text_right()
+                    .child(label("performance.gpu.processColumnPid")),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(120.))
+                    .child(label("performance.gpu.processColumnEngine")),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(64.))
+                    .text_right()
+                    .child(label("performance.gpu.processColumnUsage")),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(96.))
+                    .text_right()
+                    .child(label("performance.gpu.processColumnDedicated")),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(96.))
+                    .text_right()
+                    .child(label("performance.gpu.processColumnShared")),
+            );
+        let mut table = div().flex().flex_col().child(header);
+        let count = rows.len();
+        for row in rows {
+            let process = &processes[row.index];
+            let pid = process["pid"].as_u64().unwrap_or(0);
+            let create_time = if process["createTime"].is_null() {
+                Value::Null
+            } else {
+                process["createTime"].clone()
+            };
+            let engine = row.usage.engine.clone().unwrap_or_else(missing);
+            let usage = crate::regional::number!("{:.0}", row.usage.gpu);
+            let dedicated = row
+                .dedicated
+                .map(|value| theme::bytes(value, false))
+                .unwrap_or_else(missing);
+            let shared = row
+                .shared
+                .map(|value| theme::bytes(value, false))
+                .unwrap_or_else(missing);
+            let title = model::title(process);
+            table = table.child(
+                div()
+                    .id(SharedString::from(format!("gpu-process-{pid}")))
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .px(px(10.))
+                    .py(px(7.))
+                    .border_b_1()
+                    .border_color(p.stroke)
+                    .text_size(theme::font(12.))
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(p.hover))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.act(
+                            Action::Preference(
+                                "revealProcess".into(),
+                                json!({"pid": pid, "createTime": create_time.clone()}),
+                            ),
+                            window,
+                            cx,
+                        );
+                    }))
+                    .child(div().flex_1().min_w(px(120.)).truncate().child(title))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(64.))
+                            .text_right()
+                            .child(pid.to_string()),
+                    )
+                    .child(div().flex_none().w(px(120.)).truncate().child(engine))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(64.))
+                            .text_right()
+                            .child(format!("{usage}%")),
+                    )
+                    .child(div().flex_none().w(px(96.)).text_right().child(dedicated))
+                    .child(div().flex_none().w(px(96.)).text_right().child(shared)),
+            );
+        }
+        self.card(
+            label("performance.gpu.processList"),
+            None,
+            Some(tr!("performance.gpu.processListCount", count = count)),
+            false,
+            div().min_w(px(0.)).child(table),
+        )
     }
 }
 

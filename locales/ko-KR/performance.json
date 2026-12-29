@@ -509,6 +509,15 @@
     "mac": "물리적 주소"
   },
   "gpu": {
+    "processList": "GPU 사용 프로세스",
+    "processListCount": "상위 {count}개",
+    "processListEmpty": "이 GPU를 사용 중인 프로세스가 없거나 프로세스별 GPU 사용량을 수집할 수 없습니다.",
+    "processColumnName": "프로세스",
+    "processColumnPid": "PID",
+    "processColumnEngine": "엔진",
+    "processColumnUsage": "GPU %",
+    "processColumnDedicated": "전용 VRAM",
+    "processColumnShared": "공유 VRAM",
     "utilizationHint": "가장 사용량이 많은 엔진을 기준으로 하며 드라이버 표시값과 차이가 날 수 있습니다.",
     "utilSource": {
       "windows": "Windows 엔진",

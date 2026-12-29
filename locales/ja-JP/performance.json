@@ -519,6 +519,15 @@
     "mac": "物理アドレス"
   },
   "gpu": {
+    "processList": "GPU 使用プロセス",
+    "processListCount": "上位 {count} 件",
+    "processListEmpty": "この GPU を使用しているプロセスがないか、プロセス別の GPU 使用率を収集できません。",
+    "processColumnName": "プロセス",
+    "processColumnPid": "PID",
+    "processColumnEngine": "エンジン",
+    "processColumnUsage": "GPU %",
+    "processColumnDedicated": "専用 VRAM",
+    "processColumnShared": "共有 VRAM",
     "utilizationHint": "最も負荷の高いエンジンを基準とし、ドライバーの測定値と異なる場合があります。",
     "utilSource": {
       "windows": "Windowsエンジン",

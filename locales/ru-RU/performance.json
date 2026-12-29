@@ -534,6 +534,15 @@
     "mac": "Физический адрес"
   },
   "gpu": {
+    "processList": "Процессы GPU",
+    "processListCount": "Топ-{count}",
+    "processListEmpty": "Нет процессов, использующих этот GPU, или не удаётся собрать использование GPU по процессам.",
+    "processColumnName": "Процесс",
+    "processColumnPid": "PID",
+    "processColumnEngine": "Движок",
+    "processColumnUsage": "GPU %",
+    "processColumnDedicated": "Выделенная видеопамять",
+    "processColumnShared": "Общая видеопамять",
     "utilizationHint": "Основано на наиболее загруженном механизме и может отличаться от данных драйвера.",
     "utilSource": {
       "windows": "Механизмы Windows",

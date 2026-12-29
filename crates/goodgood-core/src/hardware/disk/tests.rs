@@ -111,6 +111,7 @@ impl SyncDisks {
                     temperature: d.temperature.map(|t| t.0),
                     temperature_warning: d.temperature.and_then(|t| t.1),
                     performance_volumes: None,
+                    volume_spaces: Vec::new(),
                 };
                 if let (Some(prev), Some(now)) = (d.prev, now)
                     && let Some(rates) = rates(&prev, &now)

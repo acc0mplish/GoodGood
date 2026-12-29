@@ -5,8 +5,11 @@ mod discovery;
 #[cfg(test)]
 mod tests;
 mod volume_probe;
+mod volume_space;
 mod volumes;
 mod worker;
+
+pub use volume_space::VolumeSpace;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -326,6 +329,9 @@ pub struct DiskStats {
     /// Mounted-volume coverage when physical-device counters are unavailable.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub performance_volumes: Option<Vec<String>>,
+    /// Capacity and free space of this disk's mounted local volumes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub volume_spaces: Vec<VolumeSpace>,
 }
 
 struct Disk {
@@ -532,6 +538,7 @@ impl Disk {
 
 enum DiskEvent {
     Volume(volume_probe::VolumeReply),
+    Space(volume_space::SpaceReply),
     Worker {
         slot_id: u64,
         message: worker::WorkerMessage,
@@ -571,6 +578,7 @@ pub(crate) struct DiskTracker {
     slots: Vec<worker::DiskSlot>,
     next_slot_id: u64,
     volumes: volume_probe::VolumeMapper,
+    spaces: volume_space::SpaceTracker,
     topology: Box<dyn TopologySource>,
     created_at: Instant,
     reconciled_at: Instant,
@@ -602,6 +610,7 @@ impl DiskTracker {
             slots: Vec::new(),
             next_slot_id: 1,
             volumes,
+            spaces: volume_space::SpaceTracker::new(),
             topology,
             created_at: now,
             reconciled_at: now,
@@ -658,6 +667,10 @@ impl DiskTracker {
         match event {
             DiskEvent::Volume(reply) => {
                 self.volumes.apply(reply);
+                None
+            }
+            DiskEvent::Space(reply) => {
+                self.spaces.apply(reply);
                 None
             }
             DiskEvent::Worker { slot_id, message } => {
@@ -801,6 +814,14 @@ impl DiskTracker {
         if !paused {
             self.volumes
                 .sync(poll_started, false, &self.event_tx, DiskEvent::Volume);
+            let letters: Vec<String> = self.volumes.volumes().values().flatten().cloned().collect();
+            self.spaces.sync(
+                poll_started,
+                &letters,
+                false,
+                &self.event_tx,
+                DiskEvent::Space,
+            );
             if poll_started.saturating_duration_since(self.reconciled_at)
                 >= self.timings.topology_reconcile_every
             {
@@ -1013,6 +1034,9 @@ impl DiskTracker {
             by_index.insert(index, (false, worker::empty_stats(info)));
         }
         let mut out: Vec<DiskStats> = by_index.into_values().map(|(_, s)| s).collect();
+        for stats in &mut out {
+            stats.volume_spaces = self.spaces.spaces_for(&stats.info.volumes);
+        }
         out.sort_by_key(|d| d.info.index);
         out
     }

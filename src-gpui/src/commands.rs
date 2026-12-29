@@ -685,6 +685,19 @@ pub fn reveal_in_explorer(path: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Opens a local drive root in Explorer.
+pub fn open_drive(letter: String) -> Result<(), String> {
+    let bytes = letter.as_bytes();
+    if bytes.len() != 2 || !bytes[0].is_ascii_uppercase() || bytes[1] != b':' {
+        return Err(tr!("host.invalidDrive"));
+    }
+    std::process::Command::new("explorer.exe")
+        .raw_arg(format!("{letter}\\"))
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
 fn settings_view(app: &crate::native_runtime::Host) -> SettingsView {
     let store = app.state::<SettingsStore>();
     SettingsView {

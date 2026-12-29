@@ -318,6 +318,15 @@
     "performanceUnavailable": "디스크 성능 카운터를 일시적으로 사용할 수 없습니다.",
     "volumeCounters": "성능 통계는 볼륨 {volumes}에서 가져오며 해당 볼륨을 대상으로 합니다.",
     "volumeCountersMultiple": "읽기/쓰기 속도와 응답 시간은 볼륨 {volumes}에서 집계하며, 활성 시간은 사용할 수 없습니다.",
+    "volumeSpace": {
+      "title": "볼륨 공간",
+      "usage": "{percent}% 사용",
+      "usedOf": "사용 {used} / {total}",
+      "free": "여유 {free}",
+      "lowSpace": "공간 부족",
+      "open": "{letter} 탐색기에서 열기",
+      "unavailable": "볼륨 공간 정보를 읽을 수 없습니다."
+    },
     "openFailed": "이 디스크를 열지 못했습니다.",
     "errorCode": "Windows 오류 코드 {code}",
     "health": "상태",

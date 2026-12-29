@@ -330,6 +330,15 @@
     "performanceUnavailable": "Disk performance counters are temporarily unavailable.",
     "volumeCounters": "Performance statistics come from volume {volumes} and cover that volume.",
     "volumeCountersMultiple": "Read/write rates and response time are aggregated from volumes {volumes}; active time is unavailable.",
+    "volumeSpace": {
+      "title": "Volume space",
+      "usage": "{percent}% used",
+      "usedOf": "Used {used} / {total}",
+      "free": "Free {free}",
+      "lowSpace": "Low space",
+      "open": "Open {letter} in Explorer",
+      "unavailable": "Volume space cannot be read."
+    },
     "openFailed": "This disk could not be opened.",
     "errorCode": "Windows error code {code}",
     "health": "Health",

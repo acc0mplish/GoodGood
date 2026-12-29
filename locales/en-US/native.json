@@ -41,6 +41,7 @@
     "desktopShellTerminate": "Desktop Explorer cannot be ended directly. Use Restart instead.",
     "serviceReply": "The privileged service returned an unrecognized result; update the service",
     "fileMissing": "The file doesn't exist",
+    "invalidDrive": "The drive letter is not valid",
     "samplerStalled": "The sampling thread isn't responding",
     "pickFolder": "Select a folder to check",
     "pickFile": "Select a file to check",

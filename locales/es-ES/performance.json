@@ -307,6 +307,15 @@
     "performanceUnavailable": "Los contadores de rendimiento del disco no están disponibles temporalmente.",
     "volumeCounters": "Las estadísticas de rendimiento proceden del volumen {volumes} y abarcan ese volumen.",
     "volumeCountersMultiple": "Las velocidades de lectura y escritura y el tiempo de respuesta se agregan para los volúmenes {volumes}; el tiempo de actividad no está disponible.",
+    "volumeSpace": {
+      "title": "Espacio de volúmenes",
+      "usage": "{percent}% usado",
+      "usedOf": "Usado {used} / {total}",
+      "free": "Libre {free}",
+      "lowSpace": "Poco espacio",
+      "open": "Abrir {letter} en el Explorador",
+      "unavailable": "No se puede leer el espacio de los volúmenes."
+    },
     "title": "Disco {index}",
     "titleVolumes": "Disco {index} ({volumes})",
     "removableMedia": "Extraíble",

@@ -303,6 +303,15 @@
     "performanceUnavailable": "Festplattenleistungsindikatoren sind vorübergehend nicht verfügbar.",
     "volumeCounters": "Die Leistungsdaten stammen vom Volume {volumes} und beziehen sich auf dieses Volume.",
     "volumeCountersMultiple": "Lese- und Schreibraten sowie Antwortzeit werden für die Volumes {volumes} zusammengefasst; die aktive Zeit ist nicht verfügbar.",
+    "volumeSpace": {
+      "title": "Volumenspeicher",
+      "usage": "{percent}% belegt",
+      "usedOf": "Belegt {used} / {total}",
+      "free": "Frei {free}",
+      "lowSpace": "Wenig Speicher",
+      "open": "{letter} im Explorer öffnen",
+      "unavailable": "Der Volumenspeicher kann nicht gelesen werden."
+    },
     "title": "Datenträger {index}",
     "titleVolumes": "Datenträger {index} ({volumes})",
     "removableMedia": "Wechselmedium",

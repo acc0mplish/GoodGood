@@ -311,6 +311,15 @@
     "performanceUnavailable": "Счётчики производительности диска временно недоступны.",
     "volumeCounters": "Показана статистика производительности тома {volumes}; она охватывает этот том.",
     "volumeCountersMultiple": "Показаны суммарные скорости чтения и записи и среднее время отклика для томов {volumes}; время активности недоступно.",
+    "volumeSpace": {
+      "title": "Место на томах",
+      "usage": "{percent}% занято",
+      "usedOf": "Занято {used} / {total}",
+      "free": "Свободно {free}",
+      "lowSpace": "Мало места",
+      "open": "Открыть {letter} в Проводнике",
+      "unavailable": "Не удаётся прочитать место на томах."
+    },
     "title": "Диск {index}",
     "titleVolumes": "Диск {index} ({volumes})",
     "removableMedia": "Съёмный носитель",

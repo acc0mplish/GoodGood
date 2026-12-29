@@ -186,6 +186,9 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
                 .map(|value| serde_json::to_value(value).expect("serializable command response"))
                 .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
         }
+        "open_drive" => crate::commands::open_drive(argument::<String>(&args, "letter")?)
+            .map(|value| serde_json::to_value(value).expect("serializable command response"))
+            .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "get_settings" => Ok(
             serde_json::to_value(crate::commands::get_settings(host.clone()))
                 .expect("serializable command response"),

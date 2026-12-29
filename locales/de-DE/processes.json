@@ -126,6 +126,10 @@
       "label": "Signatur",
       "title": "Status der digitalen Signatur der ausführbaren Datei. Wird offline geprüft; eine Datei ohne Signatur ist nicht unbedingt schädlich."
     },
+    "listeningPorts": {
+      "label": "Lauschports",
+      "title": "TCP-Ports im Lauschen und gebundene UDP-Endpunkte des Prozesses; werden nur erfasst, solange diese Spalte sichtbar ist."
+    },
     "architecture": {
       "label": "Architektur",
       "title": "Prozessorarchitektur, als die der Prozess ausgeführt wird."

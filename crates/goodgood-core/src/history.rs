@@ -1791,6 +1791,7 @@ mod tests {
             company: None,
             version: None,
             signature: None,
+            listening_ports: None,
             facts: Default::default(),
             icon: None,
             web_view: None,

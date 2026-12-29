@@ -48,6 +48,8 @@ enum CellKind {
     AddressSpace,
     /// A program file's digital signature: an icon and its state or signer.
     Signature,
+    /// The ports a process listens on, summarized; the hint lists them all.
+    ListeningPorts,
     /// A container's state: a dot and its label.
     ContainerState,
     /// A container's figure or date, by column (`container_cell`).
@@ -338,6 +340,7 @@ fn process_fields(preferences: &columns::Preferences, sources: columns::Sources)
                 Format::Timestamp => CellKind::Timestamp,
                 Format::Boolean => CellKind::ProcessBoolean,
                 Format::Signature => CellKind::Signature,
+                Format::Ports => CellKind::ListeningPorts,
             };
             Field {
                 key: column.key,
@@ -357,6 +360,7 @@ fn process_fields(preferences: &columns::Preferences, sources: columns::Sources)
                         | Format::Timestamp
                         | Format::Boolean
                         | Format::Signature
+                        | Format::Ports
                 ),
             }
         })
@@ -488,6 +492,7 @@ fn cell(row: &Row, field: &Field) -> String {
             .map(|value| columns::shown(field.key, value).into_owned())
             .unwrap_or_else(missing),
         CellKind::Signature => super::signatures::cell(row).text,
+        CellKind::ListeningPorts => row.column_text(field.key).unwrap_or_default().to_owned(),
         // A process's priority class by name; groups mix them and show none.
         CellKind::Identifier if field.key == "basePriority" => row
             .metric(field.key)
@@ -3424,6 +3429,7 @@ pub(super) fn descending_first(page: &str, key: &str) -> bool {
                     | columns::Format::Text
                     | columns::Format::Identifier
                     | columns::Format::Timestamp
+                    | columns::Format::Ports
             )
         }),
         "services" => key == "pid",

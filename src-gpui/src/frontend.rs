@@ -25,6 +25,7 @@ mod motion;
 mod pages;
 mod plain;
 mod portable;
+mod ports;
 mod prefs;
 use goodgood_core::query;
 mod process_icons;
@@ -534,6 +535,8 @@ struct Desktop {
     monitors: monitors::Monitors,
     /// Whether background signature checks were last enabled.
     signature_checks_on: bool,
+    /// Whether snapshots were last asked for listening ports.
+    listening_ports_on: bool,
 }
 impl Desktop {
     fn process_image(&self, id: u32) -> Option<Arc<Image>> {
@@ -759,6 +762,7 @@ impl Desktop {
             tray: tray::Flyouts::default(),
             monitors: monitors::Monitors::default(),
             signature_checks_on: false,
+            listening_ports_on: false,
             ui_scale: appearance::SCALE.load(&prefs),
             font_size: appearance::FONT_SIZE.load(&prefs),
             font_family: appearance::FontFamily::load(&prefs),

@@ -128,6 +128,10 @@
       "label": "Signature",
       "title": "État de la signature numérique du fichier exécutable. Vérifié hors ligne ; l’absence de signature ne signifie pas que le fichier est malveillant."
     },
+    "listeningPorts": {
+      "label": "Ports d’écoute",
+      "title": "Ports TCP en écoute et points de terminaison UDP liés par le processus ; collectés uniquement lorsque cette colonne est affichée."
+    },
     "architecture": {
       "label": "Architecture",
       "title": "Architecture de processeur sous laquelle le processus s’exécute."

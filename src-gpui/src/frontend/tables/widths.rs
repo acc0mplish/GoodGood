@@ -252,7 +252,7 @@ fn numeric(kind: CellKind) -> bool {
 fn text(kind: CellKind) -> bool {
     matches!(
         kind,
-        CellKind::Name | CellKind::ProcessText | CellKind::Signature
+        CellKind::Name | CellKind::ProcessText | CellKind::Signature | CellKind::ListeningPorts
     )
 }
 

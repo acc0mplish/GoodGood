@@ -83,6 +83,8 @@ pub struct AppState {
     task_manager_start: bool,
     meta: Arc<MetaStore>,
     signatures: Arc<goodgood_core::SignatureStore>,
+    /// Whether snapshots map listening ports onto their processes.
+    listening_ports: Arc<AtomicBool>,
     /// Whether signatures may be checked in the background: not in a test
     /// instance, which would read the desktop's programs beside every check.
     signature_checks: bool,
@@ -274,6 +276,7 @@ pub fn run() -> anyhow::Result<()> {
     };
     let signature_checks = !options.test
         || std::env::var_os("GOODGOOD_TEST_SIGNATURES").is_some_and(|value| value == "1");
+    let listening_ports = Arc::new(AtomicBool::new(false));
     let rules = Arc::new(RuleRunner::spawn(elevated));
     // The guard must read the marker (and set the sampler hold) before the
     // sampler thread builds its disk collector.
@@ -301,6 +304,7 @@ pub fn run() -> anyhow::Result<()> {
             {
                 let meta = meta.clone();
                 let signatures = signatures.clone();
+                let listening_ports = listening_ports.clone();
                 let test = options.test;
                 move || {
                     let mut collector =
@@ -308,6 +312,7 @@ pub fn run() -> anyhow::Result<()> {
                             Collector::new(meta)
                         });
                     collector.set_signatures(signatures);
+                    collector.set_listening_ports(listening_ports);
                     if !test {
                         collector.defer_process_network(
                             NETWORK_SESSION.get().expect("network identity initialized"),
@@ -331,6 +336,7 @@ pub fn run() -> anyhow::Result<()> {
         task_manager_start,
         meta,
         signatures,
+        listening_ports,
         signature_checks,
         dump_cancel: commands::DumpCancel::default(),
         services: ServiceCatalog::default(),

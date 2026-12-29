@@ -32,11 +32,16 @@ impl Desktop {
     /// Background signature checks run while the process page shows the
     /// signature column.
     pub(in crate::frontend) fn sync_signature_checks(&mut self) {
-        let enabled =
-            self.page == "processes" && columns::Preferences::load(&self.prefs).shows_signatures();
+        let preferences = columns::Preferences::load(&self.prefs);
+        let enabled = self.page == "processes" && preferences.shows_signatures();
         if self.signature_checks_on != enabled {
             self.signature_checks_on = enabled;
             crate::commands::set_signature_checks(self.host.state::<crate::AppState>(), enabled);
+        }
+        let ports = self.page == "processes" && preferences.shows_listening_ports();
+        if self.listening_ports_on != ports {
+            self.listening_ports_on = ports;
+            crate::commands::set_listening_ports(self.host.state::<crate::AppState>(), ports);
         }
     }
     /// The details button's menu: each mode, the current one checked.

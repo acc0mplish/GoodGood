@@ -194,6 +194,14 @@ pub fn set_signature_checks(state: State<'_, AppState>, enabled: bool) {
         .set_enabled(enabled && state.signature_checks);
 }
 
+/// Whether samples carry the sockets each process listens on. Turning the
+/// column off stops reading the endpoint tables.
+pub fn set_listening_ports(state: State<'_, AppState>, enabled: bool) {
+    state
+        .listening_ports
+        .store(enabled, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Cancellation and completion of the memory dump being written.
 ///
 /// The interface creates a fresh flag before it asks for a dump, so a cancel

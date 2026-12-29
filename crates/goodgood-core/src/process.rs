@@ -70,6 +70,10 @@ pub struct ProcessRow {
     /// The executable's digital signature; none until it has been checked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signature: Option<Arc<crate::signatures::Signature>>,
+    /// Listening TCP sockets and bound UDP endpoints; absent while the
+    /// listening-ports column is not shown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub listening_ports: Option<Arc<[crate::connections::ListeningPort]>>,
     #[serde(flatten)]
     pub facts: Facts,
     pub icon: Option<u32>,
@@ -562,6 +566,7 @@ impl ProcessTracker {
                 company: meta.and_then(|m| m.company.clone()),
                 version: meta.and_then(|m| m.version.clone()),
                 signature: entry.signature.clone(),
+                listening_ports: None,
                 facts: entry.facts.clone(),
                 icon: meta.and_then(|m| m.icon),
                 web_view: None,

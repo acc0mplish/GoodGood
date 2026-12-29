@@ -126,6 +126,10 @@
       "label": "Signature",
       "title": "Digital signature state of the executable file. Checked offline; a file without a signature is not necessarily malicious."
     },
+    "listeningPorts": {
+      "label": "Listening ports",
+      "title": "TCP ports listening and UDP endpoints bound by the process; collected only while this column is shown."
+    },
     "architecture": {
       "label": "Architecture",
       "title": "Processor architecture the process runs as."

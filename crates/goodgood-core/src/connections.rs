@@ -39,8 +39,58 @@ pub struct Connection {
     pub service: Option<&'static str>,
 }
 
+/// One socket a process listens on: a listening TCP socket or a bound UDP
+/// endpoint.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListeningPort {
+    /// `tcp` | `udp`
+    pub protocol: &'static str,
+    pub ipv6: bool,
+    pub address: String,
+    pub port: u16,
+}
+
 pub fn list() -> Vec<Connection> {
     read().0
+}
+
+/// Listening TCP and bound UDP endpoints by owning process, deduplicated by
+/// protocol, address and port. Reading each table once is cheap enough to run
+/// only while the listening-ports column is shown.
+pub fn listening_ports() -> std::collections::HashMap<u32, Vec<ListeningPort>> {
+    summarize_listening(&read().0)
+}
+
+/// The listening endpoints of each process in `connections`, keeping their
+/// order and dropping exact duplicates (such as a wildcard and a loopback
+/// listener on the same address family).
+pub fn summarize_listening(
+    connections: &[Connection],
+) -> std::collections::HashMap<u32, Vec<ListeningPort>> {
+    let mut by_pid: std::collections::HashMap<u32, Vec<ListeningPort>> =
+        std::collections::HashMap::new();
+    for connection in connections {
+        let listening = match connection.protocol {
+            "tcp" => connection.state == Some("listen"),
+            "udp" => true,
+            _ => false,
+        };
+        if !listening {
+            continue;
+        }
+        let entry = ListeningPort {
+            protocol: connection.protocol,
+            ipv6: connection.ipv6,
+            address: connection.local_address.clone(),
+            port: connection.local_port,
+        };
+        let list = by_pid.entry(connection.pid).or_default();
+        if !list.contains(&entry) {
+            list.push(entry);
+        }
+    }
+    by_pid
 }
 
 /// `list` for callers that must not mistake a missing table for no endpoints:
@@ -470,5 +520,41 @@ mod tests {
         );
         assert_eq!(service_name("udp", 443), Some("HTTP/3"));
         assert_eq!(service_name("tcp", 12345), None);
+    }
+
+    #[test]
+    fn listening_ports_join_tcp_listeners_and_udp_bindings_by_process() {
+        let rows = vec![
+            connection("tcp", false, "0.0.0.0", 3000, None, Some("listen"), 10),
+            connection("tcp", true, "::", 3000, None, Some("listen"), 10),
+            connection("tcp", false, "0.0.0.0", 3000, None, Some("listen"), 10),
+            connection("udp", false, "0.0.0.0", 5353, None, None, 10),
+            connection(
+                "tcp",
+                false,
+                "10.0.0.2",
+                8080,
+                Some(("10.0.0.3", 51000)),
+                Some("established"),
+                10,
+            ),
+            connection("tcp", false, "127.0.0.1", 8080, None, Some("listen"), 20),
+        ];
+        let ports = super::summarize_listening(&rows);
+        assert_eq!(ports[&10].len(), 3);
+        assert_eq!(
+            ports[&10]
+                .iter()
+                .map(|p| (p.protocol, p.ipv6, p.port))
+                .collect::<Vec<_>>(),
+            [
+                ("tcp", false, 3000),
+                ("tcp", true, 3000),
+                ("udp", false, 5353)
+            ]
+        );
+        assert_eq!(ports[&20].len(), 1);
+        assert_eq!(ports[&20][0].port, 8080);
+        assert!(!ports.contains_key(&99));
     }
 }

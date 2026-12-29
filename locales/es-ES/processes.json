@@ -128,6 +128,10 @@
       "label": "Firma",
       "title": "Estado de la firma digital del archivo ejecutable. Se comprueba sin conexión; un archivo sin firma no es necesariamente malicioso."
     },
+    "listeningPorts": {
+      "label": "Puertos de escucha",
+      "title": "Puertos TCP en escucha y extremos UDP enlazados por el proceso; se recopilan solo mientras se muestra esta columna."
+    },
     "architecture": {
       "label": "Arquitectura",
       "title": "Arquitectura de procesador con la que se ejecuta el proceso."

@@ -206,6 +206,13 @@ impl CellSpec {
                 spec.truncate = true;
                 spec.hint_area = HintArea::Text;
             }
+            CellKind::ListeningPorts => {
+                spec.truncate = true;
+                spec.hint_area = HintArea::Text;
+                if row.ports.is_none() {
+                    spec.color = Some(p.faint);
+                }
+            }
             _ => {
                 spec.hint_area = HintArea::Whole;
                 // Reuse this reading for both the idle tone and the heat fill.
@@ -784,6 +791,9 @@ impl NativeTable {
             }
             // What the cell shows, localized levels included.
             ("processes", "signature") => crate::frontend::signatures::cell(row).hint,
+            ("processes", "listeningPorts") => {
+                crate::frontend::ports::hint(&crate::frontend::ports::union(&row.members))
+            }
             ("processes", _) if field.kind == CellKind::ProcessText => row
                 .column_text(field.key)
                 .map(|value| columns::shown(field.key, value).into_owned()),

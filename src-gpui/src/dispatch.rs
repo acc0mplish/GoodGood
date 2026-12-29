@@ -362,6 +362,10 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         "list_devices" => crate::commands::list_devices()
             .map(|value| serde_json::to_value(value).expect("serializable command response"))
             .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "list_driver_store" => Ok(serde_json::to_value(crate::commands::list_driver_store(
+            argument::<Vec<String>>(&args, "activeInfs")?,
+        ))
+        .expect("serializable command response")),
         "devices_save" => Ok(serde_json::to_value(crate::commands::devices_save(
             argument::<crate::commands::devices::DeviceListView>(&args, "view")?,
             argument::<bool>(&args, "includeSoftware")?,

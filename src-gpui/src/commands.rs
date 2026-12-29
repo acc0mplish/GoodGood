@@ -1320,6 +1320,18 @@ pub fn list_devices() -> Result<devices::DeviceListView, String> {
     devices::list_devices()
 }
 
+/// Read-only inventory of published third-party driver packages in the
+/// DriverStore. `active_infs` names the INF files present devices currently use.
+pub fn list_driver_store(
+    active_infs: Vec<String>,
+) -> goodgood_core::devices::driver_store::DriverStoreView {
+    let active: std::collections::HashSet<String> = active_infs
+        .into_iter()
+        .map(|inf| inf.to_ascii_lowercase())
+        .collect();
+    goodgood_core::devices::driver_store::read(&active)
+}
+
 /// Saves the shown device list as CSV or HTML to a chosen file.
 pub fn devices_save(
     view: crate::commands::devices::DeviceListView,

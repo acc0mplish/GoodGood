@@ -2,10 +2,10 @@
 //! table with its right-hand details pane, and the footer with the last read
 //! time and the refresh button.
 use super::super::devices::{
-    BUSES, CATEGORIES, DEVICE_VIEWS, DeviceFilter, DeviceGroup, DevicesAction, PortsSummary,
-    STATUS_FILTERS, SaveFormat, bus_key, category_icon, category_key, device_log_related,
-    hardware_id_copy, link_speed_text, performance_target, port_speed_text, ports_in_display_order,
-    ports_summary, problem_code_text, status_look, system_summary,
+    BUSES, CATEGORIES, DeviceFilter, DeviceGroup, DevicesAction, PortsSummary, STATUS_FILTERS,
+    SaveFormat, bus_key, category_icon, category_key, device_log_related, hardware_id_copy,
+    link_speed_text, performance_target, port_speed_text, ports_in_display_order, ports_summary,
+    problem_code_text, status_look, system_summary,
 };
 use super::*;
 use crate::commands::devices::{DeviceEntry, DropoutListView, MemoryModuleView, ProblemView};
@@ -238,6 +238,9 @@ impl Desktop {
         if !self.devices.loaded {
             return self.devices_read_state(cx);
         }
+        if self.devices.view == "driverStore" {
+            return self.driver_store_page(window, cx);
+        }
         let banner = self.devices_banner(cx);
         let card = self
             .devices_card()
@@ -266,6 +269,346 @@ impl Desktop {
             .child(card)
             .child(self.devices_footer(window, cx));
         page.into_any_element()
+    }
+
+    fn devices_view_segments(&self, cx: &mut Context<Self>) -> AnyElement {
+        self.segments(
+            "devices-view",
+            vec![
+                (
+                    label("devicesPage.view.category"),
+                    Some("ListIcon"),
+                    Action::Devices(DevicesAction::SetView("category".into())),
+                    self.devices.view == "category",
+                ),
+                (
+                    label("devicesPage.view.tree"),
+                    Some("TreeIcon"),
+                    Action::Devices(DevicesAction::SetView("tree".into())),
+                    self.devices.view == "tree",
+                ),
+                (
+                    label("devicesPage.view.driverStore"),
+                    Some("StorageIcon"),
+                    Action::Devices(DevicesAction::SetView("driverStore".into())),
+                    self.devices.view == "driverStore",
+                ),
+            ],
+            cx,
+        )
+    }
+
+    /// The read-only DriverStore secondary view: published third-party packages,
+    /// their use by present devices and the space older or duplicate unused ones take.
+    fn driver_store_page(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let banner = self.devices_banner(cx);
+        let pending = self
+            .pending
+            .values()
+            .any(|pending| pending.command == "list_driver_store");
+        let refresh_text = label("devicesPage.refresh");
+        let head = div()
+            .flex_shrink_0()
+            .px(px(12.))
+            .py(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .border_b_1()
+            .border_color(p.stroke)
+            .child(
+                div()
+                    .font_weight(theme::LABEL_WEIGHT)
+                    .child(label("devicesPage.driverStore.title")),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(theme::font(12.))
+                    .text_color(p.muted)
+                    .child(label("devicesPage.driverStore.readOnly")),
+            )
+            .child(div().flex_1())
+            .child(self.devices_view_segments(cx))
+            .child(
+                self.btn(
+                    "devices-driver-store-refresh",
+                    refresh_text.clone(),
+                    Some("RefreshIcon"),
+                    Tone::Plain,
+                )
+                .inert_dimmed(pending)
+                .accessibility_label(refresh_text)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.act(Action::Devices(DevicesAction::Refresh), window, cx)
+                })),
+            );
+        let card = self
+            .devices_card()
+            .flex_1()
+            .min_h_0()
+            .mx(px(12.))
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .child(head)
+            .child(self.driver_store_content(pending));
+        div()
+            .size_full()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .children(banner)
+            .child(card)
+            .into_any_element()
+    }
+
+    fn driver_store_content(&self, pending: bool) -> AnyElement {
+        let p = self.palette;
+        let Some(view) = self.data.get("driverStore") else {
+            return if pending {
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(10.))
+                    .flex_1()
+                    .child(self.spinner(20., p.accent))
+                    .child(label("devicesPage.driverStore.loading"))
+                    .into_any_element()
+            } else {
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(10.))
+                    .flex_1()
+                    .text_color(p.muted)
+                    .child(label("devicesPage.driverStore.unavailable"))
+                    .into_any_element()
+            };
+        };
+        if !boolean(view, "available") {
+            return div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(10.))
+                .flex_1()
+                .text_color(p.muted)
+                .child(label("devicesPage.driverStore.unavailable"))
+                .into_any_element();
+        }
+        let packages = values(&view["packages"]);
+        if packages.is_empty() {
+            return div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(10.))
+                .flex_1()
+                .text_color(p.muted)
+                .child(label("devicesPage.driverStore.empty"))
+                .into_any_element();
+        }
+        let size_text = |value: &Value| {
+            value
+                .as_f64()
+                .map(|bytes| theme::bytes(bytes, false))
+                .unwrap_or_else(|| label("format.missing"))
+        };
+        let summary = div()
+            .flex_shrink_0()
+            .px(px(12.))
+            .py(px(10.))
+            .flex()
+            .flex_wrap()
+            .gap(px(12.))
+            .child(
+                div()
+                    .px(px(12.))
+                    .py(px(8.))
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(p.stroke)
+                    .bg(p.layer)
+                    .text_size(theme::font(12.))
+                    .child(tr!(
+                        "devicesPage.driverStore.total",
+                        count = view["packages"].as_array().map_or(0, Vec::len),
+                        size = size_text(&view["totalBytes"])
+                    )),
+            )
+            .child(
+                div()
+                    .px(px(12.))
+                    .py(px(8.))
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(p.caution.opacity(0.35))
+                    .bg(p.caution.opacity(0.08))
+                    .text_size(theme::font(12.))
+                    .text_color(p.caution)
+                    .child(tr!(
+                        "devicesPage.driverStore.olderUnused",
+                        count = view["olderUnusedCount"].as_u64().unwrap_or(0),
+                        size = size_text(&view["olderUnusedBytes"])
+                    )),
+            )
+            .child(
+                div()
+                    .px(px(12.))
+                    .py(px(8.))
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(p.caution.opacity(0.35))
+                    .bg(p.caution.opacity(0.08))
+                    .text_size(theme::font(12.))
+                    .text_color(p.caution)
+                    .child(tr!(
+                        "devicesPage.driverStore.duplicateUnused",
+                        count = view["duplicateUnusedCount"].as_u64().unwrap_or(0),
+                        size = size_text(&view["duplicateUnusedBytes"])
+                    )),
+            );
+        let badge = |text: String, color: Hsla| {
+            div()
+                .px(px(6.))
+                .py(px(1.))
+                .rounded(px(4.))
+                .border_1()
+                .border_color(color.opacity(0.35))
+                .bg(color.opacity(0.12))
+                .text_color(color)
+                .text_size(theme::font(11.))
+                .whitespace_nowrap()
+                .child(text)
+        };
+        let field = |name_key: &str, value: Option<String>| {
+            tr!(
+                "devicesPage.detail.field",
+                name = label(name_key),
+                value = value.unwrap_or_else(|| label("format.missing"))
+            )
+        };
+        let scroll = scrollbar::fresh_handle("devices-driver-store", 3);
+        let mut list = div()
+            .id("devices-driver-store")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .px(px(12.))
+            .pb(px(12.))
+            .flex()
+            .flex_col()
+            .gap(px(6.));
+        for package in packages {
+            let in_use = boolean(package, "inUse");
+            let older = boolean(package, "olderUnused");
+            let duplicate = boolean(package, "duplicateUnused");
+            let inf = text(package, "inf");
+            let metadata = div()
+                .flex()
+                .flex_wrap()
+                .gap_x(px(12.))
+                .gap_y(px(2.))
+                .text_size(theme::font(12.))
+                .text_color(p.muted)
+                .child(field(
+                    "devicesPage.driverStore.provider",
+                    Some(text(package, "provider"))
+                        .filter(|v| !v.is_empty())
+                        .map(String::from),
+                ))
+                .child(field(
+                    "devicesPage.driverStore.class",
+                    Some(text(package, "class"))
+                        .filter(|v| !v.is_empty())
+                        .map(String::from),
+                ))
+                .child(field(
+                    "devicesPage.driverStore.version",
+                    Some(text(package, "version"))
+                        .filter(|v| !v.is_empty())
+                        .map(String::from),
+                ))
+                .child(field(
+                    "devicesPage.driverStore.date",
+                    Some(text(package, "date"))
+                        .filter(|v| !v.is_empty())
+                        .map(String::from),
+                ));
+            list = list.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .px(px(10.))
+                    .py(px(8.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(if older || duplicate {
+                        p.caution.opacity(0.35)
+                    } else {
+                        p.stroke
+                    })
+                    .bg(p.layer)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .flex_wrap()
+                            .gap(px(6.))
+                            .child(div().font_weight(theme::LABEL_WEIGHT).child(inf.to_owned()))
+                            .when(in_use, |d| {
+                                d.child(badge(label("devicesPage.driverStore.inUse"), p.good))
+                            })
+                            .when(!in_use, |d| {
+                                d.child(badge(label("devicesPage.driverStore.unused"), p.muted))
+                            })
+                            .when(older, |d| {
+                                d.child(badge(label("devicesPage.driverStore.olderTag"), p.caution))
+                            })
+                            .when(duplicate, |d| {
+                                d.child(badge(
+                                    label("devicesPage.driverStore.duplicateTag"),
+                                    p.caution,
+                                ))
+                            })
+                            .child(div().flex_1())
+                            .child(
+                                div()
+                                    .text_size(theme::font(12.))
+                                    .child(size_text(&package["sizeBytes"])),
+                            ),
+                    )
+                    .child(metadata),
+            );
+        }
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(summary)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(list)
+                    .child(scrollbar::scrollbar(
+                        "devices-driver-store-scrollbar",
+                        &scroll,
+                        p.dark,
+                    )),
+            )
+            .into_any_element()
     }
 
     /// The first read, a read failure and a read that did not finish within
@@ -605,23 +948,7 @@ impl Desktop {
                 total = self.devices.total_items()
             )))
             .child(div().flex_1());
-        let view_choices = vec![
-            (
-                label("devicesPage.view.category"),
-                Some("ListIcon"),
-                Action::Devices(DevicesAction::SetView(
-                    DEVICE_VIEWS.first().copied().unwrap_or("category").into(),
-                )),
-                self.devices.view == "category",
-            ),
-            (
-                label("devicesPage.view.tree"),
-                Some("TreeIcon"),
-                Action::Devices(DevicesAction::SetView("tree".into())),
-                self.devices.view == "tree",
-            ),
-        ];
-        row = row.child(self.segments("devices-view", view_choices, cx));
+        row = row.child(self.devices_view_segments(cx));
         for (id, kind, chosen, choices, title_key, prefix, all_prefix) in filters {
             let items = choices
                 .iter()

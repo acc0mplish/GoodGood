@@ -9,6 +9,7 @@
 //! include names or IDs.
 
 mod classify;
+pub mod driver_store;
 pub mod dropout;
 pub mod export;
 pub mod group;

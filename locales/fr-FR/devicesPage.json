@@ -17,7 +17,30 @@
   "itemCount": "Appareils : {shown} sur {total}",
   "view": {
     "category": "Par type",
-    "tree": "Arborescence des connexions"
+    "tree": "Arborescence des connexions",
+    "driverStore": "Magasin de pilotes"
+  },
+  "driverStore": {
+    "title": "Magasin de pilotes",
+    "readOnly": "Diagnostic en lecture seule. Les paquets ne sont pas supprimés automatiquement.",
+    "loading": "Lecture du magasin de pilotes…",
+    "unavailable": "Les informations du magasin de pilotes ne peuvent pas être lues.",
+    "empty": "Aucun paquet de pilote tiers publié n’a été trouvé.",
+    "total": "Total {count} · {size}",
+    "olderUnused": "Anciens inutilisés {count} · {size}",
+    "duplicateUnused": "Doublons inutilisés {count} · {size}",
+    "packageCount": "Paquets : {count}",
+    "inf": "INF",
+    "provider": "Fournisseur",
+    "class": "Classe",
+    "version": "Version",
+    "date": "Date",
+    "size": "Taille",
+    "status": "État",
+    "inUse": "Utilisé",
+    "unused": "Non utilisé",
+    "olderTag": "Ancien",
+    "duplicateTag": "Doublon"
   },
   "footer": {
     "summary": "Appareils : {devices} · Entrées du Gestionnaire de périphériques : {devnodes} · Appareils logiciels masqués : {hidden}"

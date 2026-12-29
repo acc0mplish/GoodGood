@@ -22,7 +22,7 @@ pub(super) const DEVICES_VIEW_PREFERENCE: &str = "devices.view";
 /// Whether external storage dropouts are recorded; off until turned on.
 pub(super) const DEVICE_DROPOUT_PREFERENCE: &str = "devices.dropout";
 /// Layout choices of the device list.
-pub(super) const DEVICE_VIEWS: [&str; 2] = ["category", "tree"];
+pub(super) const DEVICE_VIEWS: [&str; 3] = ["category", "tree", "driverStore"];
 /// Category order for labels, filters and sorting.
 pub(super) const CATEGORIES: [&str; 10] = [
     "system",
@@ -466,6 +466,19 @@ impl DeviceGroup {
             "hardwareId": self.hardware_id,
         })
     }
+}
+
+/// The driver INF names present devices use, normalized for package matching.
+pub(super) fn active_driver_infs(entries: &[DeviceEntry]) -> Vec<String> {
+    let mut names: Vec<String> = entries
+        .iter()
+        .filter_map(|entry| entry.device.driver.as_ref()?.inf.as_deref())
+        .map(|inf| inf.trim().to_ascii_lowercase())
+        .filter(|inf| !inf.is_empty())
+        .collect();
+    names.sort();
+    names.dedup();
+    names
 }
 
 /// Groups the listed devnodes by physical device, keeping the input order of
@@ -1453,6 +1466,22 @@ impl Desktop {
         self.devices.watch_active = false;
     }
 
+    /// Reads the DriverStore diagnosis for the present devices' active INFs.
+    pub(in crate::frontend) fn devices_load_driver_store(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let active = active_driver_infs(&self.devices.entries);
+        self.request(
+            "list_driver_store",
+            json!({"activeInfs": active}),
+            Some("driverStore"),
+            window,
+            cx,
+        );
+    }
+
     /// Starts the page's first read and change subscription.
     pub(in crate::frontend) fn devices_open(
         &mut self,
@@ -1494,6 +1523,9 @@ impl Desktop {
             self.devices.failed = false;
             self.devices.unresponsive = false;
             self.devices.read_started = None;
+            if self.devices.view == "driverStore" {
+                self.devices_load_driver_store(window, cx);
+            }
             if self.page == "devices" {
                 self.rebuild_rows(false, cx);
             }
@@ -1504,6 +1536,9 @@ impl Desktop {
             self.devices_start_watch();
         }
         self.devices_refresh(window, cx);
+        if self.devices.loaded && self.devices.view == "driverStore" {
+            self.devices_load_driver_store(window, cx);
+        }
         if self.page == "devices" {
             self.rebuild_rows(false, cx);
         }
@@ -1616,6 +1651,9 @@ impl Desktop {
                 Ok(view) => {
                     self.devices.install(view);
                     self.data.remove("devices");
+                    if self.devices.view == "driverStore" {
+                        self.devices_load_driver_store(window, cx);
+                    }
                     if self.page == "devices" {
                         self.rebuild_rows(false, cx);
                     }
@@ -1665,6 +1703,9 @@ impl Desktop {
             DevicesAction::Refresh => {
                 self.devices_refresh(window, cx);
                 self.devices_refresh_dropouts(window, cx);
+                if self.devices.loaded && self.devices.view == "driverStore" {
+                    self.devices_load_driver_store(window, cx);
+                }
             }
             DevicesAction::Filter(kind, choice) => match kind {
                 DeviceFilter::Kind => {
@@ -1726,6 +1767,9 @@ impl Desktop {
                     }
                     self.devices.view = view;
                     self.prefs.set(DEVICES_VIEW_PREFERENCE, &self.devices.view);
+                }
+                if self.devices.view == "driverStore" && self.devices.loaded {
+                    self.devices_load_driver_store(window, cx);
                 }
             }
             DevicesAction::ShowPorts(open) => {
@@ -1852,6 +1896,7 @@ impl Desktop {
             self.devices.dropout_sequence = sequence;
             self.devices.dropout_sent = Some(false);
             self.data.remove("devices");
+            self.data.remove("driverStore");
             self.selected.remove("devices");
             if self.page == "devices" {
                 self.act(Action::Page(PAGES[0].0.into()), window, cx);
@@ -2000,10 +2045,10 @@ fn devices_save_failure(reason: &str, code: Option<u32>) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        DEVICES_PREFERENCE, DeviceStatus, PortsSummary, build_tree_rows, device_copy_row,
-        device_copy_text, device_log_related, devnode_key, dropout_list_viewing, group_devices,
-        group_key, hardware_id_copy, link_speed_text, performance_target, port_speed_text,
-        ports_in_display_order, ports_summary, system_summary,
+        DEVICES_PREFERENCE, DeviceStatus, PortsSummary, active_driver_infs, build_tree_rows,
+        device_copy_row, device_copy_text, device_log_related, devnode_key, dropout_list_viewing,
+        group_devices, group_key, hardware_id_copy, link_speed_text, performance_target,
+        port_speed_text, ports_in_display_order, ports_summary, system_summary,
     };
     use crate::commands::devices::{
         DeviceEntry, DeviceListView, DeviceView, JudgmentView, ProblemView, SystemView,
@@ -3292,5 +3337,29 @@ mod tests {
         ] {
             assert!(!related.admits(&rejected), "{rejected:?}");
         }
+    }
+
+    #[test]
+    fn active_driver_infs_are_lowercased_deduplicated_and_sorted() {
+        let mut first = device(1, DeviceKind::Other, DeviceBus::Usb);
+        first.device.driver = Some(goodgood_core::devices::DriverInfo {
+            inf: Some("OEM12.INF".into()),
+            ..Default::default()
+        });
+        let mut second = device(2, DeviceKind::Other, DeviceBus::Usb);
+        second.device.driver = Some(goodgood_core::devices::DriverInfo {
+            inf: Some("oem12.inf".into()),
+            ..Default::default()
+        });
+        let mut third = device(3, DeviceKind::Other, DeviceBus::Usb);
+        third.device.driver = Some(goodgood_core::devices::DriverInfo {
+            inf: Some("display.inf".into()),
+            ..Default::default()
+        });
+        let fourth = device(4, DeviceKind::Other, DeviceBus::Usb);
+        assert_eq!(
+            active_driver_infs(&[first, second, third, fourth]),
+            ["display.inf", "oem12.inf"]
+        );
     }
 }

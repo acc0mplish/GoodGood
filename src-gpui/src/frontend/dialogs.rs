@@ -1295,6 +1295,10 @@ impl Desktop {
                 let dialog = self.surface(dialog, id, 960., 28., window, cx);
                 self.snapshot_dialog(dialog, id, window, cx)
             }
+            "alertHistory" => {
+                let dialog = self.surface(dialog, id, 760., 24., window, cx);
+                self.alert_history_dialog(dialog, id, window, cx)
+            }
             "onboarding" => {
                 // Only its own buttons and Escape close the onboarding.
                 let dialog = self
@@ -2126,11 +2130,30 @@ impl Desktop {
             title,
             text: text.into(),
             actions,
+            click: None,
             born: now,
             expires: Some(now + Duration::from_millis(ms)),
             hovered: false,
             leaving: None,
         });
+        id
+    }
+
+    /// A notice whose text opens something when clicked, beside any buttons.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::frontend) fn toast_clickable(
+        &mut self,
+        kind: ToastKind,
+        title: Option<String>,
+        text: impl Into<String>,
+        ms: u64,
+        actions: Vec<(String, Handler)>,
+        click: Handler,
+    ) -> u64 {
+        let id = self.toast_titled(kind, title, text, ms, actions);
+        if let Some(toast) = self.ui.toasts.iter_mut().find(|toast| toast.id == id) {
+            toast.click = Some(click);
+        }
         id
     }
 
@@ -2270,19 +2293,47 @@ impl Desktop {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .map(|d| match &toast.title {
-                                Some(title) => d
-                                    .child(
-                                        div().font_weight(theme::LABEL_WEIGHT).child(title.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .mt(px(3.))
-                                            .line_height(relative(1.5))
-                                            .text_color(p.muted)
-                                            .child(toast.text.clone()),
-                                    ),
-                                None => d.child(toast.text.clone()),
+                            .map(|d| {
+                                let text = div().flex().flex_col().map(|d| match &toast.title {
+                                    Some(title) => d
+                                        .child(
+                                            div()
+                                                .font_weight(theme::LABEL_WEIGHT)
+                                                .child(title.clone()),
+                                        )
+                                        .child(
+                                            div()
+                                                .mt(px(3.))
+                                                .line_height(relative(1.5))
+                                                .text_color(p.muted)
+                                                .child(toast.text.clone()),
+                                        ),
+                                    None => d.child(toast.text.clone()),
+                                });
+                                match &toast.click {
+                                    Some(click) => {
+                                        let click = click.clone();
+                                        d.child(
+                                            div()
+                                                .id(("toast-body", id))
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        if this.ui.toasts.iter().any(|t| {
+                                                            t.id == id && t.leaving.is_some()
+                                                        }) {
+                                                            return;
+                                                        }
+                                                        this.dismiss_toast(id);
+                                                        click(this, window, cx);
+                                                        cx.notify();
+                                                    },
+                                                ))
+                                                .child(text),
+                                        )
+                                    }
+                                    None => d.child(text),
+                                }
                             })
                             .when(!toast.actions.is_empty(), |d| {
                                 d.child(

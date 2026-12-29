@@ -1,4 +1,5 @@
 //! Native views share the existing sampling and application services.
+mod alerts;
 mod appearance;
 mod assets;
 mod audit;
@@ -539,6 +540,8 @@ struct Desktop {
     snapshots: snapshot::Snapshots,
     /// The manual keep-awake timer (`awake`).
     awake: awake::Awake,
+    /// Sustained resource threshold alerts and their session history (`alerts`).
+    alerts: alerts::State,
     /// The desktop monitor's window (`monitors`).
     monitors: monitors::Monitors,
     /// Whether background signature checks were last enabled.
@@ -769,6 +772,7 @@ impl Desktop {
             palette_selected: 0,
             snapshots: snapshot::Snapshots::default(),
             awake: awake::Awake::default(),
+            alerts: alerts::State::default(),
             monitors: monitors::Monitors::default(),
             signature_checks_on: false,
             ui_scale: appearance::SCALE.load(&prefs),

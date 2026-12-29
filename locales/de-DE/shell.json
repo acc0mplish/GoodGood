@@ -215,5 +215,46 @@
     "notFound": "Bereits beendet oder nicht gefunden: {name}",
     "failed": "Prozess konnte nicht beendet werden: {name}",
     "noWindow": "Kein aktives Fenster zum Beenden eines Prozesses."
+  },
+  "alerts": {
+    "title": "Ressourcenschwellen-Warnungen",
+    "desc": "Meldet nur, wenn ein Wert die Schwelle für die Mindestdauer überschreitet.",
+    "enable": {
+      "title": "Schwellenwarnungen",
+      "desc": "Zeigt bei Aktivierung Hinweise in der Anwendung für die Regeln unten. Standardmäßig aus."
+    },
+    "history": {
+      "title": "Warnverlauf aufzeichnen",
+      "desc": "Speichert Uhrzeit, Element, Höchstwert und Dauer von Warnungen für diese Sitzung.",
+      "open": "Warnverlauf anzeigen"
+    },
+    "thresholdLabel": "Schwelle",
+    "durationLabel": "Mindestdauer",
+    "ruleDesc": "Warnt, wenn der Wert für die Mindestdauer auf oder über dieser Schwelle bleibt.",
+    "historyTitle": "Warnverlauf",
+    "historyDesc": "Aufgetretene Warnungen, neueste zuerst.",
+    "historyEmpty": "Keine Warnungen aufgezeichnet.",
+    "historyOff": "Die Verlaufsaufzeichnung ist aus, daher wird nichts gespeichert. In Einstellungen → Regeln aktivieren.",
+    "seconds": "{seconds} Sek.",
+    "saveFailed": "Warneinstellungen konnten nicht gespeichert werden: {error}",
+    "toastTitle": "Schwellenwarnung: {metric}",
+    "toastBody": "Höchstwert {peak}, Schwelle {threshold}, {seconds} Sek.",
+    "viewPerformance": "In Leistung anzeigen",
+    "viewHistory": "Im Verlauf anzeigen",
+    "columns": {
+      "time": "Zeit",
+      "metric": "Element",
+      "peak": "Höchstwert",
+      "threshold": "Schwelle",
+      "duration": "Dauer"
+    },
+    "metrics": {
+      "cpuUsage": { "name": "CPU-Auslastung" },
+      "cpuTemperature": { "name": "CPU-Temperatur" },
+      "memoryUsage": { "name": "Speicherauslastung" },
+      "gpuUsage": { "name": "GPU-Auslastung" },
+      "gpuTemperature": { "name": "GPU-Temperatur" },
+      "diskTemperature": { "name": "Festplattentemperatur" }
+    }
   }
 }

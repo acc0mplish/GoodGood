@@ -302,7 +302,7 @@ pub(in crate::frontend) struct Gauge {
 /// The graphics card the GPU readings without a device follow: the one
 /// with the most dedicated memory, the discrete card beside a processor's
 /// graphics, so that the readings keep to one card.
-fn main_gpu(hardware: &Value) -> Option<&Value> {
+pub(in crate::frontend) fn main_gpu(hardware: &Value) -> Option<&Value> {
     values(&hardware["gpus"])
         .iter()
         .fold(None, |main, gpu| match main {

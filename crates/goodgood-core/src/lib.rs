@@ -7,6 +7,7 @@
 #![cfg(windows)]
 
 pub mod actions;
+pub mod alerts;
 pub mod app_windows;
 pub mod audit;
 pub mod collector;

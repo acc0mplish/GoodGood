@@ -820,6 +820,7 @@ impl Desktop {
             // rebuilt off the UI thread, and only when those changed.
             self.refresh_connections(cx);
         }
+        self.evaluate_alerts(window, cx);
     }
     /// Whether a row's processes all started within the last three samples.
     pub(in crate::frontend) fn is_fresh(&self, row: &Row) -> bool {

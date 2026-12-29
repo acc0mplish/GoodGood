@@ -1063,6 +1063,19 @@ pub fn rule_stats(state: State<'_, AppState>) -> HashMap<String, RuleStats> {
     state.rules.stats()
 }
 
+/// Replaces the resource alert settings; thresholds and durations are made
+/// valid and the interface follows on the next sample.
+pub fn set_alerts(
+    app: crate::native_runtime::Host,
+    alerts: goodgood_core::alerts::AlertsSettings,
+) -> Result<SettingsView, String> {
+    let alerts = alerts.sanitized();
+    app.state::<SettingsStore>()
+        .update(|s| s.alerts = alerts)
+        .map_err(|e| e.to_string())?;
+    Ok(settings_view(&app))
+}
+
 /// Holds or releases the manual keep-awake timer's request. The power worker
 /// combines it with the running rules' requests so neither overrides the other.
 pub fn set_awake(state: State<'_, AppState>, keep: Option<goodgood_core::power::KeepAwake>) {

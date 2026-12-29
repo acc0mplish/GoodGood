@@ -215,5 +215,46 @@
     "notFound": "Ya finalizó o no se encontró: {name}",
     "failed": "No se pudo finalizar el proceso: {name}",
     "noWindow": "No hay ventana activa para finalizar un proceso."
+  },
+  "alerts": {
+    "title": "Avisos de umbral de recursos",
+    "desc": "Solo avisa cuando una condición supera su umbral durante la duración mínima.",
+    "enable": {
+      "title": "Avisos de umbral",
+      "desc": "Si está activado, muestra avisos en la aplicación para las reglas siguientes. Desactivado de forma predeterminada."
+    },
+    "history": {
+      "title": "Registrar historial de avisos",
+      "desc": "Guarda la hora, el elemento, el máximo y la duración de los avisos durante esta sesión.",
+      "open": "Ver historial de avisos"
+    },
+    "thresholdLabel": "Umbral",
+    "durationLabel": "Duración mínima",
+    "ruleDesc": "Avisa cuando el valor permanece igual o por encima de este umbral durante la duración mínima.",
+    "historyTitle": "Historial de avisos",
+    "historyDesc": "Avisos producidos, del más reciente al más antiguo.",
+    "historyEmpty": "No hay avisos registrados.",
+    "historyOff": "El registro del historial está desactivado, por lo que no se guarda nada. Actívelo en Configuración → Reglas.",
+    "seconds": "{seconds} s",
+    "saveFailed": "No se pudo guardar la configuración de avisos: {error}",
+    "toastTitle": "Aviso de umbral: {metric}",
+    "toastBody": "Máximo {peak}, umbral {threshold}, durante {seconds} s",
+    "viewPerformance": "Ver en Rendimiento",
+    "viewHistory": "Ver en Historial",
+    "columns": {
+      "time": "Hora",
+      "metric": "Elemento",
+      "peak": "Máximo",
+      "threshold": "Umbral",
+      "duration": "Duración"
+    },
+    "metrics": {
+      "cpuUsage": { "name": "Uso de CPU" },
+      "cpuTemperature": { "name": "Temperatura de CPU" },
+      "memoryUsage": { "name": "Uso de memoria" },
+      "gpuUsage": { "name": "Uso de GPU" },
+      "gpuTemperature": { "name": "Temperatura de GPU" },
+      "diskTemperature": { "name": "Temperatura del disco" }
+    }
   }
 }

@@ -215,5 +215,46 @@
     "notFound": "すでに終了しているか見つかりません: {name}",
     "failed": "プロセスを終了できませんでした: {name}",
     "noWindow": "終了するプロセスのアクティブ ウィンドウがありません。"
+  },
+  "alerts": {
+    "title": "リソースしきい値警告",
+    "desc": "条件が最小継続時間にわたってしきい値を超えた場合のみ通知します。",
+    "enable": {
+      "title": "しきい値警告",
+      "desc": "オンにすると、以下のルールに従ってアプリ内通知を表示します。既定ではオフです。"
+    },
+    "history": {
+      "title": "警告履歴を記録",
+      "desc": "このセッション中に発生した警告の時刻、項目、最大値、継続時間を保存します。",
+      "open": "警告履歴を表示"
+    },
+    "thresholdLabel": "しきい値",
+    "durationLabel": "最小継続時間",
+    "ruleDesc": "このしきい値以上が最小継続時間続くと警告します。",
+    "historyTitle": "警告履歴",
+    "historyDesc": "発生した警告を新しい順に表示します。",
+    "historyEmpty": "記録された警告はありません。",
+    "historyOff": "警告履歴の記録がオフのため保存されません。設定 → ルールでオンにできます。",
+    "seconds": "{seconds} 秒",
+    "saveFailed": "警告設定を保存できませんでした: {error}",
+    "toastTitle": "しきい値警告: {metric}",
+    "toastBody": "最大 {peak}、基準 {threshold}、{seconds} 秒継続",
+    "viewPerformance": "パフォーマンスで表示",
+    "viewHistory": "履歴で表示",
+    "columns": {
+      "time": "時刻",
+      "metric": "項目",
+      "peak": "最大値",
+      "threshold": "しきい値",
+      "duration": "継続時間"
+    },
+    "metrics": {
+      "cpuUsage": { "name": "CPU 使用率" },
+      "cpuTemperature": { "name": "CPU 温度" },
+      "memoryUsage": { "name": "メモリ使用率" },
+      "gpuUsage": { "name": "GPU 使用率" },
+      "gpuTemperature": { "name": "GPU 温度" },
+      "diskTemperature": { "name": "ディスク温度" }
+    }
   }
 }

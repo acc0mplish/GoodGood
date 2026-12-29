@@ -142,7 +142,7 @@ fn excluded_preference(key: &str) -> bool {
 }
 
 /// Settings fields that travel with the configuration, in file order.
-const ALLOWED_SETTINGS: [&str; 20] = [
+const ALLOWED_SETTINGS: [&str; 21] = [
     "language",
     "theme",
     "closeToTray",
@@ -153,6 +153,7 @@ const ALLOWED_SETTINGS: [&str; 20] = [
     "trayInterval",
     "desktopMonitor",
     "taskbarMonitor",
+    "alerts",
     "hotkey",
     "hotkeyEnabled",
     "killHotkey",

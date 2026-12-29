@@ -521,6 +521,9 @@ pub struct Settings {
     pub desktop_monitor: DesktopMonitor,
     #[serde(deserialize_with = "lenient_monitor")]
     pub taskbar_monitor: TaskbarMonitor,
+    /// Sustained resource threshold alerts and their session history.
+    #[serde(deserialize_with = "lenient_alerts")]
+    pub alerts: goodgood_core::alerts::AlertsSettings,
     /// Global shortcut that shows/hides the window, e.g. `Ctrl+Alt+Escape`
     /// (see hotkey.rs); empty disables it.
     #[serde(deserialize_with = "lenient_hotkey")]
@@ -564,6 +567,7 @@ impl Default for Settings {
             tray_interval: DEFAULT_BACKGROUND_INTERVAL,
             desktop_monitor: DesktopMonitor::default(),
             taskbar_monitor: TaskbarMonitor::default(),
+            alerts: goodgood_core::alerts::AlertsSettings::default(),
             hotkey: DEFAULT_HOTKEY.into(),
             hotkey_enabled: true,
             kill_hotkey: DEFAULT_KILL_HOTKEY.into(),
@@ -601,6 +605,7 @@ impl Settings {
         if !MONITOR_OPACITIES.contains(&self.desktop_monitor.opacity) {
             self.desktop_monitor.opacity = 100;
         }
+        self.alerts = std::mem::take(&mut self.alerts).sanitized();
     }
 
     /// The sampler's cadences while minimized and while in the tray.
@@ -626,6 +631,13 @@ fn lenient_kill_hotkey<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String,
         serde_json::Value::String(hotkey) => hotkey,
         _ => DEFAULT_KILL_HOTKEY.into(),
     })
+}
+
+fn lenient_alerts<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<goodgood_core::alerts::AlertsSettings, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(goodgood_core::alerts::AlertsSettings::from_value(value))
 }
 
 /// What the settings page shows: stored settings plus live state.
@@ -1106,6 +1118,60 @@ mod tests {
                 Reading::from(Metric::Cpu),
             ]
         );
+    }
+
+    #[test]
+    fn alerts_start_off_and_read_partial_or_broken_values_leniently() {
+        let old: Settings = serde_json::from_str(r#"{"closeToTray": false}"#).unwrap();
+        assert!(!old.alerts.enabled);
+        assert!(!old.alerts.history);
+        assert_eq!(
+            old.alerts.rules.len(),
+            goodgood_core::alerts::AlertMetric::ALL.len()
+        );
+        let partial: Settings = serde_json::from_str(
+            r#"{"alerts": {"enabled": true, "rules": [{"metric": "cpuUsage", "threshold": 75, "minDurationSecs": 20}]}, "closeToTray": false}"#,
+        )
+        .unwrap();
+        assert!(partial.alerts.enabled);
+        assert!(!partial.alerts.history);
+        assert_eq!(
+            partial
+                .alerts
+                .rule(goodgood_core::alerts::AlertMetric::CpuUsage)
+                .unwrap()
+                .threshold,
+            75.
+        );
+        assert_eq!(
+            partial
+                .alerts
+                .rule(goodgood_core::alerts::AlertMetric::CpuUsage)
+                .unwrap()
+                .min_duration_secs,
+            20
+        );
+        assert_eq!(
+            partial.alerts.rules.len(),
+            goodgood_core::alerts::AlertMetric::ALL.len()
+        );
+        let broken: Settings =
+            serde_json::from_str(r#"{"alerts": 5, "closeToTray": false}"#).unwrap();
+        assert_eq!(
+            broken.alerts,
+            goodgood_core::alerts::AlertsSettings::default()
+        );
+        assert!(!broken.close_to_tray);
+        let saved = Settings {
+            alerts: goodgood_core::alerts::AlertsSettings {
+                enabled: true,
+                history: true,
+                ..Default::default()
+            },
+            ..Settings::default()
+        };
+        let read: Settings = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        assert_eq!(read.alerts, saved.alerts);
     }
 
     #[test]

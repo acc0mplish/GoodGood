@@ -337,6 +337,12 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             serde_json::to_value(crate::commands::rule_stats(host.state()))
                 .expect("serializable command response"),
         ),
+        "set_alerts" => crate::commands::set_alerts(
+            host.clone(),
+            argument::<goodgood_core::alerts::AlertsSettings>(&args, "alerts")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "set_awake" => {
             crate::commands::set_awake(
                 host.state(),

@@ -31,6 +31,8 @@ pub(in crate::frontend) struct Toast {
     pub title: Option<String>,
     pub text: String,
     pub actions: Vec<(String, Handler)>,
+    /// Clicking the notice's text runs this, for notices that open a page.
+    pub click: Option<Handler>,
     pub born: Instant,
     /// When it leaves; `None` while the pointer holds it.
     pub expires: Option<Instant>,

@@ -215,5 +215,46 @@
     "notFound": "이미 종료되었거나 찾을 수 없습니다: {name}",
     "failed": "프로세스를 종료하지 못했습니다: {name}",
     "noWindow": "활성 창이 없어 종료할 프로세스를 찾지 못했습니다."
+  },
+  "alerts": {
+    "title": "리소스 임계값 경고",
+    "desc": "조건이 최소 지속 시간 동안 이어질 때만 알립니다.",
+    "enable": {
+      "title": "임계값 경고 사용",
+      "desc": "켜면 아래 규칙에 맞춰 앱 안 알림을 표시합니다. 기본값은 꺼짐입니다."
+    },
+    "history": {
+      "title": "경고 이력 기록",
+      "desc": "발생한 경고의 시각, 항목, 최대값과 지속 시간을 이번 실행 동안 보관합니다.",
+      "open": "경고 이력 보기"
+    },
+    "thresholdLabel": "임계값",
+    "durationLabel": "최소 지속 시간",
+    "ruleDesc": "이 값 이상이 최소 지속 시간 동안 유지되면 경고합니다.",
+    "historyTitle": "경고 이력",
+    "historyDesc": "발생한 경고를 최신 순으로 보여 줍니다.",
+    "historyEmpty": "기록된 경고가 없습니다.",
+    "historyOff": "경고 이력 기록이 꺼져 있어 기록이 남지 않습니다. 설정 → 규칙에서 켤 수 있습니다.",
+    "seconds": "{seconds}초",
+    "saveFailed": "경고 설정을 저장하지 못했습니다: {error}",
+    "toastTitle": "임계값 경고: {metric}",
+    "toastBody": "최대 {peak}, 기준 {threshold}, {seconds}초 지속",
+    "viewPerformance": "성능에서 보기",
+    "viewHistory": "기록에서 보기",
+    "columns": {
+      "time": "시각",
+      "metric": "항목",
+      "peak": "최대값",
+      "threshold": "기준",
+      "duration": "지속 시간"
+    },
+    "metrics": {
+      "cpuUsage": { "name": "CPU 사용률" },
+      "cpuTemperature": { "name": "CPU 온도" },
+      "memoryUsage": { "name": "메모리 사용률" },
+      "gpuUsage": { "name": "GPU 사용률" },
+      "gpuTemperature": { "name": "GPU 온도" },
+      "diskTemperature": { "name": "디스크 온도" }
+    }
   }
 }

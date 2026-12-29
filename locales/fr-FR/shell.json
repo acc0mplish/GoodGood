@@ -215,5 +215,46 @@
     "notFound": "Déjà arrêté ou introuvable : {name}",
     "failed": "Impossible de terminer le processus : {name}",
     "noWindow": "Aucune fenêtre active pour terminer un processus."
+  },
+  "alerts": {
+    "title": "Alertes de seuil de ressources",
+    "desc": "N’alerte que lorsqu’une condition dépasse son seuil pendant la durée minimale.",
+    "enable": {
+      "title": "Alertes de seuil",
+      "desc": "Une fois activé, affiche des notifications dans l’application selon les règles ci-dessous. Désactivé par défaut."
+    },
+    "history": {
+      "title": "Enregistrer l’historique des alertes",
+      "desc": "Conserve l’heure, l’élément, le maximum et la durée des alertes pendant cette session.",
+      "open": "Voir l’historique des alertes"
+    },
+    "thresholdLabel": "Seuil",
+    "durationLabel": "Durée minimale",
+    "ruleDesc": "Alerte lorsque la valeur reste supérieure ou égale à ce seuil pendant la durée minimale.",
+    "historyTitle": "Historique des alertes",
+    "historyDesc": "Alertes déclenchées, des plus récentes aux plus anciennes.",
+    "historyEmpty": "Aucune alerte enregistrée.",
+    "historyOff": "L’enregistrement de l’historique est désactivé ; rien n’est conservé. Activez-le dans Paramètres → Règles.",
+    "seconds": "{seconds} s",
+    "saveFailed": "Impossible d’enregistrer les paramètres d’alerte : {error}",
+    "toastTitle": "Alerte de seuil : {metric}",
+    "toastBody": "Maximum {peak}, seuil {threshold}, pendant {seconds} s",
+    "viewPerformance": "Voir dans Performances",
+    "viewHistory": "Voir dans Historique",
+    "columns": {
+      "time": "Heure",
+      "metric": "Élément",
+      "peak": "Maximum",
+      "threshold": "Seuil",
+      "duration": "Durée"
+    },
+    "metrics": {
+      "cpuUsage": { "name": "Utilisation CPU" },
+      "cpuTemperature": { "name": "Température CPU" },
+      "memoryUsage": { "name": "Utilisation mémoire" },
+      "gpuUsage": { "name": "Utilisation GPU" },
+      "gpuTemperature": { "name": "Température GPU" },
+      "diskTemperature": { "name": "Température du disque" }
+    }
   }
 }

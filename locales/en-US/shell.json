@@ -215,5 +215,46 @@
     "notFound": "Already exited or not found: {name}",
     "failed": "Could not end the process: {name}",
     "noWindow": "No active window to end a process for."
+  },
+  "alerts": {
+    "title": "Resource threshold alerts",
+    "desc": "Fires only when a condition stays above its threshold for the minimum duration.",
+    "enable": {
+      "title": "Threshold alerts",
+      "desc": "When on, shows in-app notices for the rules below. Off by default."
+    },
+    "history": {
+      "title": "Record warning history",
+      "desc": "Keeps the time, metric, peak and duration of warnings for this session.",
+      "open": "View warning history"
+    },
+    "thresholdLabel": "Threshold",
+    "durationLabel": "Minimum duration",
+    "ruleDesc": "Warns when the value stays at or above this threshold for the minimum duration.",
+    "historyTitle": "Warning history",
+    "historyDesc": "Warnings that fired, newest first.",
+    "historyEmpty": "No warnings recorded.",
+    "historyOff": "Warning history recording is off, so nothing is kept. Turn it on in Settings → Rules.",
+    "seconds": "{seconds} s",
+    "saveFailed": "Could not save alert settings: {error}",
+    "toastTitle": "Threshold alert: {metric}",
+    "toastBody": "Peak {peak}, threshold {threshold}, for {seconds} s",
+    "viewPerformance": "View in Performance",
+    "viewHistory": "View in History",
+    "columns": {
+      "time": "Time",
+      "metric": "Metric",
+      "peak": "Peak",
+      "threshold": "Threshold",
+      "duration": "Duration"
+    },
+    "metrics": {
+      "cpuUsage": { "name": "CPU usage" },
+      "cpuTemperature": { "name": "CPU temperature" },
+      "memoryUsage": { "name": "Memory usage" },
+      "gpuUsage": { "name": "GPU usage" },
+      "gpuTemperature": { "name": "GPU temperature" },
+      "diskTemperature": { "name": "Disk temperature" }
+    }
   }
 }

@@ -1,0 +1,547 @@
+//! Sustained resource threshold alerts: a condition must stay above its
+//! threshold for a minimum duration before it fires, and repeated alerts for
+//! the same metric are held back for a cooldown.
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AlertMetric {
+    CpuUsage,
+    CpuTemperature,
+    MemoryUsage,
+    GpuUsage,
+    GpuTemperature,
+    DiskTemperature,
+}
+
+impl AlertMetric {
+    pub const ALL: [Self; 6] = [
+        Self::CpuUsage,
+        Self::CpuTemperature,
+        Self::MemoryUsage,
+        Self::GpuUsage,
+        Self::GpuTemperature,
+        Self::DiskTemperature,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::CpuUsage => "cpuUsage",
+            Self::CpuTemperature => "cpuTemperature",
+            Self::MemoryUsage => "memoryUsage",
+            Self::GpuUsage => "gpuUsage",
+            Self::GpuTemperature => "gpuTemperature",
+            Self::DiskTemperature => "diskTemperature",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|metric| metric.key() == key)
+    }
+
+    /// Percent for usage, degrees Celsius for temperatures.
+    pub fn is_temperature(self) -> bool {
+        matches!(
+            self,
+            Self::CpuTemperature | Self::GpuTemperature | Self::DiskTemperature
+        )
+    }
+
+    pub fn default_threshold(self) -> f64 {
+        match self {
+            Self::CpuUsage | Self::MemoryUsage | Self::GpuUsage => 90.,
+            Self::CpuTemperature => 90.,
+            Self::GpuTemperature => 85.,
+            Self::DiskTemperature => 60.,
+        }
+    }
+}
+
+fn default_min_duration() -> u64 {
+    10
+}
+
+fn default_cooldown() -> u64 {
+    60
+}
+
+fn default_rule_enabled() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlertRule {
+    pub metric: AlertMetric,
+    #[serde(default = "default_rule_enabled")]
+    pub enabled: bool,
+    pub threshold: f64,
+    #[serde(default = "default_min_duration")]
+    pub min_duration_secs: u64,
+    #[serde(default = "default_cooldown")]
+    pub cooldown_secs: u64,
+}
+
+impl AlertRule {
+    pub fn default_for(metric: AlertMetric) -> Self {
+        Self {
+            metric,
+            enabled: true,
+            threshold: metric.default_threshold(),
+            min_duration_secs: default_min_duration(),
+            cooldown_secs: default_cooldown(),
+        }
+    }
+
+    fn sanitized(mut self) -> Self {
+        if !self.threshold.is_finite() || self.threshold <= 0. {
+            self.threshold = self.metric.default_threshold();
+        }
+        self.threshold = self.threshold.clamp(1., 150.);
+        self.min_duration_secs = self.min_duration_secs.clamp(1, 86_400);
+        self.cooldown_secs = self.cooldown_secs.clamp(1, 86_400);
+        self
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AlertsSettings {
+    /// Alerts are off until explicitly turned on.
+    pub enabled: bool,
+    /// Keep a session history of warnings; off by default.
+    pub history: bool,
+    pub rules: Vec<AlertRule>,
+}
+
+impl Default for AlertsSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            history: false,
+            rules: AlertMetric::ALL
+                .into_iter()
+                .map(AlertRule::default_for)
+                .collect(),
+        }
+    }
+}
+
+impl AlertsSettings {
+    /// One rule for every metric, with valid thresholds and durations.
+    pub fn sanitized(mut self) -> Self {
+        let mut rules: BTreeMap<AlertMetric, AlertRule> = BTreeMap::new();
+        for rule in self.rules.drain(..) {
+            rules.entry(rule.metric).or_insert_with(|| rule.sanitized());
+        }
+        self.rules = AlertMetric::ALL
+            .into_iter()
+            .map(|metric| {
+                rules
+                    .remove(&metric)
+                    .map(AlertRule::sanitized)
+                    .unwrap_or_else(|| AlertRule::default_for(metric))
+            })
+            .collect();
+        self
+    }
+
+    pub fn rule(&self, metric: AlertMetric) -> Option<&AlertRule> {
+        self.rules.iter().find(|rule| rule.metric == metric)
+    }
+
+    /// Reads a stored or hand-edited value leniently: missing or invalid
+    /// fields keep their defaults, invalid rules drop out, and the result is
+    /// sanitized to one valid rule per metric.
+    pub fn from_value(value: serde_json::Value) -> Self {
+        let mut settings = Self::default();
+        let serde_json::Value::Object(map) = value else {
+            return settings;
+        };
+        if let Some(enabled) = map.get("enabled").and_then(serde_json::Value::as_bool) {
+            settings.enabled = enabled;
+        }
+        if let Some(history) = map.get("history").and_then(serde_json::Value::as_bool) {
+            settings.history = history;
+        }
+        if let Some(serde_json::Value::Array(rules)) = map.get("rules") {
+            let parsed: Vec<AlertRule> = rules
+                .iter()
+                .filter_map(|value| serde_json::from_value(value.clone()).ok())
+                .collect();
+            if !parsed.is_empty() {
+                settings.rules = parsed;
+            }
+        }
+        settings.sanitized()
+    }
+}
+
+/// Current readings of the metrics alerts watch. Missing reads are `None`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AlertValues {
+    pub cpu_usage: Option<f64>,
+    pub cpu_temperature: Option<f64>,
+    pub memory_usage: Option<f64>,
+    pub gpu_usage: Option<f64>,
+    pub gpu_temperature: Option<f64>,
+    pub disk_temperature: Option<f64>,
+}
+
+impl AlertValues {
+    pub fn get(&self, metric: AlertMetric) -> Option<f64> {
+        match metric {
+            AlertMetric::CpuUsage => self.cpu_usage,
+            AlertMetric::CpuTemperature => self.cpu_temperature,
+            AlertMetric::MemoryUsage => self.memory_usage,
+            AlertMetric::GpuUsage => self.gpu_usage,
+            AlertMetric::GpuTemperature => self.gpu_temperature,
+            AlertMetric::DiskTemperature => self.disk_temperature,
+        }
+        .filter(|value| value.is_finite())
+    }
+
+    pub fn set(&mut self, metric: AlertMetric, value: Option<f64>) {
+        let value = value.filter(|value| value.is_finite());
+        match metric {
+            AlertMetric::CpuUsage => self.cpu_usage = value,
+            AlertMetric::CpuTemperature => self.cpu_temperature = value,
+            AlertMetric::MemoryUsage => self.memory_usage = value,
+            AlertMetric::GpuUsage => self.gpu_usage = value,
+            AlertMetric::GpuTemperature => self.gpu_temperature = value,
+            AlertMetric::DiskTemperature => self.disk_temperature = value,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlertEvent {
+    pub metric: AlertMetric,
+    pub threshold: f64,
+    /// Highest reading seen since the condition began.
+    pub peak: f64,
+    /// Seconds the condition stayed above the threshold.
+    pub duration_secs: u64,
+    /// Unix milliseconds when the alert fired.
+    pub at_ms: u64,
+}
+
+#[derive(Debug, Clone, Default)]
+struct Condition {
+    since: Option<Instant>,
+    peak: f64,
+    last_alert: Option<Instant>,
+}
+
+/// Evaluates alert rules against successive readings. Timestamps are passed in
+/// so tests are deterministic.
+#[derive(Debug, Default)]
+pub struct AlertEngine {
+    rules: Vec<AlertRule>,
+    conditions: BTreeMap<AlertMetric, Condition>,
+}
+
+impl AlertEngine {
+    pub fn new(settings: &AlertsSettings) -> Self {
+        let mut engine = Self::default();
+        engine.set_settings(settings);
+        engine
+    }
+
+    pub fn set_settings(&mut self, settings: &AlertsSettings) {
+        let settings = settings.clone().sanitized();
+        self.rules = if settings.enabled {
+            settings.rules
+        } else {
+            Vec::new()
+        };
+        self.conditions
+            .retain(|metric, _| self.rules.iter().any(|rule| rule.metric == *metric));
+    }
+
+    pub fn rules(&self) -> &[AlertRule] {
+        &self.rules
+    }
+
+    /// True while `metric` has been continuously above its threshold.
+    pub fn sustained(&self, metric: AlertMetric) -> bool {
+        self.conditions
+            .get(&metric)
+            .is_some_and(|condition| condition.since.is_some())
+    }
+
+    pub fn evaluate(&mut self, now: Instant, now_ms: u64, values: &AlertValues) -> Vec<AlertEvent> {
+        let mut events = Vec::new();
+        for rule in &self.rules {
+            if !rule.enabled {
+                continue;
+            }
+            let Some(value) = values.get(rule.metric) else {
+                let condition = self.conditions.entry(rule.metric).or_default();
+                condition.since = None;
+                condition.peak = f64::NEG_INFINITY;
+                continue;
+            };
+            let condition = self.conditions.entry(rule.metric).or_default();
+            if value >= rule.threshold {
+                let since = *condition.since.get_or_insert(now);
+                condition.peak = condition.peak.max(value);
+                let elapsed = now.saturating_duration_since(since);
+                let cooled = condition.last_alert.is_none_or(|last| {
+                    now.saturating_duration_since(last) >= Duration::from_secs(rule.cooldown_secs)
+                });
+                if elapsed >= Duration::from_secs(rule.min_duration_secs) && cooled {
+                    condition.last_alert = Some(now);
+                    events.push(AlertEvent {
+                        metric: rule.metric,
+                        threshold: rule.threshold,
+                        peak: condition.peak,
+                        duration_secs: elapsed.as_secs(),
+                        at_ms: now_ms,
+                    });
+                }
+            } else {
+                condition.since = None;
+                condition.peak = f64::NEG_INFINITY;
+            }
+        }
+        events
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn all_on() -> AlertsSettings {
+        AlertsSettings {
+            enabled: true,
+            history: false,
+            ..Default::default()
+        }
+    }
+
+    fn rule(settings: &mut AlertsSettings, metric: AlertMetric) -> &mut AlertRule {
+        settings
+            .rules
+            .iter_mut()
+            .find(|rule| rule.metric == metric)
+            .unwrap()
+    }
+
+    #[test]
+    fn defaults_are_off_and_have_one_rule_per_metric() {
+        let settings = AlertsSettings::default();
+        assert!(!settings.enabled);
+        assert!(!settings.history);
+        assert_eq!(settings.rules.len(), AlertMetric::ALL.len());
+        for metric in AlertMetric::ALL {
+            let rule = settings.rule(metric).unwrap();
+            assert_eq!(rule.metric, metric);
+            assert!(rule.threshold > 0.);
+            assert_eq!(rule.min_duration_secs, 10);
+            assert_eq!(rule.cooldown_secs, 60);
+            assert_eq!(AlertMetric::from_key(metric.key()), Some(metric));
+        }
+        // Disabled settings produce no alerts.
+        let mut engine = AlertEngine::new(&settings);
+        let t0 = Instant::now();
+        let values = AlertValues {
+            cpu_usage: Some(100.),
+            ..Default::default()
+        };
+        assert!(
+            engine
+                .evaluate(t0 + Duration::from_secs(30), 1, &values)
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_short_spike_is_ignored_and_a_sustained_one_fires_at_the_minimum() {
+        let mut settings = all_on();
+        let target = rule(&mut settings, AlertMetric::CpuUsage);
+        target.threshold = 80.;
+        target.min_duration_secs = 10;
+        let mut engine = AlertEngine::new(&settings);
+        let t0 = Instant::now();
+        let high = AlertValues {
+            cpu_usage: Some(85.),
+            ..Default::default()
+        };
+        let low = AlertValues {
+            cpu_usage: Some(40.),
+            ..Default::default()
+        };
+        // Spike lasts 5 seconds, then drops: no alert.
+        assert!(engine.evaluate(t0, 1, &high).is_empty());
+        assert!(engine.sustained(AlertMetric::CpuUsage));
+        assert!(
+            engine
+                .evaluate(t0 + Duration::from_secs(5), 2, &high)
+                .is_empty()
+        );
+        assert!(
+            engine
+                .evaluate(t0 + Duration::from_secs(6), 3, &high)
+                .is_empty()
+        );
+        assert!(
+            engine
+                .evaluate(t0 + Duration::from_secs(7), 4, &low)
+                .is_empty()
+        );
+        assert!(!engine.sustained(AlertMetric::CpuUsage));
+
+        // Sustained 12 seconds with a peak in the middle fires once at t+10.
+        assert!(engine.evaluate(t0, 10, &high).is_empty());
+        assert!(
+            engine
+                .evaluate(t0 + Duration::from_secs(4), 11, &high)
+                .is_empty()
+        );
+        let peak = AlertValues {
+            cpu_usage: Some(97.),
+            ..Default::default()
+        };
+        assert!(
+            engine
+                .evaluate(t0 + Duration::from_secs(8), 12, &peak)
+                .is_empty()
+        );
+        let events = engine.evaluate(t0 + Duration::from_secs(10), 13, &high);
+        assert_eq!(
+            events,
+            vec![AlertEvent {
+                metric: AlertMetric::CpuUsage,
+                threshold: 80.,
+                peak: 97.,
+                duration_secs: 10,
+                at_ms: 13,
+            }]
+        );
+    }
+
+    #[test]
+    fn cooldown_suppresses_repeats_until_it_passes() {
+        let mut settings = all_on();
+        let target = rule(&mut settings, AlertMetric::MemoryUsage);
+        target.threshold = 70.;
+        target.min_duration_secs = 5;
+        target.cooldown_secs = 30;
+        let mut engine = AlertEngine::new(&settings);
+        let t0 = Instant::now();
+        let high = AlertValues {
+            memory_usage: Some(80.),
+            ..Default::default()
+        };
+        assert!(engine.evaluate(t0, 1, &high).is_empty());
+        assert_eq!(
+            engine.evaluate(t0 + Duration::from_secs(5), 2, &high).len(),
+            1
+        );
+        assert!(
+            engine
+                .evaluate(t0 + Duration::from_secs(20), 3, &high)
+                .is_empty(),
+            "within cooldown"
+        );
+        assert_eq!(
+            engine
+                .evaluate(t0 + Duration::from_secs(35), 4, &high)
+                .len(),
+            1,
+            "cooldown passed while still above the threshold"
+        );
+        assert!(
+            engine
+                .evaluate(t0 + Duration::from_secs(40), 5, &high)
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn missing_readings_reset_the_duration_and_disabled_rules_stay_quiet() {
+        let mut settings = all_on();
+        let target = rule(&mut settings, AlertMetric::DiskTemperature);
+        target.threshold = 50.;
+        target.min_duration_secs = 5;
+        rule(&mut settings, AlertMetric::DiskTemperature).enabled = true;
+        let mut engine = AlertEngine::new(&settings);
+        let t0 = Instant::now();
+        let high = AlertValues {
+            disk_temperature: Some(60.),
+            ..Default::default()
+        };
+        let missing = AlertValues::default();
+        assert!(engine.evaluate(t0, 1, &high).is_empty());
+        assert!(
+            engine
+                .evaluate(t0 + Duration::from_secs(3), 2, &missing)
+                .is_empty()
+        );
+        assert!(!engine.sustained(AlertMetric::DiskTemperature));
+        assert!(
+            engine
+                .evaluate(t0 + Duration::from_secs(6), 3, &high)
+                .is_empty(),
+            "duration restarts after a missing reading"
+        );
+        assert_eq!(
+            engine
+                .evaluate(t0 + Duration::from_secs(11), 4, &high)
+                .len(),
+            1
+        );
+        // Disabling alerts clears the active rules.
+        settings.enabled = false;
+        engine.set_settings(&settings);
+        assert!(
+            engine
+                .evaluate(t0 + Duration::from_secs(30), 5, &high)
+                .is_empty()
+        );
+        assert!(!engine.sustained(AlertMetric::DiskTemperature));
+    }
+
+    #[test]
+    fn settings_are_sanitized_to_one_valid_rule_per_metric() {
+        let settings = serde_json::from_value::<AlertsSettings>(serde_json::json!({
+            "enabled": true,
+            "rules": [
+                {"metric": "cpuUsage", "threshold": -5, "minDurationSecs": 0, "cooldownSecs": 0},
+                {"metric": "cpuUsage", "threshold": 120},
+                {"metric": "bogus", "threshold": 1}
+            ]
+        }))
+        .map(AlertsSettings::sanitized);
+        // An unknown metric fails parsing; the caller falls back to defaults.
+        assert!(settings.is_err());
+        let settings = serde_json::from_value::<AlertsSettings>(serde_json::json!({
+            "enabled": true,
+            "rules": [
+                {"metric": "cpuUsage", "threshold": -5, "minDurationSecs": 0, "cooldownSecs": 0},
+                {"metric": "gpuUsage", "threshold": 150}
+            ]
+        }))
+        .unwrap()
+        .sanitized();
+        assert_eq!(settings.rules.len(), AlertMetric::ALL.len());
+        let cpu = settings.rule(AlertMetric::CpuUsage).unwrap();
+        assert_eq!(cpu.threshold, AlertMetric::CpuUsage.default_threshold());
+        assert_eq!(cpu.min_duration_secs, 1);
+        assert_eq!(cpu.cooldown_secs, 1);
+        assert_eq!(
+            settings.rule(AlertMetric::GpuUsage).unwrap().threshold,
+            150.
+        );
+        assert_eq!(
+            settings.rule(AlertMetric::MemoryUsage).unwrap().threshold,
+            AlertMetric::MemoryUsage.default_threshold()
+        );
+    }
+}

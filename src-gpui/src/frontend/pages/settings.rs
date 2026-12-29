@@ -7,6 +7,7 @@ use crate::frontend::widgets::{
     ButtonExt, HotkeyMessage, HotkeyMode, HotkeyTarget, ToastKind, Tone, service_connected,
     service_state,
 };
+use goodgood_core::alerts::{AlertMetric, AlertRule, AlertsSettings};
 use gpui_kit::base::ElementExt;
 
 mod rule_affinity;
@@ -1862,7 +1863,10 @@ impl Desktop {
                 ));
             }
             "data" => self.data_cards(settings, &mut cards, window, cx),
-            "rules" => self.rule_cards(settings, &mut cards, window, cx),
+            "rules" => {
+                self.rule_cards(settings, &mut cards, window, cx);
+                self.alert_cards(settings, &mut cards, window, cx);
+            }
             "update" => self.update_cards(settings, &mut cards, window, cx),
             _ => {}
         }
@@ -2470,6 +2474,178 @@ impl Desktop {
     }
 
     // ---- Data -------------------------------------------------------------------
+
+    /// Sustained threshold alerts: on/off, optional session history, and one
+    /// threshold and minimum duration choice per metric.
+    fn alert_cards(
+        &mut self,
+        settings: &Value,
+        cards: &mut Vec<(CardWidth, AnyElement)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let alerts = AlertsSettings::from_value(settings["alerts"].clone());
+        let toggles = alerts.clone();
+        let enabled = self.toggle(
+            "alerts-enabled",
+            label("shell.alerts.enable.title"),
+            alerts.enabled,
+            false,
+            move |this, on, window, cx| {
+                let mut next = toggles.clone();
+                next.enabled = on;
+                this.request(
+                    "set_alerts",
+                    json!({"alerts": next}),
+                    Some("settings"),
+                    window,
+                    cx,
+                );
+            },
+            window,
+            cx,
+        );
+        cards.push((
+            CardWidth::Full,
+            self.setting_text(
+                "alerts-enabled",
+                "WarningIcon",
+                "shell.alerts.enable.title",
+                "shell.alerts.enable.desc",
+                vec![enabled],
+                false,
+            ),
+        ));
+        let history_alerts = alerts.clone();
+        let history_toggle = self.toggle(
+            "alerts-history-enabled",
+            label("shell.alerts.history.title"),
+            alerts.history,
+            false,
+            move |this, on, window, cx| {
+                let mut next = history_alerts.clone();
+                next.history = on;
+                this.request(
+                    "set_alerts",
+                    json!({"alerts": next}),
+                    Some("settings"),
+                    window,
+                    cx,
+                );
+            },
+            window,
+            cx,
+        );
+        let history_button = self
+            .btn(
+                "alerts-history",
+                label("shell.alerts.history.open"),
+                Some("HistoryIcon"),
+                Tone::Plain,
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.open_dialog("alertHistory", json!({}), window, cx)
+            }))
+            .into_any_element();
+        cards.push((
+            CardWidth::Full,
+            self.setting_wrapping(
+                "alerts-history",
+                self.glyph("HistoryIcon"),
+                label("shell.alerts.history.title"),
+                Some(label("shell.alerts.history.desc").into_any_element()),
+                None,
+                vec![history_toggle, history_button],
+            ),
+        ));
+        for metric in AlertMetric::ALL {
+            let rule = alerts
+                .rule(metric)
+                .cloned()
+                .unwrap_or_else(|| AlertRule::default_for(metric));
+            let (thresholds, selected_threshold) =
+                crate::frontend::alerts::threshold_options(metric, rule.threshold);
+            let threshold_labels = thresholds
+                .iter()
+                .map(|value| crate::frontend::alerts::format_value(metric, *value))
+                .collect();
+            let threshold_alerts = alerts.clone();
+            let threshold_values = thresholds.clone();
+            let threshold_select = self.select(
+                SharedString::from(format!("alert-threshold-{}", metric.key())),
+                label("shell.alerts.thresholdLabel"),
+                threshold_labels,
+                Some(selected_threshold),
+                false,
+                move |this, index, window, cx| {
+                    let mut next = threshold_alerts.clone();
+                    if let Some(rule) = next.rules.iter_mut().find(|rule| rule.metric == metric) {
+                        rule.threshold = threshold_values
+                            .get(index)
+                            .copied()
+                            .unwrap_or(rule.threshold);
+                    }
+                    this.request(
+                        "set_alerts",
+                        json!({"alerts": next}),
+                        Some("settings"),
+                        window,
+                        cx,
+                    );
+                },
+                cx,
+            );
+            let (durations, selected_duration) =
+                crate::frontend::alerts::duration_options(rule.min_duration_secs);
+            let duration_labels = durations
+                .iter()
+                .map(|seconds| crate::frontend::alerts::format_duration(*seconds))
+                .collect();
+            let duration_alerts = alerts.clone();
+            let duration_values = durations.clone();
+            let duration_select = self.select(
+                SharedString::from(format!("alert-duration-{}", metric.key())),
+                label("shell.alerts.durationLabel"),
+                duration_labels,
+                Some(selected_duration),
+                false,
+                move |this, index, window, cx| {
+                    let mut next = duration_alerts.clone();
+                    if let Some(rule) = next.rules.iter_mut().find(|rule| rule.metric == metric) {
+                        rule.min_duration_secs = duration_values
+                            .get(index)
+                            .copied()
+                            .unwrap_or(rule.min_duration_secs);
+                    }
+                    this.request(
+                        "set_alerts",
+                        json!({"alerts": next}),
+                        Some("settings"),
+                        window,
+                        cx,
+                    );
+                },
+                cx,
+            );
+            let glyph = match metric {
+                AlertMetric::CpuUsage | AlertMetric::CpuTemperature => "CpuIcon",
+                AlertMetric::MemoryUsage => "MemoryIcon",
+                AlertMetric::GpuUsage | AlertMetric::GpuTemperature => "GpuIcon",
+                AlertMetric::DiskTemperature => "DiskIcon",
+            };
+            cards.push((
+                CardWidth::Full,
+                self.setting_wrapping(
+                    &format!("alert-rule-{}", metric.key()),
+                    self.glyph(glyph),
+                    label(&format!("shell.alerts.metrics.{}.name", metric.key())),
+                    Some(label("shell.alerts.ruleDesc").into_any_element()),
+                    None,
+                    vec![threshold_select, duration_select],
+                ),
+            ));
+        }
+    }
 
     fn data_cards(
         &mut self,
@@ -5139,6 +5315,7 @@ impl Desktop {
                 self.notify_toast(ToastKind::Error, wrapped("settings.data.history.error"))
             }
             "set_rules" => self.notify_toast(ToastKind::Error, wrapped("settings.rules.error")),
+            "set_alerts" => self.notify_toast(ToastKind::Error, wrapped("shell.alerts.saveFailed")),
             "set_update_settings" | "set_whats_new" => {
                 self.notify_toast(ToastKind::Error, wrapped("settings.update.error"))
             }

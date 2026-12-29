@@ -1,4 +1,9 @@
 {
+  "audio": {
+    "mute": "Silenciar",
+    "unmute": "Reactivar sonido",
+    "volume": "Volumen"
+  },
   "visibility": {
     "toggle": "Ocultar procesos del sistema",
     "show": "Mostrar procesos del sistema",

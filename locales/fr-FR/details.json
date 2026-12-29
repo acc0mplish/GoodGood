@@ -58,7 +58,9 @@
     "location": "Emplacement du fichier",
     "commandLine": "Ligne de commande",
     "version": "Version du fichier",
-    "signature": "Signature numérique"
+    "signature": "Signature numérique",
+    "hash": "Empreinte du fichier",
+    "audio": "Audio"
   },
   "signature": {
     "signer": "Signataire",
@@ -103,6 +105,7 @@
   "version": "Version",
   "inspect": {
     "open": "Inspecter le processus",
+    "resize": "Redimensionner le panneau d’inspection",
     "title": "Inspecter {name}",
     "pid": "PID {pid}",
     "search": "Rechercher dans la liste",
@@ -119,7 +122,16 @@
       "threads": "Threads",
       "handles": "Handles",
       "modules": "Modules",
-      "memory": "Mémoire"
+      "memory": "Mémoire",
+      "environment": "Variables d’environnement"
+    },
+    "env": {
+      "show": "Afficher",
+      "hide": "Masquer",
+      "copyKey": "Copier le nom",
+      "copyValue": "Copier la valeur",
+      "copiedKey": "Nom de variable d’environnement",
+      "copiedValue": "Valeur de variable d’environnement"
     },
     "access": {
       "denied": "Les autorisations actuelles ne permettent pas d’ouvrir ce processus ; son contenu n’a donc pas pu être lu. Il s’exécute peut-être en tant qu’administrateur ou appartient à un autre utilisateur.",
@@ -156,7 +168,10 @@
       "path": "Chemin",
       "committed": "Validée",
       "protect": "Protection",
-      "regions": "Régions"
+      "regions": "Régions",
+      "key": "Nom",
+      "value": "Valeur",
+      "actions": "Actions"
     },
     "state": {
       "initialized": "Initialisé",
@@ -186,5 +201,28 @@
       "mapped": "Mappée",
       "private": "Privée"
     }
+  },
+  "hash": {
+    "calculate": "Calculer SHA-256",
+    "recalculate": "Recalculer",
+    "calculating": "Calcul en cours.",
+    "copy": "Copier l’empreinte",
+    "copied": "Empreinte SHA-256",
+    "virustotal": "Rechercher sur VirusTotal",
+    "error": {
+      "notFound": "Le fichier est introuvable.",
+      "accessDenied": "Aucune autorisation de lire le fichier.",
+      "directory": "Le chemin est un dossier, pas un fichier.",
+      "busy": "Un autre programme utilise le fichier.",
+      "unreadable": "Le fichier ne peut pas être lu."
+    }
+  },
+  "audio": {
+    "mute": "Couper le son",
+    "unmute": "Rétablir le son",
+    "statePlaying": "Lecture en cours",
+    "stateMuted": "Son coupé",
+    "lower": "Baisser le volume",
+    "raise": "Augmenter le volume"
   }
 }

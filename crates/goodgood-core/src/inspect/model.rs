@@ -572,6 +572,139 @@ pub fn derive_modules(
         .collect()
 }
 
+// --------------------------------------------------------------- environment
+
+/// One environment variable of the inspected process.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvRow {
+    pub key: String,
+    pub value: String,
+}
+
+/// What a masked environment value is shown as before it is revealed.
+pub const ENV_MASK: &str = "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}";
+
+/// The markers in a variable name that make its value sensitive.
+const SENSITIVE_MARKERS: [&str; 8] = [
+    "KEY",
+    "TOKEN",
+    "SECRET",
+    "PASSWORD",
+    "PASSWD",
+    "CREDENTIAL",
+    "AUTH",
+    "PRIVATE",
+];
+
+/// Whether a variable's value is hidden until the user reveals it.
+pub fn env_sensitive_key(key: &str) -> bool {
+    let upper = key.to_ascii_uppercase();
+    SENSITIVE_MARKERS
+        .iter()
+        .any(|marker| upper.contains(marker))
+}
+
+/// The value as the list shows it: masked while a sensitive value is not
+/// revealed.
+pub fn env_display_value(row: &EnvRow, revealed: &std::collections::HashSet<String>) -> String {
+    if env_sensitive_key(&row.key) && !revealed.contains(&row.key) {
+        ENV_MASK.to_owned()
+    } else {
+        row.value.clone()
+    }
+}
+
+/// Parses a UTF-16 environment block (`KEY=VALUE\0...\0\0`). Returns the
+/// entries read and whether the terminating empty entry was found; an entry
+/// without `=` is skipped.
+pub fn parse_environment_block(bytes: &[u8]) -> (Vec<EnvRow>, bool) {
+    let mut rows = Vec::new();
+    let mut start = 0usize;
+    let mut terminated = false;
+    let mut at = 0usize;
+    while at + 2 <= bytes.len() {
+        let unit = u16::from_le_bytes([bytes[at], bytes[at + 1]]);
+        at += 2;
+        if unit != 0 {
+            continue;
+        }
+        let text = String::from_utf16_lossy(
+            &bytes[start..at - 2]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| u16::from_le_bytes(*pair))
+                .collect::<Vec<_>>(),
+        );
+        start = at;
+        if text.is_empty() {
+            terminated = true;
+            break;
+        }
+        if let Some((key, value)) = text.split_once('=')
+            && !key.is_empty()
+        {
+            rows.push(EnvRow {
+                key: key.to_owned(),
+                value: value.to_owned(),
+            });
+        }
+    }
+    (rows, terminated)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EnvColumn {
+    Key,
+    Value,
+}
+
+const ENV_KEYS: &[&str] = &["key", "value"];
+
+/// The environment rows to show, ordered by the chosen column. A sensitive
+/// value is not searched while it is masked.
+pub fn order_env_rows(
+    rows: &[EnvRow],
+    query: &str,
+    column: EnvColumn,
+    descending: bool,
+    revealed: &std::collections::HashSet<String>,
+) -> Vec<u32> {
+    let parsed = query::parse(query, ENV_KEYS);
+    let needle = parsed.text.clone();
+    let visible_value = |row: &EnvRow| -> Vec<String> {
+        if env_sensitive_key(&row.key) && !revealed.contains(&row.key) {
+            Vec::new()
+        } else {
+            vec![row.value.to_lowercase()]
+        }
+    };
+    let shown = |row: &EnvRow| match column {
+        EnvColumn::Key => row.key.to_ascii_lowercase(),
+        EnvColumn::Value => env_display_value(row, revealed).to_ascii_lowercase(),
+    };
+    order(
+        rows,
+        |row| {
+            parsed.passes(
+                |key| match key {
+                    "key" => vec![row.key.to_lowercase()],
+                    "value" => visible_value(row),
+                    _ => Vec::new(),
+                },
+                |_| Vec::new(),
+            ) && (needle.is_empty()
+                || holds(&row.key, &needle)
+                || visible_value(row)
+                    .iter()
+                    .any(|value| value.contains(&needle)))
+        },
+        |a, b| cmp_ignore_case(&shown(a), &shown(b)),
+        descending,
+    )
+}
+
 // ----------------------------------------------------------- limits and order
 
 /// A list cut short for being too long.
@@ -916,12 +1049,14 @@ pub fn order_allocations(
 #[cfg(test)]
 mod tests {
     use super::{
-        Allocation, HandleColumn, HandleRow, MemoryColumn, MemoryKind, ModuleColumn, ModuleRow,
-        Region, RegionState, ThreadColumn, ThreadRow, ThreadState, WaitKind, access_hex,
-        access_text, cmp_ignore_case, cpu_percent, cpu_shares, derive_modules, file_name,
-        group_allocations, handle_flags, limit_allocations, limit_rows, memory_totals,
-        order_allocations, order_handles, order_modules, order_threads, protect_text,
-        region_from_raw, summarize_types, thread_state, type_name, wait_kind, wait_reason_name,
+        Allocation, ENV_MASK, EnvColumn, EnvRow, HandleColumn, HandleRow, MemoryColumn, MemoryKind,
+        ModuleColumn, ModuleRow, Region, RegionState, ThreadColumn, ThreadRow, ThreadState,
+        WaitKind, access_hex, access_text, cmp_ignore_case, cpu_percent, cpu_shares,
+        derive_modules, env_display_value, env_sensitive_key, file_name, group_allocations,
+        handle_flags, limit_allocations, limit_rows, memory_totals, order_allocations,
+        order_env_rows, order_handles, order_modules, order_threads, parse_environment_block,
+        protect_text, region_from_raw, summarize_types, thread_state, type_name, wait_kind,
+        wait_reason_name,
     };
     use std::collections::HashMap;
 
@@ -1488,5 +1623,142 @@ mod tests {
         assert_eq!(found("size>1m committed<10m"), [1]);
         assert_eq!(found("-kind:private"), [0]);
         assert_eq!(found("regions=1"), [0, 1]);
+    }
+
+    fn environment_block(entries: &[(&str, &str)], terminated: bool) -> Vec<u8> {
+        let mut text: Vec<u16> = Vec::new();
+        for (key, value) in entries {
+            text.extend(format!("{key}={value}").encode_utf16());
+            text.push(0);
+        }
+        if terminated {
+            text.push(0);
+        }
+        text.into_iter().flat_map(u16::to_le_bytes).collect()
+    }
+
+    #[test]
+    fn environment_blocks_parse_keys_values_and_report_a_missing_terminator() {
+        let bytes = environment_block(
+            &[
+                ("Path", r"C:\Windows"),
+                ("EMPTY", ""),
+                ("WITH=EQUALS", "a=b"),
+            ],
+            true,
+        );
+        let (rows, terminated) = parse_environment_block(&bytes);
+        assert!(terminated);
+        assert_eq!(
+            rows,
+            [
+                EnvRow {
+                    key: "Path".into(),
+                    value: r"C:\Windows".into()
+                },
+                EnvRow {
+                    key: "EMPTY".into(),
+                    value: String::new()
+                },
+                EnvRow {
+                    key: "WITH".into(),
+                    value: "EQUALS=a=b".into()
+                },
+            ]
+        );
+        let partial = environment_block(&[("A", "1")], false);
+        let (rows, terminated) = parse_environment_block(&partial);
+        assert!(!terminated);
+        assert_eq!(rows.len(), 1);
+        // An entry without an equals sign is skipped, an odd tail is ignored.
+        let mut malformed: Vec<u8> = "NOEQ\0\0"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        malformed.push(1);
+        let (rows, terminated) = parse_environment_block(&malformed);
+        assert!(terminated && rows.is_empty());
+    }
+
+    #[test]
+    fn sensitive_keys_are_masked_until_revealed() {
+        for key in [
+            "API_KEY",
+            "GITHUB_TOKEN",
+            "CLIENT_SECRET",
+            "DB_PASSWORD",
+            "DB_PASSWD",
+            "CREDENTIALS",
+            "SSH_AUTH_SOCK",
+            "PRIVATE_DIR",
+            "my_api_token",
+        ] {
+            assert!(env_sensitive_key(key), "{key}");
+        }
+        for key in ["PATH", "TEMP", "USERNAME", "WINDIR", "PUBLIC"] {
+            assert!(!env_sensitive_key(key), "{key}");
+        }
+        let secret = EnvRow {
+            key: "API_KEY".into(),
+            value: "s3cr3t".into(),
+        };
+        let mut revealed = std::collections::HashSet::new();
+        assert_eq!(env_display_value(&secret, &revealed), ENV_MASK);
+        revealed.insert("API_KEY".into());
+        assert_eq!(env_display_value(&secret, &revealed), "s3cr3t");
+        let plain = EnvRow {
+            key: "PATH".into(),
+            value: r"C:\Windows".into(),
+        };
+        assert_eq!(
+            env_display_value(&plain, &std::collections::HashSet::new()),
+            r"C:\Windows"
+        );
+    }
+
+    #[test]
+    fn environment_search_skips_masked_values_and_follows_reveal() {
+        let rows = [
+            EnvRow {
+                key: "API_KEY".into(),
+                value: "alpha-secret".into(),
+            },
+            EnvRow {
+                key: "PATH".into(),
+                value: r"C:\Windows".into(),
+            },
+            EnvRow {
+                key: "DISPLAY_HINT".into(),
+                value: "visible".into(),
+            },
+        ];
+        let hidden = std::collections::HashSet::new();
+        let find =
+            |query: &str, column: EnvColumn, revealed: &std::collections::HashSet<String>| {
+                order_env_rows(&rows, query, column, false, revealed)
+            };
+        // The hidden value is not matched, and neither is its key as a value condition.
+        assert!(find("alpha", EnvColumn::Key, &hidden).is_empty());
+        assert!(find("value:alpha", EnvColumn::Key, &hidden).is_empty());
+        assert_eq!(find("key:api_key", EnvColumn::Key, &hidden), [0]);
+        // The key itself remains searchable.
+        assert_eq!(find("api", EnvColumn::Key, &hidden), [0]);
+        let mut revealed = std::collections::HashSet::new();
+        revealed.insert("API_KEY".into());
+        assert_eq!(find("alpha", EnvColumn::Key, &revealed), [0]);
+        assert_eq!(find("value:alpha", EnvColumn::Key, &revealed), [0]);
+        // Non-sensitive values match while hidden.
+        assert_eq!(find("windows", EnvColumn::Key, &hidden), [1]);
+        assert_eq!(find("visible", EnvColumn::Value, &hidden), [2]);
+        // Sorting by key or shown value; masked rows sort by their mask.
+        assert_eq!(find("", EnvColumn::Key, &hidden), [0, 2, 1]);
+        assert_eq!(
+            order_env_rows(&rows, "", EnvColumn::Key, true, &hidden),
+            [1, 2, 0]
+        );
+        let by_value = order_env_rows(&rows, "", EnvColumn::Value, false, &hidden);
+        assert_eq!(by_value, [1, 2, 0]);
+        let by_value = order_env_rows(&rows, "", EnvColumn::Value, false, &revealed);
+        assert_eq!(by_value, [0, 1, 2]);
     }
 }

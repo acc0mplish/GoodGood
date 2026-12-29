@@ -278,6 +278,98 @@ fn stepped(ts: &[f64], cursor: Option<i64>, key: &str, shift: bool) -> Option<i6
     Some(ts[index] as i64)
 }
 
+// ---- Zoom ----------------------------------------------------------------------
+
+/// The narrowest window a zoom may leave.
+pub(super) const MIN_ZOOM_MS: i64 = 10_000;
+
+/// Orders and clamps a brushed window inside `base`; none when it is shorter
+/// than the least zoom or no time remains.
+pub(super) fn brushed_window(from: f64, to: f64, base: (i64, i64)) -> Option<(i64, i64)> {
+    if !from.is_finite() || !to.is_finite() {
+        return None;
+    }
+    let (low, high) = if from <= to { (from, to) } else { (to, from) };
+    let from = (low.round() as i64).clamp(base.0, base.1);
+    let to = (high.round() as i64).clamp(base.0, base.1);
+    (to - from >= MIN_ZOOM_MS).then_some((from, to))
+}
+
+/// A step of the time axis zoom around `focus`: `factor` under 1 zooms in,
+/// over 1 zooms out. The window stays inside `base` and no narrower than
+/// `MIN_ZOOM_MS`; none when the new span reaches the base range.
+pub(super) fn zoom_window(
+    window: (i64, i64),
+    focus: f64,
+    factor: f64,
+    base: (i64, i64),
+) -> Option<(i64, i64)> {
+    let span = (window.1 - window.0) as f64;
+    let base_span = (base.1 - base.0) as f64;
+    if span <= 0. || base_span <= 0. || !factor.is_finite() || factor <= 0. {
+        return None;
+    }
+    let new_span = (span * factor).clamp(MIN_ZOOM_MS as f64, base_span);
+    if new_span >= base_span - 0.5 {
+        return None;
+    }
+    let focus = focus.clamp(window.0 as f64, window.1 as f64);
+    let from = focus - (focus - window.0 as f64) * (new_span / span);
+    let mut from = from.round() as i64;
+    let mut to = from + new_span.round() as i64;
+    if from < base.0 {
+        to += base.0 - from;
+        from = base.0;
+    }
+    if to > base.1 {
+        from -= to - base.1;
+        to = base.1;
+    }
+    if to - from < MIN_ZOOM_MS {
+        return None;
+    }
+    Some((from.max(base.0), to.min(base.1)))
+}
+
+/// The tick spacing that keeps a zoomed axis readable.
+fn tick_step_for_span(span: i64) -> i64 {
+    for step in [
+        10_000,
+        30_000,
+        MINUTE,
+        5 * MINUTE,
+        15 * MINUTE,
+        30 * MINUTE,
+        HOUR,
+        3 * HOUR,
+        DAY,
+    ] {
+        if span / step <= 8 {
+            return step;
+        }
+    }
+    DAY
+}
+
+/// The zoomed window in words for the page bar, with its date when it is not
+/// today.
+pub(in crate::frontend) fn zoom_label(from: i64, to: i64) -> String {
+    let today = local(now_ms()).map(|t| t.date());
+    let same_day = local(from).map(|t| t.date()) == local(to).map(|t| t.date());
+    if same_day && local(from).map(|t| t.date()) == today {
+        format!("{} – {}", clock(from, true), clock(to, true))
+    } else if same_day {
+        format!(
+            "{} {} – {}",
+            month_day(from),
+            clock(from, true),
+            clock(to, true)
+        )
+    } else {
+        format!("{} – {}", moment_label(from), moment_label(to))
+    }
+}
+
 // ---- Times ----------------------------------------------------------------------------
 
 /// Axis ticks on local clock boundaries: so many minutes past midnight, or midnights.
@@ -341,10 +433,10 @@ fn with_offset(text: String, ts: i64) -> String {
         text
     }
 }
-fn tick_label(ts: i64) -> String {
+fn tick_label(ts: i64, seconds: bool) -> String {
     match local(ts) {
-        Some(t) if t.hour() == 0 && t.minute() == 0 => month_day(ts),
-        _ => clock(ts, false),
+        Some(t) if !seconds && t.hour() == 0 && t.minute() == 0 => month_day(ts),
+        _ => clock(ts, seconds),
     }
 }
 /// Measured with the same font as the label, including CJK fallback and text scaling.
@@ -492,34 +584,74 @@ impl Desktop {
     ) {
         self.load_watch(window, cx);
         let now = now_ms();
-        let span = self.history_span();
+        let zoom = self.history_zoom;
+        let span = zoom
+            .map(|(from, to)| to - from)
+            .unwrap_or(self.history_span());
         let buckets = ((span as f64 / FRAME).ceil() as i64)
             .min((self.history_plot_width(window) / 2.).floor() as i64)
             .max(30);
-        let (query, cursor) = plan_load(
-            self.data.get("historyQuery").unwrap_or(&Value::Null),
-            &self.history_range,
-            buckets,
-            self.history_cursor,
-            now,
-        );
-        if cursor != self.history_cursor {
-            self.history_cursor = cursor;
-            cx.notify();
-        }
-        if let Some((from, to)) = query {
-            self.data.insert(
-                "historyQuery".into(),
-                json!({"range": self.history_range, "buckets": buckets, "to": to, "at": now}),
+        let query_value = self
+            .data
+            .get("historyQuery")
+            .cloned()
+            .unwrap_or(Value::Null);
+        if let Some((from, to)) = zoom {
+            let current = query_value["range"] == json!(self.history_range)
+                && query_value["buckets"] == json!(buckets)
+                && query_value["from"] == json!(from)
+                && query_value["to"] == json!(to)
+                && query_value["zoom"] == json!(true);
+            let cursor = kept(self.history_cursor, from, to);
+            if cursor != self.history_cursor {
+                self.history_cursor = cursor;
+                cx.notify();
+            }
+            if !current {
+                self.data.insert(
+                    "historyQuery".into(),
+                    json!({
+                        "range": self.history_range, "buckets": buckets,
+                        "from": from, "to": to, "at": now, "zoom": true
+                    }),
+                );
+                self.request(
+                    "history_series",
+                    json!({"from": from, "to": to, "buckets": buckets, "range": self.history_range}),
+                    Some("historySeries"),
+                    window,
+                    cx,
+                );
+            }
+        } else {
+            let (query, cursor) = plan_load(
+                &query_value,
+                &self.history_range,
+                buckets,
+                self.history_cursor,
+                now,
             );
-            self.request(
-                "history_series",
-                json!({"from": from, "to": to, "buckets": buckets, "range": self.history_range}),
-                Some("historySeries"),
-                window,
-                cx,
-            );
-            self.request("history_range", json!({}), Some("historyRange"), window, cx);
+            if cursor != self.history_cursor {
+                self.history_cursor = cursor;
+                cx.notify();
+            }
+            if let Some((from, to)) = query {
+                self.data.insert(
+                    "historyQuery".into(),
+                    json!({
+                        "range": self.history_range, "buckets": buckets,
+                        "from": from, "to": to, "at": now, "zoom": false
+                    }),
+                );
+                self.request(
+                    "history_series",
+                    json!({"from": from, "to": to, "buckets": buckets, "range": self.history_range}),
+                    Some("historySeries"),
+                    window,
+                    cx,
+                );
+                self.request("history_range", json!({}), Some("historyRange"), window, cx);
+            }
         }
         // A kept moment keeps its processes: they are read again only for another moment.
         let records = self
@@ -536,7 +668,10 @@ impl Desktop {
             peak,
             self.data.get("historySelection"),
         )
-        .unwrap_or(self.history_cursor.unwrap_or(now));
+        .unwrap_or_else(|| {
+            self.history_cursor
+                .unwrap_or_else(|| self.history_zoom.map_or(now, |(_, to)| to))
+        });
         if let Some(cursor) = self.history_cursor {
             self.data.insert(
                 "historySelection".into(),
@@ -554,6 +689,180 @@ impl Desktop {
                 window,
                 cx,
             );
+        }
+    }
+
+    /// The newest window of the chosen range.
+    fn history_base_window(&self, now: i64) -> (i64, i64) {
+        (now - self.history_span(), now)
+    }
+
+    /// The window the plot currently shows, for pointer-to-time conversion.
+    fn history_shown_window(&self) -> (f64, f64) {
+        if let Some((from, to)) = self.history_zoom {
+            return (from as f64, to as f64);
+        }
+        if let Some(window) = self.data.get("historyWindow")
+            && let (Some(from), Some(to)) = (window["from"].as_f64(), window["to"].as_f64())
+        {
+            return (from, to);
+        }
+        let now = now_ms() as f64;
+        let span = self.history_span() as f64;
+        (now - span, now)
+    }
+
+    /// Applies a brushed selection as the zoomed window.
+    fn history_zoom_to(&mut self, from: f64, to: f64, window: &mut Window, cx: &mut Context<Self>) {
+        let now = now_ms();
+        let base = self
+            .history_zoom_base
+            .or_else(|| {
+                self.data
+                    .get("historyWindow")
+                    .and_then(|w| Some((w["from"].as_i64()?, w["to"].as_i64()?)))
+            })
+            .unwrap_or_else(|| self.history_base_window(now));
+        let Some((from, to)) = brushed_window(from, to, base) else {
+            return;
+        };
+        self.history_zoom = Some((from, to));
+        if self.history_zoom_base.is_none() {
+            self.history_zoom_base = Some(base);
+        }
+        self.history_hover = None;
+        if let Some(cursor) = self.history_cursor
+            && !(from..=to).contains(&cursor)
+        {
+            self.history_cursor = None;
+            self.data.remove("historyPeakAt");
+            self.data.remove("historySelection");
+        }
+        self.load_history(window, cx);
+        cx.notify();
+    }
+
+    /// Steps the time axis around `focus`; zooming out past the base range
+    /// returns to the chosen range.
+    fn history_zoom_by(
+        &mut self,
+        factor: f64,
+        focus: Option<f64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let now = now_ms();
+        let current = self
+            .history_zoom
+            .or_else(|| {
+                self.data
+                    .get("historyWindow")
+                    .and_then(|w| Some((w["from"].as_i64()?, w["to"].as_i64()?)))
+            })
+            .unwrap_or_else(|| self.history_base_window(now));
+        let base = self
+            .history_zoom_base
+            .or_else(|| Some(self.history_base_window(now)))
+            .unwrap_or(current);
+        let focus = focus.unwrap_or_else(|| {
+            self.history_hover
+                .or(self.history_cursor)
+                .map_or((current.0 + current.1) as f64 / 2., |at| at as f64)
+        });
+        if factor > 1. {
+            match zoom_window(current, focus, factor, base) {
+                Some((from, to)) => {
+                    self.history_zoom = Some((from, to));
+                    if self.history_zoom_base.is_none() {
+                        self.history_zoom_base = Some(base);
+                    }
+                    self.load_history(window, cx);
+                }
+                None => self.history_reset_zoom(window, cx),
+            }
+        } else if let Some((from, to)) = zoom_window(current, focus, factor, base) {
+            self.history_zoom = Some((from, to));
+            if self.history_zoom_base.is_none() {
+                self.history_zoom_base = Some(base);
+            }
+            self.load_history(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Returns to the chosen range's newest window.
+    pub(in crate::frontend) fn history_reset_zoom(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.history_zoom = None;
+        self.history_zoom_base = None;
+        self.history_brush = None;
+        self.drag = None;
+        self.history_hover = None;
+        self.load_history(window, cx);
+        cx.notify();
+    }
+
+    /// Updates the brushed selection as the pointer moves across the plot.
+    pub(in crate::frontend) fn history_brush_to(&mut self, x: Pixels, cx: &mut Context<Self>) {
+        let bounds = self.history_plot_bounds.get();
+        let width = f32::from(bounds.size.width);
+        if width <= 2. * BORDER {
+            return;
+        }
+        let f = ((f32::from(x - bounds.left()) - BORDER) / (width - 2. * BORDER)).clamp(0., 1.);
+        let (from, to) = self.history_shown_window();
+        let at = from + f as f64 * (to - from);
+        if let Some((_, end)) = self.history_brush.as_mut() {
+            *end = at;
+            cx.notify();
+        }
+    }
+
+    /// Finishes a brush drag: a short press stays a click (already picked),
+    /// a drag zooms to the selected interval.
+    pub(in crate::frontend) fn history_brush_finished(
+        &mut self,
+        moved_px: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((start, end)) = self.history_brush.take() else {
+            return;
+        };
+        if moved_px.abs() < 4. {
+            cx.notify();
+            return;
+        }
+        self.history_zoom_to(start, end, window, cx);
+    }
+
+    /// The zoom operations driven by the page's controls.
+    pub(in crate::frontend) fn history_preference(
+        &mut self,
+        key: &str,
+        value: &Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match key {
+            "historyResetZoom" => {
+                self.history_reset_zoom(window, cx);
+                true
+            }
+            "historyZoomIn" => {
+                let focus = value.as_f64();
+                self.history_zoom_by(0.5, focus, window, cx);
+                true
+            }
+            "historyZoomOut" => {
+                let focus = value.as_f64();
+                self.history_zoom_by(2., focus, window, cx);
+                true
+            }
+            _ => false,
         }
     }
     /// A series answer is on screen. A moment picked on the previous window while it was
@@ -604,6 +913,10 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> bool {
         if key == "escape" {
+            if self.history_zoom.is_some() {
+                self.history_reset_zoom(window, cx);
+                return true;
+            }
             if self.history_cursor.is_none() {
                 return false;
             }
@@ -612,6 +925,14 @@ impl Desktop {
             self.data.remove("historySelection");
             self.load_history(window, cx);
             cx.notify();
+            return true;
+        }
+        if matches!(key, "+" | "=") {
+            self.history_zoom_by(0.5, None, window, cx);
+            return true;
+        }
+        if matches!(key, "-" | "_") {
+            self.history_zoom_by(2., None, window, cx);
             return true;
         }
         if !matches!(
@@ -681,10 +1002,14 @@ impl Desktop {
         // The query answer on screen: its window and points.
         let answer = (from.to_bits(), to.to_bits(), records.len());
         let joined = joins(&ts, step);
-        let tick_step = TICKS[RANGES
-            .iter()
-            .position(|(key, _)| *key == self.history_range)
-            .unwrap_or(0)];
+        let tick_step = if self.history_zoom.is_some() {
+            tick_step_for_span(span as i64)
+        } else {
+            TICKS[RANGES
+                .iter()
+                .position(|(key, _)| *key == self.history_range)
+                .unwrap_or(0)]
+        };
         let tick_list = Arc::new(ticks(from, to, tick_step));
         let bits = self.prefs.get::<String>("netUnit", "bytes".into()) == "bits";
         let has_battery = records.iter().any(|r| r["battery"].is_number());
@@ -943,7 +1268,7 @@ impl Desktop {
             .children(tick_list.iter().filter_map(|tick| {
                 let f = ((tick - from) / span) as f32;
                 (f > 0.03 && f < 0.97).then(|| {
-                    let text = tick_label(*tick as i64);
+                    let text = tick_label(*tick as i64, tick_step < MINUTE);
                     let width = chip_width(&text, window, cx) - 12.;
                     div()
                         .absolute()
@@ -954,10 +1279,8 @@ impl Desktop {
                         .child(text)
                 })
             }));
-        let bounds_state = window.use_keyed_state("history-plot-bounds", cx, |_, _| {
-            Bounds::<Pixels>::default()
-        });
-        let plot_bounds = *bounds_state.read(cx);
+        let bounds_state = self.history_plot_bounds.clone();
+        let plot_bounds = bounds_state.get();
         let plot_width = f32::from(plot_bounds.size.width).max(1.);
         // Pointer position to time, snapped to the point drawn there.
         let time_at = {
@@ -977,6 +1300,13 @@ impl Desktop {
                 )
             }
         };
+        // Raw time under the pointer, for brush bounds and wheel zoom.
+        let raw_time = move |position: Point<Pixels>| {
+            let f = (f32::from(position.x - plot_bounds.left()) - BORDER)
+                / (f32::from(plot_bounds.size.width) - 2. * BORDER).max(1.);
+            (0. ..=1.).contains(&f).then_some(from + f as f64 * span)
+        };
+        let wheel_time = raw_time;
         let mark = |at: Option<i64>| {
             let at = at?;
             let f = (at as f64 - from) / span;
@@ -1045,8 +1375,8 @@ impl Desktop {
             .cursor_crosshair()
             .child(
                 canvas(
-                    move |bounds, _, cx| {
-                        bounds_state.update(cx, |state, _| *state = bounds);
+                    move |bounds, _, _| {
+                        bounds_state.set(bounds);
                     },
                     |_, _, _, _| {},
                 )
@@ -1054,6 +1384,26 @@ impl Desktop {
                 .size_full(),
             )
             .children(marks)
+            .when(self.history_brush.is_some(), |d| {
+                let brush = self.history_brush.unwrap();
+                let low = brush.0.min(brush.1);
+                let high = brush.0.max(brush.1);
+                let x0 = (BORDER + ((low - from) / span) as f32 * (plot_width - 2. * BORDER))
+                    .clamp(0., plot_width);
+                let x1 = (BORDER + ((high - from) / span) as f32 * (plot_width - 2. * BORDER))
+                    .clamp(0., plot_width);
+                d.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .bottom(axis_height())
+                        .left(px(x0))
+                        .w(px((x1 - x0).max(1.)))
+                        .bg(p.accent.opacity(0.16))
+                        .border_1()
+                        .border_color(p.accent.opacity(0.6)),
+                )
+            })
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                 let hovered = move_time(event.position);
                 if this.history_hover != hovered {
@@ -1062,21 +1412,51 @@ impl Desktop {
                 }
             }))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                if !*hovered && this.history_hover.is_some() {
+                if !*hovered
+                    && this.history_hover.is_some()
+                    && !this
+                        .drag
+                        .as_ref()
+                        .is_some_and(|(kind, _, _)| kind == "history")
+                {
                     this.history_hover = None;
                     cx.notify();
                 }
             }))
+            .on_scroll(cx.listener(move |this, event: &ScrollEvent, window, cx| {
+                if !event.modifiers.control {
+                    return;
+                }
+                let lines = match event.delta {
+                    ScrollDelta::Lines(point) => point.y,
+                    ScrollDelta::Pixels(point) => f32::from(point.y) / 40.,
+                };
+                if lines == 0. {
+                    return;
+                }
+                let focus = wheel_time(event.position);
+                this.history_zoom_by(if lines > 0. { 0.5 } else { 2. }, focus, window, cx);
+                cx.stop_propagation();
+            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    if event.click_count >= 2 {
+                        this.history_reset_zoom(window, cx);
+                        cx.stop_propagation();
+                        return;
+                    }
                     if let Some(at) = click_time(event.position) {
                         this.history_cursor = Some(at);
                         this.data.remove("historyPeakAt");
                         this.data.remove("historySelection");
                         this.load_history(window, cx);
-                        cx.notify();
                     }
+                    if let Some(start) = raw_time(event.position) {
+                        this.history_brush = Some((start, start));
+                        this.drag = Some(("history".into(), event.position, 0.));
+                    }
+                    cx.notify();
                 }),
             );
         let plot =
@@ -1697,9 +2077,9 @@ fn history_table(records: &[Value]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        DAY, EXPORT, HOUR, MINUTE, bucket_of, export_window, frame_at, history_table, joins, kept,
-        plan_load, point_at, recorded_target, refresh_every, selected_frame, selected_point,
-        span_of, stepped,
+        DAY, EXPORT, HOUR, MIN_ZOOM_MS, MINUTE, brushed_window, bucket_of, export_window, frame_at,
+        history_table, joins, kept, plan_load, point_at, recorded_target, refresh_every,
+        selected_frame, selected_point, span_of, stepped, tick_step_for_span, zoom_window,
     };
     use super::{MOMENT, moment_table};
     use serde_json::{Value, json};
@@ -2025,5 +2405,55 @@ mod tests {
         assert_eq!(untimed.lines().nth(1).unwrap().split('\t').next(), Some(""));
         // A tab in a name cannot add a column.
         assert_eq!(lines[2].split('\t').nth(1), Some("a b.exe"));
+    }
+
+    #[test]
+    fn a_brush_selection_is_ordered_clamped_and_never_narrower_than_the_least_zoom() {
+        let base = (1_000_000, 4_600_000);
+        assert_eq!(
+            brushed_window(2_000_000.4, 1_500_000.2, base),
+            Some((1_500_000, 2_000_000))
+        );
+        // Outside the base window clamps in.
+        assert_eq!(
+            brushed_window(0.0, 9_000_000.0, base),
+            Some((1_000_000, 4_600_000))
+        );
+        // Too short or invalid brushes do not zoom.
+        assert_eq!(brushed_window(2_000_000., 2_005_000., base), None);
+        assert_eq!(brushed_window(f64::NAN, 2_000_000., base), None);
+    }
+
+    #[test]
+    fn zoom_steps_keep_the_focus_and_stay_inside_the_original_range() {
+        let base = (0, 3_600_000);
+        // Half the span around one quarter of the window.
+        let zoomed = zoom_window(base, 900_000., 0.5, base).unwrap();
+        assert_eq!(zoomed, (450_000, 2_250_000));
+        // Zooming out from a zoomed window widens around the focus.
+        assert_eq!(
+            zoom_window((1_000_000, 2_000_000), 1_500_000., 2.0, base),
+            Some((500_000, 2_500_000))
+        );
+        // Reaching the base span returns none so the caller resets the range.
+        assert_eq!(zoom_window((0, 3_600_000), 0., 2.0, base), None);
+        // Zooming in stops at the minimum span.
+        assert_eq!(
+            zoom_window((100_000, 110_000), 105_000., 0.5, base),
+            Some((100_000, 110_000))
+        );
+        let smallest = zoom_window(base, 0., 0.001, base).unwrap();
+        assert!(smallest.1 - smallest.0 >= MIN_ZOOM_MS);
+        // A zoom near an edge shifts inside the base window.
+        let edge = zoom_window(base, 3_590_000., 0.25, base).unwrap();
+        assert!(edge.1 <= base.1 && edge.1 - edge.0 >= MIN_ZOOM_MS);
+    }
+
+    #[test]
+    fn zoomed_axes_pick_a_readable_tick_spacing() {
+        assert_eq!(tick_step_for_span(5 * MINUTE), MINUTE);
+        assert_eq!(tick_step_for_span(HOUR), 15 * MINUTE);
+        assert_eq!(tick_step_for_span(24 * HOUR), 3 * HOUR);
+        assert_eq!(tick_step_for_span(7 * DAY), DAY);
     }
 }

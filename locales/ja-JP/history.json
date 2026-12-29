@@ -1,4 +1,7 @@
 {
+  "zoom": {
+    "reset": "元の範囲に戻る"
+  },
   "range": {
     "hours": {
       "other": "{count} 時間"

@@ -116,10 +116,21 @@ impl Desktop {
         // An answer for another range or moment is dropped. One history query of each
         // kind is in flight at a time, so the one for what is shown now may have been
         // held back while this one was read: forget it was sent and ask again.
-        if pending.command == "history_series" && pending.args["range"] != self.history_range {
-            self.data.remove("historyQuery");
-            self.load_history(window, cx);
-            return;
+        if pending.command == "history_series" {
+            let query = self
+                .data
+                .get("historyQuery")
+                .cloned()
+                .unwrap_or(Value::Null);
+            let stale = pending.args["range"] != self.history_range
+                || pending.args["from"] != query["from"]
+                || pending.args["to"] != query["to"]
+                || pending.args["buckets"] != query["buckets"];
+            if stale {
+                self.data.remove("historyQuery");
+                self.load_history(window, cx);
+                return;
+            }
         }
         if pending.command == "history_moment"
             && (pending.args["cursor"] != json!(self.history_cursor)
@@ -184,6 +195,34 @@ impl Desktop {
         // and kept by the dialog; the reply is not kept with the other data.
         if pending.command == "inspect_process" {
             self.inspect_arrived(&pending.args, result, cx);
+            return;
+        }
+        if pending.command == "audio_sessions" {
+            self.audio_arrived(result, cx);
+            return;
+        }
+        if matches!(
+            pending.command.as_str(),
+            "audio_set_muted" | "audio_set_volume"
+        ) {
+            // The next poll reflects the host's answer; a failure leaves the
+            // optimistic state until then.
+            cx.notify();
+            return;
+        }
+        if pending.command == "file_hash" {
+            let key = text(&pending.args, "key").to_owned();
+            if self.file_hash_busy.as_deref() == Some(key.as_str()) {
+                self.file_hash_busy = None;
+            }
+            let value = match result {
+                Ok(value) => value,
+                Err(error) => json!({"error": error.as_str().unwrap_or("unreadable")}),
+            };
+            if !key.is_empty() {
+                self.file_hash.insert(key, value);
+            }
+            cx.notify();
             return;
         }
         if pending.command == "traffic_snapshot" {
@@ -741,6 +780,7 @@ impl Desktop {
         self.sensor_layout.observe(&snapshot["hardware"]);
         self.work.timeline_us += start.elapsed().as_micros() as u64;
         let previous = std::mem::replace(&mut self.snapshot, snapshot);
+        self.apply_audio_to_snapshot();
         // New processes are tinted for a few samples.
         let start_up = previous.is_null();
         let seen = std::mem::take(&mut self.first_seen);
@@ -890,6 +930,7 @@ impl Desktop {
                     window,
                     cx,
                 );
+                self.poll_audio(window, cx);
             }
             "services" => {
                 let drivers = self.services_show_drivers();
@@ -1099,6 +1140,9 @@ impl Desktop {
                 }
                 // Sensitive values are shown only until the page is left.
                 self.audit.revealed = None;
+                if self.page == "processes" && page != "processes" {
+                    self.inspect_leave_page();
+                }
                 self.page = page;
                 if was_logs && self.page != "logs" {
                     self.logs_leave();
@@ -1170,6 +1214,7 @@ impl Desktop {
                     self.last_select = Some((key.clone(), Instant::now()));
                     if self.page == "processes" {
                         self.details_track(&key, window, cx);
+                        self.inspect_follow_selection(window, cx);
                     }
                 }
             }

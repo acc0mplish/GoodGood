@@ -1,6 +1,7 @@
 //! Native views share the existing sampling and application services.
 mod appearance;
 mod assets;
+mod audio;
 mod audit;
 mod backend;
 mod charts;
@@ -479,6 +480,14 @@ struct Desktop {
     nav_width: f32,
     details_mode: DetailsMode,
     details_width: f32,
+    /// The docked inspection panel's height (`inspectHeight`).
+    inspect_height: f32,
+    /// The processes playing audio, polled while the process page is shown.
+    audio: audio::AudioState,
+    /// The details pane's on-demand file hash: which process key is being
+    /// hashed, and the results by process key (memory only).
+    file_hash_busy: Option<String>,
+    file_hash: HashMap<String, Value>,
     perf_sidebar_width: f32,
     device: String,
     cpu_mode: String,
@@ -518,6 +527,15 @@ struct Desktop {
     history_range: String,
     history_metric: String,
     history_cursor: Option<i64>,
+    /// A zoomed time window `(from, to)` in Unix ms, and the range window it
+    /// was zoomed out of (so zooming out stops at the range).
+    history_zoom: Option<(i64, i64)>,
+    history_zoom_base: Option<(i64, i64)>,
+    /// A brush selection being dragged on the history plot: raw start and
+    /// current times.
+    history_brush: Option<(f64, f64)>,
+    /// The history plot's bounds, as last laid out.
+    history_plot_bounds: Rc<Cell<Bounds<Pixels>>>,
     /// An export's save dialogs or writing are in progress.
     history_exporting: bool,
     history_hover: Option<i64>,
@@ -716,6 +734,10 @@ impl Desktop {
             details_width: prefs
                 .get("detailsWidth", f32::from(theme::dimension("detailsWidth")))
                 .clamp(Self::DETAILS_MIN_WIDTH, Self::DETAILS_MAX_WIDTH),
+            inspect_height: prefs.get("inspectHeight", dialogs::inspect::INSPECT_DEFAULT_HEIGHT),
+            audio: audio::AudioState::default(),
+            file_hash_busy: None,
+            file_hash: HashMap::new(),
             perf_sidebar_width: prefs.get(
                 "perfSideWidth",
                 f32::from(theme::dimension("deviceRailWidth")),
@@ -750,6 +772,10 @@ impl Desktop {
             history_range: "1h".into(),
             history_metric: "cpu".into(),
             history_cursor: None,
+            history_zoom: None,
+            history_zoom_base: None,
+            history_brush: None,
+            history_plot_bounds: Rc::new(Cell::new(Bounds::default())),
             history_exporting: false,
             history_hover: None,
             settings_section: "language".into(),
@@ -829,6 +855,9 @@ impl Desktop {
                     }
                     if let Some(snapshot) = fixture.get("snapshot") {
                         this.accept_snapshot(snapshot.clone(), window, cx);
+                    }
+                    if let Some(audio) = this.data.remove("audioSessions") {
+                        this.audio_arrived(Ok(audio), cx);
                     }
                 }
                 None => log::warn!("fixture unavailable"),

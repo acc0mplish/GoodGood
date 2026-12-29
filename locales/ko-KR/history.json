@@ -1,4 +1,7 @@
 {
+  "zoom": {
+    "reset": "원래 범위로 돌아가기"
+  },
   "range": {
     "hours": "{count}시간",
     "days": "{count}일"

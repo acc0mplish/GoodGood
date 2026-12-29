@@ -1,4 +1,9 @@
 {
+  "audio": {
+    "mute": "ミュート",
+    "unmute": "ミュート解除",
+    "volume": "音量"
+  },
   "visibility": {
     "toggle": "システム プロセスを非表示",
     "show": "システム プロセスを表示",

@@ -2129,9 +2129,10 @@ impl Desktop {
                     }
                 });
                 let ending = desktop.clone();
-                window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
                     if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
-                        let _ = ending.update(cx, |this, cx| this.end_drag(cx));
+                        let _ =
+                            ending.update(cx, |this, cx| this.end_drag(event.position, window, cx));
                     }
                 });
             },
@@ -2140,10 +2141,15 @@ impl Desktop {
         .size_0()
     }
     /// Ends a splitter drag and keeps the width it left.
-    fn end_drag(&mut self, cx: &mut Context<Self>) {
-        if let Some((kind, _, _)) = self.drag.take() {
+    fn end_drag(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((kind, origin, _)) = self.drag.take() {
             if kind == "details" {
                 self.prefs.set("detailsWidth", self.details_width);
+            } else if kind == "inspect" {
+                self.prefs.set("inspectHeight", self.inspect_height);
+            } else if kind == "history" {
+                let moved = f32::from(position.x - origin.x);
+                self.history_brush_finished(moved, window, cx);
             } else if kind == "traffic-detail" {
                 self.prefs
                     .set("trafficDetailWidth", self.traffic_detail_width);
@@ -2164,7 +2170,7 @@ impl Desktop {
         // A release can come before the listeners above are painted (a click
         // within one frame); a move without the button means it came.
         if self.drag.is_some() && event.pressed_button != Some(MouseButton::Left) {
-            self.end_drag(cx);
+            self.end_drag(event.position, window, cx);
             return;
         }
         if let Some((kind, origin, start)) = &self.drag {
@@ -2174,6 +2180,14 @@ impl Desktop {
                     window,
                 );
                 cx.notify();
+            } else if kind == "inspect" {
+                self.inspect_height = dialogs::inspect::clamp_inspect_height(
+                    *start - f32::from(event.position.y - origin.y),
+                    f32::from(window.viewport_size().height),
+                );
+                cx.notify();
+            } else if kind == "history" {
+                self.history_brush_to(event.position.x, cx);
             } else if kind == "traffic-detail" {
                 let scale = if self.traffic_wide(window) { 2. } else { 1. };
                 let delta = f32::from(event.position.x - origin.x) / scale;

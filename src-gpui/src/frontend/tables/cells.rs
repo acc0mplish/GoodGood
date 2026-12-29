@@ -25,6 +25,10 @@ pub(super) struct NameFacts {
     /// Startup name dimming and the missing-target badge, respectively.
     pub startup_disabled: bool,
     pub startup_missing: bool,
+    /// Any process of the row is playing audio, and whether all of them are
+    /// muted.
+    pub audio: bool,
+    pub audio_muted: bool,
 }
 
 impl NameFacts {
@@ -35,6 +39,19 @@ impl NameFacts {
             efficiency_count += usize::from(boolean(member, "efficiency"));
             all_suspended &= boolean(member, "suspended");
         }
+        let audio_members: Vec<&Value> = row
+            .members
+            .iter()
+            .filter(|member| boolean(member, "audio"))
+            .collect();
+        let audio = !audio_members.is_empty() || boolean(&row.raw, "audio");
+        let audio_muted = if audio_members.is_empty() {
+            boolean(&row.raw, "audioMuted")
+        } else {
+            audio_members
+                .iter()
+                .all(|member| boolean(member, "audioMuted"))
+        };
         Self {
             efficiency_count,
             all_suspended,
@@ -48,6 +65,8 @@ impl NameFacts {
             entry_count: row.raw["entryCount"].to_string().into(),
             startup_disabled: !boolean(&row.raw, "enabled"),
             startup_missing: !boolean(&row.raw, "exists") && !row.raw["path"].is_null(),
+            audio,
+            audio_muted,
         }
     }
 }
@@ -993,7 +1012,7 @@ impl NativeTable {
             element = if row.expandable {
                 // The button carries the margin itself: a wrapper for it would
                 // be one more node in every row, laid out on every frame.
-                element.child(fold(row.expanded, row.key.clone(), owner).mr(px(-4.)))
+                element.child(fold(row.expanded, row.key.clone(), owner.clone()).mr(px(-4.)))
             } else {
                 element.child(plain().w(px(14.)).flex_shrink_0())
             };
@@ -1105,6 +1124,61 @@ impl NativeTable {
             );
         }
         if processes {
+            if facts.audio {
+                let pids: Vec<u32> = row
+                    .members
+                    .iter()
+                    .filter(|member| boolean(member, "audio"))
+                    .filter_map(|member| member["pid"].as_u64())
+                    .filter_map(|pid| u32::try_from(pid).ok())
+                    .collect();
+                let pids = if pids.is_empty() {
+                    row.raw["pid"]
+                        .as_u64()
+                        .and_then(|pid| u32::try_from(pid).ok())
+                        .into_iter()
+                        .collect()
+                } else {
+                    pids
+                };
+                let muted = facts.audio_muted;
+                let tip = label(if muted {
+                    "processes.audio.unmute"
+                } else {
+                    "processes.audio.mute"
+                });
+                let color = if muted { p.muted } else { p.accent };
+                let (owner, pids_for_click) = (owner.clone(), pids);
+                let badge = Button::new(("audio-badge", row_index))
+                    .size(px(18.))
+                    .flex_shrink_0()
+                    .rounded(px(3.))
+                    .hover(move |style| style.bg(p.hover))
+                    .accessibility_label(tip.clone())
+                    .tooltip(move |window, cx| widgets::tooltip(tip.clone(), window, cx))
+                    .child(
+                        icon(if muted { "VolumeXIcon" } else { "Volume2Icon" }, color)
+                            .size(px(12.)),
+                    )
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(move |_, window, cx| {
+                        let owner = owner.clone();
+                        let pids = pids_for_click.clone();
+                        window.defer(cx, move |window, cx| {
+                            let _ = owner.update(cx, |this, cx| {
+                                this.act(
+                                    Action::Preference(
+                                        "audioSetMuted".into(),
+                                        json!({"pids": pids, "muted": !muted}),
+                                    ),
+                                    window,
+                                    cx,
+                                );
+                            });
+                        });
+                    });
+                element = element.child(badge);
+            }
             let efficient = facts.efficiency_count;
             if efficient > 0 {
                 let leaf = icon("LeafIcon", p.muted).size(px(12.)).flex_shrink_0();

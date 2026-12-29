@@ -1,25 +1,24 @@
-//! The process inspection dialog: the threads, handles, modules and memory
-//! map of one process, read on demand while the dialog is open.
+//! The docked process inspection panel: the threads, handles, modules,
+//! memory map and environment of the selected process, read on demand while
+//! the panel is open.
 //!
 //! A tab is read by the `inspect_process` command on a thread of its own, and
 //! its reply is turned into typed rows, ordered and filtered off the UI thread
 //! (`goodgood_core::inspect::model`), so that a process with thousands of
 //! threads or handles never holds up a frame. The rows are kept as shared,
 //! read-only data and the table draws only the ones in view (`uniform_list`).
-//! Nothing is read once the dialog closes: the one timer that re-reads the
-//! thread tab ends with it.
+//! Nothing is read once the panel closes or the process page is left: the one
+//! timer that re-reads the thread tab ends with it.
 use super::*;
 use goodgood_core::inspect::model::{
-    Allocation, HandleColumn, HandleRow, MemoryColumn, ModuleColumn, ModuleRow, ThreadColumn,
-    ThreadRow, ThreadState, WaitKind, access_hex, access_text, cpu_shares, file_name,
-    order_allocations, order_handles, order_modules, order_threads, protect_text, wait_kind,
+    Allocation, EnvColumn, EnvRow, HandleColumn, HandleRow, MemoryColumn, ModuleColumn, ModuleRow,
+    ThreadColumn, ThreadRow, ThreadState, WaitKind, access_hex, access_text, cpu_shares,
+    env_display_value, env_sensitive_key, file_name, order_allocations, order_env_rows,
+    order_handles, order_modules, order_threads, protect_text, wait_kind,
 };
 use goodgood_core::inspect::{Access, Body, InspectKind, InspectReply};
 use std::ops::Range;
 
-/// The dialog's width, and how far it keeps from the window's edges.
-pub(super) const DIALOG_WIDTH: f32 = 1120.;
-pub(super) const DIALOG_EDGE: f32 = 16.;
 /// How often the thread tab is read again while it is shown.
 const REFRESH: Duration = Duration::from_secs(2);
 /// How long a reading may take before another is allowed to start.
@@ -29,23 +28,34 @@ const HEADER_HEIGHT: f32 = 28.;
 /// Space between cells, and a row's padding at both ends.
 const CELL_GAP: f32 = 8.;
 const ROW_PAD: f32 = 8.;
-/// What the dialog's other parts take of its width: the border, the body's
-/// padding and the scrollbar's gutter.
-const CHROME_WIDTH: f32 = 2. + 48. + scrollbar::SIZE;
-/// What the dialog's other parts take of its height, so that the list is
-/// given the rest of the window.
-const CHROME_HEIGHT: f32 = 340.;
-const MIN_LIST_HEIGHT: f32 = 160.;
-const MAX_LIST_HEIGHT: f32 = 520.;
+/// The panel's default height, and its limits within the window.
+pub(in crate::frontend) const INSPECT_DEFAULT_HEIGHT: f32 = 360.;
+pub(in crate::frontend) const INSPECT_MIN_HEIGHT: f32 = 220.;
+const INSPECT_MAX_SHARE: f32 = 0.7;
+/// Height change per arrow key on the splitter.
+const HEIGHT_STEP: f32 = 16.;
+/// What the panel's padding and the table's scrollbar take of its width.
+const CHROME_WIDTH: f32 = 24. + 2. + scrollbar::SIZE;
 /// How many handle types the summary names.
 const TYPES_SHOWN: usize = 6;
 
-const TABS: [InspectKind; 4] = [
+const TABS: [InspectKind; 5] = [
     InspectKind::Threads,
     InspectKind::Handles,
     InspectKind::Modules,
     InspectKind::Memory,
+    InspectKind::Environment,
 ];
+
+/// A panel height within its limits for a window `viewport_height` px tall.
+pub(in crate::frontend) fn clamp_inspect_height(height: f32, viewport_height: f32) -> f32 {
+    let max = (viewport_height * INSPECT_MAX_SHARE).max(INSPECT_MIN_HEIGHT);
+    if height.is_finite() {
+        height.round().clamp(INSPECT_MIN_HEIGHT, max)
+    } else {
+        INSPECT_DEFAULT_HEIGHT
+    }
+}
 
 fn tab_index(kind: InspectKind) -> usize {
     TABS.iter().position(|tab| *tab == kind).unwrap_or(0)
@@ -69,6 +79,9 @@ enum Sort {
     Handle(HandleColumn),
     Module(ModuleColumn),
     Memory(MemoryColumn),
+    Env(EnvColumn),
+    /// The environment tab's row actions, which sort like its key column.
+    EnvActions,
 }
 
 #[derive(Clone, Copy)]
@@ -356,12 +369,43 @@ static MEMORY_COLUMNS: [Column; 7] = [
     ),
 ];
 
+static ENV_COLUMNS: [Column; 3] = [
+    column(
+        "details.inspect.column.key",
+        Width::Flex(1.),
+        110.,
+        false,
+        true,
+        1,
+        Sort::Env(EnvColumn::Key),
+    ),
+    column(
+        "details.inspect.column.value",
+        Width::Flex(2.),
+        150.,
+        false,
+        true,
+        2,
+        Sort::Env(EnvColumn::Value),
+    ),
+    column(
+        "details.inspect.column.actions",
+        Width::Fixed(150.),
+        132.,
+        false,
+        false,
+        0,
+        Sort::EnvActions,
+    ),
+];
+
 fn columns(kind: InspectKind) -> &'static [Column] {
     match kind {
         InspectKind::Threads => &THREAD_COLUMNS,
         InspectKind::Handles => &HANDLE_COLUMNS,
         InspectKind::Modules => &MODULE_COLUMNS,
         InspectKind::Memory => &MEMORY_COLUMNS,
+        InspectKind::Environment => &ENV_COLUMNS,
     }
 }
 
@@ -414,14 +458,9 @@ fn layout(columns: &[Column], available: f32) -> Vec<(usize, f32)> {
     shown.into_iter().zip(widths).collect()
 }
 
-/// The room the cells of a list have in a window `viewport` px wide.
-fn list_width(viewport: f32) -> f32 {
-    let dialog = DIALOG_WIDTH.min(viewport - 2. * DIALOG_EDGE);
-    (dialog - CHROME_WIDTH - 2. * ROW_PAD).max(0.)
-}
-
-fn list_height(viewport: f32) -> f32 {
-    (viewport - CHROME_HEIGHT).clamp(MIN_LIST_HEIGHT, MAX_LIST_HEIGHT)
+/// The room the cells of a list have in a panel `width` px wide.
+fn list_width(width: f32) -> f32 {
+    (width - CHROME_WIDTH - 2. * ROW_PAD).max(0.)
 }
 
 // -------------------------------------------------------------------- cells
@@ -542,12 +581,20 @@ fn allocation_cell(row: &Allocation, column: MemoryColumn) -> String {
     }
 }
 
+fn env_cell(row: &EnvRow, column: EnvColumn, revealed: &HashSet<String>) -> String {
+    match column {
+        EnvColumn::Key => row.key.clone(),
+        EnvColumn::Value => env_display_value(row, revealed),
+    }
+}
+
 /// The text of the row at `at` in `column`.
 fn cell(
     body: &Body,
     at: usize,
     column: &Column,
     shares: &HashMap<u32, f32>,
+    revealed: &HashSet<String>,
     rights: bool,
 ) -> String {
     match (body, column.sort) {
@@ -567,6 +614,10 @@ fn cell(
         (Body::Memory { allocations, .. }, Sort::Memory(sort)) => {
             allocations.get(at).map(|row| allocation_cell(row, sort))
         }
+        (Body::Environment { rows }, Sort::Env(sort)) => {
+            rows.get(at).map(|row| env_cell(row, sort, revealed))
+        }
+        (Body::Environment { .. }, Sort::EnvActions) => Some(String::new()),
         _ => None,
     }
     .unwrap_or_default()
@@ -584,6 +635,7 @@ fn row_count(reply: &InspectReply) -> usize {
         Body::Handles { rows, .. } => rows.len(),
         Body::Modules { rows } => rows.len(),
         Body::Memory { allocations, .. } => allocations.len(),
+        Body::Environment { rows } => rows.len(),
         Body::None => 0,
     }
 }
@@ -596,6 +648,7 @@ fn order_rows(
     column: usize,
     descending: bool,
     shares: &HashMap<u32, f32>,
+    revealed: &HashSet<String>,
 ) -> Vec<u32> {
     let Some(column) = columns(reply.kind).get(column) else {
         return Vec::new();
@@ -612,6 +665,12 @@ fn order_rows(
         }
         (Body::Memory { allocations, .. }, Sort::Memory(sort)) => {
             order_allocations(allocations, query, sort, descending)
+        }
+        (Body::Environment { rows }, Sort::Env(sort)) => {
+            order_env_rows(rows, query, sort, descending, revealed)
+        }
+        (Body::Environment { rows }, Sort::EnvActions) => {
+            order_env_rows(rows, query, EnvColumn::Key, descending, revealed)
         }
         _ => Vec::new(),
     }
@@ -638,10 +697,16 @@ fn thread_shares(
 
 /// The list as text, one line a row with the columns' headings first, tab
 /// separated: what pastes into a spreadsheet.
-fn list_text(reply: &InspectReply, order: &[u32], shares: &HashMap<u32, f32>) -> String {
+fn list_text(
+    reply: &InspectReply,
+    order: &[u32],
+    shares: &HashMap<u32, f32>,
+    revealed: &HashSet<String>,
+) -> String {
     let columns = columns(reply.kind);
     let mut text = columns
         .iter()
+        .filter(|column| !matches!(column.sort, Sort::EnvActions))
         .map(|column| label(column.label))
         .collect::<Vec<_>>()
         .join("\t");
@@ -650,12 +715,14 @@ fn list_text(reply: &InspectReply, order: &[u32], shares: &HashMap<u32, f32>) ->
         text.push_str(
             &columns
                 .iter()
+                .filter(|column| !matches!(column.sort, Sort::EnvActions))
                 .map(|column| {
                     crate::frontend::tables::spreadsheet_cell(cell(
                         &reply.body,
                         at as usize,
                         column,
                         shares,
+                        revealed,
                         is_rights(column),
                     ))
                 })
@@ -674,7 +741,7 @@ type Read = (InspectReply, HashMap<u32, f32>, Vec<u32>);
 
 /// What one tab keeps of its last reading.
 pub(in crate::frontend) struct Tab {
-    reply: Option<Arc<InspectReply>>,
+    pub(in crate::frontend) reply: Option<Arc<InspectReply>>,
     /// The positions in the reply's rows to show, in order.
     order: Arc<Vec<u32>>,
     shares: Arc<HashMap<u32, f32>>,
@@ -687,7 +754,7 @@ pub(in crate::frontend) struct Tab {
     order_seq: u64,
     /// A reading is under way, and since when: one that never answers (its
     /// thread died) is given up after `STALLED`.
-    loading: bool,
+    pub(in crate::frontend) loading: bool,
     asked: Option<Instant>,
     failed: Option<String>,
     list: UniformListScrollHandle,
@@ -711,32 +778,61 @@ impl Tab {
     }
 }
 
-/// The open dialog's process and its four tabs.
+/// The open panel's process and its five tabs.
 pub(in crate::frontend) struct State {
-    pid: u32,
-    create_time: i64,
+    pub(in crate::frontend) pid: u32,
+    pub(in crate::frontend) create_time: i64,
+    /// The name shown in the panel's heading.
+    pub(in crate::frontend) name: String,
     /// Tells this opening from an earlier one: a reply or a timer of another
     /// is dropped.
     generation: u64,
-    tab: InspectKind,
+    pub(in crate::frontend) tab: InspectKind,
     query: String,
-    tabs: [Tab; 4],
+    pub(in crate::frontend) tabs: [Tab; 5],
+    /// Sensitive environment variables the user revealed for this process.
+    pub(in crate::frontend) revealed: HashSet<String>,
+    /// The panel's search box, which lives as long as the panel does.
+    input: Entity<InputState>,
+    _subscription: Option<Subscription>,
 }
 
 impl State {
-    fn new(pid: u32, create_time: i64, generation: u64) -> Self {
+    fn new(
+        pid: u32,
+        create_time: i64,
+        name: String,
+        generation: u64,
+        input: Entity<InputState>,
+        subscription: Option<Subscription>,
+    ) -> Self {
         Self {
             pid,
             create_time,
+            name,
             generation,
             tab: InspectKind::Threads,
             query: String::new(),
-            tabs: [Tab::new(), Tab::new(), Tab::new(), Tab::new()],
+            tabs: std::array::from_fn(|_| Tab::new()),
+            revealed: HashSet::new(),
+            input,
+            _subscription: subscription,
         }
+    }
+
+    /// Points the open panel at another process instance, keeping the chosen
+    /// tab and search; readings of the old process are dropped.
+    fn reset_to(&mut self, pid: u32, create_time: i64, name: String, generation: u64) {
+        self.pid = pid;
+        self.create_time = create_time;
+        self.name = name;
+        self.generation = generation;
+        self.tabs = std::array::from_fn(|_| Tab::new());
+        self.revealed.clear();
     }
 }
 
-/// What the dialog shows in place of the table.
+/// What the panel shows in place of the table.
 enum Content {
     /// Nothing read yet.
     Loading,
@@ -748,43 +844,79 @@ enum Content {
 }
 
 impl Desktop {
-    /// Makes the state of a dialog for the process in `args`. Called as the dialog
-    /// opens, before it is shown.
-    pub(super) fn inspect_prepare(
+    /// Opens the docked inspection panel for the process in `args` and reads
+    /// its first tab. The panel is not modal: the list stays usable and a
+    /// newly selected process replaces the inspected one.
+    pub(in crate::frontend) fn inspect_open(
         &mut self,
         args: &Value,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.ui.inspect_generation += 1;
-        let mut state = State::new(
-            number(args, "pid") as u32,
-            number(args, "createTime") as i64,
-            self.ui.inspect_generation,
-        );
-        // A test may open the dialog on a tab other than the first.
-        if let Some(tab) = args["tab"].as_str().and_then(InspectKind::parse) {
-            state.tab = tab;
+        let pid = number(args, "pid") as u32;
+        let create_time = number(args, "createTime") as i64;
+        if create_time <= 0 {
+            return;
         }
-        self.ui.inspect = Some(state);
-        self.form("inspectSearch", "", window, cx);
-        if let Some(input) = self.forms.get("inspectSearch").cloned() {
-            self.ui.input_subscriptions.push(cx.subscribe_in(
-                &input,
-                window,
-                |this, input, event, window, cx| {
-                    if matches!(event, InputEvent::Change) {
-                        let query = input.read(cx).value().to_string();
-                        this.inspect_query(query, window, cx);
-                    }
-                },
+        if self.page != "processes" {
+            self.act(Action::Page("processes".into()), window, cx);
+        }
+        let name = {
+            let given = text(args, "name").to_owned();
+            if !given.is_empty() {
+                given
+            } else {
+                values(&self.snapshot["processes"])
+                    .iter()
+                    .find(|process| {
+                        process["pid"].as_u64() == Some(u64::from(pid))
+                            && process["createTime"].as_i64() == Some(create_time)
+                    })
+                    .map(model::title)
+                    .unwrap_or_default()
+            }
+        };
+        if let Some(state) = self.ui.inspect.as_ref()
+            && state.pid == pid
+            && state.create_time == create_time
+        {
+            cx.notify();
+            return;
+        }
+        self.ui.inspect_generation += 1;
+        let generation = self.ui.inspect_generation;
+        if let Some(state) = self.ui.inspect.as_mut() {
+            state.reset_to(pid, create_time, name, generation);
+        } else {
+            let input = cx.new(|cx| InputState::new(window, cx));
+            let subscription = cx.subscribe_in(&input, window, |this, input, event, window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let query = input.read(cx).value().to_string();
+                    this.inspect_query(query, window, cx);
+                }
+            });
+            self.ui.inspect = Some(State::new(
+                pid,
+                create_time,
+                name,
+                generation,
+                input,
+                Some(subscription),
             ));
         }
+        // A test may open the panel on a tab other than the first.
+        if let Some(tab) = args["tab"].as_str().and_then(InspectKind::parse)
+            && let Some(state) = self.ui.inspect.as_mut()
+        {
+            state.tab = tab;
+        }
+        self.inspect_start(window, cx);
+        cx.notify();
     }
 
-    /// Reads the tab the dialog opens on and starts the timer that keeps the
-    /// thread tab current. Called once the dialog is shown.
-    pub(super) fn inspect_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Reads the tab the panel opens on and starts the timer that keeps the
+    /// thread tab current while the panel is shown on the process page.
+    fn inspect_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((generation, tab)) = self
             .ui
             .inspect
@@ -793,9 +925,6 @@ impl Desktop {
         else {
             return;
         };
-        if let Some(input) = self.forms.get("inspectSearch") {
-            input.update(cx, |state, cx| state.focus(window, cx));
-        }
         self.inspect_read(tab, window, cx);
         cx.spawn_in(window, async move |this, cx| {
             loop {
@@ -811,15 +940,26 @@ impl Desktop {
         .detach();
     }
 
-    /// The timer: reads the thread tab again while it is shown. Ends (false)
-    /// with the dialog.
+    /// The timer: reads the thread tab again while the panel is shown. Ends
+    /// (false) when the panel closes, the process page is left, or the panel
+    /// was pointed at another process.
     fn inspect_tick(
         &mut self,
         generation: u64,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let shown = self.modal.as_ref().is_some_and(|m| m.kind == "inspect");
+        if self.page != "processes" {
+            if self
+                .ui
+                .inspect
+                .as_ref()
+                .is_some_and(|state| state.generation == generation)
+            {
+                self.ui.inspect = None;
+            }
+            return false;
+        }
         let Some(state) = self
             .ui
             .inspect
@@ -828,10 +968,6 @@ impl Desktop {
         else {
             return false;
         };
-        if !shown {
-            self.ui.inspect = None;
-            return false;
-        }
         let tab = &state.tabs[tab_index(InspectKind::Threads)];
         let gone = tab
             .reply
@@ -891,6 +1027,7 @@ impl Desktop {
         }
         let generation = state.generation;
         let query = state.query.clone();
+        let revealed = state.revealed.clone();
         let tab = &mut state.tabs[tab_index(kind)];
         let value = match result {
             Ok(value) => value,
@@ -916,7 +1053,7 @@ impl Desktop {
                 let reply: InspectReply =
                     serde_json::from_value(value).map_err(|error| error.to_string())?;
                 let shares = thread_shares(before.as_deref(), &reply, &kept);
-                let order = order_rows(&reply, &key.0, key.1, key.2, &shares);
+                let order = order_rows(&reply, &key.0, key.1, key.2, &shares, &revealed);
                 Ok::<_, String>((reply, shares, order))
             }
         });
@@ -974,6 +1111,7 @@ impl Desktop {
         };
         let generation = state.generation;
         let query = state.query.clone();
+        let revealed = state.revealed.clone();
         let tab = &mut state.tabs[tab_index(kind)];
         let Some(reply) = tab.reply.clone() else {
             return;
@@ -985,7 +1123,7 @@ impl Desktop {
         let shares = tab.shares.clone();
         let task = cx
             .background_executor()
-            .spawn(async move { order_rows(&reply, &key.0, key.1, key.2, &shares) });
+            .spawn(async move { order_rows(&reply, &key.0, key.1, key.2, &shares, &revealed) });
         cx.spawn(async move |this, cx| {
             let order = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -1060,6 +1198,19 @@ impl Desktop {
         cx.notify();
     }
 
+    /// Shows or hides a sensitive environment value of the inspected process.
+    fn inspect_toggle_reveal(&mut self, key: String, cx: &mut Context<Self>) {
+        let Some(state) = self.ui.inspect.as_mut() else {
+            return;
+        };
+        if !state.revealed.remove(&key) {
+            state.revealed.insert(key);
+        }
+        let kind = InspectKind::Environment;
+        self.inspect_reorder(kind, false, cx);
+        cx.notify();
+    }
+
     fn inspect_copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(state) = self.ui.inspect.as_ref() else {
             return;
@@ -1068,7 +1219,7 @@ impl Desktop {
         let Some(reply) = tab.reply.as_ref() else {
             return;
         };
-        let text = list_text(reply, &tab.order, &tab.shares);
+        let text = list_text(reply, &tab.order, &tab.shares, &state.revealed);
         self.act(Action::Copy(text, "details.inspect.copied"), window, cx);
     }
 
@@ -1081,6 +1232,8 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         match key {
+            "inspectOpen" => self.inspect_open(value, window, cx),
+            "inspectClose" => self.inspect_close(cx),
             "inspectTab" => {
                 if let Some(kind) = value.as_str().and_then(InspectKind::parse) {
                     self.inspect_show(kind, window, cx);
@@ -1095,60 +1248,132 @@ impl Desktop {
         }
     }
 
-    /// What the dialog's closing leaves behind: nothing. The timer notices that the
-    /// state is gone and ends, and replies still on their way find no state.
-    pub(super) fn inspect_closed(&mut self) {
+    /// Follows a newly selected process: the panel reads the selected process
+    /// instance, keeping the chosen tab and search.
+    pub(in crate::frontend) fn inspect_follow_selection(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.page != "processes" {
+            return;
+        }
+        let Some(state) = self.ui.inspect.as_ref() else {
+            return;
+        };
+        let Some(key) = self.selected.get("processes").cloned() else {
+            return;
+        };
+        let Some(picked) = self.details_pick(&key) else {
+            return;
+        };
+        let Some(process) = picked.process else {
+            return;
+        };
+        let some_pid = process["pid"].as_u64().map(|pid| pid as u32);
+        let some_create = process["createTime"].as_i64();
+        let (Some(pid), Some(create_time)) = (some_pid, some_create) else {
+            return;
+        };
+        if create_time <= 0 || (pid == state.pid && create_time == state.create_time) {
+            return;
+        }
+        let name = model::title(process);
+        self.ui.inspect_generation += 1;
+        let generation = self.ui.inspect_generation;
+        if let Some(state) = self.ui.inspect.as_mut() {
+            state.reset_to(pid, create_time, name, generation);
+        }
+        self.inspect_start(window, cx);
+        cx.notify();
+    }
+
+    /// Closes the panel. The timer notices that the state is gone and ends;
+    /// replies still on their way find no state.
+    pub(in crate::frontend) fn inspect_close(&mut self, cx: &mut Context<Self>) {
+        self.ui.inspect = None;
+        cx.notify();
+    }
+
+    /// Closes the panel when the process page is left, so no background read
+    /// continues on another page.
+    pub(in crate::frontend) fn inspect_leave_page(&mut self) {
         self.ui.inspect = None;
     }
 
     // ---------------------------------------------------------------- view
 
-    pub(super) fn inspect_dialog(
+    /// The width of the card where the list and the docked panel sit: the
+    /// main area less the card's side margins.
+    fn inspect_left_width(&self, window: &Window) -> f32 {
+        let viewport = f32::from(window.viewport_size().width);
+        let navigation = if self.nav_top {
+            0.
+        } else {
+            self.side_nav_width()
+        };
+        (viewport - navigation - 24.).max(0.)
+    }
+
+    /// The docked inspection panel below the process list, with its splitter;
+    /// none while it is closed.
+    pub(in crate::frontend) fn inspect_panel_ui(
         &mut self,
-        dialog: Dialog,
-        modal: &Modal,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Dialog {
+    ) -> Option<AnyElement> {
+        if self.page != "processes" || self.ui.inspect.is_none() {
+            return None;
+        }
         let p = self.palette;
-        let id = modal.id;
         let viewport = window.viewport_size();
-        let (list_room, list_tall) = (
-            list_width(f32::from(viewport.width)),
-            list_height(f32::from(viewport.height)),
-        );
-        let Some(state) = self.ui.inspect.as_ref() else {
-            return dialog
-                .child(
-                    self.dialog_body(id).child(
-                        div()
-                            .px(px(24.))
-                            .py(px(22.))
-                            .child(self.dialog_title(modal.title.clone(), cx)),
-                    ),
-                )
-                .footer(self.measure(id, 1).child(self.inspect_footer(id, None, cx)));
+        let height = clamp_inspect_height(self.inspect_height, f32::from(viewport.height));
+        let list_room = list_width(self.inspect_left_width(window));
+        let (
+            kind,
+            pid,
+            name,
+            tab_reply,
+            order,
+            shares,
+            shown_cols,
+            sort_desc,
+            list,
+            query,
+            revealed,
+            input,
+            tabs_state,
+        ) = {
+            let state = self.ui.inspect.as_ref()?;
+            let kind = state.tab;
+            let tab = &state.tabs[tab_index(kind)];
+            (
+                kind,
+                state.pid,
+                state.name.clone(),
+                tab.reply.clone(),
+                tab.order.clone(),
+                tab.shares.clone(),
+                layout(columns(kind), list_room),
+                (tab.sort, tab.descending),
+                tab.list.clone(),
+                state.query.clone(),
+                state.revealed.clone(),
+                state.input.clone(),
+                (tab.failed.clone(), false),
+            )
         };
-        let kind = state.tab;
-        let tab = &state.tabs[tab_index(kind)];
-        let reply = tab.reply.clone();
-        let order = tab.order.clone();
-        let shares = tab.shares.clone();
+        let reply = tab_reply;
+        let (failed, _) = tabs_state;
         let heads = columns(kind);
-        let shown = layout(heads, list_room);
-        let (sort, descending) = (tab.sort, tab.descending);
-        let list = tab.list.clone();
-        let query = state.query.clone();
-        let content = match (&reply, &tab.failed) {
+        let content = match (&reply, &failed) {
             (Some(reply), _) if reply.access != Access::Ok => Content::Refused(reply.access),
             (Some(_), _) => Content::Table,
             (None, Some(error)) => Content::Failed(error.clone()),
             (None, None) => Content::Loading,
         };
-        let failed = tab.failed.clone().filter(|_| reply.is_some());
+        let failed = failed.filter(|_| reply.is_some());
 
-        // The tabs, then the search and the buttons: they wrap onto the next
-        // line when the window is narrow.
         let tabs = self.segments(
             "inspect-tabs",
             TABS.iter()
@@ -1163,22 +1388,21 @@ impl Desktop {
                 .collect(),
             cx,
         );
-        let search = self.forms.get("inspectSearch").map(|input| {
-            self.text_field(
-                input,
-                widgets::input(input).cleanable(true),
+        let search = {
+            let field = self.text_field(
+                &input,
+                widgets::input(&input).cleanable(true),
                 Field::Boxed,
                 label("details.inspect.search").into(),
                 true,
                 window,
                 cx,
-            )
-            .flex_1()
-            .min_w(px(180.))
-        });
+            );
+            field.flex_1().min_w(px(160.))
+        };
         let refresh = self
             .btn(
-                format!("modal-{id}-refresh"),
+                "inspect-refresh",
                 label("details.inspect.refresh"),
                 Some("RefreshIcon"),
                 Tone::Plain,
@@ -1186,20 +1410,28 @@ impl Desktop {
             .on_click(cx.listener(move |this, _, window, cx| this.inspect_read(kind, window, cx)));
         let copy = self
             .btn(
-                format!("modal-{id}-copy"),
+                "inspect-copy",
                 label("details.inspect.copy"),
                 Some("CopyIcon"),
                 Tone::Plain,
             )
             .inert(order.is_empty())
             .on_click(cx.listener(|this, _, window, cx| this.inspect_copy(window, cx)));
+        let close = self
+            .btn(
+                "inspect-close",
+                label("common.close"),
+                Some("DismissIcon"),
+                Tone::Plain,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.inspect_close(cx)));
         let toolbar = div()
             .flex()
             .flex_wrap()
             .items_center()
             .gap(px(8.))
             .child(tabs)
-            .children(search)
+            .child(search)
             .child(refresh)
             .child(copy);
 
@@ -1225,7 +1457,7 @@ impl Desktop {
 
         let body = match content {
             Content::Loading => self
-                .inspect_panel(list_tall, "InfoIcon", label("details.inspect.loading"))
+                .inspect_panel("InfoIcon", label("details.inspect.loading"))
                 .child(
                     div()
                         .mt(px(10.))
@@ -1234,15 +1466,10 @@ impl Desktop {
                 )
                 .into_any_element(),
             Content::Failed(error) => self
-                .inspect_panel(
-                    list_tall,
-                    "InfoIcon",
-                    tr!("details.inspect.failed", error = error),
-                )
+                .inspect_panel("InfoIcon", tr!("details.inspect.failed", error = error))
                 .into_any_element(),
             Content::Refused(access) => self
                 .inspect_panel(
-                    list_tall,
                     match access {
                         Access::Exited | Access::Unsupported => "InfoIcon",
                         _ => "LockIcon",
@@ -1257,19 +1484,10 @@ impl Desktop {
                 .into_any_element(),
             Content::Table => match reply.clone() {
                 Some(reply) if !order.is_empty() => self.inspect_table(
-                    reply,
-                    order,
-                    shares,
-                    shown,
-                    heads,
-                    (sort, descending),
-                    list,
-                    list_tall,
-                    cx,
+                    reply, order, shares, shown_cols, heads, sort_desc, list, revealed, cx,
                 ),
                 Some(reply) => self
                     .inspect_panel(
-                        list_tall,
                         "InfoIcon",
                         label(if row_count(&reply) == 0 {
                             "details.inspect.empty"
@@ -1281,43 +1499,154 @@ impl Desktop {
                 None => div().into_any_element(),
             },
         };
-
-        dialog
+        let read_at = reply.as_deref().and_then(|reply| {
+            (reply.read_at > 0).then(|| {
+                let mut hint = tr!(
+                    "details.inspect.readAt",
+                    time = pages::date_time(reply.read_at as f64)
+                );
+                if kind == InspectKind::Threads && reply.access == Access::Ok {
+                    hint.push_str(" · ");
+                    hint.push_str(&label("details.inspect.liveHint"));
+                }
+                hint
+            })
+        });
+        let panel = div()
+            .flex_shrink_0()
+            .h(px(height))
+            .flex()
+            .flex_col()
+            .child(self.inspect_splitter(height, f32::from(viewport.height), window, cx))
             .child(
-                self.dialog_body(id).child(
-                    div()
-                        .pt(px(22.))
-                        .pl(px(24.))
-                        .pr(px(24. + scrollbar::SIZE))
-                        .pb(px(16.))
-                        .flex()
-                        .flex_col()
-                        .gap(px(12.))
-                        .line_height(relative(1.4))
-                        .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .px(px(12.))
+                    .py(px(8.))
+                    .line_height(relative(1.4))
+                    .border_t_1()
+                    .border_color(p.stroke)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_x(px(10.))
+                            .child(
+                                div()
+                                    .text_size(theme::font(14.))
+                                    .font_weight(theme::LABEL_WEIGHT)
+                                    .child(tr!("details.inspect.title", name = name)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(theme::font(12.))
+                                    .text_color(p.faint)
+                                    .child(tr!("details.inspect.pid", pid = pid)),
+                            )
+                            .child(div().flex_1())
+                            .child(close),
+                    )
+                    .child(toolbar)
+                    .children(summary)
+                    .children(notes)
+                    .child(body)
+                    .when_some(read_at, |d, hint| {
+                        d.child(
                             div()
-                                .flex()
-                                .flex_wrap()
-                                .items_baseline()
-                                .gap_x(px(10.))
-                                .child(self.dialog_title(modal.title.clone(), cx))
-                                .child(
-                                    div()
-                                        .text_color(p.faint)
-                                        .child(tr!("details.inspect.pid", pid = state.pid)),
-                                ),
+                                .flex_shrink_0()
+                                .text_size(theme::font(11.))
+                                .text_color(p.faint)
+                                .child(hint),
                         )
-                        .child(toolbar)
-                        .children(summary)
-                        .children(notes)
-                        .child(body),
-                ),
+                    }),
             )
-            .footer(self.measure(id, 1).child(self.inspect_footer(
-                id,
-                reply.as_deref().map(|r| (r, kind)),
-                cx,
-            )))
+            .into_any_element();
+        Some(panel)
+    }
+
+    /// The handle above the panel: drag it, use the arrow keys, Home or End,
+    /// or double-click to go back to the default height.
+    fn inspect_splitter(
+        &self,
+        height: f32,
+        viewport_height: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = self.palette;
+        let focus = window
+            .use_keyed_state("inspect-splitter-focus", cx, |_, cx| {
+                cx.focus_handle().tab_stop(true)
+            })
+            .read(cx)
+            .clone();
+        let dragging = self
+            .drag
+            .as_ref()
+            .is_some_and(|(kind, _, _)| kind == "inspect");
+        let shown = dragging || focus.is_focused(window);
+        let grip = div()
+            .absolute()
+            .left(relative(0.5))
+            .ml(px(-20.))
+            .top(px(2.))
+            .w(px(40.))
+            .h(px(2.))
+            .rounded(px(1.))
+            .bg(if dragging { p.accent } else { p.stroke_strong })
+            .when(!shown, |grip| {
+                grip.opacity(0.45)
+                    .group_hover("inspect-splitter", |style| style.opacity(1.))
+            });
+        div()
+            .id("inspect-splitter")
+            .group("inspect-splitter")
+            .relative()
+            .flex_shrink_0()
+            .h(px(6.))
+            .cursor_row_resize()
+            .track_focus(&focus)
+            .role(Role::Splitter)
+            .aria_label(label("details.inspect.resize"))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    if event.click_count >= 2 {
+                        this.drag = None;
+                        this.inspect_height = clamp_inspect_height(
+                            INSPECT_DEFAULT_HEIGHT,
+                            f32::from(window.viewport_size().height),
+                        );
+                        this.prefs.set("inspectHeight", this.inspect_height);
+                    } else {
+                        this.drag = Some(("inspect".into(), event.position, height));
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                let max = (viewport_height * INSPECT_MAX_SHARE).max(INSPECT_MIN_HEIGHT);
+                let height = match event.keystroke.key.as_str() {
+                    "up" => this.inspect_height + HEIGHT_STEP,
+                    "down" => this.inspect_height - HEIGHT_STEP,
+                    "home" => INSPECT_MIN_HEIGHT,
+                    "end" => max,
+                    _ => return,
+                };
+                this.inspect_height =
+                    clamp_inspect_height(height, f32::from(window.viewport_size().height));
+                this.prefs.set("inspectHeight", this.inspect_height);
+                cx.stop_propagation();
+                cx.notify();
+            }))
+            .child(grip)
+            .into_any_element()
     }
 
     /// The text above the table: how many rows, and what they are made of.
@@ -1386,12 +1715,12 @@ impl Desktop {
             .into_any_element()
     }
 
-    /// A message in the place of the table, as tall as the table would be so
-    /// that the dialog keeps its size.
-    fn inspect_panel(&self, height: f32, glyph: &str, text: String) -> Div {
+    /// A message in the place of the table, filling the panel's row area.
+    fn inspect_panel(&self, glyph: &str, text: String) -> Div {
         let p = self.palette;
         div()
-            .h(px(height))
+            .flex_1()
+            .min_h_0()
             .flex()
             .flex_col()
             .items_center()
@@ -1411,49 +1740,6 @@ impl Desktop {
             )
     }
 
-    /// The footer: when the list was read, and the close button.
-    fn inspect_footer(
-        &self,
-        id: u64,
-        read: Option<(&InspectReply, InspectKind)>,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let p = self.palette;
-        let mut hint: Vec<String> = Vec::new();
-        if let Some((reply, kind)) = read
-            && reply.read_at > 0
-        {
-            hint.push(tr!(
-                "details.inspect.readAt",
-                time = pages::date_time(reply.read_at as f64)
-            ));
-            if kind == InspectKind::Threads && reply.access == Access::Ok {
-                hint.push(label("details.inspect.liveHint"));
-            }
-        }
-        self.dialog_footer()
-            .line_height(relative(1.4))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(theme::font(12.))
-                    .text_color(p.faint)
-                    .child(hint.join(" · ")),
-            )
-            .child(
-                self.btn(
-                    format!("modal-{id}-close"),
-                    label("common.close"),
-                    None,
-                    Tone::Plain,
-                )
-                .min_w(px(96.))
-                .track_focus(&self.primary_focus(id, cx))
-                .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
-            )
-    }
-
     /// The table: its headings and the rows in view.
     #[allow(clippy::too_many_arguments)]
     fn inspect_table(
@@ -1465,10 +1751,11 @@ impl Desktop {
         heads: &'static [Column],
         (sort, descending): (usize, bool),
         list: UniformListScrollHandle,
-        height: f32,
+        revealed: HashSet<String>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = self.palette;
+        let owner = cx.entity().downgrade();
         let header = div()
             .h(px(HEADER_HEIGHT))
             .flex_shrink_0()
@@ -1513,13 +1800,16 @@ impl Desktop {
             }));
         let count = order.len();
         let base = list.0.borrow().base_handle.clone();
+        let row_owner = owner.clone();
         let rows = uniform_list("inspect-rows", count, {
             let list_shown = shown.clone();
+            let revealed = revealed.clone();
             move |range: Range<usize>, _window, cx| {
                 let mono = theme::mono_font(cx);
                 range
                     .filter_map(|index| {
                         let position = *order.get(index)? as usize;
+                        let row_actions = matches!(&reply.body, Body::Environment { .. });
                         Some(
                             div()
                                 .id(("inspect-row", index))
@@ -1533,8 +1823,131 @@ impl Desktop {
                                 .hover(move |style| style.bg(p.hover))
                                 .children(list_shown.iter().map(|&(at, width)| {
                                     let head = &heads[at];
-                                    let text =
-                                        cell(&reply.body, position, head, &shares, is_rights(head));
+                                    if row_actions && matches!(head.sort, Sort::EnvActions) {
+                                        let Body::Environment { rows } = &reply.body else {
+                                            return div().into_any_element();
+                                        };
+                                        let Some(row) = rows.get(position) else {
+                                            return div().into_any_element();
+                                        };
+                                        let key = row.key.clone();
+                                        let sensitive = env_sensitive_key(&key);
+                                        let is_revealed = revealed.contains(&key);
+                                        let key_owner = row_owner.clone();
+                                        let value_owner = row_owner.clone();
+                                        let toggle_owner = row_owner.clone();
+                                        let key_copy = key.clone();
+                                        let shown_value = env_display_value(row, &revealed);
+                                        let mut actions = div()
+                                            .w(px(width))
+                                            .flex_shrink_0()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(4.));
+                                        if sensitive {
+                                            actions = actions.child(
+                                                div()
+                                                    .id(("inspect-env-reveal", position))
+                                                    .flex_shrink_0()
+                                                    .px(px(6.))
+                                                    .h(px(20.))
+                                                    .flex()
+                                                    .items_center()
+                                                    .rounded(px(3.))
+                                                    .border_1()
+                                                    .border_color(p.stroke)
+                                                    .cursor_pointer()
+                                                    .hover(move |style| style.bg(p.hover))
+                                                    .child(label(if is_revealed {
+                                                        "details.inspect.env.hide"
+                                                    } else {
+                                                        "details.inspect.env.show"
+                                                    }))
+                                                    .on_click(move |_, window, cx| {
+                                                        let owner = toggle_owner.clone();
+                                                        let key = key.clone();
+                                                        window.defer(cx, move |_, cx| {
+                                                            let _ = owner.update(cx, |this, cx| {
+                                                                this.inspect_toggle_reveal(
+                                                                    key.clone(),
+                                                                    cx,
+                                                                )
+                                                            });
+                                                        });
+                                                    })
+                                                    .on_mouse_down(
+                                                        MouseButton::Left,
+                                                        |_, _, cx| cx.stop_propagation(),
+                                                    ),
+                                            );
+                                        }
+                                        for (id, glyph, tip, value, what, target) in [
+                                            (
+                                                "inspect-env-copy-key",
+                                                "CopyIcon",
+                                                label("details.inspect.env.copyKey"),
+                                                key_copy,
+                                                "details.inspect.env.copiedKey",
+                                                key_owner,
+                                            ),
+                                            (
+                                                "inspect-env-copy-value",
+                                                "CopyIcon",
+                                                label("details.inspect.env.copyValue"),
+                                                shown_value,
+                                                "details.inspect.env.copiedValue",
+                                                value_owner,
+                                            ),
+                                        ] {
+                                            let tip = tip.clone();
+                                            actions = actions.child(
+                                                div()
+                                                    .id((id, position))
+                                                    .size(px(22.))
+                                                    .flex_shrink_0()
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .rounded(px(3.))
+                                                    .cursor_pointer()
+                                                    .hover(move |style| style.bg(p.hover))
+                                                    .aria_label(tip.clone())
+                                                    .tooltip(move |window, cx| {
+                                                        widgets::tooltip(tip.clone(), window, cx)
+                                                    })
+                                                    .child(icon(glyph, p.muted).size(px(12.)))
+                                                    .on_click(move |_, window, cx| {
+                                                        let owner = target.clone();
+                                                        let value = value.clone();
+                                                        window.defer(cx, move |window, cx| {
+                                                            let _ = owner.update(cx, |this, cx| {
+                                                                this.act(
+                                                                    Action::Copy(
+                                                                        value.clone(),
+                                                                        what,
+                                                                    ),
+                                                                    window,
+                                                                    cx,
+                                                                );
+                                                            });
+                                                        });
+                                                    })
+                                                    .on_mouse_down(
+                                                        MouseButton::Left,
+                                                        |_, _, cx| cx.stop_propagation(),
+                                                    ),
+                                            );
+                                        }
+                                        return actions.into_any_element();
+                                    }
+                                    let text = cell(
+                                        &reply.body,
+                                        position,
+                                        head,
+                                        &shares,
+                                        &revealed,
+                                        is_rights(head),
+                                    );
                                     div()
                                         .w(px(width))
                                         .flex_shrink_0()
@@ -1545,6 +1958,7 @@ impl Desktop {
                                         })
                                         .when(head.mono, |cell| cell.font_family(mono.clone()))
                                         .child(text)
+                                        .into_any_element()
                                 })),
                         )
                     })
@@ -1555,7 +1969,8 @@ impl Desktop {
         .with_sizing_behavior(ListSizingBehavior::Auto)
         .track_scroll(&list);
         div()
-            .h(px(height))
+            .flex_1()
+            .min_h_0()
             .flex()
             .flex_col()
             .rounded(px(6.))
@@ -1579,11 +1994,12 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::{
-        Column, DIALOG_EDGE, DIALOG_WIDTH, MAX_LIST_HEIGHT, MIN_LIST_HEIGHT, TABS, THREAD_COLUMNS,
-        Width, columns, layout, list_height, list_width, order_rows, tab_index,
+        Column, INSPECT_DEFAULT_HEIGHT, INSPECT_MIN_HEIGHT, TABS, THREAD_COLUMNS, Width,
+        clamp_inspect_height, columns, layout, list_width, order_rows, tab_index,
     };
+    use goodgood_core::inspect::model::{ENV_MASK, EnvColumn, EnvRow, order_env_rows};
     use goodgood_core::inspect::{Access, Body, InspectKind, InspectReply};
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
 
     fn widths(columns: &[Column], available: f32) -> Vec<(usize, f32)> {
         layout(columns, available)
@@ -1596,7 +2012,7 @@ mod tests {
     }
 
     #[test]
-    fn a_wide_window_shows_every_column_and_fills_the_row() {
+    fn a_wide_panel_shows_every_column_and_fills_the_row() {
         for kind in TABS {
             let heads = columns(kind);
             let available = list_width(1400.);
@@ -1610,15 +2026,17 @@ mod tests {
     }
 
     #[test]
-    fn a_narrow_window_drops_columns_by_their_order_and_never_the_ones_that_stay() {
-        // The smallest window is 640 px wide.
-        let available = list_width(640.);
+    fn a_narrow_panel_drops_columns_by_their_order_and_never_the_ones_that_stay() {
+        // The card's left side in the smallest window is about 616 px wide.
+        let available = list_width(616.);
         for kind in TABS {
             let heads = columns(kind);
             let shown = widths(heads, available);
             // The thread, module and memory tables are the ones too wide for it.
             assert!(
-                shown.len() < heads.len() || kind == InspectKind::Handles,
+                shown.len() < heads.len()
+                    || kind == InspectKind::Handles
+                    || kind == InspectKind::Environment,
                 "{kind:?} fits everything"
             );
             for (at, head) in heads.iter().enumerate() {
@@ -1675,11 +2093,8 @@ mod tests {
     }
 
     #[test]
-    fn the_thread_tab_shows_the_start_time_whole_at_the_dialogs_own_width() {
-        // In a window wide enough for the dialog's own width, no column of
-        // the thread tab goes, the dates are not cut and the heading that is
-        // a sentence is whole.
-        let room = list_width(DIALOG_WIDTH + 2. * DIALOG_EDGE);
+    fn the_thread_tab_shows_the_start_time_whole_at_the_panel_own_width() {
+        let room = list_width(1120.);
         let shown = widths(&THREAD_COLUMNS, room);
         assert_eq!(shown.len(), THREAD_COLUMNS.len());
         let by = |at: usize| {
@@ -1694,11 +2109,13 @@ mod tests {
     }
 
     #[test]
-    fn the_list_keeps_its_height_between_the_limits() {
-        assert_eq!(list_height(0.), MIN_LIST_HEIGHT);
-        assert_eq!(list_height(10_000.), MAX_LIST_HEIGHT);
-        assert!(list_height(800.) > MIN_LIST_HEIGHT && list_height(800.) < MAX_LIST_HEIGHT);
-        assert!(list_width(10_000.) <= DIALOG_WIDTH);
+    fn the_panel_height_stays_within_its_limits_at_any_window_size() {
+        assert_eq!(clamp_inspect_height(0., 800.), INSPECT_MIN_HEIGHT);
+        assert_eq!(clamp_inspect_height(10_000., 1200.), 840.);
+        assert_eq!(clamp_inspect_height(f32::NAN, 800.), INSPECT_DEFAULT_HEIGHT);
+        assert!(clamp_inspect_height(360., 800.) >= INSPECT_MIN_HEIGHT);
+        // A very short window never gives the panel less than its least height.
+        assert_eq!(clamp_inspect_height(500., 200.), INSPECT_MIN_HEIGHT);
         assert_eq!(list_width(0.), 0.);
     }
 
@@ -1726,17 +2143,73 @@ mod tests {
                         totals: Default::default(),
                         allocations: Vec::new(),
                     },
+                    InspectKind::Environment => Body::Environment { rows: Vec::new() },
                 },
             };
             for column in 0..columns(kind).len() + 1 {
                 for descending in [false, true] {
                     assert!(
-                        order_rows(&reply, "x", column, descending, &HashMap::new()).is_empty()
+                        order_rows(
+                            &reply,
+                            "x",
+                            column,
+                            descending,
+                            &HashMap::new(),
+                            &HashSet::new()
+                        )
+                        .is_empty()
                     );
                 }
             }
         }
         assert_eq!(tab_index(InspectKind::Threads), 0);
         assert_eq!(tab_index(InspectKind::Memory), 3);
+        assert_eq!(tab_index(InspectKind::Environment), 4);
+    }
+
+    #[test]
+    fn the_environment_tab_shows_masked_values_and_orders_them() {
+        let rows = vec![
+            EnvRow {
+                key: "API_KEY".into(),
+                value: "secret-value".into(),
+            },
+            EnvRow {
+                key: "PATH".into(),
+                value: r"C:\Windows".into(),
+            },
+        ];
+        let reply = InspectReply {
+            pid: 1,
+            create_time: 1,
+            kind: InspectKind::Environment,
+            access: Access::Ok,
+            partial: false,
+            truncated: None,
+            elapsed_ms: 0,
+            read_at: 0,
+            body: Body::Environment { rows: rows.clone() },
+        };
+        let hidden = HashSet::new();
+        // Ordered by key: API_KEY before PATH.
+        assert_eq!(
+            order_rows(&reply, "", 0, false, &HashMap::new(), &hidden),
+            [0, 1]
+        );
+        let text = super::list_text(&reply, &[0, 1], &HashMap::new(), &hidden);
+        assert!(text.contains(ENV_MASK));
+        assert!(!text.contains("secret-value"));
+        let mut revealed = HashSet::new();
+        revealed.insert("API_KEY".into());
+        let text = super::list_text(&reply, &[0, 1], &HashMap::new(), &revealed);
+        assert!(text.contains("secret-value"));
+        assert_eq!(
+            order_env_rows(&rows, "secret", EnvColumn::Key, false, &hidden),
+            Vec::<u32>::new()
+        );
+        assert_eq!(
+            order_env_rows(&rows, "secret", EnvColumn::Key, false, &revealed),
+            vec![0]
+        );
     }
 }

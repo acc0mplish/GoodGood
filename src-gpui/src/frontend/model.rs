@@ -275,6 +275,7 @@ const PROCESS_QUALIFIERS: &[&str] = &[
     "peak",
     "gmem",
     "signature",
+    "audio",
 ];
 
 /// A process's text values for a condition key, lowercase.
@@ -309,7 +310,7 @@ fn qualifier_texts(p: &Value, key: &str) -> Vec<String> {
                 columns::shown("architecture", arch).to_lowercase(),
             ]
         }
-        "elevated" | "suspended" => yes_no(key),
+        "elevated" | "suspended" | "audio" => yes_no(key),
         "signature" => super::signatures::qualifier_tokens(p),
         // The category the name sort files it under.
         "type" => {
@@ -2233,6 +2234,29 @@ mod tests {
             .filter(|row| row.section.is_none())
             .map(pid)
             .collect()
+    }
+
+    #[test]
+    fn the_audio_condition_selects_the_playing_processes() {
+        let processes = vec![
+            json!({"pid":1,"createTime":1,"name":"music.exe","audio":true}),
+            json!({"pid":2,"createTime":2,"name":"quiet.exe","audio":false}),
+            json!({"pid":3,"createTime":3,"name":"unknown.exe"}),
+        ];
+        let found = |query: &str| {
+            pids(&rows_of(
+                &processes,
+                "list",
+                query,
+                "pid",
+                false,
+                &HashMap::new(),
+            ))
+        };
+        assert_eq!(found("audio:yes"), [1]);
+        assert_eq!(found("audio:no"), [2]);
+        assert_eq!(found("-audio:yes"), [2, 3]);
+        assert_eq!(found("-audio:no"), [1, 3]);
     }
 
     #[test]

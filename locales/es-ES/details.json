@@ -58,7 +58,9 @@
     "location": "Ubicación del archivo",
     "commandLine": "Línea de comandos",
     "version": "Versión del archivo",
-    "signature": "Firma digital"
+    "signature": "Firma digital",
+    "hash": "Hash del archivo",
+    "audio": "Audio"
   },
   "signature": {
     "signer": "Firmante",
@@ -103,6 +105,7 @@
   "version": "Versión",
   "inspect": {
     "open": "Inspeccionar proceso",
+    "resize": "Cambiar altura del panel de inspección",
     "title": "Inspeccionar {name}",
     "pid": "PID {pid}",
     "search": "Buscar en la lista",
@@ -119,7 +122,16 @@
       "threads": "Subprocesos",
       "handles": "Identificadores",
       "modules": "Módulos",
-      "memory": "Memoria"
+      "memory": "Memoria",
+      "environment": "Variables de entorno"
+    },
+    "env": {
+      "show": "Mostrar",
+      "hide": "Ocultar",
+      "copyKey": "Copiar nombre",
+      "copyValue": "Copiar valor",
+      "copiedKey": "Nombre de variable de entorno",
+      "copiedValue": "Valor de variable de entorno"
     },
     "access": {
       "denied": "Los permisos actuales no permiten abrir este proceso, así que no se pudo leer su contenido. Puede ejecutarse como administrador o pertenecer a otro usuario.",
@@ -156,7 +168,10 @@
       "path": "Ruta",
       "committed": "Confirmada",
       "protect": "Protección",
-      "regions": "Regiones"
+      "regions": "Regiones",
+      "key": "Nombre",
+      "value": "Valor",
+      "actions": "Acciones"
     },
     "state": {
       "initialized": "Inicializado",
@@ -186,5 +201,28 @@
       "mapped": "Asignada",
       "private": "Privada"
     }
+  },
+  "hash": {
+    "calculate": "Calcular SHA-256",
+    "recalculate": "Recalcular",
+    "calculating": "Calculando.",
+    "copy": "Copiar hash",
+    "copied": "Hash SHA-256",
+    "virustotal": "Buscar en VirusTotal",
+    "error": {
+      "notFound": "No se encontró el archivo.",
+      "accessDenied": "No hay permiso para leer el archivo.",
+      "directory": "La ruta es una carpeta, no un archivo.",
+      "busy": "Otro programa está usando el archivo.",
+      "unreadable": "No se puede leer el archivo."
+    }
+  },
+  "audio": {
+    "mute": "Silenciar",
+    "unmute": "Reactivar sonido",
+    "statePlaying": "Reproduciendo",
+    "stateMuted": "Silenciado",
+    "lower": "Bajar volumen",
+    "raise": "Subir volumen"
   }
 }

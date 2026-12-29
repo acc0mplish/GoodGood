@@ -10,7 +10,7 @@ use std::{collections::BTreeSet, rc::Rc};
 use widgets::{ButtonExt, Tone};
 
 /// The review dialog's width, and its room to the window's edges.
-pub(in crate::frontend) const REVIEW_WIDTH: f32 = 720.;
+pub(in crate::frontend) const REVIEW_WIDTH: f32 = 936.;
 pub(in crate::frontend) const REVIEW_EDGE: f32 = 24.;
 /// The room of each of the two value columns.
 const VALUE: f32 = 150.;

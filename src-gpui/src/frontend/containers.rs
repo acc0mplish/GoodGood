@@ -200,7 +200,7 @@ impl Desktop {
             Some(value) if value.get("error").is_some() || value.is_null() => {
                 label("containers.details.restartUnavailable")
             }
-            Some(value) => match text(&value, "restartPolicy") {
+            Some(value) => match text(value, "restartPolicy") {
                 "no" => label("containers.restart.no"),
                 "always" => label("containers.restart.always"),
                 "on-failure" => label("containers.restart.onFailure"),
@@ -308,11 +308,11 @@ impl Desktop {
             .iter()
             .map(|port| {
                 let private = port["privatePort"].as_u64().unwrap_or(0);
-                let kind = text(&port, "kind");
+                let kind = text(port, "kind");
                 let kind = if kind.is_empty() { "tcp" } else { kind };
                 match port["publicPort"].as_u64() {
                     Some(public) => {
-                        let ip = text(&port, "ip");
+                        let ip = text(port, "ip");
                         if ip.is_empty() {
                             format!("{public} → {private}/{kind}")
                         } else {

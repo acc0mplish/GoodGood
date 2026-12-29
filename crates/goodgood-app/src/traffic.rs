@@ -1679,8 +1679,30 @@ fn body_text(payload: &PayloadView) -> String {
         return String::new();
     }
     match serde_json::from_str::<serde_json::Value>(&payload.text) {
-        Ok(value) => serde_json::to_string_pretty(&value).unwrap_or_else(|_| payload.text.clone()),
+        Ok(value) => serde_json::to_string_pretty(&sorted_json(value))
+            .unwrap_or_else(|_| payload.text.clone()),
         Err(_) => payload.text.clone(),
+    }
+}
+
+/// Object keys in sorted order, so formatting does not depend on the order
+/// they came in or on the map implementation's order.
+fn sorted_json(value: serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Object(map) => {
+            let mut entries: Vec<(String, serde_json::Value)> = map.into_iter().collect();
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            serde_json::Value::Object(
+                entries
+                    .into_iter()
+                    .map(|(key, item)| (key, sorted_json(item)))
+                    .collect(),
+            )
+        }
+        serde_json::Value::Array(items) => {
+            serde_json::Value::Array(items.into_iter().map(sorted_json).collect())
+        }
+        other => other,
     }
 }
 

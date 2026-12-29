@@ -308,27 +308,27 @@ pub fn parse_list(body: &[u8], max: usize) -> Option<(Vec<ListEntry>, usize)> {
             }
         }
         let mut networks = Vec::new();
-        if let Some(settings) = item.get("NetworkSettings") {
-            if let Some(entries) = settings.get("Networks").and_then(Value::as_object) {
-                for (name, network) in entries.iter().take(16) {
-                    let name = clean(name.trim(), 128);
-                    if name.is_empty() {
-                        continue;
-                    }
-                    let field = |key: &str| {
-                        network
-                            .get(key)
-                            .and_then(Value::as_str)
-                            .map(str::trim)
-                            .filter(|value| !value.is_empty())
-                            .map(|value| clean(value, 64))
-                    };
-                    networks.push(NetworkInfo {
-                        name,
-                        ip_address: field("IPAddress"),
-                        gateway: field("Gateway"),
-                    });
+        if let Some(settings) = item.get("NetworkSettings")
+            && let Some(entries) = settings.get("Networks").and_then(Value::as_object)
+        {
+            for (name, network) in entries.iter().take(16) {
+                let name = clean(name.trim(), 128);
+                if name.is_empty() {
+                    continue;
                 }
+                let field = |key: &str| {
+                    network
+                        .get(key)
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .map(|value| clean(value, 64))
+                };
+                networks.push(NetworkInfo {
+                    name,
+                    ip_address: field("IPAddress"),
+                    gateway: field("Gateway"),
+                });
             }
         }
         entries.push(ListEntry {

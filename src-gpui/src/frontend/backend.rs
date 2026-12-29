@@ -1904,7 +1904,7 @@ impl Desktop {
                             self.traffic_rows
                                 .iter()
                                 .find(|row| row["id"].as_u64() == self.traffic_selected)
-                                .map(|row| super::pages::traffic::row_host(row))
+                                .map(super::pages::traffic::row_host)
                         })
                         .unwrap_or_default();
                     if host.is_empty() || host == "—" {

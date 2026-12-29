@@ -37,10 +37,12 @@ pub const ALLOWED_PREFERENCES: &[&str] = &[
     "detailsPanel",
     "detailsWidth",
     "perfSideWidth",
+    "inspectHeight",
     "trafficDetailWidth",
     "trafficPort",
     "view",
     "networkView",
+    "networkGrouped",
     "sort",
     "tableSort.services",
     "tableSort.startup",
@@ -66,8 +68,10 @@ pub const ALLOWED_PREFERENCES: &[&str] = &[
     "vitalsMode",
     "memory.releaseHidden",
     "containers.page",
+    "containers.grouped",
     "audit.page",
     "logs.page",
+    "logPresets",
     "devices.page",
     "devices.view",
     "devices.dropout",
@@ -716,12 +720,14 @@ fn validate_preference(key: &str, value: &Value) -> Option<Value> {
         },
         "detailsWidth" => number_in(value, 300., 560.),
         "perfSideWidth" => number_in(value, 200., 440.),
+        "inspectHeight" => number_in(value, 220., 4000.),
         "trafficDetailWidth" => number_in(value, 300., 680.),
         "trafficPort" => {
             crate::traffic::port_from_value(value).map(|port| Value::from(u64::from(port)))
         }
         "view" => one_of(value, &["apps", "tree", "list"]),
         "networkView" => one_of(value, &["connections", "traffic"]),
+        "networkGrouped" => boolean(value),
         "sort" => sort_preference(value, "key", PROCESS_COLUMNS),
         "tableSort.services" => sort_preference(value, "id", SERVICES_SORTS),
         "tableSort.startup" => sort_preference(value, "id", STARTUP_SORTS),
@@ -765,7 +771,24 @@ fn validate_preference(key: &str, value: &Value) -> Option<Value> {
         "trayPage" => one_of(value, &["current", "default"]),
         "vitalsMode" => one_of(value, &["auto", "show", "hide"]),
         "memory.releaseHidden" => integer_choice(value, &[0, 1, 10, 30]),
-        "containers.page" | "audit.page" | "logs.page" | "devices.page" => boolean(value),
+        "containers.page" | "containers.grouped" | "audit.page" | "logs.page" | "devices.page" => {
+            boolean(value)
+        }
+        "logPresets" => match value {
+            Value::Array(items)
+                if items.len() <= 20
+                    && items.iter().all(|item| {
+                        item.is_object()
+                            && item
+                                .get("name")
+                                .and_then(Value::as_str)
+                                .is_some_and(|name| !name.trim().is_empty())
+                    }) =>
+            {
+                Some(value.clone())
+            }
+            _ => None,
+        },
         "devices.view" => one_of(value, &["category", "tree"]),
         "devices.dropout" => boolean(value),
         "services.filter" => one_of(value, &["all", "running", "stopped"]),
@@ -1503,10 +1526,12 @@ mod tests {
             ("detailsPanel", json!("auto")),
             ("detailsWidth", json!(400.)),
             ("perfSideWidth", json!(248.)),
+            ("inspectHeight", json!(360.)),
             ("trafficDetailWidth", json!(400.)),
             ("trafficPort", json!(4663)),
             ("view", json!("tree")),
             ("networkView", json!("traffic")),
+            ("networkGrouped", json!(true)),
             ("sort", sort.clone()),
             ("tableSort.services", table_sort.clone()),
             ("tableSort.startup", table_sort.clone()),
@@ -1529,6 +1554,7 @@ mod tests {
             ("collapsedSections", json!(["apps", "background"])),
             ("groupByUser", json!("off")),
             ("holdOrderOnHover", json!(true)),
+            ("processChanges", json!(true)),
             ("netUnit", json!("bits")),
             ("motion.ui", json!(false)),
             ("motion.window", Value::Null),
@@ -1539,8 +1565,13 @@ mod tests {
             ("vitalsMode", json!("hide")),
             ("memory.releaseHidden", json!(10)),
             ("containers.page", json!(true)),
+            ("containers.grouped", json!(true)),
             ("audit.page", json!(false)),
             ("logs.page", json!(true)),
+            (
+                "logPresets",
+                json!([{"name": "errors", "ids": ["7031"], "levels": ["error"], "query": ""}]),
+            ),
             ("devices.page", json!(true)),
             ("devices.view", json!("tree")),
             ("devices.dropout", json!(true)),
@@ -2080,6 +2111,8 @@ mod tests {
         let action_only = [
             "historyExport",
             "auditPage",
+            "audioSetMuted",
+            "audioSetVolume",
             "awake",
             "awakeDisplay",
             "clearSearch",
@@ -2094,6 +2127,7 @@ mod tests {
             "finishOnboarding",
             "goToService",
             "historyLatest",
+            "inspectOpen",
             "inspectTab",
             "logsPage",
             "openDetails",

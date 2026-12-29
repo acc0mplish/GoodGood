@@ -211,7 +211,7 @@ impl Desktop {
                         .child(div().truncate().child(note))
                         .into_any_element()
                 });
-                return self.list_card(table, footer, window, cx);
+                self.list_card(table, footer, window, cx)
             }
             "services" | "startup" | "network" => {
                 let table = self.table_view(window, cx);

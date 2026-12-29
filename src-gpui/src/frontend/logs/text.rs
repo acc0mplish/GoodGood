@@ -613,10 +613,10 @@ impl Desktop {
             }
             TextAction::Bookmark(row) => {
                 let state = &mut self.logs.text;
-                if let Some(line) = row.or(state.selected).filter(|&line| line < state.lines) {
-                    if !state.bookmarks.remove(&line) {
-                        state.bookmarks.insert(line);
-                    }
+                if let Some(line) = row.or(state.selected).filter(|&line| line < state.lines)
+                    && !state.bookmarks.remove(&line)
+                {
+                    state.bookmarks.insert(line);
                 }
                 cx.notify();
             }

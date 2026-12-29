@@ -869,8 +869,6 @@ export type ThemeChoice = "site" | "light" | "dark";
 export type VitalsMode = "auto" | "show" | "hide";
 /** Grouping the process list by user: automatic (several users signed in), always or never. */
 export type UserGrouping = "auto" | "on" | "off";
-// The accelerating proxies the updater knows (goodgood-app config.rs, PROXY_PRESETS).
-const proxies = ["gh-proxy.com", "gh-proxy.org", "ghfast.top"];
 const sections: [string, string, UiIcon][] = [
   ["language", "언어 및 모양", "globe"],
   ["startup", "시작 프로그램 및 알림 영역", "power"],
@@ -1009,10 +1007,7 @@ export function Settings({
     background: 5000,
     release: 10,
     channel: "stable",
-    route: "auto",
-    proxy: proxies[0],
   });
-  const [customProxy, setCustomProxy] = useState("");
   const [languageChoice, setLanguageChoice] = useState<Language | "system">(language);
   const set = <K extends keyof typeof values>(key: K, value: (typeof values)[K]) =>
     setValues((v) => ({ ...v, [key]: value }));
@@ -1390,47 +1385,6 @@ export function Settings({
               ]}
             />
           </Setting>
-          <Setting icon="globe" title="다운로드 소스" desc="GitHub 프록시는 제3자가 운영하며 이 PC의 IP 주소와 내려받는 파일을 볼 수 있습니다. 설치 관리자 서명에는 버전 번호도 포함되므로 프록시가 업데이트를 변조하거나 이전 버전을 새 버전으로 속일 수 없습니다.">
-            <Select
-              label="다운로드 소스"
-              value={values.route}
-              onChange={(v) => set("route", v)}
-              options={[
-                { value: "auto", label: "자동(GitHub, 그다음 프록시)" },
-                { value: "direct", label: "GitHub만" },
-                { value: "proxy", label: "GitHub 프록시만" },
-              ]}
-            />
-          </Setting>
-          {values.route !== "direct" && (
-            <Setting
-              icon="transfer"
-              title="GitHub 프록시"
-              desc={values.route === "auto" ? "GitHub를 사용할 수 없으면 GoodGood이 이 프록시를, 그다음에는 다른 기본 제공 프록시를 시도합니다." : "모든 업데이트 요청이 이 프록시를 거칩니다."}
-            >
-              <Select
-                label="GitHub 프록시"
-                value={values.proxy}
-                onChange={(v) => set("proxy", v)}
-                options={[...proxies.map((host) => ({ value: host, label: host })), { value: "custom", label: "사용자 지정…" }]}
-              />
-            </Setting>
-          )}
-          {values.route !== "direct" && values.proxy === "custom" && (
-            <Setting icon="globe" title="사용자 지정 프록시" desc="GitHub URL 앞에 붙는 접두사입니다. https를 사용해야 하며, 예: https://example.com/.">
-              <input
-                className="a-number"
-                style={{ width: 220 }}
-                value={customProxy}
-                onChange={(event) => setCustomProxy(event.target.value)}
-                placeholder="https://"
-                aria-label="사용자 지정 프록시 URL"
-                spellCheck={false}
-                autoComplete="off"
-              />
-              <Button disabled={!customProxy.trim()}>저장</Button>
-            </Setting>
-          )}
           <Setting icon="star" title="별표 알림" desc="하루에 한 번 창 오른쪽 아래에 카드를 표시해 GitHub에서 별표를 눌러 달라고 요청합니다. 카드에서 GitHub를 열거나 다시 알리지 않기를 선택하면 자동으로 꺼집니다.">
             <Switch state label="별표 알림" checked={values.star} onChange={(v) => set("star", v)} />
           </Setting>

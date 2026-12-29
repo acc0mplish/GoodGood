@@ -1792,6 +1792,8 @@ mod tests {
             version: None,
             signature: None,
             listening_ports: None,
+            image_on_disk: None,
+            image_in_temp: false,
             facts: Default::default(),
             icon: None,
             web_view: None,

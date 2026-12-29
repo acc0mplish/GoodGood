@@ -25,6 +25,9 @@ pub(super) struct NameFacts {
     /// Startup name dimming and the missing-target badge, respectively.
     pub startup_disabled: bool,
     pub startup_missing: bool,
+    /// Objective file-state badges of the process rows in this row.
+    pub image_missing: bool,
+    pub temp_unsigned: bool,
 }
 
 impl NameFacts {
@@ -35,6 +38,7 @@ impl NameFacts {
             efficiency_count += usize::from(boolean(member, "efficiency"));
             all_suspended &= boolean(member, "suspended");
         }
+        let image_badges = crate::frontend::image_flags::badges(&row.members);
         Self {
             efficiency_count,
             all_suspended,
@@ -48,6 +52,9 @@ impl NameFacts {
             entry_count: row.raw["entryCount"].to_string().into(),
             startup_disabled: !boolean(&row.raw, "enabled"),
             startup_missing: !boolean(&row.raw, "exists") && !row.raw["path"].is_null(),
+            image_missing: image_badges.contains(&crate::frontend::image_flags::Badge::MissingFile),
+            temp_unsigned: image_badges
+                .contains(&crate::frontend::image_flags::Badge::TempUnsigned),
         }
     }
 }
@@ -1135,6 +1142,30 @@ impl NativeTable {
             if facts.all_suspended {
                 element =
                     element.child(tag(label("processes.suspended"), p.stroke_strong, p.muted));
+            }
+            if facts.image_missing {
+                let badge = tag(
+                    label("processes.imageFlags.missingBadge"),
+                    p.io.opacity(0.55),
+                    p.io,
+                );
+                element = element.child(hint(
+                    badge,
+                    "image-missing",
+                    near.then(|| label("processes.imageFlags.missingHint")),
+                ));
+            }
+            if facts.temp_unsigned {
+                let badge = tag(
+                    label("processes.imageFlags.tempUnsignedBadge"),
+                    p.caution.opacity(0.55),
+                    p.caution,
+                );
+                element = element.child(hint(
+                    badge,
+                    "image-temp-unsigned",
+                    near.then(|| label("processes.imageFlags.tempUnsignedHint")),
+                ));
             }
         }
         if self.page == "startup" && facts.startup_missing {

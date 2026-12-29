@@ -74,6 +74,13 @@ pub struct ProcessRow {
     /// listening-ports column is not shown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub listening_ports: Option<Arc<[crate::connections::ListeningPort]>>,
+    /// Whether the executable's file exists on disk; None until checked or
+    /// when it cannot be told (a UNC path or an unreadable file).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image_on_disk: Option<bool>,
+    /// The executable's path is inside the user or Windows temporary folder.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub image_in_temp: bool,
     #[serde(flatten)]
     pub facts: Facts,
     pub icon: Option<u32>,
@@ -180,6 +187,7 @@ struct Tracked {
     session: u32,
     name: Arc<str>,
     path: Option<Arc<str>>,
+    image_in_temp: bool,
     meta: Option<Arc<FileMeta>>,
     cpu_ticks: i64,
     cpu_cycles: u64,
@@ -233,6 +241,7 @@ pub(crate) struct ProcessTracker {
     signatures: Option<Arc<crate::signatures::SignatureStore>>,
     /// `SignatureStore::told` as of the last sample.
     signatures_told: u64,
+    images: Option<Arc<crate::image_state::ImageStore>>,
     facts: Option<facts::Reader>,
     last_instant: Option<Instant>,
     last_aligned: bool,
@@ -257,6 +266,7 @@ impl ProcessTracker {
             meta,
             signatures: None,
             signatures_told: 0,
+            images: None,
             facts: facts::Reader::new(),
             last_instant: None,
             last_aligned: false,
@@ -285,6 +295,12 @@ impl ProcessTracker {
     /// store the rows have none.
     pub fn set_signatures(&mut self, store: Arc<crate::signatures::SignatureStore>) {
         self.signatures = Some(store);
+    }
+
+    /// Where the existence of the files processes run is checked; without a
+    /// store the rows leave it unknown.
+    pub fn set_image_states(&mut self, store: Arc<crate::image_state::ImageStore>) {
+        self.images = Some(store);
     }
 
     pub fn sample(
@@ -380,6 +396,7 @@ impl ProcessTracker {
         self.last_instant = Some(now);
         self.last_systime = systime;
         let stale = cache_expired(Some(now), Instant::now());
+        let images = self.images.as_ref();
 
         let capacity_ticks = elapsed.map(|s| s * 1e7 * logical_cpus as f64);
         self.generation = !self.generation;
@@ -413,6 +430,9 @@ impl ProcessTracker {
                 Entry::Vacant(slot) => {
                     let name: Arc<str> = unsafe { p.image_name.to_string_lossy() }.into();
                     let path = self.paths.image_path(pid).map(Arc::from);
+                    let image_in_temp = path
+                        .as_deref()
+                        .is_some_and(crate::image_state::in_temp_path);
                     let runtime =
                         webview::is_webview(&name).then(|| Box::new(webview::State::default()));
                     self.by_pid.insert(pid, p.create_time);
@@ -445,6 +465,7 @@ impl ProcessTracker {
                             session: p.session_id,
                             name,
                             path,
+                            image_in_temp,
                             meta: None,
                             cpu_ticks,
                             cpu_cycles: p.cycle_time,
@@ -567,6 +588,11 @@ impl ProcessTracker {
                 version: meta.and_then(|m| m.version.clone()),
                 signature: entry.signature.clone(),
                 listening_ports: None,
+                image_on_disk: entry
+                    .path
+                    .as_ref()
+                    .and_then(|path| images.and_then(|store| store.get_or_request(path))),
+                image_in_temp: entry.image_in_temp,
                 facts: entry.facts.clone(),
                 icon: meta.and_then(|m| m.icon),
                 web_view: None,

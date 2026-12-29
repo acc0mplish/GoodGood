@@ -1205,7 +1205,7 @@ impl Desktop {
                 .map(|v| v.to_string())
                 .unwrap_or_else(missing)
         };
-        vec![
+        let mut facts = vec![
             (
                 label("processes.column.pid.label"),
                 selectable("details-pid", plain(&process["pid"])),
@@ -1290,7 +1290,27 @@ impl Desktop {
                     },
                 ),
             ),
-        ]
+        ];
+        let image_badges = crate::frontend::image_flags::badges(std::slice::from_ref(process));
+        if image_badges.contains(&crate::frontend::image_flags::Badge::MissingFile) {
+            facts.push((
+                label("processes.imageFlags.status"),
+                selectable(
+                    "details-image-state",
+                    label("processes.imageFlags.missingTitle"),
+                ),
+            ));
+        }
+        if image_badges.contains(&crate::frontend::image_flags::Badge::TempUnsigned) {
+            facts.push((
+                label("processes.imageFlags.location"),
+                selectable(
+                    "details-image-location",
+                    label("processes.imageFlags.tempUnsignedTitle"),
+                ),
+            ));
+        }
+        facts
     }
 
     /// Resource facts of one process, or of an app group's members added up.

@@ -403,6 +403,17 @@
     "unknown": "Unknown",
     "unknownHint": "The signature could not be checked because the file or the system catalogs could not be read."
   },
+  "imageFlags": {
+    "missingBadge": "Not on disk",
+    "missingTitle": "Executable file is not on disk",
+    "missingHint": "The executable the process runs is not at its original path. It may still be running from memory.",
+    "tempUnsignedBadge": "Temp, unsigned",
+    "tempUnsignedTitle": "Unsigned run from a temporary folder",
+    "tempUnsignedHint": "The executable is in a temporary folder and has no digital signature. Being unsigned does not mean it is malicious.",
+    "status": "File state",
+    "missing": "Executable file is not on disk",
+    "location": "File location"
+  },
   "pickWindow": {
     "label": "Pick window",
     "guide": "Click the window whose owning process you want to find. Press Esc or the right mouse button to cancel.",

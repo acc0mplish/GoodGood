@@ -277,6 +277,11 @@ pub fn run() -> anyhow::Result<()> {
     };
     let signature_checks = !options.test
         || std::env::var_os("GOODGOOD_TEST_SIGNATURES").is_some_and(|value| value == "1");
+    let images = if options.fixture.is_some() {
+        goodgood_core::image_state::ImageStore::inactive()
+    } else {
+        goodgood_core::image_state::ImageStore::new()
+    };
     let listening_ports = Arc::new(AtomicBool::new(false));
     let rules = Arc::new(RuleRunner::spawn(elevated));
     // The guard must read the marker (and set the sampler hold) before the
@@ -306,6 +311,7 @@ pub fn run() -> anyhow::Result<()> {
                 let meta = meta.clone();
                 let signatures = signatures.clone();
                 let listening_ports = listening_ports.clone();
+                let images = images.clone();
                 let test = options.test;
                 move || {
                     let mut collector =
@@ -314,6 +320,7 @@ pub fn run() -> anyhow::Result<()> {
                         });
                     collector.set_signatures(signatures);
                     collector.set_listening_ports(listening_ports);
+                    collector.set_image_states(images);
                     if !test {
                         collector.defer_process_network(
                             NETWORK_SESSION.get().expect("network identity initialized"),

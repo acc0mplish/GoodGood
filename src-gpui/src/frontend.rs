@@ -15,6 +15,7 @@ mod flip;
 mod gpu_usage;
 mod hundred;
 mod icon_motion;
+mod image_flags;
 mod inline;
 mod layout;
 mod lists;

@@ -407,6 +407,17 @@
     "unknown": "Desconocida",
     "unknownHint": "No se pudo comprobar la firma porque no se pudo leer el archivo ni consultar los catálogos del sistema."
   },
+  "imageFlags": {
+    "missingBadge": "No está en disco",
+    "missingTitle": "El archivo ejecutable no está en disco",
+    "missingHint": "El archivo ejecutable que ejecuta el proceso no está en su ruta original. Puede seguir ejecutándose desde la memoria.",
+    "tempUnsignedBadge": "Temp., sin firma",
+    "tempUnsignedTitle": "Ejecución sin firma desde una carpeta temporal",
+    "tempUnsignedHint": "El archivo ejecutable está en una carpeta temporal y no tiene firma digital. Que no esté firmado no significa que sea malicioso.",
+    "status": "Estado del archivo",
+    "missing": "El archivo ejecutable no está en disco",
+    "location": "Ubicación del archivo"
+  },
   "pickWindow": {
     "label": "Elegir ventana",
     "guide": "Haga clic en la ventana cuyo proceso propietario desea buscar. Pulse Esc o el botón derecho del ratón para cancelar.",

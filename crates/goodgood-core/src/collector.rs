@@ -251,6 +251,11 @@ impl Collector {
         self.processes.set_signatures(store);
     }
 
+    /// Has the rows tell whether their files are still on disk.
+    pub fn set_image_states(&mut self, store: std::sync::Arc<crate::image_state::ImageStore>) {
+        self.processes.set_image_states(store);
+    }
+
     /// Whether each sample maps listening TCP/UDP endpoints onto the rows.
     pub fn set_listening_ports(&mut self, visible: Arc<AtomicBool>) {
         self.listening_ports = visible;

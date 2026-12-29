@@ -276,6 +276,7 @@ const PROCESS_QUALIFIERS: &[&str] = &[
     "gmem",
     "signature",
     "port",
+    "image",
 ];
 
 /// A process's text values for a condition key, lowercase.
@@ -312,6 +313,7 @@ fn qualifier_texts(p: &Value, key: &str) -> Vec<String> {
         }
         "elevated" | "suspended" => yes_no(key),
         "signature" => super::signatures::qualifier_tokens(p),
+        "image" => super::image_flags::qualifier_tokens(p),
         // The category the name sort files it under.
         "type" => {
             let kind = if boolean(p, "appWindow") {
@@ -3586,5 +3588,32 @@ mod tests {
             &HashMap::new(),
         );
         assert!(none.is_empty());
+    }
+
+    #[test]
+    fn image_file_state_is_searchable_through_its_qualifier() {
+        let processes = vec![
+            json!({"pid":1,"createTime":1,"name":"gone.exe","imageOnDisk":false}),
+            json!({"pid":2,"createTime":2,"name":"tool.exe","imageInTemp":true,
+                "signature":{"state":"unsigned"}}),
+            json!({"pid":3,"createTime":3,"name":"plain.exe","imageInTemp":true,
+                "signature":{"state":"embedded"}}),
+        ];
+        let matching = |query: &str| {
+            pids(&rows_of(
+                &processes,
+                "list",
+                query,
+                "pid",
+                false,
+                &HashMap::new(),
+            ))
+        };
+        assert_eq!(matching("image:missing"), [1]);
+        assert_eq!(matching("image:offline"), [1]);
+        assert_eq!(matching("image:tempunsigned"), [2]);
+        assert_eq!(matching("image:temp"), [2, 3]);
+        assert_eq!(matching("-image:missing"), [2, 3]);
+        assert!(matching("image:present").is_empty());
     }
 }

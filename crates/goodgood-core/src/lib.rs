@@ -26,6 +26,7 @@ pub mod handles;
 pub mod hardware;
 pub mod history;
 pub mod i18n;
+pub mod image_state;
 pub mod inspect;
 pub mod installed_apps;
 pub mod meta;

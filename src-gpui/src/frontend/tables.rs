@@ -1910,7 +1910,7 @@ impl TableDelegate for NativeTable {
             .tone(index)
             .map(|tone| tone.color(&p).opacity(groups::HEADING_TINT));
         let row = &self.rows[index];
-        let (selected, fresh, searching) = self
+        let (selected, emphasis, searching) = self
             .owner
             .upgrade()
             .map(|owner| {
@@ -1919,11 +1919,16 @@ impl TableDelegate for NativeTable {
                     app.selected
                         .get(&self.page)
                         .is_some_and(|key| *key == row.key),
-                    self.page == "processes" && app.is_fresh(row),
+                    (self.page == "processes")
+                        .then(|| app.row_emphasis(row, !cx.reduce_motion()))
+                        .flatten(),
                     !app.query.trim().is_empty(),
                 )
             })
             .unwrap_or_default();
+        let exited = row.section.is_none()
+            && !row.members.is_empty()
+            && row.members.iter().all(|member| boolean(member, "exited"));
         // A heading cannot fold while a search shows every match; its row says so.
         let locked = (row.section.is_some() && searching && self.is_near(index))
             .then(|| label("processes.sectionSearching"));
@@ -1965,7 +1970,17 @@ impl TableDelegate for NativeTable {
         tr.when_some(refold, |d, refold| d.on_click(refold))
             // A group's heading in its colour (`groups`).
             .when_some(tint, |d, tint| d.bg(tint))
-            .when(fresh, |d| d.bg(p.network.opacity(0.15)))
+            .when_some(emphasis, |d, (kind, alpha)| {
+                let color = match kind {
+                    activity::Kind::New => p.good,
+                    activity::Kind::Exited => p.danger,
+                };
+                if !cx.reduce_motion() {
+                    window.request_animation_frame();
+                }
+                d.bg(color.opacity(0.18 * alpha))
+            })
+            .when(exited, |d| d.opacity(0.6))
             .when(selected, |d| {
                 d.child(
                     div()
@@ -2162,23 +2177,29 @@ impl Desktop {
             rows
         } else if self.page == "processes" {
             let users = self.user_groups();
-            model::process_rows(
-                values(&self.snapshot["processes"]),
-                model::ProcessOptions {
-                    mode: &self.view,
-                    query: &self.query,
-                    sort: &self.sort,
-                    descending: self.descending,
-                    expanded: &self.expanded,
-                    tree_expanded: &self.tree_expanded,
-                    sections: &self.sections,
-                    hosted: &self.hosted_services(),
-                    visibility: self.visibility_rules("processes").as_ref(),
-                    users: users.as_ref(),
-                    user_folds: &self.user_folds,
-                    open: false,
-                },
-            )
+            let visibility = self.visibility_rules("processes");
+            let hosted = self.hosted_services();
+            let options = model::ProcessOptions {
+                mode: &self.view,
+                query: &self.query,
+                sort: &self.sort,
+                descending: self.descending,
+                expanded: &self.expanded,
+                tree_expanded: &self.tree_expanded,
+                sections: &self.sections,
+                hosted: &hosted,
+                visibility: visibility.as_ref(),
+                users: users.as_ref(),
+                user_folds: &self.user_folds,
+                open: false,
+            };
+            if self.activity.exited_is_empty() {
+                model::process_rows(values(&self.snapshot["processes"]), options)
+            } else {
+                let mut processes = values(&self.snapshot["processes"]).to_vec();
+                processes.extend(self.activity.exited_values().cloned());
+                model::process_rows(&processes, options)
+            }
         } else if self.page == "devices" && self.devices.view == "tree" {
             self.devices_tree_rows()
         } else {

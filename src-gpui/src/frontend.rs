@@ -1,4 +1,5 @@
 //! Native views share the existing sampling and application services.
+mod activity;
 mod appearance;
 mod assets;
 mod audit;
@@ -374,8 +375,8 @@ struct Desktop {
     view_trace: Option<gpui_kit::gpui::profiler::journal::ForegroundJournalCollector>,
     snapshot_pending: bool,
     rows_epoch: u64,
-    /// The sample each running process first appeared in; 0 for those present at start.
-    first_seen: HashMap<String, u64>,
+    /// New and just-exited processes for the short row tints (`activity`).
+    activity: activity::Tracker,
     header_bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
     /// Hover hints on table cells, and the view that draws them (`tips`).
     tips: tips::Tips,
@@ -646,7 +647,7 @@ impl Desktop {
             view_trace: None,
             snapshot_pending: false,
             rows_epoch: 0,
-            first_seen: HashMap::new(),
+            activity: activity::Tracker::default(),
             header_bounds: Rc::new(RefCell::new(HashMap::new())),
             tips,
             tip_layer,

@@ -1812,6 +1812,28 @@ impl Desktop {
                         false,
                     ),
                 ));
+                let changes = self.toggle(
+                    "process-changes",
+                    label("settings.motion.processChanges.title"),
+                    self.prefs.get("processChanges", true),
+                    false,
+                    |this, on, window, cx| {
+                        this.preference("processChanges", json!(on), window, cx);
+                    },
+                    window,
+                    cx,
+                );
+                cards.push((
+                    CardWidth::Simple,
+                    self.setting_text(
+                        "processChanges",
+                        "PulseIcon",
+                        "settings.motion.processChanges.title",
+                        "settings.motion.processChanges.desc",
+                        vec![changes],
+                        false,
+                    ),
+                ));
                 let chart = self.chart_select("chart-mode", window, cx);
                 cards.push((
                     CardWidth::Simple,

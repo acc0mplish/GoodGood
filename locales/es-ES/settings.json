@@ -264,6 +264,10 @@
       "title": "Animaciones de la interfaz",
       "desc": "Anima transiciones de páginas, selección e iconos."
     },
+    "processChanges": {
+      "title": "Resaltar cambios de procesos",
+      "desc": "Tiñe brevemente de verde las filas de procesos nuevos y de rojo las recién finalizadas antes de volver al fondo normal. Sin animaciones de interfaz, el tinte aparece sin fundido."
+    },
     "chart": {
       "title": "Animaciones de los gráficos",
       "desc": "Más fotogramas dan gráficos más fluidos pero usan más recursos.",

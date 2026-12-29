@@ -264,6 +264,10 @@
       "title": "Animations de l’interface",
       "desc": "Anime transitions de pages, déplacement de sélection et icônes."
     },
+    "processChanges": {
+      "title": "Surligner les changements de processus",
+      "desc": "Teinte brièvement en vert les nouvelles lignes de processus et en rouge celles qui viennent de se terminer avant de revenir au fond normal. Sans animations de l’interface, la teinte s’affiche sans fondu."
+    },
     "chart": {
       "title": "Animations des graphiques",
       "desc": "Plus d’images par seconde rendent les graphiques plus fluides mais coûtent plus.",

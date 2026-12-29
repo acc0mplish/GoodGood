@@ -264,6 +264,10 @@
       "title": "Oberflächenanimationen",
       "desc": "Animiert Seitenwechsel, Auswahlbewegung und Symbole."
     },
+    "processChanges": {
+      "title": "Prozessänderungen hervorheben",
+      "desc": "Färbt neu gestartete Prozesszeilen kurz grün und gerade beendete kurz rot, bevor sie zum normalen Hintergrund zurückkehren. Ohne Oberflächenanimationen erscheint die Färbung ohne Überblendung."
+    },
     "chart": {
       "title": "Diagrammanimationen",
       "desc": "Höhere Bildraten sind flüssiger, kosten aber mehr Ressourcen.",

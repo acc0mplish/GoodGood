@@ -264,6 +264,10 @@
       "title": "Interface animations",
       "desc": "Animates page transitions, selection movement and icons."
     },
+    "processChanges": {
+      "title": "Highlight process changes",
+      "desc": "Briefly tints newly started process rows green and just-exited rows red before returning to the normal background. Without interface animations the tint appears without fading."
+    },
     "chart": {
       "title": "Chart animations",
       "desc": "Higher frame rates are smoother but use more resources.",

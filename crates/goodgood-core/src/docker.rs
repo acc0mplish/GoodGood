@@ -21,15 +21,18 @@ pub mod model;
 #[cfg(test)]
 mod testing;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
-use http::{Client, Error as HttpError, MAX_LIST_BYTES, MAX_STATS_BYTES, MAX_VERSION_BYTES};
-use model::{EngineVersion, ListEntry, StatsSample, Unsupported};
+use http::{
+    Client, Error as HttpError, MAX_DETAIL_BYTES, MAX_LIST_BYTES, MAX_STATS_BYTES,
+    MAX_VERSION_BYTES,
+};
+use model::{EngineVersion, HistoryPoint, ListEntry, StatsSample, Unsupported};
 
 pub use http::{PIPE_PREFIX, valid_pipe_name};
 
@@ -175,6 +178,9 @@ pub struct EngineView {
     pub error_code: Option<u32>,
 }
 
+/// The most recent CPU and memory readings kept for a container's mini curve.
+const HISTORY_POINTS: usize = 24;
+
 /// One container row. Rates are bytes per second.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -190,6 +196,16 @@ pub struct ContainerRow {
     pub blk_read: Option<u64>,
     pub blk_write: Option<u64>,
     pub pids: Option<u64>,
+    /// Recent readings, oldest first, for the details panel.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub history: Vec<HistoryPoint>,
+}
+
+/// The read-only details of one container fetched on demand.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContainerDetails {
+    pub restart_policy: Option<String>,
 }
 
 /// What a round returns: the engine and its containers.
@@ -286,6 +302,7 @@ struct Tracked {
     at: Instant,
     sample: StatsSample,
     figures: Figures,
+    history: VecDeque<HistoryPoint>,
 }
 
 #[derive(Clone, Default)]
@@ -409,6 +426,7 @@ impl DockerMonitor {
         let rows: Vec<ContainerRow> = entries
             .into_iter()
             .map(|entry| {
+                let entry_full_id = entry.full_id.clone();
                 let figures = self
                     .tracked
                     .get(&entry.full_id)
@@ -424,6 +442,11 @@ impl DockerMonitor {
                     blk_read: figures.blk_read,
                     blk_write: figures.blk_write,
                     pids: figures.pids,
+                    history: self
+                        .tracked
+                        .get(&entry_full_id)
+                        .map(|tracked| tracked.history.iter().cloned().collect())
+                        .unwrap_or_default(),
                 }
             })
             .collect();
@@ -580,14 +603,34 @@ impl DockerMonitor {
                 }
                 None => figures_of(&sample),
             };
-            self.tracked.insert(
-                entry.full_id.clone(),
-                Tracked {
-                    at,
-                    sample,
-                    figures,
-                },
-            );
+            let point = HistoryPoint {
+                cpu: figures.cpu,
+                mem: figures.mem_usage,
+            };
+            match self.tracked.get_mut(&entry.full_id) {
+                Some(tracked) => {
+                    tracked.at = at;
+                    tracked.sample = sample;
+                    tracked.figures = figures;
+                    tracked.history.push_back(point);
+                    while tracked.history.len() > HISTORY_POINTS {
+                        tracked.history.pop_front();
+                    }
+                }
+                None => {
+                    let mut history = VecDeque::new();
+                    history.push_back(point);
+                    self.tracked.insert(
+                        entry.full_id.clone(),
+                        Tracked {
+                            at,
+                            sample,
+                            figures,
+                            history,
+                        },
+                    );
+                }
+            }
         }
         // Every running container has a reading from this round, or an older
         // one, or none yet.
@@ -596,6 +639,43 @@ impl DockerMonitor {
             || running
                 .iter()
                 .any(|entry| !self.tracked.contains_key(&entry.full_id))
+    }
+
+    /// Reads one container's read-only details (`/containers/{id}/json`) for
+    /// the details panel. Only `GET` is sent; the identifier is checked before
+    /// it enters the path and is never logged.
+    fn details(&mut self, id: &str) -> Result<ContainerDetails, &'static str> {
+        let valid =
+            !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_alphanumeric());
+        if !valid {
+            return Err("notFound");
+        }
+        let session = match self.session.take() {
+            Some(session) => session,
+            None => match self.establish() {
+                Ok(session) => session,
+                Err(_) => return Err("unavailable"),
+            },
+        };
+        let path = format!("/v{}/containers/{}/json", session.api, id);
+        let outcome = match session
+            .client
+            .get(&path, MAX_DETAIL_BYTES, self.limits.list_timeout)
+        {
+            Ok(reply) if reply.status == 200 => Ok(ContainerDetails {
+                restart_policy: model::parse_restart_policy(&reply.body),
+            }),
+            Ok(reply) if reply.status == 404 => Err("notFound"),
+            Ok(_) | Err(HttpError::Malformed | HttpError::Truncated | HttpError::TooLarge) => {
+                Err("failed")
+            }
+            Err(HttpError::NotFound) => Err("notFound"),
+            Err(_) => Err("failed"),
+        };
+        if !matches!(outcome, Err("failed")) {
+            self.session = Some(session);
+        }
+        outcome
     }
 
     /// The statistics of `chosen`, in order, read by at most `workers`
@@ -713,6 +793,20 @@ impl Shared {
         };
         monitor.read()
     }
+
+    /// Fetches one container's read-only details on behalf of the interface.
+    pub fn details(&self, id: &str) -> Result<ContainerDetails, &'static str> {
+        let mut monitor = match self.0.lock() {
+            Ok(monitor) => monitor,
+            Err(poisoned) => {
+                self.0.clear_poison();
+                let mut monitor = poisoned.into_inner();
+                *monitor = DockerMonitor::new();
+                monitor
+            }
+        };
+        monitor.details(id)
+    }
 }
 
 #[cfg(test)]
@@ -825,6 +919,45 @@ mod tests {
             step * 1000,
             step * 600
         )
+    }
+
+    #[test]
+    fn readings_keep_a_bounded_history_and_inspect_reads_restart_policy() {
+        let rounds = std::sync::Arc::new(AtomicUsize::new(0));
+        let server = Mock::start({
+            let rounds = rounds.clone();
+            move |path: &str| {
+                if path == "/version" {
+                    Reply::json(&version("1.52", "1.44", "linux"))
+                } else if path == "/v1.52/containers/json?all=1" {
+                    rounds.fetch_add(1, Ordering::AcqRel);
+                    Reply::json(&list(1, 1))
+                } else if path.contains("/stats?stream=false&one-shot=true") {
+                    Reply::json(&stats(rounds.load(Ordering::Acquire) as u64, "linux"))
+                } else if path.ends_with("/json") {
+                    if path.contains("/missing/") {
+                        Reply::status(404, "{}")
+                    } else {
+                        Reply::json(r#"{"HostConfig":{"RestartPolicy":{"Name":"always"}}}"#)
+                    }
+                } else {
+                    Reply::status(404, "{}")
+                }
+            }
+        });
+        let mut monitor = DockerMonitor::with_pipe(server.pipe());
+        let mut view = monitor.read();
+        for _ in 0..30 {
+            view = monitor.read();
+        }
+        let row = &view.containers[0];
+        assert!(row.history.len() >= 2 && row.history.len() <= super::HISTORY_POINTS);
+        let id = row.entry.full_id.clone();
+        let details = monitor.details(&id).unwrap();
+        assert_eq!(details.restart_policy.as_deref(), Some("always"));
+        assert_eq!(monitor.details("missing").err(), Some("notFound"));
+        assert_eq!(monitor.details("../bad").err(), Some("notFound"));
+        assert!(server.methods().iter().all(|method| method == "GET"));
     }
 
     #[test]

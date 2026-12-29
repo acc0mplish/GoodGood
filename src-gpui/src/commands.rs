@@ -1276,6 +1276,15 @@ pub fn list_containers(state: State<'_, DockerState>) -> ContainerView {
     state.read()
 }
 
+/// One container's read-only details, fetched with a `GET` when its row is
+/// selected.
+pub fn container_details(
+    state: State<'_, DockerState>,
+    id: String,
+) -> Result<goodgood_core::docker::ContainerDetails, String> {
+    state.details(&id).map_err(str::to_owned)
+}
+
 /// Every present device with judgments, system information and counts, for the
 /// devices page.
 pub fn list_devices() -> Result<devices::DeviceListView, String> {

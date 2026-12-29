@@ -39,6 +39,45 @@
     "unsupportedVersion": "Docker 엔진의 API 버전이 지원하는 범위에 없습니다.",
     "error": "Docker 엔진에서 목록을 읽지 못했습니다."
   },
+  "grouping": {
+    "list": "목록",
+    "projects": "프로젝트별 그룹",
+    "standalone": "Compose 프로젝트 없음"
+  },
+  "groupSummary": "실행 중 {running} · 전체 {total}",
+  "restart": {
+    "no": "자동 재시작 안 함",
+    "always": "항상 다시 시작",
+    "onFailure": "실패 시 다시 시작",
+    "unlessStopped": "수동 중지 전까지 다시 시작"
+  },
+  "details": {
+    "ports": "포트 매핑",
+    "noPorts": "포트 매핑 없음",
+    "mounts": "볼륨 마운트",
+    "noMounts": "마운트 없음",
+    "networks": "연결 네트워크",
+    "noNetworks": "연결 네트워크 없음",
+    "restartPolicy": "재시작 정책",
+    "restartLoading": "읽는 중",
+    "restartUnavailable": "확인할 수 없음",
+    "readOnly": "읽기 전용",
+    "readWrite": "읽기·쓰기",
+    "state": "상태",
+    "image": "이미지",
+    "id": "ID",
+    "cpu": "CPU",
+    "memory": "메모리",
+    "gone": "이 컨테이너는 더 이상 존재하지 않습니다",
+    "hint": "컨테이너를 선택하면 포트와 마운트 정보를 표시합니다",
+    "gateway": "게이트웨이 {gateway}",
+    "mount": {
+      "bind": "바인드",
+      "volume": "볼륨",
+      "tmpfs": "tmpfs",
+      "other": "기타"
+    }
+  },
   "menu": {
     "copyName": "이름 복사",
     "copyId": "ID 복사",

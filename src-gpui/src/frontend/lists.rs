@@ -63,10 +63,84 @@ pub(super) struct ListSpec {
     /// Titles and the collation order follow the interface language.
     pub locale: Locale,
     pub visibility: Option<visibility::Rules>,
-    /// Network only: connections are grouped by owning program.
-    pub network_grouped: bool,
-    /// Network only: folded owning-program groups, sorted by key.
-    pub network_collapsed: Vec<String>,
+    /// Connections are grouped by owning program, or containers by Compose
+    /// project.
+    pub grouped: bool,
+    /// Folded group keys of the grouped list, sorted by key.
+    pub collapsed_groups: Vec<String>,
+}
+
+/// Prefix of the heading rows of the grouped containers view.
+const CONTAINER_GROUP_PREFIX: &str = "cg:";
+
+fn container_group(raw: &Value) -> (String, String) {
+    match raw["project"]
+        .as_str()
+        .map(str::trim)
+        .filter(|project| !project.is_empty())
+    {
+        Some(project) => (format!("project:{project}"), project.to_owned()),
+        None => ("standalone".into(), label("containers.grouping.standalone")),
+    }
+}
+
+/// Wraps the filtered, ordered container rows into Compose project groups.
+/// Containers without a project follow in their own group. While searching,
+/// every group opens.
+fn group_container_rows(rows: Vec<Row>, collapsed: &[String], unlocked: bool) -> Vec<Row> {
+    if rows.is_empty() {
+        return rows;
+    }
+    let mut order: Vec<String> = Vec::new();
+    let mut groups: HashMap<String, (String, Vec<Row>)> = HashMap::new();
+    for row in rows {
+        let (key, title) = container_group(&row.raw);
+        if !groups.contains_key(&key) {
+            order.push(key.clone());
+            groups.insert(key.clone(), (title, Vec::new()));
+        }
+        if let Some((_, children)) = groups.get_mut(&key) {
+            children.push(row);
+        }
+    }
+    let mut entries: Vec<(String, String, Vec<Row>)> = order
+        .into_iter()
+        .filter_map(|key| {
+            let (title, children) = groups.remove(&key)?;
+            Some((key, title, children))
+        })
+        .collect();
+    entries.sort_by(|a, b| {
+        (a.0 == "standalone")
+            .cmp(&(b.0 == "standalone"))
+            .then_with(|| collation::key(&a.1).cmp(&collation::key(&b.1)))
+            .then_with(|| a.0.cmp(&b.0))
+    });
+    let mut out = Vec::new();
+    for (key, title, children) in entries {
+        let total = children.len();
+        let running = children
+            .iter()
+            .filter(|row| text(&row.raw, "state") == "running")
+            .count();
+        let expanded = unlocked || !collapsed.iter().any(|collapsed_key| collapsed_key == &key);
+        let mut heading = Row::item(
+            serde_json::json!({"entryCount": total.to_string()}),
+            format!("{CONTAINER_GROUP_PREFIX}{key}"),
+            title,
+        );
+        heading.section = Some("container".into());
+        heading.expanded = expanded;
+        heading.detail = tr!("containers.groupSummary", running = running, total = total);
+        out.push(heading);
+        if expanded {
+            for mut child in children {
+                child.nested = true;
+                out.push(child);
+            }
+        }
+    }
+    out
 }
 
 /// How long a newly opened connection keeps its pale highlight.
@@ -756,9 +830,12 @@ pub(super) fn list_rows(spec: &ListSpec, source: &[Value], owners: &Owners) -> V
         rows.sort_by_key(|row| !boolean(&row.raw, "problem"));
     }
     rows.sort_by_key(|row| !row.pinned);
-    if network && spec.network_grouped {
+    if network && spec.grouped {
         let unlocked = !query.is_empty() || !parsed.qualifiers.is_empty();
-        rows = group_connection_rows(rows, owners, &spec.network_collapsed, unlocked);
+        rows = group_connection_rows(rows, owners, &spec.collapsed_groups, unlocked);
+    } else if page == "containers" && spec.grouped {
+        let unlocked = !query.is_empty() || !parsed.qualifiers.is_empty();
+        rows = group_container_rows(rows, &spec.collapsed_groups, unlocked);
     }
     rows
 }
@@ -892,9 +969,15 @@ impl Desktop {
             marks: self.marks_of(page),
             locale: goodgood_core::i18n::locale(),
             visibility: self.visibility_rules(page),
-            network_grouped: page == "network" && self.network_grouped,
-            network_collapsed: if page == "network" && self.network_grouped {
+            grouped: (page == "network" && self.network_grouped)
+                || (page == "containers" && self.containers_grouped),
+            collapsed_groups: if page == "network" && self.network_grouped {
                 let mut collapsed: Vec<String> = self.network_collapsed.iter().cloned().collect();
+                collapsed.sort();
+                collapsed
+            } else if page == "containers" && self.containers_grouped {
+                let mut collapsed: Vec<String> =
+                    self.containers_collapsed.iter().cloned().collect();
                 collapsed.sort();
                 collapsed
             } else {
@@ -1092,8 +1175,8 @@ mod tests {
             marks,
             locale: goodgood_core::i18n::locale(),
             visibility: None,
-            network_grouped: false,
-            network_collapsed: Vec::new(),
+            grouped: false,
+            collapsed_groups: Vec::new(),
         }
     }
     fn connections() -> Vec<Value> {
@@ -1415,8 +1498,8 @@ mod tests {
                 marks: Value::Null,
                 locale: goodgood_core::i18n::locale(),
                 visibility: None,
-                network_grouped: false,
-                network_collapsed: Vec::new(),
+                grouped: false,
+                collapsed_groups: Vec::new(),
             };
             list_rows(
                 &spec,
@@ -1445,8 +1528,8 @@ mod tests {
             marks: Value::Null,
             locale: goodgood_core::i18n::locale(),
             visibility: None,
-            network_grouped: false,
-            network_collapsed: Vec::new(),
+            grouped: false,
+            collapsed_groups: Vec::new(),
         };
         assert_eq!(list_rows(&direction, &connections(), &owners).len(), 1);
         assert_eq!(
@@ -1563,7 +1646,7 @@ mod tests {
         let owners = owners(&processes(), &connections());
         let source = connections();
         let mut grouped = spec("name", false, "", json!({}));
-        grouped.network_grouped = true;
+        grouped.grouped = true;
         let rows = list_rows(&grouped, &source, &owners);
         let headings: Vec<&Row> = rows.iter().filter(|row| row.section.is_some()).collect();
         assert_eq!(headings.len(), 2);
@@ -1590,7 +1673,7 @@ mod tests {
             4
         );
         // Folding a group hides its connections but keeps its summary line.
-        grouped.network_collapsed = vec!["proc:server.exe".into()];
+        grouped.collapsed_groups = vec!["proc:server.exe".into()];
         let rows = list_rows(&grouped, &source, &owners);
         let server = rows
             .iter()
@@ -1626,7 +1709,7 @@ mod tests {
         // A pinned connection stays pinned, leads its group, and brings its
         // group first.
         let mut pinned = spec("name", false, "", json!({}));
-        pinned.network_grouped = true;
+        pinned.grouped = true;
         pinned.marks = json!({"tcp|server.exe|local|8080": {"pinned": true}});
         let rows = list_rows(&pinned, &source, &owners);
         let first_heading = rows.iter().find(|row| row.section.is_some()).unwrap();
@@ -1643,7 +1726,7 @@ mod tests {
             json!({"protocol":"tcp","ipv6":false,"localAddress":"0.0.0.0","localPort":81,"state":"listen","pid":99,"direction":"listen"}),
         ];
         let mut grouped = spec("name", false, "", json!({}));
-        grouped.network_grouped = true;
+        grouped.grouped = true;
         let rows = list_rows(&grouped, &source, &HashMap::new());
         let keys: Vec<&str> = rows
             .iter()
@@ -1652,6 +1735,54 @@ mod tests {
             .collect();
         assert!(keys.contains(&"ng:unowned"));
         assert!(keys.contains(&"ng:exited"));
+    }
+
+    #[test]
+    fn grouped_containers_collapse_by_compose_project() {
+        let source = vec![
+            json!({"fullId":"aaa111","id":"aaa","name":"web","image":"nginx","state":"running","project":"shop"}),
+            json!({"fullId":"bbb222","id":"bbb","name":"db","image":"postgres","state":"exited","project":"shop"}),
+            json!({"fullId":"ccc333","id":"ccc","name":"cache","image":"redis","state":"running"}),
+        ];
+        let mut grouped = container_spec("name", false, "");
+        grouped.grouped = true;
+        let rows = list_rows(&grouped, &source, &HashMap::new());
+        let headings: Vec<&Row> = rows.iter().filter(|row| row.section.is_some()).collect();
+        assert_eq!(headings.len(), 2);
+        assert_eq!(headings[0].key, "cg:project:shop");
+        assert_eq!(headings[0].raw["entryCount"], "2");
+        assert_eq!(
+            headings[0].detail,
+            crate::frontend::tr!("containers.groupSummary", running = 1, total = 2)
+        );
+        assert_eq!(headings[1].key, "cg:standalone");
+        assert_eq!(headings[1].raw["entryCount"], "1");
+        grouped.collapsed_groups = vec!["project:shop".into()];
+        let rows = list_rows(&grouped, &source, &HashMap::new());
+        let shop = rows
+            .iter()
+            .find(|row| row.key == "cg:project:shop")
+            .unwrap();
+        assert!(!shop.expanded);
+        assert!(
+            !rows
+                .iter()
+                .any(|row| row.section.is_none() && row.raw["fullId"] == "aaa111")
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.section.is_none() && row.raw["fullId"] == "ccc333")
+        );
+        let mut searched = grouped.clone();
+        searched.query = "web".into();
+        let rows = list_rows(&searched, &source, &HashMap::new());
+        let shop = rows
+            .iter()
+            .find(|row| row.key == "cg:project:shop")
+            .unwrap();
+        assert!(shop.expanded);
+        assert_eq!(shop.raw["entryCount"], "1");
+        assert!(!rows.iter().any(|row| row.key == "cg:standalone"));
     }
 
     #[test]

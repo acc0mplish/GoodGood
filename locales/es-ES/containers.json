@@ -39,6 +39,45 @@
     "unsupportedVersion": "La versión de la API del motor de Docker está fuera del intervalo compatible.",
     "error": "No se pudo leer la lista desde el motor de Docker."
   },
+  "grouping": {
+    "list": "Lista",
+    "projects": "Agrupar por proyecto",
+    "standalone": "Sin proyecto de Compose"
+  },
+  "groupSummary": "En ejecución {running} · Total {total}",
+  "restart": {
+    "no": "No reiniciar automáticamente",
+    "always": "Reiniciar siempre",
+    "onFailure": "Reiniciar si falla",
+    "unlessStopped": "Reiniciar salvo que se detenga"
+  },
+  "details": {
+    "ports": "Asignaciones de puertos",
+    "noPorts": "Sin asignaciones de puertos",
+    "mounts": "Montajes de volumen",
+    "noMounts": "Sin montajes",
+    "networks": "Redes",
+    "noNetworks": "Sin redes",
+    "restartPolicy": "Política de reinicio",
+    "restartLoading": "Leyendo…",
+    "restartUnavailable": "No disponible",
+    "readOnly": "Solo lectura",
+    "readWrite": "Lectura/escritura",
+    "state": "Estado",
+    "image": "Imagen",
+    "id": "ID",
+    "cpu": "CPU",
+    "memory": "Memoria",
+    "gone": "Este contenedor ya no existe",
+    "hint": "Seleccione un contenedor para ver sus puertos y montajes",
+    "gateway": "Puerta de enlace {gateway}",
+    "mount": {
+      "bind": "Enlace",
+      "volume": "Volumen",
+      "tmpfs": "tmpfs",
+      "other": "Otro"
+    }
+  },
   "menu": {
     "copyName": "Copiar nombre",
     "copyId": "Copiar ID",

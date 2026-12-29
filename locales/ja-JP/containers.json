@@ -39,6 +39,45 @@
     "unsupportedVersion": "Docker エンジンの API バージョンが対応範囲外です。",
     "error": "Docker エンジンから一覧を読み取れませんでした。"
   },
+  "grouping": {
+    "list": "一覧",
+    "projects": "プロジェクトごとにグループ化",
+    "standalone": "Compose プロジェクトなし"
+  },
+  "groupSummary": "実行中 {running} · 合計 {total}",
+  "restart": {
+    "no": "自動で再起動しない",
+    "always": "常に再起動",
+    "onFailure": "失敗時に再起動",
+    "unlessStopped": "停止するまで再起動"
+  },
+  "details": {
+    "ports": "ポート マッピング",
+    "noPorts": "ポート マッピングなし",
+    "mounts": "ボリューム マウント",
+    "noMounts": "マウントなし",
+    "networks": "接続ネットワーク",
+    "noNetworks": "接続ネットワークなし",
+    "restartPolicy": "再起動ポリシー",
+    "restartLoading": "読み込み中…",
+    "restartUnavailable": "確認できません",
+    "readOnly": "読み取り専用",
+    "readWrite": "読み書き",
+    "state": "状態",
+    "image": "イメージ",
+    "id": "ID",
+    "cpu": "CPU",
+    "memory": "メモリ",
+    "gone": "このコンテナーは存在しません",
+    "hint": "コンテナーを選択するとポートとマウントの情報を表示します",
+    "gateway": "ゲートウェイ {gateway}",
+    "mount": {
+      "bind": "バインド",
+      "volume": "ボリューム",
+      "tmpfs": "tmpfs",
+      "other": "その他"
+    }
+  },
   "menu": {
     "copyName": "名前をコピー",
     "copyId": "ID をコピー",

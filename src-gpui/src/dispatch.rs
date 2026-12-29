@@ -354,6 +354,11 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             host.state(),
         ))
         .expect("serializable command response")),
+        "container_details" => {
+            crate::commands::container_details(host.state(), argument::<String>(&args, "id")?)
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
         "list_devices" => crate::commands::list_devices()
             .map(|value| serde_json::to_value(value).expect("serializable command response"))
             .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),

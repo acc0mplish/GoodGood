@@ -186,7 +186,28 @@ impl Desktop {
             "devices" => self.devices_view(window, cx),
             "logs" => self.logs_view(window, cx),
             "network" if self.network_view == "traffic" => self.traffic_view(window, cx),
-            "services" | "startup" | "network" | "containers" => {
+            "containers" => {
+                let table = self.table_view(window, cx);
+                let footer = self.containers_footer().map(|(summary, note)| {
+                    div()
+                        .flex_shrink_0()
+                        .px_3()
+                        .py_1p5()
+                        .border_t_1()
+                        .border_color(self.palette.stroke)
+                        .flex()
+                        .justify_between()
+                        .items_center()
+                        .gap_3()
+                        .text_size(theme::font(12.))
+                        .text_color(self.palette.muted)
+                        .child(summary)
+                        .child(div().truncate().child(note))
+                        .into_any_element()
+                });
+                return self.list_card(table, footer, window, cx);
+            }
+            "services" | "startup" | "network" => {
                 let table = self.table_view(window, cx);
                 if self.page == "network" {
                     let items = self.connections.as_deref().map(values).unwrap_or_default();

@@ -347,6 +347,24 @@ impl Desktop {
             cx.notify();
             return;
         }
+        if pending.command == "container_details" {
+            if self.page == "containers"
+                && self.containers_enabled()
+                && let Some(key) = pending.args["id"]
+                    .as_str()
+                    .map(|id| format!("containerDetail.{id}"))
+            {
+                let value = match result {
+                    Ok(value) => value,
+                    Err(error) => {
+                        json!({"error": error.as_str().unwrap_or("failed")})
+                    }
+                };
+                self.data.insert(key, value);
+            }
+            cx.notify();
+            return;
+        }
         if matches!(
             pending.command.as_str(),
             "start_traffic" | "stop_traffic" | "clear_traffic" | "install_traffic_ca"
@@ -1192,6 +1210,8 @@ impl Desktop {
                 // left; the page reads them again when it is shown.
                 if self.page == "containers" && page != "containers" {
                     self.data.remove("containers");
+                    self.data
+                        .retain(|key, _| !key.starts_with("containerDetail."));
                 }
                 // Sensitive values are shown only until the page is left.
                 self.audit.revealed = None;
@@ -1267,6 +1287,9 @@ impl Desktop {
                     if self.page == "processes" {
                         self.details_track(&key, window, cx);
                     }
+                    if self.page == "containers" {
+                        self.container_details_track(&key, window, cx);
+                    }
                 }
             }
             Action::Fold(key) => {
@@ -1296,6 +1319,15 @@ impl Desktop {
                             self.network_collapsed.insert(group);
                         }
                         self.refresh_connections(cx);
+                    }
+                    return;
+                } else if self.page == "containers" {
+                    if self.query.trim().is_empty() {
+                        let group = key.strip_prefix("cg:").unwrap_or(&key).to_owned();
+                        if !self.containers_collapsed.remove(&group) {
+                            self.containers_collapsed.insert(group);
+                        }
+                        self.rebuild_rows(false, cx);
                     }
                     return;
                 } else if self.page == "devices" {
@@ -1434,6 +1466,14 @@ impl Desktop {
                     self.network_grouped = grouped;
                     self.prefs.set("networkGrouped", grouped);
                     self.refresh_connections(cx);
+                    cx.notify();
+                }
+            }
+            Action::ContainerGrouped(grouped) => {
+                if self.containers_grouped != grouped {
+                    self.containers_grouped = grouped;
+                    self.prefs.set("containers.grouped", grouped);
+                    self.rebuild_rows(false, cx);
                     cx.notify();
                 }
             }

@@ -187,6 +187,8 @@ enum Action {
     NetworkView(String),
     /// Switches the connections list between flat and grouped by app.
     NetworkGrouped(bool),
+    /// Switches the containers list between flat and grouped by Compose project.
+    ContainerGrouped(bool),
     /// The security audit page's controls.
     Audit(audit::AuditAction),
     /// The devices page's controls.
@@ -439,6 +441,10 @@ struct Desktop {
     network_grouped: bool,
     /// Owning-program groups folded in the grouped connections view.
     network_collapsed: HashSet<String>,
+    /// The containers list is grouped by Compose project instead of flat.
+    containers_grouped: bool,
+    /// Compose project groups folded in the grouped containers view.
+    containers_collapsed: HashSet<String>,
     /// Connection keys seen in the previous read, to spot newly opened ones.
     connection_keys: Option<HashSet<String>>,
     /// Connections first seen recently, until the highlight fades.
@@ -705,6 +711,8 @@ impl Desktop {
             network_view: prefs.get::<String>("networkView", "connections".into()),
             network_grouped: prefs.get("networkGrouped", false),
             network_collapsed: HashSet::new(),
+            containers_grouped: prefs.get("containers.grouped", false),
+            containers_collapsed: HashSet::new(),
             connection_keys: None,
             recent_connections: HashMap::new(),
             recent_clear_pending: false,

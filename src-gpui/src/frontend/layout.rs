@@ -1191,6 +1191,26 @@ impl Desktop {
                     .child(self.details_button(cx))
             }
             "services" => row.child(self.service_actions(cx)),
+            "containers" => row
+                .child(self.segments(
+                    "container-grouping",
+                    vec![
+                        (
+                            label("containers.grouping.list"),
+                            None,
+                            Action::ContainerGrouped(false),
+                            !self.containers_grouped,
+                        ),
+                        (
+                            label("containers.grouping.projects"),
+                            None,
+                            Action::ContainerGrouped(true),
+                            self.containers_grouped,
+                        ),
+                    ],
+                    cx,
+                ))
+                .child(self.details_button(cx)),
             "network" => {
                 let view = self.segments(
                     "network-view",

@@ -2792,8 +2792,8 @@ mod tests {
                 marks: serde_json::Value::Null,
                 locale: Locale::EnUs,
                 visibility: None,
-                network_grouped: false,
-                network_collapsed: Vec::new(),
+                grouped: false,
+                collapsed_groups: Vec::new(),
             };
             list_rows(&spec, &source, &HashMap::new())
                 .into_iter()

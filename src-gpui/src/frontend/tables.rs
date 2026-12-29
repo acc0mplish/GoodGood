@@ -2556,7 +2556,9 @@ impl Desktop {
                     TableEvent::DoubleClickedRow(index) => {
                         if let Some(row) = this.rows.get(*index) {
                             let row = row.clone();
-                            if this.page == "network" && row.section.is_some() {
+                            if matches!(this.page.as_str(), "network" | "containers")
+                                && row.section.is_some()
+                            {
                                 // The heading folded on the first click already.
                             } else if this.page == "processes"
                                 || (this.page == "devices" && this.devices.view == "tree")

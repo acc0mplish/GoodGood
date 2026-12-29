@@ -72,14 +72,18 @@ pub struct InfMetadata {
 fn decode(bytes: &[u8]) -> String {
     if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
         let units: Vec<u16> = rest
-            .chunks_exact(2)
-            .map(|chunk| u16::from_le_bytes([chunk[0], chunk[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|chunk| u16::from_le_bytes(*chunk))
             .collect();
         String::from_utf16_lossy(&units)
     } else if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
         let units: Vec<u16> = rest
-            .chunks_exact(2)
-            .map(|chunk| u16::from_be_bytes([chunk[0], chunk[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|chunk| u16::from_be_bytes(*chunk))
             .collect();
         String::from_utf16_lossy(&units)
     } else {
@@ -326,10 +330,10 @@ pub fn folder_size(directory: &Path) -> u64 {
         };
         if kind.is_dir() {
             total = total.saturating_add(folder_size(&entry.path()));
-        } else if kind.is_file() {
-            if let Ok(metadata) = entry.metadata() {
-                total = total.saturating_add(metadata.len());
-            }
+        } else if kind.is_file()
+            && let Ok(metadata) = entry.metadata()
+        {
+            total = total.saturating_add(metadata.len());
         }
     }
     total

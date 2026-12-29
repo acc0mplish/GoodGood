@@ -305,6 +305,7 @@ impl Diff {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn compare<T>(
     category: Category,
     before: &[T],

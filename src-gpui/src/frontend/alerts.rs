@@ -84,23 +84,23 @@ pub(super) fn duration_options(current: u64) -> (Vec<u64>, usize) {
 fn alert_values(snapshot: &Value) -> AlertValues {
     let sys = &snapshot["system"];
     let hw = &snapshot["hardware"];
-    let mut readings = AlertValues::default();
-    readings.cpu_usage = sys["cpu"].as_f64();
     let total = number(sys, "memTotal");
     let used = sys["memUsed"].as_f64();
-    readings.memory_usage = (total > 0.)
-        .then(|| used.map(|used| used / total * 100.))
-        .flatten();
-    readings.cpu_temperature = model::cpu_temperature(hw);
     let gpu = super::monitors::main_gpu(hw);
-    readings.gpu_usage = gpu.and_then(|gpu| gpu["util"].as_f64());
-    readings.gpu_temperature = gpu.and_then(|gpu| gpu["temperature"].as_f64());
-    readings.disk_temperature = values(&hw["disks"])
-        .iter()
-        .filter_map(|disk| disk["temperature"].as_f64())
-        .filter(|temperature| *temperature > 0.)
-        .reduce(f64::max);
-    readings
+    AlertValues {
+        cpu_usage: sys["cpu"].as_f64(),
+        memory_usage: (total > 0.)
+            .then(|| used.map(|used| used / total * 100.))
+            .flatten(),
+        cpu_temperature: model::cpu_temperature(hw),
+        gpu_usage: gpu.and_then(|gpu| gpu["util"].as_f64()),
+        gpu_temperature: gpu.and_then(|gpu| gpu["temperature"].as_f64()),
+        disk_temperature: values(&hw["disks"])
+            .iter()
+            .filter_map(|disk| disk["temperature"].as_f64())
+            .filter(|temperature| *temperature > 0.)
+            .reduce(f64::max),
+    }
 }
 
 fn performance_device(metric: AlertMetric, snapshot: &Value) -> Option<String> {
@@ -114,7 +114,7 @@ fn performance_device(metric: AlertMetric, snapshot: &Value) -> Option<String> {
         }
         AlertMetric::DiskTemperature => {
             let disk = values(&hw["disks"])
-                .into_iter()
+                .iter()
                 .filter(|disk| disk["temperature"].as_f64().is_some_and(|t| t > 0.))
                 .max_by(|a, b| number(a, "temperature").total_cmp(&number(b, "temperature")))?;
             let index = &disk["info"]["index"];

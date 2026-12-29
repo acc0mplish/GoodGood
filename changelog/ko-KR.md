@@ -39,6 +39,7 @@ GoodGood 각 버전에서 사용자가 확인할 수 있는 변경 사항입니�
 - **설정 가져오기와 시작 프로그램, 기록 내보내기**: 설정 가져오기 결과를 현재 화면에 바로 반영하고 시작 프로그램 조회가 네트워크 경로에서 제한 시간을 넘지 않게 하며 기록 내보내기의 두 파일을 함께 바꿉니다. ([#18](https://github.com/acc0mplish/GoodGood/issues/18), [#20](https://github.com/acc0mplish/GoodGood/issues/20), [#32](https://github.com/acc0mplish/GoodGood/issues/32), [#33](https://github.com/acc0mplish/GoodGood/issues/33))
 - **의존성 보안**: 보안 권고가 있는 heapless, serde_json, url을 고친 버전으로 올렸습니다. ([#9](https://github.com/acc0mplish/GoodGood/issues/9))
 - **점검 화면 증적**: PC-06·PC-07·PC-09·PC-10·PC-13·PC-14·PC-17 항목의 Windows 화면을 자동으로 찍고, 목록에서 고른 행이 가운데에 오도록 맞춥니다.
+- **업데이트**: 업데이트 확인과 내려받기가 GitHub에 직접 연결해 이뤄지며, 가속 프록시 설정을 없앴습니다. 업데이트 정보를 찾지 못하면 HTTP 오류 대신 안내 문구를 보여 줍니다.
 
 ### 알려진 제한
 

@@ -39,6 +39,7 @@ Modifications visibles par les utilisateurs dans chaque version de GoodGood. Les
 - **Import des paramètres, démarrage et export de l'historique**: Applique immédiatement les paramètres importés à l'écran actuel, maintient les recherches de programmes de démarrage dans la limite de temps sur les chemins réseau et échange ensemble les deux fichiers d'export de l'historique. ([#18](https://github.com/acc0mplish/GoodGood/issues/18), [#20](https://github.com/acc0mplish/GoodGood/issues/20), [#32](https://github.com/acc0mplish/GoodGood/issues/32), [#33](https://github.com/acc0mplish/GoodGood/issues/33))
 - **Sécurité des dépendances**: Met à jour heapless, serde_json et url vers des versions corrigeant les avis de sécurité. ([#9](https://github.com/acc0mplish/GoodGood/issues/9))
 - **Captures de preuve de l'audit**: Prend automatiquement les captures Windows des éléments PC-06, PC-07, PC-09, PC-10, PC-13, PC-14 et PC-17, et centre la ligne sélectionnée dans les listes.
+- **Mises à jour**: La vérification et le téléchargement des mises à jour se connectent directement à GitHub et les réglages de proxy d'accélération ont été supprimés. Si les informations de mise à jour sont introuvables, un message explicatif s'affiche à la place d'une erreur HTTP.
 
 ### Limitations connues
 

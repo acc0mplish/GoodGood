@@ -39,6 +39,7 @@ Cambios visibles para el usuario en cada versión de GoodGood. La numeración si
 - **Importación de configuración, inicio y exportación de historial**: Aplica la configuración importada a la pantalla actual al instante, mantiene las consultas de programas de inicio dentro del límite de tiempo en rutas de red e intercambia juntos los dos archivos de exportación del historial. ([#18](https://github.com/acc0mplish/GoodGood/issues/18), [#20](https://github.com/acc0mplish/GoodGood/issues/20), [#32](https://github.com/acc0mplish/GoodGood/issues/32), [#33](https://github.com/acc0mplish/GoodGood/issues/33))
 - **Seguridad de dependencias**: Actualiza heapless, serde_json y url a versiones que corrigen avisos de seguridad. ([#9](https://github.com/acc0mplish/GoodGood/issues/9))
 - **Capturas de evidencia de auditoría**: Toma automáticamente las pantallas de Windows de PC-06, PC-07, PC-09, PC-10, PC-13, PC-14 y PC-17, y centra la fila seleccionada en las listas.
+- **Actualizaciones**: La comprobación y descarga de actualizaciones se conectan directamente a GitHub y se han eliminado los ajustes de proxy de aceleración. Si no se encuentra la información de actualización, se muestra una explicación en lugar de un error HTTP.
 
 ### Limitaciones conocidas
 

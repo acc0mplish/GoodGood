@@ -39,6 +39,7 @@ User-visible changes in each GoodGood release. Version numbers follow the 2026.1
 - **Settings import, startup programs and history export**: Applies imported settings to the current screen right away, keeps startup program lookups within the time limit on network paths, and swaps both history export files together. ([#18](https://github.com/acc0mplish/GoodGood/issues/18), [#20](https://github.com/acc0mplish/GoodGood/issues/20), [#32](https://github.com/acc0mplish/GoodGood/issues/32), [#33](https://github.com/acc0mplish/GoodGood/issues/33))
 - **Dependency security**: Updated heapless, serde_json and url to versions that fix security advisories. ([#9](https://github.com/acc0mplish/GoodGood/issues/9))
 - **Audit evidence screens**: Automatically captures the Windows screens for PC-06, PC-07, PC-09, PC-10, PC-13, PC-14 and PC-17, and centers the selected row in lists.
+- **Updates**: Update checks and downloads now connect to GitHub directly, and the acceleration proxy settings are gone. When the update information cannot be found, an explanation appears instead of an HTTP error.
 
 ### Known limitations
 

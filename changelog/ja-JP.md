@@ -39,6 +39,7 @@ GoodGood の各バージョンにおける、利用者向けの変更内容で�
 - **設定のインポート、スタートアップ、履歴のエクスポート**： 設定のインポート結果を現在の画面にすぐ反映し、スタートアップの取得がネットワークパスで制限時間を超えないようにし、履歴エクスポートの二つのファイルを一緒に置き換えます。（[#18](https://github.com/acc0mplish/GoodGood/issues/18)、[#20](https://github.com/acc0mplish/GoodGood/issues/20)、[#32](https://github.com/acc0mplish/GoodGood/issues/32)、[#33](https://github.com/acc0mplish/GoodGood/issues/33)）
 - **依存関係のセキュリティ**： セキュリティ勧告のあった heapless、serde_json、url を修正済みのバージョンに上げました。（[#9](https://github.com/acc0mplish/GoodGood/issues/9)）
 - **点検画面の証跡**：PC-06、PC-07、PC-09、PC-10、PC-13、PC-14、PC-17 の Windows 画面を自動で撮影し、一覧で選んだ行が中央に来るようにします。
+- **アップデート**: アップデートの確認とダウンロードは GitHub に直接接続して行い、高速化プロキシの設定を削除しました。アップデート情報が見つからない場合は、HTTP エラーではなく案内文を表示します。
 
 ### 既知の制限
 

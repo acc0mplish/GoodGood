@@ -546,6 +546,12 @@ fn address_of(status: &Value) -> String {
     }
 }
 
+fn address_port(typed: Option<&str>) -> u16 {
+    typed
+        .and_then(goodgood_app::traffic::parse_port)
+        .unwrap_or(goodgood_app::traffic::DEFAULT_PORT)
+}
+
 fn status_label(row: &Value) -> String {
     match (row["status"].as_u64(), text(row, "reason")) {
         (Some(_), reason) if !reason.is_empty() => {
@@ -756,13 +762,11 @@ impl Desktop {
         if boolean(&self.traffic_status, "running") {
             return address_of(&self.traffic_status);
         }
-        let port = self
+        let typed = self
             .forms
             .get("trafficPort")
-            .map(|input| input.read(cx).value().trim().to_owned())
-            .and_then(|value| value.parse::<u16>().ok())
-            .filter(|port| *port != 0)
-            .unwrap_or(goodgood_app::traffic::DEFAULT_PORT);
+            .map(|input| input.read(cx).value().trim().to_owned());
+        let port = address_port(typed.as_deref());
         format!("127.0.0.1:{port}")
     }
 
@@ -2801,13 +2805,33 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::{
-        DETAIL_MIN_WIDTH, TrafficItem, UrlPart, cookies_of, duration_ms_text,
+        DETAIL_MIN_WIDTH, TrafficItem, UrlPart, address_port, cookies_of, duration_ms_text,
         normalize_status_filter, pretty_json, query_pairs, traffic_curl, traffic_detail_upper,
         traffic_filter_indices, traffic_items, traffic_methods, traffic_move_target,
         traffic_wide_at, traffic_window, type_text, url_parts,
     };
     use serde_json::json;
     use std::collections::HashSet;
+
+    #[::core::prelude::v1::test]
+    fn the_traffic_address_uses_a_valid_typed_port_or_the_default() {
+        let default = goodgood_app::traffic::DEFAULT_PORT;
+        assert_eq!(default, 18765);
+        assert_eq!(address_port(Some("8080")), 8080);
+        assert_eq!(address_port(Some(" 18765 ")), 18765);
+        assert_eq!(address_port(Some("127.0.0.1:9001")), 9001);
+        assert_eq!(address_port(Some("[::1]:65535")), 65535);
+        for bad in [
+            None,
+            Some(""),
+            Some("0"),
+            Some("65536"),
+            Some("-1"),
+            Some("bogus"),
+        ] {
+            assert_eq!(address_port(bad), default, "{bad:?}");
+        }
+    }
 
     fn tree_rows() -> Vec<serde_json::Value> {
         vec![

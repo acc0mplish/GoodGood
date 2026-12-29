@@ -798,13 +798,9 @@ impl Desktop {
                 this.composition_settled(window, cx)
             }));
         this.watch_menu_window(window, cx);
-        let port = this
-            .prefs
-            .get::<u64>(
-                "trafficPort",
-                u64::from(goodgood_app::traffic::DEFAULT_PORT),
-            )
-            .clamp(1, 65_535);
+        let saved_port = this.prefs.get::<Value>("trafficPort", Value::Null);
+        let port = goodgood_app::traffic::port_from_value(&saved_port)
+            .unwrap_or(goodgood_app::traffic::DEFAULT_PORT);
         let port_input = cx.new(|cx| {
             let mut state = InputState::new(window, cx);
             state.set_value(port.to_string(), window, cx);

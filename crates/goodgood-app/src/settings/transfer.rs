@@ -38,6 +38,7 @@ pub const ALLOWED_PREFERENCES: &[&str] = &[
     "detailsWidth",
     "perfSideWidth",
     "trafficDetailWidth",
+    "trafficPort",
     "view",
     "networkView",
     "sort",
@@ -129,7 +130,6 @@ pub const EXCLUDED_PREFERENCES: &[&str] = &[
     "perfHiddenDevices",
     "perfDeviceOrder",
     "perfDiskOrder",
-    "trafficPort",
 ];
 
 /// Whether an interface preference belongs in the portable file.
@@ -712,6 +712,9 @@ fn validate_preference(key: &str, value: &Value) -> Option<Value> {
         "detailsWidth" => number_in(value, 300., 560.),
         "perfSideWidth" => number_in(value, 200., 440.),
         "trafficDetailWidth" => number_in(value, 300., 680.),
+        "trafficPort" => {
+            crate::traffic::port_from_value(value).map(|port| Value::from(u64::from(port)))
+        }
         "view" => one_of(value, &["apps", "tree", "list"]),
         "networkView" => one_of(value, &["connections", "traffic"]),
         "sort" => sort_preference(value, "key", PROCESS_COLUMNS),
@@ -1495,6 +1498,7 @@ mod tests {
             ("detailsWidth", json!(400.)),
             ("perfSideWidth", json!(248.)),
             ("trafficDetailWidth", json!(400.)),
+            ("trafficPort", json!(18765)),
             ("view", json!("tree")),
             ("networkView", json!("traffic")),
             ("sort", sort.clone()),
@@ -1584,6 +1588,54 @@ mod tests {
                 "{key} accepted an invalid value"
             );
         }
+    }
+
+    #[test]
+    fn traffic_ports_accept_legacy_text_and_export_as_numbers() {
+        for (raw, expected) in [
+            (json!(8080), json!(8080)),
+            (json!("8080"), json!(8080)),
+            (json!("127.0.0.1:8081"), json!(8081)),
+            (json!(" [::1]:18765 "), json!(18765)),
+            (json!("65535"), json!(65535)),
+        ] {
+            let file = json!({
+                "format": FORMAT_NAME,
+                "formatVersion": 1,
+                "settings": {},
+                "preferences": {"trafficPort": raw}
+            });
+            let imported = parse(&serde_json::to_vec(&file).unwrap()).unwrap();
+            assert_eq!(imported.preferences["trafficPort"], expected, "{raw}");
+        }
+        for bad in [
+            json!(0),
+            json!(65_536),
+            json!(-1),
+            json!("0"),
+            json!("65536"),
+            json!("bogus"),
+            json!(true),
+        ] {
+            let file = json!({
+                "format": FORMAT_NAME,
+                "formatVersion": 1,
+                "settings": {},
+                "preferences": {"trafficPort": bad}
+            });
+            let imported = parse(&serde_json::to_vec(&file).unwrap()).unwrap();
+            assert!(!imported.preferences.contains_key("trafficPort"), "{bad}");
+        }
+        let preferences = BTreeMap::from([("trafficPort".to_owned(), json!("127.0.0.1:8080"))]);
+        let bytes = export(
+            &Settings::default(),
+            &preferences,
+            "2099.1.0",
+            "2026-12-10T04:00:00Z",
+        )
+        .unwrap();
+        let raw: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(raw["preferences"]["trafficPort"], json!(8080));
     }
 
     #[test]

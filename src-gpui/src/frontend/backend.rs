@@ -1435,16 +1435,11 @@ impl Desktop {
                             .get("trafficPort")
                             .map(|input| input.read(cx).value().trim().to_owned())
                             .unwrap_or_default();
-                        let Ok(port) = typed.parse::<u16>() else {
+                        let Some(port) = traffic_start_port(&typed) else {
                             self.traffic_busy = false;
                             self.traffic_error = Some("invalidPort".into());
                             return;
                         };
-                        if port == 0 {
-                            self.traffic_busy = false;
-                            self.traffic_error = Some("invalidPort".into());
-                            return;
-                        }
                         self.prefs.set("trafficPort", u64::from(port));
                         self.request("start_traffic", json!({"port": port}), None, window, cx);
                     }
@@ -2058,9 +2053,27 @@ fn startup_failure_kind(scheduled_task: bool, elevated: bool, kind: &str) -> &st
         _ => kind,
     }
 }
+/// The port a proxy start on the connections page uses from the typed text.
+fn traffic_start_port(typed: &str) -> Option<u16> {
+    goodgood_app::traffic::parse_port(typed)
+}
 #[cfg(test)]
 mod tests {
-    use super::{LogsDialogKey, SearchPlace, logs_dialog_key, search_place, startup_failure_kind};
+    use super::{
+        LogsDialogKey, SearchPlace, logs_dialog_key, search_place, startup_failure_kind,
+        traffic_start_port,
+    };
+
+    #[test]
+    fn a_traffic_start_accepts_a_port_or_an_address_in_range() {
+        assert_eq!(traffic_start_port("8080"), Some(8080));
+        assert_eq!(traffic_start_port(" 18765 "), Some(18765));
+        assert_eq!(traffic_start_port("127.0.0.1:8080"), Some(8080));
+        assert_eq!(traffic_start_port("[::1]:65535"), Some(65535));
+        for bad in ["", "0", "65536", "-1", "abc", "127.0.0.1:0", "127.0.0.1:"] {
+            assert_eq!(traffic_start_port(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn ctrl_f_keeps_pages_with_their_own_search() {

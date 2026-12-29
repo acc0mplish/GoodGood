@@ -51,8 +51,42 @@ const HEAD_LIMIT: usize = 64 * 1024;
 const CHUNK: usize = 16 * 1024;
 /// How long an upstream TLS handshake may take.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-/// The default port the proxy listens on when the page starts it.
-pub const DEFAULT_PORT: u16 = 8080;
+/// The default port the proxy listens on when the page starts it. It avoids
+/// the ports development servers and common proxies usually take.
+pub const DEFAULT_PORT: u16 = 18765;
+
+/// Reads a port number or an address such as `127.0.0.1:8080` or
+/// `[::1]:8080`, ignoring leading and trailing whitespace. The port must be
+/// between 1 and 65535.
+pub fn parse_port(text: &str) -> Option<u16> {
+    let trimmed = text.trim();
+    let digits = match trimmed.rsplit_once(':') {
+        Some((host, port)) if !host.is_empty() && !host.ends_with(':') => port.trim(),
+        Some(_) => return None,
+        None => trimmed,
+    };
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let port = digits.parse::<u32>().ok()?;
+    (1..=65_535).contains(&port).then_some(port as u16)
+}
+
+/// Reads a saved port preference: an integer in range or a string accepted by
+/// [`parse_port`]. Other types and out-of-range numbers return `None`.
+pub fn port_from_value(value: &serde_json::Value) -> Option<u16> {
+    match value {
+        serde_json::Value::Number(number) => {
+            let port = number
+                .as_u64()
+                .and_then(|port| u16::try_from(port).ok())
+                .or_else(|| number.as_i64().and_then(|port| u16::try_from(port).ok()))?;
+            (port != 0).then_some(port)
+        }
+        serde_json::Value::String(text) => parse_port(text),
+        _ => None,
+    }
+}
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2396,6 +2430,68 @@ fn read_limited(mut reader: impl Read, limit: usize) -> io::Result<(Vec<u8>, boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn port_text_reads_numbers_and_addresses_in_range() {
+        assert_eq!(parse_port("8080"), Some(8080));
+        assert_eq!(parse_port(" 18765 "), Some(18765));
+        assert_eq!(parse_port("1"), Some(1));
+        assert_eq!(parse_port("65535"), Some(65535));
+        assert_eq!(parse_port("127.0.0.1:8080"), Some(8080));
+        assert_eq!(parse_port(" 127.0.0.1:8080 "), Some(8080));
+        assert_eq!(parse_port("[::1]:8080"), Some(8080));
+        assert_eq!(parse_port("[::1]:65535"), Some(65535));
+        for bad in [
+            "",
+            "0",
+            "65536",
+            "-1",
+            "-8080",
+            "abc",
+            "8080abc",
+            "127.0.0.1:0",
+            "127.0.0.1:65536",
+            "127.0.0.1:",
+            ":8080",
+            "[::1]",
+            "::1",
+            "127.0.0.1:abc",
+            "127.0.0.1:-1",
+            "999999999999999999999999",
+        ] {
+            assert_eq!(parse_port(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn saved_ports_read_numbers_and_strings_only() {
+        let port = |value: serde_json::Value| port_from_value(&value);
+        assert_eq!(port(json!(8080)), Some(8080));
+        assert_eq!(port(json!(18765)), Some(18765));
+        assert_eq!(port(json!(65535)), Some(65535));
+        assert_eq!(port(json!("8080")), Some(8080));
+        assert_eq!(port(json!(" 18765 ")), Some(18765));
+        assert_eq!(port(json!("127.0.0.1:8080")), Some(8080));
+        assert_eq!(port(json!("[::1]:8080")), Some(8080));
+        for bad in [
+            json!(0),
+            json!(65536),
+            json!(-1),
+            json!(-8080),
+            json!(8080.0),
+            json!("0"),
+            json!("65536"),
+            json!("-1"),
+            json!(""),
+            json!("not a port"),
+            json!(null),
+            json!(true),
+            json!([]),
+            json!({}),
+        ] {
+            assert_eq!(port(bad.clone()), None, "{bad}");
+        }
+    }
 
     fn temp_dir(name: &str) -> PathBuf {
         let dir =

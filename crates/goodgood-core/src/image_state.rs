@@ -160,8 +160,7 @@ impl Shared {
 pub fn is_unc_path(path: &str) -> bool {
     let trimmed = path.trim();
     let slash = trimmed.replace('/', "\\");
-    if slash.starts_with("\\\\?\\") {
-        let rest = &slash[4..];
+    if let Some(rest) = slash.strip_prefix("\\\\?\\") {
         return rest.to_ascii_lowercase().starts_with("unc\\");
     }
     if slash.starts_with("\\\\.\\") {
@@ -191,10 +190,12 @@ fn temp_roots() -> Vec<String> {
 
 fn normalized(path: &str) -> String {
     let mut path = path.trim().replace('/', "\\");
-    if path.starts_with("\\??\\") {
-        path = path[4..].to_owned();
-    } else if path.starts_with("\\\\?\\") && !path[4..].to_ascii_lowercase().starts_with("unc\\") {
-        path = path[4..].to_owned();
+    if let Some(rest) = path.strip_prefix("\\??\\") {
+        path = rest.to_owned();
+    } else if let Some(rest) = path.strip_prefix("\\\\?\\")
+        && !rest.to_ascii_lowercase().starts_with("unc\\")
+    {
+        path = rest.to_owned();
     }
     path.to_lowercase()
 }

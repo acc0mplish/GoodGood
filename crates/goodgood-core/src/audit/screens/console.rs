@@ -65,10 +65,11 @@ use windows::Win32::System::Threading::{
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationExpandCollapsePattern,
-    IUIAutomationScrollItemPattern, IUIAutomationSelectionItemPattern, TreeScope,
-    TreeScope_Children, TreeScope_Descendants, UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId,
-    UIA_ExpandCollapsePatternId, UIA_ListItemControlTypeId, UIA_NamePropertyId, UIA_PATTERN_ID,
-    UIA_ScrollItemPatternId, UIA_SelectionItemPatternId, UIA_TreeItemControlTypeId,
+    IUIAutomationScrollItemPattern, IUIAutomationScrollPattern, IUIAutomationSelectionItemPattern,
+    TreeScope, TreeScope_Children, TreeScope_Descendants, UIA_CONTROLTYPE_ID,
+    UIA_ControlTypePropertyId, UIA_ExpandCollapsePatternId, UIA_ListItemControlTypeId,
+    UIA_NamePropertyId, UIA_PATTERN_ID, UIA_ScrollItemPatternId, UIA_ScrollPatternId,
+    UIA_SelectionItemPatternId, UIA_TreeItemControlTypeId,
 };
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, GetWindowDpiAwarenessContext,
@@ -101,6 +102,8 @@ const DRAW_TRIES: u32 = 5;
 const DRAWN: Duration = Duration::from_millis(900);
 /// Size of a console at 100 %, wide enough for two long columns.
 const SIZE: (i32, i32) = (1180, 760);
+/// Pages of a long list shown at most; each page moves down by about a page.
+const MAX_PAGES: usize = 20;
 
 /// Asks the window to draw itself again: complete, but lists draw their text
 /// twice.
@@ -209,6 +212,15 @@ fn fixed_drives() -> Vec<char> {
 /// `FAT` covers `FAT32` and `exFAT` as substrings; one line per drive remains.
 const FINDSTR_NAMES: &str = "NTFS ReFS FAT UDF";
 
+fn powershell_command(script: &str) -> String {
+    let powershell = system_file(r"WindowsPowerShell\v1.0\powershell.exe");
+    let encoded = encode_utf16_base64(script);
+    format!(
+        "@\"{}\" -NoProfile -NonInteractive -EncodedCommand {encoded}",
+        powershell.display()
+    )
+}
+
 /// The command `cmd.exe /d /k` prints, or None for no drive to show.
 fn shell_command(shell: Shell, drives: &[char]) -> Option<String> {
     match shell {
@@ -230,15 +242,15 @@ fn shell_command(shell: Shell, drives: &[char]) -> Option<String> {
                 .collect();
             Some(parts.join(" & "))
         }
-        Shell::Updates => {
-            let powershell = system_file(r"WindowsPowerShell\v1.0\powershell.exe");
-            let script = "$ProgressPreference='SilentlyContinue'; Get-HotFix | Where-Object { $_.InstalledOn } | Sort-Object { \"$($_.InstalledOn)\" } -Descending | Select-Object -First 12 -Property HotFixID, Description, InstalledOn | Format-Table -AutoSize";
-            let encoded = encode_utf16_base64(script);
-            Some(format!(
-                "@\"{}\" -NoProfile -NonInteractive -EncodedCommand {encoded}",
-                powershell.display()
-            ))
-        }
+        Shell::Updates => Some(powershell_command(
+            "$ProgressPreference='SilentlyContinue'; Get-HotFix | Where-Object { $_.InstalledOn } | Sort-Object { \"$($_.InstalledOn)\" } -Descending | Select-Object -First 12 -Property HotFixID, Description, InstalledOn | Format-Table -AutoSize",
+        )),
+        Shell::Antivirus => Some(powershell_command(
+            r#"$ProgressPreference='SilentlyContinue'; $products=@(); try { $products=@(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction Stop) } catch { $products=@() }; foreach ($p in $products) { 'Product: ' + $p.displayName + '  State: 0x' + ('{0:X}' -f $p.productState) }; if ($products.Count -eq 0) { 'Product: (none reported)' }; try { $mp=Get-MpComputerStatus -ErrorAction Stop; 'Defender Enabled: ' + $mp.AntivirusEnabled; 'RealTimeProtectionEnabled: ' + $mp.RealTimeProtectionEnabled; 'AntivirusSignatureVersion: ' + $mp.AntivirusSignatureVersion; 'AntivirusSignatureLastUpdated: ' + $mp.AntivirusSignatureLastUpdated; 'AntivirusSignatureAge: ' + $mp.AntivirusSignatureAge } catch { 'DefenderStatus: (unavailable)' }"#,
+        )),
+        Shell::Autorun => Some(powershell_command(
+            r#"$ProgressPreference='SilentlyContinue'; function ShowValue($label,$path,$name){ try { $v=(Get-ItemProperty -LiteralPath $path -Name $name -ErrorAction Stop).$name; if ($v -is [int] -or $v -is [long]) { '{0}: {1} (0x{1:X})' -f $label,$v } else { '{0}: {1}' -f $label,$v } } catch { '{0}: (not set)' -f $label } }; ShowValue 'HKLM NoDriveTypeAutoRun' 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' 'NoDriveTypeAutoRun'; ShowValue 'HKCU NoDriveTypeAutoRun' 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' 'NoDriveTypeAutoRun'; ShowValue 'HKCU DisableAutoplay' 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers' 'DisableAutoplay'"#,
+        )),
     }
 }
 
@@ -351,6 +363,22 @@ fn expected(expect: Expect, drives: &[char], text: &str) -> bool {
             .lines()
             .filter(|line| !line.contains("powershell") && !line.contains("-EncodedCommand"))
             .any(has_hotfix),
+        Expect::AntivirusUpdates => {
+            text.contains("Product:")
+                && text.contains("AntivirusSignatureVersion:")
+                && (text.contains("AntivirusSignatureAge:")
+                    || text.contains("AntivirusSignatureLastUpdated:"))
+        }
+        Expect::AntivirusRealtime => {
+            text.contains("Product:") && text.contains("RealTimeProtectionEnabled:")
+        }
+        Expect::Autorun => [
+            "HKLM NoDriveTypeAutoRun:",
+            "HKCU NoDriveTypeAutoRun:",
+            "HKCU DisableAutoplay:",
+        ]
+        .iter()
+        .all(|label| text.contains(label)),
     }
 }
 
@@ -1091,7 +1119,7 @@ impl<'a> Console<'a> {
                     }
                     shell_command(shell, &drives).ok_or(Miss::NoContent)?
                 }
-                Shell::Updates => {
+                Shell::Updates | Shell::Antivirus | Shell::Autorun => {
                     if !system_file(r"WindowsPowerShell\v1.0\powershell.exe").exists() {
                         return Err(Miss::NoProgram);
                     }
@@ -1304,8 +1332,13 @@ impl<'a> Console<'a> {
             View::Window(sign) => {
                 // A window that is still filling in may have a temporary one
                 // beside it; `shoot` sees that none is left in the picture.
-                self.has(sign)?;
-                Ok(vec![self.shoot()?])
+                if sign == Sign::WholeList {
+                    self.has(Sign::List)?;
+                    self.whole_list()
+                } else {
+                    self.has(sign)?;
+                    Ok(vec![self.shoot()?])
+                }
             }
             _ => {
                 self.alone()?;
@@ -1350,7 +1383,7 @@ impl<'a> Console<'a> {
 
     /// Waits for what only the expected window has.
     fn has(&self, sign: Sign) -> Result<(), Miss> {
-        let limit = if matches!(sign, Sign::List | Sign::CheckBox(_)) {
+        let limit = if matches!(sign, Sign::List | Sign::WholeList | Sign::CheckBox(_)) {
             OPENS_WITHIN
         } else {
             SETTLES_WITHIN
@@ -1359,7 +1392,7 @@ impl<'a> Console<'a> {
         while since.elapsed() < limit {
             let there = match sign {
                 Sign::Control(class) => child(self.window, class).is_some(),
-                Sign::List => self.list_shown(&since),
+                Sign::List | Sign::WholeList => self.list_shown(&since),
                 Sign::Places(count) => self.first_place().is_ok_and(|first| {
                     let below = TreeScope_Children;
                     let places = self.reader.all(&first, below, UIA_TreeItemControlTypeId);
@@ -1575,6 +1608,71 @@ impl<'a> Console<'a> {
         Some((list, self.reader.element(list)?))
     }
 
+    /// Every page of a filled list, from its first row to its last. A page
+    /// overlaps the one before it by a row, so no row falls between pictures.
+    fn whole_list(&self) -> Result<Vec<Picture>, Miss> {
+        let (list_hwnd, list) = self.list().ok_or(Miss::NoView)?;
+        let total = ask(list_hwnd, LVM_GETITEMCOUNT, 0, 0).ok_or(Miss::NoView)?;
+        if total == 0 {
+            return Err(Miss::NoView);
+        }
+        let rows = self
+            .reader
+            .all(&list, TreeScope_Descendants, UIA_ListItemControlTypeId);
+        if rows.is_empty() {
+            return Err(Miss::NoView);
+        }
+        if let Some(scroll) = pattern::<IUIAutomationScrollPattern>(&list, UIA_ScrollPatternId) {
+            let _ = unsafe { scroll.SetScrollPercent(-1.0, 0.0) };
+        } else {
+            scroll_into_view(&rows[0]);
+        }
+        sleep(DRAWN);
+        let mut pictures = Vec::new();
+        let mut previous = None;
+        let mut finished = false;
+        while pictures.len() < MAX_PAGES {
+            if ask(list_hwnd, LVM_GETITEMCOUNT, 0, 0) != Some(total) {
+                return Err(Miss::NoView);
+            }
+            let viewport = bounds(list_hwnd).ok_or(Miss::NoView)?;
+            let visible: Vec<usize> = rows
+                .iter()
+                .enumerate()
+                .filter_map(|(index, row)| row_in_view(row, viewport).then_some(index))
+                .collect();
+            if visible.is_empty() {
+                return Err(Miss::NoView);
+            }
+            let last = *visible.iter().max().unwrap_or(&0);
+            if previous.is_some_and(|previous| last <= previous) {
+                break;
+            }
+            pictures.push(self.shoot()?);
+            previous = Some(last);
+            if last + 1 >= rows.len() {
+                finished = true;
+                break;
+            }
+            let Some(target) = next_page_target(last, visible.len(), rows.len()) else {
+                finished = true;
+                break;
+            };
+            let row = rows.get(target).ok_or(Miss::NoView)?;
+            scroll_into_view(row);
+            sleep(DRAWN);
+        }
+        if pictures.is_empty() {
+            return Err(Miss::NoRow);
+        }
+        if !finished {
+            for picture in &mut pictures {
+                picture.partial = true;
+            }
+        }
+        Ok(pictures)
+    }
+
     /// The whole list, a page at a time.
     fn listing(&self, fit: &[usize], empty: bool) -> Result<Vec<Picture>, Miss> {
         let Some((window, list)) = self.list() else {
@@ -1629,7 +1727,7 @@ impl<'a> Console<'a> {
         let mut page = 1;
         while !left.is_empty() && pictures.len() < MAX_PER_ITEM {
             let next = &left[page.min(left.len()) - 1];
-            show(next)?;
+            show(next, Some(list))?;
             if !seen(next) {
                 return Err(Miss::NoRow);
             }
@@ -1687,7 +1785,7 @@ impl<'a> Console<'a> {
         let (window, list) = self.list().ok_or(Miss::NoView)?;
         let name = self.reader.name(row).ok_or(Miss::NoRow)?;
         let row = self.reader.row(&list, &name).ok_or(Miss::NoRow)?;
-        show(&row)?;
+        show(&row, Some(&list))?;
         // The Enter key opens the properties of the selected row; invoking the
         // row does nothing here.
         for (message, flags) in [(WM_KEYDOWN, 0x001c_0001), (WM_KEYUP, 0xc01c_0001)] {
@@ -1731,13 +1829,80 @@ fn widen(list: HWND, columns: &[usize]) {
     }
 }
 
-fn show(row: &IUIAutomationElement) -> Result<(), Miss> {
+fn scroll_into_view(row: &IUIAutomationElement) {
     if let Some(scroll) = pattern::<IUIAutomationScrollItemPattern>(row, UIA_ScrollItemPatternId) {
         let _ = unsafe { scroll.ScrollIntoView() };
     }
+}
+
+/// Whether the row's rectangle lies within the visible part of its list.
+fn row_in_view(row: &IUIAutomationElement, view: RECT) -> bool {
+    let Ok(rect) = (unsafe { row.CurrentBoundingRectangle() }) else {
+        return false;
+    };
+    rect.right > rect.left
+        && rect.bottom > rect.top
+        && rect.bottom > view.top
+        && rect.top < view.bottom
+        && rect.right > view.left
+        && rect.left < view.right
+}
+
+/// The item to scroll to for the next page. Moving one row short of the
+/// visible count keeps a row of overlap and still advances a whole page.
+fn next_page_target(last_visible: usize, visible: usize, total: usize) -> Option<usize> {
+    if total == 0 || last_visible + 1 >= total {
+        return None;
+    }
+    let step = visible.saturating_sub(1).max(1);
+    Some((last_visible + step).min(total - 1))
+}
+
+/// Vertical scroll percent that moves the row to the middle of the visible
+/// list. `None` when the list does not scroll or the row is already centered.
+fn center_percent(row: RECT, view: RECT, current: f64, view_size: f64) -> Option<f64> {
+    let height = f64::from(view.bottom - view.top);
+    if height <= 0.0 || current < 0.0 || view_size <= 0.0 || view_size >= 100.0 {
+        return None;
+    }
+    let row_center = (f64::from(row.top) + f64::from(row.bottom)) / 2.0;
+    let view_center = (f64::from(view.top) + f64::from(view.bottom)) / 2.0;
+    let distance = row_center - view_center;
+    if distance.abs() < 1.0 {
+        return None;
+    }
+    Some((current + distance * view_size / height).clamp(0.0, 100.0))
+}
+
+fn center_row(row: &IUIAutomationElement, container: &IUIAutomationElement) {
+    let Some(scroll) = pattern::<IUIAutomationScrollPattern>(container, UIA_ScrollPatternId) else {
+        return;
+    };
+    let Ok(row_rect) = (unsafe { row.CurrentBoundingRectangle() }) else {
+        return;
+    };
+    let Ok(view) = (unsafe { container.CurrentBoundingRectangle() }) else {
+        return;
+    };
+    let Ok(current) = (unsafe { scroll.CurrentVerticalScrollPercent() }) else {
+        return;
+    };
+    let Ok(view_size) = (unsafe { scroll.CurrentVerticalViewSize() }) else {
+        return;
+    };
+    if let Some(percent) = center_percent(row_rect, view, current, view_size) {
+        let _ = unsafe { scroll.SetScrollPercent(-1.0, percent) };
+    }
+}
+
+fn show(row: &IUIAutomationElement, container: Option<&IUIAutomationElement>) -> Result<(), Miss> {
+    scroll_into_view(row);
     let item = pattern::<IUIAutomationSelectionItemPattern>(row, UIA_SelectionItemPatternId)
         .ok_or(Miss::NoRow)?;
     unsafe { item.Select() }.map_err(|_| Miss::NoRow)?;
+    if let Some(container) = container {
+        center_row(row, container);
+    }
     sleep(DRAWN);
     Ok(())
 }
@@ -2091,7 +2256,76 @@ mod tests {
         let updates = shell_command(Shell::Updates, &[]).unwrap();
         assert!(updates.contains("powershell.exe"));
         assert!(updates.contains("-EncodedCommand"));
+        for shell in [Shell::Antivirus, Shell::Autorun] {
+            let command = shell_command(shell, &[]).unwrap();
+            assert!(command.contains("powershell.exe"));
+            assert!(command.contains("-EncodedCommand"));
+        }
         assert_eq!(encode_utf16_base64("A"), "QQA=");
+    }
+
+    #[test]
+    fn antivirus_and_autorun_lines_are_checked() {
+        let status = "Product: Microsoft Defender Antivirus  State: 0x41000\nDefender Enabled: True\nRealTimeProtectionEnabled: True\nAntivirusSignatureVersion: 1.2.3\nAntivirusSignatureLastUpdated: 2026-12-15\nAntivirusSignatureAge: 0";
+        assert!(expected(Expect::AntivirusUpdates, &[], status));
+        assert!(expected(Expect::AntivirusRealtime, &[], status));
+        assert!(!expected(
+            Expect::AntivirusUpdates,
+            &[],
+            "Product: Windows Defender\nRealTimeProtectionEnabled: True"
+        ));
+        assert!(!expected(
+            Expect::AntivirusRealtime,
+            &[],
+            "Product: Windows Defender\nAntivirusSignatureVersion: 1.2.3\nAntivirusSignatureAge: 0"
+        ));
+        let autorun = "HKLM NoDriveTypeAutoRun: 145 (0x91)\nHKCU NoDriveTypeAutoRun: (not set)\nHKCU DisableAutoplay: 1";
+        assert!(expected(Expect::Autorun, &[], autorun));
+        assert!(!expected(
+            Expect::Autorun,
+            &[],
+            "HKLM NoDriveTypeAutoRun: 145 (0x91)"
+        ));
+    }
+
+    #[test]
+    fn pages_and_centering_move_by_the_visible_rows() {
+        assert_eq!(next_page_target(14, 15, 31), Some(28));
+        assert_eq!(next_page_target(28, 15, 31), Some(30));
+        assert_eq!(next_page_target(30, 15, 31), None);
+        assert_eq!(next_page_target(0, 1, 3), Some(1));
+        assert_eq!(next_page_target(0, 1, 1), None);
+
+        let view = area(0, 100, 800, 600);
+        // View center is 350, height 500. Half the content is visible.
+        assert_eq!(
+            center_percent(area(0, 440, 200, 460), view, 40.0, 50.0),
+            Some(50.0)
+        );
+        assert_eq!(
+            center_percent(area(0, 240, 200, 260), view, 40.0, 50.0),
+            Some(30.0)
+        );
+        assert_eq!(
+            center_percent(area(0, 590, 200, 610), view, 95.0, 50.0),
+            Some(100.0)
+        );
+        assert_eq!(
+            center_percent(area(0, 340, 200, 360), view, 40.0, 50.0),
+            None
+        );
+        assert_eq!(
+            center_percent(area(0, 440, 200, 460), view, -1.0, 50.0),
+            None
+        );
+        assert_eq!(
+            center_percent(area(0, 440, 200, 460), view, 40.0, 100.0),
+            None
+        );
+        assert_eq!(
+            center_percent(area(0, 440, 200, 460), area(0, 100, 800, 100), 40.0, 50.0),
+            None
+        );
     }
 
     #[test]

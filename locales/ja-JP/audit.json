@@ -1075,7 +1075,9 @@
       "programs": "プログラムと機能",
       "fileSystems": "コマンド プロンプト (ファイル システム)",
       "internetOptions": "インターネット オプション",
-      "updates": "コマンド プロンプト (更新履歴)"
+      "updates": "コマンド プロンプト (更新履歴)",
+      "antivirus": "ウイルス対策の状態",
+      "autorun": "自動再生の設定"
     },
     "miss": {
       "needsAdmin": "管理者権限が必要です。",

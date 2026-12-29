@@ -86,6 +86,8 @@ enum Sign {
     Control(&'static str),
     /// A list with rows.
     List,
+    /// A filled list, photographed a page at a time from top to bottom.
+    WholeList,
     /// So many places below the first of its tree.
     Places(usize),
     /// A check box labelled with one of these words, scrolled into the picture.
@@ -99,6 +101,12 @@ enum Expect {
     Volumes,
     /// Installed updates with their identifiers.
     Updates,
+    /// Antivirus products and their signature status.
+    AntivirusUpdates,
+    /// Whether real-time protection is on.
+    AntivirusRealtime,
+    /// The registry values that turn off autorun.
+    Autorun,
 }
 
 /// Commands printed in `cmd.exe /d /k`, whose window stays open.
@@ -108,6 +116,10 @@ enum Shell {
     Volumes,
     /// Installed updates by PowerShell's `Get-HotFix`.
     Updates,
+    /// Antivirus products and Windows Defender status.
+    Antivirus,
+    /// The autorun registry values.
+    Autorun,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -354,7 +366,7 @@ const SESSIONS: &[Session] = &[
         label: "programs", program: "rundll32.exe",
         arguments: &["shell32.dll,Control_RunDLL", "appwiz.cpl"],
         admin: false, class: SHELL_FOLDER, shell: None,
-        steps: &[window(&["PC-06"], Sign::List, false)],
+        steps: &[window(&["PC-06"], Sign::WholeList, false)],
     },
     Session {
         label: "fileSystems", program: "cmd.exe", arguments: &[],
@@ -383,6 +395,31 @@ const SESSIONS: &[Session] = &[
         steps: &[Step {
             items: &["PC-10"],
             view: View::Console(Expect::Updates),
+            names: false,
+        }],
+    },
+    Session {
+        label: "antivirus", program: "cmd.exe", arguments: &[],
+        admin: false, class: TERMINAL, shell: Some(Shell::Antivirus),
+        steps: &[
+            Step {
+                items: &["PC-13"],
+                view: View::Console(Expect::AntivirusUpdates),
+                names: false,
+            },
+            Step {
+                items: &["PC-14"],
+                view: View::Console(Expect::AntivirusRealtime),
+                names: false,
+            },
+        ],
+    },
+    Session {
+        label: "autorun", program: "cmd.exe", arguments: &[],
+        admin: false, class: TERMINAL, shell: Some(Shell::Autorun),
+        steps: &[Step {
+            items: &["PC-17"],
+            view: View::Console(Expect::Autorun),
             names: false,
         }],
     },
@@ -653,7 +690,7 @@ mod tests {
                 .filter(|item| covers(item.id))
                 .count()
         };
-        assert_eq!((count(Profile::Server), count(Profile::Pc)), (41, 14));
+        assert_eq!((count(Profile::Server), count(Profile::Pc)), (41, 17));
     }
 
     #[test]
@@ -687,7 +724,11 @@ mod tests {
                     let shell = session.shell.unwrap();
                     let matches = matches!(
                         (expect, shell),
-                        (Expect::Volumes, Shell::Volumes) | (Expect::Updates, Shell::Updates)
+                        (Expect::Volumes, Shell::Volumes)
+                            | (Expect::Updates, Shell::Updates)
+                            | (Expect::AntivirusUpdates, Shell::Antivirus)
+                            | (Expect::AntivirusRealtime, Shell::Antivirus)
+                            | (Expect::Autorun, Shell::Autorun)
                     );
                     assert!(matches, "{} {:?}", session.label, step.items);
                 }
@@ -711,7 +752,7 @@ mod tests {
             ["shell32.dll,Control_RunDLL", "appwiz.cpl"]
         );
         assert!(!session.admin);
-        assert_eq!(step.view, View::Window(Sign::List));
+        assert_eq!(step.view, View::Window(Sign::WholeList));
 
         let (session, step) = find("PC-07");
         assert_eq!(session.label, "fileSystems");
@@ -742,6 +783,27 @@ mod tests {
         assert_eq!(session.program, "cmd.exe");
         assert_eq!(session.shell, Some(Shell::Updates));
         assert_eq!(step.view, View::Console(Expect::Updates));
+
+        let (session, step) = find("PC-13");
+        assert_eq!(session.label, "antivirus");
+        assert!(!session.admin);
+        assert_eq!(session.program, "cmd.exe");
+        assert_eq!(session.shell, Some(Shell::Antivirus));
+        assert_eq!(step.view, View::Console(Expect::AntivirusUpdates));
+
+        let (session, step) = find("PC-14");
+        assert_eq!(session.label, "antivirus");
+        assert!(!session.admin);
+        assert_eq!(session.program, "cmd.exe");
+        assert_eq!(session.shell, Some(Shell::Antivirus));
+        assert_eq!(step.view, View::Console(Expect::AntivirusRealtime));
+
+        let (session, step) = find("PC-17");
+        assert_eq!(session.label, "autorun");
+        assert!(!session.admin);
+        assert_eq!(session.program, "cmd.exe");
+        assert_eq!(session.shell, Some(Shell::Autorun));
+        assert_eq!(step.view, View::Console(Expect::Autorun));
     }
 
     #[test]

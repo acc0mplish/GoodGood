@@ -1077,7 +1077,9 @@
       "programs": "Programas y características",
       "fileSystems": "Símbolo del sistema (sistema de archivos)",
       "internetOptions": "Opciones de Internet",
-      "updates": "Símbolo del sistema (historial de actualizaciones)"
+      "updates": "Símbolo del sistema (historial de actualizaciones)",
+      "antivirus": "Estado del antivirus",
+      "autorun": "Configuración de reproducción automática"
     },
     "miss": {
       "needsAdmin": "Se requieren permisos de administrador.",

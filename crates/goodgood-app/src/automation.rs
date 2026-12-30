@@ -11,6 +11,7 @@
 //!
 //! The transport is the host's: a named pipe on Windows.
 
+pub mod answers;
 pub mod format;
 pub mod mcp;
 pub mod protocol;

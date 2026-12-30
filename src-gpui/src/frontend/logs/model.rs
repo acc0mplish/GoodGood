@@ -391,6 +391,7 @@ pub(in crate::frontend) fn remove_preset(presets: &mut Vec<Preset>, name: &str) 
 #[derive(Clone, Debug)]
 pub(in crate::frontend) struct SavedView {
     pub(in crate::frontend) channels: Vec<String>,
+    pub(in crate::frontend) all_channels: bool,
     pub(in crate::frontend) period: Period,
     pub(in crate::frontend) conditions: Conditions,
     pub(in crate::frontend) view: View,
@@ -698,6 +699,23 @@ impl Conditions {
         toggle(&mut self.audits, audit);
     }
 
+    pub(in crate::frontend) fn all_levels_selected(&self) -> bool {
+        ALL_LEVELS.iter().all(|level| self.levels.contains(level))
+            && ALL_AUDITS.iter().all(|audit| self.audits.contains(audit))
+    }
+
+    /// Shows every level and audit result, or returns to the default levels
+    /// when they are all shown already.
+    pub(in crate::frontend) fn toggle_all_levels(&mut self) {
+        if self.all_levels_selected() {
+            self.levels = vec![Level::Critical, Level::Error, Level::Warning];
+            self.audits = vec![Audit::Failure];
+        } else {
+            self.levels = ALL_LEVELS.to_vec();
+            self.audits = ALL_AUDITS.to_vec();
+        }
+    }
+
     pub(in crate::frontend) fn around(&mut self, time: i64) {
         self.levels = vec![
             Level::Critical,
@@ -719,6 +737,15 @@ fn toggle<T: PartialEq>(values: &mut Vec<T>, value: T) {
         values.push(value);
     }
 }
+
+const ALL_LEVELS: [Level; 5] = [
+    Level::Critical,
+    Level::Error,
+    Level::Warning,
+    Level::Information,
+    Level::Verbose,
+];
+const ALL_AUDITS: [Audit; 2] = [Audit::Failure, Audit::Success];
 
 /// The related-log condition that narrows a group to its service or program.
 pub(in crate::frontend) fn group_related(
@@ -1363,5 +1390,21 @@ mod tests {
             )
             .is_err()
         );
+    }
+    #[test]
+    fn all_levels_toggles_every_level_and_audit_result() {
+        let mut conditions = Conditions::default();
+        assert!(!conditions.all_levels_selected());
+        conditions.toggle_all_levels();
+        assert!(conditions.all_levels_selected());
+        assert_eq!(conditions.levels.len(), 5);
+        assert_eq!(conditions.audits, [Audit::Failure, Audit::Success]);
+        conditions.toggle_all_levels();
+        assert!(!conditions.all_levels_selected());
+        assert_eq!(
+            conditions.levels,
+            [Level::Critical, Level::Error, Level::Warning]
+        );
+        assert_eq!(conditions.audits, [Audit::Failure]);
     }
 }

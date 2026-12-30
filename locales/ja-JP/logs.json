@@ -96,7 +96,8 @@
     "noEvents": "イベントなし"
   },
   "channels": {
-    "both": "システムとアプリケーション"
+    "both": "システムとアプリケーション",
+    "all": "すべて"
   },
   "level": {
     "critical": "重大",
@@ -105,7 +106,8 @@
     "information": "情報",
     "verbose": "詳細",
     "failure": "失敗",
-    "success": "成功"
+    "success": "成功",
+    "all": "すべて"
   },
   "channel": {
     "System": "システム",
@@ -294,5 +296,6 @@
   "itemView": {
     "banner": "項目から開いた画面です。",
     "back": "{name} に戻る"
-  }
+  },
+  "unreadCount": "読み取れなかったチャンネル {count} 件 · {reason}"
 }

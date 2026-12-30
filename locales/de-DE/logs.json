@@ -96,7 +96,8 @@
     "noEvents": "Keine Ereignisse"
   },
   "channels": {
-    "both": "System und Anwendung"
+    "both": "System und Anwendung",
+    "all": "Alle"
   },
   "level": {
     "critical": "Kritisch",
@@ -105,7 +106,8 @@
     "information": "Information",
     "verbose": "Ausführlich",
     "failure": "Fehlschlag",
-    "success": "Erfolg"
+    "success": "Erfolg",
+    "all": "Alle"
   },
   "channel": {
     "System": "System",
@@ -294,5 +296,6 @@
   "itemView": {
     "banner": "Ansicht, die aus einem Eintrag geöffnet wurde.",
     "back": "Zurück zu {name}"
-  }
+  },
+  "unreadCount": "Nicht gelesene Kanäle: {count} · {reason}"
 }

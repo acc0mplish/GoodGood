@@ -96,7 +96,8 @@
     "noEvents": "Sin eventos"
   },
   "channels": {
-    "both": "Sistema y aplicación"
+    "both": "Sistema y aplicación",
+    "all": "Todo"
   },
   "level": {
     "critical": "Crítico",
@@ -105,7 +106,8 @@
     "information": "Información",
     "verbose": "Detallado",
     "failure": "Fallo",
-    "success": "Éxito"
+    "success": "Éxito",
+    "all": "Todo"
   },
   "channel": {
     "System": "Sistema",
@@ -294,5 +296,6 @@
   "itemView": {
     "banner": "Vista abierta desde un elemento.",
     "back": "Volver a {name}"
-  }
+  },
+  "unreadCount": "Canales no leídos: {count} · {reason}"
 }

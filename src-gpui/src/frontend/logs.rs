@@ -29,6 +29,8 @@ pub(super) enum LogsAction {
     Sort(model::SortColumn),
     Period(model::Period),
     Channels(Vec<String>),
+    AllChannels,
+    AllLevels,
     Refresh,
     Cancel,
     Older,
@@ -133,6 +135,7 @@ struct PageFilters {
     view: model::View,
     conditions: model::Conditions,
     channels: Vec<String>,
+    all_channels: bool,
     period: model::Period,
 }
 /// The page filters before an item was opened and the filters it opened with.
@@ -160,6 +163,8 @@ pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) groups_sort: model::Sort,
     pub(in crate::frontend) all_sort: model::Sort,
     pub(in crate::frontend) channels: Vec<String>,
+    /// The channel list is every readable log of this computer, shown as 전체.
+    pub(in crate::frontend) all_channels: bool,
     pub(in crate::frontend) conditions: model::Conditions,
     pub(in crate::frontend) file: Option<PathBuf>,
     /// Every opened `.evtx` file; `file` is the first of them while open.
@@ -233,6 +238,7 @@ impl Default for LogsState {
             groups_sort: model::Sort::for_groups(),
             all_sort: model::Sort::for_all(),
             channels: DEFAULT_CHANNELS.iter().map(|name| (*name).into()).collect(),
+            all_channels: false,
             conditions: model::Conditions::default(),
             file: None,
             files: Vec::new(),
@@ -388,12 +394,14 @@ impl LogsState {
             view: self.view,
             conditions: self.conditions.clone(),
             channels: self.channels.clone(),
+            all_channels: self.all_channels,
             period: self.period,
         }
     }
     fn set_page_filters(&mut self, filters: PageFilters) {
         self.conditions = filters.conditions;
         self.channels = filters.channels;
+        self.all_channels = filters.all_channels;
         self.period = filters.period;
     }
     /// Captures the page filters before an item view replaces or narrows them.
@@ -425,6 +433,7 @@ impl LogsState {
         let change = FilterChange {
             conditions: current.conditions != item.before.conditions,
             sources: current.channels != item.before.channels
+                || current.all_channels != item.before.all_channels
                 || current.period != item.before.period,
             query: current.conditions.query != item.before.conditions.query,
         };
@@ -571,6 +580,7 @@ fn closes_file(action: &LogsAction) -> bool {
     matches!(
         action,
         LogsAction::Channels(_)
+            | LogsAction::AllChannels
             | LogsAction::Related(..)
             | LogsAction::KeyTopic(_)
             | LogsAction::KeyRecent(_)
@@ -585,6 +595,7 @@ fn stops_live(action: &LogsAction) -> bool {
         LogsAction::View(model::View::Key)
             | LogsAction::Period(_)
             | LogsAction::Channels(_)
+            | LogsAction::AllChannels
             | LogsAction::Older
             | LogsAction::Related(..)
             | LogsAction::Zoom(Some(_))
@@ -797,6 +808,7 @@ impl Desktop {
                 self.logs.view = model::View::Key;
             } else {
                 self.logs.channels = vec!["Security".into()];
+                self.logs.all_channels = false;
                 self.logs.view = model::View::All;
             }
         }
@@ -808,22 +820,35 @@ impl Desktop {
             let _ = reply.try_send(Signal::Answer(key, answer));
         }));
         self.logs.wake = Some(sender);
-        self.logs_load_channels(cx);
+        self.logs_load_channels(window, cx);
         self.logs_spawn_answers(receiver, self.logs.session, window, cx);
         let query = self.logs.conditions.query.clone();
         self.logs_set_query(query, window, cx);
         self.logs_start(window, cx);
     }
-    pub(in crate::frontend) fn logs_load_channels(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::frontend) fn logs_load_channels(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let session = self.logs.session;
         let channels = cx
             .background_executor()
             .spawn(async { goodgood_core::event_log::channels::channels().unwrap_or_default() });
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let list = channels.await;
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 if this.logs.session == session {
-                    this.logs.available_channels = Some(list);
+                    let changed =
+                        this.logs.all_channels && !list.is_empty() && this.logs.channels != list;
+                    this.logs.available_channels = Some(list.clone());
+                    if changed {
+                        this.logs.channels = list;
+                        if this.page == "logs" && this.logs.file.is_none() && !this.logs.text_open {
+                            this.logs_sync_range();
+                            this.logs_start(window, cx);
+                        }
+                    }
                     this.logs.other_filtered.get_mut().take();
                     cx.notify();
                 }
@@ -1605,6 +1630,7 @@ impl Desktop {
         self.logs.view = model::View::All;
         self.logs.period = model::Period::Month;
         self.logs.channels = channels;
+        self.logs.all_channels = false;
         self.logs.conditions = model::Conditions::for_related(name, related);
         self.logs_clear_details();
         self.logs.mark_item_view(before);
@@ -1630,6 +1656,7 @@ impl Desktop {
         let (channels, conditions) = key::topic_conditions(t);
         self.logs.view = model::View::All;
         self.logs.channels = channels;
+        self.logs.all_channels = false;
         self.logs.conditions = conditions;
         self.logs_clear_details();
         self.logs.pending_select = None;
@@ -1731,12 +1758,37 @@ impl Desktop {
                 self.logs.text_open = false;
                 self.logs.text.close();
                 self.logs.channels = channels;
+                self.logs.all_channels = false;
                 if groups {
                     self.logs_set_view(model::View::Groups);
                 }
                 self.logs_sync_range();
                 self.logs_start(window, cx);
             }
+            LogsAction::AllChannels => {
+                let Some(list) = self
+                    .logs
+                    .available_channels
+                    .clone()
+                    .filter(|list| !list.is_empty())
+                else {
+                    self.logs.all_channels = true;
+                    self.logs_load_channels(window, cx);
+                    return;
+                };
+                self.logs_live_stop();
+                let groups = self.logs.text_open || self.logs.view == model::View::Key;
+                self.logs.text_open = false;
+                self.logs.text.close();
+                self.logs.channels = list;
+                self.logs.all_channels = true;
+                if groups {
+                    self.logs_set_view(model::View::Groups);
+                }
+                self.logs_sync_range();
+                self.logs_start(window, cx);
+            }
+            LogsAction::AllLevels => self.logs_change(cx, |c| c.toggle_all_levels()),
             LogsAction::Refresh => {
                 match text_refresh(self.logs.text_open, self.logs.text.path.is_some()) {
                     TextRefresh::List => {
@@ -2260,6 +2312,7 @@ mod tests {
     fn actions_that_leave_the_file_view_close_the_file() {
         let related = related::service("Print").expect("related");
         assert!(closes_file(&LogsAction::Channels(vec!["System".into()])));
+        assert!(closes_file(&LogsAction::AllChannels));
         assert!(closes_file(&LogsAction::Related("Print".into(), related)));
         assert!(closes_file(&LogsAction::KeyTopic(known::Topic::LogCleared)));
         assert!(closes_file(&LogsAction::KeyRecent(0)));

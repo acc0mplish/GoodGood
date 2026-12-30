@@ -382,6 +382,7 @@ impl Desktop {
     ) -> AnyElement {
         let p = self.palette;
         let channels = &self.logs.channels;
+        let all_channels = self.logs.all_channels;
         let pick = channel_label_for(
             self.logs.text_open,
             self.logs.view == model::View::Key,
@@ -400,15 +401,18 @@ impl Desktop {
             .iter()
             .flat_map(|(_, list)| list.iter().cloned())
             .collect();
-        let mut items: Vec<MenuItem> = options
-            .into_iter()
-            .enumerate()
-            .map(|(i, (name, list))| {
-                let action = Action::Logs(LogsAction::Channels(list));
-                let checked = pick == ChannelLabel::Channels(Some(i));
-                MenuItem::new(label(name), action).checked(checked)
-            })
-            .collect();
+        let mut items: Vec<MenuItem> = vec![
+            MenuItem::new(
+                label("logs.channels.all"),
+                Action::Logs(LogsAction::AllChannels),
+            )
+            .checked(all_channels),
+        ];
+        items.extend(options.into_iter().enumerate().map(|(i, (name, list))| {
+            let action = Action::Logs(LogsAction::Channels(list));
+            let checked = !all_channels && pick == ChannelLabel::Channels(Some(i));
+            MenuItem::new(label(name), action).checked(checked)
+        }));
         let mut extras: Vec<String> = Vec::new();
         if let Some(available) = &self.logs.available_channels {
             extras.extend(
@@ -442,10 +446,14 @@ impl Desktop {
         let install = MenuItem::new(label("logs.text.title"), Action::Logs(LogsAction::TextOpen));
         items.push(MenuItem::separator());
         items.push(install.checked(self.logs.text_open));
-        let button = match &pick {
-            ChannelLabel::TextLog => label("logs.text.title"),
-            ChannelLabel::Key => label("logs.key.pick"),
-            ChannelLabel::Channels(_) => channels_text(channels),
+        let button = if all_channels {
+            label("logs.channels.all")
+        } else {
+            match &pick {
+                ChannelLabel::TextLog => label("logs.text.title"),
+                ChannelLabel::Key => label("logs.key.pick"),
+                ChannelLabel::Channels(_) => channels_text(channels),
+            }
         };
         let channel_dd = if self.logs.file.is_some() {
             None
@@ -653,8 +661,40 @@ impl Desktop {
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         };
         let tally = shown.tally;
-        let mut buttons: Vec<Button> = Vec::new();
-        if self.logs.channels.iter().any(|c| is_security(c)) {
+        let total = tally_total(&tally);
+        let mut buttons: Vec<Button> = vec![count_button(
+            "logs-level-all".into(),
+            "ListIcon",
+            p.accent,
+            "all",
+            total,
+            self.logs.conditions.all_levels_selected(),
+            LogsAction::AllLevels,
+        )];
+        let security = self.logs.channels.iter().any(|c| is_security(c));
+        let only_security = security && self.logs.channels.iter().all(|c| is_security(c));
+        if !only_security {
+            for (kind, glyph, color, level) in [
+                ("critical", "CriticalIcon", p.danger, Level::Critical),
+                ("error", "EndIcon", p.danger, Level::Error),
+                ("warning", "WarningIcon", p.caution, Level::Warning),
+                ("information", "InfoIcon", p.muted, Level::Information),
+                ("verbose", "MoreIcon", p.faint, Level::Verbose),
+            ] {
+                let count = tally.levels.get(level as usize).copied().unwrap_or(0);
+                let on = self.logs.conditions.levels.contains(&level);
+                buttons.push(count_button(
+                    format!("logs-level-{kind}"),
+                    glyph,
+                    color,
+                    kind,
+                    count,
+                    on,
+                    LogsAction::Level(level),
+                ));
+            }
+        }
+        if security {
             for (kind, glyph, color, audit, count) in [
                 (
                     "failure",
@@ -684,28 +724,7 @@ impl Desktop {
                     ));
                 }
             }
-        } else {
-            for (kind, glyph, color, level) in [
-                ("critical", "CriticalIcon", p.danger, Level::Critical),
-                ("error", "EndIcon", p.danger, Level::Error),
-                ("warning", "WarningIcon", p.caution, Level::Warning),
-                ("information", "InfoIcon", p.muted, Level::Information),
-                ("verbose", "MoreIcon", p.faint, Level::Verbose),
-            ] {
-                let count = tally.levels.get(level as usize).copied().unwrap_or(0);
-                let on = self.logs.conditions.levels.contains(&level);
-                buttons.push(count_button(
-                    format!("logs-level-{kind}"),
-                    glyph,
-                    color,
-                    kind,
-                    count,
-                    on,
-                    LogsAction::Level(level),
-                ));
-            }
         }
-        let total = tally_total(&tally);
         let summary = (!pending).then(|| match self.logs.view {
             model::View::All => tr!(
                 "logs.count",
@@ -1076,8 +1095,36 @@ impl Desktop {
     fn logs_failures(&self, failures: &[(String, Failure)], p: Palette) -> AnyElement {
         let mut box_ = div().flex().flex_col().gap(px(4.)).px(px(12.)).mt(px(8.));
         box_ = box_.text_size(theme::font(12.)).text_color(p.ink);
+        let mark = icon("WarningIcon", p.danger).size(px(14.)).flex_shrink_0();
+        if failures.len() > 6 {
+            // All logs hold many channels that need administrator rights:
+            // count them by reason instead of filling the page with names.
+            let mut groups: Vec<(String, usize)> = Vec::new();
+            for (_, failure) in failures {
+                let reason = failure_text(failure);
+                if let Some((_, count)) = groups.iter_mut().find(|(kept, _)| *kept == reason) {
+                    *count += 1;
+                } else {
+                    groups.push((reason, 1));
+                }
+            }
+            for (reason, count) in groups {
+                box_ = box_.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(mark.clone())
+                        .child(tr!(
+                            "logs.unreadCount",
+                            count = theme::count(count as f64),
+                            reason = reason
+                        )),
+                );
+            }
+            return box_.into_any_element();
+        }
         for (channel, failure) in failures {
-            let mark = icon("WarningIcon", p.danger).size(px(14.)).flex_shrink_0();
             let name = div()
                 .font_weight(theme::LABEL_WEIGHT)
                 .child(channel_name(channel));
@@ -1087,7 +1134,7 @@ impl Desktop {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .child(mark)
+                    .child(mark.clone())
                     .child(name)
                     .child(reason),
             );

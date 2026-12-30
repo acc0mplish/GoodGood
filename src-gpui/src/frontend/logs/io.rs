@@ -23,6 +23,7 @@ impl LogsState {
         if self.file.is_none() {
             self.saved = Some(model::SavedView {
                 channels: std::mem::take(&mut self.channels),
+                all_channels: self.all_channels,
                 period: self.period,
                 conditions: std::mem::take(&mut self.conditions),
                 view: self.view,
@@ -33,6 +34,7 @@ impl LogsState {
         self.period = model::Period::All;
         self.conditions = model::Conditions::default();
         self.channels.clear();
+        self.all_channels = false;
         self.latest = None;
         if self.view == model::View::Key {
             self.view = model::View::Groups;
@@ -60,6 +62,7 @@ impl LogsState {
         self.generation = self.generation.wrapping_add(1);
         if let Some(saved) = self.saved.take() {
             self.channels = saved.channels;
+            self.all_channels = saved.all_channels;
             self.period = saved.period;
             self.conditions = saved.conditions;
             self.view = saved.view;
@@ -89,6 +92,7 @@ impl LogsState {
         let (view, period, tab) = (self.view, self.period, self.tab);
         let (groups_sort, all_sort) = (self.groups_sort, self.all_sort);
         let channels = std::mem::take(&mut self.channels);
+        let all_channels = self.all_channels;
         let conditions = std::mem::take(&mut self.conditions);
         let generation = self.generation.wrapping_add(1);
         let oldest_seq = self.oldest_seq.wrapping_add(1);
@@ -107,6 +111,7 @@ impl LogsState {
             groups_sort,
             all_sort,
             channels,
+            all_channels,
             conditions,
             tab,
             generation,

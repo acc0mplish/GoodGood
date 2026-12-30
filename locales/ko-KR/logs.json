@@ -96,7 +96,8 @@
     "noEvents": "이벤트 없음"
   },
   "channels": {
-    "both": "시스템과 애플리케이션"
+    "both": "시스템과 애플리케이션",
+    "all": "전체"
   },
   "level": {
     "critical": "위험",
@@ -105,7 +106,8 @@
     "information": "정보",
     "verbose": "자세히",
     "failure": "실패",
-    "success": "성공"
+    "success": "성공",
+    "all": "전체"
   },
   "channel": {
     "System": "시스템",
@@ -294,5 +296,6 @@
   "itemView": {
     "banner": "항목을 열어 좁힌 화면입니다.",
     "back": "{name} 화면으로 돌아가기"
-  }
+  },
+  "unreadCount": "읽지 못한 채널 {count}개 · {reason}"
 }

@@ -70,7 +70,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         if self.logs.available_channels.is_none() {
-            self.logs_load_channels(cx);
+            self.logs_load_channels(window, cx);
         }
         self.logs.other_return = window.focused(cx);
         self.logs.other_open = true;

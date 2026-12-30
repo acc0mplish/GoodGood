@@ -166,40 +166,6 @@ impl Desktop {
         let on = self.ai_access_enabled();
         let status = parse_status(self.data.get(STATUS));
 
-        let allow_desc = div()
-            .flex()
-            .flex_col()
-            .child(label("aiAccess.allow.desc"))
-            .when(!on, |d| {
-                d.child(div().text_color(p.muted).child(label("aiAccess.offHint")))
-            })
-            .into_any_element();
-        let switch = self.toggle(
-            PREFERENCE,
-            label("aiAccess.allow.title"),
-            on,
-            false,
-            |this, on, window, cx| this.set_ai_access(on, window, cx),
-            window,
-            cx,
-        );
-        cards.push((
-            CardWidth::Full,
-            self.setting(
-                "aiAccess",
-                self.glyph("ChatIcon"),
-                label("aiAccess.allow.title"),
-                Some(allow_desc),
-                None,
-                vec![switch],
-                false,
-            ),
-        ));
-        if !on {
-            return;
-        }
-
-        // The pipe's state, with the last query answered since startup.
         let state = access_state(status.as_ref());
         let last = status.as_ref().and_then(|status| status.last.as_ref());
         let last_text = match last {
@@ -220,32 +186,69 @@ impl Desktop {
             AccessState::Failed(code) => (None, Some(tr!("aiAccess.status.failure", code = code))),
             AccessState::Stopped => (Some(label("aiAccess.status.stopped")), None),
         };
-        let error = failure.or_else(|| {
-            status
-                .is_none()
-                .then(|| self.ui.errors.get("aiAccessStatus").cloned())
-                .flatten()
-        });
-        let status_desc = div()
+        let error = if on {
+            failure.or_else(|| {
+                status
+                    .is_none()
+                    .then(|| self.ui.errors.get("aiAccessStatus").cloned())
+                    .flatten()
+            })
+        } else {
+            None
+        };
+        // The switch card also carries the pipe's state and the last query
+        // answered: a card of its own after this one was not drawn in every
+        // layout, so the state stays beside the switch that turns it on.
+        let mut allow_desc = div()
             .flex()
             .flex_col()
-            .when_some(state_line, |d, line| {
-                d.child(div().text_color(p.ink).child(line))
-            })
-            .child(div().child(last_text))
-            .into_any_element();
+            .child(label("aiAccess.allow.desc"))
+            .when(!on, |d| {
+                d.child(div().text_color(p.muted).child(label("aiAccess.offHint")))
+            });
+        if on {
+            allow_desc = allow_desc.child(
+                div()
+                    .mt(px(8.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .font_weight(theme::LABEL_WEIGHT)
+                            .text_color(p.ink)
+                            .child(label("aiAccess.status.title")),
+                    )
+                    .when_some(state_line, |d, line| {
+                        d.child(div().text_color(p.ink).child(line))
+                    })
+                    .child(div().text_color(p.muted).child(last_text)),
+            );
+        }
+        let switch = self.toggle(
+            PREFERENCE,
+            label("aiAccess.allow.title"),
+            on,
+            false,
+            |this, on, window, cx| this.set_ai_access(on, window, cx),
+            window,
+            cx,
+        );
         cards.push((
             CardWidth::Full,
             self.setting(
-                "aiAccessStatus",
-                self.glyph("PulseIcon"),
-                label("aiAccess.status.title"),
-                Some(status_desc),
+                "aiAccess",
+                self.glyph("ChatIcon"),
+                label("aiAccess.allow.title"),
+                Some(allow_desc.into_any_element()),
                 error,
-                vec![],
+                vec![switch],
                 false,
             ),
         ));
+        if !on {
+            return;
+        }
 
         let template = goodgood_core::i18n::text("aiAccess.setup.instructionText");
         let texts = copy_texts(status.as_ref(), on, &template);

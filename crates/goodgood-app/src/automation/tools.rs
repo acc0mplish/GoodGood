@@ -71,7 +71,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "list_processes",
-        description: "Running processes from GoodGood's latest sample, sorted by the use of one resource, highest first. CPU is percent of the whole machine; memory is the private working set. byName adds up the processes of each program (for example every chrome.exe). null means not measured, as for a process that has just started.",
+        description: "Running processes from GoodGood's latest sample, sorted by the use of one resource, highest first. CPU is percent of the whole machine; memory is the private working set. byName adds up the processes of each program (for example every chrome.exe). Filters by name, path, PID and parent PID combine, and offset pages through more than 100 matches; matched and total count every match and nextOffset gives the next page's offset or null. null means not measured, as for a process that has just started.",
         arguments: || {
             vec![
                 (
@@ -87,13 +87,29 @@ const TOOLS: &[Tool] = &[
                     "byName",
                     json!({"type": "boolean", "description": "One row per executable name, adding up its processes; false when left out."}),
                 ),
+                (
+                    "pathContains",
+                    json!({"type": "string", "description": "Only processes whose executable path contains this text, ignoring case, as the path is on disk (not the masked path in the answer)."}),
+                ),
+                (
+                    "pid",
+                    json!({"type": "integer", "minimum": 0, "description": "Only the process with this process ID."}),
+                ),
+                (
+                    "parentPid",
+                    json!({"type": "integer", "minimum": 0, "description": "Only child processes of this parent process ID."}),
+                ),
+                (
+                    "offset",
+                    json!({"type": "integer", "minimum": 0, "description": "How many matches to skip before returning this page; 0 when left out."}),
+                ),
             ]
         },
         required: &[],
     },
     Tool {
         name: "get_process",
-        description: "Details of one running process by its PID: path, publisher, version and digital signature, parent and children, CPU, memory, disk, network and GPU use, threads, handles, and whether it is elevated, suspended or in efficiency mode. null means not known or not measured, as for a process that has just started.",
+        description: "Details of one running process by its PID: path, publisher, version and digital signature, parent and children, CPU (user and kernel time), memory (working set, commit, peak working set, virtual size), disk, network and GPU use, page faults, I/O totals and priorities, memory priority, threads, handles, and whether it is elevated, suspended or in efficiency mode. null means not known or not measured, as for a process that has just started, or not collected (context switches, per-process pool and power, I/O operation counts and loaded modules).",
         arguments: || {
             vec![(
                 "pid",
@@ -153,12 +169,22 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "get_process_history",
-        description: "How one process's CPU, memory, disk, network or GPU use changed over a recorded time range, for example whether its memory keeps growing. Takes the PID from list_processes or get_history_processes, also of a process that has ended. A PID that Windows used again gives one entry for each process.",
+        description: "How one process's CPU, memory, disk, network or GPU use changed over a recorded time range, for example whether its memory keeps growing. Takes the PID from list_processes or get_history_processes, also of a process that has ended. A PID that Windows used again gives one entry for each process; createTime (and name) selects one instance as startedAt and the name gave it. An empty range with no recordings and a range whose recordings omit the process are told apart by their errors.",
         arguments: || {
             let mut arguments = vec![
                 (
                     "pid",
                     json!({"type": "integer", "minimum": 0, "description": "Process ID."}),
+                ),
+                (
+                    "createTime",
+                    time_argument(
+                        "Creation time of one process instance, as startedAt gives it; narrows a reused PID",
+                    ),
+                ),
+                (
+                    "name",
+                    json!({"type": "string", "description": "Executable name of one process instance, as list_processes gives it."}),
                 ),
                 (
                     "metrics",
@@ -205,7 +231,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "list_startup_items",
-        description: "Programs set to start at sign-in or boot, and scheduled tasks that run at set times: whether each is enabled, what starts a scheduled task (triggers: boot, logon, time, daily, weekly, monthly), and whether changing it applies to all users and requires administrator rights.",
+        description: "Programs set to start at sign-in or boot, and scheduled tasks that run at set times: whether each is enabled, what starts a scheduled task (triggers: boot, logon, time, daily, weekly, monthly), and whether changing it applies to all users and requires administrator rights. Scheduled tasks carry their task name (taskName) and stay separate even when they run the same executable.",
         arguments: Vec::new,
         required: &[],
     },
@@ -330,6 +356,10 @@ pub fn query(
             limit: args.limit(15, 100)?,
             name: args.text("nameContains")?,
             by_name: args.flag("byName")?,
+            path: args.text("pathContains")?,
+            pid: args.optional_pid("pid")?,
+            parent_pid: args.optional_pid("parentPid")?,
+            offset: args.offset("offset")?,
         },
         "get_process" => Query::Process { pid: args.pid()? },
         "list_history_metrics" => {
@@ -373,6 +403,8 @@ pub fn query(
             let (from, to) = args.range()?;
             Query::ProcessHistory {
                 pid: args.pid()?,
+                create_time: args.time("createTime")?,
+                name: args.text("name")?,
                 metrics: args.choices(
                     "metrics",
                     &[ProcessMetric::Cpu, ProcessMetric::Memory],
@@ -463,6 +495,24 @@ impl Args<'_> {
 
     fn pid(&self) -> Result<u32, CallError> {
         u32::try_from(self.integer("pid")?.unwrap_or(-1)).map_err(|_| bad("`pid` is a process ID."))
+    }
+
+    fn optional_pid(&self, name: &str) -> Result<Option<u32>, CallError> {
+        match self.integer(name)? {
+            None => Ok(None),
+            Some(value) => u32::try_from(value)
+                .map(Some)
+                .map_err(|_| bad(format!("`{name}` is a process ID."))),
+        }
+    }
+
+    fn offset(&self, name: &str) -> Result<usize, CallError> {
+        const MAX_OFFSET: i64 = 10_000_000;
+        match self.integer(name)? {
+            None => Ok(0),
+            Some(value) if (0..=MAX_OFFSET).contains(&value) => Ok(value as usize),
+            Some(_) => Err(bad(format!("`{name}` is 0 to {MAX_OFFSET}."))),
+        }
     }
 
     fn count(&self, name: &str, default: usize, max: usize) -> Result<usize, CallError> {
@@ -637,7 +687,27 @@ mod tests {
                 sort: ProcessSort::Memory,
                 limit: 5,
                 name: Some("chrome".into()),
-                by_name: true
+                by_name: true,
+                path: None,
+                pid: None,
+                parent_pid: None,
+                offset: 0,
+            })
+        );
+        assert_eq!(
+            ask(
+                "list_processes",
+                json!({"pathContains": "Programs", "pid": 42, "parentPid": 4, "offset": 25})
+            ),
+            Ok(Query::Processes {
+                sort: ProcessSort::Cpu,
+                limit: 15,
+                name: None,
+                by_name: false,
+                path: Some("Programs".into()),
+                pid: Some(42),
+                parent_pid: Some(4),
+                offset: 25,
             })
         );
         assert_eq!(
@@ -706,6 +776,8 @@ mod tests {
                 ),
                 Ok(Query::ProcessHistory {
                     pid: 8,
+                    create_time: None,
+                    name: None,
                     metrics: expected,
                     from: NOW - DAY_MS,
                     to: NOW,
@@ -713,6 +785,26 @@ mod tests {
                 })
             );
         }
+        assert_eq!(
+            ask(
+                "get_process_history",
+                json!({
+                    "pid": 8,
+                    "createTime": "2026-12-04T14:32:05+08:00",
+                    "name": "app.exe",
+                    "metrics": ["memory"]
+                })
+            ),
+            Ok(Query::ProcessHistory {
+                pid: 8,
+                create_time: Some(NOW),
+                name: Some("app.exe".into()),
+                metrics: vec![ProcessMetric::Memory],
+                from: NOW - DAY_MS,
+                to: NOW,
+                points: 60,
+            })
+        );
         assert_eq!(
             ask(
                 "get_history_moment",
@@ -764,11 +856,23 @@ mod tests {
             ("list_processes", json!({"sortBy": "npu"})),
             ("list_processes", json!({"limit": 0})),
             ("list_processes", json!({"limit": 101})),
+            ("list_processes", json!({"offset": -1})),
+            ("list_processes", json!({"offset": 10_000_001})),
+            ("list_processes", json!({"pid": -1})),
+            ("list_processes", json!({"pid": "4"})),
+            ("list_processes", json!({"parentPid": -1})),
+            ("list_processes", json!({"parentPid": "4"})),
+            ("list_processes", json!({"pathContains": 5})),
             ("list_processes", json!({"byName": "yes"})),
             ("get_process", json!({})),
             ("get_process", json!({"pid": -1})),
             ("get_process", json!({"pid": "4"})),
             ("get_process_history", json!({})),
+            (
+                "get_process_history",
+                json!({"pid": 4, "createTime": "yesterday"}),
+            ),
+            ("get_process_history", json!({"pid": 4, "name": 5})),
             ("get_process_history", json!({"pid": 4, "metrics": ["npu"]})),
             (
                 "get_process_history",

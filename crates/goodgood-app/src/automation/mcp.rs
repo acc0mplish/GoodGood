@@ -336,7 +336,11 @@ mod tests {
                     sort: ProcessSort::Gpu,
                     limit: 15,
                     name: None,
-                    by_name: false
+                    by_name: false,
+                    path: None,
+                    pid: None,
+                    parent_pid: None,
+                    offset: 0,
                 },
                 Query::Process { pid: 4 },
                 Query::HistoryMetrics {
@@ -362,6 +366,8 @@ mod tests {
                 },
                 Query::ProcessHistory {
                     pid: 8,
+                    create_time: None,
+                    name: None,
                     metrics: vec![ProcessSort::Gpu],
                     from: 1_796_365_925_000 - 86_400_000,
                     to: 1_796_365_925_000,

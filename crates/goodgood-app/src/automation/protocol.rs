@@ -53,6 +53,14 @@ pub enum Query {
         name: Option<String>,
         /// One row per executable name, adding up its processes.
         by_name: bool,
+        /// Only processes whose path contains this, ignoring case.
+        path: Option<String>,
+        /// Only this process ID.
+        pid: Option<u32>,
+        /// Only children of this parent process ID.
+        parent_pid: Option<u32>,
+        /// How many matches to skip before the returned page.
+        offset: usize,
     },
     Process {
         pid: u32,
@@ -81,6 +89,11 @@ pub enum Query {
     /// One process over time, whatever its rank.
     ProcessHistory {
         pid: u32,
+        /// Creation time of one process instance, Unix ms; selects one
+        /// instance when Windows reused the PID.
+        create_time: Option<i64>,
+        /// Executable name of one process instance.
+        name: Option<String>,
         metrics: Vec<ProcessMetric>,
         from: i64,
         to: i64,
@@ -311,6 +324,10 @@ mod tests {
                 limit: 5,
                 name: Some("chrome".into()),
                 by_name: true,
+                path: Some(r"C:\Apps".into()),
+                pid: Some(42),
+                parent_pid: Some(4),
+                offset: 10,
             },
         };
         let bytes = serde_json::to_vec(&request).unwrap();
@@ -346,6 +363,8 @@ mod tests {
             },
             Query::ProcessHistory {
                 pid: 8,
+                create_time: Some(123),
+                name: Some("app.exe".into()),
                 metrics: vec![ProcessMetric::Cpu, ProcessMetric::Memory],
                 from: 1,
                 to: 2,
@@ -378,6 +397,10 @@ mod tests {
                 "limit": 5,
                 "name": null,
                 "byName": false,
+                "path": null,
+                "pid": null,
+                "parentPid": null,
+                "offset": 0,
             }
         }))
         .unwrap();
@@ -422,6 +445,10 @@ mod tests {
                 limit: 1,
                 name: Some("x".repeat(MAX_REQUEST)),
                 by_name: false,
+                path: None,
+                pid: None,
+                parent_pid: None,
+                offset: 0,
             },
         };
         let bytes = serde_json::to_vec(&request).unwrap();

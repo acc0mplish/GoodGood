@@ -2,7 +2,7 @@
 //! through the Task Scheduler COM API (`ITaskService`) so the Startup page
 //! covers persistence entries like a streamlined Autoruns.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -285,7 +285,48 @@ pub(super) fn list(meta: &MetaStore) -> Vec<StartupItem> {
         }
     }
 
+    distinguish_task_names(&mut out);
     out
+}
+
+/// Several tasks can run the same executable and then share its file
+/// description as a display name. Keep those names apart with the task's own
+/// name, falling back to its full task path when two folders use one name.
+fn distinguish_task_names(items: &mut [StartupItem]) {
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for item in items.iter() {
+        *counts.entry(item.name.to_lowercase()).or_default() += 1;
+    }
+    let mut leaves: HashMap<String, usize> = HashMap::new();
+    for item in items.iter().filter(|item| {
+        counts
+            .get(&item.name.to_lowercase())
+            .is_some_and(|n| *n > 1)
+    }) {
+        let leaf = task_leaf(&item.entry).to_lowercase();
+        *leaves.entry(leaf).or_default() += 1;
+    }
+    for item in items.iter_mut() {
+        let key = item.name.to_lowercase();
+        if counts.get(&key).is_some_and(|n| *n <= 1) {
+            continue;
+        }
+        let leaf = task_leaf(&item.entry);
+        item.name = if leaves.get(&leaf.to_lowercase()) == Some(&1) {
+            leaf.to_owned()
+        } else {
+            item.entry.trim_start_matches('\\').to_owned()
+        };
+    }
+}
+
+fn task_leaf(entry: &str) -> &str {
+    entry
+        .trim_end_matches('\\')
+        .rsplit('\\')
+        .next()
+        .filter(|leaf| !leaf.is_empty())
+        .unwrap_or(entry)
 }
 
 pub(super) fn set_enabled(entry: &str, enabled: bool) -> Result<(), ActionError> {
@@ -1598,5 +1639,46 @@ mod tests {
             split_task_path(&item.entry).is_ok_and(|(folder, _)| !is_microsoft_folder(folder))
         }));
         // Names are not printed: the test runs on a shared desktop.
+    }
+
+    fn task(name: &str, entry: &str) -> StartupItem {
+        StartupItem {
+            id: format!("userTask|{entry}"),
+            name: name.to_owned(),
+            entry: entry.to_owned(),
+            command: format!("\"{entry}\""),
+            path: None,
+            location: "userTask",
+            triggers: Vec::new(),
+            extra_actions: 0,
+            machine: false,
+            enabled: true,
+            blocked: None,
+            exists: true,
+            publisher: None,
+            description: None,
+            icon: None,
+            advanced: false,
+            is_default: None,
+        }
+    }
+
+    #[test]
+    fn tasks_sharing_a_program_keep_distinct_task_names() {
+        let mut items = vec![
+            task("Contoso Updater", r"\Contoso\Update Check"),
+            task("Contoso Updater", r"\Contoso\Update Repair"),
+            task("Contoso Updater", r"\Other\Update Check"),
+            task("Unique Description", r"\Contoso\Unique"),
+        ];
+        distinguish_task_names(&mut items);
+        // A unique leaf keeps just the task name.
+        assert_eq!(items[1].name, "Update Repair");
+        // A leaf two folders share falls back to the full task path.
+        assert_eq!(items[0].name, r"Contoso\Update Check");
+        assert_eq!(items[2].name, r"Other\Update Check");
+        assert_eq!(items[3].name, "Unique Description");
+        let names: HashSet<&str> = items.iter().map(|item| item.name.as_str()).collect();
+        assert_eq!(names.len(), items.len());
     }
 }

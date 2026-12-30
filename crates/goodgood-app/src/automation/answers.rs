@@ -131,7 +131,23 @@ pub fn answer(query: &Query, sources: &dyn Sources) -> Result<Value, Refused> {
             limit,
             name,
             by_name,
-        } => processes(sources, *sort, *limit, name.as_deref(), *by_name),
+            path,
+            pid,
+            parent_pid,
+            offset,
+        } => processes(
+            sources,
+            &ProcessFilter {
+                sort: *sort,
+                limit: *limit,
+                name: name.as_deref(),
+                by_name: *by_name,
+                path: path.as_deref(),
+                pid: *pid,
+                parent_pid: *parent_pid,
+                offset: *offset,
+            },
+        ),
         Query::Process { pid } => process(sources, *pid),
         Query::HistoryMetrics { from, to } => {
             range(*from, *to)?;
@@ -166,11 +182,24 @@ pub fn answer(query: &Query, sources: &dyn Sources) -> Result<Value, Refused> {
         } => history_processes(sources, *from, *to, *sort, *limit),
         Query::ProcessHistory {
             pid,
+            create_time,
+            name,
             metrics,
             from,
             to,
             points,
-        } => process_history(sources, *pid, metrics, *from, *to, *points),
+        } => process_history(
+            sources,
+            &HistoryQuery {
+                pid: *pid,
+                create_time: *create_time,
+                name: name.as_deref(),
+                metrics,
+                from: *from,
+                to: *to,
+                points: *points,
+            },
+        ),
         Query::HistoryMoment { at, limit } => moment(sources, *at, *limit),
         Query::Services { state, name, limit } => {
             services(sources, state.as_deref(), name.as_deref(), *limit)
@@ -1028,6 +1057,7 @@ fn overview(sources: &dyn Sources) -> Result<Value, Refused> {
                 "index": d.info.index,
                 "model": d.info.model,
                 "volumes": d.info.volumes,
+                "volumeSpaces": volume_spaces_value(&d.volume_spaces),
                 "bus": d.info.bus,
                 "ssd": d.info.ssd,
                 "removable": d.info.removable,
@@ -1176,8 +1206,39 @@ fn highest_first(a: Option<f64>, b: Option<f64>) -> std::cmp::Ordering {
         .then_with(|| b.unwrap_or_default().total_cmp(&a.unwrap_or_default()))
 }
 
-fn matches(p: &ProcessRow, name: Option<&str>) -> bool {
-    let Some(name) = name.map(str::to_lowercase).filter(|n| !n.is_empty()) else {
+struct ProcessFilter<'a> {
+    sort: ProcessSort,
+    limit: usize,
+    name: Option<&'a str>,
+    by_name: bool,
+    path: Option<&'a str>,
+    pid: Option<u32>,
+    parent_pid: Option<u32>,
+    offset: usize,
+}
+
+fn matches(p: &ProcessRow, filter: &ProcessFilter<'_>) -> bool {
+    if filter.pid.is_some_and(|pid| p.pid != pid)
+        || filter.parent_pid.is_some_and(|ppid| p.ppid != ppid)
+    {
+        return false;
+    }
+    if let Some(path) = filter
+        .path
+        .map(str::to_lowercase)
+        .filter(|text| !text.is_empty())
+        && !p
+            .path
+            .as_deref()
+            .is_some_and(|candidate| candidate.to_lowercase().contains(&path))
+    {
+        return false;
+    }
+    let Some(name) = filter
+        .name
+        .map(str::to_lowercase)
+        .filter(|text| !text.is_empty())
+    else {
         return true;
     };
     p.name.to_lowercase().contains(&name)
@@ -1186,7 +1247,12 @@ fn matches(p: &ProcessRow, name: Option<&str>) -> bool {
             .is_some_and(|d| d.to_lowercase().contains(&name))
 }
 
-fn process_row(p: &ProcessRow, network: bool, time: &Times<'_>) -> Value {
+fn process_row(
+    p: &ProcessRow,
+    network: bool,
+    time: &Times<'_>,
+    folders: &[(String, &'static str)],
+) -> Value {
     let (read, write) = disk_rates(p);
     let mut flags = Vec::new();
     if p.suspended {
@@ -1202,6 +1268,7 @@ fn process_row(p: &ProcessRow, network: bool, time: &Times<'_>) -> Value {
         "pid": p.pid,
         "name": p.name.as_ref(),
         "description": p.description.as_deref(),
+        "path": p.path.as_deref().map(|v| path(v, folders)),
         "startedAt": (p.create_time > 0).then(|| time.at(p.create_time)),
         "cpuPercent": (!p.counters_pending).then(|| round1(f64::from(p.cpu))),
         "memoryMiB": (!p.counters_pending).then(|| mib(p.private_ws)),
@@ -1219,20 +1286,18 @@ fn process_row(p: &ProcessRow, network: bool, time: &Times<'_>) -> Value {
     row
 }
 
-fn processes(
-    sources: &dyn Sources,
-    sort: ProcessSort,
-    limit: usize,
-    name: Option<&str>,
-    by_name: bool,
-) -> Result<Value, Refused> {
+fn processes(sources: &dyn Sources, filter: &ProcessFilter<'_>) -> Result<Value, Refused> {
     let snapshot = latest(sources)?;
     let time = Times(sources);
+    let folders = sources.folders();
     let network = snapshot.process_network;
+    let sort = filter.sort;
+    let limit = filter.limit;
+    let offset = filter.offset;
     let mut rows: Vec<&ProcessRow> = snapshot
         .processes
         .iter()
-        .filter(|p| matches(p, name))
+        .filter(|p| matches(p, filter))
         .collect();
     let matched = rows.len();
     let mut out = json!({
@@ -1240,7 +1305,7 @@ fn processes(
         "sortedBy": sort,
         "matched": matched,
     });
-    if by_name {
+    if filter.by_name {
         // Keep the first spelling for display and group by the same key as search.
         let mut groups: Vec<(String, Vec<&ProcessRow>)> = Vec::new();
         rows.sort_by_cached_key(|p| p.name.to_lowercase());
@@ -1264,9 +1329,9 @@ fn processes(
             let key = |m: &[&ProcessRow]| total(m, &|p| sort_value(p, sort, network));
             highest_first(key(&a.1), key(&b.1))
         });
-        let programs: Vec<_> = groups
-            .iter()
-            .take(limit)
+        let total_groups = groups.len();
+        let page = groups.iter().skip(offset).take(limit);
+        let programs: Vec<_> = page
             .map(|(name, members)| {
                 let sum_opt = |f: &dyn Fn(&ProcessRow) -> Option<u64>| {
                     let known: Vec<u64> = members.iter().filter_map(|p| f(p)).collect();
@@ -1286,18 +1351,31 @@ fn processes(
                 })
             })
             .collect();
-        out["groups"] = json!(groups.len());
-        out["shown"] = json!(programs.len());
+        let shown = programs.len();
+        let next = offset
+            .checked_add(shown)
+            .filter(|next| *next < total_groups);
+        out["groups"] = json!(total_groups);
+        out["total"] = json!(total_groups);
+        out["offset"] = json!(offset);
+        out["shown"] = json!(shown);
+        out["nextOffset"] = json!(next);
         out["programs"] = json!(programs);
     } else {
         let key = |p: &ProcessRow| sort_value(p, sort, network);
         rows.sort_by(|a, b| highest_first(key(a), key(b)));
         let shown: Vec<_> = rows
             .iter()
+            .skip(offset)
             .take(limit)
-            .map(|p| process_row(p, network, &time))
+            .map(|p| process_row(p, network, &time, folders))
             .collect();
-        out["shown"] = json!(shown.len());
+        let count = shown.len();
+        let next = offset.checked_add(count).filter(|next| *next < matched);
+        out["total"] = json!(matched);
+        out["offset"] = json!(offset);
+        out["shown"] = json!(count);
+        out["nextOffset"] = json!(next);
         out["processes"] = json!(shown);
     }
     if !network {
@@ -1409,6 +1487,15 @@ fn process(sources: &dyn Sources, pid: u32) -> Result<Value, Refused> {
         json!((!p.counters_pending).then(|| round1(p.cpu_time as f64 / 1000.))),
     );
     put(
+        "cpuUserTimeSeconds",
+        json!((!p.counters_pending).then(|| round1(p.counters.cpu_user_time as f64 / 1000.))),
+    );
+    put(
+        "cpuKernelTimeSeconds",
+        json!((!p.counters_pending).then(|| round1(p.counters.cpu_kernel_time as f64 / 1000.))),
+    );
+    put("contextSwitches", Value::Null);
+    put(
         "privateMemoryMiB",
         json!((!p.counters_pending).then(|| mib(p.private_ws))),
     );
@@ -1417,9 +1504,24 @@ fn process(sources: &dyn Sources, pid: u32) -> Result<Value, Refused> {
         json!((!p.counters_pending).then(|| mib(p.working_set))),
     );
     put(
+        "peakWorkingSetMiB",
+        json!((!p.counters_pending).then(|| mib(p.counters.peak_working_set))),
+    );
+    put(
         "commitMiB",
         json!((!p.counters_pending).then(|| mib(p.commit))),
     );
+    put(
+        "virtualSizeMiB",
+        json!((!p.counters_pending).then(|| mib(p.counters.virtual_size))),
+    );
+    put("peakVirtualSizeMiB", Value::Null);
+    put(
+        "pageFaults",
+        json!((!p.counters_pending).then_some(p.counters.page_faults)),
+    );
+    put("pagedPoolMiB", Value::Null);
+    put("nonPagedPoolMiB", Value::Null);
     put(
         "ioReadKiBps",
         json!((!p.counters_pending).then(|| kibps(p.io_read as f64))),
@@ -1427,6 +1529,29 @@ fn process(sources: &dyn Sources, pid: u32) -> Result<Value, Refused> {
     put(
         "ioWriteKiBps",
         json!((!p.counters_pending).then(|| kibps(p.io_write as f64))),
+    );
+    put(
+        "ioReadTotalMiB",
+        json!((!p.counters_pending).then(|| mib(p.counters.io_read_total))),
+    );
+    put(
+        "ioWriteTotalMiB",
+        json!((!p.counters_pending).then(|| mib(p.counters.io_write_total))),
+    );
+    put(
+        "ioOtherTotalMiB",
+        json!((!p.counters_pending).then(|| mib(p.counters.io_other_total))),
+    );
+    put("ioReadOperations", Value::Null);
+    put("ioWriteOperations", Value::Null);
+    put("ioOtherOperations", Value::Null);
+    put(
+        "ioPriority",
+        json!((!p.counters_pending).then_some(p.io_priority).flatten()),
+    );
+    put(
+        "memoryPriority",
+        json!((!p.counters_pending).then_some(p.memory_priority).flatten()),
     );
     put("diskReadKiBps", json!(read.map(|v| kibps(v as f64))));
     put("diskWriteKiBps", json!(write.map(|v| kibps(v as f64))));
@@ -1455,6 +1580,11 @@ fn process(sources: &dyn Sources, pid: u32) -> Result<Value, Refused> {
     );
     put("threads", json!((!p.counters_pending).then_some(p.threads)));
     put("handles", json!((!p.counters_pending).then_some(p.handles)));
+    put("powerWatts", Value::Null);
+    put("powerTrend", Value::Null);
+    // The sample carries no loaded-module list: reading it needs a separate
+    // memory scan, which an AI query does not perform.
+    put("modules", Value::Null);
     put("suspectedLeak", Value::Null);
     Ok(Value::Object(out))
 }
@@ -1667,14 +1797,22 @@ fn history_processes(
 /// The most processes that shared an ID an answer lists.
 const MAX_REUSED: usize = 5;
 
-fn process_history(
-    sources: &dyn Sources,
+struct HistoryQuery<'a> {
     pid: u32,
-    metrics: &[ProcessMetric],
+    create_time: Option<i64>,
+    name: Option<&'a str>,
+    metrics: &'a [ProcessMetric],
     from: i64,
     to: i64,
     points: usize,
-) -> Result<Value, Refused> {
+}
+
+fn process_history(sources: &dyn Sources, query: &HistoryQuery<'_>) -> Result<Value, Refused> {
+    let pid = query.pid;
+    let metrics = query.metrics;
+    let from = query.from;
+    let to = query.to;
+    let points = query.points;
     range(from, to)?;
     if !(1..=5).contains(&metrics.len()) {
         return Err(invalid("Ask for one to five metrics."));
@@ -1683,7 +1821,8 @@ fn process_history(
         return Err(invalid("`points` is 1 to 200."));
     }
     let (trend, table) = with_history(sources, |dir| {
-        let trend = history::process_history(dir, pid, None, None, from, to, points);
+        let trend =
+            history::process_history(dir, pid, query.create_time, query.name, from, to, points);
         let table = history::process_table(dir, from, to, HistoryProcessSort::Cpu, usize::MAX);
         (trend, table)
     })?;
@@ -1691,8 +1830,14 @@ fn process_history(
         return Err(unavailable("Nothing was recorded in this range."));
     }
     if trend.processes.is_empty() {
+        let filter = match (query.create_time, query.name) {
+            (Some(_), Some(name)) => format!(" with that createTime and name {name:?}"),
+            (Some(_), None) => " with that createTime".to_owned(),
+            (None, Some(name)) => format!(" named {name:?}"),
+            (None, None) => String::new(),
+        };
         return Err(unavailable(format!(
-            "Process {pid} is not in the history of this range: it was not running, or used too little to be recorded. get_history_processes lists the recorded processes."
+            "Process {pid}{filter} is not in the history of this range: it was not running, or used too little to be recorded. get_history_processes lists the recorded processes."
         )));
     }
     let time = Times(sources);
@@ -1853,19 +1998,27 @@ fn startup(sources: &dyn Sources) -> Value {
     let folders = sources.folders();
     let items = sources.startup();
     json!({
-        "items": items.iter().map(|i| json!({
-            "name": i.name,
-            "publisher": i.publisher,
-            "enabled": i.enabled,
-            "location": i.location,
-            "triggers": i.triggers.iter().map(|t| json!({
-                "kind": t.kind,
-                "time": t.time.as_deref(),
-            })).collect::<Vec<_>>(),
-            "needsAdmin": i.machine,
-            "programExists": i.exists,
-            "program": i.path.as_deref().map(|p| path(p, folders)),
-        })).collect::<Vec<_>>(),
+        "items": items.iter().map(|i| {
+            let mut item = json!({
+                "name": i.name,
+                "publisher": i.publisher,
+                "enabled": i.enabled,
+                "location": i.location,
+                "triggers": i.triggers.iter().map(|t| json!({
+                    "kind": t.kind,
+                    "time": t.time.as_deref(),
+                })).collect::<Vec<_>>(),
+                "needsAdmin": i.machine,
+                "programExists": i.exists,
+                "program": i.path.as_deref().map(|p| path(p, folders)),
+            });
+            // A scheduled task's entry is its task path; keep the task name
+            // distinct from the executable's description.
+            if goodgood_core::startup::is_task_id(&i.id) {
+                item["taskName"] = json!(i.entry.trim_start_matches('\\'));
+            }
+            item
+        }).collect::<Vec<_>>(),
     })
 }
 
@@ -1880,6 +2033,7 @@ mod tests {
         CpuFanReading, CpuIdle, CpuInfo, CpuLimitReason, CpuLimitStatus, CpuMetric, CpuMetricKind,
         CpuPower, CpuSensorSource, CpuSensors, DiskInfo, DiskStats, GpuInfo, GpuStats,
         GpuUtilSource, Hardware, MemoryInfo, NicInfo, NicStats, SensorState, ThermalZone,
+        VolumeSpace,
     };
     use goodgood_core::history::{self, HistoryRecorder};
     use goodgood_core::process::ProcessRow;
@@ -1978,7 +2132,7 @@ mod tests {
             temperature: Some(40.0),
             temperature_warning: Some(70.0),
             performance_volumes: None,
-            volume_spaces: Vec::new(),
+            volume_spaces: vec![VolumeSpace::new("C:", 512 << 30, 200 << 30)],
         }
     }
 
@@ -2089,6 +2243,16 @@ mod tests {
         browser.io_read = 4096;
         browser.io_write = 2048;
         browser.cpu_time = 123_456;
+        browser.counters.cpu_user_time = 100_000;
+        browser.counters.cpu_kernel_time = 23_456;
+        browser.counters.peak_working_set = 1000 << 20;
+        browser.counters.virtual_size = 2 << 30;
+        browser.counters.page_faults = 4321;
+        browser.counters.io_read_total = 8 << 20;
+        browser.counters.io_write_total = 4 << 20;
+        browser.counters.io_other_total = 1 << 20;
+        browser.io_priority = Some(goodgood_core::actions::IoPriority::Normal);
+        browser.memory_priority = Some(goodgood_core::actions::MemoryPriority::Normal);
         browser.working_set = 950 << 20;
         browser.commit = 850 << 20;
         browser.efficiency = true;
@@ -2309,12 +2473,20 @@ mod tests {
                 limit: 100,
                 name: None,
                 by_name: false,
+                path: None,
+                pid: None,
+                parent_pid: None,
+                offset: 0,
             },
             Query::Processes {
                 sort: ProcessSort::Memory,
                 limit: 100,
                 name: None,
                 by_name: true,
+                path: None,
+                pid: None,
+                parent_pid: None,
+                offset: 0,
             },
             Query::Process { pid: 100 },
             Query::Services {
@@ -2448,9 +2620,19 @@ mod tests {
         assert_eq!(disk["writeKiBps"], 1.);
         assert_eq!(disk["responseMs"], 0.5);
         assert_eq!(disk["celsius"], 40.);
-        // SMART raw details and volume space are not exposed here.
+        // SMART raw details stay out; volume space is exposed.
         assert!(disk.get("temperatureWarning").is_none());
-        assert!(disk.get("volumeSpaces").is_none());
+        assert_eq!(
+            disk["volumeSpaces"],
+            json!([{
+                "letter": "C:",
+                "totalGiB": 512.,
+                "usedGiB": 312.,
+                "freeGiB": 200.,
+                "usagePercent": 60.9,
+                "lowSpace": false,
+            }])
+        );
         let adapter = &overview["networkAdapters"][0];
         assert_eq!(adapter["name"], "Ethernet");
         assert_eq!(adapter["description"], "Example Ethernet");
@@ -2719,6 +2901,12 @@ mod tests {
         assert_eq!(disk["temperature"]["status"], "measured");
         assert_eq!(disk["temperature"]["celsius"], 40.);
         assert_eq!(disk["temperature"]["warningCelsius"], 70.);
+        assert_eq!(disk["volumeSpaces"][0]["letter"], "C:");
+        assert_eq!(disk["volumeSpaces"][0]["totalGiB"], 512.);
+        assert_eq!(disk["volumeSpaces"][0]["usedGiB"], 312.);
+        assert_eq!(disk["volumeSpaces"][0]["freeGiB"], 200.);
+        assert_eq!(disk["volumeSpaces"][0]["usagePercent"], 60.9);
+        assert_eq!(disk["volumeSpaces"][0]["lowSpace"], false);
         assert_eq!(disk["smart"], Value::Null);
 
         let adapter = &all["network"]["adapters"][0];
@@ -2881,6 +3069,10 @@ mod tests {
                 limit: 2,
                 name: None,
                 by_name: false,
+                path: None,
+                pid: None,
+                parent_pid: None,
+                offset: 0,
             },
         )
         .unwrap();
@@ -2907,6 +3099,10 @@ mod tests {
                 limit: 10,
                 name: Some("BROWSER".into()),
                 by_name: true,
+                path: None,
+                pid: None,
+                parent_pid: None,
+                offset: 0,
             },
         )
         .unwrap();
@@ -2926,6 +3122,10 @@ mod tests {
                 limit: 10,
                 name: None,
                 by_name: true,
+                path: None,
+                pid: None,
+                parent_pid: None,
+                offset: 0,
             },
         )
         .unwrap();
@@ -2940,10 +3140,227 @@ mod tests {
                 limit: 10,
                 name: Some("brow".into()),
                 by_name: false,
+                path: None,
+                pid: None,
+                parent_pid: None,
+                offset: 0,
             },
         )
         .unwrap();
         assert_eq!(described["matched"], 3);
+    }
+
+    #[test]
+    fn processes_filter_by_path_pid_and_parent_and_page_with_offset() {
+        let fake = machine();
+        let filtered = |path: Option<&str>, pid, parent_pid, offset, limit| {
+            ask(
+                &fake,
+                Query::Processes {
+                    sort: ProcessSort::Cpu,
+                    limit,
+                    name: Some("browser".into()),
+                    by_name: false,
+                    path: path.map(str::to_owned),
+                    pid,
+                    parent_pid,
+                    offset,
+                },
+            )
+            .unwrap()
+        };
+        // The raw path is searched, while the answer still masks the profile.
+        let by_path = filtered(Some(r"LOCAL\BROWSER"), None, None, 0, 15);
+        assert_eq!(by_path["matched"], 1);
+        assert_eq!(by_path["processes"][0]["pid"], 100);
+        assert_eq!(
+            by_path["processes"][0]["path"],
+            r"%LOCALAPPDATA%\Browser\browser.exe"
+        );
+        let exact = ask(
+            &fake,
+            Query::Processes {
+                sort: ProcessSort::Cpu,
+                limit: 15,
+                name: None,
+                by_name: false,
+                path: Some(r"local\browser".into()),
+                pid: None,
+                parent_pid: None,
+                offset: 0,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            exact["processes"][0]["path"],
+            r"%LOCALAPPDATA%\Browser\browser.exe"
+        );
+
+        let by_pid = filtered(None, Some(101), None, 0, 15);
+        assert_eq!(by_pid["matched"], 1);
+        assert_eq!(by_pid["processes"][0]["pid"], 101);
+        let by_parent = ask(
+            &fake,
+            Query::Processes {
+                sort: ProcessSort::Cpu,
+                limit: 15,
+                name: None,
+                by_name: false,
+                path: None,
+                pid: None,
+                parent_pid: Some(100),
+                offset: 0,
+            },
+        )
+        .unwrap();
+        assert_eq!(by_parent["matched"], 2);
+        assert_eq!(by_parent["processes"][0]["pid"], 101);
+        assert_eq!(by_parent["processes"][1]["pid"], 102);
+        assert_eq!(
+            filtered(Some("missing"), None, Some(4), 0, 15)["matched"],
+            0
+        );
+        assert_eq!(filtered(None, Some(100), Some(4), 0, 15)["matched"], 1);
+
+        // Paging keeps the whole matched count and points at the next page.
+        let page = ask(
+            &fake,
+            Query::Processes {
+                sort: ProcessSort::Cpu,
+                limit: 2,
+                name: None,
+                by_name: false,
+                path: None,
+                pid: None,
+                parent_pid: None,
+                offset: 1,
+            },
+        )
+        .unwrap();
+        assert_eq!(page["matched"], 5);
+        assert_eq!(page["total"], 5);
+        assert_eq!(page["offset"], 1);
+        assert_eq!(page["shown"], 2);
+        assert_eq!(page["nextOffset"], 3);
+        assert_eq!(page["processes"][0]["pid"], 200);
+        assert_eq!(page["processes"][1]["pid"], 101);
+        let last = ask(
+            &fake,
+            Query::Processes {
+                sort: ProcessSort::Cpu,
+                limit: 2,
+                name: None,
+                by_name: false,
+                path: None,
+                pid: None,
+                parent_pid: None,
+                offset: 4,
+            },
+        )
+        .unwrap();
+        assert_eq!(last["shown"], 1);
+        assert_eq!(last["nextOffset"], Value::Null);
+        assert_eq!(last["processes"][0]["pid"], 4);
+        let past = ask(
+            &fake,
+            Query::Processes {
+                sort: ProcessSort::Cpu,
+                limit: 2,
+                name: None,
+                by_name: false,
+                path: None,
+                pid: None,
+                parent_pid: None,
+                offset: 10,
+            },
+        )
+        .unwrap();
+        assert_eq!(past["shown"], 0);
+        assert_eq!(past["processes"], json!([]));
+        assert_eq!(past["nextOffset"], Value::Null);
+
+        // Program groups page the same way.
+        let grouped = ask(
+            &fake,
+            Query::Processes {
+                sort: ProcessSort::Cpu,
+                limit: 1,
+                name: None,
+                by_name: true,
+                path: None,
+                pid: None,
+                parent_pid: None,
+                offset: 1,
+            },
+        )
+        .unwrap();
+        assert_eq!(grouped["matched"], 5);
+        assert_eq!(grouped["groups"], 3);
+        assert_eq!(grouped["total"], 3);
+        assert_eq!(grouped["offset"], 1);
+        assert_eq!(grouped["shown"], 1);
+        assert_eq!(grouped["nextOffset"], 2);
+        assert_eq!(grouped["programs"][0]["name"], "editor.exe");
+        let last_group = ask(
+            &fake,
+            Query::Processes {
+                sort: ProcessSort::Cpu,
+                limit: 1,
+                name: None,
+                by_name: true,
+                path: None,
+                pid: None,
+                parent_pid: None,
+                offset: 2,
+            },
+        )
+        .unwrap();
+        assert_eq!(last_group["programs"][0]["name"], "System");
+        assert_eq!(last_group["nextOffset"], Value::Null);
+
+        // More than 100 processes are all reachable through offset.
+        let mut fake = machine();
+        let snapshot = Arc::get_mut(fake.snapshot.as_mut().unwrap()).unwrap();
+        snapshot.processes = (0..250u32)
+            .map(|i| {
+                let mut process = row(2000 + i, 4, &format!("worker{}.exe", i % 3), i as f32, 1);
+                process.path = Some(format!(r"{HOME}\Apps\worker{i}.exe").into());
+                process
+            })
+            .collect();
+        let mut seen = Vec::new();
+        let mut offset = 0;
+        loop {
+            let page = ask(
+                &fake,
+                Query::Processes {
+                    sort: ProcessSort::Cpu,
+                    limit: 100,
+                    name: None,
+                    by_name: false,
+                    path: None,
+                    pid: None,
+                    parent_pid: None,
+                    offset,
+                },
+            )
+            .unwrap();
+            assert_eq!(page["matched"], 250);
+            assert_eq!(page["total"], 250);
+            let rows = page["processes"].as_array().unwrap();
+            seen.extend(rows.iter().map(|p| p["pid"].as_u64().unwrap()));
+            match page["nextOffset"].as_u64() {
+                Some(next) => offset = next as usize,
+                None => {
+                    assert_eq!(rows.len(), 50);
+                    break;
+                }
+            }
+        }
+        assert_eq!(seen.len(), 250);
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), 250);
     }
 
     #[test]
@@ -2984,6 +3401,10 @@ mod tests {
                     limit: 4,
                     name: None,
                     by_name: false,
+                    path: None,
+                    pid: None,
+                    parent_pid: None,
+                    offset: 0,
                 },
             )
             .unwrap();
@@ -3009,6 +3430,10 @@ mod tests {
                 limit: 4,
                 name: None,
                 by_name: false,
+                path: None,
+                pid: None,
+                parent_pid: None,
+                offset: 0,
             },
         )
         .unwrap();
@@ -3024,6 +3449,10 @@ mod tests {
                 limit: 10,
                 name: None,
                 by_name: true,
+                path: None,
+                pid: None,
+                parent_pid: None,
+                offset: 0,
             },
         )
         .unwrap();
@@ -3064,11 +3493,31 @@ mod tests {
         assert_eq!(browser["basePriority"], 8);
         assert_eq!(browser["cpuPercent"], 30.);
         assert_eq!(browser["cpuTimeSeconds"], 123.5);
+        assert_eq!(browser["cpuUserTimeSeconds"], 100.);
+        assert_eq!(browser["cpuKernelTimeSeconds"], 23.5);
+        assert_eq!(browser["contextSwitches"], Value::Null);
         assert_eq!(browser["privateMemoryMiB"], 900.);
         assert_eq!(browser["workingSetMiB"], 950.);
+        assert_eq!(browser["peakWorkingSetMiB"], 1000.);
         assert_eq!(browser["commitMiB"], 850.);
+        assert_eq!(browser["virtualSizeMiB"], 2048.);
+        assert_eq!(browser["peakVirtualSizeMiB"], Value::Null);
+        assert_eq!(browser["pageFaults"], 4321);
+        assert_eq!(browser["pagedPoolMiB"], Value::Null);
+        assert_eq!(browser["nonPagedPoolMiB"], Value::Null);
         assert_eq!(browser["ioReadKiBps"], 4.);
         assert_eq!(browser["ioWriteKiBps"], 2.);
+        assert_eq!(browser["ioReadTotalMiB"], 8.);
+        assert_eq!(browser["ioWriteTotalMiB"], 4.);
+        assert_eq!(browser["ioOtherTotalMiB"], 1.);
+        assert_eq!(browser["ioReadOperations"], Value::Null);
+        assert_eq!(browser["ioWriteOperations"], Value::Null);
+        assert_eq!(browser["ioOtherOperations"], Value::Null);
+        assert_eq!(browser["ioPriority"], "normal");
+        assert_eq!(browser["memoryPriority"], "normal");
+        assert_eq!(browser["powerWatts"], Value::Null);
+        assert_eq!(browser["powerTrend"], Value::Null);
+        assert_eq!(browser["modules"], Value::Null);
         assert_eq!(browser["diskReadKiBps"], 2.);
         assert_eq!(browser["diskWriteKiBps"], 1.);
         assert!(browser["networkReceiveKiBps"].is_null());
@@ -3121,6 +3570,16 @@ mod tests {
         let pending = ask(&fake, Query::Process { pid: 303 }).unwrap();
         assert_eq!(pending["cpuPercent"], Value::Null);
         assert_eq!(pending["memoryMiB"], Value::Null);
+        assert_eq!(pending["cpuUserTimeSeconds"], Value::Null);
+        assert_eq!(pending["cpuKernelTimeSeconds"], Value::Null);
+        assert_eq!(pending["pageFaults"], Value::Null);
+        assert_eq!(pending["peakWorkingSetMiB"], Value::Null);
+        assert_eq!(pending["virtualSizeMiB"], Value::Null);
+        assert_eq!(pending["ioReadTotalMiB"], Value::Null);
+        assert_eq!(pending["ioPriority"], Value::Null);
+        assert_eq!(pending["memoryPriority"], Value::Null);
+        assert_eq!(pending["modules"], Value::Null);
+        assert_eq!(pending["powerWatts"], Value::Null);
         assert_eq!(pending["session"], Value::Null);
         assert_eq!(pending["windowsComponent"], Value::Null);
         assert_eq!(pending["suspended"], Value::Null);
@@ -3161,6 +3620,10 @@ mod tests {
                 limit: 3,
                 name: None,
                 by_name: false,
+                path: None,
+                pid: None,
+                parent_pid: None,
+                offset: 0,
             },
         )
         .unwrap();
@@ -3342,6 +3805,7 @@ mod tests {
         assert!(item.get("command").is_none());
         assert!(item.get("entry").is_none());
         assert!(item.get("allUsers").is_none());
+        assert!(item.get("taskName").is_none());
 
         let mut fake = machine();
         fake.startup[0].location = "userTask";
@@ -3368,6 +3832,59 @@ mod tests {
                 ])
             );
         }
+    }
+
+    #[test]
+    fn startup_tasks_keep_their_task_names_apart_and_show_the_task_path() {
+        let mut fake = machine();
+        let mut first = fake.startup[0].clone();
+        first.id = r"userTask|\Contoso\Update Check".into();
+        first.name = "Update Check".into();
+        first.entry = r"\Contoso\Update Check".into();
+        first.location = "userTask";
+        first.command = r#""C:\Program Files\Contoso\updater.exe" --token TASK-ARG-SECRET"#.into();
+        first.path = Some(r"C:\Program Files\Contoso\updater.exe".into());
+        let mut second = first.clone();
+        second.id = r"userTask|\Contoso\Update Repair".into();
+        second.name = "Update Repair".into();
+        second.entry = r"\Contoso\Update Repair".into();
+        fake.startup = vec![first, second];
+
+        let reply = ask(&fake, Query::Startup).unwrap();
+        let items = reply["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["name"], "Update Check");
+        assert_eq!(items[1]["name"], "Update Repair");
+        assert_eq!(items[0]["taskName"], r"Contoso\Update Check");
+        assert_eq!(items[1]["taskName"], r"Contoso\Update Repair");
+        assert_eq!(items[0]["program"], r"C:\Program Files\Contoso\updater.exe");
+        assert_eq!(items[1]["program"], r"C:\Program Files\Contoso\updater.exe");
+        let text = reply.to_string();
+        assert!(!text.contains("TASK-ARG-SECRET"), "{text}");
+        assert!(!text.contains("--token"), "{text}");
+    }
+
+    #[test]
+    fn overview_reports_low_space_and_usage_for_each_volume() {
+        let mut fake = machine();
+        let snapshot = Arc::get_mut(fake.snapshot.as_mut().unwrap()).unwrap();
+        snapshot.hardware.disks[0].volume_spaces = vec![
+            VolumeSpace::new("C:", 100 << 30, 30 << 30),
+            VolumeSpace::new("D:", 100 << 30, 512 << 20),
+        ];
+        let overview = ask(&fake, Query::Overview).unwrap();
+        let volumes = overview["disks"][0]["volumeSpaces"].as_array().unwrap();
+        assert_eq!(volumes.len(), 2);
+        assert_eq!(volumes[0]["letter"], "C:");
+        assert_eq!(volumes[0]["totalGiB"], 100.);
+        assert_eq!(volumes[0]["usedGiB"], 70.);
+        assert_eq!(volumes[0]["freeGiB"], 30.);
+        assert_eq!(volumes[0]["usagePercent"], 70.);
+        assert_eq!(volumes[0]["lowSpace"], false);
+        assert_eq!(volumes[1]["letter"], "D:");
+        assert_eq!(volumes[1]["usedGiB"], 99.5);
+        assert_eq!(volumes[1]["freeGiB"], 0.5);
+        assert_eq!(volumes[1]["lowSpace"], true);
     }
 
     #[test]
@@ -3412,6 +3929,8 @@ mod tests {
             },
             Query::ProcessHistory {
                 pid: 100,
+                create_time: None,
+                name: None,
                 metrics: vec![ProcessMetric::Cpu],
                 from: NOW - 1000,
                 to: NOW,
@@ -3441,7 +3960,11 @@ mod tests {
                     sort: ProcessSort::Cpu,
                     limit: 5,
                     name: None,
-                    by_name: false
+                    by_name: false,
+                    path: None,
+                    pid: None,
+                    parent_pid: None,
+                    offset: 0,
                 }
             )
             .unwrap_err()
@@ -3510,6 +4033,8 @@ mod tests {
                     &fake,
                     Query::ProcessHistory {
                         pid: 1,
+                        create_time: None,
+                        name: None,
                         metrics: vec![ProcessMetric::Cpu],
                         from,
                         to,
@@ -4035,6 +4560,8 @@ mod tests {
     fn follow(pid: u32, metrics: &[ProcessMetric], from: i64, points: usize) -> Query {
         Query::ProcessHistory {
             pid,
+            create_time: None,
+            name: None,
             metrics: metrics.to_vec(),
             from,
             to: BASE + 4 * history::FRAME_MS,
@@ -4050,6 +4577,8 @@ mod tests {
             "follow",
             Query::ProcessHistory {
                 pid: 7,
+                create_time: None,
+                name: None,
                 metrics: vec![
                     ProcessMetric::Memory,
                     ProcessMetric::Cpu,
@@ -4121,6 +4650,8 @@ mod tests {
             "follow-unseen",
             Query::ProcessHistory {
                 pid: 7,
+                create_time: None,
+                name: None,
                 metrics: vec![ProcessMetric::Cpu],
                 from,
                 to: BASE + 2 * history::FRAME_MS,
@@ -4139,6 +4670,8 @@ mod tests {
             "follow-empty",
             Query::ProcessHistory {
                 pid: 7,
+                create_time: None,
+                name: None,
                 metrics: vec![ProcessMetric::Cpu],
                 from: BASE + 100 * history::FRAME_MS,
                 to: BASE + 102 * history::FRAME_MS,
@@ -4190,6 +4723,8 @@ mod tests {
             "follow-reused",
             Query::ProcessHistory {
                 pid: 7,
+                create_time: None,
+                name: None,
                 metrics: vec![ProcessMetric::Memory],
                 from,
                 to: BASE + 2 * history::FRAME_MS,
@@ -4224,6 +4759,8 @@ mod tests {
             "follow-many",
             Query::ProcessHistory {
                 pid: 7,
+                create_time: None,
+                name: None,
                 metrics: vec![ProcessMetric::Cpu],
                 from,
                 to: BASE + 6 * history::FRAME_MS,
@@ -4244,6 +4781,125 @@ mod tests {
         assert_eq!(processes.len(), MAX_REUSED);
         assert_eq!(processes[0]["startedAt"], iso(600, 8 * 3600));
         assert_eq!(processes[4]["startedAt"], iso(200, 8 * 3600));
+    }
+
+    #[test]
+    fn process_history_selects_one_instance_and_separates_missing_history() {
+        let from = BASE;
+        let to = BASE + 2 * history::FRAME_MS;
+        let record = |recorder: &mut HistoryRecorder| {
+            for (index, created) in [100i64, 200].into_iter().enumerate() {
+                let slot = BASE + index as i64 * history::FRAME_MS;
+                let mut process = row(7, 0, "same.exe", 5., 100 * (index as u64 + 1));
+                process.create_time = created;
+                record_constant_frame(recorder, slot, &snapshot_at(slot, 10., vec![process]));
+            }
+            close_window(recorder, BASE + 2 * history::FRAME_MS);
+        };
+        let selected = recorded_answer(
+            "follow-create-time",
+            Query::ProcessHistory {
+                pid: 7,
+                create_time: Some(100),
+                name: Some("same.exe".into()),
+                metrics: vec![ProcessMetric::Memory],
+                from,
+                to,
+                points: 2,
+            },
+            record,
+        );
+        assert_eq!(selected["found"], 1);
+        assert_eq!(selected["processes"][0]["startedAt"], iso(100, 8 * 3600));
+        assert_eq!(
+            selected["processes"][0]["series"]["memoryMiB"],
+            json!([100., null])
+        );
+
+        let by_name = recorded_answer(
+            "follow-name",
+            Query::ProcessHistory {
+                pid: 7,
+                create_time: None,
+                name: Some("same.exe".into()),
+                metrics: vec![ProcessMetric::Memory],
+                from,
+                to,
+                points: 2,
+            },
+            record,
+        );
+        assert_eq!(by_name["found"], 2);
+        assert_eq!(by_name["processes"][0]["startedAt"], iso(200, 8 * 3600));
+        assert_eq!(by_name["processes"][1]["startedAt"], iso(100, 8 * 3600));
+
+        let absent = recorded_ask(
+            "follow-create-missing",
+            Query::ProcessHistory {
+                pid: 7,
+                create_time: Some(999),
+                name: None,
+                metrics: vec![ProcessMetric::Cpu],
+                from,
+                to,
+                points: 2,
+            },
+            record,
+        )
+        .unwrap_err();
+        assert_eq!(absent.0, Refusal::Unavailable);
+        assert!(
+            absent
+                .1
+                .starts_with("Process 7 with that createTime is not in the history of this range"),
+            "{}",
+            absent.1
+        );
+        let wrong_name = recorded_ask(
+            "follow-name-missing",
+            Query::ProcessHistory {
+                pid: 7,
+                create_time: None,
+                name: Some("other.exe".into()),
+                metrics: vec![ProcessMetric::Cpu],
+                from,
+                to,
+                points: 2,
+            },
+            record,
+        )
+        .unwrap_err();
+        assert_eq!(wrong_name.0, Refusal::Unavailable);
+        assert!(
+            wrong_name
+                .1
+                .starts_with("Process 7 named \"other.exe\" is not in the history"),
+            "{}",
+            wrong_name.1
+        );
+        // No recordings at all is told apart from the process being absent.
+        let nothing = recorded_ask(
+            "follow-no-frames",
+            Query::ProcessHistory {
+                pid: 7,
+                create_time: Some(100),
+                name: None,
+                metrics: vec![ProcessMetric::Cpu],
+                from: BASE + 100 * history::FRAME_MS,
+                to: BASE + 102 * history::FRAME_MS,
+                points: 2,
+            },
+            record,
+        )
+        .unwrap_err();
+        assert_eq!(
+            nothing,
+            (
+                Refusal::Unavailable,
+                "Nothing was recorded in this range.".into()
+            )
+        );
+        assert_ne!(nothing.1, absent.1);
     }
 
     #[test]

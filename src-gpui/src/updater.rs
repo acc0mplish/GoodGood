@@ -37,6 +37,13 @@ pub const UPDATED_ARG: &str = "--updated";
 /// Left by an update started while the window was hidden: the relaunched app
 /// stays in the tray.
 const RELAUNCH_HIDDEN: &str = "relaunch-hidden";
+/// Left while the installer replaces this program's files, so that the
+/// `--mcp` bridge lets go of the executable (GitHub issue 699). Its contents
+/// are the Unix milliseconds the installation began.
+const UPDATE_MARKER: &str = "update-in-progress";
+/// How long after it began an update marker is still taken as under way; the
+/// installer removes the files before then, and the relaunched app clears it.
+const UPDATE_WINDOW_MS: i64 = 15 * 60 * 1000;
 /// The kept installer and what is known about it, in the app's local data folder.
 const UPDATES_DIR: &str = "updates";
 const PENDING: &str = "pending.json";
@@ -855,6 +862,65 @@ async fn check_once(app: &Host, generation: u64) {
     });
 }
 
+fn update_marker_path(app: &Host) -> Option<PathBuf> {
+    app.path()
+        .app_local_data_dir()
+        .ok()
+        .map(|dir| dir.join(UPDATE_MARKER))
+}
+
+fn mark_update(path: &Path) {
+    if let Some(dir) = path.parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    if let Err(error) = fs::write(path, now_ms().to_string()) {
+        goodgood_core::diagnostics::warn(
+            "update marker write",
+            format!(
+                "{}; path={}",
+                goodgood_core::diagnostics::io(&error),
+                goodgood_core::diagnostics::path(path)
+            ),
+        );
+    }
+}
+
+pub(crate) fn clear_update_marker(app: &Host) {
+    if let Some(path) = update_marker_path(app) {
+        match fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => goodgood_core::diagnostics::warn(
+                "update marker clear",
+                format!(
+                    "{}; path={}",
+                    goodgood_core::diagnostics::io(&error),
+                    goodgood_core::diagnostics::path(&path)
+                ),
+            ),
+        }
+    }
+}
+
+/// Whether an update is replacing this build's files: the `--mcp` bridge
+/// checks this before connecting and exits with a notice when it is.
+pub(crate) fn update_underway(identifier: &str) -> bool {
+    let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) else {
+        return false;
+    };
+    update_underway_at(&local.join(identifier).join(UPDATE_MARKER), now_ms())
+}
+
+fn update_underway_at(path: &Path, now: i64) -> bool {
+    let Ok(text) = fs::read_to_string(path) else {
+        return false;
+    };
+    let Ok(started) = text.trim().parse::<i64>() else {
+        return false;
+    };
+    (0..UPDATE_WINDOW_MS).contains(&(now - started))
+}
+
 fn updates_dir(app: &Host) -> Option<PathBuf> {
     app.path()
         .app_local_data_dir()
@@ -1047,9 +1113,18 @@ pub fn install(app: &Host) -> Result<(), InstallError> {
         let _ = fs::write(marker, b"");
     }
 
+    let update_marker = update_marker_path(app);
+    if let Some(marker) = &update_marker {
+        mark_update(marker);
+    }
     log::info!("installing update");
     let failure = launch(app, &ready);
     if let Ok(marker) = &marker {
+        let _ = fs::remove_file(marker);
+    }
+    // A successful launch exited the process above, leaving the marker for
+    // the relaunched app to clear; a failed one no longer replaces anything.
+    if let Some(marker) = &update_marker {
         let _ = fs::remove_file(marker);
     }
     let error = match &failure {
@@ -1464,6 +1539,27 @@ mod tests {
         inner.install_failed(true, Some("changed".into()));
         assert_eq!(inner.status.state, "error");
         assert!(inner.ready.is_none());
+    }
+
+    #[test]
+    fn an_update_marker_is_only_taken_as_under_way_while_fresh() {
+        let path = std::env::temp_dir().join(format!(
+            "goodgood-update-marker-{}.json",
+            std::process::id()
+        ));
+        let now = 1_796_365_925_000;
+        let _ = fs::remove_file(&path);
+        assert!(!update_underway_at(&path, now));
+        fs::write(&path, format!("{}", now - 1000)).unwrap();
+        assert!(update_underway_at(&path, now));
+        // The relaunched app clears it; a crash leaves it, but not forever.
+        fs::write(&path, format!("{}", now - UPDATE_WINDOW_MS)).unwrap();
+        assert!(!update_underway_at(&path, now));
+        fs::write(&path, format!("{}", now + 1000)).unwrap();
+        assert!(!update_underway_at(&path, now));
+        fs::write(&path, b"not a time").unwrap();
+        assert!(!update_underway_at(&path, now));
+        fs::remove_file(&path).unwrap();
     }
 
     #[test]

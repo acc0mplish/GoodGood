@@ -1,6 +1,7 @@
 mod activation;
 mod admin;
 mod async_runtime;
+mod automation;
 
 mod catalog;
 mod cli;
@@ -188,6 +189,11 @@ pub fn run() -> anyhow::Result<()> {
             && options.height > 0.,
         "invalid window dimensions"
     );
+    // The AI client's bridge speaks MCP over stdio and asks the running
+    // instance: no elevation, instance or window.
+    if let Some(code) = automation::run_mode(&options.identifier) {
+        std::process::exit(code);
+    }
     let _ = NETWORK_SESSION.set(network_session_name(
         goodgood_app::config::product_name(),
         &options.identifier,
@@ -425,6 +431,7 @@ pub fn run() -> anyhow::Result<()> {
     });
     commands::devices::finish_dropout_stop();
     commands::shutdown_dump(host.state::<AppState>());
+    automation::shutdown();
     shell::shutdown(&host);
     instance::shutdown(&host);
     release_power_rules();

@@ -68,6 +68,7 @@ pub const ALLOWED_PREFERENCES: &[&str] = &[
     "vitalsMode",
     "memory.releaseHidden",
     "containers.page",
+    "aiAccess",
     "containers.grouped",
     "audit.page",
     "logs.page",
@@ -771,9 +772,8 @@ fn validate_preference(key: &str, value: &Value) -> Option<Value> {
         "trayPage" => one_of(value, &["current", "default"]),
         "vitalsMode" => one_of(value, &["auto", "show", "hide"]),
         "memory.releaseHidden" => integer_choice(value, &[0, 1, 10, 30]),
-        "containers.page" | "containers.grouped" | "audit.page" | "logs.page" | "devices.page" => {
-            boolean(value)
-        }
+        "containers.page" | "containers.grouped" | "audit.page" | "logs.page" | "devices.page"
+        | "aiAccess" => boolean(value),
         "logPresets" => match value {
             Value::Array(items)
                 if items.len() <= 20
@@ -1565,6 +1565,7 @@ mod tests {
             ("vitalsMode", json!("hide")),
             ("memory.releaseHidden", json!(10)),
             ("containers.page", json!(true)),
+            ("aiAccess", json!(true)),
             ("containers.grouped", json!(true)),
             ("audit.page", json!(false)),
             ("logs.page", json!(true)),

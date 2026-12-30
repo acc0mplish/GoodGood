@@ -56,6 +56,10 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             crate::commands::task_manager_ready(host.clone());
             Ok(Value::Null)
         }
+        "ai_access_status" => Ok(serde_json::to_value(crate::commands::ai_access_status(
+            host.clone(),
+        ))
+        .expect("serializable command response")),
         "app_info" => Ok(
             serde_json::to_value(crate::commands::app_info(host.clone()))
                 .expect("serializable command response"),

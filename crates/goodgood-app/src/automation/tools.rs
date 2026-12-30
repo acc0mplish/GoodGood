@@ -97,7 +97,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "get_history_series",
-        description: "Means and maxima over at most `points` buckets for up to eight metric keys from list_history_metrics, such as cpu, cpuPeak, gpu, memoryUsed, disk, network, battery or batteryPower. Periods with no recordings are left out. list_history_metrics gives the keys and their units.",
+        description: "Means and maxima over at most `points` buckets for up to eight metric keys from list_history_metrics, such as cpu, cpuPeak, gpu, memUsed, disk, net, battery or batteryRate. Periods with no recordings are left out. list_history_metrics gives the keys and their units.",
         arguments: || {
             let mut arguments = vec![
                 (
@@ -629,10 +629,10 @@ mod tests {
         assert_eq!(
             ask(
                 "get_history_series",
-                json!({"keys": ["cpu", "memoryUsed"], "points": 30})
+                json!({"keys": ["cpu", "memUsed"], "points": 30})
             ),
             Ok(Query::HistorySeries {
-                metrics: SeriesMetrics::Keys(vec!["cpu".into(), "memoryUsed".into()]),
+                metrics: SeriesMetrics::Keys(vec!["cpu".into(), "memUsed".into()]),
                 from: NOW - DAY_MS,
                 to: NOW,
                 points: 30

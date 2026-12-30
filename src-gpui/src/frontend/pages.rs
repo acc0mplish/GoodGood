@@ -482,6 +482,15 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         match key {
+            // Opening and closing the pipe on the interface thread keeps the
+            // status read asked for right after the switch seeing the new state.
+            "aiAccess" => {
+                let on = value.as_bool().unwrap_or(false);
+                crate::automation::apply(&self.host, on);
+                self.prefs.set(key, json!(on));
+                cx.notify();
+                return;
+            }
             "containersPage" => {
                 self.set_containers_page(value.as_bool().unwrap_or(false), window, cx);
                 return;

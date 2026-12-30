@@ -98,8 +98,8 @@ pub enum Query {
 ///
 /// GoodGood records system totals only: there is no per-adapter history
 /// (Argus's `Adapter` selection) and no NPU, so only explicit `keys` of
-/// GoodGood's recorded metrics (`cpu`, `cpuPeak`, `gpu`, `memoryUsed`, `disk`,
-/// `network`, `battery`, `batteryPower`) exist.
+/// GoodGood's recorded metrics (`cpu`, `cpuPeak`, `gpu`, `memUsed`, `memTotal`,
+/// `disk`, `net`, `battery`, `batteryRate`, and the `process.*` group) exist.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SeriesMetrics {
@@ -139,8 +139,8 @@ pub type ProcessMetric = ProcessSort;
 
 /// How `get_history_processes` ranks processes. GoodGood records each
 /// process's average CPU per frame, peak memory, I/O rate, GPU use and
-/// network rate; it does not keep a per-process CPU peak, so Argus's
-/// `CpuPeak` and `Npu` rankings are absent.
+/// network rate; it does not offer a per-process CPU peak ranking, so
+/// Argus's `CpuPeak` and `Npu` rankings are absent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum HistorySort {

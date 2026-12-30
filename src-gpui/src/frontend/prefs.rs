@@ -266,6 +266,22 @@ mod tests {
         std::fs::remove_file(file).unwrap();
     }
 
+    #[test]
+    fn ai_access_is_off_by_default_and_survives_a_restart() {
+        let file = path("ai-access");
+        let _ = std::fs::remove_file(&file);
+        let prefs = Prefs::load(file.clone());
+        assert!(!prefs.get("aiAccess", false));
+        let mut prefs = prefs;
+        prefs.set("aiAccess", true);
+        flush(Duration::from_secs(2));
+        assert!(Prefs::load(file.clone()).get("aiAccess", false));
+        // A hand-edited value that is not a boolean reads as off.
+        std::fs::write(&file, br#"{"values":{"aiAccess":"true"}}"#).unwrap();
+        assert!(!Prefs::load(file.clone()).get("aiAccess", false));
+        std::fs::remove_file(file).unwrap();
+    }
+
     fn path(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
             "goodgood-native-prefs-{}-{name}.json",

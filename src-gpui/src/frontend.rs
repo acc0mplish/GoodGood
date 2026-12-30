@@ -1099,6 +1099,11 @@ pub fn run(host: Host, options: Options) -> anyhow::Result<()> {
                         .join("preferences.json"),
                 );
                 prefs.initialize_window_motion();
+                // The saved switch opens the AI access pipe as the app starts;
+                // the app is up then, so an update relaunch is over before the
+                // bridge stops seeing the update marker.
+                crate::automation::apply(&host, prefs.get("aiAccess", false));
+                crate::updater::clear_update_marker(&host);
                 // Before the theme and the first layout: the chosen bundled
                 // font, text sizes and the viewport depend on them.
                 appearance::apply_font_family(appearance::FontFamily::load(&prefs), cx);
@@ -1165,6 +1170,7 @@ pub fn run(host: Host, options: Options) -> anyhow::Result<()> {
                 // Stop a memory dump and briefly wait for its partial file to be
                 // removed before the process ends.
                 crate::commands::shutdown_dump(owner.state::<crate::AppState>());
+                crate::automation::shutdown();
                 // Windows session end (log off, shutdown, Restart Manager) runs
                 // these handlers synchronously before the message loop exits.
                 crate::release_power_rules();

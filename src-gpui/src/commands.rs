@@ -146,6 +146,12 @@ pub struct AppInfo {
     portable: bool,
 }
 
+pub fn ai_access_status(
+    app: crate::native_runtime::Host,
+) -> goodgood_app::automation::protocol::AccessStatus {
+    crate::automation::status(&app)
+}
+
 pub fn app_info(app: crate::native_runtime::Host) -> AppInfo {
     let state = app.state::<AppState>();
     AppInfo {

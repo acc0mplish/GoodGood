@@ -1,0 +1,45 @@
+{
+  "section": {
+    "title": "Acceso de IA"
+  },
+  "allow": {
+    "title": "Permitir el acceso de clientes de IA",
+    "desc": "Permite que los clientes de IA de este equipo consulten GoodGood en modo de solo lectura. Desactivado de forma predeterminada."
+  },
+  "status": {
+    "title": "Estado del acceso",
+    "listening": "Esperando a que se conecte un cliente de IA.",
+    "stopped": "Desactivado.",
+    "failure": "No se pudo abrir la conexión (error {code}).",
+    "last": "Última consulta: {time} · {client}",
+    "never": "Aún no hay consultas."
+  },
+  "setup": {
+    "title": "Configuración del cliente",
+    "intro": "Configura un cliente de IA para que ejecute el servidor MCP de GoodGood.",
+    "instruction": "Dejar que el cliente de IA lo configure",
+    "instructionDesc": "Copie la instrucción siguiente y envíesela al cliente de IA; el cliente escribirá su propia configuración MCP.",
+    "copyInstruction": "Copiar instrucción",
+    "config": "Configuración MCP",
+    "configDesc": "Combine lo siguiente en el archivo de configuración MCP del cliente.",
+    "copyConfig": "Copiar configuración",
+    "command": "Comando de ejecución",
+    "commandDesc": "Si el cliente solo acepta un comando, agregue el comando siguiente.",
+    "copyCommand": "Copiar comando",
+    "copied": "Copiado"
+  },
+  "privacy": {
+    "title": "Privacidad y seguridad",
+    "body": "Los clientes de IA solo leen la muestra más reciente y el historial guardado; no se envían líneas de comandos, nombres de cuentas, direcciones de red, números de serie ni información de identificadores. Las respuestas pueden enviarse al servicio de modelo que use el cliente de IA."
+  },
+  "offHint": "Al activarlo aparecen el estado del acceso y la configuración del cliente.",
+  "copyFailed": "No se pudo copiar.",
+  "tools": {
+    "title": "Qué se puede consultar",
+    "desc": "Los clientes de IA pueden leer lo siguiente."
+  },
+  "errors": {
+    "title": "Si no se puede conectar",
+    "desc": "Avisos que reciben los clientes de IA."
+  }
+}

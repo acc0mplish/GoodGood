@@ -1,0 +1,45 @@
+{
+  "section": {
+    "title": "AI access"
+  },
+  "allow": {
+    "title": "Allow AI clients",
+    "desc": "Lets AI clients on this computer query GoodGood read-only. Off by default."
+  },
+  "status": {
+    "title": "Access status",
+    "listening": "Waiting for an AI client to connect.",
+    "stopped": "Off.",
+    "failure": "Could not open the connection (error {code}).",
+    "last": "Last query: {time} · {client}",
+    "never": "No queries yet."
+  },
+  "setup": {
+    "title": "Client setup",
+    "intro": "Sets up an AI client to launch GoodGood's MCP server.",
+    "instruction": "Let the AI client set it up",
+    "instructionDesc": "Copy the instruction below and send it to the AI client; the client writes its MCP configuration itself.",
+    "copyInstruction": "Copy instruction",
+    "config": "MCP configuration",
+    "configDesc": "Merge the following into the client's MCP configuration file.",
+    "copyConfig": "Copy configuration",
+    "command": "Run command",
+    "commandDesc": "If the client only accepts a command, add the command below.",
+    "copyCommand": "Copy command",
+    "copied": "Copied"
+  },
+  "privacy": {
+    "title": "Privacy and security",
+    "body": "AI clients only read the latest sample and saved history; command lines, account names, network addresses, serial numbers, and handle information are not sent. Responses may be sent to the model service the AI client uses."
+  },
+  "offHint": "Turn this on to see access status and client setup.",
+  "copyFailed": "Could not copy.",
+  "tools": {
+    "title": "What can be queried",
+    "desc": "AI clients can read the following."
+  },
+  "errors": {
+    "title": "When a connection fails",
+    "desc": "Messages AI clients receive."
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "section": {
+    "title": "Accès IA"
+  },
+  "allow": {
+    "title": "Autoriser l’accès aux clients IA",
+    "desc": "Permet aux clients IA de cet ordinateur d’interroger GoodGood en lecture seule. Désactivé par défaut."
+  },
+  "status": {
+    "title": "État de l’accès",
+    "listening": "En attente de la connexion d’un client IA.",
+    "stopped": "Désactivé.",
+    "failure": "Impossible d’ouvrir la connexion (erreur {code}).",
+    "last": "Dernière requête : {time} · {client}",
+    "never": "Aucune requête pour le moment."
+  },
+  "setup": {
+    "title": "Configuration du client",
+    "intro": "Configure un client IA pour qu’il lance le serveur MCP de GoodGood.",
+    "instruction": "Laisser le client IA le configurer",
+    "instructionDesc": "Copiez l’instruction ci-dessous et envoyez-la au client IA ; le client rédige lui-même sa configuration MCP.",
+    "copyInstruction": "Copier l’instruction",
+    "config": "Configuration MCP",
+    "configDesc": "Fusionnez ce qui suit dans le fichier de configuration MCP du client.",
+    "copyConfig": "Copier la configuration",
+    "command": "Commande d’exécution",
+    "commandDesc": "Si le client n’accepte qu’une commande, ajoutez la commande suivante.",
+    "copyCommand": "Copier la commande",
+    "copied": "Copié"
+  },
+  "privacy": {
+    "title": "Confidentialité et sécurité",
+    "body": "Les clients IA lisent uniquement le dernier échantillon et l’historique enregistré ; les lignes de commande, noms de compte, adresses réseau, numéros de série et informations sur les handles ne sont pas envoyés. Les réponses peuvent être envoyées au service de modèle utilisé par le client IA."
+  },
+  "offHint": "Activez cette option pour afficher l’état de l’accès et la configuration du client.",
+  "copyFailed": "Impossible de copier.",
+  "tools": {
+    "title": "Éléments interrogeables",
+    "desc": "Les clients IA peuvent lire les éléments suivants."
+  },
+  "errors": {
+    "title": "En cas d’échec de connexion",
+    "desc": "Messages reçus par les clients IA."
+  }
+}

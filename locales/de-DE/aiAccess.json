@@ -1,0 +1,45 @@
+{
+  "section": {
+    "title": "KI-Zugriff"
+  },
+  "allow": {
+    "title": "KI-Clients zugreifen lassen",
+    "desc": "Erlaubt KI-Clients auf diesem Computer, GoodGood schreibgeschützt abzufragen. Standardmäßig aus."
+  },
+  "status": {
+    "title": "Zugriffsstatus",
+    "listening": "Wartet auf die Verbindung eines KI-Clients.",
+    "stopped": "Aus.",
+    "failure": "Verbindung konnte nicht geöffnet werden (Fehler {code}).",
+    "last": "Letzte Abfrage: {time} · {client}",
+    "never": "Noch keine Abfragen."
+  },
+  "setup": {
+    "title": "Client-Einrichtung",
+    "intro": "Richtet einen KI-Client so ein, dass er den MCP-Server von GoodGood startet.",
+    "instruction": "Dem KI-Client überlassen",
+    "instructionDesc": "Kopieren Sie die Anweisung unten und senden Sie sie an den KI-Client; der Client schreibt seine MCP-Konfiguration selbst.",
+    "copyInstruction": "Anweisung kopieren",
+    "config": "MCP-Konfiguration",
+    "configDesc": "Fügen Sie Folgendes in die MCP-Konfigurationsdatei des Clients ein.",
+    "copyConfig": "Konfiguration kopieren",
+    "command": "Befehl",
+    "commandDesc": "Wenn der Client nur einen Befehl annimmt, fügen Sie den folgenden Befehl hinzu.",
+    "copyCommand": "Befehl kopieren",
+    "copied": "Kopiert"
+  },
+  "privacy": {
+    "title": "Datenschutz und Sicherheit",
+    "body": "KI-Clients lesen nur die neueste Messung und den gespeicherten Verlauf; Befehlszeilen, Kontonamen, Netzwerkadressen, Seriennummern und Handle-Informationen werden nicht gesendet. Antworten können an den Modelldienst gesendet werden, den der KI-Client verwendet."
+  },
+  "offHint": "Wenn aktiviert, werden Zugriffsstatus und Client-Einrichtung angezeigt.",
+  "copyFailed": "Kopieren fehlgeschlagen.",
+  "tools": {
+    "title": "Abfragbare Elemente",
+    "desc": "KI-Clients können Folgendes lesen."
+  },
+  "errors": {
+    "title": "Wenn keine Verbindung zustande kommt",
+    "desc": "Hinweise, die KI-Clients erhalten."
+  }
+}

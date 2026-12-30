@@ -3071,6 +3071,7 @@ impl Desktop {
         // Preferences from the file can turn AI access on or off at once.
         let ai_access = self.prefs.get("aiAccess", false);
         crate::automation::apply(&self.host, ai_access);
+        self.sync_ai_action_switches();
         if !ai_access {
             self.data.remove("aiAccess");
         }

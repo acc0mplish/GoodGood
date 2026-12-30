@@ -22,6 +22,10 @@ pub const PROTOCOL: u32 = 2;
 pub const MAX_REQUEST: usize = 64 * 1024;
 /// The longest reply the bridge reads.
 pub const MAX_REPLY: usize = 1024 * 1024;
+/// How long the user has to answer a process action proposal.
+pub const PROPOSAL_TTL_MS: u64 = 90_000;
+/// The longest reason an AI client may give for a process action.
+pub const ACTION_REASON_MAX: usize = 500;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -110,6 +114,89 @@ pub enum Query {
         limit: usize,
     },
     Startup,
+    /// Ask the user to approve a change to one process. Answered with a
+    /// [`ProposalCreated`].
+    ProposeAction {
+        pid: u32,
+        action: ProcessAction,
+        reason: String,
+    },
+    /// How a proposal stands. Answered with a [`ProposalStatus`].
+    ActionStatus {
+        id: String,
+    },
+}
+
+/// A process change an AI client proposes. Only the kinds the user has
+/// allowed are carried out, and only after the user accepts in GoodGood.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "action",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ProcessAction {
+    /// Turns efficiency mode (EcoQoS) on or off.
+    EfficiencyMode { enabled: bool },
+    /// Sets the priority class. Realtime is left out on purpose.
+    Priority { priority: ActionPriority },
+    /// Pins the process to processors of one processor group: bit `n` of
+    /// `mask` is processor `n` of `group`.
+    Affinity { group: u16, mask: u64 },
+    /// Ends the one process, not its descendants.
+    Terminate,
+}
+
+/// The priority classes a proposal may set. `realtime` is not allowed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ActionPriority {
+    Idle,
+    BelowNormal,
+    Normal,
+    AboveNormal,
+    High,
+}
+
+/// The instance's answer to `ProposeAction`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProposalCreated {
+    pub id: String,
+    pub expires_in_ms: u64,
+}
+
+/// Where a proposal stands. The decision is made by the user in GoodGood.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProposalState {
+    Pending,
+    Approved,
+    Declined,
+    Expired,
+}
+
+/// The identity the bridge checks again before it acts. `path` is as
+/// GoodGood read it from the process, never as the AI client described it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TargetIdentity {
+    pub pid: u32,
+    pub create_time: i64,
+    pub path: String,
+    pub name: String,
+}
+
+/// The instance's answer to `ActionStatus`. The action and target are
+/// present once the user approved; the bridge needs them to re-check and run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProposalStatus {
+    pub status: ProposalState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<ProcessAction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<TargetIdentity>,
 }
 
 /// One part of `get_hardware`.
@@ -377,6 +464,34 @@ mod tests {
                 limit: 50,
             },
             Query::Startup,
+            Query::ProposeAction {
+                pid: 1234,
+                action: ProcessAction::EfficiencyMode { enabled: true },
+                reason: "Reduce background CPU use.".into(),
+            },
+            Query::ProposeAction {
+                pid: 1234,
+                action: ProcessAction::Priority {
+                    priority: ActionPriority::BelowNormal,
+                },
+                reason: "Keep the game responsive.".into(),
+            },
+            Query::ProposeAction {
+                pid: 1234,
+                action: ProcessAction::Affinity {
+                    group: 0,
+                    mask: 0x3,
+                },
+                reason: "Leave the other cores free.".into(),
+            },
+            Query::ProposeAction {
+                pid: 1234,
+                action: ProcessAction::Terminate,
+                reason: "The program is not responding.".into(),
+            },
+            Query::ActionStatus {
+                id: "proposal-1".into(),
+            },
         ] {
             let request = Request {
                 protocol: PROTOCOL,
@@ -385,6 +500,75 @@ mod tests {
             let bytes = serde_json::to_vec(&request).unwrap();
             assert_eq!(read_request(&bytes).unwrap(), request);
         }
+    }
+
+    #[test]
+    fn process_actions_have_a_stable_wire_shape() {
+        assert_eq!(
+            serde_json::to_value(ProcessAction::EfficiencyMode { enabled: true }).unwrap(),
+            json!({"action": "efficiencyMode", "enabled": true})
+        );
+        assert_eq!(
+            serde_json::to_value(ProcessAction::Priority {
+                priority: ActionPriority::High
+            })
+            .unwrap(),
+            json!({"action": "priority", "priority": "high"})
+        );
+        assert_eq!(
+            serde_json::to_value(ProcessAction::Affinity { group: 1, mask: 3 }).unwrap(),
+            json!({"action": "affinity", "group": 1, "mask": 3})
+        );
+        assert_eq!(
+            serde_json::to_value(ProcessAction::Terminate).unwrap(),
+            json!({"action": "terminate"})
+        );
+        // Realtime is not offered in the wire type either.
+        assert!(serde_json::from_value::<ActionPriority>(json!("realtime")).is_err());
+        let query = serde_json::from_value::<Query>(json!({
+            "kind": "proposeAction",
+            "pid": 8,
+            "action": {"action": "priority", "priority": "realtime"},
+            "reason": "faster",
+        }));
+        assert!(query.is_err());
+        let status = ProposalStatus {
+            status: ProposalState::Approved,
+            action: Some(ProcessAction::Terminate),
+            target: Some(TargetIdentity {
+                pid: 8,
+                create_time: 1_700_000_000_000,
+                path: r"C:\Program Files\Example\example.exe".into(),
+                name: "example.exe".into(),
+            }),
+        };
+        let value = serde_json::to_value(&status).unwrap();
+        assert_eq!(
+            value,
+            json!({
+                "status": "approved",
+                "action": {"action": "terminate"},
+                "target": {
+                    "pid": 8,
+                    "createTime": 1_700_000_000_000_i64,
+                    "path": r"C:\Program Files\Example\example.exe",
+                    "name": "example.exe",
+                },
+            })
+        );
+        assert_eq!(
+            serde_json::from_value::<ProposalStatus>(value).unwrap(),
+            status
+        );
+        let pending = ProposalStatus {
+            status: ProposalState::Pending,
+            action: None,
+            target: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&pending).unwrap(),
+            json!({"status": "pending"})
+        );
     }
 
     #[test]
@@ -467,14 +651,14 @@ mod tests {
 
     #[test]
     fn malformed_json_and_unknown_queries_are_invalid() {
-        for bytes in [
-            b"not json".as_slice(),
-            br#"{"protocol": 2, "query": {"kind": "teleport"}}"#,
-            br#"{"protocol": 2, "query": {"kind": "overview"}, "extra": 1}"#,
-            br#"{"protocol": 2}"#,
+        for body in [
+            "not json".to_owned(),
+            format!(r#"{{"protocol": {PROTOCOL}, "query": {{"kind": "teleport"}}}}"#),
+            format!(r#"{{"protocol": {PROTOCOL}, "query": {{"kind": "overview"}}, "extra": 1}}"#),
+            format!(r#"{{"protocol": {PROTOCOL}}}"#),
         ] {
-            let Err(Reply::Refused { reason, .. }) = read_request(bytes) else {
-                panic!("accepted {bytes:?}");
+            let Err(Reply::Refused { reason, .. }) = read_request(body.as_bytes()) else {
+                panic!("accepted {body}");
             };
             assert_eq!(reason, Refusal::Invalid);
         }

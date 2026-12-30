@@ -33,7 +33,36 @@
     "title": "Datenschutz und Sicherheit",
     "body": "KI-Clients lesen nur die neueste Messung und den gespeicherten Verlauf; Befehlszeilen, Kontonamen, Netzwerkadressen, Seriennummern und Handle-Informationen werden nicht gesendet. Antworten können an den Modelldienst gesendet werden, den der KI-Client verwendet."
   },
-  "offHint": "Wenn aktiviert, werden Zugriffsstatus und Client-Einrichtung angezeigt.",
+  "actions": {
+    "processSettings": {
+      "title": "Änderungen der Prozesseinstellungen erlauben",
+      "desc": "Erlaubt Änderungen an Effizienzmodus, Priorität (nicht Echtzeit) und CPU-Affinität. Jede Aktion muss in einem Bestätigungsdialog angenommen werden."
+    },
+    "terminate": {
+      "title": "Beenden von Prozessen erlauben",
+      "desc": "Erlaubt Vorschläge, einen normalen Benutzerprozess zu beenden. Jede Aktion muss in einem Bestätigungsdialog angenommen werden; nicht gespeicherte Arbeit geht verloren."
+    }
+  },
+  "action": {
+    "title": "KI hat eine Prozessaktion vorgeschlagen",
+    "aiWritten": "Von der KI geschriebene Begründung",
+    "efficiencyOn": "Effizienzmodus einschalten",
+    "efficiencyOff": "Effizienzmodus ausschalten",
+    "priority": "Priorität festlegen: {priority}",
+    "affinity": "CPU-Affinität festlegen: Prozessorgruppe {group}, CPUs {processors}",
+    "terminate": "Prozess beenden",
+    "name": "Name",
+    "path": "Pfad",
+    "publisher": "Herausgeber",
+    "pid": "PID",
+    "client": "Anfragender KI-Client",
+    "unknown": "Unbekannt",
+    "warning": "Nicht gespeicherte Arbeit kann verloren gehen.",
+    "accept": "Annehmen",
+    "reject": "Ablehnen",
+    "expires": "Ohne Antwort oder beim Schließen des Dialogs wird die Aktion abgelehnt."
+  },
+  "offHint": "Wenn aktiviert, werden Zugriffsstatus, Aktionsoptionen und Client-Einrichtung angezeigt.",
   "copyFailed": "Kopieren fehlgeschlagen.",
   "tools": {
     "title": "Abfragbare Elemente",

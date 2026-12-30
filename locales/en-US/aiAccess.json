@@ -33,7 +33,36 @@
     "title": "Privacy and security",
     "body": "AI clients only read the latest sample and saved history; command lines, account names, network addresses, serial numbers, and handle information are not sent. Responses may be sent to the model service the AI client uses."
   },
-  "offHint": "Turn this on to see access status and client setup.",
+  "actions": {
+    "processSettings": {
+      "title": "Allow process setting changes",
+      "desc": "Allows changing efficiency mode, priority (not realtime) and CPU affinity. Each action needs acceptance in a confirmation dialog."
+    },
+    "terminate": {
+      "title": "Allow ending processes",
+      "desc": "Allows proposals to end one ordinary user process. Each action needs acceptance in a confirmation dialog, and unsaved work is lost."
+    }
+  },
+  "action": {
+    "title": "AI proposed a process action",
+    "aiWritten": "Reason written by AI",
+    "efficiencyOn": "Turn efficiency mode on",
+    "efficiencyOff": "Turn efficiency mode off",
+    "priority": "Set priority: {priority}",
+    "affinity": "Set CPU affinity: processor group {group}, CPUs {processors}",
+    "terminate": "End the process",
+    "name": "Name",
+    "path": "Path",
+    "publisher": "Publisher",
+    "pid": "PID",
+    "client": "Requesting AI client",
+    "unknown": "Unknown",
+    "warning": "Unsaved work may be lost.",
+    "accept": "Accept",
+    "reject": "Reject",
+    "expires": "If there is no answer or the dialog is closed, the action is rejected."
+  },
+  "offHint": "Turn this on to see access status, action settings and client setup.",
   "copyFailed": "Could not copy.",
   "tools": {
     "title": "What can be queried",

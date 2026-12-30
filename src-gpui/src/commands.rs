@@ -152,6 +152,12 @@ pub fn ai_access_status(
     crate::automation::status(&app)
 }
 
+/// Records the user's acceptance or rejection of an AI process action
+/// proposal. The bridge polling the proposal reads the decision next.
+pub fn ai_action_decide(id: String, accepted: bool) {
+    crate::automation::decide(&id, accepted);
+}
+
 pub fn app_info(app: crate::native_runtime::Host) -> AppInfo {
     let state = app.state::<AppState>();
     AppInfo {

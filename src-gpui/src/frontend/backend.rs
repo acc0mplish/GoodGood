@@ -80,6 +80,7 @@ impl Desktop {
                 | "resume_kill_hotkey"
                 | "quit"
                 | "task_manager_ready"
+                | "ai_action_decide"
                 | "apply_settings_import"
         );
         if main {
@@ -740,6 +741,9 @@ impl Desktop {
                 }
                 "goodgood-taskmgr-ready" => {
                     self.request("task_manager_ready", json!({}), None, window, cx)
+                }
+                "ai-access-proposal" => {
+                    self.open_dialog("aiAction", event.value, window, cx);
                 }
                 "devices-changed" => self.devices_changed(window, cx),
                 "dump-progress" => self.dump_progress(&event.value, window, cx),

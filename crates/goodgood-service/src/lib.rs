@@ -18,6 +18,7 @@ mod sensors;
 mod server;
 mod snapshot;
 pub mod taskmgr;
+pub mod user_pipe;
 mod util;
 
 use goodgood_core::tr;

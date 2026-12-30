@@ -34,6 +34,9 @@ pub(crate) fn attach_window(host: &Host, options: &Options, window: &mut Window,
         crate::shell::follow_visibility(&native);
         if let Ok(hwnd) = native.hwnd() {
             crate::shell::apply_window_icons(hwnd);
+            if !options.test {
+                crate::shell::refresh_pinned_icons_once();
+            }
             crate::hotkey::install_key_context(hwnd);
             file_drop::install(host, hwnd);
             goodgood_service::admin::window_relaunch(&host.config().identifier, hwnd);

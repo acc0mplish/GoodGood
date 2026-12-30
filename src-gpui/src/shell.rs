@@ -613,6 +613,125 @@ pub fn apply_window_icons(hwnd: HWND) {
     }
 }
 
+/// Tells Explorer this executable's icons were replaced. Pinned taskbar
+/// shortcuts keep their own copy: after an update they stay on the previous
+/// icon until the shortcut is touched and the shell is notified. Runs once,
+/// off the interface thread.
+pub fn refresh_pinned_icons_once() {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("icon-refresh".into())
+        .spawn(refresh_pinned_icons);
+}
+
+fn refresh_pinned_icons() {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let Some(app_data) = std::env::var_os("APPDATA") else {
+        return;
+    };
+    let pinned = std::path::PathBuf::from(app_data)
+        .join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
+    refresh_pinned_shortcuts(&exe, &pinned);
+}
+
+/// Rewrites the pinned shortcuts that point to `exe` and are older than it,
+/// setting their icon to `exe` and telling Explorer it changed. Other
+/// shortcuts are left alone. Returns how many were rewritten.
+fn refresh_pinned_shortcuts(exe: &std::path::Path, pinned: &std::path::Path) -> usize {
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoCreateInstance,
+        CoInitializeEx, CoUninitialize, IPersistFile, STGM_READWRITE,
+    };
+    use windows::core::Interface as _;
+    let Ok(exe) = exe.canonicalize() else {
+        return 0;
+    };
+    let Ok(changed) = std::fs::metadata(&exe).and_then(|m| m.modified()) else {
+        return 0;
+    };
+    let Ok(entries) = std::fs::read_dir(pinned) else {
+        return 0;
+    };
+    let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+    let mut count = 0;
+    let instance: Option<IShellLinkW> =
+        unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok() };
+    let file: Option<IPersistFile> = instance.as_ref().and_then(|link| link.cast().ok());
+    if let (Some(link), Some(file)) = (instance.as_ref(), file.as_ref()) {
+        let exe_w = wide(&exe.to_string_lossy());
+        let exe_key = exe.to_string_lossy().to_lowercase();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("lnk"))
+            {
+                continue;
+            }
+            let Ok(older) = std::fs::metadata(&path).and_then(|m| m.modified()) else {
+                continue;
+            };
+            if older >= changed {
+                continue;
+            }
+            let path_w = wide(&path.to_string_lossy());
+            if unsafe { file.Load(PCWSTR(path_w.as_ptr()), STGM_READWRITE) }.is_err() {
+                continue;
+            }
+            let mut target = vec![0u16; 32768];
+            if unsafe { link.GetPath(&mut target, std::ptr::null_mut(), 0) }.is_err() {
+                continue;
+            }
+            let end = target.iter().position(|c| *c == 0).unwrap_or(target.len());
+            let target = String::from_utf16_lossy(&target[..end]);
+            let same = std::path::Path::new(&target)
+                .canonicalize()
+                .map_or_else(|_| target.to_lowercase() == exe_key, |found| found == exe);
+            if !same {
+                continue;
+            }
+            if unsafe { link.SetIconLocation(PCWSTR(exe_w.as_ptr()), 0) }.is_err() {
+                continue;
+            }
+            if unsafe { file.Save(PCWSTR(path_w.as_ptr()), true) }.is_err() {
+                continue;
+            }
+            unsafe {
+                SHChangeNotify(
+                    SHCNE_UPDATEITEM,
+                    SHCNF_PATHW,
+                    Some(path_w.as_ptr() as *const _),
+                    None,
+                );
+            }
+            count += 1;
+        }
+    }
+    if com.is_ok() {
+        unsafe { CoUninitialize() };
+    }
+    let exe_w = wide(&exe.to_string_lossy());
+    unsafe {
+        SHChangeNotify(
+            SHCNE_UPDATEITEM,
+            SHCNF_PATHW,
+            Some(exe_w.as_ptr() as *const _),
+            None,
+        );
+        if count > 0 {
+            // Pinned taskbar buttons read their icon through the shell's icon
+            // cache, which also listens to the broader associations notice.
+            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
+        }
+    }
+    count
+}
+
 pub fn supports_mica() -> bool {
     static SUPPORTED: OnceLock<bool> = OnceLock::new();
     *SUPPORTED.get_or_init(detect_mica)
@@ -1263,6 +1382,91 @@ mod backdrop_tests {
         for build in [22621, 22631, 26100] {
             assert!(supports_system_backdrop(Some(build)), "build={build}");
         }
+    }
+}
+
+#[cfg(test)]
+mod pinned_icon_tests {
+    use std::fs;
+    use std::path::Path;
+    use std::time::{Duration, SystemTime};
+
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+        CoUninitialize, IPersistFile, STGM_READ,
+    };
+    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+    use windows::core::{Interface as _, PCWSTR};
+
+    use super::{refresh_pinned_shortcuts, wide};
+
+    fn create_shortcut(target: &Path, path: &Path) {
+        let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        unsafe {
+            let link: IShellLinkW =
+                CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+            let file: IPersistFile = link.cast().unwrap();
+            let target_w = wide(&target.to_string_lossy());
+            let path_w = wide(&path.to_string_lossy());
+            link.SetPath(PCWSTR(target_w.as_ptr())).unwrap();
+            file.Save(PCWSTR(path_w.as_ptr()), true).unwrap();
+        }
+        if com.is_ok() {
+            unsafe { CoUninitialize() };
+        }
+    }
+
+    fn target_of(path: &Path) -> String {
+        let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        let found = unsafe {
+            let link: IShellLinkW =
+                CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+            let file: IPersistFile = link.cast().unwrap();
+            let path_w = wide(&path.to_string_lossy());
+            file.Load(PCWSTR(path_w.as_ptr()), STGM_READ).unwrap();
+            let mut target = vec![0u16; 32768];
+            link.GetPath(&mut target, std::ptr::null_mut(), 0).unwrap();
+            let end = target.iter().position(|c| *c == 0).unwrap_or(target.len());
+            String::from_utf16_lossy(&target[..end])
+        };
+        if com.is_ok() {
+            unsafe { CoUninitialize() };
+        }
+        found
+    }
+
+    #[test]
+    fn only_older_pinned_shortcuts_of_this_executable_are_refreshed() {
+        let root = std::env::temp_dir().join(format!("goodgood-pinned-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let pinned = root.join("TaskBar");
+        fs::create_dir_all(&pinned).unwrap();
+        let exe = root.join("goodgood.exe");
+        fs::write(&exe, b"app").unwrap();
+        let other = root.join("other.exe");
+        fs::write(&other, b"other").unwrap();
+        let ours = pinned.join("GoodGood.lnk");
+        let theirs = pinned.join("Other.lnk");
+        create_shortcut(&exe, &ours);
+        create_shortcut(&other, &theirs);
+        // The executable was updated after the shortcuts were made.
+        let later = SystemTime::now() + Duration::from_secs(60);
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&exe)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        assert_eq!(refresh_pinned_shortcuts(&exe, &pinned), 1);
+        assert_eq!(
+            Path::new(&target_of(&ours)).canonicalize().unwrap(),
+            exe.canonicalize().unwrap()
+        );
+        assert_eq!(
+            Path::new(&target_of(&theirs)).canonicalize().unwrap(),
+            other.canonicalize().unwrap()
+        );
+        fs::remove_dir_all(&root).unwrap();
     }
 }
 

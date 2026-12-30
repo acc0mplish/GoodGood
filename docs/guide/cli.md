@@ -70,7 +70,7 @@ goodgood.exe --cli audit evidence --out C:\evidence\srv01-after --asset-id SRV01
 | `evidence.csv` | 항목별 한 줄: 조치 전후 판정과 값, 변경 내용, 이미지와 첨부 파일 이름 |
 | `images\<번호>.png` | 항목마다 한 장씩 그린 증적 이미지 |
 | `attachments\<번호>-<순번>.png` | `--attach`로 지정한 화면 |
-| `report.html`, `report.csv`, `report.json` | `audit report`와 같은 리포트. `report.json`은 다음 증적의 `--before`로 씁니다 |
+| `report.html`, `report.csv`, `report.json`, `report.pdf`, `report.hwpx`, `report.xlsx` | `audit report`와 같은 리포트. HTML·PDF·HWPX·XLSX에는 항목별 증적 이미지와 첨부 화면, 예외 사유가 들어가고 CSV·JSON에도 같은 내용과 예외 사유가 들어갑니다. `report.json`은 다음 증적의 `--before`로 씁니다 |
 | `SHA256SUMS.txt` | 나머지 모든 파일의 SHA-256 |
 
 - 증적 이미지는 GoodGood이 읽은 값으로 그린 것이며 Windows 설정 창을 찍은 화면이 아닙니다. 이미지에도 이 내용이 적힙니다. 심사 기관이 Windows 화면을 요구하면 `--capture`로 함께 찍거나 해당 창을 직접 찍어 `--attach`로 첨부합니다.

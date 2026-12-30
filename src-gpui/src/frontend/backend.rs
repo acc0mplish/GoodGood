@@ -168,12 +168,9 @@ impl Desktop {
         if pending.command == "audit_forget" {
             return;
         }
-        // Report files, chosen paths and where the evidence went are not kept
-        // with the other data.
-        if matches!(
-            pending.command.as_str(),
-            "audit_report_pick" | "audit_report" | "audit_print"
-        ) {
+        // The print result and where the report went are not kept with the
+        // other data.
+        if pending.command == "audit_print" {
             self.audit_report_arrived(&pending.command, &pending.args, result, window, cx);
             return;
         }

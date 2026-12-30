@@ -1711,44 +1711,6 @@ pub fn audit_evidence(
     )
 }
 
-/// Picks where to save a report with the native save dialog; None when the
-/// dialog is cancelled. Runs on a worker thread.
-pub fn audit_report_pick(
-    app: crate::native_runtime::Host,
-    checked_at: i64,
-    format: String,
-) -> Result<Option<crate::commands::report::Picked>, String> {
-    report::pick(&app, checked_at, &format)
-}
-
-/// Writes the report the page shows to the chosen file in the chosen format.
-/// The font follows the preferences file as on the command line. Runs on a
-/// worker thread.
-#[allow(clippy::too_many_arguments)]
-pub fn audit_report(
-    app: crate::native_runtime::Host,
-    path: String,
-    format: String,
-    sensitive: bool,
-    asset_id: Option<String>,
-    checked_at: i64,
-    overwrite: bool,
-    attachments: Vec<crate::commands::evidence::Attach>,
-    exceptions: std::collections::BTreeMap<String, String>,
-) -> crate::commands::report::Outcome {
-    report::save(
-        &app,
-        &path,
-        &format,
-        sensitive,
-        asset_id,
-        checked_at,
-        overwrite,
-        &attachments,
-        exceptions,
-    )
-}
-
 /// Shows the printer chooser and prints the kept report on the chosen device
 /// context. Runs on a worker thread so the interface keeps answering while the
 /// dialog is open and the job spools.

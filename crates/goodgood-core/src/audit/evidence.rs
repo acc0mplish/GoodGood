@@ -1,6 +1,6 @@
 //! The folder that is handed in as evidence: a page and a sheet comparing each
 //! item before and after, one picture per item, the screenshots a person added,
-//! the report in its three formats and the SHA-256 of every file.
+//! the report in its formats and the SHA-256 of every file.
 //!
 //! Nothing is read from Windows here. The pictures are drawn from the values
 //! the check read and say so. Screenshots are what somebody chose, written
@@ -13,6 +13,7 @@ mod image;
 mod mark;
 mod tables;
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::{self, Cursor, Read};
@@ -513,16 +514,40 @@ pub fn check_folder(folder: &Path) -> io::Result<()> {
     }
 }
 
+/// A report file the caller encoded from the pictures the folder holds, with
+/// the name it gets in the folder.
+pub struct ReportFile {
+    pub name: String,
+    pub contents: Vec<u8>,
+}
+
 /// Writes the folder. When that fails, what was written is removed again: part
-/// of the evidence must not pass for all of it.
+/// of the evidence must not pass for all of it. The three core formats are
+/// written, with the pictures in the HTML.
 pub fn save(folder: &Path, request: &Request, text: Text) -> io::Result<Saved> {
+    save_reports(folder, request, text, |_| Ok(Vec::new()))
+}
+
+/// Like `save`, with report files made by `reports` from the pictures the
+/// folder holds: the drawn picture of each item and its attachments, in report
+/// order, with the marks and name rules applied. An empty answer writes the
+/// three core formats instead.
+pub fn save_reports<F>(
+    folder: &Path,
+    request: &Request,
+    text: Text,
+    reports: F,
+) -> io::Result<Saved>
+where
+    F: FnOnce(&[(String, Vec<u8>)]) -> io::Result<Vec<ReportFile>>,
+{
     check(request.report, request.attachments)
         .map_err(|refusal| io::Error::new(io::ErrorKind::InvalidInput, refusal.code()))?;
     check_folder(folder)?;
     check_font(text)?;
     let mut writing = Writing::default();
     writing.folder(folder)?;
-    let saved = write_all(folder, request, text, &mut writing);
+    let saved = write_all(folder, request, text, &mut writing, reports);
     if saved.is_err() {
         writing.undo(0);
     }
@@ -572,8 +597,16 @@ pub fn prepare(
 
 impl Prepared {
     /// Like `save`, but `before.json` stays when it fails.
-    pub fn save(mut self, request: &Request, text: Text) -> io::Result<Saved> {
-        let saved = write_all(&self.folder, request, text, &mut self.writing);
+    pub fn save(self, request: &Request, text: Text) -> io::Result<Saved> {
+        self.save_reports(request, text, |_| Ok(Vec::new()))
+    }
+
+    /// Like `save_reports`, but `before.json` stays when it fails.
+    pub fn save_reports<F>(mut self, request: &Request, text: Text, reports: F) -> io::Result<Saved>
+    where
+        F: FnOnce(&[(String, Vec<u8>)]) -> io::Result<Vec<ReportFile>>,
+    {
+        let saved = write_all(&self.folder, request, text, &mut self.writing, reports);
         if saved.is_err() {
             self.writing.undo(1);
         }
@@ -678,29 +711,84 @@ fn attachment_names(attachments: &[Attachment]) -> Vec<String> {
         .collect()
 }
 
-fn write_all(
+struct Drawn<'a> {
+    attachments: Cow<'a, [Attachment]>,
+    pictures: Vec<(String, Vec<u8>)>,
+}
+
+/// The marked attachments and the drawn picture of every item, in report
+/// order. None when Windows gives no drawing surface or the mark cannot be
+/// drawn.
+fn drawn<'a>(request: &'a Request, text: Text) -> io::Result<Drawn<'a>> {
+    let undrawn = || io::Error::other("GDI");
+    let asset = request.options.asset_id.as_deref();
+    let (_, checked_at) = times(request);
+    let attachments = match request.mark {
+        Some(mark) => Cow::Owned(
+            request
+                .attachments
+                .iter()
+                .map(|one| one.marked(mark, asset, text))
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(undrawn)?,
+        ),
+        None => Cow::Borrowed(request.attachments),
+    };
+    let mut pictures = Vec::with_capacity(request.report.findings.len());
+    for finding in &request.report.findings {
+        let sheet = sheet(finding, request, text);
+        let mut picture = image::draw(&sheet).ok_or_else(undrawn)?;
+        if let Some(mark) = request.mark {
+            picture =
+                marked(&picture, mark, asset, finding.id, &checked_at, text).ok_or_else(undrawn)?;
+        }
+        pictures.push((finding.id.to_owned(), picture));
+    }
+    Ok(Drawn {
+        attachments,
+        pictures,
+    })
+}
+
+/// The pictures every report format embeds: each item's drawn picture and
+/// its attachments, in report order.
+fn embedded_pictures(
+    report: &Report,
+    drawings: &[(String, Vec<u8>)],
+    attachments: &[Attachment],
+) -> Vec<(String, Vec<u8>)> {
+    let mut pictures = Vec::new();
+    for finding in &report.findings {
+        if let Some((_, picture)) = drawings.iter().find(|(item, _)| item == finding.id) {
+            pictures.push((finding.id.to_owned(), picture.clone()));
+        }
+        for one in attachments.iter().filter(|one| one.item == finding.id) {
+            pictures.push((finding.id.to_owned(), one.png.clone()));
+        }
+    }
+    pictures
+}
+
+fn report_name_ok(name: &str) -> bool {
+    !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', ':'])
+}
+
+fn write_all<F>(
     folder: &Path,
     request: &Request,
     text: Text,
     writing: &mut Writing,
-) -> io::Result<Saved> {
-    let undrawn = || io::Error::other("GDI");
-    let asset = request.options.asset_id.as_deref();
-    let with_marks = match request.mark {
-        Some(mark) => request
-            .attachments
-            .iter()
-            .map(|one| one.marked(mark, asset, text))
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(undrawn)?,
-        None => Vec::new(),
-    };
+    reports: F,
+) -> io::Result<Saved>
+where
+    F: FnOnce(&[(String, Vec<u8>)]) -> io::Result<Vec<ReportFile>>,
+{
+    let Drawn {
+        attachments,
+        pictures: drawings,
+    } = drawn(request, text)?;
     let request = &Request {
-        attachments: if request.mark.is_some() {
-            &with_marks
-        } else {
-            request.attachments
-        },
+        attachments: attachments.as_ref(),
         before_checked_at: request.before_checked_at.clone(),
         ..*request
     };
@@ -708,12 +796,10 @@ fn write_all(
         report,
         options,
         history,
-        attachments,
-        mark,
         tables,
+        attachments,
         ..
     } = *request;
-    let (_, checked_at) = times(request);
     if tables.iter().any(|table| table.contents.is_ok()) {
         writing.folder(&folder.join("logs"))?;
     }
@@ -723,14 +809,8 @@ fn write_all(
         }
     }
     writing.folder(&folder.join("images"))?;
-    for finding in &report.findings {
-        let sheet = sheet(finding, request, text);
-        let mut picture = image::draw(&sheet).ok_or_else(undrawn)?;
-        if let Some(mark) = mark {
-            picture =
-                marked(&picture, mark, asset, finding.id, &checked_at, text).ok_or_else(undrawn)?;
-        }
-        writing.file(folder, &picture_name(finding.id), &picture)?;
+    for (finding, (_, picture)) in report.findings.iter().zip(&drawings) {
+        writing.file(folder, &picture_name(finding.id), picture)?;
     }
     let names = attachment_names(attachments);
     if !attachments.is_empty() {
@@ -739,13 +819,26 @@ fn write_all(
     for (one, name) in attachments.iter().zip(&names) {
         writing.file(folder, name, &one.png)?;
     }
-    for (name, format) in [
-        ("report.html", Format::Html),
-        ("report.csv", Format::Csv),
-        ("report.json", Format::Json),
-    ] {
-        let contents = report::render_with_history(format, report, text, options, history);
-        writing.file(folder, name, contents.as_bytes())?;
+    let pictures = embedded_pictures(report, &drawings, attachments);
+    let made = reports(&pictures)?;
+    if made.is_empty() {
+        for (name, format) in [
+            ("report.html", Format::Html),
+            ("report.csv", Format::Csv),
+            ("report.json", Format::Json),
+        ] {
+            let contents = report::render_with_history_and_pictures(
+                format, report, text, options, history, &pictures,
+            );
+            writing.file(folder, name, contents.as_bytes())?;
+        }
+    } else {
+        for file in &made {
+            if !report_name_ok(&file.name) {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "report name"));
+            }
+            writing.file(folder, &file.name, &file.contents)?;
+        }
     }
     writing.file(
         folder,

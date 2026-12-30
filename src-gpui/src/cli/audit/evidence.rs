@@ -7,14 +7,14 @@ use std::sync::atomic::AtomicBool;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(feature = "remediation")]
-use goodgood_core::audit::{evidence::Prepared, report::HistoryEntry};
+use goodgood_core::audit::evidence::Prepared;
 use goodgood_core::{
     audit::{
         self, Profile, Report,
         evidence::{
             self, Attachment, Earlier, MAX_ATTACHMENTS, Mark, MarkStyle, Refusal, Request, Saved,
         },
-        report::Options,
+        report::{HistoryEntry, Options},
         screens::{self, Miss, Progress, Taken},
     },
     i18n, tr,
@@ -214,8 +214,10 @@ fn run(
         mark: mark.as_ref(),
         tables: &tables,
     };
-    let saved = evidence::save(&command.out, &request, &i18n::text)
-        .map_err(|error| failed(&command.out, &error))?;
+    let saved = evidence::save_reports(&command.out, &request, &i18n::text, |pictures| {
+        encode_reports(&report, &options, &[], pictures)
+    })
+    .map_err(|error| failed(&command.out, &error))?;
     if command.json {
         return write_json(
             out,
@@ -238,6 +240,41 @@ fn run(
         write_missed(&missed, out)?;
     }
     write_saved(&command.out, &saved, command.include_sensitive, out)
+}
+
+/// The six report files every saved folder holds, with the same pictures.
+fn encode_reports(
+    report: &Report,
+    options: &Options,
+    history: &[HistoryEntry],
+    pictures: &[(String, Vec<u8>)],
+) -> io::Result<Vec<evidence::ReportFile>> {
+    let font = super::font_from_settings();
+    let mut files = Vec::with_capacity(6);
+    for format in [
+        goodgood_app::report::Format::Html,
+        goodgood_app::report::Format::Json,
+        goodgood_app::report::Format::Csv,
+        goodgood_app::report::Format::Pdf,
+        goodgood_app::report::Format::Hwpx,
+        goodgood_app::report::Format::Xlsx,
+    ] {
+        let output = goodgood_app::report::encode(
+            format,
+            report,
+            &i18n::text,
+            options,
+            history,
+            pictures,
+            font,
+        )
+        .map_err(|error| io::Error::other(error.to_string()))?;
+        files.push(evidence::ReportFile {
+            name: format!("report.{}", format.extension()),
+            contents: output.bytes,
+        });
+    }
+    Ok(files)
 }
 
 /// The items without a picture, together by reason.
@@ -325,15 +362,19 @@ pub(super) fn finish(
         mark: mark.as_ref(),
         tables: &[],
     };
-    prepared.save(&request, &i18n::text).map_err(|error| {
-        let kept = folder.join(evidence::BEFORE).display().to_string();
-        let mut error = failed(folder, &error);
-        error.message.push('\n');
-        error
-            .message
-            .push_str(&tr!("cli.audit.evidenceBeforeKept", path = kept));
-        error
-    })
+    prepared
+        .save_reports(&request, &i18n::text, |pictures| {
+            encode_reports(after, options, history, pictures)
+        })
+        .map_err(|error| {
+            let kept = folder.join(evidence::BEFORE).display().to_string();
+            let mut error = failed(folder, &error);
+            error.message.push('\n');
+            error
+                .message
+                .push_str(&tr!("cli.audit.evidenceBeforeKept", path = kept));
+            error
+        })
 }
 
 pub(super) fn saved_json(folder: &Path, saved: &Saved) -> serde_json::Value {
@@ -490,6 +531,16 @@ mod tests {
             &mut Vec::new(),
         )
         .unwrap();
+        for name in [
+            "report.html",
+            "report.csv",
+            "report.json",
+            "report.pdf",
+            "report.hwpx",
+            "report.xlsx",
+        ] {
+            assert!(first.join(name).is_file(), "{name}");
+        }
 
         command.out = root.join("second");
         command.before = Some(first.join("report.json"));

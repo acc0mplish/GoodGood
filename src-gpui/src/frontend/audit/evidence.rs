@@ -862,7 +862,7 @@ impl Desktop {
                     .child(
                         self.btn(
                             format!("modal-{id}-save"),
-                            label("auditPage.evidence.save"),
+                            label("auditPage.report.save"),
                             Some("SaveFolderIcon"),
                             Tone::Accent,
                         )

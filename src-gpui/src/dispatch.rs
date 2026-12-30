@@ -538,25 +538,6 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             argument::<std::collections::BTreeMap<String, String>>(&args, "exceptions")?,
         ))
         .expect("serializable command response")),
-        "audit_report_pick" => crate::commands::audit_report_pick(
-            host.clone(),
-            argument::<i64>(&args, "checkedAt")?,
-            argument::<String>(&args, "format")?,
-        )
-        .map(|value| serde_json::to_value(value).expect("serializable command response"))
-        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
-        "audit_report" => Ok(serde_json::to_value(crate::commands::audit_report(
-            host.clone(),
-            argument::<String>(&args, "path")?,
-            argument::<String>(&args, "format")?,
-            argument::<bool>(&args, "sensitive")?,
-            argument::<Option<String>>(&args, "assetId")?,
-            argument::<i64>(&args, "checkedAt")?,
-            argument::<bool>(&args, "overwrite")?,
-            argument::<Vec<crate::commands::evidence::Attach>>(&args, "attachments")?,
-            argument::<std::collections::BTreeMap<String, String>>(&args, "exceptions")?,
-        ))
-        .expect("serializable command response")),
         "audit_print" => Ok(serde_json::to_value(crate::commands::audit_print(
             host.clone(),
             argument::<i64>(&args, "checkedAt")?,

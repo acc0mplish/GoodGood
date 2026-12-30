@@ -2,7 +2,6 @@
 use super::*;
 use gpui_kit::base::ElementExt;
 use gpui_kit::component::ActiveTheme;
-use widgets::Tone;
 
 /// The side navigation's default expanded width is 184 px.
 /// Dragging its edge adjusts it within these
@@ -574,8 +573,8 @@ impl Desktop {
         let review = self.audit_review_button(window, cx);
         #[cfg(feature = "remediation")]
         let rescan_width = rescan_width + review.as_ref().map_or(px(0.), |(_, width)| *width);
-        let save_menu = self.audit_save_menu(window, cx);
-        let rescan_width = rescan_width + save_menu.as_ref().map_or(px(0.), |(_, width)| *width);
+        let save = self.audit_save_button(window, cx);
+        let rescan_width = rescan_width + save.as_ref().map_or(px(0.), |(_, width)| *width);
         let print = self.audit_print_button(window, cx);
         let rescan_width = rescan_width + print.as_ref().map_or(px(0.), |(_, width)| *width);
         let logs_controls = self.logs_title_controls(window, cx);
@@ -638,8 +637,8 @@ impl Desktop {
                             .children(rescan.map(|(button, _)| {
                                 div().ml_auto().flex_shrink_0().occlude().child(button)
                             }))
-                            .children(save_menu.map(|(menu, _)| {
-                                div().flex_shrink_0().pl(px(8.)).occlude().child(menu)
+                            .children(save.map(|(button, _)| {
+                                div().flex_shrink_0().pl(px(8.)).occlude().child(button)
                             }))
                             .children(print.map(|(button, _)| {
                                 div().flex_shrink_0().pl(px(8.)).occlude().child(button)
@@ -1598,32 +1597,6 @@ impl Desktop {
             .child(
                 self.tool_face(key.clone(), text, glyph, false)
                     .child(icon("ChevronDown", p.muted).size(px(14.)).mr(px(-4.)))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.open_anchored(items.clone(), &anchor, Side::Under, window, cx)
-                    })),
-            )
-            .child(anchor_probe(key, self.ui.anchors.clone()))
-            .into_any_element()
-    }
-    /// A small button showing `text` that drops `items` down, for a page
-    /// footer.
-    pub(in crate::frontend) fn drop_down_small(
-        &self,
-        id: &'static str,
-        text: String,
-        glyph: Option<&'static str>,
-        items: Vec<MenuItem>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let p = self.palette;
-        let key: SharedString = format!("{id}-menu").into();
-        let anchor = key.clone();
-        div()
-            .relative()
-            .flex_shrink_0()
-            .child(
-                self.btn_small(key.clone(), text, glyph, Tone::Plain)
-                    .child(icon("ChevronDown", p.muted).size(px(12.)))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_anchored(items.clone(), &anchor, Side::Under, window, cx)
                     })),

@@ -1,7 +1,8 @@
-//! The host side of the audit page's evidence folder: the reports of this run,
-//! the two native dialogs and the call into `goodgood_core::audit::evidence`.
-//! The reports and the photographed windows stay in memory; nothing of them is
-//! logged.
+//! The host side of the audit page's saved report folder: the reports of this
+//! run, the native dialogs and the call into `goodgood_core::audit::evidence`.
+//! The folder holds every report format, both text and documents, with the
+//! same pictures. The reports and the photographed windows stay in memory;
+//! nothing of them is logged.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -556,6 +557,7 @@ fn write(
     folder: &Path,
     prepared: &Prepared,
     tables: &[evidence::Table],
+    font: goodgood_document::Font,
 ) -> std::io::Result<evidence::Saved> {
     let before = prepared.before.as_ref();
     let request = Request {
@@ -569,7 +571,33 @@ fn write(
         mark: prepared.mark.as_ref(),
         tables,
     };
-    evidence::save(folder, &request, &i18n::text)
+    evidence::save_reports(folder, &request, &i18n::text, |pictures| {
+        let mut files = Vec::with_capacity(6);
+        for format in [
+            goodgood_app::report::Format::Html,
+            goodgood_app::report::Format::Json,
+            goodgood_app::report::Format::Csv,
+            goodgood_app::report::Format::Pdf,
+            goodgood_app::report::Format::Hwpx,
+            goodgood_app::report::Format::Xlsx,
+        ] {
+            let output = goodgood_app::report::encode(
+                format,
+                &prepared.report,
+                &i18n::text,
+                &prepared.options,
+                &[],
+                pictures,
+                font,
+            )
+            .map_err(|error| std::io::Error::other(error.to_string()))?;
+            files.push(evidence::ReportFile {
+                name: format!("report.{}", format.extension()),
+                contents: output.bytes,
+            });
+        }
+        Ok(files)
+    })
 }
 
 /// Validates everything, asks for a folder and writes a new one inside it.
@@ -587,7 +615,7 @@ pub(super) fn save(app: &crate::native_runtime::Host, input: Input) -> Outcome {
         Ok(prepared) => prepared,
         Err(outcome) => return outcome,
     };
-    let mut dialog = rfd::FileDialog::new().set_title(tr!("auditPage.evidence.folderTitle"));
+    let mut dialog = rfd::FileDialog::new().set_title(tr!("auditPage.report.folderTitle"));
     if let Some(owner) = app.dialog_owner() {
         dialog = dialog.set_parent(&owner);
     }
@@ -607,7 +635,8 @@ pub(super) fn save(app: &crate::native_runtime::Host, input: Input) -> Outcome {
     } else {
         Vec::new()
     };
-    match write(&folder, &prepared, &tables) {
+    let font = super::report::font_from_preferences(app);
+    match write(&folder, &prepared, &tables, font) {
         Ok(saved) => {
             log::info!("audit evidence saved; files={}", saved.files);
             let mut kept = kept();
@@ -646,8 +675,8 @@ mod tests {
     };
 
     use super::{
-        Attach, Before, Input, Kept, Outcome, by_reason, folder_name, pick_report_attachments,
-        prepare,
+        Attach, Before, Input, Kept, Options, Outcome, Prepared, by_reason, folder_name,
+        pick_report_attachments, prepare, write,
     };
 
     fn report(checked_at: i64) -> Report {
@@ -813,5 +842,48 @@ mod tests {
     fn the_folder_is_named_by_the_local_time() {
         let at = time::OffsetDateTime::from_unix_timestamp(0).unwrap();
         assert_eq!(folder_name(at), "GoodGood-KISA-19700101-000000");
+    }
+
+    #[test]
+    fn the_saved_folder_holds_every_report_format_with_the_pictures() {
+        let root =
+            std::env::temp_dir().join(format!("goodgood-evidence-host-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let folder = root.join("GoodGood-KISA-19700101-000000");
+        let prepared = Prepared {
+            report: Arc::new(report(10)),
+            before: None,
+            attachments: Vec::new(),
+            options: Options::default(),
+            logs: false,
+            mark: None,
+        };
+        write(&folder, &prepared, &[], goodgood_document::Font::System).unwrap();
+        let html = std::fs::read_to_string(folder.join("report.html")).unwrap();
+        assert!(html.contains("data:image/png;base64,"));
+        assert!(
+            std::fs::read(folder.join("report.pdf"))
+                .unwrap()
+                .starts_with(b"%PDF")
+        );
+        for name in ["report.hwpx", "report.xlsx"] {
+            assert!(
+                std::fs::read(folder.join(name)).unwrap().starts_with(b"PK"),
+                "{name}"
+            );
+        }
+        let sums = std::fs::read_to_string(folder.join("SHA256SUMS.txt")).unwrap();
+        for name in [
+            "report.html",
+            "report.csv",
+            "report.json",
+            "report.pdf",
+            "report.hwpx",
+            "report.xlsx",
+        ] {
+            assert!(sums.contains(&format!(" *{name}")), "{name}");
+        }
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

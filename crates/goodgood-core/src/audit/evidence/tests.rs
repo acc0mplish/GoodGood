@@ -6,9 +6,9 @@ use std::path::PathBuf;
 use serde_json::Value;
 
 use super::{
-    Attachment, BEFORE, Earlier, HistoryEntry, Mark, MarkStyle, Options, Refusal, Request, Table,
-    Writing, base64, change, check, check_folder, clean_png, compared, flatten, history_line,
-    image, page, pictures, prepare, save, sha256, sheet, tables,
+    Attachment, BEFORE, Earlier, HistoryEntry, Mark, MarkStyle, Options, Refusal, ReportFile,
+    Request, Table, Writing, base64, change, check, check_folder, clean_png, compared, flatten,
+    history_line, image, page, pictures, prepare, save, save_reports, sha256, sheet, tables,
 };
 use crate::audit::{
     Domain, Fact, FactValue, Finding, OsInfo, Profile, Report, SCHEMA, STANDARD, Status, Summary,
@@ -157,6 +157,8 @@ fn the_folder_holds_every_file_with_its_hash() {
     let page = fs::read_to_string(target.join("evidence.html")).unwrap();
     assert!(page.contains("audit.evidence.change.fixed"));
     assert_eq!(page.matches("data:image/png;base64,").count(), 2);
+    let report_html = fs::read_to_string(target.join("report.html")).unwrap();
+    assert_eq!(report_html.matches("data:image/png;base64,").count(), 4);
 
     // The saved report serves as the earlier check of the next evidence.
     let later = report(3, Status::Good, 5);
@@ -168,6 +170,53 @@ fn the_folder_holds_every_file_with_its_hash() {
     let again = save(&target, &request(&now, None, &[], &options), &key).unwrap_err();
     assert_eq!(again.kind(), io::ErrorKind::AlreadyExists);
     assert!(target.join("evidence.html").exists());
+}
+
+#[test]
+fn caller_reports_take_the_pictures_the_folder_holds() {
+    let folder = Folder::new("reports");
+    let source = folder.0.join("shot.png");
+    fs::write(&source, screenshot(SECRET)).unwrap();
+    let attachments = [Attachment::read("W-04", &source).unwrap()];
+    let now = report(2, Status::Good, 5);
+    let options = Options::default();
+    let target = folder.0.join("evidence");
+    let mut seen = Vec::new();
+    let saved = save_reports(
+        &target,
+        &request(&now, None, &attachments, &options),
+        &key,
+        |pictures| {
+            seen = pictures.to_vec();
+            Ok(vec![
+                ReportFile {
+                    name: "report.html".into(),
+                    contents: b"html".to_vec(),
+                },
+                ReportFile {
+                    name: "report.pdf".into(),
+                    contents: b"pdf".to_vec(),
+                },
+            ])
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        seen.iter()
+            .map(|(item, _)| item.as_str())
+            .collect::<Vec<_>>(),
+        ["W-04", "W-04", "W-10"]
+    );
+    assert_eq!(seen[0].1, fs::read(target.join("images/W-04.png")).unwrap());
+    assert_eq!(
+        seen[1].1,
+        fs::read(target.join("attachments/W-04-01.png")).unwrap()
+    );
+    assert_eq!(seen[2].1, fs::read(target.join("images/W-10.png")).unwrap());
+    assert_eq!(fs::read(target.join("report.pdf")).unwrap(), b"pdf");
+    let sums = fs::read_to_string(target.join("SHA256SUMS.txt")).unwrap();
+    assert!(sums.contains(" *report.pdf"));
+    assert_eq!(saved.files, sums.lines().count() + 1);
 }
 
 #[test]

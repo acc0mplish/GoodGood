@@ -13,7 +13,6 @@ use goodgood_core::{
 };
 #[cfg(feature = "remediation")]
 pub(super) use remedy::{REVIEW_EDGE, REVIEW_WIDTH};
-pub(super) use report::{REPORT_EDGE, REPORT_WIDTH};
 use std::rc::Rc;
 
 /// The preference that shows the page; on until turned off. No check runs
@@ -146,9 +145,8 @@ pub(super) enum AuditAction {
     /// Again with administrator rights, in a new GoodGood: the check and, when
     /// true, the pictures of the Windows windows.
     Elevate(bool),
-    /// The dialog that saves the evidence folder.
-    Evidence,
-    /// The dialog that saves a report file.
+    /// The dialog that saves the report folder with every format and the
+    /// evidence.
     Report,
     /// Prints the report through a chosen printer.
     Print,
@@ -253,7 +251,7 @@ pub(super) struct AuditState {
     summary: Option<((Locale, u64), Counted)>,
     /// The evidence folder's choices and attached screenshots.
     evidence: evidence::Evidence,
-    /// The report save dialog's choices and the last result.
+    /// The last print result.
     report: report::ReportSave,
     /// Exception reasons written in the items view, by item number.
     pub(super) exceptions: std::collections::BTreeMap<String, String>,
@@ -574,8 +572,6 @@ impl Desktop {
                         | "audit_attach_pick"
                         | "audit_capture"
                         | "audit_evidence"
-                        | "audit_report_pick"
-                        | "audit_report"
                         | "audit_print"
                 ) && pending.cache.as_deref() != Some(BEFORE_PICK)
             });
@@ -657,12 +653,8 @@ impl Desktop {
                 }
                 return;
             }
-            AuditAction::Evidence => {
-                self.audit_evidence_open(window, cx);
-                return;
-            }
             AuditAction::Report => {
-                self.audit_report_open(window, cx);
+                self.audit_evidence_open(window, cx);
                 return;
             }
             AuditAction::Print => {

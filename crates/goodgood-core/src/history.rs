@@ -23,7 +23,8 @@
 //!   remain readable and are appended in their original format until the next
 //!   day.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, Read, Write};
@@ -33,7 +34,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, RwLock, TryLockError, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::{
     ERROR_COMPRESSION_NOT_BENEFICIAL, ERROR_FILE_NOT_FOUND, ERROR_INVALID_FUNCTION,
     ERROR_NOT_SUPPORTED, ERROR_SHARING_VIOLATION, HANDLE, WIN32_ERROR,
@@ -614,6 +615,241 @@ pub struct HistoryUsage {
 pub struct HistoryMoment {
     pub system: HistoryPoint,
     pub processes: Vec<HistoryProcess>,
+}
+
+/// Which part of the recorded history a metric describes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HistoryMetricGroup {
+    /// System totals from every frame.
+    System,
+    /// Process entries kept for the busiest processes of a frame.
+    Process,
+}
+
+/// Whether GoodGood recorded a metric in a range, and when.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryMetric {
+    /// Key accepted by `series_keys` for system metrics.
+    pub key: String,
+    pub label: String,
+    pub unit: String,
+    pub group: HistoryMetricGroup,
+    /// True when at least one frame in the range carried a value.
+    pub available: bool,
+    /// Number of frames in the range that carried a value.
+    pub samples: u64,
+    /// Earliest frame with a value, if any.
+    pub first: Option<i64>,
+    /// Latest frame with a value, if any.
+    pub last: Option<i64>,
+}
+
+/// One metric's columns, aligned with `HistorySeries::ts`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistorySeriesColumn {
+    pub unit: String,
+    /// Average over the frames with a value in the bucket.
+    pub mean: Vec<Option<f64>>,
+    /// Highest frame value in the bucket.
+    pub max: Vec<Option<f64>>,
+}
+
+/// Keyed system series over at most `buckets` buckets, using the same bucket
+/// boundaries as `series`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistorySeries {
+    /// Timestamp of each non-empty bucket, averaged over its frames like
+    /// `HistoryPoint::ts` from `series`.
+    pub ts: Vec<i64>,
+    /// Columns for the requested system metric keys.
+    pub columns: BTreeMap<String, HistorySeriesColumn>,
+    /// Requested keys that are not system series keys (for example process
+    /// metrics, NPU or temperature).
+    pub unknown: Vec<String>,
+}
+
+/// How `process_table` ranks processes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HistoryProcessSort {
+    /// Average CPU over the recorded frames.
+    Cpu,
+    /// Highest CPU in a recorded frame.
+    CpuPeak,
+    /// Peak private working set.
+    Memory,
+    /// Total I/O bytes over the recorded frames.
+    Disk,
+    /// Total network bytes over the recorded frames.
+    Network,
+    /// Average GPU use over the recorded frames.
+    Gpu,
+}
+
+/// One process instance over a range, grouped by the identity the history
+/// format keeps: name, PID and creation time (creation time is unknown in v2
+/// files, so those frames cannot separate a reused PID).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryProcessSummary {
+    pub name: String,
+    pub pid: u32,
+    pub create_time: Option<i64>,
+    /// Average CPU in the frames where the process was recorded, percent.
+    pub cpu: f64,
+    /// Highest CPU in a recorded frame, percent.
+    pub cpu_peak: f64,
+    /// Peak private working set in a recorded frame, bytes.
+    pub mem_peak: u64,
+    /// I/O bytes estimated from the recorded rates and `FRAME_MS`.
+    pub io_total: u64,
+    /// Network bytes estimated from frames with a measured rate; None when no
+    /// frame measured it.
+    pub net_total: Option<u64>,
+    /// Average GPU use in the frames where the process was recorded, percent.
+    pub gpu: f64,
+    /// First frame the process was recorded in.
+    pub first: i64,
+    /// Last frame the process was recorded in.
+    pub last: i64,
+    /// Number of frames the process was recorded in.
+    pub frames: u64,
+}
+
+/// Ranked process summaries over a range.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryProcessTable {
+    /// Number of frames recorded in the range.
+    pub frames: u64,
+    /// Distinct process instances before `limit`.
+    pub total: usize,
+    /// At most `limit` summaries, in the requested order.
+    pub processes: Vec<HistoryProcessSummary>,
+}
+
+/// One process instance's trend over the buckets of a range.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessHistorySeries {
+    pub name: String,
+    pub pid: u32,
+    pub create_time: Option<i64>,
+    /// First frame the process was recorded in.
+    pub first: i64,
+    /// Last frame the process was recorded in.
+    pub last: i64,
+    /// Number of frames the process was recorded in.
+    pub frames: u64,
+    /// Bucket averages, aligned with `HistoryProcessTrend::ts`; None when the
+    /// process was not recorded in the bucket.
+    pub cpu: Vec<Option<f32>>,
+    /// Peak private working set in the bucket, bytes.
+    pub mem: Vec<Option<u64>>,
+    /// Average I/O rate in the bucket, bytes per second.
+    pub io: Vec<Option<u64>>,
+    /// Average network rate over measured frames in the bucket, bytes per
+    /// second; None when absent or not measured.
+    pub net: Vec<Option<u64>>,
+    /// Average GPU use in the bucket, percent.
+    pub gpu: Vec<Option<f32>>,
+}
+
+/// Trends of every instance matching a PID in a range.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryProcessTrend {
+    /// True when at least one frame was recorded in the range.
+    pub recorded: bool,
+    /// Bucket timestamps, the same buckets as `series`.
+    pub ts: Vec<i64>,
+    /// Matching process instances, newest first. Empty while `recorded` is
+    /// true means the process is not in the history of the range.
+    pub processes: Vec<ProcessHistorySeries>,
+}
+
+/// A resource watched for high-usage intervals.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HistoryResource {
+    Cpu,
+    Memory,
+    Gpu,
+    Disk,
+    Network,
+}
+
+/// Where a span without recorded frames lies, without asserting why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HistoryGapReason {
+    /// Before the first frame recorded in the requested range.
+    BeforeFirstFrame,
+    /// After the last frame recorded in the requested range.
+    AfterLastFrame,
+    /// Missing frames between two recorded frames.
+    BetweenFrames,
+    /// No frame recorded anywhere in the requested range.
+    NoFrames,
+}
+
+/// The busiest recorded process at a peak frame.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryEventProcess {
+    pub name: String,
+    pub pid: u32,
+    pub create_time: Option<i64>,
+    /// The process's reading of the resource at the peak frame: percent for
+    /// CPU, memory and GPU; bytes per second for disk and network. Memory is
+    /// the share of total physical memory.
+    pub value: f64,
+}
+
+/// A high-usage interval or a span without recorded frames.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum HistoryEvent {
+    HighUsage {
+        resource: HistoryResource,
+        /// First frame of the interval.
+        from: i64,
+        /// End of the last frame of the interval.
+        to: i64,
+        /// Highest frame reading in the interval, in the resource's unit
+        /// (memory is a percentage of total).
+        peak: f64,
+        #[serde(rename = "peakAt")]
+        peak_at: i64,
+        #[serde(rename = "topProcess")]
+        top_process: Option<HistoryEventProcess>,
+    },
+    Gap {
+        from: i64,
+        to: i64,
+        reason: HistoryGapReason,
+        /// Expected frame slots missing from the interval.
+        #[serde(rename = "missingFrames")]
+        missing_frames: u64,
+    },
+}
+
+/// High-usage intervals and gaps over a range.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryEvents {
+    /// Normal interval between frames; gaps smaller than one missing slot are
+    /// not reported.
+    pub sample_interval_ms: i64,
+    /// Events and gaps found before `limit`.
+    pub found: usize,
+    pub truncated: bool,
+    /// Newest first.
+    pub events: Vec<HistoryEvent>,
 }
 
 // ---- Recording -------------------------------------------------------------------
@@ -1523,6 +1759,861 @@ pub fn moment(dir: &Path, ts: i64) -> Option<HistoryMoment> {
         });
     }
     best.map(|(_, m)| m)
+}
+
+// ---- Range queries for AI access ---------------------------------------------------
+
+/// Supported history metrics. Only values GoodGood actually writes are listed:
+/// there is no NPU, temperature or per-adapter history in the day files.
+const METRIC_SPECS: &[MetricSpec] = &[
+    MetricSpec {
+        key: "cpu",
+        label: "CPU",
+        unit: "%",
+        group: HistoryMetricGroup::System,
+    },
+    MetricSpec {
+        key: "cpuPeak",
+        label: "CPU peak",
+        unit: "%",
+        group: HistoryMetricGroup::System,
+    },
+    MetricSpec {
+        key: "gpu",
+        label: "GPU",
+        unit: "%",
+        group: HistoryMetricGroup::System,
+    },
+    MetricSpec {
+        key: "memUsed",
+        label: "Memory used",
+        unit: "bytes",
+        group: HistoryMetricGroup::System,
+    },
+    MetricSpec {
+        key: "memTotal",
+        label: "Memory total",
+        unit: "bytes",
+        group: HistoryMetricGroup::System,
+    },
+    MetricSpec {
+        key: "disk",
+        label: "Disk",
+        unit: "bytes/s",
+        group: HistoryMetricGroup::System,
+    },
+    MetricSpec {
+        key: "net",
+        label: "Network",
+        unit: "bytes/s",
+        group: HistoryMetricGroup::System,
+    },
+    MetricSpec {
+        key: "battery",
+        label: "Battery level",
+        unit: "%",
+        group: HistoryMetricGroup::System,
+    },
+    MetricSpec {
+        key: "batteryRate",
+        label: "Battery power",
+        unit: "mW",
+        group: HistoryMetricGroup::System,
+    },
+    MetricSpec {
+        key: "process.cpu",
+        label: "Process CPU",
+        unit: "%",
+        group: HistoryMetricGroup::Process,
+    },
+    MetricSpec {
+        key: "process.mem",
+        label: "Process memory",
+        unit: "bytes",
+        group: HistoryMetricGroup::Process,
+    },
+    MetricSpec {
+        key: "process.io",
+        label: "Process I/O",
+        unit: "bytes/s",
+        group: HistoryMetricGroup::Process,
+    },
+    MetricSpec {
+        key: "process.gpu",
+        label: "Process GPU",
+        unit: "%",
+        group: HistoryMetricGroup::Process,
+    },
+    MetricSpec {
+        key: "process.net",
+        label: "Process network",
+        unit: "bytes/s",
+        group: HistoryMetricGroup::Process,
+    },
+];
+
+#[derive(Clone, Copy)]
+struct MetricSpec {
+    key: &'static str,
+    label: &'static str,
+    unit: &'static str,
+    group: HistoryMetricGroup,
+}
+
+#[derive(Default)]
+struct MetricStats {
+    samples: u64,
+    first: Option<i64>,
+    last: Option<i64>,
+}
+
+impl MetricStats {
+    fn note(&mut self, ts: i64) {
+        self.samples += 1;
+        self.first = Some(self.first.map_or(ts, |value| value.min(ts)));
+        self.last = Some(self.last.map_or(ts, |value| value.max(ts)));
+    }
+}
+
+/// Walks the frames of `[from, to]` in day-file order.
+fn scan_range(
+    dir: &Path,
+    from: i64,
+    to: i64,
+    mut frame: impl FnMut(&HistoryPoint, &[u8], &[String], Format),
+) {
+    if to < from {
+        return;
+    }
+    for day in days(dir) {
+        if (day + 1) * DAY_MS <= from || day * DAY_MS > to {
+            continue;
+        }
+        let Some(bytes) = read_day(dir, day) else {
+            continue;
+        };
+        let mut names = Vec::new();
+        parse(&bytes, &mut names, |point, raw, names, format| {
+            if point.ts >= from && point.ts <= to {
+                frame(point, raw, names, format);
+            }
+            true
+        });
+    }
+}
+
+/// Metrics GoodGood recorded in `[from, to]`: every supported key with its
+/// display label, unit and whether the range carries values for it. Keys that
+/// Argus records but GoodGood does not (NPU, temperatures, per-adapter network
+/// and disk channels) are not listed.
+pub fn metrics(dir: &Path, from: i64, to: i64) -> Vec<HistoryMetric> {
+    let mut stats: Vec<MetricStats> = (0..METRIC_SPECS.len())
+        .map(|_| MetricStats::default())
+        .collect();
+    if to >= from {
+        scan_range(dir, from, to, |point, raw, names, format| {
+            let procs = if raw.is_empty() {
+                Vec::new()
+            } else {
+                entries(raw, names, format)
+            };
+            let any_process = !procs.is_empty();
+            let process_net = procs.iter().any(|process| process.net.is_some());
+            let present = [
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                point.battery.is_some(),
+                point.battery_rate.is_some(),
+                any_process,
+                any_process,
+                any_process,
+                any_process,
+                process_net,
+            ];
+            for (index, present) in present.into_iter().enumerate() {
+                if present {
+                    stats[index].note(point.ts);
+                }
+            }
+        });
+    }
+    METRIC_SPECS
+        .iter()
+        .zip(stats)
+        .map(|(spec, stats)| HistoryMetric {
+            key: spec.key.to_owned(),
+            label: spec.label.to_owned(),
+            unit: spec.unit.to_owned(),
+            group: spec.group,
+            available: stats.samples > 0,
+            samples: stats.samples,
+            first: stats.first,
+            last: stats.last,
+        })
+        .collect()
+}
+
+fn series_unit(key: &str) -> Option<&'static str> {
+    match key {
+        "cpu" | "cpuPeak" | "gpu" | "battery" => Some("%"),
+        "memUsed" | "memTotal" => Some("bytes"),
+        "disk" | "net" => Some("bytes/s"),
+        "batteryRate" => Some("mW"),
+        _ => None,
+    }
+}
+
+fn series_value(key: &str, point: &HistoryPoint) -> Option<f64> {
+    match key {
+        "cpu" => Some(f64::from(point.cpu)),
+        "cpuPeak" => Some(f64::from(point.cpu_peak)),
+        "gpu" => Some(f64::from(point.gpu)),
+        "memUsed" => Some(point.mem_used as f64),
+        "memTotal" => Some(point.mem_total as f64),
+        "disk" => Some(point.disk as f64),
+        "net" => Some(point.net as f64),
+        "battery" => point.battery.map(f64::from),
+        "batteryRate" => point.battery_rate.map(f64::from),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Default)]
+struct SeriesAcc {
+    sum: f64,
+    count: u64,
+    max: Option<f64>,
+}
+
+impl SeriesAcc {
+    fn add(&mut self, value: f64) {
+        self.sum += value;
+        self.count += 1;
+        self.max = Some(self.max.map_or(value, |high| high.max(value)));
+    }
+}
+
+/// System metric columns for `keys` over `[from, to]`, divided into at most
+/// `buckets` buckets with the same boundaries and averaging as `series`. Empty
+/// buckets are left out, so gaps stay gaps. Unknown and process keys are
+/// returned in `unknown`; they do not produce columns.
+pub fn series_keys(dir: &Path, from: i64, to: i64, buckets: usize, keys: &[&str]) -> HistorySeries {
+    let mut known: Vec<(String, &'static str)> = Vec::new();
+    let mut unknown = Vec::new();
+    for &key in keys {
+        if let Some(unit) = series_unit(key) {
+            if !known.iter().any(|(existing, _)| existing == key) {
+                known.push((key.to_owned(), unit));
+            }
+        } else if !unknown.iter().any(|existing| existing == key) {
+            unknown.push(key.to_owned());
+        }
+    }
+    let mut ts_sum = vec![0f64; buckets];
+    let mut frame_count = vec![0u32; buckets];
+    let mut acc = vec![vec![SeriesAcc::default(); known.len()]; buckets];
+    if to > from && buckets > 0 {
+        let span = (to - from) as f64;
+        scan_range(dir, from, to, |point, _, _, _| {
+            let index = (((point.ts - from) as f64 / span) * buckets as f64) as usize;
+            let index = index.min(buckets - 1);
+            frame_count[index] += 1;
+            ts_sum[index] += point.ts as f64;
+            for (column, (key, _)) in known.iter().enumerate() {
+                if let Some(value) = series_value(key, point) {
+                    acc[index][column].add(value);
+                }
+            }
+        });
+    }
+    let present: Vec<usize> = (0..buckets)
+        .filter(|&index| frame_count[index] > 0)
+        .collect();
+    let ts = present
+        .iter()
+        .map(|&index| (ts_sum[index] / frame_count[index] as f64) as i64)
+        .collect();
+    let mut columns = BTreeMap::new();
+    for (column, (key, unit)) in known.iter().enumerate() {
+        let mean = present
+            .iter()
+            .map(|&index| {
+                let a = &acc[index][column];
+                (a.count > 0).then(|| a.sum / a.count as f64)
+            })
+            .collect();
+        let max = present
+            .iter()
+            .map(|&index| acc[index][column].max)
+            .collect();
+        columns.insert(
+            key.clone(),
+            HistorySeriesColumn {
+                unit: (*unit).to_owned(),
+                mean,
+                max,
+            },
+        );
+    }
+    HistorySeries {
+        ts,
+        columns,
+        unknown,
+    }
+}
+
+fn frame_bytes(rate_per_second: u64) -> u64 {
+    let bytes = u128::from(rate_per_second) * FRAME_MS as u128 / 1000;
+    bytes.min(u128::from(u64::MAX)) as u64
+}
+
+struct ProcessAgg {
+    cpu_sum: f64,
+    cpu_peak: f64,
+    mem_peak: u64,
+    io_total: u64,
+    net_total: Option<u64>,
+    gpu_sum: f64,
+    frames: u64,
+    first: i64,
+    last: i64,
+}
+
+/// Processes recorded in `[from, to]`, grouped by the history format's identity
+/// (name, PID and creation time) and ranked by `sort`. CPU and GPU are averages
+/// over the frames where the process was recorded, memory is the peak, and
+/// disk and network are byte totals over those frames estimated from the
+/// recorded rates. At most `limit` summaries are returned.
+pub fn process_table(
+    dir: &Path,
+    from: i64,
+    to: i64,
+    sort: HistoryProcessSort,
+    limit: usize,
+) -> HistoryProcessTable {
+    let mut frames = 0u64;
+    let mut map: HashMap<(String, u32, Option<i64>), ProcessAgg> = HashMap::new();
+    if to >= from {
+        scan_range(dir, from, to, |point, raw, names, format| {
+            frames += 1;
+            if raw.is_empty() {
+                return;
+            }
+            for entry in entries(raw, names, format) {
+                let HistoryProcess {
+                    name,
+                    pid,
+                    create_time,
+                    cpu,
+                    mem,
+                    io,
+                    gpu,
+                    net,
+                } = entry;
+                match map.entry((name, pid, create_time)) {
+                    Entry::Occupied(mut slot) => {
+                        let acc = slot.get_mut();
+                        acc.cpu_sum += f64::from(cpu);
+                        acc.cpu_peak = acc.cpu_peak.max(f64::from(cpu));
+                        acc.mem_peak = acc.mem_peak.max(mem);
+                        acc.io_total = acc.io_total.saturating_add(frame_bytes(io));
+                        if let Some(rate) = net {
+                            let total = acc.net_total.unwrap_or(0);
+                            acc.net_total = Some(total.saturating_add(frame_bytes(rate)));
+                        }
+                        acc.gpu_sum += f64::from(gpu);
+                        acc.frames += 1;
+                        acc.first = acc.first.min(point.ts);
+                        acc.last = acc.last.max(point.ts);
+                    }
+                    Entry::Vacant(slot) => {
+                        slot.insert(ProcessAgg {
+                            cpu_sum: f64::from(cpu),
+                            cpu_peak: f64::from(cpu),
+                            mem_peak: mem,
+                            io_total: frame_bytes(io),
+                            net_total: net.map(frame_bytes),
+                            gpu_sum: f64::from(gpu),
+                            frames: 1,
+                            first: point.ts,
+                            last: point.ts,
+                        });
+                    }
+                }
+            }
+        });
+    }
+    let mut processes: Vec<HistoryProcessSummary> = map
+        .into_iter()
+        .map(|((name, pid, create_time), acc)| {
+            let n = acc.frames as f64;
+            HistoryProcessSummary {
+                name,
+                pid,
+                create_time,
+                cpu: acc.cpu_sum / n,
+                cpu_peak: acc.cpu_peak,
+                mem_peak: acc.mem_peak,
+                io_total: acc.io_total,
+                net_total: acc.net_total,
+                gpu: acc.gpu_sum / n,
+                first: acc.first,
+                last: acc.last,
+                frames: acc.frames,
+            }
+        })
+        .collect();
+    processes.sort_by(|a, b| {
+        let order = match sort {
+            HistoryProcessSort::Cpu => b.cpu.total_cmp(&a.cpu),
+            HistoryProcessSort::CpuPeak => b.cpu_peak.total_cmp(&a.cpu_peak),
+            HistoryProcessSort::Memory => b.mem_peak.cmp(&a.mem_peak),
+            HistoryProcessSort::Disk => b.io_total.cmp(&a.io_total),
+            HistoryProcessSort::Network => b.net_total.cmp(&a.net_total),
+            HistoryProcessSort::Gpu => b.gpu.total_cmp(&a.gpu),
+        };
+        order
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.pid.cmp(&b.pid))
+            .then_with(|| a.create_time.cmp(&b.create_time))
+    });
+    let total = processes.len();
+    processes.truncate(limit);
+    HistoryProcessTable {
+        frames,
+        total,
+        processes,
+    }
+}
+
+#[derive(Default)]
+struct TrendBucket {
+    frames: u32,
+    cpu_sum: f64,
+    mem_max: u64,
+    io_sum: f64,
+    net_sum: u64,
+    net_samples: u32,
+    gpu_sum: f64,
+}
+
+struct TrendInstance {
+    name: String,
+    create_time: Option<i64>,
+    first: i64,
+    last: i64,
+    frames: u64,
+    buckets: Vec<Option<TrendBucket>>,
+}
+
+/// Trends for one PID over `[from, to]`, at most `points` buckets using the
+/// same bucket boundaries as `series`. `create_time` and `name`, when given,
+/// select one instance of a reused PID exactly. A range with no frames sets
+/// `recorded` false; `processes` being empty while `recorded` is true means the
+/// PID was not in the history of the range.
+pub fn process_history(
+    dir: &Path,
+    pid: u32,
+    create_time: Option<i64>,
+    name: Option<&str>,
+    from: i64,
+    to: i64,
+    points: usize,
+) -> HistoryProcessTrend {
+    if to <= from || points == 0 {
+        return HistoryProcessTrend {
+            recorded: false,
+            ts: Vec::new(),
+            processes: Vec::new(),
+        };
+    }
+    let mut ts_sum = vec![0f64; points];
+    let mut frame_count = vec![0u32; points];
+    let mut instances: HashMap<(String, u32, Option<i64>), TrendInstance> = HashMap::new();
+    let span = (to - from) as f64;
+    scan_range(dir, from, to, |point, raw, names, format| {
+        let index = (((point.ts - from) as f64 / span) * points as f64) as usize;
+        let index = index.min(points - 1);
+        frame_count[index] += 1;
+        ts_sum[index] += point.ts as f64;
+        if raw.is_empty() {
+            return;
+        }
+        for entry in entries(raw, names, format) {
+            if entry.pid != pid {
+                continue;
+            }
+            if create_time.is_some_and(|wanted| entry.create_time != Some(wanted)) {
+                continue;
+            }
+            if name.is_some_and(|wanted| entry.name != wanted) {
+                continue;
+            }
+            let HistoryProcess {
+                name,
+                pid,
+                create_time,
+                cpu,
+                mem,
+                io,
+                gpu,
+                net,
+            } = entry;
+            let instance = match instances.entry((name, pid, create_time)) {
+                Entry::Occupied(slot) => slot.into_mut(),
+                Entry::Vacant(slot) => {
+                    let (name, _, create_time) = slot.key();
+                    let name = name.clone();
+                    let create_time = *create_time;
+                    slot.insert(TrendInstance {
+                        name,
+                        create_time,
+                        first: point.ts,
+                        last: point.ts,
+                        frames: 0,
+                        buckets: (0..points).map(|_| None).collect(),
+                    })
+                }
+            };
+            instance.first = instance.first.min(point.ts);
+            instance.last = instance.last.max(point.ts);
+            instance.frames += 1;
+            let bucket = instance.buckets[index].get_or_insert_with(TrendBucket::default);
+            bucket.frames += 1;
+            bucket.cpu_sum += f64::from(cpu);
+            bucket.mem_max = bucket.mem_max.max(mem);
+            bucket.io_sum += io as f64;
+            bucket.gpu_sum += f64::from(gpu);
+            if let Some(rate) = net {
+                bucket.net_sum = bucket.net_sum.saturating_add(rate);
+                bucket.net_samples += 1;
+            }
+        }
+    });
+    let present: Vec<usize> = (0..points)
+        .filter(|&index| frame_count[index] > 0)
+        .collect();
+    let ts: Vec<i64> = present
+        .iter()
+        .map(|&index| (ts_sum[index] / frame_count[index] as f64) as i64)
+        .collect();
+    let recorded = !present.is_empty();
+    let mut processes: Vec<ProcessHistorySeries> = instances
+        .into_values()
+        .map(|instance| {
+            let len = present.len();
+            let mut cpu = Vec::with_capacity(len);
+            let mut mem = Vec::with_capacity(len);
+            let mut io = Vec::with_capacity(len);
+            let mut net = Vec::with_capacity(len);
+            let mut gpu = Vec::with_capacity(len);
+            for &index in &present {
+                match &instance.buckets[index] {
+                    Some(bucket) => {
+                        let n = bucket.frames as f64;
+                        cpu.push(Some((bucket.cpu_sum / n) as f32));
+                        mem.push(Some(bucket.mem_max));
+                        io.push(Some((bucket.io_sum / n) as u64));
+                        net.push((bucket.net_samples > 0).then(|| {
+                            (bucket.net_sum as f64 / f64::from(bucket.net_samples)) as u64
+                        }));
+                        gpu.push(Some((bucket.gpu_sum / n) as f32));
+                    }
+                    None => {
+                        cpu.push(None);
+                        mem.push(None);
+                        io.push(None);
+                        net.push(None);
+                        gpu.push(None);
+                    }
+                }
+            }
+            ProcessHistorySeries {
+                name: instance.name,
+                pid,
+                create_time: instance.create_time,
+                first: instance.first,
+                last: instance.last,
+                frames: instance.frames,
+                cpu,
+                mem,
+                io,
+                net,
+                gpu,
+            }
+        })
+        .collect();
+    processes.sort_by(|a, b| {
+        b.last
+            .cmp(&a.last)
+            .then_with(|| b.create_time.cmp(&a.create_time))
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.pid.cmp(&b.pid))
+    });
+    HistoryProcessTrend {
+        recorded,
+        ts,
+        processes,
+    }
+}
+
+const EVENT_CPU_PERCENT: f64 = 80.0;
+const EVENT_MEMORY_PERCENT: f64 = 90.0;
+const EVENT_GPU_PERCENT: f64 = 80.0;
+const EVENT_DISK_BPS: u64 = 50 * 1024 * 1024;
+const EVENT_NET_BPS: u64 = 10 * 1024 * 1024;
+
+struct OpenEpisode {
+    resource: HistoryResource,
+    from: i64,
+    last: i64,
+    peak: f64,
+    peak_at: i64,
+    top_process: Option<HistoryEventProcess>,
+}
+
+impl OpenEpisode {
+    fn finish(self) -> HistoryEvent {
+        HistoryEvent::HighUsage {
+            resource: self.resource,
+            from: self.from,
+            to: self.last.saturating_add(FRAME_MS),
+            peak: self.peak,
+            peak_at: self.peak_at,
+            top_process: self.top_process,
+        }
+    }
+}
+
+const RESOURCES: [HistoryResource; 5] = [
+    HistoryResource::Cpu,
+    HistoryResource::Memory,
+    HistoryResource::Gpu,
+    HistoryResource::Disk,
+    HistoryResource::Network,
+];
+
+fn resource_reading(resource: HistoryResource, point: &HistoryPoint) -> Option<(f64, bool)> {
+    match resource {
+        HistoryResource::Cpu => {
+            let value = f64::from(point.cpu_peak);
+            Some((value, value >= EVENT_CPU_PERCENT))
+        }
+        HistoryResource::Memory => {
+            if point.mem_total == 0 {
+                return None;
+            }
+            let value = point.mem_used as f64 / point.mem_total as f64 * 100.0;
+            Some((value, value >= EVENT_MEMORY_PERCENT))
+        }
+        HistoryResource::Gpu => {
+            let value = f64::from(point.gpu);
+            Some((value, value >= EVENT_GPU_PERCENT))
+        }
+        HistoryResource::Disk => {
+            let value = point.disk as f64;
+            Some((value, point.disk >= EVENT_DISK_BPS))
+        }
+        HistoryResource::Network => {
+            let value = point.net as f64;
+            Some((value, point.net >= EVENT_NET_BPS))
+        }
+    }
+}
+
+fn top_process(
+    resource: HistoryResource,
+    point: &HistoryPoint,
+    raw: &[u8],
+    names: &[String],
+    format: Format,
+) -> Option<HistoryEventProcess> {
+    if raw.is_empty() {
+        return None;
+    }
+    let mut best: Option<HistoryEventProcess> = None;
+    for entry in entries(raw, names, format) {
+        let value = match resource {
+            HistoryResource::Cpu => f64::from(entry.cpu),
+            HistoryResource::Memory => {
+                if point.mem_total == 0 {
+                    continue;
+                }
+                entry.mem as f64 / point.mem_total as f64 * 100.0
+            }
+            HistoryResource::Gpu => f64::from(entry.gpu),
+            HistoryResource::Disk => entry.io as f64,
+            HistoryResource::Network => match entry.net {
+                Some(rate) => rate as f64,
+                None => continue,
+            },
+        };
+        if value <= 0.0 {
+            continue;
+        }
+        if best.as_ref().is_none_or(|current| value > current.value) {
+            best = Some(HistoryEventProcess {
+                name: entry.name,
+                pid: entry.pid,
+                create_time: entry.create_time,
+                value,
+            });
+        }
+    }
+    best
+}
+
+/// Number of frame slots (multiples of `FRAME_MS`) in `[from, to)`.
+fn frame_slots(from: i64, to: i64) -> u64 {
+    if to <= from {
+        return 0;
+    }
+    let ceil_div = |value: i128| -> i128 {
+        (value + i128::from(FRAME_MS) - 1).div_euclid(i128::from(FRAME_MS))
+    };
+    let count = ceil_div(i128::from(to)) - ceil_div(i128::from(from));
+    count.clamp(0, i128::from(u64::MAX)) as u64
+}
+
+fn event_span(event: &HistoryEvent) -> (i64, i64) {
+    match event {
+        HistoryEvent::HighUsage {
+            from, to, peak_at, ..
+        } => (*from, (*to).max(*peak_at)),
+        HistoryEvent::Gap { from, to, .. } => (*from, *to),
+    }
+}
+
+/// High-usage intervals and gaps in `[from, to]`, newest first, at most
+/// `limit` entries. CPU is read from the frame's CPU peak (80% or more),
+/// memory from the share of total in use (90% or more), GPU from the busiest
+/// engine (80% or more), disk at 50 MiB/s or more and network at 10 MiB/s or
+/// more. Each interval carries its peak and the busiest recorded process at the
+/// peak frame. Gaps report missing frame slots relative to `sample_interval_ms`
+/// (`FRAME_MS`) and never claim that GoodGood was not running.
+pub fn events(dir: &Path, from: i64, to: i64, limit: usize) -> HistoryEvents {
+    let mut found: Vec<HistoryEvent> = Vec::new();
+    let mut open: Vec<Option<OpenEpisode>> = RESOURCES.iter().map(|_| None).collect();
+    let mut frame_ts: Vec<i64> = Vec::new();
+    let mut last_frame: Option<i64> = None;
+    if to >= from {
+        scan_range(dir, from, to, |point, raw, names, format| {
+            if last_frame.is_some_and(|last| point.ts - last > FRAME_MS) {
+                for slot in &mut open {
+                    if let Some(episode) = slot.take() {
+                        found.push(episode.finish());
+                    }
+                }
+            }
+            frame_ts.push(point.ts);
+            last_frame = Some(point.ts);
+            for (index, &resource) in RESOURCES.iter().enumerate() {
+                let qualifies = resource_reading(resource, point)
+                    .filter(|&(_, hit)| hit)
+                    .map(|(value, _)| value);
+                match qualifies {
+                    Some(value) => match &mut open[index] {
+                        Some(episode) => {
+                            episode.last = point.ts;
+                            if value > episode.peak {
+                                episode.peak = value;
+                                episode.peak_at = point.ts;
+                                episode.top_process =
+                                    top_process(resource, point, raw, names, format);
+                            }
+                        }
+                        None => {
+                            open[index] = Some(OpenEpisode {
+                                resource,
+                                from: point.ts,
+                                last: point.ts,
+                                peak: value,
+                                peak_at: point.ts,
+                                top_process: top_process(resource, point, raw, names, format),
+                            });
+                        }
+                    },
+                    None => {
+                        if let Some(episode) = open[index].take() {
+                            found.push(episode.finish());
+                        }
+                    }
+                }
+            }
+        });
+    }
+    for slot in &mut open {
+        if let Some(episode) = slot.take() {
+            found.push(episode.finish());
+        }
+    }
+    if to >= from {
+        if frame_ts.is_empty() {
+            let missing = frame_slots(from, to.saturating_add(1));
+            if missing > 0 {
+                found.push(HistoryEvent::Gap {
+                    from,
+                    to,
+                    reason: HistoryGapReason::NoFrames,
+                    missing_frames: missing,
+                });
+            }
+        } else {
+            let first = frame_ts[0];
+            let missing = frame_slots(from, first);
+            if missing > 0 {
+                found.push(HistoryEvent::Gap {
+                    from,
+                    to: first,
+                    reason: HistoryGapReason::BeforeFirstFrame,
+                    missing_frames: missing,
+                });
+            }
+            for pair in frame_ts.windows(2) {
+                let (previous, next) = (pair[0], pair[1]);
+                let start = previous.saturating_add(FRAME_MS);
+                let missing = frame_slots(start, next);
+                if missing > 0 {
+                    found.push(HistoryEvent::Gap {
+                        from: start,
+                        to: next,
+                        reason: HistoryGapReason::BetweenFrames,
+                        missing_frames: missing,
+                    });
+                }
+            }
+            let last = *frame_ts.last().unwrap();
+            let start = last.saturating_add(FRAME_MS);
+            let missing = frame_slots(start, to.saturating_add(1));
+            if missing > 0 {
+                found.push(HistoryEvent::Gap {
+                    from: start,
+                    to: to.max(start),
+                    reason: HistoryGapReason::AfterLastFrame,
+                    missing_frames: missing,
+                });
+            }
+        }
+    }
+    found.sort_by(|a, b| {
+        let (a_from, a_to) = event_span(a);
+        let (b_from, b_to) = event_span(b);
+        b_from.cmp(&a_from).then_with(|| b_to.cmp(&a_to))
+    });
+    let total = found.len();
+    let truncated = total > limit;
+    found.truncate(limit);
+    HistoryEvents {
+        sample_interval_ms: FRAME_MS,
+        found: total,
+        truncated,
+        events: found,
+    }
 }
 
 // ---- Export ------------------------------------------------------------------------
@@ -2899,6 +3990,917 @@ mod tests {
         // The file just closed: it is compressed now, not after the retry.
         assert!(compress_past_days(&dir, 20_738, &mut state, t0).is_none());
         assert!(!state.retries.contains_key(&path));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn record_window(rec: &mut HistoryRecorder, slot: i64, samples: &[Snapshot]) {
+        for (index, sample) in samples.iter().enumerate() {
+            let mut sample = sample.clone();
+            sample.timestamp = slot + index as i64 * 1000;
+            rec.record(&sample);
+        }
+    }
+
+    fn record_constant_frame(rec: &mut HistoryRecorder, slot: i64, sample: &Snapshot) {
+        let samples: Vec<Snapshot> = (0..5).map(|_| sample.clone()).collect();
+        record_window(rec, slot, &samples);
+    }
+
+    fn close_window(rec: &mut HistoryRecorder, next_slot: i64) {
+        let mut sample = snapshot(next_slot, 0., Vec::new());
+        sample.timestamp = next_slot;
+        rec.record(&sample);
+    }
+
+    fn disk_stats(read: u64, write: u64) -> crate::hardware::DiskStats {
+        crate::hardware::DiskStats {
+            info: std::sync::Arc::new(crate::hardware::DiskInfo::default()),
+            active: None,
+            read: Some(read),
+            write: Some(write),
+            response_ms: None,
+            temperature: None,
+            temperature_warning: None,
+            performance_volumes: None,
+            volume_spaces: Vec::new(),
+        }
+    }
+
+    fn nic_stats(rx: u64, tx: u64) -> crate::hardware::NicStats {
+        crate::hardware::NicStats {
+            info: std::sync::Arc::new(crate::hardware::NicInfo {
+                id: "test-nic".into(),
+                name: "test".into(),
+                description: "test".into(),
+                kind: "other",
+                link_speed: 0,
+                mac: None,
+                ipv4: Vec::new(),
+                ipv6: Vec::new(),
+                ipv4_gateways: Vec::new(),
+                ipv6_gateways: Vec::new(),
+                dns_servers: Vec::new(),
+            }),
+            rx,
+            tx,
+        }
+    }
+
+    fn gpu_stats(util: f32) -> crate::hardware::GpuStats {
+        crate::hardware::GpuStats {
+            info: std::sync::Arc::new(crate::hardware::GpuInfo {
+                id: "test-gpu".into(),
+                name: "test".into(),
+                dedicated_total: 0,
+                shared_total: 0,
+                engines: Vec::new(),
+                temperature_max: None,
+                intel_integrated: false,
+                driver_version: None,
+                driver_date: None,
+                direct_x: None,
+            }),
+            util,
+            util_source: crate::hardware::GpuUtilSource::Windows,
+            engines: Vec::new(),
+            dedicated_used: 0,
+            shared_used: 0,
+            temperature: None,
+            fan_rpm: None,
+            power: None,
+            board_power: None,
+            board_power_limit: None,
+            power_source: None,
+            clock_mhz: None,
+            clock_max_mhz: None,
+            voltage_mv: None,
+            memory_clock_mhz: None,
+            core_vid_mv: None,
+            kernel_sensor_state: None,
+            kernel_sensor_supported: false,
+            integrated_sensors: None,
+        }
+    }
+
+    #[test]
+    fn lists_recorded_metrics_and_marks_unavailable_ones() {
+        let dir = temp_dir("metrics");
+        let base = 20_737 * DAY_MS + 3_600_000;
+        let mut rec = HistoryRecorder::new(dir.clone());
+        let mut process = proc(10, "worker.exe", 20., 2048);
+        process.io_read = 128;
+        process.gpu = 5.;
+        process.net_sent = Some(10);
+        process.net_received = Some(20);
+        for slot in [base, base + FRAME_MS] {
+            let mut sample = snapshot(slot, 10., vec![process.clone()]);
+            sample.hardware.batteries.push(battery(50., Some(-5_000)));
+            record_constant_frame(&mut rec, slot, &sample);
+        }
+        close_window(&mut rec, base + 2 * FRAME_MS);
+        let listed = metrics(&dir, base, base + FRAME_MS);
+        assert_eq!(listed.len(), 14);
+        for metric in &listed {
+            assert!(metric.available, "{} should be available", metric.key);
+            assert_eq!(metric.samples, 2);
+            assert_eq!(metric.first, Some(base));
+            assert_eq!(metric.last, Some(base + FRAME_MS));
+            assert!(!metric.label.is_empty());
+            assert!(!metric.unit.is_empty());
+        }
+        let keys: Vec<_> = listed.iter().map(|metric| metric.key.as_str()).collect();
+        assert!(keys.contains(&"cpuPeak"));
+        assert!(keys.contains(&"memTotal"));
+        assert!(keys.contains(&"batteryRate"));
+        assert!(keys.contains(&"process.net"));
+        assert!(
+            !keys
+                .iter()
+                .any(|key| key.contains("npu") || key.contains("temp"))
+        );
+        let cpu = listed.iter().find(|metric| metric.key == "cpu").unwrap();
+        assert_eq!(
+            (cpu.label.as_str(), cpu.unit.as_str(), cpu.group),
+            ("CPU", "%", HistoryMetricGroup::System)
+        );
+        let process_net = listed
+            .iter()
+            .find(|metric| metric.key == "process.net")
+            .unwrap();
+        assert_eq!(
+            (
+                process_net.label.as_str(),
+                process_net.unit.as_str(),
+                process_net.group
+            ),
+            ("Process network", "bytes/s", HistoryMetricGroup::Process)
+        );
+
+        rec.clear().unwrap();
+        for slot in [base, base + FRAME_MS] {
+            record_constant_frame(&mut rec, slot, &snapshot(slot, 10., Vec::new()));
+        }
+        close_window(&mut rec, base + 2 * FRAME_MS);
+        let listed = metrics(&dir, base, base + FRAME_MS);
+        let available = |key: &str| {
+            listed
+                .iter()
+                .find(|metric| metric.key == key)
+                .unwrap()
+                .available
+        };
+        assert!(available("cpu"));
+        assert!(!available("battery"));
+        assert!(!available("batteryRate"));
+        assert!(!available("process.cpu"));
+        assert!(!available("process.net"));
+        let battery_metric = listed
+            .iter()
+            .find(|metric| metric.key == "battery")
+            .unwrap();
+        assert_eq!(
+            (
+                battery_metric.samples,
+                battery_metric.first,
+                battery_metric.last
+            ),
+            (0, None, None)
+        );
+        assert!(
+            metrics(&dir, base + FRAME_MS, base)
+                .iter()
+                .all(|metric| !metric.available && metric.samples == 0)
+        );
+        drop(rec);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reports_gaps_and_normal_sample_spacing() {
+        let dir = temp_dir("events-gaps");
+        let base = 20_737 * DAY_MS + 3_600_000;
+        let mut rec = HistoryRecorder::new(dir.clone());
+        for slot in [
+            base,
+            base + FRAME_MS,
+            base + 2 * FRAME_MS,
+            base + 4 * FRAME_MS,
+            base + 5 * FRAME_MS,
+        ] {
+            record_constant_frame(&mut rec, slot, &snapshot(slot, 10., Vec::new()));
+        }
+        close_window(&mut rec, base + 6 * FRAME_MS);
+        drop(rec);
+
+        let normal = events(&dir, base, base + 2 * FRAME_MS, 20);
+        assert_eq!(normal.sample_interval_ms, FRAME_MS);
+        assert!(normal.events.is_empty());
+        assert_eq!(normal.found, 0);
+        assert!(!normal.truncated);
+
+        let told = events(&dir, base, base + 5 * FRAME_MS, 20);
+        assert_eq!(told.events.len(), 1);
+        let HistoryEvent::Gap {
+            from,
+            to,
+            reason,
+            missing_frames,
+        } = &told.events[0]
+        else {
+            panic!("expected a gap: {:?}", told.events);
+        };
+        assert_eq!(
+            (*from, *to, *reason, *missing_frames),
+            (
+                base + 3 * FRAME_MS,
+                base + 4 * FRAME_MS,
+                HistoryGapReason::BetweenFrames,
+                1
+            )
+        );
+
+        let edges = events(&dir, base - FRAME_MS, base + 6 * FRAME_MS, 20);
+        assert_eq!(edges.found, 3);
+        let reasons: Vec<_> = edges
+            .events
+            .iter()
+            .map(|event| match event {
+                HistoryEvent::Gap { reason, .. } => *reason,
+                HistoryEvent::HighUsage { .. } => panic!("unexpected high usage"),
+            })
+            .collect();
+        assert_eq!(
+            reasons,
+            vec![
+                HistoryGapReason::AfterLastFrame,
+                HistoryGapReason::BetweenFrames,
+                HistoryGapReason::BeforeFirstFrame,
+            ]
+        );
+
+        let empty = events(&dir, base + 10 * FRAME_MS, base + 13 * FRAME_MS - 1, 20);
+        assert_eq!(empty.events.len(), 1);
+        let HistoryEvent::Gap {
+            from,
+            to,
+            reason,
+            missing_frames,
+        } = &empty.events[0]
+        else {
+            panic!("expected a gap");
+        };
+        assert_eq!(
+            (*from, *to, *reason, *missing_frames),
+            (
+                base + 10 * FRAME_MS,
+                base + 13 * FRAME_MS - 1,
+                HistoryGapReason::NoFrames,
+                3
+            )
+        );
+
+        let limited = events(&dir, base - FRAME_MS, base + 6 * FRAME_MS, 2);
+        assert_eq!(
+            (limited.found, limited.events.len(), limited.truncated),
+            (3, 2, true)
+        );
+        let reversed = events(&dir, base + FRAME_MS, base, 20);
+        assert_eq!(
+            (reversed.found, reversed.events.len(), reversed.truncated),
+            (0, 0, false)
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn finds_high_usage_intervals_with_peak_processes_newest_first() {
+        let dir = temp_dir("events-high");
+        let base = 20_737 * DAY_MS + 3_600_000;
+        let mib = 1u64 << 20;
+        let mut rec = HistoryRecorder::new(dir.clone());
+
+        let mut t2 = snapshot(
+            base + 2 * FRAME_MS,
+            99.,
+            vec![
+                proc(44, "peak.exe", 99., mib),
+                proc(45, "memhog.exe", 1., 8 << 30),
+            ],
+        );
+        t2.system.mem_used = 15 << 30;
+
+        let mut t4 = snapshot(
+            base + 4 * FRAME_MS,
+            10.,
+            vec![
+                {
+                    let mut process = proc(50, "io.exe", 1., 1024);
+                    process.io_read = 10 * mib;
+                    process
+                },
+                {
+                    let mut process = proc(51, "net.exe", 1., 1024);
+                    process.net_sent = Some(4 * mib);
+                    process.net_received = Some(4 * mib);
+                    process
+                },
+                {
+                    let mut process = proc(52, "gpu.exe", 1., 1024);
+                    process.gpu = 80.;
+                    process
+                },
+            ],
+        );
+        t4.hardware.disks.push(disk_stats(60 * mib, 0));
+        t4.hardware.nics.push(nic_stats(7 * mib, 5 * mib));
+        t4.hardware.gpus.push(gpu_stats(90.));
+
+        let frames = [
+            (base, snapshot(base, 10., Vec::new())),
+            (
+                base + FRAME_MS,
+                snapshot(base + FRAME_MS, 95., vec![proc(42, "hog.exe", 90., 1024)]),
+            ),
+            (base + 2 * FRAME_MS, t2),
+            (
+                base + 3 * FRAME_MS,
+                snapshot(base + 3 * FRAME_MS, 10., Vec::new()),
+            ),
+            (base + 4 * FRAME_MS, t4),
+            (
+                base + 5 * FRAME_MS,
+                snapshot(base + 5 * FRAME_MS, 10., Vec::new()),
+            ),
+            (
+                base + 6 * FRAME_MS,
+                snapshot(
+                    base + 6 * FRAME_MS,
+                    85.,
+                    vec![proc(70, "later.exe", 80., 1024)],
+                ),
+            ),
+        ];
+        for (slot, sample) in &frames {
+            record_constant_frame(&mut rec, *slot, sample);
+        }
+        close_window(&mut rec, base + 7 * FRAME_MS);
+        drop(rec);
+
+        let told = events(&dir, base, base + 6 * FRAME_MS, 20);
+        assert_eq!(told.found, 6);
+        assert_eq!(told.events.len(), 6);
+        assert!(!told.truncated);
+        let first = event_span(&told.events[0]);
+        assert_eq!(first.0, base + 6 * FRAME_MS);
+
+        let high = |resource: HistoryResource, from: i64| {
+            told.events.iter().find_map(|event| match event {
+                HistoryEvent::HighUsage {
+                    resource: found,
+                    from: start,
+                    to,
+                    peak,
+                    peak_at,
+                    top_process,
+                } if *found == resource && *start == from => {
+                    Some((*to, *peak, *peak_at, top_process.clone()))
+                }
+                _ => None,
+            })
+        };
+
+        let (to, peak, peak_at, top) = high(HistoryResource::Cpu, base + 6 * FRAME_MS).unwrap();
+        assert_eq!(
+            (to, peak, peak_at),
+            (base + 7 * FRAME_MS, 85.0, base + 6 * FRAME_MS)
+        );
+        let top = top.unwrap();
+        assert_eq!(
+            (top.name.as_str(), top.pid, top.create_time, top.value),
+            ("later.exe", 70, Some(1), 80.0)
+        );
+
+        let (to, peak, peak_at, top) = high(HistoryResource::Cpu, base + FRAME_MS).unwrap();
+        assert_eq!(
+            (to, peak, peak_at),
+            (base + 3 * FRAME_MS, 99.0, base + 2 * FRAME_MS)
+        );
+        let top = top.unwrap();
+        assert_eq!(
+            (top.name.as_str(), top.pid, top.value),
+            ("peak.exe", 44, 99.0)
+        );
+
+        let (to, peak, peak_at, top) = high(HistoryResource::Memory, base + 2 * FRAME_MS).unwrap();
+        assert_eq!((to, peak_at), (base + 3 * FRAME_MS, base + 2 * FRAME_MS));
+        assert!((peak - 93.75).abs() < 0.01);
+        let top = top.unwrap();
+        assert_eq!(top.name, "memhog.exe");
+        assert!((top.value - 50.0).abs() < 0.01);
+
+        let (to, peak, peak_at, top) = high(HistoryResource::Disk, base + 4 * FRAME_MS).unwrap();
+        assert_eq!(
+            (to, peak, peak_at),
+            (base + 5 * FRAME_MS, (60 * mib) as f64, base + 4 * FRAME_MS)
+        );
+        let top = top.unwrap();
+        assert_eq!(
+            (top.name.as_str(), top.value),
+            ("io.exe", (10 * mib) as f64)
+        );
+
+        let (to, peak, peak_at, top) = high(HistoryResource::Network, base + 4 * FRAME_MS).unwrap();
+        assert_eq!(
+            (to, peak, peak_at),
+            (base + 5 * FRAME_MS, (12 * mib) as f64, base + 4 * FRAME_MS)
+        );
+        let top = top.unwrap();
+        assert_eq!(
+            (top.name.as_str(), top.value),
+            ("net.exe", (8 * mib) as f64)
+        );
+
+        let (to, peak, peak_at, top) = high(HistoryResource::Gpu, base + 4 * FRAME_MS).unwrap();
+        assert_eq!(
+            (to, peak, peak_at),
+            (base + 5 * FRAME_MS, 90.0, base + 4 * FRAME_MS)
+        );
+        let top = top.unwrap();
+        assert_eq!((top.name.as_str(), top.value), ("gpu.exe", 80.0));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn summarizes_processes_with_sort_order_and_limit() {
+        let dir = temp_dir("process-table");
+        let base = 20_737 * DAY_MS + 3_600_000;
+        let mib = 1u64 << 20;
+        let mut rec = HistoryRecorder::new(dir.clone());
+        for (index, spike_cpu) in [10., 95.].into_iter().enumerate() {
+            let slot = base + index as i64 * FRAME_MS;
+            let mut steady = proc(1, "steady.exe", 70., mib);
+            steady.create_time = 100;
+            steady.io_read = 100;
+            steady.net_sent = Some(50);
+            steady.net_received = Some(50);
+            steady.gpu = 5.;
+            let mut spike = proc(2, "spike.exe", spike_cpu, 4 * mib);
+            spike.create_time = 200;
+            spike.io_read = 1000;
+            spike.gpu = 20.;
+            let mut torrent = proc(3, "torrent.exe", 30., 2 * mib);
+            torrent.create_time = 300;
+            torrent.io_read = 10;
+            torrent.net_sent = Some(1500);
+            torrent.net_received = Some(1500);
+            torrent.gpu = 1.;
+            record_constant_frame(
+                &mut rec,
+                slot,
+                &snapshot(slot, 10., vec![steady, spike, torrent]),
+            );
+        }
+        close_window(&mut rec, base + 2 * FRAME_MS);
+        drop(rec);
+
+        let names = |sort: HistoryProcessSort, limit: usize| {
+            process_table(&dir, base, base + FRAME_MS, sort, limit)
+                .processes
+                .into_iter()
+                .map(|process| process.name)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(HistoryProcessSort::Cpu, 10),
+            vec!["steady.exe", "spike.exe", "torrent.exe"]
+        );
+        assert_eq!(
+            names(HistoryProcessSort::CpuPeak, 10),
+            vec!["spike.exe", "steady.exe", "torrent.exe"]
+        );
+        assert_eq!(
+            names(HistoryProcessSort::Memory, 10),
+            vec!["spike.exe", "torrent.exe", "steady.exe"]
+        );
+        assert_eq!(
+            names(HistoryProcessSort::Disk, 10),
+            vec!["spike.exe", "steady.exe", "torrent.exe"]
+        );
+        assert_eq!(
+            names(HistoryProcessSort::Network, 10),
+            vec!["torrent.exe", "steady.exe", "spike.exe"]
+        );
+        assert_eq!(
+            names(HistoryProcessSort::Gpu, 10),
+            vec!["spike.exe", "steady.exe", "torrent.exe"]
+        );
+
+        let table = process_table(&dir, base, base + FRAME_MS, HistoryProcessSort::Cpu, 10);
+        assert_eq!((table.frames, table.total), (2, 3));
+        let steady = table
+            .processes
+            .iter()
+            .find(|process| process.name == "steady.exe")
+            .unwrap();
+        assert_eq!(
+            (
+                steady.pid,
+                steady.create_time,
+                steady.cpu,
+                steady.cpu_peak,
+                steady.mem_peak,
+                steady.io_total,
+                steady.net_total,
+                steady.gpu,
+                steady.first,
+                steady.last,
+                steady.frames,
+            ),
+            (
+                1,
+                Some(100),
+                70.0,
+                70.0,
+                mib,
+                100 * 5 * 2,
+                Some(100 * 5 * 2),
+                5.0,
+                base,
+                base + FRAME_MS,
+                2,
+            )
+        );
+        let spike = table
+            .processes
+            .iter()
+            .find(|process| process.name == "spike.exe")
+            .unwrap();
+        assert_eq!(
+            (
+                spike.cpu,
+                spike.cpu_peak,
+                spike.mem_peak,
+                spike.io_total,
+                spike.net_total,
+                spike.gpu
+            ),
+            (52.5, 95.0, 4 * mib, 1000 * 5 * 2, None, 20.0)
+        );
+        let limited = process_table(&dir, base, base + FRAME_MS, HistoryProcessSort::Cpu, 2);
+        assert_eq!((limited.total, limited.processes.len()), (3, 2));
+        let none = process_table(&dir, base, base + FRAME_MS, HistoryProcessSort::Cpu, 0);
+        assert_eq!((none.total, none.processes.len()), (3, 0));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tracks_one_process_and_distinguishes_missing_history() {
+        let dir = temp_dir("process-history");
+        let base = 20_737 * DAY_MS + 3_600_000;
+        let mib = 1u64 << 20;
+        let mut rec = HistoryRecorder::new(dir.clone());
+        let frame = |slot: i64, app: Option<(f32, u64, u64, Option<u64>, f32)>| -> Snapshot {
+            let mut sample = snapshot(slot, 10., Vec::new());
+            if let Some((cpu, mem, io, net, gpu)) = app {
+                let mut process = proc(10, "app.exe", cpu, mem);
+                process.create_time = 500;
+                process.io_read = io;
+                process.gpu = gpu;
+                if let Some(rate) = net {
+                    process.net_sent = Some(rate / 2);
+                    process.net_received = Some(rate / 2);
+                }
+                sample.processes.push(process);
+            }
+            sample
+        };
+        let frames = [
+            (base, frame(base, Some((20., mib, 10, Some(100), 1.)))),
+            (base + FRAME_MS, frame(base + FRAME_MS, None)),
+            (
+                base + 2 * FRAME_MS,
+                frame(base + 2 * FRAME_MS, Some((40., 2 * mib, 20, None, 2.))),
+            ),
+            (
+                base + 3 * FRAME_MS,
+                frame(base + 3 * FRAME_MS, Some((60., 3 * mib, 30, Some(300), 3.))),
+            ),
+        ];
+        for (slot, sample) in &frames {
+            record_constant_frame(&mut rec, *slot, sample);
+        }
+        close_window(&mut rec, base + 4 * FRAME_MS);
+        drop(rec);
+
+        let trend = process_history(
+            &dir,
+            10,
+            None,
+            Some("app.exe"),
+            base,
+            base + 4 * FRAME_MS,
+            4,
+        );
+        assert!(trend.recorded);
+        assert_eq!(
+            trend.ts,
+            vec![
+                base,
+                base + FRAME_MS,
+                base + 2 * FRAME_MS,
+                base + 3 * FRAME_MS
+            ]
+        );
+        assert_eq!(trend.processes.len(), 1);
+        let app = &trend.processes[0];
+        assert_eq!(
+            (app.name.as_str(), app.pid, app.create_time),
+            ("app.exe", 10, Some(500))
+        );
+        assert_eq!(
+            (app.first, app.last, app.frames),
+            (base, base + 3 * FRAME_MS, 3)
+        );
+        assert_eq!(app.cpu, vec![Some(20.0), None, Some(40.0), Some(60.0)]);
+        assert_eq!(app.mem, vec![Some(mib), None, Some(2 * mib), Some(3 * mib)]);
+        assert_eq!(app.io, vec![Some(10), None, Some(20), Some(30)]);
+        assert_eq!(app.net, vec![Some(100), None, None, Some(300)]);
+        assert_eq!(app.gpu, vec![Some(1.0), None, Some(2.0), Some(3.0)]);
+
+        let folded = process_history(
+            &dir,
+            10,
+            Some(500),
+            Some("app.exe"),
+            base,
+            base + 4 * FRAME_MS,
+            2,
+        );
+        assert_eq!(folded.ts, vec![base + 2500, base + 12_500]);
+        let app = &folded.processes[0];
+        assert_eq!(app.cpu, vec![Some(20.0), Some(50.0)]);
+        assert_eq!(app.mem, vec![Some(mib), Some(3 * mib)]);
+        assert_eq!(app.io, vec![Some(10), Some(25)]);
+        assert_eq!(app.net, vec![Some(100), Some(300)]);
+        assert_eq!(app.gpu, vec![Some(1.0), Some(2.5)]);
+
+        for (pid, create_time, name) in [
+            (10, Some(999), Some("app.exe")),
+            (10, Some(500), Some("other.exe")),
+            (99, None, None),
+        ] {
+            let absent =
+                process_history(&dir, pid, create_time, name, base, base + 4 * FRAME_MS, 4);
+            assert!(absent.recorded);
+            assert!(absent.processes.is_empty());
+        }
+        let nothing = process_history(
+            &dir,
+            10,
+            None,
+            None,
+            base + 100 * FRAME_MS,
+            base + 104 * FRAME_MS,
+            4,
+        );
+        assert!(!nothing.recorded);
+        assert!(nothing.ts.is_empty());
+        assert!(nothing.processes.is_empty());
+        let reversed = process_history(&dir, 10, None, None, base + 4 * FRAME_MS, base, 4);
+        assert!(!reversed.recorded);
+        assert!(reversed.ts.is_empty());
+        assert!(reversed.processes.is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn history_identity_separates_a_reused_pid() {
+        let dir = temp_dir("pid-reuse");
+        let base = 20_737 * DAY_MS + 3_600_000;
+        let mut rec = HistoryRecorder::new(dir.clone());
+        for (index, (created, cpu)) in [(100, 20.), (200, 80.)].into_iter().enumerate() {
+            let slot = base + index as i64 * FRAME_MS;
+            let mut process = proc(10, "app.exe", cpu, 1024);
+            process.create_time = created;
+            record_constant_frame(&mut rec, slot, &snapshot(slot, 10., vec![process]));
+        }
+        close_window(&mut rec, base + 2 * FRAME_MS);
+        drop(rec);
+
+        let table = process_table(&dir, base, base + FRAME_MS, HistoryProcessSort::Cpu, 10);
+        assert_eq!(table.total, 2);
+        assert_eq!(table.processes.len(), 2);
+        assert_eq!(table.processes[0].create_time, Some(200));
+        assert_eq!(table.processes[1].create_time, Some(100));
+
+        let trend = process_history(
+            &dir,
+            10,
+            None,
+            Some("app.exe"),
+            base,
+            base + 2 * FRAME_MS,
+            2,
+        );
+        assert!(trend.recorded);
+        assert_eq!(trend.processes.len(), 2);
+        assert_eq!(trend.processes[0].create_time, Some(200));
+        assert_eq!(trend.processes[1].create_time, Some(100));
+        assert_eq!(trend.processes[0].cpu, vec![None, Some(80.0)]);
+        assert_eq!(trend.processes[1].cpu, vec![Some(20.0), None]);
+        let selected = process_history(
+            &dir,
+            10,
+            Some(100),
+            Some("app.exe"),
+            base,
+            base + 2 * FRAME_MS,
+            2,
+        );
+        assert_eq!(selected.processes.len(), 1);
+        assert_eq!(selected.processes[0].create_time, Some(100));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn series_keys_keep_series_buckets_and_cover_optional_metrics() {
+        let dir = temp_dir("series-keys");
+        let base = 20_737 * DAY_MS + 3_600_000;
+        let mut rec = HistoryRecorder::new(dir.clone());
+        let samples: Vec<Snapshot> = [10., 20., 30., 40., 50.]
+            .into_iter()
+            .enumerate()
+            .map(|(index, cpu)| {
+                let mut sample = snapshot(base, cpu, Vec::new());
+                sample.timestamp = base + index as i64 * 1000;
+                sample.hardware.batteries.push(battery(40., Some(-10_000)));
+                sample
+            })
+            .collect();
+        record_window(&mut rec, base, &samples);
+        record_constant_frame(
+            &mut rec,
+            base + FRAME_MS,
+            &snapshot(base + FRAME_MS, 60., Vec::new()),
+        );
+        close_window(&mut rec, base + 2 * FRAME_MS);
+        drop(rec);
+
+        let series_points = series(&dir, base, base + 2 * FRAME_MS, 2);
+        let keys = series_keys(
+            &dir,
+            base,
+            base + 2 * FRAME_MS,
+            2,
+            &[
+                "cpu",
+                "cpuPeak",
+                "memTotal",
+                "battery",
+                "batteryRate",
+                "npu",
+                "process.cpu",
+            ],
+        );
+        assert_eq!(
+            keys.ts,
+            series_points
+                .iter()
+                .map(|point| point.ts)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(keys.ts, vec![base, base + FRAME_MS]);
+        assert_eq!(keys.unknown, vec!["npu", "process.cpu"]);
+        let column = |key: &str| &keys.columns[key];
+        assert_eq!(column("cpu").unit, "%");
+        assert_eq!(column("cpu").mean, vec![Some(30.0), Some(60.0)]);
+        assert_eq!(column("cpu").max, vec![Some(30.0), Some(60.0)]);
+        assert_eq!(column("cpuPeak").mean, vec![Some(50.0), Some(60.0)]);
+        assert_eq!(column("cpuPeak").max, vec![Some(50.0), Some(60.0)]);
+        let total = (16u64 << 30) as f64;
+        assert_eq!(column("memTotal").mean, vec![Some(total), Some(total)]);
+        assert_eq!(column("battery").mean, vec![Some(40.0), None]);
+        assert_eq!(column("battery").max, vec![Some(40.0), None]);
+        assert_eq!(column("batteryRate").mean, vec![Some(-10_000.0), None]);
+        assert_eq!(column("batteryRate").unit, "mW");
+
+        let empty = series_keys(
+            &dir,
+            base + 100 * FRAME_MS,
+            base + 101 * FRAME_MS,
+            5,
+            &["cpu", "npu"],
+        );
+        assert!(empty.ts.is_empty());
+        assert!(empty.columns["cpu"].mean.is_empty());
+        assert_eq!(empty.unknown, vec!["npu"]);
+        let reversed = series_keys(&dir, base + FRAME_MS, base, 5, &["cpu"]);
+        assert!(reversed.ts.is_empty());
+        assert!(reversed.columns["cpu"].max.is_empty());
+        let zero = series_keys(&dir, base, base + FRAME_MS, 0, &["cpu"]);
+        assert!(zero.ts.is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn range_queries_handle_empty_and_reversed_ranges() {
+        let dir = temp_dir("range-empty");
+        let base = 20_737 * DAY_MS + 3_600_000;
+        let listed = metrics(&dir, base, base + FRAME_MS);
+        assert_eq!(listed.len(), 14);
+        assert!(listed.iter().all(|metric| !metric.available
+            && metric.samples == 0
+            && metric.first.is_none()
+            && metric.last.is_none()));
+        let listed = metrics(&dir, base + FRAME_MS, base);
+        assert!(
+            listed
+                .iter()
+                .all(|metric| !metric.available && metric.samples == 0)
+        );
+        let table = process_table(&dir, base, base + FRAME_MS, HistoryProcessSort::Cpu, 10);
+        assert_eq!(
+            (table.frames, table.total, table.processes.len()),
+            (0, 0, 0)
+        );
+        let trend = process_history(&dir, 42, None, None, base, base + FRAME_MS, 10);
+        assert!(!trend.recorded);
+        assert!(trend.ts.is_empty() && trend.processes.is_empty());
+        let reversed_trend = process_history(&dir, 42, None, None, base + FRAME_MS, base, 10);
+        assert!(!reversed_trend.recorded);
+        assert!(reversed_trend.ts.is_empty());
+        assert!(reversed_trend.processes.is_empty());
+        let told = events(&dir, base, base + 3 * FRAME_MS - 1, 10);
+        assert_eq!(told.sample_interval_ms, FRAME_MS);
+        assert_eq!(told.found, 1);
+        assert_eq!(told.events.len(), 1);
+        let HistoryEvent::Gap {
+            from,
+            to,
+            reason,
+            missing_frames,
+        } = &told.events[0]
+        else {
+            panic!("expected a gap");
+        };
+        assert_eq!(
+            (*from, *to, *reason, *missing_frames),
+            (base, base + 3 * FRAME_MS - 1, HistoryGapReason::NoFrames, 3)
+        );
+        let reversed = events(&dir, base + FRAME_MS, base, 10);
+        assert_eq!(
+            (reversed.found, reversed.events.len(), reversed.truncated),
+            (0, 0, false)
+        );
+        let reversed_table =
+            process_table(&dir, base + FRAME_MS, base, HistoryProcessSort::Memory, 5);
+        assert_eq!((reversed_table.frames, reversed_table.total), (0, 0));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn queries_read_a_compressed_day_file() {
+        let dir = temp_dir("queries-compressed");
+        let day = 20_737;
+        let base = day * DAY_MS + 3_600_000;
+        let to = base + 599 * FRAME_MS;
+        record_day(&dir, day, 600);
+        let before_metrics = metrics(&dir, base, to);
+        let before_table = process_table(&dir, base, to, HistoryProcessSort::Cpu, 10);
+        let before_trend = process_history(&dir, 42, None, Some("compressible.exe"), base, to, 20);
+        let before_events = events(&dir, base, to, 20);
+        let before_series = series_keys(&dir, base, to, 10, &["cpu", "cpuPeak"]);
+        let path = day_path(&dir, day);
+        assert!(matches!(
+            write_locked(&path, || compress_file(&path)),
+            Compression::Compressed
+        ));
+        assert!(external_backing(&path));
+        assert_eq!(metrics(&dir, base, to), before_metrics);
+        assert_eq!(
+            process_table(&dir, base, to, HistoryProcessSort::Cpu, 10),
+            before_table
+        );
+        assert_eq!(
+            process_history(&dir, 42, None, Some("compressible.exe"), base, to, 20),
+            before_trend
+        );
+        assert_eq!(events(&dir, base, to, 20), before_events);
+        assert_eq!(
+            series_keys(&dir, base, to, 10, &["cpu", "cpuPeak"]),
+            before_series
+        );
+        assert!(
+            before_metrics
+                .iter()
+                .find(|metric| metric.key == "cpu")
+                .unwrap()
+                .available
+        );
+        assert_eq!(before_table.processes[0].name, "compressible.exe");
+        assert!(before_trend.recorded);
+        assert_eq!(before_trend.processes.len(), 1);
+        assert_eq!(before_events.found, 0);
         let _ = fs::remove_dir_all(&dir);
     }
 }

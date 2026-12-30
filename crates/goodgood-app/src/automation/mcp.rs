@@ -224,7 +224,7 @@ fn told(text: String, error: bool) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::automation::protocol::{HistorySort, ProcessSort, SeriesMetrics};
+    use crate::automation::protocol::{HardwareSection, HistorySort, ProcessSort, SeriesMetrics};
 
     struct Fake {
         asked: Vec<Query>,
@@ -301,6 +301,7 @@ mod tests {
         let mut backend = fake(Ok(json!({"ok": true})));
         let calls = [
             ("get_overview", json!({})),
+            ("get_hardware", json!({"section": "cpu"})),
             ("list_processes", json!({"sortBy": "gpu"})),
             ("get_process", json!({"pid": 4})),
             ("list_history_metrics", json!({})),
@@ -328,6 +329,9 @@ mod tests {
             backend.asked,
             vec![
                 Query::Overview,
+                Query::Hardware {
+                    section: Some(HardwareSection::Cpu)
+                },
                 Query::Processes {
                     sort: ProcessSort::Gpu,
                     limit: 15,

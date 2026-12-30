@@ -16,9 +16,13 @@
 //! null or absent rather than invented.
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use goodgood_core::Snapshot;
+use goodgood_core::hardware::{
+    BoardMetricKind, CpuCoreSensors, CpuLimitStatus, CpuMetricKind, CpuSensors, DiskStats,
+    GpuStats, Hardware, IntegratedGpuSensors, SensorState, ThermalZone, VolumeSpace,
+};
 use goodgood_core::history::{
     self, HistoryEvent, HistoryGapReason, HistoryProcessSort, HistoryProcessSummary,
     HistoryResource,
@@ -26,10 +30,13 @@ use goodgood_core::history::{
 use goodgood_core::process::ProcessRow;
 use goodgood_core::services::ServiceInfo;
 use goodgood_core::startup::StartupItem;
+use goodgood_core::system::SystemStats;
 use serde_json::{Map, Value, json};
 
 use super::format::{iso, kibps, mib, path, round1};
-use super::protocol::{HistorySort, ProcessMetric, ProcessSort, Query, Refusal, SeriesMetrics};
+use super::protocol::{
+    HardwareSection, HistorySort, ProcessMetric, ProcessSort, Query, Refusal, SeriesMetrics,
+};
 
 /// What answers are made of. The host gives the instance's own state.
 pub trait Sources {
@@ -118,6 +125,7 @@ const MAX_RANGE_MS: i64 = 400 * 24 * 3600 * 1000;
 pub fn answer(query: &Query, sources: &dyn Sources) -> Result<Value, Refused> {
     match query {
         Query::Overview => overview(sources),
+        Query::Hardware { section } => hardware(sources, *section),
         Query::Processes {
             sort,
             limit,
@@ -234,6 +242,769 @@ fn round_opt(value: Option<f32>) -> Option<f64> {
     value.map(|v| round1(f64::from(v)))
 }
 
+fn gib(bytes: u64) -> f64 {
+    round1(bytes as f64 / (1u64 << 30) as f64)
+}
+
+fn sensor_state(state: Option<SensorState>) -> &'static str {
+    match state {
+        Some(SensorState::Pending) => "pending",
+        Some(SensorState::ServiceUnavailable) => "serviceUnavailable",
+        Some(SensorState::DriverUnavailable) => "driverUnavailable",
+        Some(SensorState::ModuleRejected) => "moduleRejected",
+        Some(SensorState::Unsupported) => "unsupported",
+        Some(SensorState::NoData) => "noData",
+        Some(SensorState::Ready) => "ready",
+        None => "unavailable",
+    }
+}
+
+fn gpu_kernel_state(gpu: &GpuStats) -> &'static str {
+    match gpu.kernel_sensor_state {
+        Some(state) => sensor_state(Some(state)),
+        None if gpu.kernel_sensor_supported => "noData",
+        None => "unsupported",
+    }
+}
+
+fn group_status(measured: bool) -> &'static str {
+    if measured { "measured" } else { "noData" }
+}
+
+fn enum_text<T: serde::Serialize>(value: &T) -> Value {
+    serde_json::to_value(value).unwrap_or(Value::Null)
+}
+
+fn cpu_metric_unit(kind: CpuMetricKind) -> &'static str {
+    use CpuMetricKind::*;
+    match kind {
+        RingMhz | GraphicsMhz | AverageMhz | EffectiveMhz | BusMhz | FabricMhz | UncoreMhz
+        | MemoryMhz => "MHz",
+        PptPercent | TdcPercent | EdcPercent => "%",
+        RingMinMhz | RingMaxMhz | RingMultiplier => "x",
+        CoreSmuVoltage | MemoryIoVolts | CoreVoltage | CoreRailVid | SecondCoreVoltage
+        | SecondCoreRailVid | SocVoltage | SocVoltageSetpoint | SocVid | MiscVoltage | MiscVid
+        | VddpVolts | VddgIodVolts | VddgCcdVolts | NorthbridgeVidVolts => "V",
+        CoreCurrent | SecondCoreCurrent | SocCurrent | MiscCurrent | TdcAmps | TdcLimitAmps
+        | EdcAmps | EdcLimitAmps => "A",
+        CoreVrmCelsius | SecondCoreVrmCelsius | SocVrmCelsius | MiscVrmCelsius
+        | ThermalLimitCelsius | SocCelsius | IoDieCelsius | L3Ccd1Celsius | L3Ccd2Celsius => "°C",
+        Pl1Seconds | Pl2Seconds => "s",
+        VddioWatts | Vdd18Watts | CoreRailWatts | SecondCoreRailWatts | SocRailWatts
+        | MiscRailWatts | CoresWatts | SocWatts | MiscWatts | GraphicsWatts | MemoryWatts
+        | PlatformWatts | PptWatts | PptLimitWatts | PptFastWatts | PptFastLimitWatts
+        | PptSlowWatts | Pl1Watts | Pl2Watts | TdpWatts => "W",
+    }
+}
+
+fn board_metric_unit(kind: BoardMetricKind) -> &'static str {
+    match kind {
+        BoardMetricKind::Plus5Volts
+        | BoardMetricKind::Plus12Volts
+        | BoardMetricKind::Plus3v3Volts
+        | BoardMetricKind::AvccVolts
+        | BoardMetricKind::Standby3v3Volts
+        | BoardMetricKind::BatteryVolts => "V",
+        BoardMetricKind::VrmCelsius | BoardMetricKind::MotherboardCelsius => "°C",
+    }
+}
+
+fn limits_value(limits: &[CpuLimitStatus]) -> Vec<Value> {
+    limits
+        .iter()
+        .map(|limit| {
+            json!({
+                "reason": enum_text(&limit.reason),
+                "active": limit.active,
+                "occurred": limit.occurred,
+            })
+        })
+        .collect()
+}
+
+fn core_sensors_value(core: &CpuCoreSensors) -> Value {
+    json!({
+        "core": core.core,
+        "group": core.group,
+        "processor": core.processor,
+        "celsius": round_opt(core.celsius),
+        "distanceToLimitCelsius": round_opt(core.distance_to_limit),
+        "clockMHz": round_opt(core.clock_mhz),
+        "effectiveMHz": round_opt(core.effective_mhz),
+        "watts": round_opt(core.watts),
+        "vidVolts": round_opt(core.vid),
+        "multiplier": round_opt(core.multiplier),
+        "c0Percent": round_opt(core.c0_percent),
+        "thermalThrottling": core.thermal_throttling,
+        "voltageVolts": round_opt(core.voltage),
+        "smuC0Percent": round_opt(core.smu_c0_percent),
+        "c1Percent": round_opt(core.c1_percent),
+        "c6Percent": round_opt(core.c6_percent),
+        "osC1Percent": round_opt(core.os_c1_percent),
+        "osC2Percent": round_opt(core.os_c2_percent),
+        "osC3Percent": round_opt(core.os_c3_percent),
+        "efficient": core.efficient,
+        "limits": limits_value(&core.limits),
+    })
+}
+
+fn integrated_gpu_value(
+    origin: &Origin<'_>,
+    sensors: Option<&IntegratedGpuSensors>,
+    fallback_state: Option<SensorState>,
+) -> Value {
+    let state = sensors.map(|s| s.state).or(fallback_state);
+    let empty = IntegratedGpuSensors::default();
+    let sensors = sensors.unwrap_or(&empty);
+    json!({
+        "sampledAt": origin.sampled_at(),
+        "sampleAgeSeconds": origin.age(),
+        "state": sensor_state(state),
+        "available": state == Some(SensorState::Ready),
+        "temperatureCelsius": round_opt(sensors.temperature_celsius),
+        "clockMHz": round_opt(sensors.clock_mhz),
+        "vidVolts": round_opt(sensors.vid_volts),
+        "sliceClockStopped": sensors.slice_clock_stopped,
+        "unsliceClockMHz": round_opt(sensors.unslice_clock_mhz),
+        "referenceClockMHz": round_opt(sensors.reference_clock_mhz),
+        "minimumClockMHz": round_opt(sensors.minimum_clock_mhz),
+        "maximumClockMHz": round_opt(sensors.maximum_clock_mhz),
+        "memoryClockMHz": round_opt(sensors.memory_clock_mhz),
+        "gtActivityPercent": round_opt(sensors.gt_activity_percent),
+        "mediaActivityPercent": round_opt(sensors.media_activity_percent),
+        "limits": sensors.limits.iter().map(|limit| json!({
+            "reason": enum_text(&limit.reason),
+            "active": limit.active,
+            "occurred": limit.occurred,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+/// The latest sample's time and age, written into every hardware section and
+/// sensor group so a cached reading is never mistaken for a fresh one.
+struct Origin<'a> {
+    snapshot: &'a Snapshot,
+    time: Times<'a>,
+    age: f64,
+}
+
+impl<'a> Origin<'a> {
+    fn new(snapshot: &'a Snapshot, sources: &'a dyn Sources) -> Self {
+        let age = round1((sources.now() - snapshot.timestamp).max(0) as f64 / 1000.);
+        Self {
+            snapshot,
+            time: Times(sources),
+            age,
+        }
+    }
+
+    fn sampled_at(&self) -> String {
+        self.time.at(self.snapshot.timestamp)
+    }
+
+    fn age(&self) -> f64 {
+        self.age
+    }
+}
+
+fn volume_spaces_value(spaces: &[VolumeSpace]) -> Vec<Value> {
+    spaces
+        .iter()
+        .map(|space| {
+            json!({
+                "letter": space.letter,
+                "totalGiB": gib(space.total_bytes),
+                "usedGiB": gib(space.used_bytes),
+                "freeGiB": gib(space.free_bytes),
+                "usagePercent": space.usage_percent.map(|v| round1(f64::from(v))),
+                "lowSpace": space.low_space,
+            })
+        })
+        .collect()
+}
+
+fn hardware(sources: &dyn Sources, section: Option<HardwareSection>) -> Result<Value, Refused> {
+    let snapshot = latest(sources)?;
+    let origin = Origin::new(&snapshot, sources);
+    let hardware = &snapshot.hardware;
+    let system = &snapshot.system;
+    let mut out = Map::new();
+    out.insert("sampledAt".into(), json!(origin.sampled_at()));
+    out.insert("sampleAgeSeconds".into(), json!(origin.age()));
+    let wanted = |wanted: HardwareSection| section.is_none_or(|chosen| chosen == wanted);
+    if wanted(HardwareSection::Cpu) {
+        out.insert("cpu".into(), cpu_hardware(&origin, hardware, system));
+    }
+    if wanted(HardwareSection::Memory) {
+        out.insert("memory".into(), memory_hardware(&origin, hardware, system));
+    }
+    if wanted(HardwareSection::Gpu) {
+        out.insert("gpu".into(), gpu_hardware(&origin, hardware));
+    }
+    if wanted(HardwareSection::Disk) {
+        out.insert("disk".into(), disk_hardware(&origin, hardware));
+    }
+    if wanted(HardwareSection::Network) {
+        out.insert("network".into(), network_hardware(&origin, hardware));
+    }
+    if wanted(HardwareSection::Battery) {
+        out.insert("battery".into(), battery_hardware(&origin, hardware));
+    }
+    if wanted(HardwareSection::System) {
+        out.insert(
+            "system".into(),
+            system_hardware(&origin, hardware, system, sources),
+        );
+    }
+    Ok(Value::Object(out))
+}
+
+fn cpu_hardware(origin: &Origin<'_>, hardware: &Hardware, system: &SystemStats) -> Value {
+    let cpu = &hardware.cpu;
+    let sensors = hardware.cpu_sensors.as_ref();
+    let state = sensors.map(|s| s.state);
+    let empty = CpuSensors::default();
+    let s = sensors.unwrap_or(&empty);
+    let clock_measured = hardware.cpu_mhz.is_some() || hardware.core_mhz.iter().any(|mhz| *mhz > 0);
+    let power_measured = hardware.power.package.is_some()
+        || hardware.power.cores.is_some()
+        || hardware.power.graphics.is_some()
+        || hardware.power.memory.is_some();
+    let power = &hardware.power;
+    json!({
+        "sampledAt": origin.sampled_at(),
+        "sampleAgeSeconds": origin.age(),
+        "topology": {
+            "name": cpu.name,
+            "vendor": cpu.vendor,
+            "family": cpu.family,
+            "model": cpu.model,
+            "stepping": cpu.stepping,
+            "microcode": cpu.microcode,
+            "instructions": cpu.instructions,
+            "baseMHz": cpu.base_mhz,
+            "baseSource": cpu.base_source,
+            "sockets": cpu.sockets,
+            "cores": cpu.cores,
+            "performanceCores": cpu.performance_cores,
+            "efficiencyCores": cpu.efficiency_cores,
+            "lowPowerCores": cpu.low_power_cores,
+            "logicalProcessors": cpu.logical,
+            "cacheBytes": {"l1": cpu.l1, "l2": cpu.l2, "l3": cpu.l3},
+            "virtualization": cpu.virtualization,
+            "threads": cpu.threads.iter().map(|t| json!({
+                "group": t.group,
+                "processor": t.processor,
+                "core": t.core,
+                "efficient": t.efficient,
+                "lowPower": t.low_power,
+            })).collect::<Vec<_>>(),
+        },
+        "clock": {
+            "sampledAt": origin.sampled_at(),
+            "sampleAgeSeconds": origin.age(),
+            "status": group_status(clock_measured),
+            "overallMHz": hardware.cpu_mhz,
+            "logicalProcessorMHz": hardware.core_mhz.iter().map(|mhz| {
+                json!((*mhz > 0).then_some(*mhz))
+            }).collect::<Vec<_>>(),
+        },
+        "idleStates": {
+            "sampledAt": origin.sampled_at(),
+            "sampleAgeSeconds": origin.age(),
+            "status": group_status(!hardware.cpu_idle.is_empty()),
+            "logicalProcessors": hardware.cpu_idle.iter().map(|idle| json!({
+                "c1Percent": round_opt(idle.c1),
+                "c2Percent": round_opt(idle.c2),
+                "c3Percent": round_opt(idle.c3),
+            })).collect::<Vec<_>>(),
+        },
+        "thermalZones": {
+            "sampledAt": origin.sampled_at(),
+            "sampleAgeSeconds": origin.age(),
+            "status": group_status(!hardware.thermal.is_empty()),
+            "zones": hardware.thermal.iter().map(|zone: &ThermalZone| json!({
+                "name": zone.name,
+                "celsius": round1(f64::from(zone.celsius)),
+            })).collect::<Vec<_>>(),
+        },
+        "power": {
+            "sampledAt": origin.sampled_at(),
+            "sampleAgeSeconds": origin.age(),
+            "status": group_status(power_measured),
+            "packageWatts": round_opt(power.package),
+            "coresWatts": round_opt(power.cores),
+            "graphicsWatts": round_opt(power.graphics),
+            "memoryWatts": round_opt(power.memory),
+        },
+        "sensors": {
+            "sampledAt": origin.sampled_at(),
+            "sampleAgeSeconds": origin.age(),
+            "state": sensor_state(state),
+            "available": state == Some(SensorState::Ready),
+            "packageCelsius": round_opt(s.package_celsius),
+            "controlCelsius": round_opt(s.control_celsius),
+            "coreTemperatures": s.core_temperatures.iter().map(|t| json!({
+                "group": t.group,
+                "processor": t.processor,
+                "celsius": round1(f64::from(t.celsius)),
+            })).collect::<Vec<_>>(),
+            "ccdTemperatures": s.ccd_temperatures.iter().map(|t| json!({
+                "index": t.index,
+                "celsius": round1(f64::from(t.celsius)),
+            })).collect::<Vec<_>>(),
+            "coreVoltageVolts": round_opt(s.core_voltage),
+            "coreVidVolts": round_opt(s.core_vid),
+            "packageWatts": round_opt(s.package_watts),
+            "thermalThrottling": s.thermal_throttling,
+            "limits": limits_value(&s.limits),
+            "smuState": s.smu_state.as_ref().map(enum_text),
+            "smuTableVersion": s.smu_table_version,
+            "boardSensor": s.board_sensor,
+            "boardFans": s.board_fans.iter().map(|fan| json!({
+                "channel": fan.channel,
+                "rpm": round1(f64::from(fan.rpm)),
+            })).collect::<Vec<_>>(),
+            "boardMetrics": s.board_metrics.iter().map(|metric| json!({
+                "kind": enum_text(&metric.kind),
+                "value": round1(f64::from(metric.value)),
+                "unit": board_metric_unit(metric.kind),
+            })).collect::<Vec<_>>(),
+            "metrics": s.metrics.iter().map(|metric| json!({
+                "kind": enum_text(&metric.kind),
+                "value": round1(f64::from(metric.value)),
+                "unit": cpu_metric_unit(metric.kind),
+                "source": enum_text(&metric.source),
+            })).collect::<Vec<_>>(),
+            "cores": s.cores.iter().map(core_sensors_value).collect::<Vec<_>>(),
+            "integratedGpu": s.integrated_gpu.as_ref().map(|gpu| {
+                integrated_gpu_value(origin, Some(gpu), Some(gpu.state))
+            }),
+        },
+        "logicalProcessorCount": system.logical_cpus,
+    })
+}
+
+fn memory_hardware(origin: &Origin<'_>, hardware: &Hardware, system: &SystemStats) -> Value {
+    let memory = &hardware.memory;
+    let used_percent = round1(system.mem_used as f64 / system.mem_total.max(1) as f64 * 100.);
+    json!({
+        "sampledAt": origin.sampled_at(),
+        "sampleAgeSeconds": origin.age(),
+        "installedMiB": (memory.installed > 0).then(|| mib(memory.installed)),
+        "totalMiB": mib(system.mem_total),
+        "usedMiB": mib(system.mem_used),
+        "availableMiB": mib(system.mem_available),
+        "usedPercent": used_percent,
+        "committedMiB": mib(system.commit_used),
+        "commitLimitMiB": mib(system.commit_limit),
+        "cachedMiB": mib(system.cached),
+        "pagedPoolMiB": mib(system.kernel_paged),
+        "nonPagedPoolMiB": mib(system.kernel_nonpaged),
+        "slots": {"used": memory.slots_used, "total": memory.slots_total},
+        "speedMtps": memory.speed,
+        "formFactor": memory.form_factor,
+        "kind": memory.kind,
+        "modules": null,
+        "timings": null,
+        "note": "GoodGood records memory slots and a summary only; per-module capacity, manufacturer and timings are not in the sample, and their temperatures are not collected.",
+    })
+}
+
+fn gpu_hardware(origin: &Origin<'_>, hardware: &Hardware) -> Value {
+    let adapters: Vec<Value> = hardware
+        .gpus
+        .iter()
+        .map(|gpu| {
+            let info = &gpu.info;
+            json!({
+                "name": info.name,
+                "integrated": info.intel_integrated,
+                "driverVersion": info.driver_version,
+                "driverDate": info.driver_date,
+                "directX": info.direct_x.as_ref().map(|dx| json!({
+                    "version": dx.version,
+                    "featureLevel": dx.feature_level,
+                })),
+                "dedicatedTotalMiB": mib(info.dedicated_total),
+                "sharedTotalMiB": mib(info.shared_total),
+                "engines": info.engines,
+                "usagePercent": round1(f64::from(gpu.util)),
+                "usageSource": enum_text(&gpu.util_source),
+                "engineUsage": info.engines.iter().zip(&gpu.engines).map(|(name, usage)| json!({
+                    "engine": name,
+                    "usagePercent": round1(f64::from(*usage)),
+                })).collect::<Vec<_>>(),
+                "dedicatedUsedMiB": mib(gpu.dedicated_used),
+                "sharedUsedMiB": mib(gpu.shared_used),
+                "sensors": {
+                    "sampledAt": origin.sampled_at(),
+                    "sampleAgeSeconds": origin.age(),
+                    "temperatureCelsius": round_opt(gpu.temperature),
+                    "temperatureMaxCelsius": round_opt(info.temperature_max),
+                    "fanRpm": gpu.fan_rpm,
+                    "powerBudgetPercent": round_opt(gpu.power),
+                    "watts": round_opt(gpu.board_power),
+                    "powerLimitWatts": round_opt(gpu.board_power_limit),
+                    "powerSource": gpu.power_source.as_ref().map(enum_text),
+                    "clockMHz": round_opt(gpu.clock_mhz),
+                    "clockMaxMHz": round_opt(gpu.clock_max_mhz),
+                    "voltageMv": gpu.voltage_mv,
+                    "memoryClockMHz": round_opt(gpu.memory_clock_mhz),
+                    "coreVidMv": gpu.core_vid_mv,
+                    "kernelSensorSupported": gpu.kernel_sensor_supported,
+                    "kernelSensorState": gpu_kernel_state(gpu),
+                },
+                "integratedSensors": integrated_gpu_value(
+                    origin,
+                    gpu.integrated_sensors.as_ref(),
+                    gpu.kernel_sensor_state,
+                ),
+            })
+        })
+        .collect();
+    json!({
+        "sampledAt": origin.sampled_at(),
+        "sampleAgeSeconds": origin.age(),
+        "adapters": adapters,
+    })
+}
+
+fn disk_hardware(origin: &Origin<'_>, hardware: &Hardware) -> Value {
+    let disks: Vec<Value> = hardware
+        .disks
+        .iter()
+        .map(|disk: &DiskStats| {
+            json!({
+                "index": disk.info.index,
+                "model": disk.info.model,
+                "bus": disk.info.bus,
+                "ssd": disk.info.ssd,
+                "removable": disk.info.removable,
+                "sizeGiB": gib(disk.info.size),
+                "volumes": disk.info.volumes,
+                "volumeSpaces": volume_spaces_value(&disk.volume_spaces),
+                "activePercent": round_opt(disk.active),
+                "readKiBps": disk.read.map(|v| kibps(v as f64)),
+                "writeKiBps": disk.write.map(|v| kibps(v as f64)),
+                "responseMs": round_opt(disk.response_ms),
+                "temperature": {
+                    "sampledAt": origin.sampled_at(),
+                    "sampleAgeSeconds": origin.age(),
+                    "status": group_status(disk.temperature.is_some()),
+                    "celsius": round_opt(disk.temperature),
+                    "warningCelsius": round_opt(disk.temperature_warning),
+                },
+                "smart": null,
+                "note": "SMART attributes, health logs and serial numbers are not included.",
+            })
+        })
+        .collect();
+    json!({
+        "sampledAt": origin.sampled_at(),
+        "sampleAgeSeconds": origin.age(),
+        "disks": disks,
+    })
+}
+
+fn network_hardware(origin: &Origin<'_>, hardware: &Hardware) -> Value {
+    let adapters: Vec<Value> = hardware
+        .nics
+        .iter()
+        .map(|nic| {
+            json!({
+                "name": nic.info.name,
+                "description": nic.info.description,
+                "kind": nic.info.kind,
+                "linkMbps": (nic.info.link_speed > 0).then_some(nic.info.link_speed / 1_000_000),
+                "receiveKiBps": kibps(nic.rx as f64),
+                "sendKiBps": kibps(nic.tx as f64),
+            })
+        })
+        .collect();
+    json!({
+        "sampledAt": origin.sampled_at(),
+        "sampleAgeSeconds": origin.age(),
+        "adapters": adapters,
+        "note": "MAC addresses, IP addresses, gateways and DNS servers are not included.",
+    })
+}
+
+fn battery_hardware(origin: &Origin<'_>, hardware: &Hardware) -> Value {
+    let batteries: Vec<Value> = hardware
+        .batteries
+        .iter()
+        .map(|battery| {
+            let info = &battery.info;
+            json!({
+                "name": info.name,
+                "manufacturer": info.manufacturer,
+                "chemistry": info.chemistry,
+                "manufactured": info.manufactured,
+                "designedCapacityMilliwattHours": info.designed_capacity,
+                "fullCapacityMilliwattHours": info.full_capacity,
+                "cycleCount": info.cycle_count,
+                "percent": round1(f64::from(battery.percent)),
+                "capacityMilliwattHours": battery.capacity,
+                "rateMilliwatts": battery.rate,
+                "voltageMillivolts": battery.voltage,
+                "state": battery.state,
+                "pluggedIn": battery.plugged_in,
+                "critical": battery.critical,
+                "remainingSeconds": battery.remaining,
+                "temperatureCelsius": round_opt(battery.temperature),
+            })
+        })
+        .collect();
+    json!({
+        "sampledAt": origin.sampled_at(),
+        "sampleAgeSeconds": origin.age(),
+        "batteries": batteries,
+        "note": "Battery serial numbers are not included.",
+    })
+}
+
+fn system_hardware(
+    origin: &Origin<'_>,
+    hardware: &Hardware,
+    system: &SystemStats,
+    sources: &dyn Sources,
+) -> Value {
+    let facts = os_facts();
+    let sensors = hardware.cpu_sensors.as_ref();
+    let cpu_sensor_state = sensor_state(sensors.map(|s| s.state));
+    let gpu_supported = hardware
+        .gpus
+        .iter()
+        .filter(|gpu| gpu.kernel_sensor_supported)
+        .count();
+    let gpu_ready = hardware
+        .gpus
+        .iter()
+        .filter(|gpu| gpu_kernel_state(gpu) == "ready")
+        .count();
+    let disk_temperatures = hardware
+        .disks
+        .iter()
+        .filter(|disk| disk.temperature.is_some())
+        .count();
+    let recorded = with_history(sources, history::range).ok().flatten();
+    json!({
+        "sampledAt": origin.sampled_at(),
+        "sampleAgeSeconds": origin.age(),
+        "os": {
+            "family": "windows",
+            "name": facts.name,
+            "displayVersion": facts.display_version,
+            "build": facts.build,
+            "revision": facts.revision,
+            "architecture": facts.architecture,
+            "serverCore": facts.server_core,
+        },
+        "uptimeHours": round1(system.uptime_ms as f64 / 3_600_000.),
+        "processes": {
+            "count": system.process_count,
+            "threads": system.thread_count,
+            "handles": system.handle_count,
+        },
+        "capabilities": {
+            "cpuSensors": {
+                "supported": sensors.is_some() && cpu_sensor_state != "unsupported",
+                "state": cpu_sensor_state,
+            },
+            "gpuKernelSensors": {
+                "supportedAdapters": gpu_supported,
+                "readyAdapters": gpu_ready,
+            },
+            "diskTemperature": {
+                "readings": disk_temperatures,
+                "disks": hardware.disks.len(),
+                "smart": false,
+            },
+            "npu": false,
+            "memoryModules": false,
+            "history": {
+                "recording": sources.recording(),
+                "from": recorded.map(|(from, _)| origin.time.at(from)),
+                "to": recorded.map(|(_, to)| origin.time.at(to)),
+            },
+        },
+    })
+}
+
+#[derive(Default)]
+struct OsFacts {
+    name: Option<String>,
+    display_version: Option<String>,
+    build: Option<u32>,
+    revision: Option<u32>,
+    architecture: &'static str,
+    server_core: Option<bool>,
+}
+
+fn os_facts() -> &'static OsFacts {
+    static FACTS: OnceLock<OsFacts> = OnceLock::new();
+    FACTS.get_or_init(read_os_facts)
+}
+
+fn read_os_facts() -> OsFacts {
+    use windows::Win32::System::Registry::{
+        HKEY, HKEY_LOCAL_MACHINE, KEY_READ, RegCloseKey, RegOpenKeyExW,
+    };
+    use windows::core::PCWSTR;
+
+    const VERSION: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+    const PRODUCT: &str = r"SYSTEM\CurrentControlSet\Control\ProductOptions";
+
+    struct Key(HKEY);
+    impl Drop for Key {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = RegCloseKey(self.0);
+            }
+        }
+    }
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn open(path: &str) -> Option<Key> {
+        let path = wide(path);
+        let mut key = HKEY::default();
+        let result = unsafe {
+            RegOpenKeyExW(
+                HKEY_LOCAL_MACHINE,
+                PCWSTR(path.as_ptr()),
+                None,
+                KEY_READ,
+                &mut key,
+            )
+        };
+        (result == windows::Win32::Foundation::ERROR_SUCCESS).then_some(Key(key))
+    }
+
+    fn query_text(key: &Key, name: &str) -> Option<String> {
+        use windows::Win32::System::Registry::{
+            REG_EXPAND_SZ, REG_SZ, REG_VALUE_TYPE, RegQueryValueExW,
+        };
+        let name = wide(name);
+        let mut kind = REG_VALUE_TYPE::default();
+        let mut size = 0u32;
+        let result = unsafe {
+            RegQueryValueExW(
+                key.0,
+                PCWSTR(name.as_ptr()),
+                None,
+                Some(&mut kind),
+                None,
+                Some(&mut size),
+            )
+        };
+        if result != windows::Win32::Foundation::ERROR_SUCCESS || size == 0 {
+            return None;
+        }
+        let mut data = vec![0u8; size as usize];
+        let result = unsafe {
+            RegQueryValueExW(
+                key.0,
+                PCWSTR(name.as_ptr()),
+                None,
+                Some(&mut kind),
+                Some(data.as_mut_ptr()),
+                Some(&mut size),
+            )
+        };
+        if result != windows::Win32::Foundation::ERROR_SUCCESS
+            || (kind != REG_SZ && kind != REG_EXPAND_SZ)
+        {
+            return None;
+        }
+        let units: Vec<u16> = data
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| u16::from_le_bytes(*pair))
+            .collect();
+        let text = String::from_utf16_lossy(&units);
+        let text = text.trim_matches('\0').trim().to_owned();
+        (!text.is_empty()).then_some(text)
+    }
+
+    fn query_number(key: &Key, name: &str) -> Option<u32> {
+        use windows::Win32::System::Registry::{
+            REG_DWORD, REG_SZ, REG_VALUE_TYPE, RegQueryValueExW,
+        };
+        let name_w = wide(name);
+        let mut kind = REG_VALUE_TYPE::default();
+        let mut size = 0u32;
+        let result = unsafe {
+            RegQueryValueExW(
+                key.0,
+                PCWSTR(name_w.as_ptr()),
+                None,
+                Some(&mut kind),
+                None,
+                Some(&mut size),
+            )
+        };
+        if result != windows::Win32::Foundation::ERROR_SUCCESS {
+            return None;
+        }
+        if kind == REG_DWORD && size >= 4 {
+            let mut value = 0u32;
+            let mut len = size;
+            let result = unsafe {
+                RegQueryValueExW(
+                    key.0,
+                    PCWSTR(name_w.as_ptr()),
+                    None,
+                    Some(&mut kind),
+                    Some((&mut value as *mut u32).cast()),
+                    Some(&mut len),
+                )
+            };
+            return (result == windows::Win32::Foundation::ERROR_SUCCESS).then_some(value);
+        }
+        if kind == REG_SZ {
+            return query_text(key, name).and_then(|text| text.trim().parse().ok());
+        }
+        None
+    }
+
+    let architecture = match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "x86" => "x86",
+        "aarch64" => "arm64",
+        "arm" => "arm",
+        _ => "unknown",
+    };
+    let product = open(PRODUCT).and_then(|key| query_text(&key, "ProductType"));
+    let server = product.as_deref().is_some_and(|kind| {
+        kind.eq_ignore_ascii_case("ServerNT") || kind.eq_ignore_ascii_case("LanmanNT")
+    });
+    let facts = open(VERSION).map(|key| {
+        let build = query_number(&key, "CurrentBuildNumber");
+        let mut name = query_text(&key, "ProductName");
+        if !server && build.is_some_and(|build| build >= 22000) {
+            name = name.map(|value| value.replacen("Windows 10", "Windows 11", 1));
+        }
+        OsFacts {
+            name,
+            display_version: query_text(&key, "DisplayVersion"),
+            build,
+            revision: query_number(&key, "UBR"),
+            architecture,
+            server_core: query_text(&key, "InstallationType")
+                .map(|kind| kind.eq_ignore_ascii_case("Server Core")),
+        }
+    });
+    facts.unwrap_or(OsFacts {
+        architecture,
+        ..Default::default()
+    })
+}
+
 fn overview(sources: &dyn Sources) -> Result<Value, Refused> {
     let snapshot = latest(sources)?;
     let time = Times(sources);
@@ -296,7 +1067,9 @@ fn overview(sources: &dyn Sources) -> Result<Value, Refused> {
                 "celsius": round_opt(g.temperature),
                 "hotspotCelsius": null,
                 "memoryCelsius": null,
+                "kernelSensorState": gpu_kernel_state(g),
                 "watts": round_opt(g.board_power),
+                "powerBudgetPercent": round_opt(g.power),
             })
         })
         .collect();
@@ -326,6 +1099,7 @@ fn overview(sources: &dyn Sources) -> Result<Value, Refused> {
             "kernelPercent": round1(f64::from(system.cpu_kernel)),
             "busiestLogicalProcessorPercent": busiest,
             "clockMHz": hardware.cpu_mhz,
+            "sensorState": sensor_state(sensors.map(|s| s.state)),
             "packageCelsius": round_opt(sensors.and_then(|s| s.package_celsius)),
             "packageWatts": round_opt(hardware.power.package.or(sensors.and_then(|s| s.package_watts))),
             "thermalThrottling": sensors.and_then(|s| s.thermal_throttling),
@@ -1102,8 +1876,10 @@ mod tests {
 
     use goodgood_core::Snapshot;
     use goodgood_core::hardware::{
-        BatteryInfo, BatteryStats, CpuInfo, CpuPower, CpuSensors, DiskInfo, DiskStats, GpuInfo,
-        GpuStats, GpuUtilSource, Hardware, MemoryInfo, NicInfo, NicStats, SensorState,
+        BatteryInfo, BatteryStats, BoardMetric, BoardMetricKind, CoreTemperature, CpuCoreSensors,
+        CpuFanReading, CpuIdle, CpuInfo, CpuLimitReason, CpuLimitStatus, CpuMetric, CpuMetricKind,
+        CpuPower, CpuSensorSource, CpuSensors, DiskInfo, DiskStats, GpuInfo, GpuStats,
+        GpuUtilSource, Hardware, MemoryInfo, NicInfo, NicStats, SensorState, ThermalZone,
     };
     use goodgood_core::history::{self, HistoryRecorder};
     use goodgood_core::process::ProcessRow;
@@ -1527,6 +2303,7 @@ mod tests {
         let fake = machine();
         let queries = [
             Query::Overview,
+            Query::Hardware { section: None },
             Query::Processes {
                 sort: ProcessSort::Cpu,
                 limit: 100,
@@ -1647,6 +2424,7 @@ mod tests {
         assert_eq!(overview["cpu"]["kernelPercent"], 12.5);
         assert_eq!(overview["cpu"]["busiestLogicalProcessorPercent"], 80.);
         assert_eq!(overview["cpu"]["clockMHz"], 4200);
+        assert_eq!(overview["cpu"]["sensorState"], "ready");
         assert_eq!(overview["cpu"]["packageCelsius"], 62.5);
         assert_eq!(overview["cpu"]["packageWatts"], 45.);
         assert_eq!(overview["cpu"]["thermalThrottling"], false);
@@ -1691,6 +2469,8 @@ mod tests {
         assert_eq!(gpu["memoryCelsius"], Value::Null);
         // Watts come from board power, not the percent power budget.
         assert_eq!(gpu["watts"], 45.);
+        assert_eq!(gpu["powerBudgetPercent"], 10.);
+        assert_eq!(gpu["kernelSensorState"], "unsupported");
         assert_eq!(overview["npus"], Value::Null);
         let battery = &overview["batteries"][0];
         assert_eq!(battery["percent"], 75.);
@@ -1725,6 +2505,370 @@ mod tests {
         assert_eq!(overview["history"]["from"], iso(BASE, 8 * 3600));
         assert_eq!(overview["history"]["to"], iso(BASE, 8 * 3600));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hardware_reports_every_section_with_provenance_and_separated_units() {
+        let mut fake = machine();
+        let snapshot = Arc::get_mut(fake.snapshot.as_mut().unwrap()).unwrap();
+        let cpu = Arc::make_mut(&mut snapshot.hardware.cpu);
+        cpu.vendor = "GenuineIntel".into();
+        cpu.family = 6;
+        cpu.model = 0xba;
+        cpu.stepping = 2;
+        cpu.microcode = Some(0x12a);
+        cpu.instructions = vec!["sse2", "avx2"];
+        cpu.base_mhz = 2600;
+        cpu.base_source = Some("registry");
+        cpu.sockets = 1;
+        cpu.performance_cores = 4;
+        cpu.efficiency_cores = 4;
+        cpu.low_power_cores = 0;
+        cpu.l1 = 64 << 10;
+        cpu.l2 = 2 << 20;
+        cpu.l3 = 24 << 20;
+        cpu.virtualization = true;
+        cpu.threads = vec![goodgood_core::hardware::CpuThread {
+            group: 0,
+            processor: 0,
+            core: 0,
+            efficient: false,
+            low_power: false,
+        }];
+        snapshot.hardware.cpu_mhz = Some(4200);
+        snapshot.hardware.core_mhz = vec![4200, 0];
+        snapshot.hardware.cpu_idle = vec![CpuIdle {
+            c1: Some(90.),
+            c2: None,
+            c3: Some(0.),
+        }];
+        snapshot.hardware.thermal = vec![ThermalZone {
+            name: "TZ01".into(),
+            celsius: 48.0,
+        }];
+        snapshot.hardware.power = CpuPower {
+            package: Some(0.0),
+            cores: None,
+            graphics: Some(0.0),
+            memory: None,
+        };
+        let sensors = snapshot.hardware.cpu_sensors.as_mut().unwrap();
+        sensors.state = SensorState::Ready;
+        sensors.package_celsius = Some(0.0);
+        sensors.control_celsius = Some(41.0);
+        sensors.package_watts = Some(0.0);
+        sensors.core_voltage = Some(1.25);
+        sensors.core_temperatures = vec![CoreTemperature {
+            group: 0,
+            processor: 0,
+            celsius: 0.0,
+        }];
+        sensors.thermal_throttling = Some(false);
+        sensors.limits = vec![CpuLimitStatus {
+            reason: CpuLimitReason::Thermal,
+            active: false,
+            occurred: true,
+        }];
+        sensors.metrics = vec![
+            CpuMetric {
+                kind: CpuMetricKind::PptPercent,
+                value: 42.0,
+                source: CpuSensorSource::Smu,
+            },
+            CpuMetric {
+                kind: CpuMetricKind::PptWatts,
+                value: 30.0,
+                source: CpuSensorSource::Smu,
+            },
+            CpuMetric {
+                kind: CpuMetricKind::CoreVoltage,
+                value: 1.2,
+                source: CpuSensorSource::Msr,
+            },
+        ];
+        sensors.board_fans = vec![CpuFanReading {
+            channel: 0,
+            rpm: 0.0,
+        }];
+        sensors.board_metrics = vec![BoardMetric {
+            kind: BoardMetricKind::Plus12Volts,
+            value: 12.1,
+        }];
+        sensors.cores = vec![CpuCoreSensors {
+            core: 0,
+            celsius: Some(0.0),
+            watts: Some(0.0),
+            ..Default::default()
+        }];
+        snapshot.hardware.memory = Arc::new(MemoryInfo {
+            installed: 32 << 30,
+            speed: Some(5600),
+            slots_used: 2,
+            slots_total: 4,
+            form_factor: Some("SODIMM".into()),
+            kind: Some("DDR5".into()),
+        });
+        let gpu = &mut snapshot.hardware.gpus[0];
+        gpu.power = Some(42.0);
+        gpu.board_power = Some(45.0);
+        gpu.board_power_limit = Some(100.0);
+        gpu.fan_rpm = Some(0);
+        gpu.kernel_sensor_supported = false;
+        gpu.kernel_sensor_state = None;
+
+        let all = ask(&fake, Query::Hardware { section: None }).unwrap();
+        for section in [
+            "cpu", "memory", "gpu", "disk", "network", "battery", "system",
+        ] {
+            assert!(all[section].is_object(), "{section}");
+            assert_eq!(
+                all[section]["sampledAt"],
+                iso(NOW - 500, 8 * 3600),
+                "{section}"
+            );
+            assert_eq!(all[section]["sampleAgeSeconds"], 0.5, "{section}");
+        }
+        assert_eq!(all["sampledAt"], iso(NOW - 500, 8 * 3600));
+        assert_eq!(all["sampleAgeSeconds"], 0.5);
+
+        let cpu = &all["cpu"];
+        assert_eq!(cpu["topology"]["name"], "Example CPU");
+        assert_eq!(cpu["topology"]["cores"], 8);
+        assert_eq!(cpu["topology"]["logicalProcessors"], 16);
+        assert_eq!(cpu["topology"]["performanceCores"], 4);
+        assert_eq!(cpu["topology"]["efficiencyCores"], 4);
+        assert_eq!(cpu["topology"]["cacheBytes"]["l3"], 24 << 20);
+        assert_eq!(cpu["topology"]["threads"][0]["processor"], 0);
+        assert_eq!(cpu["clock"]["status"], "measured");
+        assert_eq!(cpu["clock"]["overallMHz"], 4200);
+        assert_eq!(cpu["clock"]["logicalProcessorMHz"], json!([4200, null]));
+        assert_eq!(cpu["idleStates"]["status"], "measured");
+        assert_eq!(cpu["idleStates"]["logicalProcessors"][0]["c1Percent"], 90.);
+        assert_eq!(
+            cpu["idleStates"]["logicalProcessors"][0]["c2Percent"],
+            Value::Null
+        );
+        assert_eq!(cpu["thermalZones"]["status"], "measured");
+        assert_eq!(cpu["thermalZones"]["zones"][0]["name"], "TZ01");
+        assert_eq!(cpu["thermalZones"]["zones"][0]["celsius"], 48.);
+        // A measured 0 W is kept as 0 and never reported as missing.
+        assert_eq!(cpu["power"]["status"], "measured");
+        assert_eq!(cpu["power"]["packageWatts"], 0.);
+        assert_eq!(cpu["power"]["coresWatts"], Value::Null);
+        assert_eq!(cpu["power"]["graphicsWatts"], 0.);
+        assert_eq!(cpu["sensors"]["state"], "ready");
+        assert_eq!(cpu["sensors"]["available"], true);
+        assert_eq!(cpu["sensors"]["packageCelsius"], 0.);
+        assert_eq!(cpu["sensors"]["controlCelsius"], 41.);
+        assert_eq!(cpu["sensors"]["coreTemperatures"][0]["celsius"], 0.);
+        assert_eq!(cpu["sensors"]["packageWatts"], 0.);
+        assert_eq!(cpu["sensors"]["coreVoltageVolts"], 1.3);
+        assert_eq!(
+            cpu["sensors"]["limits"],
+            json!([{"reason": "thermal", "active": false, "occurred": true}])
+        );
+        let metrics = cpu["sensors"]["metrics"].as_array().unwrap();
+        let metric = |kind: &str| {
+            metrics
+                .iter()
+                .find(|metric| metric["kind"] == kind)
+                .unwrap()
+        };
+        assert_eq!(metric("pptPercent")["value"], 42.);
+        assert_eq!(metric("pptPercent")["unit"], "%");
+        assert_eq!(metric("pptWatts")["value"], 30.);
+        assert_eq!(metric("pptWatts")["unit"], "W");
+        assert_eq!(metric("coreVoltage")["value"], 1.2);
+        assert_eq!(metric("coreVoltage")["unit"], "V");
+        assert_eq!(metric("coreVoltage")["source"], "msr");
+        // A stopped fan is a measured 0 rpm.
+        assert_eq!(cpu["sensors"]["boardFans"][0]["rpm"], 0.);
+        assert_eq!(cpu["sensors"]["boardMetrics"][0]["unit"], "V");
+        assert_eq!(cpu["sensors"]["boardMetrics"][0]["value"], 12.1);
+        assert_eq!(cpu["sensors"]["cores"][0]["celsius"], 0.);
+        assert_eq!(cpu["sensors"]["cores"][0]["watts"], 0.);
+
+        let memory = &all["memory"];
+        assert_eq!(memory["installedMiB"], 32768.);
+        assert_eq!(memory["totalMiB"], 16384.);
+        assert_eq!(memory["usedMiB"], 8192.);
+        assert_eq!(memory["usedPercent"], 50.);
+        assert_eq!(memory["slots"], json!({"used": 2, "total": 4}));
+        assert_eq!(memory["speedMtps"], 5600);
+        assert_eq!(memory["kind"], "DDR5");
+        assert_eq!(memory["modules"], Value::Null);
+        assert_eq!(memory["timings"], Value::Null);
+
+        let gpu = &all["gpu"]["adapters"][0];
+        assert_eq!(gpu["name"], "Example GPU");
+        assert_eq!(gpu["usagePercent"], 25.);
+        assert_eq!(gpu["dedicatedTotalMiB"], 4096.);
+        assert_eq!(gpu["dedicatedUsedMiB"], 512.);
+        // Measured power is watts; the 42% budget is a separate percent.
+        assert_eq!(gpu["sensors"]["watts"], 45.);
+        assert_eq!(gpu["sensors"]["powerBudgetPercent"], 42.);
+        assert_eq!(gpu["sensors"]["powerLimitWatts"], 100.);
+        assert_eq!(gpu["sensors"]["fanRpm"], 0);
+        assert_eq!(gpu["sensors"]["kernelSensorState"], "unsupported");
+        assert_eq!(gpu["integratedSensors"]["state"], "unavailable");
+
+        let disk = &all["disk"]["disks"][0];
+        assert_eq!(disk["model"], "Example SSD");
+        assert_eq!(disk["sizeGiB"], 512.);
+        assert_eq!(disk["volumes"], json!(["C:"]));
+        assert_eq!(disk["temperature"]["status"], "measured");
+        assert_eq!(disk["temperature"]["celsius"], 40.);
+        assert_eq!(disk["temperature"]["warningCelsius"], 70.);
+        assert_eq!(disk["smart"], Value::Null);
+
+        let adapter = &all["network"]["adapters"][0];
+        assert_eq!(adapter["name"], "Ethernet");
+        assert_eq!(adapter["kind"], "ethernet");
+        assert_eq!(adapter["linkMbps"], 1000);
+        assert_eq!(adapter["receiveKiBps"], 2.);
+
+        let battery = &all["battery"]["batteries"][0];
+        assert_eq!(battery["name"], "Example Battery");
+        assert_eq!(battery["manufacturer"], "Example Maker");
+        assert_eq!(battery["chemistry"], "LION");
+        assert_eq!(battery["designedCapacityMilliwattHours"], 50_000);
+        assert_eq!(battery["fullCapacityMilliwattHours"], 48_000);
+        assert_eq!(battery["capacityMilliwattHours"], 36_000);
+        assert_eq!(battery["rateMilliwatts"], -12_000);
+        assert_eq!(battery["voltageMillivolts"], 12_000);
+        assert_eq!(battery["percent"], 75.);
+        assert_eq!(battery["state"], "discharging");
+        assert_eq!(battery["remainingSeconds"], 7200);
+        assert_eq!(battery["temperatureCelsius"], 30.);
+
+        let system = &all["system"];
+        assert_eq!(system["os"]["family"], "windows");
+        assert!(
+            ["x64", "x86", "arm64", "arm", "unknown"]
+                .contains(&system["os"]["architecture"].as_str().unwrap())
+        );
+        assert_eq!(system["capabilities"]["cpuSensors"]["supported"], true);
+        assert_eq!(system["capabilities"]["cpuSensors"]["state"], "ready");
+        assert_eq!(
+            system["capabilities"]["diskTemperature"],
+            json!({"readings": 1, "disks": 1, "smart": false})
+        );
+        assert_eq!(system["capabilities"]["npu"], false);
+        assert_eq!(system["capabilities"]["memoryModules"], false);
+        assert_eq!(system["capabilities"]["history"]["recording"], false);
+
+        let cpu_only = ask(
+            &fake,
+            Query::Hardware {
+                section: Some(HardwareSection::Cpu),
+            },
+        )
+        .unwrap();
+        assert!(cpu_only.get("cpu").is_some());
+        assert!(cpu_only.get("memory").is_none());
+        assert!(cpu_only.get("system").is_none());
+        assert_eq!(cpu_only["sampledAt"], iso(NOW - 500, 8 * 3600));
+        let text = all.to_string();
+        for secret in [
+            "BAT-SERIAL-999",
+            "02-00-5E",
+            "192.0.2.",
+            "2001:db8",
+            "AliceSec",
+        ] {
+            assert!(!text.contains(secret), "hardware leaks {secret}");
+        }
+    }
+
+    #[test]
+    fn hardware_keeps_missing_sensors_apart_from_zero_readings() {
+        let mut fake = machine();
+        let snapshot = Arc::get_mut(fake.snapshot.as_mut().unwrap()).unwrap();
+        snapshot.hardware.cpu_sensors = None;
+        snapshot.hardware.thermal.clear();
+        snapshot.hardware.power = CpuPower::default();
+        snapshot.hardware.cpu_mhz = None;
+        snapshot.hardware.core_mhz.clear();
+        snapshot.hardware.gpus[0].power = Some(42.0);
+        snapshot.hardware.gpus[0].board_power = None;
+        snapshot.hardware.gpus[0].board_power_limit = None;
+        snapshot.hardware.gpus[0].temperature = None;
+        snapshot.hardware.gpus[0].fan_rpm = None;
+        snapshot.hardware.nics[0].info = Arc::new(NicInfo {
+            id: "nic-1".into(),
+            name: "Ethernet".into(),
+            description: "Example Ethernet".into(),
+            kind: "ethernet",
+            link_speed: 0,
+            mac: Some("02-00-5E-10-00-01".into()),
+            ipv4: vec!["192.0.2.10".into()],
+            ipv6: Vec::new(),
+            ipv4_gateways: Vec::new(),
+            ipv6_gateways: Vec::new(),
+            dns_servers: Vec::new(),
+        });
+
+        let all = ask(&fake, Query::Hardware { section: None }).unwrap();
+        let cpu = &all["cpu"];
+        assert_eq!(cpu["sensors"]["state"], "unavailable");
+        assert_eq!(cpu["sensors"]["available"], false);
+        assert_eq!(cpu["sensors"]["packageCelsius"], Value::Null);
+        assert_eq!(cpu["sensors"]["packageWatts"], Value::Null);
+        assert_eq!(cpu["sensors"]["cores"], json!([]));
+        assert_eq!(cpu["power"]["status"], "noData");
+        assert_eq!(cpu["power"]["packageWatts"], Value::Null);
+        assert_eq!(cpu["thermalZones"]["status"], "noData");
+        assert_eq!(cpu["thermalZones"]["zones"], json!([]));
+        assert_eq!(cpu["clock"]["status"], "noData");
+        assert_eq!(cpu["clock"]["overallMHz"], Value::Null);
+
+        let gpu = &all["gpu"]["adapters"][0];
+        assert_eq!(gpu["sensors"]["watts"], Value::Null);
+        assert_eq!(gpu["sensors"]["powerBudgetPercent"], 42.);
+        assert_eq!(gpu["sensors"]["fanRpm"], Value::Null);
+        assert_eq!(gpu["sensors"]["temperatureCelsius"], Value::Null);
+        let overview = ask(&fake, Query::Overview).unwrap();
+        assert_eq!(overview["gpus"][0]["watts"], Value::Null);
+        assert_eq!(overview["gpus"][0]["powerBudgetPercent"], 42.);
+        assert_eq!(overview["cpu"]["sensorState"], "unavailable");
+        assert_eq!(overview["cpu"]["packageCelsius"], Value::Null);
+        assert_eq!(overview["cpu"]["packageWatts"], Value::Null);
+        assert_eq!(all["network"]["adapters"][0]["linkMbps"], Value::Null);
+
+        // A sensor group that reports no data is shown as such, not as zero.
+        let snapshot = Arc::get_mut(fake.snapshot.as_mut().unwrap()).unwrap();
+        snapshot.hardware.cpu_sensors = Some(CpuSensors {
+            state: SensorState::NoData,
+            ..Default::default()
+        });
+        let no_data = ask(
+            &fake,
+            Query::Hardware {
+                section: Some(HardwareSection::Cpu),
+            },
+        )
+        .unwrap();
+        assert_eq!(no_data["cpu"]["sensors"]["state"], "noData");
+        assert_eq!(no_data["cpu"]["sensors"]["available"], false);
+        assert_eq!(no_data["cpu"]["sensors"]["packageCelsius"], Value::Null);
+
+        // A ready sensor whose reading is 0 keeps the measured zero.
+        let snapshot = Arc::get_mut(fake.snapshot.as_mut().unwrap()).unwrap();
+        snapshot.hardware.cpu_sensors = Some(CpuSensors {
+            state: SensorState::Ready,
+            package_celsius: Some(0.0),
+            ..Default::default()
+        });
+        let ready = ask(
+            &fake,
+            Query::Hardware {
+                section: Some(HardwareSection::Cpu),
+            },
+        )
+        .unwrap();
+        assert_eq!(ready["cpu"]["sensors"]["state"], "ready");
+        assert_eq!(ready["cpu"]["sensors"]["available"], true);
+        assert_eq!(ready["cpu"]["sensors"]["packageCelsius"], 0.);
     }
 
     #[test]
@@ -2302,6 +3446,10 @@ mod tests {
             )
             .unwrap_err()
             .0,
+            Refusal::Unavailable
+        );
+        assert_eq!(
+            ask(&fake, Query::Hardware { section: None }).unwrap_err().0,
             Refusal::Unavailable
         );
     }

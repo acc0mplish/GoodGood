@@ -11,7 +11,9 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::format::parse_time;
-use super::protocol::{HistorySort, ProcessMetric, ProcessSort, Query, SeriesMetrics};
+use super::protocol::{
+    HardwareSection, HistorySort, ProcessMetric, ProcessSort, Query, SeriesMetrics,
+};
 
 const DAY_MS: i64 = 24 * 3600 * 1000;
 
@@ -54,6 +56,17 @@ const TOOLS: &[Tool] = &[
         name: "get_overview",
         description: "Current state of this Windows computer as GoodGood measures it: CPU, memory, disks, network adapters, GPUs, batteries, process counts, and the time range of recorded history. Call it first: it also gives the computer's current local time, which the history tools take times in.",
         arguments: Vec::new,
+        required: &[],
+    },
+    Tool {
+        name: "get_hardware",
+        description: "Hardware details from GoodGood's latest sample: CPU topology, clocks, sensors (temperature, power, throttling limits, fans), memory, GPUs, disks with volume space, network adapters, batteries and the Windows system. `section` picks one part; leave it out for all. Every section and sensor group carries its sample time and age. A sensor state is given apart from a reading: null is not measured, while 0 is a measured zero. Power in watts is kept apart from a percent of a power budget. Serial numbers, SMART data, MAC addresses and IP addresses are left out, and fields GoodGood does not collect are null.",
+        arguments: || {
+            vec![(
+                "section",
+                json!({"type": "string", "enum": ["cpu", "memory", "gpu", "disk", "network", "battery", "system"], "description": "One section to return; every section when left out."}),
+            )]
+        },
         required: &[],
     },
     Tool {
@@ -247,6 +260,16 @@ const RESOURCES: &[(&str, ProcessSort)] = &[
     ("gpu", ProcessSort::Gpu),
 ];
 
+const HARDWARE_SECTIONS: &[(&str, HardwareSection)] = &[
+    ("cpu", HardwareSection::Cpu),
+    ("memory", HardwareSection::Memory),
+    ("gpu", HardwareSection::Gpu),
+    ("disk", HardwareSection::Disk),
+    ("network", HardwareSection::Network),
+    ("battery", HardwareSection::Battery),
+    ("system", HardwareSection::System),
+];
+
 const HISTORY_RANKINGS: &[(&str, HistorySort)] = &[
     ("cpu", HistorySort::Cpu),
     ("memory", HistorySort::Memory),
@@ -296,6 +319,12 @@ pub fn query(
     };
     Ok(match name {
         "get_overview" => Query::Overview,
+        "get_hardware" => Query::Hardware {
+            section: match args.text("section")? {
+                None => None,
+                Some(text) => Some(chosen("section", &text, HARDWARE_SECTIONS)?),
+            },
+        },
         "list_processes" => Query::Processes {
             sort: args.choice("sortBy", ProcessSort::Cpu, RESOURCES)?,
             limit: args.limit(15, 100)?,
@@ -519,7 +548,7 @@ mod tests {
     fn every_tool_is_listed_and_read_only() {
         let listed = list();
         let tools = listed["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 11);
+        assert_eq!(tools.len(), 12);
         assert_eq!(tools.len(), TOOLS.len());
         let mut names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
         names.sort_unstable();
@@ -527,6 +556,7 @@ mod tests {
             names,
             [
                 "find_history_events",
+                "get_hardware",
                 "get_history_moment",
                 "get_history_processes",
                 "get_history_series",
@@ -574,6 +604,30 @@ mod tests {
     #[test]
     fn arguments_are_read_into_the_query() {
         assert_eq!(ask("get_overview", json!({})), Ok(Query::Overview));
+        assert_eq!(
+            ask("get_hardware", json!({})),
+            Ok(Query::Hardware { section: None })
+        );
+        for (text, section) in [
+            ("CPU", HardwareSection::Cpu),
+            ("memory", HardwareSection::Memory),
+            ("gpu", HardwareSection::Gpu),
+            ("disk", HardwareSection::Disk),
+            ("network", HardwareSection::Network),
+            ("battery", HardwareSection::Battery),
+            ("system", HardwareSection::System),
+        ] {
+            assert_eq!(
+                ask("get_hardware", json!({"section": text})),
+                Ok(Query::Hardware {
+                    section: Some(section)
+                })
+            );
+        }
+        assert_eq!(
+            ask("get_hardware", json!({"section": null})),
+            Ok(Query::Hardware { section: None })
+        );
         assert_eq!(
             ask(
                 "list_processes",
@@ -752,6 +806,10 @@ mod tests {
             ("get_history_moment", json!({})),
             ("get_history_moment", json!({"at": "yesterday"})),
             ("list_services", json!({"state": "paused"})),
+            ("get_hardware", json!({"section": "npu"})),
+            ("get_hardware", json!({"section": "fan"})),
+            ("get_hardware", json!({"section": 1})),
+            ("get_hardware", json!({"sections": "cpu"})),
             ("get_overview", json!([1])),
             ("get_overview", json!({"limit": 5})),
         ] {

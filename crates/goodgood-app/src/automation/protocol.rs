@@ -17,7 +17,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 /// The longest request the instance reads.
 pub const MAX_REQUEST: usize = 64 * 1024;
 /// The longest reply the bridge reads.
@@ -41,6 +41,11 @@ pub struct Request {
 )]
 pub enum Query {
     Overview,
+    /// Detailed hardware readings and their provenance; every section when
+    /// `section` is None.
+    Hardware {
+        section: Option<HardwareSection>,
+    },
     Processes {
         sort: ProcessSort,
         limit: usize,
@@ -92,6 +97,19 @@ pub enum Query {
         limit: usize,
     },
     Startup,
+}
+
+/// One part of `get_hardware`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HardwareSection {
+    Cpu,
+    Memory,
+    Gpu,
+    Disk,
+    Network,
+    Battery,
+    System,
 }
 
 /// Which recorded metrics a series asks for.
@@ -303,6 +321,10 @@ mod tests {
     fn every_query_round_trips() {
         for query in [
             Query::Overview,
+            Query::Hardware { section: None },
+            Query::Hardware {
+                section: Some(HardwareSection::Gpu),
+            },
             Query::Process { pid: 4 },
             Query::HistoryMetrics { from: 1, to: 2 },
             Query::HistorySeries {
@@ -420,9 +442,9 @@ mod tests {
     fn malformed_json_and_unknown_queries_are_invalid() {
         for bytes in [
             b"not json".as_slice(),
-            br#"{"protocol": 1, "query": {"kind": "teleport"}}"#,
-            br#"{"protocol": 1, "query": {"kind": "overview"}, "extra": 1}"#,
-            br#"{"protocol": 1}"#,
+            br#"{"protocol": 2, "query": {"kind": "teleport"}}"#,
+            br#"{"protocol": 2, "query": {"kind": "overview"}, "extra": 1}"#,
+            br#"{"protocol": 2}"#,
         ] {
             let Err(Reply::Refused { reason, .. }) = read_request(bytes) else {
                 panic!("accepted {bytes:?}");

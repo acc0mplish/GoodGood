@@ -742,7 +742,7 @@ mod tests {
         assert_eq!(lines.len(), 4);
         assert_eq!(lines[0]["result"]["protocolVersion"], "2025-06-18");
         assert_eq!(lines[0]["result"]["serverInfo"]["name"], "goodgood");
-        assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 11);
+        assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 12);
         assert_eq!(lines[2]["result"]["isError"], false);
         let text = lines[2]["result"]["content"][0]["text"].as_str().unwrap();
         let overview: Value = serde_json::from_str(text).unwrap();

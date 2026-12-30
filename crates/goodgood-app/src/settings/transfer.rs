@@ -69,6 +69,9 @@ pub const ALLOWED_PREFERENCES: &[&str] = &[
     "memory.releaseHidden",
     "containers.page",
     "aiAccess",
+    "aiAccessProcessSettings",
+    "aiAccessTerminate",
+    "aiAccessProtectedProcesses",
     "containers.grouped",
     "audit.page",
     "logs.page",
@@ -671,6 +674,28 @@ fn process_visibility(value: &Value) -> Option<Value> {
     (!out.is_empty()).then_some(Value::Object(out))
 }
 
+fn process_name_list(value: &Value) -> Option<Value> {
+    let list = value.as_array()?;
+    if list.len() > 100 {
+        return None;
+    }
+    let mut names = Vec::with_capacity(list.len());
+    let mut length = 0usize;
+    for name in list {
+        let name = name.as_str()?;
+        length = length.saturating_add(name.len());
+        if name.trim().is_empty()
+            || name.len() > 260
+            || length > 16_384
+            || name.chars().any(char::is_control)
+        {
+            return None;
+        }
+        names.push(Value::String(name.to_owned()));
+    }
+    Some(Value::Array(names))
+}
+
 fn gpu_engines(value: &Value) -> Option<Value> {
     let object = value.as_object()?;
     let mut out = Map::new();
@@ -772,8 +797,15 @@ fn validate_preference(key: &str, value: &Value) -> Option<Value> {
         "trayPage" => one_of(value, &["current", "default"]),
         "vitalsMode" => one_of(value, &["auto", "show", "hide"]),
         "memory.releaseHidden" => integer_choice(value, &[0, 1, 10, 30]),
-        "containers.page" | "containers.grouped" | "audit.page" | "logs.page" | "devices.page"
-        | "aiAccess" => boolean(value),
+        "containers.page"
+        | "containers.grouped"
+        | "audit.page"
+        | "logs.page"
+        | "devices.page"
+        | "aiAccess"
+        | "aiAccessProcessSettings"
+        | "aiAccessTerminate" => boolean(value),
+        "aiAccessProtectedProcesses" => process_name_list(value),
         "logPresets" => match value {
             Value::Array(items)
                 if items.len() <= 20
@@ -1566,6 +1598,12 @@ mod tests {
             ("memory.releaseHidden", json!(10)),
             ("containers.page", json!(true)),
             ("aiAccess", json!(true)),
+            ("aiAccessProcessSettings", json!(true)),
+            ("aiAccessTerminate", json!(false)),
+            (
+                "aiAccessProtectedProcesses",
+                json!(["game.exe", "recorder.exe"]),
+            ),
             ("containers.grouped", json!(true)),
             ("audit.page", json!(false)),
             ("logs.page", json!(true)),

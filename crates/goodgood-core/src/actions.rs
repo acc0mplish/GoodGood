@@ -149,6 +149,43 @@ fn open_instance_with(
     Ok(handle)
 }
 
+/// The verified identity of one process instance: its path as Windows
+/// reports it, and whether its token is elevated (None when the token could
+/// not be read).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcessIdentity {
+    pub pid: u32,
+    pub create_time: i64,
+    pub path: String,
+    pub elevated: Option<bool>,
+}
+
+/// Opens an instance by `pid` + `create_time` (Unix ms; 0 skips the identity
+/// check) for query rights only and reports its executable path and elevation.
+/// Used by the AI bridge to check a target again before acting on it.
+pub fn process_identity(pid: u32, create_time: i64) -> Result<ProcessIdentity, ActionError> {
+    use windows::Win32::System::Threading::{PROCESS_NAME_WIN32, QueryFullProcessImageNameW};
+    use windows::core::PWSTR;
+    let handle = open_instance_quiet(pid, create_time, PROCESS_QUERY_LIMITED_INFORMATION)?;
+    let mut buffer = vec![0u16; 32768];
+    let mut length = buffer.len() as u32;
+    unsafe {
+        QueryFullProcessImageNameW(
+            handle.0,
+            PROCESS_NAME_WIN32,
+            PWSTR(buffer.as_mut_ptr()),
+            &mut length,
+        )
+    }?;
+    let path = String::from_utf16_lossy(&buffer[..length as usize]);
+    Ok(ProcessIdentity {
+        pid,
+        create_time,
+        path,
+        elevated: crate::details::elevated(handle.0),
+    })
+}
+
 /// Terminates the process instance identified by `pid` + `create_time`
 /// (Unix ms; 0 skips the identity check).
 pub fn terminate(pid: u32, create_time: i64, allow_critical: bool) -> Result<(), ActionError> {
@@ -1252,6 +1289,37 @@ mod tests {
                 -1,
                 super::PROCESS_QUERY_LIMITED_INFORMATION
             ),
+            Err(super::ActionError::NotFound)
+        ));
+    }
+
+    #[test]
+    fn process_identity_checks_the_instance_and_reports_path_and_elevation() {
+        let pid = std::process::id();
+        let created = crate::process::list_lineage()
+            .into_iter()
+            .find(|&(p, ..)| p == pid)
+            .unwrap()
+            .2;
+        let identity = super::process_identity(pid, created).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let name = exe.file_name().unwrap().to_string_lossy().to_lowercase();
+        assert_eq!(identity.pid, pid);
+        assert_eq!(identity.create_time, created);
+        assert!(
+            identity.path.to_lowercase().ends_with(&name),
+            "{}",
+            identity.path
+        );
+        assert!(identity.path.contains('\\'), "{}", identity.path);
+        assert!(identity.elevated.is_some());
+        // Another instance under the same PID is not mistaken for it.
+        assert!(matches!(
+            super::process_identity(pid, created + 1),
+            Err(super::ActionError::NotFound)
+        ));
+        assert!(matches!(
+            super::process_identity(pid, -1),
             Err(super::ActionError::NotFound)
         ));
     }

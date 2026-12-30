@@ -33,7 +33,36 @@
     "title": "Privacidad y seguridad",
     "body": "Los clientes de IA solo leen la muestra más reciente y el historial guardado; no se envían líneas de comandos, nombres de cuentas, direcciones de red, números de serie ni información de identificadores. Las respuestas pueden enviarse al servicio de modelo que use el cliente de IA."
   },
-  "offHint": "Al activarlo aparecen el estado del acceso y la configuración del cliente.",
+  "actions": {
+    "processSettings": {
+      "title": "Permitir cambios de configuración del proceso",
+      "desc": "Permite cambiar el modo de eficiencia, la prioridad (excepto tiempo real) y la afinidad de CPU. Cada acción requiere aceptación en un cuadro de confirmación."
+    },
+    "terminate": {
+      "title": "Permitir finalizar procesos",
+      "desc": "Permite proponer finalizar un proceso normal de usuario. Cada acción requiere aceptación en un cuadro de confirmación y el trabajo sin guardar se pierde."
+    }
+  },
+  "action": {
+    "title": "La IA propuso una acción sobre un proceso",
+    "aiWritten": "Motivo escrito por la IA",
+    "efficiencyOn": "Activar el modo de eficiencia",
+    "efficiencyOff": "Desactivar el modo de eficiencia",
+    "priority": "Establecer prioridad: {priority}",
+    "affinity": "Establecer afinidad de CPU: grupo de procesadores {group}, CPU {processors}",
+    "terminate": "Finalizar el proceso",
+    "name": "Nombre",
+    "path": "Ruta",
+    "publisher": "Editor",
+    "pid": "PID",
+    "client": "Cliente de IA solicitante",
+    "unknown": "Desconocido",
+    "warning": "Se puede perder el trabajo sin guardar.",
+    "accept": "Aceptar",
+    "reject": "Rechazar",
+    "expires": "Si no hay respuesta o se cierra el cuadro, la acción se rechaza."
+  },
+  "offHint": "Al activarlo aparecen el estado del acceso, la configuración de acciones y la configuración del cliente.",
   "copyFailed": "No se pudo copiar.",
   "tools": {
     "title": "Qué se puede consultar",

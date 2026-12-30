@@ -10,17 +10,25 @@
 
 use std::io::{BufRead, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use goodgood_app::automation::actions::{
+    self as action_rules, Context as ActionContext, ProposalStore, Rejected, Switches,
+};
 use goodgood_app::automation::answers::{self, Sources};
 use goodgood_app::automation::format::{local_offset, now_ms};
 use goodgood_app::automation::mcp;
 use goodgood_app::automation::protocol::{
-    self, AccessStatus, LastAccess, PROTOCOL, Query, Refusal, Reply, Request,
+    self, AccessStatus, ActionPriority, LastAccess, PROPOSAL_TTL_MS, PROTOCOL, ProcessAction,
+    ProposalCreated, ProposalState, ProposalStatus, Query, Refusal, Reply, Request, TargetIdentity,
 };
 use goodgood_core::Snapshot;
+use goodgood_core::actions::{
+    self as core_actions, ActionError, AffinityMask, Priority as CorePriority,
+};
 use goodgood_core::services::ServiceInfo;
 use goodgood_core::startup::StartupItem;
 use goodgood_service::user_pipe;
@@ -32,6 +40,10 @@ use crate::native_runtime::Host;
 const BUSY_WAIT: Duration = Duration::from_secs(10);
 /// How long a bridge waits for an answer: a year of history takes seconds.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
+/// How often the bridge asks whether the user has answered.
+const ACTION_POLL_INTERVAL: Duration = Duration::from_millis(250);
+/// How long past the proposal's TTL the bridge waits for one last answer.
+const ACTION_WAIT_GRACE: Duration = Duration::from_secs(2);
 
 struct Server {
     stopper: user_pipe::Stopper,
@@ -51,6 +63,23 @@ static STATE: Mutex<State> = Mutex::new(State {
     last: None,
 });
 
+struct ActionPolicy {
+    switches: Switches,
+    protected: Vec<String>,
+}
+
+static ACTION_POLICY: Mutex<ActionPolicy> = Mutex::new(ActionPolicy {
+    switches: Switches {
+        ai_access: false,
+        process_settings: false,
+        terminate: false,
+    },
+    protected: Vec::new(),
+});
+
+static PROPOSALS: Mutex<ProposalStore> = Mutex::new(ProposalStore::new());
+static NEXT_PROPOSAL: AtomicU64 = AtomicU64::new(1);
+
 fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -58,6 +87,16 @@ fn state() -> MutexGuard<'static, State> {
 /// Opens the pipe or closes it, as the preference says. Opening again after
 /// a failure tries again.
 pub(crate) fn apply(host: &Host, on: bool) {
+    {
+        let mut policy = ACTION_POLICY.lock().unwrap_or_else(|e| e.into_inner());
+        policy.switches.ai_access = on;
+    }
+    if !on {
+        PROPOSALS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .cancel_pending();
+    }
     let mut state = state();
     if on {
         if state
@@ -96,6 +135,33 @@ pub(crate) fn apply(host: &Host, on: bool) {
 pub(crate) fn shutdown() {
     if let Some(server) = state().server.as_ref() {
         server.stopper.stop();
+    }
+}
+
+/// Keeps the process action switches the settings page shows in step with
+/// the host, and the names the user asked to keep out of AI actions.
+pub(crate) fn set_action_switches(process_settings: bool, terminate: bool, protected: Vec<String>) {
+    let mut policy = ACTION_POLICY.lock().unwrap_or_else(|e| e.into_inner());
+    policy.switches.process_settings = process_settings;
+    policy.switches.terminate = terminate;
+    policy.protected = protected
+        .into_iter()
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .take(100)
+        .collect();
+}
+
+/// Records the user's acceptance or rejection of a proposal. A late or
+/// unknown decision is ignored.
+pub(crate) fn decide(id: &str, accepted: bool) {
+    let now = now_ms();
+    if PROPOSALS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .decide(id, accepted, now)
+    {
+        log::info!("AI access: process action proposal decided; accepted={accepted}");
     }
 }
 
@@ -174,19 +240,113 @@ fn respond(sources: &HostSources, request: &[u8], bridge: user_pipe::Client) -> 
     let reply = match protocol::read_request(request) {
         Err(reply) => reply,
         Ok(request) => {
-            let reply = match answers::answer(&request.query, sources) {
-                Ok(answer) => Reply::Answer(answer),
-                Err((reason, message)) => Reply::refused(reason, message),
+            let now = now_ms();
+            let reply = match &request.query {
+                Query::ProposeAction {
+                    pid,
+                    action,
+                    reason,
+                } => propose(sources, *pid, action, reason, bridge, now),
+                Query::ActionStatus { id } => action_status(id, now),
+                query => match answers::answer(query, sources) {
+                    Ok(answer) => Reply::Answer(answer),
+                    Err((reason, message)) => Reply::refused(reason, message),
+                },
             };
             let client = sources.client(bridge);
-            state().last = Some(LastAccess {
-                at: now_ms(),
-                client,
-            });
+            state().last = Some(LastAccess { at: now, client });
             reply
         }
     };
     encode_reply(reply)
+}
+
+fn refusal(rejected: Rejected) -> Reply {
+    Reply::refused(
+        if rejected.unavailable {
+            Refusal::Unavailable
+        } else {
+            Refusal::Invalid
+        },
+        rejected.message,
+    )
+}
+
+fn next_proposal_id(now: i64) -> String {
+    let sequence = NEXT_PROPOSAL.fetch_add(1, Ordering::Relaxed);
+    format!("{now:x}-{sequence:x}")
+}
+
+fn propose(
+    sources: &HostSources,
+    pid: u32,
+    action: &ProcessAction,
+    reason: &str,
+    bridge: user_pipe::Client,
+    now: i64,
+) -> Reply {
+    let Some(snapshot) = sources.snapshot() else {
+        return Reply::refused(
+            Refusal::Unavailable,
+            "GoodGood has not taken its first sample yet. Try again shortly.",
+        );
+    };
+    if !answers::bridge_listed(&snapshot, bridge.pid, bridge.started) {
+        return Reply::refused(
+            Refusal::Unavailable,
+            "GoodGood's latest sample does not include the AI bridge process yet. Try again shortly.",
+        );
+    }
+    let (switches, protected) = {
+        let policy = ACTION_POLICY.lock().unwrap_or_else(|e| e.into_inner());
+        (policy.switches, policy.protected.clone())
+    };
+    let client = answers::client_of_bridge(&snapshot, bridge.pid, bridge.started);
+    let context = ActionContext {
+        snapshot: &snapshot,
+        switches: &switches,
+        protected: &protected,
+        host_pid: std::process::id(),
+        bridge_pid: bridge.pid,
+        client_pid: client.as_ref().map(|(pid, _)| *pid),
+        client_name: client.as_ref().map(|(_, name)| name.clone()),
+    };
+    let prepared = match action_rules::prepare(pid, action.clone(), reason, &context) {
+        Ok(prepared) => prepared,
+        Err(rejected) => return refusal(rejected),
+    };
+    let prompt = {
+        let mut store = PROPOSALS.lock().unwrap_or_else(|e| e.into_inner());
+        match store.propose(prepared, now, next_proposal_id(now)) {
+            Ok(prompt) => prompt,
+            Err(rejected) => return refusal(rejected),
+        }
+    };
+    if sources.host.emit("ai-access-proposal", &prompt).is_err() {
+        log::warn!("AI access: proposal event could not be sent");
+    }
+    let created = ProposalCreated {
+        id: prompt.id,
+        expires_in_ms: PROPOSAL_TTL_MS,
+    };
+    Reply::Answer(serde_json::to_value(created).unwrap_or(Value::Null))
+}
+
+fn action_status(id: &str, now: i64) -> Reply {
+    let status = PROPOSALS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .status(id, now);
+    let Some(status) = status else {
+        return Reply::refused(
+            Refusal::Invalid,
+            "No process action proposal with that id was found.",
+        );
+    };
+    match serde_json::to_value(status) {
+        Ok(value) => Reply::Answer(value),
+        Err(_) => Reply::refused(Refusal::Invalid, "The proposal status could not be read."),
+    }
 }
 
 /// The folders whose names give the user's account away, longest first.
@@ -366,8 +526,15 @@ struct Bridge {
     name: String,
 }
 
-impl mcp::Backend for Bridge {
-    fn ask(&mut self, query: &Query) -> Result<Value, String> {
+enum Asked {
+    Answer(Value),
+    Refused(String),
+}
+
+const VERSION_MISMATCH: &str = "GoodGood answered in a form this program cannot read: the two are different versions. Restart GoodGood.";
+
+impl Bridge {
+    fn request(&self, query: &Query) -> Result<Asked, String> {
         let request = serde_json::to_vec(&Request {
             protocol: PROTOCOL,
             query: query.clone(),
@@ -382,12 +549,46 @@ impl mcp::Backend for Bridge {
         )
         .map_err(|code| unreachable_reason(code, crate::instance::is_running(&self.identifier)))?;
         match serde_json::from_slice(&reply) {
-            Ok(Reply::Answer(answer)) => Ok(answer),
-            Ok(Reply::Refused { message, .. }) => Err(message),
-            Err(_) => Err(
-                "GoodGood answered in a form this program cannot read: the two are different versions. Restart GoodGood."
-                    .to_owned(),
-            ),
+            Ok(Reply::Answer(answer)) => Ok(Asked::Answer(answer)),
+            Ok(Reply::Refused { message, .. }) => Ok(Asked::Refused(message)),
+            Err(_) => Err(VERSION_MISMATCH.to_owned()),
+        }
+    }
+
+    fn propose_action(
+        &self,
+        pid: u32,
+        action: &ProcessAction,
+        reason: &str,
+    ) -> Result<Value, String> {
+        let elevated = goodgood_core::privilege::is_elevated();
+        bridge_proposal(
+            pid,
+            action,
+            reason,
+            elevated,
+            &mut |query| self.request(query),
+            &mut verify_target,
+            &mut execute_action,
+            &mut Instant::now,
+            &mut |duration| std::thread::sleep(duration),
+        )
+    }
+}
+
+impl mcp::Backend for Bridge {
+    fn ask(&mut self, query: &Query) -> Result<Value, String> {
+        if let Query::ProposeAction {
+            pid,
+            action,
+            reason,
+        } = query
+        {
+            return self.propose_action(*pid, action, reason);
+        }
+        match self.request(query)? {
+            Asked::Answer(answer) => Ok(answer),
+            Asked::Refused(message) => Err(message),
         }
     }
 
@@ -397,6 +598,321 @@ impl mcp::Backend for Bridge {
 
     fn offset_at(&self, ms: i64) -> i32 {
         local_offset(ms)
+    }
+}
+
+fn proposal_result(
+    id: Option<&str>,
+    status: &str,
+    approved: bool,
+    pid: u32,
+    action: &ProcessAction,
+    reason: Option<&str>,
+    message: Option<&str>,
+) -> Value {
+    let mut out = serde_json::Map::new();
+    out.insert("status".into(), serde_json::json!(status));
+    out.insert("approved".into(), serde_json::json!(approved));
+    if let Some(id) = id {
+        out.insert("id".into(), serde_json::json!(id));
+    }
+    out.insert("pid".into(), serde_json::json!(pid));
+    out.insert(
+        "action".into(),
+        serde_json::to_value(action).unwrap_or(Value::Null),
+    );
+    if let Some(reason) = reason.filter(|reason| !reason.is_empty()) {
+        out.insert("reason".into(), serde_json::json!(reason));
+    }
+    if let Some(message) = message.filter(|message| !message.is_empty()) {
+        out.insert("message".into(), serde_json::json!(message));
+    }
+    Value::Object(out)
+}
+
+/// Asks GoodGood to show a confirmation dialog, waits for the user's answer,
+/// checks the target again and runs the action with this bridge's rights.
+/// The closures keep the pipe, the verification and the action mockable.
+#[allow(clippy::too_many_arguments)]
+fn bridge_proposal(
+    pid: u32,
+    action: &ProcessAction,
+    reason: &str,
+    elevated: bool,
+    ask: &mut dyn FnMut(&Query) -> Result<Asked, String>,
+    verify: &mut dyn FnMut(&TargetIdentity) -> Result<(), String>,
+    execute: &mut dyn FnMut(&TargetIdentity, &ProcessAction) -> Result<String, String>,
+    now: &mut dyn FnMut() -> Instant,
+    sleep: &mut dyn FnMut(Duration),
+) -> Result<Value, String> {
+    if elevated {
+        return Ok(proposal_result(
+            None,
+            "refused",
+            false,
+            pid,
+            action,
+            Some(
+                "The --mcp bridge is running with administrator rights, so process actions are refused.",
+            ),
+            None,
+        ));
+    }
+    let created = match ask(&Query::ProposeAction {
+        pid,
+        action: action.clone(),
+        reason: reason.to_owned(),
+    })? {
+        Asked::Refused(message) => {
+            return Ok(proposal_result(
+                None,
+                "refused",
+                false,
+                pid,
+                action,
+                Some(&message),
+                None,
+            ));
+        }
+        Asked::Answer(value) => serde_json::from_value::<ProposalCreated>(value)
+            .map_err(|_| VERSION_MISMATCH.to_owned())?,
+    };
+    let wait_ms = created.expires_in_ms.clamp(1_000, 120_000);
+    let deadline = now() + Duration::from_millis(wait_ms) + ACTION_WAIT_GRACE;
+    loop {
+        match ask(&Query::ActionStatus {
+            id: created.id.clone(),
+        })? {
+            Asked::Refused(message) => {
+                return Ok(proposal_result(
+                    Some(&created.id),
+                    "expired",
+                    false,
+                    pid,
+                    action,
+                    Some(&message),
+                    None,
+                ));
+            }
+            Asked::Answer(value) => {
+                let status = serde_json::from_value::<ProposalStatus>(value)
+                    .map_err(|_| VERSION_MISMATCH.to_owned())?;
+                match status.status {
+                    ProposalState::Pending => {
+                        let at = now();
+                        if at >= deadline {
+                            return Ok(proposal_result(
+                                Some(&created.id),
+                                "expired",
+                                false,
+                                pid,
+                                action,
+                                Some("The confirmation expired before the user answered."),
+                                None,
+                            ));
+                        }
+                        sleep(ACTION_POLL_INTERVAL.min(deadline.saturating_duration_since(at)));
+                    }
+                    ProposalState::Approved => {
+                        let (Some(approved_action), Some(target)) = (status.action, status.target)
+                        else {
+                            return Err("GoodGood approved the action without its target details."
+                                .to_owned());
+                        };
+                        if approved_action != *action {
+                            return Ok(proposal_result(
+                                Some(&created.id),
+                                "failed",
+                                true,
+                                pid,
+                                action,
+                                Some("GoodGood approved a different action than was proposed."),
+                                None,
+                            ));
+                        }
+                        if let Err(reason) = verify(&target) {
+                            return Ok(proposal_result(
+                                Some(&created.id),
+                                "failed",
+                                true,
+                                target.pid,
+                                &approved_action,
+                                Some(&reason),
+                                None,
+                            ));
+                        }
+                        return match execute(&target, &approved_action) {
+                            Ok(message) => Ok(proposal_result(
+                                Some(&created.id),
+                                "done",
+                                true,
+                                target.pid,
+                                &approved_action,
+                                None,
+                                Some(&message),
+                            )),
+                            Err(reason) => Ok(proposal_result(
+                                Some(&created.id),
+                                "failed",
+                                true,
+                                target.pid,
+                                &approved_action,
+                                Some(&reason),
+                                None,
+                            )),
+                        };
+                    }
+                    ProposalState::Declined => {
+                        return Ok(proposal_result(
+                            Some(&created.id),
+                            "declined",
+                            false,
+                            pid,
+                            action,
+                            Some("The user declined the action."),
+                            None,
+                        ));
+                    }
+                    ProposalState::Expired => {
+                        return Ok(proposal_result(
+                            Some(&created.id),
+                            "expired",
+                            false,
+                            pid,
+                            action,
+                            Some("The confirmation expired before the user answered."),
+                            None,
+                        ));
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn same_path(a: &str, b: &str) -> bool {
+    fn normalize(path: &str) -> String {
+        path.strip_prefix(r"\\?\").unwrap_or(path).to_lowercase()
+    }
+    normalize(a) == normalize(b)
+}
+
+/// Compares a fresh read of the process with the snapshot the user approved:
+/// the path must be the same file and the target must not run elevated.
+fn check_target_identity(
+    target: &TargetIdentity,
+    actual_path: &str,
+    elevated: Option<bool>,
+) -> Result<(), String> {
+    if !same_path(actual_path, &target.path) {
+        return Err("The process file changed since the action was proposed.".to_owned());
+    }
+    if elevated != Some(false) {
+        return Err(
+            "The process may run with administrator rights, so the action was refused.".to_owned(),
+        );
+    }
+    Ok(())
+}
+
+/// Checks the instance again by PID, start time and path, and refuses a
+/// target that may run elevated. Nothing is changed here.
+fn verify_target(target: &TargetIdentity) -> Result<(), String> {
+    let actual = core_actions::process_identity(target.pid, target.create_time).map_err(
+        |error| match error {
+            ActionError::NotFound => {
+                "The process has already exited or its process ID was reused.".to_owned()
+            }
+            ActionError::AccessDenied => {
+                "The process could not be opened for verification.".to_owned()
+            }
+            _ => "The process could not be verified.".to_owned(),
+        },
+    )?;
+    check_target_identity(target, &actual.path, actual.elevated)
+}
+
+fn priority_from_action(priority: ActionPriority) -> CorePriority {
+    match priority {
+        ActionPriority::Idle => CorePriority::Idle,
+        ActionPriority::BelowNormal => CorePriority::BelowNormal,
+        ActionPriority::Normal => CorePriority::Normal,
+        ActionPriority::AboveNormal => CorePriority::AboveNormal,
+        ActionPriority::High => CorePriority::High,
+    }
+}
+
+fn priority_name(priority: CorePriority) -> &'static str {
+    match priority {
+        CorePriority::Idle => "idle",
+        CorePriority::BelowNormal => "belowNormal",
+        CorePriority::Normal => "normal",
+        CorePriority::AboveNormal => "aboveNormal",
+        CorePriority::High => "high",
+        CorePriority::Realtime => "realtime",
+    }
+}
+
+fn action_error_text(error: &ActionError) -> String {
+    match error {
+        ActionError::AccessDenied => {
+            "Access was denied; the process may require administrator rights.".to_owned()
+        }
+        ActionError::NotFound => {
+            "The process has already exited or its process ID was reused.".to_owned()
+        }
+        ActionError::Critical => {
+            "The process is critical to Windows, so it was not ended.".to_owned()
+        }
+        ActionError::CriticalityUnknown => {
+            "GoodGood could not check whether the process is critical to Windows.".to_owned()
+        }
+        ActionError::Refused => "The operation was refused by policy.".to_owned(),
+        ActionError::ServiceOutdated | ActionError::StillSuspended => {
+            "The operation was refused.".to_owned()
+        }
+        ActionError::Unsupported => {
+            "The processor affinity is not supported for this process or processor group."
+                .to_owned()
+        }
+        ActionError::Os(_) => "Windows refused the operation.".to_owned(),
+    }
+}
+
+/// Runs one approved action with the bridge's own (non-elevated) rights.
+fn execute_action(target: &TargetIdentity, action: &ProcessAction) -> Result<String, String> {
+    let pid = target.pid;
+    let create_time = target.create_time;
+    match action {
+        ProcessAction::EfficiencyMode { enabled } => {
+            core_actions::set_efficiency_mode(pid, create_time, *enabled)
+                .map(|_| {
+                    if *enabled {
+                        "Efficiency mode turned on.".to_owned()
+                    } else {
+                        "Efficiency mode turned off.".to_owned()
+                    }
+                })
+                .map_err(|error| action_error_text(&error))
+        }
+        ProcessAction::Priority { priority } => {
+            core_actions::set_priority(pid, create_time, priority_from_action(*priority))
+                .map(|actual| format!("Priority set to {}.", priority_name(actual)))
+                .map_err(|error| action_error_text(&error))
+        }
+        ProcessAction::Affinity { group, mask } => core_actions::set_affinity(
+            pid,
+            create_time,
+            AffinityMask {
+                group: *group,
+                mask: *mask,
+            },
+        )
+        .map(|_| "Processor affinity set.".to_owned())
+        .map_err(|error| action_error_text(&error)),
+        ProcessAction::Terminate => core_actions::terminate(pid, create_time, false)
+            .map(|_| "The process was ended.".to_owned())
+            .map_err(|error| action_error_text(&error)),
     }
 }
 
@@ -492,6 +1008,10 @@ mod tests {
         state.server = None;
         state.failure = None;
         state.last = None;
+        let mut policy = ACTION_POLICY.lock().unwrap_or_else(|e| e.into_inner());
+        policy.switches = Switches::default();
+        policy.protected.clear();
+        *PROPOSALS.lock().unwrap_or_else(|e| e.into_inner()) = ProposalStore::new();
     }
 
     fn pipe_ask(name: &str, request: &[u8]) -> Vec<u8> {
@@ -742,7 +1262,7 @@ mod tests {
         assert_eq!(lines.len(), 4);
         assert_eq!(lines[0]["result"]["protocolVersion"], "2025-06-18");
         assert_eq!(lines[0]["result"]["serverInfo"]["name"], "goodgood");
-        assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 11);
+        assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 12);
         assert_eq!(lines[2]["result"]["isError"], false);
         let text = lines[2]["result"]["content"][0]["text"].as_str().unwrap();
         let overview: Value = serde_json::from_str(text).unwrap();
@@ -856,5 +1376,465 @@ mod tests {
         let detail = bridge_failure(&error);
         assert!(!detail.contains("ContosoPrivate"));
         assert!(detail.contains(&goodgood_core::diagnostics::io(&error)));
+    }
+
+    fn proposal_snapshot() -> Arc<Snapshot> {
+        let row = |pid, ppid, created, name: &str, path: &str| ProcessRow {
+            pid,
+            ppid,
+            create_time: created,
+            name: name.into(),
+            path: Some(path.into()),
+            company: Some("Example Corp".into()),
+            facts: goodgood_core::process::Facts {
+                elevated: Some(false),
+                ..Default::default()
+            },
+            session_id: 1,
+            ..Default::default()
+        };
+        let mut bridge = row(
+            200,
+            300,
+            2000,
+            "goodgood.exe",
+            r"C:\Program Files\GoodGood\goodgood.exe",
+        );
+        bridge.ppid = 300;
+        let mut client = row(300, 100, 1000, "client.exe", r"C:\Apps\client.exe");
+        client.description = Some("Example Client".into());
+        let target = row(400, 300, 4000, "work.exe", r"C:\Apps\work.exe");
+        let explorer = row(500, 100, 5000, "explorer.exe", r"C:\Windows\explorer.exe");
+        Arc::new(sample(vec![bridge, client, target, explorer]))
+    }
+
+    fn decode_reply<T: serde::de::DeserializeOwned>(reply: &[u8]) -> Result<T, Reply> {
+        match serde_json::from_slice::<Reply>(reply).unwrap() {
+            Reply::Answer(value) => Ok(serde_json::from_value(value).unwrap()),
+            refused => Err(refused),
+        }
+    }
+
+    #[test]
+    fn the_host_proposes_actions_and_records_the_users_decision() {
+        let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        reset_state();
+        let identifier = test_identifier();
+        let (host, dir) = test_host(&identifier, Some(proposal_snapshot()), false);
+        let sources = HostSources {
+            host: host.clone(),
+            folders: Vec::new(),
+            client: Mutex::new(None),
+        };
+        let bridge = user_pipe::Client {
+            pid: 200,
+            started: Some(2000),
+        };
+        let ask = |query: Query| -> Reply {
+            let request = Request {
+                protocol: PROTOCOL,
+                query,
+            };
+            let bytes = serde_json::to_vec(&request).unwrap();
+            serde_json::from_slice(&respond(&sources, &bytes, bridge)).unwrap()
+        };
+        // AI access on, but the action's own switch off: refused.
+        ACTION_POLICY.lock().unwrap().switches.ai_access = true;
+        let refused = match ask(Query::ProposeAction {
+            pid: 400,
+            action: ProcessAction::EfficiencyMode { enabled: true },
+            reason: "save power".into(),
+        }) {
+            Reply::Refused { reason, message } => (reason, message),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(refused.0, Refusal::Unavailable);
+        assert!(refused.1.contains("process settings"));
+
+        set_action_switches(true, false, Vec::new());
+        let created: ProposalCreated = decode_reply(&respond(
+            &sources,
+            &serde_json::to_vec(&Request {
+                protocol: PROTOCOL,
+                query: Query::ProposeAction {
+                    pid: 400,
+                    action: ProcessAction::EfficiencyMode { enabled: true },
+                    reason: "save\u{0007} power\n".into(),
+                },
+            })
+            .unwrap(),
+            bridge,
+        ))
+        .unwrap();
+        assert_eq!(created.expires_in_ms, PROPOSAL_TTL_MS);
+        // The dialog gets GoodGood's own values, with the AI reason cleaned.
+        let event = host
+            .drain()
+            .into_iter()
+            .find(|event| event.name == "ai-access-proposal")
+            .expect("proposal event");
+        let prompt: action_rules::ProposalPrompt = serde_json::from_value(event.value).unwrap();
+        assert_eq!(prompt.id, created.id);
+        assert_eq!(prompt.pid, 400);
+        assert_eq!(prompt.name, "work.exe");
+        assert_eq!(prompt.path, r"C:\Apps\work.exe");
+        assert_eq!(prompt.publisher.as_deref(), Some("Example Corp"));
+        assert_eq!(prompt.client.as_deref(), Some("Example Client"));
+        assert_eq!(prompt.reason, "save power");
+
+        let pending: ProposalStatus = decode_reply(&respond(
+            &sources,
+            &serde_json::to_vec(&Request {
+                protocol: PROTOCOL,
+                query: Query::ActionStatus {
+                    id: created.id.clone(),
+                },
+            })
+            .unwrap(),
+            bridge,
+        ))
+        .unwrap();
+        assert_eq!(pending.status, ProposalState::Pending);
+        assert!(pending.target.is_none());
+
+        decide(&created.id, false);
+        decide(&created.id, true);
+        let declined: ProposalStatus = decode_reply(&respond(
+            &sources,
+            &serde_json::to_vec(&Request {
+                protocol: PROTOCOL,
+                query: Query::ActionStatus {
+                    id: created.id.clone(),
+                },
+            })
+            .unwrap(),
+            bridge,
+        ))
+        .unwrap();
+        assert_eq!(declined.status, ProposalState::Declined);
+        assert!(declined.target.is_none());
+
+        // Termination needs its own switch, then acceptance carries the
+        // snapshot identity the bridge checks again.
+        set_action_switches(true, true, Vec::new());
+        let created: ProposalCreated = decode_reply(&respond(
+            &sources,
+            &serde_json::to_vec(&Request {
+                protocol: PROTOCOL,
+                query: Query::ProposeAction {
+                    pid: 400,
+                    action: ProcessAction::Terminate,
+                    reason: "not responding".into(),
+                },
+            })
+            .unwrap(),
+            bridge,
+        ))
+        .unwrap();
+        host.drain();
+        decide(&created.id, true);
+        let approved: ProposalStatus = decode_reply(&respond(
+            &sources,
+            &serde_json::to_vec(&Request {
+                protocol: PROTOCOL,
+                query: Query::ActionStatus {
+                    id: created.id.clone(),
+                },
+            })
+            .unwrap(),
+            bridge,
+        ))
+        .unwrap();
+        assert_eq!(approved.status, ProposalState::Approved);
+        assert_eq!(approved.action, Some(ProcessAction::Terminate));
+        let target = approved.target.unwrap();
+        assert_eq!(target.pid, 400);
+        assert_eq!(target.create_time, 4000);
+        assert_eq!(target.path, r"C:\Apps\work.exe");
+
+        // The requesting bridge, its client and protected targets are refused.
+        for (pid, expected) in [
+            (200, "bridge"),
+            (300, "AI client"),
+            (500, "protected Windows"),
+        ] {
+            let message = match ask(Query::ProposeAction {
+                pid,
+                action: ProcessAction::Terminate,
+                reason: "test".into(),
+            }) {
+                Reply::Refused { message, .. } => message,
+                other => panic!("{other:?}"),
+            };
+            assert!(message.contains(expected), "{pid}: {message}");
+        }
+        // End the pipe's instance before cleaning up the directory.
+        apply(&host, false);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn mock_proposal(
+        elevated: bool,
+        replies: Vec<Result<Asked, String>>,
+        verify_error: Option<&str>,
+        execute_error: Option<&str>,
+    ) -> (Result<Value, String>, Vec<Query>, usize, usize, usize) {
+        let mut replies = std::collections::VecDeque::from(replies);
+        let mut asked = Vec::new();
+        let mut sleeps = 0usize;
+        let mut verified = 0usize;
+        let mut executed = 0usize;
+        let clock = std::cell::Cell::new(Duration::ZERO);
+        let base = std::time::Instant::now();
+        let result = bridge_proposal(
+            400,
+            &ProcessAction::Terminate,
+            "stuck",
+            elevated,
+            &mut |query| {
+                asked.push(query.clone());
+                replies.pop_front().unwrap_or_else(|| {
+                    Ok(Asked::Answer(
+                        serde_json::to_value(ProposalStatus {
+                            status: ProposalState::Pending,
+                            action: None,
+                            target: None,
+                        })
+                        .unwrap(),
+                    ))
+                })
+            },
+            &mut |_| {
+                verified += 1;
+                verify_error.map(str::to_owned).map_or(Ok(()), Err)
+            },
+            &mut |target, _| {
+                assert_eq!(target.pid, 400);
+                executed += 1;
+                execute_error
+                    .map(str::to_owned)
+                    .map_or(Ok("The process was ended.".into()), Err)
+            },
+            &mut || base + clock.get(),
+            &mut |duration| {
+                sleeps += 1;
+                clock.set(clock.get() + duration);
+            },
+        );
+        (result, asked, sleeps, verified, executed)
+    }
+
+    fn target_identity() -> TargetIdentity {
+        TargetIdentity {
+            pid: 400,
+            create_time: 4000,
+            path: r"C:\Apps\work.exe".into(),
+            name: "work.exe".into(),
+        }
+    }
+
+    fn created_reply_with(id: &str, expires_in_ms: u64) -> Result<Asked, String> {
+        Ok(Asked::Answer(
+            serde_json::to_value(ProposalCreated {
+                id: id.into(),
+                expires_in_ms,
+            })
+            .unwrap(),
+        ))
+    }
+
+    fn created_reply(id: &str) -> Result<Asked, String> {
+        created_reply_with(id, PROPOSAL_TTL_MS)
+    }
+
+    fn status_reply(status: ProposalStatus) -> Result<Asked, String> {
+        Ok(Asked::Answer(serde_json::to_value(status).unwrap()))
+    }
+
+    #[test]
+    fn an_elevated_bridge_refuses_every_action_before_asking() {
+        let (result, asked, ..) = mock_proposal(true, Vec::new(), None, None);
+        let result = result.unwrap();
+        assert_eq!(result["status"], "refused");
+        assert_eq!(result["approved"], false);
+        assert!(
+            result["reason"]
+                .as_str()
+                .unwrap()
+                .contains("administrator rights")
+        );
+        assert!(asked.is_empty());
+    }
+
+    #[test]
+    fn the_bridge_waits_for_the_users_decision_and_executes_only_after_approval() {
+        let pending = ProposalStatus {
+            status: ProposalState::Pending,
+            action: None,
+            target: None,
+        };
+        // Declined: no verification or execution.
+        let (result, asked, sleeps, verified, executed) = mock_proposal(
+            false,
+            vec![
+                created_reply("p1"),
+                status_reply(pending.clone()),
+                status_reply(ProposalStatus {
+                    status: ProposalState::Declined,
+                    action: None,
+                    target: None,
+                }),
+            ],
+            None,
+            None,
+        );
+        let result = result.unwrap();
+        assert_eq!(result["status"], "declined");
+        assert_eq!(result["approved"], false);
+        assert_eq!(asked.len(), 3);
+        assert_eq!(sleeps, 1);
+        assert_eq!((verified, executed), (0, 0));
+        assert_eq!(
+            asked[0],
+            Query::ProposeAction {
+                pid: 400,
+                action: ProcessAction::Terminate,
+                reason: "stuck".into(),
+            }
+        );
+        assert_eq!(asked[1], Query::ActionStatus { id: "p1".into() });
+
+        // Expired by the host, and expired by the bridge's own deadline.
+        let (result, ..) = mock_proposal(
+            false,
+            vec![
+                created_reply("p2"),
+                status_reply(ProposalStatus {
+                    status: ProposalState::Expired,
+                    action: None,
+                    target: None,
+                }),
+            ],
+            None,
+            None,
+        );
+        assert_eq!(result.unwrap()["status"], "expired");
+        let (result, _, sleeps, verified, executed) =
+            mock_proposal(false, vec![created_reply_with("p3", 1_000)], None, None);
+        let result = result.unwrap();
+        assert_eq!(result["status"], "expired");
+        assert_eq!(result["approved"], false);
+        assert_eq!(verified + executed, 0);
+        // The loop keeps asking until its deadline; each mock sleep advances it.
+        assert!(sleeps > 0);
+
+        // Accepted: verified, then executed once.
+        let approved = ProposalStatus {
+            status: ProposalState::Approved,
+            action: Some(ProcessAction::Terminate),
+            target: Some(target_identity()),
+        };
+        let (result, asked, _, verified, executed) = mock_proposal(
+            false,
+            vec![
+                created_reply("p4"),
+                status_reply(pending.clone()),
+                status_reply(approved.clone()),
+            ],
+            None,
+            None,
+        );
+        let result = result.unwrap();
+        assert_eq!(result["status"], "done");
+        assert_eq!(result["approved"], true);
+        assert_eq!(result["message"], "The process was ended.");
+        assert_eq!((verified, executed), (1, 1));
+        assert_eq!(asked.len(), 3);
+
+        // Refused by the host before any dialog.
+        let (result, asked, ..) = mock_proposal(
+            false,
+            vec![Ok(Asked::Refused("switches are off".into()))],
+            None,
+            None,
+        );
+        let result = result.unwrap();
+        assert_eq!(result["status"], "refused");
+        assert_eq!(result["reason"], "switches are off");
+        assert_eq!(asked.len(), 1);
+
+        // A failed re-check or execution is reported as failed, approved.
+        let (result, _, _, verified, executed) = mock_proposal(
+            false,
+            vec![created_reply("p5"), status_reply(approved.clone())],
+            Some("The process file changed."),
+            None,
+        );
+        let result = result.unwrap();
+        assert_eq!(result["status"], "failed");
+        assert_eq!(result["approved"], true);
+        assert_eq!(result["reason"], "The process file changed.");
+        assert_eq!((verified, executed), (1, 0));
+        let (result, _, _, verified, executed) = mock_proposal(
+            false,
+            vec![created_reply("p6"), status_reply(approved)],
+            None,
+            Some("Access was denied."),
+        );
+        let result = result.unwrap();
+        assert_eq!(result["status"], "failed");
+        assert_eq!(result["approved"], true);
+        assert_eq!(result["reason"], "Access was denied.");
+        assert_eq!((verified, executed), (1, 1));
+
+        // Transport errors stay errors (isError in MCP).
+        let (result, ..) = mock_proposal(
+            false,
+            vec![Err("GoodGood is not running.".into())],
+            None,
+            None,
+        );
+        assert_eq!(result.unwrap_err(), "GoodGood is not running.");
+    }
+
+    #[test]
+    fn action_values_map_to_the_core_actions() {
+        assert_eq!(
+            priority_from_action(ActionPriority::Idle),
+            CorePriority::Idle
+        );
+        assert_eq!(
+            priority_from_action(ActionPriority::BelowNormal),
+            CorePriority::BelowNormal
+        );
+        assert_eq!(
+            priority_from_action(ActionPriority::Normal),
+            CorePriority::Normal
+        );
+        assert_eq!(
+            priority_from_action(ActionPriority::AboveNormal),
+            CorePriority::AboveNormal
+        );
+        assert_eq!(
+            priority_from_action(ActionPriority::High),
+            CorePriority::High
+        );
+        // Realtime is not among the proposed priorities.
+        assert_eq!(priority_name(CorePriority::Realtime), "realtime");
+        assert!(same_path(r"C:\Apps\Work.exe", r"c:\apps\work.exe"));
+        assert!(same_path(r"\\?\C:\Apps\work.exe", r"C:\Apps\work.exe"));
+        assert!(!same_path(r"C:\Apps\work.exe", r"C:\Apps\other.exe"));
+        let target = target_identity();
+        assert!(check_target_identity(&target, r"C:\Apps\work.exe", Some(false)).is_ok());
+        for (path, elevated, expected) in [
+            (r"C:\Apps\other.exe", Some(false), "changed"),
+            (r"C:\Apps\work.exe", Some(true), "administrator"),
+            (r"C:\Apps\work.exe", None, "administrator"),
+        ] {
+            let error = check_target_identity(&target, path, elevated).unwrap_err();
+            assert!(error.contains(expected), "{error}");
+        }
+        assert!(action_error_text(&ActionError::NotFound).contains("exited"));
+        assert!(action_error_text(&ActionError::Unsupported).contains("affinity"));
     }
 }

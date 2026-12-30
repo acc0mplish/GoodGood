@@ -1,4 +1,5 @@
 use super::*;
+mod ai_action;
 mod file_lock;
 pub(super) mod inspect;
 mod process_actions;
@@ -207,7 +208,7 @@ impl DialogFrame {
 }
 
 /// Dialogs that open over whatever is open.
-const STACKING: [&str; 7] = [
+const STACKING: [&str; 8] = [
     "confirm",
     "end",
     "endTree",
@@ -215,6 +216,7 @@ const STACKING: [&str; 7] = [
     "signOut",
     "closeConnection",
     "priority",
+    "aiAction",
 ];
 const PRIORITIES: [&str; 6] = [
     "idle",
@@ -485,6 +487,7 @@ impl Desktop {
                 None,
             ),
             "ruleEvents" => (label("settings.rules.events.title"), String::new(), None),
+            "aiAction" => (label("aiAccess.action.title"), String::new(), None),
             #[cfg(feature = "remediation")]
             "auditReview" => (label("auditPage.review.title"), String::new(), None),
             "auditEvidence" => (label("auditPage.report.title"), String::new(), None),
@@ -838,8 +841,16 @@ impl Desktop {
             return;
         }
         window.close_all_dialogs(cx);
-        let closed = self.modal.take().into_iter().chain(self.ui.below.drain(..));
-        for id in closed.map(|modal| modal.id).collect::<Vec<_>>() {
+        let closed: Vec<Modal> = self
+            .modal
+            .take()
+            .into_iter()
+            .chain(self.ui.below.drain(..))
+            .collect();
+        for modal in &closed {
+            self.ai_action_dismissed(modal, window, cx);
+        }
+        for id in closed.iter().map(|modal| modal.id).collect::<Vec<_>>() {
             self.forget_dialog(id);
         }
     }
@@ -885,6 +896,7 @@ impl Desktop {
             self.ui.input_subscriptions.clear();
         }
         match closed.kind.as_str() {
+            "aiAction" => self.ai_action_dismissed(&closed, window, cx),
             "rulePreview" => self.rule_preview_closed(),
             "ruleEvents" => self.rule_events_closed(),
             "auditEvidence" => self.audit_view_shot(None, window, cx),
@@ -1368,6 +1380,10 @@ impl Desktop {
                     .overlay_closable(closable);
                 self.dump_dialog(dialog, &modal, window, cx)
             }
+            "aiAction" => {
+                let dialog = self.surface(dialog, id, 560., 20., window, cx);
+                self.ai_action_dialog(dialog, &modal, cx)
+            }
             _ => {
                 let dialog = self.surface(dialog, id, 420., 16., window, cx);
                 self.confirm_view(dialog, &modal, cx)
@@ -1584,6 +1600,10 @@ impl Desktop {
             }
             "update" => {
                 self.update_primary(window, cx);
+                return;
+            }
+            "aiAction" => {
+                self.ai_action_answer(modal.id, true, window, cx);
                 return;
             }
             "note" => self.set_mark(

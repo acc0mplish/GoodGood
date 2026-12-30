@@ -8,6 +8,11 @@ use goodgood_app::automation::protocol::{AccessStatus, LastAccess};
 
 /// The preference that allows AI clients; off until turned on.
 const PREFERENCE: &str = "aiAccess";
+/// The two process action switches; both off until turned on.
+const PROCESS_SETTINGS: &str = "aiAccessProcessSettings";
+const TERMINATE: &str = "aiAccessTerminate";
+/// Executable names kept out of AI actions, edited in preferences only.
+const PROTECTED_PROCESSES: &str = "aiAccessProtectedProcesses";
 /// Where the host's `AccessStatus` waits for the page to draw.
 const STATUS: &str = "aiAccess";
 const STATUS_COMMAND: &str = "ai_access_status";
@@ -79,11 +84,35 @@ impl Desktop {
         self.prefs.get(PREFERENCE, false)
     }
 
+    /// Sends the stored action switches and protected names to the host, so
+    /// a proposal is judged by what the settings page last saved.
+    pub(in crate::frontend) fn sync_ai_action_switches(&self) {
+        crate::automation::set_action_switches(
+            self.prefs.get(PROCESS_SETTINGS, false),
+            self.prefs.get(TERMINATE, false),
+            self.prefs
+                .get::<Vec<String>>(PROTECTED_PROCESSES, Vec::new()),
+        );
+    }
+
+    /// Saves one of the two action switches and tells the host at once.
+    pub(in crate::frontend) fn ai_action_preference(
+        &mut self,
+        key: &str,
+        on: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.prefs.set(key, json!(on));
+        self.sync_ai_action_switches();
+        cx.notify();
+    }
+
     /// Saves the switch and keeps the screen state consistent with it: off
     /// folds the status and setup cards and drops what was copied, on asks
     /// the host for the pipe's state at once.
     fn set_ai_access(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.preference(PREFERENCE, json!(on), window, cx);
+        self.sync_ai_action_switches();
         if on {
             self.ui.errors.remove("aiAccessStatus");
             self.request(STATUS_COMMAND, json!({}), Some(STATUS), window, cx);
@@ -249,6 +278,63 @@ impl Desktop {
         if !on {
             return;
         }
+
+        // Process actions are allowed one kind at a time and are off until
+        // switched on; both ask in a confirmation dialog before running.
+        let process_desc = div()
+            .flex()
+            .flex_col()
+            .child(label("aiAccess.actions.processSettings.desc"));
+        let process_switch = self.toggle(
+            PROCESS_SETTINGS,
+            label("aiAccess.actions.processSettings.title"),
+            self.prefs.get(PROCESS_SETTINGS, false),
+            false,
+            |this, on, _window, cx| {
+                this.ai_action_preference(PROCESS_SETTINGS, on, cx);
+            },
+            window,
+            cx,
+        );
+        cards.push((
+            CardWidth::Full,
+            self.setting(
+                "aiAccessProcessSettings",
+                self.glyph("BoltIcon"),
+                label("aiAccess.actions.processSettings.title"),
+                Some(process_desc.into_any_element()),
+                None,
+                vec![process_switch],
+                false,
+            ),
+        ));
+        let terminate_desc = div()
+            .flex()
+            .flex_col()
+            .child(label("aiAccess.actions.terminate.desc"));
+        let terminate_switch = self.toggle(
+            TERMINATE,
+            label("aiAccess.actions.terminate.title"),
+            self.prefs.get(TERMINATE, false),
+            false,
+            |this, on, _window, cx| {
+                this.ai_action_preference(TERMINATE, on, cx);
+            },
+            window,
+            cx,
+        );
+        cards.push((
+            CardWidth::Full,
+            self.setting(
+                "aiAccessTerminate",
+                self.glyph("PowerIcon"),
+                label("aiAccess.actions.terminate.title"),
+                Some(terminate_desc.into_any_element()),
+                None,
+                vec![terminate_switch],
+                false,
+            ),
+        ));
 
         let template = goodgood_core::i18n::text("aiAccess.setup.instructionText");
         let texts = copy_texts(status.as_ref(), on, &template);

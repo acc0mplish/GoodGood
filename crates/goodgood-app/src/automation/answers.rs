@@ -66,6 +66,10 @@ const LAUNCHERS: &[&str] = &[
 /// it: its parent, past shells that only launched it, by its description or
 /// else its name. None while the bridge is not in the sample yet.
 pub fn client_of(snapshot: &Snapshot, bridge: u32) -> Option<String> {
+    client_label(client_process(snapshot, bridge)?)
+}
+
+fn client_process(snapshot: &Snapshot, bridge: u32) -> Option<&ProcessRow> {
     let find = |pid: u32| snapshot.processes.iter().find(|p| p.pid == pid);
     let mut child = find(bridge)?;
     for _ in 0..4 {
@@ -76,15 +80,46 @@ pub fn client_of(snapshot: &Snapshot, bridge: u32) -> Option<String> {
             .iter()
             .any(|l| l.eq_ignore_ascii_case(parent.name.as_ref()))
         {
-            return parent
-                .description
-                .as_deref()
-                .and_then(client_name)
-                .or_else(|| client_name(parent.name.as_ref()));
+            return Some(parent);
         }
         child = parent;
     }
     None
+}
+
+fn client_label(parent: &ProcessRow) -> Option<String> {
+    parent
+        .description
+        .as_deref()
+        .and_then(client_name)
+        .or_else(|| client_name(parent.name.as_ref()))
+}
+
+/// Whether the sample lists the bridge process `bridge` as started at
+/// `started` (the time the pipe read when it connected). A stale sample or a
+/// reused PID does not count.
+pub fn bridge_listed(snapshot: &Snapshot, bridge: u32, started: Option<i64>) -> bool {
+    let Some(started) = started.filter(|at| *at > 0) else {
+        return false;
+    };
+    snapshot
+        .processes
+        .iter()
+        .any(|p| p.pid == bridge && p.create_time == started)
+}
+
+/// The process that started the bridge and its display name, when the sample
+/// lists that bridge instance and its client.
+pub fn client_of_bridge(
+    snapshot: &Snapshot,
+    bridge: u32,
+    started: Option<i64>,
+) -> Option<(u32, String)> {
+    if !bridge_listed(snapshot, bridge, started) {
+        return None;
+    }
+    let parent = client_process(snapshot, bridge)?;
+    Some((parent.pid, client_label(parent)?))
 }
 
 fn client_name(value: &str) -> Option<String> {
@@ -168,6 +203,9 @@ pub fn answer(query: &Query, sources: &dyn Sources) -> Result<Value, Refused> {
             services(sources, state.as_deref(), name.as_deref(), *limit)
         }
         Query::Startup => Ok(startup(sources)),
+        Query::ProposeAction { .. } | Query::ActionStatus { .. } => Err(unavailable(
+            "Process action queries are answered by the running GoodGood.",
+        )),
     }
 }
 
@@ -2114,6 +2152,32 @@ mod tests {
             .push(row(361, 370, "goodgood.exe", 0., 0));
         snapshot.processes.push(row(370, 4, "late.exe", 0., 0));
         assert_eq!(client_of(&snapshot, 361), None);
+    }
+
+    #[test]
+    fn a_bridge_and_its_client_are_identified_only_for_that_start_time() {
+        let mut snapshot = Snapshot {
+            seq: 0,
+            timestamp: NOW,
+            system: SystemStats::default(),
+            hardware: Hardware::default(),
+            processes: Vec::new(),
+            sessions: Vec::new(),
+            process_network: false,
+            local_network: Default::default(),
+        };
+        let mut client = row(300, 4, "Client.exe", 0., 0);
+        client.description = Some("Example Client".into());
+        snapshot.processes = vec![client, row(320, 300, "goodgood.exe", 0., 0)];
+        let started = snapshot.processes[1].create_time;
+        assert!(bridge_listed(&snapshot, 320, Some(started)));
+        assert!(!bridge_listed(&snapshot, 320, Some(started + 1)));
+        assert!(!bridge_listed(&snapshot, 320, None));
+        assert_eq!(
+            client_of_bridge(&snapshot, 320, Some(started)),
+            Some((300, "Example Client".into()))
+        );
+        assert_eq!(client_of_bridge(&snapshot, 320, Some(started + 1)), None);
     }
 
     #[test]

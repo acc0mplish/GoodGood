@@ -11,7 +11,10 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::format::parse_time;
-use super::protocol::{HistorySort, ProcessMetric, ProcessSort, Query, SeriesMetrics};
+use super::protocol::{
+    ACTION_REASON_MAX, ActionPriority, HistorySort, ProcessAction, ProcessMetric, ProcessSort,
+    Query, SeriesMetrics,
+};
 
 const DAY_MS: i64 = 24 * 3600 * 1000;
 
@@ -196,6 +199,43 @@ const TOOLS: &[Tool] = &[
         arguments: Vec::new,
         required: &[],
     },
+    Tool {
+        name: "propose_process_action",
+        description: "Ask the user to approve one change to a running process in a confirmation dialog in GoodGood; nothing changes unless the user accepts. The call waits for the user's answer and returns a compact JSON result with status done, failed, declined, expired or refused. Actions: efficiencyMode (with enabled), priority (with priority; realtime is not allowed), affinity (with group and a 64-bit mask of processors in that group), or terminate (ends that one process, not its children or a process tree). Administrator processes, Windows core processes, services, security software, GoodGood itself and the requesting AI client are refused. Process settings and termination each also need to be allowed in GoodGood's settings.",
+        arguments: || {
+            vec![
+                (
+                    "action",
+                    json!({"type": "string", "enum": ["efficiencyMode", "priority", "affinity", "terminate"], "description": "The kind of change to propose."}),
+                ),
+                (
+                    "pid",
+                    json!({"type": "integer", "minimum": 0, "description": "Process ID, as list_processes gives it."}),
+                ),
+                (
+                    "reason",
+                    json!({"type": "string", "minLength": 1, "maxLength": ACTION_REASON_MAX, "description": "Why the action is suggested, shown to the user as plain text; at most 500 characters."}),
+                ),
+                (
+                    "enabled",
+                    json!({"type": "boolean", "description": "For efficiencyMode: true turns efficiency mode on, false turns it off."}),
+                ),
+                (
+                    "priority",
+                    json!({"type": "string", "enum": ["high", "aboveNormal", "normal", "belowNormal", "idle"], "description": "For priority: the new priority class. realtime is not allowed."}),
+                ),
+                (
+                    "group",
+                    json!({"type": "integer", "minimum": 0, "maximum": 65535, "description": "For affinity: the processor group; 0 for the first group."}),
+                ),
+                (
+                    "mask",
+                    json!({"type": "string", "description": "For affinity: the processors in that group as a 64-bit mask, in decimal or 0x hex, for example \"0x3\" for processors 0 and 1."}),
+                ),
+            ]
+        },
+        required: &["action", "pid", "reason"],
+    },
 ];
 
 /// The `tools/list` result.
@@ -207,6 +247,7 @@ pub fn list() -> Value {
                 .into_iter()
                 .map(|(name, schema)| (name.to_owned(), schema))
                 .collect();
+            let read_only = tool.name != "propose_process_action";
             // Plain object schemas only: some clients' function calling accepts
             // no type lists or conditionals and then drops every tool.
             json!({
@@ -219,9 +260,9 @@ pub fn list() -> Value {
                     "additionalProperties": false,
                 },
                 "annotations": {
-                    "readOnlyHint": true,
-                    "destructiveHint": false,
-                    "idempotentHint": true,
+                    "readOnlyHint": read_only,
+                    "destructiveHint": !read_only,
+                    "idempotentHint": read_only,
                     "openWorldHint": false,
                 },
             })
@@ -253,6 +294,14 @@ const HISTORY_RANKINGS: &[(&str, HistorySort)] = &[
     ("disk", HistorySort::Disk),
     ("network", HistorySort::Network),
     ("gpu", HistorySort::Gpu),
+];
+
+const ACTION_PRIORITIES: &[(&str, ActionPriority)] = &[
+    ("idle", ActionPriority::Idle),
+    ("belowNormal", ActionPriority::BelowNormal),
+    ("normal", ActionPriority::Normal),
+    ("aboveNormal", ActionPriority::AboveNormal),
+    ("high", ActionPriority::High),
 ];
 
 /// The query a tool call asks. `now` is Unix milliseconds; `offset_at`
@@ -368,6 +417,82 @@ pub fn query(
             limit: args.limit(50, 300)?,
         },
         "list_startup_items" => Query::Startup,
+        "propose_process_action" => {
+            let pid = args.pid()?;
+            let action_name = args.text("action")?.unwrap_or_default();
+            let reason = args.text("reason")?.unwrap_or_default();
+            if reason.trim().is_empty() {
+                return Err(bad("`reason` is required."));
+            }
+            if reason.chars().count() > ACTION_REASON_MAX {
+                return Err(bad(format!(
+                    "`reason` is at most {ACTION_REASON_MAX} characters."
+                )));
+            }
+            let unused = |names: &[&str]| -> Result<(), CallError> {
+                match names.iter().find(|name| args.get(name).is_some()) {
+                    Some(name) => Err(bad(format!("`{}` is not used with {action_name}.", *name))),
+                    None => Ok(()),
+                }
+            };
+            let action = match action_name.to_ascii_lowercase().as_str() {
+                "efficiencymode" => {
+                    unused(&["priority", "group", "mask"])?;
+                    let enabled = match args.get("enabled") {
+                        Some(Value::Bool(on)) => *on,
+                        Some(_) => return Err(bad("`enabled` is true or false.")),
+                        None => {
+                            return Err(bad("`enabled` is required for efficiencyMode."));
+                        }
+                    };
+                    ProcessAction::EfficiencyMode { enabled }
+                }
+                "priority" => {
+                    unused(&["enabled", "group", "mask"])?;
+                    let priority = match args.get("priority") {
+                        None => return Err(bad("`priority` is required for priority.")),
+                        Some(_) => {
+                            let text = args.text("priority")?.unwrap_or_default();
+                            if text.eq_ignore_ascii_case("realtime") {
+                                return Err(bad(
+                                    "`priority` is high, aboveNormal, normal, belowNormal or idle; realtime is not allowed.",
+                                ));
+                            }
+                            chosen("priority", &text, ACTION_PRIORITIES)?
+                        }
+                    };
+                    ProcessAction::Priority { priority }
+                }
+                "affinity" => {
+                    unused(&["enabled", "priority"])?;
+                    let group = match args.integer("group")? {
+                        Some(group) if (0..=i64::from(u16::MAX)).contains(&group) => group as u16,
+                        Some(_) => return Err(bad("`group` is 0 to 65535.")),
+                        None => return Err(bad("`group` is required for affinity.")),
+                    };
+                    let mask = match args.mask()? {
+                        Some(mask) if mask != 0 => mask,
+                        Some(_) => return Err(bad("`mask` must name at least one processor.")),
+                        None => return Err(bad("`mask` is required for affinity.")),
+                    };
+                    ProcessAction::Affinity { group, mask }
+                }
+                "terminate" => {
+                    unused(&["enabled", "priority", "group", "mask"])?;
+                    ProcessAction::Terminate
+                }
+                _ => {
+                    return Err(bad(
+                        "`action` is one of efficiencyMode, priority, affinity, terminate.",
+                    ));
+                }
+            };
+            Query::ProposeAction {
+                pid,
+                action,
+                reason,
+            }
+        }
         _ => return Err(CallError::Unknown),
     })
 }
@@ -434,6 +559,32 @@ impl Args<'_> {
 
     fn pid(&self) -> Result<u32, CallError> {
         u32::try_from(self.integer("pid")?.unwrap_or(-1)).map_err(|_| bad("`pid` is a process ID."))
+    }
+
+    fn mask(&self) -> Result<Option<u64>, CallError> {
+        match self.get("mask") {
+            None => Ok(None),
+            Some(Value::Number(number)) => number
+                .as_u64()
+                .map(Some)
+                .ok_or_else(|| bad("`mask` is a 64-bit processor mask.")),
+            Some(Value::String(text)) => {
+                let text = text.trim();
+                let parsed = if let Some(hex) =
+                    text.strip_prefix("0x").or_else(|| text.strip_prefix("0X"))
+                {
+                    u64::from_str_radix(hex, 16)
+                } else {
+                    text.parse::<u64>()
+                };
+                parsed
+                    .map(Some)
+                    .map_err(|_| bad("`mask` is a 64-bit processor mask, in decimal or 0x hex."))
+            }
+            Some(_) => Err(bad(
+                "`mask` is a 64-bit processor mask, in decimal or 0x hex.",
+            )),
+        }
     }
 
     fn count(&self, name: &str, default: usize, max: usize) -> Result<usize, CallError> {
@@ -519,7 +670,7 @@ mod tests {
     fn every_tool_is_listed_and_read_only() {
         let listed = list();
         let tools = listed["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 11);
+        assert_eq!(tools.len(), 12);
         assert_eq!(tools.len(), TOOLS.len());
         let mut names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
         names.sort_unstable();
@@ -537,11 +688,13 @@ mod tests {
                 "list_processes",
                 "list_services",
                 "list_startup_items",
+                "propose_process_action",
             ]
         );
         for tool in tools {
-            assert_eq!(tool["annotations"]["readOnlyHint"], true);
-            assert_eq!(tool["annotations"]["destructiveHint"], false);
+            let propose = tool["name"] == "propose_process_action";
+            assert_eq!(tool["annotations"]["readOnlyHint"], !propose);
+            assert_eq!(tool["annotations"]["destructiveHint"], propose);
             assert_eq!(tool["inputSchema"]["type"], "object");
             for required in tool["inputSchema"]["required"].as_array().unwrap() {
                 let required = required.as_str().unwrap();
@@ -565,10 +718,79 @@ mod tests {
                 "get_process" | "get_process_history" => json!({"pid": 4}),
                 "get_history_series" => json!({"keys": ["cpu"]}),
                 "get_history_moment" => json!({"at": "now"}),
+                "propose_process_action" => {
+                    json!({"action": "efficiencyMode", "pid": 4, "reason": "test", "enabled": true})
+                }
                 _ => json!({}),
             };
             assert!(ask(tool.name, arguments).is_ok(), "{}", tool.name);
         }
+    }
+
+    #[test]
+    fn process_action_arguments_become_their_actions() {
+        assert_eq!(
+            ask(
+                "propose_process_action",
+                json!({"action": "efficiencyMode", "pid": 1234, "reason": "save power", "enabled": false})
+            ),
+            Ok(Query::ProposeAction {
+                pid: 1234,
+                action: ProcessAction::EfficiencyMode { enabled: false },
+                reason: "save power".into()
+            })
+        );
+        for (name, expected) in [
+            ("high", ActionPriority::High),
+            ("aboveNormal", ActionPriority::AboveNormal),
+            ("normal", ActionPriority::Normal),
+            ("belowNormal", ActionPriority::BelowNormal),
+            ("idle", ActionPriority::Idle),
+        ] {
+            assert_eq!(
+                ask(
+                    "propose_process_action",
+                    json!({"action": "priority", "pid": 8, "reason": "r", "priority": name})
+                ),
+                Ok(Query::ProposeAction {
+                    pid: 8,
+                    action: ProcessAction::Priority { priority: expected },
+                    reason: "r".into()
+                })
+            );
+        }
+        for (mask, expected) in [
+            (json!("0x3"), 3u64),
+            (json!("10"), 10),
+            (json!(7), 7),
+            (json!(u64::MAX), u64::MAX),
+        ] {
+            assert_eq!(
+                ask(
+                    "propose_process_action",
+                    json!({"action": "affinity", "pid": 9, "reason": "pin", "group": 1, "mask": mask})
+                ),
+                Ok(Query::ProposeAction {
+                    pid: 9,
+                    action: ProcessAction::Affinity {
+                        group: 1,
+                        mask: expected
+                    },
+                    reason: "pin".into()
+                })
+            );
+        }
+        assert_eq!(
+            ask(
+                "propose_process_action",
+                json!({"action": "terminate", "pid": 9, "reason": "stuck"})
+            ),
+            Ok(Query::ProposeAction {
+                pid: 9,
+                action: ProcessAction::Terminate,
+                reason: "stuck".into()
+            })
+        );
     }
 
     #[test]
@@ -754,6 +976,79 @@ mod tests {
             ("list_services", json!({"state": "paused"})),
             ("get_overview", json!([1])),
             ("get_overview", json!({"limit": 5})),
+            ("propose_process_action", json!({})),
+            (
+                "propose_process_action",
+                json!({"action": "efficiencyMode", "pid": 4}),
+            ),
+            (
+                "propose_process_action",
+                json!({"action": "efficiencyMode", "pid": 4, "reason": " "}),
+            ),
+            (
+                "propose_process_action",
+                json!({"action": "efficiencyMode", "pid": 4, "reason": "x".repeat(501)}),
+            ),
+            (
+                "propose_process_action",
+                json!({"action": "teleport", "pid": 4, "reason": "r"}),
+            ),
+            (
+                "propose_process_action",
+                json!({"action": "efficiencyMode", "pid": 4, "reason": "r"}),
+            ),
+            (
+                "propose_process_action",
+                json!({"action": "efficiencyMode", "pid": 4, "reason": "r", "enabled": "yes"}),
+            ),
+            (
+                "propose_process_action",
+                json!({"action": "efficiencyMode", "pid": 4, "reason": "r", "enabled": true, "priority": "high"}),
+            ),
+            (
+                "propose_process_action",
+                json!({"action": "priority", "pid": 4, "reason": "r"}),
+            ),
+            (
+                "propose_process_action",
+                json!({"action": "priority", "pid": 4, "reason": "r", "priority": "realtime"}),
+            ),
+            (
+                "propose_process_action",
+                json!({"action": "priority", "pid": 4, "reason": "r", "priority": "high", "enabled": true}),
+            ),
+            (
+                "propose_process_action",
+                json!({"action": "affinity", "pid": 4, "reason": "r", "mask": "1"}),
+            ),
+            (
+                "propose_process_action",
+                json!({"action": "affinity", "pid": 4, "reason": "r", "group": 0}),
+            ),
+            (
+                "propose_process_action",
+                json!({"action": "affinity", "pid": 4, "reason": "r", "group": 0, "mask": "0x0"}),
+            ),
+            (
+                "propose_process_action",
+                json!({"action": "affinity", "pid": 4, "reason": "r", "group": 0, "mask": "zz"}),
+            ),
+            (
+                "propose_process_action",
+                json!({"action": "affinity", "pid": 4, "reason": "r", "group": 65536, "mask": "1"}),
+            ),
+            (
+                "propose_process_action",
+                json!({"action": "affinity", "pid": 4, "reason": "r", "group": 0, "mask": "1", "enabled": true}),
+            ),
+            (
+                "propose_process_action",
+                json!({"action": "terminate", "pid": 4, "reason": "r", "enabled": true}),
+            ),
+            (
+                "propose_process_action",
+                json!({"action": "terminate", "pid": 4, "reason": "r", "mask": "1"}),
+            ),
         ] {
             assert!(
                 matches!(ask(name, arguments.clone()), Err(CallError::Arguments(_))),

@@ -60,6 +60,13 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             host.clone(),
         ))
         .expect("serializable command response")),
+        "ai_action_decide" => {
+            crate::commands::ai_action_decide(
+                argument::<String>(&args, "id")?,
+                argument::<bool>(&args, "accepted")?,
+            );
+            Ok(Value::Null)
+        }
         "app_info" => Ok(
             serde_json::to_value(crate::commands::app_info(host.clone()))
                 .expect("serializable command response"),

@@ -9,8 +9,13 @@
 //! change what clients read; what they leave out on purpose (command lines,
 //! accounts, connections) is listed in `answers`.
 //!
+//! Process action proposals are checked and kept by the instance (`actions`).
+//! Only the user's acceptance in GoodGood lets the bridge run one, with the
+//! client's own rights.
+//!
 //! The transport is the host's: a named pipe on Windows.
 
+pub mod actions;
 pub mod answers;
 pub mod format;
 pub mod mcp;

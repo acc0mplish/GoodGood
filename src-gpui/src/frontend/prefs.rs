@@ -282,6 +282,36 @@ mod tests {
         std::fs::remove_file(file).unwrap();
     }
 
+    #[test]
+    fn ai_action_switches_are_off_by_default_and_survive_a_restart() {
+        let file = path("ai-action-switches");
+        let _ = std::fs::remove_file(&file);
+        let mut prefs = Prefs::load(file.clone());
+        assert!(!prefs.get("aiAccessProcessSettings", false));
+        assert!(!prefs.get("aiAccessTerminate", false));
+        prefs.set("aiAccessProcessSettings", true);
+        prefs.set("aiAccessTerminate", true);
+        prefs.set("aiAccessProtectedProcesses", vec!["game.exe".to_owned()]);
+        flush(Duration::from_secs(2));
+        let restored = Prefs::load(file.clone());
+        assert!(restored.get("aiAccessProcessSettings", false));
+        assert!(restored.get("aiAccessTerminate", false));
+        assert_eq!(
+            restored.get::<Vec<String>>("aiAccessProtectedProcesses", Vec::new()),
+            vec!["game.exe".to_owned()]
+        );
+        // A hand-edited value that is not a boolean reads as off.
+        std::fs::write(
+            &file,
+            br#"{"values":{"aiAccessProcessSettings":"true","aiAccessTerminate":1}}"#,
+        )
+        .unwrap();
+        let damaged = Prefs::load(file.clone());
+        assert!(!damaged.get("aiAccessProcessSettings", false));
+        assert!(!damaged.get("aiAccessTerminate", false));
+        std::fs::remove_file(file).unwrap();
+    }
+
     fn path(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
             "goodgood-native-prefs-{}-{name}.json",

@@ -491,6 +491,11 @@ impl Desktop {
                 cx.notify();
                 return;
             }
+            "aiAccessProcessSettings" | "aiAccessTerminate" => {
+                let on = value.as_bool().unwrap_or(false);
+                self.ai_action_preference(key, on, cx);
+                return;
+            }
             "containersPage" => {
                 self.set_containers_page(value.as_bool().unwrap_or(false), window, cx);
                 return;

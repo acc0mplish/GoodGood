@@ -33,7 +33,36 @@
     "title": "Confidentialité et sécurité",
     "body": "Les clients IA lisent uniquement le dernier échantillon et l’historique enregistré ; les lignes de commande, noms de compte, adresses réseau, numéros de série et informations sur les handles ne sont pas envoyés. Les réponses peuvent être envoyées au service de modèle utilisé par le client IA."
   },
-  "offHint": "Activez cette option pour afficher l’état de l’accès et la configuration du client.",
+  "actions": {
+    "processSettings": {
+      "title": "Autoriser les modifications des paramètres du processus",
+      "desc": "Autorise la modification du mode d’efficacité, de la priorité (hors temps réel) et de l’affinité CPU. Chaque action doit être acceptée dans une boîte de confirmation."
+    },
+    "terminate": {
+      "title": "Autoriser l’arrêt des processus",
+      "desc": "Autorise les propositions d’arrêt d’un processus utilisateur ordinaire. Chaque action doit être acceptée dans une boîte de confirmation et le travail non enregistré est perdu."
+    }
+  },
+  "action": {
+    "title": "L’IA a proposé une action sur un processus",
+    "aiWritten": "Raison rédigée par l’IA",
+    "efficiencyOn": "Activer le mode d’efficacité",
+    "efficiencyOff": "Désactiver le mode d’efficacité",
+    "priority": "Définir la priorité : {priority}",
+    "affinity": "Définir l’affinité CPU : groupe de processeurs {group}, CPU {processors}",
+    "terminate": "Arrêter le processus",
+    "name": "Nom",
+    "path": "Chemin",
+    "publisher": "Éditeur",
+    "pid": "PID",
+    "client": "Client IA demandeur",
+    "unknown": "Inconnu",
+    "warning": "Le travail non enregistré peut être perdu.",
+    "accept": "Accepter",
+    "reject": "Rejeter",
+    "expires": "Sans réponse ou si la boîte est fermée, l’action est rejetée."
+  },
+  "offHint": "Activez cette option pour afficher l’état de l’accès, les réglages d’actions et la configuration du client.",
   "copyFailed": "Impossible de copier.",
   "tools": {
     "title": "Éléments interrogeables",

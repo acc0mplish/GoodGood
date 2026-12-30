@@ -1036,6 +1036,7 @@ impl Desktop {
             });
         }
         this.sync_signature_checks();
+        this.sync_ai_action_switches();
         this.poll_page(window, cx);
         if this.page == "devices" {
             this.devices_open(window, cx);

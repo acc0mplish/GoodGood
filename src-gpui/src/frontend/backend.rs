@@ -156,6 +156,13 @@ impl Desktop {
         {
             return;
         }
+        // A status read answered after the switch turned off or the page was
+        // left is dropped: the folded cards keep nothing to copy.
+        if pending.command == "ai_access_status"
+            && (self.page != "settings" || !self.ai_access_enabled())
+        {
+            return;
+        }
         if pending.command == "run_audit" {
             self.audit_arrived(result, window, cx);
             return;
@@ -534,6 +541,7 @@ impl Desktop {
                         | "history_usage"
                         | "task_manager_status"
                         | "privileged_service_status"
+                        | "ai_access_status"
                         | "update_status"
                         | "rule_stats"
                 ) && pending

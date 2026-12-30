@@ -19,6 +19,7 @@
     "intro": "AI 클라이언트가 GoodGood의 MCP 서버를 실행하도록 설정합니다.",
     "instruction": "AI 클라이언트에 맡기기",
     "instructionDesc": "아래 지시를 복사해 AI 클라이언트에 보내면 클라이언트가 MCP 설정을 직접 작성합니다.",
+    "instructionText": "MCP 서버 goodgood을 stdio 전송으로 MCP 설정에 추가한 뒤 다시 불러오세요. 실행 명령: {command}\nMCP 설정:\n{config}",
     "copyInstruction": "지시 복사",
     "config": "MCP 설정",
     "configDesc": "클라이언트의 MCP 설정 파일에 아래 내용을 합칩니다.",

@@ -19,6 +19,7 @@
     "intro": "Sets up an AI client to launch GoodGood's MCP server.",
     "instruction": "Let the AI client set it up",
     "instructionDesc": "Copy the instruction below and send it to the AI client; the client writes its MCP configuration itself.",
+    "instructionText": "Add the MCP server goodgood over stdio to your MCP configuration and reload it. Command: {command}\nMCP configuration:\n{config}",
     "copyInstruction": "Copy instruction",
     "config": "MCP configuration",
     "configDesc": "Merge the following into the client's MCP configuration file.",

@@ -19,6 +19,7 @@
     "intro": "AI クライアントが GoodGood の MCP サーバーを起動するように設定します。",
     "instruction": "AI クライアントに任せる",
     "instructionDesc": "下の指示をコピーして AI クライアントに送ると、クライアントが MCP 設定を自分で作成します。",
+    "instructionText": "MCP サーバー goodgood を stdio 転送で MCP 設定に追加し、再読み込みしてください。実行コマンド: {command}\nMCP 設定:\n{config}",
     "copyInstruction": "指示をコピー",
     "config": "MCP 設定",
     "configDesc": "クライアントの MCP 設定ファイルに次を追加します。",

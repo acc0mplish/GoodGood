@@ -1,0 +1,491 @@
+//! AI access: the switch, the pipe's state with the last query answered, and
+//! what an AI client is set up with. The host owns the pipe and answers
+//! `ai_access_status`; the page asks while it shows the status card and drops
+//! what it knows when the switch turns off.
+use super::*;
+use crate::frontend::widgets::{ButtonExt, ToastKind, Tone};
+use goodgood_app::automation::protocol::{AccessStatus, LastAccess};
+
+/// The preference that allows AI clients; off until turned on.
+const PREFERENCE: &str = "aiAccess";
+/// Where the host's `AccessStatus` waits for the page to draw.
+const STATUS: &str = "aiAccess";
+const STATUS_COMMAND: &str = "ai_access_status";
+/// The existing shared wording for a client that could not be told.
+const UNKNOWN_CLIENT: &str = "settings.about.diagnostics.unknown";
+
+/// How the status card words the pipe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum AccessState {
+    Listening,
+    Failed(u32),
+    Stopped,
+}
+
+pub(super) fn access_state(status: Option<&AccessStatus>) -> AccessState {
+    match status {
+        Some(status) if status.listening => AccessState::Listening,
+        Some(status) => status
+            .failure
+            .map(AccessState::Failed)
+            .unwrap_or(AccessState::Stopped),
+        None => AccessState::Stopped,
+    }
+}
+
+/// The client that issued the latest query, when GoodGood could name it.
+pub(super) fn last_client(last: &LastAccess) -> Option<&str> {
+    last.client.as_deref().filter(|client| !client.is_empty())
+}
+
+/// The host's answer as the page reads it; a malformed answer reads as absent.
+pub(super) fn parse_status(value: Option<&Value>) -> Option<AccessStatus> {
+    value.and_then(|value| serde_json::from_value(value.clone()).ok())
+}
+
+/// The three texts the setup cards copy, as they will be copied.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct CopyTexts {
+    pub instruction: String,
+    pub config: String,
+    pub command: String,
+}
+
+/// Fills the instruction template with the command and entry as they will be
+/// copied, without quoting them again.
+pub(super) fn instruction_from_template(template: &str, status: &AccessStatus) -> String {
+    template
+        .replace("{command}", &status.command_line())
+        .replace("{config}", &status.client_config())
+}
+
+/// The instruction, command and client configuration of the running host.
+/// Off or before the host answers, everything is empty so nothing stale is
+/// copied.
+pub(super) fn copy_texts(status: Option<&AccessStatus>, on: bool, template: &str) -> CopyTexts {
+    let Some(status) = status.filter(|status| on && !status.program.is_empty()) else {
+        return CopyTexts::default();
+    };
+    CopyTexts {
+        instruction: instruction_from_template(template, status),
+        config: status.client_config(),
+        command: status.command_line(),
+    }
+}
+
+impl Desktop {
+    /// Whether the AI clients are allowed to query GoodGood.
+    pub(in crate::frontend) fn ai_access_enabled(&self) -> bool {
+        self.prefs.get(PREFERENCE, false)
+    }
+
+    /// Saves the switch and keeps the screen state consistent with it: off
+    /// folds the status and setup cards and drops what was copied, on asks
+    /// the host for the pipe's state at once.
+    fn set_ai_access(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.preference(PREFERENCE, json!(on), window, cx);
+        if on {
+            self.ui.errors.remove("aiAccessStatus");
+            self.request(STATUS_COMMAND, json!({}), Some(STATUS), window, cx);
+        } else {
+            self.data.remove(STATUS);
+            self.data.remove("aiAccessCopy");
+            self.ui.errors.remove("aiAccessStatus");
+        }
+        cx.notify();
+    }
+
+    /// Copies `text` and notes the outcome; fixture input does not overwrite
+    /// the user's clipboard.
+    fn ai_copy(&mut self, text: String, cx: &mut Context<Self>) {
+        if text.is_empty() {
+            self.notify_toast(ToastKind::Error, label("aiAccess.copyFailed"));
+        } else {
+            if self.options.fixture.is_some() {
+                self.data.insert("aiAccessCopy".into(), json!(text));
+            } else {
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+            }
+            self.notify_toast_for(ToastKind::Success, label("aiAccess.setup.copied"), 1800);
+        }
+        cx.notify();
+    }
+
+    fn ai_copy_button(
+        &self,
+        id: &'static str,
+        key: &'static str,
+        text: String,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.btn(id, label(key), Some("CopyIcon"), Tone::Plain)
+            .inert(text.is_empty())
+            .on_click(cx.listener(move |this, _, _window, cx| {
+                this.ai_copy(text.clone(), cx);
+            }))
+            .into_any_element()
+    }
+
+    /// Text shown in a framed box as it will be copied.
+    fn ai_copied_text(&self, text: &str, mono: bool, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let body = div()
+            .mt(px(6.))
+            .px(px(10.))
+            .py(px(8.))
+            .min_w_0()
+            .border_1()
+            .border_color(p.stroke)
+            .rounded(px(6.))
+            .bg(p.layer_strong)
+            .text_size(theme::font(12.))
+            .text_color(p.ink)
+            .whitespace_normal();
+        let body = if mono {
+            body.font_family(theme::mono_font(cx))
+        } else {
+            body
+        };
+        body.child(if text.is_empty() {
+            label("format.missing")
+        } else {
+            text.to_owned()
+        })
+        .into_any_element()
+    }
+
+    /// The AI access section: the switch always, and while it is on the
+    /// pipe's state, the setup cards and what is sent.
+    pub(super) fn ai_access_cards(
+        &mut self,
+        cards: &mut Vec<(CardWidth, AnyElement)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let p = self.palette;
+        let on = self.ai_access_enabled();
+        let status = parse_status(self.data.get(STATUS));
+
+        let allow_desc = div()
+            .flex()
+            .flex_col()
+            .child(label("aiAccess.allow.desc"))
+            .when(!on, |d| {
+                d.child(div().text_color(p.muted).child(label("aiAccess.offHint")))
+            })
+            .into_any_element();
+        let switch = self.toggle(
+            PREFERENCE,
+            label("aiAccess.allow.title"),
+            on,
+            false,
+            |this, on, window, cx| this.set_ai_access(on, window, cx),
+            window,
+            cx,
+        );
+        cards.push((
+            CardWidth::Full,
+            self.setting(
+                "aiAccess",
+                self.glyph("ChatIcon"),
+                label("aiAccess.allow.title"),
+                Some(allow_desc),
+                None,
+                vec![switch],
+                false,
+            ),
+        ));
+        if !on {
+            return;
+        }
+
+        // The pipe's state, with the last query answered since startup.
+        let state = access_state(status.as_ref());
+        let last = status.as_ref().and_then(|status| status.last.as_ref());
+        let last_text = match last {
+            Some(last) => {
+                let client = last_client(last)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| label(UNKNOWN_CLIENT));
+                tr!(
+                    "aiAccess.status.last",
+                    time = short_time(last.at),
+                    client = client
+                )
+            }
+            None => label("aiAccess.status.never"),
+        };
+        let (state_line, failure) = match state {
+            AccessState::Listening => (Some(label("aiAccess.status.listening")), None),
+            AccessState::Failed(code) => (None, Some(tr!("aiAccess.status.failure", code = code))),
+            AccessState::Stopped => (Some(label("aiAccess.status.stopped")), None),
+        };
+        let error = failure.or_else(|| {
+            status
+                .is_none()
+                .then(|| self.ui.errors.get("aiAccessStatus").cloned())
+                .flatten()
+        });
+        let status_desc = div()
+            .flex()
+            .flex_col()
+            .when_some(state_line, |d, line| {
+                d.child(div().text_color(p.ink).child(line))
+            })
+            .child(div().child(last_text))
+            .into_any_element();
+        cards.push((
+            CardWidth::Full,
+            self.setting(
+                "aiAccessStatus",
+                self.glyph("PulseIcon"),
+                label("aiAccess.status.title"),
+                Some(status_desc),
+                error,
+                vec![],
+                false,
+            ),
+        ));
+
+        let template = goodgood_core::i18n::text("aiAccess.setup.instructionText");
+        let texts = copy_texts(status.as_ref(), on, &template);
+
+        // One instruction an AI client that can edit its own configuration
+        // turns into the server entry.
+        let instruction = self.ai_copy_button(
+            "ai-copy-instruction",
+            "aiAccess.setup.copyInstruction",
+            texts.instruction.clone(),
+            cx,
+        );
+        let instruction_desc = div()
+            .flex()
+            .flex_col()
+            .child(label("aiAccess.setup.instructionDesc"))
+            .child(self.ai_copied_text(&texts.instruction, false, cx))
+            .into_any_element();
+        cards.push((
+            CardWidth::Full,
+            self.setting_wrapping(
+                "aiAccessInstruction",
+                self.glyph("ChatIcon"),
+                label("aiAccess.setup.instruction"),
+                Some(instruction_desc),
+                None,
+                vec![instruction],
+            ),
+        ));
+
+        // The client's own configuration entry and the command it launches.
+        let config_button = self.ai_copy_button(
+            "ai-copy-config",
+            "aiAccess.setup.copyConfig",
+            texts.config.clone(),
+            cx,
+        );
+        let command_button = self.ai_copy_button(
+            "ai-copy-command",
+            "aiAccess.setup.copyCommand",
+            texts.command.clone(),
+            cx,
+        );
+        let client_desc = div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(div().child(label("aiAccess.setup.intro")))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .font_weight(theme::LABEL_WEIGHT)
+                            .text_color(p.ink)
+                            .child(label("aiAccess.setup.config")),
+                    )
+                    .child(div().child(label("aiAccess.setup.configDesc")))
+                    .child(self.ai_copied_text(&texts.config, true, cx)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .font_weight(theme::LABEL_WEIGHT)
+                            .text_color(p.ink)
+                            .child(label("aiAccess.setup.command")),
+                    )
+                    .child(div().child(label("aiAccess.setup.commandDesc")))
+                    .child(self.ai_copied_text(&texts.command, true, cx)),
+            )
+            .into_any_element();
+        cards.push((
+            CardWidth::Full,
+            self.setting_wrapping(
+                "aiAccessClient",
+                self.glyph("RunTaskIcon"),
+                label("aiAccess.setup.title"),
+                Some(client_desc),
+                None,
+                vec![config_button, command_button],
+            ),
+        ));
+
+        cards.push((
+            CardWidth::Full,
+            self.setting(
+                "aiAccessPrivacy",
+                self.glyph("ShieldIcon"),
+                label("aiAccess.privacy.title"),
+                Some(label("aiAccess.privacy.body").into_any_element()),
+                None,
+                vec![],
+                false,
+            ),
+        ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AccessState, access_state, copy_texts, last_client, parse_status};
+    use goodgood_app::automation::protocol::{AccessStatus, LastAccess};
+    use serde_json::{Value, json};
+
+    const TEMPLATE: &str =
+        "Add MCP server goodgood over stdio.\nCommand: {command}\nEntry:\n{config}";
+
+    fn status(program: &str, args: &[&str]) -> AccessStatus {
+        AccessStatus {
+            program: program.into(),
+            args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn off_and_before_an_answer_there_is_nothing_to_copy() {
+        let ready = AccessStatus {
+            listening: true,
+            program: r"C:\Program Files\GoodGood\GoodGood.exe".into(),
+            args: vec!["--mcp".into()],
+            ..Default::default()
+        };
+        assert_eq!(
+            copy_texts(Some(&ready), false, TEMPLATE),
+            Default::default()
+        );
+        assert_eq!(copy_texts(None, true, TEMPLATE), Default::default());
+        let blank = status("", &["--mcp"]);
+        assert_eq!(copy_texts(Some(&blank), true, TEMPLATE), Default::default());
+        // Turning it off leaves the host's answer with nothing shown or copied.
+        let texts = copy_texts(Some(&ready), true, TEMPLATE);
+        assert!(!texts.command.is_empty());
+        assert!(!texts.config.is_empty());
+        assert!(!texts.instruction.is_empty());
+        assert_eq!(copy_texts(Some(&ready), false, TEMPLATE).command, "");
+    }
+
+    #[test]
+    fn the_copied_texts_quote_spaces_and_escape_json() {
+        let host = status(
+            r"C:\Program Files\GoodGood\goodgood.exe",
+            &["--mcp", "--identifier", "dev.goodgood.test"],
+        );
+        let texts = copy_texts(Some(&host), true, TEMPLATE);
+        assert_eq!(
+            texts.command,
+            r#""C:\Program Files\GoodGood\goodgood.exe" --mcp --identifier dev.goodgood.test"#
+        );
+        let config: Value = serde_json::from_str(&texts.config).unwrap();
+        assert_eq!(
+            config,
+            json!({
+                "mcpServers": {
+                    "goodgood": {
+                        "command": r"C:\Program Files\GoodGood\goodgood.exe",
+                        "args": ["--mcp", "--identifier", "dev.goodgood.test"],
+                    }
+                }
+            })
+        );
+        // The instruction carries the command and the configuration as they
+        // are copied, with single quotes left to the client's own format.
+        assert!(texts.instruction.contains(&texts.command));
+        assert!(texts.instruction.contains(&texts.config));
+        assert!(!texts.instruction.contains("{command}"));
+        assert!(!texts.instruction.contains("{config}"));
+        assert!(!texts.instruction.contains("''--mcp''"));
+
+        // Arguments with spaces are quoted as one command-line part and stay
+        // one JSON string.
+        let spaced = status(r"C:\GoodGood\goodgood.exe", &["--mcp", "a b"]);
+        let command = copy_texts(Some(&spaced), true, TEMPLATE).command;
+        assert_eq!(command, r#"C:\GoodGood\goodgood.exe --mcp "a b""#);
+        let config: Value =
+            serde_json::from_str(&copy_texts(Some(&spaced), true, TEMPLATE).config).unwrap();
+        assert_eq!(config["mcpServers"]["goodgood"]["args"][1], json!("a b"));
+    }
+
+    #[test]
+    fn the_status_answer_tells_the_state_and_its_client() {
+        let listening = AccessStatus {
+            listening: true,
+            ..Default::default()
+        };
+        assert_eq!(access_state(Some(&listening)), AccessState::Listening);
+        let failed = AccessStatus {
+            listening: false,
+            failure: Some(231),
+            ..Default::default()
+        };
+        assert_eq!(access_state(Some(&failed)), AccessState::Failed(231));
+        let stopped = AccessStatus::default();
+        assert_eq!(access_state(Some(&stopped)), AccessState::Stopped);
+        assert_eq!(access_state(None), AccessState::Stopped);
+
+        assert_eq!(
+            last_client(&LastAccess {
+                at: 1_700_000_000_000,
+                client: Some("Claude Code".into()),
+            }),
+            Some("Claude Code")
+        );
+        assert_eq!(
+            last_client(&LastAccess {
+                at: 1_700_000_000_000,
+                client: None,
+            }),
+            None
+        );
+        assert_eq!(
+            last_client(&LastAccess {
+                at: 0,
+                client: Some(String::new()),
+            }),
+            None
+        );
+
+        // The host's camelCase JSON is read as `AccessStatus`; malformed
+        // answers read as absent rather than as an off pipe.
+        let answer = json!({
+            "listening": true,
+            "failure": null,
+            "program": r"C:\Program Files\GoodGood\GoodGood.exe",
+            "args": ["--mcp"],
+            "last": {"at": 1_700_000_000_000_i64, "client": null}
+        });
+        let parsed = parse_status(Some(&answer)).expect("parsed");
+        assert!(parsed.listening);
+        assert_eq!(parsed.program, r"C:\Program Files\GoodGood\GoodGood.exe");
+        assert_eq!(parsed.args, ["--mcp"]);
+        assert_eq!(
+            parsed.last.as_ref().map(|last| last.at),
+            Some(1_700_000_000_000)
+        );
+        assert!(parse_status(None).is_none());
+        assert!(parse_status(Some(&json!("not an object"))).is_none());
+    }
+}

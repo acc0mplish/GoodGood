@@ -19,6 +19,7 @@
     "intro": "Configura un cliente de IA para que ejecute el servidor MCP de GoodGood.",
     "instruction": "Dejar que el cliente de IA lo configure",
     "instructionDesc": "Copie la instrucción siguiente y envíesela al cliente de IA; el cliente escribirá su propia configuración MCP.",
+    "instructionText": "Añada el servidor MCP goodgood por stdio a su configuración MCP y vuelva a cargarla. Comando: {command}\nConfiguración MCP:\n{config}",
     "copyInstruction": "Copiar instrucción",
     "config": "Configuración MCP",
     "configDesc": "Combine lo siguiente en el archivo de configuración MCP del cliente.",

@@ -10,9 +10,10 @@ use crate::frontend::widgets::{
 use goodgood_core::alerts::{AlertMetric, AlertRule, AlertsSettings};
 use gpui_kit::base::ElementExt;
 
+mod ai_access;
 mod rule_affinity;
 
-pub(super) const SECTIONS: [&str; 8] = [
+pub(super) const SECTIONS: [&str; 9] = [
     "language",
     "startup",
     "hotkey",
@@ -21,6 +22,7 @@ pub(super) const SECTIONS: [&str; 8] = [
     "data",
     "rules",
     "update",
+    "aiAccess",
 ];
 fn section_icon(section: &str) -> &'static str {
     match section {
@@ -32,7 +34,15 @@ fn section_icon(section: &str) -> &'static str {
         "data" => "HistoryIcon",
         "rules" => "BoltIcon",
         "update" => "UpdateIcon",
+        "aiAccess" => "ChatIcon",
         _ => "InfoIcon",
+    }
+}
+/// A section's name in the list and above its cards.
+fn section_title(section: &str) -> String {
+    match section {
+        "aiAccess" => label("aiAccess.section.title"),
+        _ => label(&format!("settings.sections.{section}")),
     }
 }
 const MIN_RAIL: f32 = 180.;
@@ -1048,6 +1058,11 @@ impl Desktop {
             self.request("power_schemes", json!({}), Some("powerSchemes"), window, cx);
         }
         self.request("rule_stats", json!({}), Some("ruleStats"), window, cx);
+        // While AI access is on, its status card shows the pipe's state and
+        // the latest query; leaving the page stops the poll with the page.
+        if self.ai_access_enabled() {
+            self.request("ai_access_status", json!({}), Some("aiAccess"), window, cx);
+        }
     }
 
     /// Moves the section list's mark with the scroll, unless a section was
@@ -1206,7 +1221,7 @@ impl Desktop {
         // The gutter is kept (`scrollbar-gutter: stable`): the container query
         // and the centring see the width beside it.
         let width = width - scrollbar::SIZE;
-        let names = SECTIONS.map(|section| label(&format!("settings.sections.{section}")));
+        let names = SECTIONS.map(section_title);
         let controls = NAV_LEFT + f32::from(window.rem_size()) + NAV_GAP + NAV_RIGHT;
         let rail_width = names
             .iter()
@@ -1890,6 +1905,7 @@ impl Desktop {
                 self.alert_cards(settings, &mut cards, window, cx);
             }
             "update" => self.update_cards(settings, &mut cards, window, cx),
+            "aiAccess" => self.ai_access_cards(&mut cards, window, cx),
             _ => {}
         }
         let widths = cards.iter().map(|(width, _)| *width).collect::<Vec<_>>();
@@ -1928,7 +1944,7 @@ impl Desktop {
                     .text_size(theme::font(14.))
                     .font_weight(theme::LABEL_WEIGHT)
                     .text_color(p.ink)
-                    .child(label(&format!("settings.sections.{section}"))),
+                    .child(section_title(section)),
             )
             .children(placed)
             .into_any_element()
@@ -5153,6 +5169,9 @@ impl Desktop {
                 self.ui.busy.remove("administrator");
                 self.data.insert("administrator".into(), value.clone());
             }
+            "ai_access_status" => {
+                self.ui.errors.remove("aiAccessStatus");
+            }
             "clear_history" => {
                 self.ui.busy.remove("clearHistory");
                 let generation = self
@@ -5306,6 +5325,11 @@ impl Desktop {
             "complete_onboarding" | "apply_administrator_mode" => {
                 self.ui.busy.remove("onboarding");
                 self.notify_toast(ToastKind::Error, wrapped("onboarding.saveFailed"));
+            }
+            "ai_access_status" => {
+                self.ui
+                    .errors
+                    .insert("aiAccessStatus".into(), message.to_owned());
             }
             "clear_history" => {
                 self.ui.busy.remove("clearHistory");

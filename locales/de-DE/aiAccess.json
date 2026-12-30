@@ -19,6 +19,7 @@
     "intro": "Richtet einen KI-Client so ein, dass er den MCP-Server von GoodGood startet.",
     "instruction": "Dem KI-Client überlassen",
     "instructionDesc": "Kopieren Sie die Anweisung unten und senden Sie sie an den KI-Client; der Client schreibt seine MCP-Konfiguration selbst.",
+    "instructionText": "Fügen Sie den MCP-Server goodgood über stdio zur MCP-Konfiguration hinzu und laden Sie sie neu. Befehl: {command}\nMCP-Konfiguration:\n{config}",
     "copyInstruction": "Anweisung kopieren",
     "config": "MCP-Konfiguration",
     "configDesc": "Fügen Sie Folgendes in die MCP-Konfigurationsdatei des Clients ein.",

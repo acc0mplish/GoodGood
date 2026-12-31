@@ -51,6 +51,11 @@ pub const ALLOWED_PREFERENCES: &[&str] = &[
     "tableSort.devices",
     "interval",
     "processColumns",
+    "processColumnPresets",
+    "processConditions",
+    "processSearchPresets",
+    "pinnedProcesses",
+    "processPinnedOnly",
     "processVisibility",
     "hideSystem.processes",
     "hideSystem.network",
@@ -765,6 +770,30 @@ fn validate_preference(key: &str, value: &Value) -> Option<Value> {
         "tableSort.devices" => sort_preference(value, "id", DEVICES_SORTS),
         "interval" => integer_choice(value, &[500, 1000, 2000, 5000]),
         "processColumns" => process_columns(value),
+        "processColumnPresets" | "processSearchPresets" => {
+            let object = value.as_object()?;
+            let items = object.get("items")?.as_array()?;
+            if items.len() <= 50 && items.iter().all(Value::is_object) && object.len() == 1 {
+                Some(value.clone())
+            } else {
+                None
+            }
+        }
+        "processConditions" => {
+            let object = value.as_object()?;
+            let active = object.get("active")?.as_array()?;
+            let mode = object.get("mode")?.as_str()?;
+            if matches!(mode, "hide" | "highlight")
+                && active.iter().all(Value::is_string)
+                && object.len() == 2
+            {
+                Some(value.clone())
+            } else {
+                None
+            }
+        }
+        "pinnedProcesses" => process_name_list(value),
+        "processPinnedOnly" => boolean(value),
         "processVisibility" => process_visibility(value),
         "hideSystem.processes" | "hideSystem.network" => boolean(value),
         "collapsedSections" => string_list(value, &["apps", "background", "windows"]),
@@ -1581,6 +1610,11 @@ mod tests {
                     "autoWidth": true, "widths": {"cpu": 70.0}, "overrides": {},
                     "fullWidth": false}),
             ),
+            ("processColumnPresets", json!({"items": []})),
+            ("processSearchPresets", json!({"items": []})),
+            ("processConditions", json!({"active": [], "mode": "hide"})),
+            ("pinnedProcesses", json!(["42:1000"])),
+            ("processPinnedOnly", json!(false)),
             (
                 "processVisibility",
                 json!({"keep": ["explorer.exe"], "hide": ["helper.exe"]}),
@@ -2160,6 +2194,7 @@ mod tests {
             "awake",
             "awakeDisplay",
             "clearSearch",
+            "clearProcessConditions",
             "columnsCategory",
             "containersPage",
             "copyHistory",
@@ -2171,19 +2206,28 @@ mod tests {
             "finishOnboarding",
             "goToService",
             "historyLatest",
+            "inspectConnections",
             "inspectOpen",
             "inspectTab",
             "logsPage",
             "openDetails",
             "pin",
+            "applyColumnPreset",
+            "applySearchPreset",
+            "deleteColumnPreset",
+            "deleteSearchPreset",
+            "pinProcess",
             "processColumnsAutoWidth",
             "processColumnsFullWidth",
             "processColumnsReset",
+            "processCondition",
+            "processConditionMode",
             "processSort",
             "refreshDiskDetails",
             "revealProcess",
             "toggleProcessColumn",
             "uiMotion",
+            "unpinAllProcesses",
             "updateChannel",
             "updateCheck",
             "windowMotion",

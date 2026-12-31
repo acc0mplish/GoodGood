@@ -13,6 +13,7 @@ use goodgood_core::i18n::Locale;
 use goodgood_core::rules::ProcessRule;
 use serde::{Deserialize, Serialize};
 
+pub mod profiles;
 pub mod transfer;
 
 pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Escape";
@@ -1041,6 +1042,11 @@ pub struct Settings {
     pub traffic_baseline_latency_percent: u64,
     /// Accepted error-rate increase in percent for baseline comparison.
     pub traffic_baseline_error_rate_percent: u64,
+    /// Named configuration profiles and the built-in presets.
+    #[serde(deserialize_with = "profiles::lenient_profiles")]
+    pub profiles: Vec<profiles::Profile>,
+    /// The profile currently applied to the profile-managed settings.
+    pub active_profile: String,
 }
 
 impl Default for Settings {
@@ -1080,6 +1086,8 @@ impl Default for Settings {
             traffic_baseline_latency_percent: crate::traffic::DEFAULT_LATENCY_PERCENT as u64,
             traffic_baseline_error_rate_percent: (crate::traffic::DEFAULT_ERROR_RATE * 100.).round()
                 as u64,
+            profiles: profiles::builtin_presets(),
+            active_profile: profiles::DEFAULT_ACTIVE.into(),
         }
     }
 }
@@ -1154,6 +1162,7 @@ impl Settings {
         self.traffic_baseline_latency_percent = self.traffic_baseline_latency_percent.min(10_000);
         self.traffic_baseline_error_rate_percent =
             self.traffic_baseline_error_rate_percent.min(100);
+        profiles::migrate_profiles(self);
     }
 
     /// The sampler's cadences while minimized and while in the tray.
@@ -1270,6 +1279,7 @@ impl SettingsStore {
         let mut s = self.current.lock().unwrap();
         let mut next = s.clone();
         f(&mut next);
+        next.sync_active_profile();
         write(&self.path, &serde_json::to_vec_pretty(&next)?)?;
         *s = next;
         Ok(s.clone())

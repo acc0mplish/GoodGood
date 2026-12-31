@@ -1394,6 +1394,128 @@ pub fn set_monitor_style(
     Ok(settings_view(&app))
 }
 
+/// Applies the profile-managed settings that take effect at once after a
+/// profile switch, creation or reset. Global settings are not touched here.
+fn apply_profile_runtime(
+    app: &crate::native_runtime::Host,
+    state: &AppState,
+    dir: &HistoryDir,
+    saved: &crate::settings::Settings,
+) {
+    state.sampler.send(saved.background_intervals());
+    state
+        .sampler
+        .send(Control::SetHistoryDir(saved.history.then(|| dir.0.clone())));
+    state.rules.set_events_persist(saved.history);
+    state.rules.set_rules(saved.rules.clone());
+    state.sampler.send(Control::Refresh);
+    shell::apply_tray(saved);
+    shell::apply_taskbar_monitor(app, &saved.taskbar_monitor);
+}
+
+fn profile_code<T>(
+    result: Result<T, crate::settings::profiles::ProfileError>,
+) -> Result<T, String> {
+    result.map_err(|error| error.code().to_owned())
+}
+
+/// Switches the active profile, saving edits to the one that was active.
+pub fn set_profile_active(
+    app: crate::native_runtime::Host,
+    state: State<'_, AppState>,
+    dir: State<'_, HistoryDir>,
+    profile: String,
+) -> Result<SettingsView, String> {
+    let mut result = Ok(());
+    let saved = app
+        .state::<SettingsStore>()
+        .update(|s| result = s.activate_profile(&profile))
+        .map_err(|e| e.to_string())?;
+    profile_code(result)?;
+    apply_profile_runtime(&app, &state, &dir, &saved);
+    Ok(settings_view(&app))
+}
+
+/// Creates a user profile from the settings currently in effect and makes it
+/// active.
+pub fn set_profile_create(
+    app: crate::native_runtime::Host,
+    state: State<'_, AppState>,
+    dir: State<'_, HistoryDir>,
+    name: String,
+) -> Result<SettingsView, String> {
+    let mut result = Ok(String::new());
+    let saved = app
+        .state::<SettingsStore>()
+        .update(|s| result = s.create_profile(&name))
+        .map_err(|e| e.to_string())?;
+    profile_code(result)?;
+    apply_profile_runtime(&app, &state, &dir, &saved);
+    Ok(settings_view(&app))
+}
+
+/// Copies a profile into a new user profile without switching to it.
+pub fn set_profile_duplicate(
+    app: crate::native_runtime::Host,
+    profile: String,
+    name: String,
+) -> Result<SettingsView, String> {
+    let mut result = Ok(String::new());
+    app.state::<SettingsStore>()
+        .update(|s| result = s.duplicate_profile(&profile, &name))
+        .map_err(|e| e.to_string())?;
+    profile_code(result)?;
+    Ok(settings_view(&app))
+}
+
+/// Renames the active profile.
+pub fn set_profile_rename(
+    app: crate::native_runtime::Host,
+    name: String,
+) -> Result<SettingsView, String> {
+    let mut result = Ok(());
+    app.state::<SettingsStore>()
+        .update(|s| result = s.rename_active_profile(&name))
+        .map_err(|e| e.to_string())?;
+    profile_code(result)?;
+    Ok(settings_view(&app))
+}
+
+/// Deletes a user profile; deleting the active one applies the work preset.
+pub fn set_profile_delete(
+    app: crate::native_runtime::Host,
+    state: State<'_, AppState>,
+    dir: State<'_, HistoryDir>,
+    profile: String,
+) -> Result<SettingsView, String> {
+    let mut result = Ok(());
+    let saved = app
+        .state::<SettingsStore>()
+        .update(|s| result = s.delete_profile(&profile))
+        .map_err(|e| e.to_string())?;
+    profile_code(result)?;
+    apply_profile_runtime(&app, &state, &dir, &saved);
+    Ok(settings_view(&app))
+}
+
+/// Restores a profile to its initial values; an active profile is applied at
+/// once.
+pub fn set_profile_reset(
+    app: crate::native_runtime::Host,
+    state: State<'_, AppState>,
+    dir: State<'_, HistoryDir>,
+    profile: String,
+) -> Result<SettingsView, String> {
+    let mut result = Ok(());
+    let saved = app
+        .state::<SettingsStore>()
+        .update(|s| result = s.reset_profile(&profile))
+        .map_err(|e| e.to_string())?;
+    profile_code(result)?;
+    apply_profile_runtime(&app, &state, &dir, &saved);
+    Ok(settings_view(&app))
+}
+
 /// The displays the taskbar monitor can choose, primary first.
 pub fn taskbar_monitors() -> serde_json::Value {
     serde_json::to_value(crate::shell::displays()).unwrap_or_default()

@@ -8,7 +8,8 @@
     "motion": "Animations",
     "data": "Data and history",
     "rules": "Rules",
-    "update": "Updates"
+    "update": "Updates",
+    "profiles": "Profiles"
   },
   "toggle": {
     "on": "On",
@@ -771,5 +772,59 @@
     },
     "reset": "Reset",
     "saveFailed": "Could not save interface preferences. Check that the configuration folder is writable."
+  },
+  "profiles": {
+    "title": "Profiles",
+    "desc": "A profile bundles the taskbar and desktop monitors, tray, alerts, process rules, background sample intervals and history recording. Global settings such as language, theme, shortcuts and updates stay unchanged.",
+    "active": "Active",
+    "use": "Switch",
+    "duplicate": "Duplicate",
+    "delete": "Delete",
+    "reset": "Reset to defaults",
+    "rename": "Save name",
+    "new": "New profile",
+    "defaultName": "New profile",
+    "copySuffix": "copy",
+    "namePlaceholder": "Profile name",
+    "userDesc": "User profile",
+    "unnamed": "Unnamed profile",
+    "copyLabel": "Duplicate {name}",
+    "resetLabel": "Reset {name} to defaults",
+    "deleteLabel": "Delete {name}",
+    "presets": {
+      "work": {
+        "name": "Work",
+        "desc": "A balanced set of monitors, alerts and tray settings close to the current defaults."
+      },
+      "gaming": {
+        "name": "Gaming",
+        "desc": "Puts GPU, CPU and memory first on the taskbar and in the tray, and turns alert toasts off."
+      },
+      "power": {
+        "name": "Power saver",
+        "desc": "Uses the longest background sample interval, turns off the desktop monitor and history recording, and keeps alert settings."
+      },
+      "server": {
+        "name": "Server",
+        "desc": "Stays in the tray, turns off the desktop monitor, and focuses on CPU, memory, disk and network readings, alerts and history."
+      }
+    },
+    "resetDialog": {
+      "title": "Reset this profile?",
+      "body": "Restores the settings of '{name}' to their default values.",
+      "confirm": "Reset"
+    },
+    "deleteDialog": {
+      "title": "Delete this profile?",
+      "body": "Deletes '{name}'. If it is active, the Work preset becomes active.",
+      "confirm": "Delete"
+    },
+    "errors": {
+      "notFound": "The profile could not be found.",
+      "builtin": "Built-in presets cannot be deleted.",
+      "limit": "No more profiles can be created.",
+      "name": "Enter a profile name of 1 to 40 characters.",
+      "failed": "The profile settings could not be saved."
+    }
   }
 }

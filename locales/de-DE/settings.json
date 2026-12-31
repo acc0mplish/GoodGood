@@ -8,7 +8,8 @@
     "motion": "Animationen",
     "data": "Daten und Verlauf",
     "rules": "Regeln",
-    "update": "Updates"
+    "update": "Updates",
+    "profiles": "Profile"
   },
   "toggle": {
     "on": "Ein",
@@ -771,5 +772,59 @@
     },
     "reset": "Zurücksetzen",
     "saveFailed": "Schnittstelleneinstellungen konnten nicht gespeichert werden. Überprüfen Sie, ob der Konfigurationsordner beschreibbar ist."
+  },
+  "profiles": {
+    "title": "Profile",
+    "desc": "Ein Profil bündelt Taskleisten- und Desktop-Monitore, Infobereich, Warnungen, Prozessregeln, Hintergrund-Abtastintervalle und die Verlaufsaufzeichnung. Globale Einstellungen wie Sprache, Design, Tastenkürzel und Updates bleiben unverändert.",
+    "active": "Aktiv",
+    "use": "Wechseln",
+    "duplicate": "Duplizieren",
+    "delete": "Löschen",
+    "reset": "Auf Standard zurücksetzen",
+    "rename": "Namen speichern",
+    "new": "Neues Profil",
+    "defaultName": "Neues Profil",
+    "copySuffix": "Kopie",
+    "namePlaceholder": "Profilname",
+    "userDesc": "Benutzerprofil",
+    "unnamed": "Unbenanntes Profil",
+    "copyLabel": "{name} duplizieren",
+    "resetLabel": "{name} zurücksetzen",
+    "deleteLabel": "{name} löschen",
+    "presets": {
+      "work": {
+        "name": "Arbeit",
+        "desc": "Eine ausgewogene Sammlung von Monitoren, Warnungen und Infobereich nahe den aktuellen Standardwerten."
+      },
+      "gaming": {
+        "name": "Spielen",
+        "desc": "Stellt GPU, CPU und Speicher in Taskleiste und Infobereich in den Vordergrund und schaltet Warnungshinweise aus."
+      },
+      "power": {
+        "name": "Energiesparen",
+        "desc": "Verwendet das längste Hintergrund-Abtastintervall, schaltet Desktop-Monitor und Verlaufsaufzeichnung aus und behält die Warnungseinstellungen."
+      },
+      "server": {
+        "name": "Server",
+        "desc": "Bleibt im Infobereich, schaltet den Desktop-Monitor aus und konzentriert sich auf CPU, Speicher, Datenträger, Netzwerk, Warnungen und Verlauf."
+      }
+    },
+    "resetDialog": {
+      "title": "Profil zurücksetzen?",
+      "body": "Setzt die Einstellungen von '{name}' auf die Standardwerte zurück.",
+      "confirm": "Zurücksetzen"
+    },
+    "deleteDialog": {
+      "title": "Profil löschen?",
+      "body": "Löscht '{name}'. Ist es aktiv, wird die Voreinstellung Arbeit aktiv.",
+      "confirm": "Löschen"
+    },
+    "errors": {
+      "notFound": "Das Profil wurde nicht gefunden.",
+      "builtin": "Integrierte Voreinstellungen können nicht gelöscht werden.",
+      "limit": "Es können keine weiteren Profile angelegt werden.",
+      "name": "Geben Sie einen Profilnamen mit 1 bis 40 Zeichen ein.",
+      "failed": "Die Profileinstellungen konnten nicht gespeichert werden."
+    }
   }
 }

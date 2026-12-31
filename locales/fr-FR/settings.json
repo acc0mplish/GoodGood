@@ -8,7 +8,8 @@
     "motion": "Animations",
     "data": "Données et historique",
     "rules": "Règles",
-    "update": "Mises à jour"
+    "update": "Mises à jour",
+    "profiles": "Profils"
   },
   "toggle": {
     "on": "Activé",
@@ -781,5 +782,59 @@
     },
     "reset": "Réinitialiser",
     "saveFailed": "Impossible d’enregistrer les préférences d’interface. Vérifiez que le dossier de configuration est accessible en écriture."
+  },
+  "profiles": {
+    "title": "Profils",
+    "desc": "Un profil regroupe les moniteurs de la barre des tâches et du bureau, la zone de notification, les alertes, les règles de processus, les intervalles d’échantillonnage en arrière-plan et l’enregistrement de l’historique. Les réglages globaux comme la langue, le thème, les raccourcis et les mises à jour restent inchangés.",
+    "active": "Actif",
+    "use": "Basculer",
+    "duplicate": "Dupliquer",
+    "delete": "Supprimer",
+    "reset": "Rétablir les valeurs par défaut",
+    "rename": "Enregistrer le nom",
+    "new": "Nouveau profil",
+    "defaultName": "Nouveau profil",
+    "copySuffix": "copie",
+    "namePlaceholder": "Nom du profil",
+    "userDesc": "Profil utilisateur",
+    "unnamed": "Profil sans nom",
+    "copyLabel": "Dupliquer {name}",
+    "resetLabel": "Rétablir {name}",
+    "deleteLabel": "Supprimer {name}",
+    "presets": {
+      "work": {
+        "name": "Travail",
+        "desc": "Un ensemble équilibré de moniteurs, d’alertes et de zone de notification proche des valeurs par défaut actuelles."
+      },
+      "gaming": {
+        "name": "Jeux",
+        "desc": "Met le GPU, le CPU et la mémoire au premier plan dans la barre des tâches et la zone de notification, et désactive les toasts d’alerte."
+      },
+      "power": {
+        "name": "Économie d’énergie",
+        "desc": "Utilise l’intervalle d’échantillonnage en arrière-plan le plus long, désactive le moniteur de bureau et l’enregistrement de l’historique, et conserve les réglages d’alerte."
+      },
+      "server": {
+        "name": "Serveur",
+        "desc": "Reste dans la zone de notification, désactive le moniteur de bureau et se concentre sur le CPU, la mémoire, le disque, le réseau, les alertes et l’historique."
+      }
+    },
+    "resetDialog": {
+      "title": "Rétablir ce profil ?",
+      "body": "Rétablit les réglages de « {name} » à leurs valeurs par défaut.",
+      "confirm": "Rétablir"
+    },
+    "deleteDialog": {
+      "title": "Supprimer ce profil ?",
+      "body": "Supprime « {name} ». S’il est actif, le préréglage Travail devient actif.",
+      "confirm": "Supprimer"
+    },
+    "errors": {
+      "notFound": "Profil introuvable.",
+      "builtin": "Les préréglages intégrés ne peuvent pas être supprimés.",
+      "limit": "Impossible de créer d’autres profils.",
+      "name": "Saisissez un nom de profil de 1 à 40 caractères.",
+      "failed": "Impossible d’enregistrer les réglages du profil."
+    }
   }
 }

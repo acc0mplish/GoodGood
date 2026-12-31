@@ -368,6 +368,50 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         )
         .map(|value| serde_json::to_value(value).expect("serializable command response"))
         .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "set_profile_active" => crate::commands::set_profile_active(
+            host.clone(),
+            host.state(),
+            host.state(),
+            argument::<String>(&args, "profile")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "set_profile_create" => crate::commands::set_profile_create(
+            host.clone(),
+            host.state(),
+            host.state(),
+            argument::<String>(&args, "name")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "set_profile_duplicate" => crate::commands::set_profile_duplicate(
+            host.clone(),
+            argument::<String>(&args, "profile")?,
+            argument::<String>(&args, "name")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "set_profile_rename" => {
+            crate::commands::set_profile_rename(host.clone(), argument::<String>(&args, "name")?)
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
+        "set_profile_delete" => crate::commands::set_profile_delete(
+            host.clone(),
+            host.state(),
+            host.state(),
+            argument::<String>(&args, "profile")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "set_profile_reset" => crate::commands::set_profile_reset(
+            host.clone(),
+            host.state(),
+            host.state(),
+            argument::<String>(&args, "profile")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "taskbar_monitors" => Ok(serde_json::to_value(crate::commands::taskbar_monitors())
             .expect("serializable command response")),
         "taskbar_monitor_status" => Ok(serde_json::to_value(

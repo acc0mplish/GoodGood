@@ -136,6 +136,17 @@ const chapters: Chapter[] = [
     ],
   },
   {
+    label: "AI 접근",
+    steps: [
+      { label: "설정 페이지 열기", find: nav("settings", "설정") },
+      { label: "AI 접근 설정 열기", find: (a) => byText(a, ".a-settings-rail button", "AI 접근") },
+      { label: "AI 클라이언트 접근 허용", find: (a) => a.querySelector('.a-settings [role="switch"][aria-label="AI 클라이언트 접근 허용"]') },
+      { label: "프로세스 설정 변경 허용", find: (a) => a.querySelector('.a-settings [role="switch"][aria-label="프로세스 설정 변경 허용"]') },
+      { label: "확인 창 미리 보기", find: (a) => byText(a, ".a-settings button", "확인 창 미리 보기"), hold: 2600 },
+      { label: "수락", find: (a) => byText(a, ".a-dialog-foot button", "수락") },
+    ],
+  },
+  {
     label: "알림 영역",
     steps: [
       { label: "창 최대화", find: (a) => a.querySelector(labelled(".a-caption ", "최대화")) },

@@ -886,3 +886,28 @@ export const patterns: [string, string][] = [
   ["{a}: {b} {c}", "{a}: {b} {c}"],
   ["{a}: {b}", "{a}: {b}"],
 ];
+
+// AI access and process action demo text.
+Object.assign(exact, {
+  "AI 접근": "AI access",
+  "AI 클라이언트 접근 허용": "Allow AI clients",
+  "이 컴퓨터의 AI 클라이언트가 GoodGood을 읽기 전용으로 조회하게 합니다. 기본값은 꺼짐입니다.": "Let AI clients on this computer read GoodGood in read-only mode. Off by default.",
+  "AI 클라이언트의 연결을 기다리는 중입니다.": "Waiting for an AI client connection.",
+  "프로세스 설정 변경 허용": "Allow process setting changes",
+  "효율성 모드, 우선 순위(실시간 제외), CPU 선호도 변경을 허용합니다. 실행할 때마다 확인 창에서 수락해야 합니다.": "Allow efficiency mode, priority (excluding real time) and CPU affinity changes. Each run needs acceptance in the confirmation dialog.",
+  "프로세스 종료 허용": "Allow ending processes",
+  "일반 사용자 프로세스 하나를 끝내는 제안을 허용합니다. 실행할 때마다 확인 창에서 수락해야 하며, 저장하지 않은 작업은 사라집니다.": "Allow proposals to end one standard-user process. Each run needs acceptance in the confirmation dialog, and unsaved work is lost.",
+  "AI가 프로세스 조치를 제안했습니다": "AI proposed a process action",
+  "AI 클라이언트는 최근 샘플과 저장된 기록을 읽기만 하며, 명령줄, 계정 이름, 네트워크 주소, 시리얼 번호, 핸들 정보는 보내지 않습니다. 응답은 AI 클라이언트가 사용하는 모델 서비스로 전송될 수 있습니다.": "AI clients only read recent samples and saved history; command lines, account names, network addresses, serial numbers and handle information are not sent. Responses may be sent to the model service the AI client uses.",
+  "확인 창 미리 보기": "Preview confirmation",
+  "효율성 모드 켜기": "Turn on efficiency mode",
+  "AI가 작성한 이유": "Reason written by AI",
+  "PID": "PID",
+  "요청한 AI 클라이언트": "Requesting AI client",
+  "저장하지 않은 작업이 사라질 수 있습니다.": "Unsaved work may be lost.",
+  "시간 안에 응답하지 않거나 창을 닫으면 거절로 처리됩니다.": "If you do not answer in time or close the window, it is rejected.",
+  "수락": "Accept",
+  "거절": "Reject",
+  "백그라운드에서 메모리를 많이 사용하고 있어 효율성 모드로 전환합니다.": "Switching to efficiency mode because it uses a lot of memory in the background.",
+  "AI 접근 설정 열기": "Open AI access settings"
+});

@@ -146,7 +146,8 @@ type Dialog =
   | { kind: "signOut"; row: Row }
   | { kind: "rule"; row: Row }
   | { kind: "columns" }
-  | { kind: "visibility" };
+  | { kind: "visibility" }
+  | { kind: "aiAction" };
 interface Toast {
   text: string;
   id: number;
@@ -1348,6 +1349,7 @@ export default function Replica({
                     uiMotion={uiMotion}
                     onUiMotion={setUiMotion}
                     onVisibility={() => setDialog({ kind: "visibility" })}
+                    onAiAction={() => setDialog({ kind: "aiAction" })}
                     onSay={(text) => say(text, "info")}
                   />
                 )}
@@ -1619,6 +1621,52 @@ export default function Replica({
                   </button>
                   <button type="button" className="a-btn is-wide" onClick={() => setDialog(null)}>
                     취소
+                  </button>
+                </div>
+              </div>
+            )}
+            {dialog.kind === "aiAction" && (
+              <div className="a-dialog is-task" role="dialog" tabIndex={-1} aria-modal="true" aria-labelledby="a-dialog-title">
+                <div className="a-dialog-body a-scroll">
+                  <h3 id="a-dialog-title">AI가 프로세스 조치를 제안했습니다</h3>
+                  <p className="a-dialog-text">효율성 모드 켜기</p>
+                  <p className="a-dialog-text">
+                    <b>이름</b> Chamfer.exe · <b>PID</b> 4321
+                  </p>
+                  <p className="a-dialog-text">
+                    <b>경로</b> C:\Apps\Chamfer\Chamfer.exe
+                  </p>
+                  <p className="a-dialog-text">
+                    <b>게시자</b> Example Corp · <b>요청한 AI 클라이언트</b> Claude Desktop
+                  </p>
+                  <div style={{ border: "1px solid var(--a-line, #8a8f98)", borderRadius: 6, padding: 10, display: "flex", flexDirection: "column", gap: 4 }}>
+                    <small>AI가 작성한 이유</small>
+                    <span>백그라운드에서 메모리를 많이 사용하고 있어 효율성 모드로 전환합니다.</span>
+                  </div>
+                  <p className="a-dialog-text">저장하지 않은 작업이 사라질 수 있습니다.</p>
+                  <p className="a-dialog-text">시간 안에 응답하지 않거나 창을 닫으면 거절로 처리됩니다.</p>
+                </div>
+                <div className="a-dialog-foot">
+                  <button
+                    type="button"
+                    className="a-btn is-accent is-wide"
+                    data-primary
+                    onClick={() => {
+                      setDialog(null);
+                      say("AI의 조치 제안을 수락했습니다. 데모 창에서는 실제 프로세스를 바꾸지 않습니다.", "info");
+                    }}
+                  >
+                    수락
+                  </button>
+                  <button
+                    type="button"
+                    className="a-btn is-wide"
+                    onClick={() => {
+                      setDialog(null);
+                      say("AI의 조치 제안을 거절했습니다.", "info");
+                    }}
+                  >
+                    거절
                   </button>
                 </div>
               </div>

@@ -882,6 +882,7 @@ const sections: [string, string, UiIcon][] = [
   ["data", "데이터 및 기록", "history"],
   ["rules", "규칙", "bolt"],
   ["update", "업데이트", "update"],
+  ["aiAccess", "AI 접근", "sparkle"],
 ];
 function Setting({
   icon,
@@ -971,6 +972,7 @@ export function Settings({
   uiMotion,
   onUiMotion,
   onVisibility,
+  onAiAction,
   onSay,
 }: {
   theme: ThemeChoice;
@@ -992,6 +994,7 @@ export function Settings({
   uiMotion: boolean;
   onUiMotion: (on: boolean) => void;
   onVisibility: () => void;
+  onAiAction: () => void;
   onSay: (text: string) => void;
 }) {
   const [values, setValues] = useState({
@@ -1011,6 +1014,9 @@ export function Settings({
     background: 5000,
     release: 10,
     channel: "stable",
+    aiAccess: false,
+    aiProcessSettings: false,
+    aiTerminate: false,
   });
   const [languageChoice, setLanguageChoice] = useState<Language | "system">(language);
   const set = <K extends keyof typeof values>(key: K, value: (typeof values)[K]) =>
@@ -1392,6 +1398,30 @@ export function Settings({
           <Setting icon="star" title="별표 알림" desc="하루에 한 번 창 오른쪽 아래에 카드를 표시해 GitHub에서 별표를 눌러 달라고 요청합니다. 카드에서 GitHub를 열거나 다시 알리지 않기를 선택하면 자동으로 꺼집니다.">
             <Switch state label="별표 알림" checked={values.star} onChange={(v) => set("star", v)} />
           </Setting>
+        </section>
+        <section>
+          <h2>AI 접근</h2>
+          <Setting
+            icon="sparkle"
+            title="AI 클라이언트 접근 허용"
+            desc="이 컴퓨터의 AI 클라이언트가 GoodGood을 읽기 전용으로 조회하게 합니다. 기본값은 꺼짐입니다."
+            note={values.aiAccess ? "AI 클라이언트의 연결을 기다리는 중입니다." : undefined}
+          >
+            <Switch state label="AI 클라이언트 접근 허용" checked={values.aiAccess} onChange={(v) => set("aiAccess", v)} />
+          </Setting>
+          {values.aiAccess && (
+            <>
+              <Setting icon="bolt" title="프로세스 설정 변경 허용" desc="효율성 모드, 우선 순위(실시간 제외), CPU 선호도 변경을 허용합니다. 실행할 때마다 확인 창에서 수락해야 합니다.">
+                <Switch state label="프로세스 설정 변경 허용" checked={values.aiProcessSettings} onChange={(v) => set("aiProcessSettings", v)} />
+              </Setting>
+              <Setting icon="bolt" title="프로세스 종료 허용" desc="일반 사용자 프로세스 하나를 끝내는 제안을 허용합니다. 실행할 때마다 확인 창에서 수락해야 하며, 저장하지 않은 작업은 사라집니다.">
+                <Switch state label="프로세스 종료 허용" checked={values.aiTerminate} onChange={(v) => set("aiTerminate", v)} />
+              </Setting>
+              <Setting icon="sparkle" title="AI가 프로세스 조치를 제안했습니다" desc="AI 클라이언트는 최근 샘플과 저장된 기록을 읽기만 하며, 명령줄, 계정 이름, 네트워크 주소, 시리얼 번호, 핸들 정보는 보내지 않습니다. 응답은 AI 클라이언트가 사용하는 모델 서비스로 전송될 수 있습니다.">
+                <Button onClick={onAiAction}>확인 창 미리 보기</Button>
+              </Setting>
+            </>
+          )}
         </section>
       </div>
       </div>

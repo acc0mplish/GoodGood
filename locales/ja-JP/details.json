@@ -117,7 +117,14 @@
       "handles": "ハンドル",
       "modules": "モジュール",
       "memory": "メモリ",
-      "environment": "環境変数"
+      "environment": "環境変数",
+      "connections": "接続"
+    },
+    "connections": {
+      "empty": "このプロセスが使用しているソケットはありません。",
+      "unavailable": "ソケット テーブルを読み取れなかったため、接続情報を表示できません。",
+      "partial": "一部のソケット テーブルを読み取れなかったため、一覧は不完全です。",
+      "open": "接続ページで表示"
     },
     "env": {
       "show": "表示",

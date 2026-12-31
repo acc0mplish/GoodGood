@@ -123,7 +123,14 @@
       "handles": "Handles",
       "modules": "Modules",
       "memory": "Mémoire",
-      "environment": "Variables d’environnement"
+      "environment": "Variables d’environnement",
+      "connections": "Connexions"
+    },
+    "connections": {
+      "empty": "Ce processus n’utilise aucun socket.",
+      "unavailable": "Les tables de sockets n’ont pas pu être lues, les informations de connexion sont donc indisponibles.",
+      "partial": "Certaines tables de sockets n’ont pas pu être lues, la liste est donc incomplète.",
+      "open": "Afficher sur la page Connexions"
     },
     "env": {
       "show": "Afficher",

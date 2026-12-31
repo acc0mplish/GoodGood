@@ -123,7 +123,14 @@
       "handles": "Identificadores",
       "modules": "Módulos",
       "memory": "Memoria",
-      "environment": "Variables de entorno"
+      "environment": "Variables de entorno",
+      "connections": "Conexiones"
+    },
+    "connections": {
+      "empty": "Este proceso no usa ningún socket.",
+      "unavailable": "No se pudieron leer las tablas de sockets, así que la información de conexiones no está disponible.",
+      "partial": "No se pudieron leer algunas tablas de sockets, por lo que la lista está incompleta.",
+      "open": "Ver en la página Conexiones"
     },
     "env": {
       "show": "Mostrar",

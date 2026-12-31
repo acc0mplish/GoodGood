@@ -1046,17 +1046,154 @@ pub fn order_allocations(
     )
 }
 
+// --------------------------------------------------------------- connections
+
+/// One socket owned by the inspected process.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectionRow {
+    /// `tcp` | `udp`
+    pub protocol: String,
+    pub ipv6: bool,
+    /// `listen` | `inbound` | `outbound` | `loopback` | `bound`
+    pub direction: String,
+    pub state: Option<String>,
+    pub local_address: String,
+    pub local_port: u16,
+    pub remote_address: Option<String>,
+    pub remote_port: Option<u16>,
+    pub service: Option<String>,
+    pub pid: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ConnectionColumn {
+    Protocol,
+    Direction,
+    State,
+    LocalAddress,
+    LocalPort,
+    RemoteAddress,
+    RemotePort,
+    Service,
+}
+
+const CONNECTION_KEYS: &[&str] = &[
+    "protocol",
+    "direction",
+    "state",
+    "local",
+    "remote",
+    "port",
+    "service",
+];
+
+fn connection_state_key(state: &Option<String>) -> String {
+    state.clone().unwrap_or_default().to_lowercase()
+}
+
+/// The socket rows to show, ordered by the chosen column. Search matches
+/// protocol, direction, state, addresses, ports and the service name.
+pub fn order_connections(
+    rows: &[ConnectionRow],
+    query: &str,
+    column: ConnectionColumn,
+    descending: bool,
+) -> Vec<u32> {
+    let parsed = query::parse(query, CONNECTION_KEYS);
+    let needle = parsed.text.clone();
+    order(
+        rows,
+        |row| {
+            let protocol = if row.ipv6 {
+                format!("{}6", row.protocol)
+            } else {
+                row.protocol.clone()
+            };
+            let remote = row.remote_address.clone().unwrap_or_default();
+            let remote_port = row
+                .remote_port
+                .map(|port| port.to_string())
+                .unwrap_or_default();
+            let service = row.service.clone().unwrap_or_default();
+            let state = row.state.clone().unwrap_or_default();
+            parsed.passes(
+                |key| match key {
+                    "protocol" => vec![row.protocol.to_lowercase(), protocol.clone()],
+                    "direction" => vec![row.direction.to_lowercase()],
+                    "state" => vec![state.to_lowercase()],
+                    "local" => vec![row.local_address.to_lowercase()],
+                    "remote" => vec![remote.to_lowercase()],
+                    "service" => vec![service.to_lowercase()],
+                    _ => Vec::new(),
+                },
+                |key| match key {
+                    "port" => {
+                        let mut ports = vec![f64::from(row.local_port)];
+                        if let Some(port) = row.remote_port {
+                            ports.push(f64::from(port));
+                        }
+                        ports
+                    }
+                    _ => Vec::new(),
+                },
+            ) && (needle.is_empty()
+                || holds(&row.protocol, &needle)
+                || holds(&protocol, &needle)
+                || holds(&row.direction, &needle)
+                || holds(&state, &needle)
+                || holds(&row.local_address, &needle)
+                || holds(&remote, &needle)
+                || row.local_port.to_string().contains(&needle)
+                || (!remote_port.is_empty() && remote_port.contains(&needle))
+                || holds(&service, &needle))
+        },
+        |a, b| match column {
+            ConnectionColumn::Protocol => {
+                cmp_ignore_case(&a.protocol, &b.protocol).then(a.ipv6.cmp(&b.ipv6))
+            }
+            ConnectionColumn::Direction => cmp_ignore_case(&a.direction, &b.direction),
+            ConnectionColumn::State => cmp_ignore_case(
+                &connection_state_key(&a.state),
+                &connection_state_key(&b.state),
+            ),
+            ConnectionColumn::LocalAddress => cmp_ignore_case(&a.local_address, &b.local_address)
+                .then(
+                    a.local_port
+                        .cmp(&b.local_port)
+                        .then_with(|| compare_optional_text(&a.remote_address, &b.remote_address)),
+                ),
+            ConnectionColumn::LocalPort => a.local_port.cmp(&b.local_port).then_with(|| {
+                compare_optional_text(&a.remote_address, &b.remote_address)
+                    .then(compare_optional(&a.remote_port, &b.remote_port))
+            }),
+            ConnectionColumn::RemoteAddress => {
+                compare_optional_text(&a.remote_address, &b.remote_address)
+                    .then(compare_optional(&a.remote_port, &b.remote_port))
+            }
+            ConnectionColumn::RemotePort => compare_optional(&a.remote_port, &b.remote_port),
+            ConnectionColumn::Service => {
+                compare_optional_text(&a.service, &b.service).then_with(|| {
+                    cmp_ignore_case(&a.local_address, &b.local_address)
+                        .then(a.local_port.cmp(&b.local_port))
+                })
+            }
+        },
+        descending,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        Allocation, ENV_MASK, EnvColumn, EnvRow, HandleColumn, HandleRow, MemoryColumn, MemoryKind,
-        ModuleColumn, ModuleRow, Region, RegionState, ThreadColumn, ThreadRow, ThreadState,
-        WaitKind, access_hex, access_text, cmp_ignore_case, cpu_percent, cpu_shares,
-        derive_modules, env_display_value, env_sensitive_key, file_name, group_allocations,
-        handle_flags, limit_allocations, limit_rows, memory_totals, order_allocations,
-        order_env_rows, order_handles, order_modules, order_threads, parse_environment_block,
-        protect_text, region_from_raw, summarize_types, thread_state, type_name, wait_kind,
-        wait_reason_name,
+        Allocation, ConnectionColumn, ConnectionRow, ENV_MASK, EnvColumn, EnvRow, HandleColumn,
+        HandleRow, MemoryColumn, MemoryKind, ModuleColumn, ModuleRow, Region, RegionState,
+        ThreadColumn, ThreadRow, ThreadState, WaitKind, access_hex, access_text, cmp_ignore_case,
+        cpu_percent, cpu_shares, derive_modules, env_display_value, env_sensitive_key, file_name,
+        group_allocations, handle_flags, limit_allocations, limit_rows, memory_totals,
+        order_allocations, order_connections, order_env_rows, order_handles, order_modules,
+        order_threads, parse_environment_block, protect_text, region_from_raw, summarize_types,
+        thread_state, type_name, wait_kind, wait_reason_name,
     };
     use std::collections::HashMap;
 
@@ -1760,5 +1897,80 @@ mod tests {
         assert_eq!(by_value, [1, 2, 0]);
         let by_value = order_env_rows(&rows, "", EnvColumn::Value, false, &revealed);
         assert_eq!(by_value, [0, 1, 2]);
+    }
+
+    #[test]
+    fn socket_rows_order_by_endpoint_and_filter_by_protocol_port_and_service() {
+        let rows = [
+            ConnectionRow {
+                protocol: "udp".into(),
+                ipv6: false,
+                direction: "bound".into(),
+                state: None,
+                local_address: "0.0.0.0".into(),
+                local_port: 53,
+                remote_address: None,
+                remote_port: None,
+                service: Some("DNS".into()),
+                pid: 10,
+            },
+            ConnectionRow {
+                protocol: "tcp".into(),
+                ipv6: false,
+                direction: "listen".into(),
+                state: Some("listen".into()),
+                local_address: "127.0.0.1".into(),
+                local_port: 8080,
+                remote_address: None,
+                remote_port: None,
+                service: Some("HTTP-alt".into()),
+                pid: 10,
+            },
+            ConnectionRow {
+                protocol: "tcp".into(),
+                ipv6: true,
+                direction: "outbound".into(),
+                state: Some("established".into()),
+                local_address: "::1".into(),
+                local_port: 50000,
+                remote_address: Some("::1".into()),
+                remote_port: Some(443),
+                service: Some("HTTPS".into()),
+                pid: 10,
+            },
+        ];
+        assert_eq!(
+            order_connections(&rows, "", ConnectionColumn::LocalPort, false),
+            [0, 1, 2]
+        );
+        // Ports compare numerically, not as text.
+        assert_eq!(
+            order_connections(&rows, "", ConnectionColumn::LocalPort, true),
+            [2, 1, 0]
+        );
+        assert_eq!(
+            order_connections(&rows, "protocol:udp", ConnectionColumn::LocalPort, false),
+            [0]
+        );
+        assert_eq!(
+            order_connections(&rows, "port:443", ConnectionColumn::LocalPort, false),
+            [2]
+        );
+        assert_eq!(
+            order_connections(&rows, "https", ConnectionColumn::LocalPort, false),
+            [2]
+        );
+        assert_eq!(
+            order_connections(&rows, "listen", ConnectionColumn::LocalPort, false),
+            [1]
+        );
+        assert_eq!(
+            order_connections(&rows, "::1", ConnectionColumn::LocalPort, false),
+            [2]
+        );
+        assert_eq!(
+            order_connections(&rows, "tcp", ConnectionColumn::Protocol, false),
+            [1, 2]
+        );
     }
 }

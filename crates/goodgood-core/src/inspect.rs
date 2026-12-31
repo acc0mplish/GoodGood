@@ -29,7 +29,8 @@ use windows::Win32::System::Threading::{
 use crate::actions::{self, ActionError};
 use crate::util::OwnedHandle;
 use model::{
-    Allocation, EnvRow, HandleRow, MemoryTotals, ModuleRow, ThreadRow, Truncated, TypeCount,
+    Allocation, ConnectionRow, EnvRow, HandleRow, MemoryTotals, ModuleRow, ThreadRow, Truncated,
+    TypeCount, limit_rows,
 };
 
 /// Rows each list is cut to, so that a process with a runaway handle or
@@ -39,6 +40,7 @@ pub const MAX_HANDLE_ROWS: usize = 10_000;
 pub const MAX_ALLOCATION_ROWS: usize = 20_000;
 pub const MAX_MODULES: usize = 4_096;
 pub const MAX_ENV_VARS: usize = 4_096;
+pub const MAX_CONNECTION_ROWS: usize = 4_096;
 
 /// What to inspect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -49,6 +51,7 @@ pub enum InspectKind {
     Modules,
     Memory,
     Environment,
+    Connections,
 }
 
 impl InspectKind {
@@ -59,6 +62,7 @@ impl InspectKind {
             "modules" => Some(Self::Modules),
             "memory" => Some(Self::Memory),
             "environment" => Some(Self::Environment),
+            "connections" => Some(Self::Connections),
             _ => None,
         }
     }
@@ -70,6 +74,7 @@ impl InspectKind {
             Self::Modules => "modules",
             Self::Memory => "memory",
             Self::Environment => "environment",
+            Self::Connections => "connections",
         }
     }
 }
@@ -116,6 +121,11 @@ pub enum Body {
     },
     Environment {
         rows: Vec<EnvRow>,
+    },
+    Connections {
+        rows: Vec<ConnectionRow>,
+        /// False when one of the system socket tables could not be read.
+        complete: bool,
     },
 }
 
@@ -189,6 +199,7 @@ pub fn inspect(pid: u32, create_time: i64, kind: &str) -> InspectReply {
                 Err(access) => reply.access = access,
             }
         }
+        InspectKind::Connections => read_connections(&mut reply, pid, create_time),
     }
     reply.elapsed_ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
     reply.read_at = SystemTime::now()
@@ -221,12 +232,57 @@ fn read_process(reply: &mut InspectReply, process: HANDLE) {
                 allocations: read.allocations,
             }
         }),
-        InspectKind::Threads | InspectKind::Environment => return,
+        InspectKind::Threads | InspectKind::Environment | InspectKind::Connections => return,
     };
     match result {
         Ok(body) => reply.body = body,
         Err(access) => reply.access = access,
     }
+}
+
+/// The process's sockets come from the system socket tables, which are
+/// readable with GoodGood's own rights. The process handle only confirms the
+/// instance still exists; a refused or protected handle still allows the
+/// socket rows to be shown by PID. A table that cannot be read is reported as
+/// an incomplete body, not a failure of the whole tab.
+fn read_connections(reply: &mut InspectReply, pid: u32, create_time: i64) {
+    if matches!(
+        open_with(pid, create_time, PROCESS_QUERY_LIMITED_INFORMATION),
+        Err(Access::Exited)
+    ) {
+        reply.access = Access::Exited;
+        return;
+    }
+    let Some(connections) = crate::connections::list_all_tables() else {
+        reply.body = Body::Connections {
+            rows: Vec::new(),
+            complete: false,
+        };
+        return;
+    };
+    let rows = connections
+        .into_iter()
+        .filter(|connection| connection.pid == pid)
+        .map(|connection| ConnectionRow {
+            protocol: connection.protocol.to_owned(),
+            ipv6: connection.ipv6,
+            direction: connection.direction.to_owned(),
+            state: connection.state.map(str::to_owned),
+            local_address: connection.local_address,
+            local_port: connection.local_port,
+            remote_address: connection.remote_address,
+            remote_port: connection.remote_port,
+            service: connection.service.map(str::to_owned),
+            pid: connection.pid,
+        })
+        .collect();
+    let (rows, truncated) = limit_rows(rows, MAX_CONNECTION_ROWS);
+    reply.truncated = truncated;
+    reply.partial |= truncated.is_some();
+    reply.body = Body::Connections {
+        rows,
+        complete: true,
+    };
 }
 
 /// Opens the process instance for query, quietly (a refusal is an answer).
@@ -307,6 +363,7 @@ mod tests {
             InspectKind::Modules,
             InspectKind::Memory,
             InspectKind::Environment,
+            InspectKind::Connections,
         ] {
             assert_eq!(InspectKind::parse(kind.key()), Some(kind));
         }
@@ -467,6 +524,35 @@ mod tests {
     }
 
     #[test]
+    fn own_connections_read_the_process_socket_table() {
+        let reply = own("connections");
+        assert_eq!(reply.access, Access::Ok);
+        let Body::Connections { rows, complete } = reply.body else {
+            panic!("a connection list");
+        };
+        assert!(complete);
+        let me = unsafe { GetCurrentProcessId() };
+        assert!(rows.iter().all(|row| row.pid == me));
+        let serialized = serde_json::to_value(&InspectReply {
+            pid: 1,
+            create_time: 0,
+            kind: InspectKind::Connections,
+            access: Access::Ok,
+            partial: false,
+            truncated: None,
+            elapsed_ms: 0,
+            read_at: 0,
+            body: Body::Connections {
+                rows: Vec::new(),
+                complete: false,
+            },
+        })
+        .unwrap();
+        assert_eq!(serialized["body"]["type"], "connections");
+        assert_eq!(serialized["body"]["complete"], false);
+    }
+
+    #[test]
     fn own_modules_include_the_system_libraries_at_their_real_base() {
         use windows::Win32::System::LibraryLoader::GetModuleHandleW;
         let reply = own("modules");
@@ -528,7 +614,14 @@ mod tests {
     fn an_unidentified_or_reused_instance_is_exited() {
         let me = unsafe { GetCurrentProcessId() };
         // A negative start time is an identity still being resolved.
-        for kind in ["threads", "handles", "modules", "memory", "environment"] {
+        for kind in [
+            "threads",
+            "handles",
+            "modules",
+            "memory",
+            "environment",
+            "connections",
+        ] {
             assert_eq!(inspect(me, -1, kind).access, Access::Exited, "{kind}");
             // A start time that is not this process's: a reused PID.
             assert_eq!(inspect(me, 1, kind).access, Access::Exited, "{kind}");
@@ -567,7 +660,14 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        for kind in ["threads", "handles", "modules", "memory", "environment"] {
+        for kind in [
+            "threads",
+            "handles",
+            "modules",
+            "memory",
+            "environment",
+            "connections",
+        ] {
             assert_eq!(inspect(pid, created, kind).access, Access::Exited, "{kind}");
         }
     }

@@ -11,10 +11,11 @@
 //! timer that re-reads the thread tab ends with it.
 use super::*;
 use goodgood_core::inspect::model::{
-    Allocation, EnvColumn, EnvRow, HandleColumn, HandleRow, MemoryColumn, ModuleColumn, ModuleRow,
-    ThreadColumn, ThreadRow, ThreadState, WaitKind, access_hex, access_text, cpu_shares,
-    env_display_value, env_sensitive_key, file_name, order_allocations, order_env_rows,
-    order_handles, order_modules, order_threads, protect_text, wait_kind,
+    Allocation, ConnectionColumn, ConnectionRow, EnvColumn, EnvRow, HandleColumn, HandleRow,
+    MemoryColumn, ModuleColumn, ModuleRow, ThreadColumn, ThreadRow, ThreadState, WaitKind,
+    access_hex, access_text, cpu_shares, env_display_value, env_sensitive_key, file_name,
+    order_allocations, order_connections, order_env_rows, order_handles, order_modules,
+    order_threads, protect_text, wait_kind,
 };
 use goodgood_core::inspect::{Access, Body, InspectKind, InspectReply};
 use std::ops::Range;
@@ -39,12 +40,13 @@ const CHROME_WIDTH: f32 = 24. + 2. + scrollbar::SIZE;
 /// How many handle types the summary names.
 const TYPES_SHOWN: usize = 6;
 
-const TABS: [InspectKind; 5] = [
+const TABS: [InspectKind; 6] = [
     InspectKind::Threads,
     InspectKind::Handles,
     InspectKind::Modules,
     InspectKind::Memory,
     InspectKind::Environment,
+    InspectKind::Connections,
 ];
 
 /// A panel height within its limits for a window `viewport_height` px tall.
@@ -82,6 +84,7 @@ enum Sort {
     Env(EnvColumn),
     /// The environment tab's row actions, which sort like its key column.
     EnvActions,
+    Connection(ConnectionColumn),
 }
 
 #[derive(Clone, Copy)]
@@ -399,6 +402,81 @@ static ENV_COLUMNS: [Column; 3] = [
     ),
 ];
 
+static CONNECTION_COLUMNS: [Column; 8] = [
+    column(
+        "connections.column.protocol",
+        Width::Fixed(84.),
+        64.,
+        false,
+        false,
+        2,
+        Sort::Connection(ConnectionColumn::Protocol),
+    ),
+    column(
+        "connections.column.direction",
+        Width::Fixed(92.),
+        70.,
+        false,
+        false,
+        4,
+        Sort::Connection(ConnectionColumn::Direction),
+    ),
+    column(
+        "details.inspect.column.state",
+        Width::Fixed(110.),
+        80.,
+        false,
+        false,
+        3,
+        Sort::Connection(ConnectionColumn::State),
+    ),
+    column(
+        "connections.column.localAddress",
+        Width::Flex(1.),
+        110.,
+        false,
+        true,
+        0,
+        Sort::Connection(ConnectionColumn::LocalAddress),
+    ),
+    column(
+        "connections.column.localPort",
+        Width::Fixed(72.),
+        56.,
+        true,
+        false,
+        0,
+        Sort::Connection(ConnectionColumn::LocalPort),
+    ),
+    column(
+        "connections.column.remoteAddress",
+        Width::Flex(1.),
+        110.,
+        false,
+        true,
+        5,
+        Sort::Connection(ConnectionColumn::RemoteAddress),
+    ),
+    column(
+        "connections.column.remotePort",
+        Width::Fixed(72.),
+        56.,
+        true,
+        false,
+        6,
+        Sort::Connection(ConnectionColumn::RemotePort),
+    ),
+    column(
+        "connections.column.service",
+        Width::Fixed(96.),
+        70.,
+        false,
+        false,
+        7,
+        Sort::Connection(ConnectionColumn::Service),
+    ),
+];
+
 fn columns(kind: InspectKind) -> &'static [Column] {
     match kind {
         InspectKind::Threads => &THREAD_COLUMNS,
@@ -406,6 +484,7 @@ fn columns(kind: InspectKind) -> &'static [Column] {
         InspectKind::Modules => &MODULE_COLUMNS,
         InspectKind::Memory => &MEMORY_COLUMNS,
         InspectKind::Environment => &ENV_COLUMNS,
+        InspectKind::Connections => &CONNECTION_COLUMNS,
     }
 }
 
@@ -588,6 +667,41 @@ fn env_cell(row: &EnvRow, column: EnvColumn, revealed: &HashSet<String>) -> Stri
     }
 }
 
+fn connection_cell(row: &ConnectionRow, column: ConnectionColumn) -> String {
+    match column {
+        ConnectionColumn::Protocol => {
+            let key = if row.ipv6 {
+                format!("connections.protocolFilter.{}6", row.protocol)
+            } else {
+                format!("connections.protocolFilter.{}", row.protocol)
+            };
+            label(&key)
+        }
+        ConnectionColumn::Direction => label(&format!("connections.direction.{}", row.direction)),
+        ConnectionColumn::State => row
+            .state
+            .as_deref()
+            .map(|state| label(&format!("connections.state.{state}")))
+            .unwrap_or_else(missing),
+        ConnectionColumn::LocalAddress => row.local_address.clone(),
+        ConnectionColumn::LocalPort => row.local_port.to_string(),
+        ConnectionColumn::RemoteAddress => row
+            .remote_address
+            .clone()
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(missing),
+        ConnectionColumn::RemotePort => row
+            .remote_port
+            .map(|port| port.to_string())
+            .unwrap_or_else(missing),
+        ConnectionColumn::Service => row
+            .service
+            .clone()
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(missing),
+    }
+}
+
 /// The text of the row at `at` in `column`.
 fn cell(
     body: &Body,
@@ -618,6 +732,9 @@ fn cell(
             rows.get(at).map(|row| env_cell(row, sort, revealed))
         }
         (Body::Environment { .. }, Sort::EnvActions) => Some(String::new()),
+        (Body::Connections { rows, .. }, Sort::Connection(sort)) => {
+            rows.get(at).map(|row| connection_cell(row, sort))
+        }
         _ => None,
     }
     .unwrap_or_default()
@@ -636,6 +753,7 @@ fn row_count(reply: &InspectReply) -> usize {
         Body::Modules { rows } => rows.len(),
         Body::Memory { allocations, .. } => allocations.len(),
         Body::Environment { rows } => rows.len(),
+        Body::Connections { rows, .. } => rows.len(),
         Body::None => 0,
     }
 }
@@ -671,6 +789,9 @@ fn order_rows(
         }
         (Body::Environment { rows }, Sort::EnvActions) => {
             order_env_rows(rows, query, EnvColumn::Key, descending, revealed)
+        }
+        (Body::Connections { rows, .. }, Sort::Connection(sort)) => {
+            order_connections(rows, query, sort, descending)
         }
         _ => Vec::new(),
     }
@@ -789,7 +910,7 @@ pub(in crate::frontend) struct State {
     generation: u64,
     pub(in crate::frontend) tab: InspectKind,
     query: String,
-    pub(in crate::frontend) tabs: [Tab; 5],
+    pub(in crate::frontend) tabs: [Tab; 6],
     /// Sensitive environment variables the user revealed for this process.
     pub(in crate::frontend) revealed: HashSet<String>,
     /// The panel's search box, which lives as long as the panel does.
@@ -1239,6 +1360,17 @@ impl Desktop {
                     self.inspect_show(kind, window, cx);
                 }
             }
+            "inspectConnections" => {
+                if let Some(state) = self.ui.inspect.as_ref() {
+                    let pid = state.pid;
+                    self.act(Action::NetworkView("connections".into()), window, cx);
+                    self.act(
+                        Action::Show("network".into(), format!("pid:{pid}")),
+                        window,
+                        cx,
+                    );
+                }
+            }
             "inspectSort" => {
                 if let Some(column) = value.as_u64() {
                     self.inspect_sort(column as usize, cx);
@@ -1417,6 +1549,17 @@ impl Desktop {
             )
             .inert(order.is_empty())
             .on_click(cx.listener(|this, _, window, cx| this.inspect_copy(window, cx)));
+        let connections = (kind == InspectKind::Connections).then(|| {
+            self.btn(
+                "inspect-connections-open",
+                label("details.inspect.connections.open"),
+                Some("NetworkIcon"),
+                Tone::Plain,
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.preference("inspectConnections", json!(null), window, cx)
+            }))
+        });
         let close = self
             .btn(
                 "inspect-close",
@@ -1433,7 +1576,8 @@ impl Desktop {
             .child(tabs)
             .child(search)
             .child(refresh)
-            .child(copy);
+            .child(copy)
+            .when_some(connections, |d, button| d.child(button));
 
         let summary = reply
             .as_ref()
@@ -1443,6 +1587,15 @@ impl Desktop {
         if let Some(reply) = reply.as_ref().filter(|r| r.access == Access::Ok) {
             if reply.partial {
                 notes.push(self.inspect_note(label("details.inspect.partial")));
+            }
+            if matches!(
+                &reply.body,
+                Body::Connections {
+                    complete: false,
+                    ..
+                }
+            ) {
+                notes.push(self.inspect_note(label("details.inspect.connections.partial")));
             }
             if let Some(cut) = reply.truncated {
                 notes.push(self.inspect_note(tr!(
@@ -1486,16 +1639,20 @@ impl Desktop {
                 Some(reply) if !order.is_empty() => self.inspect_table(
                     reply, order, shares, shown_cols, heads, sort_desc, list, revealed, cx,
                 ),
-                Some(reply) => self
-                    .inspect_panel(
-                        "InfoIcon",
-                        label(if row_count(&reply) == 0 {
-                            "details.inspect.empty"
-                        } else {
-                            "details.inspect.noMatch"
-                        }),
-                    )
-                    .into_any_element(),
+                Some(reply) => {
+                    let message = if row_count(&reply) == 0 {
+                        match &reply.body {
+                            Body::Connections {
+                                complete: false, ..
+                            } => label("details.inspect.connections.unavailable"),
+                            Body::Connections { .. } => label("details.inspect.connections.empty"),
+                            _ => label("details.inspect.empty"),
+                        }
+                    } else {
+                        label("details.inspect.noMatch")
+                    };
+                    self.inspect_panel("InfoIcon", message).into_any_element()
+                }
                 None => div().into_any_element(),
             },
         };
@@ -1995,9 +2152,11 @@ impl Desktop {
 mod tests {
     use super::{
         Column, INSPECT_DEFAULT_HEIGHT, INSPECT_MIN_HEIGHT, TABS, THREAD_COLUMNS, Width,
-        clamp_inspect_height, columns, layout, list_width, order_rows, tab_index,
+        clamp_inspect_height, columns, connection_cell, layout, list_width, order_rows, tab_index,
     };
-    use goodgood_core::inspect::model::{ENV_MASK, EnvColumn, EnvRow, order_env_rows};
+    use goodgood_core::inspect::model::{
+        ConnectionColumn, ConnectionRow, ENV_MASK, EnvColumn, EnvRow, order_env_rows,
+    };
     use goodgood_core::inspect::{Access, Body, InspectKind, InspectReply};
     use std::collections::{HashMap, HashSet};
 
@@ -2144,6 +2303,10 @@ mod tests {
                         allocations: Vec::new(),
                     },
                     InspectKind::Environment => Body::Environment { rows: Vec::new() },
+                    InspectKind::Connections => Body::Connections {
+                        rows: Vec::new(),
+                        complete: true,
+                    },
                 },
             };
             for column in 0..columns(kind).len() + 1 {
@@ -2165,6 +2328,7 @@ mod tests {
         assert_eq!(tab_index(InspectKind::Threads), 0);
         assert_eq!(tab_index(InspectKind::Memory), 3);
         assert_eq!(tab_index(InspectKind::Environment), 4);
+        assert_eq!(tab_index(InspectKind::Connections), 5);
     }
 
     #[test]
@@ -2211,5 +2375,97 @@ mod tests {
             order_env_rows(&rows, "secret", EnvColumn::Key, false, &revealed),
             vec![0]
         );
+    }
+
+    #[test]
+    fn the_connections_tab_shows_endpoints_and_filters_by_port_and_address() {
+        let rows = vec![
+            ConnectionRow {
+                protocol: "tcp".into(),
+                ipv6: false,
+                direction: "listen".into(),
+                state: Some("listen".into()),
+                local_address: "127.0.0.1".into(),
+                local_port: 8080,
+                remote_address: None,
+                remote_port: None,
+                service: Some("HTTP-alt".into()),
+                pid: 7,
+            },
+            ConnectionRow {
+                protocol: "udp".into(),
+                ipv6: true,
+                direction: "bound".into(),
+                state: None,
+                local_address: "::".into(),
+                local_port: 53,
+                remote_address: None,
+                remote_port: None,
+                service: Some("DNS".into()),
+                pid: 7,
+            },
+        ];
+        let reply = InspectReply {
+            pid: 7,
+            create_time: 1,
+            kind: InspectKind::Connections,
+            access: Access::Ok,
+            partial: false,
+            truncated: None,
+            elapsed_ms: 0,
+            read_at: 0,
+            body: Body::Connections {
+                rows: rows.clone(),
+                complete: true,
+            },
+        };
+        let empty = HashSet::new();
+        let local = columns(InspectKind::Connections)
+            .iter()
+            .position(|column| {
+                matches!(
+                    column.sort,
+                    super::Sort::Connection(ConnectionColumn::LocalAddress)
+                )
+            })
+            .unwrap();
+        let port = columns(InspectKind::Connections)
+            .iter()
+            .position(|column| {
+                matches!(
+                    column.sort,
+                    super::Sort::Connection(ConnectionColumn::LocalPort)
+                )
+            })
+            .unwrap();
+        assert_eq!(
+            order_rows(&reply, "8080", local, false, &HashMap::new(), &empty),
+            [0]
+        );
+        assert_eq!(
+            order_rows(&reply, "port:53", local, false, &HashMap::new(), &empty),
+            [1]
+        );
+        assert_eq!(
+            order_rows(&reply, "127.0.0.1", local, false, &HashMap::new(), &empty),
+            [0]
+        );
+        assert_eq!(
+            order_rows(&reply, "", port, false, &HashMap::new(), &empty),
+            [1, 0]
+        );
+        assert_eq!(
+            connection_cell(&rows[0], ConnectionColumn::LocalAddress),
+            "127.0.0.1"
+        );
+        assert_eq!(
+            connection_cell(&rows[0], ConnectionColumn::LocalPort),
+            "8080"
+        );
+        assert_eq!(connection_cell(&rows[1], ConnectionColumn::Service), "DNS");
+        assert!(!connection_cell(&rows[0], ConnectionColumn::Protocol).is_empty());
+        let text = super::list_text(&reply, &[0], &HashMap::new(), &empty);
+        assert!(text.contains("127.0.0.1"));
+        assert!(text.contains("8080"));
     }
 }

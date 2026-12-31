@@ -220,6 +220,27 @@ fn run(pid: u32, create_time: i64, kind: &str, runs: usize, names: bool, check: 
                 }
             }
         }
+        Body::Connections { rows, complete } => {
+            println!(
+                "         {} sockets{}",
+                rows.len(),
+                if *complete { "" } else { " (incomplete)" }
+            );
+            if names {
+                for row in rows {
+                    println!(
+                        "           {} {}:{} -> {} {}",
+                        row.protocol,
+                        row.local_address,
+                        row.local_port,
+                        row.remote_address.as_deref().unwrap_or("-"),
+                        row.remote_port
+                            .map(|port| port.to_string())
+                            .unwrap_or_else(|| "-".into())
+                    );
+                }
+            }
+        }
         Body::None => {}
     }
 }

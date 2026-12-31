@@ -483,6 +483,27 @@ impl Sources for HostSources {
             .unwrap_or_default()
     }
 
+    fn traffic_report(&self) -> Option<Value> {
+        let state = self.host.try_state::<crate::AppState>()?;
+        let options = self
+            .host
+            .try_state::<crate::settings::SettingsStore>()
+            .map(|store| {
+                let settings = store.get();
+                goodgood_app::traffic::DiagnosisOptions {
+                    known_services: settings.traffic_known_services,
+                    rules: settings.traffic_rules,
+                    thresholds: goodgood_app::traffic::DiagnosisThresholds::default(),
+                }
+            })
+            .unwrap_or_default();
+        Some(
+            state
+                .traffic
+                .diagnosis_document(&options, self.now().max(0) as u64),
+        )
+    }
+
     fn now(&self) -> i64 {
         now_ms()
     }

@@ -740,6 +740,7 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             .expect("serializable command response")),
         "traffic_snapshot" => Ok(serde_json::to_value(crate::commands::traffic_snapshot(
             host.state(),
+            host.state(),
             argument::<u64>(&args, "revision")?,
         ))
         .expect("serializable command response")),
@@ -764,6 +765,42 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         "export_traffic_har" => crate::commands::export_traffic_har(host.state())
             .map(|value| serde_json::to_value(value).expect("serializable command response"))
             .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "export_traffic_har_redacted" => crate::commands::export_traffic_har_redacted(host.state())
+            .map(|value| serde_json::to_value(value).expect("serializable command response"))
+            .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "export_traffic_diagnosis" => {
+            crate::commands::export_traffic_diagnosis(host.state(), host.state())
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
+        "save_traffic_baseline" => crate::commands::save_traffic_baseline(host.state())
+            .map(|value| serde_json::to_value(value).expect("serializable command response"))
+            .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "compare_traffic_baseline" => {
+            crate::commands::compare_traffic_baseline(host.state(), host.state())
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
+        "set_traffic_known_services" => crate::commands::set_traffic_known_services(
+            host.state(),
+            argument::<Vec<String>>(&args, "hosts")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "set_traffic_rules" => crate::commands::set_traffic_rules(
+            host.state(),
+            argument::<serde_json::Value>(&args, "rules")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "set_traffic_baseline_limits" => crate::commands::set_traffic_baseline_limits(
+            host.state(),
+            argument::<u64>(&args, "latencyMs")?,
+            argument::<u64>(&args, "latencyPercent")?,
+            argument::<u64>(&args, "errorRatePercent")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "import_traffic_har" => crate::commands::import_traffic_har(host.state())
             .map(|value| serde_json::to_value(value).expect("serializable command response"))
             .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
@@ -773,6 +810,7 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
                 .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
         }
         "diff_traffic" => crate::commands::diff_traffic(
+            host.state(),
             host.state(),
             argument::<u64>(&args, "a")?,
             argument::<u64>(&args, "b")?,

@@ -56,7 +56,12 @@
     "pickProgramFolder": "プログラムが入っているフォルダーを選択してください",
     "programFilter": "プログラムとショートカット",
     "invalidInterval": "この更新間隔はサポートされていません",
-    "autostartNotInstalled": "このウィンドウは タスク マネージャーの置き換えによって開かれ、インストールされている GoodGood が見つからないため、ここでサインイン時の起動をオンにすることはできません。GoodGood を終了し、直接実行してから、これをオンにします。"
+    "autostartNotInstalled": "このウィンドウは タスク マネージャーの置き換えによって開かれ、インストールされている GoodGood が見つからないため、ここでサインイン時の起動をオンにすることはできません。GoodGood を終了し、直接実行してから、これをオンにします。",
+    "exportHarRedacted": "マスク済み HAR をエクスポート",
+    "saveTrafficDiagnosis": "トラフィック診断 JSON を保存",
+    "trafficJsonFilter": "JSON ファイル",
+    "saveTrafficBaseline": "トラフィック基準を保存",
+    "openTrafficBaseline": "トラフィック基準を開く"
   },
   "updater": {
     "devBuild": "開発ビルドはアップデートをチェックしません。",

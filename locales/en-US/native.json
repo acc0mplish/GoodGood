@@ -57,7 +57,12 @@
     "pickProgramFolder": "Choose a folder that contains programs",
     "programFilter": "Programs and shortcuts",
     "invalidInterval": "This refresh interval isn't supported",
-    "autostartNotInstalled": "This window was opened by the Task Manager replacement and no installed GoodGood was found, so starting at sign-in can't be turned on here. Quit GoodGood, run it directly, then turn this on."
+    "autostartNotInstalled": "This window was opened by the Task Manager replacement and no installed GoodGood was found, so starting at sign-in can't be turned on here. Quit GoodGood, run it directly, then turn this on.",
+    "exportHarRedacted": "Export masked traffic HAR",
+    "saveTrafficDiagnosis": "Save traffic diagnosis JSON",
+    "trafficJsonFilter": "JSON files",
+    "saveTrafficBaseline": "Save traffic baseline",
+    "openTrafficBaseline": "Open traffic baseline"
   },
   "updater": {
     "devBuild": "Dev builds don't check for updates.",

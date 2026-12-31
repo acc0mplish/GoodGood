@@ -600,6 +600,18 @@ pub struct Settings {
     /// Draw the interface with the graphics card; off, the system's software
     /// rasterizer draws it on the processor.
     pub hardware_acceleration: bool,
+    /// Hosts the traffic diagnosis groups as known services.
+    #[serde(deserialize_with = "lenient_string_list")]
+    pub traffic_known_services: Vec<String>,
+    /// Raw traffic diagnosis rules, parsed leniently when a capture is diagnosed.
+    #[serde(deserialize_with = "lenient_object_list")]
+    pub traffic_rules: Vec<serde_json::Value>,
+    /// Accepted p95 increase in milliseconds for baseline comparison.
+    pub traffic_baseline_latency_ms: u64,
+    /// Accepted p95 increase in percent for baseline comparison.
+    pub traffic_baseline_latency_percent: u64,
+    /// Accepted error-rate increase in percent for baseline comparison.
+    pub traffic_baseline_error_rate_percent: u64,
 }
 
 impl Default for Settings {
@@ -632,6 +644,12 @@ impl Default for Settings {
             update_channel: UpdateChannel::default(),
             whats_new: true,
             hardware_acceleration: true,
+            traffic_known_services: Vec::new(),
+            traffic_rules: Vec::new(),
+            traffic_baseline_latency_ms: crate::traffic::DEFAULT_LATENCY_MS,
+            traffic_baseline_latency_percent: crate::traffic::DEFAULT_LATENCY_PERCENT as u64,
+            traffic_baseline_error_rate_percent: (crate::traffic::DEFAULT_ERROR_RATE * 100.).round()
+                as u64,
         }
     }
 }
@@ -676,6 +694,21 @@ impl Settings {
         }
         self.thresholds = std::mem::take(&mut self.thresholds).sanitized();
         self.thresholds.apply_to_alerts(&mut self.alerts);
+        let mut seen = std::collections::BTreeSet::new();
+        self.traffic_known_services = self
+            .traffic_known_services
+            .drain(..)
+            .filter_map(|host| {
+                let host = host.trim().to_ascii_lowercase();
+                (!host.is_empty() && host.len() <= 253 && seen.insert(host.clone())).then_some(host)
+            })
+            .take(200)
+            .collect();
+        self.traffic_rules.truncate(crate::traffic::MAX_RULES);
+        self.traffic_baseline_latency_ms = self.traffic_baseline_latency_ms.min(600_000);
+        self.traffic_baseline_latency_percent = self.traffic_baseline_latency_percent.min(10_000);
+        self.traffic_baseline_error_rate_percent =
+            self.traffic_baseline_error_rate_percent.min(100);
     }
 
     /// The sampler's cadences while minimized and while in the tray.
@@ -708,6 +741,32 @@ fn lenient_alerts<'de, D: serde::Deserializer<'de>>(
 ) -> Result<goodgood_core::alerts::AlertsSettings, D::Error> {
     let value = serde_json::Value::deserialize(d)?;
     Ok(goodgood_core::alerts::AlertsSettings::from_value(value))
+}
+
+fn lenient_string_list<'de, D>(d: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::Array(values) => values
+            .into_iter()
+            .filter_map(|value| value.as_str().map(str::to_owned))
+            .collect(),
+        _ => Vec::new(),
+    })
+}
+
+fn lenient_object_list<'de, D>(d: D) -> Result<Vec<serde_json::Value>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::Array(values) => values
+            .into_iter()
+            .filter(|value| value.is_object())
+            .collect(),
+        _ => Vec::new(),
+    })
 }
 
 fn lenient_thresholds<'de, D: serde::Deserializer<'de>>(

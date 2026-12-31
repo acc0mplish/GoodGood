@@ -58,7 +58,12 @@
     "pickProgramFolder": "Elija una carpeta que contenga programas",
     "programFilter": "Programas y accesos directos",
     "invalidInterval": "Este intervalo de actualización no es compatible",
-    "autostartNotInstalled": "Esta ventana se ha abierto mediante la sustitución del Administrador de tareas y no se ha encontrado una instalación de GoodGood. No se puede activar aquí el inicio automático al iniciar sesión. Cierre GoodGood, ejecútelo directamente y vuelva a activar esta opción."
+    "autostartNotInstalled": "Esta ventana se ha abierto mediante la sustitución del Administrador de tareas y no se ha encontrado una instalación de GoodGood. No se puede activar aquí el inicio automático al iniciar sesión. Cierre GoodGood, ejecútelo directamente y vuelva a activar esta opción.",
+    "exportHarRedacted": "Exportar HAR de tráfico oculto",
+    "saveTrafficDiagnosis": "Guardar JSON de diagnóstico",
+    "trafficJsonFilter": "Archivos JSON",
+    "saveTrafficBaseline": "Guardar línea base",
+    "openTrafficBaseline": "Abrir línea base"
   },
   "updater": {
     "devBuild": "Las compilaciones de desarrollo no buscan actualizaciones.",

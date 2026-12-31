@@ -58,7 +58,12 @@
     "pickProgramFolder": "Choisissez un dossier contenant des programmes",
     "programFilter": "Programmes et raccourcis",
     "invalidInterval": "Cet intervalle d’actualisation n’est pas pris en charge",
-    "autostartNotInstalled": "Cette fenêtre a été ouverte par le remplacement du Gestionnaire des tâches, mais aucune installation d’GoodGood n’a été trouvée. Le lancement à l’ouverture de session ne peut pas être activé ici. Quittez GoodGood, lancez-le directement, puis activez cette option."
+    "autostartNotInstalled": "Cette fenêtre a été ouverte par le remplacement du Gestionnaire des tâches, mais aucune installation d’GoodGood n’a été trouvée. Le lancement à l’ouverture de session ne peut pas être activé ici. Quittez GoodGood, lancez-le directement, puis activez cette option.",
+    "exportHarRedacted": "Exporter le HAR masqué",
+    "saveTrafficDiagnosis": "Enregistrer le JSON de diagnostic",
+    "trafficJsonFilter": "Fichiers JSON",
+    "saveTrafficBaseline": "Enregistrer la référence",
+    "openTrafficBaseline": "Ouvrir la référence"
   },
   "updater": {
     "devBuild": "Les versions de développement ne vérifient pas les mises à jour.",

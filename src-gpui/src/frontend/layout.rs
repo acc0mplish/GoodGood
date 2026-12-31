@@ -1758,6 +1758,42 @@ impl Desktop {
             .and_then(|name| services.iter().find(|s| text(s, "name") == name));
         let driver = selected.is_some_and(super::lists::service_is_driver);
         let pending = driver || selected.is_none_or(|s| text(s, "state").ends_with("Pending"));
+        let selected_name = selected
+            .map(|s| text(s, "name").to_owned())
+            .unwrap_or_default();
+        let dependencies = selected.and_then(|s| {
+            let name = text(s, "name");
+            self.data
+                .get("serviceDependencies")
+                .filter(|value| text(value, "name").eq_ignore_ascii_case(name))
+        });
+        let dependents: Vec<String> = values(
+            dependencies
+                .map(|value| &value["dependents"])
+                .unwrap_or(&Value::Null),
+        )
+        .iter()
+        .filter_map(|name| name.as_str())
+        .map(|name| {
+            services
+                .iter()
+                .find(|service| text(service, "name").eq_ignore_ascii_case(name))
+                .map(|service| {
+                    let display = text(service, "displayName");
+                    if display.is_empty() {
+                        name.to_owned()
+                    } else {
+                        display.to_owned()
+                    }
+                })
+                .unwrap_or_else(|| name.to_owned())
+        })
+        .collect();
+        let dependents_state = dependencies
+            .map(|value| text(value, "dependentsState").to_owned())
+            .filter(|state| !state.is_empty())
+            .unwrap_or_else(|| "unavailable".into());
+        let together = !dependents.is_empty();
         let mut row = div().flex().items_center().gap_2();
         for (id, glyph, action, title, disabled) in [
             (
@@ -1782,26 +1818,30 @@ impl Desktop {
                 pending || !selected.is_some_and(|s| boolean(s, "canStop")),
             ),
         ] {
-            let name = selected
-                .map(|s| text(s, "name").to_owned())
-                .unwrap_or_default();
+            let name = selected_name.clone();
             let tip = label(title);
-            row = row.child(
-                self.tool_button(
-                    id,
-                    String::new(),
-                    Some(glyph),
-                    Action::Invoke(
-                        "control_service".into(),
-                        json!({"name": name, "action": action}),
-                    ),
-                    false,
-                    cx,
+            let act = if action == "stop" {
+                Action::Dialog(
+                    "stopService".into(),
+                    json!({
+                        "name": name,
+                        "dependents": dependents.clone(),
+                        "dependentsState": dependents_state.clone(),
+                        "together": together,
+                    }),
                 )
-                .disabled(disabled)
-                .when(disabled, |b| b.opacity(0.4))
-                .accessibility_label(label(&format!("services.control.{action}")))
-                .tooltip(move |window, cx| widgets::tooltip(tip.clone(), window, cx)),
+            } else {
+                Action::Invoke(
+                    "control_service".into(),
+                    json!({"name": name, "action": action}),
+                )
+            };
+            row = row.child(
+                self.tool_button(id, String::new(), Some(glyph), act, false, cx)
+                    .disabled(disabled)
+                    .when(disabled, |b| b.opacity(0.4))
+                    .accessibility_label(label(&format!("services.control.{action}")))
+                    .tooltip(move |window, cx| widgets::tooltip(tip.clone(), window, cx)),
             );
         }
         row

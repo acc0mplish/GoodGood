@@ -95,7 +95,8 @@
       "unknownFileType": "Der Datei-Handle-Typ des Systems konnte nicht identifiziert werden"
     },
     "services": {
-      "stopTimeout": "Der Dienst wurde nicht innerhalb von 20 Sekunden beendet"
+      "stopTimeout": "Der Dienst wurde nicht innerhalb von 20 Sekunden beendet",
+      "dependenciesUnavailable": "Abhängige Dienste konnten nicht gelesen werden, daher wurde nichts gemeinsam beendet"
     }
   },
   "service": {

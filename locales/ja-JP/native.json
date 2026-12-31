@@ -94,7 +94,8 @@
       "unknownFileType": "システムのファイル ハンドル タイプを識別できませんでした"
     },
     "services": {
-      "stopTimeout": "20秒以内にサービスが停止しませんでした"
+      "stopTimeout": "20秒以内にサービスが停止しませんでした",
+      "dependenciesUnavailable": "依存サービスを確認できなかったため、まとめて停止しませんでした"
     }
   },
   "service": {

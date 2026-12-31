@@ -711,6 +711,16 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         )
         .map(|value| serde_json::to_value(value).expect("serializable command response"))
         .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "service_dependencies" => Ok(serde_json::to_value(crate::commands::service_dependencies(
+            host.state(),
+            argument::<String>(&args, "name")?,
+        ))
+        .expect("serializable command response")),
+        "stop_service_tree" => {
+            crate::commands::stop_service_tree(host.state(), argument::<String>(&args, "name")?)
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
         "set_service_start_type" => crate::commands::set_service_start_type(
             host.state(),
             argument::<String>(&args, "name")?,

@@ -1223,6 +1223,15 @@ impl Desktop {
                     window,
                     cx,
                 );
+                if let Some(name) = self.selected.get("services").cloned() {
+                    self.request(
+                        "service_dependencies",
+                        json!({"name": name}),
+                        Some("serviceDependencies"),
+                        window,
+                        cx,
+                    );
+                }
             }
             "startup" => self.request("list_startup", json!({}), Some("startup"), window, cx),
             "network" if self.network_view == "traffic" => self.request(
@@ -1502,6 +1511,15 @@ impl Desktop {
                     }
                     if self.page == "containers" {
                         self.container_details_track(&key, window, cx);
+                    }
+                    if self.page == "services" {
+                        self.request(
+                            "service_dependencies",
+                            json!({"name": key.clone()}),
+                            Some("serviceDependencies"),
+                            window,
+                            cx,
+                        );
                     }
                 }
             }

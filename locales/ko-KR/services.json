@@ -61,5 +61,25 @@
   "noMatch": "일치하는 서비스가 없습니다",
   "clearFilter": "필터 지우기",
   "summary": "{total}개 중 {running}개 실행 중",
-  "manageHint": "대부분의 서비스는 권한 있는 서비스를 사용하도록 설정했거나 GoodGood을 관리자 권한으로 실행할 때만 관리할 수 있습니다."
+  "manageHint": "대부분의 서비스는 권한 있는 서비스를 사용하도록 설정했거나 GoodGood을 관리자 권한으로 실행할 때만 관리할 수 있습니다.",
+  "dependencies": {
+    "title": "{name} 의존성",
+    "required": "이 서비스가 필요로 하는 서비스",
+    "dependents": "이 서비스에 의존하는 서비스",
+    "none": "없음",
+    "loading": "의존성을 읽는 중…",
+    "group": "그룹 {name}",
+    "state": {
+      "denied": "표준 권한으로 읽지 못했습니다",
+      "missing": "서비스를 찾지 못했습니다",
+      "unavailable": "지금은 읽을 수 없습니다"
+    }
+  },
+  "stop": {
+    "title": "서비스 중지: {name}",
+    "dependents": "다음 서비스가 이 서비스에 의존하므로 함께 중지해야 합니다: {names}",
+    "together": "함께 중지",
+    "none": "이 서비스에 의존하는 서비스가 없습니다.",
+    "unknown": "의존 서비스를 확인하지 못해 이 서비스만 중지합니다."
+  }
 }

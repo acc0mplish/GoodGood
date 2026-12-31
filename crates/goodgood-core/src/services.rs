@@ -5,24 +5,26 @@
 //! type, binary path, description) costs three RPCs per service, so it is
 //! cached and refreshed only occasionally. Drivers are read-only.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use windows::Win32::Foundation::ERROR_SUCCESS;
+use windows::Win32::Foundation::{
+    ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS,
+};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_LOCAL_MACHINE, KEY_READ, RegCloseKey, RegLoadMUIStringW, RegOpenKeyExW,
 };
 use windows::Win32::System::Services::{
     ChangeServiceConfig2W, ChangeServiceConfigW, CloseServiceHandle, ControlService,
-    ENUM_SERVICE_STATUS_PROCESSW, ENUM_SERVICE_TYPE, EnumServicesStatusExW, OpenSCManagerW,
-    OpenServiceW, QUERY_SERVICE_CONFIGW, QueryServiceConfig2W, QueryServiceConfigW,
-    QueryServiceStatusEx, SC_ENUM_PROCESS_INFO, SC_HANDLE, SC_MANAGER_CONNECT,
-    SC_MANAGER_ENUMERATE_SERVICE, SC_STATUS_PROCESS_INFO, SERVICE_CHANGE_CONFIG,
-    SERVICE_CONFIG_DELAYED_AUTO_START_INFO, SERVICE_CONFIG_DESCRIPTION, SERVICE_CONTROL_STOP,
-    SERVICE_DELAYED_AUTO_START_INFO, SERVICE_DESCRIPTIONW, SERVICE_DRIVER, SERVICE_ERROR,
-    SERVICE_NO_CHANGE, SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_START,
+    ENUM_SERVICE_STATUS_PROCESSW, ENUM_SERVICE_STATUSW, ENUM_SERVICE_TYPE, EnumDependentServicesW,
+    EnumServicesStatusExW, OpenSCManagerW, OpenServiceW, QUERY_SERVICE_CONFIGW,
+    QueryServiceConfig2W, QueryServiceConfigW, QueryServiceStatusEx, SC_ENUM_PROCESS_INFO,
+    SC_HANDLE, SC_MANAGER_CONNECT, SC_MANAGER_ENUMERATE_SERVICE, SC_STATUS_PROCESS_INFO,
+    SERVICE_CHANGE_CONFIG, SERVICE_CONFIG_DELAYED_AUTO_START_INFO, SERVICE_CONFIG_DESCRIPTION,
+    SERVICE_CONTROL_STOP, SERVICE_DELAYED_AUTO_START_INFO, SERVICE_DESCRIPTIONW, SERVICE_DRIVER,
+    SERVICE_ERROR, SERVICE_NO_CHANGE, SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_START,
     SERVICE_START_TYPE, SERVICE_STATE_ALL, SERVICE_STATUS, SERVICE_STATUS_PROCESS, SERVICE_STOP,
     SERVICE_WIN32, StartServiceW,
 };
@@ -62,6 +64,54 @@ pub struct ServiceInfo {
     pub can_stop: bool,
     /// Shares its process with other services (svchost).
     pub shared: bool,
+}
+
+/// One entry of a service's required dependencies: another service or a load
+/// order group (`+Name` in the service configuration).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceDependency {
+    pub name: String,
+    pub group: bool,
+}
+
+/// The dependency relation of one service, read from the SCM on demand.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceDependencies {
+    pub name: String,
+    /// Services and load order groups this service needs before it can start.
+    pub required: Vec<ServiceDependency>,
+    /// `ok` | `denied` | `missing` | `unavailable`.
+    pub required_state: &'static str,
+    /// Services that depend on this service, directly or indirectly, in the
+    /// order they must stop before it (dependents first).
+    pub dependents: Vec<String>,
+    /// `ok` | `denied` | `missing` | `unavailable`.
+    pub dependents_state: &'static str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DependencyState {
+    Denied,
+    Missing,
+    Unavailable,
+}
+
+impl DependencyState {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Denied => "denied",
+            Self::Missing => "missing",
+            Self::Unavailable => "unavailable",
+        }
+    }
+}
+
+impl From<DependencyState> for &'static str {
+    fn from(state: DependencyState) -> Self {
+        state.key()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -285,6 +335,42 @@ impl ServiceCatalog {
         }
     }
 
+    /// Waits until a service that was told to stop reports stopped.
+    pub fn wait_stopped(&self, name: &str, timeout: Duration) -> Result<(), ActionError> {
+        let scm = open_scm()?;
+        let svc = open_service(&scm, name, SERVICE_QUERY_STATUS)?;
+        wait_until_stopped(&svc, timeout)
+    }
+
+    /// What this service needs to start and which services depend on it,
+    /// read on demand. Failures are reported as states rather than errors.
+    pub fn dependencies(&self, name: &str) -> ServiceDependencies {
+        let scm = match open_scm() {
+            Ok(scm) => scm,
+            Err(_) => {
+                return ServiceDependencies {
+                    name: name.to_owned(),
+                    required: Vec::new(),
+                    required_state: "unavailable",
+                    dependents: Vec::new(),
+                    dependents_state: "unavailable",
+                };
+            }
+        };
+        let (required, required_state) = match query_required(&scm, name) {
+            Ok(required) => (required, "ok"),
+            Err(state) => (Vec::new(), state.key()),
+        };
+        let (dependents, dependents_state) = dependent_services(&scm, name);
+        ServiceDependencies {
+            name: name.to_owned(),
+            required,
+            required_state,
+            dependents,
+            dependents_state,
+        }
+    }
+
     pub fn set_start_type(&self, name: &str, start: StartType) -> Result<(), ActionError> {
         let scm = open_scm()?;
         let svc = open_service(&scm, name, SERVICE_CHANGE_CONFIG | SERVICE_QUERY_STATUS)?;
@@ -343,7 +429,11 @@ fn stop(scm: &Handle, name: &str, wait: bool) -> Result<(), ActionError> {
     if !wait {
         return Ok(());
     }
-    let deadline = Instant::now() + Duration::from_secs(20);
+    wait_until_stopped(&svc, Duration::from_secs(20))
+}
+
+fn wait_until_stopped(svc: &Handle, timeout: Duration) -> Result<(), ActionError> {
+    let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
         let mut buf = vec![0u8; std::mem::size_of::<SERVICE_STATUS_PROCESS>()];
         let mut needed = 0u32;
@@ -357,6 +447,174 @@ fn stop(scm: &Handle, name: &str, wait: bool) -> Result<(), ActionError> {
         std::thread::sleep(Duration::from_millis(200));
     }
     Err(ActionError::Os(tr!("core.services.stopTimeout")))
+}
+
+fn error_code(error: &windows::core::Error) -> u32 {
+    (error.code().0 as u32) & 0xffff
+}
+
+fn state_from_code(code: u32) -> DependencyState {
+    if code == ERROR_ACCESS_DENIED.0 {
+        DependencyState::Denied
+    } else if code == ERROR_FILE_NOT_FOUND.0 || code == ERROR_PATH_NOT_FOUND.0 {
+        DependencyState::Missing
+    } else {
+        DependencyState::Unavailable
+    }
+}
+
+fn error_state(error: &windows::core::Error) -> DependencyState {
+    state_from_code(error_code(error))
+}
+
+fn action_state(error: &ActionError) -> DependencyState {
+    match error {
+        ActionError::AccessDenied => DependencyState::Denied,
+        ActionError::NotFound => DependencyState::Missing,
+        _ => DependencyState::Unavailable,
+    }
+}
+
+/// The strings of a double-null-terminated service dependency list.
+unsafe fn dependency_names(ptr: PWSTR) -> Vec<String> {
+    if ptr.is_null() {
+        return Vec::new();
+    }
+    let mut units = Vec::new();
+    let mut zeros = 0usize;
+    for index in 0..65_536usize {
+        let unit = unsafe { *ptr.0.add(index) };
+        if unit == 0 {
+            zeros += 1;
+            if zeros == 2 {
+                break;
+            }
+        } else {
+            zeros = 0;
+        }
+        units.push(unit);
+    }
+    String::from_utf16_lossy(&units)
+        .split('\0')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn query_required(scm: &Handle, name: &str) -> Result<Vec<ServiceDependency>, DependencyState> {
+    let svc =
+        open_service(scm, name, SERVICE_QUERY_CONFIG).map_err(|error| action_state(&error))?;
+    let mut needed = 0u32;
+    if let Err(error) = unsafe { QueryServiceConfigW(svc.0, None, 0, &mut needed) } {
+        let code = error_code(&error);
+        // ERROR_INSUFFICIENT_BUFFER is the expected first answer with the size.
+        if code != 122 && needed == 0 {
+            return Err(state_from_code(code));
+        }
+    }
+    if needed == 0 {
+        return Ok(Vec::new());
+    }
+    let mut buf = AlignedBuf::with_capacity(needed as usize);
+    unsafe { QueryServiceConfigW(svc.0, Some(buf.as_mut_ptr().cast()), needed, &mut needed) }
+        .map_err(|error| error_state(&error))?;
+    let config = unsafe { &*(buf.as_ptr() as *const QUERY_SERVICE_CONFIGW) };
+    let names = unsafe { dependency_names(config.lpDependencies) };
+    Ok(names
+        .into_iter()
+        .map(|raw| match raw.strip_prefix('+') {
+            Some(group) => ServiceDependency {
+                name: group.to_owned(),
+                group: true,
+            },
+            None => ServiceDependency {
+                name: raw,
+                group: false,
+            },
+        })
+        .collect())
+}
+
+fn direct_dependents(scm: &Handle, name: &str) -> Result<Vec<String>, DependencyState> {
+    let svc =
+        open_service(scm, name, SERVICE_QUERY_STATUS).map_err(|error| action_state(&error))?;
+    let mut needed = 0u32;
+    let mut count = 0u32;
+    if let Err(error) = unsafe {
+        EnumDependentServicesW(svc.0, SERVICE_STATE_ALL, None, 0, &mut needed, &mut count)
+    } {
+        let code = error_code(&error);
+        if code != ERROR_MORE_DATA.0 && needed == 0 {
+            return Err(state_from_code(code));
+        }
+    }
+    if needed == 0 || count == 0 {
+        return Ok(Vec::new());
+    }
+    let mut buf = AlignedBuf::with_capacity(needed as usize + 4096);
+    unsafe {
+        EnumDependentServicesW(
+            svc.0,
+            SERVICE_STATE_ALL,
+            Some(buf.as_mut_ptr().cast::<ENUM_SERVICE_STATUSW>()),
+            buf.len() as u32,
+            &mut needed,
+            &mut count,
+        )
+    }
+    .map_err(|error| error_state(&error))?;
+    let entries = unsafe {
+        std::slice::from_raw_parts(buf.as_ptr() as *const ENUM_SERVICE_STATUSW, count as usize)
+    };
+    let mut out: Vec<String> = entries
+        .iter()
+        .filter_map(|entry| unsafe { pwstr(entry.lpServiceName) })
+        .collect();
+    out.sort_by_key(|name| name.to_lowercase());
+    out.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    Ok(out)
+}
+
+fn dependent_services(scm: &Handle, target: &str) -> (Vec<String>, &'static str) {
+    fn visit(
+        scm: &Handle,
+        name: &str,
+        visited: &mut HashSet<String>,
+        order: &mut Vec<String>,
+        failed: &mut Option<DependencyState>,
+    ) {
+        if !visited.insert(name.to_lowercase()) {
+            return;
+        }
+        match direct_dependents(scm, name) {
+            Ok(children) => {
+                for child in children {
+                    visit(scm, &child, visited, order, failed);
+                }
+            }
+            Err(state) => {
+                if failed.is_none() {
+                    *failed = Some(state);
+                }
+            }
+        }
+        order.push(name.to_owned());
+    }
+
+    let mut visited = HashSet::new();
+    let mut order = Vec::new();
+    let mut failed = None;
+    visit(scm, target, &mut visited, &mut order, &mut failed);
+    if let Some(index) = order
+        .iter()
+        .position(|name| name.eq_ignore_ascii_case(target))
+    {
+        order.remove(index);
+    }
+    // When a node could not be read, the order is still returned so the
+    // interface can show what was found with the unknown state.
+    (order, failed.map_or("ok", DependencyState::key))
 }
 
 fn query_config(scm: &Handle, name: &str) -> Option<Config> {
@@ -642,6 +900,58 @@ mod tests {
         }
         for service in [0x10, 0x20, 0x30, 0x110] {
             assert!(mutable_for(service).is_ok());
+        }
+    }
+    #[test]
+    fn dependency_states_map_common_win32_errors() {
+        assert_eq!(state_from_code(5), DependencyState::Denied);
+        assert_eq!(state_from_code(2), DependencyState::Missing);
+        assert_eq!(state_from_code(3), DependencyState::Missing);
+        assert_eq!(state_from_code(87), DependencyState::Unavailable);
+        assert_eq!(
+            error_state(&windows::core::Error::from_hresult(
+                ERROR_ACCESS_DENIED.to_hresult()
+            )),
+            DependencyState::Denied
+        );
+    }
+
+    #[test]
+    fn dependency_results_serialize_their_states() {
+        let value = serde_json::to_value(ServiceDependencies {
+            name: "Example".into(),
+            required: vec![
+                ServiceDependency {
+                    name: "Tcpip".into(),
+                    group: false,
+                },
+                ServiceDependency {
+                    name: "NetworkProvider".into(),
+                    group: true,
+                },
+            ],
+            required_state: "ok",
+            dependents: vec!["Other".into()],
+            dependents_state: "denied",
+        })
+        .unwrap();
+        assert_eq!(value["name"], "Example");
+        assert_eq!(value["required"][0]["name"], "Tcpip");
+        assert_eq!(value["required"][1]["group"], true);
+        assert_eq!(value["requiredState"], "ok");
+        assert_eq!(value["dependents"], serde_json::json!(["Other"]));
+        assert_eq!(value["dependentsState"], "denied");
+    }
+
+    #[test]
+    fn standard_rights_read_a_system_service_without_panicking() {
+        let deps = ServiceCatalog::default().dependencies("Dnscache");
+        assert_eq!(deps.name, "Dnscache");
+        for state in [deps.required_state, deps.dependents_state] {
+            assert!(
+                matches!(state, "ok" | "denied" | "missing" | "unavailable"),
+                "{state}"
+            );
         }
     }
 }

@@ -61,5 +61,25 @@
   "noMatch": "No matching services",
   "clearFilter": "Clear filters",
   "summary": "{running} of {total} running",
-  "manageHint": "Most services can only be managed with the privileged service enabled or with GoodGood running as administrator."
+  "manageHint": "Most services can only be managed with the privileged service enabled or with GoodGood running as administrator.",
+  "dependencies": {
+    "title": "{name} dependencies",
+    "required": "Services this service needs",
+    "dependents": "Services that depend on this service",
+    "none": "None",
+    "loading": "Reading dependencies…",
+    "group": "Group {name}",
+    "state": {
+      "denied": "Could not read with standard permissions",
+      "missing": "Service not found",
+      "unavailable": "Currently unavailable"
+    }
+  },
+  "stop": {
+    "title": "Stop service: {name}",
+    "dependents": "These services depend on it and must stop too: {names}",
+    "together": "Stop together",
+    "none": "No services depend on this one.",
+    "unknown": "Dependencies could not be read; only this service will stop."
+  }
 }

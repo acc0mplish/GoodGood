@@ -7,6 +7,7 @@ mod engines;
 mod kernel_fade;
 pub(in crate::frontend) mod rail;
 mod telemetry;
+mod treemap;
 
 /// Device list geometry (the interface's `.dev` rows).
 const ROW_HEIGHT: f32 = 58.;
@@ -2932,6 +2933,32 @@ impl Desktop {
                 .bg(color)
         };
         let reading = |bytes: Option<f64>| bytes.map(theme::memory).unwrap_or_else(missing);
+        let view = self.prefs.get::<String>("memoryView", "usage".into());
+        let treemap = view == "treemap";
+        let controls = self.segments(
+            "memory-view",
+            ["usage", "treemap"]
+                .into_iter()
+                .map(|page| {
+                    (
+                        label(&format!("performance.memory.view.{page}")),
+                        None,
+                        Action::Preference("memoryView".into(), json!(page)),
+                        (view == page) || (page == "usage" && view != "treemap"),
+                    )
+                })
+                .collect(),
+            cx,
+        );
+        let head = self.perf_head(
+            label("common.resource.memory"),
+            Some(model),
+            Some(controls),
+            cx,
+        );
+        if treemap {
+            return vec![head, self.memory_treemap(window, cx)];
+        }
         let bar = div()
             .relative()
             .flex_shrink_0()
@@ -3079,7 +3106,7 @@ impl Desktop {
             ));
         }
         vec![
-            self.perf_head(label("common.resource.memory"), Some(model), None, cx),
+            head,
             self.chart_view(
                 "memory-usage",
                 &[Line::new("system.memUsed", p.memory)],
@@ -3095,6 +3122,103 @@ impl Desktop {
             legend.into_any_element(),
             self.perf_stats(stats, rows, false, window),
         ]
+    }
+    /// The memory view's treemap: each application's rectangle area is its
+    /// current private working set share; clicking a tile opens its process.
+    fn memory_treemap(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let tiles = treemap::memory_tiles(&self.snapshot, 24, 0.01);
+        let total: f64 = tiles.iter().map(|tile| tile.bytes).sum();
+        let width = self.detail_width(window).max(320.);
+        let height = (width * 0.42).clamp(240., 420.);
+        let values: Vec<f64> = tiles.iter().map(|tile| tile.bytes).collect();
+        let rects = treemap::squarify(&values, width, height);
+        let mut area = div()
+            .relative()
+            .w_full()
+            .h(px(height))
+            .overflow_hidden()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(p.stroke)
+            .bg(p.layer);
+        if tiles.is_empty() {
+            area = area.child(
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(theme::font(12.))
+                    .text_color(p.muted)
+                    .child(label("performance.memory.treemap.empty")),
+            );
+        }
+        for (index, (tile, rect)) in tiles.iter().zip(rects).enumerate() {
+            let label_text = match &tile.label {
+                Some(label) => label.clone(),
+                None => tr!("performance.memory.treemap.other", count = tile.folded),
+            };
+            let share = if total > 0. {
+                tile.bytes / total * 100.
+            } else {
+                0.
+            };
+            let alpha = if index % 2 == 0 { 0.36 } else { 0.26 };
+            let mut element = div()
+                .id(("memory-tile", index))
+                .absolute()
+                .left(px(rect.x + 1.))
+                .top(px(rect.y + 1.))
+                .w(px((rect.w - 2.).max(1.)))
+                .h(px((rect.h - 2.).max(1.)))
+                .overflow_hidden()
+                .rounded(px(4.))
+                .bg(p.memory.opacity(alpha))
+                .px(px(6.))
+                .py(px(4.))
+                .flex()
+                .flex_col()
+                .justify_between()
+                .when(rect.w > 64. && rect.h > 32., |d| {
+                    d.child(
+                        div()
+                            .text_size(theme::font(12.))
+                            .font_weight(theme::LABEL_WEIGHT)
+                            .truncate()
+                            .child(label_text.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_size(theme::font(11.))
+                            .text_color(p.muted)
+                            .truncate()
+                            .child(format!("{} · {:.1}%", theme::memory(tile.bytes), share)),
+                    )
+                });
+            if let Some(key) = tile.key.clone() {
+                element = element
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(p.memory.opacity(0.5)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.act(Action::Page("processes".into()), window, cx);
+                        this.act(Action::Select(key.clone()), window, cx);
+                    }));
+            }
+            area = area.child(element);
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(area)
+            .child(
+                div()
+                    .text_size(theme::font(12.))
+                    .text_color(p.muted)
+                    .child(label("performance.memory.treemap.note")),
+            )
+            .into_any_element()
     }
     fn disk_view(
         &self,

@@ -301,7 +301,16 @@
     "formFactor": "Format",
     "onboard": "Intégrée",
     "type": "Type",
-    "reserved": "Réservée au matériel"
+    "reserved": "Réservée au matériel",
+    "view": {
+      "usage": "Utilisation",
+      "treemap": "Treemap"
+    },
+    "treemap": {
+      "empty": "Aucune mémoire de processus à afficher",
+      "other": "Autres ({count})",
+      "note": "L’aire de chaque rectangle est proportionnelle à l’ensemble de travail privé actuel du processus. Les petits éléments sont regroupés dans Autres."
+    }
   },
   "disk": {
     "performanceUnavailable": "Les compteurs de performances du disque sont temporairement indisponibles.",

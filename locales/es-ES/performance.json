@@ -301,7 +301,16 @@
     "formFactor": "Factor de forma",
     "onboard": "Integrada",
     "type": "Tipo",
-    "reserved": "Reservada para hardware"
+    "reserved": "Reservada para hardware",
+    "view": {
+      "usage": "Uso",
+      "treemap": "Mapa de árbol"
+    },
+    "treemap": {
+      "empty": "No hay memoria de procesos para mostrar",
+      "other": "Otros ({count})",
+      "note": "El área de cada rectángulo es proporcional al conjunto de trabajo privado actual del proceso. Los elementos pequeños se agrupan en Otros."
+    }
   },
   "disk": {
     "performanceUnavailable": "Los contadores de rendimiento del disco no están disponibles temporalmente.",

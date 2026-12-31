@@ -297,7 +297,16 @@
     "formFactor": "Form factor",
     "onboard": "Onboard",
     "type": "Type",
-    "reserved": "Hardware reserved"
+    "reserved": "Hardware reserved",
+    "view": {
+      "usage": "Usage",
+      "treemap": "Treemap"
+    },
+    "treemap": {
+      "empty": "No process memory to show",
+      "other": "Other ({count})",
+      "note": "Tile area is proportional to each process's current private working set. Small items are grouped under Other."
+    }
   },
   "disk": {
     "title": "Disk {index}",

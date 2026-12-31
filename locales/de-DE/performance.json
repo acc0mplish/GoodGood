@@ -297,7 +297,16 @@
     "formFactor": "Bauform",
     "onboard": "Onboard",
     "type": "Typ",
-    "reserved": "Für Hardware reserviert"
+    "reserved": "Für Hardware reserviert",
+    "view": {
+      "usage": "Auslastung",
+      "treemap": "Treemap"
+    },
+    "treemap": {
+      "empty": "Keine Prozessspeicherdaten vorhanden",
+      "other": "Sonstige ({count})",
+      "note": "Die Fläche jedes Rechtecks entspricht dem aktuellen privaten Arbeitssatz des Prozesses. Kleine Einträge werden unter Sonstige zusammengefasst."
+    }
   },
   "disk": {
     "performanceUnavailable": "Festplattenleistungsindikatoren sind vorübergehend nicht verfügbar.",

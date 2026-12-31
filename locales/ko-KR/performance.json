@@ -285,7 +285,16 @@
     "formFactor": "폼 팩터",
     "onboard": "온보드",
     "type": "유형",
-    "reserved": "하드웨어 예약"
+    "reserved": "하드웨어 예약",
+    "view": {
+      "usage": "사용량",
+      "treemap": "트리맵"
+    },
+    "treemap": {
+      "empty": "표시할 프로세스 메모리가 없습니다",
+      "other": "기타 {count}개",
+      "note": "사각형 넓이는 현재 프로세스의 개인 작업 집합에 비례합니다. 작은 항목은 기타로 묶습니다."
+    }
   },
   "disk": {
     "title": "디스크 {index}",

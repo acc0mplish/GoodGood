@@ -1628,6 +1628,8 @@ mod tests {
             ("hideSystem.network", json!(false)),
             ("collapsedSections", json!(["apps", "background"])),
             ("groupByUser", json!("off")),
+            ("treeDepth", json!("2")),
+            ("treeSubtreeSum", json!(true)),
             ("holdOrderOnHover", json!(true)),
             ("processChanges", json!(true)),
             ("netUnit", json!("bits")),

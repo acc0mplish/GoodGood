@@ -3,6 +3,7 @@
 use super::*;
 use crate::frontend::alerts::{format_duration, format_value};
 use crate::frontend::monitors;
+use crate::frontend::theme::tabular;
 use crate::frontend::widgets::Tone;
 use crate::settings::{Metric, Reading};
 
@@ -51,7 +52,7 @@ fn shortcut(page: &str) -> Option<(&'static str, &'static str)> {
 }
 
 impl Desktop {
-    pub(in crate::frontend) fn overview_view(
+    pub(in crate::frontend) fn overview_page(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -61,7 +62,7 @@ impl Desktop {
             .use_keyed_state("overview-scroll", cx, |_, _| ScrollHandle::new())
             .read(cx)
             .clone();
-        let bits = self.net_bits();
+        let bits = self.prefs.get::<String>("netUnit", "bytes".into()) == "bits";
 
         let gauges = monitors::gauges(&self.snapshot, &summary_readings(), bits);
         let mut cards = div().flex().flex_wrap().gap(px(10.));

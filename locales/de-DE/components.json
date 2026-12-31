@@ -20,7 +20,11 @@
     },
     "card": {
       "title": "Hoverkarte",
-      "desc": "Zeigt beim Daraufzeigen auf das Symbol CPU-, Arbeitsspeicher-, GPU- und Netzwerkwerte."
+      "desc": "Zeigt beim Daraufzeigen auf das Symbol CPU-, Arbeitsspeicher-, GPU- und Netzwerkwerte.",
+      "processes": {
+        "title": "Top-Prozesse",
+        "desc": "Zeigt auf der Hover-Karte die drei Prozesse mit der höchsten Nutzung der gewählten Metrik und ihre Nutzung. Verwendet die Metrik des Desktop-Monitors."
+      }
     },
     "menu": {
       "title": "Rechtsklick auf das Symbol",
@@ -220,6 +224,15 @@
       "autoHide": "Bei Vollbild ausblenden",
       "settings": "Komponenteneinstellungen…",
       "hide": "Desktopanzeige ausschalten"
+    },
+    "top": {
+      "title": "Top-Prozesse",
+      "desc": "Zeigt die drei Prozesse mit der höchsten Nutzung der gewählten Metrik mit Name und Nutzung. Ein Element öffnet die Details des Prozesses.",
+      "empty": "Keine Prozesse anzuzeigen",
+      "metric": {
+        "title": "Metrik",
+        "desc": "Metrik, nach der die Top-Prozesse gewählt werden."
+      }
     }
   },
   "taskbar": {

@@ -9,7 +9,7 @@ use super::pages::performance::rail;
 use super::*;
 use crate::settings::{
     DesktopMonitor, Metric, Reading, ReadingAlign, ReadingColor, ReadingStyle, TaskbarMonitor,
-    TaskbarStyle,
+    TaskbarStyle, TopProcessMetric, TopProcesses,
 };
 use crate::shell::{TaskbarCell, TaskbarGroup, TaskbarTone};
 use std::collections::BTreeMap;
@@ -24,6 +24,124 @@ const WIDTH: f32 = 248.;
 const MARGIN: f32 = 24.;
 /// Off every display: where the window is laid out before it first shows.
 const AWAY: i32 = -32000;
+/// How many processes the optional top-process summaries list.
+pub(in crate::frontend) const TOP_PROCESS_LIMIT: usize = 3;
+/// One top-process row's height in the desktop monitor, logical pixels.
+const TOP_ROW_HEIGHT: f32 = 24.;
+/// One process in a top-process summary: only its display name, usage and
+/// identity for opening its details. No command line, account or path.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(in crate::frontend) struct TopProcessRow {
+    pub name: String,
+    pub value: String,
+    pub pid: Value,
+    pub create_time: Value,
+    pub icon: Option<u32>,
+}
+
+/// A top-process summary as the desktop monitor and hover card show it.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::frontend) struct TopProcessView {
+    pub enabled: bool,
+    pub metric: TopProcessMetric,
+    pub rows: Vec<TopProcessRow>,
+}
+
+impl Default for TopProcessView {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            metric: TopProcessMetric::Cpu,
+            rows: Vec::new(),
+        }
+    }
+}
+
+/// The three processes using the most of `metric`, highest first, from one
+/// snapshot. Unread and zero values are skipped rather than invented.
+pub(in crate::frontend) fn top_processes(
+    snapshot: &Value,
+    metric: TopProcessMetric,
+    bits: bool,
+) -> Vec<TopProcessRow> {
+    let combine = |p: &Value, first: &str, second: &str| -> Option<f64> {
+        let left = super::model::process_metric(p, first);
+        let right = super::model::process_metric(p, second);
+        match (left, right) {
+            (None, None) => None,
+            _ => Some(left.unwrap_or(0.) + right.unwrap_or(0.)),
+        }
+    };
+    let score = |p: &Value| -> Option<f64> {
+        match metric {
+            TopProcessMetric::Cpu => super::model::process_metric(p, "cpu"),
+            TopProcessMetric::Memory => super::model::process_metric(p, "workingSet"),
+            TopProcessMetric::Gpu => super::model::process_metric(p, "gpu"),
+            TopProcessMetric::Disk => combine(p, "diskRead", "diskWrite"),
+            TopProcessMetric::Network => combine(p, "netReceived", "netSent"),
+        }
+        .filter(|value| value.is_finite())
+    };
+    let mut ranked: Vec<(f64, &Value)> = values(&snapshot["processes"])
+        .iter()
+        .filter(|p| number(p, "pid") > 0.)
+        .filter_map(|p| {
+            let raw = score(p)?;
+            (raw > 0.).then_some((raw, p))
+        })
+        .collect();
+    ranked.sort_by(|a, b| {
+        b.0.total_cmp(&a.0)
+            .then_with(|| number(a.1, "pid").total_cmp(&number(b.1, "pid")))
+    });
+    ranked.truncate(TOP_PROCESS_LIMIT);
+    ranked
+        .into_iter()
+        .filter_map(|(raw, p)| {
+            let description = text(p, "description");
+            let name = if description.trim().is_empty() {
+                text(p, "name").to_owned()
+            } else {
+                description.to_owned()
+            };
+            if name.trim().is_empty() {
+                return None;
+            }
+            let value = match metric {
+                TopProcessMetric::Cpu | TopProcessMetric::Gpu => {
+                    crate::regional::number!("{:.1}%", raw)
+                }
+                TopProcessMetric::Memory => theme::bytes(raw, false),
+                TopProcessMetric::Disk => theme::bytes(raw, true),
+                TopProcessMetric::Network => {
+                    if raw < 1. {
+                        if bits { "0 Kbps" } else { "0 KB/s" }.into()
+                    } else {
+                        theme::network(raw, bits)
+                    }
+                }
+            };
+            Some(TopProcessRow {
+                name,
+                value,
+                pid: p["pid"].clone(),
+                create_time: p["createTime"].clone(),
+                icon: p["icon"].as_u64().map(|id| id as u32),
+            })
+        })
+        .collect()
+}
+
+/// A metric's label for a top-process summary heading.
+pub(in crate::frontend) fn top_processes_label(metric: TopProcessMetric) -> String {
+    label(match metric {
+        TopProcessMetric::Cpu => "common.resource.cpu",
+        TopProcessMetric::Memory => "common.resource.memory",
+        TopProcessMetric::Gpu => "common.resource.gpu",
+        TopProcessMetric::Disk => "common.resource.disk",
+        TopProcessMetric::Network => "common.resource.network",
+    })
+}
 
 /// A metric's name in settings and texts (`components.metric.*`).
 pub(in crate::frontend) fn metric_key(metric: Metric) -> &'static str {
@@ -1280,6 +1398,7 @@ pub(in crate::frontend) struct Monitors {
 
 pub(in crate::frontend) struct DeskMonitor {
     gauges: Vec<Gauge>,
+    top: TopProcessView,
     settings: DesktopMonitor,
     hwnd: HWND,
     /// Hidden because a full-screen app covers this monitor.
@@ -1300,7 +1419,12 @@ fn hwnd_of(window: &Window) -> HWND {
 }
 
 impl DeskMonitor {
-    fn new(settings: DesktopMonitor, gauges: Vec<Gauge>, window: &mut Window) -> Self {
+    fn new(
+        settings: DesktopMonitor,
+        gauges: Vec<Gauge>,
+        top: TopProcessView,
+        window: &mut Window,
+    ) -> Self {
         let hwnd = hwnd_of(window);
         unsafe {
             use windows::Win32::Graphics::Dwm::{
@@ -1317,6 +1441,7 @@ impl DeskMonitor {
         crate::shell::desk::install(hwnd);
         Self {
             gauges,
+            top,
             settings,
             hwnd,
             fullscreen_hidden: false,
@@ -1329,6 +1454,7 @@ impl DeskMonitor {
         &mut self,
         settings: DesktopMonitor,
         gauges: Vec<Gauge>,
+        top: TopProcessView,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1338,8 +1464,9 @@ impl DeskMonitor {
             crate::shell::desk::set_fullscreen_hidden(self.hwnd, false);
         }
         self.settings = settings;
-        if gauges != self.gauges {
+        if gauges != self.gauges || top != self.top {
             self.gauges = gauges;
+            self.top = top;
             cx.notify();
         }
         if restyled && let Some((height, _)) = self.placed {
@@ -1347,9 +1474,10 @@ impl DeskMonitor {
         }
     }
 
-    fn set_gauges(&mut self, gauges: Vec<Gauge>, cx: &mut Context<Self>) {
-        if gauges != self.gauges {
+    fn set_gauges(&mut self, gauges: Vec<Gauge>, top: TopProcessView, cx: &mut Context<Self>) {
+        if gauges != self.gauges || top != self.top {
             self.gauges = gauges;
+            self.top = top;
             cx.notify();
         }
     }
@@ -1489,6 +1617,95 @@ impl Render for DeskMonitor {
             .iter()
             .map(|gauge| self.row(gauge, p))
             .collect::<Vec<_>>();
+        let top = self.top.clone();
+        if !top.enabled || top.rows.is_empty() {
+            crate::shell::desk::set_process_hits(Vec::new());
+        }
+        let top_section = top.enabled.then(|| {
+            let mut section = div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .child(div().h(px(1.)).bg(p.stroke))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .text_color(p.muted)
+                        .child(label("components.panel.busiest"))
+                        .child(top_processes_label(top.metric)),
+                );
+            if top.rows.is_empty() {
+                section = section.child(
+                    div()
+                        .text_color(p.muted)
+                        .child(label("components.desktop.top.empty")),
+                );
+                return section.into_any_element();
+            }
+            let row_elements = top
+                .rows
+                .iter()
+                .map(|row| {
+                    div()
+                        .h(px(TOP_ROW_HEIGHT))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(p.muted)
+                                .child(row.name.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(row.value.clone()),
+                        )
+                })
+                .collect::<Vec<_>>();
+            let hits_source = top.rows.clone();
+            section = section.child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .children(row_elements)
+                    .child(
+                        canvas(
+                            move |bounds, window, _| {
+                                let dpi = window.scale_factor();
+                                let left = (f32::from(bounds.origin.x) * dpi).round() as i32;
+                                let right = (f32::from(bounds.right()) * dpi).round() as i32;
+                                let top_px = (f32::from(bounds.origin.y) * dpi).round() as i32;
+                                let row_px = (TOP_ROW_HEIGHT * dpi).round() as i32;
+                                let hits = hits_source
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(index, row)| {
+                                        let y = top_px + index as i32 * row_px;
+                                        crate::shell::desk::ProcessHit {
+                                            rect: [left, y, right, y + row_px],
+                                            pid: row.pid.clone(),
+                                            create_time: row.create_time.clone(),
+                                        }
+                                    })
+                                    .collect();
+                                crate::shell::desk::set_process_hits(hits);
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .inset_0(),
+                    ),
+            );
+            section.into_any_element()
+        });
         div()
             .id("desktop-monitor")
             .role(Role::Group)
@@ -1511,6 +1728,7 @@ impl Render for DeskMonitor {
                     .gap(px(10.))
                     .p(px(12.))
                     .children(rows)
+                    .when_some(top_section, |d, section| d.child(section))
                     .child(
                         canvas(
                             move |bounds, window, cx| {
@@ -1544,6 +1762,25 @@ impl Desktop {
         self.prefs.get::<String>("netUnit", "bytes".into()) == "bits"
     }
 
+    /// The top-process summary for the desktop monitor from the current
+    /// snapshot, when it is enabled.
+    fn top_process_view(&self) -> TopProcessView {
+        let settings: TopProcesses = self
+            .data
+            .get("settings")
+            .and_then(|settings| serde_json::from_value(settings["topProcesses"].clone()).ok())
+            .unwrap_or_default();
+        TopProcessView {
+            enabled: settings.desktop,
+            metric: settings.metric,
+            rows: if settings.desktop {
+                top_processes(&self.snapshot, settings.metric, self.bits())
+            } else {
+                Vec::new()
+            },
+        }
+    }
+
     /// Shows, rearranges or closes the monitors as the settings now say.
     pub(in crate::frontend) fn sync_monitors(&mut self, cx: &mut Context<Self>) {
         if !self.data.contains_key("settings") {
@@ -1557,13 +1794,14 @@ impl Desktop {
             self.bits(),
             &desktop.styles,
         );
+        let top = self.top_process_view();
         match (wanted, self.monitors.desk.clone()) {
             (true, Some(Open { window, view })) => {
                 let _ = window.update(cx, |_, window, cx| {
-                    view.update(cx, |view, cx| view.set(desktop, gauges, window, cx))
+                    view.update(cx, |view, cx| view.set(desktop, gauges, top, window, cx))
                 });
             }
-            (true, None) => self.open_desk_monitor(desktop, gauges, cx),
+            (true, None) => self.open_desk_monitor(desktop, gauges, top, cx),
             (false, Some(Open { window, .. })) => {
                 self.monitors.desk = None;
                 crate::shell::set_desktop_monitor_shown(false);
@@ -1580,6 +1818,7 @@ impl Desktop {
         &mut self,
         settings: DesktopMonitor,
         gauges: Vec<Gauge>,
+        top: TopProcessView,
         cx: &mut Context<Self>,
     ) {
         let options = WindowOptions {
@@ -1598,7 +1837,7 @@ impl Desktop {
             ..Default::default()
         };
         let opened = gpui_kit::open_window(options, cx, move |window, cx| {
-            cx.new(|_| DeskMonitor::new(settings, gauges, window))
+            cx.new(|_| DeskMonitor::new(settings, gauges, top, window))
         });
         match opened {
             Ok((window, view)) => {
@@ -1733,7 +1972,8 @@ impl Desktop {
                 self.bits(),
                 &desktop.styles,
             );
-            view.update(cx, |view, cx| view.set_gauges(gauges, cx));
+            let top = self.top_process_view();
+            view.update(cx, |view, cx| view.set_gauges(gauges, top, cx));
         }
         self.refresh_taskbar_monitor();
     }
@@ -1775,6 +2015,11 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(reveal) = event.get("reveal") {
+            crate::shell::show_main(&self.host);
+            self.preference("revealProcess", reveal.clone(), window, cx);
+            return;
+        }
         let current: DesktopMonitor = self.monitor_settings("desktopMonitor");
         let change = if let Some(position) = event["moved"].as_array() {
             json!({ "position": position })
@@ -2477,5 +2722,71 @@ mod tests {
         assert_eq!(texts(&plain_reading[0]), ["95%"]);
         assert!(plain_reading[0].high);
         assert_eq!(plain_reading[0].name, "CPU");
+    }
+
+    #[test]
+    fn top_processes_rank_each_metric_from_the_same_snapshot_and_skip_unknown_values() {
+        use super::top_processes;
+        use crate::frontend::theme;
+        use crate::settings::TopProcessMetric;
+        let snapshot = json!({
+            "processes": [
+                {"pid": 1, "name": "alpha.exe", "description": "Alpha", "cpu": 10.0,
+                 "workingSet": 1073741824u64, "gpu": 50.0,
+                 "diskRead": 1000.0, "diskWrite": 500.0,
+                 "netReceived": 100.0, "netSent": 50.0,
+                 "createTime": 11, "icon": 7,
+                 "commandLine": "alpha.exe --secret", "userName": "private-user",
+                 "path": "C:/private/alpha.exe"},
+                {"pid": 2, "name": "beta.exe", "description": "", "cpu": 30.0,
+                 "workingSet": 2147483648u64, "gpu": 20.0,
+                 "diskRead": 0.0, "diskWrite": 3000.0,
+                 "netReceived": null, "netSent": null, "createTime": 12},
+                {"pid": 3, "name": "gamma.exe", "description": "Gamma", "cpu": 0.0,
+                 "workingSet": 0, "gpu": null, "countersPending": true, "createTime": 13},
+                {"pid": 0, "name": "idle", "description": "System Idle Process",
+                 "cpu": 90.0, "workingSet": 1.0, "createTime": 0},
+                {"pid": 4, "name": "no-value.exe", "description": "Missing",
+                 "createTime": 14}
+            ]
+        });
+        let cpu = top_processes(&snapshot, TopProcessMetric::Cpu, false);
+        assert_eq!(
+            cpu.iter().map(|row| row.name.as_str()).collect::<Vec<_>>(),
+            ["beta.exe", "Alpha"]
+        );
+        assert_eq!(cpu[0].value, "30.0%");
+        assert_eq!(cpu[0].pid, json!(2));
+        assert_eq!(cpu[0].create_time, json!(12));
+        assert_eq!(cpu[1].icon, Some(7));
+
+        let memory = top_processes(&snapshot, TopProcessMetric::Memory, false);
+        assert_eq!(memory[0].name, "beta.exe");
+        assert_eq!(memory[0].value, theme::bytes(2147483648., false));
+        assert_eq!(memory[1].name, "Alpha");
+        assert_eq!(memory[1].value, theme::bytes(1073741824., false));
+
+        let gpu = top_processes(&snapshot, TopProcessMetric::Gpu, false);
+        assert_eq!(
+            gpu.iter().map(|row| row.name.as_str()).collect::<Vec<_>>(),
+            ["Alpha", "beta.exe"]
+        );
+        assert_eq!(gpu[0].value, "50.0%");
+
+        let disk = top_processes(&snapshot, TopProcessMetric::Disk, false);
+        assert_eq!(disk[0].name, "beta.exe");
+        assert_eq!(disk[0].value, theme::bytes(3000., true));
+        assert_eq!(disk[1].name, "Alpha");
+        assert_eq!(disk[1].value, theme::bytes(1500., true));
+
+        let network = top_processes(&snapshot, TopProcessMetric::Network, false);
+        assert_eq!(network.len(), 1);
+        assert_eq!(network[0].name, "Alpha");
+        assert_eq!(network[0].value, theme::network(150., false));
+        let bits = top_processes(&snapshot, TopProcessMetric::Network, true);
+        assert_eq!(bits[0].value, theme::network(150., true));
+
+        let empty = top_processes(&json!({"processes": []}), TopProcessMetric::Cpu, false);
+        assert!(empty.is_empty());
     }
 }

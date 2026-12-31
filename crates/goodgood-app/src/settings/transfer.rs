@@ -162,7 +162,7 @@ fn excluded_preference(key: &str) -> bool {
 }
 
 /// Settings fields that travel with the configuration, in file order.
-const ALLOWED_SETTINGS: [&str; 29] = [
+const ALLOWED_SETTINGS: [&str; 30] = [
     "language",
     "theme",
     "closeToTray",
@@ -173,6 +173,7 @@ const ALLOWED_SETTINGS: [&str; 29] = [
     "minimizedInterval",
     "trayInterval",
     "desktopMonitor",
+    "topProcesses",
     "taskbarMonitor",
     "alerts",
     "thresholds",
@@ -1214,7 +1215,8 @@ mod tests {
 
     use super::*;
     use crate::settings::{
-        Language, Metric, TaskbarPlace, TaskbarStyle, Theme, TrayIcon, UpdateChannel,
+        Language, Metric, TaskbarPlace, TaskbarStyle, Theme, TopProcessMetric, TrayIcon,
+        UpdateChannel,
     };
 
     fn scratch(tag: &str) -> PathBuf {
@@ -1263,6 +1265,9 @@ mod tests {
         settings.close_to_tray = false;
         settings.desktop_monitor.enabled = true;
         settings.desktop_monitor.opacity = 80;
+        settings.top_processes.desktop = true;
+        settings.top_processes.tray_card = true;
+        settings.top_processes.metric = TopProcessMetric::Gpu;
         settings.taskbar_monitor.style = TaskbarStyle::Figures;
         settings.taskbar_monitor.place = TaskbarPlace::Start;
         settings.tray_icon = TrayIcon::Number;
@@ -1332,6 +1337,9 @@ mod tests {
         assert!(exported["desktopMonitor"].get("position").is_none());
         assert_eq!(exported["desktopMonitor"]["enabled"], true);
         assert_eq!(exported["desktopMonitor"]["opacity"], 80);
+        assert_eq!(exported["topProcesses"]["desktop"], true);
+        assert_eq!(exported["topProcesses"]["trayCard"], true);
+        assert_eq!(exported["topProcesses"]["metric"], "gpu");
         assert_eq!(exported["taskbarMonitor"]["style"], "figures");
         assert_eq!(exported["taskbarMonitor"]["place"], "start");
         let prefs = raw["preferences"].as_object().unwrap();

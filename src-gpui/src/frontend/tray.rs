@@ -16,9 +16,10 @@
 mod monitor;
 
 use super::awake::{AwakeReading, PRESETS};
-use super::monitors::TaskbarPanel;
+use super::monitors::{TaskbarPanel, TopProcessRow, top_processes, top_processes_label};
 use super::pages::components::TaskbarChoice;
 use super::*;
+use crate::settings::TopProcesses;
 use crate::shell::Anchor;
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -128,6 +129,9 @@ pub(in crate::frontend) struct Readings {
     sent: String,
     tiles: [Tile; 4],
     busiest: Vec<Busy>,
+    top: Vec<TopProcessRow>,
+    top_metric: crate::settings::TopProcessMetric,
+    top_on_card: bool,
     update: Option<String>,
     paused: bool,
     version: String,
@@ -688,7 +692,7 @@ impl Flyout {
             .into_any_element()
     }
 
-    fn card(&self, p: Palette) -> Div {
+    fn card(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let r = &self.readings;
         let bar = |value: f64, color: Hsla| {
             div().h(px(4.)).rounded(px(2.)).bg(p.stroke_strong).child(
@@ -721,6 +725,73 @@ impl Flyout {
         if let Some(gpu) = r.gpu {
             rows.push(row(label("common.resource.gpu"), gpu, p.gpu));
         }
+        let top_block = r.top_on_card.then(|| {
+            let mut block = div()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(div().h(px(1.)).mx(px(-12.)).my(px(10.)).bg(p.stroke))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .mb(px(4.))
+                        .text_color(p.muted)
+                        .child(label("components.panel.busiest"))
+                        .child(top_processes_label(r.top_metric)),
+                );
+            if r.top.is_empty() {
+                block = block.child(
+                    div()
+                        .text_color(p.muted)
+                        .child(label("components.desktop.top.empty")),
+                );
+                return block.into_any_element();
+            }
+            let rows = r
+                .top
+                .iter()
+                .enumerate()
+                .map(|(index, row)| {
+                    let image = row.icon.and_then(|id| {
+                        self.desktop
+                            .upgrade()
+                            .and_then(|desktop| desktop.read(cx).process_image(id))
+                    });
+                    self.pressable(
+                        ("tray-card-process", index),
+                        row.name.clone(),
+                        Ask::Reveal(row.pid.clone(), row.create_time.clone()),
+                        p.hover,
+                        cx,
+                    )
+                    .mx(px(-8.))
+                    .px(px(8.))
+                    .py(px(4.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(match image {
+                        Some(image) => img(image).size(px(16.)).flex_shrink_0().into_any_element(),
+                        None => icon("AppIcon", p.muted)
+                            .size(px(16.))
+                            .flex_shrink_0()
+                            .into_any_element(),
+                    })
+                    .child(div().flex_1().min_w_0().truncate().child(row.name.clone()))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(row.value.clone()),
+                    )
+                })
+                .collect::<Vec<_>>();
+            block
+                .child(div().flex().flex_col().gap(px(2.)).children(rows))
+                .into_any_element()
+        });
         div()
             .p(px(12.))
             .flex()
@@ -768,6 +839,7 @@ impl Flyout {
                             .child(format!("↓ {}   ↑ {}", r.received, r.sent)),
                     ),
             )
+            .when_some(top_block, |d, block| d.child(block))
             .child(div().h(px(1.)).mx(px(-12.)).my(px(10.)).bg(p.stroke))
             .child(
                 div()
@@ -1217,7 +1289,7 @@ impl Render for Flyout {
         let owner = cx.entity().downgrade();
         let placing = self.phase == Phase::Placing;
         let content = match self.kind {
-            Kind::Card => self.card(p),
+            Kind::Card => self.card(p, cx),
             Kind::Panel => self.panel(p, cx),
             Kind::Monitor => self.monitor_panel(p, cx),
         };
@@ -1395,6 +1467,12 @@ impl Desktop {
             .filter(|s| matches!(text(s, "state"), "ready" | "available"))
             .and_then(|s| s["version"].as_str())
             .map(str::to_owned);
+        let top_settings: TopProcesses = self
+            .data
+            .get("settings")
+            .and_then(|settings| serde_json::from_value(settings["topProcesses"].clone()).ok())
+            .unwrap_or_default();
+        let top = top_processes(&self.snapshot, top_settings.metric, bits);
         Readings {
             cpu: number(sys, "cpu"),
             memory: mem_used / mem_total * 100.,
@@ -1403,6 +1481,9 @@ impl Desktop {
             sent: rate(sent),
             tiles,
             busiest,
+            top,
+            top_metric: top_settings.metric,
+            top_on_card: top_settings.tray_card,
             update,
             paused: self.paused,
             version: format!("v{}", self.shown_version()),

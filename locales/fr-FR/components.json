@@ -20,7 +20,11 @@
     },
     "card": {
       "title": "Carte au survol",
-      "desc": "Le survol de l’icône affiche les valeurs CPU, mémoire, GPU et réseau."
+      "desc": "Le survol de l’icône affiche les valeurs CPU, mémoire, GPU et réseau.",
+      "processes": {
+        "title": "Processus principaux",
+        "desc": "Affiche sur la carte les trois processus utilisant le plus la métrique sélectionnée et leur utilisation. Utilise la métrique du moniteur de bureau."
+      }
     },
     "menu": {
       "title": "Clic droit sur l’icône",
@@ -220,6 +224,15 @@
       "autoHide": "Masquer en plein écran",
       "settings": "Paramètres des composants…",
       "hide": "Désactiver le moniteur de bureau"
+    },
+    "top": {
+      "title": "Processus principaux",
+      "desc": "Affiche les trois processus utilisant le plus la métrique sélectionnée, avec leur nom et leur utilisation. Sélectionnez un élément pour ouvrir les détails de ce processus.",
+      "empty": "Aucun processus à afficher",
+      "metric": {
+        "title": "Métrique",
+        "desc": "Métrique utilisée pour classer les processus principaux."
+      }
     }
   },
   "taskbar": {

@@ -20,7 +20,11 @@
     },
     "card": {
       "title": "Hover card",
-      "desc": "Hovering the icon shows CPU, memory, GPU and network values."
+      "desc": "Hovering the icon shows CPU, memory, GPU and network values.",
+      "processes": {
+        "title": "Top processes",
+        "desc": "Show the three processes using the most of the selected metric and their usage on the hover card. Uses the desktop monitor's metric."
+      }
     },
     "menu": {
       "title": "Right-clicking the tray icon",
@@ -220,6 +224,15 @@
       "autoHide": "Hide in full-screen apps",
       "settings": "Component settings…",
       "hide": "Turn off desktop monitor"
+    },
+    "top": {
+      "title": "Top processes",
+      "desc": "Show the three processes using the most of the selected metric, with their names and usage. Select an item to open that process's details.",
+      "empty": "No processes to show",
+      "metric": {
+        "title": "Metric",
+        "desc": "The metric used to rank the top processes."
+      }
     }
   },
   "taskbar": {

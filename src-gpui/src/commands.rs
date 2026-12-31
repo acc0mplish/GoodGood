@@ -32,8 +32,8 @@ use crate::hotkey::HotkeyError;
 use crate::sampler::Control;
 use crate::settings::{
     BACKGROUND_INTERVALS, Language, MONITOR_OPACITIES, Reading, ReadingStyle, SettingsStore,
-    SettingsView, TaskbarContrast, TaskbarPlace, TaskbarStyle, Theme, TrayIcon, TrayMenu,
-    UpdateChannel, normalize_hex_color,
+    SettingsView, TaskbarContrast, TaskbarPlace, TaskbarStyle, Theme, TopProcessMetric, TrayIcon,
+    TrayMenu, UpdateChannel, normalize_hex_color,
 };
 use crate::updater::{self, UpdateStatus};
 use crate::{AppState, HistoryDir, Latest, shell};
@@ -1031,6 +1031,36 @@ pub fn set_desktop_monitor(
             }
             if let Some(position) = position {
                 monitor.position = Some(position);
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(settings_view(&app))
+}
+
+/// Top-process summaries in the desktop monitor and the tray hover card;
+/// both share one metric.
+pub fn set_top_processes(
+    app: crate::native_runtime::Host,
+    desktop: Option<bool>,
+    tray_card: Option<bool>,
+    metric: Option<String>,
+) -> Result<SettingsView, String> {
+    let metric = match metric {
+        Some(name) => {
+            Some(TopProcessMetric::from_key(&name).ok_or_else(|| tr!("app.invalidRequest"))?)
+        }
+        None => None,
+    };
+    app.state::<SettingsStore>()
+        .update(|s| {
+            if let Some(desktop) = desktop {
+                s.top_processes.desktop = desktop;
+            }
+            if let Some(tray_card) = tray_card {
+                s.top_processes.tray_card = tray_card;
+            }
+            if let Some(metric) = metric {
+                s.top_processes.metric = metric;
             }
         })
         .map_err(|e| e.to_string())?;

@@ -5218,6 +5218,69 @@ mod tests {
     }
 
     #[test]
+    fn har_timings_round_trip_without_counting_ssl_twice() {
+        let dir = temp_dir("har-timings");
+        let traffic = Traffic::new(&dir);
+        let har = json!({
+            "log": {
+                "version": "1.2",
+                "entries": [{
+                    "startedDateTime": "2026-01-01T00:00:00.000Z",
+                    "time": 165,
+                    "request": {
+                        "method": "GET",
+                        "url": "http://example.test/a",
+                        "httpVersion": "HTTP/1.1",
+                        "headers": [],
+                        "queryString": [],
+                        "cookies": [],
+                        "headersSize": -1,
+                        "bodySize": 0
+                    },
+                    "response": {
+                        "status": 200,
+                        "statusText": "OK",
+                        "httpVersion": "HTTP/1.1",
+                        "headers": [],
+                        "cookies": [],
+                        "content": {"size": 0, "mimeType": "text/plain"},
+                        "redirectURL": "",
+                        "headersSize": -1,
+                        "bodySize": 0
+                    },
+                    "cache": {},
+                    "timings": {
+                        "dns": 5,
+                        "connect": 30,
+                        "ssl": 20,
+                        "send": 2,
+                        "wait": 100,
+                        "receive": 8
+                    }
+                }]
+            }
+        });
+        assert_eq!(traffic.import_har(&har.to_string()), Ok(1));
+        let snapshot = traffic.snapshot(0);
+        let timings = &snapshot.rows.unwrap()[0].timings;
+        assert_eq!(timings.dns_ms, Some(5));
+        assert_eq!(timings.tcp_ms, Some(10));
+        assert_eq!(timings.tls_ms, Some(20));
+        assert_eq!(timings.send_ms, Some(2));
+        assert_eq!(timings.wait_ms, Some(100));
+        assert_eq!(timings.receive_ms, Some(8));
+        let exported = traffic.har();
+        let exported = &exported["log"]["entries"][0]["timings"];
+        assert_eq!(exported["dns"], 5.0);
+        assert_eq!(exported["connect"], 30.0);
+        assert_eq!(exported["ssl"], 20.0);
+        assert_eq!(exported["send"], 2.0);
+        assert_eq!(exported["wait"], 100.0);
+        assert_eq!(exported["receive"], 8.0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn certificate_validity_parses_utc_and_general_times() {
         let der = |tag: u8, body: &[u8]| {
             let mut out = vec![tag, body.len() as u8];

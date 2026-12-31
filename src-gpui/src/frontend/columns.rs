@@ -7,6 +7,17 @@ use std::collections::BTreeMap;
 mod dialog;
 
 pub(super) const PREFERENCE: &str = "processColumns";
+pub(super) const PRESETS_PREFERENCE: &str = "processColumnPresets";
+/// The most named column presets kept at once.
+pub(super) const MAX_PRESETS: usize = 20;
+/// The longest preset name, in characters.
+const MAX_NAME_CHARS: usize = 40;
+
+/// A preset name with spacing collapsed, if it is one the list can keep.
+pub(super) fn preset_name(value: &str) -> Option<String> {
+    let name = value.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!name.is_empty() && name.chars().count() <= MAX_NAME_CHARS).then_some(name)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Format {
@@ -439,9 +450,109 @@ impl Preferences {
     }
 }
 
+/// A named column configuration with the sort it restores.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub(super) struct Preset {
+    pub name: String,
+    pub columns: Preferences,
+    pub sort: String,
+    pub descending: bool,
+}
+
+impl Default for Preset {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            columns: Preferences::default(),
+            sort: "name".into(),
+            descending: false,
+        }
+    }
+}
+
+/// The named column presets, kept in preferences across restarts.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub(super) struct Presets {
+    pub items: Vec<Preset>,
+}
+
+impl Presets {
+    pub(super) fn load(prefs: &prefs::Prefs) -> Self {
+        Self::parse(&prefs.get(PRESETS_PREFERENCE, Value::Null))
+    }
+
+    pub(super) fn parse(value: &Value) -> Self {
+        let raw = serde_json::from_value::<Self>(value.clone()).unwrap_or_default();
+        let mut items: Vec<Preset> = Vec::new();
+        for mut preset in raw.items {
+            let Some(name) = preset_name(&preset.name) else {
+                continue;
+            };
+            preset.name = name;
+            preset.columns =
+                Preferences::parse(&serde_json::to_value(&preset.columns).unwrap_or(Value::Null));
+            if definition(&preset.sort).is_none()
+                || !preset
+                    .columns
+                    .selected
+                    .iter()
+                    .any(|key| key == &preset.sort)
+            {
+                preset.sort = "name".into();
+                preset.descending = false;
+            }
+            if let Some(existing) = items
+                .iter_mut()
+                .find(|item| item.name.eq_ignore_ascii_case(&preset.name))
+            {
+                *existing = preset;
+            } else if items.len() < MAX_PRESETS {
+                items.push(preset);
+            }
+        }
+        Self { items }
+    }
+
+    pub(super) fn get(&self, name: &str) -> Option<&Preset> {
+        let name = preset_name(name)?;
+        self.items
+            .iter()
+            .find(|item| item.name.eq_ignore_ascii_case(&name))
+    }
+
+    /// Adds `preset`, replacing one of the same name; false when the list is full.
+    pub(super) fn insert(&mut self, preset: Preset) -> bool {
+        if let Some(existing) = self
+            .items
+            .iter_mut()
+            .find(|item| item.name.eq_ignore_ascii_case(&preset.name))
+        {
+            *existing = preset;
+            true
+        } else if self.items.len() < MAX_PRESETS {
+            self.items.push(preset);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(super) fn remove(&mut self, name: &str) -> bool {
+        let Some(name) = preset_name(name) else {
+            return false;
+        };
+        let before = self.items.len();
+        self.items
+            .retain(|item| !item.name.eq_ignore_ascii_case(&name));
+        self.items.len() != before
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{DEFAULTS, DEFINITIONS, Preferences, Sources};
+    use super::{DEFAULTS, DEFINITIONS, MAX_PRESETS, Preferences, Presets, Sources};
     use serde_json::json;
     use std::collections::HashSet;
 
@@ -630,5 +741,63 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn column_presets_survive_a_restart_and_reject_invalid_names_and_sorts() {
+        let mut columns = Preferences::default();
+        columns.set_selected("signature", true);
+        columns.auto_width = false;
+        columns.widths.insert("name".into(), 260.);
+        let mut presets = Presets::default();
+        assert!(presets.insert(super::Preset {
+            name: "  Network   view ".into(),
+            columns: columns.clone(),
+            sort: "net".into(),
+            descending: true,
+        }));
+        assert_eq!(presets.items[0].name, "Network view");
+        assert!(presets.get("network view").is_some());
+        let serialized = serde_json::to_value(&presets).unwrap();
+        let restored = Presets::parse(&serialized);
+        assert_eq!(restored, presets);
+        assert_eq!(restored.get("Network view").unwrap().sort, "net");
+        assert_eq!(
+            restored.get("Network view").unwrap().columns.widths["name"],
+            260.
+        );
+        // A hidden sort column falls back to the name order.
+        let mut hidden = columns.clone();
+        hidden.set_selected("net", false);
+        let parsed = Presets::parse(&json!({"items":[
+            {"name":"","columns":{}},
+            {"name":"Tuning","columns":hidden,"sort":"net","descending":true},
+            {"name":"Unknown","columns":{},"sort":"missing","descending":true},
+            {"name":"Tuning","columns":{},"sort":"cpu","descending":true}
+        ]}));
+        assert_eq!(parsed.items.len(), 2);
+        assert_eq!(parsed.get("Tuning").unwrap().sort, "cpu");
+        assert!(!parsed.get("Tuning").unwrap().descending);
+        assert_eq!(parsed.get("Unknown").unwrap().sort, "name");
+        assert!(!parsed.get("Unknown").unwrap().descending);
+        let mut full = Presets::default();
+        for index in 0..MAX_PRESETS {
+            assert!(full.insert(super::Preset {
+                name: format!("preset {index}"),
+                ..Default::default()
+            }));
+        }
+        assert!(!full.insert(super::Preset {
+            name: "extra".into(),
+            ..Default::default()
+        }));
+        assert!(full.insert(super::Preset {
+            name: "PRESET 0".into(),
+            descending: true,
+            ..Default::default()
+        }));
+        assert!(full.get("preset 0").unwrap().descending);
+        assert!(full.remove("preset 0"));
+        assert!(full.get("preset 0").is_none());
     }
 }

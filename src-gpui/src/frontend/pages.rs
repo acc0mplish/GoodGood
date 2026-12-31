@@ -573,6 +573,18 @@ impl Desktop {
                 self.set_process_columns(columns::Preferences::default(), cx);
                 return;
             }
+            "applyColumnPreset" => {
+                if let Some(name) = value.as_str() {
+                    self.apply_column_preset(name, cx);
+                }
+                return;
+            }
+            "deleteColumnPreset" => {
+                if let Some(name) = value.as_str() {
+                    self.delete_column_preset(name, cx);
+                }
+                return;
+            }
             "processSort" => {
                 if let Some(key) = value["key"].as_str() {
                     self.sort_processes(key, value["desc"].as_bool().unwrap_or(false), cx);

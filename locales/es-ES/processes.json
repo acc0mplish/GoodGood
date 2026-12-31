@@ -423,6 +423,16 @@
     "missing": "El archivo ejecutable no está en disco",
     "location": "Ubicación del archivo"
   },
+  "presets": {
+    "menu": "Ajustes de columnas",
+    "save": "Guardar la configuración actual como ajuste…",
+    "saveTitle": "Guardar ajuste de columnas",
+    "saveDescription": "Guarda las columnas, los anchos y la ordenación actuales con un nombre.",
+    "namePlaceholder": "Nombre del ajuste",
+    "deleteMenu": "Eliminar ajuste de columnas",
+    "invalid": "Escriba un nombre para el ajuste.",
+    "limit": "Se pueden guardar hasta 20 ajustes."
+  },
   "pickWindow": {
     "label": "Elegir ventana",
     "guide": "Haga clic en la ventana cuyo proceso propietario desea buscar. Pulse Esc o el botón derecho del ratón para cancelar.",

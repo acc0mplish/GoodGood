@@ -407,6 +407,16 @@
     "missing": "실행 파일이 디스크에 없음",
     "location": "파일 위치"
   },
+  "presets": {
+    "menu": "열 프리셋",
+    "save": "현재 구성을 프리셋으로 저장…",
+    "saveTitle": "열 프리셋 저장",
+    "saveDescription": "현재 열 구성, 너비와 정렬을 이름 붙여 저장합니다.",
+    "namePlaceholder": "프리셋 이름",
+    "deleteMenu": "열 프리셋 삭제",
+    "invalid": "프리셋 이름을 입력해야 합니다.",
+    "limit": "프리셋을 20개까지 저장할 수 있습니다."
+  },
   "pickWindow": {
     "label": "창 선택",
     "guide": "소유 프로세스를 찾을 창 위에서 왼쪽 단추를 누르십시오. Esc 또는 마우스 오른쪽 단추로 취소합니다.",

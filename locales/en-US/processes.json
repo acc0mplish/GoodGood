@@ -419,6 +419,16 @@
     "missing": "Executable file is not on disk",
     "location": "File location"
   },
+  "presets": {
+    "menu": "Column presets",
+    "save": "Save current layout as preset…",
+    "saveTitle": "Save column preset",
+    "saveDescription": "Save the current columns, widths, and sort under a name.",
+    "namePlaceholder": "Preset name",
+    "deleteMenu": "Delete column preset",
+    "invalid": "Enter a preset name.",
+    "limit": "Up to 20 presets can be saved."
+  },
   "pickWindow": {
     "label": "Pick window",
     "guide": "Click the window whose owning process you want to find. Press Esc or the right mouse button to cancel.",

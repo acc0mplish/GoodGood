@@ -572,9 +572,11 @@ fn text_holds(q: &Qualifier, values: &[String]) -> bool {
             Op::Eq => wanted.contains(&text),
             // Ordering a text field has no meaning: it never matches.
             Op::Gt | Op::Ge | Op::Lt | Op::Le => false,
-            // Quoted text names one exact value; unquoted text keeps the
-            // familiar substring search.
-            Op::Has if q.literal => wanted.contains(&text),
+            // A quoted single word names one exact value; a quoted phrase
+            // keeps the familiar substring search (spaces are squeezed out).
+            Op::Has if q.literal && !q.value.chars().any(char::is_whitespace) => {
+                wanted.contains(&text)
+            }
             Op::Has | Op::Range => wanted.iter().any(|value| text.contains(value.as_str())),
         }
     })

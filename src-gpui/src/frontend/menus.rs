@@ -1274,11 +1274,12 @@ impl Desktop {
     }
     fn process_menu(&self, row: &Row) -> Vec<MenuItem> {
         let group = row.members.len() > 1;
+        let multi = self.process_multi.len() > 1 && self.process_multi.contains(&row.key);
         let identity_ready = row
             .members
             .iter()
             .all(|member| number(member, "createTime") >= 0.);
-        let args = json!({"members":row.members,"name":row.title});
+        let args = json!({"members":row.members,"name":row.title,"multi":multi});
         let mut items = Vec::new();
         if self.view == "tree" && row.expandable {
             for (expand, name, glyph) in [
@@ -1356,7 +1357,7 @@ impl Desktop {
                                 label(&format!("processes.priority.{priority}")),
                                 Action::Dialog(
                                     "priority".into(),
-                                    json!({"members":row.members,"name":row.title,"priority":priority}),
+                                    json!({"members":row.members,"name":row.title,"priority":priority,"multi":multi}),
                                 ),
                             )
                             .checked(current == Some(priority))
@@ -1421,7 +1422,7 @@ impl Desktop {
                                     label(&format!("processes.{kind}.{level}")),
                                     Action::Dialog(
                                         kind.into(),
-                                        json!({"members":row.members,"name":row.title,"priority":level}),
+                                        json!({"members":row.members,"name":row.title,"priority":level,"multi":multi}),
                                     ),
                                 )
                                 .checked(current == Some(level))
@@ -1435,7 +1436,7 @@ impl Desktop {
                 label("common.efficiencyMode"),
                 Action::Dialog(
                     "efficiency".into(),
-                    json!({"members":row.members,"name":row.title,"on":!efficient}),
+                    json!({"members":row.members,"name":row.title,"on":!efficient,"multi":multi}),
                 ),
             )
             .icon("LeafIcon")
@@ -1467,7 +1468,7 @@ impl Desktop {
                     label(name),
                     Action::Dialog(
                         "suspend".into(),
-                        json!({"members":members,"name":row.title,"on":on}),
+                        json!({"members":members,"name":row.title,"on":on,"multi":multi}),
                     ),
                 )
                 .icon(glyph)

@@ -522,6 +522,33 @@
       "processedBytes": "처리된 바이트",
       "uncorrected": "총 수정 불가 오류",
       "counters": "읽기/쓰기 오류 카운터"
+    },
+    "folderUsage": {
+      "open": "폴더별 사용량",
+      "title": "{letter} 폴더별 사용량",
+      "scanning": "폴더와 파일 크기를 계산하는 중입니다.",
+      "progress": "폴더 {dirs}개 · 파일 {files}개 · {size}",
+      "scanHint": "창을 닫거나 취소를 누르면 분석을 멈춥니다.",
+      "cancelling": "분석을 취소하는 중입니다.",
+      "cancelled": "분석을 취소했습니다.",
+      "summary": "전체 {size} · 폴더 {dirs}개 · 파일 {files}개",
+      "logicalNote": "논리 크기입니다. 하드 링크 등으로 실제 디스크 사용량과 다를 수 있습니다.",
+      "deniedCount": "읽지 못한 폴더 {count}개",
+      "reparseCount": "연결 지점 {count}개는 따라가지 않았습니다",
+      "loading": "폴더 목록을 불러오는 중입니다.",
+      "empty": "표시할 항목이 없습니다.",
+      "emptyDenied": "이 폴더에 접근할 수 없어 내용을 읽지 못했습니다.",
+      "emptyReparse": "다른 위치로 이어지는 연결 지점이라 따라가지 않았습니다.",
+      "omittedDirs": "나머지 폴더 {count}개",
+      "omittedFiles": "나머지 파일 {count}개",
+      "deniedBadge": "접근 거부",
+      "reparseBadge": "연결 지점",
+      "error": {
+        "invalidVolume": "볼륨을 찾을 수 없습니다.",
+        "rootUnavailable": "볼륨을 열 수 없습니다. 연결이 끊겼거나 접근할 수 없습니다.",
+        "listing": "폴더 목록을 불러오지 못했습니다.",
+        "scan": "폴더 크기를 계산하지 못했습니다."
+      }
     }
   },
   "network": {

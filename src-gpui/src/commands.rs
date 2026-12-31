@@ -10,6 +10,7 @@ use goodgood_core::actions::{
 };
 use goodgood_core::connections::{self, Connection};
 use goodgood_core::details::{self, ProcessDetails};
+use goodgood_core::disk_usage::{FolderListing, FolderTree, ScanError};
 use goodgood_core::docker::{ContainerView, Shared as DockerState};
 use goodgood_core::filelock::{self, LockReport};
 use goodgood_core::hardware::disk_details::guard::{Begin, Guard};
@@ -327,6 +328,216 @@ pub fn begin_dump(state: State<'_, AppState>) {
 /// for its partial file to be removed.
 pub fn shutdown_dump(state: State<'_, AppState>) {
     state.dump_cancel.shutdown(Duration::from_secs(2));
+}
+
+/// One folder-size scan for the volume usage dialog. Starting a new scan or
+/// closing the dialog cancels the previous one; a finished tree stays in
+/// memory only while its dialog is open.
+#[derive(Clone, Default)]
+pub struct FolderUsage {
+    state: Arc<Mutex<FolderUsageState>>,
+}
+
+#[derive(Default)]
+struct FolderUsageState {
+    token: Option<u64>,
+    cancel: Option<Arc<AtomicBool>>,
+    tree: Option<Arc<FolderTree>>,
+}
+
+impl FolderUsage {
+    fn lock(&self) -> std::sync::MutexGuard<'_, FolderUsageState> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Registers `token` with a fresh flag, cancelling an earlier scan. If the
+    /// same token is already registered (a cancel pressed before its worker
+    /// starts), its flag is kept so that cancel is not lost.
+    fn begin(&self, token: u64) -> Arc<AtomicBool> {
+        let mut state = self.lock();
+        if state.token == Some(token)
+            && let Some(cancel) = &state.cancel
+        {
+            return cancel.clone();
+        }
+        if let Some(cancel) = &state.cancel {
+            cancel.store(true, std::sync::atomic::Ordering::Release);
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        state.token = Some(token);
+        state.cancel = Some(cancel.clone());
+        state.tree = None;
+        cancel
+    }
+
+    fn finish(&self, token: u64, tree: Option<FolderTree>) -> bool {
+        let mut state = self.lock();
+        if state.token != Some(token) {
+            return false;
+        }
+        state.cancel = None;
+        state.tree = tree.map(Arc::new);
+        true
+    }
+
+    fn cancel(&self, token: u64) {
+        let state = self.lock();
+        if state.token == Some(token)
+            && let Some(cancel) = &state.cancel
+        {
+            cancel.store(true, std::sync::atomic::Ordering::Release);
+        }
+    }
+
+    fn close(&self, token: u64) {
+        let mut state = self.lock();
+        if state.token != Some(token) {
+            return;
+        }
+        if let Some(cancel) = &state.cancel {
+            cancel.store(true, std::sync::atomic::Ordering::Release);
+        }
+        state.token = None;
+        state.cancel = None;
+        state.tree = None;
+    }
+
+    fn children(&self, token: u64, node: u64) -> Result<FolderListing, String> {
+        let tree = {
+            let state = self.lock();
+            if state.token != Some(token) {
+                return Err("staleScan".into());
+            }
+            state
+                .tree
+                .clone()
+                .ok_or_else(|| "scanNotReady".to_owned())?
+        };
+        tree.listing(node).ok_or_else(|| "missingFolder".into())
+    }
+}
+
+/// Starts scanning a volume's folder sizes on its own thread. Progress and
+/// completion arrive as `folder-usage-progress` and `folder-usage-done`
+/// events carrying the dialog's `token`.
+pub fn start_folder_usage(
+    app: crate::native_runtime::Host,
+    state: State<'_, AppState>,
+    letter: String,
+    token: u64,
+) -> Result<(), String> {
+    let upper = letter.to_ascii_uppercase();
+    let bytes = upper.as_bytes();
+    if bytes.len() != 2 || !bytes[0].is_ascii_uppercase() || bytes[1] != b':' {
+        return Err(tr!("host.invalidDrive"));
+    }
+    let usage = state.folder_usage.clone();
+    let cancel = usage.begin(token);
+    let finished = usage.clone();
+    let worker_app = app.clone();
+    let worker_letter = upper.clone();
+    let spawned = std::thread::Builder::new()
+        .name("folder-usage".into())
+        .spawn(move || {
+            let mut last_emit = Instant::now()
+                .checked_sub(Duration::from_secs(1))
+                .unwrap_or_else(Instant::now);
+            let mut report = |progress: goodgood_core::disk_usage::ScanProgress| {
+                let now = Instant::now();
+                if now.duration_since(last_emit) < Duration::from_millis(120) {
+                    return;
+                }
+                last_emit = now;
+                let _ = worker_app.emit(
+                    "folder-usage-progress",
+                    serde_json::json!({
+                        "token": token,
+                        "bytes": progress.bytes,
+                        "files": progress.files,
+                        "dirs": progress.dirs,
+                        "denied": progress.denied,
+                        "reparse": progress.reparse,
+                    }),
+                );
+            };
+            let result =
+                goodgood_core::disk_usage::scan_volume(&worker_letter, &cancel, &mut report);
+            let (cancelled, error) = match result {
+                Ok(tree) => {
+                    let summary = tree.summary();
+                    let stored = finished.finish(token, Some(tree));
+                    let _ = worker_app.emit(
+                        "folder-usage-done",
+                        serde_json::json!({
+                            "token": token,
+                            "letter": worker_letter,
+                            "cancelled": false,
+                            "error": serde_json::Value::Null,
+                            "summary": summary,
+                            "stored": stored,
+                        }),
+                    );
+                    return;
+                }
+                Err(ScanError::Cancelled) => (true, None),
+                Err(ScanError::InvalidVolume) => (false, Some("invalidVolume")),
+                Err(ScanError::RootUnavailable) => (false, Some("rootUnavailable")),
+            };
+            let _ = finished.finish(token, None);
+            let _ = worker_app.emit(
+                "folder-usage-done",
+                serde_json::json!({
+                    "token": token,
+                    "letter": worker_letter,
+                    "cancelled": cancelled,
+                    "error": error,
+                    "summary": serde_json::Value::Null,
+                    "stored": false,
+                }),
+            );
+        });
+    if spawned.is_err() {
+        let _ = usage.finish(token, None);
+        let _ = app.emit(
+            "folder-usage-done",
+            serde_json::json!({
+                "token": token,
+                "letter": upper,
+                "cancelled": false,
+                "error": "scanFailed",
+                "summary": serde_json::Value::Null,
+                "stored": false,
+            }),
+        );
+    }
+    Ok(())
+}
+
+/// Registers the dialog's scan token before its worker is requested, so a
+/// cancel pressed before the worker starts is kept.
+pub fn begin_folder_usage(state: State<'_, AppState>, token: u64) {
+    let _ = state.folder_usage.begin(token);
+}
+
+/// Asks a volume scan to stop; its partial tree is discarded.
+pub fn cancel_folder_usage(state: State<'_, AppState>, token: u64) {
+    state.folder_usage.cancel(token);
+}
+
+/// Drops a volume scan and its stored tree when its dialog closes.
+pub fn close_folder_usage(state: State<'_, AppState>, token: u64) {
+    state.folder_usage.close(token);
+}
+
+/// One directory of a finished volume scan.
+pub fn folder_usage_children(
+    state: State<'_, AppState>,
+    token: u64,
+    node: u64,
+) -> Result<FolderListing, String> {
+    state.folder_usage.children(token, node)
 }
 
 /// The size a memory dump is expected to take and the room on the chosen
@@ -4009,5 +4220,74 @@ mod dump_tests {
         let started = Instant::now();
         control.shutdown(Duration::from_secs(5));
         assert!(started.elapsed() < Duration::from_secs(1));
+    }
+}
+
+#[cfg(test)]
+mod folder_usage_tests {
+    use super::FolderUsage;
+    use std::fs;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn a_scan_token_controls_cancel_finish_and_close() {
+        let dir = std::env::temp_dir().join(format!(
+            "goodgood-folder-usage-command-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("alpha")).unwrap();
+        fs::write(dir.join("alpha").join("one.bin"), [1u8; 12]).unwrap();
+        let tree = goodgood_core::disk_usage::scan_root(
+            &dir,
+            "root",
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
+        .unwrap();
+
+        let usage = FolderUsage::default();
+        let cancel = usage.begin(7);
+        assert!(!cancel.load(Ordering::Acquire));
+        usage.cancel(7);
+        assert!(cancel.load(Ordering::Acquire));
+        assert_eq!(usage.children(7, 0).unwrap_err(), "scanNotReady");
+        // A scan superseded before it finishes does not replace the newer one.
+        let newer = usage.begin(9);
+        assert!(!usage.finish(7, Some(tree)));
+        assert!(!newer.load(Ordering::Acquire));
+        assert_eq!(usage.children(7, 0).unwrap_err(), "staleScan");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_finished_tree_serves_children_until_closed() {
+        let dir = std::env::temp_dir().join(format!(
+            "goodgood-folder-usage-listing-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("alpha")).unwrap();
+        fs::write(dir.join("alpha").join("one.bin"), [1u8; 12]).unwrap();
+        fs::write(dir.join("empty.txt"), []).unwrap();
+        let tree = goodgood_core::disk_usage::scan_root(
+            &dir,
+            "root",
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
+        .unwrap();
+
+        let usage = FolderUsage::default();
+        let _ = usage.begin(3);
+        assert!(usage.finish(3, Some(tree)));
+        let root = usage.children(3, 0).unwrap();
+        assert_eq!(root.dirs[0].name, "alpha");
+        assert_eq!(root.dirs[0].size, 12);
+        assert_eq!(root.files[0].name, "empty.txt");
+        assert_eq!(root.files[0].size, 0);
+        usage.close(3);
+        assert_eq!(usage.children(3, 0).unwrap_err(), "staleScan");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

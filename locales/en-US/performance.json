@@ -534,6 +534,33 @@
       "processedBytes": "Bytes processed",
       "uncorrected": "Total uncorrected errors",
       "counters": "Read/write error counters"
+    },
+    "folderUsage": {
+      "open": "Folder usage",
+      "title": "{letter} folder usage",
+      "scanning": "Calculating folder and file sizes.",
+      "progress": "{dirs} folders · {files} files · {size}",
+      "scanHint": "Close the window or press Cancel to stop the scan.",
+      "cancelling": "Cancelling the scan…",
+      "cancelled": "The scan was cancelled.",
+      "summary": "Total {size} · {dirs} folders · {files} files",
+      "logicalNote": "Logical sizes. Hard links and similar may make actual disk usage differ.",
+      "deniedCount": "{count} folders could not be read",
+      "reparseCount": "{count} junctions were not followed",
+      "loading": "Loading folders…",
+      "empty": "Nothing to show.",
+      "emptyDenied": "This folder could not be read because access was denied.",
+      "emptyReparse": "This is a junction to another location and was not followed.",
+      "omittedDirs": "{count} more folders",
+      "omittedFiles": "{count} more files",
+      "deniedBadge": "Access denied",
+      "reparseBadge": "Junction",
+      "error": {
+        "invalidVolume": "The volume could not be found.",
+        "rootUnavailable": "The volume could not be opened. It may be disconnected or inaccessible.",
+        "listing": "The folder list could not be loaded.",
+        "scan": "The folder sizes could not be calculated."
+      }
     }
   },
   "network": {

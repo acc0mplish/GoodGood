@@ -1,6 +1,7 @@
 use super::*;
 mod ai_action;
 mod file_lock;
+mod folder_usage;
 pub(super) mod inspect;
 mod process_actions;
 pub(super) mod rule_events;
@@ -633,6 +634,14 @@ impl Desktop {
                     Some((label("startup.menu.delete"), true)),
                 )
             }
+            "folderUsage" => (
+                tr!(
+                    "performance.disk.folderUsage.title",
+                    letter = text(&args, "letter")
+                ),
+                String::new(),
+                None,
+            ),
             _ => return,
         };
         let stacking = STACKING.contains(&kind);
@@ -796,6 +805,9 @@ impl Desktop {
         if kind == "ruleEvents" {
             self.rule_events_start(window, cx);
         }
+        if kind == "folderUsage" {
+            self.folder_usage_prepare(window, cx);
+        }
         #[cfg(feature = "remediation")]
         if kind == "auditReview" {
             self.audit_review_read(window, cx);
@@ -937,6 +949,9 @@ impl Desktop {
             .collect();
         for modal in &closed {
             self.ai_action_dismissed(modal, window, cx);
+            if modal.kind == "folderUsage" {
+                self.folder_usage_closed(modal.id);
+            }
         }
         for id in closed.iter().map(|modal| modal.id).collect::<Vec<_>>() {
             self.forget_dialog(id);
@@ -988,6 +1003,7 @@ impl Desktop {
             "rulePreview" => self.rule_preview_closed(),
             "ruleEvents" => self.rule_events_closed(),
             "auditEvidence" => self.audit_view_shot(None, window, cx),
+            "folderUsage" => self.folder_usage_closed(closed.id),
             #[cfg(feature = "remediation")]
             "auditReview" => self.audit_review_closed(),
             _ => {}
@@ -1475,6 +1491,10 @@ impl Desktop {
             "aiAction" => {
                 let dialog = self.surface(dialog, id, 560., 20., window, cx);
                 self.ai_action_dialog(dialog, &modal, cx)
+            }
+            "folderUsage" => {
+                let dialog = self.surface(dialog, id, 840., 24., window, cx);
+                self.folder_usage_dialog(dialog, &modal, window, cx)
             }
             _ => {
                 let dialog = self.surface(dialog, id, 420., 16., window, cx);

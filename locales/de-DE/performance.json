@@ -537,6 +537,33 @@
       "processedBytes": "Verarbeitete Bytes",
       "uncorrected": "Gesamtzahl der nicht korrigierten Fehler",
       "counters": "Lese-/Schreibfehlerzähler"
+    },
+    "folderUsage": {
+      "open": "Ordnernutzung",
+      "title": "Ordnernutzung von {letter}",
+      "scanning": "Ordner- und Dateigrößen werden berechnet.",
+      "progress": "{dirs} Ordner · {files} Dateien · {size}",
+      "scanHint": "Schließen Sie das Fenster oder drücken Sie Abbrechen, um die Analyse zu beenden.",
+      "cancelling": "Analyse wird abgebrochen…",
+      "cancelled": "Die Analyse wurde abgebrochen.",
+      "summary": "Gesamt {size} · {dirs} Ordner · {files} Dateien",
+      "logicalNote": "Logische Größen. Durch Hardlinks und Ähnliches kann die tatsächliche Speichernutzung abweichen.",
+      "deniedCount": "{count} Ordner konnten nicht gelesen werden",
+      "reparseCount": "{count} Verknüpfungspunkte wurden nicht verfolgt",
+      "loading": "Ordner werden geladen…",
+      "empty": "Nichts anzuzeigen.",
+      "emptyDenied": "Auf diesen Ordner konnte nicht zugegriffen werden.",
+      "emptyReparse": "Dies ist ein Verknüpfungspunkt zu einem anderen Ort und wurde nicht verfolgt.",
+      "omittedDirs": "{count} weitere Ordner",
+      "omittedFiles": "{count} weitere Dateien",
+      "deniedBadge": "Zugriff verweigert",
+      "reparseBadge": "Verknüpfungspunkt",
+      "error": {
+        "invalidVolume": "Das Volume wurde nicht gefunden.",
+        "rootUnavailable": "Das Volume konnte nicht geöffnet werden. Es ist möglicherweise getrennt oder nicht erreichbar.",
+        "listing": "Die Ordnerliste konnte nicht geladen werden.",
+        "scan": "Die Ordnergrößen konnten nicht berechnet werden."
+      }
     }
   },
   "network": {

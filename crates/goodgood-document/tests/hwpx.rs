@@ -611,6 +611,17 @@ fn record_pictures_are_bindata_parts_referenced_by_manifest_and_section() {
     );
     let pic_width = 53292u32;
     assert!(pic_width <= 53_858);
+    // Hancom clips the picture to imgClip; a zero clip hides it completely.
+    assert!(
+        section.contains(r#"<hp:imgClip left="0" right="53292" top="0" bottom="26646"/>"#),
+        "{section}"
+    );
+    assert!(section.contains(r#"<hp:imgClip left="0" right="22500" top="0" bottom="45000"/>"#));
+    assert_eq!(
+        section.matches(r#"effect="REAL_PIC" alpha="0"/>"#).count(),
+        2
+    );
+    assert_eq!(section.matches("</hp:pic><hp:t/></hp:run>").count(), 2);
 
     // An empty picture is left out entirely.
     let mut empty = Document::new("빈 그림", "ko-KR", "2026-12-28T00:00:00Z", Font::System);

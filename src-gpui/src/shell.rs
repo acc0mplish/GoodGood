@@ -37,6 +37,9 @@ static AWAY: Mutex<Option<(bool, Option<Instant>)>> = Mutex::new(None);
 static UPDATE: Mutex<Option<String>> = Mutex::new(None);
 /// A process action proposal waits for the user while the window is away.
 static PROPOSAL_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Where an alert balloon click should navigate, when the latest balloon was
+/// an alert rather than a proposal.
+static ALERT_NOTICE: Mutex<Option<serde_json::Value>> = Mutex::new(None);
 static TRAY: Mutex<Option<Arc<tray::Worker>>> = Mutex::new(None);
 /// The taskbar monitor, while it is turned on.
 static TASKBAR: Mutex<Option<taskbar::Monitor>> = Mutex::new(None);
@@ -1708,9 +1711,22 @@ pub fn notify_ai_proposal(title: &str, body: &str) {
     PROPOSAL_ACTIVE.store(true, Ordering::Relaxed);
     let worker = TRAY.lock().unwrap().clone();
     if let Some(worker) = worker {
+        *ALERT_NOTICE.lock().unwrap() = None;
         worker.badge(true);
         worker.notice(title.to_owned(), body.to_owned());
     }
+}
+
+/// Shows an alert balloon while the main window is hidden or minimized. A
+/// click brings the window up and navigates to the alert's performance view.
+pub fn notify_alert(title: &str, body: &str, device: Option<String>) {
+    let worker = TRAY.lock().unwrap().clone();
+    let Some(worker) = worker else {
+        *ALERT_NOTICE.lock().unwrap() = None;
+        return;
+    };
+    *ALERT_NOTICE.lock().unwrap() = Some(serde_json::json!({ "device": device }));
+    worker.notice(title.to_owned(), body.to_owned());
 }
 
 /// Clears the tray mark once the proposal was answered or the window is back.
@@ -2554,6 +2570,9 @@ fn tray_callback(app: &Host, hwnd: HWND, w: WPARAM, l: LPARAM) {
         TrayAction::BalloonClick => {
             close_card();
             show_main(app);
+            if let Some(destination) = ALERT_NOTICE.lock().unwrap().take() {
+                let _ = app.emit("goodgood-alert-notice", destination);
+            }
         }
     }
 }

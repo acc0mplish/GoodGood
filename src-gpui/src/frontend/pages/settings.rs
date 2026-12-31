@@ -2780,6 +2780,78 @@ impl Desktop {
                 vec![history_toggle, history_button],
             ),
         ));
+        let quiet_alerts = alerts.clone();
+        let quiet_toggle = self.toggle(
+            "alerts-quiet-enabled",
+            label("shell.alerts.quietHours.title"),
+            alerts.quiet_hours.enabled,
+            false,
+            move |this, on, window, cx| {
+                let mut next = quiet_alerts.clone();
+                next.quiet_hours.enabled = on;
+                this.request(
+                    "set_alerts",
+                    json!({"alerts": next}),
+                    Some("settings"),
+                    window,
+                    cx,
+                );
+            },
+            window,
+            cx,
+        );
+        let hours: Vec<String> = (0..24).map(|hour| format!("{hour:02}:00")).collect();
+        let start_alerts = alerts.clone();
+        let start_select = self.select(
+            "alerts-quiet-start",
+            label("shell.alerts.quietHours.start"),
+            hours.clone(),
+            Some(usize::from(alerts.quiet_hours.start_hour)),
+            false,
+            move |this, index, window, cx| {
+                let mut next = start_alerts.clone();
+                next.quiet_hours.start_hour = index.min(23) as u8;
+                this.request(
+                    "set_alerts",
+                    json!({"alerts": next}),
+                    Some("settings"),
+                    window,
+                    cx,
+                );
+            },
+            cx,
+        );
+        let end_alerts = alerts.clone();
+        let end_select = self.select(
+            "alerts-quiet-end",
+            label("shell.alerts.quietHours.end"),
+            hours,
+            Some(usize::from(alerts.quiet_hours.end_hour)),
+            false,
+            move |this, index, window, cx| {
+                let mut next = end_alerts.clone();
+                next.quiet_hours.end_hour = index.min(23) as u8;
+                this.request(
+                    "set_alerts",
+                    json!({"alerts": next}),
+                    Some("settings"),
+                    window,
+                    cx,
+                );
+            },
+            cx,
+        );
+        cards.push((
+            CardWidth::Full,
+            self.setting_wrapping(
+                "alerts-quiet-hours",
+                self.glyph("TimerIcon"),
+                label("shell.alerts.quietHours.title"),
+                Some(label("shell.alerts.quietHours.desc").into_any_element()),
+                None,
+                vec![quiet_toggle, start_select, end_select],
+            ),
+        ));
         let temperature_alerts = alerts.clone();
         let sources = [TemperatureSource::Average, TemperatureSource::PeakCore];
         let source_labels = sources

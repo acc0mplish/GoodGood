@@ -285,6 +285,12 @@
       "networkUsage": {
         "name": "Network usage"
       }
+    },
+    "quietHours": {
+      "title": "Quiet hours",
+      "desc": "During this period, alert toasts and notification area balloons are not shown and alerts stay only in the alert history. Equal start and end times disable the period.",
+      "start": "Start time",
+      "end": "End time"
     }
   }
 }

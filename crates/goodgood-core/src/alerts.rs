@@ -177,6 +177,80 @@ impl AlertRule {
     }
 }
 
+/// Hours during which alerts stay in the history without showing a toast or
+/// a notification area balloon. Start is inclusive and end exclusive; a range
+/// that crosses midnight covers both ends, and equal hours mean no quiet time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct QuietHours {
+    pub enabled: bool,
+    pub start_hour: u8,
+    pub end_hour: u8,
+}
+
+impl Default for QuietHours {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            start_hour: 22,
+            end_hour: 7,
+        }
+    }
+}
+
+impl QuietHours {
+    pub fn sanitized(mut self) -> Self {
+        if self.start_hour > 23 {
+            self.start_hour = 22;
+        }
+        if self.end_hour > 23 {
+            self.end_hour = 7;
+        }
+        self
+    }
+
+    /// Whether `minute` of the local day (0..1440) falls in the quiet range.
+    pub fn active_at_minute(self, minute: u16) -> bool {
+        if !self.enabled || self.start_hour == self.end_hour {
+            return false;
+        }
+        let minute = minute.min(1439);
+        let start = u16::from(self.start_hour) * 60;
+        let end = u16::from(self.end_hour) * 60;
+        if start < end {
+            minute >= start && minute < end
+        } else {
+            minute >= start || minute < end
+        }
+    }
+}
+
+impl QuietHours {
+    fn from_value(value: &serde_json::Value) -> Self {
+        let mut quiet = Self::default();
+        let Some(object) = value.as_object() else {
+            return quiet;
+        };
+        if let Some(enabled) = object.get("enabled").and_then(serde_json::Value::as_bool) {
+            quiet.enabled = enabled;
+        }
+        let hour = |key: &str| {
+            object
+                .get(key)
+                .and_then(serde_json::Value::as_u64)
+                .filter(|hour| *hour <= 23)
+                .map(|hour| hour as u8)
+        };
+        if let Some(hour) = hour("startHour") {
+            quiet.start_hour = hour;
+        }
+        if let Some(hour) = hour("endHour") {
+            quiet.end_hour = hour;
+        }
+        quiet.sanitized()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AlertsSettings {
@@ -186,6 +260,8 @@ pub struct AlertsSettings {
     pub history: bool,
     /// Average or hottest core for the CPU temperature alert.
     pub temperature_source: TemperatureSource,
+    /// Suppress toasts and balloons during these local hours.
+    pub quiet_hours: QuietHours,
     pub rules: Vec<AlertRule>,
 }
 
@@ -195,6 +271,7 @@ impl Default for AlertsSettings {
             enabled: false,
             history: false,
             temperature_source: TemperatureSource::default(),
+            quiet_hours: QuietHours::default(),
             rules: AlertMetric::ALL
                 .into_iter()
                 .map(AlertRule::default_for)
@@ -206,6 +283,7 @@ impl Default for AlertsSettings {
 impl AlertsSettings {
     /// One rule for every metric, with valid thresholds and durations.
     pub fn sanitized(mut self) -> Self {
+        self.quiet_hours = self.quiet_hours.sanitized();
         let mut rules: BTreeMap<AlertMetric, AlertRule> = BTreeMap::new();
         for rule in self.rules.drain(..) {
             rules.entry(rule.metric).or_insert_with(|| rule.sanitized());
@@ -245,6 +323,9 @@ impl AlertsSettings {
             .and_then(serde_json::Value::as_str)
         {
             settings.temperature_source = TemperatureSource::from_key(source);
+        }
+        if let Some(quiet) = map.get("quietHours") {
+            settings.quiet_hours = QuietHours::from_value(quiet);
         }
         if let Some(serde_json::Value::Array(rules)) = map.get("rules") {
             let parsed: Vec<AlertRule> = rules
@@ -657,5 +738,74 @@ mod tests {
         }));
         assert_eq!(lenient.temperature_source, TemperatureSource::Average);
         assert_eq!(lenient.rules.len(), AlertMetric::ALL.len());
+    }
+
+    #[test]
+    fn quiet_hours_wrap_midnight_and_ignore_equal_or_disabled_ranges() {
+        let evening = QuietHours {
+            enabled: true,
+            start_hour: 22,
+            end_hour: 7,
+        };
+        assert!(evening.active_at_minute(22 * 60));
+        assert!(evening.active_at_minute(23 * 60 + 59));
+        assert!(evening.active_at_minute(0));
+        assert!(evening.active_at_minute(6 * 60 + 59));
+        assert!(!evening.active_at_minute(7 * 60));
+        assert!(!evening.active_at_minute(21 * 60 + 59));
+
+        let daytime = QuietHours {
+            enabled: true,
+            start_hour: 9,
+            end_hour: 17,
+        };
+        assert!(daytime.active_at_minute(9 * 60));
+        assert!(!daytime.active_at_minute(17 * 60));
+
+        let equal = QuietHours {
+            enabled: true,
+            start_hour: 12,
+            end_hour: 12,
+        };
+        assert!(!equal.active_at_minute(12 * 60));
+        let disabled = QuietHours {
+            enabled: false,
+            ..evening
+        };
+        assert!(!disabled.active_at_minute(23 * 60));
+    }
+
+    #[test]
+    fn quiet_hours_are_read_leniently_and_survive_serializing() {
+        let parsed = AlertsSettings::from_value(serde_json::json!({
+            "enabled": true,
+            "quietHours": {"enabled": true, "startHour": 23, "endHour": 6}
+        }));
+        assert_eq!(
+            parsed.quiet_hours,
+            QuietHours {
+                enabled: true,
+                start_hour: 23,
+                end_hour: 6
+            }
+        );
+        let broken = AlertsSettings::from_value(serde_json::json!({
+            "quietHours": {"enabled": true, "startHour": 99, "endHour": "x"}
+        }));
+        assert_eq!(
+            broken.quiet_hours,
+            QuietHours {
+                enabled: true,
+                start_hour: 22,
+                end_hour: 7
+            }
+        );
+        let default = AlertsSettings::from_value(serde_json::json!({"quietHours": 5}));
+        assert_eq!(default.quiet_hours, QuietHours::default());
+
+        let round = serde_json::to_value(parsed).unwrap();
+        let back: AlertsSettings = serde_json::from_value(round).unwrap();
+        assert_eq!(back.quiet_hours.start_hour, 23);
+        assert_eq!(back.quiet_hours.end_hour, 6);
     }
 }

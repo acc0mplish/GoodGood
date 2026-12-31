@@ -137,6 +137,93 @@ impl CoreKind {
     }
 }
 
+/// How the logical processors are folded into summary groups.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CoreGrouping {
+    Kind,
+    L3,
+}
+
+/// The grouping a preference asks for, resolved against the CPU. `auto`
+/// groups only crowded grids (more than 16 logical processors), by core kind
+/// on hybrid CPUs or by distinct L3 caches where there are several.
+pub(super) fn resolve_core_grouping(
+    preference: &str,
+    hybrid: bool,
+    logical: usize,
+    l3_groups: usize,
+) -> Option<CoreGrouping> {
+    match preference {
+        "kind" => hybrid.then_some(CoreGrouping::Kind),
+        "l3" => (l3_groups >= 2).then_some(CoreGrouping::L3),
+        "none" => None,
+        _ => {
+            if logical <= 16 {
+                None
+            } else if hybrid {
+                Some(CoreGrouping::Kind)
+            } else if l3_groups >= 2 {
+                Some(CoreGrouping::L3)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// The distinct L3 cache groups `hardware.cpu.threads` names.
+pub(super) fn l3_group_count(threads: &[Value]) -> usize {
+    let mut groups: Vec<u64> = threads
+        .iter()
+        .filter_map(|thread| thread["l3Group"].as_u64())
+        .collect();
+    groups.sort_unstable();
+    groups.dedup();
+    groups.len()
+}
+
+/// One summary group of the folded logical processor view.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct CoreGroup {
+    pub key: String,
+    pub kind: Option<CoreKind>,
+    pub l3: Option<u64>,
+    pub indices: Vec<usize>,
+}
+
+/// Partitions the visible logical processors by core kind or L3 cache group,
+/// in the visible order; processors without a cache group stay separate.
+pub(super) fn core_groups(
+    mode: CoreGrouping,
+    threads: &[Value],
+    visible: &[usize],
+) -> Vec<CoreGroup> {
+    let mut groups: Vec<CoreGroup> = Vec::new();
+    for &index in visible {
+        let thread = threads.get(index);
+        let (key, kind, l3) = match mode {
+            CoreGrouping::Kind => {
+                let kind = CoreKind::of(thread);
+                (format!("kind:{}", kind.key()), Some(kind), None)
+            }
+            CoreGrouping::L3 => match thread.and_then(|thread| thread["l3Group"].as_u64()) {
+                Some(cache) => (format!("l3:{cache}"), None, Some(cache)),
+                None => (format!("l3:none:{index}"), None, None),
+            },
+        };
+        match groups.iter_mut().find(|group| group.key == key) {
+            Some(group) => group.indices.push(index),
+            None => groups.push(CoreGroup {
+                key,
+                kind,
+                l3,
+                indices: vec![index],
+            }),
+        }
+    }
+    groups
+}
+
 /// How a view arranges its live figures and its specs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct StatsLayout {
@@ -2008,7 +2095,47 @@ impl Desktop {
             "all".into()
         };
         let logical = self.cpu_mode == "logical";
+        let logical_count = values(&sys["cores"]).len();
+        let threads = values(&cpu["threads"]);
+        let l3_groups = l3_group_count(&threads);
+        let grouping_pref: String = self.prefs.get("cpuCoreGrouping", "auto".into());
+        let grouping = logical
+            .then(|| resolve_core_grouping(&grouping_pref, hybrid, logical_count, l3_groups));
+        let grouping = grouping.flatten();
         let mut controls = Vec::new();
+        let show_grouping = logical && (logical_count > 16 || grouping_pref != "auto");
+        if show_grouping {
+            let mut choices = vec!["auto"];
+            if hybrid {
+                choices.push("kind");
+            }
+            if l3_groups >= 2 {
+                choices.push("l3");
+            }
+            choices.push("none");
+            let current = if choices.contains(&grouping_pref.as_str()) {
+                grouping_pref.as_str()
+            } else {
+                "auto"
+            };
+            controls.push(
+                self.segments(
+                    "core-grouping",
+                    choices
+                        .into_iter()
+                        .map(|choice| {
+                            (
+                                label(&format!("performance.cpu.grouping.{choice}")),
+                                None,
+                                Action::Preference("cpuCoreGrouping".into(), json!(choice)),
+                                choice == current,
+                            )
+                        })
+                        .collect(),
+                    cx,
+                ),
+            );
+        }
         if hybrid && logical {
             controls.push(
                 self.segments(
@@ -2050,7 +2177,7 @@ impl Desktop {
             ),
         );
         out.push(self.perf_toolbar(controls));
-        out.push(self.cpu_graphs(logical, hybrid, &filter, window, cx));
+        out.push(self.cpu_graphs(logical, hybrid, &filter, grouping, window, cx));
         // Live figures.
         let mut stats = vec![
             self.stat(
@@ -2231,6 +2358,7 @@ impl Desktop {
         logical: bool,
         hybrid: bool,
         filter: &str,
+        grouping: Option<CoreGrouping>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -2270,16 +2398,23 @@ impl Desktop {
             self.chart_lives.borrow_mut().push(live.clone());
         }
         let graphs = if logical {
-            let (graphs, placed) = self.core_grid(hybrid, filter, kernel, &cores, window, cx);
-            // A grid shown for the first time places its cards once it knows
-            // its size, a frame later: the switch begins when they are drawn.
-            if placed {
+            if let Some(mode) = grouping {
+                let graphs = self.core_grouped(hybrid, filter, mode, cx);
                 let done = self.render_page_later(cx);
                 switch.update(cx, |switch, _| switch.ready(&motions, done));
+                graphs
             } else {
-                switch.update(cx, |switch, _| switch.wait());
+                let (graphs, placed) = self.core_grid(hybrid, filter, kernel, &cores, window, cx);
+                // A grid shown for the first time places its cards once it knows
+                // its size, a frame later: the switch begins when they are drawn.
+                if placed {
+                    let done = self.render_page_later(cx);
+                    switch.update(cx, |switch, _| switch.ready(&motions, done));
+                } else {
+                    switch.update(cx, |switch, _| switch.wait());
+                }
+                graphs
             }
-            graphs
         } else {
             cores.update(cx, |cores, _| cores.reset(&motions));
             self.cpu_overall_chart(kernel, cx)
@@ -2392,6 +2527,132 @@ impl Desktop {
                 .legend_fade(1, kernel),
             cx,
         )
+    }
+    /// Logical processors folded into summary groups by core kind or L3
+    /// cache: the average and highest use of each group, with CCD sensor
+    /// temperatures listed apart because Windows gives no core-to-CCD map.
+    fn core_grouped(
+        &self,
+        hybrid: bool,
+        filter: &str,
+        mode: CoreGrouping,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = self.palette;
+        let hw = &self.snapshot["hardware"];
+        let sys = &self.snapshot["system"];
+        let threads = values(&hw["cpu"]["threads"]);
+        let cores = &sys["cores"];
+        let visible: Vec<usize> = (0..cores.as_array().map_or(0, Vec::len))
+            .filter(|index| filter == "all" || CoreKind::of(threads.get(*index)).key() == filter)
+            .collect();
+        let groups = core_groups(mode, &threads, &visible);
+        let mut cards = div().flex().flex_wrap().gap(px(10.));
+        for (ordinal, group) in groups.iter().enumerate() {
+            let values: Vec<f64> = group
+                .indices
+                .iter()
+                .filter_map(|index| cores[*index].as_f64())
+                .collect();
+            let average = if values.is_empty() {
+                0.
+            } else {
+                values.iter().sum::<f64>() / values.len() as f64
+            };
+            let peak = values.iter().copied().fold(0.0_f64, f64::max);
+            let title = match (group.kind, group.l3) {
+                (Some(kind), _) if hybrid => {
+                    label(&format!("performance.cpu.coreKind.{}", kind.key()))
+                }
+                (_, Some(cache)) => tr!("performance.cpu.l3Group", index = cache + 1),
+                _ => tr!(
+                    "performance.cpu.coreIndex",
+                    index = group.indices.first().copied().unwrap_or(0) + 1
+                ),
+            };
+            let color = group.kind.map(|kind| kind.color(p)).unwrap_or(p.cpu);
+            cards = cards.child(
+                div()
+                    .id(("core-group", ordinal))
+                    .min_w(px(200.))
+                    .flex_1()
+                    .p(px(12.))
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(p.stroke)
+                    .bg(p.layer)
+                    .child(
+                        div()
+                            .text_size(theme::font(13.))
+                            .font_weight(theme::LABEL_WEIGHT)
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .mt(px(4.))
+                            .text_size(theme::font(12.))
+                            .text_color(p.muted)
+                            .child(tr!(
+                                "performance.cpu.groupedSummary",
+                                count = group.indices.len(),
+                                average = theme::cpu(average),
+                                peak = theme::cpu(peak)
+                            )),
+                    )
+                    .child(
+                        div()
+                            .h(px(6.))
+                            .w_full()
+                            .mt(px(8.))
+                            .rounded(px(3.))
+                            .bg(p.control)
+                            .child(
+                                div()
+                                    .h_full()
+                                    .w(relative((average / 100.).clamp(0., 1.) as f32))
+                                    .rounded(px(3.))
+                                    .bg(color),
+                            ),
+                    ),
+            );
+        }
+        let mut section = div().flex().flex_col().gap(px(10.)).child(cards);
+        let ccd = values(&hw["cpuSensors"]["ccdTemperatures"]);
+        if !ccd.is_empty() {
+            let chips = ccd
+                .iter()
+                .filter_map(|sensor| {
+                    let index = sensor["index"].as_u64()?;
+                    let celsius = sensor["celsius"].as_f64()?;
+                    Some(
+                        tr!("performance.cpu.ccdTemperature", index = index + 1)
+                            + &format!(" · {:.0} °C", celsius),
+                    )
+                })
+                .collect::<Vec<_>>();
+            if !chips.is_empty() {
+                section = section.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(8.))
+                        .text_size(theme::font(12.))
+                        .text_color(p.muted)
+                        .children(chips.into_iter().map(|chip| {
+                            div()
+                                .px(px(8.))
+                                .py(px(3.))
+                                .rounded(px(4.))
+                                .border_1()
+                                .border_color(p.stroke)
+                                .bg(p.control)
+                                .child(chip)
+                        })),
+                );
+            }
+        }
+        let _ = cx;
+        section.into_any_element()
     }
     /// The logical processors' grid: rows stretch to the height the view leaves it,
     /// and the column count follows the area. Another core type or another
@@ -4137,5 +4398,55 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn core_grouping_resolves_auto_only_for_crowded_cpus() {
+        use super::{CoreGrouping, resolve_core_grouping};
+        assert_eq!(resolve_core_grouping("auto", true, 16, 0), None);
+        assert_eq!(
+            resolve_core_grouping("auto", true, 17, 0),
+            Some(CoreGrouping::Kind)
+        );
+        assert_eq!(
+            resolve_core_grouping("auto", false, 17, 2),
+            Some(CoreGrouping::L3)
+        );
+        assert_eq!(resolve_core_grouping("auto", false, 17, 1), None);
+        assert_eq!(
+            resolve_core_grouping("kind", true, 8, 0),
+            Some(CoreGrouping::Kind)
+        );
+        assert_eq!(resolve_core_grouping("kind", false, 17, 2), None);
+        assert_eq!(
+            resolve_core_grouping("l3", false, 8, 2),
+            Some(CoreGrouping::L3)
+        );
+        assert_eq!(resolve_core_grouping("l3", true, 17, 1), None);
+        assert_eq!(resolve_core_grouping("none", true, 64, 4), None);
+    }
+
+    #[test]
+    fn core_groups_partition_visible_processors_by_kind_or_l3() {
+        use super::{CoreGrouping, core_groups, l3_group_count};
+        let threads = vec![
+            json!({"efficient": false, "lowPower": false, "l3Group": 0}),
+            json!({"efficient": false, "lowPower": false, "l3Group": 0}),
+            json!({"efficient": true, "lowPower": false, "l3Group": 0}),
+            json!({"efficient": true, "lowPower": false, "l3Group": 1}),
+            json!({"efficient": true, "lowPower": true}),
+        ];
+        assert_eq!(l3_group_count(&threads), 2);
+        let visible = vec![0, 2, 3, 4];
+        let kinds = core_groups(CoreGrouping::Kind, &threads, &visible);
+        assert_eq!(
+            kinds.iter().map(|g| g.indices.clone()).collect::<Vec<_>>(),
+            vec![vec![0], vec![2, 3, 4]]
+        );
+        let l3 = core_groups(CoreGrouping::L3, &threads, &visible);
+        assert_eq!(
+            l3.iter().map(|g| g.indices.clone()).collect::<Vec<_>>(),
+            vec![vec![0], vec![2], vec![3], vec![4]]
+        );
+        assert!(core_groups(CoreGrouping::Kind, &threads, &[]).is_empty());
     }
 }

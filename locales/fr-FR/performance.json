@@ -277,7 +277,16 @@
       "batteryVolts": "batterie CMOS",
       "vrmCelsius": "Température VRM",
       "motherboardCelsius": "Température de la carte mère"
-    }
+    },
+    "grouping": {
+      "auto": "Groupé",
+      "kind": "Type de cœur",
+      "l3": "Cache L3",
+      "none": "Cœurs individuels"
+    },
+    "l3Group": "Cache L3 {index}",
+    "coreIndex": "Processeur logique {index}",
+    "groupedSummary": "{count} cœurs · moyenne {average} · max. {peak}"
   },
   "memory": {
     "sub": "{used} / {total} GB ({percent} %)",

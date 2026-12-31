@@ -281,7 +281,16 @@
       "batteryVolts": "Батарейка CMOS",
       "vrmCelsius": "Температура VRM",
       "motherboardCelsius": "Температура материнской платы"
-    }
+    },
+    "grouping": {
+      "auto": "Группировать",
+      "kind": "Тип ядра",
+      "l3": "Кэш L3",
+      "none": "Отдельные ядра"
+    },
+    "l3Group": "Кэш L3 {index}",
+    "coreIndex": "Логический процессор {index}",
+    "groupedSummary": "{count} ядер · среднее {average} · макс. {peak}"
   },
   "memory": {
     "sub": "{used} / {total} GB ({percent} %)",

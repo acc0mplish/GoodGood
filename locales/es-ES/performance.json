@@ -277,7 +277,16 @@
       "batteryVolts": "Batería CMOS",
       "vrmCelsius": "Temperatura de alimentación",
       "motherboardCelsius": "Temperatura de la placa base"
-    }
+    },
+    "grouping": {
+      "auto": "Agrupado",
+      "kind": "Tipo de núcleo",
+      "l3": "Caché L3",
+      "none": "Núcleos individuales"
+    },
+    "l3Group": "Caché L3 {index}",
+    "coreIndex": "Procesador lógico {index}",
+    "groupedSummary": "{count} núcleos · media {average} · máx. {peak}"
   },
   "memory": {
     "sub": "{used} / {total} GB ({percent} %)",

@@ -261,7 +261,16 @@
       "batteryVolts": "CMOS 배터리",
       "vrmCelsius": "VRM 온도",
       "motherboardCelsius": "메인보드 온도"
-    }
+    },
+    "grouping": {
+      "auto": "묶음",
+      "kind": "코어 종류",
+      "l3": "L3 캐시",
+      "none": "개별 코어"
+    },
+    "l3Group": "L3 캐시 {index}",
+    "coreIndex": "논리 프로세서 {index}",
+    "groupedSummary": "{count}개 코어 · 평균 {average} · 최고 {peak}"
   },
   "memory": {
     "sub": "{used} / {total} GB ({percent}%)",

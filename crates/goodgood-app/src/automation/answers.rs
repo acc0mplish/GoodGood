@@ -2754,6 +2754,7 @@ mod tests {
             core: 0,
             efficient: false,
             low_power: false,
+            l3_group: None,
         }];
         snapshot.hardware.cpu_mhz = Some(4200);
         snapshot.hardware.core_mhz = vec![4200, 0];

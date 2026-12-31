@@ -273,7 +273,16 @@
       "batteryVolts": "CMOS battery",
       "vrmCelsius": "VRM temperature",
       "motherboardCelsius": "Motherboard temperature"
-    }
+    },
+    "grouping": {
+      "auto": "Grouped",
+      "kind": "Core kind",
+      "l3": "L3 cache",
+      "none": "Individual cores"
+    },
+    "l3Group": "L3 cache {index}",
+    "coreIndex": "Logical processor {index}",
+    "groupedSummary": "{count} cores · avg {average} · max {peak}"
   },
   "memory": {
     "sub": "{used} / {total} GB ({percent}%)",

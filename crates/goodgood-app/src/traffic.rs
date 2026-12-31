@@ -303,6 +303,7 @@ struct Exchange {
     finished: bool,
     started: Instant,
     timings: Timings,
+    certificate_expires_at: Option<u64>,
     request: Payload,
     response: Payload,
     frames: Vec<Frame>,
@@ -356,6 +357,7 @@ impl Exchange {
             finished: self.finished,
             websocket: self.websocket,
             timings: self.timings.clone(),
+            certificate_expires_at: self.certificate_expires_at,
         }
     }
 }
@@ -928,6 +930,7 @@ impl Traffic {
                     finished: true,
                     started: Instant::now(),
                     timings: Timings::default(),
+                    certificate_expires_at: None,
                     request,
                     response: payload,
                     frames: Vec::new(),
@@ -953,6 +956,7 @@ impl Traffic {
                     finished: true,
                     started: Instant::now(),
                     timings: Timings::default(),
+                    certificate_expires_at: None,
                     request,
                     response: Payload::default(),
                     frames: Vec::new(),
@@ -1066,6 +1070,7 @@ impl Inner {
             finished: false,
             started: Instant::now(),
             timings: Timings::default(),
+            certificate_expires_at: None,
             request: Payload {
                 headers: head.headers.clone(),
                 ..Payload::default()
@@ -1824,6 +1829,7 @@ fn har_exchange(entry: &serde_json::Value, id: u64) -> Option<Exchange> {
         finished,
         started: Instant::now(),
         timings: har_timings(entry),
+        certificate_expires_at: None,
         request: request_payload,
         response: Payload {
             headers: response_headers,
@@ -2495,6 +2501,102 @@ fn civil_from_days(days_since_epoch: i64) -> (i64, u32, u32) {
     (year + i64::from(month <= 2), month as u32, date as u32)
 }
 
+fn der_tlv(data: &[u8]) -> Option<(u8, &[u8], usize)> {
+    let (&tag, rest) = data.split_first()?;
+    let (&first, rest) = rest.split_first()?;
+    let (length, header) = if first < 0x80 {
+        (first as usize, 2)
+    } else if first == 0x80 {
+        return None;
+    } else {
+        let count = (first & 0x7f) as usize;
+        if count == 0 || count > 4 || rest.len() < count {
+            return None;
+        }
+        let mut length = 0usize;
+        for &byte in &rest[..count] {
+            length = (length << 8) | usize::from(byte);
+        }
+        (length, 2 + count)
+    };
+    let body = data.get(header..header.checked_add(length)?)?;
+    Some((tag, body, header + length))
+}
+
+fn der_digits(bytes: &[u8]) -> Option<u32> {
+    bytes.iter().try_fold(0u32, |acc, &byte| {
+        byte.is_ascii_digit()
+            .then_some(acc * 10 + u32::from(byte - b'0'))
+    })
+}
+
+fn der_time_ms(tag: u8, body: &[u8]) -> Option<u64> {
+    if body.last() != Some(&b'Z') {
+        return None;
+    }
+    let digits = &body[..body.len().checked_sub(1)?];
+    let (year, rest) = match tag {
+        0x17 if digits.len() == 12 => {
+            let two = der_digits(&digits[..2])?;
+            let year = if two >= 50 { 1900 + two } else { 2000 + two };
+            (i64::from(year), &digits[2..])
+        }
+        0x18 if digits.len() == 14 => (i64::from(der_digits(&digits[..4])?), &digits[4..]),
+        _ => return None,
+    };
+    let month = der_digits(&rest[0..2])?;
+    let day = der_digits(&rest[2..4])?;
+    let hour = der_digits(&rest[4..6])?;
+    let minute = der_digits(&rest[6..8])?;
+    let second = der_digits(&rest[8..10])?;
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 60
+    {
+        return None;
+    }
+    let days = days_from_civil(year, month, day);
+    let seconds = days * 86_400 + i64::from(hour * 3600 + minute * 60 + second);
+    u64::try_from(seconds).ok().map(|seconds| seconds * 1000)
+}
+
+fn validity_not_after(validity: &[u8]) -> Option<u64> {
+    let (tag, content, _) = der_tlv(validity)?;
+    if tag != 0x30 {
+        return None;
+    }
+    let (_, _, first) = der_tlv(content)?;
+    let (tag, body, _) = der_tlv(content.get(first..)?)?;
+    der_time_ms(tag, body)
+}
+
+fn certificate_not_after(der: &[u8]) -> Option<u64> {
+    let (tag, outer, _) = der_tlv(der)?;
+    if tag != 0x30 {
+        return None;
+    }
+    let (tag, tbs, _) = der_tlv(outer)?;
+    if tag != 0x30 {
+        return None;
+    }
+    let mut rest = tbs;
+    let (first_tag, _, used) = der_tlv(rest)?;
+    if first_tag == 0xA0 {
+        rest = rest.get(used..)?;
+    }
+    for _ in 0..3 {
+        let (_, _, used) = der_tlv(rest)?;
+        rest = rest.get(used..)?;
+    }
+    let (tag, _, used) = der_tlv(rest)?;
+    if tag != 0x30 {
+        return None;
+    }
+    validity_not_after(rest.get(..used)?)
+}
+
 fn load_ca(directory: &Path) -> io::Result<(Issuer<'static, KeyPair>, Vec<u8>)> {
     let cert_path = directory.join("ca.crt");
     let key_path = directory.join("ca.key");
@@ -2618,6 +2720,7 @@ type AsyncStream = Box<dyn Stream>;
 struct Upstream {
     key: String,
     reader: BufReader<AsyncStream>,
+    certificate_expires_at: Option<u64>,
 }
 
 async fn serve_connection(stream: TcpStream, peer: SocketAddr, inner: Arc<Inner>) {
@@ -3032,15 +3135,21 @@ where
         let key = format!("{request_scheme}|{host}:{port}");
         if upstream.as_ref().is_some_and(|up| up.key == key) {
             reused = true;
+            let expires = upstream.as_ref().and_then(|up| up.certificate_expires_at);
             let _ = inner.row_mut(id, |row| {
                 row.timings.reused_connection = true;
+                row.certificate_expires_at = expires;
             });
         } else {
             *upstream = None;
             match connect_upstream(&host, port, target.tls, inner).await {
                 Ok((up, phases)) => {
+                    let expires = up.certificate_expires_at;
                     *upstream = Some(up);
-                    let _ = inner.row_mut(id, |row| row.timings = phases);
+                    let _ = inner.row_mut(id, |row| {
+                        row.timings = phases;
+                        row.certificate_expires_at = expires;
+                    });
                 }
                 Err((code, phases)) => {
                     let _ = inner.row_mut(id, |row| row.timings = phases);
@@ -3094,7 +3203,11 @@ where
         drop(upstream.take());
         match connect_upstream(&host, port, target.tls, inner).await {
             Ok((mut up, phases)) => {
-                let _ = inner.row_mut(id, |row| row.timings = phases);
+                let expires = up.certificate_expires_at;
+                let _ = inner.row_mut(id, |row| {
+                    row.timings = phases;
+                    row.certificate_expires_at = expires;
+                });
                 let send_start = Instant::now();
                 if write_upstream_head(
                     &mut up.reader,
@@ -3143,8 +3256,12 @@ where
                 retry = false;
                 match connect_upstream(&host, port, target.tls, inner).await {
                     Ok((fresh, phases)) => {
+                        let expires = fresh.certificate_expires_at;
                         up = fresh;
-                        let _ = inner.row_mut(id, |row| row.timings = phases);
+                        let _ = inner.row_mut(id, |row| {
+                            row.timings = phases;
+                            row.certificate_expires_at = expires;
+                        });
                     }
                     Err((code, phases)) => {
                         let _ = inner.row_mut(id, |row| {
@@ -3416,6 +3533,7 @@ async fn connect_upstream(
     };
     timings.tcp_ms = Some(tcp_start.elapsed().as_millis() as u64);
     let _ = stream.set_nodelay(true);
+    let mut certificate_expires_at = None;
     let stream: AsyncStream = if tls {
         let config = inner
             .client
@@ -3439,6 +3557,12 @@ async fn connect_upstream(
                 }
             };
         timings.tls_ms = Some(tls_start.elapsed().as_millis() as u64);
+        certificate_expires_at = tls_stream
+            .get_ref()
+            .1
+            .peer_certificates()
+            .and_then(|certificates| certificates.first())
+            .and_then(|certificate| certificate_not_after(certificate.as_ref()));
         Box::new(tls_stream)
     } else {
         Box::new(stream)
@@ -3447,6 +3571,7 @@ async fn connect_upstream(
         Upstream {
             key,
             reader: BufReader::new(stream),
+            certificate_expires_at,
         },
         timings,
     ))
@@ -4272,6 +4397,7 @@ mod tests {
             finished: true,
             started: Instant::now(),
             timings: Timings::default(),
+            certificate_expires_at: None,
             request: Payload {
                 headers: vec![
                     ("Content-Type".into(), "application/json".into()),
@@ -4373,7 +4499,7 @@ mod tests {
             });
             let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.unwrap();
             let request = format!(
-                "GET http://127.0.0.1:{origin_port}/hello?x=1 HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: close\r\n\r\n"
+                "GET http://127.0.0.1:{origin_port}/hello?x=1&token=secret HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nAuthorization: Bearer secret\r\nConnection: close\r\n\r\n"
             );
             client.write_all(request.as_bytes()).await.unwrap();
             let mut response = Vec::new();
@@ -4381,7 +4507,11 @@ mod tests {
             let seen = origin.await.unwrap();
             (seen, String::from_utf8_lossy(&response).into_owned())
         });
-        assert!(captured.0.starts_with("GET /hello?x=1 HTTP/1.1"));
+        assert!(
+            captured
+                .0
+                .starts_with("GET /hello?x=1&token=secret HTTP/1.1")
+        );
         assert!(captured.1.contains("200 OK"));
         assert!(captured.1.ends_with("hello"));
         let deadline = Instant::now() + Duration::from_secs(2);
@@ -4394,15 +4524,62 @@ mod tests {
                 let id = snapshot.rows.unwrap()[0].id;
                 let detail = traffic.detail(id).unwrap();
                 assert_eq!(detail.summary.method, "GET");
-                assert!(detail.summary.url.ends_with("/hello?x=1"));
+                assert!(detail.summary.url.ends_with("/hello?x=1&token=secret"));
                 assert_eq!(detail.response.text, "hello");
+                let timings = &detail.summary.timings;
+                assert!(timings.dns_ms.is_some());
+                assert!(timings.tcp_ms.is_some());
+                assert!(timings.tls_ms.is_none());
+                assert!(timings.send_ms.is_some());
+                assert!(timings.wait_ms.is_some());
+                assert!(timings.receive_ms.is_some());
+                assert!(!timings.reused_connection);
+                let phases = [
+                    "dns_ms",
+                    "tcp_ms",
+                    "tls_ms",
+                    "send_ms",
+                    "wait_ms",
+                    "receive_ms",
+                ]
+                .into_iter()
+                .filter_map(|name| match name {
+                    "dns_ms" => timings.dns_ms,
+                    "tcp_ms" => timings.tcp_ms,
+                    "tls_ms" => timings.tls_ms,
+                    "send_ms" => timings.send_ms,
+                    "wait_ms" => timings.wait_ms,
+                    _ => timings.receive_ms,
+                })
+                .sum::<u64>();
+                assert!(phases <= detail.summary.elapsed_ms.unwrap_or(0) + 50);
+                let with_diagnosis = traffic.snapshot_with(0, &DiagnosisOptions::default(), 1);
+                let diagnosis = with_diagnosis.diagnosis.expect("diagnosis in snapshot");
+                assert_eq!(diagnosis.coverage.rows, 1);
+                assert!(diagnosis.coverage.proxy_only);
+                assert_eq!(diagnosis.hosts.len(), 1);
+                assert!(diagnosis.findings.is_empty());
                 let har = traffic.har();
                 let entry = &har["log"]["entries"][0];
                 assert_eq!(entry["request"]["queryString"][0]["name"], "x");
                 assert_eq!(entry["request"]["queryString"][0]["value"], "1");
+                assert_eq!(entry["request"]["queryString"][1]["value"], "secret");
                 assert_eq!(entry["response"]["status"], 200);
                 assert_eq!(entry["response"]["statusText"], "OK");
                 assert_eq!(entry["response"]["content"]["text"], "hello");
+                assert_eq!(entry["timings"]["ssl"], -1.0);
+                assert!(entry["timings"]["wait"].as_f64().is_some_and(|ms| ms >= 0.));
+                let masked = traffic.har_with(true);
+                let masked_entry = &masked["log"]["entries"][0];
+                assert_eq!(masked_entry["request"]["queryString"][1]["value"], "•••");
+                assert!(
+                    !serde_json::to_string(masked_entry)
+                        .unwrap()
+                        .contains("secret")
+                );
+                let baseline = traffic.baseline(1).unwrap();
+                assert_eq!(baseline.routes[0].path, "/hello");
+                assert!(!serde_json::to_string(&baseline).unwrap().contains("secret"));
                 let file = traffic.body_file(id, "response").unwrap();
                 assert_eq!(file.bytes, b"hello");
                 assert_eq!(file.filename, "hello.txt");
@@ -4560,6 +4737,20 @@ mod tests {
                     format!("https://127.0.0.1:{origin_port}/secure")
                 );
                 assert_eq!(detail.response.text, "secure");
+                assert!(detail.summary.timings.dns_ms.is_some());
+                assert!(detail.summary.timings.tcp_ms.is_some());
+                assert!(detail.summary.timings.tls_ms.is_some());
+                assert!(detail.summary.timings.wait_ms.is_some());
+                assert!(detail.summary.timings.receive_ms.is_some());
+                let expires = {
+                    let history = traffic.inner.history.lock().unwrap();
+                    history
+                        .rows
+                        .iter()
+                        .find(|row| row.id == id)
+                        .and_then(|row| row.certificate_expires_at)
+                };
+                assert!(expires.is_some());
                 break;
             }
             assert!(Instant::now() < deadline, "HTTPS exchange was not captured");
@@ -5024,5 +5215,37 @@ mod tests {
         );
         assert_eq!(traffic.diff(1, 9).err(), Some("notFound"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn certificate_validity_parses_utc_and_general_times() {
+        let der = |tag: u8, body: &[u8]| {
+            let mut out = vec![tag, body.len() as u8];
+            out.extend_from_slice(body);
+            out
+        };
+        let sequence = |body: &[u8]| der(0x30, body);
+        let validity =
+            sequence(&[der(0x17, b"250101000000Z"), der(0x17, b"260101000000Z")].concat());
+        let expected = ((days_from_civil(2026, 1, 1) * 86_400) as u64) * 1000;
+        assert_eq!(validity_not_after(&validity), Some(expected));
+        let general =
+            sequence(&[der(0x18, b"20260101000000Z"), der(0x18, b"20300101000000Z")].concat());
+        assert_eq!(
+            validity_not_after(&general),
+            Some(((days_from_civil(2030, 1, 1) * 86_400) as u64) * 1000)
+        );
+        let tbs = sequence(
+            &[
+                der(0xA0, &der(0x02, &[2])),
+                der(0x02, &[1]),
+                der(0x30, &[]),
+                der(0x30, &[]),
+                validity.clone(),
+            ]
+            .concat(),
+        );
+        let certificate = sequence(&tbs);
+        assert_eq!(certificate_not_after(&certificate), Some(expected));
     }
 }

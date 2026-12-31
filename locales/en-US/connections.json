@@ -288,7 +288,8 @@
         "slow": "P95 {p95}ms · {samples} samples · {count} slow",
         "slowLow": "{samples} samples · {count} slow · small sample",
         "rule": "Rule {name}",
-        "ruleCategory": "Rule {name} · {category}"
+        "ruleCategory": "Rule {name} · {category}",
+        "certificateExpiring": "The upstream certificate expires in {days} days"
       },
       "action": {
         "connectionFailed": "Check that the host and port accept connections and review firewall or proxy settings.",

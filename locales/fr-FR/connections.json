@@ -288,7 +288,8 @@
         "slow": "P95 {p95}ms · {samples} échantillons · {count} lentes",
         "slowLow": "{samples} échantillons · {count} lentes · échantillon faible",
         "rule": "Règle {name}",
-        "ruleCategory": "Règle {name} · {category}"
+        "ruleCategory": "Règle {name} · {category}",
+        "certificateExpiring": "Le certificat amont expire dans {days} jours"
       },
       "action": {
         "connectionFailed": "Vérifiez que l'hôte et le port acceptent les connexions et le pare-feu ou le proxy.",

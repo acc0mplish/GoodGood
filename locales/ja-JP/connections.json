@@ -288,7 +288,8 @@
         "slow": "P95 {p95}ms · 標本 {samples}件 · 遅いリクエスト {count}件",
         "slowLow": "標本 {samples}件 · 遅いリクエスト {count}件 · 標本不足",
         "rule": "ルール {name}",
-        "ruleCategory": "ルール {name} · {category}"
+        "ruleCategory": "ルール {name} · {category}",
+        "certificateExpiring": "上流の証明書が {days} 日後に期限切れになります"
       },
       "action": {
         "connectionFailed": "ホストとポートが接続を受け付けるか、ファイアウォールやプロキシの設定を確認します。",

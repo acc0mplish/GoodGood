@@ -587,14 +587,10 @@ fn finding_detail(finding: &Value) -> String {
                 )
             }
         }
-        "certificateExpiring" => finding["error"]
-            .as_str()
-            .map(|code| {
-                row_error_key(code)
-                    .map(label)
-                    .unwrap_or_else(|| code.to_owned())
-            })
-            .unwrap_or_default(),
+        "certificateExpiring" => tr!(
+            "connections.traffic.diagnosis.detail.certificateExpiring",
+            days = params["daysLeft"].as_u64().unwrap_or(0)
+        ),
         "userRule" => {
             let name = finding["ruleName"].as_str().unwrap_or("");
             let category = finding["ruleCategory"].as_str().unwrap_or("");

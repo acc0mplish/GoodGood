@@ -288,7 +288,8 @@
         "slow": "P95 {p95}мс · выборка {samples} · медленных {count}",
         "slowLow": "выборка {samples} · медленных {count} · мало данных",
         "rule": "Правило {name}",
-        "ruleCategory": "Правило {name} · {category}"
+        "ruleCategory": "Правило {name} · {category}",
+        "certificateExpiring": "Сертификат вышестоящей службы истекает через {days} дн."
       },
       "action": {
         "connectionFailed": "Проверьте доступность хоста и порта, настройки брандмауэра и прокси.",

@@ -288,7 +288,8 @@
         "slow": "P95 {p95}ms · {samples} Stichproben · {count} langsam",
         "slowLow": "{samples} Stichproben · {count} langsam · kleine Stichprobe",
         "rule": "Regel {name}",
-        "ruleCategory": "Regel {name} · {category}"
+        "ruleCategory": "Regel {name} · {category}",
+        "certificateExpiring": "Das Upstream-Zertifikat läuft in {days} Tagen ab"
       },
       "action": {
         "connectionFailed": "Prüfen Sie, ob Host und Port erreichbar sind, und die Firewall-/Proxy-Einstellungen.",

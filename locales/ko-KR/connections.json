@@ -288,7 +288,8 @@
         "slow": "P95 {p95}ms · 표본 {samples}건 · 느린 요청 {count}건",
         "slowLow": "표본 {samples}건 · 느린 요청 {count}건 · 표본 부족",
         "rule": "규칙 {name}",
-        "ruleCategory": "규칙 {name} · {category}"
+        "ruleCategory": "규칙 {name} · {category}",
+        "certificateExpiring": "업스트림 인증서가 {days}일 뒤 만료됩니다"
       },
       "action": {
         "connectionFailed": "호스트와 포트가 열려 있는지, 방화벽·프록시 설정을 확인합니다.",

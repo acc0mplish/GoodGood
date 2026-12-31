@@ -539,6 +539,8 @@ pub struct RowFacts {
     pub finished: bool,
     pub websocket: bool,
     pub timings: Timings,
+    /// Upstream TLS certificate notAfter, Unix milliseconds.
+    pub certificate_expires_at: Option<u64>,
 }
 
 impl RowFacts {
@@ -811,9 +813,21 @@ pub fn diagnose(
     let mut errors: BTreeMap<(String, String), Vec<u64>> = BTreeMap::new();
     let mut server_errors: BTreeMap<String, Vec<u64>> = BTreeMap::new();
     let mut slow_rows: BTreeMap<String, Vec<(u64, u64)>> = BTreeMap::new();
-    let mut slow_failures: BTreeMap<String, Vec<u64>> = BTreeMap::new();
+    let mut certificates: BTreeMap<String, (u64, Vec<u64>)> = BTreeMap::new();
+    const CERT_WARN_MS: u64 = 14 * 24 * 3600 * 1000;
+    const CERT_URGENT_MS: u64 = 3 * 24 * 3600 * 1000;
     for row in rows {
         let host = normalize_host(&row.host);
+        if row.error.is_none()
+            && let Some(expires) = row.certificate_expires_at
+            && expires <= now.saturating_add(CERT_WARN_MS)
+        {
+            let entry = certificates
+                .entry(host.clone())
+                .or_insert((expires, Vec::new()));
+            entry.0 = entry.0.min(expires);
+            entry.1.push(row.id);
+        }
         if let Some(code) = row.error.as_deref()
             && (is_tls_error(code) || is_connection_error(code))
         {
@@ -827,28 +841,12 @@ pub fn diagnose(
         }
         if row.completed()
             && let Some(elapsed) = row.elapsed_ms
+            && elapsed >= thresholds.slow_ms
         {
-            if elapsed >= thresholds.slow_ms {
-                slow_rows
-                    .entry(host.clone())
-                    .or_default()
-                    .push((row.id, elapsed));
-            }
-        }
-    }
-    for public_host in &hosts {
-        let host = &public_host.host;
-        let latencies: Vec<u64> = rows
-            .iter()
-            .filter(|row| normalize_host(&row.host) == *host && row.completed())
-            .filter_map(|row| row.elapsed_ms)
-            .collect();
-        if latencies.len() < thresholds.min_samples {
-            if let Some(slow) = slow_rows.get(host) {
-                for (id, _) in slow {
-                    slow_failures.entry(host.clone()).or_default().push(*id);
-                }
-            }
+            slow_rows
+                .entry(host.clone())
+                .or_default()
+                .push((row.id, elapsed));
         }
     }
     for ((host, code), ids) in errors {
@@ -933,7 +931,8 @@ pub fn diagnose(
                     next_action: None,
                 });
             }
-        } else if let Some(ids) = slow_failures.remove(&host.host) {
+        } else if let Some(slow) = slow_rows.get(&host.host) {
+            let ids: Vec<u64> = slow.iter().map(|(id, _)| *id).collect();
             let mut params = BTreeMap::new();
             params.insert("samples".into(), json!(host.completed));
             params.insert("slowMs".into(), json!(thresholds.slow_ms));
@@ -953,6 +952,31 @@ pub fn diagnose(
                 next_action: None,
             });
         }
+    }
+    for (host, (expires, ids)) in certificates {
+        let remaining = expires.saturating_sub(now);
+        let mut params = BTreeMap::new();
+        params.insert("expiresAt".into(), json!(expires));
+        params.insert("daysLeft".into(), json!(remaining / (24 * 3600 * 1000)));
+        findings.push(Finding {
+            id: format!("{}:{}", FindingKind::CertificateExpiring.key(), host),
+            kind: FindingKind::CertificateExpiring,
+            severity: if remaining <= CERT_URGENT_MS {
+                Severity::ActionNeeded
+            } else {
+                Severity::Attention
+            },
+            certainty: Certainty::Observed,
+            host,
+            count: ids.len(),
+            evidence_ids: evidence(ids),
+            error: None,
+            params,
+            known_service: false,
+            rule_name: None,
+            rule_category: None,
+            next_action: None,
+        });
     }
     let (rules, rule_errors) = parse_rules(&options.rules);
     for finding in &mut findings {
@@ -1589,6 +1613,7 @@ mod tests {
             finished: true,
             websocket: false,
             timings: Timings::default(),
+            certificate_expires_at: None,
         }
     }
 
@@ -1901,6 +1926,35 @@ mod tests {
         assert!(masked.contains("page=2"));
         assert!(!masked.contains("abc"));
         assert!(!masked.contains("xyz"));
+    }
+
+    #[test]
+    fn expiring_certificates_become_observed_findings() {
+        let now = 10_000_000_000;
+        let day = 24 * 3600 * 1000;
+        let mut soon = row(1, "tls.test", "/", Some(200), Some(10));
+        soon.certificate_expires_at = Some(now + 2 * day);
+        let mut later = row(2, "far.test", "/", Some(200), Some(10));
+        later.certificate_expires_at = Some(now + 30 * day);
+        let diagnosis = diagnose(
+            &[soon, later],
+            &DiagnosisOptions::default(),
+            now,
+            true,
+            400,
+            0,
+        );
+        let finding = diagnosis
+            .findings
+            .iter()
+            .find(|f| f.kind == FindingKind::CertificateExpiring)
+            .expect("certificate finding");
+        assert_eq!(finding.host, "tls.test");
+        assert_eq!(finding.severity, Severity::ActionNeeded);
+        assert_eq!(finding.certainty, Certainty::Observed);
+        assert_eq!(finding.evidence_ids, vec![1]);
+        assert_eq!(finding.params["daysLeft"], json!(2));
+        assert!(diagnosis.findings.iter().all(|f| f.host != "far.test"));
     }
 
     #[test]

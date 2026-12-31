@@ -288,7 +288,8 @@
         "slow": "P95 {p95}ms · {samples} muestras · {count} lentas",
         "slowLow": "{samples} muestras · {count} lentas · muestra pequeña",
         "rule": "Regla {name}",
-        "ruleCategory": "Regla {name} · {category}"
+        "ruleCategory": "Regla {name} · {category}",
+        "certificateExpiring": "El certificado del servidor caduca en {days} días"
       },
       "action": {
         "connectionFailed": "Compruebe que el host y el puerto aceptan conexiones y revise el firewall o proxy.",

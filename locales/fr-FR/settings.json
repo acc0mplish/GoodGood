@@ -282,6 +282,10 @@
       "pixel": "Économie d’énergie (pas de pixel)",
       "off": "Désactivé (un pas par échantillon)"
     },
+    "chartGrid": {
+      "title": "Grille des graphiques",
+      "desc": "Affiche des lignes horizontales de référence et des repères temporels verticaux."
+    },
     "acceleration": {
       "title": "Accélération matérielle",
       "desc": "Désactivé, le CPU dessine pour réduire la charge du GPU.",
@@ -734,6 +738,18 @@
     "afterOnboarding": "Après l’autorisation, vous pouvez poursuivre le guide. GoodGood redémarre avec les droits choisis à la fin du guide.",
     "standardAccount": "Sans identité d’administrateur, le démarrage administrateur automatique est indisponible."
   },
+  "thresholds": {
+    "title": "Seuils d’utilisation",
+    "desc": "Partagés par les couleurs des tableaux, les alertes et les lignes de seuil des graphiques.",
+    "resourceTitle": "Seuil d’utilisation {resource}",
+    "caution": "Attention",
+    "danger": "Danger",
+    "cpu": "CPU",
+    "gpu": "GPU",
+    "memory": "Mémoire",
+    "disk": "Disque",
+    "network": "Réseau"
+  },
   "appearance": {
     "scaleTitle": "Échelle de l’interface",
     "scaleDesc": "Ajuste texte, icônes et contrôles de 80 % à 150 %.",
@@ -744,6 +760,13 @@
     "fontFamilySystem": "Police du système",
     "fontFamilyPretendard": "Pretendard",
     "fontFamilyFreesentation": "Freesentation",
+    "heat": {
+      "title": "Accentuation des couleurs",
+      "desc": "Règle l’intensité des couleurs d’utilisation dans les tableaux.",
+      "normal": "Normale",
+      "subtle": "Atténuée",
+      "off": "Désactivée"
+    },
     "reset": "Réinitialiser",
     "saveFailed": "Impossible d’enregistrer les préférences d’interface. Vérifiez que le dossier de configuration est accessible en écriture."
   }

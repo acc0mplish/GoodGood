@@ -2220,6 +2220,9 @@ impl Desktop {
             } else if kind == "history" {
                 let moved = f32::from(position.x - origin.x);
                 self.history_brush_finished(moved, window, cx);
+            } else if kind == "history-select" {
+                let moved = f32::from(position.x - origin.x);
+                self.history_select_finished(moved, cx);
             } else if kind == "traffic-detail" {
                 self.prefs
                     .set("trafficDetailWidth", self.traffic_detail_width);
@@ -2256,7 +2259,7 @@ impl Desktop {
                     f32::from(window.viewport_size().height),
                 );
                 cx.notify();
-            } else if kind == "history" {
+            } else if kind == "history" || kind == "history-select" {
                 self.history_brush_to(event.position.x, cx);
             } else if kind == "traffic-detail" {
                 let scale = if self.traffic_wide(window) { 2. } else { 1. };

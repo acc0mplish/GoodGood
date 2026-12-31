@@ -474,6 +474,137 @@ struct Metric {
     color: Hsla,
 }
 
+/// The usage resource a history chart compares its limits against.
+fn usage_resource(field: &str) -> Option<goodgood_core::thresholds::UsageResource> {
+    use goodgood_core::thresholds::UsageResource;
+    match field {
+        "cpu" => Some(UsageResource::Cpu),
+        "gpu" => Some(UsageResource::Gpu),
+        "memUsed" => Some(UsageResource::Memory),
+        "disk" => Some(UsageResource::Disk),
+        "net" => Some(UsageResource::Network),
+        _ => None,
+    }
+}
+
+/// Statistics of one metric's recorded samples in a selected time span.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct RangeStats {
+    pub count: usize,
+    pub min: f64,
+    pub min_at: i64,
+    pub average: f64,
+    pub max: f64,
+    pub max_at: i64,
+}
+
+/// The finite samples of `field` at times in `[from, to]`, with their
+/// minimum, mean and maximum and when the extremes occurred.
+fn range_stats(records: &[Value], field: &str, from: i64, to: i64) -> Option<RangeStats> {
+    let (mut count, mut sum) = (0usize, 0.0);
+    let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
+    let (mut min_at, mut max_at) = (0i64, 0i64);
+    for record in records {
+        let Some(ts) = record["ts"].as_i64() else {
+            continue;
+        };
+        if ts < from || ts > to {
+            continue;
+        }
+        let Some(value) = record[field].as_f64().filter(|value| value.is_finite()) else {
+            continue;
+        };
+        count += 1;
+        sum += value;
+        if value < min {
+            min = value;
+            min_at = ts;
+        }
+        if value > max {
+            max = value;
+            max_at = ts;
+        }
+    }
+    (count > 0).then_some(RangeStats {
+        count,
+        min,
+        min_at,
+        average: sum / count as f64,
+        max,
+        max_at,
+    })
+}
+
+/// A contiguous part of the selected range where a metric crossed its
+/// caution or danger limit.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Exceedance {
+    pub from: f64,
+    pub to: f64,
+    pub danger: bool,
+}
+
+fn exceeded_ranges(
+    records: &[Value],
+    field: &str,
+    from: f64,
+    to: f64,
+    resource: goodgood_core::thresholds::UsageResource,
+    thresholds: &goodgood_core::thresholds::UsageThresholds,
+) -> Vec<Exceedance> {
+    let limits = thresholds.limits(resource);
+    let mut out = Vec::new();
+    let mut active: Option<Exceedance> = None;
+    for record in records {
+        let (Some(ts), Some(value)) = (
+            record["ts"].as_f64(),
+            record[field].as_f64().filter(|value| value.is_finite()),
+        ) else {
+            continue;
+        };
+        if ts < from || ts > to {
+            continue;
+        }
+        let (caution, danger) = if resource == goodgood_core::thresholds::UsageResource::Memory {
+            let total = number(record, "memTotal");
+            if total <= 0. {
+                continue;
+            }
+            (limits.caution * total / 100., limits.danger * total / 100.)
+        } else {
+            (limits.caution, limits.danger)
+        };
+        let level = if value >= danger {
+            Some(true)
+        } else if value >= caution {
+            Some(false)
+        } else {
+            None
+        };
+        match (active, level) {
+            (None, Some(danger)) => {
+                active = Some(Exceedance {
+                    from: ts,
+                    to: ts,
+                    danger,
+                });
+            }
+            (Some(mut run), Some(danger)) => {
+                run.to = ts;
+                run.danger |= danger;
+                active = Some(run);
+            }
+            (Some(run), None) => {
+                out.push(run);
+                active = None;
+            }
+            (None, None) => {}
+        }
+    }
+    out.extend(active);
+    out
+}
+
 impl Desktop {
     fn history_span(&self) -> i64 {
         span_of(&self.history_range)
@@ -751,6 +882,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.history_selection = None;
         let now = now_ms();
         let current = self
             .history_zoom
@@ -799,6 +931,7 @@ impl Desktop {
         self.history_zoom = None;
         self.history_zoom_base = None;
         self.history_brush = None;
+        self.history_selection = None;
         self.drag = None;
         self.history_hover = None;
         self.load_history(window, cx);
@@ -837,6 +970,32 @@ impl Desktop {
             return;
         }
         self.history_zoom_to(start, end, window, cx);
+    }
+
+    /// Finishes a shift-drag: the brushed interval becomes the selected range
+    /// whose statistics stay until cleared.
+    pub(in crate::frontend) fn history_select_finished(
+        &mut self,
+        moved_px: f32,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((start, end)) = self.history_brush.take() else {
+            return;
+        };
+        if moved_px.abs() < 4. {
+            cx.notify();
+            return;
+        }
+        let (low, high) = if start <= end {
+            (start, end)
+        } else {
+            (end, start)
+        };
+        if high - low >= 1. {
+            self.history_selection = Some((low.round() as i64, high.round() as i64));
+            self.history_hover = None;
+        }
+        cx.notify();
     }
 
     /// The zoom operations driven by the page's controls.
@@ -879,6 +1038,11 @@ impl Desktop {
         if let Some(window) = self.data.get_mut("historyWindow") {
             window["range"] = args["range"].clone();
         }
+        if let Some((from_sel, to_sel)) = self.history_selection
+            && (from_sel < from || to_sel > to)
+        {
+            self.history_selection = None;
+        }
         let cursor = kept(self.history_cursor, from, to).filter(|_| {
             self.data
                 .get("historySelection")
@@ -913,6 +1077,11 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> bool {
         if key == "escape" {
+            if self.history_selection.is_some() {
+                self.history_selection = None;
+                cx.notify();
+                return true;
+            }
             if self.history_zoom.is_some() {
                 self.history_reset_zoom(window, cx);
                 return true;
@@ -1011,7 +1180,17 @@ impl Desktop {
                 .unwrap_or(0)]
         };
         let tick_list = Arc::new(ticks(from, to, tick_step));
+        let thresholds = self.thresholds();
+        let selection = self.history_selection;
         let bits = self.prefs.get::<String>("netUnit", "bytes".into()) == "bits";
+        let chart_grid = self.prefs.get::<bool>("chartGrid", false);
+        let display_value = |field: &str, value: f64| match field {
+            "cpu" | "gpu" => format!("{}%", theme::cpu(value)),
+            "memUsed" => crate::regional::number!("{:.1} GB", value / GIB),
+            "disk" => charts::byte_rate(value),
+            "net" => charts::net_rate(value, bits),
+            _ => format!("{}%", value.round()),
+        };
         let has_battery = records.iter().any(|r| r["battery"].is_number());
         let metrics = [
             ("cpu", "cpu", p.cpu),
@@ -1084,21 +1263,39 @@ impl Desktop {
                     }),
                 _ => None,
             });
+            let metric_selected = self.history_metric == metric.resource;
+            let select_resource = metric.resource.to_owned();
             labels = labels.child(
                 div()
+                    .id(SharedString::from(format!(
+                        "history-metric-{}",
+                        metric.resource
+                    )))
                     .h(row)
                     .min_w_0()
                     .flex()
                     .flex_col()
                     .justify_center()
                     .whitespace_nowrap()
+                    .when(metric_selected, |d| {
+                        d.rounded(px(4.)).bg(p.control).text_color(p.ink)
+                    })
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.preference(
+                            "historyMetric",
+                            json!(select_resource.clone()),
+                            window,
+                            cx,
+                        );
+                    }))
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap(px(6.))
                             .text_size(theme::font(12.))
-                            .text_color(p.muted)
+                            .text_color(if metric_selected { p.ink } else { p.muted })
                             .child(div().size(px(8.)).rounded(px(2.)).bg(metric.color))
                             .child(label(&format!("common.resource.{}", metric.resource))),
                     )
@@ -1192,6 +1389,39 @@ impl Desktop {
                 Some((x, y))
             });
             let inner = row - px(2. * BORDER);
+            let bands = selection
+                .zip(usage_resource(metric.field))
+                .map(|((sel_from, sel_to), resource)| {
+                    exceeded_ranges(
+                        &records,
+                        metric.field,
+                        sel_from as f64,
+                        sel_to as f64,
+                        resource,
+                        &thresholds,
+                    )
+                })
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|band| {
+                    let start = ((band.from - from) / span).clamp(0., 1.) as f32;
+                    let end = ((band.to - from) / span).clamp(0., 1.) as f32;
+                    (end >= 0. && start <= 1.).then(|| {
+                        let width = (end - start).max(0.002);
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left(relative(start))
+                            .w(relative(width))
+                            .bg(if band.danger {
+                                p.danger.opacity(0.24)
+                            } else {
+                                p.caution.opacity(0.2)
+                            })
+                    })
+                })
+                .collect::<Vec<_>>();
             charts_column.push(
                 div()
                     .relative()
@@ -1212,11 +1442,21 @@ impl Desktop {
                                 max,
                                 min: 0.,
                                 interactive: false,
-                                grid: true,
+                                grid: chart_grid,
                                 fill: true,
                                 background_separate: false,
                                 smooth: false,
                                 ticks: Some(tick_list.clone()),
+                                thresholds: usage_resource(metric.field)
+                                    .map(|resource| {
+                                        crate::frontend::thresholds::chart_lines(
+                                            resource,
+                                            &thresholds,
+                                            max,
+                                            &p,
+                                        )
+                                    })
+                                    .unwrap_or_default(),
                                 geometry_start: from,
                                 measured_width: Rc::new(Cell::new(1.)),
                                 live_clock: None,
@@ -1227,6 +1467,7 @@ impl Desktop {
                                 captions: None,
                             }),
                     )
+                    .children(bands)
                     .when_some(scale, |d, scale| {
                         d.child(
                             div()
@@ -1256,6 +1497,122 @@ impl Desktop {
                     .into_any_element(),
             );
         }
+        let selection_card = selection.map(|(sel_from, sel_to)| {
+            let metric = metrics
+                .iter()
+                .find(|metric| metric.resource == self.history_metric)
+                .unwrap_or(&metrics[0]);
+            let stats = range_stats(&records, metric.field, sel_from, sel_to);
+            let threshold_note = stats.and_then(|stats| {
+                let resource = usage_resource(metric.field)?;
+                let limits = thresholds.limits(resource);
+                let (caution, danger) =
+                    if resource == goodgood_core::thresholds::UsageResource::Memory {
+                        let total = records
+                            .iter()
+                            .rev()
+                            .find_map(|record| record["memTotal"].as_f64())
+                            .unwrap_or(0.);
+                        if total <= 0. {
+                            return None;
+                        }
+                        (limits.caution * total / 100., limits.danger * total / 100.)
+                    } else {
+                        (limits.caution, limits.danger)
+                    };
+                if stats.max >= danger {
+                    Some((label("history.selection.aboveDanger"), p.danger))
+                } else if stats.max >= caution {
+                    Some((label("history.selection.aboveCaution"), p.caution))
+                } else {
+                    None
+                }
+            });
+            let body = match stats {
+                Some(stats) => div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x(px(16.))
+                    .gap_y_1()
+                    .text_size(theme::font(12.))
+                    .child(tr!(
+                        "history.selection.min",
+                        value = display_value(metric.field, stats.min),
+                        time = moment_label(stats.min_at)
+                    ))
+                    .child(tr!(
+                        "history.selection.average",
+                        value = display_value(metric.field, stats.average)
+                    ))
+                    .child(tr!(
+                        "history.selection.max",
+                        value = display_value(metric.field, stats.max),
+                        time = moment_label(stats.max_at)
+                    ))
+                    .when_some(threshold_note, |d, (text, color)| {
+                        d.child(
+                            div()
+                                .font_weight(theme::LABEL_WEIGHT)
+                                .text_color(color)
+                                .child(text),
+                        )
+                    }),
+                None => div()
+                    .text_size(theme::font(12.))
+                    .text_color(p.muted)
+                    .child(label("history.noData")),
+            };
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .px(px(14.))
+                .py(px(10.))
+                .border_1()
+                .border_color(p.stroke)
+                .rounded(px(8.))
+                .bg(p.layer)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .child(
+                            div()
+                                .text_size(theme::font(12.))
+                                .font_weight(theme::LABEL_WEIGHT)
+                                .child(label("history.selection.title")),
+                        )
+                        .child(
+                            div()
+                                .text_size(theme::font(12.))
+                                .text_color(p.muted)
+                                .child(label(&format!("common.resource.{}", metric.resource))),
+                        )
+                        .child(
+                            div()
+                                .text_size(theme::font(12.))
+                                .text_color(p.faint)
+                                .child(zoom_label(sel_from, sel_to)),
+                        )
+                        .child(div().flex_1())
+                        .child(
+                            self.btn_small(
+                                "history-selection-clear",
+                                label("history.selection.clear"),
+                                None,
+                                Tone::Plain,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.history_selection = None;
+                                this.history_brush = None;
+                                cx.notify();
+                            })),
+                        ),
+                )
+                .child(body)
+        });
         labels = labels.child(div().h(axis_height()).flex_shrink_0());
 
         // Time axis, the empty state and the pointer overlay over the plot column.
@@ -1384,6 +1741,28 @@ impl Desktop {
                 .size_full(),
             )
             .children(marks)
+            .when_some(self.history_selection, |d, (sel_from, sel_to)| {
+                let low = (sel_from as f64).max(from);
+                let high = (sel_to as f64).min(to);
+                if high < low {
+                    return d;
+                }
+                let x0 = (BORDER + ((low - from) / span) as f32 * (plot_width - 2. * BORDER))
+                    .clamp(0., plot_width);
+                let x1 = (BORDER + ((high - from) / span) as f32 * (plot_width - 2. * BORDER))
+                    .clamp(0., plot_width);
+                d.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .bottom(axis_height())
+                        .left(px(x0))
+                        .w(px((x1 - x0).max(1.)))
+                        .bg(p.accent.opacity(0.1))
+                        .border_1()
+                        .border_color(p.accent.opacity(0.45)),
+                )
+            })
             .when(self.history_brush.is_some(), |d| {
                 let brush = self.history_brush.unwrap();
                 let low = brush.0.min(brush.1);
@@ -1417,7 +1796,7 @@ impl Desktop {
                     && !this
                         .drag
                         .as_ref()
-                        .is_some_and(|(kind, _, _)| kind == "history")
+                        .is_some_and(|(kind, _, _)| kind == "history" || kind == "history-select")
                 {
                     this.history_hover = None;
                     cx.notify();
@@ -1446,15 +1825,28 @@ impl Desktop {
                         cx.stop_propagation();
                         return;
                     }
-                    if let Some(at) = click_time(event.position) {
-                        this.history_cursor = Some(at);
-                        this.data.remove("historyPeakAt");
-                        this.data.remove("historySelection");
-                        this.load_history(window, cx);
+                    let selecting = event.modifiers.shift;
+                    if !selecting {
+                        this.history_selection = None;
+                        if let Some(at) = click_time(event.position) {
+                            this.history_cursor = Some(at);
+                            this.data.remove("historyPeakAt");
+                            this.data.remove("historySelection");
+                            this.load_history(window, cx);
+                        }
                     }
                     if let Some(start) = raw_time(event.position) {
                         this.history_brush = Some((start, start));
-                        this.drag = Some(("history".into(), event.position, 0.));
+                        this.drag = Some((
+                            if selecting {
+                                "history-select"
+                            } else {
+                                "history"
+                            }
+                            .into(),
+                            event.position,
+                            0.,
+                        ));
                     }
                     cx.notify();
                 }),
@@ -1699,6 +2091,7 @@ impl Desktop {
                     || self.data.contains_key("watchError"),
                 |d| d.child(self.watch_card(window, cx)),
             )
+            .when_some(selection_card, |d, card| d.child(card))
             .child(graphs)
             .child(moment_card)
             .child(scrollbar::scrollbar("history-scrollbar", &page, p.dark))
@@ -2077,9 +2470,10 @@ fn history_table(records: &[Value]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        DAY, EXPORT, HOUR, MIN_ZOOM_MS, MINUTE, brushed_window, bucket_of, export_window, frame_at,
-        history_table, joins, kept, plan_load, point_at, recorded_target, refresh_every,
-        selected_frame, selected_point, span_of, stepped, tick_step_for_span, zoom_window,
+        DAY, EXPORT, HOUR, MIN_ZOOM_MS, MINUTE, brushed_window, bucket_of, exceeded_ranges,
+        export_window, frame_at, history_table, joins, kept, plan_load, point_at, range_stats,
+        recorded_target, refresh_every, selected_frame, selected_point, span_of, stepped,
+        tick_step_for_span, zoom_window,
     };
     use super::{MOMENT, moment_table};
     use serde_json::{Value, json};
@@ -2455,5 +2849,65 @@ mod tests {
         assert_eq!(tick_step_for_span(HOUR), 15 * MINUTE);
         assert_eq!(tick_step_for_span(24 * HOUR), 3 * HOUR);
         assert_eq!(tick_step_for_span(7 * DAY), DAY);
+    }
+
+    #[test]
+    fn a_selected_range_reports_the_samples_inside_it() {
+        let records = vec![
+            json!({"ts": 100, "cpu": 10.0}),
+            json!({"ts": 200, "cpu": 90.0}),
+            json!({"ts": 300, "cpu": 30.0}),
+            json!({"ts": 400, "cpu": null}),
+            json!({"ts": 500, "cpu": 70.0}),
+        ];
+        let stats = range_stats(&records, "cpu", 200, 400).unwrap();
+        assert_eq!(stats.count, 2);
+        assert_eq!(stats.min, 30.0);
+        assert_eq!(stats.min_at, 300);
+        assert_eq!(stats.max, 90.0);
+        assert_eq!(stats.max_at, 200);
+        assert_eq!(stats.average, 60.0);
+        assert!(range_stats(&records, "cpu", 350, 400).is_none());
+    }
+
+    #[test]
+    fn crossing_a_limit_marks_the_exceeded_span_with_its_severity() {
+        let records = vec![
+            json!({"ts": 100.0, "cpu": 70.0}),
+            json!({"ts": 200.0, "cpu": 85.0}),
+            json!({"ts": 300.0, "cpu": 95.0}),
+            json!({"ts": 400.0, "cpu": 82.0}),
+            json!({"ts": 500.0, "cpu": 40.0}),
+        ];
+        let thresholds = goodgood_core::thresholds::UsageThresholds::default();
+        let spans = exceeded_ranges(
+            &records,
+            "cpu",
+            100.0,
+            500.0,
+            goodgood_core::thresholds::UsageResource::Cpu,
+            &thresholds,
+        );
+        assert_eq!(
+            spans,
+            vec![super::Exceedance {
+                from: 200.0,
+                to: 400.0,
+                danger: true,
+            }]
+        );
+        // A lowered caution limit takes in the preceding normal sample too.
+        let mut lowered = thresholds.clone();
+        lowered.cpu.caution = 60.;
+        let spans = exceeded_ranges(
+            &records,
+            "cpu",
+            100.0,
+            500.0,
+            goodgood_core::thresholds::UsageResource::Cpu,
+            &lowered,
+        );
+        assert_eq!(spans.len(), 1);
+        assert_eq!((spans[0].from, spans[0].to), (100.0, 400.0));
     }
 }

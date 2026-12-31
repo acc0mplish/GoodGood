@@ -8,11 +8,15 @@
   "tray": {
     "icon": {
       "title": "Symbol im Infobereich",
-      "desc": "Zeigt die CPU-Auslastung als Verlauf, Anteil oder Zahl; ab 80 % bernsteinfarben.",
+      "desc": "Zeigt die gewählte Kennzahl als Verlauf, Anteil oder Zahl mit Schwellenfarben.",
       "logo": "App-Symbol",
       "load": "Verlauf",
       "share": "Anteil",
       "number": "Zahl"
+    },
+    "metric": {
+      "title": "Kennzahl des Infobereichssymbols",
+      "desc": "Kennzahl, die Verlaufs-, Anteils- und Zahlensymbol samt Tooltip anzeigen."
     },
     "card": {
       "title": "Hoverkarte",

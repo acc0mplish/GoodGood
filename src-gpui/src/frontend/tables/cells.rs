@@ -91,10 +91,16 @@ struct StyleKey {
     font_family: SharedString,
     mono_font: SharedString,
     locale: goodgood_core::i18n::Locale,
+    thresholds: goodgood_core::thresholds::UsageThresholds,
+    memory_total: f64,
 }
 
 impl StyleKey {
-    fn current(cx: &App) -> Self {
+    fn current(
+        cx: &App,
+        thresholds: &goodgood_core::thresholds::UsageThresholds,
+        memory_total: f64,
+    ) -> Self {
         let theme = cx.theme();
         Self {
             mode: theme.mode,
@@ -106,6 +112,8 @@ impl StyleKey {
             font_family: theme.font_family.clone(),
             mono_font: theme::mono_font(cx),
             locale: goodgood_core::i18n::locale(),
+            thresholds: thresholds.clone(),
+            memory_total,
         }
     }
 }
@@ -262,8 +270,26 @@ impl CellSpec {
                             | CellKind::NetworkRate
                     )
                 {
-                    spec.background =
-                        reading.map(|value| p.heat.opacity(theme::heat_alpha(field.key, value)));
+                    let resource =
+                        goodgood_core::thresholds::UsageThresholds::resource_of_field(field.key);
+                    let resource_value = reading.and_then(|value| match resource? {
+                        goodgood_core::thresholds::UsageResource::Memory
+                            if style.key.memory_total > 0. =>
+                        {
+                            Some(value / style.key.memory_total * 100.)
+                        }
+                        goodgood_core::thresholds::UsageResource::Memory => None,
+                        _ => Some(value),
+                    });
+                    spec.background = reading.and_then(|value| {
+                        crate::frontend::thresholds::heat_fill(
+                            field.key,
+                            value,
+                            resource_value,
+                            &style.key.thresholds,
+                            p,
+                        )
+                    });
                 }
             }
         }
@@ -296,13 +322,23 @@ pub(super) struct CellValues {
     source: std::sync::Weak<Vec<Row>>,
     page: String,
     bits: bool,
+    thresholds: goodgood_core::thresholds::UsageThresholds,
+    memory_total: f64,
     style: Option<CellStyle>,
     values: HashMap<(usize, &'static str), CellSpec>,
     names: HashMap<usize, NameFacts>,
 }
 
 impl CellValues {
-    pub(super) fn configure(&mut self, rows: &Arc<Vec<Row>>, page: &str, bits: bool, cx: &App) {
+    pub(super) fn configure(
+        &mut self,
+        rows: &Arc<Vec<Row>>,
+        page: &str,
+        bits: bool,
+        thresholds: &goodgood_core::thresholds::UsageThresholds,
+        memory_total: f64,
+        cx: &App,
+    ) {
         if !std::ptr::eq(self.source.as_ptr(), Arc::as_ptr(rows)) {
             self.values.clear();
             self.names.clear();
@@ -313,12 +349,17 @@ impl CellValues {
             self.page = page.into();
             self.bits = bits;
         }
+        if self.thresholds != *thresholds || self.memory_total.to_bits() != memory_total.to_bits() {
+            self.values.clear();
+            self.thresholds = thresholds.clone();
+            self.memory_total = memory_total;
+        }
         self.prepare(cx);
     }
 
     /// Called before width measurement and once before either body renders.
     pub(super) fn prepare(&mut self, cx: &App) {
-        let key = StyleKey::current(cx);
+        let key = StyleKey::current(cx, &self.thresholds, self.memory_total);
         if self.style.as_ref().is_none_or(|style| style.key != key) {
             self.values.clear();
             self.style = Some(CellStyle {
@@ -1312,17 +1353,38 @@ mod tests {
             )]);
             let field = field("net", CellKind::NetworkRate);
             let mut cache = CellValues::default();
-            cache.configure(&rows, "processes", false, cx);
+            cache.configure(
+                &rows,
+                "processes",
+                false,
+                &goodgood_core::thresholds::UsageThresholds::default(),
+                0.,
+                cx,
+            );
             let original = cache.get(0, &rows[0], &field).clone();
             cache.prepare_name(0, &rows[0]);
-            cache.configure(&rows.clone(), "processes", false, cx);
+            cache.configure(
+                &rows.clone(),
+                "processes",
+                false,
+                &goodgood_core::thresholds::UsageThresholds::default(),
+                0.,
+                cx,
+            );
             assert_eq!(cache.values.len(), 1);
             assert_eq!(cache.names.len(), 1);
             // A hit must not consult the supplied JSON, even for tone or heat.
             let empty = Row::process(json!({}), 0);
             assert_eq!(cache.get(0, &empty, &field), &original);
 
-            cache.configure(&rows, "processes", true, cx);
+            cache.configure(
+                &rows,
+                "processes",
+                true,
+                &goodgood_core::thresholds::UsageThresholds::default(),
+                0.,
+                cx,
+            );
             assert!(cache.values.is_empty());
             assert_eq!(cache.names.len(), 1);
             assert_eq!(
@@ -1330,14 +1392,28 @@ mod tests {
                 display_cell(&rows[0], &field, true)
             );
 
-            cache.configure(&rows, "network", true, cx);
+            cache.configure(
+                &rows,
+                "network",
+                true,
+                &goodgood_core::thresholds::UsageThresholds::default(),
+                0.,
+                cx,
+            );
             assert!(cache.values.is_empty());
             assert!(cache.get(0, &rows[0], &field).background.is_none());
             assert!(original.background.is_some());
 
             // A new allocation at the same row index/key replaces every fact.
             let replacement = Arc::new(vec![empty]);
-            cache.configure(&replacement, "processes", false, cx);
+            cache.configure(
+                &replacement,
+                "processes",
+                false,
+                &goodgood_core::thresholds::UsageThresholds::default(),
+                0.,
+                cx,
+            );
             assert!(cache.values.is_empty());
             assert!(cache.names.is_empty());
             assert_ne!(cache.get(0, &replacement[0], &field), &original);
@@ -1352,7 +1428,14 @@ mod tests {
             let rows = Arc::new(vec![Row::process(json!({"pid": 42, "cpu": 15}), 0)]);
             let field = field("cpu", CellKind::Percent);
             let mut cache = CellValues::default();
-            cache.configure(&rows, "processes", false, cx);
+            cache.configure(
+                &rows,
+                "processes",
+                false,
+                &goodgood_core::thresholds::UsageThresholds::default(),
+                0.,
+                cx,
+            );
             cache.prepare_name(0, &rows[0]);
             for change in 0..7 {
                 cache.get(0, &rows[0], &field);

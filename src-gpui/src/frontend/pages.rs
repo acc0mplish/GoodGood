@@ -739,6 +739,7 @@ impl Desktop {
                 self.history_zoom = None;
                 self.history_zoom_base = None;
                 self.history_brush = None;
+                self.history_selection = None;
                 self.load_history(window, cx);
             }
             "historyResetZoom" | "historyZoomIn" | "historyZoomOut" => {
@@ -776,6 +777,7 @@ impl Desktop {
             }
             "historyPeak" => {
                 self.data.remove("historySelection");
+                self.history_selection = None;
                 if let Some(at) = value.as_i64() {
                     self.history_hover = None;
                     self.history_cursor = Some(at);
@@ -792,6 +794,7 @@ impl Desktop {
                 self.history_zoom = None;
                 self.history_zoom_base = None;
                 self.history_brush = None;
+                self.history_selection = None;
                 self.load_history(window, cx);
             }
             "goToService" => {

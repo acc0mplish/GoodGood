@@ -282,6 +282,10 @@
       "pixel": "Energiesparend (Pixelschritte)",
       "off": "Aus (ein Schritt je Messung)"
     },
+    "chartGrid": {
+      "title": "Diagrammraster",
+      "desc": "Zeigt horizontale Hilfslinien und senkrechte Zeitmarken."
+    },
     "acceleration": {
       "title": "Hardwarebeschleunigung",
       "desc": "Aus zeichnet mit der CPU und entlastet die GPU.",
@@ -724,6 +728,18 @@
     "afterOnboarding": "Setzen Sie die Einrichtung nach der Autorisierung fort. GoodGood startet mit den ausgewählten Berechtigungen neu, wenn das Setup abgeschlossen ist.",
     "standardAccount": "Ohne Administratoridentität ist der automatische Administratorstart nicht verfügbar."
   },
+  "thresholds": {
+    "title": "Nutzungsschwellen",
+    "desc": "Gemeinsam für Tabellenfarben, Warnungen und Diagrammschwellenlinien.",
+    "resourceTitle": "Nutzungsschwelle {resource}",
+    "caution": "Achtung",
+    "danger": "Gefahr",
+    "cpu": "CPU",
+    "gpu": "GPU",
+    "memory": "Arbeitsspeicher",
+    "disk": "Festplatte",
+    "network": "Netzwerk"
+  },
   "appearance": {
     "scaleTitle": "Oberflächenskalierung",
     "scaleDesc": "Passt Text, Symbole und Steuerelemente auf 80 %–150 % an.",
@@ -734,6 +750,13 @@
     "fontFamilySystem": "Systemschrift",
     "fontFamilyPretendard": "Pretendard",
     "fontFamilyFreesentation": "Freesentation",
+    "heat": {
+      "title": "Farbbetonung",
+      "desc": "Steuert die Stärke der Nutzungsfarben in der Tabelle.",
+      "normal": "Normal",
+      "subtle": "Dezent",
+      "off": "Aus"
+    },
     "reset": "Zurücksetzen",
     "saveFailed": "Schnittstelleneinstellungen konnten nicht gespeichert werden. Überprüfen Sie, ob der Konfigurationsordner beschreibbar ist."
   }

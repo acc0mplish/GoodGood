@@ -359,6 +359,12 @@ fn ago(seconds: f64) -> String {
         format!("{}", seconds.round())
     }
 }
+/// A horizontal reference line at a resource's caution or danger limit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::frontend) struct ThresholdLine {
+    pub value: f64,
+    pub color: Hsla,
+}
 #[derive(Clone)]
 pub struct TimePlot {
     pub id: SharedString,
@@ -376,6 +382,8 @@ pub struct TimePlot {
     pub smooth: bool,
     /// Vertical grid lines at these times instead of even columns (history's clock ticks).
     pub ticks: Option<Arc<Vec<f64>>>,
+    /// Usage caution and danger reference lines.
+    pub thresholds: Vec<ThresholdLine>,
     pub geometry_start: f64,
     pub measured_width: Rc<Cell<f32>>,
     pub live_clock: Option<Rc<RefCell<motion::Clock>>>,
@@ -723,6 +731,37 @@ impl ChartLayer {
         }
     }
 }
+/// The resource whose caution and danger lines belong on chart `id` with
+/// `lines`, when the chart shows a usage curve the thresholds describe.
+fn threshold_resource(
+    id: &str,
+    lines: &[Line],
+) -> Option<goodgood_core::thresholds::UsageResource> {
+    use goodgood_core::thresholds::UsageResource;
+    let first = lines.first()?.key.as_str();
+    if id == "cpu-overall-plot" || id.starts_with("cpu-") {
+        return Some(UsageResource::Cpu);
+    }
+    if id.starts_with("gpu-engine-") {
+        return Some(UsageResource::Gpu);
+    }
+    if first == "system.cpu" || first.contains("cores.") {
+        return Some(UsageResource::Cpu);
+    }
+    if first == "system.memUsed" {
+        return Some(UsageResource::Memory);
+    }
+    if first.contains(".gpus.") && first.ends_with(".util") {
+        return Some(UsageResource::Gpu);
+    }
+    if first.contains(".disks.") && (first.ends_with(".read") || first.ends_with(".write")) {
+        return Some(UsageResource::Disk);
+    }
+    if first.contains(".nics.") && (first.ends_with(".rx") || first.ends_with(".tx")) {
+        return Some(UsageResource::Network);
+    }
+    None
+}
 fn chart_group(id: &str) -> &'static str {
     if id.starts_with("vital-") {
         "vitals"
@@ -946,6 +985,8 @@ struct ChartRevision {
     paused: bool,
     interactive: bool,
     grid: bool,
+    threshold_resource: Option<goodgood_core::thresholds::UsageResource>,
+    threshold_limits: Option<goodgood_core::thresholds::Limits>,
     format: Option<MetricFormat>,
     network_bits: bool,
 }
@@ -986,6 +1027,24 @@ impl TimePlot {
     fn paint_base(&self, bounds: Bounds<Pixels>, alpha: f32, window: &mut Window, cx: &mut App) {
         let width = f32::from(bounds.size.width);
         let height = f32::from(bounds.size.height);
+        let span = self.max - self.min;
+        if span > f64::EPSILON {
+            for threshold in &self.thresholds {
+                let fraction = (threshold.value - self.min) / span;
+                if !fraction.is_finite() || !(0. ..=1.).contains(&fraction) {
+                    continue;
+                }
+                let y = (height - fraction as f32 * height).round();
+                window.paint_rule(
+                    Axis::Horizontal,
+                    Bounds::new(
+                        point(bounds.left(), bounds.top() + px(y)),
+                        size(bounds.size.width, px(1.)),
+                    ),
+                    threshold.color.opacity(alpha),
+                );
+            }
+        }
         if self.grid {
             let color = self
                 .series
@@ -1567,6 +1626,7 @@ impl Desktop {
     ) -> AnyElement {
         let height = height.into();
         let bits = self.prefs.get::<String>("netUnit", "bytes".into()) == "bits";
+        let grid = self.prefs.get::<bool>("chartGrid", false) && look.frame;
         // Dashes break up at preview sizes: a compact chart's secondary series is
         // a fainter solid line without fill.
         let compacted;
@@ -1587,6 +1647,9 @@ impl Desktop {
         } else {
             lines
         };
+        let thresholds = self.thresholds();
+        let threshold_resource = threshold_resource(id, lines);
+        let threshold_limits = threshold_resource.map(|resource| thresholds.limits(resource));
         let revision = ChartRevision {
             sequence: self.sequence,
             lines: lines.to_vec(),
@@ -1596,7 +1659,9 @@ impl Desktop {
             mode: self.chart_clock.borrow().mode,
             paused: self.paused || self.control_paused,
             interactive: look.tooltip,
-            grid: look.frame,
+            grid,
+            threshold_resource,
+            threshold_limits,
             format: look.format,
             network_bits: bits,
         };
@@ -1736,11 +1801,16 @@ impl Desktop {
             max,
             min,
             interactive: look.tooltip,
-            grid: look.frame,
+            grid,
             fill: true,
             background_separate: false,
             smooth: true,
             ticks: None,
+            thresholds: threshold_resource
+                .map(|resource| {
+                    super::thresholds::chart_lines(resource, &thresholds, max, &self.palette)
+                })
+                .unwrap_or_default(),
             geometry_start: start,
             measured_width: width,
             live_clock: Some(self.chart_clock.clone()),
@@ -2047,6 +2117,7 @@ mod tests {
             background_separate: false,
             smooth: true,
             ticks: None,
+            thresholds: Vec::new(),
             geometry_start: 0.,
             measured_width: Rc::new(Cell::new(100.)),
             live_clock: Some(clock),

@@ -7,7 +7,8 @@ use crate::frontend::widgets::{
     ButtonExt, HotkeyMessage, HotkeyMode, HotkeyTarget, ToastKind, Tone, service_connected,
     service_state,
 };
-use goodgood_core::alerts::{AlertMetric, AlertRule, AlertsSettings};
+use goodgood_core::alerts::{AlertMetric, AlertRule, AlertsSettings, TemperatureSource};
+use goodgood_core::thresholds::{HeatEmphasis, UsageResource};
 use gpui_kit::base::ElementExt;
 
 mod ai_access;
@@ -1538,6 +1539,44 @@ impl Desktop {
                         false,
                     ),
                 ));
+                let thresholds = self.thresholds();
+                let emphases = HeatEmphasis::ALL
+                    .map(|emphasis| label(&format!("settings.appearance.heat.{}", emphasis.key())));
+                let emphasis_base = thresholds.clone();
+                let emphasis_select = self.select(
+                    "heat-emphasis",
+                    label("settings.appearance.heat.title"),
+                    emphases.to_vec(),
+                    HeatEmphasis::ALL
+                        .iter()
+                        .position(|emphasis| *emphasis == thresholds.heat),
+                    false,
+                    move |this, index, window, cx| {
+                        let mut next = emphasis_base.clone();
+                        if let Some(emphasis) = HeatEmphasis::ALL.get(index) {
+                            next.heat = *emphasis;
+                        }
+                        this.request(
+                            "set_thresholds",
+                            json!({"thresholds": next}),
+                            Some("settings"),
+                            window,
+                            cx,
+                        );
+                    },
+                    cx,
+                );
+                cards.push((
+                    CardWidth::Simple,
+                    self.setting_text(
+                        "heatEmphasis",
+                        "EyeIcon",
+                        "settings.appearance.heat.title",
+                        "settings.appearance.heat.desc",
+                        vec![emphasis_select],
+                        false,
+                    ),
+                ));
                 cards.push((
                     CardWidth::Simple,
                     self.setting_text(
@@ -1869,6 +1908,28 @@ impl Desktop {
                         vec![chart],
                     ),
                 ));
+                let chart_grid = self.toggle(
+                    "chartGrid",
+                    label("settings.motion.chartGrid.title"),
+                    self.prefs.get("chartGrid", false),
+                    false,
+                    |this, on, window, cx| {
+                        this.preference("chartGrid", json!(on), window, cx);
+                    },
+                    window,
+                    cx,
+                );
+                cards.push((
+                    CardWidth::Simple,
+                    self.setting_text(
+                        "chartGrid",
+                        "AppsIcon",
+                        "settings.motion.chartGrid.title",
+                        "settings.motion.chartGrid.desc",
+                        vec![chart_grid],
+                        false,
+                    ),
+                ));
                 let acceleration = self.toggle(
                     "hardwareAcceleration",
                     label("settings.motion.acceleration.title"),
@@ -1902,6 +1963,7 @@ impl Desktop {
             "data" => self.data_cards(settings, &mut cards, window, cx),
             "rules" => {
                 self.rule_cards(settings, &mut cards, window, cx);
+                self.threshold_cards(&mut cards, cx);
                 self.alert_cards(settings, &mut cards, window, cx);
             }
             "update" => self.update_cards(settings, &mut cards, window, cx),
@@ -2511,6 +2573,93 @@ impl Desktop {
         cx.notify();
     }
 
+    // ---- Shared usage thresholds ----------------------------------------------
+
+    /// The caution and danger limits shared by the table heat, tray icon,
+    /// alerts and chart threshold lines, one card per resource.
+    fn threshold_cards(
+        &mut self,
+        cards: &mut Vec<(CardWidth, AnyElement)>,
+        cx: &mut Context<Self>,
+    ) {
+        for resource in UsageResource::ALL {
+            let thresholds = self.thresholds();
+            let limits = thresholds.limits(resource);
+            let glyph = match resource {
+                UsageResource::Cpu => "CpuIcon",
+                UsageResource::Gpu => "GpuIcon",
+                UsageResource::Memory => "MemoryIcon",
+                UsageResource::Disk => "DiskIcon",
+                UsageResource::Network => "NetworkIcon",
+            };
+            let mut controls = Vec::new();
+            for caution in [true, false] {
+                let value = if caution {
+                    limits.caution
+                } else {
+                    limits.danger
+                };
+                let (values, selected) =
+                    crate::frontend::thresholds::limit_options(resource, value);
+                let labels = values
+                    .iter()
+                    .map(|limit| crate::frontend::thresholds::format_limit(resource, *limit))
+                    .collect::<Vec<_>>();
+                let base = thresholds.clone();
+                let choices = values.clone();
+                let name = label(&format!(
+                    "settings.thresholds.{}",
+                    if caution { "caution" } else { "danger" }
+                ));
+                let select = self.select(
+                    SharedString::from(format!(
+                        "threshold-{}-{}",
+                        resource.key(),
+                        if caution { "caution" } else { "danger" }
+                    )),
+                    name,
+                    labels,
+                    Some(selected),
+                    false,
+                    move |this, index, window, cx| {
+                        let mut next = base.clone();
+                        if let Some(chosen) = choices.get(index).copied() {
+                            let limits = next.limits_mut(resource);
+                            if caution {
+                                limits.caution = chosen;
+                            } else {
+                                limits.danger = chosen;
+                            }
+                        }
+                        this.request(
+                            "set_thresholds",
+                            json!({"thresholds": next}),
+                            Some("settings"),
+                            window,
+                            cx,
+                        );
+                    },
+                    cx,
+                );
+                controls.push(select);
+            }
+            cards.push((
+                CardWidth::Full,
+                self.setting_wrapping(
+                    &format!("threshold-{}", resource.key()),
+                    self.glyph(glyph),
+                    tr!(
+                        "settings.thresholds.resourceTitle",
+                        resource = label(&format!("settings.thresholds.{}", resource.key()))
+                    ),
+                    Some(label("settings.thresholds.desc").into_any_element()),
+                    None,
+                    controls,
+                ),
+            ));
+        }
+    }
+
     // ---- Data -------------------------------------------------------------------
 
     /// Sustained threshold alerts: on/off, optional session history, and one
@@ -2596,19 +2745,69 @@ impl Desktop {
                 vec![history_toggle, history_button],
             ),
         ));
+        let temperature_alerts = alerts.clone();
+        let sources = [TemperatureSource::Average, TemperatureSource::PeakCore];
+        let source_labels = sources
+            .iter()
+            .map(|source| label(&format!("shell.alerts.temperatureSource.{}", source.key())))
+            .collect::<Vec<_>>();
+        let selected_source = sources
+            .iter()
+            .position(|source| *source == alerts.temperature_source)
+            .unwrap_or(0);
+        let source_select = self.select(
+            "alerts-temperature-source",
+            label("shell.alerts.temperatureSource.label"),
+            source_labels,
+            Some(selected_source),
+            false,
+            move |this, index, window, cx| {
+                let mut next = temperature_alerts.clone();
+                if let Some(source) = sources.get(index) {
+                    next.temperature_source = *source;
+                }
+                this.request(
+                    "set_alerts",
+                    json!({"alerts": next}),
+                    Some("settings"),
+                    window,
+                    cx,
+                );
+            },
+            cx,
+        );
+        cards.push((
+            CardWidth::Full,
+            self.setting_wrapping(
+                "alerts-temperature-source",
+                self.glyph("CpuIcon"),
+                label("shell.alerts.temperatureSource.title"),
+                Some(label("shell.alerts.temperatureSource.desc").into_any_element()),
+                None,
+                vec![source_select],
+            ),
+        ));
         for metric in AlertMetric::ALL {
             let rule = alerts
                 .rule(metric)
                 .cloned()
                 .unwrap_or_else(|| AlertRule::default_for(metric));
+            let usage = goodgood_core::alerts::usage_bindings()
+                .into_iter()
+                .find(|(bound, _)| *bound == metric)
+                .map(|(_, resource)| resource);
+            let current_threshold = usage
+                .map(|resource| self.thresholds().limits(resource).danger)
+                .unwrap_or(rule.threshold);
             let (thresholds, selected_threshold) =
-                crate::frontend::alerts::threshold_options(metric, rule.threshold);
+                crate::frontend::alerts::threshold_options(metric, current_threshold);
             let threshold_labels = thresholds
                 .iter()
                 .map(|value| crate::frontend::alerts::format_value(metric, *value))
                 .collect();
             let threshold_alerts = alerts.clone();
             let threshold_values = thresholds.clone();
+            let threshold_limits = self.thresholds();
             let threshold_select = self.select(
                 SharedString::from(format!("alert-threshold-{}", metric.key())),
                 label("shell.alerts.thresholdLabel"),
@@ -2616,12 +2815,25 @@ impl Desktop {
                 Some(selected_threshold),
                 false,
                 move |this, index, window, cx| {
+                    let chosen = threshold_values
+                        .get(index)
+                        .copied()
+                        .unwrap_or(current_threshold);
+                    if let Some(resource) = usage {
+                        let mut next = threshold_limits.clone();
+                        next.limits_mut(resource).danger = chosen;
+                        this.request(
+                            "set_thresholds",
+                            json!({"thresholds": next}),
+                            Some("settings"),
+                            window,
+                            cx,
+                        );
+                        return;
+                    }
                     let mut next = threshold_alerts.clone();
                     if let Some(rule) = next.rules.iter_mut().find(|rule| rule.metric == metric) {
-                        rule.threshold = threshold_values
-                            .get(index)
-                            .copied()
-                            .unwrap_or(rule.threshold);
+                        rule.threshold = chosen;
                     }
                     this.request(
                         "set_alerts",
@@ -2669,7 +2881,8 @@ impl Desktop {
                 AlertMetric::CpuUsage | AlertMetric::CpuTemperature => "CpuIcon",
                 AlertMetric::MemoryUsage => "MemoryIcon",
                 AlertMetric::GpuUsage | AlertMetric::GpuTemperature => "GpuIcon",
-                AlertMetric::DiskTemperature => "DiskIcon",
+                AlertMetric::DiskUsage | AlertMetric::DiskTemperature => "DiskIcon",
+                AlertMetric::NetworkUsage => "NetworkIcon",
             };
             cards.push((
                 CardWidth::Full,
@@ -5400,7 +5613,9 @@ impl Desktop {
                 self.notify_toast(ToastKind::Error, wrapped("settings.data.history.error"))
             }
             "set_rules" => self.notify_toast(ToastKind::Error, wrapped("settings.rules.error")),
-            "set_alerts" => self.notify_toast(ToastKind::Error, wrapped("shell.alerts.saveFailed")),
+            "set_alerts" | "set_thresholds" => {
+                self.notify_toast(ToastKind::Error, wrapped("shell.alerts.saveFailed"))
+            }
             "set_update_settings" | "set_whats_new" => {
                 self.notify_toast(ToastKind::Error, wrapped("settings.update.error"))
             }

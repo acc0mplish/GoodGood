@@ -241,6 +241,17 @@
     "toastBody": "最大 {peak}、基準 {threshold}、{seconds} 秒継続",
     "viewPerformance": "パフォーマンスで表示",
     "viewHistory": "履歴で表示",
+    "killTop": "上位プロセスを終了: {name}",
+    "addRule": "ルールを追加: {name}",
+    "snoozeHour": "1 時間オフ",
+    "snoozeRun": "この実行中は再通知しない",
+    "temperatureSource": {
+      "title": "CPU 温度警告の基準",
+      "desc": "平均温度または最も高いコアの温度で判定します。",
+      "label": "CPU 温度の基準",
+      "average": "平均",
+      "peakCore": "最高コア"
+    },
     "columns": {
       "time": "時刻",
       "metric": "項目",
@@ -254,7 +265,9 @@
       "memoryUsage": { "name": "メモリ使用率" },
       "gpuUsage": { "name": "GPU 使用率" },
       "gpuTemperature": { "name": "GPU 温度" },
-      "diskTemperature": { "name": "ディスク温度" }
+      "diskUsage": { "name": "ディスク使用量" },
+      "diskTemperature": { "name": "ディスク温度" },
+      "networkUsage": { "name": "ネットワーク使用量" }
     }
   }
 }

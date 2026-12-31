@@ -282,6 +282,10 @@
       "pixel": "Power saving (pixel steps)",
       "off": "Off (one step per sample)"
     },
+    "chartGrid": {
+      "title": "Chart grid",
+      "desc": "Shows horizontal reference lines and vertical time ticks."
+    },
     "acceleration": {
       "title": "Hardware acceleration",
       "desc": "Off draws with the CPU to reduce GPU load.",
@@ -724,6 +728,18 @@
     "afterOnboarding": "Continue setup after authorizing. GoodGood restarts with the selected permissions when setup finishes.",
     "standardAccount": "No administrator identity, so automatic administrator startup is unavailable."
   },
+  "thresholds": {
+    "title": "Usage thresholds",
+    "desc": "Shared by table colours, alert checks and chart threshold lines.",
+    "resourceTitle": "{resource} usage threshold",
+    "caution": "Caution",
+    "danger": "Danger",
+    "cpu": "CPU",
+    "gpu": "GPU",
+    "memory": "Memory",
+    "disk": "Disk",
+    "network": "Network"
+  },
   "appearance": {
     "scaleTitle": "Interface scale",
     "scaleDesc": "Adjusts text, icon and control sizes from 80% to 150%.",
@@ -734,6 +750,13 @@
     "fontFamilySystem": "System font",
     "fontFamilyPretendard": "Pretendard",
     "fontFamilyFreesentation": "Freesentation",
+    "heat": {
+      "title": "Colour emphasis",
+      "desc": "Controls how strongly table usage colours are shown.",
+      "normal": "Normal",
+      "subtle": "Subtle",
+      "off": "Off"
+    },
     "reset": "Reset",
     "saveFailed": "Could not save interface preferences. Check that the configuration folder is writable."
   }

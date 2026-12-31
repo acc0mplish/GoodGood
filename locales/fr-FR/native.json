@@ -30,7 +30,10 @@
     "show": "Afficher GoodGood",
     "quit": "Quitter",
     "update": "Mise à jour vers {version}…",
-    "tooltip": "CPU {cpu} % Mémoire {memory} %"
+    "tooltip": "CPU {cpu} % Mémoire {memory} %",
+    "tooltipMemory": "Mémoire {memory} %",
+    "tooltipGpu": "GPU {gpu} %",
+    "tooltipNetwork": "Réseau ↓ {received}  ↑ {sent}"
   },
   "startup": {
     "managed": "Cette application n’autorise pas les modifications manuelles de cette tâche de démarrage.",

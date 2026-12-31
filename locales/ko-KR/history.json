@@ -69,8 +69,17 @@
   "busiest": "가장 사용량이 많은 프로세스",
   "busiestAt": "{time}의 가장 사용량이 많은 프로세스",
   "hint": {
-    "pick": "차트의 아무 시점이나 클릭하면 해당 시점의 프로세스를 볼 수 있습니다",
+    "pick": "차트의 아무 시점이나 클릭하면 해당 시점의 프로세스를 볼 수 있고, Shift 키를 누른 채 끌면 구간 통계를 표시합니다",
     "move": "차트에서 ← → 키로 시간을 이동하고 Esc 키로 최신 시점으로 돌아갑니다"
+  },
+  "selection": {
+    "title": "선택한 구간",
+    "min": "최소 {value} · {time}",
+    "average": "평균 {value}",
+    "max": "최대 {value} · {time}",
+    "clear": "선택 해제",
+    "aboveCaution": "주의 기준 초과",
+    "aboveDanger": "위험 기준 초과"
   },
   "noRecordAt": "이 시점에는 기록이 없습니다",
   "earliest": "가장 이른 기록",

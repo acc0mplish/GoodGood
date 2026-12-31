@@ -621,26 +621,9 @@ pub fn text_growth(size: f32, line_height: f32) -> Pixels {
 pub fn set_font_size(size: f32) {
     FONT_SCALE.set(size / base_font_size());
 }
+#[allow(dead_code)]
 pub fn heat_alpha(field: &str, value: f64) -> f32 {
-    let heat = &design()["heat"];
-    let kind = match field {
-        "cpu" | "gpu" => "percent",
-        "mem" | "workingSet" | "commit" | "gpuDedicated" | "gpuShared" => "memory",
-        "io" | "ioRead" | "ioWrite" | "ioOther" | "diskRead" | "diskWrite" | "net"
-        | "netReceived" | "netSent" => "rate",
-        _ => return 0.,
-    };
-    let rule = &heat[kind];
-    let minimum = rule["minimum"].as_f64().expect("heat threshold");
-    if value < minimum || !value.is_finite() {
-        return 0.;
-    }
-    let level = if kind == "rate" {
-        (value / minimum + 1.).log10() / rule["logScale"].as_f64().unwrap()
-    } else {
-        value / rule["full"].as_f64().unwrap()
-    };
-    (level.clamp(0., 1.) * heat["opacity"].as_f64().unwrap()) as f32
+    goodgood_core::thresholds::UsageThresholds::default().heat_alpha(field, value)
 }
 /// The interface's slower motion, 250 ms on the Fluent move curve; still under reduced motion.
 pub fn transition_slow(cx: &App) -> gpui_kit::base::motion::Transition {

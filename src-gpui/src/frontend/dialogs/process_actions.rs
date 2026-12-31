@@ -35,7 +35,7 @@ impl Desktop {
 
     /// Runs one process action on each member off the UI thread and reports
     /// the outcome once, after every member has finished.
-    pub(super) fn process_batch(
+    pub(in crate::frontend) fn process_batch(
         &mut self,
         kind: &str,
         args: &Value,
@@ -341,7 +341,12 @@ impl Desktop {
     }
 
     /// Opens Settings on the rule for `name`, creating one first.
-    pub(super) fn add_rule_for(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::frontend) fn add_rule_for(
+        &mut self,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if name.is_empty() {
             return;
         }

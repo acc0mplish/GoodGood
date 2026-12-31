@@ -30,7 +30,10 @@
     "show": "Mostrar GoodGood",
     "quit": "Salir",
     "update": "Actualizar a {version}…",
-    "tooltip": "CPU {cpu} % Memoria {memory} %"
+    "tooltip": "CPU {cpu} % Memoria {memory} %",
+    "tooltipMemory": "Memoria {memory} %",
+    "tooltipGpu": "GPU {gpu} %",
+    "tooltipNetwork": "Red ↓ {received}  ↑ {sent}"
   },
   "startup": {
     "managed": "Esta aplicación no permite cambios manuales en esta tarea de inicio.",

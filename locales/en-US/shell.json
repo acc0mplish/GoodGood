@@ -241,6 +241,17 @@
     "toastBody": "Peak {peak}, threshold {threshold}, for {seconds} s",
     "viewPerformance": "View in Performance",
     "viewHistory": "View in History",
+    "killTop": "End top process: {name}",
+    "addRule": "Add rule: {name}",
+    "snoozeHour": "Turn off for 1 hour",
+    "snoozeRun": "Don't notify again this run",
+    "temperatureSource": {
+      "title": "CPU temperature alert basis",
+      "desc": "Uses the average temperature or the hottest core.",
+      "label": "CPU temperature basis",
+      "average": "Average",
+      "peakCore": "Hottest core"
+    },
     "columns": {
       "time": "Time",
       "metric": "Metric",
@@ -254,7 +265,9 @@
       "memoryUsage": { "name": "Memory usage" },
       "gpuUsage": { "name": "GPU usage" },
       "gpuTemperature": { "name": "GPU temperature" },
-      "diskTemperature": { "name": "Disk temperature" }
+      "diskUsage": { "name": "Disk usage" },
+      "diskTemperature": { "name": "Disk temperature" },
+      "networkUsage": { "name": "Network usage" }
     }
   }
 }

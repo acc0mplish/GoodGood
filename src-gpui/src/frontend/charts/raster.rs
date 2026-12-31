@@ -1559,6 +1559,7 @@ mod tests {
             background_separate: false,
             smooth: true,
             ticks: None,
+            thresholds: Vec::new(),
             geometry_start: 0.,
             measured_width: Rc::new(Cell::new(100.)),
             live_clock: None,

@@ -3,7 +3,9 @@
 //! warning history. Thresholds and durations are set on the rules section of
 //! the settings page.
 use super::*;
-use goodgood_core::alerts::{AlertEngine, AlertEvent, AlertMetric, AlertValues, AlertsSettings};
+use goodgood_core::alerts::{
+    AlertEngine, AlertEvent, AlertMetric, AlertValues, AlertsSettings, TemperatureSource,
+};
 use gpui_kit::component::dialog::Dialog;
 use widgets::{Handler, Tone};
 
@@ -18,9 +20,16 @@ pub(in crate::frontend) struct HistoryEntry {
     pub duration_secs: u64,
 }
 
+#[derive(Clone, Copy)]
+enum Snooze {
+    Until(Instant),
+    Run,
+}
+
 pub(in crate::frontend) struct State {
     engine: AlertEngine,
     pub history: Vec<HistoryEntry>,
+    snoozed: std::collections::HashMap<AlertMetric, Snooze>,
 }
 
 impl Default for State {
@@ -28,7 +37,25 @@ impl Default for State {
         Self {
             engine: AlertEngine::new(&AlertsSettings::default()),
             history: Vec::new(),
+            snoozed: std::collections::HashMap::new(),
         }
+    }
+}
+
+impl State {
+    fn is_snoozed(&self, metric: AlertMetric, now: Instant) -> bool {
+        match self.snoozed.get(&metric) {
+            Some(Snooze::Run) => true,
+            Some(Snooze::Until(until)) => *until > now,
+            None => false,
+        }
+    }
+
+    fn snooze(&mut self, metric: AlertMetric, duration: Option<Duration>) {
+        let until = duration.map_or(Snooze::Run, |duration| {
+            Snooze::Until(Instant::now() + duration)
+        });
+        self.snoozed.insert(metric, until);
     }
 }
 
@@ -41,6 +68,8 @@ fn now_unix_ms() -> u64 {
 pub(super) fn format_value(metric: AlertMetric, value: f64) -> String {
     if metric.is_temperature() {
         crate::regional::number!("{value:.0} °C")
+    } else if metric.is_rate() {
+        crate::frontend::charts::byte_rate(value)
     } else {
         crate::regional::number!("{value:.0}%")
     }
@@ -52,8 +81,20 @@ pub(super) fn format_duration(seconds: u64) -> String {
 
 /// Threshold choices for a metric, keeping the configured value selectable.
 pub(super) fn threshold_options(metric: AlertMetric, current: f64) -> (Vec<f64>, usize) {
+    const MIB: f64 = 1024. * 1024.;
     let mut values: Vec<f64> = if metric.is_temperature() {
         vec![50., 55., 60., 65., 70., 75., 80., 85., 90., 95., 100.]
+    } else if metric.is_rate() {
+        vec![
+            1. * MIB,
+            10. * MIB,
+            50. * MIB,
+            100. * MIB,
+            250. * MIB,
+            500. * MIB,
+            1024. * MIB,
+            2048. * MIB,
+        ]
     } else {
         vec![50., 60., 70., 75., 80., 85., 90., 95., 100.]
     };
@@ -81,25 +122,32 @@ pub(super) fn duration_options(current: u64) -> (Vec<u64>, usize) {
     (values, selected)
 }
 
-fn alert_values(snapshot: &Value) -> AlertValues {
+fn alert_values(snapshot: &Value, temperature_source: TemperatureSource) -> AlertValues {
     let sys = &snapshot["system"];
     let hw = &snapshot["hardware"];
     let total = number(sys, "memTotal");
     let used = sys["memUsed"].as_f64();
     let gpu = super::monitors::main_gpu(hw);
+    let nics = values(&hw["nics"]);
     AlertValues {
         cpu_usage: sys["cpu"].as_f64(),
         memory_usage: (total > 0.)
             .then(|| used.map(|used| used / total * 100.))
             .flatten(),
-        cpu_temperature: model::cpu_temperature(hw),
+        cpu_temperature: model::cpu_temperature_for(hw, temperature_source),
         gpu_usage: gpu.and_then(|gpu| gpu["util"].as_f64()),
         gpu_temperature: gpu.and_then(|gpu| gpu["temperature"].as_f64()),
+        disk_usage: model::disk_rate(values(&hw["disks"])),
         disk_temperature: values(&hw["disks"])
             .iter()
             .filter_map(|disk| disk["temperature"].as_f64())
             .filter(|temperature| *temperature > 0.)
             .reduce(f64::max),
+        network_usage: (!nics.is_empty()).then(|| {
+            nics.iter()
+                .map(|nic| number(nic, "rx") + number(nic, "tx"))
+                .sum()
+        }),
     }
 }
 
@@ -112,17 +160,31 @@ fn performance_device(metric: AlertMetric, snapshot: &Value) -> Option<String> {
             let id = super::monitors::main_gpu(hw).and_then(|gpu| gpu["info"]["id"].as_str())?;
             (!id.is_empty()).then(|| format!("gpu:{id}"))
         }
-        AlertMetric::DiskTemperature => {
-            let disk = values(&hw["disks"])
-                .iter()
-                .filter(|disk| disk["temperature"].as_f64().is_some_and(|t| t > 0.))
-                .max_by(|a, b| number(a, "temperature").total_cmp(&number(b, "temperature")))?;
+        AlertMetric::DiskUsage | AlertMetric::DiskTemperature => {
+            let disk = if metric == AlertMetric::DiskTemperature {
+                values(&hw["disks"])
+                    .iter()
+                    .filter(|disk| disk["temperature"].as_f64().is_some_and(|t| t > 0.))
+                    .max_by(|a, b| number(a, "temperature").total_cmp(&number(b, "temperature")))?
+            } else {
+                values(&hw["disks"]).iter().max_by(|a, b| {
+                    (number(a, "read") + number(a, "write"))
+                        .total_cmp(&(number(b, "read") + number(b, "write")))
+                })?
+            };
             let index = &disk["info"]["index"];
             let index = index
                 .as_u64()
                 .map(|value| value.to_string())
                 .or_else(|| index.as_str().map(str::to_owned))?;
             (!index.is_empty()).then(|| format!("disk:{index}"))
+        }
+        AlertMetric::NetworkUsage => {
+            let nic = values(&hw["nics"]).iter().max_by(|a, b| {
+                (number(a, "rx") + number(a, "tx")).total_cmp(&(number(b, "rx") + number(b, "tx")))
+            })?;
+            let id = text(&nic["info"], "id");
+            (!id.is_empty()).then(|| format!("nic:{id}"))
         }
     }
 }
@@ -137,6 +199,41 @@ fn performance_handler(metric: AlertMetric, device: Option<String>) -> Handler {
     )
 }
 
+/// The process using the most of the resource an alert fired for.
+fn top_process(metric: AlertMetric, snapshot: &Value) -> Option<(String, Value)> {
+    let value_of = |process: &Value| -> f64 {
+        match metric {
+            AlertMetric::CpuUsage | AlertMetric::CpuTemperature => number(process, "cpu"),
+            AlertMetric::MemoryUsage => {
+                number(process, "privateWs").max(number(process, "workingSet"))
+            }
+            AlertMetric::GpuUsage | AlertMetric::GpuTemperature => number(process, "gpu"),
+            AlertMetric::DiskUsage | AlertMetric::DiskTemperature => {
+                number(process, "diskRead") + number(process, "diskWrite")
+            }
+            AlertMetric::NetworkUsage => {
+                number(process, "netReceived") + number(process, "netSent")
+            }
+        }
+    };
+    let process = values(&snapshot["processes"])
+        .iter()
+        .filter(|process| number(process, "pid") > 0.)
+        .filter(|process| value_of(process) > 0.)
+        .max_by(|a, b| value_of(a).total_cmp(&value_of(b)))?;
+    let name = text(process, "name").to_owned();
+    (!name.is_empty()).then(|| {
+        (
+            name.clone(),
+            json!({
+                "pid": process["pid"],
+                "createTime": process["createTime"],
+                "name": name
+            }),
+        )
+    })
+}
+
 fn history_handler(at_ms: u64) -> Handler {
     Rc::new(
         move |desktop: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>| {
@@ -149,6 +246,7 @@ fn history_handler(at_ms: u64) -> Handler {
             }
             .into();
             desktop.history_cursor = Some(at_ms as i64);
+            desktop.history_selection = None;
             desktop.act(Action::Page("history".into()), window, cx);
         },
     )
@@ -156,12 +254,15 @@ fn history_handler(at_ms: u64) -> Handler {
 
 impl Desktop {
     pub(in crate::frontend) fn alerts_settings(&self) -> AlertsSettings {
-        self.data
+        let mut alerts = self
+            .data
             .get("settings")
             .and_then(|settings| settings.get("alerts"))
             .cloned()
             .map(AlertsSettings::from_value)
-            .unwrap_or_default()
+            .unwrap_or_default();
+        self.thresholds().apply_to_alerts(&mut alerts);
+        alerts
     }
 
     /// Evaluates the alert rules for the sample just accepted and shows the
@@ -177,13 +278,18 @@ impl Desktop {
         let settings = self.alerts_settings();
         self.alerts.engine.set_settings(&settings);
         if !settings.enabled {
+            self.alerts.snoozed.clear();
             return;
         }
-        let values = alert_values(&self.snapshot);
+        let values = alert_values(&self.snapshot, settings.temperature_source);
+        let now = Instant::now();
         let events = self
             .alerts
             .engine
-            .evaluate(Instant::now(), now_unix_ms(), &values);
+            .evaluate(now, now_unix_ms(), &values)
+            .into_iter()
+            .filter(|event| !self.alerts.is_snoozed(event.metric, now))
+            .collect::<Vec<_>>();
         if events.is_empty() {
             return;
         }
@@ -207,7 +313,7 @@ impl Desktop {
         window.defer(cx, move |_, cx| cx.notify(owner));
     }
 
-    fn alert_toast(&mut self, event: &AlertEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    fn alert_toast(&mut self, event: &AlertEvent, window: &mut Window, cx: &mut Context<Self>) {
         let metric = event.metric;
         let name = label(&format!("shell.alerts.metrics.{}.name", metric.key()));
         let title = tr!("shell.alerts.toastTitle", metric = name);
@@ -218,7 +324,8 @@ impl Desktop {
             seconds = event.duration_secs
         );
         let device = performance_device(metric, &self.snapshot);
-        let actions = vec![
+        let top = top_process(metric, &self.snapshot);
+        let mut actions: Vec<(String, Handler)> = vec![
             (
                 label("shell.alerts.viewPerformance"),
                 performance_handler(metric, device.clone()),
@@ -228,6 +335,49 @@ impl Desktop {
                 history_handler(event.at_ms),
             ),
         ];
+        if let Some((process_name, member)) = top {
+            let kill_name = process_name.clone();
+            let kill_member = member.clone();
+            actions.push((
+                tr!("shell.alerts.killTop", name = process_name.clone()),
+                Rc::new(
+                    move |this: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>| {
+                        let args = json!({
+                            "members": [kill_member.clone()],
+                            "name": kill_name.clone()
+                        });
+                        this.process_batch("end", &args, window, cx);
+                    },
+                ),
+            ));
+            let rule_name = process_name;
+            actions.push((
+                tr!("shell.alerts.addRule", name = rule_name.clone()),
+                Rc::new(
+                    move |this: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>| {
+                        this.add_rule_for(&rule_name, window, cx);
+                    },
+                ),
+            ));
+        }
+        actions.push((
+            label("shell.alerts.snoozeHour"),
+            Rc::new(
+                move |this: &mut Desktop, _: &mut Window, cx: &mut Context<Desktop>| {
+                    this.alerts.snooze(metric, Some(Duration::from_secs(3600)));
+                    cx.notify();
+                },
+            ),
+        ));
+        actions.push((
+            label("shell.alerts.snoozeRun"),
+            Rc::new(
+                move |this: &mut Desktop, _: &mut Window, cx: &mut Context<Desktop>| {
+                    this.alerts.snooze(metric, None);
+                    cx.notify();
+                },
+            ),
+        ));
         self.toast_clickable(
             widgets::ToastKind::Error,
             Some(title),
@@ -236,6 +386,7 @@ impl Desktop {
             actions,
             performance_handler(metric, device),
         );
+        window.refresh();
         cx.notify();
     }
 
@@ -383,8 +534,41 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{duration_options, format_duration, format_value, threshold_options};
+    use super::{
+        State, duration_options, format_duration, format_value, threshold_options, top_process,
+    };
     use goodgood_core::alerts::AlertMetric;
+    use serde_json::json;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn snoozing_quiets_a_metric_for_an_hour_or_the_whole_run() {
+        let mut state = State::default();
+        let now = Instant::now();
+        state.snooze(AlertMetric::CpuUsage, Some(Duration::from_secs(3600)));
+        assert!(state.is_snoozed(AlertMetric::CpuUsage, now));
+        assert!(!state.is_snoozed(AlertMetric::GpuUsage, now));
+        assert!(!state.is_snoozed(AlertMetric::CpuUsage, now + Duration::from_secs(3601)));
+        state.snooze(AlertMetric::GpuUsage, None);
+        assert!(state.is_snoozed(AlertMetric::GpuUsage, now + Duration::from_secs(86_400)));
+    }
+
+    #[test]
+    fn the_top_process_for_an_alert_follows_the_alerted_resource() {
+        let snapshot = json!({
+            "processes": [
+                {"pid": 1, "createTime": 10, "name": "busy.exe", "cpu": 80, "privateWs": 100},
+                {"pid": 2, "createTime": 20, "name": "hog.exe", "cpu": 10, "privateWs": 900}
+            ]
+        });
+        let (name, member) = top_process(AlertMetric::CpuUsage, &snapshot).unwrap();
+        assert_eq!(name, "busy.exe");
+        assert_eq!(member["pid"], 1);
+        let (name, member) = top_process(AlertMetric::MemoryUsage, &snapshot).unwrap();
+        assert_eq!(name, "hog.exe");
+        assert_eq!(member["pid"], 2);
+        assert!(top_process(AlertMetric::NetworkUsage, &snapshot).is_none());
+    }
 
     #[test]
     fn threshold_choices_are_per_unit_and_keep_a_custom_value() {

@@ -241,6 +241,17 @@
     "toastBody": "Максимум {peak}, порог {threshold}, {seconds} с",
     "viewPerformance": "Открыть в «Производительности»",
     "viewHistory": "Открыть в «Истории»",
+    "killTop": "Завершить верхний процесс: {name}",
+    "addRule": "Добавить правило: {name}",
+    "snoozeHour": "Отключить на 1 час",
+    "snoozeRun": "Не уведомлять до конца запуска",
+    "temperatureSource": {
+      "title": "Основа предупреждения о температуре CPU",
+      "desc": "Использует среднюю температуру или самое горячее ядро.",
+      "label": "Основа температуры CPU",
+      "average": "Средняя",
+      "peakCore": "Горячее ядро"
+    },
     "columns": {
       "time": "Время",
       "metric": "Элемент",
@@ -254,7 +265,9 @@
       "memoryUsage": { "name": "Использование памяти" },
       "gpuUsage": { "name": "Загрузка GPU" },
       "gpuTemperature": { "name": "Температура GPU" },
-      "diskTemperature": { "name": "Температура диска" }
+      "diskUsage": { "name": "Использование диска" },
+      "diskTemperature": { "name": "Температура диска" },
+      "networkUsage": { "name": "Использование сети" }
     }
   }
 }

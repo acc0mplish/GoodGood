@@ -8,11 +8,15 @@
   "tray": {
     "icon": {
       "title": "Tray icon",
-      "desc": "Shows CPU usage as trend, share or number; amber from 80%.",
+      "desc": "Shows the chosen metric as trend, share or number, with threshold colours.",
       "logo": "App icon",
       "load": "Trend",
       "share": "Share",
       "number": "Number"
+    },
+    "metric": {
+      "title": "Tray icon metric",
+      "desc": "The metric shown by the trend, share and number icons and their tooltip."
     },
     "card": {
       "title": "Hover card",

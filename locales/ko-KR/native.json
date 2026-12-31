@@ -26,7 +26,10 @@
     "show": "GoodGood 표시",
     "quit": "종료",
     "update": "{version}(으)로 업데이트…",
-    "tooltip": "CPU {cpu}%  메모리 {memory}%"
+    "tooltip": "CPU {cpu}%  메모리 {memory}%",
+    "tooltipMemory": "메모리 {memory}%",
+    "tooltipGpu": "GPU {gpu}%",
+    "tooltipNetwork": "네트워크 ↓ {received}  ↑ {sent}"
   },
   "startup": {
     "managed": "이 앱은 이 시작 작업을 수동으로 변경할 수 없습니다.",

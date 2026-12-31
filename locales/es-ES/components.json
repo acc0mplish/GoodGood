@@ -8,11 +8,15 @@
   "tray": {
     "icon": {
       "title": "Icono de la bandeja",
-      "desc": "Muestra el uso de CPU como tendencia, proporción o cifra; ámbar desde el 80 %.",
+      "desc": "Muestra la métrica elegida como tendencia, proporción o cifra, con colores de umbral.",
       "logo": "Icono de la aplicación",
       "load": "Tendencia",
       "share": "Proporción",
       "number": "Cifra"
+    },
+    "metric": {
+      "title": "Métrica del icono de la bandeja",
+      "desc": "Métrica que muestran los iconos de tendencia, proporción y cifra y su información sobre herramientas."
     },
     "card": {
       "title": "Tarjeta al pasar el puntero",

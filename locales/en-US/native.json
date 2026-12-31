@@ -29,7 +29,10 @@
     "show": "Show GoodGood",
     "quit": "Exit",
     "update": "Update to {version}…",
-    "tooltip": "CPU {cpu}%  Memory {memory}%"
+    "tooltip": "CPU {cpu}%  Memory {memory}%",
+    "tooltipMemory": "Memory {memory}%",
+    "tooltipGpu": "GPU {gpu}%",
+    "tooltipNetwork": "Network ↓ {received}  ↑ {sent}"
   },
   "startup": {
     "managed": "This app does not allow manual changes to this startup task.",

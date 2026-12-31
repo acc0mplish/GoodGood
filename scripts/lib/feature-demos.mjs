@@ -179,7 +179,8 @@ function tokens(palette, mode) {
     io: t.io,
     net: t.net,
     gpu: t.gpu,
-    heat: (k) => `rgba(${heat},${n(palette.heat.opacity * k)})`,
+    // The default heat ramp opacity from goodgood-core thresholds.
+    heat: (k) => `rgba(${heat},${n(0.34 * k)})`,
     shadow: dark ? "rgba(0,0,0,0.35)" : "rgba(0,0,0,0.10)",
   };
 }

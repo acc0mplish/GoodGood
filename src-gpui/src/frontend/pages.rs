@@ -6,6 +6,7 @@ mod details;
 mod devices;
 mod history;
 mod logs;
+mod overview;
 pub(in crate::frontend) mod performance;
 mod process_watch;
 mod settings;
@@ -198,6 +199,7 @@ impl Desktop {
                     .child(card)
                     .into_any_element()
             }
+            "overview" => self.overview_view(window, cx),
             "performance" => self.performance_view(window, cx),
             "history" => self.history_view(window, cx),
             "components" => self.components_view(window, cx),

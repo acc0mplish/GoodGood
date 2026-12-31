@@ -1,0 +1,14 @@
+{
+  "alerts": {
+    "title": "Letzte Warnungen",
+    "empty": "Keine aktuellen Warnungen",
+    "all": "Alle anzeigen"
+  },
+  "processes": {
+    "title": "Prozesse mit höchster CPU-Auslastung",
+    "empty": "Keine Prozesse vorhanden"
+  },
+  "shortcuts": {
+    "title": "Verknüpfungen"
+  }
+}

@@ -7,6 +7,7 @@
   },
   "page": {
     "processes": "Prozesse",
+    "overview": "Übersicht",
     "performance": "Leistung",
     "services": "Dienste",
     "startup": "Autostart",
@@ -260,14 +261,30 @@
       "duration": "Dauer"
     },
     "metrics": {
-      "cpuUsage": { "name": "CPU-Auslastung" },
-      "cpuTemperature": { "name": "CPU-Temperatur" },
-      "memoryUsage": { "name": "Speicherauslastung" },
-      "gpuUsage": { "name": "GPU-Auslastung" },
-      "gpuTemperature": { "name": "GPU-Temperatur" },
-      "diskUsage": { "name": "Festplattennutzung" },
-      "diskTemperature": { "name": "Festplattentemperatur" },
-      "networkUsage": { "name": "Netznutzung" }
+      "cpuUsage": {
+        "name": "CPU-Auslastung"
+      },
+      "cpuTemperature": {
+        "name": "CPU-Temperatur"
+      },
+      "memoryUsage": {
+        "name": "Speicherauslastung"
+      },
+      "gpuUsage": {
+        "name": "GPU-Auslastung"
+      },
+      "gpuTemperature": {
+        "name": "GPU-Temperatur"
+      },
+      "diskUsage": {
+        "name": "Festplattennutzung"
+      },
+      "diskTemperature": {
+        "name": "Festplattentemperatur"
+      },
+      "networkUsage": {
+        "name": "Netznutzung"
+      }
     }
   }
 }

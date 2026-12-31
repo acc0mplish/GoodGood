@@ -7,6 +7,7 @@
   },
   "page": {
     "processes": "Процессы",
+    "overview": "Обзор",
     "performance": "Производительность",
     "services": "Службы",
     "startup": "Автозагрузка",
@@ -260,14 +261,30 @@
       "duration": "Длительность"
     },
     "metrics": {
-      "cpuUsage": { "name": "Загрузка CPU" },
-      "cpuTemperature": { "name": "Температура CPU" },
-      "memoryUsage": { "name": "Использование памяти" },
-      "gpuUsage": { "name": "Загрузка GPU" },
-      "gpuTemperature": { "name": "Температура GPU" },
-      "diskUsage": { "name": "Использование диска" },
-      "diskTemperature": { "name": "Температура диска" },
-      "networkUsage": { "name": "Использование сети" }
+      "cpuUsage": {
+        "name": "Загрузка CPU"
+      },
+      "cpuTemperature": {
+        "name": "Температура CPU"
+      },
+      "memoryUsage": {
+        "name": "Использование памяти"
+      },
+      "gpuUsage": {
+        "name": "Загрузка GPU"
+      },
+      "gpuTemperature": {
+        "name": "Температура GPU"
+      },
+      "diskUsage": {
+        "name": "Использование диска"
+      },
+      "diskTemperature": {
+        "name": "Температура диска"
+      },
+      "networkUsage": {
+        "name": "Использование сети"
+      }
     }
   }
 }

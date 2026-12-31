@@ -1,0 +1,14 @@
+{
+  "alerts": {
+    "title": "최근 경고",
+    "empty": "최근 경고가 없습니다",
+    "all": "모두 보기"
+  },
+  "processes": {
+    "title": "CPU 사용 상위 프로세스",
+    "empty": "표시할 프로세스가 없습니다"
+  },
+  "shortcuts": {
+    "title": "바로 가기"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "alerts": {
+    "title": "Alertas recientes",
+    "empty": "No hay alertas recientes",
+    "all": "Ver todo"
+  },
+  "processes": {
+    "title": "Procesos con más uso de CPU",
+    "empty": "No hay procesos para mostrar"
+  },
+  "shortcuts": {
+    "title": "Accesos directos"
+  }
+}

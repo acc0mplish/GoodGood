@@ -81,8 +81,9 @@ use theme::{Palette, icon, label};
 /// Minutes hidden before the window gives its memory back; 0 for never.
 const RELEASE_HIDDEN_MINUTES: [u64; 4] = [0, 1, 10, 30];
 const DEFAULT_RELEASE_HIDDEN_MINUTES: u64 = 10;
-const PAGES: [(&str, &str); 13] = [
+const PAGES: [(&str, &str); 14] = [
     ("processes", "ProcessesIcon"),
+    ("overview", "DashboardIcon"),
     ("performance", "PulseIcon"),
     ("services", "ServicesIcon"),
     ("startup", "PowerIcon"),
@@ -1270,6 +1271,7 @@ mod tests {
             choices,
             [
                 "processes",
+                "overview",
                 "performance",
                 "services",
                 "startup",
@@ -1321,7 +1323,10 @@ mod tests {
         for (page, _) in PAGES {
             assert_eq!(
                 SHORTCUT_PAGES.contains(&page),
-                !matches!(page, "containers" | "audit" | "logs" | "devices"),
+                !matches!(
+                    page,
+                    "overview" | "containers" | "audit" | "logs" | "devices"
+                ),
                 "{page}"
             );
         }

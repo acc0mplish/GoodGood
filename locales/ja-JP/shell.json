@@ -7,6 +7,7 @@
   },
   "page": {
     "processes": "プロセス",
+    "overview": "概要",
     "performance": "パフォーマンス",
     "services": "サービス",
     "startup": "スタートアップ",
@@ -260,14 +261,30 @@
       "duration": "継続時間"
     },
     "metrics": {
-      "cpuUsage": { "name": "CPU 使用率" },
-      "cpuTemperature": { "name": "CPU 温度" },
-      "memoryUsage": { "name": "メモリ使用率" },
-      "gpuUsage": { "name": "GPU 使用率" },
-      "gpuTemperature": { "name": "GPU 温度" },
-      "diskUsage": { "name": "ディスク使用量" },
-      "diskTemperature": { "name": "ディスク温度" },
-      "networkUsage": { "name": "ネットワーク使用量" }
+      "cpuUsage": {
+        "name": "CPU 使用率"
+      },
+      "cpuTemperature": {
+        "name": "CPU 温度"
+      },
+      "memoryUsage": {
+        "name": "メモリ使用率"
+      },
+      "gpuUsage": {
+        "name": "GPU 使用率"
+      },
+      "gpuTemperature": {
+        "name": "GPU 温度"
+      },
+      "diskUsage": {
+        "name": "ディスク使用量"
+      },
+      "diskTemperature": {
+        "name": "ディスク温度"
+      },
+      "networkUsage": {
+        "name": "ネットワーク使用量"
+      }
     }
   }
 }

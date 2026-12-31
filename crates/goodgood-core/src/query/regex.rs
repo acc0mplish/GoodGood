@@ -166,6 +166,9 @@ impl Parser<'_> {
                     let min: usize = low
                         .parse()
                         .map_err(|_| "invalid repeat count".to_string())?;
+                    if min > 1024 {
+                        return Err("repeat count is too large".into());
+                    }
                     let (max_opt, closed) = if self.peek() == Some(',') {
                         self.at += 1;
                         let mut high = String::new();
@@ -180,6 +183,9 @@ impl Parser<'_> {
                                 .map_err(|_| "invalid repeat count".to_string())?;
                             if max < min {
                                 return Err("repeat range is reversed".into());
+                            }
+                            if max > 1024 {
+                                return Err("repeat count is too large".into());
                             }
                             (Some(max), self.peek() == Some('}'))
                         }

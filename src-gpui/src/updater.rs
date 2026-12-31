@@ -1352,8 +1352,17 @@ fn install_portable(
             let _ = fs::rename(&backup, &current);
             return Err(e);
         }
-        if let Err(e) = std::process::Command::new(&current)
-            .arg(UPDATED_ARG)
+        // Wait for this process to exit so the single-instance mutex is free.
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let line = format!(
+            "ping -n 2 127.0.0.1 >nul & \"{}\" {UPDATED_ARG}",
+            current.display()
+        );
+        if let Err(e) = std::process::Command::new("cmd.exe")
+            .arg("/C")
+            .raw_arg(line)
+            .creation_flags(CREATE_NO_WINDOW)
             .spawn()
         {
             let _ = fs::remove_file(&current);

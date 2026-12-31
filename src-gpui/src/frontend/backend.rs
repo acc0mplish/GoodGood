@@ -41,6 +41,12 @@ impl Desktop {
                     | "set_desktop_monitor"
                     | "set_taskbar_monitor"
                     | "set_monitor_style"
+                    | "set_profile_active"
+                    | "set_profile_create"
+                    | "set_profile_duplicate"
+                    | "set_profile_rename"
+                    | "set_profile_delete"
+                    | "set_profile_reset"
                     | "taskbar_monitors"
                     | "taskbar_monitor_status"
             ) {

@@ -8,7 +8,8 @@
     "motion": "Animaciones",
     "data": "Datos e historial",
     "rules": "Reglas",
-    "update": "Actualizaciones"
+    "update": "Actualizaciones",
+    "profiles": "Perfiles"
   },
   "toggle": {
     "on": "Activado",
@@ -781,5 +782,59 @@
     },
     "reset": "Restablecer",
     "saveFailed": "No se pudieron guardar las preferencias de la interfaz. Compruebe que se pueda escribir en la carpeta de configuración."
+  },
+  "profiles": {
+    "title": "Perfiles",
+    "desc": "Un perfil reúne los monitores de la barra de tareas y del escritorio, la bandeja, las alertas, las reglas de procesos, los intervalos de muestreo en segundo plano y la grabación del historial. Los ajustes globales como idioma, tema, atajos y actualizaciones no cambian.",
+    "active": "Activo",
+    "use": "Cambiar",
+    "duplicate": "Duplicar",
+    "delete": "Eliminar",
+    "reset": "Restablecer valores",
+    "rename": "Guardar nombre",
+    "new": "Nuevo perfil",
+    "defaultName": "Nuevo perfil",
+    "copySuffix": "copia",
+    "namePlaceholder": "Nombre del perfil",
+    "userDesc": "Perfil de usuario",
+    "unnamed": "Perfil sin nombre",
+    "copyLabel": "Duplicar {name}",
+    "resetLabel": "Restablecer {name}",
+    "deleteLabel": "Eliminar {name}",
+    "presets": {
+      "work": {
+        "name": "Trabajo",
+        "desc": "Un conjunto equilibrado de monitores, alertas y bandeja cercano a los valores predeterminados."
+      },
+      "gaming": {
+        "name": "Juegos",
+        "desc": "Prioriza GPU, CPU y memoria en la barra de tareas y la bandeja y desactiva los avisos de alerta."
+      },
+      "power": {
+        "name": "Ahorro de energía",
+        "desc": "Usa el intervalo de muestreo en segundo plano más largo, desactiva el monitor de escritorio y la grabación del historial, y mantiene la configuración de alertas."
+      },
+      "server": {
+        "name": "Servidor",
+        "desc": "Permanece en la bandeja, desactiva el monitor de escritorio y se centra en CPU, memoria, disco, red, alertas e historial."
+      }
+    },
+    "resetDialog": {
+      "title": "¿Restablecer este perfil?",
+      "body": "Restaura los ajustes de '{name}' a sus valores predeterminados.",
+      "confirm": "Restablecer"
+    },
+    "deleteDialog": {
+      "title": "¿Eliminar este perfil?",
+      "body": "Elimina '{name}'. Si está activo, se activa el preajuste Trabajo.",
+      "confirm": "Eliminar"
+    },
+    "errors": {
+      "notFound": "No se encontró el perfil.",
+      "builtin": "Los preajustes integrados no se pueden eliminar.",
+      "limit": "No se pueden crear más perfiles.",
+      "name": "Escribe un nombre de perfil de 1 a 40 caracteres.",
+      "failed": "No se pudo guardar la configuración del perfil."
+    }
   }
 }

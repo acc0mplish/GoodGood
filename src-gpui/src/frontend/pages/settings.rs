@@ -12,10 +12,12 @@ use goodgood_core::thresholds::{HeatEmphasis, UsageResource};
 use gpui_kit::base::ElementExt;
 
 mod ai_access;
+mod profiles;
 mod rule_affinity;
 
-pub(super) const SECTIONS: [&str; 9] = [
+pub(super) const SECTIONS: [&str; 10] = [
     "language",
+    "profiles",
     "startup",
     "hotkey",
     "privilege",
@@ -28,6 +30,7 @@ pub(super) const SECTIONS: [&str; 9] = [
 fn section_icon(section: &str) -> &'static str {
     match section {
         "language" => "GlobeIcon",
+        "profiles" => "UserIcon",
         "startup" => "PowerIcon",
         "hotkey" => "KeyboardIcon",
         "privilege" => "ShieldIcon",
@@ -1807,6 +1810,7 @@ impl Desktop {
                     ),
                 ));
             }
+            "profiles" => self.profile_cards(settings, &mut cards, window, cx),
             "startup" => {
                 let autostart = self.setting_toggle(
                     "autostart",
@@ -5500,6 +5504,17 @@ impl Desktop {
             "install_update" => {
                 self.ui.busy.remove("install");
             }
+            "set_profile_active"
+            | "set_profile_create"
+            | "set_profile_duplicate"
+            | "set_profile_rename"
+            | "set_profile_delete"
+            | "set_profile_reset" => {
+                self.ui
+                    .inputs
+                    .retain(|key, _| !key.starts_with("profileName:"));
+                self.ui.errors.remove("profiles");
+            }
             "clear_device_dropouts" => {
                 self.ui.busy.remove("clearDeviceDropouts");
                 self.notify_toast(
@@ -5666,6 +5681,22 @@ impl Desktop {
             }
             "set_history_enabled" => {
                 self.notify_toast(ToastKind::Error, wrapped("settings.data.history.error"))
+            }
+            "set_profile_active"
+            | "set_profile_create"
+            | "set_profile_duplicate"
+            | "set_profile_rename"
+            | "set_profile_delete"
+            | "set_profile_reset" => {
+                let code = error.as_str().unwrap_or("unknown");
+                let key = match code {
+                    "profileNotFound" => "settings.profiles.errors.notFound",
+                    "profileBuiltin" => "settings.profiles.errors.builtin",
+                    "profileLimit" => "settings.profiles.errors.limit",
+                    "profileName" => "settings.profiles.errors.name",
+                    _ => "settings.profiles.errors.failed",
+                };
+                self.notify_toast(ToastKind::Error, label(key));
             }
             "set_rules" => self.notify_toast(ToastKind::Error, wrapped("settings.rules.error")),
             "set_alerts" | "set_thresholds" => {

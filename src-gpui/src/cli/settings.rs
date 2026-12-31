@@ -287,7 +287,7 @@ mod tests {
         )
         .unwrap();
         let summary = import_dir(&target, &file).unwrap();
-        assert_eq!(summary.changed_settings, 4);
+        assert_eq!(summary.changed_settings, 5);
         assert_eq!(summary.changed_preferences, 1);
         assert_eq!(summary.rules, 1);
         assert_eq!(summary.unknown_keys, 0);
@@ -295,6 +295,8 @@ mod tests {
         assert_eq!(imported.theme, crate::settings::Theme::Dark);
         assert!(!imported.close_to_tray);
         assert_eq!(imported.rules.len(), 1);
+        assert_eq!(imported.active_profile, "preset-work");
+        assert_eq!(imported.profiles.len(), 4);
         assert_eq!(imported.onboarding, 2);
         assert_eq!(imported.seen_version, "2026.12.0");
         assert!(imported.kernel_sensors);

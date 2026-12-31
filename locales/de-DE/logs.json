@@ -297,5 +297,7 @@
     "banner": "Ansicht, die aus einem Eintrag geöffnet wurde.",
     "back": "Zurück zu {name}"
   },
-  "unreadCount": "Nicht gelesene Kanäle: {count} · {reason}"
+  "unreadChannels": "Nicht gelesene Kanäle: {count}",
+  "permissionHint": "Einige Kanäle erfordern Administratorrechte.",
+  "openPermission": "Einstellungen → Berechtigungen"
 }

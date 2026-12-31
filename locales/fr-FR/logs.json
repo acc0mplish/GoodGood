@@ -297,5 +297,7 @@
     "banner": "Vue ouverte depuis un élément.",
     "back": "Retour à {name}"
   },
-  "unreadCount": "Canaux non lus : {count} · {reason}"
+  "unreadChannels": "Canaux non lus : {count}",
+  "permissionHint": "Certains canaux nécessitent des droits d’administrateur.",
+  "openPermission": "Paramètres → Autorisations"
 }

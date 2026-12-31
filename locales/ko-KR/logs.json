@@ -297,5 +297,7 @@
     "banner": "항목을 열어 좁힌 화면입니다.",
     "back": "{name} 화면으로 돌아가기"
   },
-  "unreadCount": "읽지 못한 채널 {count}개 · {reason}"
+  "unreadChannels": "읽지 못한 채널 {count}개",
+  "permissionHint": "관리자 권한이 필요한 채널이 있습니다.",
+  "openPermission": "설정 → 권한"
 }

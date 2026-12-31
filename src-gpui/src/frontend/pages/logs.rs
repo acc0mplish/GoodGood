@@ -144,6 +144,30 @@ mod helpers {
         }
     }
 
+    /// More unread channels than fit as rows: the list folds behind a count.
+    pub(super) fn folded_failures(failures: &[(String, Failure)]) -> bool {
+        failures.len() > 6
+    }
+
+    /// The unread channels shown as rows: all when unfolded, none while folded.
+    pub(super) fn visible_failures(
+        failures: &[(String, Failure)],
+        open: bool,
+    ) -> &[(String, Failure)] {
+        if folded_failures(failures) && !open {
+            &[]
+        } else {
+            failures
+        }
+    }
+
+    /// A channel was blocked by permissions.
+    pub(super) fn permission_denied(failures: &[(String, Failure)]) -> bool {
+        failures
+            .iter()
+            .any(|(_, failure)| *failure == Failure::Denied)
+    }
+
     pub(super) fn level_look(event: &Event, p: &Palette) -> (&'static str, Hsla, &'static str) {
         match event.audit {
             Some(Audit::Failure) => ("LockIcon", p.danger, "failure"),
@@ -356,7 +380,7 @@ impl Desktop {
             && !security_denied
             && (self.logs.file.is_none() || !events.is_empty())
         {
-            page = page.child(self.logs_failures(&failures, p));
+            page = page.child(self.logs_failures(&failures, p, cx));
         }
         page.children(bar)
             .child(
@@ -1092,51 +1116,87 @@ impl Desktop {
         row.child(fixed(ID_WIDTH).text_right().child(label("logs.column.id")))
     }
 
-    fn logs_failures(&self, failures: &[(String, Failure)], p: Palette) -> AnyElement {
+    fn logs_failures(
+        &self,
+        failures: &[(String, Failure)],
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mut box_ = div().flex().flex_col().gap(px(4.)).px(px(12.)).mt(px(8.));
         box_ = box_.text_size(theme::font(12.)).text_color(p.ink);
         let mark = icon("WarningIcon", p.danger).size(px(14.)).flex_shrink_0();
-        if failures.len() > 6 {
-            // All logs hold many channels that need administrator rights:
-            // count them by reason instead of filling the page with names.
-            let mut groups: Vec<(String, usize)> = Vec::new();
-            for (_, failure) in failures {
-                let reason = failure_text(failure);
-                if let Some((_, count)) = groups.iter_mut().find(|(kept, _)| *kept == reason) {
-                    *count += 1;
+        // All logs hold many channels that need administrator rights: fold the
+        // list and let the visitor open it to see every channel and reason.
+        let folded = folded_failures(failures);
+        if folded {
+            let open = self.logs.failures_open;
+            let toggle = Button::new(SharedString::from("logs-unread-toggle"))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .cursor_pointer()
+                .role(Role::Button)
+                .aria_expanded(open)
+                .accessibility_label(label(if open {
+                    "common.collapse"
                 } else {
-                    groups.push((reason, 1));
-                }
-            }
-            for (reason, count) in groups {
+                    "common.expand"
+                }))
+                .child(mark.clone())
+                .child(tr!(
+                    "logs.unreadChannels",
+                    count = theme::count(failures.len() as f64)
+                ))
+                .child(icon(if open { "ChevronUp" } else { "ChevronDown" }, p.muted).size(px(12.)))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.logs.failures_open = !this.logs.failures_open;
+                    cx.notify();
+                }));
+            box_ = box_.child(toggle);
+        }
+        if !folded || self.logs.failures_open {
+            for (channel, failure) in visible_failures(failures, self.logs.failures_open) {
+                let name = div()
+                    .font_weight(theme::LABEL_WEIGHT)
+                    .child(channel_name(channel));
+                let reason = div().text_color(p.muted).child(failure_text(failure));
                 box_ = box_.child(
                     div()
                         .flex()
                         .items_center()
                         .gap(px(6.))
                         .child(mark.clone())
-                        .child(tr!(
-                            "logs.unreadCount",
-                            count = theme::count(count as f64),
-                            reason = reason
-                        )),
+                        .child(name)
+                        .child(reason),
                 );
             }
-            return box_.into_any_element();
         }
-        for (channel, failure) in failures {
-            let name = div()
-                .font_weight(theme::LABEL_WEIGHT)
-                .child(channel_name(channel));
-            let reason = div().text_color(p.muted).child(failure_text(failure));
+        if permission_denied(failures) {
+            let mut actions = div().flex().flex_wrap().items_center().gap(px(6.));
+            actions = actions.child(
+                self.btn_small(
+                    "logs-open-permission",
+                    label("logs.openPermission"),
+                    Some("ShieldIcon"),
+                    Tone::Plain,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.locate_setting("privilege", "administrator", window, cx)
+                })),
+            );
+            actions = actions.child(self.logs_elevate_button("logs-unread-elevate", false, cx));
             box_ = box_.child(
                 div()
                     .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(mark.clone())
-                    .child(name)
-                    .child(reason),
+                    .flex_col()
+                    .gap(px(4.))
+                    .ml(px(20.))
+                    .child(
+                        div()
+                            .text_color(p.muted)
+                            .child(label("logs.permissionHint")),
+                    )
+                    .child(actions),
             );
         }
         box_.into_any_element()
@@ -1426,8 +1486,8 @@ impl Desktop {
 mod tests {
     use super::empty_find_bodies;
     use super::helpers::{
-        ChannelLabel, channel_label, channel_label_for, failure_text, multi_channel, one_line,
-        security_denied,
+        ChannelLabel, channel_label, channel_label_for, failure_text, folded_failures,
+        multi_channel, one_line, permission_denied, security_denied, visible_failures,
     };
     use crate::frontend::logs::model::Shown;
     use goodgood_core::event_log::Failure;
@@ -1495,6 +1555,31 @@ mod tests {
         assert!(!security_denied(true, &channels, &failures));
         assert!(!security_denied(false, &[], &failures));
         assert!(!security_denied(false, &channels, &[]));
+    }
+
+    #[test]
+    fn unread_channels_fold_only_when_there_are_many_and_open_to_all_names() {
+        let failures = |count: usize| -> Vec<(String, Failure)> {
+            (0..count)
+                .map(|index| (format!("Channel-{index}"), Failure::Denied))
+                .collect()
+        };
+        for count in [0, 1, 6] {
+            let list = failures(count);
+            assert!(!folded_failures(&list));
+            assert_eq!(visible_failures(&list, false).len(), count);
+            assert_eq!(visible_failures(&list, true).len(), count);
+        }
+        let list = failures(7);
+        assert!(folded_failures(&list));
+        assert!(visible_failures(&list, false).is_empty());
+        assert_eq!(visible_failures(&list, true), list.as_slice());
+        assert!(permission_denied(&list));
+        assert!(!permission_denied(&failures(0)));
+        assert!(!permission_denied(&[(
+            "System".to_owned(),
+            Failure::Missing
+        )]));
     }
 
     #[test]

@@ -297,5 +297,7 @@
     "banner": "Showing the view opened from an item.",
     "back": "Back to {name}"
   },
-  "unreadCount": "Unread channels: {count} · {reason}"
+  "unreadChannels": "Unread channels: {count}",
+  "permissionHint": "Some channels need administrator permissions.",
+  "openPermission": "Settings → Permissions"
 }

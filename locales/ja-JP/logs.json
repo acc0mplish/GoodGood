@@ -297,5 +297,7 @@
     "banner": "項目から開いた画面です。",
     "back": "{name} に戻る"
   },
-  "unreadCount": "読み取れなかったチャンネル {count} 件 · {reason}"
+  "unreadChannels": "読み取れなかったチャンネル {count} 件",
+  "permissionHint": "管理者権限が必要なチャンネルがあります。",
+  "openPermission": "設定 → 権限"
 }

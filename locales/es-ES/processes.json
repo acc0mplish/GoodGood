@@ -423,6 +423,29 @@
     "missing": "El archivo ejecutable no está en disco",
     "location": "Ubicación del archivo"
   },
+  "conditions": {
+    "elevated": "Administrador",
+    "unsigned": "Sin firma",
+    "network": "Usando red",
+    "ruleMatch": "Coincide con regla",
+    "matched": "Coincide",
+    "mode": {
+      "hide": "Ocultar",
+      "highlight": "Resaltar"
+    },
+    "reset": "Borrar condiciones"
+  },
+  "searchPresets": {
+    "menu": "Búsquedas guardadas",
+    "save": "Guardar búsqueda actual…",
+    "saveTitle": "Guardar ajuste de búsqueda",
+    "saveDescription": "Guarda el texto de búsqueda, la ordenación, las condiciones rápidas y la vista de solo anclados actuales con un nombre.",
+    "namePlaceholder": "Nombre del ajuste",
+    "deleteMenu": "Eliminar búsqueda guardada",
+    "empty": "No hay ajustes guardados",
+    "invalid": "Escriba un nombre para el ajuste.",
+    "limit": "Se pueden guardar hasta 20 ajustes."
+  },
   "pin": {
     "only": "Mostrar solo anclados",
     "unpinAll": "Desanclar todo"

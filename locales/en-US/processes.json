@@ -419,6 +419,29 @@
     "missing": "Executable file is not on disk",
     "location": "File location"
   },
+  "conditions": {
+    "elevated": "Administrator",
+    "unsigned": "Unsigned",
+    "network": "Using network",
+    "ruleMatch": "Rule match",
+    "matched": "Match",
+    "mode": {
+      "hide": "Hide",
+      "highlight": "Highlight"
+    },
+    "reset": "Clear conditions"
+  },
+  "searchPresets": {
+    "menu": "Saved searches",
+    "save": "Save current search…",
+    "saveTitle": "Save search preset",
+    "saveDescription": "Save the current search text, sort, quick conditions, and pinned-only view under a name.",
+    "namePlaceholder": "Preset name",
+    "deleteMenu": "Delete search preset",
+    "empty": "No saved presets",
+    "invalid": "Enter a preset name.",
+    "limit": "Up to 20 presets can be saved."
+  },
   "pin": {
     "only": "Show pinned only",
     "unpinAll": "Unpin all"

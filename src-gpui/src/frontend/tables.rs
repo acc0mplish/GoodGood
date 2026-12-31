@@ -1976,6 +1976,7 @@ impl TableDelegate for NativeTable {
             // A group's heading in its colour (`groups`).
             .when_some(tint, |d, tint| d.bg(tint))
             .when(fresh, |d| d.bg(p.network.opacity(0.15)))
+            .when(row.highlight, |d| d.bg(p.accent.opacity(0.10)))
             .when_some(emphasis, |d, (kind, alpha)| {
                 let color = match kind {
                     activity::Kind::New => p.good,
@@ -2066,6 +2067,8 @@ struct WidthShape {
     columns: Vec<String>,
     pinned: Vec<String>,
     pinned_only: bool,
+    conditions: conditions::Conditions,
+    rules: Vec<String>,
     locale: goodgood_core::i18n::Locale,
 }
 /// What the measured list is built from besides the sample, taken on the
@@ -2077,6 +2080,8 @@ pub(in crate::frontend) struct WidthSource {
     visibility: Option<visibility::Rules>,
     columns: columns::Preferences,
     pinned: HashSet<String>,
+    conditions: conditions::Conditions,
+    rules: Vec<String>,
     bits: bool,
 }
 impl WidthSource {
@@ -2085,6 +2090,7 @@ impl WidthSource {
     pub(in crate::frontend) fn build(self, snapshot: &Value) -> WidthRows {
         let none = HashSet::new();
         let users = model::UserGroups::grouping(values(&snapshot["sessions"]), self.shape.users);
+        let matcher = conditions::Matcher::new(&self.conditions, self.rules.clone());
         let rows = model::process_rows(
             values(&snapshot["processes"]),
             model::ProcessOptions {
@@ -2101,6 +2107,7 @@ impl WidthSource {
                 user_folds: &none,
                 pinned: &self.pinned,
                 pinned_only: self.shape.pinned_only,
+                conditions: Some(&matcher),
                 open: true,
             },
         );
@@ -2191,6 +2198,9 @@ impl Desktop {
             let visibility = self.visibility_rules("processes");
             let hosted = self.hosted_services();
             let pinned = self.process_pins();
+            let conditions_state = conditions::Conditions::load(&self.prefs);
+            let rules = conditions::rules_from_data(&self.data);
+            let matcher = conditions::Matcher::new(&conditions_state, rules);
             let options = model::ProcessOptions {
                 mode: &self.view,
                 query: &self.query,
@@ -2205,6 +2215,7 @@ impl Desktop {
                 user_folds: &self.user_folds,
                 pinned: &pinned,
                 pinned_only: self.pinned_only(),
+                conditions: Some(&matcher),
                 open: false,
             };
             if self.activity.exited_is_empty() {
@@ -2305,7 +2316,13 @@ impl Desktop {
     }
     /// What the process list measured for the column widths depends on
     /// besides the sample.
-    fn width_shape(&self, columns: &columns::Preferences, pinned: &HashSet<String>) -> WidthShape {
+    fn width_shape(
+        &self,
+        columns: &columns::Preferences,
+        pinned: &HashSet<String>,
+        conditions: &conditions::Conditions,
+        rules: &[String],
+    ) -> WidthShape {
         let mut keys = columns.selected.clone();
         keys.sort();
         let mut pinned_keys: Vec<String> = pinned.iter().cloned().collect();
@@ -2317,6 +2334,8 @@ impl Desktop {
             columns: keys,
             pinned: pinned_keys,
             pinned_only: self.pinned_only(),
+            conditions: conditions.clone(),
+            rules: rules.to_vec(),
             locale: goodgood_core::i18n::locale(),
         }
     }
@@ -2334,7 +2353,9 @@ impl Desktop {
             return None;
         }
         let pinned = pins::current_keys(&self.prefs, &self.data);
-        let shape = self.width_shape(&columns, &pinned);
+        let conditions = conditions::Conditions::load(&self.prefs);
+        let rules = conditions::rules_from_data(&self.data);
+        let shape = self.width_shape(&columns, &pinned, &conditions, &rules);
         let due = self.width_rows.as_ref().is_none_or(|built| {
             built.rows.is_empty()
                 || built.shape != shape
@@ -2347,6 +2368,8 @@ impl Desktop {
             visibility: self.visibility_rules("processes"),
             columns,
             pinned,
+            conditions,
+            rules,
             bits: self.prefs.get::<String>("netUnit", "bytes".into()) == "bits",
         })
     }

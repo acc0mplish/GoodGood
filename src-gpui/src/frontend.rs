@@ -10,6 +10,7 @@ mod backend;
 mod charts;
 mod collation;
 mod columns;
+mod conditions;
 mod containers;
 mod devices;
 mod diagnostic_summary;

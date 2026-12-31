@@ -492,11 +492,21 @@ impl Desktop {
             "auditReview" => (label("auditPage.review.title"), String::new(), None),
             "auditEvidence" => (label("auditPage.report.title"), String::new(), None),
             "columns" => (label("processes.columns.choose"), String::new(), None),
-            "savePreset" => (
-                label("processes.presets.saveTitle"),
-                label("processes.presets.saveDescription"),
-                None,
-            ),
+            "savePreset" => {
+                if text(&args, "kind") == "search" {
+                    (
+                        label("processes.searchPresets.saveTitle"),
+                        label("processes.searchPresets.saveDescription"),
+                        None,
+                    )
+                } else {
+                    (
+                        label("processes.presets.saveTitle"),
+                        label("processes.presets.saveDescription"),
+                        None,
+                    )
+                }
+            }
             "visibility" => (label("processes.visibility.edit"), String::new(), None),
             "note" => (label("common.marks.note"), name.clone(), None),
             "update" => (String::new(), String::new(), None),
@@ -1632,7 +1642,12 @@ impl Desktop {
                 cx,
             ),
             "savePreset" => {
-                if let Err(error) = self.save_column_preset(&value) {
+                let saved = if text(args, "kind") == "search" {
+                    self.save_search_preset(&value)
+                } else {
+                    self.save_column_preset(&value)
+                };
+                if let Err(error) = saved {
                     if let Some(modal) = self.modal.as_mut() {
                         modal.error = Some(error);
                     }
@@ -1751,11 +1766,16 @@ impl Desktop {
                                 .child(modal.body.clone()),
                         )
                         .when_some(self.forms.get("value"), |d, input| {
+                            let placeholder = if text(&modal.args, "kind") == "search" {
+                                label("processes.searchPresets.namePlaceholder")
+                            } else {
+                                label("processes.presets.namePlaceholder")
+                            };
                             d.child(self.text_field(
                                 input,
                                 widgets::input(input),
                                 Field::Boxed,
-                                label("processes.presets.namePlaceholder").into(),
+                                placeholder.into(),
                                 true,
                                 window,
                                 cx,

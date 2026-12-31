@@ -419,6 +419,29 @@
     "missing": "Ausführbare Datei nicht auf dem Datenträger",
     "location": "Dateispeicherort"
   },
+  "conditions": {
+    "elevated": "Administrator",
+    "unsigned": "Nicht signiert",
+    "network": "Netzwerk aktiv",
+    "ruleMatch": "Regeltreffer",
+    "matched": "Treffer",
+    "mode": {
+      "hide": "Ausblenden",
+      "highlight": "Hervorheben"
+    },
+    "reset": "Bedingungen zurücksetzen"
+  },
+  "searchPresets": {
+    "menu": "Gespeicherte Suchen",
+    "save": "Aktuelle Suche speichern…",
+    "saveTitle": "Suchvoreinstellung speichern",
+    "saveDescription": "Speichert den aktuellen Suchtext, die Sortierung, die Schnellbedingungen und die Ansicht „nur angeheftet“ unter einem Namen.",
+    "namePlaceholder": "Name der Voreinstellung",
+    "deleteMenu": "Suchvoreinstellung löschen",
+    "empty": "Keine gespeicherten Voreinstellungen",
+    "invalid": "Geben Sie einen Namen für die Voreinstellung ein.",
+    "limit": "Es können bis zu 20 Voreinstellungen gespeichert werden."
+  },
   "pin": {
     "only": "Nur angeheftete anzeigen",
     "unpinAll": "Alle lösen"

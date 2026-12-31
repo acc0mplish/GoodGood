@@ -1258,6 +1258,13 @@ impl NativeTable {
                 near.then(|| label("startup.missing.title")),
             ));
         }
+        if row.highlight {
+            element = element.child(tag(
+                label("processes.conditions.matched"),
+                p.accent.opacity(0.55),
+                p.accent,
+            ));
+        }
         if row.pinned {
             let pin = icon("PinIcon", p.muted).flex_shrink_0();
             // The other lists' names fill their column, and the pin marks the

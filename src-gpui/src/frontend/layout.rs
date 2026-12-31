@@ -1761,6 +1761,16 @@ impl Desktop {
         let selected_name = selected
             .map(|s| text(s, "name").to_owned())
             .unwrap_or_default();
+        let selected_display = selected
+            .map(|s| {
+                let display = text(s, "displayName");
+                if display.is_empty() {
+                    text(s, "name").to_owned()
+                } else {
+                    display.to_owned()
+                }
+            })
+            .unwrap_or_default();
         let dependencies = selected.and_then(|s| {
             let name = text(s, "name");
             self.data
@@ -1825,6 +1835,7 @@ impl Desktop {
                     "stopService".into(),
                     json!({
                         "name": name,
+                        "displayName": selected_display.clone(),
                         "dependents": dependents.clone(),
                         "dependentsState": dependents_state.clone(),
                         "together": together,

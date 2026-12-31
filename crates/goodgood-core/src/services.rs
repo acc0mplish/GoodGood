@@ -342,6 +342,20 @@ impl ServiceCatalog {
         wait_until_stopped(&svc, timeout)
     }
 
+    /// Whether the service currently reports stopped, for skipping a stop
+    /// request to a dependent that is already stopped.
+    pub fn is_stopped(&self, name: &str) -> Result<bool, ActionError> {
+        let scm = open_scm()?;
+        let svc = open_service(&scm, name, SERVICE_QUERY_STATUS)?;
+        let mut buf = vec![0u8; std::mem::size_of::<SERVICE_STATUS_PROCESS>()];
+        let mut needed = 0u32;
+        unsafe {
+            QueryServiceStatusEx(svc.0, SC_STATUS_PROCESS_INFO, Some(&mut buf), &mut needed)
+        }?;
+        let st = unsafe { std::ptr::read_unaligned(buf.as_ptr() as *const SERVICE_STATUS_PROCESS) };
+        Ok(st.dwCurrentState.0 == SERVICE_STOPPED)
+    }
+
     /// What this service needs to start and which services depend on it,
     /// read on demand. Failures are reported as states rather than errors.
     pub fn dependencies(&self, name: &str) -> ServiceDependencies {

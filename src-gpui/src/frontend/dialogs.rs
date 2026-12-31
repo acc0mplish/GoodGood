@@ -491,8 +491,10 @@ impl Desktop {
                 } else {
                     label("services.stop.together")
                 };
+                let display = text(&args, "displayName").to_owned();
+                let display = if display.is_empty() { name } else { display };
                 (
-                    tr!("services.stop.title", name = name),
+                    tr!("services.stop.title", name = display),
                     body,
                     Some((ask, !dependents.is_empty())),
                 )

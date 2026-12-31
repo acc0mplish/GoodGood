@@ -2831,6 +2831,9 @@ pub fn stop_service_tree(state: State<'_, AppState>, name: String) -> Result<(),
         );
     }
     for dependent in &dependencies.dependents {
+        if state.services.is_stopped(dependent).unwrap_or(false) {
+            continue;
+        }
         if let Err(error) = control_service_routed(&state, dependent, ServiceAction::Stop) {
             state.sampler.send(Control::Refresh);
             return Err(error);

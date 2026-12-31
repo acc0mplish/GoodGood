@@ -243,7 +243,11 @@ impl Desktop {
         // The rows of an inspection are built off the UI thread from the reply
         // and kept by the dialog; the reply is not kept with the other data.
         if pending.command == "inspect_process" {
-            self.inspect_arrived(&pending.args, result, cx);
+            if boolean(&pending.args, "details") {
+                self.details_threads_arrived(&pending.args, result, cx);
+            } else {
+                self.inspect_arrived(&pending.args, result, cx);
+            }
             return;
         }
         if pending.command == "audio_sessions" {
@@ -968,7 +972,7 @@ impl Desktop {
     /// sensor state, an open dialog, menu or drag, and a hidden window draw
     /// everything.
     pub(in crate::frontend) fn notify_snapshot(
-        &self,
+        &mut self,
         full: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -998,6 +1002,7 @@ impl Desktop {
             // the status bar. The toolbar and the navigation read none of it:
             // they replay.
             if self.page == "processes" {
+                self.details_threads_tick(window, cx);
                 // The page places its regions and draws the list's scrollbar.
                 // The list was told when its rows were installed; the cards
                 // show every sample, the details pane what it follows.

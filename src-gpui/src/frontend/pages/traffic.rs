@@ -2,6 +2,7 @@
 //! local capture proxy, its request list and the selected exchange.
 use super::*;
 use crate::frontend::widgets::ButtonExt;
+use gpui_kit::component::scroll::ScrollableElement;
 use std::ops::Range;
 
 const ROW_HEIGHT: f32 = 30.;
@@ -169,6 +170,11 @@ pub(in crate::frontend) fn traffic_matches(row: &Value, query: &str) -> bool {
                 "id" => row["id"]
                     .as_u64()
                     .is_some_and(|id| value.parse::<u64>().is_ok_and(|expected| id == expected)),
+                "ids" => row["id"].as_u64().is_some_and(|id| {
+                    value
+                        .split(',')
+                        .any(|part| part.parse::<u64>().is_ok_and(|expected| id == expected))
+                }),
                 _ => contains(text(row, "url"), token),
             }
         } else {
@@ -438,6 +444,17 @@ fn row_error_key(code: &str) -> Option<&'static str> {
         "tlsUnavailable" => Some("connections.traffic.error.tlsUnavailable"),
         "tlsTimeout" => Some("connections.traffic.error.tlsTimeout"),
         "tlsHandshakeFailed" => Some("connections.traffic.error.tlsHandshakeFailed"),
+        "upstreamTimeout" => Some("connections.traffic.error.upstreamTimeout"),
+        "upstreamUnavailable" => Some("connections.traffic.error.upstreamUnavailable"),
+        "upstreamClosed" => Some("connections.traffic.error.upstreamClosed"),
+        "upstreamProtocol" => Some("connections.traffic.error.upstreamProtocol"),
+        "upstreamWriteFailed" => Some("connections.traffic.error.upstreamWriteFailed"),
+        "upstreamTls" => Some("connections.traffic.error.upstreamTls"),
+        "upstreamName" => Some("connections.traffic.error.upstreamName"),
+        "rootsUnavailable" => Some("connections.traffic.error.rootsUnavailable"),
+        "bodyRelayFailed" => Some("connections.traffic.error.bodyRelayFailed"),
+        "responseRelayFailed" => Some("connections.traffic.error.responseRelayFailed"),
+        "clientWriteFailed" => Some("connections.traffic.error.clientWriteFailed"),
         "replayUnsupported" => Some("connections.traffic.error.replayUnsupported"),
         "replayBodyTooLarge" => Some("connections.traffic.error.replayBodyTooLarge"),
         "replayTimeout" => Some("connections.traffic.error.replayTimeout"),
@@ -469,6 +486,16 @@ fn error_key(code: &str) -> &'static str {
         "harInvalid" => "connections.traffic.error.harInvalid",
         "harTooManyEntries" => "connections.traffic.error.harTooManyEntries",
         "harEmpty" => "connections.traffic.error.harEmpty",
+        "diagnosisWriteFailed" => "connections.traffic.error.diagnosisWriteFailed",
+        "baselineWriteFailed" => "connections.traffic.error.baselineWriteFailed",
+        "baselineReadFailed" => "connections.traffic.error.baselineReadFailed",
+        "baselineInvalid" => "connections.traffic.error.baselineInvalid",
+        "baselineVersion" => "connections.traffic.error.baselineVersion",
+        "notBaseline" => "connections.traffic.error.baselineInvalid",
+        "baselineTooLarge" => "connections.traffic.error.baselineTooLarge",
+        "noTraffic" => "connections.traffic.error.noTraffic",
+        "invalidRules" => "connections.traffic.error.invalidRules",
+        "invalidLimit" => "connections.traffic.error.invalidLimit",
         "replay" | "replayFailed" => "connections.traffic.error.failed",
         "replayUnsupported" => "connections.traffic.error.replayUnsupported",
         "replayBodyTooLarge" => "connections.traffic.error.replayBodyTooLarge",
@@ -478,6 +505,122 @@ fn error_key(code: &str) -> &'static str {
         "replayResponseFailed" => "connections.traffic.error.replayResponseFailed",
         _ => "connections.traffic.error.failed",
     }
+}
+
+/// One-line stage summary for a request row, with its largest measured stage.
+fn timings_line(row: &Value) -> Option<String> {
+    let timings = row.get("timings")?;
+    if !timings.is_object() {
+        return None;
+    }
+    let phases = [
+        ("dnsMs", "dns"),
+        ("tcpMs", "connect"),
+        ("tlsMs", "tls"),
+        ("sendMs", "send"),
+        ("waitMs", "wait"),
+        ("receiveMs", "receive"),
+    ];
+    let mut parts = Vec::new();
+    let mut largest: Option<(&str, u64)> = None;
+    for (field, key) in phases {
+        if let Some(ms) = timings.get(field).and_then(Value::as_u64) {
+            parts.push(format!(
+                "{} {}",
+                label(&format!("connections.traffic.timings.{key}")),
+                duration_ms_text(ms)
+            ));
+            if largest.is_none_or(|(_, best)| ms > best) {
+                largest = Some((key, ms));
+            }
+        }
+    }
+    if timings["reusedConnection"].as_bool() == Some(true) {
+        parts.push(label("connections.traffic.timings.reused"));
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let mut line = parts.join(" · ");
+    if let Some((key, ms)) = largest {
+        line.push_str(" · ");
+        line.push_str(&tr!(
+            "connections.traffic.timings.bottleneck",
+            phase = label(&format!("connections.traffic.timings.{key}")),
+            value = duration_ms_text(ms)
+        ));
+    }
+    Some(line)
+}
+
+fn finding_detail(finding: &Value) -> String {
+    let kind = text(finding, "kind");
+    let count = finding["count"].as_u64().unwrap_or(0);
+    let params = &finding["params"];
+    match kind {
+        "connectionFailed" | "tlsFailed" => finding["error"]
+            .as_str()
+            .map(|code| {
+                row_error_key(code)
+                    .map(label)
+                    .unwrap_or_else(|| code.to_owned())
+            })
+            .unwrap_or_else(|| label("connections.traffic.error.failed")),
+        "serverError" => tr!(
+            "connections.traffic.diagnosis.detail.serverError",
+            count = count
+        ),
+        "slowResponse" => {
+            let samples = params["samples"].as_u64().unwrap_or(0);
+            if finding["certainty"].as_str() == Some("insufficientSample") {
+                tr!(
+                    "connections.traffic.diagnosis.detail.slowLow",
+                    samples = samples,
+                    count = count
+                )
+            } else {
+                tr!(
+                    "connections.traffic.diagnosis.detail.slow",
+                    p95 = params["p95Ms"].as_u64().unwrap_or(0),
+                    samples = samples,
+                    count = count
+                )
+            }
+        }
+        "certificateExpiring" => finding["error"]
+            .as_str()
+            .map(|code| {
+                row_error_key(code)
+                    .map(label)
+                    .unwrap_or_else(|| code.to_owned())
+            })
+            .unwrap_or_default(),
+        "userRule" => {
+            let name = finding["ruleName"].as_str().unwrap_or("");
+            let category = finding["ruleCategory"].as_str().unwrap_or("");
+            if category.is_empty() {
+                tr!("connections.traffic.diagnosis.detail.rule", name = name)
+            } else {
+                tr!(
+                    "connections.traffic.diagnosis.detail.ruleCategory",
+                    name = name,
+                    category = category
+                )
+            }
+        }
+        _ => String::new(),
+    }
+}
+
+fn finding_action(finding: &Value) -> String {
+    if let Some(action) = finding["nextAction"]
+        .as_str()
+        .filter(|action| !action.is_empty())
+    {
+        return action.to_owned();
+    }
+    let kind = text(finding, "kind");
+    label(&format!("connections.traffic.diagnosis.action.{kind}"))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -845,10 +988,14 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         let rows = value["rows"].take();
+        let diagnosis = value["diagnosis"].take();
         self.traffic_status = value["status"].clone();
         self.traffic_revision = self.traffic_status["revision"]
             .as_u64()
             .unwrap_or(self.traffic_revision);
+        if diagnosis.is_object() {
+            self.traffic_diagnosis = diagnosis;
+        }
         if let Some(rows) = rows.as_array() {
             self.traffic_rows = Arc::new(rows.clone());
             if let Some(id) = self.traffic_selected
@@ -1064,6 +1211,668 @@ impl Desktop {
             .into_any_element()
     }
 
+    fn traffic_diagnosis_panel(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let diagnosis = self.traffic_diagnosis.clone();
+        if !diagnosis.is_object() {
+            return None;
+        }
+        let p = self.palette;
+        let owner = cx.entity().downgrade();
+        let mono = theme::mono_font(cx);
+        let chip = |id: String,
+                    text: String,
+                    action: &'static str,
+                    value: Value,
+                    active: bool|
+         -> AnyElement {
+            let view = owner.clone();
+            let mut chip = div()
+                .id(id)
+                .h(px(22.))
+                .px(px(7.))
+                .rounded(px(4.))
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .border_1()
+                .border_color(if active {
+                    p.accent.opacity(0.55)
+                } else {
+                    p.stroke
+                })
+                .text_size(theme::font(11.))
+                .font_family(mono.clone())
+                .cursor_pointer()
+                .when(active, |d| {
+                    d.bg(p.accent.opacity(0.15)).text_color(p.accent)
+                })
+                .when(!active, |d| {
+                    d.text_color(p.muted)
+                        .hover(move |s| s.bg(p.hover).text_color(p.ink))
+                });
+            chip = chip.on_click(move |_, window, cx| {
+                if let Some(view) = view.upgrade() {
+                    view.update(cx, |this, cx| {
+                        this.act(Action::Traffic(action.into(), value.clone()), window, cx);
+                    });
+                }
+            });
+            chip.child(text).into_any_element()
+        };
+        let findings = diagnosis["findings"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let hosts = diagnosis["hosts"].as_array().cloned().unwrap_or_default();
+        let active: Vec<Value> = findings
+            .iter()
+            .filter(|finding| !finding["knownService"].as_bool().unwrap_or(false))
+            .cloned()
+            .collect();
+        let known: Vec<Value> = findings
+            .iter()
+            .filter(|finding| finding["knownService"].as_bool().unwrap_or(false))
+            .cloned()
+            .collect();
+        let coverage = &diagnosis["coverage"];
+        let rows = coverage["rows"].as_u64().unwrap_or(0);
+        let limit = coverage["limit"].as_u64().unwrap_or(400);
+        let dropped = coverage["dropped"].as_u64().unwrap_or(0);
+        let running = coverage["running"].as_bool().unwrap_or(false);
+
+        let mut panel = div()
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .px(px(10.))
+            .py(px(6.))
+            .border_b_1()
+            .border_color(p.stroke)
+            .bg(p.control_face);
+        let mut header = div().flex().flex_wrap().items_center().gap(px(5.));
+        header = header
+            .child(chip(
+                "traffic-diagnosis-toggle".into(),
+                format!(
+                    "{} · {}",
+                    label("connections.traffic.diagnosis.title"),
+                    tr!(
+                        "connections.traffic.diagnosis.summary",
+                        findings = active.len(),
+                        hosts = hosts.len()
+                    )
+                ),
+                "diagnosisToggle",
+                Value::Null,
+                self.traffic_diagnosis_open,
+            ))
+            .child(chip(
+                "traffic-diagnosis-export".into(),
+                label("connections.traffic.diagnosis.exportJson"),
+                "exportDiagnosis",
+                Value::Null,
+                false,
+            ))
+            .child(chip(
+                "traffic-diagnosis-har".into(),
+                label("connections.traffic.diagnosis.exportHarRedacted"),
+                "exportHarRedacted",
+                Value::Null,
+                false,
+            ))
+            .child(chip(
+                "traffic-baseline-save".into(),
+                label("connections.traffic.diagnosis.saveBaseline"),
+                "saveBaseline",
+                Value::Null,
+                false,
+            ))
+            .child(chip(
+                "traffic-baseline-compare".into(),
+                label("connections.traffic.diagnosis.compareBaseline"),
+                "compareBaseline",
+                Value::Null,
+                false,
+            ))
+            .child(chip(
+                "traffic-baseline-limits".into(),
+                label("connections.traffic.diagnosis.limits"),
+                "limitsToggle",
+                Value::Null,
+                self.traffic_limits_open,
+            ))
+            .child(chip(
+                "traffic-rules-toggle".into(),
+                label("connections.traffic.diagnosis.rules"),
+                "rulesToggle",
+                Value::Null,
+                self.traffic_rules_open,
+            ));
+        panel = panel.child(header);
+        if let Some(report) = &self.traffic_baseline {
+            let mut block = div()
+                .flex()
+                .flex_col()
+                .gap(px(3.))
+                .px(px(8.))
+                .py(px(5.))
+                .rounded(px(4.))
+                .border_1()
+                .border_color(p.stroke)
+                .bg(p.layer)
+                .text_size(theme::font(11.));
+            let mut counts_line = div().flex().flex_wrap().items_center().gap(px(8.)).child(
+                div()
+                    .font_weight(theme::LABEL_WEIGHT)
+                    .text_color(p.ink)
+                    .child(label("connections.traffic.diagnosis.baselineTitle")),
+            );
+            if let Some(counts) = report["counts"].as_object() {
+                for key in [
+                    "errorIncreased",
+                    "slower",
+                    "disappeared",
+                    "new",
+                    "insufficientSample",
+                    "same",
+                ] {
+                    counts_line = counts_line.child(div().text_color(p.muted).child(format!(
+                        "{} {}",
+                        label(&format!("connections.traffic.diagnosis.verdict.{key}")),
+                        counts.get(key).and_then(Value::as_u64).unwrap_or(0)
+                    )));
+                }
+            }
+            counts_line = counts_line.child(chip(
+                "traffic-baseline-clear".into(),
+                label("connections.traffic.diagnosis.clearBaseline"),
+                "clearBaseline",
+                Value::Null,
+                false,
+            ));
+            block = block.child(counts_line);
+            if let Some(routes) = report["routes"].as_array() {
+                let mut list = div().flex().flex_col().gap(px(2.));
+                for route in routes.iter().take(40) {
+                    let verdict = text(route, "verdict");
+                    let color = match verdict {
+                        "errorIncreased" | "disappeared" => p.danger,
+                        "slower" => p.io,
+                        "new" => p.network,
+                        _ => p.muted,
+                    };
+                    let mut extra = String::new();
+                    if let Some(delta) = route["latencyDeltaMs"].as_i64()
+                        && verdict == "slower"
+                    {
+                        extra = format!(
+                            " · {}",
+                            tr!(
+                                "connections.traffic.diagnosis.verdict.slowDelta",
+                                ms = delta,
+                                percent = route["latencyDeltaPercent"]
+                                    .as_f64()
+                                    .unwrap_or(0.)
+                                    .round()
+                                    .max(0.) as i64
+                            )
+                        );
+                    } else if let Some(delta) = route["errorRateDelta"].as_f64()
+                        && verdict == "errorIncreased"
+                    {
+                        extra = format!(
+                            " · {}",
+                            tr!(
+                                "connections.traffic.diagnosis.verdict.errorDelta",
+                                percent = (delta * 100.).max(0.).round() as i64
+                            )
+                        );
+                    }
+                    list = list.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .font_family(mono.clone())
+                            .child(div().w(px(110.)).flex_shrink_0().text_color(color).child(
+                                label(&format!("connections.traffic.diagnosis.verdict.{verdict}")),
+                            ))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .truncate()
+                                    .text_color(p.muted)
+                                    .child(format!(
+                                        "{} {}{}",
+                                        text(route, "method"),
+                                        text(route, "host"),
+                                        text(route, "path")
+                                    )),
+                            )
+                            .child(div().flex_shrink_0().text_color(color).child(extra)),
+                    );
+                }
+                block = block.child(div().max_h(px(140.)).overflow_y_scrollbar().child(list));
+            }
+            panel = panel.child(block);
+        }
+        if !self.traffic_diagnosis_open {
+            return Some(panel.into_any_element());
+        }
+        let note = if rows == 0 {
+            label(if running {
+                "connections.traffic.diagnosis.coverageEmpty"
+            } else {
+                "connections.traffic.diagnosis.coverageStopped"
+            })
+        } else {
+            label("connections.traffic.diagnosis.coverageProxyOnly")
+        };
+        let mut coverage_line = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .text_size(theme::font(11.))
+            .text_color(p.muted)
+            .child(note);
+        if dropped > 0 {
+            coverage_line = coverage_line.child(tr!(
+                "connections.traffic.diagnosis.coverageLimit",
+                limit = limit,
+                dropped = dropped
+            ));
+        }
+        panel = panel.child(coverage_line);
+        if self.traffic_limits_open {
+            let mut editor = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .px(px(8.))
+                .py(px(5.))
+                .rounded(px(4.))
+                .border_1()
+                .border_color(p.stroke)
+                .bg(p.layer)
+                .text_size(theme::font(11.));
+            for (key, label_key) in [
+                ("trafficLimitLatencyMs", "limitLatencyMs"),
+                ("trafficLimitLatencyPercent", "limitLatencyPercent"),
+                ("trafficLimitErrorPercent", "limitErrorPercent"),
+            ] {
+                if let Some(input) = self.forms.get(key).cloned() {
+                    editor = editor.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .child(div().text_color(p.muted).child(label(&format!(
+                                "connections.traffic.diagnosis.{label_key}"
+                            ))))
+                            .child(div().w(px(64.)).child(self.text_field(
+                                &input,
+                                widgets::input(&input),
+                                widgets::Field::Boxed,
+                                label(&format!("connections.traffic.diagnosis.{label_key}")).into(),
+                                false,
+                                window,
+                                cx,
+                            ))),
+                    );
+                }
+            }
+            editor = editor
+                .child(chip(
+                    "traffic-limits-apply".into(),
+                    label("connections.traffic.diagnosis.apply"),
+                    "limitsApply",
+                    Value::Null,
+                    false,
+                ))
+                .child(chip(
+                    "traffic-limits-close".into(),
+                    label("connections.traffic.diagnosis.close"),
+                    "limitsClose",
+                    Value::Null,
+                    false,
+                ));
+            panel = panel.child(editor);
+        }
+        if self.traffic_rules_open {
+            let mut editor = div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .px(px(8.))
+                .py(px(5.))
+                .rounded(px(4.))
+                .border_1()
+                .border_color(p.stroke)
+                .bg(p.layer)
+                .text_size(theme::font(11.));
+            editor = editor
+                .child(
+                    div()
+                        .text_color(p.ink)
+                        .child(label("connections.traffic.diagnosis.rulesTitle")),
+                )
+                .child(
+                    div()
+                        .text_color(p.muted)
+                        .child(label("connections.traffic.diagnosis.rulesHint")),
+                );
+            if let Some(input) = self.forms.get("trafficRules").cloned() {
+                editor = editor.child(self.text_field(
+                    &input,
+                    widgets::input(&input),
+                    widgets::Field::Boxed,
+                    label("connections.traffic.diagnosis.rulesHint").into(),
+                    false,
+                    window,
+                    cx,
+                ));
+            }
+            let mut buttons = div().flex().items_center().gap(px(5.));
+            buttons = buttons
+                .child(chip(
+                    "traffic-rules-apply".into(),
+                    label("connections.traffic.diagnosis.apply"),
+                    "rulesApply",
+                    Value::Null,
+                    false,
+                ))
+                .child(chip(
+                    "traffic-rules-close".into(),
+                    label("connections.traffic.diagnosis.close"),
+                    "rulesClose",
+                    Value::Null,
+                    false,
+                ));
+            editor = editor.child(buttons);
+            if let Some(error) = &self.traffic_rules_error {
+                editor = editor.child(div().text_color(p.danger).child(label(
+                    if error == "invalidJson" {
+                        "connections.traffic.diagnosis.invalidJson"
+                    } else {
+                        "connections.traffic.error.invalidRules"
+                    },
+                )));
+            }
+            if let Some(errors) = diagnosis["ruleErrors"].as_array()
+                && !errors.is_empty()
+            {
+                editor = editor.child(div().text_color(p.io).child(tr!(
+                    "connections.traffic.diagnosis.ruleErrorCount",
+                    count = errors.len()
+                )));
+                for error in errors.iter().take(8) {
+                    let index = error["index"].as_u64().unwrap_or(0) + 1;
+                    let reason = text(error, "reason");
+                    let reason_text =
+                        label(&format!("connections.traffic.diagnosis.ruleError.{reason}"));
+                    editor = editor.child(div().text_color(p.io).child(tr!(
+                        "connections.traffic.diagnosis.ruleErrorItem",
+                        index = index,
+                        reason = reason_text
+                    )));
+                }
+            }
+            panel = panel.child(editor);
+        }
+        let card = |finding: &Value| -> AnyElement {
+            let id = text(finding, "id").to_owned();
+            let host = text(finding, "host").to_owned();
+            let kind = text(finding, "kind").to_owned();
+            let severity = text(finding, "severity").to_owned();
+            let certainty = text(finding, "certainty").to_owned();
+            let known = finding["knownService"].as_bool().unwrap_or(false);
+            let count = finding["count"].as_u64().unwrap_or(0);
+            let color = match severity.as_str() {
+                "actionNeeded" => p.danger,
+                "attention" => p.io,
+                _ => p.muted,
+            };
+            let evidence = finding["evidenceIds"]
+                .as_array()
+                .map(|ids| {
+                    ids.iter()
+                        .filter_map(Value::as_u64)
+                        .map(|id| id.to_string())
+                        .collect::<Vec<_>>()
+                        .join(",")
+                })
+                .unwrap_or_default();
+            let detail = finding_detail(finding);
+            let action = finding_action(finding);
+            let mut card = div()
+                .id(format!("traffic-finding-{id}"))
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .px(px(8.))
+                .py(px(5.))
+                .rounded(px(4.))
+                .border_1()
+                .border_color(p.stroke)
+                .bg(p.layer)
+                .text_size(theme::font(11.));
+            let mut line = div().flex().flex_wrap().items_center().gap(px(6.));
+            line = line
+                .child(
+                    div()
+                        .font_family(mono.clone())
+                        .font_weight(theme::LABEL_WEIGHT)
+                        .text_color(color)
+                        .child(label(&format!("connections.traffic.diagnosis.kind.{kind}"))),
+                )
+                .child(div().text_color(color).child(label(&format!(
+                    "connections.traffic.diagnosis.severity.{severity}"
+                ))))
+                .child(div().text_color(p.muted).child(label(&format!(
+                    "connections.traffic.diagnosis.certainty.{certainty}"
+                ))));
+            let filter_view = owner.clone();
+            let host_filter = host.clone();
+            line = line
+                .child(
+                    div()
+                        .id(format!("traffic-finding-host-{id}"))
+                        .cursor_pointer()
+                        .font_family(mono.clone())
+                        .text_color(p.ink)
+                        .hover(move |s| s.text_color(p.accent))
+                        .child(host.clone())
+                        .on_click(move |_, window, cx| {
+                            if let Some(view) = filter_view.upgrade() {
+                                view.update(cx, |this, cx| {
+                                    this.act(
+                                        Action::Traffic("hostFilter".into(), json!(host_filter)),
+                                        window,
+                                        cx,
+                                    );
+                                });
+                            }
+                        }),
+                )
+                .child(div().text_color(p.muted).child(format!("×{count}")));
+            if !evidence.is_empty() {
+                let query = format!("ids:{evidence}");
+                line = line.child(chip(
+                    format!("traffic-finding-evidence-{id}"),
+                    label("connections.traffic.diagnosis.evidence"),
+                    "findingFilter",
+                    json!({"query": query}),
+                    false,
+                ));
+            }
+            let known_target = host.to_ascii_lowercase();
+            line = line.child(chip(
+                format!("traffic-finding-known-{id}"),
+                label(if known {
+                    "connections.traffic.diagnosis.unmarkKnown"
+                } else {
+                    "connections.traffic.diagnosis.markKnown"
+                }),
+                "toggleKnown",
+                json!(known_target),
+                known,
+            ));
+            card = card.child(line);
+            if !detail.is_empty() {
+                card = card.child(div().text_color(p.ink).child(detail));
+            }
+            if !action.is_empty() {
+                card = card.child(div().text_color(p.muted).child(action));
+            }
+            card.into_any_element()
+        };
+        if active.is_empty() {
+            panel = panel.child(
+                div()
+                    .text_size(theme::font(11.))
+                    .text_color(p.muted)
+                    .child(label("connections.traffic.diagnosis.noFindings")),
+            );
+        } else {
+            let mut list = div().flex().flex_col().gap(px(3.));
+            for finding in &active {
+                list = list.child(card(finding));
+            }
+            panel = panel.child(list);
+        }
+        if !known.is_empty() {
+            let known_chip = chip(
+                "traffic-known-toggle".into(),
+                tr!(
+                    "connections.traffic.diagnosis.knownSection",
+                    count = known.len()
+                ),
+                "knownToggle",
+                Value::Null,
+                self.traffic_known_open,
+            );
+            panel = panel.child(known_chip);
+            if self.traffic_known_open {
+                let mut list = div().flex().flex_col().gap(px(3.));
+                for finding in &known {
+                    list = list.child(card(finding));
+                }
+                panel = panel.child(list);
+            }
+        }
+        if !hosts.is_empty() {
+            panel = panel.child(
+                div()
+                    .text_size(theme::font(11.))
+                    .font_weight(theme::LABEL_WEIGHT)
+                    .text_color(p.muted)
+                    .child(label("connections.traffic.diagnosis.hostsTitle")),
+            );
+            let mut list = div().flex().flex_col().gap(px(1.));
+            for host in &hosts {
+                let name = text(host, "host").to_owned();
+                let requests = host["requests"].as_u64().unwrap_or(0);
+                let errors = host["errors"].as_u64().unwrap_or(0);
+                let completed = host["completed"].as_u64().unwrap_or(0);
+                let sufficient = host["sampleSufficient"].as_bool().unwrap_or(false);
+                let rate = host["errorRate"]
+                    .as_f64()
+                    .map(|rate| (rate * 100.).round() as u64)
+                    .unwrap_or(0);
+                let known_host = host["knownService"].as_bool().unwrap_or(false);
+                let latency = match (
+                    host["p50Ms"].as_u64(),
+                    host["p95Ms"].as_u64(),
+                    host["p99Ms"].as_u64(),
+                ) {
+                    (Some(p50), Some(p95), Some(p99)) => {
+                        tr!(
+                            "connections.traffic.diagnosis.hostLatency",
+                            p50 = duration_ms_text(p50),
+                            p95 = duration_ms_text(p95),
+                            p99 = duration_ms_text(p99)
+                        )
+                    }
+                    _ => label("connections.traffic.diagnosis.hostNoLatency"),
+                };
+                let error_text = if errors > 0 {
+                    tr!(
+                        "connections.traffic.diagnosis.hostErrors",
+                        errors = errors,
+                        percent = rate
+                    )
+                } else {
+                    label("connections.traffic.diagnosis.hostNoErrors")
+                };
+                let click_view = owner.clone();
+                let target = name.clone();
+                let mut row = div()
+                    .id(format!("traffic-host-{name}"))
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(8.))
+                    .px(px(6.))
+                    .py(px(2.))
+                    .rounded(px(3.))
+                    .text_size(theme::font(11.))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(p.hover))
+                    .on_click(move |_, window, cx| {
+                        if let Some(view) = click_view.upgrade() {
+                            view.update(cx, |this, cx| {
+                                this.act(
+                                    Action::Traffic("hostFilter".into(), json!(target)),
+                                    window,
+                                    cx,
+                                );
+                            });
+                        }
+                    })
+                    .child(
+                        div()
+                            .font_family(mono.clone())
+                            .text_color(p.ink)
+                            .child(name.clone()),
+                    )
+                    .child(div().text_color(p.muted).child(tr!(
+                        "connections.traffic.diagnosis.hostRequests",
+                        count = requests
+                    )))
+                    .child(
+                        div()
+                            .text_color(if errors > 0 { p.danger } else { p.muted })
+                            .child(error_text),
+                    )
+                    .child(div().text_color(p.muted).child(latency));
+                if !sufficient && completed > 0 {
+                    row = row.child(div().text_color(p.io).child(tr!(
+                        "connections.traffic.diagnosis.hostLow",
+                        samples = completed
+                    )));
+                }
+                if known_host {
+                    row = row.child(
+                        div()
+                            .text_color(p.muted)
+                            .child(label("connections.traffic.diagnosis.knownBadge")),
+                    );
+                }
+                list = list.child(row);
+            }
+            panel = panel.child(div().max_h(px(150.)).overflow_y_scrollbar().child(list));
+        }
+        Some(panel.into_any_element())
+    }
+
     pub(in crate::frontend) fn traffic_view(
         &mut self,
         window: &mut Window,
@@ -1233,6 +2042,18 @@ impl Desktop {
                         total = max_rows
                     )),
             );
+        if status["dropped"].as_u64().unwrap_or(0) > 0 {
+            strip = strip.child(
+                div()
+                    .text_size(theme::font(12.))
+                    .text_color(p.io)
+                    .child(tr!(
+                        "connections.traffic.diagnosis.coverageLimit",
+                        limit = max_rows,
+                        dropped = status["dropped"].as_u64().unwrap_or(0)
+                    )),
+            );
+        }
         if let Some(error) = &self.traffic_error {
             strip = strip.child(
                 div()
@@ -1790,6 +2611,9 @@ impl Desktop {
             .overflow_hidden()
             .bg(p.layer)
             .child(strip);
+        if let Some(diagnosis_panel) = self.traffic_diagnosis_panel(window, cx) {
+            panel = panel.child(diagnosis_panel);
+        }
         if let Some(guide) = guide {
             panel = panel.child(guide);
         }
@@ -2192,6 +3016,74 @@ impl Desktop {
             )
             .child(request_line("connections.traffic.compareA", &diff["a"]))
             .child(request_line("connections.traffic.compareB", &diff["b"]));
+        let delta = &diff["delta"];
+        let mut delta_line = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .text_size(theme::font(11.))
+            .text_color(p.muted);
+        if delta["statusChanged"].as_bool() == Some(true) {
+            delta_line = delta_line.child(format!(
+                "{} {} → {}",
+                label("connections.traffic.compareStatusChanged"),
+                delta["statusA"]
+                    .as_u64()
+                    .map(|status| status.to_string())
+                    .unwrap_or_else(|| label("format.missing")),
+                delta["statusB"]
+                    .as_u64()
+                    .map(|status| status.to_string())
+                    .unwrap_or_else(|| label("format.missing")),
+            ));
+        }
+        if let Some(change) = delta["elapsedDeltaMs"].as_i64()
+            && change != 0
+        {
+            delta_line = delta_line.child(
+                div()
+                    .text_color(if delta["slower"].as_bool() == Some(true) {
+                        p.danger
+                    } else {
+                        p.muted
+                    })
+                    .child(format!(
+                        "{} {:+} ms",
+                        label("connections.traffic.compareElapsedChanged"),
+                        change
+                    )),
+            );
+        }
+        if delta["errorChanged"].as_bool() == Some(true) {
+            let error_name = |value: &Value| {
+                value
+                    .as_str()
+                    .filter(|code| !code.is_empty())
+                    .map(|code| {
+                        row_error_key(code)
+                            .map(label)
+                            .unwrap_or_else(|| code.to_owned())
+                    })
+                    .unwrap_or_else(|| label("connections.traffic.compareNoError"))
+            };
+            delta_line = delta_line.child(div().text_color(p.danger).child(format!(
+                "{} {} → {}",
+                label("connections.traffic.compareErrorChanged"),
+                error_name(&delta["errorA"]),
+                error_name(&delta["errorB"]),
+            )));
+        }
+        if let Some(change) = delta["sizeDelta"].as_i64()
+            && change != 0
+        {
+            delta_line = delta_line.child(format!(
+                "{} {:+}",
+                label("connections.traffic.compareSizeChanged"),
+                change
+            ));
+        }
+        let header = header.child(delta_line);
         let section = |title: &'static str, empty_key: &'static str, data: &Value| -> AnyElement {
             let changed = boolean(data, "changed");
             let rows = data["rows"].as_array().map(Vec::as_slice).unwrap_or(&[]);
@@ -2492,6 +3384,15 @@ impl Desktop {
                         .whitespace_normal()
                         .child(StyledText::new(url).with_highlights(highlights)),
                 );
+        if let Some(line) = timings_line(summary) {
+            head = head.child(
+                div()
+                    .text_size(theme::font(11.))
+                    .font_family(theme::mono_font(cx))
+                    .text_color(p.muted)
+                    .child(line),
+            );
+        }
         if let Some(error) = summary["error"].as_str().filter(|e| !e.is_empty()) {
             let message = row_error_key(error)
                 .map(label)

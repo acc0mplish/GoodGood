@@ -147,7 +147,48 @@
     },
     "read": "L",
     "write": "S",
-    "onDevice": "{device} {metric}"
+    "onDevice": "{device} {metric}",
+    "cpuPerformance": {
+      "name": "P-Kern-Auslastung",
+      "short": "P",
+      "option": "Auslastung"
+    },
+    "cpuPerformanceClock": {
+      "name": "Max. P-Kern-Takt",
+      "short": "PG",
+      "option": "Max. Takt"
+    },
+    "cpuEfficiency": {
+      "name": "E-Kern-Auslastung",
+      "short": "E",
+      "option": "Auslastung"
+    },
+    "cpuEfficiencyClock": {
+      "name": "Max. E-Kern-Takt",
+      "short": "EG",
+      "option": "Max. Takt"
+    },
+    "cpuLowPower": {
+      "name": "LP-E-Kern-Auslastung",
+      "short": "LP",
+      "option": "Auslastung"
+    },
+    "cpuLowPowerClock": {
+      "name": "Max. LP-E-Kern-Takt",
+      "short": "LPG",
+      "option": "Max. Takt"
+    },
+    "gpuEngine": {
+      "name": "GPU-Engine",
+      "short": "GPU",
+      "option": "Engine-Auslastung",
+      "onDevice": "{device} {engine}"
+    },
+    "volumeUsage": {
+      "name": "Volume-Auslastung",
+      "short": "VOL",
+      "option": "Auslastung"
+    }
   },
   "desktop": {
     "title": "Desktopanzeige",
@@ -201,6 +242,32 @@
     "panel": {
       "settings": "Komponenteneinstellungen…",
       "hide": "Taskleistenanzeige ausschalten"
+    },
+    "monitor": {
+      "title": "Anzeige",
+      "desc": "Erscheint auf der Taskleiste des sekundären Displays, wenn dort ein Infobereich vorhanden ist. Wird sie nicht gefunden, erscheint sie wieder auf der Hauptanzeige und nennt den Grund.",
+      "primary": "Hauptanzeige",
+      "display": "Anzeige {number} ({width}×{height})",
+      "absent": "{device} (nicht verbunden)",
+      "fallbackTitle": "Wird statt der sekundären Taskleiste auf der Hauptanzeige angezeigt",
+      "fallback": {
+        "monitorMissing": "Die gewählte Anzeige wurde nicht gefunden.",
+        "taskbarMissing": "Die Taskleiste der gewählten Anzeige wurde nicht gefunden.",
+        "trayMissing": "Die gewählte Taskleiste hat keinen Infobereich."
+      }
+    },
+    "contrast": {
+      "title": "Textkontrast",
+      "desc": "Hält den Text auch auf transparenten oder andersfarbigen Taskleisten lesbar.",
+      "auto": "Automatisch",
+      "outline": "Kontur und Schatten",
+      "shadow": "Schatten",
+      "scrim": "Halbtransparente Fläche",
+      "colorsTitle": "Farben und Hintergrund",
+      "colorsDesc": "Text- und Flächenfarbe als #rrggbb. Leer folgt der Helligkeit der Taskleiste.",
+      "opacity": "Deckkraft der Fläche",
+      "textColor": "Text",
+      "backgroundColor": "Hintergrund"
     }
   },
   "planned": {
@@ -227,5 +294,28 @@
     "rightPanel": "Rechtsklick: Schnellfenster öffnen",
     "rightMenu": "Rechtsklick: Menü öffnen",
     "update": "Version {version}"
+  },
+  "style": {
+    "title": "Anzeigeformat",
+    "color": "Farbe",
+    "decimals": "Dezimalstellen",
+    "default": "Standard",
+    "alignAuto": "Automatisch",
+    "alignLeft": "Links",
+    "alignRight": "Rechts",
+    "combined": "Belegt/Gesamt",
+    "combinedOff": "Standardformat",
+    "alertOn": "Warnfarbe",
+    "alertOff": "Ohne Warnfarbe",
+    "colors": {
+      "auto": "Automatisch",
+      "cpu": "Blau",
+      "memory": "Violett",
+      "gpu": "Rosarot",
+      "disk": "Bernstein",
+      "network": "Grün",
+      "battery": "Limette",
+      "plain": "Grau"
+    }
   }
 }

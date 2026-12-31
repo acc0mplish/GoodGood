@@ -147,7 +147,48 @@
     },
     "read": "L",
     "write": "E",
-    "onDevice": "{device} {metric}"
+    "onDevice": "{device} {metric}",
+    "cpuPerformance": {
+      "name": "Uso de núcleos P",
+      "short": "P",
+      "option": "Uso"
+    },
+    "cpuPerformanceClock": {
+      "name": "Velocidad máx. de núcleos P",
+      "short": "PG",
+      "option": "Velocidad máx."
+    },
+    "cpuEfficiency": {
+      "name": "Uso de núcleos E",
+      "short": "E",
+      "option": "Uso"
+    },
+    "cpuEfficiencyClock": {
+      "name": "Velocidad máx. de núcleos E",
+      "short": "EG",
+      "option": "Velocidad máx."
+    },
+    "cpuLowPower": {
+      "name": "Uso de núcleos E LP",
+      "short": "LP",
+      "option": "Uso"
+    },
+    "cpuLowPowerClock": {
+      "name": "Velocidad máx. de núcleos E LP",
+      "short": "LPG",
+      "option": "Velocidad máx."
+    },
+    "gpuEngine": {
+      "name": "Motor de GPU",
+      "short": "GPU",
+      "option": "Uso del motor",
+      "onDevice": "{device} {engine}"
+    },
+    "volumeUsage": {
+      "name": "Uso del volumen",
+      "short": "VOL",
+      "option": "Uso"
+    }
   },
   "desktop": {
     "title": "Monitor de escritorio",
@@ -201,6 +242,32 @@
     "panel": {
       "settings": "Configuración de componentes…",
       "hide": "Desactivar el monitor en la barra de tareas"
+    },
+    "monitor": {
+      "title": "Pantalla",
+      "desc": "Se muestra en la barra de tareas de la pantalla secundaria cuando tiene área de notificación. Si no se encuentra, vuelve a la principal y muestra el motivo.",
+      "primary": "Pantalla principal",
+      "display": "Pantalla {number} ({width}×{height})",
+      "absent": "{device} (desconectada)",
+      "fallbackTitle": "Se muestra en la pantalla principal en lugar de la barra secundaria",
+      "fallback": {
+        "monitorMissing": "No se encontró la pantalla elegida.",
+        "taskbarMissing": "No se encontró la barra de tareas de la pantalla elegida.",
+        "trayMissing": "La barra de tareas elegida no tiene área de notificación."
+      }
+    },
+    "contrast": {
+      "title": "Contraste del texto",
+      "desc": "Mantiene el texto legible en barras de tareas transparentes o de otro color.",
+      "auto": "Automático",
+      "outline": "Contorno y sombra",
+      "shadow": "Sombra",
+      "scrim": "Placa translúcida",
+      "colorsTitle": "Colores y fondo",
+      "colorsDesc": "Colores del texto y de la placa en formato #rrggbb. Vacío sigue el brillo de la barra.",
+      "opacity": "Opacidad de la placa",
+      "textColor": "Texto",
+      "backgroundColor": "Fondo"
     }
   },
   "planned": {
@@ -227,5 +294,28 @@
     "rightPanel": "Clic derecho: abrir el panel rápido",
     "rightMenu": "Clic derecho: abrir el menú",
     "update": "Versión {version}"
+  },
+  "style": {
+    "title": "Formato de visualización",
+    "color": "Color",
+    "decimals": "Decimales",
+    "default": "Predeterminado",
+    "alignAuto": "Automático",
+    "alignLeft": "Izquierda",
+    "alignRight": "Derecha",
+    "combined": "Usado/total",
+    "combinedOff": "Formato predeterminado",
+    "alertOn": "Color de alerta",
+    "alertOff": "Sin color de alerta",
+    "colors": {
+      "auto": "Automático",
+      "cpu": "Azul",
+      "memory": "Morado",
+      "gpu": "Rosa",
+      "disk": "Ámbar",
+      "network": "Verde",
+      "battery": "Lima",
+      "plain": "Gris"
+    }
   }
 }

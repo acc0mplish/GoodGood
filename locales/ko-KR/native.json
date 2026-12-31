@@ -29,7 +29,8 @@
     "tooltip": "CPU {cpu}%  메모리 {memory}%",
     "tooltipMemory": "메모리 {memory}%",
     "tooltipGpu": "GPU {gpu}%",
-    "tooltipNetwork": "네트워크 ↓ {received}  ↑ {sent}"
+    "tooltipNetwork": "네트워크 ↓ {received}  ↑ {sent}",
+    "tooltipReading": "{metric} {value}"
   },
   "startup": {
     "managed": "이 앱은 이 시작 작업을 수동으로 변경할 수 없습니다.",

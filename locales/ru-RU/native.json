@@ -34,7 +34,8 @@
     "tooltip": "CPU {cpu} % Память {memory} %",
     "tooltipMemory": "Память {memory} %",
     "tooltipGpu": "GPU {gpu} %",
-    "tooltipNetwork": "Сеть ↓ {received}  ↑ {sent}"
+    "tooltipNetwork": "Сеть ↓ {received}  ↑ {sent}",
+    "tooltipReading": "{metric}: {value}"
   },
   "startup": {
     "managed": "Приложение не разрешает вручную изменять этот элемент автозагрузки.",

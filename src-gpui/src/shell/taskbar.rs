@@ -23,8 +23,9 @@
 //! A test instance never touches the shell: its monitor attaches to a
 //! stand-in taskbar of its own, shown at the bottom of the z-order without
 //! activation (`--test`).
-use super::taskbar_draw::{Group, Layout, Painter, Reserve, lay_out};
-use crate::settings::{TaskbarPlace, TaskbarStyle};
+use super::taskbar_draw::{Group, Layout, Look, Painter, Reserve, lay_out};
+use crate::settings::{TaskbarContrast, TaskbarMonitor, TaskbarPlace, TaskbarStyle};
+use serde::Serialize;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -36,7 +37,7 @@ use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{PCWSTR, w};
+use windows::core::{BOOL, PCWSTR, w};
 
 /// What the monitor's window posts to the main window, the action in
 /// `wParam` (`Action`).
@@ -80,6 +81,48 @@ static SHOWN: Mutex<Option<[i32; 4]>> = Mutex::new(None);
 /// The monitor shows readings, so sampling keeps the shown window's pace.
 static LIVE: AtomicBool = AtomicBool::new(false);
 
+/// Where the taskbar monitor is attached and whether its chosen display had
+/// to fall back to the primary one.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Status {
+    pub monitor: String,
+    pub fallback: bool,
+    /// `none`, `monitorMissing`, `taskbarMissing` or `trayMissing`.
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DisplayInfo {
+    pub device: String,
+    pub primary: bool,
+    pub width: i32,
+    pub height: i32,
+}
+
+static STATUS: Mutex<Status> = Mutex::new(Status {
+    monitor: String::new(),
+    fallback: false,
+    reason: String::new(),
+});
+
+pub(crate) fn status() -> Status {
+    STATUS.lock().unwrap().clone()
+}
+
+fn set_status(monitor: &str, fallback: bool, reason: &str) {
+    let mut status = STATUS.lock().unwrap();
+    let next = Status {
+        monitor: monitor.to_owned(),
+        fallback,
+        reason: reason.to_owned(),
+    };
+    if *status != next {
+        *status = next;
+    }
+}
+
 pub(crate) fn shown_rect() -> Option<[i32; 4]> {
     *SHOWN.lock().unwrap()
 }
@@ -92,6 +135,11 @@ pub(crate) fn live() -> bool {
 struct State {
     place: TaskbarPlace,
     style: TaskbarStyle,
+    monitor: String,
+    contrast: TaskbarContrast,
+    text_color: Option<String>,
+    background_color: Option<String>,
+    background_opacity: u8,
     groups: Vec<Group>,
     closed: bool,
 }
@@ -121,16 +169,16 @@ pub(crate) struct Monitor {
 
 impl Monitor {
     /// Starts the monitor's thread; clicks on it are posted to `main`.
-    pub fn spawn(
-        main: HWND,
-        place: TaskbarPlace,
-        style: TaskbarStyle,
-        test: bool,
-    ) -> std::io::Result<Self> {
+    pub fn spawn(main: HWND, monitor: &TaskbarMonitor, test: bool) -> std::io::Result<Self> {
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
-                place,
-                style,
+                place: monitor.place,
+                style: monitor.style,
+                monitor: monitor.monitor.clone(),
+                contrast: monitor.contrast,
+                text_color: monitor.text_color.clone(),
+                background_color: monitor.background_color.clone(),
+                background_opacity: monitor.background_opacity,
                 groups: Vec::new(),
                 closed: false,
             }),
@@ -156,10 +204,15 @@ impl Monitor {
         self.shared.post(CHANGED);
     }
 
-    pub fn place(&self, place: TaskbarPlace, style: TaskbarStyle) {
+    pub fn configure(&self, monitor: &TaskbarMonitor) {
         self.update(|state| {
-            state.place = place;
-            state.style = style;
+            state.place = monitor.place;
+            state.style = monitor.style;
+            state.monitor = monitor.monitor.clone();
+            state.contrast = monitor.contrast;
+            state.text_color = monitor.text_color.clone();
+            state.background_color = monitor.background_color.clone();
+            state.background_opacity = monitor.background_opacity;
         });
     }
 
@@ -223,9 +276,15 @@ struct Worker {
     squeeze: Option<Squeeze>,
     /// How wide the capsules' values have been lately.
     reserve: Reserve,
+    look: Look,
     /// When the shell's taskbar was last looked for while missing.
     sought: Option<Instant>,
     failed: bool,
+    /// The display the monitor follows (empty for primary), and whether it
+    /// had to fall back to the primary taskbar.
+    selected: String,
+    fallback: bool,
+    reason: &'static str,
 }
 
 thread_local! {
@@ -312,8 +371,12 @@ fn run(shared: Arc<Shared>, main: HWND, test: bool) {
             tracking: false,
             squeeze: None,
             reserve: Reserve::default(),
+            look: Look::default(),
             sought: None,
             failed: false,
+            selected: String::new(),
+            fallback: false,
+            reason: "none",
         })
     });
     // Closed before the control window existed to hear it.
@@ -533,10 +596,16 @@ impl Worker {
     }
 
     /// The taskbar to attach to, looked for again while it is missing (at
-    /// most every two seconds).
+    /// most every two seconds). With a display chosen, its secondary
+    /// taskbar is used; when that taskbar or its tray area is absent, the
+    /// primary taskbar is used and the fallback reason is kept for status.
     fn find_host(&mut self) -> Option<HWND> {
         if let Some(host) = &self.host
             && alive(host.window)
+            && (!self.fallback
+                || self
+                    .sought
+                    .is_some_and(|at| at.elapsed() < Duration::from_secs(2)))
         {
             return Some(host.window);
         }
@@ -549,6 +618,33 @@ impl Worker {
                 window,
                 stand_in: true,
             });
+            if self.selected.is_empty() {
+                self.fallback = false;
+                self.reason = "none";
+                set_status("", false, "none");
+            } else {
+                self.fallback = true;
+                self.reason = "monitorMissing";
+                set_status(&self.selected, true, self.reason);
+            }
+            return Some(window);
+        }
+        if self.selected.is_empty() {
+            if self
+                .sought
+                .is_some_and(|at| at.elapsed() < Duration::from_secs(2))
+            {
+                return None;
+            }
+            self.sought = Some(Instant::now());
+            let window = unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }.ok()?;
+            self.host = Some(Host {
+                window,
+                stand_in: false,
+            });
+            self.fallback = false;
+            self.reason = "none";
+            set_status("", false, "none");
             return Some(window);
         }
         if self
@@ -558,12 +654,29 @@ impl Worker {
             return None;
         }
         self.sought = Some(Instant::now());
-        let window = unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }.ok()?;
-        self.host = Some(Host {
-            window,
-            stand_in: false,
-        });
-        Some(window)
+        match secondary_taskbar(&self.selected) {
+            Ok(window) => {
+                self.host = Some(Host {
+                    window,
+                    stand_in: false,
+                });
+                self.fallback = false;
+                self.reason = "none";
+                set_status(&self.selected, false, "none");
+                Some(window)
+            }
+            Err(reason) => {
+                let window = unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }.ok()?;
+                self.host = Some(Host {
+                    window,
+                    stand_in: false,
+                });
+                self.fallback = true;
+                self.reason = reason;
+                set_status(&self.selected, true, reason);
+                Some(window)
+            }
+        }
     }
 
     /// Makes the monitor's window on `host`.
@@ -674,6 +787,14 @@ impl Worker {
         if state.closed {
             return;
         }
+        if self.selected != state.monitor {
+            self.selected = state.monitor.clone();
+            self.fallback = false;
+            self.reason = "none";
+            self.sought = None;
+            self.detach();
+            self.host = None;
+        }
         let Some(host) = self.find_host() else {
             self.detach();
             return;
@@ -737,8 +858,17 @@ impl Worker {
             }
             self.placed = Some(placed);
         }
-        if layout != self.layout || self.image.is_empty() {
+        let look = Look::from_settings(
+            state.contrast,
+            state.text_color.as_deref(),
+            state.background_color.as_deref(),
+            state.background_opacity,
+            self.light,
+        );
+        let changed = layout != self.layout || look != self.look || self.image.is_empty();
+        if changed {
             self.layout = layout;
+            self.look = look;
             self.draw(window, scale);
         }
         self.shown(rect_of(window));
@@ -749,7 +879,9 @@ impl Worker {
         let Some(painter) = &self.painter else {
             return;
         };
-        let Some(image) = painter.paint(&self.layout, self.light, self.hover, scale) else {
+        let Some(image) =
+            painter.paint_with(&self.layout, self.light, self.hover, scale, &self.look)
+        else {
             return;
         };
         if image == self.image {
@@ -991,6 +1123,92 @@ pub(crate) fn place(geometry: &Geometry, width: i32, place: TaskbarPlace) -> i32
         end
     };
     (end - width).max(0)
+}
+
+/// Finds the secondary taskbar of `device` that has a notification area.
+fn secondary_taskbar(device: &str) -> Result<HWND, &'static str> {
+    let displays = displays();
+    if !displays
+        .iter()
+        .any(|display| display.device.eq_ignore_ascii_case(device))
+    {
+        return Err("monitorMissing");
+    }
+    let mut previous: Option<HWND> = None;
+    loop {
+        let found =
+            unsafe { FindWindowExW(None, previous, w!("Shell_SecondaryTrayWnd"), PCWSTR::null()) }
+                .ok();
+        let Some(host) = found else {
+            return Err("taskbarMissing");
+        };
+        previous = Some(host);
+        let monitor = unsafe { MonitorFromWindow(host, MONITOR_DEFAULTTONEAREST) };
+        let mut info = MONITORINFOEXW {
+            monitorInfo: MONITORINFO {
+                cbSize: size_of::<MONITORINFOEXW>() as u32,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        if unsafe { GetMonitorInfoW(monitor, (&raw mut info).cast::<MONITORINFO>()) }.as_bool() {
+            let length = info
+                .szDevice
+                .iter()
+                .position(|c| *c == 0)
+                .unwrap_or(info.szDevice.len());
+            let name = String::from_utf16_lossy(&info.szDevice[..length]);
+            if name.eq_ignore_ascii_case(device) {
+                let tray =
+                    unsafe { FindWindowExW(Some(host), None, w!("TrayNotifyWnd"), PCWSTR::null()) }
+                        .ok();
+                return if tray.is_some() {
+                    Ok(host)
+                } else {
+                    Err("trayMissing")
+                };
+            }
+        }
+    }
+}
+
+/// The active displays, primary first.
+pub(crate) fn displays() -> Vec<DisplayInfo> {
+    unsafe extern "system" fn collect(
+        monitor: HMONITOR,
+        _: HDC,
+        _: *mut RECT,
+        data: LPARAM,
+    ) -> BOOL {
+        let list = unsafe { &mut *(data.0 as *mut Vec<DisplayInfo>) };
+        let mut info = MONITORINFOEXW {
+            monitorInfo: MONITORINFO {
+                cbSize: size_of::<MONITORINFOEXW>() as u32,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        if unsafe { GetMonitorInfoW(monitor, (&raw mut info).cast::<MONITORINFO>()) }.as_bool() {
+            let length = info
+                .szDevice
+                .iter()
+                .position(|c| *c == 0)
+                .unwrap_or(info.szDevice.len());
+            list.push(DisplayInfo {
+                device: String::from_utf16_lossy(&info.szDevice[..length]),
+                primary: info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
+                width: info.monitorInfo.rcMonitor.right - info.monitorInfo.rcMonitor.left,
+                height: info.monitorInfo.rcMonitor.bottom - info.monitorInfo.rcMonitor.top,
+            });
+        }
+        BOOL(1)
+    }
+    let mut list: Vec<DisplayInfo> = Vec::new();
+    unsafe {
+        let _ = EnumDisplayMonitors(None, None, Some(collect), LPARAM((&raw mut list) as isize));
+    }
+    list.sort_by_key(|display| !display.primary);
+    list
 }
 
 fn windows11() -> bool {

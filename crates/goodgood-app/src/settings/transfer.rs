@@ -192,7 +192,7 @@ const EXCLUDED_SETTINGS: [&str; 5] = [
     "updateRoute",
     "updateProxy",
 ];
-const ALLOWED_DESKTOP_MONITOR: [&str; 7] = [
+const ALLOWED_DESKTOP_MONITOR: [&str; 8] = [
     "enabled",
     "metrics",
     "topmost",
@@ -200,8 +200,20 @@ const ALLOWED_DESKTOP_MONITOR: [&str; 7] = [
     "clickThrough",
     "autoHideFullscreen",
     "opacity",
+    "styles",
 ];
-const ALLOWED_TASKBAR_MONITOR: [&str; 4] = ["enabled", "metrics", "place", "style"];
+const ALLOWED_TASKBAR_MONITOR: [&str; 10] = [
+    "enabled",
+    "metrics",
+    "place",
+    "style",
+    "monitor",
+    "contrast",
+    "textColor",
+    "backgroundColor",
+    "backgroundOpacity",
+    "styles",
+];
 
 /// Why reading, checking or writing a configuration file failed.
 #[derive(Debug, Clone, PartialEq, Eq)]

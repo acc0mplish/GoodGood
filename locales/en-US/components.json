@@ -147,7 +147,48 @@
     },
     "read": "R",
     "write": "W",
-    "onDevice": "{device} {metric}"
+    "onDevice": "{device} {metric}",
+    "cpuPerformance": {
+      "name": "P-core utilization",
+      "short": "P",
+      "option": "Utilization"
+    },
+    "cpuPerformanceClock": {
+      "name": "P-core max speed",
+      "short": "PG",
+      "option": "Max speed"
+    },
+    "cpuEfficiency": {
+      "name": "E-core utilization",
+      "short": "E",
+      "option": "Utilization"
+    },
+    "cpuEfficiencyClock": {
+      "name": "E-core max speed",
+      "short": "EG",
+      "option": "Max speed"
+    },
+    "cpuLowPower": {
+      "name": "LP E-core utilization",
+      "short": "LP",
+      "option": "Utilization"
+    },
+    "cpuLowPowerClock": {
+      "name": "LP E-core max speed",
+      "short": "LPG",
+      "option": "Max speed"
+    },
+    "gpuEngine": {
+      "name": "GPU engine",
+      "short": "GPU",
+      "option": "Engine utilization",
+      "onDevice": "{device} {engine}"
+    },
+    "volumeUsage": {
+      "name": "Volume usage",
+      "short": "VOL",
+      "option": "Usage"
+    }
   },
   "desktop": {
     "title": "Desktop monitor",
@@ -201,6 +242,32 @@
     "panel": {
       "settings": "Component settings…",
       "hide": "Turn off taskbar monitor"
+    },
+    "monitor": {
+      "title": "Display",
+      "desc": "Appears on the secondary display’s taskbar when its tray area is present. If it is not found, it returns to the primary display and shows the reason.",
+      "primary": "Primary display",
+      "display": "Display {number} ({width}×{height})",
+      "absent": "{device} (disconnected)",
+      "fallbackTitle": "Showing on the primary display instead of the secondary taskbar",
+      "fallback": {
+        "monitorMissing": "The chosen display was not found.",
+        "taskbarMissing": "The chosen display’s taskbar was not found.",
+        "trayMissing": "The chosen display’s taskbar has no tray area."
+      }
+    },
+    "contrast": {
+      "title": "Text contrast",
+      "desc": "Keeps text readable on transparent or differently coloured taskbars.",
+      "auto": "Auto",
+      "outline": "Outline and shadow",
+      "shadow": "Shadow",
+      "scrim": "Translucent plate",
+      "colorsTitle": "Colours and backdrop",
+      "colorsDesc": "Text and plate colours as #rrggbb. Empty follows the taskbar brightness.",
+      "opacity": "Plate opacity",
+      "textColor": "Text",
+      "backgroundColor": "Backdrop"
     }
   },
   "planned": {
@@ -227,5 +294,28 @@
     "rightPanel": "Right-click: open the quick panel",
     "rightMenu": "Right-click: open the menu",
     "update": "Version {version}"
+  },
+  "style": {
+    "title": "Display format",
+    "color": "Color",
+    "decimals": "Decimal places",
+    "default": "Default",
+    "alignAuto": "Auto",
+    "alignLeft": "Left",
+    "alignRight": "Right",
+    "combined": "Used/total",
+    "combinedOff": "Default format",
+    "alertOn": "Alert color",
+    "alertOff": "No alert color",
+    "colors": {
+      "auto": "Auto",
+      "cpu": "Blue",
+      "memory": "Purple",
+      "gpu": "Pink",
+      "disk": "Amber",
+      "network": "Green",
+      "battery": "Lime",
+      "plain": "Gray"
+    }
   }
 }

@@ -147,7 +147,48 @@
     },
     "read": "L",
     "write": "É",
-    "onDevice": "{device} {metric}"
+    "onDevice": "{device} {metric}",
+    "cpuPerformance": {
+      "name": "Utilisation des cœurs P",
+      "short": "P",
+      "option": "Utilisation"
+    },
+    "cpuPerformanceClock": {
+      "name": "Vitesse max. des cœurs P",
+      "short": "PG",
+      "option": "Vitesse max."
+    },
+    "cpuEfficiency": {
+      "name": "Utilisation des cœurs E",
+      "short": "E",
+      "option": "Utilisation"
+    },
+    "cpuEfficiencyClock": {
+      "name": "Vitesse max. des cœurs E",
+      "short": "EG",
+      "option": "Vitesse max."
+    },
+    "cpuLowPower": {
+      "name": "Utilisation des cœurs E LP",
+      "short": "LP",
+      "option": "Utilisation"
+    },
+    "cpuLowPowerClock": {
+      "name": "Vitesse max. des cœurs E LP",
+      "short": "LPG",
+      "option": "Vitesse max."
+    },
+    "gpuEngine": {
+      "name": "Moteur GPU",
+      "short": "GPU",
+      "option": "Utilisation du moteur",
+      "onDevice": "{device} {engine}"
+    },
+    "volumeUsage": {
+      "name": "Utilisation du volume",
+      "short": "VOL",
+      "option": "Utilisation"
+    }
   },
   "desktop": {
     "title": "Moniteur de bureau",
@@ -201,6 +242,32 @@
     "panel": {
       "settings": "Paramètres des composants…",
       "hide": "Désactiver le moniteur de barre des tâches"
+    },
+    "monitor": {
+      "title": "Écran",
+      "desc": "S’affiche sur la barre des tâches de l’écran secondaire lorsque sa zone de notification est présente. S’il est introuvable, revient sur l’écran principal et indique la raison.",
+      "primary": "Écran principal",
+      "display": "Écran {number} ({width}×{height})",
+      "absent": "{device} (déconnecté)",
+      "fallbackTitle": "Affiché sur l’écran principal au lieu de la barre secondaire",
+      "fallback": {
+        "monitorMissing": "L’écran choisi est introuvable.",
+        "taskbarMissing": "La barre des tâches de l’écran choisi est introuvable.",
+        "trayMissing": "La barre des tâches choisie n’a pas de zone de notification."
+      }
+    },
+    "contrast": {
+      "title": "Contraste du texte",
+      "desc": "Garde le texte lisible sur les barres des tâches transparentes ou de couleur différente.",
+      "auto": "Automatique",
+      "outline": "Contour et ombre",
+      "shadow": "Ombre",
+      "scrim": "Fond translucide",
+      "colorsTitle": "Couleurs et fond",
+      "colorsDesc": "Couleurs du texte et du fond au format #rrggbb. Vide suit la luminosité de la barre.",
+      "opacity": "Opacité du fond",
+      "textColor": "Texte",
+      "backgroundColor": "Fond"
     }
   },
   "planned": {
@@ -227,5 +294,28 @@
     "rightPanel": "Clic droit : ouvrir le panneau rapide",
     "rightMenu": "Clic droit : ouvrir le menu",
     "update": "Version {version}"
+  },
+  "style": {
+    "title": "Format d’affichage",
+    "color": "Couleur",
+    "decimals": "Décimales",
+    "default": "Par défaut",
+    "alignAuto": "Automatique",
+    "alignLeft": "Gauche",
+    "alignRight": "Droite",
+    "combined": "Utilisé/total",
+    "combinedOff": "Format par défaut",
+    "alertOn": "Couleur d’alerte",
+    "alertOff": "Sans couleur d’alerte",
+    "colors": {
+      "auto": "Automatique",
+      "cpu": "Bleu",
+      "memory": "Violet",
+      "gpu": "Rose",
+      "disk": "Ambre",
+      "network": "Vert",
+      "battery": "Lime",
+      "plain": "Gris"
+    }
   }
 }

@@ -34,6 +34,12 @@ pub(crate) struct Spec {
     pub look: Look,
     /// CPU load in percent; none before the first sample.
     pub load: Option<u8>,
+    /// A short figure for a number icon, up to four characters; none shows
+    /// the load's digits.
+    pub number: Option<[char; 4]>,
+    pub number_len: usize,
+    /// Draw the bar under a number icon's figure.
+    pub bar: bool,
     /// The recent loads, oldest first, ending with `load`.
     pub recent: [Option<u8>; RECENT],
     /// The taskbar is light: dark glyphs on it.
@@ -441,22 +447,41 @@ pub(crate) fn render(spec: Spec, size: u32, text: &Text) -> Vec<u8> {
         (Look::Load, _) | (Look::Number, None) => trend(&mut canvas, &spec, &colors),
         (Look::Number, Some(load)) => {
             let load = load.min(100);
-            let digits = load.to_string();
+            let custom = spec.number.filter(|_| spec.number_len > 0);
+            let digits = match custom {
+                Some(chars) => chars[..spec.number_len.min(4)].iter().collect::<String>(),
+                None => load.to_string(),
+            };
             let room = if spec.badge { 11.6 } else { 16. };
-            let font = (if digits.len() > 2 { 8. } else { 10.5 }) * scale;
+            let narrow = custom.is_some() && spec.number_len > 2;
+            let font = (if narrow || (custom.is_none() && digits.len() > 2) {
+                8.
+            } else {
+                10.5
+            }) * scale;
             let rect = bar_rect(size, 1.5);
-            let area = [0., 0., room * scale, rect[1] - 0.5 * scale];
+            let area = if spec.bar {
+                [0., 0., room * scale, rect[1] - 0.5 * scale]
+            } else {
+                [0., 0., size as f32, size as f32]
+            };
             if let Some(coverage) = text(&digits, area, font)
                 && coverage.len() == (size * size) as usize
             {
-                let tint = match level(load, &spec) {
-                    Tone::Normal => colors.ink,
-                    Tone::Caution => colors.high,
-                    Tone::Danger => colors.danger,
+                let tint = if custom.is_some() {
+                    colors.ink
+                } else {
+                    match level(load, &spec) {
+                        Tone::Normal => colors.ink,
+                        Tone::Caution => colors.high,
+                        Tone::Danger => colors.danger,
+                    }
                 };
                 canvas.fill(tint, 1., |_, _, index| f32::from(coverage[index]) / 255.);
             }
-            bar(&mut canvas, rect, Some(load), &spec, &colors);
+            if spec.bar {
+                bar(&mut canvas, rect, Some(load), &spec, &colors);
+            }
             if spec.badge {
                 let (cx, cy) = (13.2 * scale, 3. * scale);
                 canvas.erase(|x, y| disc(x, y, cx, cy, 3.7 * scale));
@@ -491,6 +516,9 @@ mod tests {
         Spec {
             look,
             load,
+            number: None,
+            number_len: 0,
+            bar: true,
             recent: [load; RECENT],
             light,
             badge: false,
@@ -752,5 +780,32 @@ mod tests {
         let mark = render(spec(Look::Number, None, false), size, &text);
         assert_eq!(*asked.borrow(), asked_before);
         assert_eq!(mark, render(spec(Look::Load, None, false), size, &none));
+    }
+
+    #[test]
+    fn a_number_icon_can_show_a_chosen_figure_without_its_load_bar() {
+        let size = 16;
+        let asked = std::cell::RefCell::new(None);
+        let text = |digits: &str, area: Rect, _font: f32| {
+            *asked.borrow_mut() = Some((digits.to_owned(), area));
+            Some(vec![255; (size * size) as usize])
+        };
+        let mut spec = spec(Look::Number, Some(50), false);
+        spec.number = Some(['7', '2', '°', ' ']);
+        spec.number_len = 3;
+        spec.bar = false;
+        let rgba = render(spec, size, &text);
+        let (digits, area) = asked.borrow().clone().unwrap();
+        assert_eq!(digits, "72°");
+        assert_eq!(area, [0., 0., size as f32, size as f32]);
+        // The chosen figure fills the icon; the bar is not drawn below it.
+        assert_eq!(pixel(&rgba, size, 8, 14), [255, 255, 255, 255]);
+        let mut plain = spec;
+        plain.number = None;
+        plain.number_len = 0;
+        plain.bar = true;
+        let with_bar = render(plain, size, &text);
+        assert_eq!(asked.borrow().as_ref().unwrap().0, "50");
+        assert_ne!(with_bar, rgba);
     }
 }

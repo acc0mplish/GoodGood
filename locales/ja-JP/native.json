@@ -31,7 +31,8 @@
     "tooltip": "CPU {cpu}% メモリ {memory}%",
     "tooltipMemory": "メモリ {memory}%",
     "tooltipGpu": "GPU {gpu}%",
-    "tooltipNetwork": "ネットワーク ↓ {received}  ↑ {sent}"
+    "tooltipNetwork": "ネットワーク ↓ {received}  ↑ {sent}",
+    "tooltipReading": "{metric}: {value}"
   },
   "startup": {
     "managed": "このアプリでは、この起動タスクを手動で変更することはできません。",

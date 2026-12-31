@@ -147,7 +147,48 @@
     },
     "read": "読",
     "write": "書",
-    "onDevice": "{device} {metric}"
+    "onDevice": "{device} {metric}",
+    "cpuPerformance": {
+      "name": "Pコア使用率",
+      "short": "P",
+      "option": "使用率"
+    },
+    "cpuPerformanceClock": {
+      "name": "Pコア最大速度",
+      "short": "PG",
+      "option": "最大速度"
+    },
+    "cpuEfficiency": {
+      "name": "Eコア使用率",
+      "short": "E",
+      "option": "使用率"
+    },
+    "cpuEfficiencyClock": {
+      "name": "Eコア最大速度",
+      "short": "EG",
+      "option": "最大速度"
+    },
+    "cpuLowPower": {
+      "name": "LP Eコア使用率",
+      "short": "LP",
+      "option": "使用率"
+    },
+    "cpuLowPowerClock": {
+      "name": "LP Eコア最大速度",
+      "short": "LPG",
+      "option": "最大速度"
+    },
+    "gpuEngine": {
+      "name": "GPU エンジン",
+      "short": "GPU",
+      "option": "エンジン使用率",
+      "onDevice": "{device} {engine}"
+    },
+    "volumeUsage": {
+      "name": "ボリューム使用率",
+      "short": "VOL",
+      "option": "使用率"
+    }
   },
   "desktop": {
     "title": "デスクトップ モニター",
@@ -201,6 +242,32 @@
     "panel": {
       "settings": "コンポーネントの設定…",
       "hide": "タスク バー モニターをオフにする"
+    },
+    "monitor": {
+      "title": "表示するモニター",
+      "desc": "通知領域があるセカンダリ モニターのタスクバーに表示します。見つからない場合はプライマリ モニターに戻し、理由を表示します。",
+      "primary": "プライマリ モニター",
+      "display": "モニター {number} ({width}×{height})",
+      "absent": "{device} (未接続)",
+      "fallbackTitle": "セカンダリ タスクバーの代わりにプライマリ モニターに表示しています",
+      "fallback": {
+        "monitorMissing": "選択したモニターが見つかりません。",
+        "taskbarMissing": "選択したモニターのタスクバーが見つかりません。",
+        "trayMissing": "選択したタスクバーに通知領域がありません。"
+      }
+    },
+    "contrast": {
+      "title": "文字のコントラスト",
+      "desc": "透明や色の異なるタスクバーでも文字を読みやすくします。",
+      "auto": "自動",
+      "outline": "縁取りと影",
+      "shadow": "影",
+      "scrim": "半透明の背景",
+      "colorsTitle": "色と背景",
+      "colorsDesc": "文字と背景の色を #rrggbb で指定します。空欄はタスクバーの明るさに従います。",
+      "opacity": "背景の不透明度",
+      "textColor": "文字色",
+      "backgroundColor": "背景色"
     }
   },
   "planned": {
@@ -227,5 +294,28 @@
     "rightPanel": "右クリック: クイック パネルを開く",
     "rightMenu": "右クリック: メニューを開く",
     "update": "新しいバージョン {version}"
+  },
+  "style": {
+    "title": "表示形式",
+    "color": "色",
+    "decimals": "小数桁",
+    "default": "既定",
+    "alignAuto": "自動",
+    "alignLeft": "左",
+    "alignRight": "右",
+    "combined": "使用量/合計",
+    "combinedOff": "既定の形式",
+    "alertOn": "警告色を使用",
+    "alertOff": "警告色なし",
+    "colors": {
+      "auto": "自動",
+      "cpu": "青",
+      "memory": "紫",
+      "gpu": "ピンク",
+      "disk": "アンバー",
+      "network": "緑",
+      "battery": "ライム",
+      "plain": "グレー"
+    }
   }
 }

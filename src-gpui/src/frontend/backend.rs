@@ -40,6 +40,9 @@ impl Desktop {
                     | "set_hardware_acceleration"
                     | "set_desktop_monitor"
                     | "set_taskbar_monitor"
+                    | "set_monitor_style"
+                    | "taskbar_monitors"
+                    | "taskbar_monitor_status"
             ) {
                 // Kept for the tests to read (`inspectLayout.skippedRequest`):
                 // what a control asked for, in place of doing it.

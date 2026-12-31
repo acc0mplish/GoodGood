@@ -186,7 +186,7 @@ impl Desktop {
         // data.
         if matches!(
             pending.command.as_str(),
-            "audit_attach_pick" | "audit_capture" | "audit_evidence"
+            "audit_attach_pick" | "audit_capture" | "audit_evidence" | "audit_evidence_folder"
         ) || pending.cache.as_deref() == Some(audit::BEFORE_PICK)
         {
             self.audit_evidence_arrived(&pending.command, result, window, cx);

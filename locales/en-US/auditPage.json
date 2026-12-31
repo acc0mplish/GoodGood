@@ -218,7 +218,7 @@
     "logs": "Include related log summary",
     "logsHint": "Counts failed logons, audit policy changes and log clearing from the last 30 days. The Security log can only be read when running as administrator.",
     "sensitive": "Include original values such as account names",
-    "save": "Choose folder and save",
+    "save": "Choose folder…",
     "attach": "Attach screenshot…",
     "attached": "Attached: {count}",
     "pickTitle": "Choose screenshots to attach",
@@ -254,6 +254,20 @@
       "watermark": "Watermark",
       "none": "None"
     },
-    "markHint": "Shows the computer name, asset ID, item number and time. Files attached by hand are not marked."
+    "markHint": "Shows the computer name, asset ID, item number and time. Files attached by hand are not marked.",
+    "formatSaved": "{format} saved · {size}",
+    "glyphWarning": "{count} characters had no glyph in the font and were drawn as empty boxes: {formats}",
+    "glyphHint": "Install a font that covers the characters, such as Malgun Gothic, Yu Gothic, Meiryo or Segoe UI Symbol, or choose Pretendard or Freesentation in Settings → Language and appearance → Font.",
+    "openFile": "Open {format}",
+    "summaryIntro": "Review the destination and what is included before saving.",
+    "included": "Included",
+    "originalValues": "Original values",
+    "formatsIncluded": "Report formats: {formats}",
+    "photosIncluded": "Evidence pictures: {photos} · attached screens: {attachments}",
+    "folderName": "Subfolder name",
+    "folderHint": "Name of the subfolder to create inside the chosen folder.",
+    "folderInvalid": "The subfolder name cannot be empty and cannot contain \\ / : * ? \" < > | or end with a period.",
+    "confirmSave": "I reviewed the destination and contents and confirmed the original-values choice again.",
+    "back": "Back"
   }
 }

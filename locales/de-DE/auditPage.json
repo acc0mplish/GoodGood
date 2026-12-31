@@ -218,7 +218,7 @@
     "logs": "Zusammenfassung zugehöriger Protokolle einschließen",
     "logsHint": "Zählt fehlgeschlagene Anmeldungen, Änderungen der Überwachungsrichtlinie und das Löschen von Protokollen der letzten 30 Tage. Das Sicherheitsprotokoll lässt sich nur mit Administratorrechten lesen.",
     "sensitive": "Originalwerte wie Kontonamen einschließen",
-    "save": "Ordner wählen und speichern",
+    "save": "Ordner wählen…",
     "attach": "Bildschirmfoto anhängen…",
     "attached": "Angehängt: {count}",
     "pickTitle": "Bildschirmfotos zum Anhängen wählen",
@@ -254,6 +254,20 @@
       "watermark": "Wasserzeichen",
       "none": "Keine"
     },
-    "markHint": "Zeigt Computername, Asset-ID, Punktnummer und Zeit. Von Hand angehängte Dateien werden nicht gekennzeichnet."
+    "markHint": "Zeigt Computername, Asset-ID, Punktnummer und Zeit. Von Hand angehängte Dateien werden nicht gekennzeichnet.",
+    "formatSaved": "{format} gespeichert · {size}",
+    "glyphWarning": "{count} Zeichen hatten in der Schriftart kein Glyph und wurden als leere Kästen gezeichnet: {formats}",
+    "glyphHint": "Installieren Sie eine Schriftart, die die Zeichen abdeckt, etwa Malgun Gothic, Yu Gothic, Meiryo oder Segoe UI Symbol, oder wählen Sie Pretendard oder Freesentation unter Einstellungen → Sprache und Aussehen → Schriftart.",
+    "openFile": "{format} öffnen",
+    "summaryIntro": "Prüfen Sie vor dem Speichern den Zielpfad und die enthaltenen Inhalte.",
+    "included": "Enthaltener Inhalt",
+    "originalValues": "Originalwerte",
+    "formatsIncluded": "Berichtsformate: {formats}",
+    "photosIncluded": "Nachweisbilder: {photos} · angehängte Bildschirme: {attachments}",
+    "folderName": "Name des Unterordners",
+    "folderHint": "Name des Unterordners, der im gewählten Ordner angelegt wird.",
+    "folderInvalid": "Der Name des Unterordners darf nicht leer sein, keine Zeichen \\ / : * ? \" < > | enthalten und nicht mit einem Punkt enden.",
+    "confirmSave": "Ich habe Ziel und Inhalt geprüft und die Auswahl zu den Originalwerten erneut bestätigt.",
+    "back": "Zurück"
   }
 }

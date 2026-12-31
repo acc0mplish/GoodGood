@@ -537,6 +537,10 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             crate::commands::audit_capture_stop();
             Ok(Value::Null)
         }
+        "audit_evidence_folder" => Ok(serde_json::to_value(
+            crate::commands::audit_evidence_folder(host.clone()),
+        )
+        .expect("serializable command response")),
         "audit_evidence" => Ok(serde_json::to_value(crate::commands::audit_evidence(
             host.clone(),
             argument::<Option<String>>(&args, "assetId")?,
@@ -547,6 +551,8 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             argument::<Option<goodgood_core::audit::evidence::MarkStyle>>(&args, "mark")?,
             argument::<i64>(&args, "checkedAt")?,
             argument::<std::collections::BTreeMap<String, String>>(&args, "exceptions")?,
+            argument::<Option<String>>(&args, "parent")?,
+            argument::<Option<String>>(&args, "folder")?,
         ))
         .expect("serializable command response")),
         "audit_print" => Ok(serde_json::to_value(crate::commands::audit_print(
@@ -559,6 +565,11 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         "audit_open_evidence" => crate::commands::audit_open_evidence()
             .map(|value| serde_json::to_value(value).expect("serializable command response"))
             .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "audit_open_evidence_file" => {
+            crate::commands::audit_open_evidence_file(argument::<String>(&args, "format")?)
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
         "audit_plan" => crate::commands::audit_plan(
             argument::<Option<Vec<String>>>(&args, "items")?,
             argument::<Option<u64>>(&args, "generation")?,

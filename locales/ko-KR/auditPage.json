@@ -215,7 +215,7 @@
     "logs": "관련 로그 요약 포함",
     "logsHint": "최근 30일의 로그온 실패, 감사 정책 변경, 로그 지우기를 묶어 건수로 저장합니다. 보안 로그는 관리자 권한으로 실행해야 읽을 수 있습니다.",
     "sensitive": "계정 이름 등 원문 포함",
-    "save": "폴더 선택 후 저장",
+    "save": "폴더 선택…",
     "attach": "화면 첨부…",
     "attached": "첨부 {count}개",
     "pickTitle": "첨부할 화면 선택",
@@ -251,6 +251,20 @@
       "watermark": "워터마크",
       "none": "표시 안 함"
     },
-    "markHint": "컴퓨터 이름, 자산 ID, 항목 번호, 시각을 표시합니다. 직접 첨부한 파일에는 표시하지 않습니다."
+    "markHint": "컴퓨터 이름, 자산 ID, 항목 번호, 시각을 표시합니다. 직접 첨부한 파일에는 표시하지 않습니다.",
+    "formatSaved": "{format} 저장됨 · {size}",
+    "glyphWarning": "글꼴에 없는 글자 {count}개가 빈 사각형으로 표시되었습니다: {formats}",
+    "glyphHint": "맑은 고딕, Yu Gothic, Meiryo, Segoe UI Symbol 같은 글꼴을 설치하거나 설정 → 언어 및 모양 → 글꼴에서 Pretendard 또는 Freesentation을 고르십시오.",
+    "openFile": "{format} 열기",
+    "summaryIntro": "아래 저장 경로와 포함 내용을 확인한 뒤 저장합니다.",
+    "included": "포함 내용",
+    "originalValues": "원문 포함 여부",
+    "formatsIncluded": "리포트 형식: {formats}",
+    "photosIncluded": "증적 이미지 {photos}장 · 첨부 화면 {attachments}장",
+    "folderName": "하위 폴더 이름",
+    "folderHint": "상위 폴더 안에 만들 하위 폴더 이름입니다.",
+    "folderInvalid": "하위 폴더 이름은 비워 둘 수 없으며 \\ / : * ? \" < > | 문자를 쓸 수 없습니다. 끝에 마침표를 붙이지 않습니다.",
+    "confirmSave": "저장 경로와 포함 내용을 확인했으며, 원문 포함 여부를 다시 확인했습니다.",
+    "back": "뒤로"
   }
 }

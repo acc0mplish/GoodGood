@@ -11,8 +11,17 @@
     "listening": "Wartet auf die Verbindung eines KI-Clients.",
     "stopped": "Aus.",
     "failure": "Verbindung konnte nicht geöffnet werden (Fehler {code}).",
+    "retry": "Erneut verbinden",
+    "retrying": "Verbindung wird wiederhergestellt…",
     "last": "Letzte Abfrage: {time} · {client}",
     "never": "Noch keine Abfragen."
+  },
+  "recent": {
+    "toggle": "Letzte Abfragen ({count})",
+    "ok": "Erfolgreich",
+    "refused": "Abgelehnt",
+    "entry": "{time} · {client} · {tool} · {result}",
+    "note": "Nur Werkzeugname und Ergebnis werden gespeichert; Argumente und Antworten nicht."
   },
   "setup": {
     "title": "Client-Einrichtung",
@@ -46,10 +55,13 @@
   "action": {
     "title": "KI hat eine Prozessaktion vorgeschlagen",
     "aiWritten": "Von der KI geschriebene Begründung",
-    "efficiencyOn": "Effizienzmodus einschalten",
-    "efficiencyOff": "Effizienzmodus ausschalten",
-    "priority": "Priorität festlegen: {priority}",
-    "affinity": "CPU-Affinität festlegen: Prozessorgruppe {group}, CPUs {processors}",
+    "efficiency": "Effizienzmodus: {current} → {target}",
+    "on": "Ein",
+    "off": "Aus",
+    "currentUnknown": "Aktueller Wert unbekannt",
+    "priority": "Priorität: {current} → {priority}",
+    "affinity": "CPU-Affinität: {current} → Prozessorgruppe {group}, CPUs {processors}",
+    "affinityValue": "Prozessorgruppe {group}, CPU {processors}",
     "terminate": "Prozess beenden",
     "name": "Name",
     "path": "Pfad",
@@ -59,8 +71,13 @@
     "unknown": "Unbekannt",
     "warning": "Nicht gespeicherte Arbeit kann verloren gehen.",
     "accept": "Annehmen",
+    "acceptIrreversible": "Annehmen (nicht umkehrbar)",
     "reject": "Ablehnen",
-    "expires": "Ohne Antwort oder beim Schließen des Dialogs wird die Aktion abgelehnt."
+    "expires": "Ohne Antwort oder beim Schließen des Dialogs wird die Aktion abgelehnt.",
+    "timeLeft": "Verbleibende Zeit: {seconds} s",
+    "expired": "Die Zeit ist abgelaufen, daher wurde die Aktion abgelehnt.",
+    "expiredAccept": "Der Vorschlag war bereits abgelaufen, daher wurde nichts ausgeführt.",
+    "notifyBody": "{name}: {action}"
   },
   "offHint": "Wenn aktiviert, werden Zugriffsstatus, Aktionsoptionen und Client-Einrichtung angezeigt.",
   "copyFailed": "Kopieren fehlgeschlagen.",

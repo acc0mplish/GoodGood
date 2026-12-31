@@ -11,8 +11,17 @@
     "listening": "Esperando a que se conecte un cliente de IA.",
     "stopped": "Desactivado.",
     "failure": "No se pudo abrir la conexión (error {code}).",
+    "retry": "Volver a conectar",
+    "retrying": "Volviendo a conectar…",
     "last": "Última consulta: {time} · {client}",
     "never": "Aún no hay consultas."
+  },
+  "recent": {
+    "toggle": "Consultas recientes ({count})",
+    "ok": "Correcta",
+    "refused": "Rechazada",
+    "entry": "{time} · {client} · {tool} · {result}",
+    "note": "Solo se guardan el nombre de la herramienta y el resultado; no los argumentos ni las respuestas."
   },
   "setup": {
     "title": "Configuración del cliente",
@@ -46,10 +55,13 @@
   "action": {
     "title": "La IA propuso una acción sobre un proceso",
     "aiWritten": "Motivo escrito por la IA",
-    "efficiencyOn": "Activar el modo de eficiencia",
-    "efficiencyOff": "Desactivar el modo de eficiencia",
-    "priority": "Establecer prioridad: {priority}",
-    "affinity": "Establecer afinidad de CPU: grupo de procesadores {group}, CPU {processors}",
+    "efficiency": "Modo de eficiencia: {current} → {target}",
+    "on": "Activado",
+    "off": "Desactivado",
+    "currentUnknown": "Valor actual desconocido",
+    "priority": "Prioridad: {current} → {priority}",
+    "affinity": "Afinidad de CPU: {current} → grupo de procesadores {group}, CPU {processors}",
+    "affinityValue": "grupo de procesadores {group}, CPU {processors}",
     "terminate": "Finalizar el proceso",
     "name": "Nombre",
     "path": "Ruta",
@@ -59,8 +71,13 @@
     "unknown": "Desconocido",
     "warning": "Se puede perder el trabajo sin guardar.",
     "accept": "Aceptar",
+    "acceptIrreversible": "Aceptar (no se puede deshacer)",
     "reject": "Rechazar",
-    "expires": "Si no hay respuesta o se cierra el cuadro, la acción se rechaza."
+    "expires": "Si no hay respuesta o se cierra el cuadro, la acción se rechaza.",
+    "timeLeft": "Tiempo restante: {seconds} s",
+    "expired": "Se acabó el tiempo, así que la acción se rechazó.",
+    "expiredAccept": "La propuesta ya había caducado, así que no se ejecutó nada.",
+    "notifyBody": "{name}: {action}"
   },
   "offHint": "Al activarlo aparecen el estado del acceso, la configuración de acciones y la configuración del cliente.",
   "copyFailed": "No se pudo copiar.",

@@ -145,6 +145,46 @@ impl Desktop {
             self.load_history(window, cx);
             return;
         }
+        // A late acceptance of a proposal that had already expired is told to
+        // the user; an ordinary answer or rejection needs no notice.
+        if pending.command == "ai_action_decide" {
+            if let Ok(value) = &result
+                && let Some(outcome) = value.as_str()
+                && matches!(outcome, "expired" | "missing")
+            {
+                let accepted = boolean(&pending.args, "accepted");
+                let text = if accepted {
+                    label("aiAccess.action.expiredAccept")
+                } else {
+                    label("aiAccess.action.expired")
+                };
+                self.notify_toast(ToastKind::Info, text);
+                cx.notify();
+            }
+            return;
+        }
+        // A retry of the AI access status read carries no cache key so it is
+        // never merged with a poll in flight; its answer is put where the
+        // status card reads it.
+        if pending.command == "ai_access_status" && pending.cache.is_none() {
+            self.ui.busy.remove("aiAccessRetry");
+            if self.page == "settings" && self.ai_access_enabled() {
+                match result {
+                    Ok(value) => {
+                        self.data.insert("aiAccess".into(), value);
+                        self.ui.errors.remove("aiAccessStatus");
+                    }
+                    Err(error) => {
+                        let message = error.as_str().map(str::to_owned).unwrap_or_else(|| {
+                            self.action_error(&pending.command, &pending.args, &error)
+                        });
+                        self.ui.errors.insert("aiAccessStatus".into(), message);
+                    }
+                }
+                cx.notify();
+            }
+            return;
+        }
         // A read that was in flight when the page was left or turned off is
         // dropped: the names in it are not kept.
         if pending.command == "list_containers"
@@ -550,6 +590,12 @@ impl Desktop {
                     .as_ref()
                     .is_some_and(|key| self.data.get(key) == Some(&value))
                 {
+                    // A normal answer also clears a status read that failed.
+                    if pending.command == "ai_access_status"
+                        && self.ui.errors.remove("aiAccessStatus").is_some()
+                    {
+                        cx.notify();
+                    }
                     return;
                 }
                 if pending.command == "history_series" {
@@ -743,7 +789,7 @@ impl Desktop {
                     self.request("task_manager_ready", json!({}), None, window, cx)
                 }
                 "ai-access-proposal" => {
-                    self.open_dialog("aiAction", event.value, window, cx);
+                    self.ai_action_proposal(event.value, window, cx);
                 }
                 "devices-changed" => self.devices_changed(window, cx),
                 "dump-progress" => self.dump_progress(&event.value, window, cx),

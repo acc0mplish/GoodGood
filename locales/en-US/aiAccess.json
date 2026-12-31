@@ -11,8 +11,17 @@
     "listening": "Waiting for an AI client to connect.",
     "stopped": "Off.",
     "failure": "Could not open the connection (error {code}).",
+    "retry": "Reconnect",
+    "retrying": "Reconnecting…",
     "last": "Last query: {time} · {client}",
     "never": "No queries yet."
+  },
+  "recent": {
+    "toggle": "Recent queries ({count})",
+    "ok": "Succeeded",
+    "refused": "Refused",
+    "entry": "{time} · {client} · {tool} · {result}",
+    "note": "Only tool names and outcomes are kept; arguments and responses are not stored."
   },
   "setup": {
     "title": "Client setup",
@@ -46,10 +55,13 @@
   "action": {
     "title": "AI proposed a process action",
     "aiWritten": "Reason written by AI",
-    "efficiencyOn": "Turn efficiency mode on",
-    "efficiencyOff": "Turn efficiency mode off",
-    "priority": "Set priority: {priority}",
-    "affinity": "Set CPU affinity: processor group {group}, CPUs {processors}",
+    "efficiency": "Efficiency mode: {current} → {target}",
+    "on": "On",
+    "off": "Off",
+    "currentUnknown": "Current value unknown",
+    "priority": "Priority: {current} → {priority}",
+    "affinity": "CPU affinity: {current} → processor group {group}, CPUs {processors}",
+    "affinityValue": "processor group {group}, CPU {processors}",
     "terminate": "End the process",
     "name": "Name",
     "path": "Path",
@@ -59,8 +71,13 @@
     "unknown": "Unknown",
     "warning": "Unsaved work may be lost.",
     "accept": "Accept",
+    "acceptIrreversible": "Accept (cannot be undone)",
     "reject": "Reject",
-    "expires": "If there is no answer or the dialog is closed, the action is rejected."
+    "expires": "If there is no answer or the dialog is closed, the action is rejected.",
+    "timeLeft": "Time left: {seconds} s",
+    "expired": "Time ran out, so the action was rejected.",
+    "expiredAccept": "The proposal had already expired, so nothing was run.",
+    "notifyBody": "{name}: {action}"
   },
   "offHint": "Turn this on to see access status, action settings and client setup.",
   "copyFailed": "Could not copy.",

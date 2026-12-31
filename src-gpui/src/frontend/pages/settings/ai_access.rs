@@ -4,7 +4,7 @@
 //! what it knows when the switch turns off.
 use super::*;
 use crate::frontend::widgets::{ButtonExt, ToastKind, Tone};
-use goodgood_app::automation::protocol::{AccessStatus, LastAccess};
+use goodgood_app::automation::protocol::{AccessStatus, LastAccess, RecentAccess};
 
 /// The preference that allows AI clients; off until turned on.
 const PREFERENCE: &str = "aiAccess";
@@ -41,6 +41,11 @@ pub(super) fn access_state(status: Option<&AccessStatus>) -> AccessState {
 /// The client that issued the latest query, when GoodGood could name it.
 pub(super) fn last_client(last: &LastAccess) -> Option<&str> {
     last.client.as_deref().filter(|client| !client.is_empty())
+}
+
+/// The client that issued one recent query, when GoodGood could name it.
+pub(super) fn recent_client(entry: &RecentAccess) -> Option<&str> {
+    entry.client.as_deref().filter(|client| !client.is_empty())
 }
 
 /// The host's answer as the page reads it; a malformed answer reads as absent.
@@ -120,7 +125,22 @@ impl Desktop {
             self.data.remove(STATUS);
             self.data.remove("aiAccessCopy");
             self.ui.errors.remove("aiAccessStatus");
+            self.ui.ai_access_recent_open = false;
         }
+        cx.notify();
+    }
+
+    /// Asks the host to try opening the pipe again and answers with the new
+    /// state; the button is inert while this is in flight.
+    fn ai_access_retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ui.busy.contains("aiAccessRetry") {
+            return;
+        }
+        if self.options.fixture.is_none() {
+            self.ui.busy.insert("aiAccessRetry".into());
+        }
+        self.ui.errors.remove("aiAccessStatus");
+        self.request(STATUS_COMMAND, json!({"retry": true}), None, window, cx);
         cx.notify();
     }
 
@@ -196,6 +216,10 @@ impl Desktop {
         let status = parse_status(self.data.get(STATUS));
 
         let state = access_state(status.as_ref());
+        let recent = status
+            .as_ref()
+            .map(|status| status.recent.as_slice())
+            .unwrap_or(&[]);
         let last = status.as_ref().and_then(|status| status.last.as_ref());
         let last_text = match last {
             Some(last) => {
@@ -236,23 +260,99 @@ impl Desktop {
                 d.child(div().text_color(p.muted).child(label("aiAccess.offHint")))
             });
         if on {
-            allow_desc = allow_desc.child(
-                div()
-                    .mt(px(8.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .child(
-                        div()
-                            .font_weight(theme::LABEL_WEIGHT)
-                            .text_color(p.ink)
-                            .child(label("aiAccess.status.title")),
-                    )
-                    .when_some(state_line, |d, line| {
-                        d.child(div().text_color(p.ink).child(line))
-                    })
-                    .child(div().text_color(p.muted).child(last_text)),
-            );
+            let retrying = self.ui.busy.contains("aiAccessRetry");
+            let failed = error.is_some() || retrying;
+            let mut status = div()
+                .mt(px(8.))
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .font_weight(theme::LABEL_WEIGHT)
+                        .text_color(p.ink)
+                        .child(label("aiAccess.status.title")),
+                )
+                .when_some(state_line, |d, line| {
+                    d.child(div().text_color(p.ink).child(line))
+                })
+                .child(div().text_color(p.muted).child(last_text));
+            if failed {
+                status = status.child(
+                    div().mt(px(4.)).flex().items_center().gap(px(8.)).child(
+                        self.btn(
+                            "ai-access-retry",
+                            label(if retrying {
+                                "aiAccess.status.retrying"
+                            } else {
+                                "aiAccess.status.retry"
+                            }),
+                            None,
+                            Tone::Plain,
+                        )
+                        .inert(retrying)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.ai_access_retry(window, cx);
+                        })),
+                    ),
+                );
+            }
+            if !recent.is_empty() {
+                let open = self.ui.ai_access_recent_open;
+                status = status.child(
+                    div()
+                        .mt(px(8.))
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .child(
+                            self.btn_small(
+                                "ai-access-recent-toggle",
+                                tr!("aiAccess.recent.toggle", count = recent.len()),
+                                Some(if open { "ChevronUp" } else { "ChevronDown" }),
+                                Tone::Plain,
+                            )
+                            .on_click(cx.listener(
+                                |this, _, _window, cx| {
+                                    this.ui.ai_access_recent_open = !this.ui.ai_access_recent_open;
+                                    cx.notify();
+                                },
+                            )),
+                        )
+                        .when(open, |d| {
+                            let mut list = div().flex().flex_col().gap(px(2.));
+                            for entry in recent {
+                                let client = recent_client(entry)
+                                    .map(str::to_owned)
+                                    .unwrap_or_else(|| label(UNKNOWN_CLIENT));
+                                let result = label(if entry.ok {
+                                    "aiAccess.recent.ok"
+                                } else {
+                                    "aiAccess.recent.refused"
+                                });
+                                list = list.child(
+                                    div()
+                                        .text_size(theme::font(12.))
+                                        .text_color(if entry.ok { p.muted } else { p.danger })
+                                        .child(tr!(
+                                            "aiAccess.recent.entry",
+                                            time = short_time(entry.at),
+                                            client = client,
+                                            tool = entry.tool.clone(),
+                                            result = result
+                                        )),
+                                );
+                            }
+                            d.child(list).child(
+                                div()
+                                    .text_size(theme::font(11.))
+                                    .text_color(p.muted)
+                                    .child(label("aiAccess.recent.note")),
+                            )
+                        }),
+                );
+            }
+            allow_desc = allow_desc.child(status);
         }
         let switch = self.toggle(
             PREFERENCE,
@@ -439,7 +539,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{AccessState, access_state, copy_texts, last_client, parse_status};
+    use super::{AccessState, access_state, copy_texts, last_client, parse_status, recent_client};
     use goodgood_app::automation::protocol::{AccessStatus, LastAccess};
     use serde_json::{Value, json};
 
@@ -576,5 +676,34 @@ mod tests {
         );
         assert!(parse_status(None).is_none());
         assert!(parse_status(Some(&json!("not an object"))).is_none());
+    }
+
+    #[test]
+    fn recent_queries_keep_the_tool_name_and_result() {
+        let answer = json!({
+            "listening": true,
+            "recent": [
+                {
+                    "at": 1_700_000_000_000_i64,
+                    "client": "Claude Code",
+                    "tool": "get_overview",
+                    "ok": true,
+                },
+                {
+                    "at": 1_700_000_001_000_i64,
+                    "client": null,
+                    "tool": "propose_process_action",
+                    "ok": false,
+                },
+            ]
+        });
+        let parsed = parse_status(Some(&answer)).expect("parsed");
+        assert_eq!(parsed.recent.len(), 2);
+        assert_eq!(parsed.recent[0].tool, "get_overview");
+        assert!(parsed.recent[0].ok);
+        assert_eq!(recent_client(&parsed.recent[0]), Some("Claude Code"));
+        assert_eq!(parsed.recent[1].tool, "propose_process_action");
+        assert!(!parsed.recent[1].ok);
+        assert_eq!(recent_client(&parsed.recent[1]), None);
     }
 }

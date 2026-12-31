@@ -198,6 +198,12 @@ pub(in crate::frontend) struct UiState {
     /// What the details pane's overview of the machine showed when a sample
     /// last drew it (`Desktop::details_follow_sample`).
     pub overview_seen: Cell<Option<u64>>,
+    /// The AI action dialog's proposal whose hidden-window notice was repeated.
+    pub ai_action_renotified: Option<u64>,
+    /// The remaining seconds the AI action dialog last drew.
+    pub ai_action_shown_seconds: Option<u64>,
+    /// Whether the recent AI queries list is unfolded.
+    pub ai_access_recent_open: bool,
 }
 
 /// The page navigation's selection mark glides to a newly chosen page; when

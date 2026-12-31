@@ -3,10 +3,16 @@
 //! It shows the action and its value, the process identity GoodGood read from
 //! its snapshot (name, path, publisher, PID), the requesting client and the
 //! AI-written reason marked as such. Accept or Reject sends the decision to
-//! the host; closing the dialog any other way rejects too.
+//! the host; closing the dialog any other way rejects too. The proposal is
+//! valid only for its host-provided deadline: the dialog shows the remaining
+//! time, closes by itself at expiry and reports that the action was rejected.
 use super::*;
-use goodgood_app::automation::actions::ProposalPrompt;
+use goodgood_app::automation::actions::{CurrentAffinity, ProposalPrompt};
+use goodgood_app::automation::format::now_ms;
 use goodgood_app::automation::protocol::{ActionPriority, ProcessAction};
+
+/// How long before expiry a hidden window is told about the proposal again.
+const RENOTIFY_BEFORE_MS: i64 = 30_000;
 
 fn priority_key(priority: ActionPriority) -> &'static str {
     match priority {
@@ -16,6 +22,20 @@ fn priority_key(priority: ActionPriority) -> &'static str {
         ActionPriority::AboveNormal => "aboveNormal",
         ActionPriority::High => "high",
     }
+}
+
+/// The priority class key for a Windows base priority, as the process table
+/// labels it; None when the process's base priority lies between classes.
+fn priority_class(base: i32) -> Option<&'static str> {
+    Some(match base {
+        4 => "idle",
+        6 => "belowNormal",
+        8 => "normal",
+        10 => "aboveNormal",
+        13 => "high",
+        24 => "realtime",
+        _ => return None,
+    })
 }
 
 /// The processors a mask names, as runs: `0–3, 6`.
@@ -40,24 +60,76 @@ fn cpus_text(mask: u64) -> String {
         .join(", ")
 }
 
-fn action_text(action: &ProcessAction) -> String {
+fn on_off(enabled: bool) -> String {
+    label(if enabled {
+        "aiAccess.action.on"
+    } else {
+        "aiAccess.action.off"
+    })
+}
+
+fn affinity_text(group: u16, mask: u64) -> String {
+    tr!(
+        "aiAccess.action.affinityValue",
+        group = group,
+        processors = cpus_text(mask)
+    )
+}
+
+fn action_text(
+    action: &ProcessAction,
+    current_efficiency: Option<bool>,
+    current_priority: Option<i32>,
+    current_affinity: Option<CurrentAffinity>,
+) -> String {
     match action {
-        ProcessAction::EfficiencyMode { enabled } => label(if *enabled {
-            "aiAccess.action.efficiencyOn"
-        } else {
-            "aiAccess.action.efficiencyOff"
-        }),
+        ProcessAction::EfficiencyMode { enabled } => tr!(
+            "aiAccess.action.efficiency",
+            current = current_efficiency
+                .map(on_off)
+                .unwrap_or_else(|| label("aiAccess.action.currentUnknown")),
+            target = on_off(*enabled)
+        ),
         ProcessAction::Priority { priority } => tr!(
             "aiAccess.action.priority",
+            current = current_priority
+                .and_then(priority_class)
+                .map(|class| label(&format!("processes.priority.{class}")))
+                .unwrap_or_else(|| label("aiAccess.action.currentUnknown")),
             priority = label(&format!("processes.priority.{}", priority_key(*priority)))
         ),
         ProcessAction::Affinity { group, mask } => tr!(
             "aiAccess.action.affinity",
+            current = current_affinity
+                .map(|affinity| affinity_text(affinity.group, affinity.mask))
+                .unwrap_or_else(|| label("aiAccess.action.currentUnknown")),
             group = *group,
             processors = cpus_text(*mask)
         ),
         ProcessAction::Terminate => label("aiAccess.action.terminate"),
     }
+}
+
+/// The proposal prompt in the modal args; the dialog's own `decided` flag
+/// stays beside the prompt and is not part of it.
+pub(super) fn proposal_prompt(args: &Value) -> Option<ProposalPrompt> {
+    let mut args = args.clone();
+    if let Some(map) = args.as_object_mut() {
+        map.remove("decided");
+    }
+    serde_json::from_value(args).ok()
+}
+
+/// Whether Enter with the dialog itself focused accepts the proposal. Ending
+/// a process waits for the Accept button to be focused or clicked.
+pub(super) fn accepts_by_default(args: &Value) -> bool {
+    proposal_prompt(args).is_none_or(|prompt| !matches!(prompt.action, ProcessAction::Terminate))
+}
+
+/// The whole seconds left before `expires_at` at `now`, never negative.
+pub(super) fn remaining_seconds(expires_at: i64, now: i64) -> u64 {
+    let remaining = expires_at.saturating_sub(now).max(0) as u64;
+    remaining.div_ceil(1000)
 }
 
 /// A plain text line for display: control and bidi formatting characters are
@@ -103,6 +175,104 @@ impl Desktop {
             .into_any_element()
     }
 
+    /// Whether the main window is visible and not minimized.
+    pub(in crate::frontend) fn main_window_visible(&self) -> bool {
+        self.host.get_window("main").is_some_and(|window| {
+            window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false)
+        })
+    }
+
+    fn ai_action_notice(&self, prompt: &ProposalPrompt) {
+        let title = label("aiAccess.action.title");
+        let body = tr!(
+            "aiAccess.action.notifyBody",
+            name = plain_text(&prompt.name),
+            action = action_text(
+                &prompt.action,
+                prompt.current_efficiency,
+                prompt.current_priority,
+                prompt.current_affinity
+            )
+        );
+        crate::shell::notify_ai_proposal(&title, &body);
+    }
+
+    /// A proposal event arrived: open its confirmation dialog, and when the
+    /// window is hidden or minimized tell the notification area without
+    /// taking the foreground.
+    pub(in crate::frontend) fn ai_action_proposal(
+        &mut self,
+        args: Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let hidden = !self.main_window_visible();
+        let prompt = proposal_prompt(&args);
+        let near_expiry = prompt
+            .as_ref()
+            .is_some_and(|prompt| prompt.expires_at.saturating_sub(now_ms()) <= RENOTIFY_BEFORE_MS);
+        self.ui.ai_action_renotified = None;
+        self.ui.ai_action_shown_seconds = None;
+        self.open_dialog("aiAction", args, window, cx);
+        if hidden && let Some(prompt) = prompt {
+            self.ai_action_notice(&prompt);
+            if near_expiry {
+                self.ui.ai_action_renotified = self
+                    .modal
+                    .as_ref()
+                    .filter(|modal| modal.kind == "aiAction")
+                    .map(|modal| modal.id);
+            }
+        }
+    }
+
+    /// Advances the dialog's countdown, closes it when the proposal expires
+    /// and repeats the notification while the window stays hidden near expiry.
+    pub(in crate::frontend) fn tick_ai_action(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(modal) = self
+            .modal
+            .as_ref()
+            .filter(|modal| modal.kind == "aiAction")
+            .cloned()
+        else {
+            self.ui.ai_action_shown_seconds = None;
+            return false;
+        };
+        if boolean(&modal.args, "decided") {
+            return false;
+        }
+        let Some(prompt) = proposal_prompt(&modal.args) else {
+            return false;
+        };
+        let now = now_ms();
+        if now >= prompt.expires_at {
+            self.ui.ai_action_shown_seconds = None;
+            self.ai_action_answer(modal.id, false, window, cx);
+            return true;
+        }
+        let seconds = remaining_seconds(prompt.expires_at, now);
+        let mut changed = false;
+        if self.ui.ai_action_shown_seconds != Some(seconds) {
+            self.ui.ai_action_shown_seconds = Some(seconds);
+            changed = true;
+        }
+        if !self.main_window_visible()
+            && prompt.expires_at.saturating_sub(now) <= RENOTIFY_BEFORE_MS
+            && self.ui.ai_action_renotified != Some(modal.id)
+        {
+            self.ui.ai_action_renotified = Some(modal.id);
+            self.ai_action_notice(&prompt);
+            changed = true;
+        } else if self.main_window_visible() && self.ui.ai_action_renotified == Some(modal.id) {
+            self.ui.ai_action_renotified = None;
+        }
+        changed
+    }
+
     pub(super) fn ai_action_dialog(
         &self,
         dialog: Dialog,
@@ -111,7 +281,7 @@ impl Desktop {
     ) -> Dialog {
         let p = self.palette;
         let id = modal.id;
-        let Ok(prompt) = serde_json::from_value::<ProposalPrompt>(modal.args.clone()) else {
+        let Some(prompt) = proposal_prompt(&modal.args) else {
             return self.confirm_view(dialog, modal, cx);
         };
         let danger = matches!(prompt.action, ProcessAction::Terminate);
@@ -128,19 +298,34 @@ impl Desktop {
             .filter(|value| !value.is_empty())
             .unwrap_or_else(|| label("aiAccess.action.unknown"));
         let reason = plain_text(&prompt.reason);
-        let action = action_text(&prompt.action);
+        let action = action_text(
+            &prompt.action,
+            prompt.current_efficiency,
+            prompt.current_priority,
+            prompt.current_affinity,
+        );
+        let remaining = remaining_seconds(prompt.expires_at, now_ms());
+        let accept_label = if danger {
+            label("aiAccess.action.acceptIrreversible")
+        } else {
+            label("aiAccess.action.accept")
+        };
         let accept = self
             .btn(
                 format!("modal-{id}-accept"),
-                label("aiAccess.action.accept"),
+                accept_label,
                 None,
                 if danger { Tone::Danger } else { Tone::Accent },
             )
-            .min_w(px(96.))
-            .track_focus(&self.primary_focus(id, cx))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.ai_action_answer(id, true, window, cx);
-            }));
+            .min_w(px(96.));
+        let accept = if danger {
+            accept.track_focus(&self.focus_for(&format!("modal-{id}-accept"), cx))
+        } else {
+            accept.track_focus(&self.primary_focus(id, cx))
+        };
+        let accept = accept.on_click(cx.listener(move |this, _, window, cx| {
+            this.ai_action_answer(id, true, window, cx);
+        }));
         let reject = self
             .btn(
                 format!("modal-{id}-reject"),
@@ -148,10 +333,15 @@ impl Desktop {
                 None,
                 Tone::Plain,
             )
-            .min_w(px(96.))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.ai_action_answer(id, false, window, cx);
-            }));
+            .min_w(px(96.));
+        let reject = if danger {
+            reject.track_focus(&self.primary_focus(id, cx))
+        } else {
+            reject
+        };
+        let reject = reject.on_click(cx.listener(move |this, _, window, cx| {
+            this.ai_action_answer(id, false, window, cx);
+        }));
         let reason_box = div()
             .flex()
             .flex_col()
@@ -241,9 +431,29 @@ impl Desktop {
                         )
                         .child(
                             div()
-                                .text_size(theme::font(12.))
-                                .text_color(p.muted)
-                                .child(label("aiAccess.action.expires")),
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(8.))
+                                .child(
+                                    div()
+                                        .text_size(theme::font(12.))
+                                        .text_color(p.muted)
+                                        .child(label("aiAccess.action.expires")),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(theme::font(12.))
+                                        .text_color(if remaining <= 10 {
+                                            p.danger
+                                        } else {
+                                            p.muted
+                                        })
+                                        .child(tr!(
+                                            "aiAccess.action.timeLeft",
+                                            seconds = remaining
+                                        )),
+                                ),
                         ),
                 ),
             )
@@ -262,7 +472,11 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if modal.kind != "aiAction" || boolean(&modal.args, "decided") {
+        if modal.kind != "aiAction" {
+            return;
+        }
+        crate::shell::clear_ai_proposal();
+        if boolean(&modal.args, "decided") {
             return;
         }
         let proposal = text(&modal.args, "id").to_owned();
@@ -296,6 +510,7 @@ impl Desktop {
         if let Some(modal) = self.modal.as_mut() {
             modal.args["decided"] = json!(true);
         }
+        crate::shell::clear_ai_proposal();
         if !proposal.is_empty() {
             self.request(
                 "ai_action_decide",
@@ -312,8 +527,12 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{action_text, cpus_text, plain_text};
+    use super::{
+        accepts_by_default, action_text, cpus_text, plain_text, priority_class, proposal_prompt,
+        remaining_seconds,
+    };
     use goodgood_app::automation::protocol::{ActionPriority, ProcessAction};
+    use serde_json::json;
 
     #[test]
     fn processor_masks_are_shown_as_runs() {
@@ -345,7 +564,81 @@ mod tests {
             ProcessAction::Terminate,
             ProcessAction::EfficiencyMode { enabled: false },
         ] {
-            assert!(!action_text(&action).is_empty());
+            assert!(!action_text(&action, None, None, None).is_empty());
         }
+    }
+
+    #[test]
+    fn base_priorities_name_their_priority_classes() {
+        assert_eq!(priority_class(4), Some("idle"));
+        assert_eq!(priority_class(8), Some("normal"));
+        assert_eq!(priority_class(13), Some("high"));
+        assert_eq!(priority_class(24), Some("realtime"));
+        assert_eq!(priority_class(0), None);
+        assert_eq!(priority_class(9), None);
+    }
+
+    #[test]
+    fn remaining_time_rounds_up_to_whole_seconds_and_stops_at_expiry() {
+        assert_eq!(remaining_seconds(10_000, 0), 10);
+        assert_eq!(remaining_seconds(10_000, 1), 10);
+        assert_eq!(remaining_seconds(10_000, 1000), 9);
+        assert_eq!(remaining_seconds(10_000, 9_001), 1);
+        assert_eq!(remaining_seconds(10_000, 10_000), 0);
+        assert_eq!(remaining_seconds(10_000, 20_000), 0);
+    }
+
+    #[test]
+    fn the_dialog_keeps_its_prompt_after_being_answered() {
+        let mut args = json!({
+            "id": "p",
+            "action": {"action": "terminate"},
+            "pid": 100,
+            "name": "app.exe",
+            "path": "C:\\Apps\\app.exe",
+            "publisher": null,
+            "client": null,
+            "reason": "test",
+            "expiresInMs": 90_000,
+            "expiresAt": 1_000,
+            "currentEfficiency": null,
+            "currentPriority": null,
+            "currentAffinity": null,
+        });
+        args["decided"] = json!(true);
+        let prompt = proposal_prompt(&args).expect("prompt");
+        assert_eq!(prompt.id, "p");
+        assert_eq!(prompt.expires_at, 1_000);
+    }
+
+    #[test]
+    fn ending_a_process_does_not_accept_on_enter() {
+        let prompt = |action: serde_json::Value| {
+            json!({
+                "id": "p",
+                "action": action,
+                "pid": 100,
+                "name": "app.exe",
+                "path": "C:\\Apps\\app.exe",
+                "publisher": null,
+                "client": null,
+                "reason": "test",
+                "expiresInMs": 90_000,
+                "expiresAt": 1_000,
+                "currentEfficiency": null,
+                "currentPriority": null,
+                "currentAffinity": null,
+            })
+        };
+        assert!(!accepts_by_default(&prompt(json!({"action": "terminate"}))));
+        assert!(accepts_by_default(&prompt(
+            json!({"action": "efficiencyMode", "enabled": true})
+        )));
+        assert!(accepts_by_default(&prompt(
+            json!({"action": "priority", "priority": "high"})
+        )));
+        assert!(accepts_by_default(&prompt(
+            json!({"action": "affinity", "group": 0, "mask": 3})
+        )));
     }
 }

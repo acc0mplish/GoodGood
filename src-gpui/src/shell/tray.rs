@@ -3,6 +3,15 @@
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+/// A notification area balloon to show, numbered so later updates do not
+/// show it again.
+#[derive(Clone, Default)]
+pub(super) struct Notice {
+    pub seq: u64,
+    pub title: String,
+    pub body: String,
+}
+
 #[derive(Clone, Default)]
 pub(super) struct Update {
     pub title: String,
@@ -20,12 +29,15 @@ pub(super) struct Update {
     pub light: bool,
     /// The system tooltip shows on hover; off, the hover card does.
     pub tip: bool,
+    /// A balloon to show once.
+    pub notice: Option<Notice>,
 }
 
 struct State {
     update: Update,
     standby: bool,
     revision: u64,
+    notice_seq: u64,
     done: bool,
 }
 
@@ -43,6 +55,7 @@ impl Worker {
                 update: initial,
                 standby: goodgood_core::standby::active().is_none(),
                 revision: 1,
+                notice_seq: 0,
                 done: false,
             }),
             Condvar::new(),
@@ -134,6 +147,22 @@ impl Worker {
             state.badge = badge;
             true
         });
+    }
+
+    /// Shows a notification area balloon once.
+    pub fn notice(&self, title: String, body: String) {
+        let mut state = self.shared.0.lock().unwrap();
+        if state.update.closed {
+            return;
+        }
+        state.notice_seq = state.notice_seq.wrapping_add(1);
+        state.update.notice = Some(Notice {
+            seq: state.notice_seq,
+            title,
+            body,
+        });
+        state.revision = state.revision.wrapping_add(1);
+        self.shared.1.notify_one();
     }
 
     pub fn recreate(&self) {
@@ -243,6 +272,26 @@ mod tests {
         assert!(last.look == TrayIcon::Number && last.tip && last.light);
         worker.shutdown(Duration::from_secs(1));
         assert!(results.recv_timeout(Duration::from_secs(2)).unwrap().closed);
+    }
+
+    #[test]
+    fn each_notice_is_numbered_so_later_updates_do_not_repeat_it() {
+        let (tx, rx) = mpsc::channel();
+        let worker = Worker::spawn(initial(), move |update| {
+            let _ = tx.send(update);
+        })
+        .unwrap();
+        let wait = Duration::from_secs(2);
+        let _ = rx.recv_timeout(wait).unwrap();
+        worker.notice("Title".into(), "Body".into());
+        let first = rx.recv_timeout(wait).unwrap().notice.expect("notice");
+        assert_eq!(first.seq, 1);
+        assert_eq!(first.title, "Title");
+        assert_eq!(first.body, "Body");
+        worker.notice("Next".into(), "Other".into());
+        let second = rx.recv_timeout(wait).unwrap().notice.expect("notice");
+        assert_eq!(second.seq, 2);
+        worker.shutdown(wait);
     }
 
     #[test]

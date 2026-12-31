@@ -34,6 +34,8 @@ static VIEW: AtomicU8 = AtomicU8::new(WindowState::Hidden as u8);
 static HAS_SHOWN: AtomicBool = AtomicBool::new(false);
 static AWAY: Mutex<Option<(bool, Option<Instant>)>> = Mutex::new(None);
 static UPDATE: Mutex<Option<String>> = Mutex::new(None);
+/// A process action proposal waits for the user while the window is away.
+static PROPOSAL_ACTIVE: AtomicBool = AtomicBool::new(false);
 static TRAY: Mutex<Option<Arc<tray::Worker>>> = Mutex::new(None);
 /// The taskbar monitor, while it is turned on.
 static TASKBAR: Mutex<Option<taskbar::Monitor>> = Mutex::new(None);
@@ -861,6 +863,7 @@ pub fn build_tray(app: &Host) -> anyhow::Result<()> {
         badge: None,
         generation: None,
         live: None,
+        notice: 0,
     };
     let settings = app.state::<SettingsStore>().get();
     let initial = tray::Update {
@@ -877,7 +880,7 @@ pub fn build_tray(app: &Host) -> anyhow::Result<()> {
                 goodgood_core::diagnostics::io(error),
             )
         })?;
-    worker.badge(UPDATE.lock().unwrap().is_some());
+    worker.badge(UPDATE.lock().unwrap().is_some() || PROPOSAL_ACTIVE.load(Ordering::Relaxed));
     *slot = Some(Arc::new(worker));
     drop(slot);
     // Started in the tray: have the flyout window ready.
@@ -1053,8 +1056,33 @@ pub fn apply_tray(settings: &Settings) {
 }
 pub fn set_tray_update(_app: &Host, version: Option<&str>) {
     *UPDATE.lock().unwrap() = version.map(str::to_owned);
+    let badge = version.is_some() || PROPOSAL_ACTIVE.load(Ordering::Relaxed);
     if let Some(worker) = TRAY.lock().unwrap().clone() {
-        worker.badge(version.is_some());
+        worker.badge(badge);
+    }
+}
+
+/// Tells the notification area about an AI action proposal waiting while the
+/// main window is hidden or minimized: a badge on the icon and a balloon with
+/// the target and action. Nothing takes the foreground.
+pub fn notify_ai_proposal(title: &str, body: &str) {
+    PROPOSAL_ACTIVE.store(true, Ordering::Relaxed);
+    let worker = TRAY.lock().unwrap().clone();
+    if let Some(worker) = worker {
+        worker.badge(true);
+        worker.notice(title.to_owned(), body.to_owned());
+    }
+}
+
+/// Clears the tray mark once the proposal was answered or the window is back.
+pub fn clear_ai_proposal() {
+    if !PROPOSAL_ACTIVE.swap(false, Ordering::Relaxed) {
+        return;
+    }
+    let badge = UPDATE.lock().unwrap().is_some();
+    let worker = TRAY.lock().unwrap().clone();
+    if let Some(worker) = worker {
+        worker.badge(badge);
     }
 }
 
@@ -1076,6 +1104,8 @@ struct NativeTray {
     /// The live icon shown, and the pixels it was made from: a sample that
     /// draws the same pixels keeps it.
     live: Option<(isize, Vec<u8>)>,
+    /// The last notification area balloon shown.
+    notice: u64,
 }
 
 impl NativeTray {
@@ -1167,6 +1197,25 @@ impl NativeTray {
                     VERSION_4.store(notify(NIM_SETVERSION, &version), Ordering::Relaxed);
                 }
                 self.generation = Some(update.generation);
+                if let Some(notice) = &update.notice
+                    && notice.seq != self.notice
+                {
+                    let mut info = self.data();
+                    info.uFlags = NIF_INFO;
+                    info.dwInfoFlags = NIIF_INFO;
+                    let title = wide(&notice.title);
+                    let length = title
+                        .len()
+                        .saturating_sub(1)
+                        .min(info.szInfoTitle.len() - 1);
+                    info.szInfoTitle[..length].copy_from_slice(&title[..length]);
+                    let body = wide(&notice.body);
+                    let length = body.len().saturating_sub(1).min(info.szInfo.len() - 1);
+                    info.szInfo[..length].copy_from_slice(&body[..length]);
+                    if notify(NIM_MODIFY, &info) {
+                        self.notice = notice.seq;
+                    }
+                }
             }
             None => {
                 self.generation = None;
@@ -1233,8 +1282,8 @@ mod tray_tests {
     use crate::settings::TrayIcon;
     use std::path::Path;
     use windows::Win32::UI::Shell::{
-        NIF_GUID, NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
-        NIM_SETVERSION,
+        NIF_GUID, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE,
+        NIM_MODIFY, NIM_SETVERSION, NOTIFY_ICON_MESSAGE, NOTIFYICONDATAW,
     };
 
     #[test]
@@ -1249,6 +1298,7 @@ mod tray_tests {
             badge: None,
             generation: None,
             live: None,
+            notice: 0,
         };
         let mut calls = Vec::new();
         let mut icons = Vec::new();
@@ -1313,9 +1363,56 @@ mod tray_tests {
             badge: None,
             generation: None,
             live: None,
+            notice: 0,
         };
         assert_eq!(restarted.data().guidItem, icon.data().guidItem);
         assert_ne!(restarted.data().hWnd, icon.data().hWnd);
+    }
+
+    #[test]
+    fn a_notice_is_shown_as_a_balloon_once() {
+        let guid = tray_identity::guid(
+            "dev.goodgood.taskmanager.test.tray",
+            Path::new(r"C:\GoodGood\goodgood.exe"),
+        );
+        let mut icon = NativeTray {
+            hwnd: 1,
+            guid,
+            badge: None,
+            generation: None,
+            live: None,
+            notice: 0,
+        };
+        let text = |buffer: &[u16]| {
+            let end = buffer.iter().position(|c| *c == 0).unwrap_or(buffer.len());
+            String::from_utf16_lossy(&buffer[..end])
+        };
+        let balloons = std::cell::RefCell::new(Vec::new());
+        let mut notify = |message: NOTIFY_ICON_MESSAGE, data: &NOTIFYICONDATAW| {
+            if message == NIM_MODIFY && data.uFlags.contains(NIF_INFO) {
+                balloons
+                    .borrow_mut()
+                    .push((text(&data.szInfoTitle), text(&data.szInfo)));
+            }
+            true
+        };
+        let update = |seq| tray::Update {
+            title: "tooltip".into(),
+            notice: Some(tray::Notice {
+                seq,
+                title: "Proposal".into(),
+                body: "work.exe: End the process".into(),
+            }),
+            ..Default::default()
+        };
+        icon.write_with(update(1), &mut notify);
+        // The same notice is not shown again by the next update.
+        icon.write_with(update(1), &mut notify);
+        assert_eq!(balloons.borrow().len(), 1);
+        assert_eq!(balloons.borrow()[0].0, "Proposal");
+        assert_eq!(balloons.borrow()[0].1, "work.exe: End the process");
+        icon.write_with(update(2), &mut notify);
+        assert_eq!(balloons.borrow().len(), 2);
     }
 }
 
@@ -1515,6 +1612,8 @@ fn tray_menu(app: &Host, hwnd: HWND) {
 }
 /// `NIN_SELECT | NINF_KEY`, which the `windows` crate does not export.
 const NIN_KEYSELECT: u32 = WM_USER | 1;
+/// `NIN_BALLOONUSERCLICK`, which the `windows` crate does not export.
+const NIN_BALLOONUSERCLICK: u32 = WM_USER + 5;
 
 /// What a tray callback asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1530,6 +1629,8 @@ enum TrayAction {
     CardClose,
     /// The pointer moved over the icon: a flyout may follow.
     Warm,
+    /// A click on a notification area balloon.
+    BalloonClick,
 }
 
 /// The action of a tray callback's event. With version 4 a right click
@@ -1543,6 +1644,7 @@ fn tray_action(event: u32, version_4: bool) -> Option<TrayAction> {
         NIN_POPUPOPEN => Some(TrayAction::CardOpen),
         NIN_POPUPCLOSE => Some(TrayAction::CardClose),
         WM_MOUSEMOVE => Some(TrayAction::Warm),
+        NIN_BALLOONUSERCLICK => Some(TrayAction::BalloonClick),
         _ => None,
     }
 }
@@ -1794,6 +1896,10 @@ fn tray_callback(app: &Host, hwnd: HWND, w: WPARAM, l: LPARAM) {
         }
         TrayAction::CardClose => close_card(),
         TrayAction::Warm => warm_flyouts(true),
+        TrayAction::BalloonClick => {
+            close_card();
+            show_main(app);
+        }
     }
 }
 

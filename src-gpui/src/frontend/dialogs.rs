@@ -1519,6 +1519,10 @@ impl Desktop {
             "onboarding" => self.onboarding_next(window, cx),
             "license" | "notices" | "shortcuts" | "whatsnew" => self.close_overlay(window, cx),
             "ruleAffinity" => self.apply_rule_affinity(window, cx),
+            "aiAction" => {
+                let accept = ai_action::accepts_by_default(&modal.args);
+                self.ai_action_answer(modal.id, accept, window, cx);
+            }
             "filelock" | "update" | "rulePreview" | "ruleEvents" => {}
             // Its buttons act for themselves; nothing is applied by Enter alone.
             #[cfg(feature = "remediation")]
@@ -1603,7 +1607,8 @@ impl Desktop {
                 return;
             }
             "aiAction" => {
-                self.ai_action_answer(modal.id, true, window, cx);
+                let accept = ai_action::accepts_by_default(args);
+                self.ai_action_answer(modal.id, accept, window, cx);
                 return;
             }
             "note" => self.set_mark(
@@ -1975,6 +1980,8 @@ impl Desktop {
     ) {
         // A restore and hide between two visibility polls starts a new hidden period.
         self.hidden_since = None;
+        // The window is visible again, so a pending proposal needs no tray mark.
+        crate::shell::clear_ai_proposal();
         // Leave unfinished dialog work in its original page context. Reopening
         // the current default also keeps its selection, scroll and filter.
         if self.modal.is_none()
@@ -2199,6 +2206,7 @@ impl Desktop {
         changed |= self.tick_hotkey(window, cx);
         changed |= self.tick_settings();
         changed |= self.tick_awake(window, cx);
+        changed |= self.tick_ai_action(window, cx);
         self.tick_desktop_monitor_fullscreen(cx);
         if changed {
             window.refresh();

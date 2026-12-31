@@ -11,8 +11,17 @@
     "listening": "AI クライアントの接続を待っています。",
     "stopped": "オフです。",
     "failure": "接続を開けませんでした (エラー {code})。",
+    "retry": "再接続",
+    "retrying": "再接続しています…",
     "last": "最後のクエリ: {time} · {client}",
     "never": "まだクエリはありません。"
+  },
+  "recent": {
+    "toggle": "最近のクエリ ({count})",
+    "ok": "成功",
+    "refused": "拒否",
+    "entry": "{time} · {client} · {tool} · {result}",
+    "note": "ツール名と結果のみを表示し、引数と応答の内容は残しません。"
   },
   "setup": {
     "title": "クライアントのセットアップ",
@@ -46,10 +55,13 @@
   "action": {
     "title": "AI がプロセス操作を提案しました",
     "aiWritten": "AI が書いた理由",
-    "efficiencyOn": "効率モードをオンにする",
-    "efficiencyOff": "効率モードをオフにする",
-    "priority": "優先度を設定: {priority}",
-    "affinity": "CPU アフィニティを設定: プロセッサ グループ {group}、CPU {processors}",
+    "efficiency": "効率モード: {current} → {target}",
+    "on": "オン",
+    "off": "オフ",
+    "currentUnknown": "現在の値は不明",
+    "priority": "優先度: {current} → {priority}",
+    "affinity": "CPU アフィニティ: {current} → プロセッサ グループ {group}、CPU {processors}",
+    "affinityValue": "プロセッサ グループ {group}、CPU {processors}",
     "terminate": "プロセスを終了",
     "name": "名前",
     "path": "パス",
@@ -59,8 +71,13 @@
     "unknown": "不明",
     "warning": "保存していない作業が失われる可能性があります。",
     "accept": "承認",
+    "acceptIrreversible": "承認 (元に戻せません)",
     "reject": "拒否",
-    "expires": "時間内に応答しない場合やダイアログを閉じた場合は拒否として扱われます。"
+    "expires": "時間内に応答しない場合やダイアログを閉じた場合は拒否として扱われます。",
+    "timeLeft": "残り時間: {seconds} 秒",
+    "expired": "時間が経過したため拒否されました。",
+    "expiredAccept": "提案はすでに期限切れのため実行されませんでした。",
+    "notifyBody": "{name}: {action}"
   },
   "offHint": "許可するとアクセス状態、操作設定、クライアントのセットアップが表示されます。",
   "copyFailed": "コピーできませんでした。",

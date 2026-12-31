@@ -11,8 +11,17 @@
     "listening": "En attente de la connexion d’un client IA.",
     "stopped": "Désactivé.",
     "failure": "Impossible d’ouvrir la connexion (erreur {code}).",
+    "retry": "Reconnecter",
+    "retrying": "Reconnexion…",
     "last": "Dernière requête : {time} · {client}",
     "never": "Aucune requête pour le moment."
+  },
+  "recent": {
+    "toggle": "Requêtes récentes ({count})",
+    "ok": "Réussie",
+    "refused": "Refusée",
+    "entry": "{time} · {client} · {tool} · {result}",
+    "note": "Seuls le nom de l’outil et le résultat sont conservés ; les arguments et les réponses ne le sont pas."
   },
   "setup": {
     "title": "Configuration du client",
@@ -46,10 +55,13 @@
   "action": {
     "title": "L’IA a proposé une action sur un processus",
     "aiWritten": "Raison rédigée par l’IA",
-    "efficiencyOn": "Activer le mode d’efficacité",
-    "efficiencyOff": "Désactiver le mode d’efficacité",
-    "priority": "Définir la priorité : {priority}",
-    "affinity": "Définir l’affinité CPU : groupe de processeurs {group}, CPU {processors}",
+    "efficiency": "Mode d’efficacité : {current} → {target}",
+    "on": "Activé",
+    "off": "Désactivé",
+    "currentUnknown": "Valeur actuelle inconnue",
+    "priority": "Priorité : {current} → {priority}",
+    "affinity": "Affinité CPU : {current} → groupe de processeurs {group}, CPU {processors}",
+    "affinityValue": "groupe de processeurs {group}, CPU {processors}",
     "terminate": "Arrêter le processus",
     "name": "Nom",
     "path": "Chemin",
@@ -59,8 +71,13 @@
     "unknown": "Inconnu",
     "warning": "Le travail non enregistré peut être perdu.",
     "accept": "Accepter",
+    "acceptIrreversible": "Accepter (irréversible)",
     "reject": "Rejeter",
-    "expires": "Sans réponse ou si la boîte est fermée, l’action est rejetée."
+    "expires": "Sans réponse ou si la boîte est fermée, l’action est rejetée.",
+    "timeLeft": "Temps restant : {seconds} s",
+    "expired": "Le délai est écoulé, l’action a donc été rejetée.",
+    "expiredAccept": "La proposition avait déjà expiré, rien n’a donc été exécuté.",
+    "notifyBody": "{name} : {action}"
   },
   "offHint": "Activez cette option pour afficher l’état de l’accès, les réglages d’actions et la configuration du client.",
   "copyFailed": "Impossible de copier.",

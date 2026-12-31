@@ -488,12 +488,12 @@ impl Desktop {
                     .gap(px(16.))
                     .child(section(
                         label("services.dependencies.required"),
-                        text(&value, "requiredState"),
+                        text(value, "requiredState"),
                         required,
                     ))
                     .child(section(
                         label("services.dependencies.dependents"),
-                        text(&value, "dependentsState"),
+                        text(value, "dependentsState"),
                         dependents,
                     ))
                     .into_any_element()

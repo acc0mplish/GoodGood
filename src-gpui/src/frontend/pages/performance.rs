@@ -2097,7 +2097,7 @@ impl Desktop {
         let logical = self.cpu_mode == "logical";
         let logical_count = values(&sys["cores"]).len();
         let threads = values(&cpu["threads"]);
-        let l3_groups = l3_group_count(&threads);
+        let l3_groups = l3_group_count(threads);
         let grouping_pref: String = self.prefs.get("cpuCoreGrouping", "auto".into());
         let grouping = logical
             .then(|| resolve_core_grouping(&grouping_pref, hybrid, logical_count, l3_groups));
@@ -2546,7 +2546,7 @@ impl Desktop {
         let visible: Vec<usize> = (0..cores.as_array().map_or(0, Vec::len))
             .filter(|index| filter == "all" || CoreKind::of(threads.get(*index)).key() == filter)
             .collect();
-        let groups = core_groups(mode, &threads, &visible);
+        let groups = core_groups(mode, threads, &visible);
         let mut cards = div().flex().flex_wrap().gap(px(10.));
         for (ordinal, group) in groups.iter().enumerate() {
             let values: Vec<f64> = group

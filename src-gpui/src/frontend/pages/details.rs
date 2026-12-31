@@ -371,6 +371,11 @@ impl Desktop {
                 .map(|value| values(&value["rows"]).to_vec())
                 .unwrap_or_default();
             let elapsed = read_at - previous_at;
+            // Process CPU is a share of all logical processors; match it so a
+            // thread's percentages add up to the process figure beside them.
+            let logical = number(&self.snapshot["hardware"]["cpu"], "logical")
+                .max(1.)
+                .min(4096.);
             for row in rows {
                 let tid = row["tid"].as_u64().unwrap_or(0);
                 let cpu_ms =
@@ -381,7 +386,7 @@ impl Desktop {
                     .map(|old| number(old, "cpuMs"));
                 let percent = before.filter(|_| elapsed > 0.).and_then(|before| {
                     let delta = cpu_ms - before;
-                    (delta >= 0.).then_some(delta / elapsed * 100.)
+                    (delta >= 0.).then_some(delta / (elapsed * logical) * 100.)
                 });
                 output.push(json!({
                     "tid": tid,

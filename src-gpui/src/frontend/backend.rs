@@ -819,6 +819,14 @@ impl Desktop {
                 };
                 // The list the column widths measure, now and then.
                 let measure = self.width_source(Some(tables::WIDTH_ROWS_EVERY));
+                let pinned = if processes {
+                    self.process_pins()
+                } else {
+                    HashSet::new()
+                };
+                let pinned_only = processes && self.pinned_only();
+                let conditions_state = conditions::Conditions::load(&self.prefs);
+                let rules = conditions::rules_from_data(&self.data);
                 let options = (
                     self.view.clone(),
                     self.query.clone(),
@@ -831,6 +839,10 @@ impl Desktop {
                     self.visibility_rules("processes"),
                     self.user_grouping(),
                     self.user_folds.clone(),
+                    pinned,
+                    pinned_only,
+                    conditions_state,
+                    rules,
                 );
                 let task = cx.background_executor().spawn(async move {
                     let start = Instant::now();
@@ -841,6 +853,7 @@ impl Desktop {
                         .then(|| model::UserGroups::grouping(values(&model["sessions"]), options.9))
                         .flatten();
                     let rows = processes.then(|| {
+                        let matcher = conditions::Matcher::new(&options.13, options.14.clone());
                         let options = model::ProcessOptions {
                             mode: &options.0,
                             query: &options.1,
@@ -853,6 +866,9 @@ impl Desktop {
                             visibility: options.8.as_ref(),
                             users: users.as_ref(),
                             user_folds: &options.10,
+                            pinned: &options.11,
+                            pinned_only: options.12,
+                            conditions: Some(&matcher),
                             open: false,
                         };
                         if exited.is_empty() {
@@ -1196,6 +1212,7 @@ impl Desktop {
                     cx,
                 );
                 self.poll_audio(window, cx);
+                self.load_watch(window, cx);
             }
             "services" => {
                 let drivers = self.services_show_drivers();

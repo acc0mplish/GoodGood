@@ -419,6 +419,43 @@
     "missing": "Executable file is not on disk",
     "location": "File location"
   },
+  "conditions": {
+    "elevated": "Administrator",
+    "unsigned": "Unsigned",
+    "network": "Using network",
+    "ruleMatch": "Rule match",
+    "matched": "Match",
+    "mode": {
+      "hide": "Hide",
+      "highlight": "Highlight"
+    },
+    "reset": "Clear conditions"
+  },
+  "searchPresets": {
+    "menu": "Saved searches",
+    "save": "Save current search…",
+    "saveTitle": "Save search preset",
+    "saveDescription": "Save the current search text, sort, quick conditions, and pinned-only view under a name.",
+    "namePlaceholder": "Preset name",
+    "deleteMenu": "Delete search preset",
+    "empty": "No saved presets",
+    "invalid": "Enter a preset name.",
+    "limit": "Up to 20 presets can be saved."
+  },
+  "pin": {
+    "only": "Show pinned only",
+    "unpinAll": "Unpin all"
+  },
+  "presets": {
+    "menu": "Column presets",
+    "save": "Save current layout as preset…",
+    "saveTitle": "Save column preset",
+    "saveDescription": "Save the current columns, widths, and sort under a name.",
+    "namePlaceholder": "Preset name",
+    "deleteMenu": "Delete column preset",
+    "invalid": "Enter a preset name.",
+    "limit": "Up to 20 presets can be saved."
+  },
   "pickWindow": {
     "label": "Pick window",
     "guide": "Click the window whose owning process you want to find. Press Esc or the right mouse button to cancel.",

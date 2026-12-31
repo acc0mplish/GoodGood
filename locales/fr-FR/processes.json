@@ -423,6 +423,43 @@
     "missing": "Fichier exécutable absent du disque",
     "location": "Emplacement du fichier"
   },
+  "conditions": {
+    "elevated": "Administrateur",
+    "unsigned": "Non signé",
+    "network": "Utilise le réseau",
+    "ruleMatch": "Correspond à une règle",
+    "matched": "Correspond",
+    "mode": {
+      "hide": "Masquer",
+      "highlight": "Surligner"
+    },
+    "reset": "Effacer les conditions"
+  },
+  "searchPresets": {
+    "menu": "Recherches enregistrées",
+    "save": "Enregistrer la recherche actuelle…",
+    "saveTitle": "Enregistrer le préréglage de recherche",
+    "saveDescription": "Enregistre le texte de recherche, le tri, les conditions rapides et l’affichage des épinglés uniquement sous un nom.",
+    "namePlaceholder": "Nom du préréglage",
+    "deleteMenu": "Supprimer le préréglage de recherche",
+    "empty": "Aucun préréglage enregistré",
+    "invalid": "Saisissez un nom de préréglage.",
+    "limit": "Jusqu’à 20 préréglages peuvent être enregistrés."
+  },
+  "pin": {
+    "only": "Afficher uniquement les épinglés",
+    "unpinAll": "Tout désépingler"
+  },
+  "presets": {
+    "menu": "Préréglages de colonnes",
+    "save": "Enregistrer la configuration actuelle comme préréglage…",
+    "saveTitle": "Enregistrer le préréglage de colonnes",
+    "saveDescription": "Enregistre les colonnes, largeurs et tri actuels sous un nom.",
+    "namePlaceholder": "Nom du préréglage",
+    "deleteMenu": "Supprimer le préréglage de colonnes",
+    "invalid": "Saisissez un nom de préréglage.",
+    "limit": "Jusqu’à 20 préréglages peuvent être enregistrés."
+  },
   "pickWindow": {
     "label": "Choisir une fenêtre",
     "guide": "Cliquez sur la fenêtre dont vous voulez trouver le processus propriétaire. Appuyez sur Échap ou sur le bouton droit de la souris pour annuler.",

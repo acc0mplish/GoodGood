@@ -142,6 +142,19 @@ pub fn identity(p: &Value) -> String {
     format!("{}:{}", p["pid"], p["createTime"])
 }
 
+/// The key of one process instance by PID and creation time, independent of
+/// an instance key the snapshot may carry. Pins and the watch compare by it.
+pub fn process_instance_key(pid: u32, create_time: i64) -> String {
+    format!("{pid}:{create_time}")
+}
+
+pub fn instance_key(p: &Value) -> String {
+    process_instance_key(
+        p["pid"].as_u64().unwrap_or(0) as u32,
+        p["createTime"].as_i64().unwrap_or(0),
+    )
+}
+
 pub fn parent_predates(parent: &Value, child: &Value) -> bool {
     if let Some((parent, child)) = parent["sequenceNumber"]
         .as_u64()
@@ -488,6 +501,8 @@ pub struct Row {
     /// The user's note and pin from the row marks.
     pub note: Option<String>,
     pub pinned: bool,
+    /// The row meets every active quick condition in highlight mode.
+    pub highlight: bool,
     visible_members: Option<Vec<Value>>,
     /// An app group's or section's GPU usage, aggregated per physical engine;
     /// a process row reads its own.
@@ -517,6 +532,7 @@ impl Row {
             mark_key: None,
             note: None,
             pinned: false,
+            highlight: false,
             visible_members: None,
             gpu: None,
             ports,
@@ -540,6 +556,7 @@ impl Row {
             mark_key: None,
             note: None,
             pinned: false,
+            highlight: false,
             visible_members: None,
             gpu: None,
             ports: None,
@@ -695,9 +712,24 @@ pub struct ProcessOptions<'a> {
     pub users: Option<&'a UserGroups>,
     /// The folded user groups, by `UserGroup::id`.
     pub user_folds: &'a HashSet<String>,
+    /// The pin keys of the processes shown at the top of the list.
+    pub pinned: &'a HashSet<String>,
+    /// Whether only pinned processes are listed.
+    pub pinned_only: bool,
+    /// Quick conditions that filter or highlight processes.
+    pub conditions: Option<&'a super::conditions::Matcher>,
     /// Every group, heading and branch open, whatever the folds: the list as
     /// the automatic column widths measure it.
     pub open: bool,
+}
+
+/// Whether `row` stands for a pinned process.
+fn pinned_row(row: &Row, pinned: &HashSet<String>) -> bool {
+    !row.members.is_empty()
+        && row
+            .members
+            .iter()
+            .any(|member| pinned.contains(&instance_key(member)))
 }
 /// The `section` of a user group's heading.
 pub const USER_SECTION: &str = "user";
@@ -911,10 +943,36 @@ pub fn process_rows(processes: &[Value], options: ProcessOptions<'_>) -> Vec<Row
         .to_lowercase()
         .contains("under")
         .then(|| ParentScope::set(processes));
+    let filters = options.conditions.is_some_and(|matcher| matcher.filters());
+    let filtered: Vec<Value>;
+    let processes: &[Value] = if options.pinned_only || filters {
+        filtered = processes
+            .iter()
+            .filter(|process| {
+                (!options.pinned_only || options.pinned.contains(&instance_key(process)))
+                    && options
+                        .conditions
+                        .is_none_or(|matcher| !matcher.filters() || matcher.matches(process))
+            })
+            .cloned()
+            .collect();
+        &filtered
+    } else {
+        processes
+    };
     let mut rows = match options.users {
         Some(users) => user_rows(processes, users, &options),
         None => group_rows(&processes.iter().collect::<Vec<_>>(), &options, None).rows,
     };
+    let highlighting = options.conditions.filter(|matcher| matcher.highlights());
+    for row in &mut rows {
+        if row.section.is_none() && row.user.is_none() {
+            row.pinned = pinned_row(row, options.pinned);
+            row.highlight = highlighting.is_some_and(|matcher| {
+                !row.members.is_empty() && row.members.iter().any(|m| matcher.matches(m))
+            });
+        }
+    }
     // A service host's description says nothing; the services it runs do. App
     // rows keep their exe name; other hosts list their services as detail.
     if !options.hosted.is_empty() {
@@ -1237,10 +1295,17 @@ fn group_rows(
     };
     let mut out = Vec::new();
     // Like Windows Task Manager: sorted by name, apps come first under their
-    // own heading. Other sorts keep one list.
+    // own heading. Other sorts keep one list. Pinned processes stay at the
+    // very top whatever the sort, including above the category headings.
     if options.sort == "name" {
+        let (pinned_top, rest): (Vec<_>, Vec<_>) = top
+            .into_iter()
+            .partition(|row| pinned_row(row, options.pinned));
+        if !pinned_top.is_empty() {
+            append_groups(pinned_top, &compare, options.pinned, &mut out);
+        }
         for section in ["apps", "background", "windows"] {
-            let grouped: Vec<_> = top
+            let grouped: Vec<_> = rest
                 .iter()
                 .filter(|r| {
                     let app = r.members.iter().any(|p| boolean(p, "appWindow"));
@@ -1269,11 +1334,12 @@ fn group_rows(
             let expanded = heading.expanded;
             out.push(heading);
             if expanded {
-                append_groups(grouped, &compare, &mut out);
+                append_groups(grouped, &compare, options.pinned, &mut out);
             }
         }
     } else {
-        append_groups(top, &compare, &mut out);
+        top.sort_by_key(|row| !pinned_row(row, options.pinned));
+        append_groups(top, &compare, options.pinned, &mut out);
     }
     Listed {
         rows: out,
@@ -1360,6 +1426,7 @@ fn tree_rows(
         searching: bool,
         open: bool,
         expanded: &'a HashSet<String>,
+        pinned: &'a HashSet<String>,
         named: &'a F,
         sort: &'a str,
         descending: bool,
@@ -1380,6 +1447,7 @@ fn tree_rows(
                 })
                 .collect();
             level.sort_by(|a, b| compare_rows(a, b, self.sort, self.descending));
+            level.sort_by_key(|row| !pinned_row(row, self.pinned));
             for row in level {
                 if !self.seen.insert(row.key.clone()) {
                     continue;
@@ -1398,6 +1466,7 @@ fn tree_rows(
         searching,
         open: options.open,
         expanded: options.tree_expanded,
+        pinned: options.pinned,
         named,
         sort: options.sort,
         descending: options.descending,
@@ -1427,7 +1496,12 @@ fn tree_rows(
         gpu,
     }
 }
-fn append_groups(rows: Vec<Row>, compare: &impl Fn(&Row, &Row) -> Ordering, out: &mut Vec<Row>) {
+fn append_groups(
+    rows: Vec<Row>,
+    compare: &impl Fn(&Row, &Row) -> Ordering,
+    pinned: &HashSet<String>,
+    out: &mut Vec<Row>,
+) {
     for row in rows {
         let children = if row.expanded && row.expandable {
             let mut children: Vec<_> = row
@@ -1446,6 +1520,7 @@ fn append_groups(rows: Vec<Row>, compare: &impl Fn(&Row, &Row) -> Ordering, out:
                 })
                 .collect();
             children.sort_by(compare);
+            children.sort_by_key(|row| !pinned_row(row, pinned));
             children
         } else {
             Vec::new()
@@ -2104,6 +2179,9 @@ mod tests {
                 visibility: None,
                 users: None,
                 user_folds: &empty,
+                pinned: &empty,
+                pinned_only: false,
+                conditions: None,
                 open: false,
             },
         )
@@ -2308,6 +2386,9 @@ mod tests {
                         visibility: Some(&rules),
                         users: None,
                         user_folds: &empty,
+                        pinned: &empty,
+                        pinned_only: false,
+                        conditions: None,
                         open: false,
                     },
                 );
@@ -2439,6 +2520,9 @@ mod tests {
                     visibility: None,
                     users: None,
                     user_folds: &empty,
+                    pinned: &empty,
+                    pinned_only: false,
+                    conditions: None,
                     open: false,
                 },
             )
@@ -2485,6 +2569,9 @@ mod tests {
                 visibility: None,
                 users: None,
                 user_folds: &empty,
+                pinned: &empty,
+                pinned_only: false,
+                conditions: None,
                 open: false,
             },
         );
@@ -2537,6 +2624,9 @@ mod tests {
                 visibility: None,
                 users: None,
                 user_folds: &empty,
+                pinned: &empty,
+                pinned_only: false,
+                conditions: None,
                 open: false,
             },
         );
@@ -2570,6 +2660,9 @@ mod tests {
                 visibility: None,
                 users: None,
                 user_folds: &empty,
+                pinned: &empty,
+                pinned_only: false,
+                conditions: None,
                 open: false,
             },
         );
@@ -2663,6 +2756,9 @@ mod tests {
                 visibility: None,
                 users: None,
                 user_folds: &empty,
+                pinned: &empty,
+                pinned_only: false,
+                conditions: None,
                 open: false,
             },
         );
@@ -2959,6 +3055,9 @@ mod tests {
                 visibility: view.visibility.then_some(&rules),
                 users: Some(&users),
                 user_folds: &folds,
+                pinned: &empty,
+                pinned_only: false,
+                conditions: None,
                 open: view.open,
             },
         )
@@ -3188,6 +3287,9 @@ mod tests {
                 visibility: None,
                 users: Some(&users),
                 user_folds: &empty,
+                pinned: &empty,
+                pinned_only: false,
+                conditions: None,
                 open: false,
             },
         );
@@ -3402,6 +3504,9 @@ mod tests {
             visibility: None,
             users,
             user_folds: &empty,
+            pinned: &empty,
+            pinned_only: false,
+            conditions: None,
             open: false,
         };
         let rows = process_rows(&processes, options(Some(&users)));
@@ -3641,5 +3746,168 @@ mod tests {
         assert_eq!(matching("image:temp"), [2, 3]);
         assert_eq!(matching("-image:missing"), [2, 3]);
         assert!(matching("image:present").is_empty());
+    }
+
+    #[test]
+    fn pinned_processes_lead_every_sort_and_pinned_only_hides_the_rest() {
+        let processes = vec![
+            json!({"pid":1,"ppid":0,"createTime":1,"name":"alpha.exe","cpu":90.0}),
+            json!({"pid":2,"ppid":1,"createTime":2,"name":"beta.exe","cpu":10.0}),
+            json!({"pid":3,"ppid":0,"createTime":3,"name":"gamma.exe","cpu":50.0}),
+        ];
+        let pinned: HashSet<String> = [instance_key(&processes[1])].into_iter().collect();
+        let empty = HashSet::new();
+        let tree_open: HashSet<String> = [identity(&processes[0])].into_iter().collect();
+        let hosted = HashMap::new();
+        let rows = |mode: &str, sort: &str, pinned_only: bool| {
+            process_rows(
+                &processes,
+                ProcessOptions {
+                    mode,
+                    query: "",
+                    sort,
+                    descending: sort == "cpu",
+                    expanded: &empty,
+                    tree_expanded: if mode == "tree" { &tree_open } else { &empty },
+                    sections: &empty,
+                    hosted: &hosted,
+                    visibility: None,
+                    users: None,
+                    user_folds: &empty,
+                    pinned: &pinned,
+                    pinned_only,
+                    conditions: None,
+                    open: false,
+                },
+            )
+        };
+        for mode in ["list", "apps"] {
+            for sort in ["name", "cpu", "pid"] {
+                let found = rows(mode, sort, false);
+                assert_eq!(pid(&found[0]), 2, "{mode} {sort}");
+                assert!(found[0].pinned, "{mode} {sort}");
+                assert!(
+                    found
+                        .iter()
+                        .filter(|row| row.section.is_none())
+                        .all(|row| !row.pinned || pid(row) == 2)
+                );
+            }
+        }
+        // In the tree the pinned child leads its level beneath its parent.
+        let tree = rows("tree", "cpu", false);
+        assert_eq!(pids(&tree), [1, 2, 3]);
+        assert_eq!(pid(&tree[0]), 1);
+        assert!(tree.iter().find(|row| pid(row) == 2).unwrap().pinned);
+        // Pinned only keeps the pinned process and its leading position.
+        let only = rows("list", "cpu", true);
+        assert_eq!(pids(&only), [2]);
+        assert!(only.iter().all(|row| row.pinned));
+        // A reused or exited instance is not matched by the old pin key.
+        let exited: HashSet<String> = [process_instance_key(2, 99)].into_iter().collect();
+        let other = process_rows(
+            &processes,
+            ProcessOptions {
+                mode: "list",
+                query: "",
+                sort: "cpu",
+                descending: true,
+                expanded: &empty,
+                tree_expanded: &empty,
+                sections: &empty,
+                hosted: &hosted,
+                visibility: None,
+                users: None,
+                user_folds: &empty,
+                pinned: &exited,
+                pinned_only: true,
+                conditions: None,
+                open: false,
+            },
+        );
+        assert!(other.is_empty());
+    }
+
+    #[test]
+    fn quick_conditions_filter_or_highlight_matching_processes() {
+        let processes = vec![
+            json!({"pid":1,"createTime":1,"name":"admin.exe","elevated":true}),
+            json!({"pid":2,"createTime":2,"name":"orphan.exe","signature":{"state":"unsigned"}}),
+            json!({"pid":3,"createTime":3,"name":"chat.exe","netSent":2048}),
+            json!({"pid":4,"createTime":4,"name":"plain.exe"}),
+        ];
+        let empty = HashSet::new();
+        let hosted = HashMap::new();
+        let mut conditions = crate::frontend::conditions::Conditions::parse(&json!({
+            "active": ["network"],
+            "mode": "hide"
+        }));
+        let rows = |conditions: &crate::frontend::conditions::Conditions| {
+            let matcher = crate::frontend::conditions::Matcher::new(conditions, Vec::new());
+            process_rows(
+                &processes,
+                ProcessOptions {
+                    mode: "list",
+                    query: "",
+                    sort: "pid",
+                    descending: false,
+                    expanded: &empty,
+                    tree_expanded: &empty,
+                    sections: &empty,
+                    hosted: &hosted,
+                    visibility: None,
+                    users: None,
+                    user_folds: &empty,
+                    pinned: &empty,
+                    pinned_only: false,
+                    conditions: Some(&matcher),
+                    open: false,
+                },
+            )
+        };
+        let filtered = rows(&conditions);
+        assert_eq!(pids(&filtered), [3]);
+        assert!(!filtered[0].highlight);
+        conditions.mode = crate::frontend::conditions::ConditionMode::Highlight;
+        let highlighted = rows(&conditions);
+        assert_eq!(pids(&highlighted), [1, 2, 3, 4]);
+        assert_eq!(
+            highlighted
+                .iter()
+                .filter(|row| row.highlight)
+                .map(pid)
+                .collect::<Vec<_>>(),
+            [3]
+        );
+        // App groups highlight when any member meets the conditions.
+        let app_processes = vec![
+            json!({"pid":10,"createTime":10,"name":"app.exe","path":"C:\\app\\app.exe","appWindow":true}),
+            json!({"pid":11,"createTime":11,"name":"app.exe","path":"C:\\app\\app.exe","netReceived":512}),
+        ];
+        let matcher = crate::frontend::conditions::Matcher::new(&conditions, Vec::new());
+        let apps = process_rows(
+            &app_processes,
+            ProcessOptions {
+                mode: "apps",
+                query: "",
+                sort: "pid",
+                descending: false,
+                expanded: &empty,
+                tree_expanded: &empty,
+                sections: &empty,
+                hosted: &hosted,
+                visibility: None,
+                users: None,
+                user_folds: &empty,
+                pinned: &empty,
+                pinned_only: false,
+                conditions: Some(&matcher),
+                open: false,
+            },
+        );
+        assert!(
+            apps.iter()
+                .any(|row| row.members.len() == 2 && row.highlight)
+        );
     }
 }

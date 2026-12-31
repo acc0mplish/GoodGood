@@ -173,6 +173,8 @@ impl Desktop {
                 let vitals = self.vitals_band(window, cx);
                 let table = self.table_view(window, cx);
                 let card = self.list_card(table, None, window, cx);
+                let pins = self.pins_controls(cx);
+                let conditions = self.conditions_controls(cx);
                 div()
                     .relative()
                     .size_full()
@@ -180,6 +182,19 @@ impl Desktop {
                     .flex()
                     .flex_col()
                     .child(vitals)
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(8.))
+                            .px(px(12.))
+                            .pb(px(6.))
+                            .child(conditions)
+                            .child(div().w(px(1.)).h(px(18.)).bg(self.palette.stroke))
+                            .child(pins),
+                    )
                     .child(card)
                     .into_any_element()
             }
@@ -571,6 +586,68 @@ impl Desktop {
             }
             "processColumnsReset" => {
                 self.set_process_columns(columns::Preferences::default(), cx);
+                return;
+            }
+            "applyColumnPreset" => {
+                if let Some(name) = value.as_str() {
+                    self.apply_column_preset(name, cx);
+                }
+                return;
+            }
+            "deleteColumnPreset" => {
+                if let Some(name) = value.as_str() {
+                    self.delete_column_preset(name, cx);
+                }
+                return;
+            }
+            "pinProcess" => {
+                self.pin_processes(&value, cx);
+                return;
+            }
+            "unpinAllProcesses" => {
+                self.unpin_all_processes(cx);
+                return;
+            }
+            "processPinnedOnly" => {
+                self.prefs
+                    .set(pins::PINNED_ONLY, value.as_bool().unwrap_or(false));
+                self.rebuild_rows(false, cx);
+                cx.notify();
+                return;
+            }
+            "processCondition" => {
+                if let Some(condition) = value["condition"]
+                    .as_str()
+                    .and_then(conditions::Condition::parse)
+                {
+                    self.toggle_process_condition(
+                        condition,
+                        value["on"].as_bool().unwrap_or(true),
+                        cx,
+                    );
+                }
+                return;
+            }
+            "processConditionMode" => {
+                if let Some(mode) = value.as_str() {
+                    self.set_process_condition_mode(conditions::ConditionMode::parse(mode), cx);
+                }
+                return;
+            }
+            "clearProcessConditions" => {
+                self.clear_process_conditions(cx);
+                return;
+            }
+            "applySearchPreset" => {
+                if let Some(name) = value.as_str() {
+                    self.apply_search_preset(name, window, cx);
+                }
+                return;
+            }
+            "deleteSearchPreset" => {
+                if let Some(name) = value.as_str() {
+                    self.delete_search_preset(name, cx);
+                }
                 return;
             }
             "processSort" => {
@@ -983,6 +1060,15 @@ impl Desktop {
             .is_some_and(|rules| rules.hides_process(process))
         {
             self.prefs.set(visibility::preference("processes"), false);
+        }
+        if self.pinned_only() {
+            self.prefs.set(pins::PINNED_ONLY, false);
+        }
+        let mut active_conditions = conditions::Conditions::load(&self.prefs);
+        if !active_conditions.active.is_empty() {
+            active_conditions.active.clear();
+            self.prefs
+                .set(conditions::CONDITIONS_PREFERENCE, active_conditions);
         }
         self.query.clear();
         self.search.update(cx, |s, cx| s.set_value("", window, cx));

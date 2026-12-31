@@ -415,6 +415,43 @@
     "missing": "実行ファイルがディスク上にありません",
     "location": "ファイルの場所"
   },
+  "conditions": {
+    "elevated": "管理者",
+    "unsigned": "署名なし",
+    "network": "ネットワーク使用",
+    "ruleMatch": "ルール一致",
+    "matched": "一致",
+    "mode": {
+      "hide": "非表示",
+      "highlight": "強調"
+    },
+    "reset": "条件をクリア"
+  },
+  "searchPresets": {
+    "menu": "保存した検索",
+    "save": "現在の検索を保存…",
+    "saveTitle": "検索プリセットの保存",
+    "saveDescription": "現在の検索語、並べ替え、クイック条件、固定済みのみ表示に名前を付けて保存します。",
+    "namePlaceholder": "プリセット名",
+    "deleteMenu": "検索プリセットの削除",
+    "empty": "保存されたプリセットはありません",
+    "invalid": "プリセット名を入力してください。",
+    "limit": "保存できるプリセットは 20 個までです。"
+  },
+  "pin": {
+    "only": "固定済みのみ表示",
+    "unpinAll": "すべての固定を解除"
+  },
+  "presets": {
+    "menu": "列プリセット",
+    "save": "現在の構成をプリセットとして保存…",
+    "saveTitle": "列プリセットの保存",
+    "saveDescription": "現在の列、幅、並べ替えに名前を付けて保存します。",
+    "namePlaceholder": "プリセット名",
+    "deleteMenu": "列プリセットの削除",
+    "invalid": "プリセット名を入力してください。",
+    "limit": "保存できるプリセットは 20 個までです。"
+  },
   "pickWindow": {
     "label": "ウィンドウを選択",
     "guide": "所有プロセスを調べるウィンドウをクリックしてください。Esc キーまたはマウスの右ボタンでキャンセルします。",

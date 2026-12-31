@@ -137,6 +137,7 @@ struct Name<'a> {
     detail: &'a str,
     note: Option<&'a str>,
     pinned: bool,
+    highlight: bool,
 }
 
 impl<'a> Name<'a> {
@@ -170,6 +171,7 @@ impl<'a> Name<'a> {
             detail: &row.detail,
             note: row.note.as_deref(),
             pinned: row.pinned,
+            highlight: row.highlight,
         }
     }
 }
@@ -185,6 +187,7 @@ pub(in crate::frontend) struct WidthRow {
     pub mark_key: Option<String>,
     pub note: Option<String>,
     pub pinned: bool,
+    pub highlight: bool,
     cells: Vec<(&'static str, SharedString)>,
 }
 
@@ -198,6 +201,7 @@ impl WidthRow {
             mark_key: row.mark_key.clone(),
             note: row.note.clone(),
             pinned: row.pinned,
+            highlight: row.highlight,
             cells: fields
                 .iter()
                 .filter(|field| in_full(field, bits))
@@ -213,6 +217,7 @@ impl WidthRow {
             detail: &self.detail,
             note: self.note.as_deref(),
             pinned: self.pinned,
+            highlight: self.highlight,
         }
     }
 
@@ -458,6 +463,15 @@ impl AutoWidths {
         }
         if name.pinned {
             width += GAP + 16.;
+        }
+        if name.highlight {
+            width +=
+                GAP + self.measure(
+                    &label("processes.conditions.matched"),
+                    Role::Badge,
+                    system,
+                    cx,
+                ) + 14.;
         }
         width
     }

@@ -492,6 +492,21 @@ impl Desktop {
             "auditReview" => (label("auditPage.review.title"), String::new(), None),
             "auditEvidence" => (label("auditPage.report.title"), String::new(), None),
             "columns" => (label("processes.columns.choose"), String::new(), None),
+            "savePreset" => {
+                if text(&args, "kind") == "search" {
+                    (
+                        label("processes.searchPresets.saveTitle"),
+                        label("processes.searchPresets.saveDescription"),
+                        None,
+                    )
+                } else {
+                    (
+                        label("processes.presets.saveTitle"),
+                        label("processes.presets.saveDescription"),
+                        None,
+                    )
+                }
+            }
             "visibility" => (label("processes.visibility.edit"), String::new(), None),
             "note" => (label("common.marks.note"), name.clone(), None),
             "update" => (String::new(), String::new(), None),
@@ -634,6 +649,7 @@ impl Desktop {
                     window,
                     cx,
                 ),
+                "savePreset" => self.form("value", "", window, cx),
                 "filelock" => {
                     // Stale results never survive a reopening.
                     self.data.remove("lockers");
@@ -752,7 +768,7 @@ impl Desktop {
             }
         });
         modal.shell = window.focused(cx);
-        if modal.kind != "task" && modal.kind != "note" {
+        if modal.kind != "task" && modal.kind != "note" && modal.kind != "savePreset" {
             primary.focus(window, cx);
         }
         self.modal = Some(modal);
@@ -1369,6 +1385,10 @@ impl Desktop {
                 let dialog = self.surface(dialog, id, 420., 16., window, cx);
                 self.note_dialog(dialog, &modal, window, cx)
             }
+            "savePreset" => {
+                let dialog = self.surface(dialog, id, 440., 16., window, cx);
+                self.save_preset_dialog(dialog, &modal, window, cx)
+            }
             "visibility" => {
                 let dialog = self.surface(dialog, id, 580., 16., window, cx);
                 self.visibility_dialog(dialog, &modal, window, cx)
@@ -1516,6 +1536,7 @@ impl Desktop {
             "columns" if !in_input => self.apply_process_columns(window, cx),
             "columns" => {}
             "note" => self.confirm_dialog(window, cx),
+            "savePreset" => self.confirm_dialog(window, cx),
             "onboarding" => self.onboarding_next(window, cx),
             "license" | "notices" | "shortcuts" | "whatsnew" => self.close_overlay(window, cx),
             "ruleAffinity" => self.apply_rule_affinity(window, cx),
@@ -1625,6 +1646,20 @@ impl Desktop {
                 ),
                 cx,
             ),
+            "savePreset" => {
+                let saved = if text(args, "kind") == "search" {
+                    self.save_search_preset(&value)
+                } else {
+                    self.save_column_preset(&value)
+                };
+                if let Err(error) = saved {
+                    if let Some(modal) = self.modal.as_mut() {
+                        modal.error = Some(error);
+                    }
+                    cx.notify();
+                    return;
+                }
+            }
             "filelock" | "rulePreview" | "ruleEvents" => return,
             #[cfg(feature = "remediation")]
             "auditReview" => return,
@@ -1674,6 +1709,90 @@ impl Desktop {
                                 window,
                                 cx,
                             ))
+                        }),
+                ),
+            )
+            .footer(
+                self.measure(id, 1).child(
+                    self.dialog_footer()
+                        .child(
+                            self.btn(
+                                format!("modal-{id}-save"),
+                                label("common.marks.save"),
+                                None,
+                                Tone::Accent,
+                            )
+                            .min_w(px(96.))
+                            .track_focus(&self.primary_focus(id, cx))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.confirm_dialog(window, cx)),
+                            ),
+                        )
+                        .child(
+                            self.btn(
+                                format!("modal-{id}-cancel"),
+                                label("common.cancel"),
+                                None,
+                                Tone::Plain,
+                            )
+                            .min_w(px(96.))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.close_overlay(window, cx)),
+                            ),
+                        ),
+                ),
+            )
+    }
+
+    fn save_preset_dialog(
+        &self,
+        dialog: Dialog,
+        modal: &Modal,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Dialog {
+        let p = self.palette;
+        let id = modal.id;
+        dialog
+            .child(
+                self.dialog_body(id).child(
+                    div()
+                        .pt(px(22.))
+                        .px(px(24.))
+                        .pb(px(20.))
+                        .flex()
+                        .flex_col()
+                        .gap(px(10.))
+                        .child(self.dialog_title(modal.title.clone(), cx))
+                        .child(
+                            div()
+                                .text_size(theme::font(13.))
+                                .text_color(p.muted)
+                                .child(modal.body.clone()),
+                        )
+                        .when_some(self.forms.get("value"), |d, input| {
+                            let placeholder = if text(&modal.args, "kind") == "search" {
+                                label("processes.searchPresets.namePlaceholder")
+                            } else {
+                                label("processes.presets.namePlaceholder")
+                            };
+                            d.child(self.text_field(
+                                input,
+                                widgets::input(input),
+                                Field::Boxed,
+                                placeholder.into(),
+                                true,
+                                window,
+                                cx,
+                            ))
+                        })
+                        .when_some(modal.error.clone(), |d, error| {
+                            d.child(
+                                div()
+                                    .text_size(theme::font(12.))
+                                    .text_color(p.danger)
+                                    .child(error),
+                            )
                         }),
                 ),
             )

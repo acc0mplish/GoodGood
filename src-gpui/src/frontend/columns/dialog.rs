@@ -190,6 +190,54 @@ impl Desktop {
             )
             .icon("ColumnsIcon"),
         );
+        let presets = Presets::load(&self.prefs);
+        if !presets.items.is_empty() {
+            items.push(
+                MenuItem::new(label("processes.presets.menu"), Action::CloseOverlay)
+                    .icon("ColumnsIcon")
+                    .submenu(
+                        presets
+                            .items
+                            .iter()
+                            .map(|preset| {
+                                MenuItem::new(
+                                    preset.name.clone(),
+                                    Action::Preference(
+                                        "applyColumnPreset".into(),
+                                        json!(preset.name),
+                                    ),
+                                )
+                            })
+                            .collect(),
+                    ),
+            );
+            items.push(
+                MenuItem::new(label("processes.presets.deleteMenu"), Action::CloseOverlay)
+                    .icon("TrashIcon")
+                    .submenu(
+                        presets
+                            .items
+                            .iter()
+                            .map(|preset| {
+                                MenuItem::new(
+                                    preset.name.clone(),
+                                    Action::Preference(
+                                        "deleteColumnPreset".into(),
+                                        json!(preset.name),
+                                    ),
+                                )
+                            })
+                            .collect(),
+                    ),
+            );
+        }
+        items.push(
+            MenuItem::new(
+                label("processes.presets.save"),
+                Action::Dialog("savePreset".into(), json!({"kind":"columns"})),
+            )
+            .icon("PlusIcon"),
+        );
         items.push(
             MenuItem::new(
                 label("processes.columns.autoWidth"),
@@ -244,6 +292,60 @@ impl Desktop {
         }
         self.rebuild_rows(false, cx);
         cx.notify();
+    }
+
+    /// Applies a named column preset: its columns, widths and sort.
+    pub(in crate::frontend) fn apply_column_preset(&mut self, name: &str, cx: &mut Context<Self>) {
+        let presets = Presets::load(&self.prefs);
+        let Some(preset) = presets.get(name).cloned() else {
+            return;
+        };
+        self.sort = preset.sort.clone();
+        self.descending = preset.descending;
+        self.sorts
+            .insert("processes".into(), (self.sort.clone(), self.descending));
+        if let Some((key, value)) =
+            tables::sort_preference("processes", &self.sort, self.descending)
+        {
+            self.prefs.set(&key, value);
+        }
+        self.set_process_columns(preset.columns, cx);
+        self.rebuild_rows(false, cx);
+        cx.notify();
+    }
+
+    /// Saves the current process columns, widths and sort as `name`.
+    pub(in crate::frontend) fn save_column_preset(&mut self, name: &str) -> Result<(), String> {
+        let Some(name) = preset_name(name) else {
+            return Err(label("processes.presets.invalid"));
+        };
+        let columns = Preferences::load(&self.prefs);
+        let (sort, descending) = if columns.selected.iter().any(|key| key == &self.sort) {
+            (self.sort.clone(), self.descending)
+        } else {
+            ("name".into(), false)
+        };
+        let mut presets = Presets::load(&self.prefs);
+        let preset = Preset {
+            name,
+            columns,
+            sort,
+            descending,
+        };
+        if !presets.insert(preset) {
+            return Err(label("processes.presets.limit"));
+        }
+        self.prefs.set(PRESETS_PREFERENCE, presets);
+        Ok(())
+    }
+
+    /// Deletes the named column preset.
+    pub(in crate::frontend) fn delete_column_preset(&mut self, name: &str, cx: &mut Context<Self>) {
+        let mut presets = Presets::load(&self.prefs);
+        if presets.remove(name) {
+            self.prefs.set(PRESETS_PREFERENCE, presets);
+            cx.notify();
+        }
     }
 
     /// Shows a hidden column or hides a shown one, at once.

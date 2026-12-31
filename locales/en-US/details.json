@@ -120,7 +120,14 @@
       "handles": "Handles",
       "modules": "Modules",
       "memory": "Memory",
-      "environment": "Environment variables"
+      "environment": "Environment variables",
+      "connections": "Connections"
+    },
+    "connections": {
+      "empty": "This process has no sockets in use.",
+      "unavailable": "The socket tables could not be read, so connection information is unavailable.",
+      "partial": "Some socket tables could not be read, so the list is incomplete.",
+      "open": "View on Connections page"
     },
     "env": {
       "show": "Show",

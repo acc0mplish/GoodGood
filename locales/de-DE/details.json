@@ -120,7 +120,14 @@
       "handles": "Handles",
       "modules": "Module",
       "memory": "Speicher",
-      "environment": "Umgebungsvariablen"
+      "environment": "Umgebungsvariablen",
+      "connections": "Verbindungen"
+    },
+    "connections": {
+      "empty": "Dieser Prozess verwendet keine Sockets.",
+      "unavailable": "Die Socket-Tabellen konnten nicht gelesen werden, daher sind keine Verbindungsinformationen verfügbar.",
+      "partial": "Einige Socket-Tabellen konnten nicht gelesen werden, daher ist die Liste unvollständig.",
+      "open": "Auf der Seite „Verbindungen“ anzeigen"
     },
     "env": {
       "show": "Anzeigen",

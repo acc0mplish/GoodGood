@@ -111,7 +111,14 @@
       "handles": "핸들",
       "modules": "모듈",
       "memory": "메모리",
-      "environment": "환경 변수"
+      "environment": "환경 변수",
+      "connections": "연결"
+    },
+    "connections": {
+      "empty": "이 프로세스가 사용하는 소켓이 없습니다.",
+      "unavailable": "소켓 표를 읽지 못해 연결 정보를 표시할 수 없습니다.",
+      "partial": "일부 소켓 표를 읽지 못해 목록이 완전하지 않습니다.",
+      "open": "연결 페이지에서 보기"
     },
     "env": {
       "show": "표시",

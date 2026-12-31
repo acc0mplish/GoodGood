@@ -1614,6 +1614,51 @@ impl Desktop {
             .icon("InfoIcon")
             .hint("Enter"),
         );
+        // Pin the row's process instances at the top, or clear every pin.
+        let pins = pins::Pins::load(&self.prefs);
+        let watched = pins::Pins::watched(&self.data);
+        let active = pins.keys(watched.as_ref());
+        let process_pins: Vec<Value> = row
+            .members
+            .iter()
+            .filter_map(|member| {
+                let pid = member["pid"]
+                    .as_u64()
+                    .and_then(|pid| u32::try_from(pid).ok())?;
+                let create_time = member["createTime"].as_i64()?;
+                (create_time > 0).then(|| json!({"pid": pid, "createTime": create_time}))
+            })
+            .collect();
+        if !process_pins.is_empty() {
+            let all_pinned = !row.members.is_empty()
+                && row
+                    .members
+                    .iter()
+                    .all(|member| active.contains(&model::instance_key(member)));
+            items.push(
+                MenuItem::new(
+                    label(if all_pinned {
+                        "common.marks.unpin"
+                    } else {
+                        "common.marks.pin"
+                    }),
+                    Action::Preference(
+                        "pinProcess".into(),
+                        json!({"processes": process_pins, "pin": !all_pinned}),
+                    ),
+                )
+                .icon(if all_pinned { "UnpinIcon" } else { "PinIcon" }),
+            );
+        }
+        if pins.has_any(watched.as_ref()) {
+            items.push(
+                MenuItem::new(
+                    label("processes.pin.unpinAll"),
+                    Action::Preference("unpinAllProcesses".into(), json!(null)),
+                )
+                .icon("UnpinIcon"),
+            );
+        }
         items
     }
     fn service_menu(&self, row: &Row) -> Vec<MenuItem> {

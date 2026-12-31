@@ -96,7 +96,8 @@
       "unknownFileType": "Couldn't identify the system's file handle type"
     },
     "services": {
-      "stopTimeout": "The service didn't stop within 20 seconds"
+      "stopTimeout": "The service didn't stop within 20 seconds",
+      "dependenciesUnavailable": "Dependent services could not be read, so nothing was stopped together"
     }
   },
   "service": {

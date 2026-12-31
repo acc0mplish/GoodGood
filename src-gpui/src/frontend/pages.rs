@@ -6,6 +6,7 @@ mod details;
 mod devices;
 mod history;
 mod logs;
+mod overview;
 pub(in crate::frontend) mod performance;
 mod process_watch;
 mod settings;
@@ -198,6 +199,7 @@ impl Desktop {
                     .child(card)
                     .into_any_element()
             }
+            "overview" => self.overview_page(window, cx),
             "performance" => self.performance_view(window, cx),
             "history" => self.history_view(window, cx),
             "components" => self.components_view(window, cx),
@@ -340,6 +342,9 @@ impl Desktop {
                     .rounded(px(8.))
                     .overflow_hidden()
                     .bg(self.palette.layer)
+                    .when(self.page == "services", |d| {
+                        d.child(self.service_dependencies_panel(cx))
+                    })
                     .child(div().flex_1().min_h_0().child(table))
                     .when_some(footer, |d, (summary, note)| {
                         d.child(
@@ -364,6 +369,157 @@ impl Desktop {
             _ => div().into_any_element(),
         }
     }
+    /// The selected service's dependencies, above its table: what it needs
+    /// and the services that would stop with it. Unreadable relations show
+    /// as unknown rather than as an error.
+    fn service_dependencies_panel(&self, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let Some(name) = self.selected.get("services").cloned() else {
+            return div().into_any_element();
+        };
+        let services = self.data.get("services").map(values).unwrap_or_default();
+        let service = services
+            .iter()
+            .find(|service| text(service, "name").eq_ignore_ascii_case(&name));
+        let display = service
+            .map(|service| text(service, "displayName").to_owned())
+            .filter(|display| !display.is_empty())
+            .unwrap_or_else(|| name.clone());
+        let dependencies = self
+            .data
+            .get("serviceDependencies")
+            .filter(|value| text(value, "name").eq_ignore_ascii_case(&name));
+        let dependency_chip = |name: &str, group: bool, state: &str| {
+            let resolved = if group {
+                None
+            } else {
+                services
+                    .iter()
+                    .find(|service| text(service, "name").eq_ignore_ascii_case(name))
+            };
+            let title = if group {
+                tr!("services.dependencies.group", name = name)
+            } else {
+                resolved
+                    .map(|service| {
+                        let display = text(service, "displayName");
+                        if display.is_empty() {
+                            text(service, "name").to_owned()
+                        } else {
+                            display.to_owned()
+                        }
+                    })
+                    .unwrap_or_else(|| name.to_owned())
+            };
+            let state_text = resolved
+                .map(|service| text(service, "state"))
+                .filter(|state| !state.is_empty())
+                .map(|state| label(&format!("services.state.{state}")))
+                .unwrap_or_default();
+            let _ = state;
+            div()
+                .px(px(8.))
+                .py(px(3.))
+                .rounded(px(4.))
+                .border_1()
+                .border_color(p.stroke)
+                .bg(p.control)
+                .text_size(theme::font(12.))
+                .child(if state_text.is_empty() {
+                    title
+                } else {
+                    format!("{title} · {state_text}")
+                })
+                .into_any_element()
+        };
+        let section = |title: String, state: &str, entries: Vec<AnyElement>| {
+            div()
+                .flex_1()
+                .min_w(px(220.))
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .child(
+                    div()
+                        .text_size(theme::font(12.))
+                        .text_color(p.muted)
+                        .child(title),
+                )
+                .child(if state != "ok" {
+                    div()
+                        .text_size(theme::font(12.))
+                        .child(label(&format!("services.dependencies.state.{state}")))
+                        .into_any_element()
+                } else if entries.is_empty() {
+                    div()
+                        .text_size(theme::font(12.))
+                        .text_color(p.muted)
+                        .child(label("services.dependencies.none"))
+                        .into_any_element()
+                } else {
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(6.))
+                        .children(entries)
+                        .into_any_element()
+                })
+                .into_any_element()
+        };
+        let body = match dependencies {
+            None => div()
+                .text_size(theme::font(12.))
+                .text_color(p.muted)
+                .child(label("services.dependencies.loading"))
+                .into_any_element(),
+            Some(value) => {
+                let required: Vec<AnyElement> = values(&value["required"])
+                    .iter()
+                    .map(|item| dependency_chip(text(item, "name"), boolean(item, "group"), ""))
+                    .collect();
+                let dependents: Vec<AnyElement> = values(&value["dependents"])
+                    .iter()
+                    .filter_map(|item| item.as_str())
+                    .map(|name| dependency_chip(name, false, ""))
+                    .collect();
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(16.))
+                    .child(section(
+                        label("services.dependencies.required"),
+                        text(value, "requiredState"),
+                        required,
+                    ))
+                    .child(section(
+                        label("services.dependencies.dependents"),
+                        text(value, "dependentsState"),
+                        dependents,
+                    ))
+                    .into_any_element()
+            }
+        };
+        let _ = cx;
+        div()
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .px(px(14.))
+            .py(px(10.))
+            .border_b_1()
+            .border_color(p.stroke)
+            .bg(p.layer)
+            .child(
+                div()
+                    .text_size(theme::font(13.))
+                    .font_weight(theme::LABEL_WEIGHT)
+                    .child(tr!("services.dependencies.title", name = display)),
+            )
+            .child(body)
+            .into_any_element()
+    }
+
     /// A column filter of the page's list as its header menu offers it: each
     /// choice, checked when it is the one in force.
     pub(in crate::frontend) fn filter_menu(&self, filter: &tables::ColumnFilter) -> Vec<MenuItem> {

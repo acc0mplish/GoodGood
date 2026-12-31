@@ -61,5 +61,25 @@
   "noMatch": "Aucun service correspondant",
   "clearFilter": "Effacer les filtres",
   "summary": "{running} de {total} en cours d’exécution",
-  "manageHint": "La plupart des services ne peuvent être gérés qu’avec le service privilégié activé ou avec GoodGood exécuté en tant qu’administrateur."
+  "manageHint": "La plupart des services ne peuvent être gérés qu’avec le service privilégié activé ou avec GoodGood exécuté en tant qu’administrateur.",
+  "dependencies": {
+    "title": "Dépendances de {name}",
+    "required": "Services dont ce service a besoin",
+    "dependents": "Services qui dépendent de ce service",
+    "none": "Aucun",
+    "loading": "Lecture des dépendances…",
+    "group": "Groupe {name}",
+    "state": {
+      "denied": "Lecture impossible avec les autorisations standard",
+      "missing": "Service introuvable",
+      "unavailable": "Indisponible pour le moment"
+    }
+  },
+  "stop": {
+    "title": "Arrêter le service : {name}",
+    "dependents": "Ces services en dépendent et doivent aussi s’arrêter : {names}",
+    "together": "Arrêter ensemble",
+    "none": "Aucun service ne dépend de celui-ci.",
+    "unknown": "Les dépendances n’ont pas pu être lues ; seul ce service sera arrêté."
+  }
 }

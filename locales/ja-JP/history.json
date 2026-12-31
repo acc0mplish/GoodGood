@@ -133,5 +133,8 @@
   },
   "instanceUnavailable": "記録された {name}（PID {pid}）のインスタンスは終了したか、同一性を確認できません。",
   "showCpuPeak": "CPU ピークのフレームを表示",
-  "cpuSummary": "CPU 平均 {average}%、最大 {peak}%。ピークのフレーム：{time}。プロセスの値はフレーム内の平均であり、短いピークの原因を証明するものではありません。"
+  "cpuSummary": "CPU 平均 {average}%、最大 {peak}%。ピークのフレーム：{time}。プロセスの値はフレーム内の平均であり、短いピークの原因を証明するものではありません。",
+  "trend": {
+    "memory": "メモリ増加傾向 +{increase}"
+  }
 }

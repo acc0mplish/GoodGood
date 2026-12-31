@@ -97,7 +97,8 @@
       "unknownFileType": "No se pudo identificar el tipo de identificador de archivo del sistema"
     },
     "services": {
-      "stopTimeout": "El servicio no se detuvo en 20 segundos"
+      "stopTimeout": "El servicio no se detuvo en 20 segundos",
+      "dependenciesUnavailable": "No se pudieron leer los servicios dependientes, así que no se detuvo nada en conjunto"
     }
   },
   "service": {

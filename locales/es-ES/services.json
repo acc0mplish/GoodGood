@@ -61,5 +61,25 @@
   "noMatch": "No hay servicios coincidentes",
   "clearFilter": "Borrar filtros",
   "summary": "{running} de {total} ejecutándose",
-  "manageHint": "La mayoría de los servicios solo se pueden administrar con el servicio privilegiado habilitado o con GoodGood ejecutándose como administrador."
+  "manageHint": "La mayoría de los servicios solo se pueden administrar con el servicio privilegiado habilitado o con GoodGood ejecutándose como administrador.",
+  "dependencies": {
+    "title": "Dependencias de {name}",
+    "required": "Servicios que necesita este servicio",
+    "dependents": "Servicios que dependen de este servicio",
+    "none": "Ninguno",
+    "loading": "Leyendo dependencias…",
+    "group": "Grupo {name}",
+    "state": {
+      "denied": "No se pudo leer con permisos estándar",
+      "missing": "No se encontró el servicio",
+      "unavailable": "No disponible por ahora"
+    }
+  },
+  "stop": {
+    "title": "Detener servicio: {name}",
+    "dependents": "Estos servicios dependen de él y también deben detenerse: {names}",
+    "together": "Detener juntos",
+    "none": "Ningún servicio depende de este.",
+    "unknown": "No se pudieron leer las dependencias; solo se detendrá este servicio."
+  }
 }

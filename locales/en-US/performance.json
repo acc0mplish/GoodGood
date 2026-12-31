@@ -273,7 +273,16 @@
       "batteryVolts": "CMOS battery",
       "vrmCelsius": "VRM temperature",
       "motherboardCelsius": "Motherboard temperature"
-    }
+    },
+    "grouping": {
+      "auto": "Grouped",
+      "kind": "Core kind",
+      "l3": "L3 cache",
+      "none": "Individual cores"
+    },
+    "l3Group": "L3 cache {index}",
+    "coreIndex": "Logical processor {index}",
+    "groupedSummary": "{count} cores · avg {average} · max {peak}"
   },
   "memory": {
     "sub": "{used} / {total} GB ({percent}%)",
@@ -297,7 +306,16 @@
     "formFactor": "Form factor",
     "onboard": "Onboard",
     "type": "Type",
-    "reserved": "Hardware reserved"
+    "reserved": "Hardware reserved",
+    "view": {
+      "usage": "Usage",
+      "treemap": "Treemap"
+    },
+    "treemap": {
+      "empty": "No process memory to show",
+      "other": "Other ({count})",
+      "note": "Tile area is proportional to each process's current private working set. Small items are grouped under Other."
+    }
   },
   "disk": {
     "title": "Disk {index}",

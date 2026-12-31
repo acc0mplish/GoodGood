@@ -772,6 +772,31 @@ pub struct HistoryProcessTrend {
     pub processes: Vec<ProcessHistorySeries>,
 }
 
+/// A process instance whose memory climbed steadily over a period.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryMemoryTrend {
+    pub name: String,
+    pub pid: u32,
+    pub create_time: Option<i64>,
+    /// First and last frame the process was seen in the period.
+    pub first: i64,
+    pub last: i64,
+    /// Frames the process was recorded in.
+    pub samples: u32,
+    /// Growth from the first to the last recorded frame, bytes.
+    pub increase: u64,
+}
+
+/// Memory growth trends found in a range.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryMemoryTrends {
+    /// True when at least one frame was recorded in the range.
+    pub recorded: bool,
+    pub processes: Vec<HistoryMemoryTrend>,
+}
+
 /// A resource watched for high-usage intervals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2216,6 +2241,112 @@ struct TrendInstance {
 /// select one instance of a reused PID exactly. A range with no frames sets
 /// `recorded` false; `processes` being empty while `recorded` is true means the
 /// PID was not in the history of the range.
+/// Finds process instances whose recorded private working set grew almost
+/// continuously over `[from, to]`. A trend needs enough frames and time, a
+/// clear increase, few down steps, and the last value near the peak; short or
+/// noisy series are left out.
+pub fn memory_trends(dir: &Path, from: i64, to: i64) -> HistoryMemoryTrends {
+    const MIN_SAMPLES: u32 = 12;
+    const MIN_SPAN_MS: i64 = 60_000;
+    const MIN_INCREASE: u64 = 8 * 1024 * 1024;
+    struct State {
+        name: String,
+        pid: u32,
+        create_time: Option<i64>,
+        first: i64,
+        last: i64,
+        samples: u32,
+        first_mem: u64,
+        last_mem: u64,
+        max_mem: u64,
+        prev_mem: u64,
+        rising_steps: u32,
+    }
+    let mut states: HashMap<(String, u32, Option<i64>), State> = HashMap::new();
+    let mut recorded = false;
+    if to >= from {
+        scan_range(dir, from, to, |point, raw, names, format| {
+            recorded = true;
+            if raw.is_empty() {
+                return;
+            }
+            for entry in entries(raw, names, format) {
+                let key = (entry.name, entry.pid, entry.create_time);
+                match states.entry(key) {
+                    Entry::Occupied(mut slot) => {
+                        let state = slot.get_mut();
+                        // A tiny dip is tolerated; a real drop is a down step.
+                        let tolerance = (state.prev_mem / 100).max(512 * 1024);
+                        if entry.mem.saturating_add(tolerance) >= state.prev_mem {
+                            state.rising_steps += 1;
+                        }
+                        state.samples = state.samples.saturating_add(1);
+                        state.last = point.ts;
+                        state.last_mem = entry.mem;
+                        state.max_mem = state.max_mem.max(entry.mem);
+                        state.prev_mem = entry.mem;
+                    }
+                    Entry::Vacant(slot) => {
+                        let (name, pid, create_time) = slot.key().clone();
+                        slot.insert(State {
+                            name,
+                            pid,
+                            create_time,
+                            first: point.ts,
+                            last: point.ts,
+                            samples: 1,
+                            first_mem: entry.mem,
+                            last_mem: entry.mem,
+                            max_mem: entry.mem,
+                            prev_mem: entry.mem,
+                            rising_steps: 0,
+                        });
+                    }
+                }
+            }
+        });
+    }
+    let mut processes: Vec<HistoryMemoryTrend> = states
+        .into_values()
+        .filter(|state| {
+            if state.samples < MIN_SAMPLES || state.last - state.first < MIN_SPAN_MS {
+                return false;
+            }
+            let steps = state.samples - 1;
+            // At least four in five steps may not fall.
+            if u64::from(state.rising_steps) * 5 < u64::from(steps) * 4 {
+                return false;
+            }
+            let growth = state.last_mem.saturating_sub(state.first_mem);
+            let needed = MIN_INCREASE.max(state.first_mem / 20);
+            if growth < needed {
+                return false;
+            }
+            // The current value is still near the peak rather than recovered.
+            state.last_mem.saturating_mul(10) >= state.max_mem.saturating_mul(9)
+        })
+        .map(|state| HistoryMemoryTrend {
+            name: state.name,
+            pid: state.pid,
+            create_time: state.create_time,
+            first: state.first,
+            last: state.last,
+            samples: state.samples,
+            increase: state.last_mem.saturating_sub(state.first_mem),
+        })
+        .collect();
+    processes.sort_by(|a, b| {
+        b.increase
+            .cmp(&a.increase)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.pid.cmp(&b.pid))
+    });
+    HistoryMemoryTrends {
+        recorded,
+        processes,
+    }
+}
+
 pub fn process_history(
     dir: &Path,
     pid: u32,
@@ -4901,6 +5032,53 @@ mod tests {
         assert!(before_trend.recorded);
         assert_eq!(before_trend.processes.len(), 1);
         assert_eq!(before_events.found, 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn memory_trends_find_steady_growth_and_skip_short_or_flat_series() {
+        let dir = temp_dir("memory-trends");
+        let mut rec = HistoryRecorder::new(dir.clone());
+        let base = 1_800_000_000_000i64;
+        let base = base - base.rem_euclid(FRAME_MS);
+        let mib = 1024 * 1024u64;
+        for i in 0..14u64 {
+            let ts = base + i as i64 * FRAME_MS;
+            rec.record(&snapshot(
+                ts,
+                1.,
+                vec![
+                    proc(42, "growing.exe", 1., (100 + i * 2) * mib),
+                    proc(43, "flat.exe", 1., 100 * mib),
+                    proc(
+                        44,
+                        "drops.exe",
+                        1.,
+                        if i % 2 == 0 { 100 * mib } else { 20 * mib },
+                    ),
+                ],
+            ));
+        }
+        // A later empty frame flushes the last populated one.
+        rec.record(&snapshot(base + 14 * FRAME_MS, 1., Vec::new()));
+        let trends = memory_trends(&dir, base, base + 13 * FRAME_MS);
+        assert!(trends.recorded);
+        assert_eq!(trends.processes.len(), 1);
+        let trend = &trends.processes[0];
+        assert_eq!(trend.name, "growing.exe");
+        assert_eq!(trend.pid, 42);
+        assert_eq!(trend.samples, 14);
+        assert_eq!(trend.increase, 26 * mib);
+        assert_eq!(trend.first, base);
+        assert_eq!(trend.last, base + 13 * FRAME_MS);
+
+        // Five frames and a minute are not enough evidence.
+        let short = memory_trends(&dir, base, base + 4 * FRAME_MS);
+        assert!(short.processes.is_empty());
+        // A range without recorded frames reports so and has no trends.
+        let empty = memory_trends(&dir, base + 2 * DAY_MS, base + 2 * DAY_MS + FRAME_MS);
+        assert!(!empty.recorded);
+        assert!(empty.processes.is_empty());
+        let _ = rec.clear();
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -2210,6 +2210,24 @@ impl Desktop {
                         cx.notify();
                     }))
             }));
+        let trends: HashMap<String, u64> = self
+            .data
+            .get("historyMemoryTrends")
+            .and_then(|value| value["processes"].as_array())
+            .map(|rows| {
+                rows.iter()
+                    .filter_map(|row| {
+                        let name = row["name"].as_str()?;
+                        let pid = row["pid"].as_u64()?;
+                        let create_time = row["createTime"].clone();
+                        Some((
+                            format!("{name}:{pid}:{create_time}"),
+                            row["increase"].as_u64()?,
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let live = values(&self.snapshot["processes"]);
         // A recorded process shows the icon of a running one with the same name.
         let mut by_name: HashMap<String, &Value> = HashMap::new();
@@ -2264,6 +2282,39 @@ impl Desktop {
             let running = target.is_some();
             let reveal = Action::Preference("revealProcess".into(), target.unwrap_or(Value::Null));
             let exited = tr!("history.instanceUnavailable", name = name, pid = pid);
+            let trend_badge = trends.get(&key).copied().map(|increase| {
+                let badge_reveal = reveal.clone();
+                let badge_exited = exited.clone();
+                let badge_running = running;
+                div()
+                    .id(("history-trend", index))
+                    .occlude()
+                    .ml(px(6.))
+                    .flex_shrink_0()
+                    .px(px(6.))
+                    .py(px(1.))
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(p.memory.opacity(0.5))
+                    .bg(p.memory.opacity(0.18))
+                    .text_size(theme::font(11.))
+                    .text_color(p.memory)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(p.memory.opacity(0.28)))
+                    .child(tr!(
+                        "history.trend.memory",
+                        increase = theme::memory(increase as f64)
+                    ))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        if badge_running {
+                            this.act(badge_reveal.clone(), window, cx);
+                        } else {
+                            this.notify_toast(widgets::ToastKind::Info, badge_exited.clone());
+                        }
+                        cx.notify();
+                    }))
+            });
             let menu = vec![
                 MenuItem::new(label("common.goToProcess"), reveal.clone()).disabled(!running),
                 MenuItem::new(
@@ -2306,7 +2357,8 @@ impl Desktop {
                                 ),
                                 None => label,
                             }
-                        }),
+                        })
+                        .children(trend_badge),
                 )
                 .child(
                     cell(72., true)

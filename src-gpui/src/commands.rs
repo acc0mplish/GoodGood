@@ -14,13 +14,15 @@ use goodgood_core::docker::{ContainerView, Shared as DockerState};
 use goodgood_core::filelock::{self, LockReport};
 use goodgood_core::hardware::disk_details::guard::{Begin, Guard};
 use goodgood_core::hardware::disk_details::{DiskDetails, DiskQuery, DiskQueryState};
-use goodgood_core::history::{self as core_history, HistoryMoment, HistoryPoint, HistoryUsage};
+use goodgood_core::history::{
+    self as core_history, HistoryMemoryTrends, HistoryMoment, HistoryPoint, HistoryUsage,
+};
 use goodgood_core::inspect::{self, InspectReply};
 use goodgood_core::installed_apps::{self, FolderApps, InstalledApps};
 use goodgood_core::rules::events::EventsView;
 use goodgood_core::rules::preview::{self, CurrentProcess, RulePreview};
 use goodgood_core::rules::{ProcessRule, RuleEngine, RuleStats};
-use goodgood_core::services::{ServiceAction, ServiceInfo, StartType};
+use goodgood_core::services::{ServiceAction, ServiceDependencies, ServiceInfo, StartType};
 use goodgood_core::startup::{self, StartupItem};
 use goodgood_core::tr;
 use goodgood_service::{Operation, OutdatedReason, Reply, Routed, ServiceStatus};
@@ -2591,6 +2593,15 @@ pub fn history_moment(dir: State<'_, HistoryDir>, ts: i64) -> Option<HistoryMome
     core_history::moment(&dir.0, ts)
 }
 
+/// Process instances whose memory grew steadily in `[from, to]`.
+pub fn history_memory_trends(
+    dir: State<'_, HistoryDir>,
+    from: i64,
+    to: i64,
+) -> HistoryMemoryTrends {
+    core_history::memory_trends(&dir.0, from, to)
+}
+
 pub fn history_usage(dir: State<'_, HistoryDir>) -> HistoryUsage {
     let mut usage = core_history::usage(&dir.0);
     usage.bytes = usage
@@ -2863,25 +2874,75 @@ fn mutable_service_kind(kind: Option<&str>) -> Result<(), ActionError> {
     }
 }
 
+fn control_service_routed(
+    state: &AppState,
+    name: &str,
+    action: ServiceAction,
+) -> Result<(), ActionError> {
+    privileged(
+        state,
+        Operation::ControlService {
+            name: name.to_owned(),
+            action,
+        },
+        |reply| {
+            done(reply)?;
+            state.services.invalidate(name);
+            Some(())
+        },
+        || state.services.control(name, action),
+    )
+}
+
 pub fn control_service(
     state: State<'_, AppState>,
     name: String,
     action: ServiceAction,
 ) -> Result<(), ActionError> {
     mutable_service_kind(state.services.known_kind(&name))?;
-    let result = privileged(
-        &state,
-        Operation::ControlService {
-            name: name.clone(),
-            action,
-        },
-        |reply| {
-            done(reply)?;
-            state.services.invalidate(&name);
-            Some(())
-        },
-        || state.services.control(&name, action),
-    );
+    let result = control_service_routed(&state, &name, action);
+    state.sampler.send(Control::Refresh);
+    result
+}
+
+/// The service's required and dependent services, read with standard rights.
+pub fn service_dependencies(state: State<'_, AppState>, name: String) -> ServiceDependencies {
+    state.services.dependencies(&name)
+}
+
+/// Stops the services that depend on `name`, deepest first, waiting for each
+/// to stop before stopping `name` itself. Any failure leaves later services
+/// running and reports the failure.
+pub fn stop_service_tree(state: State<'_, AppState>, name: String) -> Result<(), ActionError> {
+    mutable_service_kind(state.services.known_kind(&name))?;
+    let dependencies = state.services.dependencies(&name);
+    if dependencies.dependents_state != "ok" {
+        state.sampler.send(Control::Refresh);
+        return action_result(
+            "stop Windows service with dependents",
+            "local",
+            Err(ActionError::Os(tr!(
+                "core.services.dependenciesUnavailable"
+            ))),
+        );
+    }
+    for dependent in &dependencies.dependents {
+        if state.services.is_stopped(dependent).unwrap_or(false) {
+            continue;
+        }
+        if let Err(error) = control_service_routed(&state, dependent, ServiceAction::Stop) {
+            state.sampler.send(Control::Refresh);
+            return Err(error);
+        }
+        if let Err(error) = state
+            .services
+            .wait_stopped(dependent, std::time::Duration::from_secs(20))
+        {
+            state.sampler.send(Control::Refresh);
+            return Err(error);
+        }
+    }
+    let result = control_service_routed(&state, &name, ServiceAction::Stop);
     state.sampler.send(Control::Refresh);
     result
 }

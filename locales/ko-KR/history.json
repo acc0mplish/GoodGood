@@ -129,5 +129,8 @@
   },
   "instanceUnavailable": "기록된 {name} (PID {pid}) 인스턴스가 종료되었거나 신원을 확인할 수 없습니다.",
   "showCpuPeak": "CPU 최대 프레임 표시",
-  "cpuSummary": "CPU 평균 {average}%, 최대 {peak}%, 최대 프레임: {time}. 프로세스 표시값은 프레임 평균이므로 일시적인 최대 사용의 원인을 판단할 수는 없습니다."
+  "cpuSummary": "CPU 평균 {average}%, 최대 {peak}%, 최대 프레임: {time}. 프로세스 표시값은 프레임 평균이므로 일시적인 최대 사용의 원인을 판단할 수는 없습니다.",
+  "trend": {
+    "memory": "메모리 증가 추세 +{increase}"
+  }
 }

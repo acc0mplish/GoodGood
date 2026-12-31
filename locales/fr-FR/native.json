@@ -97,7 +97,8 @@
       "unknownFileType": "Impossible d’identifier le type des handles de fichier du système"
     },
     "services": {
-      "stopTimeout": "Le service ne s’est pas arrêté dans les 20 secondes"
+      "stopTimeout": "Le service ne s’est pas arrêté dans les 20 secondes",
+      "dependenciesUnavailable": "Les services dépendants n’ont pas pu être lus ; rien n’a été arrêté ensemble"
     }
   },
   "service": {

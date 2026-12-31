@@ -269,7 +269,16 @@
       "batteryVolts": "CMOSバッテリー",
       "vrmCelsius": "VRM 温度",
       "motherboardCelsius": "マザーボード温度"
-    }
+    },
+    "grouping": {
+      "auto": "まとめる",
+      "kind": "コアの種類",
+      "l3": "L3 キャッシュ",
+      "none": "個別コア"
+    },
+    "l3Group": "L3 キャッシュ {index}",
+    "coreIndex": "論理プロセッサ {index}",
+    "groupedSummary": "{count} コア · 平均 {average} · 最大 {peak}"
   },
   "memory": {
     "sub": "{used} / {total} GB（{percent}%）",
@@ -293,7 +302,16 @@
     "formFactor": "フォーム ファクター",
     "onboard": "オンボード",
     "type": "種類",
-    "reserved": "ハードウェア予約済み"
+    "reserved": "ハードウェア予約済み",
+    "view": {
+      "usage": "使用量",
+      "treemap": "ツリーマップ"
+    },
+    "treemap": {
+      "empty": "表示するプロセスメモリがありません",
+      "other": "その他 ({count})",
+      "note": "四角形の面積は現在のプロセスのプライベート ワーキング セットに比例します。小さい項目は「その他」にまとめます。"
+    }
   },
   "disk": {
     "performanceUnavailable": "ディスク パフォーマンス カウンターは一時的に利用できません。",

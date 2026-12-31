@@ -93,7 +93,8 @@
       "unknownFileType": "시스템의 파일 핸들 형식을 확인하지 못했습니다"
     },
     "services": {
-      "stopTimeout": "서비스가 20초 안에 중지되지 않았습니다"
+      "stopTimeout": "서비스가 20초 안에 중지되지 않았습니다",
+      "dependenciesUnavailable": "의존 서비스를 확인하지 못해 함께 중지하지 않았습니다"
     }
   },
   "service": {

@@ -277,7 +277,16 @@
       "batteryVolts": "batterie CMOS",
       "vrmCelsius": "Température VRM",
       "motherboardCelsius": "Température de la carte mère"
-    }
+    },
+    "grouping": {
+      "auto": "Groupé",
+      "kind": "Type de cœur",
+      "l3": "Cache L3",
+      "none": "Cœurs individuels"
+    },
+    "l3Group": "Cache L3 {index}",
+    "coreIndex": "Processeur logique {index}",
+    "groupedSummary": "{count} cœurs · moyenne {average} · max. {peak}"
   },
   "memory": {
     "sub": "{used} / {total} GB ({percent} %)",
@@ -301,7 +310,16 @@
     "formFactor": "Format",
     "onboard": "Intégrée",
     "type": "Type",
-    "reserved": "Réservée au matériel"
+    "reserved": "Réservée au matériel",
+    "view": {
+      "usage": "Utilisation",
+      "treemap": "Treemap"
+    },
+    "treemap": {
+      "empty": "Aucune mémoire de processus à afficher",
+      "other": "Autres ({count})",
+      "note": "L’aire de chaque rectangle est proportionnelle à l’ensemble de travail privé actuel du processus. Les petits éléments sont regroupés dans Autres."
+    }
   },
   "disk": {
     "performanceUnavailable": "Les compteurs de performances du disque sont temporairement indisponibles.",

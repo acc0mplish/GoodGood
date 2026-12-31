@@ -426,6 +426,7 @@ mod tests {
                 core: u32::from(processor),
                 efficient: processor >= 4,
                 low_power: processor >= 6,
+                l3_group: None,
             })
             .collect();
         CpuInfo {

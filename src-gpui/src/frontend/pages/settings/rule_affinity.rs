@@ -23,6 +23,7 @@ pub(super) fn cpu_of(snapshot: &Value) -> CpuInfo {
                     .unwrap_or_default(),
                 efficient: boolean(thread, "efficient"),
                 low_power: boolean(thread, "lowPower"),
+                l3_group: thread["l3Group"].as_u64().map(|group| group as u32),
             })
         })
         .collect();

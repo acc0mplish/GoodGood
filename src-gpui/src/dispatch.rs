@@ -633,6 +633,14 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             argument::<i64>(&args, "ts")?,
         ))
         .expect("serializable command response")),
+        "history_memory_trends" => {
+            Ok(serde_json::to_value(crate::commands::history_memory_trends(
+                host.state(),
+                argument::<i64>(&args, "from")?,
+                argument::<i64>(&args, "to")?,
+            ))
+            .expect("serializable command response"))
+        }
         "history_usage" => Ok(
             serde_json::to_value(crate::commands::history_usage(host.state()))
                 .expect("serializable command response"),
@@ -731,6 +739,16 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         )
         .map(|value| serde_json::to_value(value).expect("serializable command response"))
         .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "service_dependencies" => Ok(serde_json::to_value(crate::commands::service_dependencies(
+            host.state(),
+            argument::<String>(&args, "name")?,
+        ))
+        .expect("serializable command response")),
+        "stop_service_tree" => {
+            crate::commands::stop_service_tree(host.state(), argument::<String>(&args, "name")?)
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
         "set_service_start_type" => crate::commands::set_service_start_type(
             host.state(),
             argument::<String>(&args, "name")?,

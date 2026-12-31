@@ -59,6 +59,9 @@ pub struct CpuThread {
     pub efficient: bool,
     /// A low-power efficiency core (Intel LP E-core); also `efficient`.
     pub low_power: bool,
+    /// The L3 cache serving this processor, when Windows reports one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub l3_group: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -198,8 +201,9 @@ pub fn cpu_info() -> CpuInfo {
     let mut core_classes = Vec::new();
     // (group, processor, core)
     let mut members: Vec<(u16, u8, u32)> = Vec::new();
-    // (group, mask) of the processors each L3 cache serves
-    let mut l3_masks: Vec<(u16, usize)> = Vec::new();
+    // (group, mask, cache) of the processors each L3 cache serves
+    let mut l3_masks: Vec<(u16, usize, u32)> = Vec::new();
+    let mut l3_caches = 0u32;
     let mut offset = 0usize;
     while offset < len as usize {
         // SAFETY: records are laid out back to back, each `Size` bytes long.
@@ -246,8 +250,10 @@ pub fn cpu_info() -> CpuInfo {
                         end.saturating_sub(masks as usize) / std::mem::size_of::<GROUP_AFFINITY>();
                     let count = usize::from(cache.GroupCount.max(1)).min(room);
                     // SAFETY: `count` entries lie inside this record.
+                    let cache = l3_caches;
+                    l3_caches += 1;
                     for m in unsafe { std::slice::from_raw_parts(masks, count) } {
-                        l3_masks.push((m.Group, m.Mask));
+                        l3_masks.push((m.Group, m.Mask, cache));
                     }
                 }
             }
@@ -260,7 +266,7 @@ pub fn cpu_info() -> CpuInfo {
     for (group, processor, core) in &members {
         if l3_masks
             .iter()
-            .any(|(g, mask)| g == group && mask & (1usize << processor) != 0)
+            .any(|(g, mask, _)| g == group && mask & (1usize << processor) != 0)
         {
             served[*core as usize] = true;
         }
@@ -278,12 +284,17 @@ pub fn cpu_info() -> CpuInfo {
         .into_iter()
         .map(|(group, processor, core)| {
             let kind = kinds[core as usize];
+            let l3_group = l3_masks
+                .iter()
+                .find(|(g, mask, _)| *g == group && mask & (1usize << processor) != 0)
+                .map(|(_, _, cache)| *cache);
             CpuThread {
                 group,
                 processor,
                 core,
                 efficient: kind != CoreKind::Performance,
                 low_power: kind == CoreKind::LowPower,
+                l3_group,
             }
         })
         .collect();

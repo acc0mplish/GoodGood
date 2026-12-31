@@ -61,5 +61,25 @@
   "noMatch": "Keine passenden Dienste",
   "clearFilter": "Filter zurücksetzen",
   "summary": "{running} von {total} Diensten werden ausgeführt",
-  "manageHint": "Die meisten Dienste können nur verwaltet werden, wenn der privilegierte Dienst aktiviert ist oder wenn GoodGood als Administrator ausgeführt wird."
+  "manageHint": "Die meisten Dienste können nur verwaltet werden, wenn der privilegierte Dienst aktiviert ist oder wenn GoodGood als Administrator ausgeführt wird.",
+  "dependencies": {
+    "title": "Abhängigkeiten von {name}",
+    "required": "Dienste, die dieser Dienst benötigt",
+    "dependents": "Dienste, die von diesem Dienst abhängen",
+    "none": "Keine",
+    "loading": "Abhängigkeiten werden gelesen…",
+    "group": "Gruppe {name}",
+    "state": {
+      "denied": "Mit Standardberechtigungen nicht lesbar",
+      "missing": "Dienst nicht gefunden",
+      "unavailable": "Derzeit nicht verfügbar"
+    }
+  },
+  "stop": {
+    "title": "Dienst beenden: {name}",
+    "dependents": "Diese Dienste hängen davon ab und müssen ebenfalls beendet werden: {names}",
+    "together": "Zusammen beenden",
+    "none": "Keine Dienste hängen von diesem ab.",
+    "unknown": "Abhängigkeiten konnten nicht gelesen werden; nur dieser Dienst wird beendet."
+  }
 }

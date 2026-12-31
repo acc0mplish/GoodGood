@@ -1,0 +1,14 @@
+{
+  "alerts": {
+    "title": "Recent alerts",
+    "empty": "No recent alerts",
+    "all": "View all"
+  },
+  "processes": {
+    "title": "Top processes by CPU",
+    "empty": "No processes to show"
+  },
+  "shortcuts": {
+    "title": "Shortcuts"
+  }
+}

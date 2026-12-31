@@ -208,13 +208,14 @@ impl DialogFrame {
 }
 
 /// Dialogs that open over whatever is open.
-const STACKING: [&str; 8] = [
+const STACKING: [&str; 9] = [
     "confirm",
     "end",
     "endTree",
     "restartExplorer",
     "signOut",
     "closeConnection",
+    "stopService",
     "priority",
     "aiAction",
 ];
@@ -473,6 +474,31 @@ impl Desktop {
                 ),
                 Some((label("connections.menu.close"), true)),
             ),
+            "stopService" => {
+                let dependents: Vec<String> = values(&args["dependents"])
+                    .iter()
+                    .filter_map(|name| name.as_str().map(str::to_owned))
+                    .collect();
+                let body = if !dependents.is_empty() {
+                    tr!("services.stop.dependents", names = dependents.join(", "))
+                } else if text(&args, "dependentsState") != "ok" {
+                    label("services.stop.unknown")
+                } else {
+                    label("services.stop.none")
+                };
+                let ask = if dependents.is_empty() {
+                    label("common.stop")
+                } else {
+                    label("services.stop.together")
+                };
+                let display = text(&args, "displayName").to_owned();
+                let display = if display.is_empty() { name } else { display };
+                (
+                    tr!("services.stop.title", name = display),
+                    body,
+                    Some((ask, !dependents.is_empty())),
+                )
+            }
             "task" => (label("tasks.title"), label("tasks.description"), None),
             "dump" => (tr!("actions.dump.title", name = name), String::new(), None),
             "filelock" => (label("fileLock.title"), label("fileLock.intro"), None),
@@ -1613,6 +1639,20 @@ impl Desktop {
                 return;
             }
             "closeConnection" => self.request("close_connection", args.clone(), None, window, cx),
+            "stopService" => {
+                self.close_overlay(window, cx);
+                if boolean(args, "together") {
+                    self.request("stop_service_tree", args.clone(), None, window, cx);
+                } else {
+                    self.request(
+                        "control_service",
+                        json!({"name": text(args, "name"), "action": "stop"}),
+                        None,
+                        window,
+                        cx,
+                    );
+                }
+            }
             "deleteStartup" => {
                 self.close_overlay(window, cx);
                 self.request(
@@ -2006,6 +2046,7 @@ impl Desktop {
                 }
             }
             "control_service"
+            | "stop_service_tree"
             | "set_service_start_type"
             | "set_startup_enabled"
             | "delete_startup_item"

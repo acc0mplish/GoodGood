@@ -3,6 +3,7 @@
 //! updates and what a new version shows first, onboarding), persisted as JSON
 //! in the app config dir.
 
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -125,45 +126,67 @@ impl From<TrayIcon> for String {
     }
 }
 
-/// The metric a live tray icon shows. Stored as its name; one this version
-/// does not know reads as the CPU.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// The reading a live tray icon shows. Stored as a monitor reading's text;
+/// the old names `cpu`, `memory`, `gpu` and `network` read as the readings
+/// they named, and one this version does not know reads as the CPU.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "String", into = "String")]
-pub enum TrayMetric {
-    #[default]
-    Cpu,
-    Memory,
-    Gpu,
-    Network,
+pub struct TrayMetric {
+    pub reading: Reading,
+}
+
+impl Default for TrayMetric {
+    fn default() -> Self {
+        Self::CPU
+    }
 }
 
 impl TrayMetric {
-    pub const ALL: [Self; 4] = [Self::Cpu, Self::Memory, Self::Gpu, Self::Network];
+    pub const CPU: Self = Self {
+        reading: Reading {
+            metric: Metric::Cpu,
+            device: None,
+            engine: None,
+        },
+    };
+    pub const MEMORY: Self = Self {
+        reading: Reading {
+            metric: Metric::Memory,
+            device: None,
+            engine: None,
+        },
+    };
+    pub const GPU: Self = Self {
+        reading: Reading {
+            metric: Metric::Gpu,
+            device: None,
+            engine: None,
+        },
+    };
+    pub const NETWORK: Self = Self {
+        reading: Reading {
+            metric: Metric::Network,
+            device: None,
+            engine: None,
+        },
+    };
 
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Cpu => "cpu",
-            Self::Memory => "memory",
-            Self::Gpu => "gpu",
-            Self::Network => "network",
-        }
+    pub fn key(&self) -> String {
+        self.reading.text()
     }
 }
 
 impl From<String> for TrayMetric {
     fn from(name: String) -> Self {
-        match name.as_str() {
-            "memory" => TrayMetric::Memory,
-            "gpu" => TrayMetric::Gpu,
-            "network" => TrayMetric::Network,
-            _ => TrayMetric::default(),
-        }
+        Reading::parse(&name)
+            .map(|reading| Self { reading })
+            .unwrap_or_default()
     }
 }
 
 impl From<TrayMetric> for String {
     fn from(metric: TrayMetric) -> String {
-        metric.key().into()
+        metric.key()
     }
 }
 
@@ -232,16 +255,38 @@ pub enum Metric {
     Battery,
     /// Time since Windows started.
     Uptime,
+    /// The performance cores' mean load, percent.
+    CpuPerformance,
+    /// The highest clock among the performance cores, MHz.
+    CpuPerformanceClock,
+    /// The efficiency cores' mean load, percent.
+    CpuEfficiency,
+    /// The highest clock among the efficiency cores, MHz.
+    CpuEfficiencyClock,
+    /// The low-power efficiency cores' mean load, percent.
+    CpuLowPower,
+    /// The highest clock among the low-power efficiency cores, MHz.
+    CpuLowPowerClock,
+    /// One named GPU engine's utilization, percent.
+    GpuEngine,
+    /// The fullest mounted volume's used space, percent.
+    VolumeUsage,
 }
 
 impl Metric {
     /// Every metric, in the order the components page offers them and the
     /// monitors show them: by device.
-    pub const ALL: [Metric; 18] = [
+    pub const ALL: [Metric; 26] = [
         Metric::Cpu,
         Metric::CpuTemperature,
         Metric::CpuClock,
         Metric::CpuPower,
+        Metric::CpuPerformance,
+        Metric::CpuPerformanceClock,
+        Metric::CpuEfficiency,
+        Metric::CpuEfficiencyClock,
+        Metric::CpuLowPower,
+        Metric::CpuLowPowerClock,
         Metric::Memory,
         Metric::MemoryUsed,
         Metric::Gpu,
@@ -250,9 +295,11 @@ impl Metric {
         Metric::GpuClock,
         Metric::GpuPower,
         Metric::GpuFan,
+        Metric::GpuEngine,
         Metric::Disk,
         Metric::DiskActive,
         Metric::DiskTemperature,
+        Metric::VolumeUsage,
         Metric::Network,
         Metric::Battery,
         Metric::Uptime,
@@ -271,11 +318,45 @@ impl Metric {
                 | Metric::GpuClock
                 | Metric::GpuPower
                 | Metric::GpuFan
+                | Metric::GpuEngine
                 | Metric::Disk
                 | Metric::DiskActive
                 | Metric::DiskTemperature
+                | Metric::VolumeUsage
                 | Metric::Network
         )
+    }
+
+    /// Its key in the locale catalogs, `cpuTemperature` say.
+    pub fn key(self) -> &'static str {
+        match self {
+            Metric::Cpu => "cpu",
+            Metric::CpuTemperature => "cpuTemperature",
+            Metric::CpuClock => "cpuClock",
+            Metric::CpuPower => "cpuPower",
+            Metric::CpuPerformance => "cpuPerformance",
+            Metric::CpuPerformanceClock => "cpuPerformanceClock",
+            Metric::CpuEfficiency => "cpuEfficiency",
+            Metric::CpuEfficiencyClock => "cpuEfficiencyClock",
+            Metric::CpuLowPower => "cpuLowPower",
+            Metric::CpuLowPowerClock => "cpuLowPowerClock",
+            Metric::Memory => "memory",
+            Metric::MemoryUsed => "memoryUsed",
+            Metric::Gpu => "gpu",
+            Metric::GpuTemperature => "gpuTemperature",
+            Metric::GpuMemory => "gpuMemory",
+            Metric::GpuClock => "gpuClock",
+            Metric::GpuPower => "gpuPower",
+            Metric::GpuFan => "gpuFan",
+            Metric::GpuEngine => "gpuEngine",
+            Metric::Disk => "disk",
+            Metric::DiskActive => "diskActive",
+            Metric::DiskTemperature => "diskTemperature",
+            Metric::VolumeUsage => "volumeUsage",
+            Metric::Network => "network",
+            Metric::Battery => "battery",
+            Metric::Uptime => "uptime",
+        }
     }
 
     /// Its saved name, `cpuTemperature` say.
@@ -299,6 +380,8 @@ pub struct Reading {
     /// The device's key, as the interface makes it from what the device
     /// reports (its model, its name), so that it outlasts restarts.
     pub device: Option<String>,
+    /// The GPU engine a `GpuEngine` reading follows, by its driver name.
+    pub engine: Option<String>,
 }
 
 impl From<Metric> for Reading {
@@ -306,31 +389,57 @@ impl From<Metric> for Reading {
         Self {
             metric,
             device: None,
+            engine: None,
         }
     }
 }
 
 impl Reading {
     /// A reading as saved; none for a metric this version does not know. A
-    /// device on a metric that reads none is left out.
+    /// device on a metric that reads none is left out. A GPU engine reading
+    /// needs its adapter and engine: `gpuEngine@<adapter>|engine=<name>`.
     pub fn parse(text: &str) -> Option<Self> {
-        let (name, device) = match text.split_once('@') {
-            Some((name, device)) => (name, Some(device)),
+        let (name, rest) = match text.split_once('@') {
+            Some((name, rest)) => (name, Some(rest)),
             None => (text, None),
         };
         let metric: Metric = serde_json::from_value(serde_json::Value::String(name.into())).ok()?;
+        let (device, engine) = match rest {
+            Some(rest) if metric == Metric::GpuEngine => match rest.rsplit_once("|engine=") {
+                Some((device, engine)) if !device.is_empty() && !engine.is_empty() => {
+                    (Some(device), Some(engine))
+                }
+                Some(_) => return None,
+                None => (Some(rest), None),
+            },
+            Some(rest) => (Some(rest), None),
+            None => (None, None),
+        };
+        let device = device
+            .filter(|device| !device.is_empty() && metric.per_device())
+            .map(str::to_owned);
         Some(Self {
             metric,
-            device: device
-                .filter(|device| !device.is_empty() && metric.per_device())
-                .map(str::to_owned),
+            device,
+            engine: engine.map(str::to_owned),
         })
     }
 
+    pub fn gpu_engine(device: impl Into<String>, engine: impl Into<String>) -> Self {
+        Self {
+            metric: Metric::GpuEngine,
+            device: Some(device.into()),
+            engine: Some(engine.into()),
+        }
+    }
+
     pub fn text(&self) -> String {
-        match &self.device {
-            Some(device) => format!("{}@{device}", self.metric.name()),
-            None => self.metric.name(),
+        match (&self.device, &self.engine) {
+            (Some(device), Some(engine)) => {
+                format!("{}@{device}|engine={engine}", self.metric.name())
+            }
+            (Some(device), None) => format!("{}@{device}", self.metric.name()),
+            (None, _) => self.metric.name(),
         }
     }
 }
@@ -365,8 +474,213 @@ fn lenient_metrics<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Reading
     Ok(readings)
 }
 
+/// A colour chosen for one monitor reading; `Auto` keeps its device's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum ReadingColor {
+    #[default]
+    Auto,
+    Cpu,
+    Memory,
+    Gpu,
+    Disk,
+    Network,
+    Battery,
+    Plain,
+}
+
+impl From<String> for ReadingColor {
+    fn from(name: String) -> Self {
+        match name.as_str() {
+            "cpu" => Self::Cpu,
+            "memory" => Self::Memory,
+            "gpu" => Self::Gpu,
+            "disk" => Self::Disk,
+            "network" => Self::Network,
+            "battery" => Self::Battery,
+            "plain" => Self::Plain,
+            _ => Self::Auto,
+        }
+    }
+}
+
+impl From<ReadingColor> for String {
+    fn from(color: ReadingColor) -> Self {
+        match color {
+            ReadingColor::Auto => "auto",
+            ReadingColor::Cpu => "cpu",
+            ReadingColor::Memory => "memory",
+            ReadingColor::Gpu => "gpu",
+            ReadingColor::Disk => "disk",
+            ReadingColor::Network => "network",
+            ReadingColor::Battery => "battery",
+            ReadingColor::Plain => "plain",
+        }
+        .into()
+    }
+}
+
+/// How a monitor reading's value lines up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum ReadingAlign {
+    #[default]
+    Auto,
+    Left,
+    Right,
+}
+
+impl From<String> for ReadingAlign {
+    fn from(name: String) -> Self {
+        match name.as_str() {
+            "left" => Self::Left,
+            "right" => Self::Right,
+            _ => Self::Auto,
+        }
+    }
+}
+
+impl From<ReadingAlign> for String {
+    fn from(align: ReadingAlign) -> Self {
+        match align {
+            ReadingAlign::Auto => "auto",
+            ReadingAlign::Left => "left",
+            ReadingAlign::Right => "right",
+        }
+        .into()
+    }
+}
+
+/// What one monitor reading shows beyond its default: a name, colour,
+/// decimal places, alignment, used-of-total form and alert colouring.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ReadingStyle {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<ReadingColor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decimals: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub align: Option<ReadingAlign>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub combined: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alert: Option<bool>,
+}
+
+impl ReadingStyle {
+    pub fn is_empty(&self) -> bool {
+        self.name.is_none()
+            && self.color.is_none()
+            && self.decimals.is_none()
+            && self.align.is_none()
+            && self.combined.is_none()
+            && self.alert.is_none()
+    }
+
+    /// Drops values this version cannot show (a negative or long name, too
+    /// many decimal places, a hand edit), keeping the rest.
+    pub fn sanitized(mut self) -> Self {
+        if let Some(name) = self.name.take() {
+            let name = name
+                .trim()
+                .chars()
+                .filter(|c| !c.is_control())
+                .collect::<String>();
+            let clipped = name.chars().take(24).collect::<String>();
+            if !clipped.is_empty() {
+                self.name = Some(clipped);
+            }
+        }
+        if self.decimals.is_some_and(|decimals| decimals > 3) {
+            self.decimals = None;
+        }
+        self
+    }
+}
+
+/// A `#rrggbb` colour as 0x00rrggbb; none for text that is not six
+/// hexadecimal digits after `#`.
+pub fn parse_hex_color(text: &str) -> Option<u32> {
+    let hex = text.trim().strip_prefix('#')?;
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    u32::from_str_radix(hex, 16).ok()
+}
+
+/// A colour as saved: lowercase `#rrggbb`, or none when unreadable.
+pub fn normalize_hex_color(text: Option<String>) -> Option<String> {
+    let color = parse_hex_color(&text?)?;
+    Some(format!("#{:06x}", color & 0x00ff_ffff))
+}
+
+/// How the taskbar monitor keeps its text readable over the taskbar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum TaskbarContrast {
+    /// The system taskbar brightness, with automatic outline only where it
+    /// cannot be known.
+    #[default]
+    Auto,
+    /// An outline and drop shadow around the text.
+    Outline,
+    /// A drop shadow under the text.
+    Shadow,
+    /// A rounded translucent plate behind the whole monitor.
+    Scrim,
+}
+
+impl From<String> for TaskbarContrast {
+    fn from(name: String) -> Self {
+        match name.as_str() {
+            "outline" => Self::Outline,
+            "shadow" => Self::Shadow,
+            "scrim" => Self::Scrim,
+            _ => Self::Auto,
+        }
+    }
+}
+
+impl From<TaskbarContrast> for String {
+    fn from(contrast: TaskbarContrast) -> Self {
+        match contrast {
+            TaskbarContrast::Auto => "auto",
+            TaskbarContrast::Outline => "outline",
+            TaskbarContrast::Shadow => "shadow",
+            TaskbarContrast::Scrim => "scrim",
+        }
+        .into()
+    }
+}
+
 /// The window opacities the desktop monitor offers, percent.
 pub const MONITOR_OPACITIES: [u8; 5] = [100, 90, 80, 70, 60];
+
+/// Saved reading styles: entries that no longer read are skipped, values
+/// out of range fall back, and at most 64 readings keep a style.
+fn lenient_styles<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<BTreeMap<String, ReadingStyle>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    let mut styles = BTreeMap::new();
+    if let serde_json::Value::Object(map) = value {
+        for (key, item) in map.into_iter().take(64) {
+            if key.is_empty() || key.len() > 256 {
+                continue;
+            }
+            if let Ok(style) = serde_json::from_value::<ReadingStyle>(item) {
+                let style = style.sanitized();
+                if !style.is_empty() {
+                    styles.insert(key, style);
+                }
+            }
+        }
+    }
+    Ok(styles)
+}
 
 /// The desktop monitor: a small window of live readings that stays on the
 /// desktop outside the main window.
@@ -391,6 +705,9 @@ pub struct DesktopMonitor {
     /// until it was first moved (it then opens at the top right of the
     /// primary display).
     pub position: Option<[i32; 2]>,
+    /// Per-reading display settings, keyed by the reading's saved text.
+    #[serde(deserialize_with = "lenient_styles")]
+    pub styles: BTreeMap<String, ReadingStyle>,
 }
 
 impl Default for DesktopMonitor {
@@ -412,6 +729,7 @@ impl Default for DesktopMonitor {
             auto_hide_fullscreen: false,
             opacity: 100,
             position: None,
+            styles: BTreeMap::new(),
         }
     }
 }
@@ -488,7 +806,7 @@ impl From<TaskbarStyle> for String {
     }
 }
 
-/// The taskbar monitor: live readings on the primary display's taskbar.
+/// The taskbar monitor: live readings on the taskbar of the chosen display.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct TaskbarMonitor {
@@ -498,6 +816,21 @@ pub struct TaskbarMonitor {
     pub metrics: Vec<Reading>,
     pub place: TaskbarPlace,
     pub style: TaskbarStyle,
+    /// The display whose taskbar holds it: empty (or `primary`) for the
+    /// primary display, or a display device name such as `\\.\DISPLAY2`.
+    pub monitor: String,
+    /// How it keeps its text readable over the taskbar.
+    pub contrast: TaskbarContrast,
+    /// Text colour as `#rrggbb`; none uses the taskbar's polarity.
+    pub text_color: Option<String>,
+    /// Plate colour as `#rrggbb` for the translucent backdrop; none follows
+    /// the taskbar's polarity.
+    pub background_color: Option<String>,
+    /// The plate's opacity, percent (0 disables it).
+    pub background_opacity: u8,
+    /// Per-reading display settings, keyed by the reading's saved text.
+    #[serde(deserialize_with = "lenient_styles")]
+    pub styles: BTreeMap<String, ReadingStyle>,
 }
 
 impl Default for TaskbarMonitor {
@@ -509,6 +842,12 @@ impl Default for TaskbarMonitor {
                 .to_vec(),
             place: TaskbarPlace::default(),
             style: TaskbarStyle::default(),
+            monitor: String::new(),
+            contrast: TaskbarContrast::default(),
+            text_color: None,
+            background_color: None,
+            background_opacity: 40,
+            styles: BTreeMap::new(),
         }
     }
 }
@@ -658,6 +997,21 @@ impl Settings {
         if !MONITOR_OPACITIES.contains(&self.desktop_monitor.opacity) {
             self.desktop_monitor.opacity = 100;
         }
+        for monitor in [
+            &mut self.desktop_monitor.styles,
+            &mut self.taskbar_monitor.styles,
+        ] {
+            for style in monitor.values_mut() {
+                let sanitized = std::mem::take(style).sanitized();
+                *style = sanitized;
+            }
+            monitor.retain(|_, style| !style.is_empty());
+        }
+        self.taskbar_monitor.text_color =
+            normalize_hex_color(self.taskbar_monitor.text_color.take());
+        self.taskbar_monitor.background_color =
+            normalize_hex_color(self.taskbar_monitor.background_color.take());
+        self.taskbar_monitor.background_opacity = self.taskbar_monitor.background_opacity.min(100);
         self.alerts = std::mem::take(&mut self.alerts).sanitized();
         self.thresholds = std::mem::take(&mut self.thresholds).sanitized();
         // Settings written before the shared thresholds keep a custom usage
@@ -1053,7 +1407,7 @@ mod tests {
         // Settings saved before the tray choices existed.
         let settings: Settings = serde_json::from_str(r#"{"closeToTray": false}"#).unwrap();
         assert_eq!(settings.tray_icon, TrayIcon::default());
-        assert_eq!(settings.tray_metric, TrayMetric::Cpu);
+        assert_eq!(settings.tray_metric, TrayMetric::CPU);
         assert!(settings.tray_card);
         assert_eq!(settings.tray_menu, TrayMenu::Panel);
         // Names from a newer version keep the other settings.
@@ -1070,11 +1424,16 @@ mod tests {
             TrayIcon::Share,
             TrayIcon::Number,
         ] {
-            for metric in TrayMetric::ALL {
+            for metric in [
+                TrayMetric::CPU,
+                TrayMetric::MEMORY,
+                TrayMetric::GPU,
+                TrayMetric::NETWORK,
+            ] {
                 for menu in [TrayMenu::Panel, TrayMenu::Menu] {
                     let saved = Settings {
                         tray_icon: icon,
-                        tray_metric: metric,
+                        tray_metric: metric.clone(),
                         tray_card: false,
                         tray_menu: menu,
                         ..Settings::default()
@@ -1088,7 +1447,7 @@ mod tests {
                             read.tray_card,
                             read.tray_menu
                         ),
-                        (icon, metric, false, menu)
+                        (icon, metric.clone(), false, menu)
                     );
                 }
             }
@@ -1155,6 +1514,7 @@ mod tests {
                 auto_hide_fullscreen: true,
                 opacity: 70,
                 position: Some([10, 20]),
+                styles: Default::default(),
             },
             taskbar_monitor: TaskbarMonitor {
                 enabled: true,
@@ -1167,6 +1527,7 @@ mod tests {
                 ],
                 place: TaskbarPlace::Start,
                 style: TaskbarStyle::Curves,
+                ..TaskbarMonitor::default()
             },
             ..Settings::default()
         };
@@ -1552,5 +1913,71 @@ mod tests {
             Some(goodgood_core::power::KeepAwake::System)
         );
         std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn engine_readings_styles_and_contrast_round_trip_safely() {
+        let engine = Reading::gpu_engine("gpu:RTX 4060", "Video Decode");
+        assert_eq!(engine.text(), "gpuEngine@gpu:RTX 4060|engine=Video Decode");
+        assert_eq!(Reading::parse(&engine.text()), Some(engine));
+        let generic = Reading::parse("gpuEngine@broken").unwrap();
+        assert_eq!(generic.device.as_deref(), Some("broken"));
+        assert_eq!(generic.engine, None);
+        let mut style = ReadingStyle {
+            name: Some("  long name  ".into()),
+            decimals: Some(9),
+            color: Some(ReadingColor::Gpu),
+            ..Default::default()
+        };
+        style = style.sanitized();
+        assert_eq!(style.name.as_deref(), Some("long name"));
+        assert_eq!(style.decimals, None);
+        let saved = Settings {
+            taskbar_monitor: TaskbarMonitor {
+                monitor: "\\\\.\\DISPLAY2".into(),
+                contrast: TaskbarContrast::Scrim,
+                text_color: Some("#FFFFFF".into()),
+                background_color: Some("bad".into()),
+                background_opacity: 250,
+                styles: BTreeMap::from([(
+                    "cpu".to_owned(),
+                    ReadingStyle {
+                        name: Some("work".into()),
+                        align: Some(ReadingAlign::Left),
+                        combined: Some(true),
+                        alert: Some(false),
+                        ..Default::default()
+                    },
+                )]),
+                ..TaskbarMonitor::default()
+            },
+            ..Settings::default()
+        };
+        let mut read: Settings =
+            serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        read.migrate();
+        assert_eq!(read.taskbar_monitor.monitor, "\\\\.\\DISPLAY2");
+        assert_eq!(read.taskbar_monitor.contrast, TaskbarContrast::Scrim);
+        assert_eq!(read.taskbar_monitor.text_color.as_deref(), Some("#ffffff"));
+        assert_eq!(read.taskbar_monitor.background_color, None);
+        assert_eq!(read.taskbar_monitor.background_opacity, 100);
+        assert_eq!(
+            read.taskbar_monitor
+                .styles
+                .get("cpu")
+                .map(|style| style.align),
+            Some(Some(ReadingAlign::Left))
+        );
+        // A hand-edited style map skips bad entries and keeps good ones.
+        let partial: Settings = serde_json::from_str(
+            r#"{"taskbarMonitor":{"contrast":"unknown","styles":{"cpu":{"name":"ok","decimals":9},"":[1],"bad":7}}}"#,
+        )
+        .unwrap();
+        assert_eq!(partial.taskbar_monitor.contrast, TaskbarContrast::Auto);
+        assert_eq!(partial.taskbar_monitor.styles.len(), 1);
+        assert_eq!(
+            partial.taskbar_monitor.styles["cpu"].name.as_deref(),
+            Some("ok")
+        );
     }
 }

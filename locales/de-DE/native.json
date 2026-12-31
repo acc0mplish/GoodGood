@@ -32,7 +32,8 @@
     "tooltip": "CPU {cpu} % Speicher {memory} %",
     "tooltipMemory": "Speicher {memory} %",
     "tooltipGpu": "GPU {gpu} %",
-    "tooltipNetwork": "Netzwerk ↓ {received}  ↑ {sent}"
+    "tooltipNetwork": "Netzwerk ↓ {received}  ↑ {sent}",
+    "tooltipReading": "{metric}: {value}"
   },
   "startup": {
     "managed": "Diese App erlaubt keine manuellen Änderungen an dieser Startaufgabe.",

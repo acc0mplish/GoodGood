@@ -7,8 +7,12 @@
 use super::pages::components::{TASKBAR_STYLES, TaskbarChoice};
 use super::pages::performance::rail;
 use super::*;
-use crate::settings::{DesktopMonitor, Metric, Reading, TaskbarMonitor, TaskbarStyle};
+use crate::settings::{
+    DesktopMonitor, Metric, Reading, ReadingAlign, ReadingColor, ReadingStyle, TaskbarMonitor,
+    TaskbarStyle,
+};
 use crate::shell::{TaskbarCell, TaskbarGroup, TaskbarTone};
+use std::collections::BTreeMap;
 use windows::Win32::Foundation::HWND;
 
 /// From this percent or temperature (°C) a reading turns amber, as on the
@@ -42,6 +46,14 @@ pub(in crate::frontend) fn metric_key(metric: Metric) -> &'static str {
         Metric::Network => "network",
         Metric::Battery => "battery",
         Metric::Uptime => "uptime",
+        Metric::CpuPerformance => "cpuPerformance",
+        Metric::CpuPerformanceClock => "cpuPerformanceClock",
+        Metric::CpuEfficiency => "cpuEfficiency",
+        Metric::CpuEfficiencyClock => "cpuEfficiencyClock",
+        Metric::CpuLowPower => "cpuLowPower",
+        Metric::CpuLowPowerClock => "cpuLowPowerClock",
+        Metric::GpuEngine => "gpuEngine",
+        Metric::VolumeUsage => "volumeUsage",
     }
 }
 
@@ -54,8 +66,11 @@ pub(in crate::frontend) fn device_kind(metric: Metric) -> Option<&'static str> {
         | Metric::GpuMemory
         | Metric::GpuClock
         | Metric::GpuPower
-        | Metric::GpuFan => Some("gpu"),
-        Metric::Disk | Metric::DiskActive | Metric::DiskTemperature => Some("disk"),
+        | Metric::GpuFan
+        | Metric::GpuEngine => Some("gpu"),
+        Metric::Disk | Metric::DiskActive | Metric::DiskTemperature | Metric::VolumeUsage => {
+            Some("disk")
+        }
         Metric::Network => Some("network"),
         _ => None,
     }
@@ -229,7 +244,16 @@ pub(in crate::frontend) fn absent_name(key: &str) -> String {
 /// Where a metric's row sits on the components page: by device kind.
 fn section(metric: Metric) -> usize {
     match metric {
-        Metric::Cpu | Metric::CpuTemperature | Metric::CpuClock | Metric::CpuPower => 0,
+        Metric::Cpu
+        | Metric::CpuTemperature
+        | Metric::CpuClock
+        | Metric::CpuPower
+        | Metric::CpuPerformance
+        | Metric::CpuPerformanceClock
+        | Metric::CpuEfficiency
+        | Metric::CpuEfficiencyClock
+        | Metric::CpuLowPower
+        | Metric::CpuLowPowerClock => 0,
         Metric::Memory | Metric::MemoryUsed => 1,
         Metric::Battery | Metric::Uptime => 5,
         metric => match device_kind(metric) {
@@ -295,6 +319,8 @@ pub(in crate::frontend) struct Gauge {
     /// empty while it is unknown, so that the window keeps its height).
     pub bar: bool,
     pub high: bool,
+    /// The reading's display style (its color, alignment, and the rest).
+    pub style: ReadingStyle,
     /// Where its recent values are kept, for a curve.
     pub trend: Option<Trend>,
 }
@@ -333,10 +359,21 @@ struct Shown {
 }
 
 /// The readings `readings` name in `snapshot`; rates in bits when `bits`.
+#[cfg(test)]
 pub(in crate::frontend) fn gauges(
     snapshot: &Value,
     readings: &[Reading],
     bits: bool,
+) -> Vec<Gauge> {
+    gauges_styled(snapshot, readings, bits, &BTreeMap::new())
+}
+
+/// Like `gauges`, with each reading's saved display style.
+pub(in crate::frontend) fn gauges_styled(
+    snapshot: &Value,
+    readings: &[Reading],
+    bits: bool,
+    styles: &BTreeMap<String, ReadingStyle>,
 ) -> Vec<Gauge> {
     let system = &snapshot["system"];
     let hardware = &snapshot["hardware"];
@@ -356,47 +393,86 @@ pub(in crate::frontend) fn gauges(
                 high,
             }
         };
-    let percent = |value: Option<f64>| {
+    let percent = |value: Option<f64>, decimals: Option<u8>| {
         let value = finite(value);
+        let text = value.map(|v| match decimals {
+            Some(d) => crate::regional::number!("{:.*}%", usize::from(d), v),
+            None => format!("{}%", v.round()),
+        });
+        let widest = match decimals {
+            Some(0) | None => "100%".into(),
+            Some(d) => crate::regional::number!("{:.*}%", usize::from(d), 100.),
+        };
         single(
-            value.map(|v| format!("{}%", v.round())),
-            "100%".into(),
+            text,
+            widest,
             value.map(|v| v / 100.),
             true,
             value.is_some_and(|v| v.round() >= HIGH),
         )
     };
-    let celsius = |value: Option<f64>, high: f64| {
+    let celsius = |value: Option<f64>, high: f64, decimals: Option<u8>| {
         let value = finite(value).filter(|value| *value > 0.);
+        let text = value.map(|v| match decimals {
+            Some(d) => crate::regional::number!("{:.*} °C", usize::from(d), v),
+            None => crate::regional::number!("{v:.0} °C"),
+        });
+        let widest = match decimals {
+            Some(d) => crate::regional::number!("{:.*} °C", usize::from(d), 100.),
+            None => crate::regional::number!("{:.0} °C", 100.),
+        };
         single(
-            value.map(|v| crate::regional::number!("{v:.0} °C")),
-            crate::regional::number!("{:.0} °C", 100.),
+            text,
+            widest,
             value.map(|v| v / 100.),
             true,
             value.is_some_and(|v| v.round() >= high),
         )
     };
-    let gigahertz = |mhz: Option<f64>| {
+    let gigahertz = |mhz: Option<f64>, decimals: Option<u8>| {
         let mhz = finite(mhz).filter(|mhz| *mhz > 0.);
-        single(
-            mhz.map(|mhz| crate::regional::number!("{:.2} GHz", mhz / 1000.)),
-            crate::regional::number!("{:.2} GHz", 8.88),
-            None,
-            false,
-            false,
-        )
+        let precision = decimals.unwrap_or(2);
+        let text = mhz
+            .map(|mhz| crate::regional::number!("{:.*} GHz", usize::from(precision), mhz / 1000.));
+        let widest = crate::regional::number!("{:.*} GHz", usize::from(precision), 8.88);
+        single(text, widest, None, false, false)
     };
-    let watts = |value: Option<f64>| {
+    let watts = |value: Option<f64>, decimals: Option<u8>| {
         let value = finite(value).filter(|value| *value >= 0.);
-        single(
-            value.map(|v| format!("{} W", charts::watts(v))),
-            format!("{} W", charts::watts(888.)),
-            None,
-            false,
-            false,
+        let text = value.map(|v| match decimals {
+            Some(d) => crate::regional::number!("{:.*} W", usize::from(d), v),
+            None => format!("{} W", charts::watts(v)),
+        });
+        let widest = match decimals {
+            Some(d) => crate::regional::number!("{:.*} W", usize::from(d), 888.),
+            None => format!("{} W", charts::watts(888.)),
+        };
+        single(text, widest, None, false, false)
+    };
+    let gigabytes = |bytes: f64, decimals: Option<u8>| {
+        let precision = decimals.unwrap_or(1);
+        crate::regional::number!("{:.*} GB", usize::from(precision), bytes / 1073741824.)
+    };
+    let used_total = |used: f64, total: f64, decimals: Option<u8>| {
+        let precision = decimals.unwrap_or(1);
+        crate::regional::number!(
+            "{:.*}/{:.*} GB",
+            usize::from(precision),
+            used / 1073741824.,
+            usize::from(precision),
+            total / 1073741824.
         )
     };
-    let gigabytes = |bytes: f64| crate::regional::number!("{:.1} GB", bytes / 1073741824.);
+    let used_total_widest = |total: f64, decimals: Option<u8>| {
+        let precision = decimals.unwrap_or(1);
+        crate::regional::number!(
+            "{:.*}/{:.*} GB",
+            usize::from(precision),
+            total / 1073741824.,
+            usize::from(precision),
+            total / 1073741824.
+        )
+    };
     let rate = |value: Option<f64>, network: bool| match value {
         None => missing.clone(),
         Some(value) if value < 1. => if network && bits { "0 Kbps" } else { "0 KB/s" }.into(),
@@ -437,9 +513,67 @@ pub(in crate::frontend) fn gauges(
     let nics = devices(snapshot, "network");
     let all_disks = values(&hardware["disks"]).iter().collect::<Vec<_>>();
     let all_nics = values(&hardware["nics"]).iter().collect::<Vec<_>>();
+    let threads = values(&hardware["cpu"]["threads"]);
+    let cores = values(&system["cores"]);
+    let clocks = values(&hardware["coreMhz"]);
+    let group_threads = |kind: &str| -> Vec<usize> {
+        threads
+            .iter()
+            .enumerate()
+            .filter(|(_, thread)| {
+                let efficient = boolean(thread, "efficient");
+                let low_power = boolean(thread, "lowPower");
+                match kind {
+                    "performance" => !efficient,
+                    "efficiency" => efficient && !low_power,
+                    _ => low_power,
+                }
+            })
+            .map(|(index, _)| index)
+            .collect()
+    };
+    let group_load = |kind: &str| -> Option<f64> {
+        let indices = group_threads(kind);
+        let values = indices
+            .iter()
+            .filter_map(|&index| cores.get(index).and_then(Value::as_f64))
+            .collect::<Vec<_>>();
+        (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
+    };
+    let group_clock = |kind: &str| -> Option<f64> {
+        let indices = group_threads(kind);
+        indices
+            .iter()
+            .filter_map(|&index| clocks.get(index).and_then(Value::as_f64))
+            .filter(|mhz| *mhz > 0.)
+            .reduce(f64::max)
+    };
+    let group_trend = |kind: &str, clock: bool| -> Option<Trend> {
+        let indices = group_threads(kind);
+        if indices.is_empty() {
+            return None;
+        }
+        let keys = indices
+            .iter()
+            .map(|index| {
+                if clock {
+                    format!("hardware.coreMhz.{index}")
+                } else {
+                    format!("system.cores.{index}")
+                }
+            })
+            .collect();
+        Some(Trend::new(
+            keys,
+            if clock { Combine::Max } else { Combine::Mean },
+            if clock { Scale::Span } else { Scale::Percent },
+        ))
+    };
     readings
         .iter()
         .map(|reading| {
+            let style = styles.get(&reading.text()).cloned().unwrap_or_default();
+            let decimals = style.decimals;
             let metric = reading.metric;
             let key = metric_key(metric);
             // The device named, if the metric reads one: found in the
@@ -457,35 +591,60 @@ pub(in crate::frontend) fn gauges(
                         };
                         (wanted, list.iter().find(|device| device.key == wanted))
                     });
-            let (name, short) = match &device {
-                // A pair of rates goes by its marks alone.
-                None if paired(metric) => (
-                    label(&format!("components.metric.{key}.name")),
-                    String::new(),
-                ),
-                None => (
-                    label(&format!("components.metric.{key}.name")),
-                    label(&format!("components.metric.{key}.short")),
-                ),
-                Some((wanted, found)) => {
-                    let device_name = found.map_or_else(|| absent_name(wanted), |d| d.name.clone());
-                    let name = if paired(metric) {
-                        device_name
-                    } else {
-                        tr!(
-                            "components.metric.onDevice",
-                            device = device_name,
-                            metric = label(&format!("components.metric.{key}.option"))
-                        )
-                    };
-                    let short = found.map(|d| d.short.clone()).unwrap_or_default();
-                    let short = if short.is_empty() && !paired(metric) {
-                        label(&format!("components.metric.{key}.short"))
-                    } else {
-                        short
-                    };
-                    (name, short)
+            let (base_name, base_short) = if metric == Metric::GpuEngine {
+                let engine = reading.engine.as_deref().unwrap_or("");
+                let device_name = match &device {
+                    Some((wanted, found)) => {
+                        found.map_or_else(|| absent_name(wanted), |d| d.name.clone())
+                    }
+                    None => String::new(),
+                };
+                let name = tr!(
+                    "components.metric.gpuEngine.onDevice",
+                    device = device_name,
+                    engine = engine
+                );
+                let short = match &device {
+                    Some((_, Some(found))) => format!("{} {}", found.short, clipped(engine, 6)),
+                    _ => label("components.metric.gpuEngine.short"),
+                };
+                (name, short)
+            } else {
+                match &device {
+                    // A pair of rates goes by its marks alone.
+                    None if paired(metric) => (
+                        label(&format!("components.metric.{key}.name")),
+                        String::new(),
+                    ),
+                    None => (
+                        label(&format!("components.metric.{key}.name")),
+                        label(&format!("components.metric.{key}.short")),
+                    ),
+                    Some((wanted, found)) => {
+                        let device_name =
+                            found.map_or_else(|| absent_name(wanted), |d| d.name.clone());
+                        let name = if paired(metric) {
+                            device_name
+                        } else {
+                            tr!(
+                                "components.metric.onDevice",
+                                device = device_name,
+                                metric = label(&format!("components.metric.{key}.option"))
+                            )
+                        };
+                        let short = found.map(|d| d.short.clone()).unwrap_or_default();
+                        let short = if short.is_empty() && !paired(metric) {
+                            label(&format!("components.metric.{key}.short"))
+                        } else {
+                            short
+                        };
+                        (name, short)
+                    }
                 }
+            };
+            let (name, short) = match style.name.as_deref() {
+                Some(custom) => (custom.to_owned(), clipped(custom, 8)),
+                None => (base_name, base_short),
             };
             let gpu = match &device {
                 None => main_gpu(hardware),
@@ -505,40 +664,82 @@ pub(in crate::frontend) fn gauges(
                 .iter()
                 .filter(|disk| disk["temperature"].as_f64().is_some_and(|t| t > 0.))
                 .max_by(|a, b| number(a, "temperature").total_cmp(&number(b, "temperature")));
+            let voltage = disk_list
+                .iter()
+                .flat_map(|disk| values(&disk["volumeSpaces"]))
+                .max_by(|a, b| number(a, "usagePercent").total_cmp(&number(b, "usagePercent")));
             let shown = match metric {
-                Metric::Cpu => percent(system["cpu"].as_f64()),
-                Metric::CpuTemperature => celsius(model::cpu_temperature(hardware), HIGH),
-                Metric::CpuClock => gigahertz(hardware["cpuMhz"].as_f64()),
+                Metric::Cpu => percent(system["cpu"].as_f64(), decimals),
+                Metric::CpuTemperature => celsius(model::cpu_temperature(hardware), HIGH, decimals),
+                Metric::CpuClock => gigahertz(hardware["cpuMhz"].as_f64(), decimals),
                 Metric::CpuPower => watts(
                     hardware["power"]["package"]
                         .as_f64()
                         .or_else(|| hardware["power"]["cores"].as_f64()),
+                    decimals,
                 ),
-                Metric::Memory => percent(system["memUsed"].as_f64().and_then(|used| {
-                    let total = number(system, "memTotal");
-                    (total > 0.).then(|| used / total * 100.)
-                })),
+                Metric::CpuPerformance => percent(group_load("performance"), decimals),
+                Metric::CpuPerformanceClock => gigahertz(group_clock("performance"), decimals),
+                Metric::CpuEfficiency => percent(group_load("efficiency"), decimals),
+                Metric::CpuEfficiencyClock => gigahertz(group_clock("efficiency"), decimals),
+                Metric::CpuLowPower => percent(group_load("lowpower"), decimals),
+                Metric::CpuLowPowerClock => gigahertz(group_clock("lowpower"), decimals),
+                Metric::Memory => percent(
+                    system["memUsed"].as_f64().and_then(|used| {
+                        let total = number(system, "memTotal");
+                        (total > 0.).then(|| used / total * 100.)
+                    }),
+                    decimals,
+                ),
                 Metric::MemoryUsed => {
                     let total = number(system, "memTotal");
                     let used = finite(system["memUsed"].as_f64()).filter(|_| total > 0.);
                     single(
-                        used.map(gigabytes),
+                        used.map(|used| {
+                            if style.combined == Some(true) {
+                                used_total(used, total, decimals)
+                            } else {
+                                gigabytes(used, decimals)
+                            }
+                        }),
                         // Used memory never shows more digits than the total.
-                        gigabytes(total.max(1073741824. * 8.88)),
+                        if style.combined == Some(true) {
+                            used_total_widest(total.max(1073741824. * 8.88), decimals)
+                        } else {
+                            gigabytes(total.max(1073741824. * 8.88), decimals)
+                        },
                         used.map(|used| used / total),
                         true,
                         used.is_some_and(|used| (used / total * 100.).round() >= HIGH),
                     )
                 }
-                Metric::Gpu => percent(gpu.and_then(|gpu| gpu["util"].as_f64())),
-                Metric::GpuTemperature => {
-                    celsius(gpu.and_then(|gpu| gpu["temperature"].as_f64()), HIGH)
+                Metric::Gpu => percent(gpu.and_then(|gpu| gpu["util"].as_f64()), decimals),
+                Metric::GpuTemperature => celsius(
+                    gpu.and_then(|gpu| gpu["temperature"].as_f64()),
+                    HIGH,
+                    decimals,
+                ),
+                Metric::GpuMemory => {
+                    let total = gpu.map_or(0., |gpu| number(&gpu["info"], "dedicatedTotal"));
+                    let used = gpu.map_or(0., |gpu| number(gpu, "dedicatedUsed"));
+                    if style.combined == Some(true) && total > 0. {
+                        single(
+                            Some(used_total(used, total, decimals)),
+                            used_total_widest(total.max(1073741824. * 8.88), decimals),
+                            Some(used / total),
+                            true,
+                            (used / total * 100.).round() >= HIGH,
+                        )
+                    } else {
+                        percent(
+                            (total > 0. && gpu.is_some()).then(|| used / total * 100.),
+                            decimals,
+                        )
+                    }
                 }
-                Metric::GpuMemory => percent(gpu.and_then(|gpu| {
-                    let total = number(&gpu["info"], "dedicatedTotal");
-                    (total > 0.).then(|| number(gpu, "dedicatedUsed") / total * 100.)
-                })),
-                Metric::GpuClock => gigahertz(gpu.and_then(|gpu| gpu["clockMhz"].as_f64())),
+                Metric::GpuClock => {
+                    gigahertz(gpu.and_then(|gpu| gpu["clockMhz"].as_f64()), decimals)
+                }
                 Metric::GpuPower => match gpu {
                     // The board's power where the driver measures it, as the
                     // performance page shows it; otherwise the share of its
@@ -553,7 +754,7 @@ pub(in crate::frontend) fn gauges(
                             false,
                         )
                     }
-                    gpu => watts(gpu.and_then(|gpu| gpu["boardPower"].as_f64())),
+                    gpu => watts(gpu.and_then(|gpu| gpu["boardPower"].as_f64()), decimals),
                 },
                 Metric::GpuFan => {
                     let rpm = gpu.and_then(|gpu| gpu["fanRpm"].as_u64());
@@ -564,6 +765,17 @@ pub(in crate::frontend) fn gauges(
                         false,
                         false,
                     )
+                }
+                Metric::GpuEngine => {
+                    let index = gpu.and_then(|gpu| {
+                        values(&gpu["info"]["engines"])
+                            .iter()
+                            .position(|name| name.as_str() == reading.engine.as_deref())
+                    });
+                    let value = gpu
+                        .zip(index)
+                        .and_then(|(gpu, index)| finite(gpu["engines"][index].as_f64()));
+                    percent(value, decimals)
                 }
                 Metric::Disk => pair(
                     [
@@ -579,6 +791,7 @@ pub(in crate::frontend) fn gauges(
                         .iter()
                         .filter_map(|disk| disk["active"].as_f64())
                         .reduce(f64::max),
+                    decimals,
                 ),
                 // The hottest disk's, amber from the warning temperature it
                 // reports, or from 70 °C.
@@ -588,7 +801,26 @@ pub(in crate::frontend) fn gauges(
                         .and_then(|disk| disk["temperatureWarning"].as_f64())
                         .filter(|warning| *warning > 0.)
                         .unwrap_or(70.),
+                    decimals,
                 ),
+                Metric::VolumeUsage => {
+                    let usage = voltage.and_then(|volume| volume["usagePercent"].as_f64());
+                    if style.combined == Some(true) {
+                        let used = voltage.map_or(0., |volume| number(volume, "usedBytes"));
+                        let total = voltage.map_or(0., |volume| number(volume, "totalBytes"));
+                        single(
+                            voltage
+                                .filter(|_| total > 0.)
+                                .map(|_| used_total(used, total, decimals)),
+                            used_total_widest(total.max(1073741824. * 8.88), decimals),
+                            (total > 0.).then(|| used / total),
+                            true,
+                            usage.is_some_and(|v| v.round() >= HIGH),
+                        )
+                    } else {
+                        percent(usage, decimals)
+                    }
+                }
                 Metric::Network => pair(
                     ["↓".into(), "↑".into()],
                     [sum(&nic_list, "rx"), sum(&nic_list, "tx")],
@@ -645,6 +877,12 @@ pub(in crate::frontend) fn gauges(
                     },
                     Scale::Span,
                 )),
+                Metric::CpuPerformance => group_trend("performance", false),
+                Metric::CpuPerformanceClock => group_trend("performance", true),
+                Metric::CpuEfficiency => group_trend("efficiency", false),
+                Metric::CpuEfficiencyClock => group_trend("efficiency", true),
+                Metric::CpuLowPower => group_trend("lowpower", false),
+                Metric::CpuLowPowerClock => group_trend("lowpower", true),
                 Metric::Memory | Metric::MemoryUsed => Some(Trend::one(
                     "system.memUsed",
                     Scale::Of(number(system, "memTotal")),
@@ -663,6 +901,16 @@ pub(in crate::frontend) fn gauges(
                     _ => gpu_trend("boardPower", Scale::Span),
                 },
                 Metric::GpuFan => gpu_trend("fanRpm", Scale::Span),
+                Metric::GpuEngine => gpu.and_then(|gpu| {
+                    let index = values(&gpu["info"]["engines"])
+                        .iter()
+                        .position(|name| name.as_str() == reading.engine.as_deref())?;
+                    Some(Trend::new(
+                        vec![format!("{}.{index}", of(gpu, "engines", "gpus"))],
+                        Combine::Max,
+                        Scale::Percent,
+                    ))
+                }),
                 Metric::Disk => Some(match &device {
                     None => Trend::one("totals.disk", Scale::Peak(RATE_FLOOR)),
                     Some(_) => Trend::new(
@@ -691,6 +939,7 @@ pub(in crate::frontend) fn gauges(
                         Scale::Percent,
                     )
                 }),
+                Metric::VolumeUsage => None,
                 Metric::Network => Some(match &device {
                     None => Trend::one("totals.network", Scale::Peak(RATE_FLOOR)),
                     Some(_) => Trend::new(
@@ -711,6 +960,7 @@ pub(in crate::frontend) fn gauges(
                 }),
                 Metric::Uptime => None,
             };
+            let high = shown.high && style.alert != Some(false);
             Gauge {
                 reading: reading.clone(),
                 name,
@@ -718,7 +968,8 @@ pub(in crate::frontend) fn gauges(
                 parts: shown.parts,
                 fraction: shown.fraction,
                 bar: shown.bar,
-                high: shown.high,
+                high,
+                style,
                 trend,
             }
         })
@@ -730,6 +981,7 @@ pub(in crate::frontend) fn gauges(
 pub(in crate::frontend) enum Combine {
     Sum,
     Max,
+    Mean,
 }
 
 /// What a trend's values are measured against: a hundred percent (or
@@ -798,6 +1050,10 @@ fn history(timeline: &model::Timeline, trend: &Trend) -> Vec<f32> {
             match trend.combine {
                 Combine::Sum => known.reduce(|a, b| a + b),
                 Combine::Max => known.reduce(f64::max),
+                Combine::Mean => {
+                    let values = known.collect::<Vec<_>>();
+                    (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
+                }
             }
         })
         .collect::<Vec<_>>();
@@ -838,20 +1094,45 @@ fn history(timeline: &model::Timeline, trend: &Trend) -> Vec<f32> {
 /// The colour a metric's readings take on the taskbar: its device's.
 fn tone(metric: Metric) -> TaskbarTone {
     match metric {
-        Metric::Cpu | Metric::CpuTemperature | Metric::CpuClock | Metric::CpuPower => {
-            TaskbarTone::Cpu
-        }
+        Metric::Cpu
+        | Metric::CpuTemperature
+        | Metric::CpuClock
+        | Metric::CpuPower
+        | Metric::CpuPerformance
+        | Metric::CpuPerformanceClock
+        | Metric::CpuEfficiency
+        | Metric::CpuEfficiencyClock
+        | Metric::CpuLowPower
+        | Metric::CpuLowPowerClock => TaskbarTone::Cpu,
         Metric::Memory | Metric::MemoryUsed => TaskbarTone::Memory,
         Metric::Gpu
         | Metric::GpuTemperature
         | Metric::GpuMemory
         | Metric::GpuClock
         | Metric::GpuPower
-        | Metric::GpuFan => TaskbarTone::Gpu,
-        Metric::Disk | Metric::DiskActive | Metric::DiskTemperature => TaskbarTone::Disk,
+        | Metric::GpuFan
+        | Metric::GpuEngine => TaskbarTone::Gpu,
+        Metric::Disk | Metric::DiskActive | Metric::DiskTemperature | Metric::VolumeUsage => {
+            TaskbarTone::Disk
+        }
         Metric::Network => TaskbarTone::Network,
         Metric::Battery => TaskbarTone::Battery,
         Metric::Uptime => TaskbarTone::Plain,
+    }
+}
+
+/// The taskbar tone of a reading, with a chosen colour overriding its
+/// device's.
+fn style_tone(metric: Metric, color: Option<ReadingColor>) -> TaskbarTone {
+    match color.unwrap_or(ReadingColor::Auto) {
+        ReadingColor::Auto => tone(metric),
+        ReadingColor::Cpu => TaskbarTone::Cpu,
+        ReadingColor::Memory => TaskbarTone::Memory,
+        ReadingColor::Gpu => TaskbarTone::Gpu,
+        ReadingColor::Disk => TaskbarTone::Disk,
+        ReadingColor::Network => TaskbarTone::Network,
+        ReadingColor::Battery => TaskbarTone::Battery,
+        ReadingColor::Plain => TaskbarTone::Plain,
     }
 }
 
@@ -862,29 +1143,41 @@ fn tone(metric: Metric) -> TaskbarTone {
 fn taskbar_groups(gauges: &[Gauge], timeline: Option<&model::Timeline>) -> Vec<TaskbarGroup> {
     gauges
         .iter()
-        .map(|gauge| TaskbarGroup {
-            tone: tone(gauge.reading.metric),
-            history: timeline
-                .zip(gauge.trend.as_ref())
-                .map(|(timeline, trend)| history(timeline, trend))
-                .unwrap_or_default(),
-            cells: match gauge.parts.as_slice() {
-                [part] => vec![TaskbarCell {
-                    label: gauge.short.clone(),
-                    value: part.text.clone(),
-                    widest: part.widest.clone(),
-                    high: gauge.high,
-                }],
-                parts => parts
-                    .iter()
-                    .map(|part| TaskbarCell {
-                        label: format!("{}{}", gauge.short, part.mark),
+        .map(|gauge| {
+            let tone = style_tone(gauge.reading.metric, gauge.style.color);
+            let custom = gauge
+                .style
+                .color
+                .is_some_and(|color| color != ReadingColor::Auto);
+            let left = gauge.style.align == Some(ReadingAlign::Left);
+            TaskbarGroup {
+                tone,
+                history: timeline
+                    .zip(gauge.trend.as_ref())
+                    .map(|(timeline, trend)| history(timeline, trend))
+                    .unwrap_or_default(),
+                cells: match gauge.parts.as_slice() {
+                    [part] => vec![TaskbarCell {
+                        label: gauge.short.clone(),
                         value: part.text.clone(),
                         widest: part.widest.clone(),
-                        high: false,
-                    })
-                    .collect(),
-            },
+                        high: gauge.high,
+                        left,
+                        tone: custom.then_some(tone),
+                    }],
+                    parts => parts
+                        .iter()
+                        .map(|part| TaskbarCell {
+                            label: format!("{}{}", gauge.short, part.mark),
+                            value: part.text.clone(),
+                            widest: part.widest.clone(),
+                            high: false,
+                            left: false,
+                            tone: custom.then_some(tone),
+                        })
+                        .collect(),
+                },
+            }
         })
         .collect()
 }
@@ -892,18 +1185,43 @@ fn taskbar_groups(gauges: &[Gauge], timeline: Option<&model::Timeline>) -> Vec<T
 /// The colour of a metric's bar: its device's.
 pub(in crate::frontend) fn metric_color(metric: Metric, p: Palette) -> Hsla {
     match metric {
-        Metric::Cpu | Metric::CpuTemperature | Metric::CpuClock | Metric::CpuPower => p.cpu,
+        Metric::Cpu
+        | Metric::CpuTemperature
+        | Metric::CpuClock
+        | Metric::CpuPower
+        | Metric::CpuPerformance
+        | Metric::CpuPerformanceClock
+        | Metric::CpuEfficiency
+        | Metric::CpuEfficiencyClock
+        | Metric::CpuLowPower
+        | Metric::CpuLowPowerClock => p.cpu,
         Metric::Memory | Metric::MemoryUsed => p.memory,
         Metric::Gpu
         | Metric::GpuTemperature
         | Metric::GpuMemory
         | Metric::GpuClock
         | Metric::GpuPower
-        | Metric::GpuFan => p.gpu,
-        Metric::Disk | Metric::DiskActive | Metric::DiskTemperature => p.io,
+        | Metric::GpuFan
+        | Metric::GpuEngine => p.gpu,
+        Metric::Disk | Metric::DiskActive | Metric::DiskTemperature | Metric::VolumeUsage => p.io,
         Metric::Network => p.network,
         Metric::Battery => p.battery,
         Metric::Uptime => p.muted,
+    }
+}
+
+/// The colour of a reading on the desktop monitor: a chosen colour, or its
+/// device's.
+fn reading_color(gauge: &Gauge, p: Palette) -> Hsla {
+    match gauge.style.color.unwrap_or(ReadingColor::Auto) {
+        ReadingColor::Auto => metric_color(gauge.reading.metric, p),
+        ReadingColor::Cpu => p.cpu,
+        ReadingColor::Memory => p.memory,
+        ReadingColor::Gpu => p.gpu,
+        ReadingColor::Disk => p.io,
+        ReadingColor::Network => p.network,
+        ReadingColor::Battery => p.battery,
+        ReadingColor::Plain => p.muted,
     }
 }
 
@@ -1090,20 +1408,37 @@ impl DeskMonitor {
                 let color = if gauge.high {
                     p.heat
                 } else {
-                    metric_color(gauge.reading.metric, p)
+                    reading_color(gauge, p)
                 };
+                let custom = gauge
+                    .style
+                    .color
+                    .is_some_and(|color| color != ReadingColor::Auto);
+                let value = div()
+                    .flex_shrink_0()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(if gauge.high {
+                        p.heat
+                    } else if custom {
+                        color
+                    } else {
+                        p.ink
+                    })
+                    .when(gauge.style.align == Some(ReadingAlign::Left), |d| {
+                        d.min_w(theme::font(12.) * 5.2).text_left()
+                    })
+                    .child(part.text.clone());
                 div()
                     .flex()
                     .flex_col()
                     .gap(px(5.))
                     .child(
-                        div().flex().items_center().gap(px(8.)).child(name).child(
-                            div()
-                                .flex_shrink_0()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(if gauge.high { p.heat } else { p.ink })
-                                .child(part.text.clone()),
-                        ),
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(name)
+                            .child(value),
                     )
                     .when(gauge.bar, |row| {
                         row.child(
@@ -1217,7 +1552,12 @@ impl Desktop {
         }
         let desktop: DesktopMonitor = self.monitor_settings("desktopMonitor");
         let wanted = desktop.enabled && !desktop.metrics.is_empty();
-        let gauges = gauges(&self.snapshot, &desktop.metrics, self.bits());
+        let gauges = gauges_styled(
+            &self.snapshot,
+            &desktop.metrics,
+            self.bits(),
+            &desktop.styles,
+        );
         match (wanted, self.monitors.desk.clone()) {
             (true, Some(Open { window, view })) => {
                 let _ = window.update(cx, |_, window, cx| {
@@ -1294,7 +1634,12 @@ impl Desktop {
             // Only curves need the readings' recent values.
             let timeline = (taskbar.style == TaskbarStyle::Curves).then_some(&self.timeline);
             crate::shell::set_taskbar_readings(taskbar_groups(
-                &gauges(&self.snapshot, &taskbar.metrics, self.bits()),
+                &gauges_styled(
+                    &self.snapshot,
+                    &taskbar.metrics,
+                    self.bits(),
+                    &taskbar.styles,
+                ),
                 timeline,
             ));
         }
@@ -1382,8 +1727,13 @@ impl Desktop {
         if let Some(Open { view, .. }) = self.monitors.desk.clone()
             && !view.read(cx).fullscreen_hidden
         {
-            let metrics = view.read(cx).settings.metrics.clone();
-            let gauges = gauges(&self.snapshot, &metrics, self.bits());
+            let desktop = view.read(cx).settings.clone();
+            let gauges = gauges_styled(
+                &self.snapshot,
+                &desktop.metrics,
+                self.bits(),
+                &desktop.styles,
+            );
             view.update(cx, |view, cx| view.set_gauges(gauges, cx));
         }
         self.refresh_taskbar_monitor();
@@ -1476,6 +1826,7 @@ impl Desktop {
         }
         let key = super::charts::hash_of((
             shown.iter().map(Reading::text).collect::<Vec<_>>(),
+            serde_json::to_string(&monitor.styles).unwrap_or_default(),
             light,
             scale.to_bits(),
         ));
@@ -1486,15 +1837,23 @@ impl Desktop {
             .is_none_or(|(drawn, _)| *drawn != key)
         {
             let groups = taskbar_groups(
-                &gauges(&self.snapshot, &shown, self.bits()),
+                &gauges_styled(&self.snapshot, &shown, self.bits(), &monitor.styles),
                 Some(&self.timeline),
             );
             let previews = TASKBAR_STYLES
                 .iter()
                 .map(|style| {
                     let style = TaskbarStyle::from(style.to_string());
-                    let (width, height, pixels) =
-                        crate::shell::taskbar_preview(&groups, style, light, scale)?;
+                    let (width, height, pixels) = crate::shell::taskbar_preview(
+                        &groups,
+                        style,
+                        light,
+                        scale,
+                        monitor.contrast,
+                        monitor.text_color.as_deref(),
+                        monitor.background_color.as_deref(),
+                        monitor.background_opacity,
+                    )?;
                     let buffer = image::RgbaImage::from_raw(width, height, pixels)?;
                     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
                 })
@@ -1801,6 +2160,7 @@ mod tests {
         Reading {
             metric,
             device: Some(device.key.clone()),
+            engine: None,
         }
     }
 
@@ -1859,6 +2219,7 @@ mod tests {
                 Reading {
                     metric: Metric::DiskActive,
                     device: Some("disk:usb|Gone|1".into()),
+                    engine: None,
                 },
             ],
             false,
@@ -1909,6 +2270,7 @@ mod tests {
         let gone = Reading {
             metric: Metric::Disk,
             device: Some("disk:usb|Gone|1".into()),
+            engine: None,
         };
         let arranged = arrange(
             &snapshot,
@@ -1991,5 +2353,130 @@ mod tests {
             );
         }
         assert_eq!(history(&steady, &clock), [0.5, 0.5]);
+    }
+
+    #[test]
+    fn hybrid_groups_read_their_own_cores_and_absent_groups_are_unknown() {
+        let hybrid = json!({
+            "system": {"cores": [80.0, 100.0, 20.0, 10.0]},
+            "hardware": {
+                "cpuMhz": 3500,
+                "coreMhz": [4000, 5000, 3000, 2000],
+                "cpu": {"threads": [
+                    {"efficient": false, "lowPower": false},
+                    {"efficient": false, "lowPower": false},
+                    {"efficient": true, "lowPower": false},
+                    {"efficient": true, "lowPower": true}
+                ]}
+            }
+        });
+        let metrics = [
+            Metric::CpuPerformance,
+            Metric::CpuPerformanceClock,
+            Metric::CpuEfficiency,
+            Metric::CpuEfficiencyClock,
+            Metric::CpuLowPower,
+            Metric::CpuLowPowerClock,
+        ];
+        let shown = gauges(&hybrid, &plain(&metrics), false);
+        assert_eq!(texts(&shown[0]), ["90%"]);
+        assert_eq!(texts(&shown[1]), ["5.00 GHz"]);
+        assert_eq!(texts(&shown[2]), ["20%"]);
+        assert_eq!(texts(&shown[3]), ["3.00 GHz"]);
+        assert_eq!(texts(&shown[4]), ["10%"]);
+        assert_eq!(texts(&shown[5]), ["2.00 GHz"]);
+        let plain_cpu = gauges(&snapshot(), &plain(&metrics), false);
+        for gauge in &plain_cpu {
+            assert_eq!(texts(gauge), [label("format.missing")]);
+        }
+    }
+
+    #[test]
+    fn gpu_engine_readings_follow_the_named_engine_and_absent_ones_are_unknown() {
+        let snapshot = json!({
+            "hardware": {"gpus": [{
+                "info": {"id": "1", "name": "RTX 4060", "dedicatedTotal": 8589934592u64,
+                         "engines": ["3D", "Video Decode"]},
+                "util": 44.0,
+                "engines": [12.0, 44.0]
+            }]}
+        });
+        let video = Reading::gpu_engine("gpu:RTX 4060", "Video Decode");
+        let shown = gauges(&snapshot, &[video], false);
+        assert_eq!(texts(&shown[0]), ["44%"]);
+        assert!(shown[0].name.contains("Video Decode"));
+        let missing = gauges(
+            &snapshot,
+            &[Reading::gpu_engine("gpu:RTX 4060", "Copy")],
+            false,
+        );
+        assert_eq!(texts(&missing[0]), [label("format.missing")]);
+        let gone = gauges(
+            &snapshot,
+            &[Reading::gpu_engine("gpu:Gone", "Video Decode")],
+            false,
+        );
+        assert_eq!(texts(&gone[0]), [label("format.missing")]);
+    }
+
+    #[test]
+    fn volume_usage_reports_the_fullest_volume_in_percent_or_used_of_total() {
+        let snapshot = json!({
+            "hardware": {"disks": [{
+                "info": {"index": 0, "model": "SSD", "size": 4294967296u64, "bus": "nvme",
+                         "volumes": ["C:"]},
+                "volumeSpaces": [{
+                    "letter": "C:", "totalBytes": 4294967296u64,
+                    "freeBytes": 1073741824u64, "usedBytes": 3221225472u64,
+                    "usagePercent": 75.0, "lowSpace": false
+                }]
+            }]}
+        });
+        let plain_reading = gauges(&snapshot, &plain(&[Metric::VolumeUsage]), false);
+        assert_eq!(texts(&plain_reading[0]), ["75%"]);
+        let styles = std::collections::BTreeMap::from([(
+            "volumeUsage".to_owned(),
+            crate::settings::ReadingStyle {
+                combined: Some(true),
+                decimals: Some(1),
+                ..Default::default()
+            },
+        )]);
+        let combined = gauges_styled(&snapshot, &plain(&[Metric::VolumeUsage]), false, &styles);
+        assert_eq!(texts(&combined[0]), ["3.0/4.0 GB"]);
+    }
+
+    #[test]
+    fn a_reading_style_changes_its_name_decimals_colour_alignment_and_alert() {
+        let snapshot = json!({
+            "system": {"cpu": 95.4},
+            "hardware": {}
+        });
+        let reading = Reading::from(Metric::Cpu);
+        let styles = std::collections::BTreeMap::from([(
+            "cpu".to_owned(),
+            crate::settings::ReadingStyle {
+                name: Some("Work".into()),
+                decimals: Some(1),
+                color: Some(crate::settings::ReadingColor::Gpu),
+                align: Some(crate::settings::ReadingAlign::Left),
+                alert: Some(false),
+                ..Default::default()
+            },
+        )]);
+        let shown = gauges_styled(&snapshot, std::slice::from_ref(&reading), false, &styles);
+        assert_eq!(shown[0].name, "Work");
+        assert_eq!(shown[0].short, "Work");
+        assert_eq!(texts(&shown[0]), ["95.4%"]);
+        assert!(!shown[0].high);
+        let groups = taskbar_groups(&shown, None);
+        assert!(groups[0].cells[0].left);
+        assert_eq!(groups[0].cells[0].tone, Some(TaskbarTone::Gpu));
+        assert_eq!(groups[0].tone, TaskbarTone::Gpu);
+        // Without a style the defaults are unchanged.
+        let plain_reading = gauges(&snapshot, &[reading], false);
+        assert_eq!(texts(&plain_reading[0]), ["95%"]);
+        assert!(plain_reading[0].high);
+        assert_eq!(plain_reading[0].name, "CPU");
     }
 }

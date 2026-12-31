@@ -7,8 +7,19 @@ use crate::frontend::monitors::{
     absent_name, arrange, device_kind, devices, main_gpu_key, metric_color, metric_key,
 };
 use crate::frontend::widgets::Tone;
-use crate::settings::TrayMetric;
-use crate::settings::{DesktopMonitor, MONITOR_OPACITIES, Metric, Reading, TaskbarMonitor};
+use crate::settings::{
+    DesktopMonitor, MONITOR_OPACITIES, Metric, Reading, ReadingAlign, ReadingColor, ReadingStyle,
+    TaskbarMonitor, parse_hex_color,
+};
+
+/// A style as command argument: none when empty.
+fn style_value(style: &ReadingStyle) -> Value {
+    if style.is_empty() {
+        Value::Null
+    } else {
+        serde_json::to_value(style).unwrap_or(Value::Null)
+    }
+}
 
 /// A component of the page: its key (`components.*` texts), its icon and
 /// whether it is available yet. Settings of a component that ships go in a
@@ -57,6 +68,8 @@ struct OptionRow {
     /// The device's own key, when the row holds the readings without one
     /// (the main GPU): readings that name it are checked here too.
     alias: Option<String>,
+    /// The GPU engine the row's `GpuEngine` reading follows.
+    engine: Option<String>,
     metrics: Vec<Metric>,
 }
 
@@ -70,6 +83,12 @@ const METRIC_GROUPS: [(&str, &[Metric]); 6] = [
             Metric::CpuTemperature,
             Metric::CpuClock,
             Metric::CpuPower,
+            Metric::CpuPerformance,
+            Metric::CpuPerformanceClock,
+            Metric::CpuEfficiency,
+            Metric::CpuEfficiencyClock,
+            Metric::CpuLowPower,
+            Metric::CpuLowPowerClock,
         ],
     ),
     ("memory", &[Metric::Memory, Metric::MemoryUsed]),
@@ -82,11 +101,17 @@ const METRIC_GROUPS: [(&str, &[Metric]); 6] = [
             Metric::GpuClock,
             Metric::GpuPower,
             Metric::GpuFan,
+            Metric::GpuEngine,
         ],
     ),
     (
         "disk",
-        &[Metric::Disk, Metric::DiskActive, Metric::DiskTemperature],
+        &[
+            Metric::Disk,
+            Metric::DiskActive,
+            Metric::DiskTemperature,
+            Metric::VolumeUsage,
+        ],
     ),
     ("network", &[Metric::Network]),
     ("other", &[Metric::Battery, Metric::Uptime]),
@@ -231,6 +256,40 @@ impl Desktop {
             .into_any_element()
     }
 
+    /// Every reading the tray icon can show, as saved text and a label.
+    fn tray_reading_options(&self) -> Vec<(String, String)> {
+        let mut options: Vec<(String, String)> = Vec::new();
+        for section in 0..METRIC_GROUPS.len() {
+            for row in self.option_rows(section, &[]) {
+                for metric in &row.metrics {
+                    let reading = Reading {
+                        metric: *metric,
+                        device: row.device.clone(),
+                        engine: row.engine.clone(),
+                    };
+                    let key = reading.text();
+                    if options.iter().any(|(existing, _)| *existing == key) {
+                        continue;
+                    }
+                    let metric_name =
+                        label(&format!("components.metric.{}.option", metric_key(*metric)));
+                    let name =
+                        if row.device.is_some() || row.engine.is_some() || row.alias.is_some() {
+                            tr!(
+                                "components.metric.onDevice",
+                                device = row.title.clone(),
+                                metric = metric_name
+                            )
+                        } else {
+                            label(&format!("components.metric.{}.name", metric_key(*metric)))
+                        };
+                    options.push((key, name));
+                }
+            }
+        }
+        options
+    }
+
     /// The tray's look, its hover card, what a right click opens, and how
     /// GoodGood stays in the tray.
     fn tray_cards(
@@ -256,22 +315,35 @@ impl Desktop {
                 .collect(),
             cx,
         );
-        let metrics = TrayMetric::ALL.map(TrayMetric::key);
-        let metric = text(settings, "trayMetric");
-        let metric = self.segments(
+        let metric_value = text(settings, "trayMetric");
+        let metric_value = if metric_value.is_empty() {
+            "cpu".to_owned()
+        } else {
+            metric_value.to_owned()
+        };
+        let readings = self.tray_reading_options();
+        let keys = readings
+            .iter()
+            .map(|(key, _)| key.clone())
+            .collect::<Vec<_>>();
+        let options = readings.iter().map(|(_, name)| name.clone()).collect();
+        let selected = keys.iter().position(|key| *key == metric_value);
+        let metric = self.select(
             "setting-trayMetric",
-            metrics
-                .iter()
-                .map(|value| {
-                    let value = *value;
-                    (
-                        label(&format!("components.metric.{value}.name")),
-                        None,
-                        Action::Invoke("set_tray".into(), json!({ "metric": value })),
-                        metric == value || (metric.is_empty() && value == "cpu"),
-                    )
-                })
-                .collect(),
+            label("components.tray.metric.title"),
+            options,
+            selected,
+            false,
+            move |this, index, window, cx| {
+                let key = keys[index].clone();
+                this.request(
+                    "set_tray",
+                    json!({ "metric": key }),
+                    Some("settings"),
+                    window,
+                    cx,
+                );
+            },
             cx,
         );
         let menus = ["panel", "menu"];
@@ -377,6 +449,7 @@ impl Desktop {
             detail,
             device,
             alias: None,
+            engine: None,
             metrics: metrics.to_vec(),
         };
         let Some(kind) = metrics.first().and_then(|metric| device_kind(*metric)) else {
@@ -462,6 +535,29 @@ impl Desktop {
             }))
             .collect(),
         };
+        if kind == "gpu" {
+            for row in &mut rows {
+                row.metrics.retain(|metric| *metric != Metric::GpuEngine);
+            }
+            for (index, device) in devices.iter().enumerate() {
+                for (engine_index, engine) in
+                    values(&device.sample["info"]["engines"]).iter().enumerate()
+                {
+                    let Some(name) = engine.as_str().filter(|name| !name.is_empty()) else {
+                        continue;
+                    };
+                    rows.push(OptionRow {
+                        id: format!("gpu-engine-{index}-{engine_index}"),
+                        title: format!("{} · {name}", device.title),
+                        detail: String::new(),
+                        device: Some(device.key.clone()),
+                        alias: None,
+                        engine: Some(name.to_owned()),
+                        metrics: vec![Metric::GpuEngine],
+                    });
+                }
+            }
+        }
         // Devices chosen before and away now, so that they can be unchosen.
         let mut away: Vec<&str> = Vec::new();
         for reading in chosen {
@@ -481,6 +577,33 @@ impl Desktop {
                 Some(key.to_owned()),
             ));
         }
+        if kind == "gpu" {
+            for reading in chosen {
+                if reading.metric != Metric::GpuEngine {
+                    continue;
+                }
+                let listed = rows.iter().any(|row| {
+                    row.metrics.contains(&Metric::GpuEngine)
+                        && row.device == reading.device
+                        && row.engine == reading.engine
+                });
+                if !listed {
+                    rows.push(OptionRow {
+                        id: format!("gpu-engine-away-{}", rows.len()),
+                        title: format!(
+                            "{} · {}",
+                            absent_name(reading.device.as_deref().unwrap_or_default()),
+                            reading.engine.as_deref().unwrap_or_default()
+                        ),
+                        detail: label("components.metrics.absent"),
+                        device: reading.device.clone(),
+                        alias: None,
+                        engine: reading.engine.clone(),
+                        metrics: vec![Metric::GpuEngine],
+                    });
+                }
+            }
+        }
         rows
     }
 
@@ -495,10 +618,12 @@ impl Desktop {
         let reading = Reading {
             metric,
             device: row.device.clone(),
+            engine: row.engine.clone(),
         };
         let alias = row.alias.clone().map(|device| Reading {
             metric,
             device: Some(device),
+            engine: row.engine.clone(),
         });
         let on =
             chosen.contains(&reading) || alias.as_ref().is_some_and(|alias| chosen.contains(alias));
@@ -763,6 +888,377 @@ impl Desktop {
         )
     }
 
+    /// A reading's saved display style from the settings the page holds.
+    fn reading_style(&self, monitor_key: &str, reading: &str) -> ReadingStyle {
+        serde_json::from_value(
+            self.data["settings"][monitor_key]["styles"]
+                .get(reading)
+                .cloned()
+                .unwrap_or(Value::Null),
+        )
+        .unwrap_or_default()
+    }
+
+    /// The extent of the taskbar monitor card, including its per-reading
+    /// display format.
+    fn style_card(
+        &mut self,
+        id: &str,
+        monitor_key: &'static str,
+        chosen: &[Reading],
+        styles: &std::collections::BTreeMap<String, ReadingStyle>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = self.palette;
+        let rows = chosen
+            .iter()
+            .map(|reading| {
+                let key = reading.text();
+                let style = styles.get(&key).cloned().unwrap_or_default();
+                let reading_key = key.clone();
+                let args = move |next: ReadingStyle| {
+                    json!({
+                        "monitor": monitor_key,
+                        "reading": reading_key.clone(),
+                        "style": style_value(&next),
+                    })
+                };
+                let metric = label(&format!(
+                    "components.metric.{}.name",
+                    metric_key(reading.metric)
+                ));
+                let name = match &style.name {
+                    Some(custom) => custom.clone(),
+                    None => metric.clone(),
+                };
+                let input = self.style_name_input(monitor_key, &key, style.name.as_deref(), window, cx);
+                let name_field = div().w(px(180.)).child(self.text_field(
+                    &input,
+                    widgets::input(&input),
+                    widgets::Field::Boxed,
+                    name.into(),
+                    true,
+                    window,
+                    cx,
+                ));
+                let color = style.color.unwrap_or_default();
+                let colors = [
+                    (ReadingColor::Auto, "auto"),
+                    (ReadingColor::Cpu, "cpu"),
+                    (ReadingColor::Memory, "memory"),
+                    (ReadingColor::Gpu, "gpu"),
+                    (ReadingColor::Disk, "disk"),
+                    (ReadingColor::Network, "network"),
+                    (ReadingColor::Battery, "battery"),
+                    (ReadingColor::Plain, "plain"),
+                ];
+                let color_select = self.select(
+                    SharedString::from(format!("style-color-{id}-{key}")),
+                    label("components.style.color"),
+                    colors
+                        .iter()
+                        .map(|(_, key)| label(&format!("components.style.colors.{key}")))
+                        .collect(),
+                    colors.iter().position(|(value, _)| *value == color),
+                    false,
+                    {
+                        let args = args.clone();
+                        let style = style.clone();
+                        move |this, index, window, cx| {
+                            let value = colors[index].0;
+                            let mut next = style.clone();
+                            next.color = (value != ReadingColor::Auto).then_some(value);
+                            this.request(
+                                "set_monitor_style",
+                                args(next),
+                                Some("settings"),
+                                window,
+                                cx,
+                            );
+                        }
+                    },
+                    cx,
+                );
+                let decimals = [
+                    (None, label("components.style.default")),
+                    (Some(0u8), "0".into()),
+                    (Some(1u8), "1".into()),
+                    (Some(2u8), "2".into()),
+                    (Some(3u8), "3".into()),
+                ];
+                let decimals_select = self.select(
+                    SharedString::from(format!("style-decimals-{id}-{key}")),
+                    label("components.style.decimals"),
+                    decimals.iter().map(|(_, text)| text.clone()).collect(),
+                    decimals
+                        .iter()
+                        .position(|(value, _)| *value == style.decimals),
+                    false,
+                    {
+                        let args = args.clone();
+                        let style = style.clone();
+                        move |this, index, window, cx| {
+                            let mut next = style.clone();
+                            next.decimals = decimals[index].0;
+                            this.request(
+                                "set_monitor_style",
+                                args(next),
+                                Some("settings"),
+                                window,
+                                cx,
+                            );
+                        }
+                    },
+                    cx,
+                );
+                let align = style.align.unwrap_or_default();
+                let mut no_align = style.clone();
+                no_align.align = None;
+                let mut left_align = style.clone();
+                left_align.align = Some(ReadingAlign::Left);
+                let mut right_align = style.clone();
+                right_align.align = Some(ReadingAlign::Right);
+                let align_segments = self.segments(
+                    SharedString::from(format!("style-align-{id}-{key}")),
+                    vec![
+                        (
+                            label("components.style.alignAuto"),
+                            None,
+                            Action::Invoke(
+                                "set_monitor_style".into(),
+                                json!({"monitor": monitor_key, "reading": key.clone(), "style": style_value(&no_align)}),
+                            ),
+                            align == ReadingAlign::Auto,
+                        ),
+                        (
+                            label("components.style.alignLeft"),
+                            None,
+                            Action::Invoke(
+                                "set_monitor_style".into(),
+                                json!({"monitor": monitor_key, "reading": key.clone(), "style": style_value(&left_align)}),
+                            ),
+                            align == ReadingAlign::Left,
+                        ),
+                        (
+                            label("components.style.alignRight"),
+                            None,
+                            Action::Invoke(
+                                "set_monitor_style".into(),
+                                json!({"monitor": monitor_key, "reading": key.clone(), "style": style_value(&right_align)}),
+                            ),
+                            align == ReadingAlign::Right,
+                        ),
+                    ],
+                    cx,
+                );
+                let mut controls = vec![
+                    name_field.into_any_element(),
+                    color_select,
+                    decimals_select,
+                    align_segments,
+                ];
+                let combined_eligible = matches!(
+                    reading.metric,
+                    Metric::MemoryUsed | Metric::GpuMemory | Metric::VolumeUsage
+                );
+                if combined_eligible {
+                    let mut on = style.clone();
+                    on.combined = Some(true);
+                    let mut off = style.clone();
+                    off.combined = Some(false);
+                    controls.push(self.segments(
+                        SharedString::from(format!("style-combined-{id}-{key}")),
+                        vec![
+                            (
+                                label("components.style.combined"),
+                                None,
+                                Action::Invoke(
+                                    "set_monitor_style".into(),
+                                    json!({"monitor": monitor_key, "reading": key.clone(), "style": style_value(&on)}),
+                                ),
+                                style.combined == Some(true),
+                            ),
+                            (
+                                label("components.style.combinedOff"),
+                                None,
+                                Action::Invoke(
+                                    "set_monitor_style".into(),
+                                    json!({"monitor": monitor_key, "reading": key.clone(), "style": style_value(&off)}),
+                                ),
+                                style.combined != Some(true),
+                            ),
+                        ],
+                        cx,
+                    ));
+                }
+                let mut alert_on = style.clone();
+                alert_on.alert = Some(true);
+                let mut alert_off = style.clone();
+                alert_off.alert = Some(false);
+                controls.push(self.segments(
+                    SharedString::from(format!("style-alert-{id}-{key}")),
+                    vec![
+                        (
+                            label("components.style.alertOn"),
+                            None,
+                            Action::Invoke(
+                                "set_monitor_style".into(),
+                                json!({"monitor": monitor_key, "reading": key.clone(), "style": style_value(&alert_on)}),
+                            ),
+                            style.alert != Some(false),
+                        ),
+                        (
+                            label("components.style.alertOff"),
+                            None,
+                            Action::Invoke(
+                                "set_monitor_style".into(),
+                                json!({"monitor": monitor_key, "reading": key.clone(), "style": style_value(&alert_off)}),
+                            ),
+                            style.alert == Some(false),
+                        ),
+                    ],
+                    cx,
+                ));
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .pb(px(8.))
+                    .border_b_1()
+                    .border_color(p.stroke)
+                    .child(
+                        div()
+                            .text_size(theme::font(12.))
+                            .text_color(p.muted)
+                            .child(metric),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(6.))
+                            .children(controls),
+                    )
+                    .into_any_element()
+            })
+            .collect::<Vec<_>>();
+        if rows.is_empty() {
+            return div().into_any_element();
+        }
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .children(rows)
+            .into_any_element();
+        self.setting(
+            id,
+            self.glyph("ListIcon"),
+            label("components.style.title"),
+            Some(body),
+            None,
+            Vec::new(),
+            false,
+        )
+    }
+
+    /// An inline name box for one reading's style, kept across frames.
+    fn style_name_input(
+        &mut self,
+        monitor_key: &'static str,
+        reading: &str,
+        initial: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<InputState> {
+        let key = format!("style-name:{monitor_key}:{reading}");
+        if let Some(input) = self.ui.inputs.get(&key).cloned() {
+            return input;
+        }
+        let initial = initial.unwrap_or("").to_owned();
+        let input = cx.new(|cx| {
+            let mut state = InputState::new(window, cx);
+            state.set_value(initial, window, cx);
+            state
+        });
+        let reading = reading.to_owned();
+        self.subscriptions.push(cx.subscribe_in(
+            &input,
+            window,
+            move |this, input, event, window, cx| {
+                if !matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                    return;
+                }
+                let text = input.read(cx).value().trim().to_owned();
+                let mut style = this.reading_style(monitor_key, &reading);
+                style.name = (!text.is_empty()).then_some(text);
+                let style = style.sanitized();
+                let value = if style.is_empty() {
+                    Value::Null
+                } else {
+                    serde_json::to_value(style).unwrap_or(Value::Null)
+                };
+                this.request(
+                    "set_monitor_style",
+                    json!({ "monitor": monitor_key, "reading": reading, "style": value }),
+                    Some("settings"),
+                    window,
+                    cx,
+                );
+            },
+        ));
+        self.ui.inputs.insert(key, input.clone());
+        input
+    }
+
+    /// An inline hex colour box for the taskbar monitor, kept across frames.
+    fn color_input(
+        &mut self,
+        key: &'static str,
+        initial: Option<&str>,
+        field: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<InputState> {
+        if let Some(input) = self.ui.inputs.get(key).cloned() {
+            return input;
+        }
+        let initial = initial.unwrap_or("").to_owned();
+        let input = cx.new(|cx| {
+            let mut state = InputState::new(window, cx);
+            state.set_value(initial, window, cx);
+            state
+        });
+        self.subscriptions.push(cx.subscribe_in(
+            &input,
+            window,
+            move |this, input, event, window, cx| {
+                if !matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                    return;
+                }
+                let text = input.read(cx).value().trim().to_owned();
+                let value = if text.is_empty() {
+                    Value::Null
+                } else if parse_hex_color(&text).is_some() {
+                    json!(text)
+                } else {
+                    return;
+                };
+                this.request(
+                    "set_taskbar_monitor",
+                    json!({ field: value }),
+                    Some("settings"),
+                    window,
+                    cx,
+                );
+            },
+        ));
+        self.ui.inputs.insert(key.into(), input.clone());
+        input
+    }
+
     /// The desktop monitor: on or off, its metrics, how it sits among the
     /// other windows and how it answers the pointer.
     fn desktop_cards(
@@ -785,6 +1281,14 @@ impl Desktop {
             "desktopAutoHide",
             monitor.auto_hide_fullscreen,
             "autoHideFullscreen",
+        );
+        let styles = self.style_card(
+            "desktopStyles",
+            "desktopMonitor",
+            &monitor.metrics,
+            &monitor.styles,
+            window,
+            cx,
         );
         let opacity = self.select(
             "components-desktop-opacity",
@@ -824,6 +1328,7 @@ impl Desktop {
                 &monitor.metrics,
                 cx,
             ),
+            styles,
             self.setting_text(
                 "desktopTopmost",
                 "PinIcon",
@@ -877,6 +1382,27 @@ impl Desktop {
         let monitor: TaskbarMonitor =
             serde_json::from_value(settings["taskbarMonitor"].clone()).unwrap_or_default();
         let command = "set_taskbar_monitor";
+        if monitor.enabled && !self.data.contains_key("taskbarMonitors") {
+            self.request(
+                "taskbar_monitors",
+                json!({}),
+                Some("taskbarMonitors"),
+                window,
+                cx,
+            );
+        }
+        if monitor.enabled
+            && !monitor.monitor.is_empty()
+            && !self.data.contains_key("taskbarStatus")
+        {
+            self.request(
+                "taskbar_monitor_status",
+                json!({}),
+                Some("taskbarStatus"),
+                window,
+                cx,
+            );
+        }
         let enabled = self.setting_toggle(
             "taskbarMonitor",
             monitor.enabled,
@@ -917,7 +1443,174 @@ impl Desktop {
                 .collect(),
             cx,
         );
-        vec![
+        let mut displays: Vec<(String, String)> =
+            vec![(String::new(), label("components.taskbar.monitor.primary"))];
+        let listed = self
+            .data
+            .get("taskbarMonitors")
+            .map(values)
+            .unwrap_or_default();
+        for (index, display) in listed.iter().enumerate() {
+            let device = text(display, "device");
+            if device.is_empty() || display["primary"].as_bool() == Some(true) {
+                continue;
+            }
+            displays.push((
+                device.to_owned(),
+                tr!(
+                    "components.taskbar.monitor.display",
+                    number = index + 1,
+                    width = display["width"].as_i64().unwrap_or(0),
+                    height = display["height"].as_i64().unwrap_or(0)
+                ),
+            ));
+        }
+        let chosen_monitor = if monitor.monitor.eq_ignore_ascii_case("primary") {
+            String::new()
+        } else {
+            monitor.monitor.clone()
+        };
+        if !chosen_monitor.is_empty() && !displays.iter().any(|(key, _)| *key == chosen_monitor) {
+            displays.push((
+                chosen_monitor.clone(),
+                tr!(
+                    "components.taskbar.monitor.absent",
+                    device = chosen_monitor.as_str()
+                ),
+            ));
+        }
+        let monitor_keys = displays
+            .iter()
+            .map(|(key, _)| key.clone())
+            .collect::<Vec<_>>();
+        let monitor_selected = monitor_keys.iter().position(|key| *key == chosen_monitor);
+        let monitor_select = self.select(
+            "setting-taskbarMonitorDisplay",
+            label("components.taskbar.monitor.title"),
+            displays.into_iter().map(|(_, name)| name).collect(),
+            monitor_selected,
+            false,
+            move |this, index, window, cx| {
+                let key = monitor_keys[index].clone();
+                this.data.remove("taskbarStatus");
+                this.request(
+                    "set_taskbar_monitor",
+                    json!({ "monitor": key }),
+                    Some("settings"),
+                    window,
+                    cx,
+                );
+            },
+            cx,
+        );
+        let contrast_value = text(&settings["taskbarMonitor"], "contrast");
+        let contrast = self.segments(
+            "setting-taskbarContrast",
+            ["auto", "outline", "shadow", "scrim"]
+                .iter()
+                .map(|value| {
+                    (
+                        label(&format!("components.taskbar.contrast.{value}")),
+                        None,
+                        Action::Invoke(command.into(), json!({ "contrast": value })),
+                        contrast_value == *value || (contrast_value.is_empty() && *value == "auto"),
+                    )
+                })
+                .collect(),
+            cx,
+        );
+        let text_input = self.color_input(
+            "taskbarTextColor",
+            monitor.text_color.as_deref(),
+            "textColor",
+            window,
+            cx,
+        );
+        let text_field = div().w(px(140.)).child(self.text_field(
+            &text_input,
+            widgets::input(&text_input),
+            widgets::Field::Boxed,
+            "#rrggbb".into(),
+            true,
+            window,
+            cx,
+        ));
+        let background_input = self.color_input(
+            "taskbarBackgroundColor",
+            monitor.background_color.as_deref(),
+            "backgroundColor",
+            window,
+            cx,
+        );
+        let background_field = div().w(px(140.)).child(self.text_field(
+            &background_input,
+            widgets::input(&background_input),
+            widgets::Field::Boxed,
+            "#rrggbb".into(),
+            true,
+            window,
+            cx,
+        ));
+        let opacities = [0u8, 20, 40, 60, 80, 100];
+        let opacity = self.select(
+            "setting-taskbarBackgroundOpacity",
+            label("components.taskbar.contrast.opacity"),
+            opacities.iter().map(|value| format!("{value}%")).collect(),
+            opacities
+                .iter()
+                .position(|value| *value == monitor.background_opacity),
+            false,
+            move |this, index, window, cx| {
+                this.request(
+                    "set_taskbar_monitor",
+                    json!({ "backgroundOpacity": opacities[index] }),
+                    Some("settings"),
+                    window,
+                    cx,
+                );
+            },
+            cx,
+        );
+        let colors_row = div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .child(label("components.taskbar.contrast.textColor"))
+            .child(text_field)
+            .child(label("components.taskbar.contrast.backgroundColor"))
+            .child(background_field)
+            .child(opacity)
+            .into_any_element();
+        let fallback = self
+            .data
+            .get("taskbarStatus")
+            .filter(|status| status["fallback"].as_bool() == Some(true))
+            .and_then(|status| status["reason"].as_str())
+            .map(|reason| match reason {
+                "monitorMissing" => "monitorMissing",
+                "taskbarMissing" => "taskbarMissing",
+                "trayMissing" => "trayMissing",
+                _ => "monitorMissing",
+            })
+            .map(|reason| {
+                self.setting_text(
+                    "taskbarMonitorFallback",
+                    "GaugeIcon",
+                    "components.taskbar.monitor.fallbackTitle",
+                    &format!("components.taskbar.monitor.fallback.{reason}"),
+                    Vec::new(),
+                    false,
+                )
+            });
+        let styles = self.style_card(
+            "taskbarStyles",
+            "taskbarMonitor",
+            &monitor.metrics,
+            &monitor.styles,
+            window,
+            cx,
+        );
+        let mut cards = vec![
             self.setting_text(
                 "taskbarMonitor",
                 "GaugeIcon",
@@ -933,6 +1626,7 @@ impl Desktop {
                 &monitor.metrics,
                 cx,
             ),
+            styles,
             self.setting_text(
                 "taskbarStyle",
                 "PulseIcon",
@@ -949,7 +1643,33 @@ impl Desktop {
                 vec![place],
                 false,
             ),
-        ]
+            self.setting_text(
+                "taskbarMonitorDisplay",
+                "ComputerIcon",
+                "components.taskbar.monitor.title",
+                "components.taskbar.monitor.desc",
+                vec![monitor_select],
+                false,
+            ),
+            self.setting_text(
+                "taskbarContrast",
+                "EyeIcon",
+                "components.taskbar.contrast.title",
+                "components.taskbar.contrast.desc",
+                vec![contrast],
+                false,
+            ),
+            self.setting_text(
+                "taskbarMonitorColors",
+                "EyeIcon",
+                "components.taskbar.contrast.colorsTitle",
+                "components.taskbar.contrast.colorsDesc",
+                vec![colors_row],
+                false,
+            ),
+        ];
+        cards.extend(fallback);
+        cards
     }
 
     /// Where Settings points to the tray's settings on this page.

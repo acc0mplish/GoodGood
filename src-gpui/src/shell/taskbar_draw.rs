@@ -23,7 +23,7 @@
 //! replaced, had few levels of coverage, hinted curves into steps and left
 //! the coverage uncorrected: light text on a dark taskbar looked ragged and
 //! soft.
-use crate::settings::TaskbarStyle as Style;
+use crate::settings::{TaskbarContrast, TaskbarStyle as Style, parse_hex_color};
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
@@ -40,6 +40,10 @@ pub(crate) struct Cell {
     pub widest: String,
     /// High enough to show amber.
     pub high: bool,
+    /// The value lines up from the left of its column instead of the right.
+    pub left: bool,
+    /// A colour chosen for this reading; none uses the style's ink.
+    pub tone: Option<Tone>,
 }
 
 /// The device a reading is of, for its colour.
@@ -276,7 +280,13 @@ fn figure_from(
 }
 
 fn value_paint(cell: &Cell) -> Paint {
-    if cell.high { Paint::High } else { Paint::Ink }
+    if cell.high {
+        Paint::High
+    } else if let Some(tone) = cell.tone {
+        Paint::Tone(tone)
+    } else {
+        Paint::Ink
+    }
 }
 
 /// How wide each capsule's values have been lately: a capsule keeps the
@@ -383,13 +393,23 @@ fn labels(layout: &mut Layout, groups: &[Group], scale: f32, fonts: &impl Fonts)
                     baseline: y,
                     size: font,
                     value: false,
-                    paint: Paint::Ink,
+                    paint: cell.tone.map_or(Paint::Ink, Paint::Tone),
                     shade: Shade::Name,
                 });
             }
+            let value_x = if cell.left {
+                let name = if cell.label.is_empty() {
+                    0
+                } else {
+                    names[row] + inner
+                };
+                x + name
+            } else {
+                x + width - value
+            };
             layout.runs.push(Run {
                 text: cell.value.clone(),
-                x: x + width - value,
+                x: value_x,
                 baseline: y,
                 size: font,
                 value: true,
@@ -718,7 +738,7 @@ fn figures(layout: &mut Layout, groups: &[Group], scale: f32, fonts: &impl Fonts
     if any { x + pad } else { 0 }
 }
 
-type Rgb = [f32; 3];
+pub(crate) type Rgb = [f32; 3];
 
 fn hex(value: u32) -> Rgb {
     [
@@ -872,6 +892,60 @@ fn sparkline(
 /// heavier weights fill in the digits at taskbar sizes.
 const NAME_WEIGHT: f32 = 400.;
 const VALUE_WEIGHT: f32 = 500.;
+
+/// Extra contrast a taskbar monitor asks for: an outline or shadow around
+/// the text, a translucent plate behind it, and colours chosen in settings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Look {
+    pub outline: bool,
+    pub shadow: bool,
+    pub scrim: bool,
+    /// Chosen text colour; none keeps the taskbar's polarity.
+    pub ink: Option<Rgb>,
+    /// Chosen plate colour; none follows the taskbar's polarity.
+    pub plate: Option<Rgb>,
+    pub plate_alpha: f32,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self {
+            outline: false,
+            shadow: false,
+            scrim: false,
+            ink: None,
+            plate: None,
+            plate_alpha: 0.,
+        }
+    }
+}
+
+impl Look {
+    pub(crate) fn from_settings(
+        contrast: TaskbarContrast,
+        text_color: Option<&str>,
+        plate_color: Option<&str>,
+        plate_opacity: u8,
+        light: bool,
+    ) -> Self {
+        let color = |text: Option<&str>| {
+            text.and_then(parse_hex_color).map(|rgb| {
+                let [_, red, green, blue] = rgb.to_be_bytes();
+                [red as f32 / 255., green as f32 / 255., blue as f32 / 255.]
+            })
+        };
+        let ink = color(text_color);
+        let plate = color(plate_color).or(Some(if light { hex(0xf3f3f3) } else { hex(0x202020) }));
+        Self {
+            outline: contrast == TaskbarContrast::Outline,
+            shadow: contrast == TaskbarContrast::Shadow,
+            scrim: contrast == TaskbarContrast::Scrim,
+            ink,
+            plate,
+            plate_alpha: f32::from(plate_opacity.min(100)) / 100.,
+        }
+    }
+}
 
 /// The faces tried in turn, as the interface's (`resources/theme.json`
 /// `fonts.sans`); Korean, Japanese and other scripts fall back by the
@@ -1066,15 +1140,44 @@ impl Painter {
     /// The image of `layout` on a light or dark taskbar, with the pointer's
     /// fill when `hover`. Every pixel keeps a trace of alpha so that the
     /// whole window answers the pointer, not only its glyphs.
+    #[cfg(test)]
     pub fn paint(&self, layout: &Layout, light: bool, hover: bool, scale: f32) -> Option<Vec<u8>> {
+        self.paint_with(layout, light, hover, scale, &Look::default())
+    }
+
+    /// Like `paint`, with the contrast and colours the taskbar monitor asks
+    /// for.
+    pub fn paint_with(
+        &self,
+        layout: &Layout,
+        light: bool,
+        hover: bool,
+        scale: f32,
+        look: &Look,
+    ) -> Option<Vec<u8>> {
         let (width, height) = (layout.width, layout.height);
         if width <= 0 || height <= 0 {
             return None;
         }
-        let colors = colors(light);
+        let mut colors = colors(light);
+        if let Some(ink) = look.ink {
+            colors.ink = ink;
+            colors.high = ink;
+        }
         let mut pixels = vec![[0f32; 4]; (width * height) as usize];
         for pixel in &mut pixels {
             pixel[3] = 1. / 255.;
+        }
+        if look.scrim && look.plate_alpha > 0. {
+            let inset = (2. * scale).round();
+            fill(
+                &mut pixels,
+                width,
+                [0., inset, width as f32, height as f32 - inset],
+                4. * scale,
+                look.plate.unwrap_or(colors.ink),
+                look.plate_alpha,
+            );
         }
         if hover {
             let inset = (2. * scale).round();
@@ -1127,7 +1230,43 @@ impl Painter {
                 );
             }
         }
+        let halo = if light { hex(0xffffff) } else { hex(0x000000) };
+        let radius = 1.max((scale * 0.75).round() as i32);
         for run in &layout.runs {
+            let origin = [run.x as f32, run.baseline as f32];
+            if look.shadow {
+                self.draw(
+                    &mut pixels,
+                    width,
+                    height,
+                    &run.text,
+                    run.size,
+                    run.value,
+                    [origin[0], origin[1] + radius as f32],
+                    halo,
+                    0.35,
+                );
+            }
+            if look.outline {
+                for dy in -radius..=radius {
+                    for dx in -radius..=radius {
+                        if dx == 0 && dy == 0 {
+                            continue;
+                        }
+                        self.draw(
+                            &mut pixels,
+                            width,
+                            height,
+                            &run.text,
+                            run.size,
+                            run.value,
+                            [origin[0] + dx as f32, origin[1] + dy as f32],
+                            halo,
+                            0.6,
+                        );
+                    }
+                }
+            }
             self.draw(
                 &mut pixels,
                 width,
@@ -1135,7 +1274,7 @@ impl Painter {
                 &run.text,
                 run.size,
                 run.value,
-                [run.x as f32, run.baseline as f32],
+                origin,
                 colors.paint(run.paint),
                 colors.shade(run.shade),
             );
@@ -1433,6 +1572,7 @@ mod tests {
             value: value.into(),
             widest: "100%".into(),
             high: false,
+            ..Cell::default()
         }
     }
 
@@ -1450,6 +1590,7 @@ mod tests {
             value: value.into(),
             widest: "999.9 MB/s".into(),
             high: false,
+            ..Cell::default()
         };
         Group {
             cells: vec![rate("↓", down), rate("↑", up)],
@@ -1636,6 +1777,59 @@ mod tests {
     }
 
     #[test]
+    fn contrast_looks_read_their_mode_and_colours() {
+        let auto = Look::from_settings(TaskbarContrast::Auto, None, None, 40, false);
+        assert!(!auto.outline && !auto.shadow && !auto.scrim);
+        assert!(auto.ink.is_none());
+        let scrim = Look::from_settings(
+            TaskbarContrast::Scrim,
+            Some("#ff0000"),
+            Some("#00ff00"),
+            50,
+            true,
+        );
+        assert!(scrim.scrim && !scrim.outline && !scrim.shadow);
+        assert_eq!(scrim.ink, Some([1., 0., 0.]));
+        assert_eq!(scrim.plate, Some([0., 1., 0.]));
+        assert_eq!(scrim.plate_alpha, 0.5);
+        let outline = Look::from_settings(TaskbarContrast::Outline, None, None, 0, false);
+        assert!(outline.outline && !outline.shadow && !outline.scrim);
+        let shadow = Look::from_settings(TaskbarContrast::Shadow, None, None, 0, false);
+        assert!(shadow.shadow && !shadow.outline);
+    }
+
+    #[test]
+    fn a_styled_cell_aligns_left_and_paints_its_chosen_tone() {
+        let Some(painter) = Painter::new(16) else {
+            return;
+        };
+        let cell = |left: bool| Group {
+            cells: vec![Cell {
+                label: "CPU".into(),
+                value: "88%".into(),
+                widest: "100%".into(),
+                high: false,
+                left,
+                tone: Some(Tone::Gpu),
+            }],
+            tone: Tone::Gpu,
+            ..Group::default()
+        };
+        let right = lay_out(&[cell(false)], 48, 1., Style::Labels, &painter, None);
+        let left = lay_out(&[cell(true)], 48, 1., Style::Labels, &painter, None);
+        let value = |layout: &Layout| {
+            layout
+                .runs
+                .iter()
+                .find(|run| run.text == "88%")
+                .unwrap()
+                .clone()
+        };
+        assert!(value(&left).x < value(&right).x);
+        assert_eq!(value(&left).paint, Paint::Tone(Tone::Gpu));
+    }
+
+    #[test]
     fn text_shows_in_its_runs_and_the_rest_keeps_a_trace_of_alpha() {
         let Some(painter) = Painter::new(16) else {
             return;
@@ -1646,6 +1840,7 @@ mod tests {
                 value: "88%".into(),
                 widest: "100%".into(),
                 high: true,
+                ..Cell::default()
             }],
             ..Group::default()
         }];
@@ -1704,6 +1899,7 @@ mod tests {
                 value: value.into(),
                 widest: widest.into(),
                 high,
+                ..Cell::default()
             }],
             tone,
             history,

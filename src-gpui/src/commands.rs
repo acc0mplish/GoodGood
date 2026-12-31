@@ -29,8 +29,9 @@ use serde::Serialize;
 use crate::hotkey::HotkeyError;
 use crate::sampler::Control;
 use crate::settings::{
-    BACKGROUND_INTERVALS, Language, MONITOR_OPACITIES, Reading, SettingsStore, SettingsView,
-    TaskbarPlace, TaskbarStyle, Theme, TrayIcon, TrayMenu, UpdateChannel,
+    BACKGROUND_INTERVALS, Language, MONITOR_OPACITIES, Reading, ReadingStyle, SettingsStore,
+    SettingsView, TaskbarContrast, TaskbarPlace, TaskbarStyle, Theme, TrayIcon, TrayMenu,
+    UpdateChannel, normalize_hex_color,
 };
 use crate::updater::{self, UpdateStatus};
 use crate::{AppState, HistoryDir, Latest, shell};
@@ -1036,33 +1037,128 @@ pub fn set_desktop_monitor(
 
 /// The taskbar monitor's settings; each one given changes, and the monitor
 /// follows at once.
+#[allow(clippy::too_many_arguments)]
 pub fn set_taskbar_monitor(
     app: crate::native_runtime::Host,
     enabled: Option<bool>,
     metrics: Option<Vec<Reading>>,
     place: Option<TaskbarPlace>,
     style: Option<TaskbarStyle>,
+    monitor: Option<String>,
+    contrast: Option<TaskbarContrast>,
+    text_color: Option<String>,
+    background_color: Option<String>,
+    background_opacity: Option<u8>,
 ) -> Result<SettingsView, String> {
+    let clean_color = |text: Option<String>| -> Result<Option<Option<String>>, String> {
+        let Some(text) = text else {
+            return Ok(None);
+        };
+        if text.trim().is_empty() {
+            return Ok(Some(None));
+        }
+        normalize_hex_color(Some(text))
+            .map(|color| Some(Some(color)))
+            .ok_or_else(|| tr!("app.invalidRequest"))
+    };
+    let text_color = clean_color(text_color)?;
+    let background_color = clean_color(background_color)?;
+    if background_opacity.is_some_and(|opacity| opacity > 100) {
+        return Err(tr!("app.invalidRequest"));
+    }
+    let display = monitor.map(|value| value.trim().to_owned());
+    if let Some(display) = &display
+        && (display.chars().count() > 64 || display.chars().any(char::is_control))
+    {
+        return Err(tr!("app.invalidRequest"));
+    }
     let saved = app
         .state::<SettingsStore>()
         .update(|s| {
-            let monitor = &mut s.taskbar_monitor;
+            let target = &mut s.taskbar_monitor;
             if let Some(enabled) = enabled {
-                monitor.enabled = enabled;
+                target.enabled = enabled;
             }
             if let Some(metrics) = metrics {
-                monitor.metrics = distinct(metrics);
+                target.metrics = distinct(metrics);
             }
             if let Some(place) = place {
-                monitor.place = place;
+                target.place = place;
             }
             if let Some(style) = style {
-                monitor.style = style;
+                target.style = style;
+            }
+            if let Some(display) = display {
+                target.monitor = if display.eq_ignore_ascii_case("primary") {
+                    String::new()
+                } else {
+                    display
+                };
+            }
+            if let Some(contrast) = contrast {
+                target.contrast = contrast;
+            }
+            if let Some(color) = text_color.clone() {
+                target.text_color = color;
+            }
+            if let Some(color) = background_color.clone() {
+                target.background_color = color;
+            }
+            if let Some(opacity) = background_opacity {
+                target.background_opacity = opacity;
             }
         })
         .map_err(|e| e.to_string())?;
     shell::apply_taskbar_monitor(&app, &saved.taskbar_monitor);
     Ok(settings_view(&app))
+}
+
+/// Changes one reading's display style on the desktop or taskbar monitor:
+/// `monitor` names the settings field (`desktopMonitor` or `taskbarMonitor`),
+/// `reading` is the reading's saved text, and `style` replaces its style
+/// (none clears it).
+pub fn set_monitor_style(
+    app: crate::native_runtime::Host,
+    monitor: String,
+    reading: String,
+    style: Option<ReadingStyle>,
+) -> Result<SettingsView, String> {
+    if Reading::parse(&reading).is_none() {
+        return Err(tr!("app.invalidRequest"));
+    }
+    let style = style
+        .map(ReadingStyle::sanitized)
+        .filter(|style| !style.is_empty());
+    let saved = app
+        .state::<SettingsStore>()
+        .update(|s| {
+            let target = match monitor.as_str() {
+                "desktopMonitor" => &mut s.desktop_monitor.styles,
+                "taskbarMonitor" => &mut s.taskbar_monitor.styles,
+                _ => return,
+            };
+            match style {
+                Some(style) => {
+                    target.insert(reading, style);
+                }
+                None => {
+                    target.remove(&reading);
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    shell::apply_taskbar_monitor(&app, &saved.taskbar_monitor);
+    Ok(settings_view(&app))
+}
+
+/// The displays the taskbar monitor can choose, primary first.
+pub fn taskbar_monitors() -> serde_json::Value {
+    serde_json::to_value(crate::shell::displays()).unwrap_or_default()
+}
+
+/// Whether the taskbar monitor had to fall back to the primary display.
+pub fn taskbar_monitor_status() -> serde_json::Value {
+    serde_json::to_value(crate::shell::taskbar_status()).unwrap_or_default()
 }
 
 /// How often to sample while minimized and while in the tray, ms; takes

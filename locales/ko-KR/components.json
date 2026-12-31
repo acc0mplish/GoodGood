@@ -147,7 +147,48 @@
     },
     "read": "R",
     "write": "W",
-    "onDevice": "{device} {metric}"
+    "onDevice": "{device} {metric}",
+    "cpuPerformance": {
+      "name": "P코어 사용률",
+      "short": "P",
+      "option": "사용률"
+    },
+    "cpuPerformanceClock": {
+      "name": "P코어 최대 속도",
+      "short": "PG",
+      "option": "최대 속도"
+    },
+    "cpuEfficiency": {
+      "name": "E코어 사용률",
+      "short": "E",
+      "option": "사용률"
+    },
+    "cpuEfficiencyClock": {
+      "name": "E코어 최대 속도",
+      "short": "EG",
+      "option": "최대 속도"
+    },
+    "cpuLowPower": {
+      "name": "LP E코어 사용률",
+      "short": "LP",
+      "option": "사용률"
+    },
+    "cpuLowPowerClock": {
+      "name": "LP E코어 최대 속도",
+      "short": "LPG",
+      "option": "최대 속도"
+    },
+    "gpuEngine": {
+      "name": "GPU 엔진",
+      "short": "GPU",
+      "option": "엔진 사용률",
+      "onDevice": "{device} {engine}"
+    },
+    "volumeUsage": {
+      "name": "볼륨 사용률",
+      "short": "VOL",
+      "option": "사용률"
+    }
   },
   "desktop": {
     "title": "데스크톱 모니터",
@@ -201,6 +242,32 @@
     "panel": {
       "settings": "구성 요소 설정…",
       "hide": "작업 표시줄 모니터 끄기"
+    },
+    "monitor": {
+      "title": "표시할 모니터",
+      "desc": "보조 모니터 작업 표시줄에 트레이 영역이 있으면 그곳에 표시합니다. 찾지 못하면 주 모니터로 돌아가며 이유를 표시합니다.",
+      "primary": "주 모니터",
+      "display": "모니터 {number} ({width}×{height})",
+      "absent": "{device} (연결 안 됨)",
+      "fallbackTitle": "보조 작업 표시줄 대신 주 모니터에 표시합니다",
+      "fallback": {
+        "monitorMissing": "선택한 모니터를 찾지 못했습니다.",
+        "taskbarMissing": "선택한 모니터의 작업 표시줄을 찾지 못했습니다.",
+        "trayMissing": "선택한 모니터의 작업 표시줄에 트레이 영역이 없습니다."
+      }
+    },
+    "contrast": {
+      "title": "글자 대비",
+      "desc": "투명하거나 색이 다른 작업 표시줄에서도 글자를 읽을 수 있게 합니다.",
+      "auto": "자동",
+      "outline": "외곽선·그림자",
+      "shadow": "그림자",
+      "scrim": "반투명 배경 띠",
+      "colorsTitle": "색과 배경",
+      "colorsDesc": "#rrggbb 형식의 글자색과 배경 띠 색입니다. 비우면 작업 표시줄 밝기를 따릅니다.",
+      "opacity": "띠 불투명도",
+      "textColor": "글자색",
+      "backgroundColor": "배경색"
     }
   },
   "planned": {
@@ -227,5 +294,28 @@
     "rightPanel": "마우스 오른쪽 단추 클릭: 빠른 패널 열기",
     "rightMenu": "마우스 오른쪽 단추 클릭: 메뉴 열기",
     "update": "버전 {version}"
+  },
+  "style": {
+    "title": "표시 형식",
+    "color": "색",
+    "decimals": "소수 자리",
+    "default": "기본",
+    "alignAuto": "자동",
+    "alignLeft": "왼쪽",
+    "alignRight": "오른쪽",
+    "combined": "사용/전체",
+    "combinedOff": "기본 형식",
+    "alertOn": "경고 색 사용",
+    "alertOff": "경고 색 끔",
+    "colors": {
+      "auto": "자동",
+      "cpu": "파랑",
+      "memory": "보라",
+      "gpu": "분홍",
+      "disk": "주황",
+      "network": "초록",
+      "battery": "연두",
+      "plain": "회색"
+    }
   }
 }

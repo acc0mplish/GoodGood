@@ -22,6 +22,11 @@ pub(super) struct Update {
     pub look: crate::settings::TrayIcon,
     /// The latest CPU load in percent, for a live icon.
     pub load: Option<u8>,
+    /// The short figure a number icon shows instead of `load`; none keeps
+    /// the load's digits.
+    pub number: Option<String>,
+    /// Draw the figure's bar under a number icon.
+    pub bar: bool,
     /// Percent from which samples turn amber and red.
     pub caution: u8,
     pub danger: u8,
@@ -107,14 +112,39 @@ impl Worker {
     }
 
     /// A new sample: the tooltip and the load a live icon shows.
+    #[cfg(test)]
     pub fn reading(&self, title: &str, load: u8, caution: u8, danger: u8) {
+        self.reading_with(title, load, caution, danger, None, true);
+    }
+
+    /// A new sample, with a short figure a number icon shows instead of
+    /// the load's digits and whether its bar is drawn.
+    pub fn reading_with(
+        &self,
+        title: &str,
+        load: u8,
+        caution: u8,
+        danger: u8,
+        number: Option<&str>,
+        bar: bool,
+    ) {
         self.update(|state| {
-            if state.title != title {
-                state.title = title.to_owned();
+            let number = number.map(str::to_owned);
+            let changed = state.title != title
+                || state.load != Some(load)
+                || state.caution != caution
+                || state.danger != danger
+                || state.number != number
+                || state.bar != bar;
+            if !changed {
+                return false;
             }
+            state.title = title.to_owned();
             state.load = Some(load);
             state.caution = caution;
             state.danger = danger;
+            state.number = number;
+            state.bar = bar;
             state.recent.rotate_left(1);
             *state.recent.last_mut().unwrap() = Some(load);
             true

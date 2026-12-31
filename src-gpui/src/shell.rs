@@ -10,7 +10,7 @@ mod tray_identity;
 use crate::{
     native_runtime::{Host, NativeWindow},
     sampler::{Control, WindowState},
-    settings::{Settings, SettingsStore, TaskbarMonitor, Theme, TrayIcon, TrayMenu, TrayMetric},
+    settings::{Metric, Settings, SettingsStore, TaskbarMonitor, Theme, TrayIcon, TrayMenu},
 };
 use goodgood_core::thresholds::UsageResource;
 use goodgood_core::tr;
@@ -928,14 +928,14 @@ pub fn apply_taskbar_monitor(app: &Host, monitor: &TaskbarMonitor) {
         return;
     }
     if let Some(running) = running.as_ref() {
-        running.place(monitor.place, monitor.style);
+        running.configure(monitor);
         return;
     }
     let Some(main) = app.get_window("main").and_then(|window| window.hwnd().ok()) else {
         return;
     };
     let test = std::env::args().any(|arg| arg == "--test");
-    match taskbar::Monitor::spawn(main, monitor.place, monitor.style, test) {
+    match taskbar::Monitor::spawn(main, monitor, test) {
         Ok(started) => *running = Some(started),
         Err(error) => goodgood_core::diagnostics::warn(
             "taskbar monitor creation",
@@ -968,11 +968,16 @@ pub fn taskbar_color(light: bool) -> u32 {
 /// The taskbar monitor's look in `style` with `groups`, as it would show
 /// on the taskbar at `scale` (light or dark, `light`): an opaque image on
 /// the taskbar's colour, straight BGRA, its width and height in pixels.
+#[allow(clippy::too_many_arguments)]
 pub fn taskbar_preview(
     groups: &[TaskbarGroup],
     style: crate::settings::TaskbarStyle,
     light: bool,
     scale: f32,
+    contrast: crate::settings::TaskbarContrast,
+    text_color: Option<&str>,
+    background_color: Option<&str>,
+    background_opacity: u8,
 ) -> Option<(u32, u32, Vec<u8>)> {
     use std::cell::RefCell;
     thread_local! {
@@ -986,7 +991,14 @@ pub fn taskbar_preview(
         let painter = painter.as_ref()?;
         let height = (40. * scale).round() as i32;
         let layout = taskbar_draw::lay_out(groups, height, scale, style, painter, None);
-        let mut pixels = painter.paint(&layout, light, false, scale)?;
+        let look = taskbar_draw::Look::from_settings(
+            contrast,
+            text_color,
+            background_color,
+            background_opacity,
+            light,
+        );
+        let mut pixels = painter.paint_with(&layout, light, false, scale, &look)?;
         let [red, green, blue, _] = taskbar_color(light).to_le_bytes();
         for pixel in pixels.as_chunks_mut::<4>().0 {
             let clear = 1. - f32::from(pixel[3]) / 255.;
@@ -1002,6 +1014,14 @@ pub fn taskbar_preview(
 /// right, bottom), while it shows.
 pub fn taskbar_monitor_rect() -> Option<[i32; 4]> {
     taskbar::shown_rect()
+}
+/// The displays the taskbar monitor can choose.
+pub(crate) fn displays() -> Vec<taskbar::DisplayInfo> {
+    taskbar::displays()
+}
+/// Whether the taskbar monitor fell back to the primary display.
+pub(crate) fn taskbar_status() -> taskbar::Status {
+    taskbar::status()
 }
 pub fn set_tray_tooltip(_app: &Host, text: &str) {
     if let Some(worker) = TRAY.lock().unwrap().clone() {
@@ -1044,7 +1064,14 @@ pub fn set_tray_sample(app: &Host, snapshot: &goodgood_core::Snapshot) {
     let settings = app.state::<SettingsStore>().get();
     let sample = tray_sample(snapshot, &settings);
     if let Some(worker) = TRAY.lock().unwrap().clone() {
-        worker.reading(&sample.title, sample.load, sample.caution, sample.danger);
+        worker.reading_with(
+            &sample.title,
+            sample.load,
+            sample.caution,
+            sample.danger,
+            sample.number.as_deref(),
+            sample.bar,
+        );
     }
 }
 
@@ -1054,6 +1081,10 @@ pub(crate) struct TraySample {
     pub load: u8,
     pub caution: u8,
     pub danger: u8,
+    /// A short figure a number icon shows instead of the load's digits.
+    pub number: Option<String>,
+    /// Draw the bar under a number icon.
+    pub bar: bool,
 }
 
 fn tray_rate(bytes: f64) -> String {
@@ -1072,10 +1103,11 @@ fn tray_rate(bytes: f64) -> String {
 }
 
 pub(crate) fn tray_sample(snapshot: &goodgood_core::Snapshot, settings: &Settings) -> TraySample {
+    let reading = &settings.tray_metric.reading;
     let cpu = f64::from(snapshot.system.cpu).clamp(0., 100.);
     let total = snapshot.system.mem_total.max(1) as f64;
     let memory = (snapshot.system.mem_used as f64 / total * 100.).clamp(0., 100.);
-    let gpu = snapshot
+    let gpu_default = snapshot
         .hardware
         .gpus
         .iter()
@@ -1107,49 +1139,549 @@ pub(crate) fn tray_sample(snapshot: &goodgood_core::Snapshot, settings: &Setting
         0.
     };
     let thresholds = &settings.thresholds;
-    let (usage, value, resource, scale) = match settings.tray_metric {
-        TrayMetric::Cpu => (
-            tr!(
-                "tray.tooltip",
-                cpu = format!("{cpu:.0}"),
-                memory = format!("{memory:.0}")
+    let legacy = reading.device.is_none()
+        && reading.engine.is_none()
+        && matches!(
+            reading.metric,
+            Metric::Cpu | Metric::Memory | Metric::Gpu | Metric::Network
+        );
+    if legacy {
+        let (usage, value, resource, scale) = match reading.metric {
+            Metric::Cpu => (
+                tr!(
+                    "tray.tooltip",
+                    cpu = format!("{cpu:.0}"),
+                    memory = format!("{memory:.0}")
+                ),
+                cpu,
+                UsageResource::Cpu,
+                1.,
             ),
-            cpu,
-            UsageResource::Cpu,
-            1.,
-        ),
-        TrayMetric::Memory => (
-            tr!("tray.tooltipMemory", memory = format!("{memory:.0}")),
-            memory,
-            UsageResource::Memory,
-            1.,
-        ),
-        TrayMetric::Gpu => (
-            tr!("tray.tooltipGpu", gpu = format!("{gpu:.0}")),
-            gpu,
-            UsageResource::Gpu,
-            1.,
-        ),
-        TrayMetric::Network => (
-            tr!(
-                "tray.tooltipNetwork",
-                received = tray_rate(received),
-                sent = tray_rate(sent)
+            Metric::Memory => (
+                tr!("tray.tooltipMemory", memory = format!("{memory:.0}")),
+                memory,
+                UsageResource::Memory,
+                1.,
             ),
-            network,
-            UsageResource::Network,
-            if link > 0. { 8. / link * 100. } else { 0. },
-        ),
+            Metric::Gpu => (
+                tr!("tray.tooltipGpu", gpu = format!("{gpu_default:.0}")),
+                gpu_default,
+                UsageResource::Gpu,
+                1.,
+            ),
+            _ => (
+                tr!(
+                    "tray.tooltipNetwork",
+                    received = tray_rate(received),
+                    sent = tray_rate(sent)
+                ),
+                network,
+                UsageResource::Network,
+                if link > 0. { 8. / link * 100. } else { 0. },
+            ),
+        };
+        let limits = thresholds.limits(resource);
+        let percent = |value: f64| (value * scale).round().clamp(0., 100.) as u8;
+        return TraySample {
+            title: tray_tooltip(&usage),
+            load: value.round().clamp(0., 100.) as u8,
+            caution: percent(limits.caution),
+            danger: percent(limits.danger),
+            number: None,
+            bar: true,
+        };
+    }
+    let missing = goodgood_core::i18n::text("format.missing");
+    let mut display = missing.clone();
+    let mut short = missing;
+    let mut load = 0u8;
+    let mut bar = false;
+    let mut caution = 101u8;
+    let mut danger = 101u8;
+    let mut name_extra = String::new();
+    let set_limited = |value: f64,
+                       resource: UsageResource,
+                       display: &mut String,
+                       short: &mut String,
+                       load: &mut u8,
+                       bar: &mut bool,
+                       caution: &mut u8,
+                       danger: &mut u8| {
+        let limits = thresholds.limits(resource);
+        *load = value.round().clamp(0., 100.) as u8;
+        *display = format!("{value:.0}%");
+        *short = format!("{}%", value.round());
+        *bar = true;
+        *caution = limits.caution.round().clamp(0., 100.) as u8;
+        *danger = limits.danger.round().clamp(0., 100.) as u8;
     };
-    let limits = thresholds.limits(resource);
-    let percent = |value: f64| (value * scale).round().clamp(0., 100.) as u8;
+    let gigabytes = |bytes: f64| format!("{:.1} GB", bytes / 1073741824.);
+    let short_gigabytes = |bytes: f64| {
+        let gb = bytes / 1073741824.;
+        if gb >= 10. {
+            format!("{gb:.0}G")
+        } else if gb >= 1. {
+            format!("{gb:.1}G")
+        } else {
+            format!("{:.0}M", bytes / 1048576.)
+        }
+    };
+    let short_rate = |bytes: f64| {
+        if bytes < 1. {
+            "0".into()
+        } else if bytes < 1048576. {
+            format!("{:.0}K", bytes / 1024.)
+        } else if bytes < 1073741824. {
+            format!("{:.1}M", bytes / 1048576.)
+        } else {
+            format!("{:.1}G", bytes / 1073741824.)
+        }
+    };
+    let distinct = |keys: Vec<String>| -> Vec<String> {
+        let mut seen = std::collections::HashMap::<String, usize>::new();
+        keys.into_iter()
+            .map(|key| {
+                let count = seen.entry(key.clone()).or_insert(0);
+                *count += 1;
+                if *count == 1 {
+                    key
+                } else {
+                    format!("{key}#{}", *count - 1)
+                }
+            })
+            .collect()
+    };
+    let gpu_keys = distinct(
+        snapshot
+            .hardware
+            .gpus
+            .iter()
+            .map(|gpu| format!("gpu:{}", gpu.info.name))
+            .collect(),
+    );
+    let chosen_gpu = match reading.device.as_deref() {
+        None => snapshot
+            .hardware
+            .gpus
+            .iter()
+            .max_by_key(|gpu| gpu.info.dedicated_total),
+        Some(wanted) => gpu_keys
+            .iter()
+            .position(|key| key == wanted)
+            .map(|index| &snapshot.hardware.gpus[index]),
+    };
+    let disk_key = |disk: &goodgood_core::hardware::DiskStats| {
+        let bus = match disk.info.bus {
+            "atapi" | "1394" | "ssa" | "fibre" | "iscsi" | "scm" | "ufs" => "other",
+            bus => bus,
+        };
+        format!("disk:{bus}|{}|{}", disk.info.model, disk.info.size)
+    };
+    let disk_keys = distinct(snapshot.hardware.disks.iter().map(disk_key).collect());
+    let chosen_disks: Vec<&goodgood_core::hardware::DiskStats> = match reading.device.as_deref() {
+        None => snapshot.hardware.disks.iter().collect(),
+        Some(wanted) => disk_keys
+            .iter()
+            .position(|key| key == wanted)
+            .map(|index| vec![&snapshot.hardware.disks[index]])
+            .unwrap_or_default(),
+    };
+    let nic_key = |nic: &goodgood_core::hardware::NicStats| {
+        format!("nic:{}|{}", nic.info.description, nic.info.name)
+    };
+    let nic_keys = distinct(snapshot.hardware.nics.iter().map(nic_key).collect());
+    let chosen_nics: Vec<&goodgood_core::hardware::NicStats> = match reading.device.as_deref() {
+        None => snapshot.hardware.nics.iter().collect(),
+        Some(wanted) => nic_keys
+            .iter()
+            .position(|key| key == wanted)
+            .map(|index| vec![&snapshot.hardware.nics[index]])
+            .unwrap_or_default(),
+    };
+    let threads = &snapshot.hardware.cpu.threads;
+    let clocks = &snapshot.hardware.core_mhz;
+    let group = |kind: &str| -> Vec<usize> {
+        threads
+            .iter()
+            .enumerate()
+            .filter(|(_, thread)| match kind {
+                "performance" => !thread.efficient,
+                "efficiency" => thread.efficient && !thread.low_power,
+                _ => thread.low_power,
+            })
+            .map(|(index, _)| index)
+            .collect()
+    };
+    let group_load = |kind: &str| -> Option<f64> {
+        let values = group(kind)
+            .into_iter()
+            .filter_map(|index| snapshot.system.cores.get(index).copied().flatten())
+            .map(f64::from)
+            .collect::<Vec<_>>();
+        (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
+    };
+    let group_clock = |kind: &str| -> Option<f64> {
+        group(kind)
+            .into_iter()
+            .filter_map(|index| clocks.get(index).copied())
+            .filter(|mhz| *mhz > 0)
+            .map(f64::from)
+            .reduce(f64::max)
+    };
+    let percent_value = |value: Option<f64>,
+                         resource: UsageResource,
+                         display: &mut String,
+                         short: &mut String,
+                         load: &mut u8,
+                         bar: &mut bool,
+                         caution: &mut u8,
+                         danger: &mut u8| {
+        if let Some(value) = value.filter(|value| value.is_finite()) {
+            set_limited(
+                value.clamp(0., 100.),
+                resource,
+                display,
+                short,
+                load,
+                bar,
+                caution,
+                danger,
+            );
+        }
+    };
+    match reading.metric {
+        Metric::Cpu => percent_value(
+            Some(cpu),
+            UsageResource::Cpu,
+            &mut display,
+            &mut short,
+            &mut load,
+            &mut bar,
+            &mut caution,
+            &mut danger,
+        ),
+        Metric::CpuTemperature => {
+            let value = snapshot
+                .hardware
+                .cpu_sensors
+                .as_ref()
+                .and_then(|sensors| sensors.package_celsius.or(sensors.control_celsius))
+                .or_else(|| snapshot.hardware.thermal.first().map(|zone| zone.celsius));
+            if let Some(value) = value.filter(|value| *value > 0.) {
+                display = format!("{value:.0} °C");
+                short = format!("{value:.0}°");
+                load = value.round().clamp(0., 100.) as u8;
+                caution = 80;
+                danger = 90;
+            }
+        }
+        Metric::CpuClock => {
+            if let Some(mhz) = snapshot.hardware.cpu_mhz.filter(|mhz| *mhz > 0) {
+                let ghz = f64::from(mhz) / 1000.;
+                display = format!("{ghz:.2} GHz");
+                short = format!("{ghz:.1}G");
+            }
+        }
+        Metric::CpuPower => {
+            if let Some(watts) = snapshot
+                .hardware
+                .power
+                .package
+                .or(snapshot.hardware.power.cores)
+            {
+                display = format!("{watts:.0} W");
+                short = format!("{watts:.0}W");
+            }
+        }
+        Metric::CpuPerformance => percent_value(
+            group_load("performance"),
+            UsageResource::Cpu,
+            &mut display,
+            &mut short,
+            &mut load,
+            &mut bar,
+            &mut caution,
+            &mut danger,
+        ),
+        Metric::CpuPerformanceClock => {
+            if let Some(mhz) = group_clock("performance") {
+                let ghz = mhz / 1000.;
+                display = format!("{ghz:.2} GHz");
+                short = format!("{ghz:.1}G");
+            }
+        }
+        Metric::CpuEfficiency => percent_value(
+            group_load("efficiency"),
+            UsageResource::Cpu,
+            &mut display,
+            &mut short,
+            &mut load,
+            &mut bar,
+            &mut caution,
+            &mut danger,
+        ),
+        Metric::CpuEfficiencyClock => {
+            if let Some(mhz) = group_clock("efficiency") {
+                let ghz = mhz / 1000.;
+                display = format!("{ghz:.2} GHz");
+                short = format!("{ghz:.1}G");
+            }
+        }
+        Metric::CpuLowPower => percent_value(
+            group_load("lowpower"),
+            UsageResource::Cpu,
+            &mut display,
+            &mut short,
+            &mut load,
+            &mut bar,
+            &mut caution,
+            &mut danger,
+        ),
+        Metric::CpuLowPowerClock => {
+            if let Some(mhz) = group_clock("lowpower") {
+                let ghz = mhz / 1000.;
+                display = format!("{ghz:.2} GHz");
+                short = format!("{ghz:.1}G");
+            }
+        }
+        Metric::Memory => percent_value(
+            Some(memory),
+            UsageResource::Memory,
+            &mut display,
+            &mut short,
+            &mut load,
+            &mut bar,
+            &mut caution,
+            &mut danger,
+        ),
+        Metric::MemoryUsed => {
+            let used = snapshot.system.mem_used as f64;
+            display = gigabytes(used);
+            short = short_gigabytes(used);
+            load = (used / total * 100.).round().clamp(0., 100.) as u8;
+            bar = true;
+            let limits = thresholds.limits(UsageResource::Memory);
+            caution = limits.caution.round().clamp(0., 100.) as u8;
+            danger = limits.danger.round().clamp(0., 100.) as u8;
+        }
+        Metric::Gpu => percent_value(
+            chosen_gpu.map(|gpu| f64::from(gpu.util)),
+            UsageResource::Gpu,
+            &mut display,
+            &mut short,
+            &mut load,
+            &mut bar,
+            &mut caution,
+            &mut danger,
+        ),
+        Metric::GpuTemperature => {
+            if let Some(value) = chosen_gpu
+                .and_then(|gpu| gpu.temperature)
+                .filter(|value| *value > 0.)
+            {
+                display = format!("{value:.0} °C");
+                short = format!("{value:.0}°");
+                load = value.round().clamp(0., 100.) as u8;
+                caution = 80;
+                danger = 90;
+            }
+        }
+        Metric::GpuMemory => {
+            if let Some(gpu) = chosen_gpu
+                && gpu.info.dedicated_total > 0
+            {
+                let total = gpu.info.dedicated_total as f64;
+                let used = gpu.dedicated_used as f64;
+                let percent = used / total * 100.;
+                display = format!("{percent:.0}% ({}/{})", gigabytes(used), gigabytes(total));
+                short = format!("{percent:.0}%");
+                load = percent.round().clamp(0., 100.) as u8;
+                bar = true;
+                let limits = thresholds.limits(UsageResource::Gpu);
+                caution = limits.caution.round().clamp(0., 100.) as u8;
+                danger = limits.danger.round().clamp(0., 100.) as u8;
+            }
+        }
+        Metric::GpuClock => {
+            if let Some(mhz) = chosen_gpu
+                .and_then(|gpu| gpu.clock_mhz)
+                .filter(|mhz| *mhz > 0.)
+            {
+                let ghz = f64::from(mhz) / 1000.;
+                display = format!("{ghz:.2} GHz");
+                short = format!("{ghz:.1}G");
+            }
+        }
+        Metric::GpuPower => {
+            if let Some(gpu) = chosen_gpu {
+                if let Some(watts) = gpu.board_power {
+                    display = format!("{watts:.0} W");
+                    short = format!("{watts:.0}W");
+                } else if let Some(share) = gpu.power.filter(|value| *value > 0.) {
+                    display = format!("{share:.0}% TDP");
+                    short = format!("{share:.0}%");
+                    load = share.round().clamp(0., 100.) as u8;
+                    bar = true;
+                }
+            }
+        }
+        Metric::GpuFan => {
+            if let Some(rpm) = chosen_gpu.and_then(|gpu| gpu.fan_rpm) {
+                display = format!("{rpm} RPM");
+                short = if rpm >= 1000 {
+                    format!("{:.1}k", rpm as f64 / 1000.)
+                } else {
+                    format!("{rpm}R")
+                };
+            }
+        }
+        Metric::GpuEngine => {
+            if let Some(engine) = reading.engine.as_deref() {
+                name_extra = format!(" · {engine}");
+                if let Some(gpu) = chosen_gpu
+                    && let Some(index) = gpu.info.engines.iter().position(|name| name == engine)
+                {
+                    let value = f64::from(gpu.engines.get(index).copied().unwrap_or(0.));
+                    percent_value(
+                        Some(value),
+                        UsageResource::Gpu,
+                        &mut display,
+                        &mut short,
+                        &mut load,
+                        &mut bar,
+                        &mut caution,
+                        &mut danger,
+                    );
+                }
+            }
+        }
+        Metric::Disk => {
+            let read: f64 = chosen_disks
+                .iter()
+                .filter_map(|disk| disk.read)
+                .map(|value| value as f64)
+                .sum();
+            let write: f64 = chosen_disks
+                .iter()
+                .filter_map(|disk| disk.write)
+                .map(|value| value as f64)
+                .sum();
+            if chosen_disks
+                .iter()
+                .any(|disk| disk.read.is_some() || disk.write.is_some())
+            {
+                display = format!(
+                    "{} {} {} {}",
+                    goodgood_core::i18n::text("components.metric.read"),
+                    tray_rate(read),
+                    goodgood_core::i18n::text("components.metric.write"),
+                    tray_rate(write)
+                );
+                short = short_rate(read + write);
+            }
+        }
+        Metric::DiskActive => percent_value(
+            chosen_disks
+                .iter()
+                .filter_map(|disk| disk.active.map(f64::from))
+                .reduce(f64::max),
+            UsageResource::Disk,
+            &mut display,
+            &mut short,
+            &mut load,
+            &mut bar,
+            &mut caution,
+            &mut danger,
+        ),
+        Metric::DiskTemperature => {
+            if let Some(value) = chosen_disks
+                .iter()
+                .filter_map(|disk| disk.temperature)
+                .filter(|value| *value > 0.)
+                .reduce(f32::max)
+            {
+                display = format!("{value:.0} °C");
+                short = format!("{value:.0}°");
+                load = value.round().clamp(0., 100.) as u8;
+                caution = 70;
+                danger = 80;
+            }
+        }
+        Metric::VolumeUsage => {
+            let usage = chosen_disks
+                .iter()
+                .flat_map(|disk| disk.volume_spaces.iter())
+                .filter_map(|volume| volume.usage_percent)
+                .reduce(f32::max);
+            percent_value(
+                usage.map(f64::from),
+                UsageResource::Disk,
+                &mut display,
+                &mut short,
+                &mut load,
+                &mut bar,
+                &mut caution,
+                &mut danger,
+            );
+        }
+        Metric::Network => {
+            let rx: f64 = chosen_nics.iter().map(|nic| nic.rx as f64).sum();
+            let tx: f64 = chosen_nics.iter().map(|nic| nic.tx as f64).sum();
+            if !chosen_nics.is_empty() {
+                display = format!("↓ {} ↑ {}", tray_rate(rx), tray_rate(tx));
+                short = short_rate(rx + tx);
+            }
+        }
+        Metric::Battery => {
+            if let Some(battery) = snapshot.hardware.batteries.first() {
+                let value = f64::from(battery.percent).clamp(0., 100.);
+                display = format!("{value:.0}%");
+                short = format!("{value:.0}%");
+                load = value.round() as u8;
+                bar = true;
+                caution = 101;
+                danger = 101;
+            }
+        }
+        Metric::Uptime => {
+            let ms = snapshot.system.uptime_ms;
+            if ms > 0 {
+                let days = ms / 86_400_000;
+                let hours = (ms / 3_600_000) % 24;
+                let minutes = (ms / 60_000) % 60;
+                display = if days > 0 {
+                    format!("{days}d {hours}h {minutes}m")
+                } else {
+                    format!("{hours}h {minutes}m")
+                };
+                short = if days > 0 {
+                    format!("{days}d")
+                } else {
+                    format!("{hours}h")
+                };
+            }
+        }
+    }
+    let key = reading.metric.key();
+    let metric_name = format!(
+        "{}{}",
+        goodgood_core::i18n::text(&format!("components.metric.{key}.name")),
+        name_extra
+    );
+    let usage = goodgood_core::i18n::format(
+        "tray.tooltipReading",
+        &[("metric", &metric_name), ("value", &display)],
+    );
     TraySample {
         title: tray_tooltip(&usage),
-        load: value.round().clamp(0., 100.) as u8,
-        caution: percent(limits.caution),
-        danger: percent(limits.danger),
+        load,
+        caution,
+        danger,
+        number: Some(short),
+        bar,
     }
 }
+
 /// The tray icon's look, its hover card and what a right click opens.
 pub fn apply_tray(settings: &Settings) {
     if let Some(worker) = TRAY.lock().unwrap().clone() {
@@ -1341,9 +1873,23 @@ impl NativeTray {
             TrayIcon::Number => tray_icon::Look::Number,
         };
         let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16) as u32;
+        let (number, number_len) = match update.number.as_deref() {
+            Some(text) => {
+                let mut chars = [' '; 4];
+                let len = text.chars().take(4).count();
+                for (slot, ch) in chars.iter_mut().zip(text.chars()) {
+                    *slot = ch;
+                }
+                (Some(chars), len)
+            }
+            None => (None, 0),
+        };
         let spec = tray_icon::Spec {
             look,
             load: update.load,
+            number,
+            number_len,
+            bar: update.bar,
             recent: update.recent,
             light: update.light,
             badge: update.badge,
@@ -2070,4 +2616,51 @@ unsafe extern "system" fn procedure(
         resync_visibility(hwnd);
     }
     result
+}
+
+#[cfg(test)]
+mod tray_reading_tests {
+    use super::tray_sample;
+    use crate::settings::{Settings, TrayMetric};
+    use goodgood_core::Snapshot;
+
+    fn snapshot() -> Snapshot {
+        let mut snapshot = Snapshot {
+            seq: 0,
+            timestamp: 0,
+            system: Default::default(),
+            hardware: Default::default(),
+            processes: Vec::new(),
+            sessions: Vec::new(),
+            process_network: false,
+            local_network: Default::default(),
+        };
+        snapshot.hardware.cpu_sensors = Some(goodgood_core::hardware::CpuSensors {
+            package_celsius: Some(72.4),
+            ..Default::default()
+        });
+        snapshot
+    }
+
+    #[test]
+    fn a_tray_reading_shows_its_short_figure_and_full_tooltip() {
+        let mut settings = Settings::default();
+        settings.tray_metric = TrayMetric::from("cpuTemperature".to_owned());
+        let sample = tray_sample(&snapshot(), &settings);
+        assert_eq!(sample.number.as_deref(), Some("72°"));
+        assert!(!sample.bar);
+        assert_eq!(sample.load, 72);
+        assert!(sample.title.contains("72 °C"));
+        // The legacy four keep the load's digits and the bar.
+        settings.tray_metric = TrayMetric::CPU;
+        let legacy = tray_sample(&snapshot(), &settings);
+        assert_eq!(legacy.number, None);
+        assert!(legacy.bar);
+        // An unreadable reading shows the missing mark instead of a zero.
+        settings.tray_metric = TrayMetric::from("gpuTemperature".to_owned());
+        let missing = tray_sample(&snapshot(), &settings);
+        assert!(missing.number.is_some());
+        assert_ne!(missing.number.as_deref(), Some("0°"));
+        assert!(!missing.bar);
+    }
 }

@@ -5164,4 +5164,93 @@ mod tests {
         assert_eq!(empty.1, "Nothing was recorded at that time.");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    struct TrafficOnly(Value);
+
+    impl Sources for TrafficOnly {
+        fn snapshot(&self) -> Option<Arc<Snapshot>> {
+            None
+        }
+        fn history(&self, _: &mut dyn FnMut(&Path)) {}
+        fn recording(&self) -> bool {
+            false
+        }
+        fn services(&self) -> Result<Vec<ServiceInfo>, String> {
+            Ok(Vec::new())
+        }
+        fn startup(&self) -> Vec<StartupItem> {
+            Vec::new()
+        }
+        fn now(&self) -> i64 {
+            NOW
+        }
+        fn offset_at(&self, _: i64) -> i32 {
+            0
+        }
+        fn folders(&self) -> &[(String, &'static str)] {
+            &[]
+        }
+        fn traffic_report(&self) -> Option<Value> {
+            Some(self.0.clone())
+        }
+    }
+
+    fn traffic_document(running: bool, requests: Vec<Value>) -> Value {
+        json!({
+            "format": "goodgood-traffic-diagnosis",
+            "version": 1,
+            "generatedAt": NOW,
+            "diagnosis": {"coverage": {"rows": requests.len(), "running": running}},
+            "requests": requests,
+        })
+    }
+
+    #[test]
+    fn traffic_queries_filter_page_and_report_empty_capture() {
+        let empty = TrafficOnly(traffic_document(false, Vec::new()));
+        let diagnosis = traffic_diagnosis(&empty).unwrap();
+        assert_eq!(diagnosis["available"], false);
+        assert_eq!(diagnosis["reason"], "proxyStopped");
+        assert_eq!(diagnosis["requests"], json!([]));
+        let requests = traffic_requests(&empty, None, None, None, false, 50, 0).unwrap();
+        assert_eq!(requests["available"], false);
+        assert_eq!(requests["reason"], "proxyStopped");
+        assert_eq!(requests["matched"], 0);
+        assert_eq!(requests["nextOffset"], Value::Null);
+
+        let document = traffic_document(
+            true,
+            vec![
+                json!({"id": 1, "method": "GET", "host": "api.test", "status": 200, "error": null}),
+                json!({"id": 2, "method": "POST", "host": "api.test", "status": 503, "error": null}),
+                json!({"id": 3, "method": "GET", "host": "cdn.test", "status": null, "error": "upstreamTls"}),
+            ],
+        );
+        let fake = TrafficOnly(document);
+        let diagnosis = traffic_diagnosis(&fake).unwrap();
+        assert_eq!(diagnosis["available"], true);
+        assert_eq!(diagnosis["reason"], Value::Null);
+        assert_eq!(diagnosis["requests"].as_array().unwrap().len(), 3);
+
+        let page = traffic_requests(&fake, Some("api"), None, None, false, 1, 0).unwrap();
+        assert_eq!(page["total"], 3);
+        assert_eq!(page["matched"], 2);
+        assert_eq!(page["requests"].as_array().unwrap().len(), 1);
+        assert_eq!(page["requests"][0]["id"], 1);
+        assert_eq!(page["nextOffset"], 1);
+        let next = traffic_requests(&fake, Some("api"), None, None, false, 1, 1).unwrap();
+        assert_eq!(next["requests"][0]["id"], 2);
+        assert_eq!(next["nextOffset"], Value::Null);
+
+        let errors = traffic_requests(&fake, None, None, None, true, 50, 0).unwrap();
+        assert_eq!(errors["matched"], 2);
+        let tls = traffic_requests(&fake, None, Some("GET"), None, true, 50, 0).unwrap();
+        assert_eq!(tls["matched"], 1);
+        assert_eq!(tls["requests"][0]["id"], 3);
+        let post = traffic_requests(&fake, None, Some("post"), None, false, 50, 0).unwrap();
+        assert_eq!(post["matched"], 1);
+        let status = traffic_requests(&fake, None, None, Some(503), false, 50, 0).unwrap();
+        assert_eq!(status["matched"], 1);
+        assert_eq!(status["requests"][0]["id"], 2);
+    }
 }

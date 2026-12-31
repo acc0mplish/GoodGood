@@ -487,6 +487,19 @@ impl Desktop {
                 Ok(_) => {
                     self.traffic_error = None;
                     self.traffic_limits_open = false;
+                    if let Some(settings) =
+                        self.data.get_mut("settings").and_then(Value::as_object_mut)
+                    {
+                        for (argument, key) in [
+                            ("latencyMs", "trafficBaselineLatencyMs"),
+                            ("latencyPercent", "trafficBaselineLatencyPercent"),
+                            ("errorRatePercent", "trafficBaselineErrorRatePercent"),
+                        ] {
+                            if let Some(value) = pending.args.get(argument).cloned() {
+                                settings.insert(key.into(), value);
+                            }
+                        }
+                    }
                 }
                 Err(error) => {
                     self.traffic_error = Some(error.as_str().unwrap_or("failed").to_owned());

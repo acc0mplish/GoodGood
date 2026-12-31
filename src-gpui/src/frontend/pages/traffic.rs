@@ -2521,17 +2521,34 @@ impl Desktop {
                                                     false,
                                                 )),
                                         )
-                                        .child(
-                                            div()
-                                                .w(px(DURATION_WIDTH))
-                                                .flex_shrink_0()
-                                                .text_right()
-                                                .truncate()
-                                                .font_family(mono.clone())
-                                                .text_color(p.muted)
-                                                .font_features(theme::tabular())
-                                                .child(duration_text(row)),
-                                        )
+                                        .child({
+                                            let mut cell = gpui_kit::base::Button::new((
+                                                "traffic-row-duration",
+                                                *at,
+                                            ))
+                                            .flex_shrink_0()
+                                            .w(px(DURATION_WIDTH))
+                                            .h(px(ROW_HEIGHT))
+                                            .rounded(px(4.))
+                                            .flex()
+                                            .items_center()
+                                            .justify_end()
+                                            .child(
+                                                div()
+                                                    .truncate()
+                                                    .font_family(mono.clone())
+                                                    .text_size(theme::font(12.))
+                                                    .text_color(p.muted)
+                                                    .font_features(theme::tabular())
+                                                    .child(duration_text(row)),
+                                            );
+                                            if let Some(tip) = timings_line(row) {
+                                                cell = cell.tooltip(move |window, cx| {
+                                                    widgets::tooltip(tip.clone(), window, cx)
+                                                });
+                                            }
+                                            cell
+                                        })
                                         .child(
                                             waterfall_track(&p, start, end, window_range, color),
                                         ),

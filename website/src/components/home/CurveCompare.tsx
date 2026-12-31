@@ -12,7 +12,7 @@ const text = {
     native: "작업 관리자",
     nativeNote: "새로 고칠 때마다 한 칸",
     rate: (hz: number) =>
-      `이 화면은 약 \${hz}Hz입니다. GoodGood의 곡선은 1초에 \${hz}번 움직이고 작업 관리자는 1번 움직입니다.`,
+      `이 화면은 약 ${hz}Hz입니다. GoodGood의 곡선은 1초에 ${hz}번 움직이고 작업 관리자는 1번 움직입니다.`,
     measuring: "이 화면의 주사율을 측정하는 중…",
   },
   en: {

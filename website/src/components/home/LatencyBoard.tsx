@@ -18,10 +18,10 @@ const text = {
     goodgood: "GoodGood",
     native: "작업 관리자",
     replay: "측정한 시간으로 다시 재생",
-    saved: (ms: number) => (ms >= 1000 ? `\${(ms / 1000).toFixed(2)}초 덜 기다림` : `\${ms}밀리초 덜 기다림`),
+    saved: (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(2)}초 덜 기다림` : `${ms}밀리초 덜 기다림`),
     scale: "ms",
     caption: (row: Latency) =>
-      `\${row.label}: GoodGood \${row.goodgood}밀리초, 작업 관리자 \${row.native}밀리초.`,
+      `${row.label}: GoodGood ${row.goodgood}밀리초, 작업 관리자 ${row.native}밀리초.`,
   },
   en: {
     goodgood: "GoodGood",

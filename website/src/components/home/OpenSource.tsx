@@ -114,10 +114,10 @@ export function OpenSource({ lang, guide }: { lang: Language; guide: string }) {
           {localize(lang, recent === total
             ? en
               ? `${number(total)} commits since development began on ${shortDate(days[0][0], lang)}.`
-              : `\${shortDate(days[0][0], lang)}에 개발을 시작한 이후 \${number(total)}번 커밋했습니다.`
+              : `${shortDate(days[0][0], lang)}에 개발을 시작한 이후 ${number(total)}번 커밋했습니다.`
             : en
               ? `${number(recent)} commits in the last ${days.length} days, ${number(total)} in all.`
-              : `최근 \${days.length}일 동안 \${number(recent)}번 커밋했고 누적 \${number(total)}번입니다.`)}
+              : `최근 ${days.length}일 동안 ${number(recent)}번 커밋했고 누적 ${number(total)}번입니다.`)}
         </p>
         <div className="commit-bars" role="img" aria-label={localize(lang, en ? "Commits per day" : "일별 커밋 수")}>
           {days.map(([day, n]) => (

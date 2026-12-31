@@ -8,7 +8,7 @@ import { dateLocale, languageInfo } from "@/lib/languages";
 // The latest releases from the changelog as a timeline: a summary of each and
 // the names of what it added and fixed.
 const words = {
-  ko: { latest: "최신", withdrawn: "철회됨", all: "전체 변경 기록", releases: "GitHub Releases", show: (n: number) => `나머지 \${n}개 표시`, hide: "표시 개수 줄이기" },
+  ko: { latest: "최신", withdrawn: "철회됨", all: "전체 변경 기록", releases: "GitHub Releases", show: (n: number) => `나머지 ${n}개 표시`, hide: "표시 개수 줄이기" },
   en: { latest: "Latest", withdrawn: "Withdrawn", all: "Full changelog", releases: "GitHub Releases", show: (n: number) => `Show ${n} more`, hide: "Show less" },
 };
 export const longDate = (date: string, lang: Language) => {

@@ -389,17 +389,7 @@ pub fn run() -> anyhow::Result<()> {
         move |snapshot: Snapshot| {
             diagnostics::log_hardware_once(&snapshot);
             if !test || shell::test_tray_delay().is_some() {
-                let mem = snapshot.system.mem_used as f64 / snapshot.system.mem_total.max(1) as f64
-                    * 100.;
-                shell::set_tray_reading(
-                    &host,
-                    &shell::tray_tooltip(&goodgood_core::tr!(
-                        "tray.tooltip",
-                        cpu = format!("{:.0}", snapshot.system.cpu),
-                        memory = format!("{mem:.0}")
-                    )),
-                    f64::from(snapshot.system.cpu),
-                );
+                shell::set_tray_sample(&host, &snapshot);
             }
             *host.state::<Latest>().0.write().unwrap() = Some(Arc::new(snapshot));
             host.wake();

@@ -10,8 +10,9 @@ mod tray_identity;
 use crate::{
     native_runtime::{Host, NativeWindow},
     sampler::{Control, WindowState},
-    settings::{Settings, SettingsStore, TaskbarMonitor, Theme, TrayIcon, TrayMenu},
+    settings::{Settings, SettingsStore, TaskbarMonitor, Theme, TrayIcon, TrayMenu, TrayMetric},
 };
+use goodgood_core::thresholds::UsageResource;
 use goodgood_core::tr;
 use std::sync::{
     Arc, Mutex, OnceLock,
@@ -1034,10 +1035,116 @@ pub fn sampling_state(hwnd: HWND) -> WindowState {
         window_state(hwnd)
     }
 }
-/// A new sample for the tray: its tooltip and the CPU load a live icon shows.
-pub fn set_tray_reading(_app: &Host, text: &str, cpu: f64) {
+/// A new sample for the tray: the tooltip and live icon of the metric chosen
+/// in the settings, with its severity under the shared usage thresholds.
+pub fn set_tray_sample(app: &Host, snapshot: &goodgood_core::Snapshot) {
+    let settings = app.state::<SettingsStore>().get();
+    let sample = tray_sample(snapshot, &settings);
     if let Some(worker) = TRAY.lock().unwrap().clone() {
-        worker.reading(text, cpu.round().clamp(0., 100.) as u8);
+        worker.reading(&sample.title, sample.load, sample.caution, sample.danger);
+    }
+}
+
+/// What the tray icon and its system tooltip show for one sample.
+pub(crate) struct TraySample {
+    pub title: String,
+    pub load: u8,
+    pub caution: u8,
+    pub danger: u8,
+}
+
+fn tray_rate(bytes: f64) -> String {
+    const KB: f64 = 1024.;
+    const MB: f64 = KB * 1024.;
+    const GB: f64 = MB * 1024.;
+    if bytes < 1. {
+        "0".into()
+    } else if bytes < MB {
+        format!("{} KB/s", (bytes / KB).round().max(1.))
+    } else if bytes < GB {
+        format!("{:.1} MB/s", bytes / MB)
+    } else {
+        format!("{:.2} GB/s", bytes / GB)
+    }
+}
+
+pub(crate) fn tray_sample(snapshot: &goodgood_core::Snapshot, settings: &Settings) -> TraySample {
+    let cpu = f64::from(snapshot.system.cpu).clamp(0., 100.);
+    let total = snapshot.system.mem_total.max(1) as f64;
+    let memory = (snapshot.system.mem_used as f64 / total * 100.).clamp(0., 100.);
+    let gpu = snapshot
+        .hardware
+        .gpus
+        .iter()
+        .map(|gpu| f64::from(gpu.util))
+        .reduce(f64::max)
+        .unwrap_or(0.)
+        .clamp(0., 100.);
+    let received = snapshot
+        .hardware
+        .nics
+        .iter()
+        .map(|nic| nic.rx as f64)
+        .sum::<f64>();
+    let sent = snapshot
+        .hardware
+        .nics
+        .iter()
+        .map(|nic| nic.tx as f64)
+        .sum::<f64>();
+    let link = snapshot
+        .hardware
+        .nics
+        .iter()
+        .map(|nic| nic.info.link_speed as f64)
+        .sum::<f64>();
+    let network = if link > 0. {
+        ((received + sent) * 8. / link * 100.).clamp(0., 100.)
+    } else {
+        0.
+    };
+    let thresholds = &settings.thresholds;
+    let (usage, value, resource, scale) = match settings.tray_metric {
+        TrayMetric::Cpu => (
+            tr!(
+                "tray.tooltip",
+                cpu = format!("{cpu:.0}"),
+                memory = format!("{memory:.0}")
+            ),
+            cpu,
+            UsageResource::Cpu,
+            1.,
+        ),
+        TrayMetric::Memory => (
+            tr!("tray.tooltipMemory", memory = format!("{memory:.0}")),
+            memory,
+            UsageResource::Memory,
+            1.,
+        ),
+        TrayMetric::Gpu => (
+            tr!("tray.tooltipGpu", gpu = format!("{gpu:.0}")),
+            gpu,
+            UsageResource::Gpu,
+            1.,
+        ),
+        TrayMetric::Network => (
+            tr!(
+                "tray.tooltipNetwork",
+                received = tray_rate(received),
+                sent = tray_rate(sent)
+            ),
+            network,
+            UsageResource::Network,
+            if link > 0. { 8. / link * 100. } else { 0. },
+        ),
+    };
+    let limits = thresholds.limits(resource);
+    let percent = |value: f64| (value * scale).round().clamp(0., 100.) as u8;
+    TraySample {
+        title: tray_tooltip(&usage),
+        load: value.round().clamp(0., 100.) as u8,
+        caution: percent(limits.caution),
+        danger: percent(limits.danger),
     }
 }
 /// The tray icon's look, its hover card and what a right click opens.
@@ -1191,6 +1298,8 @@ impl NativeTray {
             recent: update.recent,
             light: update.light,
             badge: update.badge,
+            caution: update.caution,
+            danger: update.danger,
         };
         let pixels = tray_icon::render(spec, size, &|text, rect, font| {
             text_coverage(text, size, rect, font)

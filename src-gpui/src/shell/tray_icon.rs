@@ -10,6 +10,7 @@
 
 /// How many recent loads a live icon keeps. The trend shows the newest
 /// `SHOWN` of them.
+use goodgood_core::thresholds::Tone;
 pub(crate) const RECENT: usize = 6;
 
 /// The trend's columns: one per recent load, the newest on the right.
@@ -39,10 +40,10 @@ pub(crate) struct Spec {
     pub light: bool,
     /// A new version is ready.
     pub badge: bool,
+    /// Percent from which samples turn amber and red.
+    pub caution: u8,
+    pub danger: u8,
 }
-
-/// The load from which the data and the figure turn amber.
-pub(crate) const HIGH: u8 = 80;
 
 /// Where a figure goes, in pixels: left, top, right, bottom.
 pub(crate) type Rect = [f32; 4];
@@ -61,6 +62,7 @@ struct Colors {
     ink: Rgb,
     load: Rgb,
     high: Rgb,
+    danger: Rgb,
     accent: Rgb,
 }
 
@@ -73,6 +75,7 @@ fn colors(light: bool) -> Colors {
             ink: hex(0x1a1a1a),
             load: hex(0x0a8bbd),
             high: hex(0xc27a00),
+            danger: hex(0xc42b1c),
             accent: hex(0x0067c0),
         }
     } else {
@@ -80,17 +83,30 @@ fn colors(light: bool) -> Colors {
             ink: hex(0xffffff),
             load: hex(0x46cff4),
             high: hex(0xf4b446),
+            danger: hex(0xff6a5c),
             accent: hex(0x4cc2ff),
         }
     }
 }
 
-/// The data colour for a load: the accent, amber from `HIGH`.
-fn tint(load: u8, colors: &Colors) -> Rgb {
-    if load >= HIGH {
-        colors.high
+/// The severity of a sample under the configured icon thresholds.
+fn level(load: u8, spec: &Spec) -> Tone {
+    if load >= spec.danger {
+        Tone::Danger
+    } else if load >= spec.caution {
+        Tone::Caution
     } else {
-        colors.accent
+        Tone::Normal
+    }
+}
+
+/// The data colour for a sample: the accent, amber at caution and red at
+/// danger.
+fn tint(load: u8, spec: &Spec, colors: &Colors) -> Rgb {
+    match level(load, spec) {
+        Tone::Normal => colors.accent,
+        Tone::Caution => colors.high,
+        Tone::Danger => colors.danger,
     }
 }
 
@@ -308,7 +324,7 @@ fn hundred(canvas: &mut Canvas, spec: &Spec, colors: &Colors) {
         .load
         .map(|load| (f32::from(load.min(100)) / 100. * total as f32).round() as usize)
         .unwrap_or(0);
-    let color = spec.load.map(|load| tint(load, colors));
+    let color = spec.load.map(|load| tint(load, spec, colors));
     let corner = h.dot * place.scale / 4.;
     for row in 0..h.side {
         for column in 0..h.side {
@@ -359,7 +375,7 @@ fn trend(canvas: &mut Canvas, spec: &Spec, colors: &Colors) {
             );
             let up = h.side - 1 - row;
             let paint = match shown[column / per] {
-                Some(load) if up < lit(load, h.side) => Some(tint(load, colors)),
+                Some(load) if up < lit(load, h.side) => Some(tint(load, spec, colors)),
                 _ if in_mark(h.side, column, row) => Some(colors.ink),
                 _ => None,
             };
@@ -393,16 +409,16 @@ fn bar_rect(size: u32, thick: f32) -> Rect {
     [side, bottom - height, size as f32 - side, bottom]
 }
 
-fn bar(canvas: &mut Canvas, rect: Rect, load: Option<u8>, colors: &Colors) {
+fn bar(canvas: &mut Canvas, rect: Rect, load: Option<u8>, spec: &Spec, colors: &Colors) {
     let radius = (rect[3] - rect[1]) / 2.;
     canvas.fill(colors.ink, 0.22, |x, y, _| rounded(x, y, rect, radius));
     let Some(load) = load.filter(|load| *load > 0) else {
         return;
     };
-    let tint = if load >= HIGH {
-        colors.high
-    } else {
-        colors.load
+    let tint = match level(load, spec) {
+        Tone::Normal => colors.load,
+        Tone::Caution => colors.high,
+        Tone::Danger => colors.danger,
     };
     let end = rect[0] + (rect[2] - rect[0]) * f32::from(load.min(100)) / 100.;
     canvas.fill(tint, 1., |x, y, _| {
@@ -433,14 +449,14 @@ pub(crate) fn render(spec: Spec, size: u32, text: &Text) -> Vec<u8> {
             if let Some(coverage) = text(&digits, area, font)
                 && coverage.len() == (size * size) as usize
             {
-                let tint = if load >= HIGH {
-                    colors.high
-                } else {
-                    colors.ink
+                let tint = match level(load, &spec) {
+                    Tone::Normal => colors.ink,
+                    Tone::Caution => colors.high,
+                    Tone::Danger => colors.danger,
                 };
                 canvas.fill(tint, 1., |_, _, index| f32::from(coverage[index]) / 255.);
             }
-            bar(&mut canvas, rect, Some(load), &colors);
+            bar(&mut canvas, rect, Some(load), &spec, &colors);
             if spec.badge {
                 let (cx, cy) = (13.2 * scale, 3. * scale);
                 canvas.erase(|x, y| disc(x, y, cx, cy, 3.7 * scale));
@@ -478,6 +494,8 @@ mod tests {
             recent: [load; RECENT],
             light,
             badge: false,
+            caution: 80,
+            danger: 101,
         }
     }
 
@@ -638,6 +656,11 @@ mod tests {
         // At 32 px the full hundred: one dot per percent.
         let full = render(spec(Look::Share, Some(37), false), 32, &none);
         assert_eq!(dots(&full, rgb(0x4cc2ff)), 37);
+        // The danger threshold paints lit dots red instead of amber.
+        let mut danger = spec(Look::Share, Some(92), false);
+        danger.danger = 90;
+        let danger = render(danger, size, &none);
+        assert_eq!(dots(&danger, rgb(0xff6a5c)), 23);
         // Before the first sample only the mark and its ground show, nothing lit.
         let before = render(spec(Look::Share, None, false), size, &none);
         assert_eq!(dots(&before, rgb(0x4cc2ff)), 0);

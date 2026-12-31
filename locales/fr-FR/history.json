@@ -137,5 +137,8 @@
   },
   "instanceUnavailable": "L’instance enregistrée de {name} (PID {pid}) est terminée ou son identité ne peut pas être confirmée.",
   "showCpuPeak": "Voir la mesure du pic CPU",
-  "cpuSummary": "CPU : moyenne {average}%, pic {peak}% ; mesure du pic : {time}. Les valeurs des processus sont des moyennes par mesure et ne prouvent pas la cause d’un bref pic."
+  "cpuSummary": "CPU : moyenne {average}%, pic {peak}% ; mesure du pic : {time}. Les valeurs des processus sont des moyennes par mesure et ne prouvent pas la cause d’un bref pic.",
+  "trend": {
+    "memory": "Hausse de mémoire +{increase}"
+  }
 }

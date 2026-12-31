@@ -145,6 +145,16 @@ impl Desktop {
             self.load_history(window, cx);
             return;
         }
+        if pending.command == "history_memory_trends" {
+            let loaded = self
+                .data
+                .get("historyWindow")
+                .cloned()
+                .unwrap_or(Value::Null);
+            if loaded["from"] != pending.args["from"] || loaded["to"] != pending.args["to"] {
+                return;
+            }
+        }
         // A late acceptance of a proposal that had already expired is told to
         // the user; an ordinary answer or rejection needs no notice.
         if pending.command == "ai_action_decide" {
@@ -620,6 +630,22 @@ impl Desktop {
                 }
                 if pending.command == "history_series" {
                     self.history_answered(&pending.args, window, cx);
+                    let loaded = self
+                        .data
+                        .get("historyWindow")
+                        .cloned()
+                        .unwrap_or(Value::Null);
+                    if let (Some(from), Some(to)) = (loaded["from"].as_i64(), loaded["to"].as_i64())
+                    {
+                        self.data.remove("historyMemoryTrends");
+                        self.request(
+                            "history_memory_trends",
+                            json!({"from": from, "to": to}),
+                            Some("historyMemoryTrends"),
+                            window,
+                            cx,
+                        );
+                    }
                 }
                 if pending.command == "watch_process"
                     && matches!(

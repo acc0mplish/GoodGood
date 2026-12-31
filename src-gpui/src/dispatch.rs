@@ -613,6 +613,14 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             argument::<i64>(&args, "ts")?,
         ))
         .expect("serializable command response")),
+        "history_memory_trends" => {
+            Ok(serde_json::to_value(crate::commands::history_memory_trends(
+                host.state(),
+                argument::<i64>(&args, "from")?,
+                argument::<i64>(&args, "to")?,
+            ))
+            .expect("serializable command response"))
+        }
         "history_usage" => Ok(
             serde_json::to_value(crate::commands::history_usage(host.state()))
                 .expect("serializable command response"),

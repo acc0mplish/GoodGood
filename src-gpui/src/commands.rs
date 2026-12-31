@@ -14,7 +14,9 @@ use goodgood_core::docker::{ContainerView, Shared as DockerState};
 use goodgood_core::filelock::{self, LockReport};
 use goodgood_core::hardware::disk_details::guard::{Begin, Guard};
 use goodgood_core::hardware::disk_details::{DiskDetails, DiskQuery, DiskQueryState};
-use goodgood_core::history::{self as core_history, HistoryMoment, HistoryPoint, HistoryUsage};
+use goodgood_core::history::{
+    self as core_history, HistoryMemoryTrends, HistoryMoment, HistoryPoint, HistoryUsage,
+};
 use goodgood_core::inspect::{self, InspectReply};
 use goodgood_core::installed_apps::{self, FolderApps, InstalledApps};
 use goodgood_core::rules::events::EventsView;
@@ -2493,6 +2495,15 @@ pub fn history_series(
 
 pub fn history_moment(dir: State<'_, HistoryDir>, ts: i64) -> Option<HistoryMoment> {
     core_history::moment(&dir.0, ts)
+}
+
+/// Process instances whose memory grew steadily in `[from, to]`.
+pub fn history_memory_trends(
+    dir: State<'_, HistoryDir>,
+    from: i64,
+    to: i64,
+) -> HistoryMemoryTrends {
+    core_history::memory_trends(&dir.0, from, to)
 }
 
 pub fn history_usage(dir: State<'_, HistoryDir>) -> HistoryUsage {

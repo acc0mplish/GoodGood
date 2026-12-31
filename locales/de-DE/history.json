@@ -75,8 +75,17 @@
   "busiest": "Am stärksten ausgelastete Prozesse",
   "busiestAt": "Am stärksten ausgelastete Prozesse bei {time}",
   "hint": {
-    "pick": "Klicken Sie auf einen beliebigen Zeitpunkt in den Diagrammen, um die Prozesse zu diesem Zeitpunkt anzuzeigen",
+    "pick": "Klicken Sie auf einen beliebigen Zeitpunkt in den Diagrammen, um die Prozesse zu diesem Zeitpunkt anzuzeigen, oder ziehen Sie mit Umschalt für Bereichsstatistiken",
     "move": "Mit ← → im Diagramm durch die Zeit wechseln; mit Esc zu den neuesten Daten zurückkehren"
+  },
+  "selection": {
+    "title": "Ausgewählter Bereich",
+    "min": "Min. {value} · {time}",
+    "average": "Mittel {value}",
+    "max": "Max. {value} · {time}",
+    "clear": "Auswahl aufheben",
+    "aboveCaution": "Über Achtung",
+    "aboveDanger": "Über Gefahr"
   },
   "noRecordAt": "Keine Aufzeichnung für diesen Zeitpunkt",
   "earliest": "Frühester Datensatz",

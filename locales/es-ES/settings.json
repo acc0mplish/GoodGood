@@ -282,6 +282,10 @@
       "pixel": "Ahorro de energía (pasos de píxel)",
       "off": "Desactivada (un paso por muestra)"
     },
+    "chartGrid": {
+      "title": "Cuadrícula de gráficos",
+      "desc": "Muestra líneas horizontales de referencia y marcas verticales de tiempo."
+    },
     "acceleration": {
       "title": "Aceleración por hardware",
       "desc": "Desactivada dibuja con la CPU para reducir el uso de la GPU.",
@@ -734,6 +738,18 @@
     "afterOnboarding": "Tras autorizar, puede continuar con la guía. Al finalizarla, GoodGood se reinicia para aplicar los permisos seleccionados.",
     "standardAccount": "Sin identidad de administrador, el inicio automático como administrador no está disponible."
   },
+  "thresholds": {
+    "title": "Umbrales de uso",
+    "desc": "Se comparten en colores de tabla, avisos y líneas de umbral de gráficos.",
+    "resourceTitle": "Umbral de uso de {resource}",
+    "caution": "Aviso",
+    "danger": "Peligro",
+    "cpu": "CPU",
+    "gpu": "GPU",
+    "memory": "Memoria",
+    "disk": "Disco",
+    "network": "Red"
+  },
   "appearance": {
     "scaleTitle": "Escala de la interfaz",
     "scaleDesc": "Ajusta texto, iconos y controles del 80 % al 150 %.",
@@ -744,6 +760,13 @@
     "fontFamilySystem": "Fuente del sistema",
     "fontFamilyPretendard": "Pretendard",
     "fontFamilyFreesentation": "Freesentation",
+    "heat": {
+      "title": "Énfasis de color",
+      "desc": "Controla la intensidad de los colores de uso en la tabla.",
+      "normal": "Normal",
+      "subtle": "Suave",
+      "off": "Apagado"
+    },
     "reset": "Restablecer",
     "saveFailed": "No se pudieron guardar las preferencias de la interfaz. Compruebe que se pueda escribir en la carpeta de configuración."
   }

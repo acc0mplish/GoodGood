@@ -241,6 +241,17 @@
     "toastBody": "최대 {peak}, 기준 {threshold}, {seconds}초 지속",
     "viewPerformance": "성능에서 보기",
     "viewHistory": "기록에서 보기",
+    "killTop": "상위 프로세스 끝내기: {name}",
+    "addRule": "규칙 추가: {name}",
+    "snoozeHour": "1시간 끄기",
+    "snoozeRun": "이 실행 동안 다시 알리지 않기",
+    "temperatureSource": {
+      "title": "CPU 온도 경고 기준",
+      "desc": "평균 온도 또는 최고 코어 온도로 판정합니다.",
+      "label": "CPU 온도 기준",
+      "average": "평균",
+      "peakCore": "최고 코어"
+    },
     "columns": {
       "time": "시각",
       "metric": "항목",
@@ -254,7 +265,9 @@
       "memoryUsage": { "name": "메모리 사용률" },
       "gpuUsage": { "name": "GPU 사용률" },
       "gpuTemperature": { "name": "GPU 온도" },
-      "diskTemperature": { "name": "디스크 온도" }
+      "diskUsage": { "name": "디스크 사용량" },
+      "diskTemperature": { "name": "디스크 온도" },
+      "networkUsage": { "name": "네트워크 사용량" }
     }
   }
 }

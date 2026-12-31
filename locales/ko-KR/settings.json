@@ -282,6 +282,10 @@
       "pixel": "절전(픽셀 단위)",
       "off": "끔(샘플당 1단계)"
     },
+    "chartGrid": {
+      "title": "그래프 격자",
+      "desc": "가로 기준선과 세로 시간 눈금을 표시합니다."
+    },
     "acceleration": {
       "title": "하드웨어 가속",
       "desc": "끄면 CPU로 그려 GPU 부하를 줄입니다.",
@@ -694,6 +698,18 @@
     "afterOnboarding": "권한을 부여한 후 설정을 계속하십시오. 설정이 끝나면 GoodGood이 선택한 권한으로 다시 시작됩니다.",
     "standardAccount": "관리자 ID가 없어 자동 관리자 시작을 사용할 수 없습니다."
   },
+  "thresholds": {
+    "title": "사용량 기준",
+    "desc": "표 색, 경고 판정, 그래프 임계선에 함께 쓰입니다.",
+    "resourceTitle": "{resource} 사용량 기준",
+    "caution": "주의",
+    "danger": "위험",
+    "cpu": "CPU",
+    "gpu": "GPU",
+    "memory": "메모리",
+    "disk": "디스크",
+    "network": "네트워크"
+  },
   "appearance": {
     "scaleTitle": "인터페이스 배율",
     "scaleDesc": "텍스트, 아이콘, 컨트롤 크기를 80%에서 150%까지 조정합니다.",
@@ -704,6 +720,13 @@
     "fontFamilySystem": "시스템 글꼴",
     "fontFamilyPretendard": "Pretendard",
     "fontFamilyFreesentation": "Freesentation",
+    "heat": {
+      "title": "색 강조",
+      "desc": "표의 사용량 색 강조를 조절합니다.",
+      "normal": "보통",
+      "subtle": "약하게",
+      "off": "끔"
+    },
     "reset": "초기화",
     "saveFailed": "인터페이스 환경 설정을 저장하지 못했습니다. 구성 폴더에 쓸 수 있는지 확인하십시오."
   }

@@ -738,6 +738,7 @@ impl Desktop {
             layout["watch"] = json!(self.data.get("processWatch").map(|watch|json!({"pid":watch["pid"],"state":watch["state"],"mode":watch["mode"],"runs":values(&watch["runs"]).len(),"liveRuns":watch["liveRuns"],"points":values(&watch["points"]).len(),"missing":values(&watch["points"]).iter().filter(|point|point["memory"].is_null()).count()})));
             layout["history"]["zoom"] = json!(self.history_zoom);
             layout["history"]["brush"] = json!(self.history_brush);
+            layout["history"]["selection"] = json!(self.history_selection);
             layout["inspectPanel"] = match self.ui.inspect.as_ref() {
                 Some(state) => json!({
                     "open": true,

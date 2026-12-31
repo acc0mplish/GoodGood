@@ -29,7 +29,10 @@
     "show": "GoodGood anzeigen",
     "quit": "Beenden",
     "update": "Update auf {version}…",
-    "tooltip": "CPU {cpu} % Speicher {memory} %"
+    "tooltip": "CPU {cpu} % Speicher {memory} %",
+    "tooltipMemory": "Speicher {memory} %",
+    "tooltipGpu": "GPU {gpu} %",
+    "tooltipNetwork": "Netzwerk ↓ {received}  ↑ {sent}"
   },
   "startup": {
     "managed": "Diese App erlaubt keine manuellen Änderungen an dieser Startaufgabe.",

@@ -77,8 +77,17 @@
   "busiest": "Processus les plus chargés",
   "busiestAt": "Processus les plus chargés à {time}",
   "hint": {
-    "pick": "Cliquez à tout moment sur les graphiques pour voir les processus à ce moment-là",
+    "pick": "Cliquez à tout moment sur les graphiques pour voir les processus à ce moment-là, ou faites glisser avec Maj pour afficher les statistiques de la plage",
     "move": "Appuyez sur ← → sur les graphiques pour parcourir le temps, Esc pour revenir aux dernières"
+  },
+  "selection": {
+    "title": "Plage sélectionnée",
+    "min": "Min. {value} · {time}",
+    "average": "Moy. {value}",
+    "max": "Max. {value} · {time}",
+    "clear": "Effacer la sélection",
+    "aboveCaution": "Dépasse l’attention",
+    "aboveDanger": "Dépasse le danger"
   },
   "noRecordAt": "Aucun enregistrement à cet instant",
   "earliest": "Premier enregistrement",

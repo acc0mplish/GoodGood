@@ -50,6 +50,7 @@ mod star;
 mod tables;
 mod test_control;
 mod theme;
+mod thresholds;
 mod tips;
 mod tray;
 mod type_search;
@@ -571,6 +572,9 @@ struct Desktop {
     /// A brush selection being dragged on the history plot: raw start and
     /// current times.
     history_brush: Option<(f64, f64)>,
+    /// A chosen history interval whose statistics and threshold exceedances
+    /// are shown until cleared.
+    history_selection: Option<(i64, i64)>,
     /// The history plot's bounds, as last laid out.
     history_plot_bounds: Rc<Cell<Bounds<Pixels>>>,
     /// An export's save dialogs or writing are in progress.
@@ -835,6 +839,7 @@ impl Desktop {
             history_zoom: None,
             history_zoom_base: None,
             history_brush: None,
+            history_selection: None,
             history_plot_bounds: Rc::new(Cell::new(Bounds::default())),
             history_exporting: false,
             history_hover: None,

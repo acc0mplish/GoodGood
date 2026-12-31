@@ -942,15 +942,21 @@ pub fn set_close_to_tray(
 /// one given changes, and the icon follows at once.
 pub fn set_tray(
     app: crate::native_runtime::Host,
+    state: State<'_, AppState>,
     icon: Option<TrayIcon>,
+    metric: Option<crate::settings::TrayMetric>,
     card: Option<bool>,
     menu: Option<TrayMenu>,
 ) -> Result<SettingsView, String> {
+    let before = app.state::<SettingsStore>().get();
     let saved = app
         .state::<SettingsStore>()
         .update(|s| {
             if let Some(icon) = icon {
                 s.tray_icon = icon;
+            }
+            if let Some(metric) = metric {
+                s.tray_metric = metric;
             }
             if let Some(card) = card {
                 s.tray_card = card;
@@ -961,6 +967,9 @@ pub fn set_tray(
         })
         .map_err(|e| e.to_string())?;
     shell::apply_tray(&saved);
+    if saved.tray_icon != before.tray_icon || saved.tray_metric != before.tray_metric {
+        state.sampler.send(Control::Refresh);
+    }
     Ok(settings_view(&app))
 }
 
@@ -1187,8 +1196,29 @@ pub fn set_alerts(
 ) -> Result<SettingsView, String> {
     let alerts = alerts.sanitized();
     app.state::<SettingsStore>()
-        .update(|s| s.alerts = alerts)
+        .update(|s| {
+            s.alerts = alerts;
+            s.thresholds.apply_to_alerts(&mut s.alerts);
+        })
         .map_err(|e| e.to_string())?;
+    Ok(settings_view(&app))
+}
+
+/// Replaces the shared usage thresholds; the table heat, tray icon, usage
+/// alert rules and chart lines follow on the next draw.
+pub fn set_thresholds(
+    app: crate::native_runtime::Host,
+    state: State<'_, AppState>,
+    thresholds: goodgood_core::thresholds::UsageThresholds,
+) -> Result<SettingsView, String> {
+    let thresholds = thresholds.sanitized();
+    app.state::<SettingsStore>()
+        .update(|s| {
+            s.thresholds = thresholds;
+            s.thresholds.apply_to_alerts(&mut s.alerts);
+        })
+        .map_err(|e| e.to_string())?;
+    state.sampler.send(Control::Refresh);
     Ok(settings_view(&app))
 }
 

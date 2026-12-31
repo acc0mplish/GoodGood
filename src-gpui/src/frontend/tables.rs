@@ -86,6 +86,8 @@ struct TableLayout<'a> {
     totals: HashMap<String, String>,
     bits: bool,
     scope: (&'a str, &'a str),
+    thresholds: &'a goodgood_core::thresholds::UsageThresholds,
+    memory_total: f64,
     /// The process list the automatic column widths measure (`WidthRows`).
     measured: Option<Arc<Vec<WidthRow>>>,
 }
@@ -679,6 +681,8 @@ pub(super) struct NativeTable {
     font_family: SharedString,
     locale: goodgood_core::i18n::Locale,
     bits: bool,
+    thresholds: goodgood_core::thresholds::UsageThresholds,
+    memory_total: f64,
     scope: (String, String),
     totals: HashMap<String, String>,
     auto_widths: widths::AutoWidths,
@@ -1065,6 +1069,8 @@ impl NativeTable {
             font_family: "".into(),
             locale: goodgood_core::i18n::locale(),
             bits: false,
+            thresholds: goodgood_core::thresholds::UsageThresholds::default(),
+            memory_total: 0.,
             scope: (String::new(), String::new()),
             totals: HashMap::new(),
             auto_widths: Default::default(),
@@ -1090,6 +1096,8 @@ impl NativeTable {
             totals,
             bits,
             scope,
+            thresholds,
+            memory_total,
             measured,
         } = layout;
         let rows_changed = !Arc::ptr_eq(&self.rows, &rows);
@@ -1100,7 +1108,10 @@ impl NativeTable {
             .is_some_and(|measured| !Arc::ptr_eq(&self.measured, measured));
         let totals_changed = self.totals != totals;
         let locale = goodgood_core::i18n::locale();
-        self.cell_values.configure(&rows, page, bits, cx);
+        self.cell_values
+            .configure(&rows, page, bits, thresholds, memory_total, cx);
+        self.thresholds = thresholds.clone();
+        self.memory_total = memory_total;
         if rows_changed || self.page != page {
             self.group_view.groups = Rc::new(if page == "processes" {
                 groups::groups(&rows)
@@ -2457,6 +2468,8 @@ impl Desktop {
             let totals = self.process_column_totals(&column_preferences);
             let bits = self.prefs.get::<String>("netUnit", "bytes".into()) == "bits";
             let scope = (self.view.as_str(), self.query.as_str());
+            let thresholds = self.thresholds();
+            let memory_total = number(&self.snapshot["system"], "memTotal");
             let measured = self.width_rows.as_ref().map(|built| built.rows.clone());
             let selected = self
                 .selected
@@ -2477,6 +2490,8 @@ impl Desktop {
                         totals,
                         bits,
                         scope,
+                        thresholds: &thresholds,
+                        memory_total,
                         measured,
                     },
                     sort,
@@ -2675,6 +2690,8 @@ impl Desktop {
         let column_preferences = columns::Preferences::load(&self.prefs);
         let bits = self.prefs.get::<String>("netUnit", "bytes".into()) == "bits";
         let scope = (self.view.as_str(), self.query.as_str());
+        let thresholds = self.thresholds();
+        let memory_total = number(&self.snapshot["system"], "memTotal");
         let measured = self.width_rows.as_ref().map(|built| built.rows.clone());
         let available = window.viewport_size().width
             - px(24.)
@@ -2708,6 +2725,8 @@ impl Desktop {
                 || delegate.font_size != theme::font(12.)
                 || delegate.font_family != cx.theme().font_family
                 || delegate.bits != bits
+                || delegate.thresholds != thresholds
+                || delegate.memory_total.to_bits() != memory_total.to_bits()
                 || delegate.locale != goodgood_core::i18n::locale()
         };
         let totals = if stale {
@@ -2737,6 +2756,8 @@ impl Desktop {
                         totals,
                         bits,
                         scope,
+                        thresholds: &thresholds,
+                        memory_total,
                         measured,
                     },
                     sort,

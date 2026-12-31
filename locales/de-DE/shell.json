@@ -241,6 +241,17 @@
     "toastBody": "Höchstwert {peak}, Schwelle {threshold}, {seconds} Sek.",
     "viewPerformance": "In Leistung anzeigen",
     "viewHistory": "Im Verlauf anzeigen",
+    "killTop": "Obersten Prozess beenden: {name}",
+    "addRule": "Regel hinzufügen: {name}",
+    "snoozeHour": "1 Stunde stumm",
+    "snoozeRun": "In diesem Lauf nicht mehr melden",
+    "temperatureSource": {
+      "title": "Basis für CPU-Temperaturwarnung",
+      "desc": "Verwendet die Durchschnittstemperatur oder den heißesten Kern.",
+      "label": "CPU-Temperaturbasis",
+      "average": "Durchschnitt",
+      "peakCore": "Heißester Kern"
+    },
     "columns": {
       "time": "Zeit",
       "metric": "Element",
@@ -254,7 +265,9 @@
       "memoryUsage": { "name": "Speicherauslastung" },
       "gpuUsage": { "name": "GPU-Auslastung" },
       "gpuTemperature": { "name": "GPU-Temperatur" },
-      "diskTemperature": { "name": "Festplattentemperatur" }
+      "diskUsage": { "name": "Festplattennutzung" },
+      "diskTemperature": { "name": "Festplattentemperatur" },
+      "networkUsage": { "name": "Netznutzung" }
     }
   }
 }

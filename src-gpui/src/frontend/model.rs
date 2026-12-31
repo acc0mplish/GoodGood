@@ -1551,6 +1551,38 @@ pub fn cpu_temperature(hw: &Value) -> Option<f64> {
         })
 }
 
+/// The CPU temperature reading chosen for alerts: the package or mean core
+/// temperature for `Average`, or the hottest core for `PeakCore`.
+pub fn cpu_temperature_for(
+    hw: &Value,
+    source: goodgood_core::alerts::TemperatureSource,
+) -> Option<f64> {
+    let sensors = &hw["cpuSensors"];
+    let cores = values(&sensors["coreTemperatures"])
+        .iter()
+        .filter_map(|core| core["celsius"].as_f64())
+        .collect::<Vec<_>>();
+    let package = sensors["packageCelsius"].as_f64();
+    let thermal = values(&hw["thermal"])
+        .iter()
+        .filter_map(|zone| zone["celsius"].as_f64())
+        .reduce(f64::max);
+    match source {
+        goodgood_core::alerts::TemperatureSource::Average => {
+            if let Some(package) = package {
+                Some(package)
+            } else if !cores.is_empty() {
+                Some(cores.iter().sum::<f64>() / cores.len() as f64)
+            } else {
+                thermal
+            }
+        }
+        goodgood_core::alerts::TemperatureSource::PeakCore => {
+            cores.into_iter().reduce(f64::max).or(package).or(thermal)
+        }
+    }
+}
+
 pub struct Timeline {
     pub samples: HashMap<String, VecDeque<(f64, Option<f64>)>>,
     /// Sample times of the process and app histories, oldest first.
@@ -3908,6 +3940,34 @@ mod tests {
         assert!(
             apps.iter()
                 .any(|row| row.members.len() == 2 && row.highlight)
+        );
+    }
+
+    #[test]
+    fn cpu_temperature_source_picks_the_mean_or_the_hottest_core() {
+        use goodgood_core::alerts::TemperatureSource;
+        let hardware = json!({
+            "cpuSensors": {"coreTemperatures": [{"celsius": 60}, {"celsius": 80}]},
+            "thermal": [{"celsius": 50}]
+        });
+        assert_eq!(
+            cpu_temperature_for(&hardware, TemperatureSource::Average),
+            Some(70.)
+        );
+        assert_eq!(
+            cpu_temperature_for(&hardware, TemperatureSource::PeakCore),
+            Some(80.)
+        );
+        let package = json!({
+            "cpuSensors": {"packageCelsius": 65, "coreTemperatures": [{"celsius": 60}, {"celsius": 80}]}
+        });
+        assert_eq!(
+            cpu_temperature_for(&package, TemperatureSource::Average),
+            Some(65.)
+        );
+        assert_eq!(
+            cpu_temperature_for(&package, TemperatureSource::PeakCore),
+            Some(80.)
         );
     }
 }

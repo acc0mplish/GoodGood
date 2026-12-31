@@ -282,6 +282,10 @@
       "pixel": "省電力（ピクセル単位）",
       "off": "オフ（サンプルごとに更新）"
     },
+    "chartGrid": {
+      "title": "グラフのグリッド",
+      "desc": "横の基準線と縦の時間目盛りを表示します。"
+    },
     "acceleration": {
       "title": "ハードウェア アクセラレーション",
       "desc": "オフにすると CPU で描画し、GPU の負荷を下げます。",
@@ -700,6 +704,18 @@
     "afterOnboarding": "認証後セットアップを続けてください。セットアップが完了すると、GoodGood は選択した権限で再起動します。",
     "standardAccount": "管理者アカウントがないため、管理者としての自動起動は使用できません。"
   },
+  "thresholds": {
+    "title": "使用量のしきい値",
+    "desc": "表の色、警告の判定、グラフのしきい値線に共通で使います。",
+    "resourceTitle": "{resource} のしきい値",
+    "caution": "注意",
+    "danger": "危険",
+    "cpu": "CPU",
+    "gpu": "GPU",
+    "memory": "メモリ",
+    "disk": "ディスク",
+    "network": "ネットワーク"
+  },
   "appearance": {
     "scaleTitle": "表示倍率",
     "scaleDesc": "テキスト、アイコン、コントロールを 80%～150% に調整します。",
@@ -710,6 +726,13 @@
     "fontFamilySystem": "システム フォント",
     "fontFamilyPretendard": "Pretendard",
     "fontFamilyFreesentation": "Freesentation",
+    "heat": {
+      "title": "色の強調",
+      "desc": "表の使用量の色の強さを調整します。",
+      "normal": "通常",
+      "subtle": "弱く",
+      "off": "オフ"
+    },
     "reset": "リセット",
     "saveFailed": "画面の設定を保存できませんでした。設定フォルダーに書き込み可能か確認してください。"
   }

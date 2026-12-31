@@ -75,8 +75,17 @@
   "busiest": "Busiest processes",
   "busiestAt": "Busiest processes at {time}",
   "hint": {
-    "pick": "Click any moment on the charts to see the processes at that time",
+    "pick": "Click any moment on the charts to see the processes at that time, or Shift-drag to show range statistics",
     "move": "Press ← → on the charts to step through time, Esc to return to the latest"
+  },
+  "selection": {
+    "title": "Selected range",
+    "min": "Min {value} · {time}",
+    "average": "Avg {value}",
+    "max": "Max {value} · {time}",
+    "clear": "Clear selection",
+    "aboveCaution": "Above caution",
+    "aboveDanger": "Above danger"
   },
   "noRecordAt": "No records at this moment",
   "earliest": "Earliest record",

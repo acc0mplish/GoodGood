@@ -22,6 +22,9 @@ pub(super) struct Update {
     pub look: crate::settings::TrayIcon,
     /// The latest CPU load in percent, for a live icon.
     pub load: Option<u8>,
+    /// Percent from which samples turn amber and red.
+    pub caution: u8,
+    pub danger: u8,
     /// The recent loads, oldest first, ending with `load`: the columns of the
     /// live icon that shows them.
     pub recent: [Option<u8>; super::tray_icon::RECENT],
@@ -104,12 +107,14 @@ impl Worker {
     }
 
     /// A new sample: the tooltip and the load a live icon shows.
-    pub fn reading(&self, title: &str, load: u8) {
+    pub fn reading(&self, title: &str, load: u8, caution: u8, danger: u8) {
         self.update(|state| {
             if state.title != title {
                 state.title = title.to_owned();
             }
             state.load = Some(load);
+            state.caution = caution;
+            state.danger = danger;
             state.recent.rotate_left(1);
             *state.recent.last_mut().unwrap() = Some(load);
             true
@@ -251,7 +256,7 @@ mod tests {
             worker.title(&i.to_string());
         }
         for load in 0..=100 {
-            worker.reading("19999", load);
+            worker.reading("19999", load, 80, 90);
         }
         worker.style(TrayIcon::Number, true);
         worker.taskbar(true);
@@ -304,13 +309,14 @@ mod tests {
         let wait = Duration::from_secs(2);
         let first = rx.recv_timeout(wait).unwrap();
         worker.set_standby(true);
-        worker.reading("latest", 100);
+        worker.reading("latest", 100, 80, 90);
         worker.recreate();
         assert!(rx.recv_timeout(Duration::from_millis(100)).is_err());
         worker.set_standby(false);
         let resumed = rx.recv_timeout(wait).unwrap();
         assert_eq!(resumed.title, "latest");
         assert_eq!(resumed.load, Some(100));
+        assert_eq!((resumed.caution, resumed.danger), (80, 90));
         assert_ne!(resumed.generation, first.generation);
         worker.set_standby(true);
         worker.shutdown(wait);

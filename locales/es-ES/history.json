@@ -77,8 +77,17 @@
   "busiest": "Procesos más ocupados",
   "busiestAt": "Procesos más ocupados en {time}",
   "hint": {
-    "pick": "Haga clic en cualquier momento en los gráficos para ver los procesos en ese momento",
+    "pick": "Haga clic en cualquier momento en los gráficos para ver los procesos en ese momento, o mantenga Mayús y arrastre para ver estadísticas del intervalo",
     "move": "Pulse ← → sobre los gráficos para desplazarse en el tiempo y Esc para volver a los datos más recientes"
+  },
+  "selection": {
+    "title": "Intervalo seleccionado",
+    "min": "Mín. {value} · {time}",
+    "average": "Media {value}",
+    "max": "Máx. {value} · {time}",
+    "clear": "Quitar selección",
+    "aboveCaution": "Supera el aviso",
+    "aboveDanger": "Supera el peligro"
   },
   "noRecordAt": "No hay registros en este momento",
   "earliest": "Registro más antiguo",

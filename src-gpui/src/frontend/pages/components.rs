@@ -7,6 +7,7 @@ use crate::frontend::monitors::{
     absent_name, arrange, device_kind, devices, main_gpu_key, metric_color, metric_key,
 };
 use crate::frontend::widgets::Tone;
+use crate::settings::TrayMetric;
 use crate::settings::{DesktopMonitor, MONITOR_OPACITIES, Metric, Reading, TaskbarMonitor};
 
 /// A component of the page: its key (`components.*` texts), its icon and
@@ -255,6 +256,24 @@ impl Desktop {
                 .collect(),
             cx,
         );
+        let metrics = TrayMetric::ALL.map(TrayMetric::key);
+        let metric = text(settings, "trayMetric");
+        let metric = self.segments(
+            "setting-trayMetric",
+            metrics
+                .iter()
+                .map(|value| {
+                    let value = *value;
+                    (
+                        label(&format!("components.metric.{value}.name")),
+                        None,
+                        Action::Invoke("set_tray".into(), json!({ "metric": value })),
+                        metric == value || (metric.is_empty() && value == "cpu"),
+                    )
+                })
+                .collect(),
+            cx,
+        );
         let menus = ["panel", "menu"];
         let menu = text(settings, "trayMenu");
         let menu = self.segments(
@@ -296,6 +315,14 @@ impl Desktop {
                 "components.tray.icon.title",
                 "components.tray.icon.desc",
                 vec![icon],
+                false,
+            ),
+            self.setting_text(
+                "trayMetric",
+                "GaugeIcon",
+                "components.tray.metric.title",
+                "components.tray.metric.desc",
+                vec![metric],
                 false,
             ),
             self.setting_text(

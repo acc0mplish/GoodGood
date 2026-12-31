@@ -8,11 +8,15 @@
   "tray": {
     "icon": {
       "title": "Icône de la zone de notification",
-      "desc": "Affiche l’utilisation du CPU en tendance, part ou chiffre ; ambre à partir de 80 %.",
+      "desc": "Affiche la métrique choisie en tendance, part ou chiffre, avec les couleurs de seuil.",
       "logo": "Icône de l’application",
       "load": "Tendance",
       "share": "Part",
       "number": "Chiffre"
+    },
+    "metric": {
+      "title": "Métrique de l’icône",
+      "desc": "Métrique affichée par les icônes tendance, part et chiffre et leur infobulle."
     },
     "card": {
       "title": "Carte au survol",

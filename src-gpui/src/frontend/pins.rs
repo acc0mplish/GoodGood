@@ -65,6 +65,7 @@ impl Pins {
 
     fn normalize(&mut self) -> bool {
         let before = self.clone();
+        self.manual.retain(|pinned| pinned.create_time > 0);
         self.manual.sort();
         self.manual.dedup();
         if self.manual.len() > MAX_PINS {
@@ -126,7 +127,7 @@ impl Pins {
             self.manual
                 .retain(|saved| !processes.iter().any(|process| process == saved));
             if let Some(watched) = watched
-                && processes.iter().any(|process| *process == *watched)
+                && processes.contains(watched)
             {
                 self.watch_dismissed = Some(watched.key());
             }
@@ -315,8 +316,9 @@ mod tests {
         let live: HashSet<String> = [pinned(10, 100).key(), pinned(10, 200).key()]
             .into_iter()
             .collect();
-        // A reused PID with another creation time is not pinned.
-        assert!(pins.prune(&live, None));
+        // A reused PID with another creation time is not pinned; the live
+        // instance keeps its pin.
+        assert!(!pins.prune(&live, None));
         assert_eq!(pins.manual, [pinned(10, 100)]);
         let other: HashSet<String> = [pinned(10, 200).key()].into_iter().collect();
         assert!(pins.prune(&other, None));
@@ -332,15 +334,15 @@ mod tests {
         assert!(pins.keys(Some(&watched)).contains(&watched.key()));
         // Unpinning the watched process hides its automatic pin until the
         // watch changes.
-        assert!(pins.toggle(&[watched.clone()], false, Some(&watched)));
+        assert!(pins.toggle(std::slice::from_ref(&watched), false, Some(&watched)));
         assert!(!pins.keys(Some(&watched)).contains(&watched.key()));
-        assert!(pins.prune(&HashSet::new(), Some(&watched)) == false);
+        assert!(!pins.prune(&HashSet::new(), Some(&watched)));
         let next_watch = pinned(7, 71);
         assert!(pins.prune(&HashSet::new(), Some(&next_watch)));
         assert!(pins.keys(Some(&next_watch)).contains(&next_watch.key()));
         // Pinning it again clears the dismissal; clearing all pins hides both.
-        assert!(pins.toggle(&[next_watch.clone()], false, Some(&next_watch)));
-        assert!(pins.toggle(&[next_watch.clone()], true, Some(&next_watch)));
+        assert!(pins.toggle(std::slice::from_ref(&next_watch), false, Some(&next_watch)));
+        assert!(pins.toggle(std::slice::from_ref(&next_watch), true, Some(&next_watch)));
         assert!(pins.keys(Some(&next_watch)).contains(&next_watch.key()));
         assert!(pins.clear(Some(&next_watch)));
         assert!(!pins.keys(Some(&next_watch)).contains(&next_watch.key()));

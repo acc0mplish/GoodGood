@@ -311,6 +311,14 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         )
         .map(|value| serde_json::to_value(value).expect("serializable command response"))
         .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "set_top_processes" => crate::commands::set_top_processes(
+            host.clone(),
+            argument::<Option<bool>>(&args, "desktop")?,
+            argument::<Option<bool>>(&args, "trayCard")?,
+            argument::<Option<String>>(&args, "metric")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "set_taskbar_monitor" => crate::commands::set_taskbar_monitor(
             host.clone(),
             argument::<Option<bool>>(&args, "enabled")?,

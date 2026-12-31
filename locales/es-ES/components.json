@@ -20,7 +20,11 @@
     },
     "card": {
       "title": "Tarjeta al pasar el puntero",
-      "desc": "Al pasar el puntero por el icono muestra CPU, memoria, GPU y red."
+      "desc": "Al pasar el puntero por el icono muestra CPU, memoria, GPU y red.",
+      "processes": {
+        "title": "Procesos principales",
+        "desc": "Muestra en la tarjeta los tres procesos que más usan la métrica seleccionada y su uso. Usa la métrica del monitor de escritorio."
+      }
     },
     "menu": {
       "title": "Clic derecho en el icono",
@@ -220,6 +224,15 @@
       "autoHide": "Ocultar en pantalla completa",
       "settings": "Configuración de componentes…",
       "hide": "Desactivar el monitor de escritorio"
+    },
+    "top": {
+      "title": "Procesos principales",
+      "desc": "Muestra los tres procesos que más usan la métrica seleccionada, con su nombre y uso. Selecciona un elemento para abrir los detalles de ese proceso.",
+      "empty": "No hay procesos que mostrar",
+      "metric": {
+        "title": "Métrica",
+        "desc": "Métrica que ordena los procesos principales."
+      }
     }
   },
   "taskbar": {

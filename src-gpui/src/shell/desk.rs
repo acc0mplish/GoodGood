@@ -17,7 +17,7 @@ use std::time::Instant;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::{
     ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONULL, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
-    MonitorFromPoint, MonitorFromRect, MonitorFromWindow,
+    MonitorFromPoint, MonitorFromRect, MonitorFromWindow, ScreenToClient,
 };
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, ReleaseCapture, SetCapture};
@@ -34,6 +34,35 @@ static LOCKED: AtomicBool = AtomicBool::new(false);
 static PRESS: Mutex<Option<Press>> = Mutex::new(None);
 /// When the last click without a drag ended, for a double click.
 static CLICKED: Mutex<Option<Instant>> = Mutex::new(None);
+/// The top-process rows the interface last drew, in client pixels, for a
+/// click to open that process in GoodGood.
+static PROCESS_HITS: Mutex<Vec<ProcessHit>> = Mutex::new(Vec::new());
+
+/// One clickable top-process row of the desktop monitor.
+#[derive(Clone)]
+pub struct ProcessHit {
+    /// Left, top, right, bottom in the window's client pixels.
+    pub rect: [i32; 4],
+    pub pid: serde_json::Value,
+    pub create_time: serde_json::Value,
+}
+
+/// The interface reports the rows it drew for top processes; an empty list
+/// when none are shown.
+pub fn set_process_hits(hits: Vec<ProcessHit>) {
+    if let Ok(mut saved) = PROCESS_HITS.lock() {
+        *saved = hits;
+    }
+}
+
+fn hit_at(hits: &[ProcessHit], point: POINT) -> Option<ProcessHit> {
+    hits.iter()
+        .find(|hit| {
+            let [left, top, right, bottom] = hit.rect;
+            point.x >= left && point.x < right && point.y >= top && point.y < bottom
+        })
+        .cloned()
+}
 
 #[derive(Clone, Copy)]
 struct Press {
@@ -124,6 +153,23 @@ unsafe extern "system" fn procedure(
                     emit(serde_json::json!({ "moved": [origin.x, origin.y] }));
                 }
                 Some(_) => {
+                    let mut point = cursor();
+                    unsafe {
+                        let _ = ScreenToClient(hwnd, &mut point);
+                    }
+                    let hit = PROCESS_HITS
+                        .lock()
+                        .ok()
+                        .and_then(|hits| hit_at(&hits, point));
+                    if let Some(hit) = hit {
+                        if let Ok(mut clicked) = CLICKED.lock() {
+                            *clicked = None;
+                        }
+                        emit(serde_json::json!({
+                            "reveal": {"pid": hit.pid, "createTime": hit.create_time}
+                        }));
+                        return LRESULT(0);
+                    }
                     let mut clicked = CLICKED.lock().unwrap();
                     let double = unsafe { GetDoubleClickTime() } as u128;
                     if clicked.is_some_and(|at| at.elapsed().as_millis() <= double) {
@@ -431,7 +477,26 @@ pub fn set_fullscreen_hidden(hwnd: HWND, hidden: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{covers, hiding_decision};
+    use super::{ProcessHit, covers, hiding_decision, hit_at};
+    use windows::Win32::Foundation::POINT;
+
+    #[test]
+    fn a_process_row_hit_uses_client_pixels_and_ignores_empty_areas() {
+        let hits = vec![ProcessHit {
+            rect: [8, 100, 240, 124],
+            pid: serde_json::json!(7),
+            create_time: serde_json::json!(11),
+        }];
+        let hit = hit_at(&hits, POINT { x: 20, y: 110 }).unwrap();
+        assert_eq!(hit.pid, serde_json::json!(7));
+        assert_eq!(hit.create_time, serde_json::json!(11));
+        assert!(hit_at(&hits, POINT { x: 20, y: 100 }).is_some());
+        // Bottom and right edges are exclusive, as a row is half-open.
+        assert!(hit_at(&hits, POINT { x: 240, y: 110 }).is_none());
+        assert!(hit_at(&hits, POINT { x: 20, y: 124 }).is_none());
+        assert!(hit_at(&hits, POINT { x: 7, y: 110 }).is_none());
+        assert!(hit_at(&[], POINT { x: 20, y: 110 }).is_none());
+    }
 
     #[test]
     fn full_screen_cover_allows_a_small_edge_tolerance() {

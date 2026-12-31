@@ -682,6 +682,66 @@ fn lenient_styles<'de, D: serde::Deserializer<'de>>(
     Ok(styles)
 }
 
+/// The metric that ranks the top processes shown by the desktop monitor and
+/// the tray hover card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TopProcessMetric {
+    #[default]
+    Cpu,
+    Memory,
+    Gpu,
+    Disk,
+    Network,
+}
+
+impl TopProcessMetric {
+    pub const ALL: [Self; 5] = [
+        Self::Cpu,
+        Self::Memory,
+        Self::Gpu,
+        Self::Disk,
+        Self::Network,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Cpu => "cpu",
+            Self::Memory => "memory",
+            Self::Gpu => "gpu",
+            Self::Disk => "disk",
+            Self::Network => "network",
+        }
+    }
+
+    pub fn from_key(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|metric| metric.key() == name)
+    }
+}
+
+/// Optional top-process summaries in the desktop monitor and the tray hover
+/// card. Both share one metric.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TopProcesses {
+    /// The desktop monitor lists the top processes.
+    pub desktop: bool,
+    /// The tray hover card lists the top processes.
+    pub tray_card: bool,
+    /// What the summaries rank processes by.
+    pub metric: TopProcessMetric,
+}
+
+impl Default for TopProcesses {
+    fn default() -> Self {
+        Self {
+            desktop: false,
+            tray_card: false,
+            metric: TopProcessMetric::Cpu,
+        }
+    }
+}
+
 /// The desktop monitor: a small window of live readings that stays on the
 /// desktop outside the main window.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -862,6 +922,32 @@ where
     Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
 }
 
+/// Reads the top-process settings field by field, so one hand-edited bad
+/// value does not discard the others.
+fn lenient_top_processes<'de, D>(d: D) -> Result<TopProcesses, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(d)?;
+    let mut top = TopProcesses::default();
+    if let Some(object) = value.as_object() {
+        if let Some(on) = object.get("desktop").and_then(serde_json::Value::as_bool) {
+            top.desktop = on;
+        }
+        if let Some(on) = object.get("trayCard").and_then(serde_json::Value::as_bool) {
+            top.tray_card = on;
+        }
+        if let Some(metric) = object
+            .get("metric")
+            .and_then(serde_json::Value::as_str)
+            .and_then(TopProcessMetric::from_key)
+        {
+            top.metric = metric;
+        }
+    }
+    Ok(top)
+}
+
 /// Which releases count as updates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -902,6 +988,10 @@ pub struct Settings {
     pub tray_interval: u64,
     #[serde(deserialize_with = "lenient_monitor")]
     pub desktop_monitor: DesktopMonitor,
+    /// Optional top-process summaries for the desktop monitor and the tray
+    /// hover card.
+    #[serde(deserialize_with = "lenient_top_processes")]
+    pub top_processes: TopProcesses,
     #[serde(deserialize_with = "lenient_monitor")]
     pub taskbar_monitor: TaskbarMonitor,
     /// Sustained resource threshold alerts and their session history.
@@ -968,6 +1058,7 @@ impl Default for Settings {
             minimized_interval: DEFAULT_BACKGROUND_INTERVAL,
             tray_interval: DEFAULT_BACKGROUND_INTERVAL,
             desktop_monitor: DesktopMonitor::default(),
+            top_processes: TopProcesses::default(),
             taskbar_monitor: TaskbarMonitor::default(),
             alerts: goodgood_core::alerts::AlertsSettings::default(),
             thresholds: goodgood_core::thresholds::UsageThresholds::default(),
@@ -2038,5 +2129,39 @@ mod tests {
             partial.taskbar_monitor.styles["cpu"].name.as_deref(),
             Some("ok")
         );
+    }
+
+    #[test]
+    fn top_process_settings_start_off_and_read_bad_fields_leniently() {
+        let defaults = Settings::default();
+        assert!(!defaults.top_processes.desktop);
+        assert!(!defaults.top_processes.tray_card);
+        assert_eq!(defaults.top_processes.metric, TopProcessMetric::Cpu);
+        let saved = Settings {
+            top_processes: TopProcesses {
+                desktop: true,
+                tray_card: true,
+                metric: TopProcessMetric::Gpu,
+            },
+            ..Settings::default()
+        };
+        let text = serde_json::to_string(&saved).unwrap();
+        assert!(
+            text.contains(
+                "\"topProcesses\":{\"desktop\":true,\"trayCard\":true,\"metric\":\"gpu\"}"
+            )
+        );
+        let read: Settings = serde_json::from_str(&text).unwrap();
+        assert_eq!(read.top_processes, saved.top_processes);
+        let partial: Settings = serde_json::from_str(
+            r#"{"topProcesses":{"desktop":true,"metric":"nonsense","trayCard":"yes"}}"#,
+        )
+        .unwrap();
+        assert!(partial.top_processes.desktop);
+        assert!(!partial.top_processes.tray_card);
+        assert_eq!(partial.top_processes.metric, TopProcessMetric::Cpu);
+        for metric in TopProcessMetric::ALL {
+            assert_eq!(TopProcessMetric::from_key(metric.key()), Some(metric));
+        }
     }
 }

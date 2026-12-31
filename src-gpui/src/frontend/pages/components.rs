@@ -5,11 +5,12 @@
 use super::*;
 use crate::frontend::monitors::{
     absent_name, arrange, device_kind, devices, main_gpu_key, metric_color, metric_key,
+    top_processes_label,
 };
 use crate::frontend::widgets::Tone;
 use crate::settings::{
     DesktopMonitor, MONITOR_OPACITIES, Metric, Reading, ReadingAlign, ReadingColor, ReadingStyle,
-    TaskbarMonitor, parse_hex_color,
+    TaskbarMonitor, TopProcessMetric, TopProcesses, parse_hex_color,
 };
 
 /// A style as command argument: none when empty.
@@ -371,6 +372,16 @@ impl Desktop {
             window,
             cx,
         );
+        let card_processes = self.setting_toggle(
+            "trayCardProcesses",
+            settings["topProcesses"]["trayCard"]
+                .as_bool()
+                .unwrap_or(false),
+            "set_top_processes",
+            "trayCard",
+            window,
+            cx,
+        );
         let close = self.setting_toggle(
             "closeToTray",
             boolean(settings, "closeToTray"),
@@ -403,6 +414,14 @@ impl Desktop {
                 "components.tray.card.title",
                 "components.tray.card.desc",
                 vec![card],
+                false,
+            ),
+            self.setting_text(
+                "trayCardProcesses",
+                "ListIcon",
+                "components.tray.card.processes.title",
+                "components.tray.card.processes.desc",
+                vec![card_processes],
                 false,
             ),
             self.setting_text(
@@ -1282,6 +1301,39 @@ impl Desktop {
             monitor.auto_hide_fullscreen,
             "autoHideFullscreen",
         );
+        let top: TopProcesses =
+            serde_json::from_value(settings["topProcesses"].clone()).unwrap_or_default();
+        let top_desktop = self.setting_toggle(
+            "desktopTopProcesses",
+            top.desktop,
+            "set_top_processes",
+            "desktop",
+            window,
+            cx,
+        );
+        let top_metric = self.select(
+            "components-top-process-metric",
+            label("components.desktop.top.metric.title"),
+            TopProcessMetric::ALL
+                .iter()
+                .map(|metric| top_processes_label(*metric))
+                .collect(),
+            TopProcessMetric::ALL
+                .iter()
+                .position(|metric| *metric == top.metric),
+            false,
+            move |this, index, window, cx| {
+                let metric = TopProcessMetric::ALL[index];
+                this.request(
+                    "set_top_processes",
+                    json!({ "metric": metric.key() }),
+                    Some("settings"),
+                    window,
+                    cx,
+                );
+            },
+            cx,
+        );
         let styles = self.style_card(
             "desktopStyles",
             "desktopMonitor",
@@ -1367,6 +1419,22 @@ impl Desktop {
                 "components.desktop.autoHide.title",
                 "components.desktop.autoHide.desc",
                 vec![auto_hide],
+                false,
+            ),
+            self.setting_text(
+                "desktopTopProcesses",
+                "ListIcon",
+                "components.desktop.top.title",
+                "components.desktop.top.desc",
+                vec![top_desktop],
+                false,
+            ),
+            self.setting_text(
+                "desktopTopMetric",
+                "GaugeIcon",
+                "components.desktop.top.metric.title",
+                "components.desktop.top.metric.desc",
+                vec![top_metric],
                 false,
             ),
         ]

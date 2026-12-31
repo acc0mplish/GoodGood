@@ -4,6 +4,18 @@
 
 GoodGood の各バージョンにおける、利用者向けの変更内容です。バージョン番号は、年と月、その月のリリース順を付けた 2026.11.0 形式に従います。このファイルは[韓国語の更新履歴](ko-KR.md)を翻訳したもので、各項目が原文に対応しています。
 
+## [2027.1.0](https://github.com/acc0mplish/GoodGood/compare/v2026.12.5...v2027.1.0) - 2027-01-01
+
+### 新機能
+
+- **ポータブル版の自動更新**：ポータブル版は新しいバージョンを自動でダウンロードし、終了時にインストールします。更新後は既存のインスタンスに引き継がず新しいバージョンを別に起動し、設定で終了時の自動インストールをオフにできます。
+- **プロセス一覧とツリー**：複数のプロセスを選んでタスクの終了、効率モード、優先度、一時停止をまとめて適用します。ツリーの自動折りたたみの深さと折りたたんだ親の子孫合計を設定し、完全一致と `/正規表現/` 検索、修飾子のヘルプを使えます。 （[#96](https://github.com/acc0mplish/GoodGood/issues/96)、[#101](https://github.com/acc0mplish/GoodGood/issues/101)、[#102](https://github.com/acc0mplish/GoodGood/issues/102)、[#107](https://github.com/acc0mplish/GoodGood/issues/107)）
+- **プロセス詳細のスレッド**：プロセス詳細にスレッド一覧とスレッドごとの CPU 使用率・優先度・状態を表示します。詳細を閉じるとスレッドの読み取りを止めます。 （[#112](https://github.com/acc0mplish/GoodGood/issues/112)）
+- **モニターとトレイ**：タスクバーモニターをセカンダリモニターに表示し、文字のコントラスト・色・背景の帯を設定します。指標ごとに名前・色・小数桁・配置・使用/全体の形式を選び、P/E/LP E コアと GPU エンジン別の使用率、ボリューム使用率を指標に追加します。トレイの数字アイコンに温度・VRAM・ディスク・バッテリーなどの任意の指標を表示し、デスクトップモニターとマウスオーバーカードに上位プロセスを表示します。 （[#98](https://github.com/acc0mplish/GoodGood/issues/98)、[#104](https://github.com/acc0mplish/GoodGood/issues/104)、[#106](https://github.com/acc0mplish/GoodGood/issues/106)、[#109](https://github.com/acc0mplish/GoodGood/issues/109)、[#110](https://github.com/acc0mplish/GoodGood/issues/110)、[#114](https://github.com/acc0mplish/GoodGood/issues/114)、[#115](https://github.com/acc0mplish/GoodGood/issues/115)）
+- **パフォーマンス・履歴・設定**：概要ダッシュボードを開始ページに選び、メモリ使用量のツリーマップとコア種別・L3 キャッシュ群による論理プロセッサの折りたたみを追加します。履歴のプロセス一覧にメモリ増加傾向のバッジを表示し、サービスの依存関係を見て依存サービスとまとめて停止し、ボリュームのフォルダー別使用量を確認できます。仕事・ゲーム・省電力・サーバー向けのプリセットがあるプロファイルを保存して切り替えます。 （[#92](https://github.com/acc0mplish/GoodGood/issues/92)、[#97](https://github.com/acc0mplish/GoodGood/issues/97)、[#99](https://github.com/acc0mplish/GoodGood/issues/99)、[#100](https://github.com/acc0mplish/GoodGood/issues/100)、[#103](https://github.com/acc0mplish/GoodGood/issues/103)、[#111](https://github.com/acc0mplish/GoodGood/issues/111)、[#113](https://github.com/acc0mplish/GoodGood/issues/113)）
+- **トラフィック診断**：トラフィック要求を名前解決・接続・TLS・最初の応答・本文の受信に分けてボトルネックを表示し、失敗・繰り返す 5xx・遅い応答・証明書の期限切れ間近を根拠と確信度のある診断カードにまとめます。ドメインごとのエラー率と P50/P95/P99 の遅延を集計し、本文を含まない基準線を保存して変更前後を判定します。既知のサービス、機密情報の隠し方、ユーザー診断ルール、構造化 JSON、読み取り専用の AI アクセスツールを追加します。 （[#116](https://github.com/acc0mplish/GoodGood/issues/116)、[#117](https://github.com/acc0mplish/GoodGood/issues/117)、[#118](https://github.com/acc0mplish/GoodGood/issues/118)、[#119](https://github.com/acc0mplish/GoodGood/issues/119)、[#120](https://github.com/acc0mplish/GoodGood/issues/120)、[#121](https://github.com/acc0mplish/GoodGood/issues/121)、[#122](https://github.com/acc0mplish/GoodGood/issues/122)）
+- **非表示中の警告**：ウィンドウが非表示または最小化の間に警告が発生すると、トレイの吹き出しで通知し、クリックするとパフォーマンスページを開きます。おやすみ時間帯はトーストと吹き出しを出さず、警告履歴だけに残します。 （[#105](https://github.com/acc0mplish/GoodGood/issues/105)）
+
 ## [2026.12.5](https://github.com/acc0mplish/GoodGood/compare/v2026.12.4...v2026.12.5) - 2026-12-31
 
 ### 新機能

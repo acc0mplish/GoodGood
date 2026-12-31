@@ -4,6 +4,18 @@
 
 GoodGood 각 버전에서 사용자가 확인할 수 있는 변경 사항입니다. 버전 번호는 연도와 월, 그 달의 릴리즈 순서를 붙인 2026.11.0 형식을 따릅니다. 이 파일이 원문이며, 다른 언어의 변경 기록은 이 파일을 항목별로 번역한 것입니다.
 
+## [2027.1.0](https://github.com/acc0mplish/GoodGood/compare/v2026.12.5...v2027.1.0) - 2027-01-01
+
+### 새 기능
+
+- **포터블 자동 업데이트**: 포터블 버전이 새 버전을 자동으로 내려받고 종료할 때 설치합니다. 업데이트 뒤 새 버전이 기존 인스턴스로 넘어가지 않게 별도로 시작하며, 설정에서 종료 시 자동 설치를 끌 수 있습니다.
+- **프로세스 목록과 트리**: 여러 프로세스를 선택해 한 번에 종료·효율성 모드·우선 순위·일시 중단을 적용합니다. 트리의 자동 접기 깊이와 접힌 부모의 하위 합계를 설정하고, 검색에서 정확 일치와 `/정규식/`, 한정자 도움말을 씁니다. ([#96](https://github.com/acc0mplish/GoodGood/issues/96), [#101](https://github.com/acc0mplish/GoodGood/issues/101), [#102](https://github.com/acc0mplish/GoodGood/issues/102), [#107](https://github.com/acc0mplish/GoodGood/issues/107))
+- **프로세스 상세 스레드**: 프로세스 상세에 스레드 목록과 스레드별 CPU 사용률·우선 순위·상태를 표시합니다. 상세를 닫으면 스레드 읽기를 멈춥니다. ([#112](https://github.com/acc0mplish/GoodGood/issues/112))
+- **모니터와 트레이**: 작업 표시줄 모니터를 보조 모니터에 붙이고 글자 대비·색·배경 띠를 설정합니다. 모니터 지표별 이름·색·소수 자리·정렬과 사용/전체 형식을 고르며, P/E/LP E 코어와 GPU 엔진별 사용률, 볼륨 사용률을 지표로 추가합니다. 트레이 숫자 아이콘에 온도·VRAM·디스크·배터리 같은 임의 지표를 표시하고, 데스크톱 모니터와 마우스 올림 카드에 상위 프로세스를 보여 줍니다. ([#98](https://github.com/acc0mplish/GoodGood/issues/98), [#104](https://github.com/acc0mplish/GoodGood/issues/104), [#106](https://github.com/acc0mplish/GoodGood/issues/106), [#109](https://github.com/acc0mplish/GoodGood/issues/109), [#110](https://github.com/acc0mplish/GoodGood/issues/110), [#114](https://github.com/acc0mplish/GoodGood/issues/114), [#115](https://github.com/acc0mplish/GoodGood/issues/115))
+- **성능·기록·설정**: 개요 대시보드를 시작 페이지로 고르고, 메모리 사용 트리맵과 논리 프로세서 코어 종류·L3 캐시 묶음을 더합니다. 기록 프로세스 목록에 메모리 증가 추세 배지를 표시하고, 서비스의 의존 서비스를 보고 함께 중지하며, 볼륨에서 폴더별 사용량을 찾아봅니다. 업무·게임·절전·서버용 프리셋이 있는 상황별 프로필을 저장하고 전환합니다. ([#92](https://github.com/acc0mplish/GoodGood/issues/92), [#97](https://github.com/acc0mplish/GoodGood/issues/97), [#99](https://github.com/acc0mplish/GoodGood/issues/99), [#100](https://github.com/acc0mplish/GoodGood/issues/100), [#103](https://github.com/acc0mplish/GoodGood/issues/103), [#111](https://github.com/acc0mplish/GoodGood/issues/111), [#113](https://github.com/acc0mplish/GoodGood/issues/113))
+- **트래픽 진단**: 트래픽 요청을 이름 조회·연결·TLS·첫 응답·본문 수신 단계로 나눠 병목을 보여 주고, 실패·반복 5xx·느린 응답·인증서 만료 임박을 근거와 확신도가 있는 진단 카드로 정리합니다. 도메인별 오류율과 P50/P95/P99 지연을 요약하고, 본문 없는 기준선을 저장해 변경 전후를 판정합니다. 알려진 서비스와 민감 정보 가리기, 사용자 진단 규칙, 구조화 JSON과 AI 접근 도구를 더합니다. ([#116](https://github.com/acc0mplish/GoodGood/issues/116), [#117](https://github.com/acc0mplish/GoodGood/issues/117), [#118](https://github.com/acc0mplish/GoodGood/issues/118), [#119](https://github.com/acc0mplish/GoodGood/issues/119), [#120](https://github.com/acc0mplish/GoodGood/issues/120), [#121](https://github.com/acc0mplish/GoodGood/issues/121), [#122](https://github.com/acc0mplish/GoodGood/issues/122))
+- **숨김 중 경고**: 창이 숨겨지거나 최소화된 동안 경고가 발생하면 트레이 풍선으로 알리고, 클릭하면 성능 페이지를 엽니다. 방해 금지 시간대에는 토스트와 풍선 없이 경고 이력에만 남깁니다. ([#105](https://github.com/acc0mplish/GoodGood/issues/105))
+
 ## [2026.12.5](https://github.com/acc0mplish/GoodGood/compare/v2026.12.4...v2026.12.5) - 2026-12-31
 
 ### 새 기능

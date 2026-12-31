@@ -2644,20 +2644,28 @@ mod tray_reading_tests {
 
     #[test]
     fn a_tray_reading_shows_its_short_figure_and_full_tooltip() {
-        let mut settings = Settings::default();
-        settings.tray_metric = TrayMetric::from("cpuTemperature".to_owned());
+        let settings = Settings {
+            tray_metric: TrayMetric::from("cpuTemperature".to_owned()),
+            ..Default::default()
+        };
         let sample = tray_sample(&snapshot(), &settings);
         assert_eq!(sample.number.as_deref(), Some("72°"));
         assert!(!sample.bar);
         assert_eq!(sample.load, 72);
         assert!(sample.title.contains("72 °C"));
         // The legacy four keep the load's digits and the bar.
-        settings.tray_metric = TrayMetric::CPU;
+        let settings = Settings {
+            tray_metric: TrayMetric::CPU,
+            ..Default::default()
+        };
         let legacy = tray_sample(&snapshot(), &settings);
         assert_eq!(legacy.number, None);
         assert!(legacy.bar);
         // An unreadable reading shows the missing mark instead of a zero.
-        settings.tray_metric = TrayMetric::from("gpuTemperature".to_owned());
+        let settings = Settings {
+            tray_metric: TrayMetric::from("gpuTemperature".to_owned()),
+            ..Default::default()
+        };
         let missing = tray_sample(&snapshot(), &settings);
         assert!(missing.number.is_some());
         assert_ne!(missing.number.as_deref(), Some("0°"));

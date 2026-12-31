@@ -405,7 +405,7 @@ impl Desktop {
             output.truncate(24);
         }
         self.data.insert(
-            "detailsThreads",
+            "detailsThreads".into(),
             json!({
                 "key": key,
                 "access": access,

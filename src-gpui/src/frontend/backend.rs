@@ -1378,7 +1378,7 @@ impl Desktop {
     pub(in crate::frontend) fn process_multi_members(&self) -> Vec<Value> {
         let mut seen = HashSet::new();
         let mut out = Vec::new();
-        for row in &self.rows {
+        for row in self.rows.iter() {
             if row.section.is_none() && self.process_multi.contains(&row.key) {
                 for member in &row.members {
                     if seen.insert(model::instance_key(member)) {
@@ -1732,8 +1732,8 @@ impl Desktop {
                     return;
                 }
                 if expand {
-                    self.tree_expanded.insert(key);
                     self.tree_folded.remove(&key);
+                    self.tree_expanded.insert(key);
                 } else {
                     self.tree_expanded.remove(&key);
                     self.tree_folded.insert(key);

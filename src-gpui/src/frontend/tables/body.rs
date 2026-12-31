@@ -479,7 +479,7 @@ fn row(
         )
         .on_click(cx.listener(move |state, event: &ClickEvent, _, cx| {
             cx.stop_propagation();
-            state.delegate_mut().row_click = (event.modifiers.control, event.modifiers.shift);
+            state.delegate_mut().row_click = (event.modifiers().control, event.modifiers().shift);
             state.set_selected_row(index, cx);
             if event.click_count() == 2 {
                 cx.emit(TableEvent::DoubleClickedRow(index));

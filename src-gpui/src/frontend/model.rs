@@ -2545,6 +2545,7 @@ mod tests {
                         tree_expanded: &empty,
                         tree_folded: &empty,
                         tree_depth: 0,
+                        subtree_sums: false,
                         sections: &empty,
                         hosted: &hosted,
                         visibility: Some(&rules),
@@ -3686,6 +3687,7 @@ mod tests {
             tree_expanded: &empty,
             tree_folded: &empty,
             tree_depth: 0,
+            subtree_sums: false,
             sections: &empty,
             hosted: &hosted,
             visibility: None,
@@ -4147,38 +4149,49 @@ mod tests {
         ];
         let empty = HashSet::new();
         let hosted = HashMap::new();
-        let rows = |depth: usize, expanded: &HashSet<String>, folded: &HashSet<String>| {
+        fn rows<'a>(
+            processes: &'a [Value],
+            empty: &'a HashSet<String>,
+            hosted: &'a HashMap<u64, Vec<String>>,
+            depth: usize,
+            expanded: &'a HashSet<String>,
+            folded: &'a HashSet<String>,
+        ) -> Vec<Row> {
             process_rows(
-                &processes,
+                processes,
                 ProcessOptions {
                     mode: "tree",
                     query: "",
                     sort: "pid",
                     descending: false,
-                    expanded: &empty,
+                    expanded: empty,
                     tree_expanded: expanded,
                     tree_folded: folded,
                     tree_depth: depth,
                     subtree_sums: false,
-                    sections: &empty,
-                    hosted: &hosted,
+                    sections: empty,
+                    hosted,
                     visibility: None,
                     users: None,
-                    user_folds: &empty,
-                    pinned: &empty,
+                    user_folds: empty,
+                    pinned: empty,
                     pinned_only: false,
                     conditions: None,
                     open: false,
                 },
             )
-        };
+        }
+        let rows =
+            |depth, expanded, folded| rows(&processes, &empty, &hosted, depth, expanded, folded);
         assert_eq!(pids(&rows(0, &empty, &empty)), [1]);
         assert_eq!(pids(&rows(1, &empty, &empty)), [1, 2]);
         assert_eq!(pids(&rows(2, &empty, &empty)), [1, 2, 3]);
         let root = identity(&processes[0]);
         let child = identity(&processes[1]);
-        assert_eq!(pids(&rows(2, &empty, &HashSet::from([root.clone()]))), [1]);
-        assert_eq!(pids(&rows(0, &HashSet::from([child]), &empty)), [1, 2, 3]);
+        let folded_root = HashSet::from([root.clone()]);
+        assert_eq!(pids(&rows(2, &empty, &folded_root)), [1]);
+        let both_open = HashSet::from([root, child]);
+        assert_eq!(pids(&rows(0, &both_open, &empty)), [1, 2, 3]);
     }
 
     #[test]
@@ -4216,39 +4229,76 @@ mod tests {
         ];
         let empty = HashSet::new();
         let hosted = HashMap::new();
-        let options = |subtree_sums: bool, tree_expanded: &HashSet<String>| ProcessOptions {
-            mode: "tree",
-            query: "",
-            sort: "pid",
-            descending: false,
-            expanded: &empty,
-            tree_expanded,
-            tree_folded: &empty,
-            tree_depth: 0,
-            subtree_sums,
-            sections: &empty,
-            hosted: &hosted,
-            visibility: None,
-            users: None,
-            user_folds: &empty,
-            pinned: &empty,
-            pinned_only: false,
-            conditions: None,
-            open: false,
-        };
-        let rows = process_rows(&processes, options(true, &empty));
+        fn options<'a>(
+            subtree_sums: bool,
+            tree_expanded: &'a HashSet<String>,
+            empty: &'a HashSet<String>,
+            hosted: &'a HashMap<u64, Vec<String>>,
+        ) -> ProcessOptions<'a> {
+            ProcessOptions {
+                mode: "tree",
+                query: "",
+                sort: "pid",
+                descending: false,
+                expanded: empty,
+                tree_expanded,
+                tree_folded: empty,
+                tree_depth: 0,
+                subtree_sums,
+                sections: empty,
+                hosted,
+                visibility: None,
+                users: None,
+                user_folds: empty,
+                pinned: empty,
+                pinned_only: false,
+                conditions: None,
+                open: false,
+            }
+        }
+        let rows = process_rows(&processes, options(true, &empty, &empty, &hosted));
         assert_eq!(pids(&rows), [1]);
         assert!(rows[0].subtree_sum());
         assert_eq!(rows[0].metric("cpu"), Some(14.));
         assert_eq!(rows[0].metric("mem"), Some(600.));
-        let off = process_rows(&processes, options(false, &empty));
+        let off = process_rows(&processes, options(false, &empty, &empty, &hosted));
         assert_eq!(off[0].metric("cpu"), Some(2.));
         let opened: HashSet<String> = [identity(&processes[0])].into_iter().collect();
-        let expanded = process_rows(&processes, options(true, &opened));
+        let expanded = process_rows(&processes, options(true, &opened, &empty, &hosted));
         assert_eq!(pids(&expanded), [1, 2]);
         assert!(!expanded[0].subtree_sum());
         assert_eq!(expanded[0].metric("cpu"), Some(2.));
         assert!(expanded[1].subtree_sum());
         assert_eq!(expanded[1].metric("cpu"), Some(12.));
+    }
+
+    #[test]
+    fn detail_charts_keep_pid_reuse_and_missing_readings_apart() {
+        let mut timeline = Timeline::new();
+        let sample = |timestamp: u64, pid: u64, created: i64, cpu: Option<f64>| {
+            let mut process = json!({
+                "pid": pid,
+                "createTime": created,
+                "name": "app.exe",
+                "path": "C:/app.exe",
+                "privateWs": 1000,
+            });
+            if let Some(cpu) = cpu {
+                process["cpu"] = json!(cpu);
+            }
+            json!({"timestamp": timestamp, "system": {"cpu": 1}, "processes": [process]})
+        };
+        timeline.push(&sample(0, 1, 1, Some(2.)), 1000.);
+        timeline.push(&sample(1000, 1, 1, None), 1000.);
+        let old = timeline.points("process.1:1.cpu").unwrap();
+        assert_eq!(old, vec![(0., Some(2.)), (1000., None)]);
+        timeline.push(&sample(2000, 1, 2, Some(7.)), 1000.);
+        // The exited instance is gone, and the reused PID starts clean.
+        assert!(timeline.points("process.1:1.cpu").is_none());
+        let new = timeline.points("process.1:2.cpu").unwrap();
+        assert_eq!(new, vec![(2000., Some(7.))]);
+        // The details chart reads the same process and group keys.
+        assert_eq!(timeline.points("process.1:2.mem").unwrap().len(), 1);
+        assert!(timeline.points("group.g:image:c:\\app.exe.cpu").is_some());
     }
 }

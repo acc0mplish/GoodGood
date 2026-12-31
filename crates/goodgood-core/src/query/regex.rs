@@ -31,7 +31,7 @@ impl Class {
             Item::Range(lo, hi) => {
                 let lower = c.to_lowercase().next().unwrap_or(c);
                 let upper = c.to_uppercase().next().unwrap_or(c);
-                (lo <= &lower && lower <= hi) || (lo <= &upper && upper <= hi)
+                (*lo <= lower && lower <= *hi) || (*lo <= upper && upper <= *hi)
             }
             Item::Digit => c.is_ascii_digit(),
             Item::NotDigit => !c.is_ascii_digit(),

@@ -523,7 +523,11 @@ impl Presets {
     }
 
     /// Adds `preset`, replacing one of the same name; false when the list is full.
-    pub(super) fn insert(&mut self, preset: Preset) -> bool {
+    pub(super) fn insert(&mut self, mut preset: Preset) -> bool {
+        let Some(name) = preset_name(&preset.name) else {
+            return false;
+        };
+        preset.name = name;
         if let Some(existing) = self
             .items
             .iter_mut()
@@ -777,7 +781,7 @@ mod tests {
         ]}));
         assert_eq!(parsed.items.len(), 2);
         assert_eq!(parsed.get("Tuning").unwrap().sort, "cpu");
-        assert!(!parsed.get("Tuning").unwrap().descending);
+        assert!(parsed.get("Tuning").unwrap().descending);
         assert_eq!(parsed.get("Unknown").unwrap().sort, "name");
         assert!(!parsed.get("Unknown").unwrap().descending);
         let mut full = Presets::default();

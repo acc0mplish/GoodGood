@@ -4,6 +4,24 @@
 
 Für Benutzer sichtbare Änderungen der einzelnen GoodGood-Versionen. Die Versionsnummern folgen dem Format 2026.11.0: das Jahr, der Monat und die Ordnungszahl der Veröffentlichung in diesem Monat. Diese Datei ist eine Übersetzung des [koreanischen Änderungsprotokolls](ko-KR.md) und entspricht ihm Eintrag für Eintrag.
 
+## [2026.12.5](https://github.com/acc0mplish/GoodGood/compare/v2026.12.4...v2026.12.5) - 2026-12-31
+
+### Neue Funktionen
+
+- **KI-Zugriff und Aktionen**: Der Bestätigungsdialog für KI-Aktionen zeigt die Restzeit und schließt bei Ablauf, zeigt den aktuellen Wert neben der Änderung und setzt bei Prozessbeendigung den Fokus auf Ablehnen mit Unwiderruflich-Hinweis. Die KI-Zugriff-Einstellungen erlauben erneutes Verbinden nach Fehlern und zeigen die letzten Abfragen; bei ausgeblendetem GoodGood wird ein Vorschlag gemeldet. ([#76](https://github.com/acc0mplish/GoodGood/issues/76), [#77](https://github.com/acc0mplish/GoodGood/issues/77), [#78](https://github.com/acc0mplish/GoodGood/issues/78), [#79](https://github.com/acc0mplish/GoodGood/issues/79), [#80](https://github.com/acc0mplish/GoodGood/issues/80), [#84](https://github.com/acc0mplish/GoodGood/issues/84))
+- **Prozessliste**: Prozesse oben anheften oder nur angeheftete anzeigen, schnelle Bedingungs-Chips (Administrator, unsigniert, Netzwerknutzung, Regelübereinstimmung) zum Hervorheben oder Ausblenden nutzen und benannte Such-, Sortier- und Spaltenvorlagen speichern. ([#86](https://github.com/acc0mplish/GoodGood/issues/86), [#87](https://github.com/acc0mplish/GoodGood/issues/87), [#94](https://github.com/acc0mplish/GoodGood/issues/94))
+- **Prozessinspektion**: Ein Tab Verbindungen und Sockets ergänzt Threads, Handles, Module, Speicher und Umgebung und zeigt lauschende und verbundene Sockets des Prozesses. ([#88](https://github.com/acc0mplish/GoodGood/issues/88))
+- **Nutzungsschwellen, Taskleiste und Warnungen**: Warn- und Gefahrenschwellen für CPU, GPU, Speicher, Datenträger und Netzwerk an einer Stelle festlegen, sodass Tabellenfarben, Warnungen und Diagrammlinien sie teilen, mit Stärke der Hervorhebung. Das Taskleistensymbol wählt die Metrik. Warnungen lassen sich für eine Stunde oder die Sitzung stummschalten und bieten obersten Prozess beenden, Regel hinzufügen oder Seite öffnen; die CPU-Temperatur wählt Mittelwert oder heißesten Kern. ([#89](https://github.com/acc0mplish/GoodGood/issues/89), [#90](https://github.com/acc0mplish/GoodGood/issues/90), [#91](https://github.com/acc0mplish/GoodGood/issues/91))
+- **Verlauf und Diagramme**: Mit Umschalt+Ziehen im Verlaufsdiagramm Minimum, Mittelwert, Maximum und Zeiten des Bereichs sowie Bereiche über dem Schwellenwert anzeigen; Diagrammraster ein- oder ausschalten. ([#93](https://github.com/acc0mplish/GoodGood/issues/93), [#95](https://github.com/acc0mplish/GoodGood/issues/95))
+- **Berichtsspeicherung**: Vor dem Speichern Endpfad, Inhalt und Originalwerte bestätigen, Unterordnernamen ändern und danach Status und Größe je Format, Hinweise auf fehlende Schriften sowie Schaltflächen zum Öffnen von HTML, PDF und HWPX sehen. ([#82](https://github.com/acc0mplish/GoodGood/issues/82), [#83](https://github.com/acc0mplish/GoodGood/issues/83))
+- **Alle Protokollkanäle**: Nicht gelesene Kanäle aufklappen für Namen und Gründe und zu Berechtigungseinstellungen oder als Administrator wechseln. ([#81](https://github.com/acc0mplish/GoodGood/issues/81))
+- **Website**: Die Website wird auf GitHub Pages bereitgestellt; die Startseiten-Demo ergänzt Kapitel zu KI-Zugriff und Prozessaktionen, Nur dieses Kapitel abspielen und die aktuelle Abdeckung. ([#85](https://github.com/acc0mplish/GoodGood/issues/85))
+
+### Fehlerbehebungen
+
+- **HWPX-Berichtsbilder**: Bilder in HWPX-Berichten wurden in Hancom Office nicht angezeigt; Bildausschnitt, Transparenz, Drehzentrum und leerer Textknoten wurden korrigiert.
+- **Bildschirmnachweise der Sicherheitsprüfung**: PC-05 zeigt nur laufende Dienste der Leitlinie als Ein-Bildschirm-Liste, PC-06 fasst Programmzahl und Messenger-Kandidaten zusammen, PC-09 schneidet um das Kontrollkästchen zu, und PC-12 fügt einen Bildschirm zur automatischen Anmeldung hinzu.
+- **Website-Texte**: Wartezeit, Kurvenvergleich und Beitragsstatistik zeigten auf der Startseite Code statt Zahlen; korrigiert.
 ## [2026.12.4](https://github.com/acc0mplish/GoodGood/compare/v2026.12.3...v2026.12.4) - 2026-12-31
 
 ### Neue Funktionen

@@ -4,6 +4,24 @@
 
 Modifications visibles par les utilisateurs dans chaque version de GoodGood. Les numéros de version suivent le format 2026.11.0 : l’année, le mois et l’ordre de la version dans le mois. Ce fichier est traduit du [journal des modifications en coréen](ko-KR.md), auquel il correspond entrée par entrée.
 
+## [2026.12.5](https://github.com/acc0mplish/GoodGood/compare/v2026.12.4...v2026.12.5) - 2026-12-31
+
+### Nouvelles fonctionnalités
+
+- **Accès et actions IA**: La boîte de confirmation des actions IA affiche le temps restant et se ferme à l’expiration, montre la valeur actuelle près du changement et, pour l’arrêt d’un processus, met le focus sur Refuser avec la mention irréversible. Les paramètres d’Accès IA permettent de se reconnecter après un échec et listent les requêtes récentes, et signalent une proposition lorsque GoodGood est masqué. ([#76](https://github.com/acc0mplish/GoodGood/issues/76), [#77](https://github.com/acc0mplish/GoodGood/issues/77), [#78](https://github.com/acc0mplish/GoodGood/issues/78), [#79](https://github.com/acc0mplish/GoodGood/issues/79), [#80](https://github.com/acc0mplish/GoodGood/issues/80), [#84](https://github.com/acc0mplish/GoodGood/issues/84))
+- **Liste des processus**: Épinglez des processus en haut ou n’affichez que les épinglés, utilisez des puces de conditions rapides (administrateur, non signé, réseau, règle) pour mettre en évidence ou masquer des lignes, et enregistrez des préréglages nommés de recherche, tri et colonnes. ([#86](https://github.com/acc0mplish/GoodGood/issues/86), [#87](https://github.com/acc0mplish/GoodGood/issues/87), [#94](https://github.com/acc0mplish/GoodGood/issues/94))
+- **Inspection des processus**: Un onglet Connexions et sockets rejoint threads, handles, modules, mémoire et environnement et montre les sockets en écoute et connectés du processus. ([#88](https://github.com/acc0mplish/GoodGood/issues/88))
+- **Seuils d’usage, zone de notification et alertes**: Définissez au même endroit les seuils d’attention et de danger pour CPU, GPU, mémoire, disque et réseau afin que couleurs du tableau, alertes et lignes des graphiques les partagent, avec une intensité d’accentuation. L’icône de notification choisit la métrique. Les alertes se coupent une heure ou pour la session et proposent d’arrêter le processus principal, d’ajouter une règle ou d’ouvrir une page ; la température CPU choisit entre moyenne et cœur le plus chaud. ([#89](https://github.com/acc0mplish/GoodGood/issues/89), [#90](https://github.com/acc0mplish/GoodGood/issues/90), [#91](https://github.com/acc0mplish/GoodGood/issues/91))
+- **Historique et graphiques**: Avec Maj+glisser sur le graphique d’historique, voyez minimum, moyenne, maximum et heures de la plage choisie ainsi que les plages au-dessus du seuil ; activez ou désactivez la grille. ([#93](https://github.com/acc0mplish/GoodGood/issues/93), [#95](https://github.com/acc0mplish/GoodGood/issues/95))
+- **Enregistrement des rapports**: Confirmez le chemin final, le contenu et l’inclusion des valeurs d’origine avant l’enregistrement, modifiez le nom du sous-dossier et voyez ensuite l’état et la taille par format, les avertissements de polices manquantes et des boutons pour ouvrir HTML, PDF et HWPX. ([#82](https://github.com/acc0mplish/GoodGood/issues/82), [#83](https://github.com/acc0mplish/GoodGood/issues/83))
+- **Tous les canaux de journaux**: Dépliez les canaux illisibles pour voir leurs noms et raisons et accéder aux paramètres de permissions ou relancer en administrateur. ([#81](https://github.com/acc0mplish/GoodGood/issues/81))
+- **Site web**: Le site est servi sur GitHub Pages, et la visite de démonstration ajoute les chapitres Accès IA et actions de processus, « Lire ce chapitre seul » et la couverture actuelle. ([#85](https://github.com/acc0mplish/GoodGood/issues/85))
+
+### Corrections
+
+- **Images des rapports HWPX**: Correction des images invisibles dans Hancom Office en ajustant le recadrage, la transparence, le centre de rotation et le nœud de texte vide.
+- **Preuves d’écran de l’audit de sécurité**: PC-05 photographie seulement les services en cours de la liste comme liste d’un écran, PC-06 résume le nombre de programmes et les candidats messagerie, PC-09 recadre autour de la case et PC-12 joint un écran d’ouverture de session automatique.
+- **Textes du site**: Correction des textes de temps d’attente, comparaison de courbes et statistiques de contribution qui affichaient du code au lieu de nombres.
 ## [2026.12.4](https://github.com/acc0mplish/GoodGood/compare/v2026.12.3...v2026.12.4) - 2026-12-31
 
 ### Nouvelles fonctionnalités

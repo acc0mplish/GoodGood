@@ -4,6 +4,24 @@
 
 User-visible changes in each GoodGood release. Version numbers follow the 2026.11.0 format: the year, the month and the order of the release within that month. This file is translated from the [Korean changelog](ko-KR.md), entry for entry.
 
+## [2026.12.5](https://github.com/acc0mplish/GoodGood/compare/v2026.12.4...v2026.12.5) - 2026-12-31
+
+### Features
+
+- **AI access and actions**: The AI action confirmation dialog now shows remaining time and closes when it expires, shows the current value beside the change, and puts focus on Reject with an irreversible label for process termination. AI access settings can reconnect after a connection failure and list recent queries, and GoodGood notifies you when a proposal arrives while it is hidden. ([#76](https://github.com/acc0mplish/GoodGood/issues/76), [#77](https://github.com/acc0mplish/GoodGood/issues/77), [#78](https://github.com/acc0mplish/GoodGood/issues/78), [#79](https://github.com/acc0mplish/GoodGood/issues/79), [#80](https://github.com/acc0mplish/GoodGood/issues/80), [#84](https://github.com/acc0mplish/GoodGood/issues/84))
+- **Process list**: Pin processes to the top or show only pinned processes, use quick condition chips (administrator, unsigned, network use, matches a rule) to highlight or hide rows, and save named search, sort and column presets. ([#86](https://github.com/acc0mplish/GoodGood/issues/86), [#87](https://github.com/acc0mplish/GoodGood/issues/87), [#94](https://github.com/acc0mplish/GoodGood/issues/94))
+- **Process inspection**: A Connections and sockets tab joins threads, handles, modules, memory and environment, showing listening and established sockets of the process. ([#88](https://github.com/acc0mplish/GoodGood/issues/88))
+- **Usage thresholds, tray and alerts**: Set caution and danger thresholds for CPU, GPU, memory, disk and network in one place so table colors, alerts and graph lines share them, with a choice of emphasis strength. The tray icon can show a chosen metric. Alerts can be muted for an hour or the session and offer ending the top process, adding a rule or opening a page; CPU temperature alerts choose between average and hottest core. ([#89](https://github.com/acc0mplish/GoodGood/issues/89), [#90](https://github.com/acc0mplish/GoodGood/issues/90), [#91](https://github.com/acc0mplish/GoodGood/issues/91))
+- **History and graphs**: Shift+drag on a history graph to see the minimum, average, maximum and times of the selected range and intervals above the threshold; turn graph grid lines on or off. ([#93](https://github.com/acc0mplish/GoodGood/issues/93), [#95](https://github.com/acc0mplish/GoodGood/issues/95))
+- **Report saving**: Confirm the final path, contents and whether original values are included before saving, edit the subfolder name, and see per-format status and sizes, missing-font warnings and buttons to open HTML, PDF and HWPX after saving. ([#82](https://github.com/acc0mplish/GoodGood/issues/82), [#83](https://github.com/acc0mplish/GoodGood/issues/83))
+- **All log channels**: Expand unread channels to see their names and reasons and move to permission settings or run as administrator. ([#81](https://github.com/acc0mplish/GoodGood/issues/81))
+- **Website**: The site is served on GitHub Pages, and the home demo tour adds AI access and process action chapters, play-this-chapter-only and a note of the current coverage. ([#85](https://github.com/acc0mplish/GoodGood/issues/85))
+
+### Fixes
+
+- **HWPX report pictures**: Fixed pictures in HWPX reports not showing in Hancom Office by correcting the picture clip, transparency, rotation center and empty text node.
+- **Security audit screen evidence**: PC-05 captures only running guide services as a one-screen list, PC-06 summarizes the installed program count and messenger candidates, PC-09 crops around the checkbox, and PC-12 now attaches an automatic logon screen.
+- **Website text**: Fixed home page wait-time, curve comparison and contribution statistics showing code instead of numbers.
 ## [2026.12.4](https://github.com/acc0mplish/GoodGood/compare/v2026.12.3...v2026.12.4) - 2026-12-31
 
 ### Features

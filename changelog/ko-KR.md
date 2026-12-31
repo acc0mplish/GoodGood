@@ -4,6 +4,24 @@
 
 GoodGood 각 버전에서 사용자가 확인할 수 있는 변경 사항입니다. 버전 번호는 연도와 월, 그 달의 릴리즈 순서를 붙인 2026.11.0 형식을 따릅니다. 이 파일이 원문이며, 다른 언어의 변경 기록은 이 파일을 항목별로 번역한 것입니다.
 
+## [2026.12.5](https://github.com/acc0mplish/GoodGood/compare/v2026.12.4...v2026.12.5) - 2026-12-31
+
+### 새 기능
+
+- **AI 접근과 조치**: AI 조치 확인 창에 남은 시간과 만료 자동 닫기, 변경 전 현재 값, 종료 제안의 거절 기본 포커스와 되돌릴 수 없음 표시를 더합니다. AI 접근 설정의 연결 실패 시 다시 연결하고 최근 질의 기록을 보여 주며, GoodGood이 숨겨져 있을 때 제안 도착을 알립니다. ([#76](https://github.com/acc0mplish/GoodGood/issues/76), [#77](https://github.com/acc0mplish/GoodGood/issues/77), [#78](https://github.com/acc0mplish/GoodGood/issues/78), [#79](https://github.com/acc0mplish/GoodGood/issues/79), [#80](https://github.com/acc0mplish/GoodGood/issues/80), [#84](https://github.com/acc0mplish/GoodGood/issues/84))
+- **프로세스 목록**: 프로세스 상단 고정과 고정한 프로세스만 보기, 관리자·서명 없음·네트워크 사용·규칙 일치 빠른 조건 칩과 강조·숨김, 이름 붙인 검색·정렬·열 구성 프리셋을 더합니다. ([#86](https://github.com/acc0mplish/GoodGood/issues/86), [#87](https://github.com/acc0mplish/GoodGood/issues/87), [#94](https://github.com/acc0mplish/GoodGood/issues/94))
+- **프로세스 검사**: 스레드·핸들·모듈·메모리·환경 탭에 연결·소켓 탭을 더해 프로세스의 수신 대기·연결 중 소켓을 보여 줍니다. ([#88](https://github.com/acc0mplish/GoodGood/issues/88))
+- **사용량 기준과 트레이·경고**: CPU·GPU·메모리·디스크·네트워크 주의·위험 기준을 한 곳에서 정해 표 색·경고·그래프 임계선이 함께 쓰게 하고 색 강조 강도를 고릅니다. 트레이 아이콘이 표시할 지표를 고르며, 경고를 1시간 또는 이번 실행 동안 끄고 알림에서 프로세스 끝내기·규칙 추가·페이지 이동을 실행합니다. 온도 경고 기준은 평균과 최고 코어 중 고릅니다. ([#89](https://github.com/acc0mplish/GoodGood/issues/89), [#90](https://github.com/acc0mplish/GoodGood/issues/90), [#91](https://github.com/acc0mplish/GoodGood/issues/91))
+- **기록과 그래프**: 기록 그래프에서 Shift+끌기로 고른 구간의 최소·평균·최대와 발생 시각, 임계값을 넘은 구간을 표시하고 그래프 격자를 켜고 끕니다. ([#93](https://github.com/acc0mplish/GoodGood/issues/93), [#95](https://github.com/acc0mplish/GoodGood/issues/95))
+- **리포트 저장**: 저장 전에 최종 경로·포함 내용·원문 포함 여부를 확인하고 하위 폴더 이름을 고칠 수 있으며, 저장 결과에 형식별 상태·크기·글꼴 누락 경고와 HTML·PDF·HWPX 바로 열기를 제공합니다. ([#82](https://github.com/acc0mplish/GoodGood/issues/82), [#83](https://github.com/acc0mplish/GoodGood/issues/83))
+- **로그 전체 채널**: 읽지 못한 채널을 펼쳐 이름과 사유를 보고 권한 설정이나 관리자 권한으로 이어 갑니다. ([#81](https://github.com/acc0mplish/GoodGood/issues/81))
+- **웹사이트**: 사이트를 GitHub Pages에서 제공하고, 홈 데모 둘러보기에 AI 접근·프로세스 조치 장과 이 장만 재생, 현재 반영 범위 안내를 더합니다. ([#85](https://github.com/acc0mplish/GoodGood/issues/85))
+
+### 수정
+
+- **HWPX 리포트 사진**: 한컴오피스에서 HWPX 리포트의 사진이 보이지 않던 문제를 고쳐 그림 영역과 투명도, 회전 중심, 빈 텍스트 노드를 바로잡습니다.
+- **보안 점검 화면 증적**: PC-05는 가이드 서비스 중 실행 중인 것만 한 화면 목록으로, PC-06은 설치된 프로그램 수와 메신저 후보 요약으로 찍고, PC-09는 확인란 주변만 잘라 표시하며, PC-12 자동 로그온 화면도 첨부합니다.
+- **웹 페이지 문구**: 홈 페이지의 대기 시간·곡선 비교·기여 통계 문구에 숫자 대신 코드가 표시되던 문제를 고칩니다.
 ## [2026.12.4](https://github.com/acc0mplish/GoodGood/compare/v2026.12.3...v2026.12.4) - 2026-12-31
 
 ### 새 기능

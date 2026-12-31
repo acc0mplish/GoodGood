@@ -2299,7 +2299,7 @@ dependencies = [
 
 [[package]]
 name = "goodgood"
-version = "2026.12.4"
+version = "2026.12.5"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -2333,7 +2333,7 @@ dependencies = [
 
 [[package]]
 name = "goodgood-app"
-version = "2026.12.4"
+version = "2026.12.5"
 dependencies = [
  "anyhow",
  "brotli",
@@ -2357,7 +2357,7 @@ dependencies = [
 
 [[package]]
 name = "goodgood-core"
-version = "2026.12.4"
+version = "2026.12.5"
 dependencies = [
  "log",
  "png 0.18.1",
@@ -2368,7 +2368,7 @@ dependencies = [
 
 [[package]]
 name = "goodgood-document"
-version = "2026.12.4"
+version = "2026.12.5"
 dependencies = [
  "brotli",
  "flate2",
@@ -2384,7 +2384,7 @@ dependencies = [
 
 [[package]]
 name = "goodgood-service"
-version = "2026.12.4"
+version = "2026.12.5"
 dependencies = [
  "goodgood-core",
  "reqwest",
@@ -2396,7 +2396,7 @@ dependencies = [
 
 [[package]]
 name = "goodgood-update-signer"
-version = "2026.12.4"
+version = "2026.12.5"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -2407,7 +2407,7 @@ dependencies = [
 
 [[package]]
 name = "goodgood-window-probe"
-version = "2026.12.4"
+version = "2026.12.5"
 dependencies = [
  "anyhow",
  "half",

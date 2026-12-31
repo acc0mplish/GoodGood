@@ -4,6 +4,24 @@
 
 Cambios visibles para el usuario en cada versión de GoodGood. La numeración sigue el formato 2026.11.0: el año, el mes y el orden de la versión dentro de ese mes. Este archivo es una traducción del [registro de cambios en coreano](ko-KR.md), con correspondencia entrada por entrada.
 
+## [2026.12.5](https://github.com/acc0mplish/GoodGood/compare/v2026.12.4...v2026.12.5) - 2026-12-31
+
+### Nuevas funciones
+
+- **Acceso y acciones de IA**: El cuadro de confirmación de acciones de IA muestra el tiempo restante y se cierra al expirar, muestra el valor actual junto al cambio y, al finalizar procesos, pone el foco en Rechazar con la etiqueta de irreversible. Los ajustes de Acceso de IA permiten reconectar tras un fallo y ver las consultas recientes, y avisan cuando llega una propuesta con GoodGood oculto. ([#76](https://github.com/acc0mplish/GoodGood/issues/76), [#77](https://github.com/acc0mplish/GoodGood/issues/77), [#78](https://github.com/acc0mplish/GoodGood/issues/78), [#79](https://github.com/acc0mplish/GoodGood/issues/79), [#80](https://github.com/acc0mplish/GoodGood/issues/80), [#84](https://github.com/acc0mplish/GoodGood/issues/84))
+- **Lista de procesos**: Fije procesos arriba o muestre solo los fijados, use chips de condiciones rápidas (administrador, sin firma, uso de red, coincide con una regla) para resaltar u ocultar filas, y guarde presets con nombre de búsqueda, orden y columnas. ([#86](https://github.com/acc0mplish/GoodGood/issues/86), [#87](https://github.com/acc0mplish/GoodGood/issues/87), [#94](https://github.com/acc0mplish/GoodGood/issues/94))
+- **Inspección de procesos**: La pestaña Conexiones y sockets se suma a subprocesos, identificadores, módulos, memoria y entorno y muestra los sockets en escucha y conectados del proceso. ([#88](https://github.com/acc0mplish/GoodGood/issues/88))
+- **Umbrales de uso, bandeja y alertas**: Defina en un solo lugar los umbrales de precaución y peligro de CPU, GPU, memoria, disco y red para que compartan color de tabla, alertas y líneas del gráfico, con intensidad del énfasis. El icono de bandeja elige la métrica. Las alertas se silencian durante una hora o la sesión y ofrecen finalizar el proceso principal, añadir una regla o abrir una página; la temperatura de CPU elige media o núcleo más caliente. ([#89](https://github.com/acc0mplish/GoodGood/issues/89), [#90](https://github.com/acc0mplish/GoodGood/issues/90), [#91](https://github.com/acc0mplish/GoodGood/issues/91))
+- **Historial y gráficos**: Con Mayús+arrastrar en el gráfico de historial vea mínimo, media, máximo y horas del tramo elegido y los tramos sobre el umbral; active o desactive la cuadrícula del gráfico. ([#93](https://github.com/acc0mplish/GoodGood/issues/93), [#95](https://github.com/acc0mplish/GoodGood/issues/95))
+- **Guardado de informes**: Confirme la ruta final, el contenido y si incluye valores originales antes de guardar, edite el nombre de la subcarpeta y, al terminar, vea el estado y tamaño por formato, avisos de fuentes ausentes y botones para abrir HTML, PDF y HWPX. ([#82](https://github.com/acc0mplish/GoodGood/issues/82), [#83](https://github.com/acc0mplish/GoodGood/issues/83))
+- **Todos los canales de registro**: Expanda los canales no leídos para ver nombres y motivos y vaya a los ajustes de permisos o ejecute como administrador. ([#81](https://github.com/acc0mplish/GoodGood/issues/81))
+- **Sitio web**: El sitio se sirve en GitHub Pages, y el recorrido de demo de inicio añade capítulos de Acceso de IA y acciones de proceso, reproducir solo este capítulo y la cobertura actual. ([#85](https://github.com/acc0mplish/GoodGood/issues/85))
+
+### Correcciones
+
+- **Imágenes de informes HWPX**: Corregidas las imágenes que no se veían en Hancom Office en informes HWPX ajustando el recorte, la transparencia, el centro de rotación y el nodo de texto vacío.
+- **Evidencia de pantallas de auditoría**: PC-05 captura solo los servicios en ejecución como lista de una pantalla, PC-06 resume cantidad de programas y candidatos a mensajería, PC-09 recorta alrededor de la casilla y PC-12 adjunta una pantalla de inicio de sesión automático.
+- **Textos del sitio**: Corregidos los textos de espera, comparación de curvas y estadísticas de contribución que mostraban código en lugar de números.
 ## [2026.12.4](https://github.com/acc0mplish/GoodGood/compare/v2026.12.3...v2026.12.4) - 2026-12-31
 
 ### Nuevas funciones

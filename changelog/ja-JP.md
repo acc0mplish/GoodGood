@@ -4,6 +4,24 @@
 
 GoodGood の各バージョンにおける、利用者向けの変更内容です。バージョン番号は、年と月、その月のリリース順を付けた 2026.11.0 形式に従います。このファイルは[韓国語の更新履歴](ko-KR.md)を翻訳したもので、各項目が原文に対応しています。
 
+## [2026.12.5](https://github.com/acc0mplish/GoodGood/compare/v2026.12.4...v2026.12.5) - 2026-12-31
+
+### 新機能
+
+- **AI アクセスとアクション**：AI 操作の確認ダイアログに残り時間と期限切れ時の自動終了、変更前の現在値、プロセス終了案では拒否を既定フォーカスにし取り消せない旨を表示します。AI アクセス設定では接続失敗時に再接続でき、最近の問い合わせを表示し、GoodGood が隠れているときは提案の到着を知らせます。([#76](https://github.com/acc0mplish/GoodGood/issues/76), [#77](https://github.com/acc0mplish/GoodGood/issues/77), [#78](https://github.com/acc0mplish/GoodGood/issues/78), [#79](https://github.com/acc0mplish/GoodGood/issues/79), [#80](https://github.com/acc0mplish/GoodGood/issues/80), [#84](https://github.com/acc0mplish/GoodGood/issues/84))
+- **プロセス一覧**：プロセスを先頭に固定して固定のみ表示、管理者・署名なし・ネットワーク使用・ルール一致のクイック条件チップで強調・非表示、名前付きの検索・並べ替え・列構成プリセットを保存できます。([#86](https://github.com/acc0mplish/GoodGood/issues/86), [#87](https://github.com/acc0mplish/GoodGood/issues/87), [#94](https://github.com/acc0mplish/GoodGood/issues/94))
+- **プロセス検査**：スレッド・ハンドル・モジュール・メモリ・環境のタブに接続とソケットのタブを追加し、プロセスの待ち受け・接続中のソケットを表示します。([#88](https://github.com/acc0mplish/GoodGood/issues/88))
+- **使用量の基準・タスクトレイ・警告**：CPU・GPU・メモリ・ディスク・ネットワークの注意・危険基準を一か所で定め、表の色・警告・グラフの基準線が共有し、色の強調度を選べます。タスクトレイのアイコンは表示する指標を選べます。警告は 1 時間または今回の実行中だけ止められ、通知から上位プロセスを終了、ルール追加、ページへ移動できます。CPU 温度の警告基準は平均と最高コアから選べます。([#89](https://github.com/acc0mplish/GoodGood/issues/89), [#90](https://github.com/acc0mplish/GoodGood/issues/90), [#91](https://github.com/acc0mplish/GoodGood/issues/91))
+- **履歴とグラフ**：履歴グラフで Shift+ドラッグした区間の最小・平均・最大と発生時刻、基準を超えた区間を表示し、グラフの格子をオン・オフできます。([#93](https://github.com/acc0mplish/GoodGood/issues/93), [#95](https://github.com/acc0mplish/GoodGood/issues/95))
+- **レポート保存**：保存前に最終パス・内容・元の値を含むかを確認し、サブフォルダー名を編集できます。保存後は形式ごとの状態とサイズ、フォント欠落の警告、HTML・PDF・HWPX を開くボタンを表示します。([#82](https://github.com/acc0mplish/GoodGood/issues/82), [#83](https://github.com/acc0mplish/GoodGood/issues/83))
+- **ログの全チャンネル**：読めなかったチャンネルを展開して名前と理由を確認し、権限設定や管理者として実行へ進めます。([#81](https://github.com/acc0mplish/GoodGood/issues/81))
+- **ウェブサイト**：サイトを GitHub Pages で配信し、ホームのデモツアーに AI アクセスとプロセス操作の章、この章だけ再生、現在の対応範囲の案内を追加しました。([#85](https://github.com/acc0mplish/GoodGood/issues/85))
+
+### 修正
+
+- **HWPX レポートの画像**：Hancom Office で HWPX レポートの画像が表示されない問題を修正し、画像の領域・透明度・回転中心・空のテキストノードを直しました。
+- **セキュリティ点検の画面証拠**：PC-05 はガイド対象のうち実行中のサービスのみを 1 画面の一覧で、PC-06 はインストールされたプログラム数とメッセンジャー候補の要約で撮影し、PC-09 はチェックボックス周辺だけを切り出し、PC-12 の自動ログオン画面も添付します。
+- **ウェブページの文言**：ホームの待ち時間・曲線比較・貢献統計で数字の代わりにコードが表示される問題を修正しました。
 ## [2026.12.4](https://github.com/acc0mplish/GoodGood/compare/v2026.12.3...v2026.12.4) - 2026-12-31
 
 ### 新機能

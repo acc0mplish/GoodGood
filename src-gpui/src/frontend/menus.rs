@@ -1085,6 +1085,11 @@ impl Desktop {
             table.update(cx, |state, cx| state.set_right_clicked_row(None, cx));
         }
         if row.section.is_none() {
+            if self.page == "processes" && !self.process_multi.contains(&row.key) {
+                self.process_multi.clear();
+                self.select_anchor = Some(row.key.clone());
+                self.configure_table(cx);
+            }
             // As a selection by click: revealed audit values are hidden again.
             if select_right_clicked(&mut self.selected, &self.page, &row.key) {
                 self.audit.revealed = None;
@@ -1117,7 +1122,19 @@ impl Desktop {
             return items;
         }
         let mut items = match self.page.as_str() {
-            "processes" => self.process_menu(row),
+            "processes" => {
+                let mut row = row.clone();
+                if self.process_multi.len() > 1 && self.process_multi.contains(&row.key) {
+                    let members = self.process_multi_members();
+                    if members.len() > 1 {
+                        row.members = members;
+                        row.title = label("processes.multi.name");
+                        row.detail.clear();
+                        row.raw = row.members[0].clone();
+                    }
+                }
+                self.process_menu(&row)
+            }
             "services" => self.service_menu(row),
             "startup" => {
                 let raw = &row.raw;

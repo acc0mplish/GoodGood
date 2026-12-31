@@ -53,7 +53,10 @@
       "one": "Changed the priority of {count} process; {failed} couldn't be changed (access denied or already exited).",
       "other": "Changed the priority of {count} processes; {failed} couldn't be changed (access denied or already exited)."
     },
-    "done": "The priority of {name} has been set to “{priority}”."
+    "done": "The priority of {name} has been set to “{priority}”.",
+    "batchTitle": "Change the priority of the selected processes?",
+    "batchBody": "The priority of {count} selected processes will change.",
+    "batchConfirm": "Change priority"
   },
   "ioPriority": {
     "failed": "Couldn't change the I/O priority of {name}. {error}",
@@ -99,7 +102,11 @@
         "other": "Turned off Efficiency mode for {count} processes; {failed} couldn't be changed (access denied or already exited)."
       },
       "done": "Turned off Efficiency mode for {name}."
-    }
+    },
+    "confirmTitle": "Turn on efficiency mode?",
+    "confirmBodyGroup": "Efficiency mode will be applied to {count} processes of {name}.",
+    "confirmBody": "Apply efficiency mode.",
+    "confirm": "Apply efficiency mode."
   },
   "suspend": {
     "title": "Suspend {name}?",
@@ -131,7 +138,11 @@
         "other": "Resumed {count} processes; {failed} couldn't be resumed: {error}"
       },
       "done": "Resumed {name}."
-    }
+    },
+    "resumeTitle": "Resume {name}?",
+    "resumeBodyGroup": "{count} selected processes will resume.",
+    "resumeConfirm": "Resume",
+    "resumeBody": "All threads of PID {pid} will resume."
   },
   "ruleScope": {
     "title": "Add a rule for all processes with this name?",

@@ -341,7 +341,10 @@
   },
   "tree": {
     "expandAll": "Tout développer",
-    "collapseAll": "Tout réduire"
+    "collapseAll": "Tout réduire",
+    "subtreeSum": "Afficher les totaux du sous-arbre",
+    "sumBadge": "Somme",
+    "sumHint": "Les valeurs additionnent ce processus et ses descendants repliés."
   },
   "vitals": {
     "open": "Afficher {device} dans Performances",
@@ -467,5 +470,16 @@
     "empty": "Aucune fenêtre ne se trouve à l’emplacement sélectionné.",
     "missing": "Le processus propriétaire de la fenêtre (PID {pid}) est introuvable. Il s’est peut-être déjà terminé.",
     "failed": "Le sélecteur de fenêtre n’a pas pu démarrer."
+  },
+  "searchHelp": {
+    "hint": "Ajoutez une valeur après un qualificatif pour rechercher dans ce champ.",
+    "exact": "Une valeur entre guillemets correspond exactement au champ, p. ex. name:\"chrome.exe\"",
+    "regex": "Le texte entre barres est une expression régulière, p. ex. /^msedge/",
+    "invalid": "Impossible de lire l’expression régulière : {error}"
+  },
+  "multi": {
+    "selected": "{count} sélectionnés",
+    "name": "Processus sélectionnés",
+    "clear": "Effacer la sélection"
   }
 }

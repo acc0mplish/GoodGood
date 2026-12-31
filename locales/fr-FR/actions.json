@@ -59,7 +59,10 @@
       "many": "Priorité modifiée pour {count} processus ; échecs : {failed} (accès refusé ou processus déjà terminés).",
       "other": "Priorité modifiée pour {count} processus ; échecs : {failed} (accès refusé ou processus déjà terminés)."
     },
-    "done": "La priorité de {name} a été définie sur {priority}."
+    "done": "La priorité de {name} a été définie sur {priority}.",
+    "batchTitle": "Changer la priorité des processus sélectionnés ?",
+    "batchBody": "La priorité de {count} processus sélectionnés va changer.",
+    "batchConfirm": "Changer la priorité"
   },
   "ioPriority": {
     "failed": "Impossible de modifier la priorité d’I/O de {name}. {error}",
@@ -109,7 +112,11 @@
         "other": "Mode d’efficacité désactivé pour {count} processus ; échecs : {failed} (accès refusé ou processus déjà terminés)."
       },
       "done": "Mode d’efficacité désactivé pour {name}."
-    }
+    },
+    "confirmTitle": "Activer le mode efficacité ?",
+    "confirmBodyGroup": "Le mode efficacité sera appliqué à {count} processus de {name}.",
+    "confirmBody": "Appliquer le mode efficacité.",
+    "confirm": "Appliquer le mode efficacité."
   },
   "suspend": {
     "title": "Suspendre {name} ?",
@@ -144,7 +151,11 @@
         "other": "{count} processus repris ; non repris : {failed}. {error}"
       },
       "done": "{name} repris."
-    }
+    },
+    "resumeTitle": "Reprendre {name} ?",
+    "resumeBodyGroup": "{count} processus sélectionnés vont reprendre.",
+    "resumeConfirm": "Reprendre",
+    "resumeBody": "Tous les threads du PID {pid} vont reprendre."
   },
   "ruleScope": {
     "title": "Ajouter une règle pour tous les processus portant ce nom ?",

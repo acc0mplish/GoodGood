@@ -337,7 +337,10 @@
   },
   "tree": {
     "expandAll": "Alle erweitern",
-    "collapseAll": "Alle reduzieren"
+    "collapseAll": "Alle reduzieren",
+    "subtreeSum": "Teilsummen anzeigen",
+    "sumBadge": "Summe",
+    "sumHint": "Die Werte addieren diesen Prozess und seine eingeklappten Nachfahren."
   },
   "vitals": {
     "open": "{device} unter Leistung anzeigen",
@@ -463,5 +466,16 @@
     "empty": "An der gewählten Position befindet sich kein Fenster.",
     "missing": "Der Prozess des Fensters (PID {pid}) wurde nicht gefunden. Er wurde möglicherweise bereits beendet.",
     "failed": "Die Fensterauswahl konnte nicht gestartet werden."
+  },
+  "searchHelp": {
+    "hint": "Hängen Sie einen Wert an einen Qualifizierer an, um dieses Feld zu durchsuchen.",
+    "exact": "Ein Wert in Anführungszeichen entspricht dem ganzen Feld, z. B. name:\"chrome.exe\"",
+    "regex": "Text zwischen Schrägstrichen ist ein regulärer Ausdruck, z. B. /^msedge/",
+    "invalid": "Der reguläre Ausdruck konnte nicht gelesen werden: {error}"
+  },
+  "multi": {
+    "selected": "{count} ausgewählt",
+    "name": "Ausgewählte Prozesse",
+    "clear": "Auswahl aufheben"
   }
 }

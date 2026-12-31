@@ -341,7 +341,10 @@
   },
   "tree": {
     "expandAll": "Expandir todo",
-    "collapseAll": "Contraer todo"
+    "collapseAll": "Contraer todo",
+    "subtreeSum": "Mostrar totales del subárbol",
+    "sumBadge": "Suma",
+    "sumHint": "Los valores suman este proceso y sus descendientes plegados."
   },
   "vitals": {
     "open": "Ver {device} en Rendimiento",
@@ -467,5 +470,16 @@
     "empty": "No hay ninguna ventana en la posición seleccionada.",
     "missing": "No se encontró el proceso propietario de la ventana (PID {pid}). Es posible que haya finalizado.",
     "failed": "No se pudo iniciar el selector de ventana."
+  },
+  "searchHelp": {
+    "hint": "Agregue un valor después de un calificador para buscar en ese campo.",
+    "exact": "Un valor entre comillas coincide con el campo completo, p. ej. name:\"chrome.exe\"",
+    "regex": "El texto entre barras es una expresión regular, p. ej. /^msedge/",
+    "invalid": "No se pudo leer la expresión regular: {error}"
+  },
+  "multi": {
+    "selected": "{count} seleccionados",
+    "name": "Procesos seleccionados",
+    "clear": "Quitar selección"
   }
 }

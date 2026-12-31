@@ -280,6 +280,7 @@ pub(super) struct Frame {
     horizontal: ScrollHandle,
     rows: usize,
     selection: gpui_kit::component::table::TableSelection,
+    multi_selected: Arc<HashSet<String>>,
     right_clicked: Option<usize>,
     /// Whether the rows fill the list's height (the component's `is_filled`).
     filled: bool,
@@ -334,6 +335,7 @@ impl Frame {
             horizontal: state.horizontal_scroll_handle.as_ref().clone(),
             rows,
             selection: state.selection(),
+            multi_selected: delegate.multi_selected.clone(),
             right_clicked: state.right_clicked_row(),
             filled: height > px(0.) && height <= px(ROW_HEIGHT) * rows as f32,
             name: if columns > 0 { width(0) } else { px(0.) },
@@ -412,6 +414,11 @@ fn row(
 ) -> AnyElement {
     use gpui_kit::component::table::TableSelection;
     let selected = frame.selection == TableSelection::Row(index);
+    let multi = state
+        .delegate()
+        .rows
+        .get(index)
+        .is_some_and(|row| frame.multi_selected.contains(&row.key));
     let right_clicked = frame.right_clicked == Some(index);
     let bordered = selected || index + 1 != frame.rows || !frame.filled;
     let dim = state
@@ -438,7 +445,7 @@ fn row(
         .when(bordered, |row| row.border_b_1().border_color(border))
         .refine_style(&style)
         .hover(move |row| {
-            if selected || right_clicked {
+            if selected || multi || right_clicked {
                 row
             } else {
                 row.bg(hover)
@@ -449,7 +456,7 @@ fn row(
             frame: frame.clone(),
             row: index,
         })
-        .when(selected, |row| row.bg(active))
+        .when(selected || multi, |row| row.bg(active))
         // The row a menu was opened on, until the menu shows its own mark.
         .when(right_clicked, |row| {
             row.border_color(gpui_kit::gpui::transparent_white()).child(
@@ -472,6 +479,7 @@ fn row(
         )
         .on_click(cx.listener(move |state, event: &ClickEvent, _, cx| {
             cx.stop_propagation();
+            state.delegate_mut().row_click = (event.modifiers.control, event.modifiers.shift);
             state.set_selected_row(index, cx);
             if event.click_count() == 2 {
                 cx.emit(TableEvent::DoubleClickedRow(index));

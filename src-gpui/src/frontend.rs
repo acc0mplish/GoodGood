@@ -183,6 +183,11 @@ enum Action {
     Show(String, String),
     View(String),
     Select(String),
+    /// Select a process row with Ctrl (toggle) or Shift (range).
+    MultiSelect(String, bool, bool),
+    /// Clears the batch selection of the process list.
+    ClearMulti,
+    MultiAll,
     Fold(String),
     TreeExpand(String, bool),
     TreeExpandAll(bool),
@@ -442,6 +447,10 @@ struct Desktop {
     process_page_height: Rc<Cell<Option<Pixels>>>,
     list: ListState,
     selected: HashMap<String, String>,
+    /// Process rows selected together for batch actions (by row key).
+    process_multi: HashSet<String>,
+    /// The row a Shift range selection grows from.
+    select_anchor: Option<String>,
     data: HashMap<String, Value>,
     /// The connection list as last read, shared with row builds off the UI thread.
     connections: Option<Arc<Value>>,
@@ -757,6 +766,8 @@ impl Desktop {
             queries: HashMap::new(),
             list: ListState::new(0, ListAlignment::Top, px(360.)),
             selected: HashMap::new(),
+            process_multi: HashSet::new(),
+            select_anchor: None,
             data: HashMap::from([("settings".into(), settings), ("info".into(), info)]),
             connections: None,
             connections_read: 0,
@@ -881,6 +892,7 @@ impl Desktop {
             cx.subscribe_in(&search, window, |this, _, event, window, cx| match event {
                 InputEvent::Change => {
                     this.query = this.search.read(cx).value().to_string();
+                    this.process_multi.clear();
                     // The overview has no list to search: the items view does.
                     if this.page == "audit" {
                         let query = this.query.clone();

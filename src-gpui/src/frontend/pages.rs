@@ -173,6 +173,7 @@ impl Desktop {
                 let vitals = self.vitals_band(window, cx);
                 let table = self.table_view(window, cx);
                 let card = self.list_card(table, None, window, cx);
+                let pins = self.pins_controls(cx);
                 div()
                     .relative()
                     .size_full()
@@ -180,6 +181,17 @@ impl Desktop {
                     .flex()
                     .flex_col()
                     .child(vitals)
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(6.))
+                            .px(px(12.))
+                            .pb(px(6.))
+                            .child(pins),
+                    )
                     .child(card)
                     .into_any_element()
             }
@@ -583,6 +595,21 @@ impl Desktop {
                 if let Some(name) = value.as_str() {
                     self.delete_column_preset(name, cx);
                 }
+                return;
+            }
+            "pinProcess" => {
+                self.pin_processes(&value, cx);
+                return;
+            }
+            "unpinAllProcesses" => {
+                self.unpin_all_processes(cx);
+                return;
+            }
+            "processPinnedOnly" => {
+                self.prefs
+                    .set(pins::PINNED_ONLY, value.as_bool().unwrap_or(false));
+                self.rebuild_rows(false, cx);
+                cx.notify();
                 return;
             }
             "processSort" => {
@@ -995,6 +1022,9 @@ impl Desktop {
             .is_some_and(|rules| rules.hides_process(process))
         {
             self.prefs.set(visibility::preference("processes"), false);
+        }
+        if self.pinned_only() {
+            self.prefs.set(pins::PINNED_ONLY, false);
         }
         self.query.clear();
         self.search.update(cx, |s, cx| s.set_value("", window, cx));

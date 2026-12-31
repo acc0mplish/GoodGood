@@ -2064,6 +2064,8 @@ struct WidthShape {
     sections: bool,
     users: model::UserGrouping,
     columns: Vec<String>,
+    pinned: Vec<String>,
+    pinned_only: bool,
     locale: goodgood_core::i18n::Locale,
 }
 /// What the measured list is built from besides the sample, taken on the
@@ -2074,6 +2076,7 @@ pub(in crate::frontend) struct WidthSource {
     hosted: HashMap<u64, Vec<String>>,
     visibility: Option<visibility::Rules>,
     columns: columns::Preferences,
+    pinned: HashSet<String>,
     bits: bool,
 }
 impl WidthSource {
@@ -2096,6 +2099,8 @@ impl WidthSource {
                 visibility: self.visibility.as_ref(),
                 users: users.as_ref(),
                 user_folds: &none,
+                pinned: &self.pinned,
+                pinned_only: self.shape.pinned_only,
                 open: true,
             },
         );
@@ -2185,6 +2190,7 @@ impl Desktop {
             let users = self.user_groups();
             let visibility = self.visibility_rules("processes");
             let hosted = self.hosted_services();
+            let pinned = self.process_pins();
             let options = model::ProcessOptions {
                 mode: &self.view,
                 query: &self.query,
@@ -2197,6 +2203,8 @@ impl Desktop {
                 visibility: visibility.as_ref(),
                 users: users.as_ref(),
                 user_folds: &self.user_folds,
+                pinned: &pinned,
+                pinned_only: self.pinned_only(),
                 open: false,
             };
             if self.activity.exited_is_empty() {
@@ -2297,14 +2305,18 @@ impl Desktop {
     }
     /// What the process list measured for the column widths depends on
     /// besides the sample.
-    fn width_shape(&self, columns: &columns::Preferences) -> WidthShape {
+    fn width_shape(&self, columns: &columns::Preferences, pinned: &HashSet<String>) -> WidthShape {
         let mut keys = columns.selected.clone();
         keys.sort();
+        let mut pinned_keys: Vec<String> = pinned.iter().cloned().collect();
+        pinned_keys.sort();
         WidthShape {
             view: self.view.clone(),
             sections: self.sort == "name",
             users: self.user_grouping(),
             columns: keys,
+            pinned: pinned_keys,
+            pinned_only: self.pinned_only(),
             locale: goodgood_core::i18n::locale(),
         }
     }
@@ -2321,7 +2333,8 @@ impl Desktop {
         if !columns.auto_width {
             return None;
         }
-        let shape = self.width_shape(&columns);
+        let pinned = pins::current_keys(&self.prefs, &self.data);
+        let shape = self.width_shape(&columns, &pinned);
         let due = self.width_rows.as_ref().is_none_or(|built| {
             built.rows.is_empty()
                 || built.shape != shape
@@ -2333,6 +2346,7 @@ impl Desktop {
             hosted: self.hosted_services(),
             visibility: self.visibility_rules("processes"),
             columns,
+            pinned,
             bits: self.prefs.get::<String>("netUnit", "bytes".into()) == "bits",
         })
     }

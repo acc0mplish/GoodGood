@@ -773,6 +773,12 @@ impl Desktop {
                 };
                 // The list the column widths measure, now and then.
                 let measure = self.width_source(Some(tables::WIDTH_ROWS_EVERY));
+                let pinned = if processes {
+                    self.process_pins()
+                } else {
+                    HashSet::new()
+                };
+                let pinned_only = processes && self.pinned_only();
                 let options = (
                     self.view.clone(),
                     self.query.clone(),
@@ -785,6 +791,8 @@ impl Desktop {
                     self.visibility_rules("processes"),
                     self.user_grouping(),
                     self.user_folds.clone(),
+                    pinned,
+                    pinned_only,
                 );
                 let task = cx.background_executor().spawn(async move {
                     let start = Instant::now();
@@ -807,6 +815,8 @@ impl Desktop {
                             visibility: options.8.as_ref(),
                             users: users.as_ref(),
                             user_folds: &options.10,
+                            pinned: &options.11,
+                            pinned_only: options.12,
                             open: false,
                         };
                         if exited.is_empty() {
@@ -1150,6 +1160,7 @@ impl Desktop {
                     cx,
                 );
                 self.poll_audio(window, cx);
+                self.load_watch(window, cx);
             }
             "services" => {
                 let drivers = self.services_show_drivers();

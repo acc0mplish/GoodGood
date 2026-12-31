@@ -419,6 +419,10 @@
     "missing": "Executable file is not on disk",
     "location": "File location"
   },
+  "pin": {
+    "only": "Show pinned only",
+    "unpinAll": "Unpin all"
+  },
   "presets": {
     "menu": "Column presets",
     "save": "Save current layout as preset…",

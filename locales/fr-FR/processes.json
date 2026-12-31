@@ -423,6 +423,10 @@
     "missing": "Fichier exécutable absent du disque",
     "location": "Emplacement du fichier"
   },
+  "pin": {
+    "only": "Afficher uniquement les épinglés",
+    "unpinAll": "Tout désépingler"
+  },
   "presets": {
     "menu": "Préréglages de colonnes",
     "save": "Enregistrer la configuration actuelle comme préréglage…",

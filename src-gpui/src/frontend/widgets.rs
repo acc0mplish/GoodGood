@@ -997,6 +997,30 @@ impl Desktop {
         self.button_face(id.into(), text.into(), glyph, tone, true, None)
     }
 
+    /// A small toggle chip for a quick process filter: the active chip is
+    /// tinted with the accent.
+    pub(in crate::frontend) fn filter_chip(
+        &self,
+        id: impl Into<SharedString>,
+        text: impl Into<SharedString>,
+        glyph: Option<&str>,
+        active: bool,
+        action: Action,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let p = self.palette;
+        let mut button = self
+            .btn_small(id, text, glyph, Tone::Plain)
+            .on_click(cx.listener(move |this, _, window, cx| this.act(action.clone(), window, cx)));
+        if active {
+            button = button
+                .bg(p.accent.opacity(0.16))
+                .border_color(p.accent.opacity(0.6))
+                .text_color(p.accent);
+        }
+        button.into_any_element()
+    }
+
     /// A small button with a `size` px glyph (`.btn.small` holding an icon of
     /// that size). Without text it keeps the 8 px padding, as a `.btn.small`
     /// that is not also `.icon`.

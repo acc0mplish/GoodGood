@@ -30,6 +30,7 @@ mod motion;
 mod pages;
 mod palette;
 mod pick_window;
+mod pins;
 mod plain;
 mod portable;
 mod ports;

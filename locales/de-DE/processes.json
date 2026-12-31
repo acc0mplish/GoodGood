@@ -419,6 +419,10 @@
     "missing": "Ausführbare Datei nicht auf dem Datenträger",
     "location": "Dateispeicherort"
   },
+  "pin": {
+    "only": "Nur angeheftete anzeigen",
+    "unpinAll": "Alle lösen"
+  },
   "presets": {
     "menu": "Spaltenvoreinstellungen",
     "save": "Aktuelle Anordnung als Voreinstellung speichern…",

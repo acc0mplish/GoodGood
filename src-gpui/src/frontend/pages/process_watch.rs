@@ -15,7 +15,7 @@ impl Desktop {
         .inset_0()
         .into_any_element()
     }
-    pub(super) fn load_watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::frontend) fn load_watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()

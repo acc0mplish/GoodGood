@@ -423,6 +423,10 @@
     "missing": "El archivo ejecutable no está en disco",
     "location": "Ubicación del archivo"
   },
+  "pin": {
+    "only": "Mostrar solo anclados",
+    "unpinAll": "Desanclar todo"
+  },
   "presets": {
     "menu": "Ajustes de columnas",
     "save": "Guardar la configuración actual como ajuste…",

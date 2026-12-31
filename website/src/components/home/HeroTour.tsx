@@ -1,6 +1,8 @@
 /** @jsxImportSource @/components/replica/i18n */
 "use client";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { localized } from "@/lib/languages";
+import { withBase } from "@/lib/paths";
 import { setLanguage, translate, type Language } from "../replica/i18n";
 import { store, useShared } from "../replica/store";
 
@@ -197,13 +199,17 @@ export default function HeroTour({ lang = "ko" }: { lang?: Language }) {
   setLanguage(lang);
   const self = useRef<HTMLDivElement>(null);
   const cursor = useRef<HTMLDivElement>(null);
-  const [mode, setMode] = useState<"waiting" | "playing" | "paused">("waiting");
+  const [mode, setMode] = useState<"waiting" | "playing" | "paused" | "ended">("waiting");
   const [label, setLabel] = useState("");
   const [visible, setVisible] = useState(false);
   // The chapter on show, how far into it, and where the next run starts.
   const [chapter, setChapter] = useState(0);
   const [progress, setProgress] = useState(0);
   const [start, setStart] = useState({ chapter: 0, at: 0 });
+  // Stop when the current chapter ends instead of moving on by itself.
+  const [onlyChapter, setOnlyChapter] = useState(false);
+  const onlyChapterRef = useRef(false);
+  const nextChapter = (chapter + 1) % chapters.length;
   const touched = useRef(false);
   const [full, setFull] = useState(false);
   // The note on what the demo is: shown under the pointer or focus, and on a tap.
@@ -356,6 +362,11 @@ export default function HeroTour({ lang = "ko" }: { lang?: Language }) {
           setProgress((i + 1) / steps.length);
           await act(step, target);
         }
+        if (onlyChapterRef.current) {
+          setProgress(1);
+          setMode("ended");
+          return;
+        }
       }
     })().catch(() => {});
     return () => {
@@ -378,7 +389,7 @@ export default function HeroTour({ lang = "ko" }: { lang?: Language }) {
         <div className={"tour-chip" + (playing ? " is-playing" : "")}>
           <span className="tour-dot" aria-hidden="true" />
           <span className="tour-text" aria-live="polite">
-            {playing ? label : mode === "paused" ? "데모가 일시 중지되었습니다. 창을 직접 조작할 수 있습니다" : "인터페이스 데모 · 모의 데이터"}
+            {playing ? label : mode === "paused" ? "데모가 일시 중지되었습니다. 창을 직접 조작할 수 있습니다" : mode === "ended" ? "이 장을 마쳤습니다" : "인터페이스 데모 · 모의 데이터"}
           </span>
           <span className="tour-note" data-open={note ? "" : undefined}>
             <button
@@ -388,7 +399,10 @@ export default function HeroTour({ lang = "ko" }: { lang?: Language }) {
               aria-describedby="tour-note"
               aria-expanded={note}
               onClick={() => setNote(!note)}
-              onBlur={() => setNote(false)}
+              onBlur={(event) => {
+                const next = event.relatedTarget;
+                if (!(next instanceof Node) || !event.currentTarget.parentElement?.contains(next)) setNote(false);
+              }}
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="9" />
@@ -396,7 +410,10 @@ export default function HeroTour({ lang = "ko" }: { lang?: Language }) {
               </svg>
             </button>
             <span className="tour-note-tip" role="tooltip" id="tour-note">
-              이 데모는 웹에서 GoodGood의 인터페이스와 상호 작용을 재현한 것으로 참고용입니다. 브라우저 기술의 한계로 애니메이션, 부드러움과 세부 동작이 실제 프로그램과 다를 수 있으며 새 버전의 기능이 아직 반영되지 않았을 수 있습니다. 실제 프로그램을 기준으로 하십시오.
+              이 데모는 웹에서 GoodGood의 인터페이스와 상호 작용을 재현한 것으로 참고용입니다. 프로세스, 성능, 연결, 서비스, 시작 프로그램, 기록, 도구, 설정과 AI 접근·프로세스 조치를 다루며 로그, 보안 점검, 장치, 컨테이너 등은 아직 담지 않았습니다. 브라우저 기술의 한계로 애니메이션, 부드러움과 세부 동작이 실제 프로그램과 다를 수 있습니다. 실제 프로그램을 기준으로 하십시오.
+              <a className="tour-note-link" href={withBase(localized(lang, "/changelog/"))}>
+                변경 기록 보기
+              </a>
             </span>
           </span>
           <button
@@ -428,6 +445,31 @@ export default function HeroTour({ lang = "ko" }: { lang?: Language }) {
             </button>
           ))}
         </div>
+        {mode === "ended" && (
+          <button
+            type="button"
+            className="tour-next"
+            onClick={() => {
+              touched.current = false;
+              setStart({ chapter: nextChapter, at: Date.now() });
+              setMode("playing");
+            }}
+          >
+            {`다음 장: ${chapters[nextChapter].label}`}
+          </button>
+        )}
+        <button
+          type="button"
+          className="tour-only"
+          aria-pressed={onlyChapter}
+          onClick={() => {
+            const next = !onlyChapter;
+            onlyChapterRef.current = next;
+            setOnlyChapter(next);
+          }}
+        >
+          이 장만 재생
+        </button>
         <button type="button" className="tour-full" aria-pressed={full} onClick={() => setFull(!full)}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d={full ? "M9 4v5H4m11-5v5h5M9 20v-5H4m11 5v-5h5" : "M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"} />

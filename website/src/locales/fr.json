@@ -547,5 +547,10 @@
   "Turn off Settings → Updates → Check for updates automatically to make subsequent checks manual; downloads already in progress may finish. Portable copies also check for updates and open the browser for downloads.": "Désactivez Paramètres → Mises à jour → Rechercher automatiquement les mises à jour pour rendre les vérifications suivantes manuelles ; les téléchargements en cours peuvent se terminer. Les copies portables vérifient aussi les mises à jour et ouvrent le navigateur pour les téléchargements.",
   "Preview confirmation": "Aperçu de la confirmation",
   "Switching to efficiency mode because it uses a lot of memory in the background.": "Passage en mode Efficacité, car l’application utilise beaucoup de mémoire en arrière-plan.",
-  "Open AI access settings": "Ouvrir les paramètres d’Accès IA"
+  "Open AI access settings": "Ouvrir les paramètres d’Accès IA",
+  "Play this chapter only": "Lire uniquement ce chapitre",
+  "Chapter finished": "Chapitre terminé",
+  "Next chapter: {name}": "Chapitre suivant : {name}",
+  "View changelog": "Voir le journal des modifications",
+  "This demo recreates GoodGood's interface and interactions on the web for reference. It covers processes, performance, connections, services, startup, history, tools, settings, and AI access with process actions; logs, security checks, devices, containers and others are not included yet. Browser limits mean animations, smoothness and some details can differ from the real program. Refer to the real program as the source of truth.": "Cette démo reproduit sur le Web l’interface et les interactions de GoodGood à titre de référence. Elle couvre les processus, les performances, les connexions, les services, le démarrage, l’historique, les outils, les paramètres et l’accès IA avec les actions sur les processus ; les journaux, le contrôle de sécurité, les périphériques, les conteneurs et d’autres éléments ne sont pas encore inclus. Les limites du navigateur peuvent rendre les animations, la fluidité et certains détails différents du programme réel. Le programme réel fait référence."
 }

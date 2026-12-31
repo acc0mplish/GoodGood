@@ -883,6 +883,7 @@ export const patterns: [string, string][] = [
   ["{name} 숨기기", "Hide {name}"],
   ["{name}에서 로그오프할까요?", "Sign out {name}?"],
   ["프로세스 {count}개", "{count} processes"],
+  ["다음 장: {name}", "Next chapter: {name}"],
   ["{a}: {b} {c}", "{a}: {b} {c}"],
   ["{a}: {b}", "{a}: {b}"],
 ];
@@ -909,5 +910,9 @@ Object.assign(exact, {
   "수락": "Accept",
   "거절": "Reject",
   "백그라운드에서 메모리를 많이 사용하고 있어 효율성 모드로 전환합니다.": "Switching to efficiency mode because it uses a lot of memory in the background.",
-  "AI 접근 설정 열기": "Open AI access settings"
+  "AI 접근 설정 열기": "Open AI access settings",
+  "이 장만 재생": "Play this chapter only",
+  "이 장을 마쳤습니다": "Chapter finished",
+  "변경 기록 보기": "View changelog",
+  "이 데모는 웹에서 GoodGood의 인터페이스와 상호 작용을 재현한 것으로 참고용입니다. 프로세스, 성능, 연결, 서비스, 시작 프로그램, 기록, 도구, 설정과 AI 접근·프로세스 조치를 다루며 로그, 보안 점검, 장치, 컨테이너 등은 아직 담지 않았습니다. 브라우저 기술의 한계로 애니메이션, 부드러움과 세부 동작이 실제 프로그램과 다를 수 있습니다. 실제 프로그램을 기준으로 하십시오.": "This demo recreates GoodGood's interface and interactions on the web for reference. It covers processes, performance, connections, services, startup, history, tools, settings, and AI access with process actions; logs, security checks, devices, containers and others are not included yet. Browser limits mean animations, smoothness and some details can differ from the real program. Refer to the real program as the source of truth."
 });

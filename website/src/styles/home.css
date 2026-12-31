@@ -578,7 +578,9 @@
 .stage.is-full .tb-weather {
   visibility: hidden;
 }
-.tour-full {
+.tour-full,
+.tour-only,
+.tour-next {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -593,8 +595,24 @@
   font-size: 0.8125rem;
   white-space: nowrap;
 }
-.tour-full:hover {
+.tour-full:hover,
+.tour-only:hover,
+.tour-next:hover {
   background: var(--surface-solid);
+}
+.tour-only[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.tour-only[aria-pressed="true"]:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+  filter: brightness(1.08);
+}
+.tour-next {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--stroke-2));
+  color: var(--accent);
 }
 .tour {
   position: absolute;
@@ -783,6 +801,14 @@
     opacity 160ms ease,
     transform 220ms var(--ease),
     visibility 0s;
+  pointer-events: auto;
+}
+.tour-note-link {
+  display: inline-block;
+  margin-top: 6px;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* Entrance: the copy rises, the window opens the way Windows 11 opens one. */

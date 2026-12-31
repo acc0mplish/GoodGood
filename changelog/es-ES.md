@@ -4,6 +4,18 @@
 
 Cambios visibles para el usuario en cada versión de GoodGood. La numeración sigue el formato 2026.11.0: el año, el mes y el orden de la versión dentro de ese mes. Este archivo es una traducción del [registro de cambios en coreano](ko-KR.md), con correspondencia entrada por entrada.
 
+## [2026.12.4](https://github.com/acc0mplish/GoodGood/compare/v2026.12.3...v2026.12.4) - 2026-12-31
+
+### Nuevas funciones
+
+- **Guardado de informes**: El menú de guardado ahora es una sola acción «Guardar informe…» que escribe informes HTML, CSV, JSON, PDF, HWPX y XLSX en la carpeta elegida junto con las evidencias por elemento, las pantallas adjuntas y capturadas, las comparaciones antes y después y los registros relacionados. El guardado de evidencias desde la línea de comandos usa los mismos formatos. ([#71](https://github.com/acc0mplish/GoodGood/issues/71))
+- **Filtros de registros**: Los filtros de canal y nivel de la página Registros añaden opciones «Todo» para ver a la vez todos los canales legibles, todos los niveles y los resultados de auditoría de seguridad.
+- **Acceso de IA**: Los ajustes pueden permitir que los clientes de IA consulten GoodGood mediante un servidor MCP de solo lectura sobre stdio. Pueden leer procesos, servicios, elementos de inicio, el historial y el historial de procesos, los sensores de hardware y el espacio libre de los volúmenes; la página de ajustes muestra el estado de conexión y los comandos de configuración del cliente. ([#72](https://github.com/acc0mplish/GoodGood/issues/72), [#73](https://github.com/acc0mplish/GoodGood/issues/73), [#74](https://github.com/acc0mplish/GoodGood/issues/74))
+- **Acciones de proceso de IA**: Cuando un cliente de IA propone cambiar el modo de eficiencia, la prioridad (excepto tiempo real) o la afinidad de CPU, o finalizar un solo proceso, GoodGood muestra un cuadro de confirmación y el puente `--mcp` lo ejecuta solo tras aceptarlo. Los dos interruptores de permiso de Ajustes están apagados de forma predeterminada y GoodGood vuelve a comprobar el PID, la hora de inicio y la ruta antes de ejecutar. ([#75](https://github.com/acc0mplish/GoodGood/issues/75))
+
+### Correcciones
+
+- **Icono de la barra de tareas**: Se corrigió que el icono fijado en la barra de tareas siguiera mostrando el icono anterior tras una actualización. Al iniciar, se actualizan los accesos directos fijados con el icono del nuevo ejecutable.
 ## [2026.12.3](https://github.com/acc0mplish/GoodGood/compare/v2026.12.2...v2026.12.3) - 2026-12-30
 
 ### Cambios incompatibles

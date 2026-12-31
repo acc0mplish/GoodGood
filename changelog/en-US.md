@@ -4,6 +4,18 @@
 
 User-visible changes in each GoodGood release. Version numbers follow the 2026.11.0 format: the year, the month and the order of the release within that month. This file is translated from the [Korean changelog](ko-KR.md), entry for entry.
 
+## [2026.12.4](https://github.com/acc0mplish/GoodGood/compare/v2026.12.3...v2026.12.4) - 2026-12-31
+
+### Features
+
+- **Report saving**: The save menu is now a single “Save report…” action that writes HTML, CSV, JSON, PDF, HWPX and XLSX reports to the chosen folder together with per-item evidence, attached and captured screens, before-and-after comparisons and related logs. Evidence saving from the command line uses the same formats. ([#71](https://github.com/acc0mplish/GoodGood/issues/71))
+- **Log filters**: The channel and level filters on the Logs page gain All options so you can view every readable channel, every level and security audit results at once.
+- **AI access**: Settings can let AI clients query GoodGood through a read-only MCP server over stdio. They can read processes, services, startup items, history and process history, hardware sensors and volume free space; the settings page shows the connection state and client setup commands. ([#72](https://github.com/acc0mplish/GoodGood/issues/72), [#73](https://github.com/acc0mplish/GoodGood/issues/73), [#74](https://github.com/acc0mplish/GoodGood/issues/74))
+- **AI process actions**: When an AI client proposes an efficiency mode, priority (excluding real time), CPU affinity change or ending a single process, GoodGood shows a confirmation dialog and the `--mcp` bridge runs it only after you accept. Both permission switches in Settings are off by default, and GoodGood rechecks the PID, start time and path before running. ([#75](https://github.com/acc0mplish/GoodGood/issues/75))
+
+### Fixes
+
+- **Taskbar icon**: Fixed the pinned taskbar icon staying on the old icon after an update. Startup now updates pinned shortcuts to match the new executable's icon.
 ## [2026.12.3](https://github.com/acc0mplish/GoodGood/compare/v2026.12.2...v2026.12.3) - 2026-12-30
 
 ### Breaking changes

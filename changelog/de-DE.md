@@ -4,6 +4,18 @@
 
 Für Benutzer sichtbare Änderungen der einzelnen GoodGood-Versionen. Die Versionsnummern folgen dem Format 2026.11.0: das Jahr, der Monat und die Ordnungszahl der Veröffentlichung in diesem Monat. Diese Datei ist eine Übersetzung des [koreanischen Änderungsprotokolls](ko-KR.md) und entspricht ihm Eintrag für Eintrag.
 
+## [2026.12.4](https://github.com/acc0mplish/GoodGood/compare/v2026.12.3...v2026.12.4) - 2026-12-31
+
+### Neue Funktionen
+
+- **Berichtsspeicherung**: Das Speichermenü ist jetzt eine einzige Aktion „Bericht speichern…“, die HTML-, CSV-, JSON-, PDF-, HWPX- und XLSX-Berichte mit Nachweisen je Element, angehängten und aufgenommenen Bildschirmen, Vorher-Nachher-Vergleichen und zugehörigen Protokollen im gewählten Ordner speichert. Auch das Speichern von Nachweisen über die Befehlszeile nutzt diese Formate. ([#71](https://github.com/acc0mplish/GoodGood/issues/71))
+- **Protokollfilter**: Die Kanal- und Stufenfilter der Seite Protokolle erhalten Optionen „Alle“, um alle lesbaren Kanäle, alle Stufen und Sicherheitsprüfungsergebnisse auf einmal anzuzeigen.
+- **KI-Zugriff**: In den Einstellungen können KI-Clients GoodGood über einen schreibgeschützten MCP-Server per stdio abfragen. Sie lesen Prozesse, Dienste, Autostart-Einträge, Verlauf und Prozessverlauf, Hardwaresensoren und freien Volumespeicher; die Einstellungsseite zeigt den Verbindungsstatus und die Einrichtungsbefehle für Clients. ([#72](https://github.com/acc0mplish/GoodGood/issues/72), [#73](https://github.com/acc0mplish/GoodGood/issues/73), [#74](https://github.com/acc0mplish/GoodGood/issues/74))
+- **KI-Prozessaktionen**: Schlägt ein KI-Client Effizienzmodus, Priorität (ohne Echtzeit), CPU-Affinität oder das Beenden eines einzelnen Prozesses vor, zeigt GoodGood einen Bestätigungsdialog und die `--mcp`-Brücke führt die Aktion erst nach Zustimmung aus. Beide Berechtigungsschalter in den Einstellungen sind standardmäßig aus; vor der Ausführung prüft GoodGood PID, Startzeit und Pfad erneut. ([#75](https://github.com/acc0mplish/GoodGood/issues/75))
+
+### Fehlerbehebungen
+
+- **Taskleistensymbol**: Behoben, dass das angeheftete Taskleistensymbol nach einem Update beim alten Symbol blieb. Beim Start werden angeheftete Verknüpfungen mit dem Symbol der neuen ausführbaren Datei aktualisiert.
 ## [2026.12.3](https://github.com/acc0mplish/GoodGood/compare/v2026.12.2...v2026.12.3) - 2026-12-30
 
 ### Inkompatible Änderungen

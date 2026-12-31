@@ -181,6 +181,8 @@ pub(in crate::frontend) struct LogsState {
     pub(in crate::frontend) latest: Option<i64>,
     pub(in crate::frontend) more: bool,
     pub(in crate::frontend) failures: Vec<(String, Failure)>,
+    /// Whether the folded list of unread channels on the all-channels filter is open.
+    pub(in crate::frontend) failures_open: bool,
     pub(in crate::frontend) live_failures: Vec<(String, Failure)>,
     pub(in crate::frontend) reading: bool,
     pub(in crate::frontend) partial: bool,
@@ -252,6 +254,7 @@ impl Default for LogsState {
             latest: None,
             more: false,
             failures: Vec::new(),
+            failures_open: false,
             live_failures: Vec::new(),
             reading: false,
             partial: false,
@@ -955,6 +958,7 @@ impl Desktop {
         self.logs.oldest = None;
         self.logs.more = false;
         self.logs.failures.clear();
+        self.logs.failures_open = false;
         self.logs.pending.clear();
         self.logs.last_range = None;
         self.logs.next_events = None;

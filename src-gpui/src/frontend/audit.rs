@@ -572,6 +572,7 @@ impl Desktop {
                         | "audit_attach_pick"
                         | "audit_capture"
                         | "audit_evidence"
+                        | "audit_evidence_folder"
                         | "audit_print"
                 ) && pending.cache.as_deref() != Some(BEFORE_PICK)
             });

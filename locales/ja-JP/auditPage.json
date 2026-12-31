@@ -215,7 +215,7 @@
     "logs": "関連ログの概要を含める",
     "logsHint": "直近 30 日間のログオン失敗、監査ポリシーの変更、ログの消去を件数にまとめて保存します。セキュリティログは管理者権限で実行しないと読み込めません。",
     "sensitive": "アカウント名などの原文を含める",
-    "save": "フォルダーを選択して保存",
+    "save": "フォルダーを選択…",
     "attach": "画面を添付…",
     "attached": "添付 {count} 件",
     "pickTitle": "添付する画面を選択",
@@ -251,6 +251,20 @@
       "watermark": "透かし",
       "none": "表示しない"
     },
-    "markHint": "コンピューター名、資産 ID、項目番号、時刻を表示します。手動で添付したファイルには表示しません。"
+    "markHint": "コンピューター名、資産 ID、項目番号、時刻を表示します。手動で添付したファイルには表示しません。",
+    "formatSaved": "{format} 保存済み · {size}",
+    "glyphWarning": "フォントにグリフがない文字 {count} 個を空の四角で描画しました: {formats}",
+    "glyphHint": "Malgun Gothic、Yu Gothic、Meiryo、Segoe UI Symbol などの文字を含むフォントをインストールするか、設定 → 言語と外観 → フォントで Pretendard または Freesentation を選んでください。",
+    "openFile": "{format} を開く",
+    "summaryIntro": "保存する前に、保存先と含まれる内容を確認してください。",
+    "included": "含まれる内容",
+    "originalValues": "原本の値の有無",
+    "formatsIncluded": "レポート形式: {formats}",
+    "photosIncluded": "証跡画像 {photos} 枚 · 添付画面 {attachments} 枚",
+    "folderName": "サブフォルダー名",
+    "folderHint": "選択したフォルダー内に作成するサブフォルダーの名前です。",
+    "folderInvalid": "サブフォルダー名は空にできず、\\ / : * ? \" < > | を含めたり、末尾にピリオドを付けたりできません。",
+    "confirmSave": "保存先と内容を確認し、原本の値の有無を再度確認しました。",
+    "back": "戻る"
   }
 }

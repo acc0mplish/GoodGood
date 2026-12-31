@@ -516,6 +516,7 @@ fn remedy_busy(command: &str) -> bool {
             | "audit_capture"
             | "audit_elevate"
             | "audit_evidence"
+            | "audit_evidence_folder"
     )
 }
 

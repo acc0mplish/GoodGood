@@ -219,7 +219,7 @@
     "logs": "Incluir resumen de registros relacionados",
     "logsHint": "Resume como recuentos los inicios de sesión fallidos, los cambios de la directiva de auditoría y el borrado de registros de los últimos 30 días. El registro de seguridad solo se puede leer con permisos de administrador.",
     "sensitive": "Incluir valores originales, como nombres de cuenta",
-    "save": "Elegir carpeta y guardar",
+    "save": "Elegir carpeta…",
     "attach": "Adjuntar captura…",
     "attached": "Adjuntas: {count}",
     "pickTitle": "Elegir capturas para adjuntar",
@@ -255,6 +255,20 @@
       "watermark": "Marca de agua",
       "none": "Ninguno"
     },
-    "markHint": "Muestra el nombre del equipo, el ID de activo, el número del elemento y la hora. Los archivos adjuntados a mano no se marcan."
+    "markHint": "Muestra el nombre del equipo, el ID de activo, el número del elemento y la hora. Los archivos adjuntados a mano no se marcan.",
+    "formatSaved": "Guardado: {format} · {size}",
+    "glyphWarning": "{count} caracteres no tenían glifo en la fuente y se dibujaron como recuadros vacíos: {formats}",
+    "glyphHint": "Instale una fuente que cubra los caracteres, como Malgun Gothic, Yu Gothic, Meiryo o Segoe UI Symbol, o elija Pretendard o Freesentation en Configuración → Idioma y apariencia → Fuente.",
+    "openFile": "Abrir {format}",
+    "summaryIntro": "Revise la ruta de destino y el contenido incluido antes de guardar.",
+    "included": "Contenido incluido",
+    "originalValues": "Valores originales",
+    "formatsIncluded": "Formatos del informe: {formats}",
+    "photosIncluded": "Imágenes de evidencia: {photos} · pantallas adjuntas: {attachments}",
+    "folderName": "Nombre de la subcarpeta",
+    "folderHint": "Nombre de la subcarpeta que se creará dentro de la carpeta elegida.",
+    "folderInvalid": "El nombre de la subcarpeta no puede estar vacío ni contener \\ / : * ? \" < > | ni terminar con punto.",
+    "confirmSave": "He revisado la ruta y el contenido y he confirmado de nuevo la inclusión de los valores originales.",
+    "back": "Atrás"
   }
 }

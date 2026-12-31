@@ -348,6 +348,7 @@ pub enum Outcome {
         files: usize,
         sha256: String,
         sensitive: bool,
+        formats: Vec<FormatSaved>,
     },
     /// Nothing was written. `item` is that of a refused screenshot, `before`
     /// marks a refused earlier report.
@@ -372,6 +373,16 @@ pub(super) struct Input {
     pub checked_at: i64,
     /// Exception reasons written on the page, by item.
     pub exceptions: std::collections::BTreeMap<String, String>,
+    /// The folder chosen in the summary step, and the subfolder name to use.
+    pub parent: Option<String>,
+    pub folder: Option<String>,
+}
+
+/// The folder chosen for the summary step: where it goes and the default name.
+#[derive(Debug, Serialize)]
+pub struct FolderChoice {
+    parent: String,
+    name: String,
 }
 
 /// Everything read and judged, before a folder is asked for.
@@ -553,12 +564,37 @@ fn local_now() -> time::OffsetDateTime {
     now.to_offset(time::UtcOffset::local_offset_at(now).unwrap_or(time::UtcOffset::UTC))
 }
 
+/// The subfolder name the page may change: one name, not a path.
+fn valid_folder_name(name: &str) -> bool {
+    !name.trim().is_empty()
+        && name.trim() == name
+        && name != "."
+        && name != ".."
+        && !name.ends_with('.')
+        && !name.chars().any(|c| {
+            c.is_control() || matches!(c, '/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*')
+        })
+}
+
+/// Asks for the folder the summary step shows before anything is written.
+pub(super) fn pick_folder(app: &crate::native_runtime::Host) -> Option<FolderChoice> {
+    let mut dialog = rfd::FileDialog::new().set_title(tr!("auditPage.report.folderTitle"));
+    if let Some(owner) = app.dialog_owner() {
+        dialog = dialog.set_parent(&owner);
+    }
+    let parent = dialog.pick_folder()?;
+    Some(FolderChoice {
+        parent: parent.display().to_string(),
+        name: folder_name(local_now()),
+    })
+}
+
 fn write(
     folder: &Path,
     prepared: &Prepared,
     tables: &[evidence::Table],
     font: goodgood_document::Font,
-) -> std::io::Result<evidence::Saved> {
+) -> std::io::Result<Written> {
     let before = prepared.before.as_ref();
     let request = Request {
         report: &prepared.report,
@@ -571,7 +607,8 @@ fn write(
         mark: prepared.mark.as_ref(),
         tables,
     };
-    evidence::save_reports(folder, &request, &i18n::text, |pictures| {
+    let mut formats = Vec::with_capacity(6);
+    let saved = evidence::save_reports(folder, &request, &i18n::text, |pictures| {
         let mut files = Vec::with_capacity(6);
         for format in [
             goodgood_app::report::Format::Html,
@@ -591,17 +628,55 @@ fn write(
                 font,
             )
             .map_err(|error| std::io::Error::other(error.to_string()))?;
+            formats.push(FormatSaved {
+                format: format.extension(),
+                size: output.bytes.len(),
+                missing_glyphs: output.missing_glyphs,
+            });
             files.push(evidence::ReportFile {
                 name: format!("report.{}", format.extension()),
                 contents: output.bytes,
             });
         }
         Ok(files)
-    })
+    })?;
+    Ok(Written { saved, formats })
+}
+
+/// One report format as written, for the result banner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FormatSaved {
+    format: &'static str,
+    size: usize,
+    missing_glyphs: usize,
+}
+
+/// The saved folder's counts and each report format's size and glyph gaps.
+struct Written {
+    saved: evidence::Saved,
+    formats: Vec<FormatSaved>,
+}
+
+/// The file of `format` in the saved folder, when it is one the page can open.
+fn report_file_name(format: &str) -> Option<&'static str> {
+    match format {
+        "html" => Some("report.html"),
+        "pdf" => Some("report.pdf"),
+        "hwpx" => Some("report.hwpx"),
+        _ => None,
+    }
+}
+
+/// The saved report file of `format`, ready to open.
+pub(super) fn saved_report(format: &str) -> Option<PathBuf> {
+    let folder = saved_folder()?;
+    let file = folder.join(report_file_name(format)?);
+    file.is_file().then_some(file)
 }
 
 /// Validates everything, asks for a folder and writes a new one inside it.
-pub(super) fn save(app: &crate::native_runtime::Host, input: Input) -> Outcome {
+pub(super) fn save(app: &crate::native_runtime::Host, mut input: Input) -> Outcome {
     let (generation, first, last, shots) = {
         let kept = kept();
         (
@@ -611,23 +686,35 @@ pub(super) fn save(app: &crate::native_runtime::Host, input: Input) -> Outcome {
             kept.shots.clone(),
         )
     };
+    let parent = input.parent.take();
+    let chosen_name = input.folder.take();
     let prepared = match prepare(first, last, &shots, input) {
         Ok(prepared) => prepared,
         Err(outcome) => return outcome,
     };
-    let mut dialog = rfd::FileDialog::new().set_title(tr!("auditPage.report.folderTitle"));
-    if let Some(owner) = app.dialog_owner() {
-        dialog = dialog.set_parent(&owner);
-    }
-    let Some(parent) = dialog.pick_folder() else {
-        return Outcome::Cancelled;
+    let folder = match (parent, chosen_name) {
+        (Some(parent), Some(name)) => {
+            if !valid_folder_name(&name) {
+                return refused(tr!("auditPage.evidence.folderInvalid"));
+            }
+            PathBuf::from(parent).join(name)
+        }
+        _ => {
+            let mut dialog = rfd::FileDialog::new().set_title(tr!("auditPage.report.folderTitle"));
+            if let Some(owner) = app.dialog_owner() {
+                dialog = dialog.set_parent(&owner);
+            }
+            let Some(parent) = dialog.pick_folder() else {
+                return Outcome::Cancelled;
+            };
+            // The page was turned off while the dialog was open.
+            if self::generation() != generation {
+                return Outcome::Cancelled;
+            }
+            parent.join(folder_name(local_now()))
+        }
     };
-    // The page was turned off while the dialog was open.
-    if self::generation() != generation {
-        return Outcome::Cancelled;
-    }
     let now = local_now();
-    let folder = parent.join(folder_name(now));
     let tables = if prepared.logs {
         let cancel = AtomicBool::new(false);
         let to = (now.unix_timestamp_nanos() / 1_000_000) as i64;
@@ -637,17 +724,27 @@ pub(super) fn save(app: &crate::native_runtime::Host, input: Input) -> Outcome {
     };
     let font = super::report::font_from_preferences(app);
     match write(&folder, &prepared, &tables, font) {
-        Ok(saved) => {
-            log::info!("audit evidence saved; files={}", saved.files);
+        Ok(written) => {
+            let missing_glyphs: usize = written
+                .formats
+                .iter()
+                .map(|format| format.missing_glyphs)
+                .sum();
+            log::info!(
+                "audit evidence saved; files={}; missing_glyphs={}",
+                written.saved.files,
+                missing_glyphs
+            );
             let mut kept = kept();
             if kept.generation == generation {
                 kept.saved = Some(folder.clone());
             }
             Outcome::Saved {
                 path: folder.display().to_string(),
-                files: saved.files,
-                sha256: saved.sha256,
+                files: written.saved.files,
+                sha256: written.saved.sha256,
                 sensitive: prepared.options.include_sensitive,
+                formats: written.formats,
             }
         }
         Err(error) => {
@@ -676,7 +773,7 @@ mod tests {
 
     use super::{
         Attach, Before, Input, Kept, Options, Outcome, Prepared, by_reason, folder_name,
-        pick_report_attachments, prepare, write,
+        pick_report_attachments, prepare, report_file_name, valid_folder_name, write,
     };
 
     fn report(checked_at: i64) -> Report {
@@ -742,6 +839,8 @@ mod tests {
             mark: None,
             checked_at,
             exceptions: Default::default(),
+            parent: None,
+            folder: None,
         }
     }
 
@@ -859,7 +958,7 @@ mod tests {
             logs: false,
             mark: None,
         };
-        write(&folder, &prepared, &[], goodgood_document::Font::System).unwrap();
+        let written = write(&folder, &prepared, &[], goodgood_document::Font::System).unwrap();
         let html = std::fs::read_to_string(folder.join("report.html")).unwrap();
         assert!(html.contains("data:image/png;base64,"));
         assert!(
@@ -884,6 +983,44 @@ mod tests {
         ] {
             assert!(sums.contains(&format!(" *{name}")), "{name}");
         }
+        let formats: Vec<_> = written
+            .formats
+            .iter()
+            .map(|format| {
+                let name = format!("report.{}", format.format);
+                let size = std::fs::metadata(folder.join(&name)).unwrap().len() as usize;
+                (format.format, format.size, size, format.missing_glyphs)
+            })
+            .collect();
+        assert_eq!(
+            formats.iter().map(|(name, ..)| *name).collect::<Vec<_>>(),
+            ["html", "json", "csv", "pdf", "hwpx", "xlsx"]
+        );
+        for (name, reported, on_disk, _) in &formats {
+            assert_eq!(reported, on_disk, "{name}");
+            assert!(*reported > 0, "{name}");
+        }
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn only_html_pdf_and_hwpx_are_opened_from_the_saved_folder() {
+        assert_eq!(report_file_name("html"), Some("report.html"));
+        assert_eq!(report_file_name("pdf"), Some("report.pdf"));
+        assert_eq!(report_file_name("hwpx"), Some("report.hwpx"));
+        assert_eq!(report_file_name("csv"), None);
+        assert_eq!(report_file_name("../html"), None);
+    }
+
+    #[test]
+    fn the_edited_subfolder_is_one_plain_name() {
+        assert!(valid_folder_name("GoodGood-KISA-19700101-000000"));
+        assert!(valid_folder_name("검사 결과"));
+        for bad in [
+            "", "   ", ".", "..", " name", "name ", "name.", "a/b", "a\\b", "a:b", "a*b", "a?b",
+            "a\nb",
+        ] {
+            assert!(!valid_folder_name(bad), "{bad:?}");
+        }
     }
 }

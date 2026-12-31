@@ -547,5 +547,10 @@
   "Turn off Settings → Updates → Check for updates automatically to make subsequent checks manual; downloads already in progress may finish. Portable copies also check for updates and open the browser for downloads.": "設定 → 更新 → 自動的に更新を確認する をオフにすると、以降の確認は手動になります。進行中のダウンロードは完了する場合があります。ポータブル版も更新を確認し、ダウンロード時にブラウザーを開きます。",
   "Preview confirmation": "確認ダイアログを表示",
   "Switching to efficiency mode because it uses a lot of memory in the background.": "バックグラウンドで多くのメモリを使用しているため、効率モードに切り替えます。",
-  "Open AI access settings": "AI アクセスの設定を開く"
+  "Open AI access settings": "AI アクセスの設定を開く",
+  "Play this chapter only": "この章だけ再生",
+  "Chapter finished": "この章を終えました",
+  "Next chapter: {name}": "次の章: {name}",
+  "View changelog": "更新履歴を見る",
+  "This demo recreates GoodGood's interface and interactions on the web for reference. It covers processes, performance, connections, services, startup, history, tools, settings, and AI access with process actions; logs, security checks, devices, containers and others are not included yet. Browser limits mean animations, smoothness and some details can differ from the real program. Refer to the real program as the source of truth.": "このデモは、GoodGood のインターフェースと操作を Web 上で再現した参考用のものです。プロセス、パフォーマンス、接続、サービス、スタートアップ、履歴、ツール、設定、AI アクセスとプロセス操作を扱い、ログ、セキュリティ チェック、デバイス、コンテナーなどはまだ含まれていません。ブラウザーの制約により、アニメーション、滑らかさ、細かな動作は実際のプログラムと異なる場合があります。実際のプログラムを基準にしてください。"
 }

@@ -1701,6 +1701,13 @@ pub fn audit_capture_stop() {
     evidence::stop_capture();
 }
 
+/// Picks the folder for the report summary step, with the default subfolder name.
+pub fn audit_evidence_folder(
+    app: crate::native_runtime::Host,
+) -> Option<crate::commands::evidence::FolderChoice> {
+    evidence::pick_folder(&app)
+}
+
 /// Writes the evidence folder into one chosen in a native dialog, from the
 /// report the page shows (`checked_at`). Nothing is written when an input is
 /// refused.
@@ -1715,6 +1722,8 @@ pub fn audit_evidence(
     mark: Option<goodgood_core::audit::evidence::MarkStyle>,
     checked_at: i64,
     exceptions: std::collections::BTreeMap<String, String>,
+    parent: Option<String>,
+    folder: Option<String>,
 ) -> crate::commands::evidence::Outcome {
     evidence::save(
         &app,
@@ -1727,6 +1736,8 @@ pub fn audit_evidence(
             mark,
             checked_at,
             exceptions,
+            parent,
+            folder,
         },
     )
 }
@@ -1749,6 +1760,13 @@ pub fn audit_open_evidence() -> Result<(), String> {
         .filter(|folder| folder.is_dir())
         .ok_or_else(|| tr!("auditPage.evidence.openFailed"))?;
     open_folder(&folder)
+}
+
+/// Opens one of the report files written last in its default program.
+pub fn audit_open_evidence_file(format: String) -> Result<(), String> {
+    let file =
+        evidence::saved_report(&format).ok_or_else(|| tr!("auditPage.evidence.openFailed"))?;
+    crate::shell::open_url(&file.to_string_lossy())
 }
 
 /// Explorer at a folder; quoted, as it would split a path at a comma.

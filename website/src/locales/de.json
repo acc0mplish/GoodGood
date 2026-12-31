@@ -547,5 +547,10 @@
   "Turn off Settings → Updates → Check for updates automatically to make subsequent checks manual; downloads already in progress may finish. Portable copies also check for updates and open the browser for downloads.": "Schalte Einstellungen → Updates → Automatisch nach Updates suchen aus, um weitere Prüfungen manuell auszulösen; bereits laufende Downloads können noch abgeschlossen werden. Portable Kopien prüfen ebenfalls auf Updates und öffnen zum Herunterladen den Browser.",
   "Preview confirmation": "Bestätigung anzeigen",
   "Switching to efficiency mode because it uses a lot of memory in the background.": "Wechsel in den Effizienzmodus, da die App im Hintergrund viel Arbeitsspeicher nutzt.",
-  "Open AI access settings": "KI-Zugriff-Einstellungen öffnen"
+  "Open AI access settings": "KI-Zugriff-Einstellungen öffnen",
+  "Play this chapter only": "Nur dieses Kapitel abspielen",
+  "Chapter finished": "Kapitel beendet",
+  "Next chapter: {name}": "Nächstes Kapitel: {name}",
+  "View changelog": "Änderungsprotokoll ansehen",
+  "This demo recreates GoodGood's interface and interactions on the web for reference. It covers processes, performance, connections, services, startup, history, tools, settings, and AI access with process actions; logs, security checks, devices, containers and others are not included yet. Browser limits mean animations, smoothness and some details can differ from the real program. Refer to the real program as the source of truth.": "Diese Demo bildet Oberfläche und Interaktionen von GoodGood im Web zu Referenzzwecken nach. Sie zeigt Prozesse, Leistung, Verbindungen, Dienste, Autostart, Verlauf, Werkzeuge, Einstellungen sowie KI-Zugriff mit Prozessaktionen; Protokolle, Sicherheitsprüfung, Geräte, Container und Weiteres fehlen noch. Aufgrund von Browser-Grenzen können Animationen, Flüssigkeit und Details vom echten Programm abweichen. Maßgeblich ist das echte Programm."
 }

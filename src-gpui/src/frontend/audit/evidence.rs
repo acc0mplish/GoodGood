@@ -53,6 +53,36 @@ struct Viewed {
     ratio: f32,
 }
 
+/// One report format as written, for the result banner.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SavedFormat {
+    format: String,
+    size: u64,
+    missing_glyphs: u64,
+}
+
+/// The destination and contents shown before the report is written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SaveSummary {
+    parent: String,
+    folder: String,
+    /// Whether the visitor confirmed the path and the original-values choice.
+    confirmed: bool,
+}
+
+/// A subfolder name as it may be saved: trimmed, one plain name.
+fn normalized_folder_name(input: &str) -> Option<String> {
+    let name = input.trim();
+    let ok = !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.ends_with('.')
+        && !name.chars().any(|c| {
+            c.is_control() || matches!(c, '/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*')
+        });
+    ok.then(|| name.to_owned())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Notice {
     Saved {
@@ -60,6 +90,7 @@ enum Notice {
         files: u64,
         sha256: String,
         sensitive: bool,
+        formats: Vec<SavedFormat>,
     },
     /// Why nothing was written, or why files were not attached.
     Problems(Vec<String>),
@@ -87,6 +118,8 @@ pub(in crate::frontend) struct Evidence {
     captured: bool,
     viewed: Option<Viewed>,
     notice: Option<Notice>,
+    /// Set once a destination folder was chosen, before the folder is written.
+    summary: Option<SaveSummary>,
 }
 
 impl Default for Evidence {
@@ -105,6 +138,7 @@ impl Default for Evidence {
             captured: false,
             viewed: None,
             notice: None,
+            summary: None,
         }
     }
 }
@@ -288,6 +322,16 @@ fn ended(result: &Result<Value, Value>) -> Option<Notice> {
             files: answer["files"].as_u64().unwrap_or_default(),
             sha256: text(answer, "sha256").to_owned(),
             sensitive: boolean(answer, "sensitive"),
+            formats: values(&answer["formats"])
+                .iter()
+                .filter_map(|one| {
+                    Some(SavedFormat {
+                        format: text(one, "format").to_owned(),
+                        size: one["size"].as_u64()?,
+                        missing_glyphs: one["missingGlyphs"].as_u64().unwrap_or_default(),
+                    })
+                })
+                .collect(),
         },
         "refused" => {
             let reason = text(answer, "reason");
@@ -319,6 +363,12 @@ impl Desktop {
         self.pending
             .values()
             .any(|pending| pending.command == "audit_capture")
+    }
+
+    fn audit_evidence_picking(&self) -> bool {
+        self.pending
+            .values()
+            .any(|pending| pending.command == "audit_evidence_folder")
     }
 
     /// Whether there is a finished report to save.
@@ -354,6 +404,7 @@ impl Desktop {
         // Original values are asked for anew each time.
         self.audit.evidence.sensitive = false;
         self.audit.evidence.logs = true;
+        self.audit.evidence.summary = None;
         self.audit.evidence.mark = self.prefs.get(MARK_PREFERENCE, Some(MarkStyle::default()));
         let asset_id = self.audit.evidence.asset_id.clone();
         self.form("value", &asset_id, window, cx);
@@ -487,6 +538,40 @@ impl Desktop {
                     self.audit.evidence.photographed(&answer);
                 }
             }
+            "audit_evidence_folder" => match result {
+                Ok(answer) if answer.is_object() => {
+                    let parent = text(&answer, "parent").to_owned();
+                    let folder = text(&answer, "name").to_owned();
+                    self.audit.evidence.summary = Some(SaveSummary {
+                        parent,
+                        folder: folder.clone(),
+                        confirmed: false,
+                    });
+                    self.form("auditFolder", &folder, window, cx);
+                    if let Some(input) = self.forms.get("auditFolder").cloned() {
+                        self.ui.input_subscriptions.push(cx.subscribe_in(
+                            &input,
+                            window,
+                            |this, input, event, window, cx| {
+                                if matches!(event, InputEvent::Change) {
+                                    if let Some(summary) = &mut this.audit.evidence.summary {
+                                        summary.folder = input.read(cx).value().to_string();
+                                    }
+                                    window.refresh();
+                                    cx.notify();
+                                }
+                            },
+                        ));
+                    }
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    self.audit.evidence.notice = Some(Notice::Problems(vec![tr!(
+                        "auditPage.evidence.failed",
+                        error = error.as_str().unwrap_or_default()
+                    )]));
+                }
+            },
             "audit_evidence" => self.audit.evidence.notice = ended(&result),
             "pick_path" => {
                 if let Ok(Value::String(path)) = result {
@@ -521,8 +606,9 @@ impl Desktop {
         cx.notify();
     }
 
-    fn audit_evidence_save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.audit_enabled() || !self.audit_can_save() {
+    /// The first step: choose the destination folder and show the summary.
+    fn audit_evidence_choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.audit_enabled() || !self.audit_can_save() || self.audit_evidence_picking() {
             return;
         }
         // As the box shows it, also while text is still being composed.
@@ -530,11 +616,46 @@ impl Desktop {
             self.audit.evidence.asset_id = input.read(cx).value().to_string();
         }
         self.audit_exception_flush(cx);
+        self.audit.evidence.notice = None;
+        self.request("audit_evidence_folder", json!({}), None, window, cx);
+        cx.notify();
+    }
+
+    /// The summary step: write the folder with the confirmed name and options.
+    fn audit_evidence_save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.audit_enabled() || !self.audit_can_save() || self.audit_evidence_picking() {
+            return;
+        }
+        let Some(summary) = self
+            .audit
+            .evidence
+            .summary
+            .clone()
+            .filter(|one| one.confirmed)
+        else {
+            return;
+        };
+        let typed = self.forms.get("auditFolder").map_or_else(
+            || summary.folder.clone(),
+            |input| input.read(cx).value().to_string(),
+        );
+        let Some(folder) = normalized_folder_name(&typed) else {
+            return;
+        };
+        self.audit_exception_flush(cx);
         let mut args = self.audit.evidence.request(self.audit_checked_at());
         args["exceptions"] = self.audit_exceptions_value();
+        args["parent"] = json!(summary.parent);
+        args["folder"] = json!(folder);
         self.audit.evidence.notice = None;
         self.close_overlay(window, cx);
         self.request("audit_evidence", args, Some("auditEvidence"), window, cx);
+        cx.notify();
+    }
+
+    fn audit_evidence_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.audit.evidence.summary = None;
+        window.refresh();
         cx.notify();
     }
 
@@ -579,6 +700,7 @@ impl Desktop {
         let capturing = self.audit_capturing();
         let notice = self.audit.evidence.notice.as_ref();
         let mut lines = div().flex_1().min_w_0().flex().flex_col();
+        let mut warned = false;
         let color = match notice {
             _ if capturing => {
                 lines = lines.child(capture_status());
@@ -593,11 +715,46 @@ impl Desktop {
                 files,
                 sha256,
                 sensitive,
+                formats,
             }) => {
                 lines = lines
                     .child(tr!("auditPage.evidence.saved", count = files))
                     .child(tr!("auditPage.evidence.path", path = path))
                     .child(tr!("auditPage.evidence.digest", digest = sha256));
+                if !formats.is_empty() {
+                    let format_row = div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_x(px(10.))
+                        .gap_y(px(2.))
+                        .text_size(theme::font(12.));
+                    lines = lines.child(format_row.children(formats.iter().map(|one| {
+                        div().child(tr!(
+                            "auditPage.evidence.formatSaved",
+                            format = label(&format!("auditPage.report.formats.{}", one.format)),
+                            size = theme::bytes(one.size as f64, false)
+                        ))
+                    })));
+                }
+                let missing: u64 = formats.iter().map(|one| one.missing_glyphs).sum();
+                if missing > 0 {
+                    warned = true;
+                    let names: Vec<String> = formats
+                        .iter()
+                        .filter(|one| one.missing_glyphs > 0)
+                        .map(|one| label(&format!("auditPage.report.formats.{}", one.format)))
+                        .collect();
+                    lines = lines.child(div().text_color(p.caution).child(tr!(
+                        "auditPage.evidence.glyphWarning",
+                        count = theme::count(missing as f64),
+                        formats = names.join(", ")
+                    )));
+                    lines = lines.child(
+                        div()
+                            .text_color(p.caution)
+                            .child(label("auditPage.evidence.glyphHint")),
+                    );
+                }
                 if *sensitive {
                     lines = lines.child(
                         div()
@@ -605,7 +762,7 @@ impl Desktop {
                             .child(label("audit.report.sensitiveShown")),
                     );
                 }
-                p.good
+                if warned { p.caution } else { p.good }
             }
             Some(Notice::Problems(problems)) => {
                 for problem in problems {
@@ -617,6 +774,74 @@ impl Desktop {
         };
         let busy = saving || capturing;
         let saved = !busy && matches!(notice, Some(Notice::Saved { .. }));
+        let mut actions = div().flex().flex_wrap().items_center().gap(px(6.));
+        if saved {
+            for format in ["html", "pdf", "hwpx"] {
+                let name = label(&format!("auditPage.report.formats.{format}"));
+                actions = actions.child(
+                    self.btn_small(
+                        format!("audit-evidence-open-{format}"),
+                        tr!("auditPage.evidence.openFile", format = name),
+                        Some("ExternalLinkIcon"),
+                        Tone::Plain,
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.act(
+                            Action::Invoke(
+                                "audit_open_evidence_file".into(),
+                                json!({ "format": format }),
+                            ),
+                            window,
+                            cx,
+                        )
+                    })),
+                );
+            }
+            actions = actions.child(
+                self.btn_small(
+                    "audit-evidence-open",
+                    label("auditPage.evidence.openFolder"),
+                    Some("OpenFolderIcon"),
+                    Tone::Plain,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.act(
+                        Action::Invoke("audit_open_evidence".into(), json!({})),
+                        window,
+                        cx,
+                    )
+                })),
+            );
+        }
+        let mut top = div().flex().items_center().gap(px(8.));
+        top = top
+            .when(busy, |d| d.child(self.spinner(12., p.accent)))
+            .when(!busy, |d| {
+                let name = if saved && !warned {
+                    "ResultGoodIcon"
+                } else {
+                    "WarningIcon"
+                };
+                d.child(icon(name, color).size(px(16.)))
+            })
+            .child(lines)
+            .when(capturing, |d| {
+                d.child(self.audit_stop_button("audit-capture-stop", cx))
+            })
+            .when(!busy, |d| {
+                d.child(
+                    self.btn_small(
+                        "audit-evidence-dismiss",
+                        label("common.close"),
+                        Some("DismissIcon"),
+                        Tone::Plain,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.audit.evidence.notice = None;
+                        cx.notify();
+                    })),
+                )
+            });
         Some(
             div()
                 .flex_shrink_0()
@@ -624,56 +849,14 @@ impl Desktop {
                 .px(px(12.))
                 .py(px(7.))
                 .flex()
-                .items_center()
-                .gap(px(8.))
+                .flex_col()
+                .gap(px(6.))
                 .border_1()
                 .border_color(color.opacity(0.5))
                 .rounded(px(6.))
                 .bg(color.opacity(0.08))
-                .when(busy, |d| d.child(self.spinner(12., p.accent)))
-                .when(!busy, |d| {
-                    let name = if saved {
-                        "ResultGoodIcon"
-                    } else {
-                        "WarningIcon"
-                    };
-                    d.child(icon(name, color).size(px(16.)))
-                })
-                .child(lines)
-                .when(capturing, |d| {
-                    d.child(self.audit_stop_button("audit-capture-stop", cx))
-                })
-                .when(saved, |d| {
-                    d.child(
-                        self.btn_small(
-                            "audit-evidence-open",
-                            label("auditPage.evidence.openFolder"),
-                            Some("OpenFolderIcon"),
-                            Tone::Plain,
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.act(
-                                Action::Invoke("audit_open_evidence".into(), json!({})),
-                                window,
-                                cx,
-                            )
-                        })),
-                    )
-                })
-                .when(!busy, |d| {
-                    d.child(
-                        self.btn_small(
-                            "audit-evidence-dismiss",
-                            label("common.close"),
-                            Some("DismissIcon"),
-                            Tone::Plain,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.audit.evidence.notice = None;
-                            cx.notify();
-                        })),
-                    )
-                })
+                .child(top)
+                .when(saved, |d| d.child(actions))
                 .into_any_element(),
         )
     }
@@ -685,6 +868,9 @@ impl Desktop {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Dialog {
+        if self.audit.evidence.summary.is_some() {
+            return self.audit_evidence_summary_dialog(dialog, modal, window, cx);
+        }
         let p = self.palette;
         let id = modal.id;
         let evidence = &self.audit.evidence;
@@ -862,12 +1048,170 @@ impl Desktop {
                     .child(
                         self.btn(
                             format!("modal-{id}-save"),
+                            label("auditPage.evidence.save"),
+                            Some("SaveFolderIcon"),
+                            Tone::Accent,
+                        )
+                        .min_w(px(96.))
+                        .inert_dimmed(!self.audit_can_save() || self.audit_evidence_picking())
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.audit_evidence_choose_folder(window, cx)
+                        })),
+                    ),
+            ),
+        )
+    }
+
+    /// The step before saving: the final path, what is written and the
+    /// original-values choice asked again.
+    fn audit_evidence_summary_dialog(
+        &self,
+        dialog: Dialog,
+        modal: &Modal,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Dialog {
+        let p = self.palette;
+        let id = modal.id;
+        let evidence = &self.audit.evidence;
+        let Some(summary) = evidence.summary.as_ref() else {
+            return dialog;
+        };
+        let sensitive = evidence.sensitive;
+        let typed = self.forms.get("auditFolder").map_or_else(
+            || summary.folder.clone(),
+            |input| input.read(cx).value().to_string(),
+        );
+        let normalized = normalized_folder_name(&typed);
+        let preview = normalized.as_deref().unwrap_or(typed.as_str());
+        let path = std::path::Path::new(&summary.parent)
+            .join(preview)
+            .display()
+            .to_string();
+        let photos = self
+            .audit_report()
+            .map_or(0, |report| values(&report["findings"]).len());
+        let attachments = evidence.attachments.len()
+            + evidence
+                .shots
+                .iter()
+                .filter(|one| sensitive || !one.names)
+                .count();
+        let formats = ["html", "csv", "json", "pdf", "hwpx", "xlsx"]
+            .into_iter()
+            .map(|format| label(&format!("auditPage.report.formats.{format}")))
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let heading = |key: &str| {
+            div()
+                .pt(px(4.))
+                .font_weight(theme::LABEL_WEIGHT)
+                .child(label(key))
+        };
+        let note = |color: Hsla, key: &str| {
+            div()
+                .text_size(theme::font(12.))
+                .text_color(color)
+                .child(label(key))
+        };
+        let mut body = div()
+            .pt(px(22.))
+            .px(px(24.))
+            .pb(px(20.))
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(self.dialog_title(modal.title.clone(), cx))
+            .child(note(p.muted, "auditPage.evidence.summaryIntro"))
+            .child(heading("auditPage.evidence.included"))
+            .child(
+                div()
+                    .px(px(8.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .text_size(theme::font(12.))
+                    .child(tr!("auditPage.evidence.formatsIncluded", formats = formats))
+                    .child(tr!(
+                        "auditPage.evidence.photosIncluded",
+                        photos = photos,
+                        attachments = attachments
+                    )),
+            )
+            .child(heading("auditPage.evidence.originalValues"))
+            .child(self.audit_check(
+                "audit-evidence-summary-sensitive",
+                sensitive,
+                label("auditPage.evidence.sensitive"),
+                cx,
+                |this| {
+                    this.audit.evidence.sensitive = !this.audit.evidence.sensitive;
+                    if let Some(summary) = &mut this.audit.evidence.summary {
+                        summary.confirmed = false;
+                    }
+                },
+            ));
+        if sensitive {
+            body = body.child(note(p.danger, "audit.report.sensitiveShown"));
+        }
+        body = body.child(heading("auditPage.evidence.folderName")).child(
+            div()
+                .px(px(8.))
+                .text_size(theme::font(12.))
+                .text_color(p.muted)
+                .child(tr!("auditPage.evidence.path", path = path)),
+        );
+        if let Some(input) = self.forms.get("auditFolder") {
+            body = body.child(self.text_field(
+                input,
+                widgets::input(input),
+                Field::Boxed,
+                label("auditPage.evidence.folderHint").into(),
+                true,
+                window,
+                cx,
+            ));
+        }
+        if normalized.is_none() {
+            body = body.child(note(p.danger, "auditPage.evidence.folderInvalid"));
+        }
+        body = body.child(self.audit_check(
+            "audit-evidence-confirm",
+            summary.confirmed,
+            label("auditPage.evidence.confirmSave"),
+            cx,
+            |this| {
+                if let Some(summary) = &mut this.audit.evidence.summary {
+                    summary.confirmed = !summary.confirmed;
+                }
+            },
+        ));
+        let ready = normalized.is_some() && summary.confirmed && self.audit_can_save();
+        dialog.child(self.dialog_body(id).child(body)).footer(
+            self.measure(id, 1).child(
+                self.dialog_footer()
+                    .child(
+                        self.btn(
+                            format!("modal-{id}-back"),
+                            label("auditPage.evidence.back"),
+                            None,
+                            Tone::Plain,
+                        )
+                        .min_w(px(96.))
+                        .track_focus(&self.primary_focus(id, cx))
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.audit_evidence_back(window, cx)),
+                        ),
+                    )
+                    .child(
+                        self.btn(
+                            format!("modal-{id}-save"),
                             label("auditPage.report.save"),
                             Some("SaveFolderIcon"),
                             Tone::Accent,
                         )
                         .min_w(px(96.))
-                        .inert_dimmed(!self.audit_can_save())
+                        .inert_dimmed(!ready)
                         .on_click(
                             cx.listener(|this, _, window, cx| this.audit_evidence_save(window, cx)),
                         ),
@@ -1163,7 +1507,10 @@ mod tests {
     // Named imports keep the glob-imported GPUI `test` macro out of scope.
     use goodgood_core::audit::evidence::MarkStyle;
 
-    use super::{Before, Evidence, MAX_ATTACHMENTS, Notice, ended, height_to_width};
+    use super::{
+        Before, Evidence, MAX_ATTACHMENTS, Notice, SavedFormat, ended, height_to_width,
+        normalized_folder_name,
+    };
     use serde_json::json;
 
     fn paths(names: &[&str]) -> Vec<String> {
@@ -1284,12 +1631,58 @@ mod tests {
     }
 
     #[test]
-    fn a_cancelled_save_says_nothing() {
+    fn the_summary_folder_name_is_trimmed_and_must_be_one_plain_name() {
+        assert_eq!(
+            normalized_folder_name("  검사 결과  "),
+            Some("검사 결과".to_owned())
+        );
+        assert_eq!(
+            normalized_folder_name("GoodGood-KISA-19700101-000000"),
+            Some("GoodGood-KISA-19700101-000000".to_owned())
+        );
+        for bad in [
+            "", "   ", ".", "..", "a/b", "a\\b", "a:b", "a*b", "a?b", "a\"b", "a<b", "a>b", "a|b",
+            "name.", "a\nb",
+        ] {
+            assert_eq!(normalized_folder_name(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_cancelled_save_says_nothing_and_a_glyph_gap_is_carried() {
         assert_eq!(ended(&Ok(json!({"state": "cancelled"}))), None);
         let saved = ended(&Ok(json!({
-            "state": "saved", "path": "p", "files": 3, "sha256": "h", "sensitive": false
+            "state": "saved",
+            "path": "p",
+            "files": 3,
+            "sha256": "h",
+            "sensitive": false,
+            "formats": [
+                {"format": "html", "size": 10, "missingGlyphs": 0},
+                {"format": "pdf", "size": 20, "missingGlyphs": 2},
+            ]
         })));
-        assert!(matches!(saved, Some(Notice::Saved { files: 3, .. })));
+        match saved {
+            Some(Notice::Saved { files, formats, .. }) => {
+                assert_eq!(files, 3);
+                assert_eq!(
+                    formats,
+                    vec![
+                        SavedFormat {
+                            format: "html".into(),
+                            size: 10,
+                            missing_glyphs: 0,
+                        },
+                        SavedFormat {
+                            format: "pdf".into(),
+                            size: 20,
+                            missing_glyphs: 2,
+                        },
+                    ]
+                );
+            }
+            other => panic!("saved notice expected: {other:?}"),
+        }
         for answer in [
             Ok(json!({"state": "refused", "reason": "r", "item": "W-10", "before": false})),
             Ok(json!({"state": "failed", "error": "e"})),

@@ -219,7 +219,7 @@
     "logs": "Inclure le résumé des journaux associés",
     "logsHint": "Regroupe sous forme de décomptes les échecs de connexion, les modifications de la stratégie d’audit et l’effacement des journaux des 30 derniers jours. Le journal de sécurité ne peut être lu qu’avec des droits d’administrateur.",
     "sensitive": "Inclure les valeurs d’origine, comme les noms de compte",
-    "save": "Choisir le dossier et enregistrer",
+    "save": "Choisir un dossier…",
     "attach": "Joindre une capture…",
     "attached": "Jointes : {count}",
     "pickTitle": "Choisir les captures à joindre",
@@ -255,6 +255,20 @@
       "watermark": "Filigrane",
       "none": "Aucune"
     },
-    "markHint": "Affiche le nom de l’ordinateur, l’ID d’actif, le numéro de l’élément et l’heure. Les fichiers joints à la main ne sont pas marqués."
+    "markHint": "Affiche le nom de l’ordinateur, l’ID d’actif, le numéro de l’élément et l’heure. Les fichiers joints à la main ne sont pas marqués.",
+    "formatSaved": "Enregistré : {format} · {size}",
+    "glyphWarning": "{count} caractères n’avaient pas de glyphe dans la police et ont été dessinés en cases vides : {formats}",
+    "glyphHint": "Installez une police couvrant les caractères, comme Malgun Gothic, Yu Gothic, Meiryo ou Segoe UI Symbol, ou choisissez Pretendard ou Freesentation dans Paramètres → Langue et apparence → Police.",
+    "openFile": "Ouvrir {format}",
+    "summaryIntro": "Vérifiez le chemin de destination et le contenu inclus avant d’enregistrer.",
+    "included": "Contenu inclus",
+    "originalValues": "Valeurs d’origine",
+    "formatsIncluded": "Formats du rapport : {formats}",
+    "photosIncluded": "Images de preuve : {photos} · écrans joints : {attachments}",
+    "folderName": "Nom du sous-dossier",
+    "folderHint": "Nom du sous-dossier à créer dans le dossier choisi.",
+    "folderInvalid": "Le nom du sous-dossier ne peut pas être vide, contenir \\ / : * ? \" < > | ni se terminer par un point.",
+    "confirmSave": "J’ai vérifié la destination et le contenu et confirmé de nouveau le choix des valeurs d’origine.",
+    "back": "Retour"
   }
 }

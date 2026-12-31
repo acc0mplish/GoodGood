@@ -559,6 +559,28 @@ impl Desktop {
                 cx.notify();
                 return;
             }
+            model::TREE_SUBTREE_SUM => {
+                self.prefs.set(key, value.as_bool().unwrap_or(false));
+                self.rebuild_rows(false, cx);
+                cx.notify();
+                return;
+            }
+            model::TREE_DEPTH => {
+                let depth = match value.as_str() {
+                    Some("1") => "1",
+                    Some("2") => "2",
+                    Some("3") => "3",
+                    _ => "off",
+                };
+                self.prefs.set(key, depth);
+                // Changing the initial depth discards the manual folds so the
+                // new starting shape is visible at once.
+                self.tree_expanded.clear();
+                self.tree_folded.clear();
+                self.rebuild_rows(false, cx);
+                cx.notify();
+                return;
+            }
             "processColumnsAutoWidth" => {
                 let mut preferences = columns::Preferences::load(&self.prefs);
                 preferences.auto_width = value.as_bool().unwrap_or(true);

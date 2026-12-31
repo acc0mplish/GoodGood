@@ -262,7 +262,7 @@ fn ancestry(p: &Value, parents: &HashMap<u64, Value>) -> Vec<f64> {
 }
 
 /// The condition keys the process search understands.
-const PROCESS_QUALIFIERS: &[&str] = &[
+pub const PROCESS_QUALIFIERS: &[&str] = &[
     "pid",
     "ppid",
     "threads",
@@ -514,6 +514,8 @@ pub struct Row {
     pub user: Option<UserHeading>,
     /// Inside a user's group: drawn one step in from its heading.
     pub nested: bool,
+    /// Processes whose readings a collapsed tree row adds up (including its own).
+    sum_members: Option<Vec<Value>>,
 }
 impl Row {
     fn new(raw: Value, depth: usize, title: String, detail: String, sort_name: SortKey) -> Self {
@@ -538,6 +540,7 @@ impl Row {
             ports,
             user: None,
             nested: false,
+            sum_members: None,
         }
     }
     /// A row of a service, startup or connection list: no process members.
@@ -562,6 +565,7 @@ impl Row {
             ports: None,
             user: None,
             nested: false,
+            sum_members: None,
         }
     }
     pub fn process(raw: Value, depth: usize) -> Self {
@@ -610,10 +614,16 @@ impl Row {
         })
     }
 
+    /// Whether this collapsed tree row shows the sum of its visible branch.
+    pub fn subtree_sum(&self) -> bool {
+        self.sum_members.is_some()
+    }
+
     /// Both display and sorting use the last successful counters; null stays unknown.
     fn metric_value(&self, key: &str) -> Option<f64> {
+        let members = self.sum_members.as_deref().unwrap_or(&self.members);
         if matches!(key, "gpuDedicated" | "gpuShared") {
-            return self.members.iter().try_fold(0., |sum, member| {
+            return members.iter().try_fold(0., |sum, member| {
                 process_metric(member, key).map(|value| sum + value)
             });
         }
@@ -628,8 +638,7 @@ impl Row {
             other => other,
         };
         if key == "io" {
-            return self
-                .members
+            return members
                 .iter()
                 .filter_map(|p| {
                     if boolean(p, "countersPending") {
@@ -641,8 +650,7 @@ impl Row {
                 .reduce(|sum, value| sum + value);
         }
         if key == "net" {
-            return self
-                .members
+            return members
                 .iter()
                 .filter(|p| number(p, "createTime") >= 0.)
                 .filter_map(|p| {
@@ -660,7 +668,7 @@ impl Row {
         {
             return Some(usage.gpu);
         }
-        self.members
+        members
             .iter()
             .filter_map(|p| process_metric(p, key))
             .reduce(|sum, value| sum + value)
@@ -703,6 +711,12 @@ pub struct ProcessOptions<'a> {
     pub descending: bool,
     pub expanded: &'a HashSet<String>,
     pub tree_expanded: &'a HashSet<String>,
+    /// Rows the user closed explicitly, overriding [`Self::tree_depth`].
+    pub tree_folded: &'a HashSet<String>,
+    /// Levels that start open when nothing explicit is saved.
+    pub tree_depth: usize,
+    /// Collapsed tree rows add up their visible branch.
+    pub subtree_sums: bool,
     pub sections: &'a HashSet<String>,
     /// Display names of the services each service-hosting process runs, by PID.
     pub hosted: &'a HashMap<u64, Vec<String>>,
@@ -737,6 +751,20 @@ pub const USER_SECTION: &str = "user";
 pub const USER_GROUPING: &str = "groupByUser";
 /// The preference listing the folded user groups.
 pub const USER_FOLDS: &str = "collapsedUsers";
+/// The process tree depth whose branches start open (`off` | `1` | `2` | `3`).
+pub const TREE_DEPTH: &str = "treeDepth";
+/// Whether collapsed process tree rows show the sum of their visible branch.
+pub const TREE_SUBTREE_SUM: &str = "treeSubtreeSum";
+
+/// The number of tree levels that start open; 0 leaves every branch as saved.
+pub fn tree_depth(value: &str) -> usize {
+    match value {
+        "1" => 1,
+        "2" => 2,
+        "3" => 3,
+        _ => 0,
+    }
+}
 
 /// When the process list is grouped by user.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -937,6 +965,33 @@ pub fn summarize_services(names: &[String]) -> String {
 }
 /// The Name column prefers the application/file description in every view.
 /// Expanded app members retain their executable identities below the app row.
+/// Splits `/pattern/` words from a search so the plain text and qualifiers keep
+/// using the regular parser. Quoted text is left in the plain part.
+pub fn split_regex_query(raw: &str) -> (String, Vec<String>) {
+    let mut plain = Vec::new();
+    let mut patterns = Vec::new();
+    let mut quoted = false;
+    for word in raw.split_whitespace() {
+        if word.matches('"').count() % 2 == 1 {
+            quoted = !quoted;
+        }
+        if !quoted && word.len() >= 3 && word.starts_with('/') && word.ends_with('/') {
+            patterns.push(word[1..word.len() - 1].to_owned());
+        } else {
+            plain.push(word);
+        }
+    }
+    (plain.join(" "), patterns)
+}
+
+/// The first invalid `/pattern/` message in a query, for the search box.
+pub fn regex_query_error(raw: &str) -> Option<String> {
+    split_regex_query(raw)
+        .1
+        .iter()
+        .find_map(|pattern| super::query::regex::compile(pattern).err())
+}
+
 pub fn process_rows(processes: &[Value], options: ProcessOptions<'_>) -> Vec<Row> {
     let _parents = options
         .query
@@ -1145,32 +1200,59 @@ fn group_rows(
         Some(group) => scoped_key(&key, &group.id),
         None => key,
     };
-    // Field conditions (`cpu>50 mem>500m`) narrow the rows; the rest is the plain search.
-    let parsed = super::query::parse(options.query, PROCESS_QUALIFIERS);
+    // Field conditions (`cpu>50 mem>500m`) and `/pattern/` regular expressions
+    // narrow the rows; the rest is the plain search.
+    let (plain_query, patterns) = split_regex_query(options.query);
+    let parsed = super::query::parse(&plain_query, PROCESS_QUALIFIERS);
     let query = parsed.text.clone();
-    let filtering = !query.is_empty() || !parsed.qualifiers.is_empty();
+    let compiled: Vec<_> = patterns
+        .iter()
+        .map(|pattern| super::query::regex::compile(pattern))
+        .collect();
+    let regex_error = compiled.iter().any(Result::is_err);
+    let regexes: Vec<_> = compiled.into_iter().filter_map(Result::ok).collect();
+    let filtering = !query.is_empty() || !parsed.qualifiers.is_empty() || !patterns.is_empty();
     let numeric = !query.is_empty() && query.bytes().all(|b| b.is_ascii_digit());
     let matches = |p: &Value| {
-        let contains = |value: &str| value.to_lowercase().contains(&query);
+        let text_fields = || {
+            let ports = super::ports::summary_of_process(p).unwrap_or_default();
+            let mut fields: Vec<String> = vec![
+                text(p, "name").to_owned(),
+                text(p, "description").to_owned(),
+                text(p, "company").to_owned(),
+                text(p, "path").to_owned(),
+                ports,
+                text(&p["webView"], "hostName").to_owned(),
+                text(&p["webView"], "hostDescription").to_owned(),
+                web_role(p).unwrap_or_default(),
+            ];
+            if let Some(pid) = p["pid"].as_u64()
+                && let Some(names) = options.hosted.get(&pid)
+            {
+                fields.extend(names.iter().cloned());
+            }
+            fields
+        };
+        let regex_ok = !regex_error
+            && regexes.iter().all(|regex| {
+                let fields = text_fields();
+                fields.iter().any(|field| regex.is_match(field))
+                    || p["pid"]
+                        .as_u64()
+                        .is_some_and(|_| regex.is_match(&p["pid"].to_string()))
+            });
+        let plain_ok = query.is_empty()
+            || (numeric && p["pid"].to_string().starts_with(&query))
+            || text_fields()
+                .iter()
+                .any(|field| field.to_lowercase().contains(&query));
         (parsed.qualifiers.is_empty()
             || parsed.passes(
                 |key| qualifier_texts(p, key),
                 |key| qualifier_numbers(p, key),
             ))
-            && (query.is_empty()
-                || (numeric && p["pid"].to_string().starts_with(&query))
-                || contains(text(p, "name"))
-                || contains(text(p, "description"))
-                || contains(text(p, "company"))
-                || contains(text(p, "path"))
-                || super::ports::summary_of_process(p).is_some_and(|ports| contains(&ports))
-                || contains(text(&p["webView"], "hostName"))
-                || contains(text(&p["webView"], "hostDescription"))
-                || web_role(p).is_some_and(|role| contains(&role))
-                || p["pid"]
-                    .as_u64()
-                    .and_then(|pid| options.hosted.get(&pid))
-                    .is_some_and(|names| names.iter().any(|name| contains(name))))
+            && regex_ok
+            && plain_ok
     };
     let compare = |a: &Row, b: &Row| compare_rows(a, b, options.sort, options.descending);
     let named_process = |p: &Value, depth: usize| {
@@ -1218,11 +1300,14 @@ fn group_rows(
                     };
                 // A search that names the app shows all of it; otherwise only the matches.
                 // A condition on a field always narrows the members.
-                let shown = if filtering
-                    && (!parsed.qualifiers.is_empty()
-                        || (!label.to_lowercase().contains(&query)
-                            && !name.to_lowercase().contains(&query)))
-                {
+                let named = (!query.is_empty()
+                    && (label.to_lowercase().contains(&query)
+                        || name.to_lowercase().contains(&query)))
+                    || (!regex_error
+                        && regexes
+                            .iter()
+                            .any(|regex| regex.is_match(&label) || regex.is_match(&name)));
+                let shown = if filtering && (!parsed.qualifiers.is_empty() || !named) {
                     let shown: Vec<Value> = members
                         .iter()
                         .filter(|p| matches(p))
@@ -1374,6 +1459,22 @@ pub fn tree_parents(processes: &[Value]) -> HashSet<String> {
         .collect()
 }
 
+/// Adds every visible descendant under `key` in tree order, once.
+fn collect_branch(
+    children: &HashMap<String, Vec<&Value>>,
+    key: &str,
+    seen: &mut HashSet<String>,
+    out: &mut Vec<Value>,
+) {
+    for child in children.get(key).into_iter().flatten() {
+        let id = identity(child);
+        if seen.insert(id.clone()) {
+            out.push((*child).clone());
+            collect_branch(children, &id, seen, out);
+        }
+    }
+}
+
 /// The process tree: children under the process that started them, each level
 /// sorted on its own. While searching, the ancestors of matches stay in place.
 fn tree_rows(
@@ -1426,6 +1527,9 @@ fn tree_rows(
         searching: bool,
         open: bool,
         expanded: &'a HashSet<String>,
+        folded: &'a HashSet<String>,
+        depth_limit: usize,
+        subtree_sums: bool,
         pinned: &'a HashSet<String>,
         named: &'a F,
         sort: &'a str,
@@ -1441,11 +1545,31 @@ fn tree_rows(
                 .map(|p| {
                     let mut row = (self.named)(p, depth);
                     row.expandable = self.children.get(&row.key).is_some_and(|c| !c.is_empty());
+                    let default_open = self.depth_limit > 0
+                        && depth < self.depth_limit
+                        && !self.folded.contains(&row.key);
                     row.expanded = row.expandable
-                        && (self.searching || self.open || self.expanded.contains(&row.key));
+                        && (self.searching
+                            || self.open
+                            || self.expanded.contains(&row.key)
+                            || default_open);
                     row
                 })
                 .collect();
+            if self.subtree_sums {
+                for row in &mut level {
+                    if row.expandable && !row.expanded {
+                        let mut members = vec![row.raw.clone()];
+                        collect_branch(self.children, &row.key, &mut HashSet::new(), &mut members);
+                        if members.len() > 1 {
+                            row.gpu = Some(gpu_usage::aggregate(
+                                members.iter().map(GpuUsage::of_process),
+                            ));
+                            row.sum_members = Some(members);
+                        }
+                    }
+                }
+            }
             level.sort_by(|a, b| compare_rows(a, b, self.sort, self.descending));
             level.sort_by_key(|row| !pinned_row(row, self.pinned));
             for row in level {
@@ -1466,6 +1590,9 @@ fn tree_rows(
         searching,
         open: options.open,
         expanded: options.tree_expanded,
+        folded: options.tree_folded,
+        depth_limit: options.tree_depth,
+        subtree_sums: options.subtree_sums,
         pinned: options.pinned,
         named,
         sort: options.sort,
@@ -2206,6 +2333,9 @@ mod tests {
                 descending,
                 expanded: &empty,
                 tree_expanded: &empty,
+                tree_folded: &empty,
+                tree_depth: 0,
+                subtree_sums: false,
                 sections: &empty,
                 hosted,
                 visibility: None,
@@ -2413,6 +2543,8 @@ mod tests {
                         descending: false,
                         expanded: &empty,
                         tree_expanded: &empty,
+                        tree_folded: &empty,
+                        tree_depth: 0,
                         sections: &empty,
                         hosted: &hosted,
                         visibility: Some(&rules),
@@ -2547,6 +2679,9 @@ mod tests {
                     descending: false,
                     expanded: &empty,
                     tree_expanded: opened,
+                    tree_folded: &empty,
+                    tree_depth: 0,
+                    subtree_sums: false,
                     sections: &empty,
                     hosted: &none,
                     visibility: None,
@@ -2596,6 +2731,9 @@ mod tests {
                 descending: false,
                 expanded: &empty,
                 tree_expanded: &old,
+                tree_folded: &empty,
+                tree_depth: 0,
+                subtree_sums: false,
                 sections: &empty,
                 hosted: &HashMap::new(),
                 visibility: None,
@@ -2651,6 +2789,9 @@ mod tests {
                 descending: false,
                 expanded: &expanded,
                 tree_expanded: &empty,
+                tree_folded: &empty,
+                tree_depth: 0,
+                subtree_sums: false,
                 sections: &empty,
                 hosted: &HashMap::new(),
                 visibility: None,
@@ -2687,6 +2828,9 @@ mod tests {
                 descending: true,
                 expanded: &expanded,
                 tree_expanded: &empty,
+                tree_folded: &empty,
+                tree_depth: 0,
+                subtree_sums: false,
                 sections: &empty,
                 hosted: &HashMap::new(),
                 visibility: None,
@@ -2783,6 +2927,9 @@ mod tests {
                 descending: true,
                 expanded: &empty,
                 tree_expanded: &empty,
+                tree_folded: &empty,
+                tree_depth: 0,
+                subtree_sums: false,
                 sections: &empty,
                 hosted: &HashMap::new(),
                 visibility: None,
@@ -3082,6 +3229,9 @@ mod tests {
                 descending: view.descending,
                 expanded: &empty,
                 tree_expanded: &empty,
+                tree_folded: &empty,
+                tree_depth: 0,
+                subtree_sums: false,
                 sections: &sections,
                 hosted: &HashMap::new(),
                 visibility: view.visibility.then_some(&rules),
@@ -3314,6 +3464,9 @@ mod tests {
                 descending: true,
                 expanded: &expanded,
                 tree_expanded: &empty,
+                tree_folded: &empty,
+                tree_depth: 0,
+                subtree_sums: false,
                 sections: &empty,
                 hosted: &HashMap::new(),
                 visibility: None,
@@ -3531,6 +3684,8 @@ mod tests {
             descending: false,
             expanded: &empty,
             tree_expanded: &empty,
+            tree_folded: &empty,
+            tree_depth: 0,
             sections: &empty,
             hosted: &hosted,
             visibility: None,
@@ -3801,6 +3956,9 @@ mod tests {
                     descending: sort == "cpu",
                     expanded: &empty,
                     tree_expanded: if mode == "tree" { &tree_open } else { &empty },
+                    tree_folded: &empty,
+                    tree_depth: 0,
+                    subtree_sums: false,
                     sections: &empty,
                     hosted: &hosted,
                     visibility: None,
@@ -3846,6 +4004,9 @@ mod tests {
                 descending: true,
                 expanded: &empty,
                 tree_expanded: &empty,
+                tree_folded: &empty,
+                tree_depth: 0,
+                subtree_sums: false,
                 sections: &empty,
                 hosted: &hosted,
                 visibility: None,
@@ -3885,6 +4046,9 @@ mod tests {
                     descending: false,
                     expanded: &empty,
                     tree_expanded: &empty,
+                    tree_folded: &empty,
+                    tree_depth: 0,
+                    subtree_sums: false,
                     sections: &empty,
                     hosted: &hosted,
                     visibility: None,
@@ -3926,6 +4090,9 @@ mod tests {
                 descending: false,
                 expanded: &empty,
                 tree_expanded: &empty,
+                tree_folded: &empty,
+                tree_depth: 0,
+                subtree_sums: false,
                 sections: &empty,
                 hosted: &hosted,
                 visibility: None,
@@ -3969,5 +4136,119 @@ mod tests {
             cpu_temperature_for(&package, TemperatureSource::PeakCore),
             Some(80.)
         );
+    }
+
+    #[test]
+    fn tree_depth_opens_shallow_levels_and_respects_explicit_folds() {
+        let processes = vec![
+            json!({"pid":1,"ppid":0,"createTime":1,"name":"root.exe"}),
+            json!({"pid":2,"ppid":1,"createTime":2,"name":"child.exe"}),
+            json!({"pid":3,"ppid":2,"createTime":3,"name":"leaf.exe"}),
+        ];
+        let empty = HashSet::new();
+        let hosted = HashMap::new();
+        let rows = |depth: usize, expanded: &HashSet<String>, folded: &HashSet<String>| {
+            process_rows(
+                &processes,
+                ProcessOptions {
+                    mode: "tree",
+                    query: "",
+                    sort: "pid",
+                    descending: false,
+                    expanded: &empty,
+                    tree_expanded: expanded,
+                    tree_folded: folded,
+                    tree_depth: depth,
+                    subtree_sums: false,
+                    sections: &empty,
+                    hosted: &hosted,
+                    visibility: None,
+                    users: None,
+                    user_folds: &empty,
+                    pinned: &empty,
+                    pinned_only: false,
+                    conditions: None,
+                    open: false,
+                },
+            )
+        };
+        assert_eq!(pids(&rows(0, &empty, &empty)), [1]);
+        assert_eq!(pids(&rows(1, &empty, &empty)), [1, 2]);
+        assert_eq!(pids(&rows(2, &empty, &empty)), [1, 2, 3]);
+        let root = identity(&processes[0]);
+        let child = identity(&processes[1]);
+        assert_eq!(pids(&rows(2, &empty, &HashSet::from([root.clone()]))), [1]);
+        assert_eq!(pids(&rows(0, &HashSet::from([child]), &empty)), [1, 2, 3]);
+    }
+
+    #[test]
+    fn quoted_qualifiers_and_slash_patterns_narrow_the_process_list() {
+        let processes = vec![
+            json!({"pid":1,"ppid":0,"createTime":1,"name":"chrome.exe","path":"C:/apps/chrome.exe"}),
+            json!({"pid":2,"ppid":0,"createTime":2,"name":"chromedriver.exe","path":"C:/tools/chromedriver.exe"}),
+            json!({"pid":3,"ppid":0,"createTime":3,"name":"msedge.exe","path":"C:/apps/msedge.exe"}),
+        ];
+        let none = HashMap::new();
+        let exact = rows_of(
+            &processes,
+            "list",
+            "name:\"chrome.exe\"",
+            "pid",
+            false,
+            &none,
+        );
+        assert_eq!(pids(&exact), [1]);
+        let pattern = rows_of(&processes, "list", "/^chrome/", "pid", false, &none);
+        assert_eq!(pids(&pattern), [1, 2]);
+        assert!(regex_query_error("/[abc/").is_some());
+        assert!(regex_query_error("/^chrome/").is_none());
+        let (plain, patterns) = split_regex_query("edge /^ms/ name:\"a b\"");
+        assert_eq!(plain, "edge name:\"a b\"");
+        assert_eq!(patterns, vec!["^ms".to_string()]);
+    }
+
+    #[test]
+    fn collapsed_tree_rows_add_up_their_visible_branch() {
+        let processes = vec![
+            json!({"pid":1,"ppid":0,"createTime":1,"name":"root.exe","cpu":2.0,"privateWs":100}),
+            json!({"pid":2,"ppid":1,"createTime":2,"name":"child.exe","cpu":5.0,"privateWs":200}),
+            json!({"pid":3,"ppid":2,"createTime":3,"name":"leaf.exe","cpu":7.0,"privateWs":300}),
+        ];
+        let empty = HashSet::new();
+        let hosted = HashMap::new();
+        let options = |subtree_sums: bool, tree_expanded: &HashSet<String>| ProcessOptions {
+            mode: "tree",
+            query: "",
+            sort: "pid",
+            descending: false,
+            expanded: &empty,
+            tree_expanded,
+            tree_folded: &empty,
+            tree_depth: 0,
+            subtree_sums,
+            sections: &empty,
+            hosted: &hosted,
+            visibility: None,
+            users: None,
+            user_folds: &empty,
+            pinned: &empty,
+            pinned_only: false,
+            conditions: None,
+            open: false,
+        };
+        let rows = process_rows(&processes, options(true, &empty));
+        assert_eq!(pids(&rows), [1]);
+        assert!(rows[0].subtree_sum());
+        assert_eq!(rows[0].metric("cpu"), Some(14.));
+        assert_eq!(rows[0].metric("mem"), Some(600.));
+        let off = process_rows(&processes, options(false, &empty));
+        assert_eq!(off[0].metric("cpu"), Some(2.));
+        let opened: HashSet<String> = [identity(&processes[0])].into_iter().collect();
+        let expanded = process_rows(&processes, options(true, &opened));
+        assert_eq!(pids(&expanded), [1, 2]);
+        assert!(!expanded[0].subtree_sum());
+        assert_eq!(expanded[0].metric("cpu"), Some(2.));
+        assert!(expanded[1].subtree_sum());
+        assert_eq!(expanded[1].metric("cpu"), Some(12.));
     }
 }

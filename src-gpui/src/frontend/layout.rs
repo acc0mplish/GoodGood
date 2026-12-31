@@ -760,8 +760,17 @@ impl Desktop {
                 let centered = (window.viewport_size().width - width) / 2.;
                 let search_left = centered.max(left).min(right - width);
                 let search_top = (height - px(32.)) / 2.;
-                let help =
-                    self.logs_help_panel(search_left, search_top + px(36.), width, window, cx);
+                let help = if self.page == "processes" {
+                    self.process_search_help_panel(
+                        search_left,
+                        search_top + px(36.),
+                        width,
+                        window,
+                        cx,
+                    )
+                } else {
+                    self.logs_help_panel(search_left, search_top + px(36.), width, window, cx)
+                };
                 let search = div()
                     .id("toolbar-search")
                     .relative()
@@ -780,6 +789,9 @@ impl Desktop {
                         .inset_0(),
                     )
                     .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                        if this.process_search_help_capture(event, window, cx) {
+                            return;
+                        }
                         if this.logs_help_capture(event, window, cx) {
                             return;
                         }

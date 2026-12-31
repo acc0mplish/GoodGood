@@ -43,6 +43,7 @@ mod recorder;
 mod regions;
 mod release_notes;
 mod scrollbar;
+mod search_help;
 mod shift;
 mod signatures;
 mod snapshot;
@@ -407,6 +408,9 @@ struct Desktop {
     navigation_regions: Rc<RefCell<[Bounds<Pixels>; PAGES.len() + 1]>>,
     query: String,
     search: Entity<InputState>,
+    search_help_focus: bool,
+    search_help_closed: bool,
+    search_help_selected: Option<usize>,
     /// A composition typed on the process list into the search box (`type_search`).
     composing: Option<type_search::ComposedSearch>,
     focus: FocusHandle,
@@ -422,6 +426,8 @@ struct Desktop {
     descending: bool,
     expanded: HashSet<String>,
     tree_expanded: HashSet<String>,
+    /// Tree rows the user folded explicitly, overriding the depth setting.
+    tree_folded: HashSet<String>,
     sections: HashSet<String>,
     /// The folded user groups of the process list (`collapsedUsers`).
     user_folds: HashSet<String>,
@@ -720,6 +726,9 @@ impl Desktop {
             navigation_regions: Rc::new(RefCell::new([Bounds::default(); PAGES.len() + 1])),
             query: String::new(),
             search: search.clone(),
+            search_help_focus: false,
+            search_help_closed: false,
+            search_help_selected: None,
             composing: None,
             focus: cx.focus_handle(),
             subscriptions: Vec::new(),
@@ -728,6 +737,7 @@ impl Desktop {
             descending: saved_sort["desc"].as_bool().unwrap_or(true),
             expanded: HashSet::new(),
             tree_expanded: HashSet::new(),
+            tree_folded: HashSet::new(),
             sections: prefs
                 .get::<Vec<String>>("collapsedSections", vec![])
                 .into_iter()

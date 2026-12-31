@@ -33,6 +33,14 @@
     "on": "Immer gruppieren",
     "off": "Nie gruppieren"
   },
+  "treeDepth": {
+    "title": "Automatische Tiefe des Prozesstrees",
+    "desc": "Öffnet die Baumansicht bis zur gewählten Ebene. Tiefere Zweige bleiben eingeklappt.",
+    "off": "Aus",
+    "1": "1 Ebene",
+    "2": "2 Ebenen",
+    "3": "3 Ebenen"
+  },
   "holdOrder": {
     "title": "Sortierung beim Daraufzeigen anhalten",
     "desc": "Zeilen bleiben an ihrem Platz, Werte aktualisieren beim Daraufzeigen."

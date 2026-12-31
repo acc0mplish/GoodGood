@@ -33,6 +33,14 @@
     "on": "Agrupar siempre",
     "off": "No agrupar nunca"
   },
+  "treeDepth": {
+    "title": "Profundidad de expansión del árbol de procesos",
+    "desc": "Abre la vista de árbol expandida hasta el nivel elegido. Las ramas más profundas permanecen plegadas.",
+    "off": "Desactivado",
+    "1": "1 nivel",
+    "2": "2 niveles",
+    "3": "3 niveles"
+  },
   "holdOrder": {
     "title": "Pausar la ordenación al señalar",
     "desc": "Mantiene las filas en su sitio y actualiza los valores al pasar el puntero."

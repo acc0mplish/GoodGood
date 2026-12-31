@@ -91,20 +91,23 @@ impl Desktop {
                 (false, "processes.tree.collapseAll", "CollapseAllIcon"),
             ] {
                 let disabled = searching
-                    || if expand {
-                        !self
-                            .rows
-                            .iter()
-                            .any(|row| row.section.is_none() && row.expandable && !row.expanded)
-                    } else {
-                        self.tree_expanded.is_empty()
-                    };
+                    || !self.rows.iter().any(|row| {
+                        row.section.is_none() && row.expandable && row.expanded != expand
+                    });
                 items.push(
                     MenuItem::new(label(title), Action::TreeExpandAll(expand))
                         .icon(glyph)
                         .disabled(disabled),
                 );
             }
+            let sums = self.prefs.get::<bool>(model::TREE_SUBTREE_SUM, false);
+            items.push(
+                MenuItem::new(
+                    label("processes.tree.subtreeSum"),
+                    Action::Preference(model::TREE_SUBTREE_SUM.into(), json!(!sums)),
+                )
+                .checked(sums),
+            );
             items.push(MenuItem::separator());
         }
         if let Some(key) = column

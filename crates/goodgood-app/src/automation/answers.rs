@@ -55,6 +55,11 @@ pub trait Sources {
     fn offset_at(&self, ms: i64) -> i32;
     /// Folders written as their variables in paths, longest first.
     fn folders(&self) -> &[(String, &'static str)];
+    /// The traffic diagnosis document (diagnosis and masked request
+    /// metadata), when traffic capture is available.
+    fn traffic_report(&self) -> Option<Value> {
+        None
+    }
 }
 
 pub type Refused = (Refusal, String);
@@ -240,6 +245,23 @@ pub fn answer(query: &Query, sources: &dyn Sources) -> Result<Value, Refused> {
             services(sources, state.as_deref(), name.as_deref(), *limit)
         }
         Query::Startup => Ok(startup(sources)),
+        Query::TrafficDiagnosis => traffic_diagnosis(sources),
+        Query::TrafficRequests {
+            host_contains,
+            method,
+            status,
+            only_errors,
+            limit,
+            offset,
+        } => traffic_requests(
+            sources,
+            host_contains.as_deref(),
+            method.as_deref(),
+            *status,
+            *only_errors,
+            *limit,
+            *offset,
+        ),
         Query::ProposeAction { .. } | Query::ActionStatus { .. } => Err(unavailable(
             "Process action queries are answered by the running GoodGood.",
         )),
@@ -2029,6 +2051,107 @@ fn services(
             "sharedProcess": s.shared,
             "canStop": s.can_stop,
         })).collect::<Vec<_>>(),
+    }))
+}
+
+fn traffic_report(sources: &dyn Sources) -> Result<Value, Refused> {
+    sources
+        .traffic_report()
+        .ok_or_else(|| unavailable("The traffic capture is not available."))
+}
+
+fn traffic_reason(document: &Value) -> Value {
+    let rows = document["requests"].as_array().map_or(0, Vec::len);
+    if rows > 0 {
+        return Value::Null;
+    }
+    let running = document["diagnosis"]["coverage"]["running"]
+        .as_bool()
+        .unwrap_or(false);
+    json!(if running { "empty" } else { "proxyStopped" })
+}
+
+fn traffic_diagnosis(sources: &dyn Sources) -> Result<Value, Refused> {
+    let document = traffic_report(sources)?;
+    let rows = document["requests"].as_array().map_or(0, Vec::len);
+    let reason = traffic_reason(&document);
+    let requests = document
+        .get("requests")
+        .cloned()
+        .unwrap_or_else(|| json!([]));
+    Ok(json!({
+        "available": rows > 0,
+        "reason": reason,
+        "diagnosis": document.get("diagnosis").cloned().unwrap_or(Value::Null),
+        "requests": if rows > 0 { requests } else { json!([]) },
+    }))
+}
+
+fn traffic_requests(
+    sources: &dyn Sources,
+    host_contains: Option<&str>,
+    method: Option<&str>,
+    status: Option<u16>,
+    only_errors: bool,
+    limit: usize,
+    offset: usize,
+) -> Result<Value, Refused> {
+    let document = traffic_report(sources)?;
+    let rows = document["requests"].as_array().cloned().unwrap_or_default();
+    let host = host_contains.map(str::to_lowercase);
+    let method = method.map(str::to_uppercase);
+    let matched: Vec<&Value> = rows
+        .iter()
+        .filter(|row| {
+            if let Some(host) = &host {
+                let row_host = row["host"].as_str().unwrap_or("").to_lowercase();
+                if !row_host.contains(host) {
+                    return false;
+                }
+            }
+            if let Some(method) = &method
+                && !row["method"]
+                    .as_str()
+                    .is_some_and(|value| value.eq_ignore_ascii_case(method))
+            {
+                return false;
+            }
+            if let Some(status) = status
+                && row["status"].as_u64() != Some(u64::from(status))
+            {
+                return false;
+            }
+            if only_errors {
+                let failed = row["error"].as_str().is_some_and(|error| !error.is_empty());
+                let server_error = row["status"]
+                    .as_u64()
+                    .is_some_and(|status| (500..=599).contains(&status));
+                if !failed && !server_error {
+                    return false;
+                }
+            }
+            true
+        })
+        .collect();
+    let total = matched.len();
+    let limit = limit.max(1);
+    let page: Vec<Value> = matched
+        .iter()
+        .skip(offset)
+        .take(limit)
+        .map(|row| (*row).clone())
+        .collect();
+    let next = offset.saturating_add(page.len());
+    let next_offset = (next < total).then_some(next);
+    Ok(json!({
+        "available": !rows.is_empty(),
+        "reason": traffic_reason(&document),
+        "total": rows.len(),
+        "matched": total,
+        "offset": offset,
+        "limit": limit,
+        "nextOffset": next_offset,
+        "requests": page,
     }))
 }
 
@@ -5041,5 +5164,94 @@ mod tests {
         assert_eq!(empty.0, Refusal::Unavailable);
         assert_eq!(empty.1, "Nothing was recorded at that time.");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    struct TrafficOnly(Value);
+
+    impl Sources for TrafficOnly {
+        fn snapshot(&self) -> Option<Arc<Snapshot>> {
+            None
+        }
+        fn history(&self, _: &mut dyn FnMut(&Path)) {}
+        fn recording(&self) -> bool {
+            false
+        }
+        fn services(&self) -> Result<Vec<ServiceInfo>, String> {
+            Ok(Vec::new())
+        }
+        fn startup(&self) -> Vec<StartupItem> {
+            Vec::new()
+        }
+        fn now(&self) -> i64 {
+            NOW
+        }
+        fn offset_at(&self, _: i64) -> i32 {
+            0
+        }
+        fn folders(&self) -> &[(String, &'static str)] {
+            &[]
+        }
+        fn traffic_report(&self) -> Option<Value> {
+            Some(self.0.clone())
+        }
+    }
+
+    fn traffic_document(running: bool, requests: Vec<Value>) -> Value {
+        json!({
+            "format": "goodgood-traffic-diagnosis",
+            "version": 1,
+            "generatedAt": NOW,
+            "diagnosis": {"coverage": {"rows": requests.len(), "running": running}},
+            "requests": requests,
+        })
+    }
+
+    #[test]
+    fn traffic_queries_filter_page_and_report_empty_capture() {
+        let empty = TrafficOnly(traffic_document(false, Vec::new()));
+        let diagnosis = traffic_diagnosis(&empty).unwrap();
+        assert_eq!(diagnosis["available"], false);
+        assert_eq!(diagnosis["reason"], "proxyStopped");
+        assert_eq!(diagnosis["requests"], json!([]));
+        let requests = traffic_requests(&empty, None, None, None, false, 50, 0).unwrap();
+        assert_eq!(requests["available"], false);
+        assert_eq!(requests["reason"], "proxyStopped");
+        assert_eq!(requests["matched"], 0);
+        assert_eq!(requests["nextOffset"], Value::Null);
+
+        let document = traffic_document(
+            true,
+            vec![
+                json!({"id": 1, "method": "GET", "host": "api.test", "status": 200, "error": null}),
+                json!({"id": 2, "method": "POST", "host": "api.test", "status": 503, "error": null}),
+                json!({"id": 3, "method": "GET", "host": "cdn.test", "status": null, "error": "upstreamTls"}),
+            ],
+        );
+        let fake = TrafficOnly(document);
+        let diagnosis = traffic_diagnosis(&fake).unwrap();
+        assert_eq!(diagnosis["available"], true);
+        assert_eq!(diagnosis["reason"], Value::Null);
+        assert_eq!(diagnosis["requests"].as_array().unwrap().len(), 3);
+
+        let page = traffic_requests(&fake, Some("api"), None, None, false, 1, 0).unwrap();
+        assert_eq!(page["total"], 3);
+        assert_eq!(page["matched"], 2);
+        assert_eq!(page["requests"].as_array().unwrap().len(), 1);
+        assert_eq!(page["requests"][0]["id"], 1);
+        assert_eq!(page["nextOffset"], 1);
+        let next = traffic_requests(&fake, Some("api"), None, None, false, 1, 1).unwrap();
+        assert_eq!(next["requests"][0]["id"], 2);
+        assert_eq!(next["nextOffset"], Value::Null);
+
+        let errors = traffic_requests(&fake, None, None, None, true, 50, 0).unwrap();
+        assert_eq!(errors["matched"], 2);
+        let tls = traffic_requests(&fake, None, Some("GET"), None, true, 50, 0).unwrap();
+        assert_eq!(tls["matched"], 1);
+        assert_eq!(tls["requests"][0]["id"], 3);
+        let post = traffic_requests(&fake, None, Some("post"), None, false, 50, 0).unwrap();
+        assert_eq!(post["matched"], 1);
+        let status = traffic_requests(&fake, None, None, Some(503), false, 50, 0).unwrap();
+        assert_eq!(status["matched"], 1);
+        assert_eq!(status["requests"][0]["id"], 2);
     }
 }

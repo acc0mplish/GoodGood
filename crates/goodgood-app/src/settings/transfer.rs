@@ -145,6 +145,7 @@ pub const EXCLUDED_PREFERENCES: &[&str] = &[
     "perfHiddenDevices",
     "perfDeviceOrder",
     "perfDiskOrder",
+    "trafficDiagnosis",
 ];
 
 /// Whether an interface preference belongs in the portable file.
@@ -157,7 +158,7 @@ fn excluded_preference(key: &str) -> bool {
 }
 
 /// Settings fields that travel with the configuration, in file order.
-const ALLOWED_SETTINGS: [&str; 24] = [
+const ALLOWED_SETTINGS: [&str; 29] = [
     "language",
     "theme",
     "closeToTray",
@@ -182,6 +183,11 @@ const ALLOWED_SETTINGS: [&str; 24] = [
     "updateChannel",
     "whatsNew",
     "hardwareAcceleration",
+    "trafficKnownServices",
+    "trafficRules",
+    "trafficBaselineLatencyMs",
+    "trafficBaselineLatencyPercent",
+    "trafficBaselineErrorRatePercent",
 ];
 /// Settings fields kept on the local machine and left out of the file. The
 /// update download source and proxy keys are from older exports and ignored.

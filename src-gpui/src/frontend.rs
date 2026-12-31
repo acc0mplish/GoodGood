@@ -498,6 +498,22 @@ struct Desktop {
     traffic_method: String,
     /// Empty for every status class, otherwise `2xx`, `3xx`, `4xx`, `5xx` or `err`.
     traffic_status_class: String,
+    /// Latest traffic diagnosis document: findings, host health and coverage.
+    traffic_diagnosis: Value,
+    /// The diagnosis panel is expanded.
+    traffic_diagnosis_open: bool,
+    /// Findings from known services are expanded inside the diagnosis panel.
+    traffic_known_open: bool,
+    /// The latest baseline comparison report.
+    traffic_baseline: Option<Value>,
+    /// The user rules editor is open.
+    traffic_rules_open: bool,
+    /// Errors for rules the diagnosis skipped.
+    traffic_rules_errors: Vec<Value>,
+    /// A message from saving rules.
+    traffic_rules_error: Option<String>,
+    /// The baseline limits editor is open.
+    traffic_limits_open: bool,
     /// Requests are grouped by domain with a waterfall bar when true.
     traffic_grouped: bool,
     /// Domain groups hidden from the tree.
@@ -783,6 +799,14 @@ impl Desktop {
             traffic_pretty: true,
             traffic_method: String::new(),
             traffic_status_class: String::new(),
+            traffic_diagnosis: Value::Null,
+            traffic_diagnosis_open: prefs.get("trafficDiagnosis", true),
+            traffic_known_open: false,
+            traffic_baseline: None,
+            traffic_rules_open: false,
+            traffic_rules_errors: Vec::new(),
+            traffic_rules_error: None,
+            traffic_limits_open: false,
             traffic_grouped: prefs.get("trafficGrouped", true),
             traffic_collapsed: HashSet::new(),
             traffic_scroll: UniformListScrollHandle::new(),

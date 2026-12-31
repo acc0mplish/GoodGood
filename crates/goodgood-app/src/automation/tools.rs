@@ -237,6 +237,42 @@ const TOOLS: &[Tool] = &[
         required: &[],
     },
     Tool {
+        name: "get_traffic_diagnosis",
+        description: "Diagnosis of the traffic captured by GoodGood's local HTTP(S) capture proxy, from what is already in memory: findings (failed connections or TLS, repeated 5xx, slow responses, expiring certificates, user rules) with severity, certainty and evidence request IDs, host health with latency percentiles and error rates, coverage and limits. Only traffic that went through the proxy is seen; bodies, headers, cookies and sensitive query values are left out. Read-only; does not start the proxy or sample again. Empty when the proxy stopped or captured nothing, with the reason.",
+        arguments: Vec::new,
+        required: &[],
+    },
+    Tool {
+        name: "list_traffic_requests",
+        description: "Request metadata from the traffic captured by GoodGood's local HTTP(S) capture proxy: time, method, masked URL and path, host, status, elapsed milliseconds, error code, finish state, WebSocket flag, sizes and per-stage timings. No bodies, headers, cookies or sensitive query values. Filters combine; offset pages through more than `limit` matches. Read-only; does not sample again.",
+        arguments: || {
+            vec![
+                (
+                    "hostContains",
+                    json!({"type": "string", "description": "Only requests whose host contains this text, ignoring case."}),
+                ),
+                (
+                    "method",
+                    json!({"type": "string", "description": "Only requests with this HTTP method, ignoring case."}),
+                ),
+                (
+                    "status",
+                    json!({"type": "integer", "minimum": 100, "maximum": 599, "description": "Only requests with this HTTP status code."}),
+                ),
+                (
+                    "onlyErrors",
+                    json!({"type": "boolean", "description": "Only failed requests and HTTP 5xx responses; false when left out."}),
+                ),
+                ("limit", limit_argument(50, 200)),
+                (
+                    "offset",
+                    json!({"type": "integer", "minimum": 0, "description": "How many matches to skip before returning this page; 0 when left out."}),
+                ),
+            ]
+        },
+        required: &[],
+    },
+    Tool {
         name: "propose_process_action",
         description: "Ask the user to approve one change to a running process in a confirmation dialog in GoodGood; nothing changes unless the user accepts. The call waits for the user's answer and returns a compact JSON result with status done, failed, declined, expired or refused. Actions: efficiencyMode (with enabled), priority (with priority; realtime is not allowed), affinity (with group and a 64-bit mask of processors in that group), or terminate (ends that one process, not its children or a process tree). Administrator processes, Windows core processes, services, security software, GoodGood itself and the requesting AI client are refused. Process settings and termination each also need to be allowed in GoodGood's settings.",
         arguments: || {
@@ -476,6 +512,24 @@ pub fn query(
             limit: args.limit(50, 300)?,
         },
         "list_startup_items" => Query::Startup,
+        "get_traffic_diagnosis" => Query::TrafficDiagnosis,
+        "list_traffic_requests" => Query::TrafficRequests {
+            host_contains: args.text("hostContains")?,
+            method: args.text("method")?,
+            status: match args.get("status") {
+                None | Some(Value::Null) => None,
+                Some(value) => {
+                    let status = value
+                        .as_u64()
+                        .filter(|status| (100..=599).contains(status))
+                        .ok_or_else(|| bad("`status` is an HTTP status from 100 to 599."))?;
+                    Some(status as u16)
+                }
+            },
+            only_errors: args.flag("onlyErrors")?,
+            limit: args.limit(50, 200)?,
+            offset: args.offset("offset")?,
+        },
         "propose_process_action" => {
             let pid = args.pid()?;
             let action_name = args.text("action")?.unwrap_or_default();
@@ -747,7 +801,7 @@ mod tests {
     fn every_tool_is_listed_and_read_only() {
         let listed = list();
         let tools = listed["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 13);
+        assert_eq!(tools.len(), 15);
         assert_eq!(tools.len(), TOOLS.len());
         let mut names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
         names.sort_unstable();
@@ -762,10 +816,12 @@ mod tests {
                 "get_overview",
                 "get_process",
                 "get_process_history",
+                "get_traffic_diagnosis",
                 "list_history_metrics",
                 "list_processes",
                 "list_services",
                 "list_startup_items",
+                "list_traffic_requests",
                 "propose_process_action",
             ]
         );

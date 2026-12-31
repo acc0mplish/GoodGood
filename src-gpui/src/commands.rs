@@ -3022,6 +3022,34 @@ fn traffic_ca_trusted(state: &AppState) -> bool {
     certificate_installed(&der)
 }
 
+fn traffic_now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+fn traffic_options(
+    settings: &goodgood_app::settings::Settings,
+) -> goodgood_app::traffic::DiagnosisOptions {
+    goodgood_app::traffic::DiagnosisOptions {
+        known_services: settings.traffic_known_services.clone(),
+        rules: settings.traffic_rules.clone(),
+        thresholds: goodgood_app::traffic::DiagnosisThresholds::default(),
+    }
+}
+
+fn traffic_limits(
+    settings: &goodgood_app::settings::Settings,
+) -> goodgood_app::traffic::CompareLimits {
+    goodgood_app::traffic::CompareLimits {
+        latency_ms: settings.traffic_baseline_latency_ms,
+        latency_percent: settings.traffic_baseline_latency_percent as f64,
+        error_rate: settings.traffic_baseline_error_rate_percent as f64 / 100.,
+    }
+    .sanitized()
+}
+
 #[cfg(windows)]
 fn certificate_store() -> Option<windows::Win32::Security::Cryptography::HCERTSTORE> {
     use windows::Win32::Security::Cryptography::{
@@ -3089,12 +3117,17 @@ fn certificate_installed(_: &[u8]) -> bool {
     false
 }
 
-/// The traffic history as of `revision`: the rows come only when it changed.
+/// The traffic history as of `revision`: the rows and diagnosis come only when
+/// it changed.
 pub fn traffic_snapshot(
     state: State<'_, AppState>,
+    settings: State<'_, SettingsStore>,
     revision: u64,
 ) -> goodgood_app::traffic::Snapshot {
-    let mut snapshot = state.traffic.snapshot(revision);
+    let options = traffic_options(&settings.get());
+    let mut snapshot = state
+        .traffic
+        .snapshot_with(revision, &options, traffic_now_ms());
     snapshot.status = traffic_status(&state, snapshot.status);
     snapshot
 }
@@ -3149,6 +3182,180 @@ pub fn export_traffic_har(state: State<'_, AppState>) -> Result<bool, String> {
     Ok(true)
 }
 
+/// Writes the captured traffic as a HAR document with authorization, cookie
+/// and sensitive query values masked, chosen with the native save dialog.
+pub fn export_traffic_har_redacted(state: State<'_, AppState>) -> Result<bool, String> {
+    let har = state.traffic.har_with(true);
+    let count = har["log"]["entries"].as_array().map_or(0, Vec::len);
+    if count == 0 {
+        return Err("noTraffic".into());
+    }
+    let Some(path) = rfd::FileDialog::new()
+        .set_title(tr!("host.exportHarRedacted"))
+        .add_filter(tr!("host.harFilter"), &["har"])
+        .set_file_name("goodgood-traffic-redacted.har")
+        .save_file()
+    else {
+        return Ok(false);
+    };
+    let bytes = serde_json::to_vec_pretty(&har).map_err(|_| "harWriteFailed".to_owned())?;
+    std::fs::write(&path, bytes).map_err(|_| "harWriteFailed".to_owned())?;
+    log::info!("traffic redacted HAR exported; entries={count}");
+    Ok(true)
+}
+
+/// Writes the traffic diagnosis and masked request metadata as JSON chosen
+/// with the native save dialog. Returns `Ok(false)` when cancelled.
+pub fn export_traffic_diagnosis(
+    state: State<'_, AppState>,
+    settings: State<'_, SettingsStore>,
+) -> Result<bool, String> {
+    let document = state
+        .traffic
+        .diagnosis_document(&traffic_options(&settings.get()), traffic_now_ms());
+    let count = document["requests"].as_array().map_or(0, Vec::len);
+    if count == 0 {
+        return Err("noTraffic".into());
+    }
+    let Some(path) = rfd::FileDialog::new()
+        .set_title(tr!("host.saveTrafficDiagnosis"))
+        .add_filter(tr!("host.trafficJsonFilter"), &["json"])
+        .set_file_name("goodgood-traffic-diagnosis.json")
+        .save_file()
+    else {
+        return Ok(false);
+    };
+    let bytes =
+        serde_json::to_vec_pretty(&document).map_err(|_| "diagnosisWriteFailed".to_owned())?;
+    std::fs::write(&path, bytes).map_err(|_| "diagnosisWriteFailed".to_owned())?;
+    log::info!("traffic diagnosis exported; requests={count}");
+    Ok(true)
+}
+
+/// Saves the current capture's route baseline as JSON without bodies,
+/// headers, cookies or query values.
+pub fn save_traffic_baseline(state: State<'_, AppState>) -> Result<bool, String> {
+    let baseline = state
+        .traffic
+        .baseline(traffic_now_ms())
+        .map_err(str::to_owned)?;
+    if baseline.capture.finished == 0 {
+        return Err("noTraffic".into());
+    }
+    let Some(path) = rfd::FileDialog::new()
+        .set_title(tr!("host.saveTrafficBaseline"))
+        .add_filter(tr!("host.trafficJsonFilter"), &["json"])
+        .set_file_name("goodgood-traffic-baseline.json")
+        .save_file()
+    else {
+        return Ok(false);
+    };
+    let bytes =
+        serde_json::to_vec_pretty(&baseline).map_err(|_| "baselineWriteFailed".to_owned())?;
+    std::fs::write(&path, bytes).map_err(|_| "baselineWriteFailed".to_owned())?;
+    log::info!("traffic baseline saved; routes={}", baseline.routes.len());
+    Ok(true)
+}
+
+/// Loads a baseline file chosen with the native open dialog and compares it
+/// with the current capture. Returns `Ok(None)` when the dialog was cancelled.
+pub fn compare_traffic_baseline(
+    state: State<'_, AppState>,
+    settings: State<'_, SettingsStore>,
+) -> Result<Option<goodgood_app::traffic::CompareReport>, String> {
+    let Some(path) = rfd::FileDialog::new()
+        .set_title(tr!("host.openTrafficBaseline"))
+        .add_filter(tr!("host.trafficJsonFilter"), &["json"])
+        .pick_file()
+    else {
+        return Ok(None);
+    };
+    let metadata = std::fs::metadata(&path).map_err(|_| "baselineReadFailed".to_owned())?;
+    if metadata.len() > 8 * 1024 * 1024 {
+        return Err("baselineTooLarge".into());
+    }
+    let text = std::fs::read_to_string(&path).map_err(|_| "baselineReadFailed".to_owned())?;
+    let baseline: goodgood_app::traffic::Baseline =
+        serde_json::from_str(&text).map_err(|_| "baselineInvalid".to_owned())?;
+    let limits = traffic_limits(&settings.get());
+    let report = state
+        .traffic
+        .compare_baseline(&baseline, &limits)
+        .map_err(str::to_owned)?;
+    log::info!(
+        "traffic baseline compared; routes={}; slower={}; errors={}",
+        report.routes.len(),
+        report.counts.slower,
+        report.counts.error_increased
+    );
+    Ok(Some(report))
+}
+
+/// Replaces the hosts whose findings are grouped as known services.
+pub fn set_traffic_known_services(
+    settings: State<'_, SettingsStore>,
+    hosts: Vec<String>,
+) -> Result<Vec<String>, String> {
+    let mut seen = std::collections::BTreeSet::new();
+    let hosts: Vec<String> = hosts
+        .into_iter()
+        .filter_map(|host| {
+            let host = host.trim().to_ascii_lowercase();
+            (!host.is_empty() && host.len() <= 253 && seen.insert(host.clone())).then_some(host)
+        })
+        .take(200)
+        .collect();
+    let saved = hosts.clone();
+    settings
+        .update(|s| s.traffic_known_services = hosts)
+        .map_err(|e| e.to_string())?;
+    Ok(saved)
+}
+
+/// Stores raw user diagnosis rules after basic shape checks. Returns the
+/// errors for rules that will be skipped when diagnosing.
+pub fn set_traffic_rules(
+    settings: State<'_, SettingsStore>,
+    rules: serde_json::Value,
+) -> Result<Vec<goodgood_app::traffic::RuleError>, String> {
+    let array = rules.as_array().ok_or("invalidRules")?;
+    let (_, errors) = goodgood_app::traffic::parse_rules(array);
+    let stored: Vec<serde_json::Value> = array
+        .iter()
+        .filter(|value| value.is_object())
+        .take(goodgood_app::traffic::MAX_RULES)
+        .cloned()
+        .collect();
+    settings
+        .update(|s| s.traffic_rules = stored)
+        .map_err(|e| e.to_string())?;
+    Ok(errors)
+}
+
+/// Stores the tolerances used when comparing against a baseline.
+pub fn set_traffic_baseline_limits(
+    settings: State<'_, SettingsStore>,
+    latency_ms: u64,
+    latency_percent: u64,
+    error_rate_percent: u64,
+) -> Result<goodgood_app::traffic::CompareLimits, String> {
+    let latency_ms = latency_ms.min(600_000);
+    let latency_percent = latency_percent.min(10_000);
+    let error_rate_percent = error_rate_percent.min(100);
+    settings
+        .update(|s| {
+            s.traffic_baseline_latency_ms = latency_ms;
+            s.traffic_baseline_latency_percent = latency_percent;
+            s.traffic_baseline_error_rate_percent = error_rate_percent;
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(goodgood_app::traffic::CompareLimits {
+        latency_ms,
+        latency_percent: latency_percent as f64,
+        error_rate: error_rate_percent as f64 / 100.,
+    })
+}
+
 /// Reads a HAR 1.2 document chosen with the native open dialog into the
 /// history for offline inspection. Returns the imported entry count, or
 /// `Ok(None)` when the dialog was cancelled.
@@ -3178,10 +3385,14 @@ pub fn replay_traffic(state: State<'_, AppState>, id: u64) -> Result<u64, String
 /// Compares two captured exchanges side by side.
 pub fn diff_traffic(
     state: State<'_, AppState>,
+    settings: State<'_, SettingsStore>,
     a: u64,
     b: u64,
 ) -> Result<goodgood_app::traffic::RequestDiff, String> {
-    state.traffic.diff(a, b).map_err(str::to_owned)
+    state
+        .traffic
+        .diff_with(a, b, &traffic_limits(&settings.get()))
+        .map_err(str::to_owned)
 }
 
 /// Writes a captured request or response body, decoded from its content

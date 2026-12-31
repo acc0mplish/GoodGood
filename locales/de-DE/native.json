@@ -58,7 +58,12 @@
     "pickProgramFolder": "Ordner mit Programmen auswählen",
     "programFilter": "Programme und Verknüpfungen",
     "invalidInterval": "Dieses Aktualisierungsintervall wird nicht unterstützt",
-    "autostartNotInstalled": "Dieses Fenster wurde durch den Task-Manager-Ersatz geöffnet und es wurde kein installiertes GoodGood gefunden, daher kann „Starten bei der Anmeldung“ hier nicht aktiviert werden. Beenden Sie GoodGood, führen Sie es direkt aus und schalten Sie es dann ein."
+    "autostartNotInstalled": "Dieses Fenster wurde durch den Task-Manager-Ersatz geöffnet und es wurde kein installiertes GoodGood gefunden, daher kann „Starten bei der Anmeldung“ hier nicht aktiviert werden. Beenden Sie GoodGood, führen Sie es direkt aus und schalten Sie es dann ein.",
+    "exportHarRedacted": "Maskierte HAR exportieren",
+    "saveTrafficDiagnosis": "Diagnose-JSON speichern",
+    "trafficJsonFilter": "JSON-Dateien",
+    "saveTrafficBaseline": "Referenz speichern",
+    "openTrafficBaseline": "Referenz öffnen"
   },
   "updater": {
     "devBuild": "Dev-Builds suchen nicht nach Updates.",

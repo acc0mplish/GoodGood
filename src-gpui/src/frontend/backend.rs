@@ -362,6 +362,165 @@ impl Desktop {
             cx.notify();
             return;
         }
+        if pending.command == "export_traffic_har_redacted" {
+            match result {
+                Ok(value) if value.as_bool() == Some(true) => {
+                    self.traffic_error = None;
+                    self.notify_toast(
+                        widgets::ToastKind::Success,
+                        label("connections.traffic.harSaved"),
+                    );
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    self.traffic_error =
+                        Some(error.as_str().unwrap_or("harWriteFailed").to_owned());
+                }
+            }
+            cx.notify();
+            return;
+        }
+        if pending.command == "export_traffic_diagnosis" {
+            match result {
+                Ok(value) if value.as_bool() == Some(true) => {
+                    self.traffic_error = None;
+                    self.notify_toast(
+                        widgets::ToastKind::Success,
+                        label("connections.traffic.diagnosisSaved"),
+                    );
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    self.traffic_error =
+                        Some(error.as_str().unwrap_or("diagnosisWriteFailed").to_owned());
+                }
+            }
+            cx.notify();
+            return;
+        }
+        if pending.command == "save_traffic_baseline" {
+            match result {
+                Ok(value) if value.as_bool() == Some(true) => {
+                    self.traffic_error = None;
+                    self.notify_toast(
+                        widgets::ToastKind::Success,
+                        label("connections.traffic.baselineSaved"),
+                    );
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    self.traffic_error =
+                        Some(error.as_str().unwrap_or("baselineWriteFailed").to_owned());
+                }
+            }
+            cx.notify();
+            return;
+        }
+        if pending.command == "compare_traffic_baseline" {
+            match result {
+                Ok(value) if value.is_object() => {
+                    self.traffic_error = None;
+                    self.traffic_baseline = Some(value);
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    self.traffic_error =
+                        Some(error.as_str().unwrap_or("baselineReadFailed").to_owned());
+                }
+            }
+            cx.notify();
+            return;
+        }
+        if pending.command == "set_traffic_known_services" {
+            match result {
+                Ok(value) => {
+                    self.traffic_error = None;
+                    if let Some(settings) =
+                        self.data.get_mut("settings").and_then(Value::as_object_mut)
+                    {
+                        settings.insert("trafficKnownServices".into(), value);
+                    }
+                    if self.page == "network" && self.network_view == "traffic" {
+                        self.request(
+                            "traffic_snapshot",
+                            json!({"revision": self.traffic_revision}),
+                            Some("traffic"),
+                            window,
+                            cx,
+                        );
+                    }
+                }
+                Err(error) => {
+                    self.traffic_error = Some(error.as_str().unwrap_or("failed").to_owned());
+                }
+            }
+            cx.notify();
+            return;
+        }
+        if pending.command == "set_traffic_rules" {
+            match result {
+                Ok(value) => {
+                    self.traffic_rules_error = None;
+                    self.traffic_rules_errors = values(&value).to_vec();
+                    if let Some(settings) =
+                        self.data.get_mut("settings").and_then(Value::as_object_mut)
+                    {
+                        let rules = pending
+                            .args
+                            .get("rules")
+                            .map(|rules| rules.as_array().cloned().unwrap_or_default())
+                            .unwrap_or_default();
+                        let stored: Vec<Value> = rules
+                            .into_iter()
+                            .filter(Value::is_object)
+                            .take(goodgood_app::traffic::MAX_RULES)
+                            .collect();
+                        settings.insert("trafficRules".into(), Value::Array(stored));
+                    }
+                    if self.page == "network" && self.network_view == "traffic" {
+                        self.request(
+                            "traffic_snapshot",
+                            json!({"revision": self.traffic_revision}),
+                            Some("traffic"),
+                            window,
+                            cx,
+                        );
+                    }
+                }
+                Err(error) => {
+                    self.traffic_rules_error =
+                        Some(error.as_str().unwrap_or("invalidRules").to_owned());
+                }
+            }
+            cx.notify();
+            return;
+        }
+        if pending.command == "set_traffic_baseline_limits" {
+            match result {
+                Ok(_) => {
+                    self.traffic_error = None;
+                    self.traffic_limits_open = false;
+                    if let Some(settings) =
+                        self.data.get_mut("settings").and_then(Value::as_object_mut)
+                    {
+                        for (argument, key) in [
+                            ("latencyMs", "trafficBaselineLatencyMs"),
+                            ("latencyPercent", "trafficBaselineLatencyPercent"),
+                            ("errorRatePercent", "trafficBaselineErrorRatePercent"),
+                        ] {
+                            if let Some(value) = pending.args.get(argument).cloned() {
+                                settings.insert(key.into(), value);
+                            }
+                        }
+                    }
+                }
+                Err(error) => {
+                    self.traffic_error = Some(error.as_str().unwrap_or("failed").to_owned());
+                }
+            }
+            cx.notify();
+            return;
+        }
         if pending.command == "save_traffic_body" {
             match result {
                 Ok(value) if value.as_bool() == Some(true) => {
@@ -1800,6 +1959,199 @@ impl Desktop {
                 "exportHar" => {
                     self.traffic_error = None;
                     self.request("export_traffic_har", json!({}), None, window, cx);
+                }
+                "exportHarRedacted" => {
+                    self.traffic_error = None;
+                    self.request("export_traffic_har_redacted", json!({}), None, window, cx);
+                }
+                "exportDiagnosis" => {
+                    self.traffic_error = None;
+                    self.request("export_traffic_diagnosis", json!({}), None, window, cx);
+                }
+                "saveBaseline" => {
+                    self.traffic_error = None;
+                    self.request("save_traffic_baseline", json!({}), None, window, cx);
+                }
+                "compareBaseline" => {
+                    self.traffic_error = None;
+                    self.request("compare_traffic_baseline", json!({}), None, window, cx);
+                }
+                "clearBaseline" => {
+                    self.traffic_baseline = None;
+                }
+                "diagnosisToggle" => {
+                    self.traffic_diagnosis_open = !self.traffic_diagnosis_open;
+                    self.prefs
+                        .set("trafficDiagnosis", self.traffic_diagnosis_open);
+                }
+                "knownToggle" => {
+                    self.traffic_known_open = !self.traffic_known_open;
+                }
+                "findingFilter" => {
+                    if let Some(query) = value["query"].as_str() {
+                        self.query = query.to_owned();
+                        self.traffic_method.clear();
+                        self.traffic_status_class.clear();
+                        self.traffic_scroll = UniformListScrollHandle::new();
+                    }
+                }
+                "hostFilter" => {
+                    if let Some(host) = value.as_str()
+                        && !host.is_empty()
+                    {
+                        self.query = format!("host:{host}");
+                        self.traffic_method.clear();
+                        self.traffic_status_class.clear();
+                        self.traffic_scroll = UniformListScrollHandle::new();
+                    }
+                }
+                "toggleKnown" => {
+                    let Some(host) = value.as_str().filter(|host| !host.is_empty()) else {
+                        return;
+                    };
+                    let mut hosts: Vec<String> = self
+                        .data
+                        .get("settings")
+                        .and_then(|settings| settings["trafficKnownServices"].as_array())
+                        .map(|list| {
+                            list.iter()
+                                .filter_map(|value| value.as_str().map(str::to_owned))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let host = host.to_ascii_lowercase();
+                    if let Some(index) = hosts.iter().position(|known| known == &host) {
+                        hosts.remove(index);
+                    } else {
+                        hosts.push(host);
+                    }
+                    self.traffic_error = None;
+                    self.request(
+                        "set_traffic_known_services",
+                        json!({"hosts": hosts}),
+                        None,
+                        window,
+                        cx,
+                    );
+                }
+                "rulesToggle" => {
+                    self.traffic_rules_open = !self.traffic_rules_open;
+                    self.traffic_rules_error = None;
+                    if self.traffic_rules_open && !self.forms.contains_key("trafficRules") {
+                        let rules = self
+                            .data
+                            .get("settings")
+                            .and_then(|settings| settings["trafficRules"].as_array().cloned())
+                            .unwrap_or_default();
+                        let text = serde_json::to_string(&rules).unwrap_or_else(|_| "[]".into());
+                        let input = cx.new(|cx| {
+                            let mut state = InputState::new(window, cx);
+                            state.set_value(text, window, cx);
+                            state
+                        });
+                        self.forms.insert("trafficRules".into(), input);
+                    }
+                }
+                "rulesApply" => {
+                    let text = self
+                        .forms
+                        .get("trafficRules")
+                        .map(|input| input.read(cx).value().trim().to_owned())
+                        .unwrap_or_default();
+                    self.traffic_rules_error = None;
+                    match serde_json::from_str::<Value>(&text) {
+                        Ok(rules @ Value::Array(_)) => {
+                            self.request(
+                                "set_traffic_rules",
+                                json!({"rules": rules}),
+                                None,
+                                window,
+                                cx,
+                            );
+                        }
+                        _ => {
+                            self.traffic_rules_error = Some("invalidJson".into());
+                        }
+                    }
+                }
+                "rulesClose" => {
+                    self.traffic_rules_open = false;
+                }
+                "limitsToggle" => {
+                    self.traffic_limits_open = !self.traffic_limits_open;
+                    if self.traffic_limits_open {
+                        let settings = self.data.get("settings").cloned().unwrap_or(Value::Null);
+                        let seed = [
+                            (
+                                "trafficLimitLatencyMs",
+                                settings["trafficBaselineLatencyMs"]
+                                    .as_u64()
+                                    .unwrap_or(goodgood_app::traffic::DEFAULT_LATENCY_MS)
+                                    .to_string(),
+                            ),
+                            (
+                                "trafficLimitLatencyPercent",
+                                settings["trafficBaselineLatencyPercent"]
+                                    .as_u64()
+                                    .unwrap_or(
+                                        goodgood_app::traffic::DEFAULT_LATENCY_PERCENT as u64,
+                                    )
+                                    .to_string(),
+                            ),
+                            (
+                                "trafficLimitErrorPercent",
+                                settings["trafficBaselineErrorRatePercent"]
+                                    .as_u64()
+                                    .unwrap_or(
+                                        (goodgood_app::traffic::DEFAULT_ERROR_RATE * 100.).round()
+                                            as u64,
+                                    )
+                                    .to_string(),
+                            ),
+                        ];
+                        for (key, value) in seed {
+                            if self.forms.contains_key(key) {
+                                continue;
+                            }
+                            let input = cx.new(|cx| {
+                                let mut state = InputState::new(window, cx);
+                                state.set_value(value.clone(), window, cx);
+                                state
+                            });
+                            self.forms.insert(key.into(), input);
+                        }
+                    }
+                }
+                "limitsApply" => {
+                    let read = |this: &Self, key: &str| -> Option<u64> {
+                        this.forms
+                            .get(key)
+                            .and_then(|input| input.read(cx).value().trim().parse::<u64>().ok())
+                    };
+                    let latency_ms = read(self, "trafficLimitLatencyMs");
+                    let latency_percent = read(self, "trafficLimitLatencyPercent");
+                    let error_rate_percent = read(self, "trafficLimitErrorPercent");
+                    let (Some(latency_ms), Some(latency_percent), Some(error_rate_percent)) =
+                        (latency_ms, latency_percent, error_rate_percent)
+                    else {
+                        self.traffic_error = Some("invalidLimit".into());
+                        return;
+                    };
+                    self.traffic_error = None;
+                    self.request(
+                        "set_traffic_baseline_limits",
+                        json!({
+                            "latencyMs": latency_ms,
+                            "latencyPercent": latency_percent,
+                            "errorRatePercent": error_rate_percent,
+                        }),
+                        None,
+                        window,
+                        cx,
+                    );
+                }
+                "limitsClose" => {
+                    self.traffic_limits_open = false;
                 }
                 "download" => {
                     let Some(id) = self

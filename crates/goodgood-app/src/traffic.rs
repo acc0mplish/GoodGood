@@ -34,6 +34,16 @@ use tokio_rustls::{
     },
 };
 
+mod diagnosis;
+pub use diagnosis::{
+    BASELINE_FORMAT, BASELINE_VERSION, Baseline, Certainty, CompareCounts, CompareLimits,
+    CompareReport, Coverage, DEFAULT_ERROR_RATE, DEFAULT_LATENCY_MS, DEFAULT_LATENCY_PERCENT,
+    DIAGNOSIS_SCHEMA_VERSION, DiagnosisOptions, DiagnosisThresholds, Finding, FindingKind,
+    HostHealth, MAX_RULES, MIN_LATENCY_SAMPLES, RouteHealth, RouteVerdict, RuleError, Severity,
+    Timings, TrafficDiagnosis, TrafficRule, Verdict, baseline_from, compare_baseline, diagnose,
+    host_health, mask_headers, mask_query, mask_url, parse_rules, route_health,
+};
+
 /// The longest body preview kept for a request or response.
 const PREVIEW_LIMIT: usize = 64 * 1024;
 /// The longest body kept for a request or response, for saving it to a file.
@@ -111,6 +121,8 @@ pub struct Status {
     pub count: usize,
     pub revision: u64,
     pub max_rows: usize,
+    /// Oldest exchanges dropped after the capture reached `max_rows`.
+    pub dropped: u64,
 }
 
 #[derive(Clone, Serialize)]
@@ -119,6 +131,8 @@ pub struct Snapshot {
     pub status: Status,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rows: Option<Vec<Summary>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diagnosis: Option<TrafficDiagnosis>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -143,6 +157,7 @@ pub struct Summary {
     pub request_size: usize,
     pub response_size: usize,
     pub frames: usize,
+    pub timings: Timings,
 }
 
 #[derive(Clone, Serialize)]
@@ -196,6 +211,25 @@ pub struct DiffSection {
     pub rows: Vec<DiffRow>,
 }
 
+/// Status, timing and size differences between two compared exchanges.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExchangeDelta {
+    pub status_a: Option<u16>,
+    pub status_b: Option<u16>,
+    pub status_changed: bool,
+    pub elapsed_a: Option<u64>,
+    pub elapsed_b: Option<u64>,
+    pub elapsed_delta_ms: Option<i64>,
+    pub size_a: usize,
+    pub size_b: usize,
+    pub size_delta: i64,
+    pub error_a: Option<String>,
+    pub error_b: Option<String>,
+    pub error_changed: bool,
+    pub slower: bool,
+}
+
 /// Two exchanges compared side by side, with JSON bodies formatted and
 /// headers ordered by name so only real differences remain.
 #[derive(Clone, Debug, Serialize)]
@@ -207,6 +241,7 @@ pub struct RequestDiff {
     pub response_headers: DiffSection,
     pub request_body: DiffSection,
     pub response_body: DiffSection,
+    pub delta: ExchangeDelta,
 }
 
 /// A captured request or response body ready to be written to a file.
@@ -267,6 +302,8 @@ struct Exchange {
     websocket: bool,
     finished: bool,
     started: Instant,
+    timings: Timings,
+    certificate_expires_at: Option<u64>,
     request: Payload,
     response: Payload,
     frames: Vec<Frame>,
@@ -294,6 +331,7 @@ impl Exchange {
             request_size: self.request.size,
             response_size: self.response.size,
             frames: self.frames.len(),
+            timings: self.timings.clone(),
         }
     }
     fn detail(&self) -> Detail {
@@ -304,6 +342,56 @@ impl Exchange {
             frames: self.frames.clone(),
         }
     }
+    fn facts(&self) -> diagnosis::RowFacts {
+        diagnosis::RowFacts {
+            id: self.id,
+            time: self.time,
+            method: self.method.clone(),
+            host: self.host.clone(),
+            path: self.path.clone(),
+            status: self.status,
+            elapsed_ms: self.elapsed_ms,
+            size: self.response.size,
+            request_size: self.request.size,
+            error: self.error.clone(),
+            finished: self.finished,
+            websocket: self.websocket,
+            timings: self.timings.clone(),
+            certificate_expires_at: self.certificate_expires_at,
+        }
+    }
+}
+
+fn facts_of(rows: &VecDeque<Exchange>) -> Vec<diagnosis::RowFacts> {
+    rows.iter().map(Exchange::facts).collect()
+}
+
+fn clip_text(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_owned();
+    }
+    let mut out: String = text.chars().take(max.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+fn request_metadata(row: &Exchange) -> serde_json::Value {
+    json!({
+        "id": row.id,
+        "time": row.time,
+        "method": row.method,
+        "url": clip_text(&mask_url(&row.url), 2048),
+        "host": clip_text(&row.host, 253),
+        "path": clip_text(&mask_query(&row.path), 1024),
+        "status": row.status,
+        "elapsedMs": row.elapsed_ms,
+        "error": row.error.as_deref().map(|error| clip_text(error, 64)),
+        "finished": row.finished,
+        "websocket": row.websocket,
+        "requestSize": row.request.size,
+        "responseSize": row.response.size,
+        "timings": row.timings,
+    })
 }
 
 struct History {
@@ -314,6 +402,8 @@ struct History {
     /// How many rows the list holds; 400 while capturing, the imported count
     /// for an offline HAR view.
     limit: usize,
+    /// Oldest rows dropped since the capture started or was last cleared.
+    dropped: u64,
 }
 
 impl Default for History {
@@ -324,6 +414,7 @@ impl Default for History {
             revision: 0,
             error: None,
             limit: MAX_ROWS,
+            dropped: 0,
         }
     }
 }
@@ -550,32 +641,136 @@ impl Traffic {
             let mut history = self.inner.history.lock().unwrap();
             history.rows.clear();
             history.limit = MAX_ROWS;
+            history.dropped = 0;
             history.revision = history.revision.wrapping_add(1);
         }
         self.status()
     }
 
     pub fn status(&self) -> Status {
-        let (count, revision, limit) = {
+        let (count, revision, limit, dropped) = {
             let history = self.inner.history.lock().unwrap();
-            (history.rows.len(), history.revision, history.limit)
+            (
+                history.rows.len(),
+                history.revision,
+                history.limit,
+                history.dropped,
+            )
         };
-        self.inner.status_at(count, revision, limit)
+        self.inner.status_at(count, revision, limit, dropped)
     }
 
     /// The history as of `since`; rows are sent only when it changed.
     pub fn snapshot(&self, since: u64) -> Snapshot {
-        let (rows, count, revision, limit) = {
+        let (rows, count, revision, limit, dropped) = {
             let history = self.inner.history.lock().unwrap();
             let revision = history.revision;
             let rows = (revision != since || since == 0 && !history.rows.is_empty())
                 .then(|| history.rows.iter().rev().map(Exchange::summary).collect());
-            (rows, history.rows.len(), revision, history.limit)
+            (
+                rows,
+                history.rows.len(),
+                revision,
+                history.limit,
+                history.dropped,
+            )
         };
         Snapshot {
-            status: self.inner.status_at(count, revision, limit),
+            status: self.inner.status_at(count, revision, limit, dropped),
             rows,
+            diagnosis: None,
         }
+    }
+
+    /// The history and its diagnosis when it changed, computed under one
+    /// lock so the findings and rows describe the same snapshot.
+    pub fn snapshot_with(&self, since: u64, options: &DiagnosisOptions, now: u64) -> Snapshot {
+        let running = self.inner.live.lock().unwrap().is_some();
+        let (rows, diagnosis, count, revision, limit, dropped) = {
+            let history = self.inner.history.lock().unwrap();
+            let revision = history.revision;
+            let send = revision != since || since == 0 && !history.rows.is_empty();
+            let rows = send.then(|| history.rows.iter().rev().map(Exchange::summary).collect());
+            let diagnosis = Some(diagnose(
+                &facts_of(&history.rows),
+                options,
+                now,
+                running,
+                history.limit,
+                history.dropped,
+            ));
+            (
+                rows,
+                diagnosis,
+                history.rows.len(),
+                revision,
+                history.limit,
+                history.dropped,
+            )
+        };
+        Snapshot {
+            status: self.inner.status_at(count, revision, limit, dropped),
+            rows,
+            diagnosis,
+        }
+    }
+
+    /// Diagnosis of the current capture for the given settings.
+    pub fn diagnosis(&self, options: &DiagnosisOptions, now: u64) -> TrafficDiagnosis {
+        let running = self.inner.live.lock().unwrap().is_some();
+        let history = self.inner.history.lock().unwrap();
+        diagnose(
+            &facts_of(&history.rows),
+            options,
+            now,
+            running,
+            history.limit,
+            history.dropped,
+        )
+    }
+
+    /// The structured diagnosis document: the diagnosis plus request
+    /// metadata with sensitive query values masked and no bodies or headers.
+    pub fn diagnosis_document(&self, options: &DiagnosisOptions, now: u64) -> serde_json::Value {
+        let running = self.inner.live.lock().unwrap().is_some();
+        let history = self.inner.history.lock().unwrap();
+        let diagnosis = diagnose(
+            &facts_of(&history.rows),
+            options,
+            now,
+            running,
+            history.limit,
+            history.dropped,
+        );
+        let requests: Vec<serde_json::Value> = history.rows.iter().map(request_metadata).collect();
+        json!({
+            "format": "goodgood-traffic-diagnosis",
+            "version": DIAGNOSIS_SCHEMA_VERSION,
+            "generatedAt": now,
+            "diagnosis": diagnosis,
+            "requests": requests,
+        })
+    }
+
+    /// Saves the current capture's route figures as a baseline without query
+    /// values, headers, bodies or cookies.
+    pub fn baseline(&self, created_at: u64) -> Result<Baseline, &'static str> {
+        let history = self.inner.history.lock().unwrap();
+        if history.rows.is_empty() {
+            return Err("noTraffic");
+        }
+        Ok(baseline_from(&facts_of(&history.rows), created_at))
+    }
+
+    /// Compares the current capture with a baseline.
+    pub fn compare_baseline(
+        &self,
+        baseline: &Baseline,
+        limits: &CompareLimits,
+    ) -> Result<CompareReport, &'static str> {
+        baseline.validate()?;
+        let history = self.inner.history.lock().unwrap();
+        Ok(compare_baseline(baseline, &facts_of(&history.rows), limits))
     }
 
     pub fn detail(&self, id: u64) -> Option<Detail> {
@@ -630,8 +825,18 @@ impl Traffic {
 
     /// The captured history as a HAR 1.2 document, oldest first.
     pub fn har(&self) -> serde_json::Value {
+        self.har_with(false)
+    }
+
+    /// The HAR document, optionally masking authorization, cookie and
+    /// sensitive query values. Unmasked output is the default and unchanged.
+    pub fn har_with(&self, redact: bool) -> serde_json::Value {
         let history = self.inner.history.lock().unwrap();
-        let entries: Vec<_> = history.rows.iter().map(har_entry).collect();
+        let entries: Vec<_> = history
+            .rows
+            .iter()
+            .map(|row| har_entry(row, redact))
+            .collect();
         json!({
             "log": {
                 "version": "1.2",
@@ -660,6 +865,7 @@ impl Traffic {
         history.next_id = next;
         history.rows = rows.into_iter().collect();
         history.limit = count;
+        history.dropped = 0;
         history.revision = history.revision.wrapping_add(1);
         log::info!("traffic HAR loaded; entries={count}");
         Ok(count)
@@ -723,6 +929,8 @@ impl Traffic {
                     websocket: false,
                     finished: true,
                     started: Instant::now(),
+                    timings: Timings::default(),
+                    certificate_expires_at: None,
                     request,
                     response: payload,
                     frames: Vec::new(),
@@ -747,6 +955,8 @@ impl Traffic {
                     websocket: false,
                     finished: true,
                     started: Instant::now(),
+                    timings: Timings::default(),
+                    certificate_expires_at: None,
                     request,
                     response: Payload::default(),
                     frames: Vec::new(),
@@ -757,6 +967,7 @@ impl Traffic {
         let cap = MAX_ROWS + HAR_ENTRY_LIMIT;
         while history.rows.len() > cap {
             history.rows.pop_front();
+            history.dropped = history.dropped.saturating_add(1);
         }
         history.limit = history.limit.max(history.rows.len()).min(cap);
         history.revision = history.revision.wrapping_add(1);
@@ -766,6 +977,17 @@ impl Traffic {
     /// Compares two captured exchanges side by side. Headers are ordered by
     /// name and JSON bodies are formatted so only real differences remain.
     pub fn diff(&self, a: u64, b: u64) -> Result<RequestDiff, &'static str> {
+        self.diff_with(a, b, &CompareLimits::default())
+    }
+
+    /// Compares two captured exchanges, marking timing regressions against
+    /// `limits`.
+    pub fn diff_with(
+        &self,
+        a: u64,
+        b: u64,
+        limits: &CompareLimits,
+    ) -> Result<RequestDiff, &'static str> {
         let history = self.inner.history.lock().unwrap();
         let find = |id: u64| {
             let at = history.rows.partition_point(|row| row.id < id);
@@ -777,7 +999,7 @@ impl Traffic {
         };
         let left = find(a).ok_or("notFound")?;
         let right = find(b).ok_or("notFound")?;
-        Ok(diff_details(&left, &right))
+        Ok(diff_details(&left, &right, limits))
     }
 
     /// The CA certificate as DER, for checking or installing it in the
@@ -797,7 +1019,7 @@ impl Inner {
         drop(live);
         live_error.or_else(|| self.history.lock().unwrap().error.clone())
     }
-    fn status_at(&self, count: usize, revision: u64, max_rows: usize) -> Status {
+    fn status_at(&self, count: usize, revision: u64, max_rows: usize, dropped: u64) -> Status {
         let (running, port) = {
             let live = self.live.lock().unwrap();
             live.as_ref()
@@ -815,6 +1037,7 @@ impl Inner {
             count,
             revision,
             max_rows,
+            dropped,
         }
     }
     fn begin(&self, head: &RequestHead, url: &str, scheme: &str, peer: SocketAddr) -> u64 {
@@ -846,6 +1069,8 @@ impl Inner {
             websocket: false,
             finished: false,
             started: Instant::now(),
+            timings: Timings::default(),
+            certificate_expires_at: None,
             request: Payload {
                 headers: head.headers.clone(),
                 ..Payload::default()
@@ -855,6 +1080,7 @@ impl Inner {
         });
         while history.rows.len() > MAX_ROWS {
             history.rows.pop_front();
+            history.dropped = history.dropped.saturating_add(1);
         }
         history.limit = MAX_ROWS;
         history.revision = history.revision.wrapping_add(1);
@@ -1361,6 +1587,60 @@ fn har_body_bytes(text: &str, encoding: Option<&str>) -> Vec<u8> {
     bytes[..room].to_vec()
 }
 
+fn har_ms(value: Option<&serde_json::Value>) -> Option<u64> {
+    value
+        .and_then(serde_json::Value::as_f64)
+        .filter(|value| value.is_finite() && *value >= 0.)
+        .map(|value| value.round() as u64)
+}
+
+/// Reads a HAR `timings` object. HAR's `connect` includes `ssl`, so the TCP
+/// portion subtracts it and neither is counted twice.
+fn har_timings(entry: &serde_json::Value) -> Timings {
+    let timings = entry.get("timings");
+    let field = |name: &str| har_ms(timings.and_then(|value| value.get(name)));
+    let dns_ms = field("dns");
+    let connect = field("connect");
+    let ssl = field("ssl");
+    let (tcp_ms, tls_ms) = match (connect, ssl) {
+        (Some(connect), Some(ssl)) => (Some(connect.saturating_sub(ssl)), Some(ssl)),
+        (Some(connect), None) => (Some(connect), None),
+        (None, Some(ssl)) => (None, Some(ssl)),
+        (None, None) => (None, None),
+    };
+    Timings {
+        dns_ms,
+        tcp_ms,
+        tls_ms,
+        send_ms: field("send"),
+        wait_ms: field("wait"),
+        receive_ms: field("receive"),
+        reused_connection: entry
+            .get("_reusedConnection")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false),
+    }
+}
+
+fn har_timings_value(row: &Exchange) -> serde_json::Value {
+    let millis = |value: Option<u64>| value.map_or(-1.0, |value| value as f64);
+    let connect = match (row.timings.tcp_ms, row.timings.tls_ms) {
+        (Some(tcp), Some(tls)) => Some(tcp.saturating_add(tls)),
+        (Some(tcp), None) => Some(tcp),
+        (None, Some(tls)) => Some(tls),
+        (None, None) => None,
+    };
+    json!({
+        "blocked": -1.0,
+        "dns": millis(row.timings.dns_ms),
+        "connect": millis(connect),
+        "ssl": millis(row.timings.tls_ms),
+        "send": millis(row.timings.send_ms),
+        "wait": millis(row.timings.wait_ms),
+        "receive": millis(row.timings.receive_ms),
+    })
+}
+
 fn har_exchange(entry: &serde_json::Value, id: u64) -> Option<Exchange> {
     let request = entry.get("request")?;
     let url = request.get("url")?.as_str()?.trim().to_owned();
@@ -1548,6 +1828,8 @@ fn har_exchange(entry: &serde_json::Value, id: u64) -> Option<Exchange> {
         websocket,
         finished,
         started: Instant::now(),
+        timings: har_timings(entry),
+        certificate_expires_at: None,
         request: request_payload,
         response: Payload {
             headers: response_headers,
@@ -1644,14 +1926,51 @@ fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     era * 146_097 + day_of_era - 719_468
 }
 
-fn diff_details(left: &Detail, right: &Detail) -> RequestDiff {
+fn diff_details(left: &Detail, right: &Detail, limits: &CompareLimits) -> RequestDiff {
+    let limits = limits.clone().sanitized();
+    let elapsed_delta_ms = match (left.summary.elapsed_ms, right.summary.elapsed_ms) {
+        (Some(a), Some(b)) => Some(b as i64 - a as i64),
+        _ => None,
+    };
+    let slower = match (left.summary.elapsed_ms, right.summary.elapsed_ms) {
+        (Some(a), Some(b)) if elapsed_delta_ms.unwrap_or(0) as f64 >= limits.latency_ms as f64 => {
+            if a == 0 {
+                b > 0
+            } else {
+                (b as f64 - a as f64) / a as f64 * 100. >= limits.latency_percent
+            }
+        }
+        _ => false,
+    };
+    let request_headers = diff_headers(&left.request.headers, &right.request.headers);
+    let response_headers = diff_headers(&left.response.headers, &right.response.headers);
+    let request_body = diff_bodies(&left.request, &right.request);
+    let response_body = diff_bodies(&left.response, &right.response);
+    let status_changed = left.summary.status != right.summary.status;
+    let error_changed = left.summary.error != right.summary.error;
+    let delta = ExchangeDelta {
+        status_a: left.summary.status,
+        status_b: right.summary.status,
+        status_changed,
+        elapsed_a: left.summary.elapsed_ms,
+        elapsed_b: right.summary.elapsed_ms,
+        elapsed_delta_ms,
+        size_a: left.summary.response_size,
+        size_b: right.summary.response_size,
+        size_delta: right.summary.response_size as i64 - left.summary.response_size as i64,
+        error_a: left.summary.error.clone(),
+        error_b: right.summary.error.clone(),
+        error_changed,
+        slower,
+    };
     RequestDiff {
         a: left.summary.clone(),
         b: right.summary.clone(),
-        request_headers: diff_headers(&left.request.headers, &right.request.headers),
-        response_headers: diff_headers(&left.response.headers, &right.response.headers),
-        request_body: diff_bodies(&left.request, &right.request),
-        response_body: diff_bodies(&left.response, &right.response),
+        request_headers,
+        response_headers,
+        request_body,
+        response_body,
+        delta,
     }
 }
 
@@ -1860,10 +2179,20 @@ fn flush_changes(run: &mut Vec<DiffRow>, out: &mut Vec<DiffRow>) {
     }
 }
 
-fn har_entry(row: &Exchange) -> serde_json::Value {
+fn har_entry(row: &Exchange, redact: bool) -> serde_json::Value {
     let detail = row.detail();
-    let request_headers = har_headers(&detail.request.headers);
-    let response_headers = har_headers(&detail.response.headers);
+    let masked_request = mask_headers(&detail.request.headers);
+    let masked_response = mask_headers(&detail.response.headers);
+    let request_headers = har_headers(if redact {
+        &masked_request
+    } else {
+        &detail.request.headers
+    });
+    let response_headers = har_headers(if redact {
+        &masked_response
+    } else {
+        &detail.response.headers
+    });
     let query: Vec<_> = row
         .url
         .split_once('?')
@@ -1873,7 +2202,11 @@ fn har_entry(row: &Exchange) -> serde_json::Value {
                 .filter(|pair| !pair.is_empty())
                 .map(|pair| {
                     let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
-                    json!({"name": percent_decode(name), "value": percent_decode(value)})
+                    let hidden = redact && diagnosis::sensitive_query_key(name);
+                    json!({
+                        "name": percent_decode(name),
+                        "value": if hidden { "•••".to_owned() } else { percent_decode(value) },
+                    })
                 })
                 .collect()
         })
@@ -1882,13 +2215,20 @@ fn har_entry(row: &Exchange) -> serde_json::Value {
     let response_mime = header_from(&detail.response.headers, "content-type")
         .or_else(|| (!row.content_type.is_empty()).then(|| row.content_type.clone()))
         .unwrap_or_default();
+    let cookies = |headers: &[(String, String)], response: bool| {
+        if redact {
+            har_cookies(&mask_headers(headers), response)
+        } else {
+            har_cookies(headers, response)
+        }
+    };
     let mut request = json!({
         "method": row.method,
-        "url": row.url,
+        "url": if redact { mask_url(&row.url) } else { row.url.clone() },
         "httpVersion": row.version,
         "headers": request_headers,
         "queryString": query,
-        "cookies": har_cookies(&detail.request.headers, false),
+        "cookies": cookies(&detail.request.headers, false),
         "headersSize": -1,
         "bodySize": detail.request.size,
     });
@@ -1909,6 +2249,7 @@ fn har_entry(row: &Exchange) -> serde_json::Value {
         content["_truncated"] = json!(true);
     }
     let elapsed = row.elapsed_ms.unwrap_or(0);
+    let timings = har_timings_value(row);
     let mut entry = json!({
         "startedDateTime": iso8601(row.time),
         "time": elapsed as f64,
@@ -1922,15 +2263,18 @@ fn har_entry(row: &Exchange) -> serde_json::Value {
                 row.response_version.as_str()
             },
             "headers": response_headers,
-            "cookies": har_cookies(&detail.response.headers, true),
+            "cookies": cookies(&detail.response.headers, true),
             "content": content,
             "redirectURL": header_from(&detail.response.headers, "location").unwrap_or_default(),
             "headersSize": -1,
             "bodySize": detail.response.size,
         },
         "cache": {},
-        "timings": {"send": 0.0, "wait": elapsed as f64, "receive": 0.0},
+        "timings": timings,
     });
+    if row.timings.reused_connection {
+        entry["_reusedConnection"] = json!(true);
+    }
     if let Some(error) = &row.error {
         entry["_error"] = json!(error);
     }
@@ -2157,6 +2501,102 @@ fn civil_from_days(days_since_epoch: i64) -> (i64, u32, u32) {
     (year + i64::from(month <= 2), month as u32, date as u32)
 }
 
+fn der_tlv(data: &[u8]) -> Option<(u8, &[u8], usize)> {
+    let (&tag, rest) = data.split_first()?;
+    let (&first, rest) = rest.split_first()?;
+    let (length, header) = if first < 0x80 {
+        (first as usize, 2)
+    } else if first == 0x80 {
+        return None;
+    } else {
+        let count = (first & 0x7f) as usize;
+        if count == 0 || count > 4 || rest.len() < count {
+            return None;
+        }
+        let mut length = 0usize;
+        for &byte in &rest[..count] {
+            length = (length << 8) | usize::from(byte);
+        }
+        (length, 2 + count)
+    };
+    let body = data.get(header..header.checked_add(length)?)?;
+    Some((tag, body, header + length))
+}
+
+fn der_digits(bytes: &[u8]) -> Option<u32> {
+    bytes.iter().try_fold(0u32, |acc, &byte| {
+        byte.is_ascii_digit()
+            .then_some(acc * 10 + u32::from(byte - b'0'))
+    })
+}
+
+fn der_time_ms(tag: u8, body: &[u8]) -> Option<u64> {
+    if body.last() != Some(&b'Z') {
+        return None;
+    }
+    let digits = &body[..body.len().checked_sub(1)?];
+    let (year, rest) = match tag {
+        0x17 if digits.len() == 12 => {
+            let two = der_digits(&digits[..2])?;
+            let year = if two >= 50 { 1900 + two } else { 2000 + two };
+            (i64::from(year), &digits[2..])
+        }
+        0x18 if digits.len() == 14 => (i64::from(der_digits(&digits[..4])?), &digits[4..]),
+        _ => return None,
+    };
+    let month = der_digits(&rest[0..2])?;
+    let day = der_digits(&rest[2..4])?;
+    let hour = der_digits(&rest[4..6])?;
+    let minute = der_digits(&rest[6..8])?;
+    let second = der_digits(&rest[8..10])?;
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 60
+    {
+        return None;
+    }
+    let days = days_from_civil(year, month, day);
+    let seconds = days * 86_400 + i64::from(hour * 3600 + minute * 60 + second);
+    u64::try_from(seconds).ok().map(|seconds| seconds * 1000)
+}
+
+fn validity_not_after(validity: &[u8]) -> Option<u64> {
+    let (tag, content, _) = der_tlv(validity)?;
+    if tag != 0x30 {
+        return None;
+    }
+    let (_, _, first) = der_tlv(content)?;
+    let (tag, body, _) = der_tlv(content.get(first..)?)?;
+    der_time_ms(tag, body)
+}
+
+fn certificate_not_after(der: &[u8]) -> Option<u64> {
+    let (tag, outer, _) = der_tlv(der)?;
+    if tag != 0x30 {
+        return None;
+    }
+    let (tag, tbs, _) = der_tlv(outer)?;
+    if tag != 0x30 {
+        return None;
+    }
+    let mut rest = tbs;
+    let (first_tag, _, used) = der_tlv(rest)?;
+    if first_tag == 0xA0 {
+        rest = rest.get(used..)?;
+    }
+    for _ in 0..3 {
+        let (_, _, used) = der_tlv(rest)?;
+        rest = rest.get(used..)?;
+    }
+    let (tag, _, used) = der_tlv(rest)?;
+    if tag != 0x30 {
+        return None;
+    }
+    validity_not_after(rest.get(..used)?)
+}
+
 fn load_ca(directory: &Path) -> io::Result<(Issuer<'static, KeyPair>, Vec<u8>)> {
     let cert_path = directory.join("ca.crt");
     let key_path = directory.join("ca.key");
@@ -2280,6 +2720,7 @@ type AsyncStream = Box<dyn Stream>;
 struct Upstream {
     key: String,
     reader: BufReader<AsyncStream>,
+    certificate_expires_at: Option<u64>,
 }
 
 async fn serve_connection(stream: TcpStream, peer: SocketAddr, inner: Arc<Inner>) {
@@ -2694,11 +3135,24 @@ where
         let key = format!("{request_scheme}|{host}:{port}");
         if upstream.as_ref().is_some_and(|up| up.key == key) {
             reused = true;
+            let expires = upstream.as_ref().and_then(|up| up.certificate_expires_at);
+            let _ = inner.row_mut(id, |row| {
+                row.timings.reused_connection = true;
+                row.certificate_expires_at = expires;
+            });
         } else {
             *upstream = None;
             match connect_upstream(&host, port, target.tls, inner).await {
-                Ok(up) => *upstream = Some(up),
-                Err(code) => {
+                Ok((up, phases)) => {
+                    let expires = up.certificate_expires_at;
+                    *upstream = Some(up);
+                    let _ = inner.row_mut(id, |row| {
+                        row.timings = phases;
+                        row.certificate_expires_at = expires;
+                    });
+                }
+                Err((code, phases)) => {
+                    let _ = inner.row_mut(id, |row| row.timings = phases);
                     finish(inner, id, Some(code));
                     return write_simple_error(write, 502, "Bad Gateway").await;
                 }
@@ -2708,6 +3162,7 @@ where
             finish(inner, id, Some("upstreamUnavailable"));
             return write_simple_error(write, 502, "Bad Gateway").await;
         };
+        let send_start = Instant::now();
         let send_headers = write_upstream_head(
             &mut up.reader,
             &head.method,
@@ -2718,6 +3173,9 @@ where
         )
         .await;
         if send_headers.is_err() {
+            let _ = inner.row_mut(id, |row| {
+                row.timings.send_ms = Some(send_start.elapsed().as_millis() as u64);
+            });
             *upstream = None;
             finish(inner, id, Some("upstreamWriteFailed"));
             return write_simple_error(write, 502, "Bad Gateway").await;
@@ -2729,22 +3187,28 @@ where
         } else {
             Ok(())
         };
+        let _ = inner.row_mut(id, |row| {
+            row.timings.send_ms = Some(send_start.elapsed().as_millis() as u64);
+            row.request.complete = true;
+            row.request.ended = true;
+        });
         if body_result.is_err() {
             *upstream = None;
             finish(inner, id, Some("bodyRelayFailed"));
             return false;
         }
-        let _ = inner.row_mut(id, |row| {
-            row.request.complete = true;
-            row.request.ended = true;
-        });
     }
     let up_for_response = if websocket {
         let key = format!("{request_scheme}|{host}:{port}");
         drop(upstream.take());
         match connect_upstream(&host, port, target.tls, inner).await {
-            Ok(up) => {
-                let mut up = up;
+            Ok((mut up, phases)) => {
+                let expires = up.certificate_expires_at;
+                let _ = inner.row_mut(id, |row| {
+                    row.timings = phases;
+                    row.certificate_expires_at = expires;
+                });
+                let send_start = Instant::now();
                 if write_upstream_head(
                     &mut up.reader,
                     &head.method,
@@ -2756,13 +3220,20 @@ where
                 .await
                 .is_err()
                 {
+                    let _ = inner.row_mut(id, |row| {
+                        row.timings.send_ms = Some(send_start.elapsed().as_millis() as u64);
+                    });
                     finish(inner, id, Some("upstreamWriteFailed"));
                     return write_simple_error(write, 502, "Bad Gateway").await;
                 }
+                let _ = inner.row_mut(id, |row| {
+                    row.timings.send_ms = Some(send_start.elapsed().as_millis() as u64);
+                });
                 let _ = key;
                 Some(up)
             }
-            Err(code) => {
+            Err((code, phases)) => {
+                let _ = inner.row_mut(id, |row| row.timings = phases);
                 finish(inner, id, Some(code));
                 return write_simple_error(write, 502, "Bad Gateway").await;
             }
@@ -2774,6 +3245,7 @@ where
         finish(inner, id, Some("upstreamUnavailable"));
         return write_simple_error(write, 502, "Bad Gateway").await;
     };
+    let mut wait_start = Instant::now();
     let mut retry = reused && !has_body;
     let response = loop {
         let raw = match read_head_raw(&mut up.reader).await {
@@ -2783,12 +3255,24 @@ where
                 // fresh one and send this body-less request again.
                 retry = false;
                 match connect_upstream(&host, port, target.tls, inner).await {
-                    Ok(fresh) => up = fresh,
-                    Err(code) => {
+                    Ok((fresh, phases)) => {
+                        let expires = fresh.certificate_expires_at;
+                        up = fresh;
+                        let _ = inner.row_mut(id, |row| {
+                            row.timings = phases;
+                            row.certificate_expires_at = expires;
+                        });
+                    }
+                    Err((code, phases)) => {
+                        let _ = inner.row_mut(id, |row| {
+                            row.timings = phases;
+                            row.timings.wait_ms = Some(wait_start.elapsed().as_millis() as u64);
+                        });
                         finish(inner, id, Some(code));
                         return write_simple_error(write, 502, "Bad Gateway").await;
                     }
                 }
+                let resend_start = Instant::now();
                 if write_upstream_head(
                     &mut up.reader,
                     &head.method,
@@ -2800,21 +3284,37 @@ where
                 .await
                 .is_err()
                 {
+                    let _ = inner.row_mut(id, |row| {
+                        row.timings.send_ms = Some(resend_start.elapsed().as_millis() as u64);
+                    });
                     finish(inner, id, Some("upstreamWriteFailed"));
                     return write_simple_error(write, 502, "Bad Gateway").await;
                 }
+                let _ = inner.row_mut(id, |row| {
+                    row.timings.send_ms = Some(resend_start.elapsed().as_millis() as u64);
+                });
+                wait_start = Instant::now();
                 continue;
             }
             None => {
+                let _ = inner.row_mut(id, |row| {
+                    row.timings.wait_ms = Some(wait_start.elapsed().as_millis() as u64);
+                });
                 finish(inner, id, Some("upstreamClosed"));
                 return write_simple_error(write, 502, "Bad Gateway").await;
             }
         };
         let Ok(response) = parse_response_head(&raw) else {
+            let _ = inner.row_mut(id, |row| {
+                row.timings.wait_ms = Some(wait_start.elapsed().as_millis() as u64);
+            });
             finish(inner, id, Some("upstreamProtocol"));
             return write_simple_error(write, 502, "Bad Gateway").await;
         };
         if response.status == 101 {
+            let _ = inner.row_mut(id, |row| {
+                row.timings.wait_ms = Some(wait_start.elapsed().as_millis() as u64);
+            });
             if websocket {
                 return relay_websocket(read, write, up, response, inner, id).await;
             }
@@ -2834,12 +3334,14 @@ where
     let content_type = header_value(&response.headers, "content-type")
         .and_then(|value| value.split(';').next().map(|part| part.trim().to_owned()))
         .unwrap_or_default();
+    let receive_start = Instant::now();
     let _ = inner.row_mut(id, |row| {
         row.status = Some(status);
         row.reason = response.reason.clone();
         row.response_version = response.version.clone();
         row.content_type = content_type.clone();
         row.response.headers = response.headers.clone();
+        row.timings.wait_ms = Some(wait_start.elapsed().as_millis() as u64);
         row.elapsed_ms = Some(row.started.elapsed().as_millis() as u64);
     });
     let response_chunked =
@@ -2881,6 +3383,9 @@ where
         relay_to_end(&mut up.reader, write, inner, id).await
     };
     let error = body_result.err().map(|_| "responseRelayFailed");
+    let _ = inner.row_mut(id, |row| {
+        row.timings.receive_ms = Some(receive_start.elapsed().as_millis() as u64);
+    });
     finish(inner, id, error);
     if keep && error.is_none() {
         *upstream = Some(up);
@@ -2968,29 +3473,108 @@ async fn connect_upstream(
     port: u16,
     tls: bool,
     inner: &Arc<Inner>,
-) -> Result<Upstream, &'static str> {
+) -> Result<(Upstream, Timings), (&'static str, Timings)> {
     let key = format!("{}|{host}:{port}", if tls { "https" } else { "http" });
-    let stream = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect((host, port)))
-        .await
-        .map_err(|_| "upstreamTimeout")?
-        .map_err(|_| "upstreamUnavailable")?;
+    let mut timings = Timings::default();
+    let deadline = Instant::now();
+    let lookup_start = Instant::now();
+    let resolved =
+        match tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::lookup_host((host, port))).await {
+            Ok(Ok(addrs)) => {
+                timings.dns_ms = Some(lookup_start.elapsed().as_millis() as u64);
+                addrs.collect::<Vec<_>>()
+            }
+            Ok(Err(_)) => {
+                timings.dns_ms = Some(lookup_start.elapsed().as_millis() as u64);
+                return Err(("upstreamUnavailable", timings));
+            }
+            Err(_) => {
+                timings.dns_ms = Some(lookup_start.elapsed().as_millis() as u64);
+                return Err(("upstreamTimeout", timings));
+            }
+        };
+    if resolved.is_empty() {
+        return Err(("upstreamUnavailable", timings));
+    }
+    let tcp_start = Instant::now();
+    let mut connected = None;
+    let mut timed_out = false;
+    for address in resolved {
+        let left = CONNECT_TIMEOUT.saturating_sub(deadline.elapsed());
+        if left == Duration::ZERO {
+            timed_out = true;
+            break;
+        }
+        match tokio::time::timeout(left, TcpStream::connect(address)).await {
+            Ok(Ok(stream)) => {
+                connected = Some(stream);
+                break;
+            }
+            Ok(Err(_)) => {}
+            Err(_) => {
+                timed_out = true;
+                break;
+            }
+        }
+    }
+    let stream = match connected {
+        Some(stream) => stream,
+        None => {
+            timings.tcp_ms = Some(tcp_start.elapsed().as_millis() as u64);
+            return Err((
+                if timed_out {
+                    "upstreamTimeout"
+                } else {
+                    "upstreamUnavailable"
+                },
+                timings,
+            ));
+        }
+    };
+    timings.tcp_ms = Some(tcp_start.elapsed().as_millis() as u64);
     let _ = stream.set_nodelay(true);
+    let mut certificate_expires_at = None;
     let stream: AsyncStream = if tls {
-        let config = inner.client.as_ref().ok_or("rootsUnavailable")?.clone();
+        let config = inner
+            .client
+            .as_ref()
+            .ok_or_else(|| ("rootsUnavailable", timings.clone()))?
+            .clone();
         let connector = TlsConnector::from(config);
-        let name = ServerName::try_from(host.to_owned()).map_err(|_| "upstreamName")?;
-        let tls_stream = tokio::time::timeout(CONNECT_TIMEOUT, connector.connect(name, stream))
-            .await
-            .map_err(|_| "upstreamTimeout")?
-            .map_err(|_| "upstreamTls")?;
+        let name =
+            ServerName::try_from(host.to_owned()).map_err(|_| ("upstreamName", timings.clone()))?;
+        let tls_start = Instant::now();
+        let tls_stream =
+            match tokio::time::timeout(CONNECT_TIMEOUT, connector.connect(name, stream)).await {
+                Ok(Ok(tls_stream)) => tls_stream,
+                Ok(Err(_)) => {
+                    timings.tls_ms = Some(tls_start.elapsed().as_millis() as u64);
+                    return Err(("upstreamTls", timings));
+                }
+                Err(_) => {
+                    timings.tls_ms = Some(tls_start.elapsed().as_millis() as u64);
+                    return Err(("upstreamTimeout", timings));
+                }
+            };
+        timings.tls_ms = Some(tls_start.elapsed().as_millis() as u64);
+        certificate_expires_at = tls_stream
+            .get_ref()
+            .1
+            .peer_certificates()
+            .and_then(|certificates| certificates.first())
+            .and_then(|certificate| certificate_not_after(certificate.as_ref()));
         Box::new(tls_stream)
     } else {
         Box::new(stream)
     };
-    Ok(Upstream {
-        key,
-        reader: BufReader::new(stream),
-    })
+    Ok((
+        Upstream {
+            key,
+            reader: BufReader::new(stream),
+            certificate_expires_at,
+        },
+        timings,
+    ))
 }
 
 async fn relay_exact<R, W>(
@@ -3812,6 +4396,8 @@ mod tests {
             websocket: false,
             finished: true,
             started: Instant::now(),
+            timings: Timings::default(),
+            certificate_expires_at: None,
             request: Payload {
                 headers: vec![
                     ("Content-Type".into(), "application/json".into()),
@@ -3841,7 +4427,7 @@ mod tests {
                 truncated: false,
             }],
         };
-        let value = har_entry(&row);
+        let value = har_entry(&row, false);
         assert_eq!(value["startedDateTime"], "2000-01-01T00:00:00.123Z");
         assert_eq!(value["time"], 42.0);
         assert_eq!(value["request"]["method"], "POST");
@@ -3913,7 +4499,7 @@ mod tests {
             });
             let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.unwrap();
             let request = format!(
-                "GET http://127.0.0.1:{origin_port}/hello?x=1 HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: close\r\n\r\n"
+                "GET http://127.0.0.1:{origin_port}/hello?x=1&token=secret HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nAuthorization: Bearer secret\r\nConnection: close\r\n\r\n"
             );
             client.write_all(request.as_bytes()).await.unwrap();
             let mut response = Vec::new();
@@ -3921,7 +4507,11 @@ mod tests {
             let seen = origin.await.unwrap();
             (seen, String::from_utf8_lossy(&response).into_owned())
         });
-        assert!(captured.0.starts_with("GET /hello?x=1 HTTP/1.1"));
+        assert!(
+            captured
+                .0
+                .starts_with("GET /hello?x=1&token=secret HTTP/1.1")
+        );
         assert!(captured.1.contains("200 OK"));
         assert!(captured.1.ends_with("hello"));
         let deadline = Instant::now() + Duration::from_secs(2);
@@ -3934,15 +4524,62 @@ mod tests {
                 let id = snapshot.rows.unwrap()[0].id;
                 let detail = traffic.detail(id).unwrap();
                 assert_eq!(detail.summary.method, "GET");
-                assert!(detail.summary.url.ends_with("/hello?x=1"));
+                assert!(detail.summary.url.ends_with("/hello?x=1&token=secret"));
                 assert_eq!(detail.response.text, "hello");
+                let timings = &detail.summary.timings;
+                assert!(timings.dns_ms.is_some());
+                assert!(timings.tcp_ms.is_some());
+                assert!(timings.tls_ms.is_none());
+                assert!(timings.send_ms.is_some());
+                assert!(timings.wait_ms.is_some());
+                assert!(timings.receive_ms.is_some());
+                assert!(!timings.reused_connection);
+                let phases = [
+                    "dns_ms",
+                    "tcp_ms",
+                    "tls_ms",
+                    "send_ms",
+                    "wait_ms",
+                    "receive_ms",
+                ]
+                .into_iter()
+                .filter_map(|name| match name {
+                    "dns_ms" => timings.dns_ms,
+                    "tcp_ms" => timings.tcp_ms,
+                    "tls_ms" => timings.tls_ms,
+                    "send_ms" => timings.send_ms,
+                    "wait_ms" => timings.wait_ms,
+                    _ => timings.receive_ms,
+                })
+                .sum::<u64>();
+                assert!(phases <= detail.summary.elapsed_ms.unwrap_or(0) + 50);
+                let with_diagnosis = traffic.snapshot_with(0, &DiagnosisOptions::default(), 1);
+                let diagnosis = with_diagnosis.diagnosis.expect("diagnosis in snapshot");
+                assert_eq!(diagnosis.coverage.rows, 1);
+                assert!(diagnosis.coverage.proxy_only);
+                assert_eq!(diagnosis.hosts.len(), 1);
+                assert!(diagnosis.findings.is_empty());
                 let har = traffic.har();
                 let entry = &har["log"]["entries"][0];
                 assert_eq!(entry["request"]["queryString"][0]["name"], "x");
                 assert_eq!(entry["request"]["queryString"][0]["value"], "1");
+                assert_eq!(entry["request"]["queryString"][1]["value"], "secret");
                 assert_eq!(entry["response"]["status"], 200);
                 assert_eq!(entry["response"]["statusText"], "OK");
                 assert_eq!(entry["response"]["content"]["text"], "hello");
+                assert_eq!(entry["timings"]["ssl"], -1.0);
+                assert!(entry["timings"]["wait"].as_f64().is_some_and(|ms| ms >= 0.));
+                let masked = traffic.har_with(true);
+                let masked_entry = &masked["log"]["entries"][0];
+                assert_eq!(masked_entry["request"]["queryString"][1]["value"], "•••");
+                assert!(
+                    !serde_json::to_string(masked_entry)
+                        .unwrap()
+                        .contains("secret")
+                );
+                let baseline = traffic.baseline(1).unwrap();
+                assert_eq!(baseline.routes[0].path, "/hello");
+                assert!(!serde_json::to_string(&baseline).unwrap().contains("secret"));
                 let file = traffic.body_file(id, "response").unwrap();
                 assert_eq!(file.bytes, b"hello");
                 assert_eq!(file.filename, "hello.txt");
@@ -4100,6 +4737,20 @@ mod tests {
                     format!("https://127.0.0.1:{origin_port}/secure")
                 );
                 assert_eq!(detail.response.text, "secure");
+                assert!(detail.summary.timings.dns_ms.is_some());
+                assert!(detail.summary.timings.tcp_ms.is_some());
+                assert!(detail.summary.timings.tls_ms.is_some());
+                assert!(detail.summary.timings.wait_ms.is_some());
+                assert!(detail.summary.timings.receive_ms.is_some());
+                let expires = {
+                    let history = traffic.inner.history.lock().unwrap();
+                    history
+                        .rows
+                        .iter()
+                        .find(|row| row.id == id)
+                        .and_then(|row| row.certificate_expires_at)
+                };
+                assert!(expires.is_some());
                 break;
             }
             assert!(Instant::now() < deadline, "HTTPS exchange was not captured");
@@ -4564,5 +5215,100 @@ mod tests {
         );
         assert_eq!(traffic.diff(1, 9).err(), Some("notFound"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn har_timings_round_trip_without_counting_ssl_twice() {
+        let dir = temp_dir("har-timings");
+        let traffic = Traffic::new(&dir);
+        let har = json!({
+            "log": {
+                "version": "1.2",
+                "entries": [{
+                    "startedDateTime": "2026-01-01T00:00:00.000Z",
+                    "time": 165,
+                    "request": {
+                        "method": "GET",
+                        "url": "http://example.test/a",
+                        "httpVersion": "HTTP/1.1",
+                        "headers": [],
+                        "queryString": [],
+                        "cookies": [],
+                        "headersSize": -1,
+                        "bodySize": 0
+                    },
+                    "response": {
+                        "status": 200,
+                        "statusText": "OK",
+                        "httpVersion": "HTTP/1.1",
+                        "headers": [],
+                        "cookies": [],
+                        "content": {"size": 0, "mimeType": "text/plain"},
+                        "redirectURL": "",
+                        "headersSize": -1,
+                        "bodySize": 0
+                    },
+                    "cache": {},
+                    "timings": {
+                        "dns": 5,
+                        "connect": 30,
+                        "ssl": 20,
+                        "send": 2,
+                        "wait": 100,
+                        "receive": 8
+                    }
+                }]
+            }
+        });
+        assert_eq!(traffic.import_har(&har.to_string()), Ok(1));
+        let snapshot = traffic.snapshot(0);
+        let timings = &snapshot.rows.unwrap()[0].timings;
+        assert_eq!(timings.dns_ms, Some(5));
+        assert_eq!(timings.tcp_ms, Some(10));
+        assert_eq!(timings.tls_ms, Some(20));
+        assert_eq!(timings.send_ms, Some(2));
+        assert_eq!(timings.wait_ms, Some(100));
+        assert_eq!(timings.receive_ms, Some(8));
+        let exported = traffic.har();
+        let exported = &exported["log"]["entries"][0]["timings"];
+        assert_eq!(exported["dns"], 5.0);
+        assert_eq!(exported["connect"], 30.0);
+        assert_eq!(exported["ssl"], 20.0);
+        assert_eq!(exported["send"], 2.0);
+        assert_eq!(exported["wait"], 100.0);
+        assert_eq!(exported["receive"], 8.0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn certificate_validity_parses_utc_and_general_times() {
+        let der = |tag: u8, body: &[u8]| {
+            let mut out = vec![tag, body.len() as u8];
+            out.extend_from_slice(body);
+            out
+        };
+        let sequence = |body: &[u8]| der(0x30, body);
+        let validity =
+            sequence(&[der(0x17, b"250101000000Z"), der(0x17, b"260101000000Z")].concat());
+        let expected = ((days_from_civil(2026, 1, 1) * 86_400) as u64) * 1000;
+        assert_eq!(validity_not_after(&validity), Some(expected));
+        let general =
+            sequence(&[der(0x18, b"20260101000000Z"), der(0x18, b"20300101000000Z")].concat());
+        assert_eq!(
+            validity_not_after(&general),
+            Some(((days_from_civil(2030, 1, 1) * 86_400) as u64) * 1000)
+        );
+        let tbs = sequence(
+            &[
+                der(0xA0, &der(0x02, &[2])),
+                der(0x02, &[1]),
+                der(0x30, &[]),
+                der(0x30, &[]),
+                validity.clone(),
+            ]
+            .concat(),
+        );
+        let certificate = sequence(&tbs);
+        assert_eq!(certificate_not_after(&certificate), Some(expected));
     }
 }

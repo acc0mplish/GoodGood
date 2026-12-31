@@ -17,7 +17,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 /// The longest request the instance reads.
 pub const MAX_REQUEST: usize = 64 * 1024;
 /// The longest reply the bridge reads.
@@ -114,6 +114,17 @@ pub enum Query {
         limit: usize,
     },
     Startup,
+    /// The traffic capture's diagnosis and masked request metadata.
+    TrafficDiagnosis,
+    /// Captured request metadata, filtered and paged; no bodies or headers.
+    TrafficRequests {
+        host_contains: Option<String>,
+        method: Option<String>,
+        status: Option<u16>,
+        only_errors: bool,
+        limit: usize,
+        offset: usize,
+    },
     /// Ask the user to approve a change to one process. Answered with a
     /// [`ProposalCreated`].
     ProposeAction {
@@ -430,6 +441,8 @@ impl Query {
             Query::HistoryMoment { .. } => "get_history_moment",
             Query::Services { .. } => "list_services",
             Query::Startup => "list_startup_items",
+            Query::TrafficDiagnosis => "get_traffic_diagnosis",
+            Query::TrafficRequests { .. } => "list_traffic_requests",
             Query::ProposeAction { .. } => "propose_process_action",
             Query::ActionStatus { .. } => return None,
         })

@@ -532,6 +532,33 @@
       "processedBytes": "処理されたバイト数",
       "uncorrected": "未修正エラーの合計数",
       "counters": "読み取り/書き込みエラーカウンター"
+    },
+    "folderUsage": {
+      "open": "フォルダー使用量",
+      "title": "{letter} のフォルダー使用量",
+      "scanning": "フォルダーとファイルのサイズを計算しています。",
+      "progress": "フォルダー {dirs} 個・ファイル {files} 個・{size}",
+      "scanHint": "ウィンドウを閉じるかキャンセルを押すと分析を停止します。",
+      "cancelling": "分析をキャンセルしています…",
+      "cancelled": "分析をキャンセルしました。",
+      "summary": "合計 {size}・フォルダー {dirs} 個・ファイル {files} 個",
+      "logicalNote": "論理サイズです。ハードリンクなどにより実際のディスク使用量と異なる場合があります。",
+      "deniedCount": "読み取れなかったフォルダー {count} 個",
+      "reparseCount": "接続ポイント {count} 個はたどっていません",
+      "loading": "フォルダー一覧を読み込んでいます…",
+      "empty": "表示する項目がありません。",
+      "emptyDenied": "このフォルダーにアクセスできなかったため読み取れませんでした。",
+      "emptyReparse": "別の場所への接続ポイントのため、たどっていません。",
+      "omittedDirs": "残りのフォルダー {count} 個",
+      "omittedFiles": "残りのファイル {count} 個",
+      "deniedBadge": "アクセス拒否",
+      "reparseBadge": "接続ポイント",
+      "error": {
+        "invalidVolume": "ボリュームが見つかりません。",
+        "rootUnavailable": "ボリュームを開けません。接続が切れているか、アクセスできない可能性があります。",
+        "listing": "フォルダー一覧を読み込めませんでした。",
+        "scan": "フォルダーのサイズを計算できませんでした。"
+      }
     }
   },
   "network": {

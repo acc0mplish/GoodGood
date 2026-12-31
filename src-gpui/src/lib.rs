@@ -91,6 +91,7 @@ pub struct AppState {
     /// instance, which would read the desktop's programs beside every check.
     signature_checks: bool,
     dump_cancel: commands::DumpCancel,
+    folder_usage: commands::FolderUsage,
     services: ServiceCatalog,
     rules: Arc<RuleRunner>,
     traffic: goodgood_app::traffic::Traffic,
@@ -353,6 +354,7 @@ pub fn run() -> anyhow::Result<()> {
         listening_ports,
         signature_checks,
         dump_cancel: commands::DumpCancel::default(),
+        folder_usage: commands::FolderUsage::default(),
         services: ServiceCatalog::default(),
         rules,
         traffic,

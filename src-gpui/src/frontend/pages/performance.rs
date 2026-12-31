@@ -3820,6 +3820,27 @@ impl Desktop {
                                 )
                             })
                             .child(div().flex_1())
+                            .child({
+                                let button_letter = letter.to_owned();
+                                self.btn_small(
+                                    format!("disk-volume-usage-{letter}"),
+                                    label("performance.disk.folderUsage.open"),
+                                    Some("FolderIcon"),
+                                    widgets::Tone::Plain,
+                                )
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(cx.listener(
+                                    move |this, _, window, cx| {
+                                        cx.stop_propagation();
+                                        this.open_dialog(
+                                            "folderUsage",
+                                            json!({"letter": button_letter.clone()}),
+                                            window,
+                                            cx,
+                                        );
+                                    },
+                                ))
+                            })
                             .child(
                                 div()
                                     .text_size(theme::font(12.))

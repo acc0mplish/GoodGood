@@ -542,6 +542,33 @@
       "processedBytes": "Octets traités",
       "uncorrected": "Total des erreurs non corrigées",
       "counters": "Compteurs d’erreurs de lecture/écriture"
+    },
+    "folderUsage": {
+      "open": "Utilisation des dossiers",
+      "title": "Utilisation des dossiers de {letter}",
+      "scanning": "Calcul de la taille des dossiers et des fichiers.",
+      "progress": "{dirs} dossiers · {files} fichiers · {size}",
+      "scanHint": "Fermez la fenêtre ou cliquez sur Annuler pour arrêter l’analyse.",
+      "cancelling": "Annulation de l’analyse…",
+      "cancelled": "L’analyse a été annulée.",
+      "summary": "Total {size} · {dirs} dossiers · {files} fichiers",
+      "logicalNote": "Tailles logiques. Les liens physiques et similaires peuvent modifier l’utilisation réelle du disque.",
+      "deniedCount": "{count} dossiers n’ont pas pu être lus",
+      "reparseCount": "{count} points de jonction n’ont pas été suivis",
+      "loading": "Chargement des dossiers…",
+      "empty": "Rien à afficher.",
+      "emptyDenied": "Impossible de lire ce dossier : accès refusé.",
+      "emptyReparse": "C’est un point de jonction vers un autre emplacement et il n’a pas été suivi.",
+      "omittedDirs": "{count} autres dossiers",
+      "omittedFiles": "{count} autres fichiers",
+      "deniedBadge": "Accès refusé",
+      "reparseBadge": "Point de jonction",
+      "error": {
+        "invalidVolume": "Le volume est introuvable.",
+        "rootUnavailable": "Impossible d’ouvrir le volume. Il est peut-être déconnecté ou inaccessible.",
+        "listing": "Impossible de charger la liste des dossiers.",
+        "scan": "Impossible de calculer la taille des dossiers."
+      }
     }
   },
   "network": {

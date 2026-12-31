@@ -111,6 +111,16 @@ impl Desktop {
         let Some(pending) = self.pending.remove(&id) else {
             return;
         };
+        if pending.command == "start_folder_usage" {
+            if let Err(error) = result {
+                self.folder_usage_start_failed(&pending.args, &error, window, cx);
+            }
+            return;
+        }
+        if pending.command == "folder_usage_children" {
+            self.folder_usage_listing_arrived(&pending.args, result, window, cx);
+            return;
+        }
         if pending.command == "watch_process"
             && pending.args["generation"].as_u64().unwrap_or(0)
                 != self
@@ -986,6 +996,8 @@ impl Desktop {
                 }
                 "devices-changed" => self.devices_changed(window, cx),
                 "dump-progress" => self.dump_progress(&event.value, window, cx),
+                "folder-usage-progress" => self.folder_usage_progress(&event.value, window, cx),
+                "folder-usage-done" => self.folder_usage_done(&event.value, window, cx),
                 "test-control" => self.test_control(&event.value, window, cx),
                 _ => {}
             }

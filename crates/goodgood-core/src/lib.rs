@@ -19,6 +19,7 @@ pub mod device_problems;
 pub mod devices;
 pub mod diagnostics;
 pub mod disk_process;
+pub mod disk_usage;
 pub mod docker;
 pub mod dump;
 pub mod event_log;

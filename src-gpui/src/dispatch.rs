@@ -110,6 +110,33 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             crate::commands::shutdown_dump(host.state());
             Ok(Value::Null)
         }
+        "start_folder_usage" => crate::commands::start_folder_usage(
+            host.clone(),
+            host.state(),
+            argument::<String>(&args, "letter")?,
+            argument::<u64>(&args, "token")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "begin_folder_usage" => {
+            crate::commands::begin_folder_usage(host.state(), argument::<u64>(&args, "token")?);
+            Ok(Value::Null)
+        }
+        "cancel_folder_usage" => {
+            crate::commands::cancel_folder_usage(host.state(), argument::<u64>(&args, "token")?);
+            Ok(Value::Null)
+        }
+        "close_folder_usage" => {
+            crate::commands::close_folder_usage(host.state(), argument::<u64>(&args, "token")?);
+            Ok(Value::Null)
+        }
+        "folder_usage_children" => crate::commands::folder_usage_children(
+            host.state(),
+            argument::<u64>(&args, "token")?,
+            argument::<u64>(&args, "node")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "dump_info" => crate::commands::dump_info(
             argument::<u32>(&args, "pid")?,
             argument::<i64>(&args, "createTime")?,

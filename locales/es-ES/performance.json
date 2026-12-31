@@ -542,6 +542,33 @@
       "processedBytes": "Bytes procesados",
       "uncorrected": "Total de errores no corregidos",
       "counters": "Contadores de errores de lectura/escritura"
+    },
+    "folderUsage": {
+      "open": "Uso por carpeta",
+      "title": "Uso por carpeta de {letter}",
+      "scanning": "Calculando el tamaño de carpetas y archivos.",
+      "progress": "{dirs} carpetas · {files} archivos · {size}",
+      "scanHint": "Cierra la ventana o pulsa Cancelar para detener el análisis.",
+      "cancelling": "Cancelando el análisis…",
+      "cancelled": "Se canceló el análisis.",
+      "summary": "Total {size} · {dirs} carpetas · {files} archivos",
+      "logicalNote": "Tamaños lógicos. Los vínculos físicos y similares pueden hacer que el uso real del disco varíe.",
+      "deniedCount": "No se pudieron leer {count} carpetas",
+      "reparseCount": "No se siguieron {count} puntos de unión",
+      "loading": "Cargando carpetas…",
+      "empty": "No hay nada que mostrar.",
+      "emptyDenied": "No se pudo leer esta carpeta porque se denegó el acceso.",
+      "emptyReparse": "Es un punto de unión a otra ubicación y no se siguió.",
+      "omittedDirs": "{count} carpetas más",
+      "omittedFiles": "{count} archivos más",
+      "deniedBadge": "Acceso denegado",
+      "reparseBadge": "Punto de unión",
+      "error": {
+        "invalidVolume": "No se encontró el volumen.",
+        "rootUnavailable": "No se pudo abrir el volumen. Puede estar desconectado o inaccesible.",
+        "listing": "No se pudo cargar la lista de carpetas.",
+        "scan": "No se pudieron calcular los tamaños de las carpetas."
+      }
     }
   },
   "network": {

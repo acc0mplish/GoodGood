@@ -65,6 +65,48 @@ fn now_unix_ms() -> u64 {
         .map_or(0, |elapsed| elapsed.as_millis() as u64)
 }
 
+/// Where an alert is shown: a toast while the main window is visible, a tray
+/// balloon while it is hidden or minimized, or nowhere during quiet hours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Delivery {
+    Toast,
+    Balloon,
+    Silent,
+}
+
+fn delivery(visible: bool, quiet: bool) -> Delivery {
+    if quiet {
+        Delivery::Silent
+    } else if visible {
+        Delivery::Toast
+    } else {
+        Delivery::Balloon
+    }
+}
+
+fn local_minute_of_day(at_ms: u64) -> u16 {
+    let Ok(utc) = time::OffsetDateTime::from_unix_timestamp((at_ms / 1000) as i64) else {
+        return 0;
+    };
+    let local = time::UtcOffset::local_offset_at(utc)
+        .map(|offset| utc.to_offset(offset))
+        .unwrap_or(utc);
+    u16::from(local.hour()) * 60 + u16::from(local.minute())
+}
+
+fn alert_message(event: &AlertEvent) -> (String, String) {
+    let metric = event.metric;
+    let name = label(&format!("shell.alerts.metrics.{}.name", metric.key()));
+    let title = tr!("shell.alerts.toastTitle", metric = name);
+    let text = tr!(
+        "shell.alerts.toastBody",
+        peak = format_value(metric, event.peak),
+        threshold = format_value(metric, event.threshold),
+        seconds = event.duration_secs
+    );
+    (title, text)
+}
+
 pub(super) fn format_value(metric: AlertMetric, value: f64) -> String {
     if metric.is_temperature() {
         crate::regional::number!("{value:.0} °C")
@@ -293,6 +335,9 @@ impl Desktop {
         if events.is_empty() {
             return;
         }
+        let visible = self.host.get_window("main").is_some_and(|window| {
+            window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false)
+        });
         for event in events {
             if settings.history {
                 self.alerts.history.push(HistoryEntry {
@@ -307,22 +352,46 @@ impl Desktop {
                     self.alerts.history.drain(..excess);
                 }
             }
-            self.alert_toast(&event, window, cx);
+            let quiet = settings
+                .quiet_hours
+                .active_at_minute(local_minute_of_day(event.at_ms));
+            match delivery(visible, quiet) {
+                Delivery::Toast => self.alert_toast(&event, window, cx),
+                Delivery::Balloon => self.alert_balloon(&event),
+                Delivery::Silent => {}
+            }
         }
         let owner = cx.entity_id();
         window.defer(cx, move |_, cx| cx.notify(owner));
     }
 
+    fn alert_balloon(&self, event: &AlertEvent) {
+        let (title, body) = alert_message(event);
+        let device = performance_device(event.metric, &self.snapshot);
+        crate::shell::notify_alert(&title, &body, device);
+    }
+
+    /// Navigates to the performance view that matches a clicked alert balloon.
+    pub(in crate::frontend) fn open_alert_notice(
+        &mut self,
+        value: &Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(device) = value
+            .get("device")
+            .and_then(Value::as_str)
+            .filter(|device| !device.is_empty())
+        {
+            self.act(Action::Device(device.to_owned()), window, cx);
+        } else {
+            self.act(Action::Page("performance".into()), window, cx);
+        }
+    }
+
     fn alert_toast(&mut self, event: &AlertEvent, window: &mut Window, cx: &mut Context<Self>) {
         let metric = event.metric;
-        let name = label(&format!("shell.alerts.metrics.{}.name", metric.key()));
-        let title = tr!("shell.alerts.toastTitle", metric = name);
-        let text = tr!(
-            "shell.alerts.toastBody",
-            peak = format_value(metric, event.peak),
-            threshold = format_value(metric, event.threshold),
-            seconds = event.duration_secs
-        );
+        let (title, text) = alert_message(event);
         let device = performance_device(metric, &self.snapshot);
         let top = top_process(metric, &self.snapshot);
         let mut actions: Vec<(String, Handler)> = vec![
@@ -535,7 +604,8 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::{
-        State, duration_options, format_duration, format_value, threshold_options, top_process,
+        Delivery, State, delivery, duration_options, format_duration, format_value,
+        threshold_options, top_process,
     };
     use goodgood_core::alerts::AlertMetric;
     use serde_json::json;
@@ -589,6 +659,14 @@ mod tests {
         let (values, selected) = duration_options(45);
         assert_eq!(values[selected], 45);
         assert!(values.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    #[test]
+    fn hidden_and_quiet_alerts_choose_their_delivery() {
+        assert_eq!(delivery(true, false), Delivery::Toast);
+        assert_eq!(delivery(false, false), Delivery::Balloon);
+        assert_eq!(delivery(true, true), Delivery::Silent);
+        assert_eq!(delivery(false, true), Delivery::Silent);
     }
 
     #[test]

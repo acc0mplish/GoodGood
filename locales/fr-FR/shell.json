@@ -285,6 +285,12 @@
       "networkUsage": {
         "name": "Utilisation du réseau"
       }
+    },
+    "quietHours": {
+      "title": "Heures calmes",
+      "desc": "Pendant cette période, les toasts d'alerte et les bulles de la zone de notification ne s'affichent pas et les alertes restent uniquement dans l'historique. Si le début et la fin sont identiques, la période est désactivée.",
+      "start": "Heure de début",
+      "end": "Heure de fin"
     }
   }
 }

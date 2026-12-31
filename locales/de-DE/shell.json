@@ -285,6 +285,12 @@
       "networkUsage": {
         "name": "Netznutzung"
       }
+    },
+    "quietHours": {
+      "title": "Ruhezeit",
+      "desc": "In diesem Zeitraum werden Warn-Toasts und Benachrichtigungsblasen ausgeblendet; Warnungen bleiben nur im Warnverlauf. Gleiche Start- und Endzeit hebt den Zeitraum auf.",
+      "start": "Startzeit",
+      "end": "Endzeit"
     }
   }
 }

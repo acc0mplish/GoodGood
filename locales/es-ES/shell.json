@@ -285,6 +285,12 @@
       "networkUsage": {
         "name": "Uso de la red"
       }
+    },
+    "quietHours": {
+      "title": "Horario de silencio",
+      "desc": "Durante este periodo no se muestran los avisos de alerta ni los globos del área de notificación y las alertas solo quedan en el historial. Si la hora de inicio y la de fin coinciden, el periodo no se aplica.",
+      "start": "Hora de inicio",
+      "end": "Hora de fin"
     }
   }
 }

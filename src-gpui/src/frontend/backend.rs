@@ -959,6 +959,7 @@ impl Desktop {
                     changed = true;
                 }
                 "goodgood-show-update" => self.open_dialog("update", json!({}), window, cx),
+                "goodgood-alert-notice" => self.open_alert_notice(&event.value, window, cx),
                 "goodgood-tray-panel" => {
                     self.tray_flyout(super::tray::Kind::Panel, &event.value, window, cx)
                 }

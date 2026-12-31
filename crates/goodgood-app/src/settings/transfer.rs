@@ -62,6 +62,7 @@ pub const ALLOWED_PREFERENCES: &[&str] = &[
     "motion.window",
     "motion.charts",
     "motion.chartMode",
+    "chartGrid",
     "processChanges",
     "startPage",
     "trayPage",
@@ -151,11 +152,12 @@ fn excluded_preference(key: &str) -> bool {
 }
 
 /// Settings fields that travel with the configuration, in file order.
-const ALLOWED_SETTINGS: [&str; 21] = [
+const ALLOWED_SETTINGS: [&str; 23] = [
     "language",
     "theme",
     "closeToTray",
     "trayIcon",
+    "trayMetric",
     "trayCard",
     "trayMenu",
     "minimizedInterval",
@@ -163,6 +165,7 @@ const ALLOWED_SETTINGS: [&str; 21] = [
     "desktopMonitor",
     "taskbarMonitor",
     "alerts",
+    "thresholds",
     "hotkey",
     "hotkeyEnabled",
     "killHotkey",
@@ -777,6 +780,7 @@ fn validate_preference(key: &str, value: &Value) -> Option<Value> {
                 one_of(value, &["fluid", "balanced", "pixel", "off"])
             }
         }
+        "chartGrid" => boolean(value),
         "startPage" => {
             if value.is_null() {
                 Some(Value::Null)
@@ -1592,6 +1596,7 @@ mod tests {
             ("motion.window", Value::Null),
             ("motion.charts", json!(true)),
             ("motion.chartMode", json!("balanced")),
+            ("chartGrid", json!(true)),
             ("startPage", json!("history")),
             ("trayPage", json!("default")),
             ("vitalsMode", json!("hide")),

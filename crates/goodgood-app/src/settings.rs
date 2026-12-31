@@ -125,6 +125,48 @@ impl From<TrayIcon> for String {
     }
 }
 
+/// The metric a live tray icon shows. Stored as its name; one this version
+/// does not know reads as the CPU.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum TrayMetric {
+    #[default]
+    Cpu,
+    Memory,
+    Gpu,
+    Network,
+}
+
+impl TrayMetric {
+    pub const ALL: [Self; 4] = [Self::Cpu, Self::Memory, Self::Gpu, Self::Network];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Cpu => "cpu",
+            Self::Memory => "memory",
+            Self::Gpu => "gpu",
+            Self::Network => "network",
+        }
+    }
+}
+
+impl From<String> for TrayMetric {
+    fn from(name: String) -> Self {
+        match name.as_str() {
+            "memory" => TrayMetric::Memory,
+            "gpu" => TrayMetric::Gpu,
+            "network" => TrayMetric::Network,
+            _ => TrayMetric::default(),
+        }
+    }
+}
+
+impl From<TrayMetric> for String {
+    fn from(metric: TrayMetric) -> String {
+        metric.key().into()
+    }
+}
+
 /// What a right click on the tray icon opens. Stored as its name; one this
 /// version does not know reads as the default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -507,6 +549,8 @@ pub struct Settings {
     pub close_to_tray: bool,
     /// What the tray icon shows.
     pub tray_icon: TrayIcon,
+    /// The metric a live tray icon shows.
+    pub tray_metric: TrayMetric,
     /// Hovering the tray icon shows a card of live readings; off, the
     /// system tooltip shows them.
     pub tray_card: bool,
@@ -524,6 +568,10 @@ pub struct Settings {
     /// Sustained resource threshold alerts and their session history.
     #[serde(deserialize_with = "lenient_alerts")]
     pub alerts: goodgood_core::alerts::AlertsSettings,
+    /// Caution and danger limits shared by the table heat, the tray icon,
+    /// alerts and chart threshold lines.
+    #[serde(deserialize_with = "lenient_thresholds")]
+    pub thresholds: goodgood_core::thresholds::UsageThresholds,
     /// Global shortcut that shows/hides the window, e.g. `Ctrl+Alt+Escape`
     /// (see hotkey.rs); empty disables it.
     #[serde(deserialize_with = "lenient_hotkey")]
@@ -561,6 +609,7 @@ impl Default for Settings {
             seen_version: String::new(),
             close_to_tray: true,
             tray_icon: TrayIcon::default(),
+            tray_metric: TrayMetric::default(),
             tray_card: true,
             tray_menu: TrayMenu::default(),
             minimized_interval: DEFAULT_BACKGROUND_INTERVAL,
@@ -568,6 +617,7 @@ impl Default for Settings {
             desktop_monitor: DesktopMonitor::default(),
             taskbar_monitor: TaskbarMonitor::default(),
             alerts: goodgood_core::alerts::AlertsSettings::default(),
+            thresholds: goodgood_core::thresholds::UsageThresholds::default(),
             hotkey: DEFAULT_HOTKEY.into(),
             hotkey_enabled: true,
             kill_hotkey: DEFAULT_KILL_HOTKEY.into(),
@@ -606,6 +656,23 @@ impl Settings {
             self.desktop_monitor.opacity = 100;
         }
         self.alerts = std::mem::take(&mut self.alerts).sanitized();
+        self.thresholds = std::mem::take(&mut self.thresholds).sanitized();
+        // Settings written before the shared thresholds keep a custom usage
+        // alert threshold by carrying it into the new limit.
+        let defaults = goodgood_core::thresholds::UsageThresholds::default();
+        for (metric, resource) in goodgood_core::alerts::usage_bindings() {
+            let default_limit = defaults.limits(resource).danger;
+            let current_limit = self.thresholds.limits(resource).danger;
+            if let Some(rule) = self.alerts.rule(metric)
+                && (current_limit - default_limit).abs() < 1e-9
+                && (rule.threshold - current_limit).abs() > 1e-9
+            {
+                let threshold = rule.threshold;
+                self.thresholds.limits_mut(resource).danger = threshold;
+            }
+        }
+        self.thresholds = std::mem::take(&mut self.thresholds).sanitized();
+        self.thresholds.apply_to_alerts(&mut self.alerts);
     }
 
     /// The sampler's cadences while minimized and while in the tray.
@@ -638,6 +705,15 @@ fn lenient_alerts<'de, D: serde::Deserializer<'de>>(
 ) -> Result<goodgood_core::alerts::AlertsSettings, D::Error> {
     let value = serde_json::Value::deserialize(d)?;
     Ok(goodgood_core::alerts::AlertsSettings::from_value(value))
+}
+
+fn lenient_thresholds<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<goodgood_core::thresholds::UsageThresholds, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(goodgood_core::thresholds::UsageThresholds::from_value(
+        value,
+    ))
 }
 
 /// What the settings page shows: stored settings plus live state.
@@ -974,6 +1050,7 @@ mod tests {
         // Settings saved before the tray choices existed.
         let settings: Settings = serde_json::from_str(r#"{"closeToTray": false}"#).unwrap();
         assert_eq!(settings.tray_icon, TrayIcon::default());
+        assert_eq!(settings.tray_metric, TrayMetric::Cpu);
         assert!(settings.tray_card);
         assert_eq!(settings.tray_menu, TrayMenu::Panel);
         // Names from a newer version keep the other settings.
@@ -990,19 +1067,27 @@ mod tests {
             TrayIcon::Share,
             TrayIcon::Number,
         ] {
-            for menu in [TrayMenu::Panel, TrayMenu::Menu] {
-                let saved = Settings {
-                    tray_icon: icon,
-                    tray_card: false,
-                    tray_menu: menu,
-                    ..Settings::default()
-                };
-                let read: Settings =
-                    serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
-                assert_eq!(
-                    (read.tray_icon, read.tray_card, read.tray_menu),
-                    (icon, false, menu)
-                );
+            for metric in TrayMetric::ALL {
+                for menu in [TrayMenu::Panel, TrayMenu::Menu] {
+                    let saved = Settings {
+                        tray_icon: icon,
+                        tray_metric: metric,
+                        tray_card: false,
+                        tray_menu: menu,
+                        ..Settings::default()
+                    };
+                    let read: Settings =
+                        serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+                    assert_eq!(
+                        (
+                            read.tray_icon,
+                            read.tray_metric,
+                            read.tray_card,
+                            read.tray_menu
+                        ),
+                        (icon, metric, false, menu)
+                    );
+                }
             }
         }
     }
@@ -1172,6 +1257,49 @@ mod tests {
         };
         let read: Settings = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
         assert_eq!(read.alerts, saved.alerts);
+
+        let mut custom = Settings::default();
+        custom.alerts.rules.iter_mut().for_each(|rule| {
+            if rule.metric == goodgood_core::alerts::AlertMetric::CpuUsage {
+                rule.threshold = 75.;
+            }
+        });
+        custom.migrate();
+        assert_eq!(custom.thresholds.cpu.danger, 75.);
+        assert_eq!(
+            custom
+                .alerts
+                .rule(goodgood_core::alerts::AlertMetric::CpuUsage)
+                .unwrap()
+                .threshold,
+            75.
+        );
+    }
+
+    #[test]
+    fn thresholds_round_trip_and_sanitize_hand_edits() {
+        let mut settings: Settings = serde_json::from_str(
+            r#"{"thresholds": {"cpu": {"caution": 40, "danger": 60}, "heat": "subtle", "heatRamp": {"percentFull": 30}}}"#,
+        )
+        .unwrap();
+        assert_eq!(settings.thresholds.cpu.caution, 40.);
+        assert_eq!(settings.thresholds.cpu.danger, 60.);
+        assert_eq!(
+            settings.thresholds.heat,
+            goodgood_core::thresholds::HeatEmphasis::Subtle
+        );
+        assert_eq!(settings.thresholds.heat_ramp.percent_full, 30.);
+        settings.thresholds.disk.caution = f64::NAN;
+        settings.migrate();
+        assert_eq!(
+            settings.thresholds.disk.caution,
+            goodgood_core::thresholds::UsageResource::Disk
+                .default_limits()
+                .caution
+        );
+        let read: Settings =
+            serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
+        assert_eq!(read.thresholds, settings.thresholds);
     }
 
     #[test]

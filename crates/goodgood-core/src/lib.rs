@@ -53,6 +53,7 @@ pub mod state_snapshot;
 pub mod system;
 pub mod text_log;
 pub mod theme;
+pub mod thresholds;
 mod util;
 pub mod watch;
 mod webview;

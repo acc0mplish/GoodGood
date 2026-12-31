@@ -14,17 +14,41 @@ pub enum AlertMetric {
     MemoryUsage,
     GpuUsage,
     GpuTemperature,
+    DiskUsage,
     DiskTemperature,
+    NetworkUsage,
+}
+
+/// The usage alert rules whose danger limit is the shared usage threshold.
+pub const fn usage_bindings() -> [(AlertMetric, crate::thresholds::UsageResource); 5] {
+    [
+        (AlertMetric::CpuUsage, crate::thresholds::UsageResource::Cpu),
+        (AlertMetric::GpuUsage, crate::thresholds::UsageResource::Gpu),
+        (
+            AlertMetric::MemoryUsage,
+            crate::thresholds::UsageResource::Memory,
+        ),
+        (
+            AlertMetric::DiskUsage,
+            crate::thresholds::UsageResource::Disk,
+        ),
+        (
+            AlertMetric::NetworkUsage,
+            crate::thresholds::UsageResource::Network,
+        ),
+    ]
 }
 
 impl AlertMetric {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::CpuUsage,
         Self::CpuTemperature,
         Self::MemoryUsage,
         Self::GpuUsage,
         Self::GpuTemperature,
+        Self::DiskUsage,
         Self::DiskTemperature,
+        Self::NetworkUsage,
     ];
 
     pub fn key(self) -> &'static str {
@@ -34,7 +58,9 @@ impl AlertMetric {
             Self::MemoryUsage => "memoryUsage",
             Self::GpuUsage => "gpuUsage",
             Self::GpuTemperature => "gpuTemperature",
+            Self::DiskUsage => "diskUsage",
             Self::DiskTemperature => "diskTemperature",
+            Self::NetworkUsage => "networkUsage",
         }
     }
 
@@ -42,7 +68,7 @@ impl AlertMetric {
         Self::ALL.into_iter().find(|metric| metric.key() == key)
     }
 
-    /// Percent for usage, degrees Celsius for temperatures.
+    /// Percent for usage, degrees Celsius for temperatures, bytes/s for rates.
     pub fn is_temperature(self) -> bool {
         matches!(
             self,
@@ -50,12 +76,51 @@ impl AlertMetric {
         )
     }
 
+    pub fn is_rate(self) -> bool {
+        matches!(self, Self::DiskUsage | Self::NetworkUsage)
+    }
+
     pub fn default_threshold(self) -> f64 {
+        if let Some((_, resource)) = usage_bindings()
+            .into_iter()
+            .find(|(metric, _)| *metric == self)
+        {
+            return crate::thresholds::UsageThresholds::default()
+                .limits(resource)
+                .danger;
+        }
         match self {
-            Self::CpuUsage | Self::MemoryUsage | Self::GpuUsage => 90.,
             Self::CpuTemperature => 90.,
             Self::GpuTemperature => 85.,
             Self::DiskTemperature => 60.,
+            _ => 90.,
+        }
+    }
+}
+
+/// Which CPU temperature reading the CPU temperature alerts watch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TemperatureSource {
+    /// The package or the mean of the core sensors.
+    #[default]
+    Average,
+    /// The hottest core sensor.
+    PeakCore,
+}
+
+impl TemperatureSource {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Average => "average",
+            Self::PeakCore => "peakCore",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Self {
+        match key {
+            "peakCore" => Self::PeakCore,
+            _ => Self::Average,
         }
     }
 }
@@ -100,7 +165,12 @@ impl AlertRule {
         if !self.threshold.is_finite() || self.threshold <= 0. {
             self.threshold = self.metric.default_threshold();
         }
-        self.threshold = self.threshold.clamp(1., 150.);
+        let (low, high) = if self.metric.is_rate() {
+            (1_024., 1e15)
+        } else {
+            (1., 150.)
+        };
+        self.threshold = self.threshold.clamp(low, high);
         self.min_duration_secs = self.min_duration_secs.clamp(1, 86_400);
         self.cooldown_secs = self.cooldown_secs.clamp(1, 86_400);
         self
@@ -114,6 +184,8 @@ pub struct AlertsSettings {
     pub enabled: bool,
     /// Keep a session history of warnings; off by default.
     pub history: bool,
+    /// Average or hottest core for the CPU temperature alert.
+    pub temperature_source: TemperatureSource,
     pub rules: Vec<AlertRule>,
 }
 
@@ -122,6 +194,7 @@ impl Default for AlertsSettings {
         Self {
             enabled: false,
             history: false,
+            temperature_source: TemperatureSource::default(),
             rules: AlertMetric::ALL
                 .into_iter()
                 .map(AlertRule::default_for)
@@ -167,6 +240,12 @@ impl AlertsSettings {
         if let Some(history) = map.get("history").and_then(serde_json::Value::as_bool) {
             settings.history = history;
         }
+        if let Some(source) = map
+            .get("temperatureSource")
+            .and_then(serde_json::Value::as_str)
+        {
+            settings.temperature_source = TemperatureSource::from_key(source);
+        }
         if let Some(serde_json::Value::Array(rules)) = map.get("rules") {
             let parsed: Vec<AlertRule> = rules
                 .iter()
@@ -188,7 +267,9 @@ pub struct AlertValues {
     pub memory_usage: Option<f64>,
     pub gpu_usage: Option<f64>,
     pub gpu_temperature: Option<f64>,
+    pub disk_usage: Option<f64>,
     pub disk_temperature: Option<f64>,
+    pub network_usage: Option<f64>,
 }
 
 impl AlertValues {
@@ -199,7 +280,9 @@ impl AlertValues {
             AlertMetric::MemoryUsage => self.memory_usage,
             AlertMetric::GpuUsage => self.gpu_usage,
             AlertMetric::GpuTemperature => self.gpu_temperature,
+            AlertMetric::DiskUsage => self.disk_usage,
             AlertMetric::DiskTemperature => self.disk_temperature,
+            AlertMetric::NetworkUsage => self.network_usage,
         }
         .filter(|value| value.is_finite())
     }
@@ -212,7 +295,9 @@ impl AlertValues {
             AlertMetric::MemoryUsage => self.memory_usage = value,
             AlertMetric::GpuUsage => self.gpu_usage = value,
             AlertMetric::GpuTemperature => self.gpu_temperature = value,
+            AlertMetric::DiskUsage => self.disk_usage = value,
             AlertMetric::DiskTemperature => self.disk_temperature = value,
+            AlertMetric::NetworkUsage => self.network_usage = value,
         }
     }
 }
@@ -543,5 +628,34 @@ mod tests {
             settings.rule(AlertMetric::MemoryUsage).unwrap().threshold,
             AlertMetric::MemoryUsage.default_threshold()
         );
+    }
+
+    #[test]
+    fn temperature_source_and_rate_thresholds_survive_reading_and_sanitizing() {
+        let settings = serde_json::from_value::<AlertsSettings>(serde_json::json!({
+            "enabled": true,
+            "temperatureSource": "peakCore",
+            "rules": [
+                {"metric": "diskUsage", "threshold": 104857600},
+                {"metric": "networkUsage", "threshold": 52428800}
+            ]
+        }))
+        .unwrap()
+        .sanitized();
+        assert_eq!(settings.temperature_source, TemperatureSource::PeakCore);
+        assert_eq!(
+            settings.rule(AlertMetric::DiskUsage).unwrap().threshold,
+            104_857_600.
+        );
+        assert_eq!(
+            settings.rule(AlertMetric::NetworkUsage).unwrap().threshold,
+            52_428_800.
+        );
+        let lenient = AlertsSettings::from_value(serde_json::json!({
+            "temperatureSource": "bogus",
+            "rules": "broken"
+        }));
+        assert_eq!(lenient.temperature_source, TemperatureSource::Average);
+        assert_eq!(lenient.rules.len(), AlertMetric::ALL.len());
     }
 }

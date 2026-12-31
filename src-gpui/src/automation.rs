@@ -16,14 +16,16 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use goodgood_app::automation::actions::{
-    self as action_rules, Context as ActionContext, ProposalStore, Rejected, Switches,
+    self as action_rules, Context as ActionContext, CurrentAffinity, ProposalStore, Rejected,
+    Switches,
 };
 use goodgood_app::automation::answers::{self, Sources};
 use goodgood_app::automation::format::{local_offset, now_ms};
 use goodgood_app::automation::mcp;
 use goodgood_app::automation::protocol::{
-    self, AccessStatus, ActionPriority, LastAccess, PROPOSAL_TTL_MS, PROTOCOL, ProcessAction,
-    ProposalCreated, ProposalState, ProposalStatus, Query, Refusal, Reply, Request, TargetIdentity,
+    self, AccessStatus, ActionPriority, DecisionOutcome, LastAccess, PROTOCOL, ProcessAction,
+    ProposalCreated, ProposalState, ProposalStatus, Query, RecentAccess, Refusal, Reply, Request,
+    TargetIdentity,
 };
 use goodgood_core::Snapshot;
 use goodgood_core::actions::{
@@ -44,6 +46,8 @@ const ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
 const ACTION_POLL_INTERVAL: Duration = Duration::from_millis(250);
 /// How long past the proposal's TTL the bridge waits for one last answer.
 const ACTION_WAIT_GRACE: Duration = Duration::from_secs(2);
+/// How many recent queries the settings page lists.
+const RECENT_ACCESS_LIMIT: usize = 8;
 
 struct Server {
     stopper: user_pipe::Stopper,
@@ -55,12 +59,15 @@ struct State {
     /// Why the pipe could not be opened or stopped answering.
     failure: Option<u32>,
     last: Option<LastAccess>,
+    /// Recent queries, newest first: time, client, tool and outcome only.
+    recent: Vec<RecentAccess>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
     server: None,
     failure: None,
     last: None,
+    recent: Vec::new(),
 });
 
 struct ActionPolicy {
@@ -153,16 +160,20 @@ pub(crate) fn set_action_switches(process_settings: bool, terminate: bool, prote
 }
 
 /// Records the user's acceptance or rejection of a proposal. A late or
-/// unknown decision is ignored.
-pub(crate) fn decide(id: &str, accepted: bool) {
+/// unknown decision is ignored; the outcome tells the dialog what happened.
+pub(crate) fn decide(id: &str, accepted: bool) -> DecisionOutcome {
     let now = now_ms();
-    if PROPOSALS
+    let outcome = PROPOSALS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .decide(id, accepted, now)
-    {
+        .decide(id, accepted, now);
+    if matches!(
+        outcome,
+        DecisionOutcome::Approved | DecisionOutcome::Declined
+    ) {
         log::info!("AI access: process action proposal decided; accepted={accepted}");
     }
+    outcome
 }
 
 /// What the settings page shows.
@@ -178,6 +189,7 @@ pub(crate) fn status(host: &Host) -> AccessStatus {
         program: program.to_string_lossy().into_owned(),
         args: arguments(&host.config().identifier),
         last: state.last.clone(),
+        recent: state.recent.clone(),
     }
 }
 
@@ -254,7 +266,27 @@ fn respond(sources: &HostSources, request: &[u8], bridge: user_pipe::Client) -> 
                 },
             };
             let client = sources.client(bridge);
-            state().last = Some(LastAccess { at: now, client });
+            let ok = matches!(&reply, Reply::Answer(_));
+            let tool = request.query.tool_name();
+            {
+                let mut state = state();
+                state.last = Some(LastAccess {
+                    at: now,
+                    client: client.clone(),
+                });
+                if let Some(tool) = tool {
+                    state.recent.insert(
+                        0,
+                        RecentAccess {
+                            at: now,
+                            client,
+                            tool: tool.to_owned(),
+                            ok,
+                        },
+                    );
+                    state.recent.truncate(RECENT_ACCESS_LIMIT);
+                }
+            }
             reply
         }
     };
@@ -311,10 +343,19 @@ fn propose(
         client_pid: client.as_ref().map(|(pid, _)| *pid),
         client_name: client.as_ref().map(|(_, name)| name.clone()),
     };
-    let prepared = match action_rules::prepare(pid, action.clone(), reason, &context) {
+    let mut prepared = match action_rules::prepare(pid, action.clone(), reason, &context) {
         Ok(prepared) => prepared,
         Err(rejected) => return refusal(rejected),
     };
+    if matches!(prepared.action, ProcessAction::Affinity { .. })
+        && let Ok(read) =
+            core_actions::read_affinity(prepared.target.pid, prepared.target.create_time)
+    {
+        prepared.current_affinity = Some(CurrentAffinity {
+            group: read.current.group,
+            mask: read.current.mask,
+        });
+    }
     let prompt = {
         let mut store = PROPOSALS.lock().unwrap_or_else(|e| e.into_inner());
         match store.propose(prepared, now, next_proposal_id(now)) {
@@ -327,7 +368,7 @@ fn propose(
     }
     let created = ProposalCreated {
         id: prompt.id,
-        expires_in_ms: PROPOSAL_TTL_MS,
+        expires_in_ms: prompt.expires_in_ms,
     };
     Reply::Answer(serde_json::to_value(created).unwrap_or(Value::Null))
 }
@@ -944,6 +985,7 @@ mod tests {
 
     use super::*;
     use crate::native_runtime::Host;
+    use goodgood_app::automation::protocol::PROPOSAL_TTL_MS;
 
     const NOW: i64 = 1_796_365_925_000;
 
@@ -1008,6 +1050,7 @@ mod tests {
         state.server = None;
         state.failure = None;
         state.last = None;
+        state.recent.clear();
         let mut policy = ACTION_POLICY.lock().unwrap_or_else(|e| e.into_inner());
         policy.switches = Switches::default();
         policy.protected.clear();
@@ -1481,6 +1524,19 @@ mod tests {
         assert_eq!(prompt.publisher.as_deref(), Some("Example Corp"));
         assert_eq!(prompt.client.as_deref(), Some("Example Client"));
         assert_eq!(prompt.reason, "save power");
+        assert_eq!(prompt.expires_in_ms, PROPOSAL_TTL_MS);
+        assert!(prompt.expires_at > 0);
+        assert_eq!(prompt.current_efficiency, Some(false));
+        // The settings page keeps the tool and outcome, not the reason or args.
+        let status = super::status(&host);
+        assert_eq!(status.recent.len(), 2);
+        assert_eq!(status.recent[0].tool, "propose_process_action");
+        assert!(status.recent[0].ok);
+        assert_eq!(status.recent[0].client.as_deref(), Some("Example Client"));
+        assert!(!status.recent[1].ok);
+        let serialized = serde_json::to_string(&status).unwrap();
+        assert!(!serialized.contains("save power"));
+        assert!(!serialized.contains("save\\u0007"));
 
         let pending: ProposalStatus = decode_reply(&respond(
             &sources,
@@ -1496,9 +1552,17 @@ mod tests {
         .unwrap();
         assert_eq!(pending.status, ProposalState::Pending);
         assert!(pending.target.is_none());
+        // The bridge's proposal status poll is not a tool call.
+        assert_eq!(super::status(&host).recent.len(), 2);
 
-        decide(&created.id, false);
-        decide(&created.id, true);
+        assert_eq!(
+            decide(&created.id, false),
+            goodgood_app::automation::protocol::DecisionOutcome::Declined
+        );
+        assert_eq!(
+            decide(&created.id, true),
+            goodgood_app::automation::protocol::DecisionOutcome::Declined
+        );
         let declined: ProposalStatus = decode_reply(&respond(
             &sources,
             &serde_json::to_vec(&Request {
@@ -1532,7 +1596,10 @@ mod tests {
         ))
         .unwrap();
         host.drain();
-        decide(&created.id, true);
+        assert_eq!(
+            decide(&created.id, true),
+            goodgood_app::automation::protocol::DecisionOutcome::Approved
+        );
         let approved: ProposalStatus = decode_reply(&respond(
             &sources,
             &serde_json::to_vec(&Request {

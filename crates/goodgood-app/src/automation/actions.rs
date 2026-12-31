@@ -17,8 +17,8 @@ use goodgood_core::process::ProcessRow;
 use serde::{Deserialize, Serialize};
 
 use super::protocol::{
-    ACTION_REASON_MAX, PROPOSAL_TTL_MS, ProcessAction, ProposalState, ProposalStatus,
-    TargetIdentity,
+    ACTION_REASON_MAX, DecisionOutcome, PROPOSAL_TTL_MS, ProcessAction, ProposalState,
+    ProposalStatus, TargetIdentity,
 };
 
 /// How long a decided or expired proposal is kept for the bridge to read.
@@ -75,6 +75,14 @@ impl Rejected {
     }
 }
 
+/// A processor set read from the target when the proposal was prepared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CurrentAffinity {
+    pub group: u16,
+    pub mask: u64,
+}
+
 /// A checked proposal ready to be shown to the user.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prepared {
@@ -83,6 +91,10 @@ pub struct Prepared {
     pub publisher: Option<String>,
     pub reason: String,
     pub client: Option<String>,
+    /// Values the target had when the proposal was prepared, when readable.
+    pub current_efficiency: Option<bool>,
+    pub current_priority: Option<i32>,
+    pub current_affinity: Option<CurrentAffinity>,
 }
 
 /// What the interface receives to open its confirmation dialog.
@@ -98,6 +110,11 @@ pub struct ProposalPrompt {
     pub client: Option<String>,
     pub reason: String,
     pub expires_in_ms: u64,
+    /// Unix milliseconds, from the same clock the proposal store expires by.
+    pub expires_at: i64,
+    pub current_efficiency: Option<bool>,
+    pub current_priority: Option<i32>,
+    pub current_affinity: Option<CurrentAffinity>,
 }
 
 /// One proposal kept until the bridge has read its outcome.
@@ -112,6 +129,9 @@ pub struct Proposal {
     pub created_at: i64,
     pub expires_at: i64,
     pub state: ProposalState,
+    pub current_efficiency: Option<bool>,
+    pub current_priority: Option<i32>,
+    pub current_affinity: Option<CurrentAffinity>,
 }
 
 impl Proposal {
@@ -125,7 +145,11 @@ impl Proposal {
             publisher: self.publisher.clone(),
             client: self.client.clone(),
             reason: self.reason.clone(),
-            expires_in_ms: PROPOSAL_TTL_MS,
+            expires_in_ms: self.expires_at.saturating_sub(self.created_at).max(0) as u64,
+            expires_at: self.expires_at,
+            current_efficiency: self.current_efficiency,
+            current_priority: self.current_priority,
+            current_affinity: self.current_affinity,
         }
     }
 }
@@ -172,6 +196,9 @@ impl ProposalStore {
             created_at: now,
             expires_at,
             state: ProposalState::Pending,
+            current_efficiency: prepared.current_efficiency,
+            current_priority: prepared.current_priority,
+            current_affinity: prepared.current_affinity,
         };
         let prompt = proposal.prompt();
         self.proposals.push(proposal);
@@ -199,21 +226,30 @@ impl ProposalStore {
     }
 
     /// Records the user's answer. A decision for an expired or already decided
-    /// proposal is ignored and changes nothing.
-    pub fn decide(&mut self, id: &str, accepted: bool, now: i64) -> bool {
+    /// proposal is ignored and changes nothing; the outcome says what was
+    /// found so a late acceptance can be told apart from an accepted one.
+    pub fn decide(&mut self, id: &str, accepted: bool, now: i64) -> DecisionOutcome {
         self.expire(now);
         let Some(proposal) = self.proposals.iter_mut().find(|proposal| proposal.id == id) else {
-            return false;
+            return DecisionOutcome::Missing;
         };
-        if proposal.state != ProposalState::Pending {
-            return false;
+        match proposal.state {
+            ProposalState::Pending => {
+                proposal.state = if accepted {
+                    ProposalState::Approved
+                } else {
+                    ProposalState::Declined
+                };
+                if accepted {
+                    DecisionOutcome::Approved
+                } else {
+                    DecisionOutcome::Declined
+                }
+            }
+            ProposalState::Approved => DecisionOutcome::Approved,
+            ProposalState::Declined => DecisionOutcome::Declined,
+            ProposalState::Expired => DecisionOutcome::Expired,
         }
-        proposal.state = if accepted {
-            ProposalState::Approved
-        } else {
-            ProposalState::Declined
-        };
-        true
     }
 
     /// Expires every pending proposal at once, as when AI access turns off.
@@ -380,6 +416,9 @@ pub fn prepare(
         publisher,
         reason,
         client: context.client_name.clone(),
+        current_efficiency: (!row.counters_pending).then_some(row.efficiency),
+        current_priority: (row.base_priority != 0).then_some(row.base_priority),
+        current_affinity: None,
     })
 }
 
@@ -552,7 +591,7 @@ mod tests {
     use goodgood_core::system::SystemStats;
 
     use super::*;
-    use crate::automation::protocol::{ActionPriority, ProposalState};
+    use crate::automation::protocol::{ActionPriority, DecisionOutcome, ProposalState};
 
     const NOW: i64 = 1_796_365_925_000;
 
@@ -777,6 +816,52 @@ mod tests {
     }
 
     #[test]
+    fn a_proposal_carries_the_current_values_it_read() {
+        let mut process = row(100, "app.exe", r"C:\Apps\app.exe");
+        process.base_priority = 10;
+        process.efficiency = true;
+        let snap = snapshot(vec![process]);
+        let switches = switches(true);
+        let prepared = prepare(
+            100,
+            ProcessAction::Priority {
+                priority: ActionPriority::High,
+            },
+            "keep it responsive",
+            &context(&snap, &switches, &[]),
+        )
+        .unwrap();
+        assert_eq!(prepared.current_priority, Some(10));
+        assert_eq!(prepared.current_efficiency, Some(true));
+        assert_eq!(prepared.current_affinity, None);
+        let mut store = ProposalStore::new();
+        let prompt = store.propose(prepared, NOW, "values".into()).unwrap();
+        assert_eq!(prompt.current_priority, Some(10));
+        assert_eq!(prompt.current_efficiency, Some(true));
+        assert_eq!(prompt.current_affinity, None);
+        assert_eq!(prompt.expires_at, NOW + PROPOSAL_TTL_MS as i64);
+        let prompt_value = serde_json::to_value(&prompt).unwrap();
+        assert_eq!(prompt_value["currentPriority"], 10);
+        assert_eq!(prompt_value["currentEfficiency"], true);
+        assert_eq!(prompt_value["expiresAt"], NOW + PROPOSAL_TTL_MS as i64);
+
+        // A row still waiting for counters has no efficiency value to show.
+        let mut pending = row(101, "pending.exe", r"C:\Apps\pending.exe");
+        pending.counters_pending = true;
+        pending.base_priority = 0;
+        let snapshot = snapshot(vec![pending]);
+        let prepared = prepare(
+            101,
+            efficiency(),
+            "save power",
+            &context(&snapshot, &switches, &[]),
+        )
+        .unwrap();
+        assert_eq!(prepared.current_efficiency, None);
+        assert_eq!(prepared.current_priority, None);
+    }
+
+    #[test]
     fn a_publisher_falls_back_to_a_verified_signer() {
         let mut process = row(100, "app.exe", r"C:\Apps\app.exe");
         process.company = None;
@@ -861,6 +946,10 @@ mod tests {
         let prompt = store.propose(prepared(), NOW, "one".into()).unwrap();
         assert_eq!(prompt.pid, 100);
         assert_eq!(prompt.expires_in_ms, PROPOSAL_TTL_MS);
+        assert_eq!(prompt.expires_at, NOW + PROPOSAL_TTL_MS as i64);
+        assert_eq!(prompt.current_efficiency, Some(false));
+        assert_eq!(prompt.current_priority, None);
+        assert_eq!(prompt.current_affinity, None);
         assert_eq!(
             store.status("one", NOW + 10).unwrap().status,
             ProposalState::Pending
@@ -868,9 +957,15 @@ mod tests {
         assert!(store.status("one", NOW + 10).unwrap().target.is_none());
         // Another proposal waits while this one is pending.
         assert!(store.propose(prepared(), NOW + 11, "two".into()).is_err());
-        assert!(store.decide("one", true, NOW + 20));
+        assert_eq!(
+            store.decide("one", true, NOW + 20),
+            DecisionOutcome::Approved
+        );
         // A second decision is ignored.
-        assert!(!store.decide("one", false, NOW + 21));
+        assert_eq!(
+            store.decide("one", false, NOW + 21),
+            DecisionOutcome::Approved
+        );
         let approved = store.status("one", NOW + 22).unwrap();
         assert_eq!(approved.status, ProposalState::Approved);
         assert_eq!(
@@ -886,7 +981,10 @@ mod tests {
 
         let mut store = ProposalStore::new();
         store.propose(prepared(), NOW, "two".into()).unwrap();
-        assert!(store.decide("two", false, NOW + 1));
+        assert_eq!(
+            store.decide("two", false, NOW + 1),
+            DecisionOutcome::Declined
+        );
         let declined = store.status("two", NOW + 2).unwrap();
         assert_eq!(declined.status, ProposalState::Declined);
         assert!(declined.action.is_none());
@@ -901,7 +999,10 @@ mod tests {
                 .status,
             ProposalState::Expired
         );
-        assert!(!store.decide("three", true, NOW + PROPOSAL_TTL_MS as i64 + 1));
+        assert_eq!(
+            store.decide("three", true, NOW + PROPOSAL_TTL_MS as i64 + 1),
+            DecisionOutcome::Expired
+        );
         let expired = store
             .status("three", NOW + PROPOSAL_TTL_MS as i64 + 2)
             .unwrap();
@@ -916,7 +1017,10 @@ mod tests {
 
         // Unknown ids have no status and cannot be decided.
         assert!(store.status("missing", NOW + 10).is_none());
-        assert!(!store.decide("missing", true, NOW + 10));
+        assert_eq!(
+            store.decide("missing", true, NOW + 10),
+            DecisionOutcome::Missing
+        );
     }
 
     #[test]
@@ -930,7 +1034,7 @@ mod tests {
             store.status("one", NOW + 1).unwrap().status,
             ProposalState::Expired
         );
-        assert!(!store.decide("one", true, NOW + 2));
+        assert_eq!(store.decide("one", true, NOW + 2), DecisionOutcome::Expired);
         // Older decided proposals are eventually dropped.
         assert!(
             store

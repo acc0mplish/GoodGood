@@ -58,15 +58,14 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         }
         "ai_access_status" => Ok(serde_json::to_value(crate::commands::ai_access_status(
             host.clone(),
+            argument::<Option<bool>>(&args, "retry")?,
         ))
         .expect("serializable command response")),
-        "ai_action_decide" => {
-            crate::commands::ai_action_decide(
-                argument::<String>(&args, "id")?,
-                argument::<bool>(&args, "accepted")?,
-            );
-            Ok(Value::Null)
-        }
+        "ai_action_decide" => Ok(serde_json::to_value(crate::commands::ai_action_decide(
+            argument::<String>(&args, "id")?,
+            argument::<bool>(&args, "accepted")?,
+        ))
+        .expect("serializable command response")),
         "app_info" => Ok(
             serde_json::to_value(crate::commands::app_info(host.clone()))
                 .expect("serializable command response"),

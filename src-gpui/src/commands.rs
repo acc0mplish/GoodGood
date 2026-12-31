@@ -148,14 +148,22 @@ pub struct AppInfo {
 
 pub fn ai_access_status(
     app: crate::native_runtime::Host,
+    retry: Option<bool>,
 ) -> goodgood_app::automation::protocol::AccessStatus {
+    if retry == Some(true) {
+        crate::automation::apply(&app, true);
+    }
     crate::automation::status(&app)
 }
 
 /// Records the user's acceptance or rejection of an AI process action
-/// proposal. The bridge polling the proposal reads the decision next.
-pub fn ai_action_decide(id: String, accepted: bool) {
-    crate::automation::decide(&id, accepted);
+/// proposal. The bridge polling the proposal reads the decision next; the
+/// outcome says whether the decision was recorded, or the proposal expired.
+pub fn ai_action_decide(
+    id: String,
+    accepted: bool,
+) -> goodgood_app::automation::protocol::DecisionOutcome {
+    crate::automation::decide(&id, accepted)
 }
 
 pub fn app_info(app: crate::native_runtime::Host) -> AppInfo {

@@ -176,6 +176,18 @@ pub enum ProposalState {
     Expired,
 }
 
+/// What recording the user's decision came to. A decision for an expired or
+/// unknown proposal changes nothing and says so, so the dialog can tell the
+/// user why an accepted action will not run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DecisionOutcome {
+    Approved,
+    Declined,
+    Expired,
+    Missing,
+}
+
 /// The identity the bridge checks again before it acts. `path` is as
 /// GoodGood read it from the process, never as the AI client described it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -337,6 +349,10 @@ pub struct AccessStatus {
     pub args: Vec<String>,
     /// The latest request answered since GoodGood started.
     pub last: Option<LastAccess>,
+    /// The latest queries answered, newest first: only the time, the client,
+    /// the tool name and whether it succeeded. Arguments and answers are not
+    /// kept.
+    pub recent: Vec<RecentAccess>,
 }
 
 impl AccessStatus {
@@ -379,6 +395,45 @@ pub struct LastAccess {
     /// The program that started the bridge, as GoodGood names it; None when
     /// it could not be told.
     pub client: Option<String>,
+}
+
+/// One recent query as the settings page lists it, without its arguments or
+/// answer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RecentAccess {
+    /// Unix milliseconds.
+    pub at: i64,
+    /// The program that started the bridge, as GoodGood names it; None when
+    /// it could not be told.
+    pub client: Option<String>,
+    /// The MCP tool name, as the client called it.
+    pub tool: String,
+    /// False when the query was refused.
+    pub ok: bool,
+}
+
+impl Query {
+    /// The MCP tool name the query answers, or None for the bridge's own
+    /// proposal status poll, which is not a tool call.
+    pub fn tool_name(&self) -> Option<&'static str> {
+        Some(match self {
+            Query::Overview => "get_overview",
+            Query::Hardware { .. } => "get_hardware",
+            Query::Processes { .. } => "list_processes",
+            Query::Process { .. } => "get_process",
+            Query::HistoryMetrics { .. } => "list_history_metrics",
+            Query::HistorySeries { .. } => "get_history_series",
+            Query::HistoryEvents { .. } => "find_history_events",
+            Query::HistoryProcesses { .. } => "get_history_processes",
+            Query::ProcessHistory { .. } => "get_process_history",
+            Query::HistoryMoment { .. } => "get_history_moment",
+            Query::Services { .. } => "list_services",
+            Query::Startup => "list_startup_items",
+            Query::ProposeAction { .. } => "propose_process_action",
+            Query::ActionStatus { .. } => return None,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -569,6 +624,40 @@ mod tests {
             serde_json::to_value(&pending).unwrap(),
             json!({"status": "pending"})
         );
+    }
+
+    #[test]
+    fn recent_queries_carry_only_the_tool_and_outcome() {
+        let status = AccessStatus {
+            recent: vec![RecentAccess {
+                at: 1_700_000_000_000,
+                client: Some("Example Client".into()),
+                tool: "get_overview".into(),
+                ok: true,
+            }],
+            ..Default::default()
+        };
+        let value = serde_json::to_value(&status).unwrap();
+        assert_eq!(
+            value["recent"][0],
+            json!({
+                "at": 1_700_000_000_000_i64,
+                "client": "Example Client",
+                "tool": "get_overview",
+                "ok": true,
+            })
+        );
+        assert_eq!(Query::Overview.tool_name(), Some("get_overview"));
+        assert_eq!(
+            Query::ProposeAction {
+                pid: 4,
+                action: ProcessAction::Terminate,
+                reason: "private reason".into(),
+            }
+            .tool_name(),
+            Some("propose_process_action")
+        );
+        assert_eq!(Query::ActionStatus { id: "p".into() }.tool_name(), None);
     }
 
     #[test]

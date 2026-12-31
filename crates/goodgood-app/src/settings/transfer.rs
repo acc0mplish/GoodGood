@@ -162,9 +162,11 @@ fn excluded_preference(key: &str) -> bool {
 }
 
 /// Settings fields that travel with the configuration, in file order.
-const ALLOWED_SETTINGS: [&str; 29] = [
+const ALLOWED_SETTINGS: [&str; 31] = [
     "language",
     "theme",
+    "profiles",
+    "activeProfile",
     "closeToTray",
     "trayIcon",
     "trayMetric",
@@ -433,6 +435,29 @@ fn filter_imported_object(
     Value::Object(filtered)
 }
 
+/// Removes the local screen position from each profile's desktop monitor;
+/// it belongs to the computer that wrote the file, like the active one's.
+fn without_profile_positions(value: &Value) -> Value {
+    let Some(items) = value.as_array() else {
+        return value.clone();
+    };
+    Value::Array(
+        items
+            .iter()
+            .map(|profile| {
+                let mut profile = profile.clone();
+                if let Some(monitor) = profile
+                    .pointer_mut("/values/desktopMonitor")
+                    .and_then(Value::as_object_mut)
+                {
+                    monitor.remove("position");
+                }
+                profile
+            })
+            .collect(),
+    )
+}
+
 /// The settings as they enter an export: only allow-listed fields, without
 /// the desktop monitor's screen position.
 fn portable_settings_value(settings: &Settings) -> serde_json::Result<Value> {
@@ -445,6 +470,7 @@ fn portable_settings_value(settings: &Settings) -> serde_json::Result<Value> {
         let value = match key {
             "desktopMonitor" => filter_object(value, &ALLOWED_DESKTOP_MONITOR),
             "taskbarMonitor" => filter_object(value, &ALLOWED_TASKBAR_MONITOR),
+            "profiles" => without_profile_positions(value),
             _ => value.clone(),
         };
         portable.insert(key.to_owned(), value);
@@ -495,6 +521,7 @@ fn parse_settings(raw: &Value, unknown: &mut usize) -> Result<Settings, Transfer
                 "taskbarMonitor" => {
                     filter_imported_object(value, &ALLOWED_TASKBAR_MONITOR, &[], unknown)
                 }
+                "profiles" => without_profile_positions(value),
                 _ => value.clone(),
             };
             filtered.insert(key.clone(), value);
@@ -1923,6 +1950,54 @@ mod tests {
         assert_eq!(plan.preferences[HISTORY_KINDS], json!({"apps":[]}));
         assert!(plan.changed_settings > 0);
         assert_eq!(plan.changed_preferences, 4);
+    }
+
+    #[test]
+    fn profiles_and_active_profile_travel_without_local_monitor_position() {
+        let mut source = Settings::default();
+        source
+            .activate_profile(crate::settings::profiles::GAMING_ID)
+            .unwrap();
+        source.desktop_monitor.position = Some([120, 80]);
+        source.desktop_monitor.enabled = true;
+        source.sync_active_profile();
+        let custom = source.create_profile("My work").unwrap();
+        let preferences = BTreeMap::new();
+        let bytes = export(&source, &preferences, "2026.12.1", "2026-12-10T04:00:00Z").unwrap();
+        let raw: Value = serde_json::from_slice(&bytes).unwrap();
+        let exported_profiles = raw["settings"]["profiles"].as_array().unwrap();
+        assert_eq!(exported_profiles.len(), source.profiles.len());
+        for profile in exported_profiles {
+            assert!(
+                profile["values"]["desktopMonitor"]
+                    .get("position")
+                    .is_none()
+            );
+        }
+        assert_eq!(raw["settings"]["activeProfile"], custom);
+        let imported = parse(&bytes).unwrap();
+        assert_eq!(imported.settings.active_profile, custom);
+        let mut expected = source.profiles.clone();
+        for profile in &mut expected {
+            profile.values.desktop_monitor.position = None;
+        }
+        assert_eq!(imported.settings.profiles, expected);
+        let user = imported
+            .settings
+            .profiles
+            .iter()
+            .find(|profile| profile.id == custom)
+            .unwrap();
+        assert_eq!(user.name, "My work");
+        assert!(user.values.desktop_monitor.enabled);
+        assert_eq!(user.values.desktop_monitor.position, None);
+        let gaming = imported
+            .settings
+            .profiles
+            .iter()
+            .find(|profile| profile.preset == "gaming")
+            .unwrap();
+        assert!(gaming.values.taskbar_monitor.enabled);
     }
 
     #[test]

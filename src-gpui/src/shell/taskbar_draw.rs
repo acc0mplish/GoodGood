@@ -1548,9 +1548,10 @@ impl IDWriteTextRenderer_Impl for Renderer_Impl {
 #[cfg(test)]
 mod tests {
     use super::{
-        Cell, Fonts, Group, Paint, Painter, Run, Shade, Tone, columns, font_size, lay_out, split,
+        Cell, Fonts, Group, Layout, Look, Paint, Painter, Run, Shade, Tone, columns, font_size,
+        lay_out, split,
     };
-    use crate::settings::TaskbarStyle as Style;
+    use crate::settings::{TaskbarContrast, TaskbarStyle as Style};
 
     /// Every character 10 px wide whatever its size; capitals 9 px high at
     /// 13 px.

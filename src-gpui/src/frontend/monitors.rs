@@ -1977,8 +1977,8 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::{
-        Device, Gauge, absent_name, arrange, devices, gauges, gpu_name, main_gpu, main_gpu_key,
-        taskbar_groups,
+        Device, Gauge, absent_name, arrange, devices, gauges, gauges_styled, gpu_name, main_gpu,
+        main_gpu_key, taskbar_groups,
     };
     use crate::frontend::theme::label;
     use crate::settings::{Metric, Reading};

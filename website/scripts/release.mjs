@@ -9,9 +9,21 @@ import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 
 export const repo = "https://github.com/acc0mplish/GoodGood";
-export const origin = "https://goodgoodtask.com";
-export const downloadOrigin = "https://dl.goodgoodtask.com";
-export const feedOrigin = "https://update.goodgoodtask.com";
+// A hosting target such as GitHub Pages sets GOODGOOD_SITE_ORIGIN to its
+// public address (path included, e.g. https://name.github.io/repo). The build
+// then serves the static pages beneath that path and links downloads to the
+// published GitHub release files instead of the Cloudflare mirrors.
+const configuredOrigin = (process.env.GOODGOOD_SITE_ORIGIN || "").trim().replace(/\/+$/, "");
+export const origin = configuredOrigin || "https://goodgoodtask.com";
+export const basePath = configuredOrigin ? new URL(origin).pathname.replace(/\/+$/, "") : "";
+export const downloadOrigin = (
+  process.env.GOODGOOD_DOWNLOAD_ORIGIN ||
+  (configuredOrigin ? `${repo}/releases/download` : "https://dl.goodgoodtask.com")
+).replace(/\/+$/, "");
+export const feedOrigin = (
+  process.env.GOODGOOD_FEED_ORIGIN ||
+  (configuredOrigin ? origin : "https://update.goodgoodtask.com")
+).replace(/\/+$/, "");
 export const assetLimit = 25 * 1024 * 1024;
 const transferLimit = 256 * 1024 * 1024;
 const versionPattern =

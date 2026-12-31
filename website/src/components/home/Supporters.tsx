@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { withBase } from "@/lib/paths";
 import supportersData from "@/data/supporters.json";
 import { localize } from "@/lib/site-i18n";
 import type { Language } from "@/lib/site";
@@ -40,11 +41,11 @@ export function Supporters({ lang }: { lang: Language }) {
         </a>
         <div className="thanks-body">
           <span className="thanks-avatar">
-            <img src={`/assets/supporters/${id}.webp`} alt="" width={124} height={124} loading="lazy" decoding="async" />
+            <img src={withBase(`/assets/supporters/${id}.webp`)} alt="" width={124} height={124} loading="lazy" decoding="async" />
           </span>
           <div className="thanks-text">
             <span className="thanks-chip">
-              <img src="/assets/goodgood-app-64.png" alt="" width={15} height={15} />
+              <img src={withBase("/assets/goodgood-app-64.png")} alt="" width={15} height={15} />
               <b>GoodGood</b>
               <i aria-hidden="true" />
               {tier}

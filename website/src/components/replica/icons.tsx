@@ -1,4 +1,5 @@
 import type { Glyph } from "./model";
+import { withBase } from "@/lib/paths";
 
 // The app's line icons: the Lucide icon each of its product icon names draws
 // (`product_icons!` in src-gpui/src/frontend/assets.rs), copied from the
@@ -173,7 +174,7 @@ const art: Partial<Record<Glyph, string>> = {
 
 export function ProcessIcon({ glyph, size = 16 }: { glyph: Glyph; size?: number }) {
   if (glyph === "goodgood")
-    return <img src="/assets/goodgood-app-64.png" width={size} height={size} alt="" className="pico" draggable={false} />;
+    return <img src={withBase("/assets/goodgood-app-64.png")} width={size} height={size} alt="" className="pico" draggable={false} />;
   const drawn = art[glyph];
   if (drawn)
     return (

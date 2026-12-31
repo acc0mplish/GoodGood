@@ -12,6 +12,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
+import { withBase } from "@/lib/paths";
 import {
   ColumnsDialog,
   columnSortValue,
@@ -1080,7 +1081,7 @@ export default function Replica({
           <div className="a-toolbar" ref={fit.bar}>
             <div className="a-start" ref={fit.start}>
               <div className="a-brand">
-                <img src="/assets/goodgood-app-64.png" width="18" height="18" alt="" draggable={false} />
+                <img src={withBase("/assets/goodgood-app-64.png")} width="18" height="18" alt="" draggable={false} />
                 <span>GoodGood</span>
               </div>
               {level < 3 && controls}
@@ -1674,7 +1675,7 @@ export default function Replica({
             onClick={() => setTray(null)}
             title={`GoodGood · CPU ${Math.round(s.cpu)}% · 메모리 ${Math.round(s.mem)}%`}
           >
-            <img src="/assets/goodgood-app-64.png" width="18" height="18" alt="" />
+            <img src={withBase("/assets/goodgood-app-64.png")} width="18" height="18" alt="" />
             <span>{tray === "tray" ? "알림 영역 아이콘을 클릭하거나 Ctrl+Alt+Esc를 눌러 표시하십시오" : "GoodGood 다시 시작"}</span>
           </button>
         </div>

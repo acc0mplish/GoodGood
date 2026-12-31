@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState, type MouseEvent, type CSSProperties } from "react";
 import { choiceKeys, languages, languageInfo, localized, offeredLanguage, offers, rememberLanguage, type Language } from "@/lib/languages";
 import { Icon } from "./Icon";
+import { withBase } from "@/lib/paths";
 
 /*
  * Switching language keeps the reader where they were: the section on screen
@@ -110,7 +111,7 @@ export function LanguageSwitch({ lang, path, label }: { lang: Language; path: st
   // page takes along the query, the hash and the reading position.
   const go = (event: MouseEvent<HTMLAnchorElement>, to: Language) => {
     if (plain(event)) rememberLanguage(to);
-    event.currentTarget.href = localized(to, path) + location.search + location.hash;
+    event.currentTarget.href = withBase(localized(to, path)) + location.search + location.hash;
     // Add the hash after restoring the reading position, so the browser's
     // fragment navigation cannot replace it with the section's start.
     if (!remember(event)) return false;
@@ -208,7 +209,7 @@ export function LanguageSwitch({ lang, path, label }: { lang: Language; path: st
       {(open || leaving) && <div id={id} role="menu" aria-label={label} inert={!open}
         className={"language-menu" + (open ? " is-open" : " is-closing")}>
         {languages.map((item, index) => <a key={item.id} className="language-option" role="menuitemradio"
-          aria-checked={item.id === lang} lang={item.tag} hrefLang={item.tag} href={localized(item.id, path)}
+          aria-checked={item.id === lang} lang={item.tag} hrefLang={item.tag} href={withBase(localized(item.id, path))}
           data-language={item.id} tabIndex={open && item.id === lang ? 0 : -1} style={{ "--i": index } as CSSProperties}
           onPointerMove={event => { keyed(false); if (document.activeElement !== event.currentTarget) event.currentTarget.focus({ preventScroll: true }); }}
           onClick={event => {
@@ -234,7 +235,7 @@ export function LanguageSwitch({ lang, path, label }: { lang: Language; path: st
         <p id={id + "-offer"}>
           {offers[offer.lang].text.split("*").map((part, index) => index % 2 ? <strong key={index}>{part}</strong> : part)}
         </p>
-        <a className="btn is-primary is-small language-offer-go" hrefLang={languageInfo(offer.lang).tag} href={localized(offer.lang, path)}
+        <a className="btn is-primary is-small language-offer-go" hrefLang={languageInfo(offer.lang).tag} href={withBase(localized(offer.lang, path))}
           onClick={event => { if (go(event, offer.lang)) withdraw(); }}>
           {offers[offer.lang].action}
           <Icon name="arrow" size={14} />

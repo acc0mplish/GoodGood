@@ -26,6 +26,7 @@ import {
 import { previewImage } from "@/lib/page";
 import { development, jsonLd, origin, repo, stable } from "@/lib/site";
 import { pathOf, source } from "@/lib/source";
+import { withBase } from "@/lib/paths";
 
 type Props = { params: Promise<{ slug?: string[] }> };
 
@@ -62,9 +63,9 @@ export default async function Page({ params }: Props) {
       {home && <p className="mb-2 text-lg text-fd-muted-foreground">{editionSummary(edition)}</p>}
       {!home && (
         <div className="mb-6 flex flex-row flex-wrap items-center gap-2 border-b pb-6">
-          <MarkdownCopyButton markdownUrl={markdownUrl(page)} />
+          <MarkdownCopyButton markdownUrl={withBase(markdownUrl(page))} />
           <ViewOptionsPopover
-            markdownUrl={markdownUrl(page)}
+            markdownUrl={withBase(markdownUrl(page))}
             githubUrl={repo + "/blob/" + edition.ref + "/" + page.data.source}
             pageUrl={origin + pathOf(page)}
           />

@@ -9,9 +9,13 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
+import { withBase } from "@/lib/paths";
 import { Icon, ProcessIcon, type UiIcon } from "./icons";
 import type { Motion } from "./Curve";
 import { language, translate } from "./i18n";
+
+// Baked by next.config.mjs so this client module does not pull in the build scripts.
+const origin = process.env.NEXT_PUBLIC_SITE_ORIGIN || "https://goodgoodtask.com";
 import { dateLocale, isLanguage, languages, localized, preferredLanguage, rememberLanguage, type Language } from "@/lib/languages";
 import {
   appVersion,
@@ -1082,7 +1086,7 @@ export function Settings({
                 const next = value === "system" ? preferredLanguage(navigator.languages) : value;
                 // The site keeps the choice, as it does one made in its header.
                 rememberLanguage(next);
-                if (next !== language()) location.assign(localized(next) + "#demo");
+                if (next !== language()) location.assign(withBase(localized(next)) + "#demo");
               }}
               options={[{ value: "system", label: "Windows와 동일" }, ...languages.map(item => ({ value: item.id, label: item.name }))]}
             />
@@ -1456,7 +1460,7 @@ export function About({
     <div className="a-page a-about a-scroll">
       <div className="a-about-inner">
         <div className="a-about-hero">
-          <img className="a-about-logo" src="/assets/goodgood-app.png" width="64" height="64" alt="" />
+          <img className="a-about-logo" src={withBase("/assets/goodgood-app.png")} width="64" height="64" alt="" />
           <div className="a-about-text">
             <div className="a-about-name">
               <strong>GoodGood</strong>
@@ -1473,14 +1477,14 @@ export function About({
         </div>
         <div className="a-about-links">
           <LinkCard
-            href="https://goodgoodtask.com/"
-            mark={<img className="a-link-mark" src="/assets/goodgood-app.png" width="40" height="40" alt="" />}
+            href={origin + "/"}
+            mark={<img className="a-link-mark" src={withBase("/assets/goodgood-app.png")} width="40" height="40" alt="" />}
             title="GoodGood 웹사이트"
-            address="goodgoodtask.com"
+            address={origin.replace(/^https?:\/\//, "").replace(/\/$/, "")}
             pages={[
-              ["download", "다운로드", "https://goodgoodtask.com" + localized(language(), "/download/")],
-              ["guide", "사용자 가이드", "https://goodgoodtask.com/docs/guide/"],
-              ["notes", "변경 로그", "https://goodgoodtask.com" + localized(language(), "/changelog/")],
+              ["download", "다운로드", origin + localized(language(), "/download/")],
+              ["guide", "사용자 가이드", origin + "/docs/guide/"],
+              ["notes", "변경 로그", origin + localized(language(), "/changelog/")],
             ]}
           />
           <LinkCard

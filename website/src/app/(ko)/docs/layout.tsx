@@ -1,4 +1,5 @@
 import { DocsLayout } from "fumadocs-ui/layouts/spacious";
+import { withBase } from "@/lib/paths";
 import { Download, House } from "lucide-react";
 import { ViewTransition, type ReactNode } from "react";
 import { repo, site } from "@/lib/site";
@@ -16,7 +17,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       nav={{
         title: (
           <>
-            <img src="/assets/goodgood-app-64.png" width={22} height={22} alt="" />
+            <img src={withBase("/assets/goodgood-app-64.png")} width={22} height={22} alt="" />
             GoodGood 문서
           </>
         ),

@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { workDir } from "./paths.mjs";
+import { basePath } from "./release.mjs";
 
 const root = join(workDir, "dist", "site");
 const types = {
@@ -38,11 +39,27 @@ async function resolve(pathname) {
 
 createServer(async (request, response) => {
   const url = new URL(request.url ?? "/", "http://localhost");
-  if (!url.pathname.endsWith("/") && !extname(url.pathname) && (await resolve(url.pathname + "/"))) {
-    response.writeHead(308, { location: url.pathname + "/" + url.search });
+  let pathname = url.pathname;
+  if (basePath) {
+    if (pathname === basePath + "/" || pathname === basePath) {
+      if (pathname === basePath) {
+        response.writeHead(308, { location: basePath + "/" + url.search });
+        return response.end();
+      }
+      pathname = "/";
+    } else if (pathname.startsWith(basePath + "/")) {
+      pathname = pathname.slice(basePath.length);
+    } else {
+      // GitHub Pages serves the project site only beneath its base path.
+      response.writeHead(404, { "content-type": types[".html"] });
+      return response.end(await readFile(join(root, "404.html")));
+    }
+  }
+  if (!pathname.endsWith("/") && !extname(pathname) && (await resolve(pathname + "/"))) {
+    response.writeHead(308, { location: basePath + pathname + "/" + url.search });
     return response.end();
   }
-  const file = await resolve(url.pathname);
+  const file = await resolve(pathname);
   const target = file ?? join(root, "404.html");
   response.writeHead(file ? 200 : 404, {
     "content-type": types[extname(target)] ?? "application/octet-stream",

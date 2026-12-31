@@ -2,6 +2,7 @@ import { IntentLink } from "./IntentLink";
 import type { ComponentPropsWithoutRef } from "react";
 import type { Language } from "@/lib/site";
 import { languageOfPath } from "@/lib/languages";
+import { withBase } from "@/lib/paths";
 
 // Pages in the same language navigate in place. A different language, a raw
 // file or another site loads a new document. Documentation uses the default root.
@@ -15,5 +16,5 @@ const sameRoot = (lang: Language, href: string) => {
 type Props = ComponentPropsWithoutRef<"a"> & { lang: Language; href: string };
 
 export function SiteLink({ lang, href, ...props }: Props) {
-  return sameRoot(lang, href) ? <IntentLink href={href} inPage {...props} /> : <a href={href} {...props} />;
+  return sameRoot(lang, href) ? <IntentLink href={href} inPage {...props} /> : <a href={withBase(href)} {...props} />;
 }

@@ -3,6 +3,7 @@ import NextLink from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import type { AnchorHTMLAttributes, ComponentProps, FocusEvent, MouseEvent, TouchEvent } from "react";
+import { withBase } from "@/lib/paths";
 
 /*
  * A link to the page already open scrolls there itself: to its section, every
@@ -14,7 +15,7 @@ import type { AnchorHTMLAttributes, ComponentProps, FocusEvent, MouseEvent, Touc
  */
 function glide(event: MouseEvent<HTMLAnchorElement>, href: string) {
   if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  const url = new URL(href, location.href);
+  const url = new URL(withBase(href), location.href);
   if (url.origin !== location.origin || url.pathname !== location.pathname || url.search !== location.search) return;
   const target = url.hash ? document.getElementById(decodeURIComponent(url.hash.slice(1))) : null;
   if (url.hash && !target) return;

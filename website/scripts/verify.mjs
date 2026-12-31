@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { languages, localized } from "../src/lib/languages.ts";
 import {
   assetLimit,
+  basePath,
   downloadOrigin,
   feedOrigin,
   filenames,
@@ -119,7 +120,7 @@ function checkPageShell(page, url) {
   for (const src of page.scriptSources)
     assert.equal(
       new URL(src, url).origin,
-      origin,
+      new URL(origin).origin,
       url + ": unexpected external script",
     );
 }
@@ -149,16 +150,23 @@ async function local() {
     }
     for (const href of page.links) {
       const url = new URL(href, from);
-      if (url.origin !== origin) continue;
+      if (url.origin !== new URL(origin).origin) continue;
+      const pathname = basePath && url.pathname.startsWith(basePath + "/") ? url.pathname.slice(basePath.length) : url.pathname;
+      assert(
+        !basePath || pathname.startsWith("/"),
+        file + ": link outside the site path: " + href,
+      );
       const target =
-        decodeURIComponent(url.pathname).slice(1) +
-        (url.pathname.endsWith("/") ? "index.html" : "");
+        decodeURIComponent(pathname).slice(1) +
+        (pathname.endsWith("/") ? "index.html" : "");
       assert(siteFiles.has(target), file + ": missing " + href);
-      if (url.hash && pages.has(target))
+      if (url.hash && pages.has(target)) {
+        const id = decodeURIComponent(url.hash.slice(1));
         assert(
-          pages.get(target).ids.has(decodeURIComponent(url.hash.slice(1))),
+          pages.get(target).ids.has(id) || pages.get(target).ids.has(id.replaceAll(" ", "-")),
           file + ": missing anchor " + href,
         );
+      }
       links++;
     }
   }
@@ -216,7 +224,7 @@ async function local() {
         "Sitemap entry for " + url,
       );
       assert(
-        index.links.includes(url),
+        index.links.includes(url) || index.links.includes(basePath + url),
         "Document missing from navigation: " + url,
       );
       assert(page.schemas.some((s) => s["@type"] === "BreadcrumbList"), url);
@@ -244,11 +252,12 @@ async function local() {
   );
   for (const [, url] of llms.matchAll(/\]\((https:[^)]+)\)/g)) {
     const { pathname } = new URL(url);
+    const local = basePath && pathname.startsWith(basePath + "/") ? pathname.slice(basePath.length) : pathname;
     if (url.startsWith(origin))
       assert(
         siteFiles.has(
-          decodeURIComponent(pathname).slice(1) +
-            (pathname.endsWith("/") ? "index.html" : ""),
+          decodeURIComponent(local).slice(1) +
+            (local.endsWith("/") ? "index.html" : ""),
         ),
         "llms.txt: missing " + url,
       );

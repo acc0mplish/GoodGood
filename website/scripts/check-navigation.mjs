@@ -6,7 +6,9 @@ import { join, resolve } from "node:path";
 import { Browser } from "./browser.mjs";
 import { workDir } from "./paths.mjs";
 
-const base = new URL(process.argv[2] ?? "http://127.0.0.1:4321").origin;
+const address = new URL(process.argv[2] ?? "http://127.0.0.1:4321");
+const prefix = address.pathname.replace(/\/+$/, "");
+const base = address.origin + prefix;
 const output = resolve(process.argv[3] ?? join(workDir, "review"));
 await mkdir(output, { recursive: true });
 const builtSite = JSON.parse(await readFile(join(workDir, "dist/input/site.json"), "utf8"));
@@ -135,7 +137,7 @@ try {
     const target = await page.eval(
       new Function(
         "const link = " +
-          sidebarLink('a.pathname.startsWith("/docs/") && a.pathname !== location.pathname') +
+          sidebarLink(`a.pathname.startsWith(${JSON.stringify(prefix + "/docs/")}) && a.pathname !== location.pathname`) +
           "; link.click(); return link.pathname;",
       ),
     );
@@ -143,11 +145,14 @@ try {
       (path) => location.pathname === path && !!document.querySelector("#nd-page h1") && !document.title.startsWith("GoodGood 문서"),
       target,
     );
-    const current = await page.eval(() => ({
-      marked: [...document.querySelectorAll('#nd-sidebar a[data-active="true"], #nd-sidebar-mobile a[data-active="true"]')].find((a) => a.pathname.startsWith("/docs/"))?.pathname,
-      inPlace: window.goodgoodSamePage === true,
-      title: document.title,
-    }));
+    const current = await page.eval(
+      (docsPrefix) => ({
+        marked: [...document.querySelectorAll('#nd-sidebar a[data-active="true"], #nd-sidebar-mobile a[data-active="true"]')].find((a) => a.pathname.startsWith(docsPrefix))?.pathname,
+        inPlace: window.goodgoodSamePage === true,
+        title: document.title,
+      }),
+      prefix + "/docs/",
+    );
     assert.equal(current.marked, target, "The sidebar marks the open page");
     assert(current.inPlace, "Documentation pages change without reloading");
     assert(!current.title.startsWith("GoodGood 문서"), "The title follows the new page");
@@ -163,21 +168,22 @@ try {
           .find((b) => b.getClientRects().length && /안정판|개발판/.test(b.textContent))
           .click(),
       );
+      const devPrefix = prefix + "/docs/dev/";
       await page.waitFor(
-        (id) => [...document.querySelectorAll('[role="menu"] a')].some((a) => (id === "dev") === a.pathname.startsWith("/docs/dev/")),
-        to,
+        ({ id, devPrefix }) => [...document.querySelectorAll('[role="menu"] a')].some((a) => (id === "dev") === a.pathname.startsWith(devPrefix)),
+        { id: to, devPrefix },
       );
-      return page.eval((id) => {
+      return page.eval(({ id, devPrefix }) => {
         const link = [...document.querySelectorAll('[role="menu"] a')].find(
-          (a) => (id === "dev") === a.pathname.startsWith("/docs/dev/"),
+          (a) => (id === "dev") === a.pathname.startsWith(devPrefix),
         );
         link.click();
         return link.pathname;
-      }, to);
+      }, { id: to, devPrefix });
     };
     const switched = await swap("dev");
     await page.waitFor((path) => location.pathname === path, switched);
-    assert(switched === "/docs/dev/" + target.slice(6), "Edition switch keeps the document");
+    assert(switched === prefix + "/docs/dev/" + target.slice((prefix + "/docs/").length), "Edition switch keeps the document");
     await page.waitFor((path) => location.pathname === path, await swap("stable"));
     assert.equal(await page.eval(() => location.pathname), target);
     assert(await page.eval(() => window.goodgoodSamePage === true), "Edition switch without reloading");
@@ -205,9 +211,9 @@ try {
     // keeps the page asked for and offers the chosen one instead.
     await page.eval(() => localStorage.setItem("goodgood-language", "en"));
     await page.goto(base + "/");
-    await page.waitFor(() => location.pathname === "/en/");
-    await page.eval(() => { location.href = "/"; });
-    await page.waitFor(() => location.pathname === "/" && document.querySelector(".language-offer")?.lang === "en-US");
+    await page.waitFor((path) => location.pathname === path, prefix + "/en/");
+    await page.eval((path) => { location.href = path; }, prefix + "/");
+    await page.waitFor((path) => location.pathname === path && document.querySelector(".language-offer")?.lang === "en-US", prefix + "/");
     await clean(page, "language choice");
     await page.eval(() => localStorage.removeItem("goodgood-language"));
     results.push({ width, theme: home.theme, app, article: target, searchResults: hits });

@@ -1,12 +1,15 @@
 import { createMDX } from "fumadocs-mdx/next";
 import { networkInterfaces } from "node:os";
+import { basePath, origin } from "./scripts/release.mjs";
 
 const withMDX = createMDX();
 
 /** @type {import('next').NextConfig} */
 export default withMDX({
-  // A static site: Cloudflare serves the exported files, there is no server.
+  // A static site: Cloudflare or GitHub Pages serves the exported files, there is no server.
   output: "export",
+  basePath: basePath || undefined,
+  env: { NEXT_PUBLIC_BASE_PATH: basePath, NEXT_PUBLIC_SITE_ORIGIN: origin },
   trailingSlash: true,
   reactStrictMode: true,
   // The dev client waits for HMR before hydration; allow this machine's LAN

@@ -1,4 +1,5 @@
 import { copyFor, localize } from "@/lib/site-i18n";
+import { withBase } from "@/lib/paths";
 import { development, localized, repo, site, stable, text, type Language } from "@/lib/site";
 import { SiteLink } from "./SiteLink";
 
@@ -43,7 +44,7 @@ export function Footer({ lang = "ko" }: { lang?: Language }) {
     <footer className="site-wrap site-footer">
       <div className="footer-brand">
         <SiteLink lang={lang} className="brand" href={localized(lang)}>
-          <img src="/assets/goodgood-app-64.png" width="22" height="22" alt="" />
+          <img src={withBase("/assets/goodgood-app-64.png")} width="22" height="22" alt="" />
           GoodGood
         </SiteLink>
         <p>

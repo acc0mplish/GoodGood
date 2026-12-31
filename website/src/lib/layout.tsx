@@ -2,12 +2,13 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { Provider } from "@/components/provider";
 import { origin } from "./site";
+import { basePath, withBase } from "./paths";
 import { choiceKeys, languageInfo, languages, type Language } from "./languages";
 import { clientMessagesFor } from "./site-i18n";
 
 export const metadata: Metadata = {
   metadataBase: new URL(origin),
-  icons: { icon: { url: "/assets/goodgood-app-64.png", type: "image/png" } },
+  icons: { icon: { url: withBase("/assets/goodgood-app-64.png"), type: "image/png" } },
   openGraph: { type: "website", siteName: "GoodGood" },
   twitter: { card: "summary_large_image" },
 };
@@ -35,7 +36,7 @@ const place = "(()=>{const k=\"goodgood-place\",read=()=>{try{return JSON.parse(
  * engine among them, stays here. The page is hidden so that it does not
  * flash before the other one.
  */
-const entry = `(()=>{try{if(location.pathname!=="/")return;const l=localStorage.getItem(${JSON.stringify(choiceKeys.chosen)});if(!${JSON.stringify(languages.map(item => item.id).filter(id => id !== "ko"))}.includes(l))return;const n=performance.getEntriesByType("navigation")[0];if(n&&n.type!=="navigate")return;if(document.referrer&&new URL(document.referrer).origin===location.origin)return;location.replace("/"+l+"/"+location.search+location.hash);document.documentElement.hidden=true}catch{}})()`;
+const entry = `(()=>{try{if(location.pathname!==${JSON.stringify(basePath + "/")})return;const l=localStorage.getItem(${JSON.stringify(choiceKeys.chosen)});if(!${JSON.stringify(languages.map(item => item.id).filter(id => id !== "ko"))}.includes(l))return;const n=performance.getEntriesByType("navigation")[0];if(n&&n.type!=="navigate")return;if(document.referrer&&new URL(document.referrer).origin===location.origin)return;location.replace(${JSON.stringify(basePath)} + "/" + l + "/" + location.search + location.hash);document.documentElement.hidden=true}catch{}})()`;
 
 // Each language has its own root layout.
 export function RootLayout({ lang, children }: { lang: Language; children: ReactNode }) {

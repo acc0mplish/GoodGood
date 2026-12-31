@@ -14,7 +14,7 @@ import {
   workDir as work,
   put,
 } from "./paths.mjs";
-import { origin, repo } from "./release.mjs";
+import { basePath, origin, repo } from "./release.mjs";
 
 const output = join(work, "dist");
 await mkdir(work, { recursive: true });
@@ -46,12 +46,19 @@ const next = spawnSync(
   {
     cwd: websiteRoot,
     stdio: "inherit",
-    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", GOODGOOD_NEXT_DIR: "" },
+    env: {
+      ...process.env,
+      NEXT_TELEMETRY_DISABLED: "1",
+      GOODGOOD_NEXT_DIR: "",
+      NEXT_PUBLIC_BASE_PATH: basePath,
+    },
   },
 );
 if (next.status !== 0) throw Error("next build failed");
 await cp(join(websiteRoot, "out"), dir.site, { recursive: true });
 await secureHtml(dir.site);
+// GitHub Pages skips paths beginning with an underscore unless this file exists.
+await put(dir.site, ".nojekyll", "");
 const { contact } = JSON.parse(await readFile(join(contentDir, "site.json"), "utf8"));
 const expires = new Date(Date.now() + 350 * 86400000)
   .toISOString()

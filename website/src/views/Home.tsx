@@ -1,4 +1,5 @@
 import { copyFor, localize } from "@/lib/site-i18n";
+import { withBase } from "@/lib/paths";
 import type { CSSProperties, ReactNode } from "react";
 import { DemoLanguage } from "@/components/replica/DemoLanguage";
 import { demoDictionary } from "@/lib/demo";
@@ -235,7 +236,7 @@ export function Home({ lang, demo }: { lang: Language; demo: ReactNode }) {
         </div>
         <p className="note">
           {t.note}
-          <a className="text-link" href="/benchmarks/windows-interaction.json">
+          <a className="text-link" href={withBase("/benchmarks/windows-interaction.json")}>
             {t.raw}
           </a>
         </p>
@@ -276,7 +277,7 @@ export function Home({ lang, demo }: { lang: Language; demo: ReactNode }) {
                 <span>Esc</span>
               </kbd>
               <span className="mini-window">
-                <img src="/assets/goodgood-app-64.png" width="18" height="18" alt="" />
+                <img src={withBase("/assets/goodgood-app-64.png")} width="18" height="18" alt="" />
               </span>
             </div>
             <h3>{t.keys[0]}</h3>
@@ -402,7 +403,7 @@ export function Home({ lang, demo }: { lang: Language; demo: ReactNode }) {
       <section className="site-wrap cta" aria-labelledby="cta-title">
         <div className="cta-inner" data-spotlight="" data-rise="" data-motion="">
           <div className="cta-mark" aria-hidden="true">
-            <img src="/assets/goodgood-app.png" width="64" height="64" alt="" />
+            <img src={withBase("/assets/goodgood-app.png")} width="64" height="64" alt="" />
           </div>
           <h2 id="cta-title">{t.cta[0]}</h2>
           <p>{t.cta[1]}</p>

@@ -1,4 +1,5 @@
 import { copyFor, localize } from "@/lib/site-i18n";
+import { withBase } from "@/lib/paths";
 import type { CSSProperties } from "react";
 import { longDate } from "@/components/home/Releases";
 import { CopyButton } from "@/components/site/CopyButton";
@@ -99,7 +100,7 @@ export function Download({ lang }: { lang: Language }) {
       <div className="site-wrap download">
         <header className="dl-hero" data-motion="">
           <div className="cta-mark" aria-hidden="true">
-            <img src="/assets/goodgood-app.png" width="64" height="64" alt="" />
+            <img src={withBase("/assets/goodgood-app.png")} width="64" height="64" alt="" />
           </div>
           <h1>{t.h1}</h1>
           <p className="dl-lead">

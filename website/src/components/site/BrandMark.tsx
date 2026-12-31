@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { withBase } from "@/lib/paths";
 
 // The header mark rests on the app icon, the image the documentation header uses.
 // A GG wave runs one lap (3.2 s) after the page loads and again when the brand link
@@ -15,7 +16,7 @@ const REDUCED = "(prefers-reduced-motion: reduce)";
 // trailing comment differs per lap; the file itself is fetched once.
 let markup: Promise<string> | undefined;
 const loadMarkup = () =>
-  (markup ??= fetch(WAVE).then((response) => {
+  (markup ??= fetch(withBase(WAVE)).then((response) => {
     if (!response.ok) throw Error("wave " + response.status);
     return response.text();
   }));
@@ -63,6 +64,6 @@ export function BrandMark() {
   return lap ? (
     <img key="wave" ref={ref} src={lap} width={22} height={22} alt="" onLoad={landed} onError={stop} />
   ) : (
-    <img key="app" ref={ref} src="/assets/goodgood-app-64.png" width={22} height={22} alt="" />
+    <img key="app" ref={ref} src={withBase("/assets/goodgood-app-64.png")} width={22} height={22} alt="" />
   );
 }

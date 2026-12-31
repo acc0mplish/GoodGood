@@ -4,7 +4,7 @@
 // running development server reloads just what moved.
 import { execFileSync } from "node:child_process";
 import { readFile, readdir, glob } from "node:fs/promises";
-import { join, posix } from "node:path";
+import { join, posix, relative } from "node:path";
 import MarkdownIt from "markdown-it";
 import GithubSlugger from "github-slugger";
 import {
@@ -21,6 +21,7 @@ import { repo, repositoryStats } from "./release.mjs";
 import { prepareReplicaCatalogs } from "./locales.mjs";
 import { languages } from "../src/lib/languages.ts";
 import { labelTables, translateHtml } from "./translate-html.mjs";
+import { signingPolicy } from "./signing-policy.mjs";
 
 const git = (args) =>
   execFileSync("git", args, { cwd: root, maxBuffer: 32 * 1024 * 1024 });
@@ -240,6 +241,21 @@ async function prepareEdition({ id, label, requested, worktree }, written) {
     await putIfChanged(contentDir, page.file, page.markdown);
     written.add(join(contentDir, page.file));
   }
+  // Documents link images beside them (../images/...); keep the images beside
+  // the prepared Markdown so Next.js bundles them with the page.
+  const images = worktree
+    ? (await readdir(join(root, "docs/images"), { recursive: true, withFileTypes: true }).catch(() => []))
+        .filter((entry) => entry.isFile())
+        .map((entry) => "docs/images/" + relative(join(root, "docs/images"), join(entry.parentPath, entry.name)))
+    : git(["ls-tree", "-r", "-z", "--name-only", ref, "--", "docs/images"])
+        .toString()
+        .split("\0")
+        .filter(Boolean);
+  for (const image of images) {
+    const target = "docs/" + folders[id] + "/images/" + image.slice("docs/images/".length);
+    await putIfChanged(contentDir, target, worktree ? await readFile(join(root, image)) : fileAt(ref, image));
+    written.add(join(contentDir, target));
+  }
   const edition = { id, label, note: notes[id], ref, base, folder: folders[id], routes, nav };
   const meta = "docs/" + folders[id] + "/meta.json";
   await putIfChanged(contentDir, meta, editionMeta(edition));
@@ -452,9 +468,9 @@ export async function prepareContent(release, { worktree = !process.env.GOODGOOD
   const privacy = await readFile(join(root, "PRIVACY.md"), "utf8");
   const translations = {};
   const privacyEnglish = render(section(privacy, "English"), href => href.startsWith("docs/") ? repo + "/blob/main/" + href : href);
+  const privacyKorean = render(section(privacy, "한국어"), href => href.startsWith("docs/") ? repo + "/blob/main/" + href : href);
   for (const { id: lang, readme: readmeFile, requirements: heading } of languages) {
     const en = lang === "en";
-    const prefix = lang === "ko" ? "" : "/" + lang;
     const readme = (await source(at, readmeFile)).toString();
     const requirements = section(readme, heading);
     if (!requirements.trim()) throw Error("Missing system requirements: " + readmeFile);
@@ -470,10 +486,10 @@ export async function prepareContent(release, { worktree = !process.env.GOODGOOD
           ? docs.routes[target] + (fragment ? "#" + fragment : "")
           : href;
       }),
-      privacy: labelTables(en ? privacyEnglish : translateHtml(privacyEnglish, messages)),
-      signing: render(section(readme, "code signing policy"), (href) =>
-        href.startsWith("PRIVACY.md") ? prefix + "/privacy/" : href,
+      privacy: labelTables(
+        lang === "ko" ? privacyKorean : en ? privacyEnglish : translateHtml(privacyEnglish, messages),
       ),
+      signing: signingPolicy[lang] ?? signingPolicy.en,
     };
   }
   // The app icon (the replica, the schema image), its 64 px copy for small places (the card's size), the Korean link preview card, and the animated mark of the site's header.

@@ -1,6 +1,7 @@
 /** @jsxImportSource @/components/replica/i18n */
 "use client";
 import { store, useShared, type Accent } from "../replica/store";
+import { withBase } from "@/lib/paths";
 
 // Windows accent colours in the light and dark variants the app uses for each mode.
 const accents: { name: string; accent: Accent | null; swatch: string }[] = [
@@ -46,7 +47,7 @@ export default function AccentPicker() {
           <div className={"accent-row a-tr" + (selected ? " is-selected" : "")} key={String(exe)}>
             <span className="a-td a-td-name">
               {selected ? (
-                <img className="pico" src="/assets/goodgood-app-64.png" width="16" height="16" alt="" />
+                <img className="pico" src={withBase("/assets/goodgood-app-64.png")} width="16" height="16" alt="" />
               ) : (
                 <span className="pico accent-glyph" />
               )}

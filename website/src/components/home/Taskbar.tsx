@@ -1,5 +1,6 @@
 "use client";
 import { useSiteCopy } from "@/components/site/LocaleProvider";
+import { withBase } from "@/lib/paths";
 import { dateLocale, type Language } from "@/lib/languages";
 import { useEffect, useRef, useState } from "react";
 import { sampleAt } from "../replica/model";
@@ -118,7 +119,7 @@ export default function Taskbar({ lang = "ko" }: { lang?: Language }) {
           title="GoodGood"
           onClick={() => send(app()?.classList.contains("is-tray") ? "show" : "minimize")}
         >
-          <img src="/assets/goodgood-app-64.png" width="24" height="24" alt="GoodGood" />
+          <img src={withBase("/assets/goodgood-app-64.png")} width="24" height="24" alt="GoodGood" />
         </button>
       </span>
       <div className="tb-tray" ref={area}>
@@ -144,7 +145,7 @@ export default function Taskbar({ lang = "ko" }: { lang?: Language }) {
                 send("show");
               }}
             >
-              <img src="/assets/goodgood-app-64.png" width="18" height="18" alt="" />
+              <img src={withBase("/assets/goodgood-app-64.png")} width="18" height="18" alt="" />
             </button>
           </div>
         )}

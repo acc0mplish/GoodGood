@@ -1306,7 +1306,7 @@ fn group_rows(
                     || (!regex_error
                         && regexes
                             .iter()
-                            .any(|regex| regex.is_match(&label) || regex.is_match(&name)));
+                            .any(|regex| regex.is_match(&label) || regex.is_match(name)));
                 let shown = if filtering && (!parsed.qualifiers.is_empty() || !named) {
                     let shown: Vec<Value> = members
                         .iter()

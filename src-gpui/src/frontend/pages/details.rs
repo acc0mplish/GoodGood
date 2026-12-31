@@ -373,9 +373,7 @@ impl Desktop {
             let elapsed = read_at - previous_at;
             // Process CPU is a share of all logical processors; match it so a
             // thread's percentages add up to the process figure beside them.
-            let logical = number(&self.snapshot["hardware"]["cpu"], "logical")
-                .max(1.)
-                .min(4096.);
+            let logical = number(&self.snapshot["hardware"]["cpu"], "logical").clamp(1., 4096.);
             for row in rows {
                 let tid = row["tid"].as_u64().unwrap_or(0);
                 let cpu_ms =

@@ -109,7 +109,7 @@ const HELP = `사용법: node scripts/release.mjs <명령>
                            애플리케이션 내 업데이트 대화 상자가 표시할 업데이트 내용을 씁니다. 해당
                            버전과 그 이전 최근 ${NOTES_RELEASES}개 버전의 항목에 각 언어 번역을 붙입니다
                            (JSON, 릴리스 워크플로가 서명한 뒤 매니페스트에 넣습니다)
-  manifest <버전> <설치 패키지> <서명 파일> [<업데이트 내용> <업데이트 내용의 서명 파일>]
+  manifest <버전> <설치 패키지> <서명 파일> [<업데이트 내용> <업데이트 내용의 서명 파일> [<포터블 실행 파일> <포터블 서명 파일>]]
                            애플리케이션 내 업데이트가 읽는 매니페스트 JSON을 출력합니다
                            (릴리스 워크플로에서 사용)
   check-signature <버전> <파일> <서명 파일>
@@ -650,22 +650,31 @@ function cmdReleaseNotes([version, output]) {
 }
 
 /** The manifest the in-app updater reads (latest.json and beta.json). */
-function cmdManifest([version, installer, signature, releaseNotes, releaseNotesSignature]) {
-  if (!version || !installer || !signature || Boolean(releaseNotes) !== Boolean(releaseNotesSignature))
-    fail("사용법: manifest <버전> <설치 패키지> <서명 파일> [<업데이트 내용> <업데이트 내용의 서명 파일>]");
+function cmdManifest(args) {
+  const [version, installer, signature, releaseNotes, releaseNotesSignature, portable, portableSignature] = args;
+  const notesOk = Boolean(releaseNotes) === Boolean(releaseNotesSignature);
+  const portableOk = Boolean(portable) === Boolean(portableSignature);
+  if (!version || !installer || !signature || !notesOk || !portableOk)
+    fail(
+      "사용법: manifest <버전> <설치 패키지> <서명 파일> [<업데이트 내용> <업데이트 내용의 서명 파일> [<포터블 실행 파일> <포터블 서명 파일>]]",
+    );
   const notes = readNotes(version) ?? fail(`${CHANGELOG}에 ${version} 항목이 없습니다`);
   const repo = publicRepo() ?? fail("GitHub 저장소 주소를 찾을 수 없습니다");
-  const asset = {
-    signature: readFileSync(signature, "utf8").trim(),
-    url: `${repo}/releases/download/v${version}/${encodeURIComponent(basename(installer))}`,
-  };
+  const assetFor = (file, sig) => ({
+    signature: readFileSync(sig, "utf8").trim(),
+    url: `${repo}/releases/download/v${version}/${encodeURIComponent(basename(file))}`,
+  });
+  const asset = assetFor(installer, signature);
   const manifest = {
     version,
     notes: plainNotes(notes),
     pub_date: new Date().toISOString(),
-    // The updater looks for `{os}-{arch}-{installer}` first, then `{os}-{arch}`.
+    // The installed updater looks for `{os}-{arch}-nsis` first; a portable
+    // copy looks for `{os}-{arch}-portable`. `windows-x86_64` stays the
+    // installer for updates published before the portable artifact existed.
     platforms: { "windows-x86_64-nsis": asset, "windows-x86_64": asset },
   };
+  if (portable) manifest.platforms["windows-x86_64-portable"] = assetFor(portable, portableSignature);
   if (releaseNotes) {
     // Kept as the exact text that was signed; the app parses it after checking.
     const text = readFileSync(releaseNotes, "utf8");

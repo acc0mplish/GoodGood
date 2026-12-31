@@ -120,6 +120,9 @@ struct NotesPayload {
 struct Pending {
     version: String,
     channel: UpdateChannel,
+    /// The kept file is a portable executable rather than an installer.
+    #[serde(default)]
+    portable: bool,
     /// The installer's file name in the updates folder.
     file: String,
     signature: String,
@@ -134,6 +137,7 @@ struct Ready {
     version: String,
     path: PathBuf,
     signature: String,
+    portable: bool,
 }
 
 struct Inner {
@@ -349,9 +353,10 @@ pub fn init(app: &Host) {
     let _ = std::thread::Builder::new()
         .name("goodgood-updates".into())
         .spawn(move || {
-            if !portable {
-                restore(&app);
+            if portable {
+                cleanup_portable_backup();
             }
+            restore(&app);
             std::thread::sleep(FIRST_CHECK);
             loop {
                 let due = app.state::<SettingsStore>().get().update_check
@@ -431,8 +436,8 @@ impl ReleaseSource {
         Url::parse(&format!("{REPO}/releases/latest/download/{file}")).map_err(|e| e.to_string())
     }
 
-    fn artifact(&self, original: &Url, version: &str) -> Result<Url, String> {
-        let file = file_name(version).ok_or_else(|| tr!("updater.invalidVersion"))?;
+    fn artifact(&self, original: &Url, version: &str, portable: bool) -> Result<Url, String> {
+        let file = file_name(version, portable).ok_or_else(|| tr!("updater.invalidVersion"))?;
         // The installer comes from the release the manifest names: a manifest
         // that points at another release is not one this version vouches for.
         if !original
@@ -614,10 +619,12 @@ async fn find(
     channel: UpdateChannel,
     source: &ReleaseSource,
 ) -> Result<Option<Update>, Failed> {
+    let portable = app.state::<Updates>().0.lock().unwrap().status.portable;
     crate::update_transport::check(
         source.manifest(channel).map_err(Failed::address)?,
         &pubkey(app),
         MANIFEST_TIMEOUT,
+        portable,
     )
     .await
     .map_err(|e| Failed::of(&e))
@@ -742,7 +749,7 @@ async fn check_once(app: &Host, generation: u64) {
         inner.status = UpdateStatus {
             state: if already {
                 "ready"
-            } else if inner.status.portable {
+            } else if inner.status.portable && !update.portable_artifact {
                 "available"
             } else {
                 "downloading"
@@ -758,7 +765,7 @@ async fn check_once(app: &Host, generation: u64) {
             ..Default::default()
         };
     });
-    if !applies || already || portable {
+    if !applies || already || (portable && !update.portable_artifact) {
         return;
     }
 
@@ -767,7 +774,7 @@ async fn check_once(app: &Host, generation: u64) {
     causes.clear();
     for source in [source] {
         let mut attempt = update.clone();
-        attempt.download_url = match source.artifact(original, &update.version) {
+        attempt.download_url = match source.artifact(original, &update.version, portable) {
             Ok(url) => url,
             Err(e) => {
                 let e = Failed::address(e);
@@ -799,6 +806,7 @@ async fn check_once(app: &Host, generation: u64) {
                 let pending = Pending {
                     version: update.version.clone(),
                     channel: settings.update_channel,
+                    portable,
                     file: String::new(),
                     signature: update.signature.clone(),
                     date,
@@ -929,19 +937,26 @@ fn updates_dir(app: &Host) -> Option<PathBuf> {
 }
 
 /// A version is only ever part of a file name; anything else stays out.
-fn file_name(version: &str) -> Option<String> {
+fn file_name(version: &str, portable: bool) -> Option<String> {
     (!version.is_empty()
         && version
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+')))
-    .then(|| format!("GoodGood_{version}_x64-setup.exe"))
+    .then(|| {
+        if portable {
+            format!("GoodGood_{version}_x64.exe")
+        } else {
+            format!("GoodGood_{version}_x64-setup.exe")
+        }
+    })
 }
 
 /// Saves a verified installer for later. An older one stays until the new one
 /// and its record are written, so a failure leaves the older offer intact.
 fn keep(app: &Host, mut pending: Pending, bytes: &[u8]) -> Result<Ready, String> {
     let dir = updates_dir(app).ok_or_else(|| tr!("updater.noDataFolder"))?;
-    let name = file_name(&pending.version).ok_or_else(|| tr!("updater.invalidVersion"))?;
+    let name = file_name(&pending.version, pending.portable)
+        .ok_or_else(|| tr!("updater.invalidVersion"))?;
     fs::create_dir_all(&dir).map_err(|e| {
         goodgood_core::diagnostics::file_failure("update cache directory creation", &dir, &e);
         e.to_string()
@@ -964,6 +979,7 @@ fn keep(app: &Host, mut pending: Pending, bytes: &[u8]) -> Result<Ready, String>
         version: pending.version,
         path,
         signature: pending.signature,
+        portable: pending.portable,
     })
 }
 
@@ -1025,10 +1041,12 @@ fn restore(app: &Host) {
         return;
     };
     let channel = app.state::<SettingsStore>().get().update_channel;
+    let portable = app.state::<Updates>().0.lock().unwrap().status.portable;
     let kept = serde_json::from_str::<Pending>(&text).ok().filter(|p| {
         p.channel == channel
+            && p.portable == portable
             && newer(&p.version, env!("CARGO_PKG_VERSION"))
-            && file_name(&p.version).as_deref() == Some(p.file.as_str())
+            && file_name(&p.version, portable).as_deref() == Some(p.file.as_str())
     });
     let Some(pending) = kept else {
         discard(app);
@@ -1069,6 +1087,7 @@ fn restore(app: &Host) {
             version: pending.version.clone(),
             path,
             signature: pending.signature.clone(),
+            portable: pending.portable,
         });
         inner.status = UpdateStatus {
             state: "ready",
@@ -1082,6 +1101,19 @@ fn restore(app: &Host) {
             ..Default::default()
         };
     });
+}
+
+/// Installs a ready update while GoodGood quits, when that setting is on.
+/// A declined prompt or failure still lets the app exit normally.
+pub fn install_on_quit(app: &Host) {
+    let updates = app.state::<Updates>();
+    let ready = {
+        let inner = updates.0.lock().unwrap();
+        inner.status.state == "ready" && inner.ready.is_some()
+    };
+    if ready {
+        let _ = install(app);
+    }
 }
 
 /// Starts the downloaded installer, which exits GoodGood and relaunches it.
@@ -1111,6 +1143,9 @@ pub fn install(app: &Host) -> Result<(), InstallError> {
             let _ = fs::create_dir_all(dir);
         }
         let _ = fs::write(marker, b"");
+    }
+    if ready.portable {
+        return install_portable(app, ready, marker.as_ref().ok().map(PathBuf::as_path));
     }
 
     let update_marker = update_marker_path(app);
@@ -1264,6 +1299,118 @@ fn launch(app: &Host, ready: &Ready) -> Failure {
     std::process::exit(0);
 }
 
+/// Replaces the running portable executable with the verified download and
+/// reopens GoodGood from the same place. The running image is renamed aside,
+/// the new file takes its name, and the relaunched app removes the old one.
+fn install_portable(
+    app: &Host,
+    ready: Ready,
+    relaunch_hidden: Option<&Path>,
+) -> Result<(), InstallError> {
+    let failure = |app: &Host, message: String, changed: bool| {
+        update_status(app, |inner| {
+            inner.install_failed(changed, Some(message.clone()));
+        });
+        InstallError::failed(message)
+    };
+    let current = match std::env::current_exe() {
+        Ok(path) => path,
+        Err(e) => {
+            return Err(failure(
+                app,
+                tr!("updater.portableFailed", error = e),
+                false,
+            ));
+        }
+    };
+    let bytes = match fs::read(&ready.path) {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            goodgood_core::diagnostics::file_failure("update executable read", &ready.path, &e);
+            return Err(failure(app, tr!("updater.portableFailed", error = e), true));
+        }
+    };
+    if verify_signed(&bytes, &ready.signature, &pubkey(app), &ready.version).is_err() {
+        return Err(failure(app, tr!("updater.keptChanged"), true));
+    }
+    let file_name = current
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "goodgood.exe".into());
+    let backup = current.with_file_name(format!("{file_name}.old"));
+    let temporary = current.with_file_name(format!("{file_name}.new"));
+    let update_marker = update_marker_path(app);
+    if let Some(marker) = &update_marker {
+        mark_update(marker);
+    }
+    let result = (|| -> Result<(), std::io::Error> {
+        let _ = fs::remove_file(&backup);
+        fs::rename(&current, &backup)?;
+        if let Err(e) = fs::write(&temporary, &bytes).and_then(|_| fs::rename(&temporary, &current))
+        {
+            let _ = fs::remove_file(&temporary);
+            let _ = fs::rename(&backup, &current);
+            return Err(e);
+        }
+        if let Err(e) = std::process::Command::new(&current)
+            .arg(UPDATED_ARG)
+            .spawn()
+        {
+            let _ = fs::remove_file(&current);
+            let _ = fs::rename(&backup, &current);
+            return Err(e);
+        }
+        Ok(())
+    })();
+    match result {
+        Ok(()) => {
+            log::info!("portable update started");
+            crate::commands::shutdown_dump(app.state::<crate::AppState>());
+            crate::window_state::flush();
+            crate::release_power_rules();
+            crate::stop_network_session();
+            crate::frontend::flush_preferences();
+            log::logger().flush();
+            std::process::exit(0);
+        }
+        Err(e) => {
+            if let Some(marker) = &relaunch_hidden {
+                let _ = fs::remove_file(marker);
+            }
+            if let Some(marker) = &update_marker {
+                let _ = fs::remove_file(marker);
+            }
+            goodgood_core::diagnostics::warn(
+                "portable update replace",
+                format!(
+                    "{}; path={}",
+                    goodgood_core::diagnostics::io(&e),
+                    goodgood_core::diagnostics::path(&current)
+                ),
+            );
+            Err(failure(
+                app,
+                tr!("updater.portableFailed", error = e),
+                false,
+            ))
+        }
+    }
+}
+
+/// The previous portable executable, left beside the new one while it exited.
+fn cleanup_portable_backup() {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let Some(name) = exe
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+    else {
+        return;
+    };
+    let _ = fs::remove_file(exe.with_file_name(format!("{name}.old")));
+}
+
 /// Whether the app was relaunched by an update started from the tray; clears the marker.
 pub fn take_relaunch_hidden(app: &Host) -> bool {
     app.path()
@@ -1337,10 +1484,26 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(
-            ReleaseSource::GitHub.artifact(&upstream, version).unwrap(),
+            ReleaseSource::GitHub
+                .artifact(&upstream, version, false)
+                .unwrap(),
             upstream
         );
-        assert!(ReleaseSource::GitHub.artifact(&upstream, "1.2.2").is_err());
+        assert!(
+            ReleaseSource::GitHub
+                .artifact(&upstream, "1.2.2", false)
+                .is_err()
+        );
+        let portable = Url::parse(&format!(
+            "{REPO}/releases/download/v{version}/GoodGood_{version}_x64.exe"
+        ))
+        .unwrap();
+        assert_eq!(
+            ReleaseSource::GitHub
+                .artifact(&portable, version, true)
+                .unwrap(),
+            portable
+        );
         for (channel, file) in [
             (UpdateChannel::Stable, "latest.json"),
             (UpdateChannel::Beta, "beta.json"),
@@ -1356,12 +1519,16 @@ mod tests {
     #[test]
     fn kept_installers_have_plain_names() {
         assert_eq!(
-            file_name("0.2.0-beta.1").as_deref(),
+            file_name("0.2.0-beta.1", false).as_deref(),
             Some("GoodGood_0.2.0-beta.1_x64-setup.exe")
         );
-        assert_eq!(file_name("../x"), None);
-        assert_eq!(file_name("1.0\\x"), None);
-        assert_eq!(file_name(""), None);
+        assert_eq!(
+            file_name("0.2.0-beta.1", true).as_deref(),
+            Some("GoodGood_0.2.0-beta.1_x64.exe")
+        );
+        assert_eq!(file_name("../x", false), None);
+        assert_eq!(file_name("1.0\\x", false), None);
+        assert_eq!(file_name("", false), None);
     }
 
     // Signed with a throwaway key, never a release key.
@@ -1488,6 +1655,7 @@ mod tests {
             version: version.into(),
             path: PathBuf::from(version),
             signature: String::new(),
+            portable: false,
         });
         inner
     }

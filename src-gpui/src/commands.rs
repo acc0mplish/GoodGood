@@ -2612,6 +2612,9 @@ pub fn clear_history(state: State<'_, AppState>, dir: State<'_, HistoryDir>) -> 
 }
 
 pub fn quit(app: crate::native_runtime::Host) {
+    if app.state::<SettingsStore>().get().update_auto_install {
+        updater::install_on_quit(&app);
+    }
     app.exit(0);
 }
 
@@ -2636,6 +2639,7 @@ pub fn install_update(app: crate::native_runtime::Host) -> Result<(), updater::I
 pub fn set_update_settings(
     app: crate::native_runtime::Host,
     check: bool,
+    auto_install: bool,
     channel: UpdateChannel,
 ) -> Result<SettingsView, String> {
     let store = app.state::<SettingsStore>();
@@ -2643,6 +2647,7 @@ pub fn set_update_settings(
     store
         .update(|s| {
             s.update_check = check;
+            s.update_auto_install = auto_install;
             s.update_channel = channel;
         })
         .map_err(|e| e.to_string())?;

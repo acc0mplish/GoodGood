@@ -591,6 +591,8 @@ pub struct Settings {
     pub kernel_sensors: bool,
     /// Check for updates in the background.
     pub update_check: bool,
+    /// Install a downloaded update when GoodGood exits.
+    pub update_auto_install: bool,
     pub update_channel: UpdateChannel,
     /// Show what a new version changed on its first start; off, a notice
     /// says it was updated instead.
@@ -626,6 +628,7 @@ impl Default for Settings {
             history: true,
             kernel_sensors: false,
             update_check: true,
+            update_auto_install: true,
             update_channel: UpdateChannel::default(),
             whats_new: true,
             hardware_acceleration: true,

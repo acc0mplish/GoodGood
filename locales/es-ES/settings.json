@@ -642,6 +642,10 @@
     "star": {
       "title": "Recordatorio de estrella",
       "desc": "Muestra una tarjeta de estrella al día; se apaga si rechaza los avisos."
+    },
+    "autoInstall": {
+      "title": "Instalar automáticamente las actualizaciones descargadas",
+      "desc": "Tras descargar una nueva versión y verificar su firma, se instala automáticamente al salir de GoodGood. Una copia portátil reemplaza su ejecutable y se vuelve a abrir. Puede solicitarse permiso de administrador durante la instalación."
     }
   },
   "about": {

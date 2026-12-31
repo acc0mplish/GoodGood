@@ -642,6 +642,10 @@
     "star": {
       "title": "Rappel d’étoile",
       "desc": "Affiche une carte d’étoile par jour ; se coupe si les rappels sont refusés."
+    },
+    "autoInstall": {
+      "title": "Installer automatiquement les mises à jour téléchargées",
+      "desc": "Une fois la nouvelle version téléchargée et sa signature vérifiée, elle s’installe automatiquement à la fermeture de GoodGood. Une copie portable remplace son exécutable et redémarre. Les droits d’administrateur peuvent être demandés pendant l’installation."
     }
   },
   "about": {

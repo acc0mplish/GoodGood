@@ -973,12 +973,12 @@ impl Desktop {
                 );
                 return;
             }
-            "updateCheck" | "updateChannel" => {
+            "updateCheck" | "updateAutoInstall" | "updateChannel" => {
                 let mut settings = self.data["settings"].clone();
                 settings[key] = value;
                 self.request(
                     "set_update_settings",
-                    json!({"check":settings["updateCheck"],"channel":settings["updateChannel"]}),
+                    json!({"check":settings["updateCheck"],"autoInstall":settings["updateAutoInstall"],"channel":settings["updateChannel"]}),
                     Some("settings"),
                     window,
                     cx,

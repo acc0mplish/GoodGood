@@ -632,6 +632,10 @@
     "star": {
       "title": "Star reminder",
       "desc": "Shows a star card once a day; turns off if reminders are declined."
+    },
+    "autoInstall": {
+      "title": "Install downloaded updates automatically",
+      "desc": "After a new version is downloaded and its signature is verified, install it automatically when GoodGood exits. A portable copy replaces its executable and reopens. Administrator permission may be requested during installation."
     }
   },
   "about": {

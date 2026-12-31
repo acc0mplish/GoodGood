@@ -4257,7 +4257,7 @@ impl Desktop {
         settings[key] = value;
         self.request(
             "set_update_settings",
-            json!({"check":settings["updateCheck"],"channel":settings["updateChannel"]}),
+            json!({"check":settings["updateCheck"],"autoInstall":settings["updateAutoInstall"],"channel":settings["updateChannel"]}),
             Some("settings"),
             window,
             cx,
@@ -4436,6 +4436,26 @@ impl Desktop {
                 "settings.update.auto.title",
                 "settings.update.auto.desc",
                 vec![auto],
+                false,
+            ),
+        ));
+        let auto_install = self.toggle(
+            "update-auto-install",
+            label("settings.update.autoInstall.title"),
+            boolean(settings, "updateAutoInstall"),
+            false,
+            |this, on, window, cx| this.save_update("updateAutoInstall", json!(on), window, cx),
+            window,
+            cx,
+        );
+        cards.push((
+            CardWidth::Simple,
+            self.setting_text(
+                "updateAutoInstall",
+                "SparkleIcon",
+                "settings.update.autoInstall.title",
+                "settings.update.autoInstall.desc",
+                vec![auto_install],
                 false,
             ),
         ));

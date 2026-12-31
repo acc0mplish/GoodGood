@@ -190,9 +190,9 @@ GitHub의 최신 안정판 Release는 `releases/latest/download/latest.json`(안
 
 이 저장소에는 `.github/`가 없어 릴리스 단계가 자동으로 매니페스트를 만들지 않습니다. 릴리스 파일을 올린 뒤에는 `GOODGOOD_SIGNING_PRIVATE_KEY`와 `GOODGOOD_SIGNING_PRIVATE_KEY_PASSWORD`를 설정한 환경에서 다음 순서로 매니페스트를 만들어 Release에 올립니다. 개인 키는 명령줄이나 로그에 쓰지 않습니다.
 
-1. 릴리스에 올린 설치 패키지를 내려받아 `goodgood-update-signer`로 서명하고 `node scripts/release.mjs check-signature <버전> <설치 패키지> <서명 파일>`로 확인합니다.
+1. 릴리스에 올린 설치 패키지와 포터블 실행 파일을 각각 `goodgood-update-signer`로 서명하고 `node scripts/release.mjs check-signature <버전> <파일> <서명 파일>`로 확인합니다.
 2. `node scripts/release.mjs release-notes <버전> release-notes.json`으로 업데이트 내용을 만들고 `goodgood-update-signer`로 서명합니다.
-3. `node scripts/release.mjs manifest <버전> <설치 패키지> <서명 파일> release-notes.json <업데이트 내용의 서명 파일> > latest.json`으로 매니페스트를 만듭니다. 안정판이면 같은 내용을 `beta.json`으로도 씁니다.
+3. `node scripts/release.mjs manifest <버전> <설치 패키지> <서명 파일> release-notes.json <업데이트 내용의 서명 파일> <포터블 실행 파일> <포터블 서명 파일> > latest.json`으로 매니페스트를 만듭니다. 안정판이면 같은 내용을 `beta.json`으로도 씁니다.
 4. `gh release upload v<버전> latest.json beta.json --clobber`로 안정판 Release에 올립니다. 시험판이면 현재 최신 안정판 Release에 `beta.json`만 올립니다.
 5. `curl -sL https://github.com/acc0mplish/GoodGood/releases/latest/download/latest.json`으로 새 매니페스트가 보이는지 확인합니다.
 

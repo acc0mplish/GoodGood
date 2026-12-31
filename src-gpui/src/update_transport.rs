@@ -36,6 +36,9 @@ pub struct Update {
     pub download_url: Url,
     pub raw_json: Value,
     pub timeout: Option<Duration>,
+    /// The signed artifact is the portable executable this build can replace
+    /// itself with, rather than an installer or an older manifest's offer.
+    pub portable_artifact: bool,
     pubkey: String,
 }
 /// What a manifest response status says before reading the body.
@@ -70,6 +73,7 @@ pub async fn check(
     endpoint: Url,
     pubkey: &str,
     timeout: Duration,
+    portable: bool,
 ) -> Result<Option<Update>, Error> {
     let response = client(timeout)?.get(endpoint).send().await?;
     match manifest_status(response.status()) {
@@ -94,9 +98,9 @@ pub async fn check(
         bytes.extend_from_slice(&chunk);
     }
     let raw: Value = serde_json::from_slice(&bytes).map_err(|_| Error::ReleaseNotFound)?;
-    parse_release(raw, pubkey)
+    parse_release(raw, pubkey, portable)
 }
-fn parse_release(raw: Value, pubkey: &str) -> Result<Option<Update>, Error> {
+fn parse_release(raw: Value, pubkey: &str, portable: bool) -> Result<Option<Update>, Error> {
     let version = raw["version"]
         .as_str()
         .ok_or(Error::ReleaseNotFound)?
@@ -106,13 +110,26 @@ fn parse_release(raw: Value, pubkey: &str) -> Result<Option<Update>, Error> {
     if remote <= semver::Version::parse(env!("CARGO_PKG_VERSION")).expect("package version") {
         return Ok(None);
     }
-    let platform = if raw.get("platforms").is_some() {
+    let platforms = raw.get("platforms");
+    let installed = || {
         crate::platform::update_targets()
             .iter()
-            .find_map(|target| raw["platforms"].get(target))
-            .ok_or(Error::ReleaseNotFound)?
+            .find_map(|target| platforms.and_then(|list| list.get(target)))
+    };
+    let (platform, portable_artifact) = if portable {
+        match platforms.and_then(|list| list.get("windows-x86_64-portable")) {
+            Some(platform) => (platform, true),
+            // An older manifest has no portable artifact: show the offer and
+            // open the release page instead of downloading an installer.
+            None => (
+                installed()
+                    .or_else(|| platforms.and_then(|_| raw["platforms"].get("windows-x86_64")))
+                    .unwrap_or(&raw),
+                false,
+            ),
+        }
     } else {
-        &raw
+        (installed().unwrap_or(&raw), false)
     };
     let signature = platform["signature"]
         .as_str()
@@ -134,6 +151,7 @@ fn parse_release(raw: Value, pubkey: &str) -> Result<Option<Update>, Error> {
         download_url,
         raw_json: raw,
         timeout: None,
+        portable_artifact,
         pubkey: pubkey.into(),
     }))
 }
@@ -171,10 +189,42 @@ mod tests {
         assert!(matches!(
             parse_release(
                 serde_json::json!({"version":"9999.0.0","platforms":{"windows-x86_64":{"url":"https://example.invalid/update.exe"}}}),
-                "unused"
+                "unused",
+                false
             ),
             Err(Error::MissingSignedVersion)
         ));
+    }
+    #[test]
+    fn portable_builds_use_the_portable_platform_and_fall_back_on_older_manifests() {
+        let manifest = serde_json::json!({
+            "version": "9999.0.0",
+            "platforms": {
+                "windows-x86_64-nsis": {"url": "https://example.invalid/setup.exe", "signature": "setup"},
+                "windows-x86_64": {"url": "https://example.invalid/setup.exe", "signature": "setup"},
+                "windows-x86_64-portable": {"url": "https://example.invalid/portable.exe", "signature": "portable"}
+            }
+        });
+        let portable = parse_release(manifest.clone(), "unused", true)
+            .unwrap()
+            .unwrap();
+        assert!(portable.portable_artifact);
+        assert_eq!(
+            portable.download_url.as_str(),
+            "https://example.invalid/portable.exe"
+        );
+        let installed = parse_release(manifest, "unused", false).unwrap().unwrap();
+        assert!(!installed.portable_artifact);
+        assert_eq!(
+            installed.download_url.as_str(),
+            "https://example.invalid/setup.exe"
+        );
+        let old = serde_json::json!({
+            "version": "9999.0.0",
+            "platforms": {"windows-x86_64": {"url": "https://example.invalid/setup.exe", "signature": "setup"}}
+        });
+        let offer = parse_release(old, "unused", true).unwrap().unwrap();
+        assert!(!offer.portable_artifact);
     }
     #[test]
     fn a_missing_manifest_is_reported_as_not_found() {
@@ -195,7 +245,7 @@ mod tests {
     #[test]
     fn unsafe_download_schemes_are_rejected() {
         for scheme in ["http", "file", "javascript"] {
-            assert!(parse_release(serde_json::json!({"version":"9999.0.0","url":format!("{scheme}://example.invalid/update"),"signature":"signature"}),"unused").is_err());
+            assert!(parse_release(serde_json::json!({"version":"9999.0.0","url":format!("{scheme}://example.invalid/update"),"signature":"signature"}),"unused",false).is_err());
         }
     }
 }

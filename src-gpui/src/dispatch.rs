@@ -666,6 +666,7 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         "set_update_settings" => crate::commands::set_update_settings(
             host.clone(),
             argument::<bool>(&args, "check")?,
+            argument::<bool>(&args, "autoInstall")?,
             argument::<UpdateChannel>(&args, "channel")?,
         )
         .map(|value| serde_json::to_value(value).expect("serializable command response"))

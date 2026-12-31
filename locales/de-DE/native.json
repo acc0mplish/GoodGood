@@ -74,7 +74,8 @@
     "noDataFolder": "Der Ordner für heruntergeladene Updates konnte nicht gefunden werden",
     "saveFailed": "Das heruntergeladene Update konnte nicht gespeichert werden: {error}",
     "keptChanged": "Das heruntergeladene Update wurde geändert oder entfernt; es wird erneut heruntergeladen",
-    "cancelled": "Administratorberechtigung wurde abgelehnt; das Update wurde nicht installiert"
+    "cancelled": "Administratorberechtigung wurde abgelehnt; das Update wurde nicht installiert",
+    "portableFailed": "Die Update-Programmdatei konnte nicht ersetzt werden: {error}"
   },
   "core": {
     "connections": {

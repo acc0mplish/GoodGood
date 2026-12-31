@@ -75,7 +75,8 @@
     "noDataFolder": "Impossible de trouver le dossier des mises à jour téléchargées",
     "saveFailed": "Impossible d’enregistrer la mise à jour téléchargée : {error}",
     "keptChanged": "Le paquet de mise à jour téléchargé a été modifié ou supprimé ; il sera téléchargé à nouveau",
-    "cancelled": "L’autorisation d’administrateur a été refusée ; la mise à jour n’a pas été installée"
+    "cancelled": "L’autorisation d’administrateur a été refusée ; la mise à jour n’a pas été installée",
+    "portableFailed": "Impossible de remplacer l’exécutable de mise à jour : {error}"
   },
   "core": {
     "connections": {

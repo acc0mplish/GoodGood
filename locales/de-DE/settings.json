@@ -632,6 +632,10 @@
     "star": {
       "title": "Stern-Erinnerung",
       "desc": "Zeigt einmal täglich die Stern-Karte; bei „Nicht mehr erinnern“ bleibt sie aus."
+    },
+    "autoInstall": {
+      "title": "Heruntergeladene Updates automatisch installieren",
+      "desc": "Nach dem Herunterladen einer neuen Version und der Signaturprüfung wird sie beim Beenden von GoodGood automatisch installiert. Eine portable Kopie ersetzt ihre Programmdatei und startet neu. Während der Installation kann Administratorberechtigung angefordert werden."
     }
   },
   "about": {

@@ -157,7 +157,7 @@ fn excluded_preference(key: &str) -> bool {
 }
 
 /// Settings fields that travel with the configuration, in file order.
-const ALLOWED_SETTINGS: [&str; 23] = [
+const ALLOWED_SETTINGS: [&str; 24] = [
     "language",
     "theme",
     "closeToTray",
@@ -178,6 +178,7 @@ const ALLOWED_SETTINGS: [&str; 23] = [
     "rules",
     "history",
     "updateCheck",
+    "updateAutoInstall",
     "updateChannel",
     "whatsNew",
     "hardwareAcceleration",

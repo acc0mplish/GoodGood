@@ -277,6 +277,260 @@ impl Desktop {
 
     /// Starts following a newly selected row's slow details; the timeline
     /// already keeps every process's and app's history.
+    /// Asks for the selected process's threads while the details pane shows
+    /// them, at most once a second; closing the pane stops the reads.
+    pub(in crate::frontend) fn details_threads_tick(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.page != "processes" || !self.details_shown() || self.options.fixture.is_some() {
+            return;
+        }
+        let Some(key) = self.selected.get("processes").cloned() else {
+            return;
+        };
+        let Some(picked) = self.details_pick(&key) else {
+            return;
+        };
+        if picked.group {
+            return;
+        }
+        let Some(process) = picked.process else {
+            return;
+        };
+        let pid = process["pid"].as_u64().unwrap_or(0) as u32;
+        let create_time = process["createTime"].as_i64().unwrap_or(-1);
+        if pid == 0 || create_time < 0 {
+            return;
+        }
+        if self.pending.values().any(|pending| {
+            pending.command == "inspect_process"
+                && boolean(&pending.args, "details")
+                && text(&pending.args, "key") == key
+        }) {
+            return;
+        }
+        let now = number(&self.snapshot, "timestamp");
+        if let Some(previous) = self
+            .data
+            .get("detailsThreads")
+            .filter(|value| text(value, "key") == key)
+        {
+            let read_at = number(previous, "readAt");
+            if read_at > 0. && now - read_at < 1000. {
+                return;
+            }
+        }
+        self.request(
+            "inspect_process",
+            json!({
+                "pid": pid,
+                "createTime": create_time,
+                "kind": "threads",
+                "details": true,
+                "key": key,
+            }),
+            None,
+            window,
+            cx,
+        );
+    }
+
+    /// Turns one thread reply into rows with the CPU share since the last
+    /// reply for the same process.
+    pub(in crate::frontend) fn details_threads_arrived(
+        &mut self,
+        args: &Value,
+        result: Result<Value, Value>,
+        cx: &mut Context<Self>,
+    ) {
+        let key = text(args, "key").to_owned();
+        if self.selected.get("processes") != Some(&key) {
+            return;
+        }
+        let now = number(&self.snapshot, "timestamp");
+        let previous = self
+            .data
+            .get("detailsThreads")
+            .filter(|value| text(value, "key") == key)
+            .cloned();
+        let mut output = Vec::new();
+        let mut access = "error".to_owned();
+        let mut total = 0usize;
+        if let Ok(reply) = result {
+            access = text(&reply, "access").to_owned();
+            let rows = values(&reply["body"]["rows"]);
+            total = rows.len();
+            let read_at = number(&reply, "readAt");
+            let previous_at = previous
+                .as_ref()
+                .map_or(0., |value| number(value, "readAt"));
+            let previous_rows = previous
+                .as_ref()
+                .map(|value| values(&value["rows"]).to_vec())
+                .unwrap_or_default();
+            let elapsed = read_at - previous_at;
+            // Process CPU is a share of all logical processors; match it so a
+            // thread's percentages add up to the process figure beside them.
+            let logical = number(&self.snapshot["hardware"]["cpu"], "logical").clamp(1., 4096.);
+            for row in rows {
+                let tid = row["tid"].as_u64().unwrap_or(0);
+                let cpu_ms =
+                    row["kernelMs"].as_f64().unwrap_or(0.) + row["userMs"].as_f64().unwrap_or(0.);
+                let before = previous_rows
+                    .iter()
+                    .find(|old| old["tid"].as_u64() == Some(tid))
+                    .map(|old| number(old, "cpuMs"));
+                let percent = before.filter(|_| elapsed > 0.).and_then(|before| {
+                    let delta = cpu_ms - before;
+                    (delta >= 0.).then_some(delta / (elapsed * logical) * 100.)
+                });
+                output.push(json!({
+                    "tid": tid,
+                    "name": row["name"],
+                    "state": row["state"],
+                    "priority": row["priority"],
+                    "cpuMs": cpu_ms,
+                    "cpuPercent": percent,
+                }));
+            }
+            output.sort_by(|a, b| {
+                number(b, "cpuPercent")
+                    .total_cmp(&number(a, "cpuPercent"))
+                    .then_with(|| number(b, "cpuMs").total_cmp(&number(a, "cpuMs")))
+            });
+            output.truncate(24);
+        }
+        self.data.insert(
+            "detailsThreads".into(),
+            json!({
+                "key": key,
+                "access": access,
+                "total": total,
+                "rows": output,
+                "readAt": if now > 0. { now } else { 0. },
+            }),
+        );
+        cx.notify();
+    }
+
+    fn details_threads_section(&self, key: &str) -> AnyElement {
+        let p = self.palette;
+        let Some(state) = self
+            .data
+            .get("detailsThreads")
+            .filter(|value| text(value, "key") == key)
+        else {
+            return div()
+                .px(px(16.))
+                .py(px(6.))
+                .text_size(theme::font(12.))
+                .text_color(p.muted)
+                .child(label("details.threadSection.loading"))
+                .into_any_element();
+        };
+        let note = |text_key: &str| {
+            div()
+                .px(px(16.))
+                .py(px(6.))
+                .text_size(theme::font(12.))
+                .text_color(p.muted)
+                .child(label(text_key))
+                .into_any_element()
+        };
+        let access = text(state, "access");
+        if access == "exited" {
+            return note("details.threadSection.exited");
+        }
+        if matches!(access, "denied" | "protected") {
+            return note("details.threadSection.denied");
+        }
+        if access != "ok" {
+            return note("details.threadSection.unreadable");
+        }
+        let rows = values(&state["rows"]);
+        if rows.is_empty() {
+            return note("details.threadSection.empty");
+        }
+        let header = |name: &str, width: Option<Pixels>| {
+            div()
+                .min_w_0()
+                .when_some(width, |d, width| d.w(width).flex_shrink_0())
+                .text_size(theme::font(11.))
+                .text_color(p.muted)
+                .child(label(name))
+        };
+        let mut list = div()
+            .mx(px(16.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(p.stroke)
+            .flex()
+            .flex_col();
+        list = list.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .px(px(8.))
+                .h(px(24.))
+                .border_b_1()
+                .border_color(p.stroke)
+                .child(header("details.inspect.column.tid", Some(px(62.))))
+                .child(header("details.inspect.column.name", None))
+                .child(header("details.inspect.column.state", Some(px(74.))))
+                .child(header("details.inspect.column.priority", Some(px(42.))))
+                .child(header("details.inspect.column.share", Some(px(54.)))),
+        );
+        for row in rows {
+            let name = text(row, "name");
+            let name = if name.is_empty() {
+                label("format.missing")
+            } else {
+                name.to_owned()
+            };
+            let state = text(row, "state");
+            let state_label = if state.is_empty() {
+                label("format.missing")
+            } else {
+                label(&format!("details.inspect.state.{state}"))
+            };
+            let share = row["cpuPercent"]
+                .as_f64()
+                .map(|share| format!("{}%", theme::cpu(share)))
+                .unwrap_or_else(|| label("format.missing"));
+            list = list.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .px(px(8.))
+                    .h(px(26.))
+                    .border_b_1()
+                    .border_color(p.stroke)
+                    .text_size(theme::font(12.))
+                    .child(
+                        div()
+                            .w(px(62.))
+                            .flex_shrink_0()
+                            .text_color(p.muted)
+                            .child(row["tid"].to_string()),
+                    )
+                    .child(div().flex_1().min_w_0().truncate().child(name))
+                    .child(div().w(px(74.)).flex_shrink_0().child(state_label))
+                    .child(
+                        div()
+                            .w(px(42.))
+                            .flex_shrink_0()
+                            .child(row["priority"].to_string()),
+                    )
+                    .child(div().w(px(54.)).flex_shrink_0().child(share)),
+            );
+        }
+        list.into_any_element()
+    }
+
     pub(in crate::frontend) fn details_track(
         &mut self,
         key: &str,
@@ -939,6 +1193,11 @@ impl Desktop {
                 ),
             );
         let mut body = div().flex().flex_col().child(head).child(charts);
+        if !picked.group {
+            body = body
+                .child(self.details_section_title(label("details.inspect.tab.threads")))
+                .child(self.details_threads_section(key));
+        }
 
         let pids: HashSet<u64> = picked
             .members

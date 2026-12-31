@@ -231,5 +231,12 @@
     "stateMuted": "Silenciado",
     "lower": "Bajar volumen",
     "raise": "Subir volumen"
+  },
+  "threadSection": {
+    "loading": "Leyendo subprocesos…",
+    "exited": "El proceso terminó; no se pueden leer sus subprocesos.",
+    "denied": "No se pudieron leer los subprocesos por falta de permisos.",
+    "unreadable": "No se pudieron leer los subprocesos.",
+    "empty": "No hay subprocesos que mostrar."
   }
 }

@@ -852,6 +852,30 @@ impl Desktop {
         )
     }
 
+    fn tree_depth_setting(&self, cx: &mut Context<Self>) -> AnyElement {
+        let depths = ["off", "1", "2", "3"];
+        let current = self.prefs.get::<String>(model::TREE_DEPTH, "off".into());
+        self.select(
+            "settings-tree-depth",
+            label("settings.treeDepth.title"),
+            depths
+                .iter()
+                .map(|depth| label(&format!("settings.treeDepth.{depth}")))
+                .collect(),
+            Some(
+                depths
+                    .iter()
+                    .position(|depth| *depth == current)
+                    .unwrap_or(0),
+            ),
+            false,
+            move |this, index, window, cx| {
+                this.preference(model::TREE_DEPTH, json!(depths[index]), window, cx)
+            },
+            cx,
+        )
+    }
+
     fn font_family_setting(&self, cx: &mut Context<Self>) -> AnyElement {
         let families = appearance::FontFamily::ALL;
         let current = self.font_family;
@@ -1607,6 +1631,17 @@ impl Desktop {
                         "settings.userGroups.title",
                         "settings.userGroups.desc",
                         vec![self.user_grouping_setting(cx)],
+                        false,
+                    ),
+                ));
+                cards.push((
+                    CardWidth::Simple,
+                    self.setting_text(
+                        "treeDepth",
+                        "TreeIcon",
+                        "settings.treeDepth.title",
+                        "settings.treeDepth.desc",
+                        vec![self.tree_depth_setting(cx)],
                         false,
                     ),
                 ));

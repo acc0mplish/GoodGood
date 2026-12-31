@@ -33,6 +33,14 @@
     "on": "Toujours grouper",
     "off": "Ne jamais grouper"
   },
+  "treeDepth": {
+    "title": "Profondeur d’expansion de l’arborescence",
+    "desc": "Ouvre la vue arborescente jusqu’au niveau choisi. Les branches plus profondes restent repliées.",
+    "off": "Désactivé",
+    "1": "1 niveau",
+    "2": "2 niveaux",
+    "3": "3 niveaux"
+  },
   "holdOrder": {
     "title": "Suspendre le tri au survol",
     "desc": "Maintient les lignes en place et actualise les valeurs au survol."

@@ -53,7 +53,10 @@
       "one": "Priorität bei {count} Prozess geändert; fehlgeschlagen: {failed} (Zugriff verweigert oder bereits beendet).",
       "other": "Priorität bei {count} Prozessen geändert; fehlgeschlagen: {failed} (Zugriff verweigert oder bereits beendet)."
     },
-    "done": "Die Priorität von {name} wurde auf {priority} gesetzt."
+    "done": "Die Priorität von {name} wurde auf {priority} gesetzt.",
+    "batchTitle": "Priorität der ausgewählten Prozesse ändern?",
+    "batchBody": "Die Priorität von {count} ausgewählten Prozessen wird geändert.",
+    "batchConfirm": "Priorität ändern"
   },
   "ioPriority": {
     "failed": "Die I/O-Priorität von {name} konnte nicht geändert werden. {error}",
@@ -99,7 +102,11 @@
         "other": "Effizienzmodus für {count} Prozesse deaktiviert; fehlgeschlagen: {failed} (Zugriff verweigert oder bereits beendet)."
       },
       "done": "Effizienzmodus für {name} deaktiviert."
-    }
+    },
+    "confirmTitle": "Effizienzmodus aktivieren?",
+    "confirmBodyGroup": "Der Effizienzmodus wird auf {count} Prozesse von {name} angewendet.",
+    "confirmBody": "Effizienzmodus anwenden.",
+    "confirm": "Effizienzmodus anwenden."
   },
   "suspend": {
     "title": "{name} anhalten?",
@@ -131,7 +138,11 @@
         "other": "{count} Prozesse fortgesetzt; nicht fortgesetzt: {failed}. {error}"
       },
       "done": "{name} fortgesetzt."
-    }
+    },
+    "resumeTitle": "{name} fortsetzen?",
+    "resumeBodyGroup": "{count} ausgewählte Prozesse werden fortgesetzt.",
+    "resumeConfirm": "Fortsetzen",
+    "resumeBody": "Alle Threads von PID {pid} werden fortgesetzt."
   },
   "ruleScope": {
     "title": "Eine Regel für alle Prozesse mit diesem Namen hinzufügen?",

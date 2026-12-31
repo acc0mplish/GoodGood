@@ -59,7 +59,10 @@
       "many": "Prioridad cambiada en {count} procesos; sin cambiar: {failed} (acceso denegado o ya finalizados).",
       "other": "Prioridad cambiada en {count} procesos; sin cambiar: {failed} (acceso denegado o ya finalizados)."
     },
-    "done": "La prioridad de {name} se ha establecido en {priority}."
+    "done": "La prioridad de {name} se ha establecido en {priority}.",
+    "batchTitle": "¿Cambiar la prioridad de los procesos seleccionados?",
+    "batchBody": "Se cambiará la prioridad de {count} procesos seleccionados.",
+    "batchConfirm": "Cambiar prioridad"
   },
   "ioPriority": {
     "failed": "No se pudo cambiar la prioridad de I/O de {name}. {error}",
@@ -109,7 +112,11 @@
         "other": "Modo de eficiencia desactivado en {count} procesos; sin cambiar: {failed} (acceso denegado o ya finalizados)."
       },
       "done": "Modo de eficiencia desactivado para {name}."
-    }
+    },
+    "confirmTitle": "¿Activar el modo de eficiencia?",
+    "confirmBodyGroup": "Se aplicará el modo de eficiencia a {count} procesos de {name}.",
+    "confirmBody": "Aplicar modo de eficiencia.",
+    "confirm": "Aplicar modo de eficiencia."
   },
   "suspend": {
     "title": "¿Suspender {name}?",
@@ -144,7 +151,11 @@
         "other": "Reanudados {count} procesos; sin reanudar: {failed}. {error}"
       },
       "done": "{name} reanudado."
-    }
+    },
+    "resumeTitle": "¿Reanudar {name}?",
+    "resumeBodyGroup": "Se reanudarán {count} procesos seleccionados.",
+    "resumeConfirm": "Reanudar",
+    "resumeBody": "Se reanudarán todos los subprocesos del PID {pid}."
   },
   "ruleScope": {
     "title": "¿Añadir una regla para todos los procesos con este nombre?",

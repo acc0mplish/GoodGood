@@ -1154,6 +1154,18 @@ impl NativeTable {
                     .child(facts.member_count.clone()),
             );
         }
+        if row.subtree_sum() {
+            let badge = tag(
+                label("processes.tree.sumBadge"),
+                p.accent.opacity(0.55),
+                p.accent,
+            );
+            element = element.child(hint(
+                badge,
+                "subtree-sum",
+                near.then(|| label("processes.tree.sumHint")),
+            ));
+        }
         if let Some(note) = &row.note {
             let badge = plain()
                 .flex()

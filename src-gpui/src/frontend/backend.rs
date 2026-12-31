@@ -256,7 +256,11 @@ impl Desktop {
         // The rows of an inspection are built off the UI thread from the reply
         // and kept by the dialog; the reply is not kept with the other data.
         if pending.command == "inspect_process" {
-            self.inspect_arrived(&pending.args, result, cx);
+            if boolean(&pending.args, "details") {
+                self.details_threads_arrived(&pending.args, result, cx);
+            } else {
+                self.inspect_arrived(&pending.args, result, cx);
+            }
             return;
         }
         if pending.command == "audio_sessions" {
@@ -1022,6 +1026,7 @@ impl Desktop {
                     self.descending,
                     self.expanded.clone(),
                     self.tree_expanded.clone(),
+                    self.tree_folded.clone(),
                     self.sections.clone(),
                     self.hosted_services(),
                     self.visibility_rules("processes"),
@@ -1031,6 +1036,8 @@ impl Desktop {
                     pinned_only,
                     conditions_state,
                     rules,
+                    model::tree_depth(&self.prefs.get::<String>(model::TREE_DEPTH, "off".into())),
+                    self.prefs.get::<bool>(model::TREE_SUBTREE_SUM, false),
                 );
                 let task = cx.background_executor().spawn(async move {
                     let start = Instant::now();
@@ -1038,10 +1045,12 @@ impl Desktop {
                     let serialize_us = start.elapsed().as_micros() as u64;
                     let start = Instant::now();
                     let users = processes
-                        .then(|| model::UserGroups::grouping(values(&model["sessions"]), options.9))
+                        .then(|| {
+                            model::UserGroups::grouping(values(&model["sessions"]), options.10)
+                        })
                         .flatten();
                     let rows = processes.then(|| {
-                        let matcher = conditions::Matcher::new(&options.13, options.14.clone());
+                        let matcher = conditions::Matcher::new(&options.14, options.15.clone());
                         let options = model::ProcessOptions {
                             mode: &options.0,
                             query: &options.1,
@@ -1049,13 +1058,16 @@ impl Desktop {
                             descending: options.3,
                             expanded: &options.4,
                             tree_expanded: &options.5,
-                            sections: &options.6,
-                            hosted: &options.7,
-                            visibility: options.8.as_ref(),
+                            tree_folded: &options.6,
+                            tree_depth: options.16,
+                            subtree_sums: options.17,
+                            sections: &options.7,
+                            hosted: &options.8,
+                            visibility: options.9.as_ref(),
                             users: users.as_ref(),
-                            user_folds: &options.10,
-                            pinned: &options.11,
-                            pinned_only: options.12,
+                            user_folds: &options.11,
+                            pinned: &options.12,
+                            pinned_only: options.13,
                             conditions: Some(&matcher),
                             open: false,
                         };
@@ -1148,7 +1160,7 @@ impl Desktop {
     /// sensor state, an open dialog, menu or drag, and a hidden window draw
     /// everything.
     pub(in crate::frontend) fn notify_snapshot(
-        &self,
+        &mut self,
         full: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1178,6 +1190,7 @@ impl Desktop {
             // the status bar. The toolbar and the navigation read none of it:
             // they replay.
             if self.page == "processes" {
+                self.details_threads_tick(window, cx);
                 // The page places its regions and draws the list's scrollbar.
                 // The list was told when its rows were installed; the cards
                 // show every sample, the details pane what it follows.
@@ -1245,12 +1258,14 @@ impl Desktop {
             .icons
             .borrow_mut()
             .synchronize(icon_ids, |id| self.icon_png(id), window, cx);
-        self.tree_expanded.retain(|key| {
+        let live = |key: &String| {
             self.activity.has_exited(key)
                 || values(&self.snapshot["processes"])
                     .iter()
                     .any(|process| model::identity(process) == *key)
-        });
+        };
+        self.tree_expanded.retain(live);
+        self.tree_folded.retain(live);
         if !previous.is_null() {
             cx.background_executor()
                 .spawn(async move { drop(previous) })
@@ -1556,6 +1571,112 @@ impl Desktop {
             result
         }
     }
+    /// The processes of the rows selected together, each once.
+    pub(in crate::frontend) fn process_multi_members(&self) -> Vec<Value> {
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for row in self.rows.iter() {
+            if row.section.is_none() && self.process_multi.contains(&row.key) {
+                for member in &row.members {
+                    if seen.insert(model::instance_key(member)) {
+                        out.push(member.clone());
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn select_process_multi(
+        &mut self,
+        key: &str,
+        control: bool,
+        shift: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(target) = self
+            .rows
+            .iter()
+            .position(|row| row.section.is_none() && row.key == key)
+        else {
+            return;
+        };
+        let keys: Vec<String> = self
+            .rows
+            .iter()
+            .filter(|row| row.section.is_none())
+            .map(|row| row.key.clone())
+            .collect();
+        let primary = if shift {
+            let anchor = self
+                .select_anchor
+                .as_ref()
+                .and_then(|anchor| keys.iter().position(|key| key == anchor))
+                .or_else(|| {
+                    self.selected
+                        .get("processes")
+                        .and_then(|selected| keys.iter().position(|key| key == selected))
+                })
+                .unwrap_or(target);
+            let (low, high) = (anchor.min(target), anchor.max(target));
+            self.process_multi = keys[low..=high].iter().cloned().collect();
+            key.to_owned()
+        } else if control {
+            if !self.process_multi.remove(key) {
+                self.process_multi.insert(key.to_owned());
+            }
+            if self.process_multi.is_empty() {
+                self.selected.remove("processes");
+                self.select_anchor = None;
+                self.sync_table_selection(cx);
+                self.configure_table(cx);
+                cx.notify();
+                return;
+            }
+            if self.selected.get("processes").map(String::as_str) == Some(key) {
+                self.process_multi
+                    .iter()
+                    .next()
+                    .cloned()
+                    .unwrap_or_else(|| key.to_owned())
+            } else {
+                key.to_owned()
+            }
+        } else {
+            self.process_multi.clear();
+            key.to_owned()
+        };
+        self.select_anchor = Some(key.to_owned());
+        self.audit.revealed = None;
+        self.selected.insert("processes".into(), primary.clone());
+        self.last_select = Some((primary.clone(), Instant::now()));
+        self.details_track(&primary, window, cx);
+        self.inspect_follow_selection(window, cx);
+        self.configure_table(cx);
+        cx.notify();
+    }
+
+    fn select_all_processes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let keys: Vec<String> = self
+            .rows
+            .iter()
+            .filter(|row| row.section.is_none())
+            .map(|row| row.key.clone())
+            .collect();
+        if keys.is_empty() {
+            return;
+        }
+        self.process_multi = keys.into_iter().collect();
+        let first = self.rows[0].key.clone();
+        self.select_anchor = Some(first.clone());
+        self.selected.insert("processes".into(), first.clone());
+        self.details_track(&first, window, cx);
+        self.inspect_follow_selection(window, cx);
+        self.configure_table(cx);
+        cx.notify();
+    }
+
     pub(in crate::frontend) fn act(
         &mut self,
         action: Action,
@@ -1567,6 +1688,7 @@ impl Desktop {
                 if !tables::sortable(&self.page, &key) {
                     return;
                 }
+                self.process_multi.clear();
                 self.descending = if self.sort == key {
                     !self.descending
                 } else {
@@ -1583,6 +1705,7 @@ impl Desktop {
                 self.rebuild_rows(false, cx);
             }
             Action::Show(page, query) => {
+                self.process_multi.clear();
                 if self.page == page {
                     self.query = query.clone();
                     self.search
@@ -1602,6 +1725,8 @@ impl Desktop {
                 let was_logs = self.page == "logs";
                 let was_devices = self.page == "devices";
                 if self.page != page {
+                    self.process_multi.clear();
+                    self.select_anchor = None;
                     self.close_program_picker();
                     self.page_epoch = self.page_epoch.wrapping_add(1);
                     let index = |name: &str| PAGES.iter().position(|p| p.0 == name).unwrap_or(0);
@@ -1669,11 +1794,36 @@ impl Desktop {
                 self.poll_page(window, cx);
             }
             Action::View(view) => {
+                self.process_multi.clear();
                 self.view = view;
                 self.prefs.set("view", &self.view);
                 self.rebuild_rows(false, cx);
             }
+            Action::MultiSelect(key, control, shift) => {
+                if self.page == "processes" {
+                    self.select_process_multi(&key, control, shift, window, cx);
+                } else {
+                    self.act(Action::Select(key), window, cx);
+                }
+            }
+            Action::ClearMulti => {
+                self.process_multi.clear();
+                self.select_anchor = None;
+                self.configure_table(cx);
+                cx.notify();
+            }
+            Action::MultiAll => {
+                if self.page == "processes" {
+                    self.select_all_processes(window, cx);
+                }
+            }
             Action::Select(key) => {
+                self.process_multi.clear();
+                if !key.is_empty() {
+                    self.select_anchor = Some(key.clone());
+                } else {
+                    self.select_anchor = None;
+                }
                 if key.is_empty()
                     || (self.page == "processes"
                         && self.selected.get(&self.page) == Some(&key)
@@ -1709,6 +1859,9 @@ impl Desktop {
                             cx,
                         );
                     }
+                }
+                if self.page == "processes" {
+                    self.configure_table(cx);
                 }
             }
             Action::Fold(key) => {
@@ -1785,9 +1938,11 @@ impl Desktop {
                     return;
                 }
                 if expand {
+                    self.tree_folded.remove(&key);
                     self.tree_expanded.insert(key);
                 } else {
                     self.tree_expanded.remove(&key);
+                    self.tree_folded.insert(key);
                 }
                 self.rebuild_rows(self.holds_order(), cx);
             }
@@ -1796,11 +1951,14 @@ impl Desktop {
                 {
                     return;
                 }
-                self.tree_expanded = if expand {
-                    model::tree_parents(values(&self.snapshot["processes"]))
+                let parents = model::tree_parents(values(&self.snapshot["processes"]));
+                if expand {
+                    self.tree_expanded = parents;
+                    self.tree_folded.clear();
                 } else {
-                    HashSet::new()
-                };
+                    self.tree_expanded.clear();
+                    self.tree_folded = parents;
+                }
                 self.rebuild_rows(self.holds_order(), cx);
             }
             Action::Details(mode) => {
@@ -2541,6 +2699,8 @@ impl Desktop {
                 cx.notify();
             } else {
                 self.selected.remove(&self.page);
+                self.process_multi.clear();
+                self.select_anchor = None;
                 cx.notify();
             }
             return;
@@ -2659,6 +2819,50 @@ impl Desktop {
             self.page.as_str(),
             "processes" | "services" | "startup" | "network" | "containers" | "devices"
         ) || (self.page == "audit" && self.audit.items);
+        if self.page == "processes"
+            && m.control
+            && !m.alt
+            && !m.shift
+            && key == "a"
+            && self.modal.is_none()
+        {
+            self.act(Action::MultiAll, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if self.page == "processes" && m.shift && matches!(key, "up" | "down") && !m.control {
+            let current = self
+                .selected
+                .get("processes")
+                .and_then(|key| self.rows.iter().position(|row| &row.key == key))
+                .or_else(|| {
+                    self.select_anchor
+                        .as_ref()
+                        .and_then(|key| self.rows.iter().position(|row| &row.key == key))
+                });
+            let target = match (key, current) {
+                ("up", Some(index)) => (0..index).rev().find(|i| self.rows[*i].section.is_none()),
+                ("up", None) => (0..self.rows.len())
+                    .rev()
+                    .find(|i| self.rows[*i].section.is_none()),
+                ("down", Some(index)) => {
+                    (index + 1..self.rows.len()).find(|i| self.rows[*i].section.is_none())
+                }
+                ("down", None) => (0..self.rows.len()).find(|i| self.rows[*i].section.is_none()),
+                _ => None,
+            };
+            if let Some(index) = target
+                && let Some(row) = self.rows.get(index)
+            {
+                let next = row.key.clone();
+                self.act(Action::MultiSelect(next, false, true), window, cx);
+                if let Some(table) = &self.table {
+                    table.update(cx, |state, cx| state.scroll_to_row(index, cx));
+                }
+            }
+            cx.stop_propagation();
+            return;
+        }
         let selected = self
             .selected
             .get(&self.page)

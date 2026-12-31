@@ -337,7 +337,10 @@
   },
   "tree": {
     "expandAll": "Expand all",
-    "collapseAll": "Collapse all"
+    "collapseAll": "Collapse all",
+    "subtreeSum": "Show subtree totals",
+    "sumBadge": "Sum",
+    "sumHint": "The values add up this process and its folded descendants."
   },
   "vitals": {
     "open": "View {device} in Performance",
@@ -463,5 +466,16 @@
     "empty": "There is no window at the selected position.",
     "missing": "The process that owns the window (PID {pid}) could not be found. It may have exited.",
     "failed": "The window aimer could not be started."
+  },
+  "searchHelp": {
+    "hint": "Add a value after a qualifier to search that field.",
+    "exact": "A quoted value matches the whole field exactly, e.g. name:\"chrome.exe\"",
+    "regex": "Text between slashes is a regular expression, e.g. /^msedge/",
+    "invalid": "Could not read the regular expression: {error}"
+  },
+  "multi": {
+    "selected": "{count} selected",
+    "name": "Selected processes",
+    "clear": "Clear selection"
   }
 }

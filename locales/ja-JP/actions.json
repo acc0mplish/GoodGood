@@ -47,7 +47,10 @@
     "partial": {
       "other": "{count} 件のプロセスの優先度を変更しました。{failed} 件は変更できませんでした（アクセス拒否または終了済み）。"
     },
-    "done": "{name} の優先度を「{priority}」に設定しました。"
+    "done": "{name} の優先度を「{priority}」に設定しました。",
+    "batchTitle": "選択したプロセスの優先度を変更しますか?",
+    "batchBody": "選択した {count} 個のプロセスの優先度を変更します。",
+    "batchConfirm": "優先度を変更"
   },
   "ioPriority": {
     "failed": "{name} の I/O 優先度を変更できませんでした。{error}",
@@ -89,7 +92,11 @@
         "other": "{count} 件のプロセスで効率モードを無効にしました。{failed} 件は変更できませんでした（アクセス拒否または終了済み）。"
       },
       "done": "{name} の効率モードを無効にしました。"
-    }
+    },
+    "confirmTitle": "効率モードを有効にしますか?",
+    "confirmBodyGroup": "{name} のプロセス {count} 個に効率モードを適用します。",
+    "confirmBody": "効率モードを適用",
+    "confirm": "効率モードを適用"
   },
   "suspend": {
     "title": "{name} を中断しますか？",
@@ -118,7 +125,11 @@
         "other": "{count} 件のプロセスを再開しました。{failed} 件は再開できませんでした：{error}"
       },
       "done": "{name} を再開しました。"
-    }
+    },
+    "resumeTitle": "{name} を再開しますか?",
+    "resumeBodyGroup": "選択したプロセス {count} 個を再開します。",
+    "resumeConfirm": "再開",
+    "resumeBody": "PID {pid} のすべてのスレッドを再開します。"
   },
   "ruleScope": {
     "title": "同じ名前のすべてのプロセスにルールを追加しますか？",

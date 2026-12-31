@@ -1085,6 +1085,11 @@ impl Desktop {
             table.update(cx, |state, cx| state.set_right_clicked_row(None, cx));
         }
         if row.section.is_none() {
+            if self.page == "processes" && !self.process_multi.contains(&row.key) {
+                self.process_multi.clear();
+                self.select_anchor = Some(row.key.clone());
+                self.configure_table(cx);
+            }
             // As a selection by click: revealed audit values are hidden again.
             if select_right_clicked(&mut self.selected, &self.page, &row.key) {
                 self.audit.revealed = None;
@@ -1117,7 +1122,19 @@ impl Desktop {
             return items;
         }
         let mut items = match self.page.as_str() {
-            "processes" => self.process_menu(row),
+            "processes" => {
+                let mut row = row.clone();
+                if self.process_multi.len() > 1 && self.process_multi.contains(&row.key) {
+                    let members = self.process_multi_members();
+                    if members.len() > 1 {
+                        row.members = members;
+                        row.title = label("processes.multi.name");
+                        row.detail.clear();
+                        row.raw = row.members[0].clone();
+                    }
+                }
+                self.process_menu(&row)
+            }
             "services" => self.service_menu(row),
             "startup" => {
                 let raw = &row.raw;
@@ -1257,11 +1274,12 @@ impl Desktop {
     }
     fn process_menu(&self, row: &Row) -> Vec<MenuItem> {
         let group = row.members.len() > 1;
+        let multi = self.process_multi.len() > 1 && self.process_multi.contains(&row.key);
         let identity_ready = row
             .members
             .iter()
             .all(|member| number(member, "createTime") >= 0.);
-        let args = json!({"members":row.members,"name":row.title});
+        let args = json!({"members":row.members,"name":row.title,"multi":multi});
         let mut items = Vec::new();
         if self.view == "tree" && row.expandable {
             for (expand, name, glyph) in [
@@ -1339,7 +1357,7 @@ impl Desktop {
                                 label(&format!("processes.priority.{priority}")),
                                 Action::Dialog(
                                     "priority".into(),
-                                    json!({"members":row.members,"name":row.title,"priority":priority}),
+                                    json!({"members":row.members,"name":row.title,"priority":priority,"multi":multi}),
                                 ),
                             )
                             .checked(current == Some(priority))
@@ -1404,7 +1422,7 @@ impl Desktop {
                                     label(&format!("processes.{kind}.{level}")),
                                     Action::Dialog(
                                         kind.into(),
-                                        json!({"members":row.members,"name":row.title,"priority":level}),
+                                        json!({"members":row.members,"name":row.title,"priority":level,"multi":multi}),
                                     ),
                                 )
                                 .checked(current == Some(level))
@@ -1418,7 +1436,7 @@ impl Desktop {
                 label("common.efficiencyMode"),
                 Action::Dialog(
                     "efficiency".into(),
-                    json!({"members":row.members,"name":row.title,"on":!efficient}),
+                    json!({"members":row.members,"name":row.title,"on":!efficient,"multi":multi}),
                 ),
             )
             .icon("LeafIcon")
@@ -1450,7 +1468,7 @@ impl Desktop {
                     label(name),
                     Action::Dialog(
                         "suspend".into(),
-                        json!({"members":members,"name":row.title,"on":on}),
+                        json!({"members":members,"name":row.title,"on":on,"multi":multi}),
                     ),
                 )
                 .icon(glyph)

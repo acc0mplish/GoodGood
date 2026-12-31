@@ -5,6 +5,8 @@
 //! query with no qualifier is returned untouched, so existing searches behave as
 //! they did.
 
+pub mod regex;
+
 /// A number with an optional unit: `50`, `50%`, `1.5g`, `500mb`. `k`, `m`, `g` and `t`
 /// (each with an optional `b` or `ib`) scale by 1024, so sizes read as the
 /// interface shows them.
@@ -61,7 +63,8 @@ pub enum Op {
 pub struct Qualifier {
     /// `-key:value` or `!key:value`: the rows the condition does not match.
     pub negate: bool,
-    /// The value was quoted: a comma in it is a comma, not another choice.
+    /// The value was quoted: it matches the whole field value, and a comma in
+    /// it is a comma rather than another choice.
     pub literal: bool,
     pub key: String,
     pub op: Op,
@@ -569,6 +572,11 @@ fn text_holds(q: &Qualifier, values: &[String]) -> bool {
             Op::Eq => wanted.contains(&text),
             // Ordering a text field has no meaning: it never matches.
             Op::Gt | Op::Ge | Op::Lt | Op::Le => false,
+            // A quoted single word names one exact value; a quoted phrase
+            // keeps the familiar substring search (spaces are squeezed out).
+            Op::Has if q.literal && !q.value.chars().any(char::is_whitespace) => {
+                wanted.contains(&text)
+            }
             Op::Has | Op::Range => wanted.iter().any(|value| text.contains(value.as_str())),
         }
     })
@@ -717,6 +725,11 @@ mod tests {
         // Quoted: one value with a comma. Unquoted: two choices.
         assert!(parse("state:\"contoso, inc.\"", &KEYS).passes(texts, none));
         assert!(!parse("state:\"inc.,zzz\"", &KEYS).passes(texts, none));
+        // Quoted text is exact; unquoted text still matches a substring.
+        let exe = |_: &str| vec!["chrome.exe".to_owned()];
+        assert!(!parse("state:\"chrome\"", &KEYS).passes(exe, none));
+        assert!(parse("state:\"chrome.exe\"", &KEYS).passes(exe, none));
+        assert!(parse("state:chrome", &KEYS).passes(exe, none));
         assert!(parse("state:zzz,inc.", &KEYS).passes(texts, none));
         // Nothing to name: ordinary text, so it does not negate to "everything".
         for plain in ["state:,", "-state:,", "state:,,"] {

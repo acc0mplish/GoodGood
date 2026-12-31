@@ -33,6 +33,14 @@
     "on": "Always group",
     "off": "Never group"
   },
+  "treeDepth": {
+    "title": "Process tree auto-expand depth",
+    "desc": "Opens the tree view expanded to the chosen level. Deeper branches stay folded until opened.",
+    "off": "Off",
+    "1": "1 level",
+    "2": "2 levels",
+    "3": "3 levels"
+  },
   "holdOrder": {
     "title": "Pause sorting while hovering",
     "desc": "Keeps rows in place and updates readings while hovering."

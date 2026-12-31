@@ -43,6 +43,7 @@ mod recorder;
 mod regions;
 mod release_notes;
 mod scrollbar;
+mod search_help;
 mod shift;
 mod signatures;
 mod snapshot;
@@ -183,6 +184,11 @@ enum Action {
     Show(String, String),
     View(String),
     Select(String),
+    /// Select a process row with Ctrl (toggle) or Shift (range).
+    MultiSelect(String, bool, bool),
+    /// Clears the batch selection of the process list.
+    ClearMulti,
+    MultiAll,
     Fold(String),
     TreeExpand(String, bool),
     TreeExpandAll(bool),
@@ -408,6 +414,9 @@ struct Desktop {
     navigation_regions: Rc<RefCell<[Bounds<Pixels>; PAGES.len() + 1]>>,
     query: String,
     search: Entity<InputState>,
+    search_help_focus: bool,
+    search_help_closed: bool,
+    search_help_selected: Option<usize>,
     /// A composition typed on the process list into the search box (`type_search`).
     composing: Option<type_search::ComposedSearch>,
     focus: FocusHandle,
@@ -423,6 +432,8 @@ struct Desktop {
     descending: bool,
     expanded: HashSet<String>,
     tree_expanded: HashSet<String>,
+    /// Tree rows the user folded explicitly, overriding the depth setting.
+    tree_folded: HashSet<String>,
     sections: HashSet<String>,
     /// The folded user groups of the process list (`collapsedUsers`).
     user_folds: HashSet<String>,
@@ -437,6 +448,10 @@ struct Desktop {
     process_page_height: Rc<Cell<Option<Pixels>>>,
     list: ListState,
     selected: HashMap<String, String>,
+    /// Process rows selected together for batch actions (by row key).
+    process_multi: HashSet<String>,
+    /// The row a Shift range selection grows from.
+    select_anchor: Option<String>,
     data: HashMap<String, Value>,
     /// The connection list as last read, shared with row builds off the UI thread.
     connections: Option<Arc<Value>>,
@@ -737,6 +752,9 @@ impl Desktop {
             navigation_regions: Rc::new(RefCell::new([Bounds::default(); PAGES.len() + 1])),
             query: String::new(),
             search: search.clone(),
+            search_help_focus: false,
+            search_help_closed: false,
+            search_help_selected: None,
             composing: None,
             focus: cx.focus_handle(),
             subscriptions: Vec::new(),
@@ -745,6 +763,7 @@ impl Desktop {
             descending: saved_sort["desc"].as_bool().unwrap_or(true),
             expanded: HashSet::new(),
             tree_expanded: HashSet::new(),
+            tree_folded: HashSet::new(),
             sections: prefs
                 .get::<Vec<String>>("collapsedSections", vec![])
                 .into_iter()
@@ -764,6 +783,8 @@ impl Desktop {
             queries: HashMap::new(),
             list: ListState::new(0, ListAlignment::Top, px(360.)),
             selected: HashMap::new(),
+            process_multi: HashSet::new(),
+            select_anchor: None,
             data: HashMap::from([("settings".into(), settings), ("info".into(), info)]),
             connections: None,
             connections_read: 0,
@@ -896,6 +917,7 @@ impl Desktop {
             cx.subscribe_in(&search, window, |this, _, event, window, cx| match event {
                 InputEvent::Change => {
                     this.query = this.search.read(cx).value().to_string();
+                    this.process_multi.clear();
                     // The overview has no list to search: the items view does.
                     if this.page == "audit" {
                         let query = this.query.clone();

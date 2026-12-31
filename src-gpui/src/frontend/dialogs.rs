@@ -354,20 +354,22 @@ impl Desktop {
         }
         let name = text(&args, "name").to_owned();
         let members = values(&args["members"]).to_vec();
+        let multi = boolean(&args, "multi");
         let first = members.first().cloned().unwrap_or(Value::Null);
         let pid = first["pid"].to_string();
-        // Process actions that apply at once, or ask first.
+        // Process actions that apply at once, or ask first. A batch selection
+        // from several rows always asks and shows how many processes it has.
         match kind {
-            "priority" if text(&args, "priority") != "realtime" => {
+            "priority" if text(&args, "priority") != "realtime" && !multi => {
                 self.process_batch("priority", &args, window, cx);
                 return;
             }
-            "efficiency" | "ioPriority" | "memoryPriority" => {
+            "efficiency" | "ioPriority" | "memoryPriority" if !multi => {
                 self.process_batch(kind, &args, window, cx);
                 return;
             }
             // Resuming is harmless; suspending asks first.
-            "suspend" if !boolean(&args, "on") => {
+            "suspend" if !boolean(&args, "on") && !multi => {
                 self.process_batch("suspend", &args, window, cx);
                 return;
             }
@@ -435,20 +437,64 @@ impl Desktop {
                     Some((label("common.endProcessTree"), true)),
                 )
             }
-            "priority" => (
-                tr!("actions.priority.confirmTitle", name = name),
-                label("actions.priority.confirmBody"),
-                Some((label("actions.priority.confirm"), true)),
-            ),
-            "suspend" => (
-                tr!("actions.suspend.title", name = name),
-                if count > 1 {
-                    tr!("actions.suspend.bodyGroup", name = name, count = count)
+            "priority" => {
+                if multi && text(&args, "priority") != "realtime" {
+                    (
+                        tr!("actions.priority.batchTitle"),
+                        tr!("actions.priority.batchBody", count = count),
+                        Some((label("actions.priority.batchConfirm"), false)),
+                    )
                 } else {
-                    tr!("actions.suspend.body", pid = pid)
+                    (
+                        tr!("actions.priority.confirmTitle", name = name),
+                        label("actions.priority.confirmBody"),
+                        Some((label("actions.priority.confirm"), true)),
+                    )
+                }
+            }
+            "efficiency" => (
+                tr!("actions.efficiency.confirmTitle"),
+                if count > 1 {
+                    tr!(
+                        "actions.efficiency.confirmBodyGroup",
+                        name = name,
+                        count = count
+                    )
+                } else {
+                    label("actions.efficiency.confirmBody")
                 },
-                Some((label("actions.suspend.confirm"), true)),
+                Some((label("actions.efficiency.confirm"), false)),
             ),
+            "ioPriority" | "memoryPriority" => (
+                tr!("actions.priority.batchTitle"),
+                tr!("actions.priority.batchBody", count = count),
+                Some((label("actions.priority.batchConfirm"), false)),
+            ),
+            "suspend" => {
+                if boolean(&args, "on") {
+                    (
+                        tr!("actions.suspend.title", name = name),
+                        if count > 1 {
+                            tr!("actions.suspend.bodyGroup", name = name, count = count)
+                        } else {
+                            tr!("actions.suspend.body", pid = pid)
+                        },
+                        Some((label("actions.suspend.confirm"), true)),
+                    )
+                } else if count > 1 {
+                    (
+                        tr!("actions.suspend.resumeTitle", name = name),
+                        tr!("actions.suspend.resumeBodyGroup", count = count),
+                        Some((label("actions.suspend.resumeConfirm"), false)),
+                    )
+                } else {
+                    (
+                        tr!("actions.suspend.resumeTitle", name = name),
+                        tr!("actions.suspend.resumeBody", pid = pid),
+                        Some((label("actions.suspend.resumeConfirm"), false)),
+                    )
+                }
+            }
             "restartExplorer" => (
                 label("tasks.explorer.title"),
                 label("tasks.explorer.confirm"),
@@ -1623,8 +1669,14 @@ impl Desktop {
                 self.sign_out_user(args.clone(), window, cx);
                 return;
             }
-            "end" | "endTree" | "priority" | "suspend" => {
+            "end" | "endTree" | "priority" | "suspend" | "efficiency" | "ioPriority"
+            | "memoryPriority" => {
                 self.close_overlay(window, cx);
+                if boolean(args, "multi") {
+                    self.process_multi.clear();
+                    self.select_anchor = None;
+                    self.configure_table(cx);
+                }
                 self.process_batch(&modal.kind, args, window, cx);
                 return;
             }

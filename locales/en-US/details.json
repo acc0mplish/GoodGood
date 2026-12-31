@@ -228,5 +228,12 @@
     "stateMuted": "Muted",
     "lower": "Lower volume",
     "raise": "Raise volume"
+  },
+  "threadSection": {
+    "loading": "Reading threads…",
+    "exited": "The process ended; its threads cannot be read.",
+    "denied": "Thread details could not be read without permission.",
+    "unreadable": "Thread details could not be read.",
+    "empty": "No threads to show."
   }
 }

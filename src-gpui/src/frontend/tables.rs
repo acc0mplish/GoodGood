@@ -696,6 +696,10 @@ pub(super) struct NativeTable {
     horizontal: Option<ScrollHandle>,
     /// A row the desktop selected itself; the table's select event for it is ignored.
     echo: Option<usize>,
+    /// Process rows selected together for batch actions.
+    multi_selected: Arc<HashSet<String>>,
+    /// Ctrl and Shift held on the last row click.
+    row_click: (bool, bool),
     /// Cell hints (`tips`): the row under the pointer reports its hinted
     /// parts, read from the list's scroll handle once this render lays out rows.
     tips: tips::Tips,
@@ -1079,6 +1083,8 @@ impl NativeTable {
             cell_values: Default::default(),
             horizontal: None,
             echo: None,
+            multi_selected: Arc::new(HashSet::new()),
+            row_click: (false, false),
         }
     }
     fn configure(
@@ -2111,6 +2117,9 @@ impl WidthSource {
                 descending: false,
                 expanded: &none,
                 tree_expanded: &none,
+                tree_folded: &none,
+                tree_depth: 0,
+                subtree_sums: false,
                 sections: &none,
                 hosted: &self.hosted,
                 visibility: self.visibility.as_ref(),
@@ -2219,6 +2228,11 @@ impl Desktop {
                 descending: self.descending,
                 expanded: &self.expanded,
                 tree_expanded: &self.tree_expanded,
+                tree_folded: &self.tree_folded,
+                tree_depth: model::tree_depth(
+                    &self.prefs.get::<String>(model::TREE_DEPTH, "off".into()),
+                ),
+                subtree_sums: self.prefs.get::<bool>(model::TREE_SUBTREE_SUM, false),
                 sections: &self.sections,
                 hosted: &hosted,
                 visibility: visibility.as_ref(),
@@ -2456,7 +2470,7 @@ impl Desktop {
         }
     }
     /// Lays the current page's table out for its rows and the column widths.
-    fn configure_table(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::frontend) fn configure_table(&mut self, cx: &mut Context<Self>) {
         // Apply data before rendering. Updating TableState from table_view
         // invalidates its parent during paint and rebuilds Desktop twice per sample.
         if let Some(table) = &self.table {
@@ -2475,11 +2489,13 @@ impl Desktop {
                 .selected
                 .get(&page)
                 .and_then(|key| rows.iter().position(|row| &row.key == key));
+            let multi = Arc::new(self.process_multi.clone());
             table.update(cx, |state, cx| {
                 let available = state.delegate().available;
                 if available <= px(0.) {
                     return;
                 }
+                state.delegate_mut().multi_selected = multi;
                 if state.delegate_mut().configure(
                     &page,
                     rows,
@@ -2616,10 +2632,17 @@ impl Desktop {
                         cx.notify();
                     }
                     TableEvent::SelectRow(index) => {
-                        let echo = this.table.as_ref().is_some_and(|table| {
-                            table.update(cx, |state, _| state.delegate_mut().echo.take())
-                                == Some(*index)
-                        });
+                        let (echo, modifiers) =
+                            this.table
+                                .as_ref()
+                                .map_or((false, (false, false)), |table| {
+                                    table.update(cx, |state, _| {
+                                        let echo = state.delegate_mut().echo.take() == Some(*index);
+                                        let modifiers =
+                                            std::mem::take(&mut state.delegate_mut().row_click);
+                                        (echo, modifiers)
+                                    })
+                                });
                         if echo {
                             return;
                         }
@@ -2627,6 +2650,12 @@ impl Desktop {
                             if row.section.is_some() {
                                 this.act(Action::Fold(row.key.clone()), window, cx);
                                 this.sync_table_selection(cx);
+                            } else if this.page == "processes" && (modifiers.0 || modifiers.1) {
+                                this.act(
+                                    Action::MultiSelect(row.key.clone(), modifiers.0, modifiers.1),
+                                    window,
+                                    cx,
+                                );
                             } else {
                                 this.act(Action::Select(row.key.clone()), window, cx);
                             }

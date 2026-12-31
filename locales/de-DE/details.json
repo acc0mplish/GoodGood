@@ -228,5 +228,12 @@
     "stateMuted": "Stummgeschaltet",
     "lower": "Lautstärke verringern",
     "raise": "Lautstärke erhöhen"
+  },
+  "threadSection": {
+    "loading": "Threads werden gelesen…",
+    "exited": "Der Prozess wurde beendet; seine Threads können nicht gelesen werden.",
+    "denied": "Thread-Informationen konnten ohne Berechtigung nicht gelesen werden.",
+    "unreadable": "Thread-Informationen konnten nicht gelesen werden.",
+    "empty": "Keine Threads anzuzeigen."
   }
 }

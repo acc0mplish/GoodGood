@@ -231,5 +231,12 @@
     "stateMuted": "Son coupé",
     "lower": "Baisser le volume",
     "raise": "Augmenter le volume"
+  },
+  "threadSection": {
+    "loading": "Lecture des threads…",
+    "exited": "Le processus s’est terminé ; ses threads ne peuvent pas être lus.",
+    "denied": "Impossible de lire les threads sans autorisation.",
+    "unreadable": "Impossible de lire les threads.",
+    "empty": "Aucun thread à afficher."
   }
 }

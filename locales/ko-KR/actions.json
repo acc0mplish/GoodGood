@@ -35,7 +35,10 @@
     "failed": "{name}의 우선 순위를 변경하지 못했습니다",
     "downgraded": "실시간 우선 순위에는 관리자 권한이 필요하므로 대신 높음을 설정했습니다.",
     "partial": "프로세스 {count}개의 우선 순위를 변경했습니다. {failed}개는 변경하지 못했습니다(액세스가 거부되었거나 이미 종료됨).",
-    "done": "{name}의 우선 순위를 “{priority}”으로 설정했습니다."
+    "done": "{name}의 우선 순위를 “{priority}”으로 설정했습니다.",
+    "batchTitle": "선택한 프로세스의 우선 순위를 바꿀까요?",
+    "batchBody": "선택한 프로세스 {count}개의 우선 순위를 바꿉니다.",
+    "batchConfirm": "우선 순위 변경"
   },
   "ioPriority": {
     "failed": "{name}의 I/O 우선 순위를 변경하지 못했습니다. {error}",
@@ -69,7 +72,11 @@
       "failed": "{name}의 효율성 모드를 끄지 못했습니다",
       "partial": "프로세스 {count}개에서 효율성 모드를 껐습니다. {failed}개는 변경하지 못했습니다(액세스가 거부되었거나 이미 종료됨).",
       "done": "{name}의 효율성 모드를 껐습니다."
-    }
+    },
+    "confirmTitle": "효율성 모드를 켤까요?",
+    "confirmBodyGroup": "{name}의 프로세스 {count}개에 효율성 모드를 적용합니다.",
+    "confirmBody": "효율성 모드를 적용합니다.",
+    "confirm": "효율성 모드를 적용합니다."
   },
   "suspend": {
     "title": "{name} 작업을 일시 중단할까요?",
@@ -92,7 +99,11 @@
       "failed": "{name} 작업을 다시 시작하지 못했습니다",
       "partial": "프로세스 {count}개를 다시 시작했습니다. {failed}개는 다시 시작하지 못했습니다: {error}",
       "done": "{name} 작업을 다시 시작했습니다."
-    }
+    },
+    "resumeTitle": "{name} 작업을 다시 시작할까요?",
+    "resumeBodyGroup": "선택한 프로세스 {count}개를 다시 시작합니다.",
+    "resumeConfirm": "다시 시작",
+    "resumeBody": "PID {pid}의 모든 스레드를 다시 시작합니다."
   },
   "ruleScope": {
     "title": "같은 이름의 모든 프로세스에 규칙을 추가할까요?",

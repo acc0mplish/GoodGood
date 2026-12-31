@@ -325,7 +325,10 @@
   },
   "tree": {
     "expandAll": "모두 확장",
-    "collapseAll": "모두 축소"
+    "collapseAll": "모두 축소",
+    "subtreeSum": "하위 합계 표시",
+    "sumBadge": "합계",
+    "sumHint": "접힌 하위 프로세스의 자원을 더한 값입니다."
   },
   "vitals": {
     "open": "성능에서 {device} 보기",
@@ -451,5 +454,16 @@
     "empty": "선택한 위치에 창이 없습니다.",
     "missing": "창의 소유 프로세스(PID {pid})를 찾을 수 없습니다. 이미 종료되었을 수 있습니다.",
     "failed": "창 선택을 시작하지 못했습니다."
+  },
+  "searchHelp": {
+    "hint": "한정자 뒤에 값을 붙여 해당 항목으로 검색합니다.",
+    "exact": "따옴표로 묶은 값은 정확히 일치하는 항목만 찾습니다. 예: name:\"chrome.exe\"",
+    "regex": "슬래시로 묶은 /패턴/은 정규식으로 검색합니다. 예: /^msedge/",
+    "invalid": "정규식을 읽지 못했습니다: {error}"
+  },
+  "multi": {
+    "selected": "{count}개 선택",
+    "name": "선택한 프로세스",
+    "clear": "선택 해제"
   }
 }

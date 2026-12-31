@@ -196,6 +196,7 @@ impl Desktop {
                             .child(div().w(px(1.)).h(px(18.)).bg(self.palette.stroke))
                             .child(pins),
                     )
+                    .when_some(self.process_batch_bar(cx), |d, bar| d.child(bar))
                     .child(card)
                     .into_any_element()
             }
@@ -645,6 +646,131 @@ impl Desktop {
         }
         row.into_any_element()
     }
+    /// The bar above the process list when several rows are selected.
+    pub(in crate::frontend) fn process_batch_bar(&self, cx: &Context<Self>) -> Option<Div> {
+        if self.page != "processes" {
+            return None;
+        }
+        let count = self
+            .rows
+            .iter()
+            .filter(|row| row.section.is_none() && self.process_multi.contains(&row.key))
+            .count();
+        if count < 2 {
+            return None;
+        }
+        let members = self.process_multi_members();
+        if members.is_empty() {
+            return None;
+        }
+        let p = self.palette;
+        let name = label("processes.multi.name");
+        let args = |extra: Value| {
+            let mut value =
+                json!({"members": members.clone(), "name": name.clone(), "multi": true});
+            if let (Some(target), Some(source)) = (value.as_object_mut(), extra.as_object()) {
+                for (key, item) in source {
+                    target.insert(key.clone(), item.clone());
+                }
+            }
+            value
+        };
+        let efficient = members.iter().all(|member| boolean(member, "efficiency"));
+        let mut suspend_items = Vec::new();
+        let running: Vec<Value> = members
+            .iter()
+            .filter(|member| !boolean(member, "frozen") && !boolean(member, "suspended"))
+            .cloned()
+            .collect();
+        let suspended: Vec<Value> = members
+            .iter()
+            .filter(|member| !boolean(member, "frozen") && boolean(member, "suspended"))
+            .cloned()
+            .collect();
+        for (list, on, key) in [
+            (running, true, "processes.menu.suspend"),
+            (suspended, false, "processes.menu.resume"),
+        ] {
+            if list.is_empty() {
+                continue;
+            }
+            suspend_items.push(MenuItem::new(
+                label(key),
+                Action::Dialog(
+                    "suspend".into(),
+                    json!({"members": list, "name": name.clone(), "on": on, "multi": true}),
+                ),
+            ));
+        }
+        let priority_items = [
+            "realtime",
+            "high",
+            "aboveNormal",
+            "normal",
+            "belowNormal",
+            "idle",
+        ]
+        .into_iter()
+        .map(|priority| {
+            MenuItem::new(
+                label(&format!("processes.priority.{priority}")),
+                Action::Dialog("priority".into(), args(json!({"priority": priority}))),
+            )
+        })
+        .collect::<Vec<_>>();
+        let chip = |id: &str, key: &str, glyph: Option<&str>, action: Action| {
+            self.filter_chip(id, label(key), glyph, false, action, cx)
+        };
+        let mut bar = div()
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .flex_wrap()
+            .gap(px(6.))
+            .px(px(12.))
+            .pb(px(6.))
+            .child(
+                div()
+                    .mr(px(4.))
+                    .text_size(theme::font(12.))
+                    .text_color(p.muted)
+                    .child(tr!("processes.multi.selected", count = count)),
+            )
+            .child(chip(
+                "batch-end",
+                "actions.endAll",
+                Some("EndIcon"),
+                Action::Dialog("end".into(), args(json!({}))),
+            ))
+            .child(chip(
+                "batch-efficiency",
+                "common.efficiencyMode",
+                Some("LeafIcon"),
+                Action::Dialog("efficiency".into(), args(json!({"on": !efficient}))),
+            ))
+            .child(chip(
+                "batch-priority",
+                "processes.menu.setPriority",
+                Some("GaugeIcon"),
+                Action::Popup(priority_items),
+            ));
+        if !suspend_items.is_empty() {
+            bar = bar.child(chip(
+                "batch-suspend",
+                "processes.menu.suspend",
+                Some("PauseIcon"),
+                Action::Popup(suspend_items),
+            ));
+        }
+        bar = bar.child(chip(
+            "batch-clear",
+            "processes.multi.clear",
+            Some("DismissIcon"),
+            Action::ClearMulti,
+        ));
+        Some(bar)
+    }
+
     pub(in crate::frontend) fn preference(
         &mut self,
         key: &str,
@@ -711,6 +837,28 @@ impl Desktop {
             model::USER_GROUPING => {
                 self.prefs
                     .set(key, model::UserGrouping::parse(&value).key());
+                self.rebuild_rows(false, cx);
+                cx.notify();
+                return;
+            }
+            model::TREE_SUBTREE_SUM => {
+                self.prefs.set(key, value.as_bool().unwrap_or(false));
+                self.rebuild_rows(false, cx);
+                cx.notify();
+                return;
+            }
+            model::TREE_DEPTH => {
+                let depth = match value.as_str() {
+                    Some("1") => "1",
+                    Some("2") => "2",
+                    Some("3") => "3",
+                    _ => "off",
+                };
+                self.prefs.set(key, depth);
+                // Changing the initial depth discards the manual folds so the
+                // new starting shape is visible at once.
+                self.tree_expanded.clear();
+                self.tree_folded.clear();
                 self.rebuild_rows(false, cx);
                 cx.notify();
                 return;

@@ -1079,7 +1079,10 @@
       "internetOptions": "Opciones de Internet",
       "updates": "Símbolo del sistema (historial de actualizaciones)",
       "antivirus": "Estado del antivirus",
-      "autorun": "Configuración de reproducción automática"
+      "autorun": "Configuración de reproducción automática",
+      "servicesReview": "Lista de servicios a revisar",
+      "messengers": "Resumen de programas instalados",
+      "autoLogon": "Configuración de inicio de sesión automático"
     },
     "miss": {
       "needsAdmin": "Se requieren permisos de administrador.",

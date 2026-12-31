@@ -107,6 +107,12 @@ enum Expect {
     AntivirusRealtime,
     /// The registry values that turn off autorun.
     Autorun,
+    /// Guide services that are running, on one console screen.
+    ServicesReview,
+    /// Installed programs and the messenger candidates among them.
+    Messengers,
+    /// Winlogon automatic logon values without the password or account name.
+    AutoLogon,
 }
 
 /// Commands printed in `cmd.exe /d /k`, whose window stays open.
@@ -120,6 +126,12 @@ enum Shell {
     Antivirus,
     /// The autorun registry values.
     Autorun,
+    /// Running services from the guide list.
+    ServicesReview,
+    /// Installed programs and messenger candidates.
+    Messengers,
+    /// Winlogon automatic logon values.
+    AutoLogon,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -338,7 +350,7 @@ const SESSIONS: &[Session] = &[
         label: "services", program: "mmc.exe", arguments: &["services.msc"],
         admin: false, class: CONSOLE, shell: None,
         steps: &[
-            services(&["W-18", "PC-05"], &[
+            services(&["W-18"], &[
                 // Those of the guide's list that Windows still has.
                 Service("RemoteRegistry"), Service("Browser"), Service("simptcp"),
                 Service("upnphost"), Service("WerSvc"), Service("CryptSvc"),
@@ -353,6 +365,15 @@ const SESSIONS: &[Session] = &[
         ],
     },
     Session {
+        label: "servicesReview", program: "cmd.exe", arguments: &[],
+        admin: false, class: TERMINAL, shell: Some(Shell::ServicesReview),
+        steps: &[Step {
+            items: &["PC-05"],
+            view: View::Console(Expect::ServicesReview),
+            names: false,
+        }],
+    },
+    Session {
         label: "shares", program: "mmc.exe", arguments: &["fsmgmt.msc"],
         admin: false, class: CONSOLE, shell: None,
         steps: &[listing(&["W-16", "W-17", "PC-04"], &[0], &[0, 1], false)],
@@ -363,10 +384,22 @@ const SESSIONS: &[Session] = &[
         steps: &[window(&["W-61"], Sign::List, false)],
     },
     Session {
-        label: "programs", program: "rundll32.exe",
-        arguments: &["shell32.dll,Control_RunDLL", "appwiz.cpl"],
-        admin: false, class: SHELL_FOLDER, shell: None,
-        steps: &[window(&["PC-06"], Sign::WholeList, false)],
+        label: "messengers", program: "cmd.exe", arguments: &[],
+        admin: false, class: TERMINAL, shell: Some(Shell::Messengers),
+        steps: &[Step {
+            items: &["PC-06"],
+            view: View::Console(Expect::Messengers),
+            names: false,
+        }],
+    },
+    Session {
+        label: "autoLogon", program: "cmd.exe", arguments: &[],
+        admin: false, class: TERMINAL, shell: Some(Shell::AutoLogon),
+        steps: &[Step {
+            items: &["PC-12"],
+            view: View::Console(Expect::AutoLogon),
+            names: false,
+        }],
     },
     Session {
         label: "fileSystems", program: "cmd.exe", arguments: &[],
@@ -690,7 +723,7 @@ mod tests {
                 .filter(|item| covers(item.id))
                 .count()
         };
-        assert_eq!((count(Profile::Server), count(Profile::Pc)), (41, 17));
+        assert_eq!((count(Profile::Server), count(Profile::Pc)), (41, 18));
     }
 
     #[test]
@@ -729,6 +762,9 @@ mod tests {
                             | (Expect::AntivirusUpdates, Shell::Antivirus)
                             | (Expect::AntivirusRealtime, Shell::Antivirus)
                             | (Expect::Autorun, Shell::Autorun)
+                            | (Expect::ServicesReview, Shell::ServicesReview)
+                            | (Expect::Messengers, Shell::Messengers)
+                            | (Expect::AutoLogon, Shell::AutoLogon)
                     );
                     assert!(matches, "{} {:?}", session.label, step.items);
                 }
@@ -745,14 +781,23 @@ mod tests {
                 .unwrap_or_else(|| panic!("{item}"))
         };
         let (session, step) = find("PC-06");
-        assert_eq!(session.label, "programs");
-        assert_eq!(session.class, SHELL_FOLDER);
-        assert_eq!(
-            session.arguments,
-            ["shell32.dll,Control_RunDLL", "appwiz.cpl"]
-        );
+        assert_eq!(session.label, "messengers");
+        assert_eq!(session.program, "cmd.exe");
+        assert_eq!(session.shell, Some(Shell::Messengers));
         assert!(!session.admin);
-        assert_eq!(step.view, View::Window(Sign::WholeList));
+        assert_eq!(step.view, View::Console(Expect::Messengers));
+
+        let (session, step) = find("PC-05");
+        assert_eq!(session.label, "servicesReview");
+        assert_eq!(session.shell, Some(Shell::ServicesReview));
+        assert_eq!(step.view, View::Console(Expect::ServicesReview));
+
+        let (session, step) = find("PC-12");
+        assert_eq!(session.label, "autoLogon");
+        assert_eq!(session.shell, Some(Shell::AutoLogon));
+        assert!(!session.admin);
+        assert!(!step.names);
+        assert_eq!(step.view, View::Console(Expect::AutoLogon));
 
         let (session, step) = find("PC-07");
         assert_eq!(session.label, "fileSystems");
@@ -808,9 +853,11 @@ mod tests {
 
     #[test]
     fn windows_that_show_a_secret_are_never_opened() {
-        for item in ["W-30", "W-31", "W-52", "PC-12"] {
+        for item in ["W-30", "W-31", "W-52"] {
             assert!(!covers(item), "{item}");
         }
+        // PC-12 now has a console screen that prints no account name or password.
+        assert!(covers("PC-12"));
     }
 
     #[test]

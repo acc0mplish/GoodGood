@@ -1077,7 +1077,10 @@
       "internetOptions": "インターネット オプション",
       "updates": "コマンド プロンプト (更新履歴)",
       "antivirus": "ウイルス対策の状態",
-      "autorun": "自動再生の設定"
+      "autorun": "自動再生の設定",
+      "servicesReview": "サービス確認一覧",
+      "messengers": "インストール済みプログラムの概要",
+      "autoLogon": "自動ログオンの設定"
     },
     "miss": {
       "needsAdmin": "管理者権限が必要です。",

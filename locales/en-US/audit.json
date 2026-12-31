@@ -1078,7 +1078,10 @@
       "internetOptions": "Internet Options",
       "updates": "Command Prompt (update history)",
       "antivirus": "Antivirus Status",
-      "autorun": "AutoPlay Settings"
+      "autorun": "AutoPlay Settings",
+      "servicesReview": "Service review list",
+      "messengers": "Installed programs summary",
+      "autoLogon": "Automatic logon settings"
     },
     "miss": {
       "needsAdmin": "Administrator rights are required.",

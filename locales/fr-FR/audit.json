@@ -1079,7 +1079,10 @@
       "internetOptions": "Options Internet",
       "updates": "Invite de commandes (historique des mises à jour)",
       "antivirus": "État de l’antivirus",
-      "autorun": "Paramètres de lecture automatique"
+      "autorun": "Paramètres de lecture automatique",
+      "servicesReview": "Liste des services à vérifier",
+      "messengers": "Résumé des programmes installés",
+      "autoLogon": "Paramètres de connexion automatique"
     },
     "miss": {
       "needsAdmin": "Des droits d’administrateur sont nécessaires.",

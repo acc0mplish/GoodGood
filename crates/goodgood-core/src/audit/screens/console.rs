@@ -251,6 +251,15 @@ fn shell_command(shell: Shell, drives: &[char]) -> Option<String> {
         Shell::Autorun => Some(powershell_command(
             r#"$ProgressPreference='SilentlyContinue'; function ShowValue($label,$path,$name){ try { $v=(Get-ItemProperty -LiteralPath $path -Name $name -ErrorAction Stop).$name; if ($v -is [int] -or $v -is [long]) { '{0}: {1} (0x{1:X})' -f $label,$v } else { '{0}: {1}' -f $label,$v } } catch { '{0}: (not set)' -f $label } }; ShowValue 'HKLM NoDriveTypeAutoRun' 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' 'NoDriveTypeAutoRun'; ShowValue 'HKCU NoDriveTypeAutoRun' 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' 'NoDriveTypeAutoRun'; ShowValue 'HKCU DisableAutoplay' 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers' 'DisableAutoplay'"#,
         )),
+        Shell::ServicesReview => Some(powershell_command(
+            r#"$ProgressPreference='SilentlyContinue'; $names=@('RemoteRegistry','Browser','simptcp','upnphost','WerSvc','CryptSvc','Dhcp','Dnscache','hidserv','Spooler','TrkWks','wuauserv'); $found=@(); try { $found=@(Get-CimInstance Win32_Service -ErrorAction Stop | Where-Object { $names -contains $_.Name }) } catch { $found=@() }; if ($found.Count -eq 0) { 'Guide services: (unavailable)'; 'Running services from the guide list:'; '(none running)' } else { 'Guide services found: ' + $found.Count; $running=@($found | Where-Object { $_.State -eq 'Running' } | Sort-Object Name); 'Running services from the guide list:'; if ($running.Count -eq 0) { '(none running)' } else { $running | Select-Object Name, State, StartMode, DisplayName | Format-Table -AutoSize | Out-String -Width 132 } }"#,
+        )),
+        Shell::Messengers => Some(powershell_command(
+            r#"$ProgressPreference='SilentlyContinue'; $paths=@('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*','HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'); $apps=@(); foreach ($p in $paths) { try { $apps += @(Get-ItemProperty $p -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName }) } catch {} }; $keywords='kakaotalk|discord|telegram|slack|skype|line|band|signal|viber|wechat|weixin|whatsapp|nateon|msn|messenger|qq'; $exes=@('band.exe','discord.exe','kakaotalk.exe','line.exe','msnmsgr.exe','nateonmain.exe','qq.exe','signal.exe','skype.exe','slack.exe','telegram.exe','viber.exe','wechat.exe','weixin.exe','whatsapp.exe'); $found=@(); foreach ($a in $apps) { $name=[string]$a.DisplayName; $icon=[string]$a.DisplayIcon; $exe=''; if ($icon -match '([^\\/"]+\.exe)') { $exe=$Matches[1].ToLower() }; if ($name -match ("(?i)" + $keywords) -or ($exe -ne '' -and $exes -contains $exe)) { $found += ('{0} ({1})' -f $name, $(if ($exe -ne '') { $exe } else { 'unknown' })) } }; 'Installed programs: ' + $apps.Count; 'Messenger candidates (' + (@($found | Sort-Object -Unique)).Count + '):'; @($found | Sort-Object -Unique) | ForEach-Object { '  ' + $_ }; if ($found.Count -eq 0) { '(none)' }; $blocked=$null; try { $blocked=(Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Messenger\Client' -Name PreventRun -ErrorAction Stop).PreventRun } catch {}; 'Windows Messenger PreventRun: ' + $(if ($null -eq $blocked) { '(not set)' } else { $blocked })"#,
+        )),
+        Shell::AutoLogon => Some(powershell_command(
+            r#"$ProgressPreference='SilentlyContinue'; $values=$null; try { $values=Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -ErrorAction Stop } catch {}; function Show($label,$name) { $value=$null; if ($values -and $values.PSObject.Properties.Name -contains $name) { $value=$values.$name }; if ($null -eq $value) { '{0}: (not set)' -f $label } else { '{0}: {1}' -f $label,$value } }; Show 'AutoAdminLogon' 'AutoAdminLogon'; Show 'AutoLogonCount' 'AutoLogonCount'; $has=$false; if ($values -and $values.PSObject.Properties.Name -contains 'DefaultPassword') { $has = -not [string]::IsNullOrEmpty([string]$values.DefaultPassword) }; 'DefaultPassword present: ' + $(if ($has) { 'yes' } else { 'no' })"#,
+        )),
     }
 }
 
@@ -379,6 +388,19 @@ fn expected(expect: Expect, drives: &[char], text: &str) -> bool {
         ]
         .iter()
         .all(|label| text.contains(label)),
+        Expect::ServicesReview => {
+            text.contains("Running services from the guide list:")
+                && (text.contains("(none running)")
+                    || (text.contains("Guide services found:") && text.contains("Running")))
+        }
+        Expect::Messengers => {
+            text.contains("Installed programs:")
+                && text.contains("Messenger candidates (")
+                && text.contains("Windows Messenger PreventRun:")
+        }
+        Expect::AutoLogon => {
+            text.contains("AutoAdminLogon:") && text.contains("DefaultPassword present:")
+        }
     }
 }
 
@@ -1119,7 +1141,12 @@ impl<'a> Console<'a> {
                     }
                     shell_command(shell, &drives).ok_or(Miss::NoContent)?
                 }
-                Shell::Updates | Shell::Antivirus | Shell::Autorun => {
+                Shell::Updates
+                | Shell::Antivirus
+                | Shell::Autorun
+                | Shell::ServicesReview
+                | Shell::Messengers
+                | Shell::AutoLogon => {
                     if !system_file(r"WindowsPowerShell\v1.0\powershell.exe").exists() {
                         return Err(Miss::NoProgram);
                     }
@@ -1320,8 +1347,12 @@ impl<'a> Console<'a> {
 
     /// The window, unless an error came up before or while it was drawn.
     fn shoot(&self) -> Result<Picture, Miss> {
+        self.shoot_focus(None)
+    }
+
+    fn shoot_focus(&self, focus: Option<RECT>) -> Result<Picture, Miss> {
         self.alone()?;
-        let taken = picture(self.window)?;
+        let taken = picture_focus(self.window, focus)?;
         self.alone()?;
         Ok(taken)
     }
@@ -1352,10 +1383,14 @@ impl<'a> Console<'a> {
             View::Window(_) => unreachable!(),
             View::Page { index, of, sign } => {
                 self.turn_to(index, of)?;
+                let mut focus = None;
                 if let Some(sign) = sign {
                     self.has(sign)?;
+                    if let Sign::CheckBox(words) = sign {
+                        focus = self.check_box_rect(words);
+                    }
                 }
-                Ok(vec![self.shoot()?])
+                Ok(vec![self.shoot_focus(focus)?])
             }
             View::Console(expect) => {
                 self.wait_for_console(expect)?;
@@ -1423,12 +1458,14 @@ impl<'a> Console<'a> {
 
     /// A check box whose label names the setting, scrolled into the picture.
     fn check_box(&self, words: &[&str]) -> bool {
-        let Some(root) = self.reader.element(self.window) else {
-            return false;
-        };
-        let Some(area) = bounds(self.window) else {
-            return false;
-        };
+        self.check_box_rect(words).is_some()
+    }
+
+    /// The check box on screen, scrolled into view; the picture is cropped
+    /// around it so a setting at the bottom edge stays readable.
+    fn check_box_rect(&self, words: &[&str]) -> Option<RECT> {
+        let root = self.reader.element(self.window)?;
+        let area = bounds(self.window)?;
         for element in self.reader.everything(&root) {
             let Ok(name) = (unsafe { element.CurrentName() }) else {
                 continue;
@@ -1453,10 +1490,10 @@ impl<'a> Console<'a> {
                 && rect.right > rect.left
                 && rect.bottom > rect.top
             {
-                return true;
+                return Some(rect);
             }
         }
-        false
+        None
     }
 
     /// Waits until the visible console shows what the command was run for, and
@@ -1967,6 +2004,10 @@ impl Drop for Canvas {
 /// The window as it draws itself, whatever lies over it, without the
 /// invisible border Windows counts to its size.
 fn picture(window: HWND) -> Result<Picture, Miss> {
+    picture_focus(window, None)
+}
+
+fn picture_focus(window: HWND, focus: Option<RECT>) -> Result<Picture, Miss> {
     let whole = bounds(window).ok_or(Miss::NoView)?;
     let own = as_window(window, || bounds(window)).ok_or(Miss::NoView)?;
     let (width, height) = (own.right - own.left, own.bottom - own.top);
@@ -2030,7 +2071,32 @@ fn picture(window: HWND) -> Result<Picture, Miss> {
         whole,
         (width, height),
     );
-    let (rgb, size) = crop(pixels, width as usize, area);
+    let (mut rgb, mut size) = crop(pixels, width as usize, area);
+    if let Some(rect) = focus {
+        let relative = RECT {
+            left: rect.left - whole.left,
+            top: rect.top - whole.top,
+            right: rect.right - whole.left,
+            bottom: rect.bottom - whole.top,
+        };
+        let target = scaled(relative, whole, (width, height));
+        let height = size.1 as i32;
+        let top = (target.top - 56 - area.top)
+            .max(0)
+            .min((height - 160).max(0));
+        let bottom = (target.bottom + 56 - area.top).min(height);
+        let focus_px = RECT {
+            left: 0,
+            top,
+            right: size.0 as i32,
+            bottom: (top + 160).max(bottom).min(height),
+        };
+        if focus_px.bottom > focus_px.top {
+            let (cropped, cropped_size) = crop(&rgb, size.0, focus_px);
+            rgb = cropped;
+            size = cropped_size;
+        }
+    }
     if blank(&rgb) {
         return Err(Miss::Blank);
     }
@@ -2256,7 +2322,13 @@ mod tests {
         let updates = shell_command(Shell::Updates, &[]).unwrap();
         assert!(updates.contains("powershell.exe"));
         assert!(updates.contains("-EncodedCommand"));
-        for shell in [Shell::Antivirus, Shell::Autorun] {
+        for shell in [
+            Shell::Antivirus,
+            Shell::Autorun,
+            Shell::ServicesReview,
+            Shell::Messengers,
+            Shell::AutoLogon,
+        ] {
             let command = shell_command(shell, &[]).unwrap();
             assert!(command.contains("powershell.exe"));
             assert!(command.contains("-EncodedCommand"));

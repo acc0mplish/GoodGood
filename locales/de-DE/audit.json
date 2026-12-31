@@ -1078,7 +1078,10 @@
       "internetOptions": "Internetoptionen",
       "updates": "Eingabeaufforderung (Updateverlauf)",
       "antivirus": "Antivirusstatus",
-      "autorun": "AutoPlay-Einstellungen"
+      "autorun": "AutoPlay-Einstellungen",
+      "servicesReview": "Dienstprüfliste",
+      "messengers": "Übersicht installierter Programme",
+      "autoLogon": "Einstellungen für automatische Anmeldung"
     },
     "miss": {
       "needsAdmin": "Administratorrechte sind erforderlich.",

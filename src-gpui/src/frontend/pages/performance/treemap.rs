@@ -268,10 +268,10 @@ mod tests {
         let values = [50.0, 25.0, 12.5, 12.5];
         let rects = squarify(&values, 400., 200.);
         assert_eq!(rects.len(), 4);
-        let total = 400. * 200.;
+        let total = 400.0_f32 * 200.;
         for (value, rect) in values.iter().zip(&rects) {
             let area = rect.w * rect.h;
-            let expected = total * value / 100.;
+            let expected = total * *value as f32 / 100.;
             assert!((area - expected).abs() < 0.01, "{area} != {expected}");
             assert!(rect.x >= -0.01 && rect.y >= -0.01);
             assert!(rect.x + rect.w <= 400.01);

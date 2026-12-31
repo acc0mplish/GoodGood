@@ -372,7 +372,7 @@ mod tests {
     #[test]
     fn top_processes_sort_by_cpu_and_skip_invalid_entries() {
         let snapshot = json!({"processes": [
-            {"pid": 4, "name": "Idle", "cpu": 99.0, "privateWs": 1.0},
+            {"pid": 4, "name": "System", "cpu": 0.5, "privateWs": 1.0},
             {"pid": 0, "name": "System Idle Process", "cpu": 100.0, "privateWs": 1.0},
             {"pid": 10, "name": "low", "cpu": 1.0, "privateWs": 10.0},
             {"pid": 11, "name": "high", "cpu": 42.0, "privateWs": 20.0},

@@ -4440,12 +4440,12 @@ mod tests {
         let kinds = core_groups(CoreGrouping::Kind, &threads, &visible);
         assert_eq!(
             kinds.iter().map(|g| g.indices.clone()).collect::<Vec<_>>(),
-            vec![vec![0], vec![2, 3, 4]]
+            vec![vec![0], vec![2, 3], vec![4]]
         );
         let l3 = core_groups(CoreGrouping::L3, &threads, &visible);
         assert_eq!(
             l3.iter().map(|g| g.indices.clone()).collect::<Vec<_>>(),
-            vec![vec![0], vec![2], vec![3], vec![4]]
+            vec![vec![0, 2], vec![3], vec![4]]
         );
         assert!(core_groups(CoreGrouping::Kind, &threads, &[]).is_empty());
     }

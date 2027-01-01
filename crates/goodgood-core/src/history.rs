@@ -28,6 +28,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -39,7 +40,11 @@ use windows::Win32::Foundation::{
     ERROR_COMPRESSION_NOT_BENEFICIAL, ERROR_FILE_NOT_FOUND, ERROR_INVALID_FUNCTION,
     ERROR_NOT_SUPPORTED, ERROR_SHARING_VIOLATION, HANDLE, WIN32_ERROR,
 };
-use windows::Win32::Storage::FileSystem::GetCompressedFileSizeW;
+use windows::Win32::Storage::FileSystem::{
+    BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+    FILE_ATTRIBUTE_TAG_INFO, FILE_FLAG_OPEN_REPARSE_POINT, FILE_TYPE_DISK, FileAttributeTagInfo,
+    GetCompressedFileSizeW, GetFileInformationByHandle, GetFileInformationByHandleEx, GetFileType,
+};
 use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::System::Ioctl::{
     FILE_PROVIDER_CURRENT_VERSION, FILE_PROVIDER_EXTERNAL_INFO_V1, FSCTL_GET_EXTERNAL_BACKING,
@@ -1203,6 +1208,55 @@ fn day_number(name: &str) -> Option<i64> {
     Some(era * 146_097 + doe - 719_468)
 }
 
+/// WOF file compression keeps its provider information in a reparse point
+/// attached to the day file itself. It is not a link that redirects writes.
+const IO_REPARSE_TAG_WOF: u32 = 0x8000_0017;
+
+fn win32_code(error: windows::core::Error) -> u32 {
+    let code = error.code().0 as u32;
+    if code >> 16 == 0x8007 {
+        code & 0xffff
+    } else {
+        code
+    }
+}
+
+fn plain_check(handle: HANDLE, reparse_tag: u32) -> io::Result<()> {
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(handle, &mut info) }
+        .map_err(|error| io::Error::from_raw_os_error(win32_code(error) as i32))?;
+    let attributes = info.dwFileAttributes;
+    let reparse = attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0;
+    let directory = attributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0;
+    let kind = unsafe { GetFileType(handle) };
+    if directory
+        || kind != FILE_TYPE_DISK
+        || info.nNumberOfLinks != 1
+        || (reparse && reparse_tag != IO_REPARSE_TAG_WOF)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "history day file is not a plain file",
+        ));
+    }
+    Ok(())
+}
+
+fn verify_day_file(file: &File) -> io::Result<()> {
+    let handle = HANDLE(file.as_raw_handle());
+    let mut tag = FILE_ATTRIBUTE_TAG_INFO::default();
+    let has_tag = unsafe {
+        GetFileInformationByHandleEx(
+            handle,
+            FileAttributeTagInfo,
+            (&mut tag as *mut FILE_ATTRIBUTE_TAG_INFO).cast(),
+            std::mem::size_of::<FILE_ATTRIBUTE_TAG_INFO>() as u32,
+        )
+    }
+    .is_ok();
+    plain_check(handle, if has_tag { tag.ReparseTag } else { 0 })
+}
+
 /// Opens a day file for appending: validates what is there (cutting off a
 /// torn last record) and reloads its name table. Must be called under the
 /// path's write lock. A file still pending deletion was cleared, so recording
@@ -1210,36 +1264,33 @@ fn day_number(name: &str) -> Option<i64> {
 fn open_day(dir: &Path, day: i64) -> io::Result<DayFile> {
     let path = day_path(dir, day);
     let was_pending = take_pending_delete(&path);
+    // Open the path once with reparse points visible, then do every read,
+    // truncation and write through this handle so a link cannot redirect them.
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(&path)?;
+    verify_day_file(&file)?;
     let mut names = HashMap::new();
     let mut valid = 0u64;
     let mut format = Format::V4;
-    // Only a missing file starts empty: truncating after a transient read
-    // failure would erase the day recorded so far.
-    let existing = if was_pending {
-        None
-    } else {
-        match read_day_file(&path) {
-            Ok(Some(bytes)) => Some(bytes),
-            Ok(None) => None,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e),
-        }
-    };
-    if let Some(bytes) = existing
-        && let Some(detected) = Format::of(&bytes)
-    {
-        format = detected;
-        let mut table = Vec::new();
-        valid = parse(&bytes, &mut table, |_, _, _, _| true) as u64;
-        for (i, name) in table.into_iter().enumerate() {
-            names.insert(Arc::from(name.as_str()), i as u16);
+    if !was_pending {
+        use std::io::Seek;
+        file.seek(io::SeekFrom::Start(0))?;
+        if let Some(bytes) = read_limited(&mut file, DAY_FILE_LIMIT)?
+            && let Some(detected) = Format::of(&bytes)
+        {
+            format = detected;
+            let mut table = Vec::new();
+            valid = parse(&bytes, &mut table, |_, _, _, _| true) as u64;
+            for (i, name) in table.into_iter().enumerate() {
+                names.insert(Arc::from(name.as_str()), i as u16);
+            }
         }
     }
-    let file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&path)?;
     file.set_len(valid)?;
     let mut out = BufWriter::new(file);
     use std::io::Seek;
@@ -3886,6 +3937,57 @@ mod tests {
                 .matches("\r\n")
                 .count(),
             1
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn open_day_rejects_linked_files_and_starts_unknown_magic_fresh() {
+        let dir = temp_dir("open-links");
+        fs::create_dir_all(&dir).unwrap();
+        let day = 20_737;
+        let base = day * DAY_MS;
+        let path = day_path(&dir, day);
+        let victim = dir.join("victim.bin");
+        fs::write(&victim, b"untouched victim").unwrap();
+        fs::hard_link(&victim, &path).unwrap();
+        let error = match open_day(&dir, day) {
+            Err(error) => error,
+            Ok(_) => panic!("a hard link was accepted as a day file"),
+        };
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(fs::read(&victim).unwrap(), b"untouched victim");
+        fs::remove_file(&path).unwrap();
+
+        if std::os::windows::fs::symlink_file(&victim, &path).is_ok() {
+            let error = match open_day(&dir, day) {
+                Err(error) => error,
+                Ok(_) => panic!("a symlink was accepted as a day file"),
+            };
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert_eq!(fs::read(&victim).unwrap(), b"untouched victim");
+            fs::remove_file(&path).unwrap();
+        }
+
+        fs::write(&path, b"unknown magic file contents").unwrap();
+        let mut rec = HistoryRecorder::new(dir.clone());
+        for i in 0..11 {
+            rec.record(&snapshot(
+                base + i * 1000,
+                5.0,
+                vec![proc(1, "a.exe", 1.0, 1 << 20)],
+            ));
+        }
+        drop(rec);
+        let bytes = fs::read(&path).unwrap();
+        assert!(bytes.starts_with(MAGIC));
+        assert!(!bytes.windows(7).any(|window| window == b"unknown"));
+        assert_eq!(
+            series(&dir, base, base + 10_000, 10)
+                .into_iter()
+                .map(|point| point.ts)
+                .collect::<Vec<_>>(),
+            vec![base, base + 5_000]
         );
         let _ = fs::remove_dir_all(&dir);
     }

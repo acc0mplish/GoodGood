@@ -202,44 +202,52 @@ export async function buildRelease(root, cache, downloads, feeds) {
       )
     )
       throw Error(`Invalid installer in ${channel} channel`);
+    const portable = manifest.platforms?.["windows-x86_64-portable"];
+    if (
+      portable?.url !== `${upstream}/${names.portable}` ||
+      typeof portable.signature !== "string" ||
+      !portable.signature.trim()
+    )
+      throw Error(`Invalid portable in ${channel} channel`);
     const versionCache = join(cache, `v${version}`);
-    const output = join(downloads, `v${version}`);
-    await Promise.all([
-      mkdir(versionCache, { recursive: true }),
-      mkdir(output, { recursive: true }),
-    ]);
+    await mkdir(versionCache, { recursive: true });
     if (!versions.has(version)) {
       const sums = await smallText(`${upstream}/SHA256SUMS.txt`);
       const checksums = readChecksums(sums, Object.values(names));
-      const files = Object.fromEntries(
-        await Promise.all(
-          Object.entries(names).map(async ([kind, name]) => {
-            const path = join(versionCache, name);
-            const sha256 = checksums.get(name);
-            const size = await artifact(`${upstream}/${name}`, path, sha256);
-            // Larger assets and older versions resolve to the original, versioned release.
-            if (size <= assetLimit) await copyFile(path, join(output, name));
-            return [
-              kind,
-              {
-                name,
-                size,
-                sha256,
-                url: `${downloadOrigin}/v${version}/${name}`,
-                upstream: `${upstream}/${name}`,
-              },
-            ];
-          }),
-        ),
+      const artifacts = await Promise.all(
+        Object.entries(names).map(async ([kind, name]) => {
+          const path = join(versionCache, name);
+          const sha256 = checksums.get(name);
+          const size = await artifact(`${upstream}/${name}`, path, sha256);
+          return [
+            kind,
+            {
+              name,
+              size,
+              sha256,
+              url: `${downloadOrigin}/v${version}/${name}`,
+              upstream: `${upstream}/${name}`,
+            },
+            path,
+          ];
+        }),
       );
-      await writeFile(join(output, "SHA256SUMS.txt"), sums);
-      versions.set(version, { version, files });
+      versions.set(version, {
+        version,
+        files: Object.fromEntries(artifacts.map(([kind, file]) => [kind, file])),
+        paths: Object.fromEntries(artifacts.map(([kind, , path]) => [kind, path])),
+        sums,
+        mirrored: false,
+      });
     }
+    const current = versions.get(version);
     const sigPath = join(versionCache, `${channel}.sig`);
     for (const sig of new Set(windows.map((p) => p.signature))) {
       await writeFile(sigPath, sig);
-      verify(root, version, join(versionCache, names.installer), sigPath);
+      verify(root, version, current.paths.installer, sigPath);
     }
+    await writeFile(sigPath, portable.signature);
+    verify(root, version, current.paths.portable, sigPath);
     if (manifest.goodgood) {
       const { releaseNotes, signature } = manifest.goodgood;
       if (
@@ -255,7 +263,18 @@ export async function buildRelease(root, cache, downloads, feeds) {
       ]);
       verify(root, version, notesPath, sigPath);
     }
-    for (const p of windows) p.url = versions.get(version).files.installer.url;
+    if (!current.mirrored) {
+      const output = join(downloads, `v${version}`);
+      await mkdir(output, { recursive: true });
+      for (const [kind, file] of Object.entries(current.files)) {
+        // Larger assets and older versions resolve to the original, versioned release.
+        if (file.size <= assetLimit)
+          await copyFile(current.paths[kind], join(output, file.name));
+      }
+      await writeFile(join(output, "SHA256SUMS.txt"), current.sums);
+      current.mirrored = true;
+    }
+    for (const p of windows) p.url = current.files.installer.url;
     await writeFile(
       join(feeds, `${channel}.json`),
       JSON.stringify(manifest) + "\n",

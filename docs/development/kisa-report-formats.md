@@ -120,7 +120,7 @@ goodgood-document::font (번들 글꼴) ──┬─► pdf::encode()           
 - 화면의 "인쇄" 단추에서 `PrintDlgExW`로 프린터를 고른다. 쪽 목록을 프린터 장치 컨텍스트에 그린다(`StartDocW`·`StartPage`·`ExtTextOutW`·`EndPage`·`EndDoc`). 쪽 목록은 PDF와 같은 글자 색·카드 테두리·두 단 위치를 실어 오고 테두리 사각형과 둥근 모서리를 GDI로 그린다. 글꼴과 벡터 출력은 프린터 드라이버가 맡고 라스터화하지 않는다.
 - 글자의 가로 위치는 PDF와 같은 계산값을 쓴다. 글꼴 대체가 있는 줄은 글꼴마다 `HFONT`를 바꿔 각 글자를 계산한 위치에 그려서 인쇄의 줄바꿈과 쪽 수가 PDF와 같다. 쪽 목록의 그림 연산은 같은 배치 위치에 GDI `StretchDIBits`로 그린다.
 - 프린터 선택과 그리기는 한 작업 스레드에서 한다. `PrintDlgExW`는 작업 스레드에서 COM을 초기화한 뒤 띄우고, 장치 컨텍스트는 같은 스레드에서 만들고 쓰고 닫는다. 인터페이스 스레드는 인쇄 대화 상자가 열려 있어도 메시지를 계속 처리한다.
-- `StartDocW`의 `lpszOutput`은 "Microsoft Print to PDF"일 때만 임시 고유 경로(그 파일이 없는지 먼저 확인)로 넘기고, 실제 프린터에는 넘기지 않는다. 출력 경로를 넘기면 스풀 출력이 프린터 포트 대신 그 파일로 간다. "Microsoft Print to PDF"는 출력 경로가 없거나 파일이 이미 있으면 파일 이름 대화 상자를 띄운다. 인쇄에 시간 상한을 두고 취소는 오류가 아닌 결과로 돌려준다.
+- `StartDocW`의 `lpszOutput`은 "Microsoft Print to PDF"일 때만 임시 고유 경로로 넘기고, 실제 프린터에는 넘기지 않는다. 경로는 사용자 temp 아래에 예측할 수 없는 이름으로 새 디렉터리를 만들고 그 안에 고르며, `symlink_metadata()`가 NotFound이고 재분석 지점이 아닌지 확인한다. 출력 경로를 넘기면 스풀 출력이 프린터 포트 대신 그 파일로 간다. "Microsoft Print to PDF"는 출력 경로가 없거나 파일이 이미 있으면 파일 이름 대화 상자를 띄운다. 인쇄에 시간 상한을 두고 취소는 오류가 아닌 결과로 돌려준다.
 - `PrintDlgExW`와 `StartDocW`에 쓰는 `windows` crate 기능 `Win32_UI_Controls_Dialogs`, `Win32_Graphics_Printing`을 루트 `Cargo.toml`에 더한다.
 
 ### CLI와 화면

@@ -1512,8 +1512,44 @@ fn judge_route(
     }
 }
 
+fn percent_decoded_query_key(key: &str) -> String {
+    let bytes = key.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%'
+            && index + 2 < bytes.len()
+            && let (Some(high), Some(low)) =
+                (hex_digit(bytes[index + 1]), hex_digit(bytes[index + 2]))
+        {
+            decoded.push(high * 16 + low);
+            index += 3;
+        } else {
+            decoded.push(if bytes[index] == b'+' {
+                b' '
+            } else {
+                bytes[index]
+            });
+            index += 1;
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
+fn hex_digit(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
 pub fn sensitive_query_key(key: &str) -> bool {
-    let key = key.to_ascii_lowercase();
+    let decoded = percent_decoded_query_key(key);
+    let key = decoded
+        .trim_matches(|c: char| c.is_whitespace() || c.is_control())
+        .to_ascii_lowercase();
     matches!(
         key.as_str(),
         "token"
@@ -1926,6 +1962,33 @@ mod tests {
         assert!(masked.contains("page=2"));
         assert!(!masked.contains("abc"));
         assert!(!masked.contains("xyz"));
+    }
+
+    #[test]
+    fn percent_encoded_sensitive_query_names_are_masked_but_keep_their_spelling() {
+        for key in [
+            "%74oken",
+            "%61pi%5Fkey",
+            "API%5FKEY",
+            "%54OKEN",
+            "token%20",
+            "+token+",
+            "%00secret%00",
+            "user%5Fpassword",
+        ] {
+            assert!(sensitive_query_key(key), "{key}");
+        }
+        for key in ["%70age", "page", "api%2Dkey", "monkey"] {
+            assert!(!sensitive_query_key(key), "{key}");
+        }
+        assert_eq!(
+            mask_query("/a?%74oken=abc&%70age=2&Api%5FKey=xyz"),
+            "/a?%74oken=•••&%70age=2&Api%5FKey=•••"
+        );
+        assert_eq!(
+            mask_url("https://x.test/a?%74oken=abc#frag"),
+            "https://x.test/a?%74oken=•••#frag"
+        );
     }
 
     #[test]

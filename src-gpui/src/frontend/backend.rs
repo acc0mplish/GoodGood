@@ -2188,6 +2188,12 @@ impl Desktop {
                         self.traffic_scroll = UniformListScrollHandle::new();
                     }
                 }
+                "hostAll" => {
+                    if self.query.trim().starts_with("host:") {
+                        self.query.clear();
+                        self.traffic_scroll = UniformListScrollHandle::new();
+                    }
+                }
                 "toggleKnown" => {
                     let Some(host) = value.as_str().filter(|host| !host.is_empty()) else {
                         return;

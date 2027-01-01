@@ -1765,14 +1765,83 @@ impl Desktop {
             }
         }
         if !hosts.is_empty() {
-            panel = panel.child(
+            let selected_host = self
+                .query
+                .trim()
+                .strip_prefix("host:")
+                .filter(|host| !host.is_empty() && !host.chars().any(char::is_whitespace))
+                .map(str::to_owned);
+            let mut hosts_head = div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_size(theme::font(11.))
+                .font_weight(theme::LABEL_WEIGHT)
+                .text_color(p.muted)
+                .child(label("connections.traffic.diagnosis.hostsTitle"))
+                .child(chip(
+                    "traffic-hosts-all".into(),
+                    label("connections.traffic.diagnosis.hostAll"),
+                    "hostAll",
+                    Value::Null,
+                    selected_host.is_none(),
+                ));
+            if let Some(host) = &selected_host {
+                hosts_head = hosts_head.child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_family(mono.clone())
+                        .text_color(p.accent)
+                        .child(host.clone()),
+                );
+            }
+            panel = panel.child(hosts_head);
+            let head_cell = |key: &str, width: Option<Pixels>| {
                 div()
-                    .text_size(theme::font(11.))
-                    .font_weight(theme::LABEL_WEIGHT)
+                    .min_w_0()
+                    .when_some(width, |d, width| d.w(width).flex_shrink_0().text_right())
+                    .when(width.is_none(), |d| d.flex_1())
+                    .text_size(theme::font(10.))
                     .text_color(p.muted)
-                    .child(label("connections.traffic.diagnosis.hostsTitle")),
+                    .child(label(key))
+            };
+            let stat_head = |name: &'static str| {
+                div()
+                    .w(px(46.))
+                    .flex_shrink_0()
+                    .text_right()
+                    .text_size(theme::font(10.))
+                    .text_color(p.muted)
+                    .child(name)
+            };
+            let mut table = div().flex().flex_col().min_w(px(580.));
+            table = table.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .px(px(6.))
+                    .h(px(20.))
+                    .border_b_1()
+                    .border_color(p.stroke)
+                    .child(head_cell("connections.traffic.diagnosis.hostColumn", None))
+                    .child(head_cell(
+                        "connections.traffic.diagnosis.requestsColumn",
+                        Some(px(54.)),
+                    ))
+                    .child(head_cell(
+                        "connections.traffic.diagnosis.errorsColumn",
+                        Some(px(84.)),
+                    ))
+                    .child(stat_head("P50"))
+                    .child(stat_head("P95"))
+                    .child(stat_head("P99"))
+                    .child(head_cell(
+                        "connections.traffic.diagnosis.statusColumn",
+                        Some(px(116.)),
+                    )),
             );
-            let mut list = div().flex().flex_col().gap(px(1.));
             for host in &hosts {
                 let name = text(host, "host").to_owned();
                 let requests = host["requests"].as_u64().unwrap_or(0);
@@ -1784,49 +1853,62 @@ impl Desktop {
                     .map(|rate| (rate * 100.).round() as u64)
                     .unwrap_or(0);
                 let known_host = host["knownService"].as_bool().unwrap_or(false);
-                let latency = match (
-                    host["p50Ms"].as_u64(),
-                    host["p95Ms"].as_u64(),
-                    host["p99Ms"].as_u64(),
-                ) {
-                    (Some(p50), Some(p95), Some(p99)) => {
-                        tr!(
-                            "connections.traffic.diagnosis.hostLatency",
-                            p50 = duration_ms_text(p50),
-                            p95 = duration_ms_text(p95),
-                            p99 = duration_ms_text(p99)
-                        )
-                    }
-                    _ => label("connections.traffic.diagnosis.hostNoLatency"),
-                };
-                let error_text = if errors > 0 {
-                    tr!(
-                        "connections.traffic.diagnosis.hostErrors",
-                        errors = errors,
-                        percent = rate
-                    )
-                } else {
-                    label("connections.traffic.diagnosis.hostNoErrors")
+                let active = selected_host.as_deref() == Some(name.as_str());
+                let p50 = host["p50Ms"]
+                    .as_u64()
+                    .map(duration_ms_text)
+                    .unwrap_or_else(|| "-".into());
+                let p95 = host["p95Ms"]
+                    .as_u64()
+                    .map(duration_ms_text)
+                    .unwrap_or_else(|| "-".into());
+                let p99 = host["p99Ms"]
+                    .as_u64()
+                    .map(duration_ms_text)
+                    .unwrap_or_else(|| "-".into());
+                let low = !sufficient && completed > 0;
+                let (status_text, status_color) = match (low, known_host) {
+                    (true, true) => (
+                        format!(
+                            "{} · {}",
+                            tr!("connections.traffic.diagnosis.hostLow", samples = completed),
+                            label("connections.traffic.diagnosis.knownBadge")
+                        ),
+                        p.io,
+                    ),
+                    (true, false) => (
+                        tr!("connections.traffic.diagnosis.hostLow", samples = completed),
+                        p.io,
+                    ),
+                    (false, true) => (label("connections.traffic.diagnosis.knownBadge"), p.muted),
+                    (false, false) => (label("connections.traffic.diagnosis.hostOk"), p.muted),
                 };
                 let click_view = owner.clone();
                 let target = name.clone();
                 let mut row = div()
                     .id(format!("traffic-host-{name}"))
                     .flex()
-                    .flex_wrap()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(px(6.))
                     .px(px(6.))
-                    .py(px(2.))
+                    .h(px(24.))
                     .rounded(px(3.))
                     .text_size(theme::font(11.))
                     .cursor_pointer()
+                    .when(active, |d| d.bg(p.accent.opacity(0.12)))
                     .hover(move |s| s.bg(p.hover))
                     .on_click(move |_, window, cx| {
                         if let Some(view) = click_view.upgrade() {
                             view.update(cx, |this, cx| {
                                 this.act(
-                                    Action::Traffic("hostFilter".into(), json!(target)),
+                                    Action::Traffic(
+                                        if active {
+                                            "hostAll".into()
+                                        } else {
+                                            "hostFilter".into()
+                                        },
+                                        if active { Value::Null } else { json!(target) },
+                                    ),
                                     window,
                                     cx,
                                 );
@@ -1835,36 +1917,61 @@ impl Desktop {
                     })
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
                             .font_family(mono.clone())
-                            .text_color(p.ink)
+                            .text_color(if active { p.accent } else { p.ink })
                             .child(name.clone()),
                     )
-                    .child(div().text_color(p.muted).child(tr!(
-                        "connections.traffic.diagnosis.hostRequests",
-                        count = requests
-                    )))
                     .child(
                         div()
-                            .text_color(if errors > 0 { p.danger } else { p.muted })
-                            .child(error_text),
+                            .w(px(54.))
+                            .flex_shrink_0()
+                            .text_right()
+                            .text_color(p.muted)
+                            .child(requests.to_string()),
                     )
-                    .child(div().text_color(p.muted).child(latency));
-                if !sufficient && completed > 0 {
-                    row = row.child(div().text_color(p.io).child(tr!(
-                        "connections.traffic.diagnosis.hostLow",
-                        samples = completed
-                    )));
-                }
-                if known_host {
+                    .child(
+                        div()
+                            .w(px(84.))
+                            .flex_shrink_0()
+                            .text_right()
+                            .text_color(if errors > 0 { p.danger } else { p.muted })
+                            .child(if errors > 0 {
+                                format!("{errors} · {rate}%")
+                            } else {
+                                "0".to_owned()
+                            }),
+                    );
+                for value in [p50, p95, p99] {
                     row = row.child(
                         div()
+                            .w(px(46.))
+                            .flex_shrink_0()
+                            .text_right()
+                            .font_family(mono.clone())
                             .text_color(p.muted)
-                            .child(label("connections.traffic.diagnosis.knownBadge")),
+                            .child(value),
                     );
                 }
-                list = list.child(row);
+                row = row.child(
+                    div()
+                        .w(px(116.))
+                        .flex_shrink_0()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(status_color)
+                        .child(status_text),
+                );
+                table = table.child(row);
             }
-            panel = panel.child(div().max_h(px(150.)).overflow_y_scrollbar().child(list));
+            panel = panel.child(
+                div()
+                    .max_h(px(150.))
+                    .overflow_y_scrollbar()
+                    .child(div().overflow_x_scrollbar().child(table)),
+            );
         }
         Some(panel.into_any_element())
     }

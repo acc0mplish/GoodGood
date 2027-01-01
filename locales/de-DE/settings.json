@@ -9,7 +9,8 @@
     "data": "Daten und Verlauf",
     "rules": "Regeln",
     "update": "Updates",
-    "profiles": "Profile"
+    "profiles": "Profile",
+    "changed": "Geänderte Einstellungen"
   },
   "toggle": {
     "on": "Ein",
@@ -376,6 +377,44 @@
       "exportFailed": "Einstellungen konnten nicht exportiert werden.",
       "importFailed": "Einstellungen konnten nicht importiert werden.",
       "rollbackFailed": "Die Einstellungen konnten nicht gespeichert und die Oberflächenvoreinstellungen auch nicht wiederhergestellt werden."
+    }
+  },
+  "changed": {
+    "title": "Geänderte Einstellungen",
+    "desc": "Einstellungen, die von ihren Standardwerten abweichen. Wählen Sie einen Eintrag aus, um zur Einstellung zu springen.",
+    "empty": "Keine Einstellung weicht vom Standardwert ab.",
+    "count": "Geändert: {count}",
+    "currentValue": "Aktuell: {value}",
+    "defaultValue": "Standard: {value}",
+    "profileNote": "Wird vom aktiven Profil „{profile}“ festgelegt.",
+    "profileResetNote": "Der im aktiven Profil „{profile}“ gespeicherte Wert ändert sich ebenfalls.",
+    "reset": "Zurücksetzen",
+    "resetLabel": "{name} auf den Standardwert zurücksetzen",
+    "resetAll": "Alle zurücksetzen",
+    "resetTitle": "Auf Standardwert zurücksetzen?",
+    "resetBody": "Setzt „{name}“ auf den Standardwert zurück.",
+    "resetAllTitle": "Alle Änderungen zurücksetzen?",
+    "resetAllBody": "Setzt {count} Einstellungen, die vom Standardwert abweichen, zurück.",
+    "resetAllProfile": "Die im aktiven Profil „{profile}“ gespeicherten Werte ändern sich ebenfalls.",
+    "resetDone": "Die Einstellungen wurden auf ihre Standardwerte zurückgesetzt.",
+    "resetFailed": "Die Einstellungen konnten nicht zurückgesetzt werden: {error}",
+    "openLabel": "{name}, aktuell {current}, Standard {default}, Kategorie {category}. Auswählen, um zur Einstellung zu springen.",
+    "alertDuration": "Mindestdauer der Warnung für {name}",
+    "rulesCount": "Regeln: {count}",
+    "itemsCount": "Einträge: {count}",
+    "limits": "Warnung {caution} · Gefahr {danger}",
+    "followSystem": "Folgt Windows",
+    "none": "Keine",
+    "netUnit": {
+      "bytes": "MB/s",
+      "bits": "Mbps"
+    },
+    "diskUnit": {
+      "auto": "Automatisch",
+      "MB": "MB",
+      "MiB": "MiB",
+      "GB": "GB",
+      "GiB": "GiB"
     }
   },
   "rules": {

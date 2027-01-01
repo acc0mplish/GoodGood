@@ -9,7 +9,8 @@
     "data": "Données et historique",
     "rules": "Règles",
     "update": "Mises à jour",
-    "profiles": "Profils"
+    "profiles": "Profils",
+    "changed": "Paramètres modifiés"
   },
   "toggle": {
     "on": "Activé",
@@ -376,6 +377,44 @@
       "exportFailed": "Impossible d’exporter les paramètres.",
       "importFailed": "Impossible d’importer les paramètres.",
       "rollbackFailed": "Impossible d’enregistrer les paramètres, et les préférences d’interface n’ont pas pu être rétablies."
+    }
+  },
+  "changed": {
+    "title": "Paramètres modifiés",
+    "desc": "Paramètres dont la valeur diffère de la valeur par défaut. Sélectionnez un élément pour accéder à son paramètre.",
+    "empty": "Aucun paramètre ne diffère de sa valeur par défaut.",
+    "count": "Modifiés : {count}",
+    "currentValue": "Actuel : {value}",
+    "defaultValue": "Par défaut : {value}",
+    "profileNote": "Défini par le profil actif « {profile} ».",
+    "profileResetNote": "La valeur enregistrée dans le profil actif « {profile} » change aussi.",
+    "reset": "Rétablir",
+    "resetLabel": "Rétablir {name} par défaut",
+    "resetAll": "Tout rétablir",
+    "resetTitle": "Rétablir la valeur par défaut ?",
+    "resetBody": "Rétablit « {name} » par défaut.",
+    "resetAllTitle": "Rétablir toutes les modifications ?",
+    "resetAllBody": "Rétablit {count} paramètres qui diffèrent de leur valeur par défaut.",
+    "resetAllProfile": "Les valeurs enregistrées dans le profil actif « {profile} » changent aussi.",
+    "resetDone": "Paramètres rétablis par défaut.",
+    "resetFailed": "Impossible de rétablir les paramètres : {error}",
+    "openLabel": "{name}, actuel {current}, défaut {default}, catégorie {category}. Sélectionner pour accéder au paramètre.",
+    "alertDuration": "Durée minimale de l’alerte {name}",
+    "rulesCount": "Règles : {count}",
+    "itemsCount": "Éléments : {count}",
+    "limits": "Avertissement {caution} · Danger {danger}",
+    "followSystem": "Suit Windows",
+    "none": "Aucun",
+    "netUnit": {
+      "bytes": "MB/s",
+      "bits": "Mbps"
+    },
+    "diskUnit": {
+      "auto": "Automatique",
+      "MB": "MB",
+      "MiB": "MiB",
+      "GB": "GB",
+      "GiB": "GiB"
     }
   },
   "rules": {

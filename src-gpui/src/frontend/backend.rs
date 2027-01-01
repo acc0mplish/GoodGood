@@ -47,6 +47,7 @@ impl Desktop {
                     | "set_profile_rename"
                     | "set_profile_delete"
                     | "set_profile_reset"
+                    | "reset_settings"
                     | "taskbar_monitors"
                     | "taskbar_monitor_status"
             ) {

@@ -1905,6 +1905,39 @@ pub fn pick_settings_import(
     }))
 }
 
+/// Applies each saved setting that takes effect at once. Only immediate
+/// effects: no privilege action and no network request is started here (a
+/// changed channel just forgets a saved download). Callers run it after both
+/// files are saved.
+fn apply_saved_settings(
+    app: &crate::native_runtime::Host,
+    state: &AppState,
+    dir: &HistoryDir,
+    saved: &crate::settings::Settings,
+) {
+    crate::catalog::set_locale(saved.language.resolve());
+    crate::shell::apply_language(app);
+    crate::shell::apply_theme(app, saved.theme);
+    log::info!(
+        "hardware acceleration set; enabled={}",
+        saved.hardware_acceleration
+    );
+    gpui_kit::gpui::set_windows_software_rendering(!saved.hardware_acceleration);
+    state.sampler.send(saved.background_intervals());
+    state
+        .sampler
+        .send(Control::SetHistoryDir(saved.history.then(|| dir.0.clone())));
+    state.rules.set_events_persist(saved.history);
+    state.rules.set_rules(saved.rules.clone());
+    state
+        .sampler
+        .send(Control::SetKernelSensors(saved.kernel_sensors));
+    state.sampler.send(Control::Refresh);
+    crate::shell::apply_tray(saved);
+    crate::shell::apply_taskbar_monitor(app, &saved.taskbar_monitor);
+    crate::hotkey::apply_saved(app);
+}
+
 /// Applies the settings file whose preview was confirmed over the local
 /// machine's excluded settings, saves it, and applies each setting that takes
 /// effect at once. Returns the merged settings view and preferences for the
@@ -1941,27 +1974,7 @@ pub fn apply_settings_import(
         _ => "io",
     })?;
     let saved = plan.settings.clone();
-    // Immediate effects only: no privilege action and no network request is
-    // started here (a changed channel just forgets a saved download). They
-    // wait until both files are saved.
-    crate::catalog::set_locale(saved.language.resolve());
-    crate::shell::apply_language(&app);
-    crate::shell::apply_theme(&app, saved.theme);
-    log::info!(
-        "hardware acceleration set; enabled={}",
-        saved.hardware_acceleration
-    );
-    gpui_kit::gpui::set_windows_software_rendering(!saved.hardware_acceleration);
-    state.sampler.send(saved.background_intervals());
-    state
-        .sampler
-        .send(Control::SetHistoryDir(saved.history.then(|| dir.0.clone())));
-    state.rules.set_events_persist(saved.history);
-    state.rules.set_rules(saved.rules.clone());
-    state.sampler.send(Control::Refresh);
-    crate::shell::apply_tray(&saved);
-    crate::shell::apply_taskbar_monitor(&app, &saved.taskbar_monitor);
-    crate::hotkey::apply_saved(&app);
+    apply_saved_settings(&app, &state, &dir, &saved);
     if local.update_channel != saved.update_channel {
         updater::reset(&app);
     }
@@ -1979,6 +1992,70 @@ pub fn apply_settings_import(
         "changedPreferences": plan.changed_preferences,
         "rules": plan.rules,
         "unknownKeys": plan.unknown_keys,
+    }))
+}
+
+/// Returns changed settings and interface preferences to their defaults,
+/// saving both files with the same rollback as an import and applying each
+/// immediate effect. `preferences` is the interface's current preference map;
+/// the returned `preferences` replaces it in memory.
+pub fn reset_settings(
+    app: crate::native_runtime::Host,
+    state: State<'_, AppState>,
+    dir: State<'_, HistoryDir>,
+    preferences: serde_json::Value,
+    keys: Vec<String>,
+    preference_keys: Vec<String>,
+) -> Result<serde_json::Value, String> {
+    let preferences: goodgood_app::preferences::Preferences =
+        serde_json::from_value(preferences).map_err(|_| "io".to_owned())?;
+    let store = app.state::<SettingsStore>();
+    let local = store.get();
+    let mut next_settings = local.clone();
+    goodgood_app::settings::changed::reset_settings(&mut next_settings, &keys)
+        .map_err(|_| tr!("app.invalidRequest"))?;
+    crate::settings::check_imported_hotkey(&mut next_settings).map_err(str::to_owned)?;
+    let mut next_preferences = preferences.clone();
+    goodgood_app::settings::changed::reset_preferences(&mut next_preferences, &preference_keys)
+        .map_err(|_| tr!("app.invalidRequest"))?;
+    let plan = goodgood_app::settings::transfer::ImportPlan {
+        app_version: None,
+        exported_at: None,
+        settings: next_settings,
+        preferences: next_preferences,
+        changed_settings: 0,
+        changed_preferences: 0,
+        rules: 0,
+        unknown_keys: 0,
+    };
+    let preferences_path = app
+        .path()
+        .app_config_dir()
+        .map_err(|_| "io".to_owned())?
+        .join("preferences.json");
+    goodgood_app::settings::transfer::save_import(
+        &preferences_path,
+        &plan,
+        &preferences,
+        |saved| store.update(|current| *current = saved.clone()).map(|_| ()),
+    )
+    .map_err(|error| match error {
+        goodgood_app::settings::transfer::ImportSaveError::Rollback => "rollbackFailed",
+        _ => "io",
+    })?;
+    let saved = plan.settings.clone();
+    apply_saved_settings(&app, &state, &dir, &saved);
+    if local.update_channel != saved.update_channel {
+        updater::reset(&app);
+    }
+    log::info!(
+        "settings reset; settings={}; preferences={}",
+        keys.len(),
+        preference_keys.len()
+    );
+    Ok(serde_json::json!({
+        "view": settings_view(&app),
+        "preferences": plan.preferences,
     }))
 }
 

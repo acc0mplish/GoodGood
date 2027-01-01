@@ -9,7 +9,8 @@
     "data": "데이터 및 기록",
     "rules": "규칙",
     "update": "업데이트",
-    "profiles": "프로필"
+    "profiles": "프로필",
+    "changed": "변경된 항목"
   },
   "toggle": {
     "on": "켜짐",
@@ -376,6 +377,44 @@
       "exportFailed": "설정을 내보내지 못했습니다.",
       "importFailed": "설정을 가져오지 못했습니다.",
       "rollbackFailed": "설정을 저장하지 못했고 화면 기본 설정도 되돌리지 못했습니다."
+    }
+  },
+  "changed": {
+    "title": "변경된 항목",
+    "desc": "기본값과 다른 설정만 모아 보여 줍니다. 항목을 누르면 해당 설정으로 이동합니다.",
+    "empty": "기본값과 다른 설정이 없습니다.",
+    "count": "변경된 항목 {count}개",
+    "currentValue": "현재 {value}",
+    "defaultValue": "기본값 {value}",
+    "profileNote": "활성 프로필 '{profile}'의 값입니다.",
+    "profileResetNote": "활성 프로필 '{profile}'에 저장된 값도 함께 바뀝니다.",
+    "reset": "되돌리기",
+    "resetLabel": "{name}을(를) 기본값으로 되돌리기",
+    "resetAll": "모두 되돌리기",
+    "resetTitle": "기본값으로 되돌릴까요?",
+    "resetBody": "'{name}' 설정을 기본값으로 되돌립니다.",
+    "resetAllTitle": "모든 변경 사항을 되돌릴까요?",
+    "resetAllBody": "기본값과 다른 설정 {count}개를 모두 되돌립니다.",
+    "resetAllProfile": "활성 프로필 '{profile}'에 저장된 값도 함께 바뀝니다.",
+    "resetDone": "설정을 기본값으로 되돌렸습니다.",
+    "resetFailed": "설정을 되돌리지 못했습니다: {error}",
+    "openLabel": "{name}, 현재 {current}, 기본값 {default}, 분류 {category}. 누르면 해당 설정으로 이동합니다.",
+    "alertDuration": "{name} 경고 최소 지속 시간",
+    "rulesCount": "규칙 {count}개",
+    "itemsCount": "항목 {count}개",
+    "limits": "주의 {caution} · 위험 {danger}",
+    "followSystem": "Windows 설정 따름",
+    "none": "없음",
+    "netUnit": {
+      "bytes": "MB/s",
+      "bits": "Mbps"
+    },
+    "diskUnit": {
+      "auto": "자동",
+      "MB": "MB",
+      "MiB": "MiB",
+      "GB": "GB",
+      "GiB": "GiB"
     }
   },
   "rules": {

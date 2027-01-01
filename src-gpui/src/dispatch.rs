@@ -542,6 +542,16 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         )
         .map(|value| serde_json::to_value(value).expect("serializable command response"))
         .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "reset_settings" => crate::commands::reset_settings(
+            host.clone(),
+            host.state(),
+            host.state(),
+            argument::<serde_json::Value>(&args, "preferences")?,
+            argument::<Vec<String>>(&args, "keys")?,
+            argument::<Vec<String>>(&args, "preferenceKeys")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "preview_rules" => Ok(serde_json::to_value(crate::commands::preview_rules(
             host.state(),
             host.state(),

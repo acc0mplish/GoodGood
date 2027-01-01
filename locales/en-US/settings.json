@@ -9,7 +9,8 @@
     "data": "Data and history",
     "rules": "Rules",
     "update": "Updates",
-    "profiles": "Profiles"
+    "profiles": "Profiles",
+    "changed": "Changed settings"
   },
   "toggle": {
     "on": "On",
@@ -376,6 +377,44 @@
       "exportFailed": "Couldn't export settings.",
       "importFailed": "Couldn't import settings.",
       "rollbackFailed": "Couldn't save the settings, and the interface preferences couldn't be restored either."
+    }
+  },
+  "changed": {
+    "title": "Changed settings",
+    "desc": "Settings that differ from their defaults. Select an item to go to its setting.",
+    "empty": "No settings differ from their defaults.",
+    "count": "Changed: {count}",
+    "currentValue": "Current: {value}",
+    "defaultValue": "Default: {value}",
+    "profileNote": "Set by the active profile '{profile}'.",
+    "profileResetNote": "The value saved in the active profile '{profile}' changes too.",
+    "reset": "Reset",
+    "resetLabel": "Reset {name} to its default",
+    "resetAll": "Reset all",
+    "resetTitle": "Reset to default?",
+    "resetBody": "Resets '{name}' to its default.",
+    "resetAllTitle": "Reset every change?",
+    "resetAllBody": "Resets {count} settings that differ from their defaults.",
+    "resetAllProfile": "Values saved in the active profile '{profile}' change too.",
+    "resetDone": "Settings reset to their defaults.",
+    "resetFailed": "Couldn't reset the settings: {error}",
+    "openLabel": "{name}, current {current}, default {default}, category {category}. Select to go to the setting.",
+    "alertDuration": "{name} alert minimum duration",
+    "rulesCount": "Rules: {count}",
+    "itemsCount": "Items: {count}",
+    "limits": "Warning {caution} · Danger {danger}",
+    "followSystem": "Follows Windows",
+    "none": "None",
+    "netUnit": {
+      "bytes": "MB/s",
+      "bits": "Mbps"
+    },
+    "diskUnit": {
+      "auto": "Automatic",
+      "MB": "MB",
+      "MiB": "MiB",
+      "GB": "GB",
+      "GiB": "GiB"
     }
   },
   "rules": {

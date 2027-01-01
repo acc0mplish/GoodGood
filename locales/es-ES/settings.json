@@ -9,7 +9,8 @@
     "data": "Datos e historial",
     "rules": "Reglas",
     "update": "Actualizaciones",
-    "profiles": "Perfiles"
+    "profiles": "Perfiles",
+    "changed": "Ajustes modificados"
   },
   "toggle": {
     "on": "Activado",
@@ -376,6 +377,44 @@
       "exportFailed": "No se pudo exportar la configuración.",
       "importFailed": "No se pudo importar la configuración.",
       "rollbackFailed": "No se pudo guardar la configuración y tampoco se pudieron restaurar las preferencias de interfaz."
+    }
+  },
+  "changed": {
+    "title": "Ajustes modificados",
+    "desc": "Ajustes que difieren de sus valores predeterminados. Seleccione un elemento para ir a su ajuste.",
+    "empty": "Ningún ajuste difiere de su valor predeterminado.",
+    "count": "Modificados: {count}",
+    "currentValue": "Actual: {value}",
+    "defaultValue": "Predeterminado: {value}",
+    "profileNote": "Lo define el perfil activo «{profile}».",
+    "profileResetNote": "El valor guardado en el perfil activo «{profile}» también cambia.",
+    "reset": "Restablecer",
+    "resetLabel": "Restablecer {name} a su valor predeterminado",
+    "resetAll": "Restablecer todo",
+    "resetTitle": "¿Restablecer al valor predeterminado?",
+    "resetBody": "Restablece «{name}» a su valor predeterminado.",
+    "resetAllTitle": "¿Restablecer todos los cambios?",
+    "resetAllBody": "Restablece {count} ajustes que difieren de sus valores predeterminados.",
+    "resetAllProfile": "Los valores guardados en el perfil activo «{profile}» también cambian.",
+    "resetDone": "Se restablecieron los ajustes a sus valores predeterminados.",
+    "resetFailed": "No se pudieron restablecer los ajustes: {error}",
+    "openLabel": "{name}, actual {current}, predeterminado {default}, categoría {category}. Seleccione para ir al ajuste.",
+    "alertDuration": "Duración mínima de la alerta de {name}",
+    "rulesCount": "Reglas: {count}",
+    "itemsCount": "Elementos: {count}",
+    "limits": "Aviso {caution} · Peligro {danger}",
+    "followSystem": "Sigue Windows",
+    "none": "Ninguno",
+    "netUnit": {
+      "bytes": "MB/s",
+      "bits": "Mbps"
+    },
+    "diskUnit": {
+      "auto": "Automático",
+      "MB": "MB",
+      "MiB": "MiB",
+      "GB": "GB",
+      "GiB": "GiB"
     }
   },
   "rules": {

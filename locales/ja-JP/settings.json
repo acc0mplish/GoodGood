@@ -9,7 +9,8 @@
     "data": "データと履歴",
     "rules": "ルール",
     "update": "アップデート",
-    "profiles": "プロファイル"
+    "profiles": "プロファイル",
+    "changed": "変更された設定"
   },
   "toggle": {
     "on": "オン",
@@ -376,6 +377,44 @@
       "exportFailed": "設定をエクスポートできませんでした。",
       "importFailed": "設定をインポートできませんでした。",
       "rollbackFailed": "設定を保存できず、画面の基本設定も元に戻せませんでした。"
+    }
+  },
+  "changed": {
+    "title": "変更された設定",
+    "desc": "既定値と異なる設定だけを表示します。項目を選ぶと、その設定へ移動します。",
+    "empty": "既定値と異なる設定はありません。",
+    "count": "変更 {count} 件",
+    "currentValue": "現在 {value}",
+    "defaultValue": "既定値 {value}",
+    "profileNote": "有効なプロファイル「{profile}」の値です。",
+    "profileResetNote": "有効なプロファイル「{profile}」に保存された値も変わります。",
+    "reset": "戻す",
+    "resetLabel": "{name} を既定値に戻す",
+    "resetAll": "すべて戻す",
+    "resetTitle": "既定値に戻しますか？",
+    "resetBody": "「{name}」を既定値に戻します。",
+    "resetAllTitle": "すべての変更を戻しますか？",
+    "resetAllBody": "既定値と異なる設定 {count} 件をすべて戻します。",
+    "resetAllProfile": "有効なプロファイル「{profile}」に保存された値も変わります。",
+    "resetDone": "設定を既定値に戻しました。",
+    "resetFailed": "設定を戻せませんでした: {error}",
+    "openLabel": "{name}、現在 {current}、既定値 {default}、分類 {category}。選ぶとその設定へ移動します。",
+    "alertDuration": "{name} 警告の最小継続時間",
+    "rulesCount": "ルール {count} 件",
+    "itemsCount": "項目 {count} 件",
+    "limits": "注意 {caution} · 危険 {danger}",
+    "followSystem": "Windows の設定に従う",
+    "none": "なし",
+    "netUnit": {
+      "bytes": "MB/s",
+      "bits": "Mbps"
+    },
+    "diskUnit": {
+      "auto": "自動",
+      "MB": "MB",
+      "MiB": "MiB",
+      "GB": "GB",
+      "GiB": "GiB"
     }
   },
   "rules": {

@@ -65,6 +65,7 @@ pub const ALLOWED_PREFERENCES: &[&str] = &[
     "treeSubtreeSum",
     "holdOrderOnHover",
     "netUnit",
+    "diskUnit",
     "motion.ui",
     "motion.window",
     "motion.charts",
@@ -150,6 +151,9 @@ pub const EXCLUDED_PREFERENCES: &[&str] = &[
     "perfDeviceOrder",
     "perfDiskOrder",
     "trafficDiagnosis",
+    "audit.checkHistory",
+    "audit.remedyHistory",
+    "audit.savedOutputs",
 ];
 
 /// Whether an interface preference belongs in the portable file.
@@ -854,6 +858,7 @@ fn validate_preference(key: &str, value: &Value) -> Option<Value> {
         "holdOrderOnHover" => boolean(value),
         "processChanges" => boolean(value),
         "netUnit" => one_of(value, &["bytes", "bits"]),
+        "diskUnit" => one_of(value, &["auto", "MB", "MiB", "GB", "GiB"]),
         "motion.ui" | "motion.window" | "motion.charts" => optional_boolean(value),
         "motion.chartMode" => {
             if value.is_null() {
@@ -1690,6 +1695,7 @@ mod tests {
             ("holdOrderOnHover", json!(true)),
             ("processChanges", json!(true)),
             ("netUnit", json!("bits")),
+            ("diskUnit", json!("auto")),
             ("motion.ui", json!(false)),
             ("motion.window", Value::Null),
             ("motion.charts", json!(true)),

@@ -6,7 +6,6 @@ mod details;
 mod devices;
 mod history;
 mod logs;
-mod overview;
 pub(in crate::frontend) mod performance;
 mod process_watch;
 mod settings;
@@ -200,7 +199,6 @@ impl Desktop {
                     .child(card)
                     .into_any_element()
             }
-            "overview" => self.overview_page(window, cx),
             "performance" => self.performance_view(window, cx),
             "history" => self.history_view(window, cx),
             "components" => self.components_view(window, cx),
@@ -785,6 +783,19 @@ impl Desktop {
                 let on = value.as_bool().unwrap_or(false);
                 crate::automation::apply(&self.host, on);
                 self.prefs.set(key, json!(on));
+                cx.notify();
+                return;
+            }
+            "diskUnit" => {
+                let unit = match value.as_str() {
+                    Some("MB") => "MB",
+                    Some("MiB") => "MiB",
+                    Some("GB") => "GB",
+                    Some("GiB") => "GiB",
+                    _ => "auto",
+                };
+                crate::frontend::theme::set_disk_unit(unit);
+                self.prefs.set(key, unit);
                 cx.notify();
                 return;
             }

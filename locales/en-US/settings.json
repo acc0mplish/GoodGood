@@ -324,6 +324,11 @@
       "title": "Network speed unit",
       "desc": "Bytes match storage units; bits match link and plan units."
     },
+    "diskUnit": {
+      "title": "Disk capacity unit",
+      "desc": "Choose the unit for disk volumes and saved history size.",
+      "auto": "Automatic"
+    },
     "history": {
       "title": "Record history",
       "on": "Records usage every 5 seconds and keeps it for 7 days.",

@@ -324,6 +324,11 @@
       "title": "Unidad de velocidad de red",
       "desc": "Bytes usan unidades de disco; bits, las de enlace y tarifa."
     },
+    "diskUnit": {
+      "title": "Unidad de capacidad de disco",
+      "desc": "Elija la unidad para los volúmenes de disco y el tamaño del historial guardado.",
+      "auto": "Automática"
+    },
     "history": {
       "title": "Registrar historial",
       "on": "Registra el uso cada 5 segundos y lo guarda 7 días.",

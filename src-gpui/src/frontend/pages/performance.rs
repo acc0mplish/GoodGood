@@ -447,13 +447,9 @@ fn fmt_cache(bytes: f64) -> String {
         format!("{} KB", (bytes / KIB).round())
     }
 }
-/// Capacity in binary units, the way Windows reports drive sizes.
+/// A disk capacity in the configured unit.
 fn fmt_capacity(bytes: f64) -> String {
-    if bytes >= 1024. * GIB {
-        crate::regional::number!("{:.1} TB", bytes / (1024. * GIB))
-    } else {
-        format!("{} GB", (bytes / GIB).round())
-    }
+    theme::capacity(bytes)
 }
 fn link_speed(bits: f64) -> String {
     if bits >= 1e9 {

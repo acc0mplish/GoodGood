@@ -82,9 +82,8 @@ use theme::{Palette, icon, label};
 /// Minutes hidden before the window gives its memory back; 0 for never.
 const RELEASE_HIDDEN_MINUTES: [u64; 4] = [0, 1, 10, 30];
 const DEFAULT_RELEASE_HIDDEN_MINUTES: u64 = 10;
-const PAGES: [(&str, &str); 14] = [
+const PAGES: [(&str, &str); 13] = [
     ("processes", "ProcessesIcon"),
-    ("overview", "DashboardIcon"),
     ("performance", "PulseIcon"),
     ("services", "ServicesIcon"),
     ("startup", "PowerIcon"),
@@ -431,6 +430,8 @@ struct Desktop {
     sort: String,
     descending: bool,
     expanded: HashSet<String>,
+    /// Process details whose thread list the user opened (collapsed by default).
+    threads_open: RefCell<HashSet<String>>,
     tree_expanded: HashSet<String>,
     /// Tree rows the user folded explicitly, overriding the depth setting.
     tree_folded: HashSet<String>,
@@ -657,6 +658,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        theme::set_disk_unit(&prefs.get::<String>("diskUnit", "auto".into()));
         // The rights may be another account's, whose settings do not show it.
         match options.next {
             Some(crate::admin::Continue::Check | crate::admin::Continue::Capture) => {
@@ -762,6 +764,7 @@ impl Desktop {
             sort: saved_sort["key"].as_str().unwrap_or("cpu").into(),
             descending: saved_sort["desc"].as_bool().unwrap_or(true),
             expanded: HashSet::new(),
+            threads_open: RefCell::new(HashSet::new()),
             tree_expanded: HashSet::new(),
             tree_folded: HashSet::new(),
             sections: prefs
@@ -1317,7 +1320,6 @@ mod tests {
             choices,
             [
                 "processes",
-                "overview",
                 "performance",
                 "services",
                 "startup",
@@ -1369,10 +1371,7 @@ mod tests {
         for (page, _) in PAGES {
             assert_eq!(
                 SHORTCUT_PAGES.contains(&page),
-                !matches!(
-                    page,
-                    "overview" | "containers" | "audit" | "logs" | "devices"
-                ),
+                !matches!(page, "containers" | "audit" | "logs" | "devices"),
                 "{page}"
             );
         }

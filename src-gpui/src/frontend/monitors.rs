@@ -477,6 +477,7 @@ struct Shown {
 }
 
 /// The readings `readings` name in `snapshot`; rates in bits when `bits`.
+#[cfg(test)]
 pub(in crate::frontend) fn gauges(
     snapshot: &Value,
     readings: &[Reading],

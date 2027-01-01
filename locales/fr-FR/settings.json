@@ -324,6 +324,11 @@
       "title": "Unité de vitesse réseau",
       "desc": "Les octets suivent les unités de stockage, les bits celles du lien et du forfait."
     },
+    "diskUnit": {
+      "title": "Unité de capacité du disque",
+      "desc": "Choisissez l'unité pour les volumes de disque et la taille de l'historique enregistré.",
+      "auto": "Automatique"
+    },
     "history": {
       "title": "Enregistrer l’historique",
       "on": "Enregistre l’utilisation toutes les 5 secondes et la garde 7 jours.",

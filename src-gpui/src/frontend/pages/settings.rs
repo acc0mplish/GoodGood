@@ -3123,6 +3123,40 @@ impl Desktop {
                 false,
             ),
         ));
+        let disk_unit = self.prefs.get::<String>("diskUnit", "auto".into());
+        let disk_choices = [
+            ("auto", label("settings.data.diskUnit.auto")),
+            ("MB", "MB".to_owned()),
+            ("MiB", "MiB".to_owned()),
+            ("GB", "GB".to_owned()),
+            ("GiB", "GiB".to_owned()),
+        ];
+        let disk_units = self.segments(
+            "setting-diskUnit",
+            disk_choices
+                .iter()
+                .map(|(value, text)| {
+                    (
+                        text.clone(),
+                        None,
+                        Action::Preference("diskUnit".into(), json!(value)),
+                        disk_unit == *value,
+                    )
+                })
+                .collect(),
+            cx,
+        );
+        cards.push((
+            CardWidth::Simple,
+            self.setting_text(
+                "diskUnit",
+                "DiskIcon",
+                "settings.data.diskUnit.title",
+                "settings.data.diskUnit.desc",
+                vec![disk_units],
+                false,
+            ),
+        ));
         let history = boolean(settings, "history");
         let toggle = self.setting_toggle(
             "history",
@@ -3153,7 +3187,7 @@ impl Desktop {
             None => label("settings.data.history.counting"),
             Some(_) if bytes <= 0. => label("settings.data.history.empty"),
             Some(usage) => {
-                let size = theme::bytes(bytes, false);
+                let size = theme::capacity(bytes);
                 match usage["first"].as_i64().filter(|t| *t > 0) {
                     Some(first) => tr!(
                         "settings.data.history.sizeSince",
@@ -4707,8 +4741,8 @@ impl Desktop {
                 "killHotkeyEnabled",
                 "killHotkeyError",
                 "defaultKillHotkey",
-                "settings.killHotkey.title",
-                "settings.killHotkey.desc",
+                "settings.hotkey.killHotkey.title",
+                "settings.hotkey.killHotkey.desc",
                 "kill-hotkey-",
                 "setting-kill-hotkey",
                 "killHotkey",

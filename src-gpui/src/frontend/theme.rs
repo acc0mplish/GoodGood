@@ -775,6 +775,32 @@ pub fn memory(value: f64) -> String {
         crate::regional::number!("{:.1} MB", value / 1048576.)
     }
 }
+static DISK_UNIT: AtomicU8 = AtomicU8::new(0);
+
+/// Sets the display unit for disk capacities: automatic binary scaling, or a
+/// fixed MB/MiB/GB/GiB unit.
+pub fn set_disk_unit(name: &str) {
+    let unit = match name {
+        "MB" => 1,
+        "MiB" => 2,
+        "GB" => 3,
+        "GiB" => 4,
+        _ => 0,
+    };
+    DISK_UNIT.store(unit, Ordering::Relaxed);
+}
+
+/// A disk capacity in the selected unit.
+pub fn capacity(value: f64) -> String {
+    match DISK_UNIT.load(Ordering::Relaxed) {
+        1 => crate::regional::number!("{:.1} MB", value / 1_000_000.),
+        2 => crate::regional::number!("{:.1} MiB", value / 1_048_576.),
+        3 => crate::regional::number!("{:.1} GB", value / 1_000_000_000.),
+        4 => crate::regional::number!("{:.1} GiB", value / 1_073_741_824.),
+        _ => bytes(value, false),
+    }
+}
+
 pub fn bytes(value: f64, rate: bool) -> String {
     if rate {
         // Rates read in whole kilobytes at least; idle shows a bare 0.

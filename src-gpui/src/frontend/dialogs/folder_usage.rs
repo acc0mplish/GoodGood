@@ -654,7 +654,7 @@ impl Desktop {
                                 .text_right()
                                 .text_size(theme::font(12.))
                                 .text_color(p.muted)
-                                .child(theme::bytes(size as f64, false)),
+                                .child(theme::capacity(size as f64)),
                         ),
                 );
             }

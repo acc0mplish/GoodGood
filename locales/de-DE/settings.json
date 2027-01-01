@@ -324,6 +324,11 @@
       "title": "Einheit der Netzwerkgeschwindigkeit",
       "desc": "Bytes nutzen Speichereinheiten, Bits Leitungs- und Tarifeinheiten."
     },
+    "diskUnit": {
+      "title": "Einheit der Datenträgerkapazität",
+      "desc": "Wählen Sie die Einheit für Datenträgervolumes und die Größe des gespeicherten Verlaufs.",
+      "auto": "Automatisch"
+    },
     "history": {
       "title": "Verlauf aufzeichnen",
       "on": "Zeichnet alle 5 Sekunden auf und behält Daten 7 Tage.",

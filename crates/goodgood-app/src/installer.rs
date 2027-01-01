@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io::{Seek, SeekFrom, Write};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
-use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::{AsRawHandle, FromRawHandle};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -25,8 +25,10 @@ use windows::Win32::Security::{
     DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, TOKEN_USER, TokenUser,
 };
 use windows::Win32::Storage::FileSystem::{
-    FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAGS_AND_ATTRIBUTES, FILE_GENERIC_READ, FILE_SHARE_DELETE,
-    FILE_SHARE_READ, FILE_SHARE_WRITE, READ_CONTROL, ReOpenFile, WRITE_DAC,
+    BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAGS_AND_ATTRIBUTES, FILE_GENERIC_READ,
+    FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TYPE_DISK,
+    GetFileInformationByHandle, GetFileType, READ_CONTROL, ReOpenFile, WRITE_DAC,
 };
 use windows::Win32::System::Com::CoCreateGuid;
 use windows::Win32::System::RestartManager::{
@@ -511,20 +513,65 @@ impl Blocked {
     }
 }
 
-fn target_exists(target: &Path, log: &mut Journal) -> Result<bool, Failure> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct TargetIdentity {
+    volume_serial: u32,
+    file_index: u64,
+    links: u32,
+    attributes: u32,
+}
+
+fn target_safety_failure(code: u32) -> Failure {
+    Failure {
+        stage: "target safety check",
+        code,
+    }
+}
+
+fn handle_identity(file: &File) -> Result<TargetIdentity, Failure> {
+    let handle = HANDLE(file.as_raw_handle());
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(handle, &mut info) }
+        .map_err(|error| Failure::win("target safety check", error))?;
+    let attributes = info.dwFileAttributes;
+    let not_plain = attributes & (FILE_ATTRIBUTE_REPARSE_POINT.0 | FILE_ATTRIBUTE_DIRECTORY.0) != 0
+        || unsafe { GetFileType(handle) } != FILE_TYPE_DISK;
+    if not_plain || info.nNumberOfLinks != 1 {
+        return Err(target_safety_failure(0x2000_0001));
+    }
+    Ok(TargetIdentity {
+        volume_serial: info.dwVolumeSerialNumber,
+        file_index: (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
+        links: info.nNumberOfLinks,
+        attributes,
+    })
+}
+
+fn target_exists(target: &Path, log: &mut Journal) -> Result<Option<TargetIdentity>, Failure> {
     match std::fs::symlink_metadata(target) {
-        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
-            log.event(format!(
-                "target safety check: not a regular file; path={}",
-                diagnostics::path(target)
-            ));
-            Err(Failure {
-                stage: "target safety check",
-                code: 0x2000_0001,
-            })
+        Ok(metadata) => {
+            let attributes = metadata.file_attributes();
+            let link_or_directory =
+                attributes & (FILE_ATTRIBUTE_REPARSE_POINT.0 | FILE_ATTRIBUTE_DIRECTORY.0) != 0;
+            if metadata.file_type().is_symlink() || !metadata.is_file() || link_or_directory {
+                log.event(format!(
+                    "target safety check: not a plain single-link file; path={}",
+                    diagnostics::path(target)
+                ));
+                return Err(target_safety_failure(0x2000_0001));
+            }
+            let file = OpenOptions::new()
+                .access_mode(FILE_READ_ATTRIBUTES.0)
+                .share_mode(FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0 | FILE_SHARE_DELETE.0)
+                .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+                .open(target)
+                .map_err(|error| Failure {
+                    stage: "target safety check",
+                    code: error.raw_os_error().unwrap_or(1) as u32,
+                })?;
+            handle_identity(&file).map(Some)
         }
-        Ok(_) => Ok(true),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => {
             let code = error.raw_os_error().unwrap_or(1) as u32;
             log.result("installed file metadata", code);
@@ -538,11 +585,11 @@ fn target_exists(target: &Path, log: &mut Journal) -> Result<bool, Failure> {
 
 fn prepare(target: &Path, log: &mut Journal) -> Result<(), Blocked> {
     match target_exists(target, log) {
-        Ok(false) => {
+        Ok(None) => {
             log.event("installed file is absent");
             return Ok(());
         }
-        Ok(true) => {}
+        Ok(Some(_)) => {}
         Err(failure) => {
             return Err(Blocked {
                 failure: Some(failure),
@@ -605,7 +652,7 @@ fn prepare(target: &Path, log: &mut Journal) -> Result<(), Blocked> {
 }
 
 fn copy_main(source: &Path, target: &Path, log: &mut Journal) -> Result<(), Blocked> {
-    target_exists(target, log).map_err(|failure| Blocked {
+    let expected = target_exists(target, log).map_err(|failure| Blocked {
         failure: Some(failure),
         lockers: Vec::new(),
     })?;
@@ -627,12 +674,29 @@ fn copy_main(source: &Path, target: &Path, log: &mut Journal) -> Result<(), Bloc
             .and_then(|metadata| metadata.modified().ok());
         // Preserve NSIS's destination inheritance instead of copying %TEMP%'s
         // security resource properties or encryption to a per-machine install.
+        // Open reparse points themselves and truncate only after the handle
+        // identity matches the plain file accepted during preflight.
         let mut output = OpenOptions::new()
+            .read(true)
             .write(true)
-            .create(true)
-            .truncate(true)
+            .create(expected.is_none())
+            .create_new(expected.is_none())
+            .truncate(false)
             .share_mode(FILE_SHARE_READ.0)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
             .open(target)
+            .map_err(|error| io("open installed file for replacement", error))?;
+        let actual = handle_identity(&output)?;
+        if let Some(expected) = expected
+            && actual != expected
+        {
+            return Err(target_safety_failure(0x2000_0001));
+        }
+        output
+            .set_len(0)
+            .map_err(|error| io("open installed file for replacement", error))?;
+        output
+            .seek(SeekFrom::Start(0))
             .map_err(|error| io("open installed file for replacement", error))?;
         let count = std::io::copy(&mut input, &mut output)
             .map_err(|error| io("copy program bytes", error))?;
@@ -1093,6 +1157,56 @@ mod tests {
             &PathBuf::from(OsString::from_wide(&left)),
             &PathBuf::from(OsString::from_wide(&right))
         ));
+    }
+
+    #[test]
+    fn hard_linked_target_is_rejected_without_truncating_either_name() {
+        let directory = std::env::temp_dir().join(format!(
+            "goodgood-installer-link-{:?}",
+            unsafe { CoCreateGuid() }.unwrap()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let target = directory.join("goodgood.exe");
+        let source = directory.join("replacement.exe");
+        let other = directory.join("linked.exe");
+        std::fs::write(&source, b"replacement program").unwrap();
+        std::fs::write(&target, b"installed program").unwrap();
+        std::fs::hard_link(&target, &other).unwrap();
+        let mut log = Journal::new();
+        let failure = target_exists(&target, &mut log).unwrap_err();
+        assert_eq!(failure.stage, "target safety check");
+        assert_eq!(failure.code, 0x2000_0001);
+        let blocked = match copy_main(&source, &target, &mut log) {
+            Err(blocked) => blocked,
+            Ok(()) => panic!("hard-linked target was replaced"),
+        };
+        assert_eq!(blocked.failure.unwrap().code, 0x2000_0001);
+        assert_eq!(std::fs::read(&target).unwrap(), b"installed program");
+        assert_eq!(std::fs::read(&other).unwrap(), b"installed program");
+
+        std::fs::remove_file(&other).unwrap();
+        let expected = target_exists(&target, &mut log).unwrap().unwrap();
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+            .open(&target)
+            .unwrap();
+        assert_eq!(handle_identity(&file).unwrap(), expected);
+        drop(file);
+        assert!(copy_main(&source, &target, &mut log).is_ok());
+        assert_eq!(std::fs::read(&target).unwrap(), b"replacement program");
+
+        std::fs::remove_file(&target).unwrap();
+        assert!(copy_main(&source, &target, &mut log).is_ok());
+        assert_eq!(std::fs::read(&target).unwrap(), b"replacement program");
+
+        let path = log.path.clone().unwrap();
+        drop(log);
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(source).unwrap();
+        std::fs::remove_file(target).unwrap();
+        std::fs::remove_dir(directory).unwrap();
     }
 
     #[test]

@@ -28,6 +28,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -39,7 +40,11 @@ use windows::Win32::Foundation::{
     ERROR_COMPRESSION_NOT_BENEFICIAL, ERROR_FILE_NOT_FOUND, ERROR_INVALID_FUNCTION,
     ERROR_NOT_SUPPORTED, ERROR_SHARING_VIOLATION, HANDLE, WIN32_ERROR,
 };
-use windows::Win32::Storage::FileSystem::GetCompressedFileSizeW;
+use windows::Win32::Storage::FileSystem::{
+    BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+    FILE_ATTRIBUTE_TAG_INFO, FILE_FLAG_OPEN_REPARSE_POINT, FILE_TYPE_DISK, FileAttributeTagInfo,
+    GetCompressedFileSizeW, GetFileInformationByHandle, GetFileInformationByHandleEx, GetFileType,
+};
 use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::System::Ioctl::{
     FILE_PROVIDER_CURRENT_VERSION, FILE_PROVIDER_EXTERNAL_INFO_V1, FSCTL_GET_EXTERNAL_BACKING,
@@ -104,6 +109,12 @@ impl Format {
     }
 }
 const DAY_MS: i64 = 86_400_000;
+/// The largest day file read into memory, in bytes.
+const DAY_FILE_LIMIT: usize = 64 * 1024 * 1024;
+/// The most frames a day file can hold (one per FRAME_MS slot).
+const MAX_DAY_FRAMES: usize = (DAY_MS / FRAME_MS) as usize;
+/// The most process entries the writer stores in one frame.
+const MAX_FRAME_ENTRIES: usize = 21;
 
 /// Background compression starts after the app has settled.
 const COMPRESS_START_DELAY: Duration = Duration::from_secs(60);
@@ -1197,6 +1208,55 @@ fn day_number(name: &str) -> Option<i64> {
     Some(era * 146_097 + doe - 719_468)
 }
 
+/// WOF file compression keeps its provider information in a reparse point
+/// attached to the day file itself. It is not a link that redirects writes.
+const IO_REPARSE_TAG_WOF: u32 = 0x8000_0017;
+
+fn win32_code(error: windows::core::Error) -> u32 {
+    let code = error.code().0 as u32;
+    if code >> 16 == 0x8007 {
+        code & 0xffff
+    } else {
+        code
+    }
+}
+
+fn plain_check(handle: HANDLE, reparse_tag: u32) -> io::Result<()> {
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(handle, &mut info) }
+        .map_err(|error| io::Error::from_raw_os_error(win32_code(error) as i32))?;
+    let attributes = info.dwFileAttributes;
+    let reparse = attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0;
+    let directory = attributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0;
+    let kind = unsafe { GetFileType(handle) };
+    if directory
+        || kind != FILE_TYPE_DISK
+        || info.nNumberOfLinks != 1
+        || (reparse && reparse_tag != IO_REPARSE_TAG_WOF)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "history day file is not a plain file",
+        ));
+    }
+    Ok(())
+}
+
+fn verify_day_file(file: &File) -> io::Result<()> {
+    let handle = HANDLE(file.as_raw_handle());
+    let mut tag = FILE_ATTRIBUTE_TAG_INFO::default();
+    let has_tag = unsafe {
+        GetFileInformationByHandleEx(
+            handle,
+            FileAttributeTagInfo,
+            (&mut tag as *mut FILE_ATTRIBUTE_TAG_INFO).cast(),
+            std::mem::size_of::<FILE_ATTRIBUTE_TAG_INFO>() as u32,
+        )
+    }
+    .is_ok();
+    plain_check(handle, if has_tag { tag.ReparseTag } else { 0 })
+}
+
 /// Opens a day file for appending: validates what is there (cutting off a
 /// torn last record) and reloads its name table. Must be called under the
 /// path's write lock. A file still pending deletion was cleared, so recording
@@ -1204,35 +1264,33 @@ fn day_number(name: &str) -> Option<i64> {
 fn open_day(dir: &Path, day: i64) -> io::Result<DayFile> {
     let path = day_path(dir, day);
     let was_pending = take_pending_delete(&path);
+    // Open the path once with reparse points visible, then do every read,
+    // truncation and write through this handle so a link cannot redirect them.
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(&path)?;
+    verify_day_file(&file)?;
     let mut names = HashMap::new();
     let mut valid = 0u64;
     let mut format = Format::V4;
-    // Only a missing file starts empty: truncating after a transient read
-    // failure would erase the day recorded so far.
-    let existing = if was_pending {
-        None
-    } else {
-        match fs::read(&path) {
-            Ok(bytes) => Some(bytes),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e),
-        }
-    };
-    if let Some(bytes) = existing
-        && let Some(detected) = Format::of(&bytes)
-    {
-        format = detected;
-        let mut table = Vec::new();
-        valid = parse(&bytes, &mut table, |_, _, _, _| true) as u64;
-        for (i, name) in table.into_iter().enumerate() {
-            names.insert(Arc::from(name.as_str()), i as u16);
+    if !was_pending {
+        use std::io::Seek;
+        file.seek(io::SeekFrom::Start(0))?;
+        if let Some(bytes) = read_limited(&mut file, DAY_FILE_LIMIT)?
+            && let Some(detected) = Format::of(&bytes)
+        {
+            format = detected;
+            let mut table = Vec::new();
+            valid = parse(&bytes, &mut table, |_, _, _, _| true) as u64;
+            for (i, name) in table.into_iter().enumerate() {
+                names.insert(Arc::from(name.as_str()), i as u16);
+            }
         }
     }
-    let file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&path)?;
     file.set_len(valid)?;
     let mut out = BufWriter::new(file);
     use std::io::Seek;
@@ -1489,7 +1547,11 @@ fn parse(
     let format = Format::of(bytes).unwrap_or(Format::V4);
     let entry_size = format.entry_size();
     let mut at = MAGIC.len();
+    if at > bytes.len() {
+        return 0;
+    }
     let mut valid = at;
+    let mut frames = 0usize;
     let u16_at = |b: &[u8], i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
     while at < bytes.len() {
         match bytes[at] {
@@ -1510,18 +1572,22 @@ fn parse(
                 at = end;
             }
             TAG_FRAME => {
-                if at + 1 + FRAME_HEAD > bytes.len() {
+                if frames >= MAX_DAY_FRAMES || at + 1 + FRAME_HEAD > bytes.len() {
                     break;
                 }
                 let b = &bytes[at + 1..];
                 let point = frame_point(b);
                 let count = b[60] as usize;
+                if count > MAX_FRAME_ENTRIES {
+                    break;
+                }
                 let end = at + 1 + FRAME_HEAD + count * entry_size;
                 if end > bytes.len() {
                     break;
                 }
                 at = end;
                 valid = at;
+                frames += 1;
                 if !frame(&point, &bytes[end - count * entry_size..end], names, format) {
                     return valid;
                 }
@@ -1588,18 +1654,46 @@ fn days(dir: &Path) -> Vec<i64> {
     days
 }
 
+fn read_limited(mut reader: impl Read, limit: usize) -> io::Result<Option<Vec<u8>>> {
+    let mut bytes = Vec::new();
+    let mut chunk = [0u8; 16 * 1024];
+    loop {
+        let room = limit.saturating_add(1).saturating_sub(bytes.len());
+        if room == 0 {
+            return Ok(None);
+        }
+        let want = room.min(chunk.len());
+        let read = reader.read(&mut chunk[..want])?;
+        if read == 0 {
+            return Ok(Some(bytes));
+        }
+        bytes.extend_from_slice(&chunk[..read]);
+        if bytes.len() > limit {
+            return Ok(None);
+        }
+    }
+}
+
+fn read_day_file(path: &Path) -> io::Result<Option<Vec<u8>>> {
+    let mut file = File::open(path)?;
+    if file.metadata()?.len() > DAY_FILE_LIMIT as u64 {
+        return Ok(None);
+    }
+    read_limited(&mut file, DAY_FILE_LIMIT)
+}
+
 fn read_day(dir: &Path, day: i64) -> Option<Vec<u8>> {
     let path = day_path(dir, day);
     if is_pending_delete(&path) {
         return None;
     }
-    let bytes = read_locked(&path, || fs::read(&path))
+    let bytes = read_locked(&path, || read_day_file(&path))
         .inspect_err(|error| {
             if error.kind() != io::ErrorKind::NotFound {
                 crate::diagnostics::file_failure("history read", &path, error);
             }
         })
-        .ok()?;
+        .ok()??;
     Format::of(&bytes).is_some().then_some(bytes)
 }
 
@@ -2807,7 +2901,11 @@ fn stream_day(
     let mut names = Vec::new();
     let mut head = [0u8; FRAME_HEAD];
     let mut raw = Vec::new();
+    let mut frames = 0usize;
     loop {
+        if frames >= MAX_DAY_FRAMES {
+            return Ok(());
+        }
         let mut tag = [0u8; 1];
         match reader.read_exact(&mut tag) {
             Ok(()) => {}
@@ -2842,6 +2940,10 @@ fn stream_day(
                 }
                 let point = frame_point(&head);
                 let count = head[60] as usize;
+                if count > MAX_FRAME_ENTRIES {
+                    return Ok(());
+                }
+                frames += 1;
                 raw.resize(count * entry_size, 0);
                 match reader.read_exact(&mut raw) {
                     Ok(()) => {}
@@ -2966,11 +3068,15 @@ pub fn export_csv(
         if is_pending_delete(&path) {
             continue;
         }
-        let bytes = match read_locked(&path, || fs::read(&path)) {
-            Ok(bytes) => bytes,
+        let bytes = match read_locked(&path, || read_day_file(&path)) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => continue,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(error),
         };
+        if Format::of(&bytes).is_none() {
+            continue;
+        }
         stream_day(&bytes, from, to, |point, entries| {
             system_export_row(&mut system_row, point);
             systems.write_all(system_row.as_bytes())?;
@@ -3735,6 +3841,153 @@ mod tests {
         assert_eq!(
             points.iter().map(|p| p.ts).collect::<Vec<_>>(),
             vec![base, base + 5_000, base + 20_000]
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parsing_rejects_oversized_entries_and_caps_frames() {
+        let mut over_entries = MAGIC.to_vec();
+        over_entries.push(TAG_FRAME);
+        let mut head = [0u8; FRAME_HEAD];
+        head[60] = (MAX_FRAME_ENTRIES + 1) as u8;
+        over_entries.extend_from_slice(&head);
+        over_entries.extend_from_slice(&vec![0u8; (MAX_FRAME_ENTRIES + 1) * ENTRY_V4]);
+        let mut names = Vec::new();
+        let mut seen = 0usize;
+        let valid = parse(&over_entries, &mut names, |_, _, _, _| {
+            seen += 1;
+            true
+        });
+        assert_eq!(seen, 0);
+        assert_eq!(valid, MAGIC.len());
+        let mut exported = 0usize;
+        stream_day(&over_entries, i64::MIN, i64::MAX, |_, _| {
+            exported += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(exported, 0);
+
+        let mut accepted = MAGIC.to_vec();
+        accepted.push(TAG_FRAME);
+        let mut head = [0u8; FRAME_HEAD];
+        head[60] = MAX_FRAME_ENTRIES as u8;
+        accepted.extend_from_slice(&head);
+        accepted.extend_from_slice(&vec![0u8; MAX_FRAME_ENTRIES * ENTRY_V4]);
+        let mut seen = 0usize;
+        let valid = parse(&accepted, &mut Vec::new(), |_, _, _, _| {
+            seen += 1;
+            true
+        });
+        assert_eq!(seen, 1);
+        assert_eq!(valid, accepted.len());
+
+        let frame = {
+            let mut frame = vec![TAG_FRAME];
+            frame.extend_from_slice(&[0u8; FRAME_HEAD]);
+            frame
+        };
+        let mut bytes = MAGIC.to_vec();
+        for _ in 0..MAX_DAY_FRAMES + 3 {
+            bytes.extend_from_slice(&frame);
+        }
+        let mut seen = 0usize;
+        let valid = parse(&bytes, &mut Vec::new(), |_, _, _, _| {
+            seen += 1;
+            true
+        });
+        assert_eq!(seen, MAX_DAY_FRAMES);
+        assert_eq!(valid, MAGIC.len() + MAX_DAY_FRAMES * frame.len());
+        let mut exported = 0usize;
+        stream_day(&bytes, i64::MIN, i64::MAX, |_, _| {
+            exported += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(exported, MAX_DAY_FRAMES);
+    }
+
+    #[test]
+    fn oversized_day_files_are_skipped_without_reading_them() {
+        assert!(read_limited(&b"abc"[..], 2).unwrap().is_none());
+        assert_eq!(read_limited(&b"abc"[..], 3).unwrap().unwrap(), b"abc");
+        let dir = temp_dir("oversize");
+        fs::create_dir_all(&dir).unwrap();
+        let path = day_path(&dir, 20_737);
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&path)
+            .unwrap();
+        file.write_all(MAGIC).unwrap();
+        file.set_len(DAY_FILE_LIMIT as u64 + 1).unwrap();
+        drop(file);
+        assert!(read_day(&dir, 20_737).is_none());
+        let (mut systems, mut processes) = (Vec::new(), Vec::new());
+        export_csv(&dir, i64::MIN, i64::MAX, &mut systems, &mut processes).unwrap();
+        assert_eq!(
+            String::from_utf8(systems).unwrap().matches("\r\n").count(),
+            1
+        );
+        assert_eq!(
+            String::from_utf8(processes)
+                .unwrap()
+                .matches("\r\n")
+                .count(),
+            1
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn open_day_rejects_linked_files_and_starts_unknown_magic_fresh() {
+        let dir = temp_dir("open-links");
+        fs::create_dir_all(&dir).unwrap();
+        let day = 20_737;
+        let base = day * DAY_MS;
+        let path = day_path(&dir, day);
+        let victim = dir.join("victim.bin");
+        fs::write(&victim, b"untouched victim").unwrap();
+        fs::hard_link(&victim, &path).unwrap();
+        let error = match open_day(&dir, day) {
+            Err(error) => error,
+            Ok(_) => panic!("a hard link was accepted as a day file"),
+        };
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(fs::read(&victim).unwrap(), b"untouched victim");
+        fs::remove_file(&path).unwrap();
+
+        if std::os::windows::fs::symlink_file(&victim, &path).is_ok() {
+            let error = match open_day(&dir, day) {
+                Err(error) => error,
+                Ok(_) => panic!("a symlink was accepted as a day file"),
+            };
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert_eq!(fs::read(&victim).unwrap(), b"untouched victim");
+            fs::remove_file(&path).unwrap();
+        }
+
+        fs::write(&path, b"unknown magic file contents").unwrap();
+        let mut rec = HistoryRecorder::new(dir.clone());
+        for i in 0..11 {
+            rec.record(&snapshot(
+                base + i * 1000,
+                5.0,
+                vec![proc(1, "a.exe", 1.0, 1 << 20)],
+            ));
+        }
+        drop(rec);
+        let bytes = fs::read(&path).unwrap();
+        assert!(bytes.starts_with(MAGIC));
+        assert!(!bytes.windows(7).any(|window| window == b"unknown"));
+        assert_eq!(
+            series(&dir, base, base + 10_000, 10)
+                .into_iter()
+                .map(|point| point.ts)
+                .collect::<Vec<_>>(),
+            vec![base, base + 5_000]
         );
         let _ = fs::remove_dir_all(&dir);
     }

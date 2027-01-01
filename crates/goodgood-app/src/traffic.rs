@@ -2929,23 +2929,46 @@ struct ResponseHead {
     headers: Vec<(String, String)>,
 }
 
+/// Reads one line into `line`, stopping at the first newline. The line may
+/// not grow past `limit` bytes: bytes are checked as each buffered chunk
+/// arrives, so a peer cannot grow memory without sending a newline.
+async fn read_line_limited<R: AsyncBufRead + Unpin>(
+    read: &mut R,
+    line: &mut Vec<u8>,
+    limit: usize,
+) -> io::Result<usize> {
+    line.clear();
+    loop {
+        let available = read.fill_buf().await?;
+        if available.is_empty() {
+            return Ok(line.len());
+        }
+        let (take, complete) = match available.iter().position(|&byte| byte == b'\n') {
+            Some(index) => (index + 1, true),
+            None => (available.len(), false),
+        };
+        if take > limit.saturating_sub(line.len()) {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "line too long"));
+        }
+        line.extend_from_slice(&available[..take]);
+        read.consume(take);
+        if complete {
+            return Ok(line.len());
+        }
+    }
+}
+
 async fn read_head_raw<R: AsyncBufRead + Unpin>(read: &mut R) -> Option<Vec<u8>> {
     let mut raw = Vec::new();
+    let mut line = Vec::new();
     loop {
-        let before = raw.len();
-        match read.read_until(b'\n', &mut raw).await {
-            Ok(0) => {
-                if before == 0 {
-                    return None;
-                }
-                return None;
-            }
+        let remaining = HEAD_LIMIT.checked_sub(raw.len())?;
+        match read_line_limited(read, &mut line, remaining).await {
+            Ok(0) => return None,
             Ok(_) => {}
             Err(_) => return None,
         }
-        if raw.len() > HEAD_LIMIT {
-            return None;
-        }
+        raw.extend_from_slice(&line);
         if raw.ends_with(b"\r\n\r\n") || raw.ends_with(b"\n\n") {
             return Some(raw);
         }
@@ -3663,8 +3686,7 @@ where
 {
     let mut line = Vec::new();
     loop {
-        line.clear();
-        let n = read.read_until(b'\n', &mut line).await?;
+        let n = read_line_limited(read, &mut line, HEAD_LIMIT).await?;
         if n == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
@@ -3674,12 +3696,16 @@ where
         write.write_all(&line).await?;
         let size = parse_chunk_size(&line)?;
         if size == 0 {
+            let mut trailer = 0usize;
             loop {
-                line.clear();
-                let n = read.read_until(b'\n', &mut line).await?;
+                let remaining = HEAD_LIMIT.checked_sub(trailer).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidData, "trailer too long")
+                })?;
+                let n = read_line_limited(read, &mut line, remaining).await?;
                 if n == 0 {
                     break;
                 }
+                trailer += n;
                 write.write_all(&line).await?;
                 if line.ends_with(b"\r\n") && line.len() <= 2
                     || line.ends_with(b"\n") && line.len() <= 1
@@ -3839,10 +3865,29 @@ where
     }
 }
 
+/// The largest slice of incoming data the WebSocket parser buffers at once.
+/// Frames and fragmented messages larger than the preview are streamed and
+/// only their bounded preview is kept in memory.
+const WS_BUFFER_LIMIT: usize = 64 * 1024;
+
+struct WsHeader {
+    fin: bool,
+    opcode: u8,
+    masked: Option<[u8; 4]>,
+    length: u64,
+}
+
+struct WsPending {
+    header: WsHeader,
+    consumed: u64,
+    preview: Vec<u8>,
+}
+
 struct WsParser {
     direction: &'static str,
     buffer: Vec<u8>,
-    fragmented: Option<(String, Vec<u8>, usize)>,
+    pending: Option<WsPending>,
+    fragmented: Option<(String, Vec<u8>, u64)>,
 }
 
 impl WsParser {
@@ -3850,47 +3895,56 @@ impl WsParser {
         Self {
             direction,
             buffer: Vec::new(),
+            pending: None,
             fragmented: None,
         }
     }
     fn feed(&mut self, data: &[u8], mut emit: impl FnMut(Frame)) {
-        self.buffer.extend_from_slice(data);
-        while let Some(frame) = self.next_frame() {
-            if let Some(frame) = frame {
-                emit(frame);
+        let mut rest = data;
+        while !rest.is_empty() {
+            let room = WS_BUFFER_LIMIT.saturating_sub(self.buffer.len());
+            let take = rest.len().min(room);
+            self.buffer.extend_from_slice(&rest[..take]);
+            rest = &rest[take..];
+            self.drain(&mut emit);
+            if take == 0 && self.buffer.len() >= WS_BUFFER_LIMIT && self.pending.is_none() {
+                break;
             }
         }
     }
-    fn next_frame(&mut self) -> Option<Option<Frame>> {
+    fn parse_header(&mut self) -> bool {
         let buffer = &self.buffer;
         if buffer.len() < 2 {
-            return None;
+            return false;
         }
         let first = buffer[0];
         let second = buffer[1];
         let fin = first & 0x80 != 0;
         let opcode = first & 0x0f;
         let masked = second & 0x80 != 0;
-        let mut length = (second & 0x7f) as usize;
-        let mut offset = 2;
+        let mut length = (second & 0x7f) as u64;
+        let mut offset = 2usize;
         if length == 126 {
             if buffer.len() < 4 {
-                return None;
+                return false;
             }
-            length = u16::from_be_bytes([buffer[2], buffer[3]]) as usize;
+            length = u16::from_be_bytes([buffer[2], buffer[3]]) as u64;
             offset = 4;
         } else if length == 127 {
             if buffer.len() < 10 {
-                return None;
+                return false;
             }
             let mut bytes = [0u8; 8];
             bytes.copy_from_slice(&buffer[2..10]);
-            length = u64::from_be_bytes(bytes).try_into().ok()?;
+            length = u64::from_be_bytes(bytes);
             offset = 10;
         }
-        let mask = if masked {
-            if buffer.len() < offset + 4 {
-                return None;
+        let masked = if masked {
+            let Some(end) = offset.checked_add(4) else {
+                return false;
+            };
+            if buffer.len() < end {
+                return false;
             }
             let mask = [
                 buffer[offset],
@@ -3898,91 +3952,140 @@ impl WsParser {
                 buffer[offset + 2],
                 buffer[offset + 3],
             ];
-            offset += 4;
+            offset = end;
             Some(mask)
         } else {
             None
         };
-        if buffer.len() < offset + length {
-            return None;
+        if buffer.len() < offset {
+            return false;
         }
-        let payload = buffer[offset..offset + length].to_vec();
-        let rest = buffer[offset + length..].to_vec();
-        self.buffer = rest;
-        let data = if let Some(mask) = mask {
-            let mut data = payload;
-            for (index, byte) in data.iter_mut().enumerate() {
-                *byte ^= mask[index % 4];
+        self.buffer.drain(..offset);
+        self.pending = Some(WsPending {
+            header: WsHeader {
+                fin,
+                opcode,
+                masked,
+                length,
+            },
+            consumed: 0,
+            preview: Vec::new(),
+        });
+        true
+    }
+    fn drain(&mut self, emit: &mut impl FnMut(Frame)) {
+        loop {
+            if self.pending.is_none() && !self.parse_header() {
+                break;
             }
-            data
-        } else {
-            payload
-        };
-        let kind = match opcode {
-            0x0 => "CONTINUATION",
-            0x1 => "TEXT",
-            0x2 => "BINARY",
-            0x8 => "CLOSE",
-            0x9 => "PING",
-            0xa => "PONG",
-            _ => return Some(None),
-        };
+            let Some(mut pending) = self.pending.take() else {
+                break;
+            };
+            let remaining = pending.header.length.saturating_sub(pending.consumed);
+            if remaining == 0 {
+                self.finish_frame(pending, emit);
+                continue;
+            }
+            if self.buffer.is_empty() {
+                self.pending = Some(pending);
+                break;
+            }
+            let take = (self.buffer.len() as u64).min(remaining) as usize;
+            let room = FRAME_LIMIT.saturating_sub(pending.preview.len());
+            let copy = take.min(room);
+            if copy > 0 {
+                for index in 0..copy {
+                    let mut byte = self.buffer[index];
+                    if let Some(mask) = pending.header.masked {
+                        byte ^= mask[((pending.consumed + index as u64) % 4) as usize];
+                    }
+                    pending.preview.push(byte);
+                }
+            }
+            pending.consumed += take as u64;
+            self.buffer.drain(..take);
+            if pending.consumed == pending.header.length {
+                self.finish_frame(pending, emit);
+            } else {
+                self.pending = Some(pending);
+                if self.buffer.is_empty() {
+                    break;
+                }
+            }
+        }
+    }
+    fn finish_frame(&mut self, pending: WsPending, emit: &mut impl FnMut(Frame)) {
+        let header = pending.header;
+        let length = header.length;
+        let preview = pending.preview;
         let time = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis() as u64;
-        if opcode == 0x0 {
-            if let Some((frag_kind, mut frag_data, size)) = self.fragmented.take() {
-                frag_data.extend_from_slice(&data);
-                let total = size + data.len();
-                let mut frame = Frame {
-                    time,
-                    direction: self.direction.into(),
-                    kind: frag_kind.clone(),
-                    text: String::new(),
-                    size: total,
-                    truncated: total > FRAME_LIMIT,
-                };
-                if frag_kind == "TEXT" {
-                    let shown = &frag_data[..frag_data.len().min(FRAME_LIMIT)];
-                    frame.text = String::from_utf8_lossy(shown).into_owned();
-                }
-                if !fin {
-                    self.fragmented = Some((frag_kind, frag_data, total));
-                }
-                return Some(Some(frame));
+        let size = usize::try_from(length).unwrap_or(usize::MAX);
+        if header.opcode == 0x0 {
+            let Some((frag_kind, mut frag_data, total_size)) = self.fragmented.take() else {
+                return;
+            };
+            let room = FRAME_LIMIT.saturating_sub(frag_data.len());
+            if room > 0 {
+                let take = preview.len().min(room);
+                frag_data.extend_from_slice(&preview[..take]);
             }
-            return Some(None);
+            let total = total_size.saturating_add(length);
+            let mut frame = Frame {
+                time,
+                direction: self.direction.into(),
+                kind: frag_kind.clone(),
+                text: String::new(),
+                size: usize::try_from(total).unwrap_or(usize::MAX),
+                truncated: total > FRAME_LIMIT as u64,
+            };
+            if frag_kind == "TEXT" {
+                frame.text = String::from_utf8_lossy(&frag_data).into_owned();
+            }
+            if !header.fin {
+                self.fragmented = Some((frag_kind, frag_data, total));
+            }
+            emit(frame);
+            return;
         }
-        if opcode == 0x1 || opcode == 0x2 {
-            if !fin {
-                let kind = if opcode == 0x1 { "TEXT" } else { "BINARY" }.to_owned();
-                let size = data.len();
-                let mut shown = data;
-                shown.truncate(FRAME_LIMIT);
-                self.fragmented = Some((kind, shown, size));
-                return Some(None);
+        if header.opcode == 0x1 || header.opcode == 0x2 {
+            let kind = if header.opcode == 0x1 {
+                "TEXT"
+            } else {
+                "BINARY"
+            };
+            if !header.fin {
+                self.fragmented = Some((kind.to_owned(), preview, length));
+                return;
             }
-            let shown = &data[..data.len().min(FRAME_LIMIT)];
-            let text = if opcode == 0x1 {
-                String::from_utf8_lossy(shown).into_owned()
+            let text = if header.opcode == 0x1 {
+                String::from_utf8_lossy(&preview).into_owned()
             } else {
                 String::new()
             };
-            return Some(Some(Frame {
+            emit(Frame {
                 time,
                 direction: self.direction.into(),
-                kind: if opcode == 0x1 { "TEXT" } else { "BINARY" }.into(),
+                kind: kind.into(),
                 text,
-                size: data.len(),
-                truncated: data.len() > FRAME_LIMIT,
-            }));
+                size,
+                truncated: length > FRAME_LIMIT as u64,
+            });
+            return;
         }
+        let kind = match header.opcode {
+            0x8 => "CLOSE",
+            0x9 => "PING",
+            0xa => "PONG",
+            _ => return,
+        };
         let text = match kind {
             "CLOSE" => {
-                if data.len() >= 2 {
-                    let code = u16::from_be_bytes([data[0], data[1]]);
-                    let reason = String::from_utf8_lossy(&data[2..]).into_owned();
+                if preview.len() >= 2 {
+                    let code = u16::from_be_bytes([preview[0], preview[1]]);
+                    let reason = String::from_utf8_lossy(&preview[2..]).into_owned();
                     format!("{code} {reason}").trim().to_owned()
                 } else {
                     String::new()
@@ -3991,14 +4094,14 @@ impl WsParser {
             "PING" | "PONG" => String::new(),
             _ => String::new(),
         };
-        Some(Some(Frame {
+        emit(Frame {
             time,
             direction: self.direction.into(),
             kind: kind.into(),
             text,
-            size: data.len(),
+            size,
             truncated: false,
-        }))
+        });
     }
 }
 
@@ -4402,6 +4505,99 @@ mod tests {
         assert_eq!(frames[0].text, "abcde");
     }
 
+    fn unmasked_frame(fin: bool, opcode: u8, payload: &[u8]) -> Vec<u8> {
+        let mut frame = vec![(u8::from(fin) << 7) | opcode];
+        let length = payload.len() as u64;
+        if length < 126 {
+            frame.push(length as u8);
+        } else if length <= u16::MAX as u64 {
+            frame.push(126);
+            frame.extend_from_slice(&(length as u16).to_be_bytes());
+        } else {
+            frame.push(127);
+            frame.extend_from_slice(&length.to_be_bytes());
+        }
+        frame.extend_from_slice(payload);
+        frame
+    }
+
+    #[test]
+    fn websocket_parser_streams_large_frames_with_a_bounded_buffer_and_preview() {
+        let mut parser = WsParser::new("received");
+        let payload = vec![b'a'; FRAME_LIMIT * 3 + 17];
+        let frame = unmasked_frame(true, 0x1, &payload);
+        let mut frames = Vec::new();
+        for chunk in frame.chunks(4_096) {
+            parser.feed(chunk, |frame| frames.push(frame));
+            assert!(parser.buffer.len() <= WS_BUFFER_LIMIT);
+        }
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0].kind, "TEXT");
+        assert_eq!(frames[0].size, payload.len());
+        assert!(frames[0].truncated);
+        assert_eq!(frames[0].text.len(), FRAME_LIMIT);
+    }
+
+    #[test]
+    fn websocket_parser_caps_fragmented_preview_across_continuations() {
+        let mut parser = WsParser::new("received");
+        let first = vec![b'a'; FRAME_LIMIT + 10];
+        let middle = vec![b'b'; FRAME_LIMIT * 2];
+        let last = vec![b'c'; FRAME_LIMIT + 5];
+        let mut frames = Vec::new();
+        parser.feed(&unmasked_frame(false, 0x1, &first), |frame| {
+            frames.push(frame)
+        });
+        assert!(frames.is_empty());
+        assert!(
+            parser.fragmented.as_ref().unwrap().1.len() <= FRAME_LIMIT,
+            "fragmented preview grew past the limit"
+        );
+        parser.feed(&unmasked_frame(false, 0x0, &middle), |frame| {
+            frames.push(frame)
+        });
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0].size, first.len() + middle.len());
+        assert!(frames[0].truncated);
+        assert_eq!(frames[0].text.len(), FRAME_LIMIT);
+        assert!(parser.fragmented.as_ref().unwrap().1.len() <= FRAME_LIMIT);
+        parser.feed(&unmasked_frame(true, 0x0, &last), |frame| {
+            frames.push(frame)
+        });
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[1].size, first.len() + middle.len() + last.len());
+        assert_eq!(frames[1].text.len(), FRAME_LIMIT);
+        assert!(parser.fragmented.is_none());
+        assert!(parser.buffer.len() <= WS_BUFFER_LIMIT);
+    }
+
+    #[test]
+    fn websocket_parser_handles_overflowing_declared_lengths() {
+        let mut parser = WsParser::new("received");
+        let mut header = vec![0x81, 0x7f];
+        header.extend_from_slice(&u64::MAX.to_be_bytes());
+        let mut frames = Vec::new();
+        parser.feed(&header, |frame| frames.push(frame));
+        assert!(frames.is_empty());
+        assert!(parser.buffer.len() <= WS_BUFFER_LIMIT);
+        parser.feed(&[b'x'; 1_024], |frame| frames.push(frame));
+        assert!(frames.is_empty());
+        assert!(parser.pending.is_some());
+        assert_eq!(parser.pending.as_ref().unwrap().consumed, 1_024);
+        assert!(parser.buffer.len() <= WS_BUFFER_LIMIT);
+
+        let mut parser = WsParser::new("sent");
+        let mut masked = vec![0x82, 0xff];
+        masked.extend_from_slice(&u64::MAX.to_be_bytes());
+        masked.extend_from_slice(&[1, 2, 3, 4]);
+        masked.extend_from_slice(&[b'a'; 8]);
+        let mut frames = Vec::new();
+        parser.feed(&masked, |frame| frames.push(frame));
+        assert!(frames.is_empty());
+        assert_eq!(parser.pending.as_ref().unwrap().consumed, 8);
+        assert!(parser.buffer.len() <= WS_BUFFER_LIMIT);
+    }
+
     #[test]
     fn har_entries_include_request_response_metadata() {
         let row = Exchange {
@@ -4490,6 +4686,43 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(out, input);
+        });
+    }
+
+    #[test]
+    fn header_and_chunk_lines_are_capped_before_a_newline_arrives() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let mut long = vec![b'a'; HEAD_LIMIT + 1];
+            long.extend_from_slice(b"\r\n\r\n");
+            let mut read = BufReader::new(long.as_slice());
+            assert!(read_head_raw(&mut read).await.is_none());
+
+            let valid = b"GET / HTTP/1.1\r\nHost: example.test\r\n\r\n".to_vec();
+            let mut read = BufReader::new(valid.as_slice());
+            assert_eq!(read_head_raw(&mut read).await.unwrap(), valid);
+
+            let mut size_line = format!("{}1\r\n", "0".repeat(HEAD_LIMIT)).into_bytes();
+            size_line.extend_from_slice(b"x\r\n0\r\n\r\n");
+            let mut read = BufReader::new(size_line.as_slice());
+            let mut out = Vec::new();
+            assert!(
+                relay_chunked::<_, _>(&mut read, &mut out, None, None)
+                    .await
+                    .is_err()
+            );
+            assert!(out.is_empty());
+
+            let trailer = format!("0\r\nX: {}\r\n\r\n", "a".repeat(HEAD_LIMIT));
+            let mut read = BufReader::new(trailer.as_bytes());
+            let mut out = Vec::new();
+            assert!(
+                relay_chunked::<_, _>(&mut read, &mut out, None, None)
+                    .await
+                    .is_err()
+            );
         });
     }
 

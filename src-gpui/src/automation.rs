@@ -602,7 +602,7 @@ impl Bridge {
             query: query.clone(),
         })
         .map_err(|e| e.to_string())?;
-        let reply = user_pipe::ask(
+        let response = user_pipe::ask_with_server(
             &self.name,
             &request,
             protocol::MAX_REPLY,
@@ -610,7 +610,15 @@ impl Bridge {
             ANSWER_TIMEOUT,
         )
         .map_err(|code| unreachable_reason(code, crate::instance::is_running(&self.identifier)))?;
-        match serde_json::from_slice(&reply) {
+        // The pipe server must be this GoodGood executable before any answer,
+        // in particular an approved action, is accepted from it.
+        if !response.server.is_this_program() {
+            return Err(unreachable_reason(
+                5,
+                crate::instance::is_running(&self.identifier),
+            ));
+        }
+        match serde_json::from_slice(&response.reply) {
             Ok(Reply::Answer(answer)) => Ok(Asked::Answer(answer)),
             Ok(Reply::Refused { message, .. }) => Ok(Asked::Refused(message)),
             Err(_) => Err(VERSION_MISMATCH.to_owned()),
@@ -776,6 +784,9 @@ fn bridge_proposal(
                         sleep(ACTION_POLL_INTERVAL.min(deadline.saturating_duration_since(at)));
                     }
                     ProposalState::Approved => {
+                        // `Bridge::request` verified that the pipe server that
+                        // answered is this GoodGood executable before returning
+                        // the approval, so only GoodGood can approve here.
                         let (Some(approved_action), Some(target)) = (status.action, status.target)
                         else {
                             return Err("GoodGood approved the action without its target details."
@@ -853,10 +864,7 @@ fn bridge_proposal(
 }
 
 fn same_path(a: &str, b: &str) -> bool {
-    fn normalize(path: &str) -> String {
-        path.strip_prefix(r"\\?\").unwrap_or(path).to_lowercase()
-    }
-    normalize(a) == normalize(b)
+    user_pipe::same_program_path(a, b)
 }
 
 /// Compares a fresh read of the process with the snapshot the user approved:
@@ -986,7 +994,7 @@ fn unreachable_reason(code: u32, running: bool) -> String {
         }
         2 => "GoodGood is not running. Start GoodGood, then try again.".to_owned(),
         121 | 231 | 1460 => "GoodGood is busy answering another request. Try again.".to_owned(),
-        5 | 109 | 232 | 233 => "GoodGood did not answer: it answers only programs of the same Windows user that are not sandboxed. Start the AI client as that user, outside any sandbox.".to_owned(),
+        5 | 109 | 232 | 233 => "GoodGood did not answer: it accepts only programs of the same Windows user and the same GoodGood executable that are not sandboxed. Start the AI client as that user, outside any sandbox, using GoodGood's own program.".to_owned(),
         code => format!("GoodGood could not be reached (system error {code})."),
     }
 }
@@ -1883,6 +1891,114 @@ mod tests {
             None,
         );
         assert_eq!(result.unwrap_err(), "GoodGood is not running.");
+
+        // An approval the bridge cannot verify as GoodGood's runs nothing.
+        let (result, _, _, verified, executed) = mock_proposal(
+            false,
+            vec![
+                created_reply("p7"),
+                Err("GoodGood did not answer: the server is not GoodGood.".into()),
+            ],
+            None,
+            None,
+        );
+        assert_eq!(
+            result.unwrap_err(),
+            "GoodGood did not answer: the server is not GoodGood."
+        );
+        assert_eq!((verified, executed), (0, 0));
+    }
+
+    #[test]
+    fn an_approved_status_from_another_executable_is_refused() {
+        use std::os::windows::process::CommandExt;
+        const ENV: &str = "GOODGOOD_TEST_AUTOMATION_APPROVER";
+        if let Ok(name) = std::env::var(ENV) {
+            let listener = user_pipe::Listener::open(&name).unwrap();
+            println!("READY");
+            let _ = listener.serve(protocol::MAX_REQUEST, |request, _| {
+                let reply = match serde_json::from_slice::<Request>(request) {
+                    Ok(Request {
+                        query: Query::ActionStatus { .. },
+                        ..
+                    }) => Reply::Answer(
+                        serde_json::to_value(ProposalStatus {
+                            status: ProposalState::Approved,
+                            action: Some(ProcessAction::Terminate),
+                            target: Some(target_identity()),
+                        })
+                        .unwrap(),
+                    ),
+                    _ => Reply::Answer(json!({})),
+                };
+                encode_reply(reply)
+            });
+            return;
+        }
+        let current = std::env::current_exe().unwrap();
+        let copied = std::env::temp_dir().join(format!(
+            "goodgood-automation-approver-{}-{}.exe",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::copy(&current, &copied).unwrap();
+        let name = format!(
+            r"\\.\pipe\GoodGood.Automation.Test.approver.{}.{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
+        let mut child = match std::process::Command::new(&copied)
+            .args([
+                "--exact",
+                "automation::tests::an_approved_status_from_another_executable_is_refused",
+                "--nocapture",
+            ])
+            .env(ENV, &name)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(0x08000000)
+            .spawn()
+        {
+            Ok(child) => child,
+            Err(error) => {
+                let _ = std::fs::remove_file(&copied);
+                panic!("helper server could not start: {error}");
+            }
+        };
+        let stdout = child.stdout.take().unwrap();
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            use std::io::BufRead;
+            for line in std::io::BufReader::new(stdout)
+                .lines()
+                .map_while(|line| line.ok())
+            {
+                if line.trim() == "READY" {
+                    let _ = ready_tx.send(());
+                    break;
+                }
+            }
+        });
+        let ready = ready_rx.recv_timeout(Duration::from_secs(15)).is_ok();
+        let bridge = Bridge {
+            identifier: test_identifier(),
+            name: name.clone(),
+        };
+        let result = if ready {
+            bridge.request(&Query::ActionStatus { id: "p1".into() })
+        } else {
+            Ok(Asked::Refused("helper did not start".into()))
+        };
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = reader.join();
+        let _ = std::fs::remove_file(&copied);
+        assert!(ready, "helper server from another executable did not start");
+        let error = match result {
+            Err(error) => error,
+            Ok(_) => panic!("an approval from another executable was accepted"),
+        };
+        assert!(error.contains("same GoodGood executable"), "{error}");
     }
 
     #[test]

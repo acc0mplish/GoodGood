@@ -333,7 +333,7 @@ v0.3.3／v0.3.4에서 업그레이드하면 따로 저장한 인터페이스 환
 
 ## AI 접근
 
-설정 페이지의 “AI 접근” 그룹에 있는 “AI 클라이언트 접근 허용”은 기본값이 꺼짐입니다. 켜는 동안 현재 Windows 사용자와 현재 로그온 세션만 접근할 수 있는 로컬 파이프를 열고, 끄면 즉시 닫습니다. 다른 컴퓨터에서 오는 연결과 낮은 무결성·샌드박스 프로세스는 거부합니다. AI 클라이언트는 기본적으로 데이터를 읽기만 하며, 아래의 “AI 프로세스 조치” 스위치를 켠 경우에도 사용자가 확인 창에서 수락한 조치만 실행합니다. 질의 때문에 추가 샘플링을 하지 않고 현재 값은 가장 최근 샘플, 과거 값은 저장된 기록에서 읽으며 서비스와 시작 항목은 질의할 때 현재 목록을 읽습니다.
+설정 페이지의 “AI 접근” 그룹에 있는 “AI 클라이언트 접근 허용”은 기본값이 꺼짐입니다. 켜는 동안 현재 Windows 사용자와 현재 로그온 세션만 접근할 수 있는 로컬 파이프를 열고, 끄면 즉시 닫습니다. 다른 컴퓨터에서 오는 연결과 낮은 무결성·샌드박스 프로세스는 거부합니다. AI 클라이언트의 브리지는 파이프 서버가 자신과 같은 GoodGood 실행 파일인지 확인한 뒤 응답을 받아들이며, 다르면 조치를 실행하지 않습니다. AI 클라이언트는 기본적으로 데이터를 읽기만 하며, 아래의 “AI 프로세스 조치” 스위치를 켠 경우에도 사용자가 확인 창에서 수락한 조치만 실행합니다. 질의 때문에 추가 샘플링을 하지 않고 현재 값은 가장 최근 샘플, 과거 값은 저장된 기록에서 읽으며 서비스와 시작 항목은 질의할 때 현재 목록을 읽습니다.
 
 스위치를 끄면 접근 상태 표시, “AI 프로세스 조치” 스위치와 “클라이언트 설정” 카드가 접혀 있고, 켜면 나타납니다. 스위치 카드에 함께 표시하는 “접근 상태”는 파이프가 AI 클라이언트의 연결을 기다리는지, 꺼져 있는지, 연결을 열지 못했는지와 그 오류 코드를 보여 주고, 마지막 질의의 시각과 클라이언트도 함께 표시합니다. 연결을 열지 못하면 “다시 연결” 단추가 나타나며, 단추를 클릭하면 파이프를 다시 열어 보고 상태를 다시 조회합니다. 시도하는 동안 단추는 “다시 연결하는 중…”으로 바뀌고, 연결되면 오류 안내가 사라집니다. 스위치를 껐다가 다시 켜서 다시 시도할 수도 있습니다.
 
@@ -448,7 +448,7 @@ GoodGood이 수집하지 않는 항목은 값을 지어내지 않고 `null`로 �
 | `GoodGood is not running.` | GoodGood이 실행 중이 아님 | GoodGood을 시작합니다 |
 | `AI access is turned off in GoodGood.` | “AI 클라이언트 접근 허용”이 꺼짐 | 설정에서 켭니다 |
 | `GoodGood is busy answering another request.` | 다른 질의에 응답 중 | 잠시 후 다시 시도합니다 |
-| `GoodGood did not answer: it answers only programs of the same Windows user that are not sandboxed.` | AI 클라이언트가 다른 Windows 사용자로 실행 중이거나 샌드박스·낮은 무결성 수준에서 실행 중 | GoodGood과 같은 Windows 계정에서 샌드박스 밖으로 AI 클라이언트를 실행합니다 |
+| `GoodGood did not answer: it accepts only programs of the same Windows user and the same GoodGood executable that are not sandboxed.` | AI 클라이언트가 다른 Windows 사용자로 실행 중이거나 샌드박스·낮은 무결성 수준에서 실행 중이거나 브리지가 다른 GoodGood 실행 파일로 실행 중 | GoodGood과 같은 Windows 계정에서 샌드박스 밖으로 실행 중인 GoodGood의 실행 파일로 AI 클라이언트를 실행합니다 |
 | `GoodGood answered in a form this program cannot read.` | 업데이트 뒤 실행 중인 GoodGood과 `goodgood.exe`의 버전이 다름 | GoodGood을 다시 시작합니다 |
 | `GoodGood has not taken its first sample yet.` | GoodGood이 방금 시작함 | 잠시 후 다시 시도합니다 |
 

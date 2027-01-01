@@ -6,6 +6,8 @@
 //! shapes. Bundled fonts are added to the process with `AddFontMemResourceEx`;
 //! system fallback fonts are selected by their GDI family name.
 
+use std::fs;
+use std::os::windows::fs::MetadataExt;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -49,6 +51,8 @@ unsafe extern "system" {
     #[link_name = "AbortDoc"]
     fn abort_doc(hdc: HDC) -> i32;
 }
+use windows::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
+use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
 };
@@ -634,17 +638,70 @@ fn draw_page(
     Ok(true)
 }
 
+fn random_name() -> Result<String, String> {
+    let mut bytes = [0u8; 16];
+    let status = unsafe { BCryptGenRandom(None, &mut bytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
+    if status.is_err() {
+        return Err("random name unavailable".into());
+    }
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut name = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        name.push(HEX[usize::from(byte >> 4)] as char);
+        name.push(HEX[usize::from(byte & 0x0f)] as char);
+    }
+    Ok(name)
+}
+
+fn is_reparse(metadata: &fs::Metadata) -> bool {
+    metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
+}
+
+/// Accepts only a path whose metadata lookup is NotFound and that is neither
+/// an existing file nor a reparse point (including a dangling link).
+fn missing_output(path: &std::path::Path) -> Result<(), String> {
+    match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Ok(metadata) if is_reparse(&metadata) => {
+            Err("temporary print output is a reparse point".into())
+        }
+        Ok(_) => Err("temporary print output already exists".into()),
+        Err(error) => Err(format!("could not check temporary print output: {error}")),
+    }
+}
+
 fn unique_output_path() -> Result<std::path::PathBuf, String> {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let folder = std::env::temp_dir();
     for _ in 0..1000 {
-        let sequence = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let path = folder.join(format!(
-            "goodgood-print-{}-{sequence}.pdf",
-            std::process::id()
-        ));
-        if !path.exists() {
-            return Ok(path);
+        let directory = folder.join(format!("goodgood-print-{}", random_name()?));
+        match fs::symlink_metadata(&directory) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            _ => continue,
+        }
+        match fs::create_dir(&directory) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(format!("could not create temporary print folder: {error}"));
+            }
+        }
+        let metadata = match fs::symlink_metadata(&directory) {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                let _ = fs::remove_dir(&directory);
+                return Err(format!("could not check temporary print folder: {error}"));
+            }
+        };
+        if !metadata.is_dir() || is_reparse(&metadata) {
+            let _ = fs::remove_dir(&directory);
+            continue;
+        }
+        let path = directory.join(format!("report-{}.pdf", random_name()?));
+        match missing_output(&path) {
+            Ok(()) => return Ok(path),
+            Err(_) => {
+                let _ = fs::remove_dir(&directory);
+            }
         }
     }
     Err("no free temporary print file".into())
@@ -916,6 +973,40 @@ mod tests {
         let fit = fit_page(caps(0.0, 0.0, 0.0, 0.0, 0.0), 595.28, 841.84);
         assert_eq!(fit.scale, 0.0);
         assert_eq!(fit.font_height(10.0), -1);
+    }
+
+    #[test]
+    fn pdf_output_uses_a_fresh_unpredictable_folder_without_a_precreated_link() {
+        let first = super::unique_output_path().unwrap();
+        let second = super::unique_output_path().unwrap();
+        assert_ne!(first.parent(), second.parent());
+        for path in [&first, &second] {
+            let directory = path.parent().unwrap();
+            let metadata = std::fs::symlink_metadata(directory).unwrap();
+            assert!(metadata.is_dir());
+            assert!(!super::is_reparse(&metadata));
+            assert!(std::fs::symlink_metadata(path).is_err());
+            assert_eq!(super::missing_output(path.as_path()), Ok(()));
+        }
+        let existing = first.parent().unwrap().join("existing.pdf");
+        std::fs::write(&existing, b"x").unwrap();
+        assert!(
+            super::missing_output(&existing)
+                .unwrap_err()
+                .contains("exists")
+        );
+        let link = first.parent().unwrap().join("dangling.pdf");
+        if std::os::windows::fs::symlink_file("missing-target", &link).is_ok() {
+            assert!(
+                super::missing_output(&link)
+                    .unwrap_err()
+                    .contains("reparse")
+            );
+        }
+        for path in [&first, &second] {
+            let directory = path.parent().unwrap();
+            let _ = std::fs::remove_dir_all(directory);
+        }
     }
 
     #[test]

@@ -645,6 +645,8 @@ impl Desktop {
                 String::new(),
                 None,
             ),
+            "envEditor" => (label("editors.env.title"), String::new(), None),
+            "hostsEditor" => (label("editors.hosts.title"), String::new(), None),
             _ => return,
         };
         let stacking = STACKING.contains(&kind);
@@ -811,6 +813,9 @@ impl Desktop {
         if kind == "folderUsage" {
             self.folder_usage_prepare(window, cx);
         }
+        if kind == "envEditor" || kind == "hostsEditor" {
+            self.editor_prepare(window, cx);
+        }
         #[cfg(feature = "remediation")]
         if kind == "auditReview" {
             self.audit_review_read(window, cx);
@@ -955,6 +960,9 @@ impl Desktop {
             if modal.kind == "folderUsage" {
                 self.folder_usage_closed(modal.id);
             }
+            if modal.kind == "envEditor" || modal.kind == "hostsEditor" {
+                self.editor_closed(&modal.kind);
+            }
         }
         for id in closed.iter().map(|modal| modal.id).collect::<Vec<_>>() {
             self.forget_dialog(id);
@@ -997,7 +1005,7 @@ impl Desktop {
         }
         if matches!(
             closed.kind.as_str(),
-            "task" | "columns" | "ruleEvents" | "auditEvidence"
+            "task" | "columns" | "ruleEvents" | "auditEvidence" | "envEditor" | "hostsEditor"
         ) {
             self.ui.input_subscriptions.clear();
         }
@@ -1007,6 +1015,8 @@ impl Desktop {
             "ruleEvents" => self.rule_events_closed(),
             "auditEvidence" => self.audit_view_shot(None, window, cx),
             "folderUsage" => self.folder_usage_closed(closed.id),
+            "envEditor" => self.editor_closed("envEditor"),
+            "hostsEditor" => self.editor_closed("hostsEditor"),
             #[cfg(feature = "remediation")]
             "auditReview" => self.audit_review_closed(),
             _ => {}
@@ -1502,6 +1512,14 @@ impl Desktop {
             "folderUsage" => {
                 let dialog = self.surface(dialog, id, 840., 24., window, cx);
                 self.folder_usage_dialog(dialog, &modal, window, cx)
+            }
+            "envEditor" => {
+                let dialog = self.surface(dialog, id, 900., 24., window, cx);
+                self.env_editor_dialog(dialog, &modal, window, cx)
+            }
+            "hostsEditor" => {
+                let dialog = self.surface(dialog, id, 900., 24., window, cx);
+                self.hosts_editor_dialog(dialog, &modal, window, cx)
             }
             _ => {
                 let dialog = self.surface(dialog, id, 420., 16., window, cx);

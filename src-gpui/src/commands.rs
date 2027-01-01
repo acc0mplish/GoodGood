@@ -41,12 +41,102 @@ use crate::{AppState, HistoryDir, Latest, shell};
 
 pub(crate) mod autostart;
 pub(crate) mod devices;
+pub(crate) mod editors;
 pub(crate) mod evidence;
 pub(crate) mod explorer_menu;
 pub(crate) mod history;
 pub(crate) mod logs;
 pub(crate) mod print;
 pub(crate) mod report;
+
+/// Reads the user or system environment variables for the editor.
+pub fn env_editor_load(
+    host: crate::native_runtime::Host,
+    scope: String,
+) -> Result<serde_json::Value, goodgood_core::editors::EditorError> {
+    editors::env_load(&host, scope)
+}
+
+/// Checks PATH entries: empty items, duplicates, quotes, unresolved
+/// variables and missing directories.
+pub fn env_editor_path_issues(
+    entries: Vec<String>,
+    variables: serde_json::Value,
+) -> Result<serde_json::Value, goodgood_core::editors::EditorError> {
+    editors::env_path_issues(entries, variables)
+}
+
+/// Saves a draft. System variables ask for elevation through UAC only when
+/// the current token is not elevated.
+pub fn env_editor_save(
+    host: crate::native_runtime::Host,
+    scope: String,
+    original: serde_json::Value,
+    draft: serde_json::Value,
+) -> Result<serde_json::Value, goodgood_core::editors::EditorError> {
+    editors::env_save(&host, scope, original, draft)
+}
+
+/// Restores one environment backup after backing up the current state.
+pub fn env_editor_restore(
+    host: crate::native_runtime::Host,
+    scope: String,
+    file: String,
+) -> Result<serde_json::Value, goodgood_core::editors::EditorError> {
+    editors::env_restore(&host, scope, file)
+}
+
+pub fn env_editor_backups(
+    host: crate::native_runtime::Host,
+    scope: String,
+) -> Result<serde_json::Value, goodgood_core::editors::EditorError> {
+    editors::env_backups(&host, scope)
+}
+
+pub fn env_editor_backup(
+    host: crate::native_runtime::Host,
+    scope: String,
+    file: String,
+) -> Result<serde_json::Value, goodgood_core::editors::EditorError> {
+    editors::env_backup(&host, scope, file)
+}
+
+/// Reads the hosts file without elevation, keeping its encoding and endings.
+pub fn hosts_editor_load(
+    host: crate::native_runtime::Host,
+) -> Result<serde_json::Value, goodgood_core::editors::EditorError> {
+    editors::hosts_load(&host)
+}
+
+/// Saves hosts, backing up first and asking for elevation through UAC.
+pub fn hosts_editor_save(
+    host: crate::native_runtime::Host,
+    document: serde_json::Value,
+    expected_raw_hex: Option<String>,
+    overwrite: bool,
+) -> Result<serde_json::Value, goodgood_core::editors::EditorError> {
+    editors::hosts_save(&host, document, expected_raw_hex, overwrite)
+}
+
+pub fn hosts_editor_restore(
+    host: crate::native_runtime::Host,
+    file: String,
+) -> Result<serde_json::Value, goodgood_core::editors::EditorError> {
+    editors::hosts_restore(&host, file)
+}
+
+pub fn hosts_editor_backups(
+    host: crate::native_runtime::Host,
+) -> Result<serde_json::Value, goodgood_core::editors::EditorError> {
+    editors::hosts_backups(&host)
+}
+
+pub fn hosts_editor_backup(
+    host: crate::native_runtime::Host,
+    file: String,
+) -> Result<serde_json::Value, goodgood_core::editors::EditorError> {
+    editors::hosts_backup(&host, file)
+}
 
 pub fn desktop_shell() -> Option<crate::explorer::Identity> {
     crate::explorer::current()

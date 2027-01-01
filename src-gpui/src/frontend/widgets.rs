@@ -110,6 +110,8 @@ pub(in crate::frontend) struct UiState {
     pub portable_ready: Option<Instant>,
     /// The rule box's program list (`program_picker`).
     pub program_picker: program_picker::ProgramPicker,
+    /// The environment variable and hosts editor dialogs' state.
+    pub editors: super::editors::Editors,
     pub select: Option<OpenSelect>,
     /// The process inspection dialog's process and tabs, while it is open.
     pub inspect: Option<super::dialogs::inspect::State>,

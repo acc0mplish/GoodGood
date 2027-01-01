@@ -124,6 +124,12 @@ impl Desktop {
         let Some(pending) = self.pending.remove(&id) else {
             return;
         };
+        if pending.command.starts_with("env_editor_")
+            || pending.command.starts_with("hosts_editor_")
+        {
+            self.editor_command_completed(&pending.command, &pending.args, result, window, cx);
+            return;
+        }
         if pending.command == "start_folder_usage" {
             if let Err(error) = result {
                 self.folder_usage_start_failed(&pending.args, &error, window, cx);

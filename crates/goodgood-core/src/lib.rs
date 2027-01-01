@@ -22,6 +22,7 @@ pub mod disk_process;
 pub mod disk_usage;
 pub mod docker;
 pub mod dump;
+pub mod editors;
 pub mod event_log;
 pub mod file_hash;
 pub mod filelock;

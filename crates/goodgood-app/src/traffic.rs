@@ -2929,23 +2929,46 @@ struct ResponseHead {
     headers: Vec<(String, String)>,
 }
 
+/// Reads one line into `line`, stopping at the first newline. The line may
+/// not grow past `limit` bytes: bytes are checked as each buffered chunk
+/// arrives, so a peer cannot grow memory without sending a newline.
+async fn read_line_limited<R: AsyncBufRead + Unpin>(
+    read: &mut R,
+    line: &mut Vec<u8>,
+    limit: usize,
+) -> io::Result<usize> {
+    line.clear();
+    loop {
+        let available = read.fill_buf().await?;
+        if available.is_empty() {
+            return Ok(line.len());
+        }
+        let (take, complete) = match available.iter().position(|&byte| byte == b'\n') {
+            Some(index) => (index + 1, true),
+            None => (available.len(), false),
+        };
+        if take > limit.saturating_sub(line.len()) {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "line too long"));
+        }
+        line.extend_from_slice(&available[..take]);
+        read.consume(take);
+        if complete {
+            return Ok(line.len());
+        }
+    }
+}
+
 async fn read_head_raw<R: AsyncBufRead + Unpin>(read: &mut R) -> Option<Vec<u8>> {
     let mut raw = Vec::new();
+    let mut line = Vec::new();
     loop {
-        let before = raw.len();
-        match read.read_until(b'\n', &mut raw).await {
-            Ok(0) => {
-                if before == 0 {
-                    return None;
-                }
-                return None;
-            }
+        let remaining = HEAD_LIMIT.checked_sub(raw.len())?;
+        match read_line_limited(read, &mut line, remaining).await {
+            Ok(0) => return None,
             Ok(_) => {}
             Err(_) => return None,
         }
-        if raw.len() > HEAD_LIMIT {
-            return None;
-        }
+        raw.extend_from_slice(&line);
         if raw.ends_with(b"\r\n\r\n") || raw.ends_with(b"\n\n") {
             return Some(raw);
         }
@@ -3663,8 +3686,7 @@ where
 {
     let mut line = Vec::new();
     loop {
-        line.clear();
-        let n = read.read_until(b'\n', &mut line).await?;
+        let n = read_line_limited(read, &mut line, HEAD_LIMIT).await?;
         if n == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
@@ -3674,12 +3696,16 @@ where
         write.write_all(&line).await?;
         let size = parse_chunk_size(&line)?;
         if size == 0 {
+            let mut trailer = 0usize;
             loop {
-                line.clear();
-                let n = read.read_until(b'\n', &mut line).await?;
+                let remaining = HEAD_LIMIT.checked_sub(trailer).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidData, "trailer too long")
+                })?;
+                let n = read_line_limited(read, &mut line, remaining).await?;
                 if n == 0 {
                     break;
                 }
+                trailer += n;
                 write.write_all(&line).await?;
                 if line.ends_with(b"\r\n") && line.len() <= 2
                     || line.ends_with(b"\n") && line.len() <= 1
@@ -4490,6 +4516,43 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(out, input);
+        });
+    }
+
+    #[test]
+    fn header_and_chunk_lines_are_capped_before_a_newline_arrives() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let mut long = vec![b'a'; HEAD_LIMIT + 1];
+            long.extend_from_slice(b"\r\n\r\n");
+            let mut read = BufReader::new(long.as_slice());
+            assert!(read_head_raw(&mut read).await.is_none());
+
+            let valid = b"GET / HTTP/1.1\r\nHost: example.test\r\n\r\n".to_vec();
+            let mut read = BufReader::new(valid.as_slice());
+            assert_eq!(read_head_raw(&mut read).await.unwrap(), valid);
+
+            let mut size_line = format!("{}1\r\n", "0".repeat(HEAD_LIMIT)).into_bytes();
+            size_line.extend_from_slice(b"x\r\n0\r\n\r\n");
+            let mut read = BufReader::new(size_line.as_slice());
+            let mut out = Vec::new();
+            assert!(
+                relay_chunked::<_, _>(&mut read, &mut out, None, None)
+                    .await
+                    .is_err()
+            );
+            assert!(out.is_empty());
+
+            let trailer = format!("0\r\nX: {}\r\n\r\n", "a".repeat(HEAD_LIMIT));
+            let mut read = BufReader::new(trailer.as_bytes());
+            let mut out = Vec::new();
+            assert!(
+                relay_chunked::<_, _>(&mut read, &mut out, None, None)
+                    .await
+                    .is_err()
+            );
         });
     }
 

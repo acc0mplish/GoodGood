@@ -123,6 +123,9 @@ pub struct Status {
     pub max_rows: usize,
     /// Oldest exchanges dropped after the capture reached `max_rows`.
     pub dropped: u64,
+    /// Requested port when the proxy moved to another free port.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback_from: Option<u16>,
 }
 
 #[derive(Clone, Serialize)]
@@ -437,6 +440,7 @@ struct Inner {
 
 struct Live {
     port: u16,
+    fallback_from: Option<u16>,
     shutdown: Option<oneshot::Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,
     error: Arc<Mutex<Option<String>>>,
@@ -531,14 +535,28 @@ impl Traffic {
             log::warn!("traffic proxy start failed; reason=rootsUnavailable");
             return Err("rootsUnavailable");
         }
-        let listener = match std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)) {
+        let bind = |candidate: u16| std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, candidate));
+        let mut fallback_from = None;
+        let listener = match bind(port) {
             Ok(listener) => listener,
             Err(error) => {
-                log::warn!(
-                    "traffic proxy bind failed; port={port}; error={}",
-                    error.kind()
-                );
-                return Err("portUnavailable");
+                log::warn!("traffic proxy bind failed; port={port}; error={error}");
+                let mut next = None;
+                for step in 1..=50u16 {
+                    let Some(candidate) = port.checked_add(step) else {
+                        break;
+                    };
+                    if let Ok(listener) = bind(candidate) {
+                        next = Some(listener);
+                        break;
+                    }
+                }
+                let listener = next.or_else(|| bind(0).ok());
+                let Some(listener) = listener else {
+                    return Err("portUnavailable");
+                };
+                fallback_from = Some(port);
+                listener
             }
         };
         if let Err(error) = listener.set_nonblocking(true) {
@@ -552,6 +570,10 @@ impl Traffic {
             Ok(address) => address.port(),
             Err(_) => port,
         };
+        let fallback_from = fallback_from.filter(|requested| *requested != bound);
+        if let Some(requested) = fallback_from {
+            log::info!("traffic proxy port fallback; requested={requested}; bound={bound}");
+        }
         let (shutdown, done) = oneshot::channel();
         let error_slot = Arc::new(Mutex::new(None));
         let slot = error_slot.clone();
@@ -604,6 +626,7 @@ impl Traffic {
             .map_err(|_| "runtimeUnavailable")?;
         *live = Some(Live {
             port: bound,
+            fallback_from,
             shutdown: Some(shutdown),
             thread: Some(thread),
             error: error_slot,
@@ -1020,10 +1043,11 @@ impl Inner {
         live_error.or_else(|| self.history.lock().unwrap().error.clone())
     }
     fn status_at(&self, count: usize, revision: u64, max_rows: usize, dropped: u64) -> Status {
-        let (running, port) = {
+        let (running, port, fallback_from) = {
             let live = self.live.lock().unwrap();
-            live.as_ref()
-                .map_or((false, DEFAULT_PORT), |live| (true, live.port))
+            live.as_ref().map_or((false, DEFAULT_PORT, None), |live| {
+                (true, live.port, live.fallback_from)
+            })
         };
         Status {
             running,
@@ -1038,6 +1062,7 @@ impl Inner {
             revision,
             max_rows,
             dropped,
+            fallback_from,
         }
     }
     fn begin(&self, head: &RequestHead, url: &str, scheme: &str, peer: SocketAddr) -> u64 {
@@ -4594,13 +4619,17 @@ mod tests {
     }
 
     #[test]
-    fn a_busy_port_is_reported_and_the_proxy_keeps_stopped() {
+    fn a_busy_port_moves_the_proxy_to_a_free_port() {
         let dir = temp_dir("busy");
         let traffic = Traffic::new(&dir);
         let occupied = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = occupied.local_addr().unwrap().port();
-        assert_eq!(traffic.start(port).err(), Some("portUnavailable"));
-        assert!(!traffic.status().running);
+        let status = traffic.start(port).expect("fallback port");
+        assert!(status.running);
+        assert_ne!(status.port, port);
+        assert_eq!(status.fallback_from, Some(port));
+        assert_eq!(status.address, format!("127.0.0.1:{}", status.port));
+        traffic.stop();
         drop(occupied);
         let _ = std::fs::remove_dir_all(&dir);
     }

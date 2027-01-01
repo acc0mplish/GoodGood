@@ -101,6 +101,7 @@
     "running": "실행 중",
     "stopped": "중지됨",
     "port": "포트",
+    "portFallback": "포트 {requested}이(가) 사용 중이어서 {port}로 시작했습니다.",
     "start": "프록시 시작",
     "stop": "프록시 중지",
     "installCa": "CA 인증서 설치",

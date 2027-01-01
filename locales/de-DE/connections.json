@@ -101,6 +101,7 @@
     "running": "Läuft",
     "stopped": "Beendet",
     "port": "Port",
+    "portFallback": "Port {requested} war belegt, daher wurde der Proxy auf {port} gestartet.",
     "start": "Proxy starten",
     "stop": "Proxy beenden",
     "installCa": "CA-Zertifikat installieren",

@@ -101,6 +101,7 @@
     "running": "En ejecución",
     "stopped": "Detenido",
     "port": "Puerto",
+    "portFallback": "El puerto {requested} estaba en uso, así que el proxy se inició en {port}.",
     "start": "Iniciar proxy",
     "stop": "Detener proxy",
     "installCa": "Instalar certificado CA",

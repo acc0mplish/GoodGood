@@ -675,6 +675,18 @@ impl Desktop {
                         self.traffic_collapsed.clear();
                         self.traffic_revision = value["revision"].as_u64().unwrap_or(0);
                     }
+                    let started_port = (pending.command == "start_traffic")
+                        .then(|| value["port"].as_u64())
+                        .flatten()
+                        .filter(|port| (1..=65535).contains(port));
+                    if let Some(port) = started_port {
+                        self.prefs.set("trafficPort", port);
+                        if let Some(input) = self.forms.get("trafficPort") {
+                            input.update(cx, |input, cx| {
+                                input.set_value(port.to_string(), window, cx);
+                            });
+                        }
+                    }
                     self.traffic_status = value;
                     if self.page == "network" && self.network_view == "traffic" {
                         self.request(

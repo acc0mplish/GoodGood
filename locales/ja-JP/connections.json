@@ -101,6 +101,7 @@
     "running": "実行中",
     "stopped": "停止中",
     "port": "ポート",
+    "portFallback": "ポート {requested} が使用中だったため、{port} でプロキシを開始しました。",
     "start": "プロキシを開始",
     "stop": "プロキシを停止",
     "installCa": "CA 証明書をインストール",

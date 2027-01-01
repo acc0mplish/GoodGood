@@ -2050,6 +2050,19 @@ impl Desktop {
                     )),
             );
         }
+        if running && let Some(requested) = status["fallbackFrom"].as_u64() {
+            strip = strip.child(
+                div()
+                    .w_full()
+                    .text_size(theme::font(12.))
+                    .text_color(p.io)
+                    .child(tr!(
+                        "connections.traffic.portFallback",
+                        requested = requested,
+                        port = status["port"].as_u64().unwrap_or(0)
+                    )),
+            );
+        }
         if let Some(error) = &self.traffic_error {
             strip = strip.child(
                 div()

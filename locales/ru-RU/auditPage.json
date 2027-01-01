@@ -76,7 +76,18 @@
     "checkLine": "{time} · уязвимо {vulnerable} из {total}",
     "remedyApplied": "{time} · исправлено элементов: {count}",
     "remedyRollback": "{time} · отменено элементов: {count}",
-    "outputLine": "{time} · {formats} · {path}"
+    "outputLine": "{time} · {formats} · {path}",
+    "cardTitle": "История проверок и отчёты",
+    "open": "Показать историю",
+    "dialogTitle": "История проверок",
+    "dialogDesc": "Последние проверки, действия и сохранённые отчёты.",
+    "basis": "Стандарт: {standard} ({profile}, элементов: {total})",
+    "lastCheck": "Последняя проверка: {time} ({privilege})",
+    "comparison": "Последняя история: {time} соответствие {before}% → {after}% ({delta})",
+    "comparisonNoPrev": "Предыдущих проверок нет.",
+    "privilegeElevated": "Администратор",
+    "privilegeStandard": "Стандарт",
+    "checkEntry": "{time} · соответствие {compliance}% · уязвимо {vulnerable} из {total}"
   }
 ,
   "detail": {

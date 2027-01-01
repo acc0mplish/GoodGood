@@ -76,7 +76,18 @@
     "checkLine": "{time} · {vulnerable} vulnerables de {total}",
     "remedyApplied": "{time} · {count} elementos corregidos",
     "remedyRollback": "{time} · {count} elementos revertidos",
-    "outputLine": "{time} · {formats} · {path}"
+    "outputLine": "{time} · {formats} · {path}",
+    "cardTitle": "Historial y informes",
+    "open": "Ver historial",
+    "dialogTitle": "Historial de comprobaciones",
+    "dialogDesc": "Comprobaciones, acciones e informes guardados recientes.",
+    "basis": "Criterio: {standard} ({profile}, {total} elementos)",
+    "lastCheck": "Última comprobación: {time} ({privilege})",
+    "comparison": "Historial reciente: {time} cumplimiento {before}% → {after}% ({delta})",
+    "comparisonNoPrev": "No hay comprobaciones anteriores.",
+    "privilegeElevated": "Administrador",
+    "privilegeStandard": "Estándar",
+    "checkEntry": "{time} · cumplimiento {compliance}% · {vulnerable} vulnerables de {total}"
   }
 ,
   "detail": {

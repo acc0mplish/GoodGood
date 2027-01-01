@@ -10,6 +10,8 @@ use super::super::audit::{RemedyOffer, remedy_state};
 use super::*;
 use goodgood_core::audit::{Summary, catalog};
 use goodgood_core::event_log::related;
+use gpui_kit::component::dialog::Dialog;
+use gpui_kit::component::scroll::ScrollableElement;
 use widgets::{ButtonExt, Field, Tone};
 
 /// Below this content width the overview's table leaves out the current value
@@ -359,8 +361,15 @@ impl Desktop {
                             .flex()
                             .flex_col()
                             .gap(px(12.))
-                            .child(self.audit_figures(stats))
-                            .child(self.audit_history_card())
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_stretch()
+                                    .gap(px(12.))
+                                    .child(self.audit_figures(stats))
+                                    .child(self.audit_history_card(stats, window, cx)),
+                            )
                             .child(
                                 div()
                                     .flex()
@@ -382,35 +391,17 @@ impl Desktop {
     }
 
     /// Recent checks, remedy actions and saved report folders, kept locally.
-    fn audit_history_card(&self) -> AnyElement {
+    fn audit_history_card(
+        &self,
+        stats: &Stats,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let p = self.palette;
+        let report = self.audit_report();
         let checks = self.audit_records(AUDIT_CHECKS_PREF);
         let remedies = self.audit_records(AUDIT_REMEDIES_PREF);
         let outputs = self.audit_records(AUDIT_OUTPUTS_PREF);
-        let mut card = self
-            .audit_card()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .px(px(14.))
-            .py(px(12.))
-            .child(
-                div()
-                    .text_size(theme::font(12.))
-                    .font_weight(theme::LABEL_WEIGHT)
-                    .text_color(p.muted)
-                    .child(label("auditPage.history.title")),
-            );
-        if checks.is_empty() && remedies.is_empty() && outputs.is_empty() {
-            return card
-                .child(
-                    div()
-                        .text_size(theme::font(12.))
-                        .text_color(p.muted)
-                        .child(label("auditPage.history.empty")),
-                )
-                .into_any_element();
-        }
         let line = |text: String| {
             div()
                 .min_w_0()
@@ -419,40 +410,171 @@ impl Desktop {
                 .text_color(p.ink)
                 .child(text)
         };
-        if !checks.is_empty() {
-            let mut section = div().flex().flex_col().gap(px(2.)).child(
+        let mut card = self
+            .audit_card()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .px(px(14.))
+            .py(px(12.))
+            .min_w(px(320.))
+            .w(px(380.))
+            .flex_shrink_0()
+            .child(
                 div()
-                    .text_size(theme::font(11.))
-                    .text_color(p.muted)
-                    .child(label("auditPage.history.checks")),
+                    .text_size(theme::font(13.))
+                    .font_weight(theme::LABEL_WEIGHT)
+                    .text_color(p.ink)
+                    .child(label("auditPage.history.cardTitle")),
             );
-            for record in checks.iter().take(3) {
+        if let Some(report) = report {
+            let standard = text(report, "standard").to_owned();
+            let profile = label(&format!("audit.report.profile.{}", text(report, "profile")));
+            card = card.child(line(tr!(
+                "auditPage.history.basis",
+                standard = standard,
+                profile = profile,
+                total = stats.all.total
+            )));
+            let privilege = label(if boolean(report, "elevated") {
+                "auditPage.history.privilegeElevated"
+            } else {
+                "auditPage.history.privilegeStandard"
+            });
+            card = card.child(line(tr!(
+                "auditPage.history.lastCheck",
+                time = date_time(number(report, "checkedAt")),
+                privilege = privilege
+            )));
+            let current = stats.all.compliance();
+            let previous = checks
+                .iter()
+                .skip(1)
+                .find_map(|record| record["compliance"].as_f64().map(|value| (record, value)));
+            match (previous, current) {
+                (Some((record, before)), Some(after)) => {
+                    let delta = after - before;
+                    let arrow = if delta > 0. {
+                        "▲"
+                    } else if delta < 0. {
+                        "▼"
+                    } else {
+                        "–"
+                    };
+                    let delta_text = if delta > 0. {
+                        format!("+{delta:.1}%p {arrow}")
+                    } else {
+                        format!("{delta:.1}%p {arrow}")
+                    };
+                    card = card.child(line(tr!(
+                        "auditPage.history.comparison",
+                        time = date_time(number(record, "checkedAt")),
+                        before = format!("{before:.1}"),
+                        after = format!("{after:.1}"),
+                        delta = delta_text
+                    )));
+                }
+                _ => card = card.child(line(label("auditPage.history.comparisonNoPrev"))),
+            }
+        } else if checks.is_empty() && remedies.is_empty() && outputs.is_empty() {
+            card = card.child(line(label("auditPage.history.empty")));
+        }
+        let mut buttons = div().flex().flex_wrap().gap(px(6.)).pt(px(2.));
+        if report.is_some() {
+            buttons = buttons.child(
+                self.btn_small(
+                    "audit-history-save",
+                    label("auditPage.report.buttonSave"),
+                    Some("SaveFolderIcon"),
+                    Tone::Plain,
+                )
+                .inert_dimmed(!self.audit_can_prepare())
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.act(Action::Audit(AuditAction::Report), window, cx)
+                })),
+            );
+        }
+        #[cfg(feature = "remediation")]
+        {
+            buttons = buttons.child(self.audit_rollback_button(cx));
+        }
+        buttons = buttons.child(
+            self.btn_small(
+                "audit-history-open",
+                label("auditPage.history.open"),
+                Some("HistoryIcon"),
+                Tone::Plain,
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.open_dialog("auditHistory", json!({}), window, cx)
+            })),
+        );
+        card = card.child(buttons);
+        let _ = window;
+        card.into_any_element()
+    }
+
+    /// The full local audit history: checks, remedies and saved reports.
+    pub(in crate::frontend) fn audit_history_dialog(
+        &mut self,
+        dialog: Dialog,
+        id: u64,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Dialog {
+        let p = self.palette;
+        let checks = self.audit_records(AUDIT_CHECKS_PREF);
+        let remedies = self.audit_records(AUDIT_REMEDIES_PREF);
+        let outputs = self.audit_records(AUDIT_OUTPUTS_PREF);
+        let line = |text: String| {
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(theme::font(12.))
+                .text_color(p.ink)
+                .child(text)
+        };
+        let heading = |key: &str| {
+            div()
+                .pt(px(8.))
+                .pb(px(2.))
+                .text_size(theme::font(12.))
+                .font_weight(theme::LABEL_WEIGHT)
+                .text_color(p.muted)
+                .child(label(key))
+        };
+        let mut list = div().flex().flex_col().gap(px(2.));
+        let mut any = false;
+        if !checks.is_empty() {
+            any = true;
+            list = list.child(heading("auditPage.history.checks"));
+            for record in &checks {
                 let checked = number(record, "checkedAt");
                 let at = if checked > 0. {
                     checked
                 } else {
                     number(record, "at")
                 };
-                section = section.child(line(tr!(
-                    "auditPage.history.checkLine",
+                let compliance = record["compliance"]
+                    .as_f64()
+                    .map(|value| format!("{value:.1}"))
+                    .unwrap_or_else(|| "-".to_owned());
+                list = list.child(line(tr!(
+                    "auditPage.history.checkEntry",
                     time = date_time(at),
+                    compliance = compliance,
                     vulnerable = record["vulnerable"].as_u64().unwrap_or(0),
                     total = record["total"].as_u64().unwrap_or(0)
                 )));
             }
-            card = card.child(section);
         }
         if !remedies.is_empty() {
-            let mut section = div().flex().flex_col().gap(px(2.)).child(
-                div()
-                    .text_size(theme::font(11.))
-                    .text_color(p.muted)
-                    .child(label("auditPage.history.remedies")),
-            );
-            for record in remedies.iter().take(3) {
+            any = true;
+            list = list.child(heading("auditPage.history.remedies"));
+            for record in &remedies {
                 let time = date_time(number(record, "at"));
                 let count = record["count"].as_u64().unwrap_or(0);
-                let line_text = if boolean(record, "applied") {
+                let text = if boolean(record, "applied") {
                     tr!(
                         "auditPage.history.remedyApplied",
                         time = time,
@@ -465,18 +587,13 @@ impl Desktop {
                         count = count
                     )
                 };
-                section = section.child(line(line_text));
+                list = list.child(line(text));
             }
-            card = card.child(section);
         }
         if !outputs.is_empty() {
-            let mut section = div().flex().flex_col().gap(px(2.)).child(
-                div()
-                    .text_size(theme::font(11.))
-                    .text_color(p.muted)
-                    .child(label("auditPage.history.outputs")),
-            );
-            for record in outputs.iter().take(5) {
+            any = true;
+            list = list.child(heading("auditPage.history.outputs"));
+            for record in &outputs {
                 let formats = record["formats"]
                     .as_array()
                     .map(|items| {
@@ -492,16 +609,61 @@ impl Desktop {
                 } else {
                     formats
                 };
-                section = section.child(line(tr!(
+                list = list.child(line(tr!(
                     "auditPage.history.outputLine",
                     time = date_time(number(record, "at")),
                     formats = formats,
                     path = text(record, "path")
                 )));
             }
-            card = card.child(section);
         }
-        card.into_any_element()
+        if !any {
+            list = list.child(
+                div()
+                    .py(px(40.))
+                    .flex()
+                    .justify_center()
+                    .text_size(theme::font(13.))
+                    .text_color(p.muted)
+                    .child(label("auditPage.history.empty")),
+            );
+        }
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .pt(px(20.))
+            .px(px(22.))
+            .pb(px(16.))
+            .child(self.dialog_title(label("auditPage.history.dialogTitle"), cx))
+            .child(
+                div()
+                    .text_size(theme::font(12.))
+                    .text_color(p.muted)
+                    .child(label("auditPage.history.dialogDesc")),
+            )
+            .child(
+                div()
+                    .id(("audit-history-list", id))
+                    .max_h(px(420.))
+                    .overflow_y_scrollbar()
+                    .child(list),
+            );
+        dialog.child(self.dialog_body(id).child(body)).footer(
+            self.measure(id, 1).child(
+                self.dialog_footer().child(
+                    self.btn(
+                        format!("modal-{id}-close"),
+                        label("common.close"),
+                        None,
+                        Tone::Plain,
+                    )
+                    .min_w(px(96.))
+                    .track_focus(&self.primary_focus(id, cx))
+                    .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
+                ),
+            ),
+        )
     }
 
     /// The four figures over the overview, a card each.
@@ -558,6 +720,8 @@ impl Desktop {
         div()
             .flex()
             .flex_wrap()
+            .flex_1()
+            .min_w(px(720.))
             .gap(px(12.))
             .child(cell(
                 "ShieldCheckIcon",

@@ -565,6 +565,7 @@ impl Desktop {
             #[cfg(feature = "remediation")]
             "auditReview" => (label("auditPage.review.title"), String::new(), None),
             "auditEvidence" => (label("auditPage.report.title"), String::new(), None),
+            "auditHistory" => (label("auditPage.history.dialogTitle"), String::new(), None),
             "columns" => (label("processes.columns.choose"), String::new(), None),
             "savePreset" => {
                 if text(&args, "kind") == "search" {
@@ -1407,6 +1408,10 @@ impl Desktop {
             "alertHistory" => {
                 let dialog = self.surface(dialog, id, 760., 24., window, cx);
                 self.alert_history_dialog(dialog, id, window, cx)
+            }
+            "auditHistory" => {
+                let dialog = self.surface(dialog, id, 760., 24., window, cx);
+                self.audit_history_dialog(dialog, id, window, cx)
             }
             "onboarding" => {
                 // Only its own buttons and Escape close the onboarding.

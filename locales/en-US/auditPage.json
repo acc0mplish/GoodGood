@@ -76,7 +76,18 @@
     "checkLine": "{time} · {vulnerable} vulnerable of {total}",
     "remedyApplied": "{time} · {count} items remediated",
     "remedyRollback": "{time} · {count} items rolled back",
-    "outputLine": "{time} · {formats} · {path}"
+    "outputLine": "{time} · {formats} · {path}",
+    "cardTitle": "Check history & reports",
+    "open": "View history",
+    "dialogTitle": "Check history",
+    "dialogDesc": "Recent checks, remedies and saved reports.",
+    "basis": "Standard: {standard} ({profile}, {total} items)",
+    "lastCheck": "Last check: {time} ({privilege})",
+    "comparison": "Recent history: {time} compliance {before}% → {after}% ({delta})",
+    "comparisonNoPrev": "No previous check history.",
+    "privilegeElevated": "Elevated",
+    "privilegeStandard": "Standard",
+    "checkEntry": "{time} · compliance {compliance}% · {vulnerable} vulnerable of {total}"
   }
 ,
   "detail": {

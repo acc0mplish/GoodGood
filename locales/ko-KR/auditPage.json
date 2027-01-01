@@ -76,7 +76,18 @@
     "checkLine": "{time} · 취약 {vulnerable}/{total}",
     "remedyApplied": "{time} · {count}개 항목 조치",
     "remedyRollback": "{time} · {count}개 항목 되돌리기",
-    "outputLine": "{time} · {formats} · {path}"
+    "outputLine": "{time} · {formats} · {path}",
+    "cardTitle": "점검 이력 & 리포트",
+    "open": "이력 보기",
+    "dialogTitle": "점검이력",
+    "dialogDesc": "최근 점검·조치·저장 리포트 기록입니다.",
+    "basis": "점검 기준: {standard} (대상 {profile}, {total}개 항목)",
+    "lastCheck": "마지막 점검: {time} ({privilege})",
+    "comparison": "최근 이력: {time} 준수율 {before}% → {after}% ({delta})",
+    "comparisonNoPrev": "이전 점검 이력이 없습니다.",
+    "privilegeElevated": "관리자",
+    "privilegeStandard": "표준",
+    "checkEntry": "{time} · 준수율 {compliance}% · 취약 {vulnerable}/{total}"
   }
 ,
   "detail": {

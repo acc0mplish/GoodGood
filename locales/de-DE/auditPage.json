@@ -76,7 +76,18 @@
     "checkLine": "{time} · {vulnerable} von {total} anfällig",
     "remedyApplied": "{time} · {count} Elemente behoben",
     "remedyRollback": "{time} · {count} Elemente zurückgesetzt",
-    "outputLine": "{time} · {formats} · {path}"
+    "outputLine": "{time} · {formats} · {path}",
+    "cardTitle": "Prüfverlauf & Berichte",
+    "open": "Verlauf ansehen",
+    "dialogTitle": "Prüfverlauf",
+    "dialogDesc": "Letzte Prüfungen, Maßnahmen und gespeicherte Berichte.",
+    "basis": "Prüfstandard: {standard} ({profile}, {total} Elemente)",
+    "lastCheck": "Letzte Prüfung: {time} ({privilege})",
+    "comparison": "Letzter Verlauf: {time} Erfüllung {before}% → {after}% ({delta})",
+    "comparisonNoPrev": "Kein früherer Prüfverlauf.",
+    "privilegeElevated": "Administrator",
+    "privilegeStandard": "Standard",
+    "checkEntry": "{time} · Erfüllung {compliance}% · {vulnerable} von {total} anfällig"
   }
 ,
   "detail": {

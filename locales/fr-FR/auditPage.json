@@ -76,7 +76,18 @@
     "checkLine": "{time} · {vulnerable} vulnérables sur {total}",
     "remedyApplied": "{time} · {count} éléments corrigés",
     "remedyRollback": "{time} · {count} éléments annulés",
-    "outputLine": "{time} · {formats} · {path}"
+    "outputLine": "{time} · {formats} · {path}",
+    "cardTitle": "Historique et rapports",
+    "open": "Voir l'historique",
+    "dialogTitle": "Historique des vérifications",
+    "dialogDesc": "Vérifications, actions et rapports enregistrés récents.",
+    "basis": "Référentiel : {standard} ({profile}, {total} éléments)",
+    "lastCheck": "Dernière vérification : {time} ({privilege})",
+    "comparison": "Historique récent : {time} conformité {before}% → {after}% ({delta})",
+    "comparisonNoPrev": "Aucune vérification précédente.",
+    "privilegeElevated": "Administrateur",
+    "privilegeStandard": "Standard",
+    "checkEntry": "{time} · conformité {compliance}% · {vulnerable} vulnérables sur {total}"
   }
 ,
   "detail": {

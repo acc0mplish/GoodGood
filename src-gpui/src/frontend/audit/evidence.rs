@@ -378,7 +378,7 @@ impl Desktop {
 
     /// Whether the dialog can be opened: also while its windows are
     /// photographed, to see how far that is and to stop it.
-    pub(super) fn audit_can_prepare(&self) -> bool {
+    pub(in crate::frontend) fn audit_can_prepare(&self) -> bool {
         self.audit_report().is_some()
             && !self.audit_running()
             && !self.audit_saving()

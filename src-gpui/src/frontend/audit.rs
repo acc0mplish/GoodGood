@@ -666,12 +666,26 @@ impl Desktop {
                     .iter()
                     .filter(|finding| text(finding, "status") == "vulnerable")
                     .count();
+                let not_applicable = findings
+                    .iter()
+                    .filter(|finding| text(finding, "status") == "notApplicable")
+                    .count();
+                let good = findings
+                    .iter()
+                    .filter(|finding| text(finding, "status") == "good")
+                    .count();
+                let applicable = total.saturating_sub(not_applicable);
+                let compliance = (applicable > 0).then(|| good as f64 * 100. / applicable as f64);
                 self.push_audit_record(
                     AUDIT_CHECKS_PREF,
                     json!({
                         "checkedAt": checked_at,
                         "vulnerable": vulnerable,
                         "total": total,
+                        "compliance": compliance,
+                        "profile": text(&report, "profile"),
+                        "standard": text(&report, "standard"),
+                        "elevated": boolean(&report, "elevated"),
                     }),
                     AUDIT_RECORD_LIMIT,
                 );

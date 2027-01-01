@@ -76,7 +76,18 @@
     "checkLine": "{time} · 脆弱 {vulnerable}/{total}",
     "remedyApplied": "{time} · {count}項目に対処",
     "remedyRollback": "{time} · {count}項目を元に戻す",
-    "outputLine": "{time} · {formats} · {path}"
+    "outputLine": "{time} · {formats} · {path}",
+    "cardTitle": "チェック履歴とレポート",
+    "open": "履歴を見る",
+    "dialogTitle": "チェック履歴",
+    "dialogDesc": "最近のチェック・対処・保存したレポートの記録です。",
+    "basis": "チェック基準: {standard}（対象 {profile}、{total}項目）",
+    "lastCheck": "最後のチェック: {time}（{privilege}）",
+    "comparison": "最近の履歴: {time} 準拠率 {before}% → {after}%（{delta}）",
+    "comparisonNoPrev": "以前のチェック履歴はありません。",
+    "privilegeElevated": "管理者",
+    "privilegeStandard": "標準",
+    "checkEntry": "{time} · 準拠率 {compliance}% · 脆弱 {vulnerable}/{total}"
   }
 ,
   "detail": {

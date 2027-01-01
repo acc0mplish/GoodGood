@@ -15,6 +15,8 @@ mod containers;
 mod devices;
 mod diagnostic_summary;
 mod dialogs;
+mod editors;
+mod editors_ui;
 mod flip;
 mod gpu_usage;
 mod hundred;

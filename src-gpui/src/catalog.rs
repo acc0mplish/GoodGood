@@ -18,6 +18,7 @@ pub fn register() {
                     "connections",
                     "containers",
                     "details",
+                    "editors",
                     "devices",
                     "devicesPage",
                     "devicesReport",

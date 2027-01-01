@@ -16,6 +16,68 @@ fn argument<T: serde::de::DeserializeOwned>(args: &Value, key: &str) -> Result<T
 }
 pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
     match name {
+        "env_editor_load" => {
+            crate::commands::env_editor_load(host.clone(), argument::<String>(&args, "scope")?)
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
+        "env_editor_path_issues" => crate::commands::env_editor_path_issues(
+            argument::<Vec<String>>(&args, "entries")?,
+            argument::<serde_json::Value>(&args, "variables")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "env_editor_save" => crate::commands::env_editor_save(
+            host.clone(),
+            argument::<String>(&args, "scope")?,
+            argument::<serde_json::Value>(&args, "original")?,
+            argument::<serde_json::Value>(&args, "draft")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "env_editor_restore" => crate::commands::env_editor_restore(
+            host.clone(),
+            argument::<String>(&args, "scope")?,
+            argument::<String>(&args, "file")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "env_editor_backups" => {
+            crate::commands::env_editor_backups(host.clone(), argument::<String>(&args, "scope")?)
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
+        "env_editor_backup" => crate::commands::env_editor_backup(
+            host.clone(),
+            argument::<String>(&args, "scope")?,
+            argument::<String>(&args, "file")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "hosts_editor_load" => crate::commands::hosts_editor_load(host.clone())
+            .map(|value| serde_json::to_value(value).expect("serializable command response"))
+            .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "hosts_editor_save" => crate::commands::hosts_editor_save(
+            host.clone(),
+            argument::<serde_json::Value>(&args, "document")?,
+            argument::<Option<String>>(&args, "expectedRawHex")?,
+            argument::<bool>(&args, "overwrite")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "hosts_editor_restore" => {
+            crate::commands::hosts_editor_restore(host.clone(), argument::<String>(&args, "file")?)
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
+        "hosts_editor_backups" => crate::commands::hosts_editor_backups(host.clone())
+            .map(|value| serde_json::to_value(value).expect("serializable command response"))
+            .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "hosts_editor_backup" => {
+            crate::commands::hosts_editor_backup(host.clone(), argument::<String>(&args, "file")?)
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
         "desktop_shell" => Ok(serde_json::to_value(crate::commands::desktop_shell())
             .expect("serializable command response")),
         "restart_explorer" => crate::commands::restart_explorer(

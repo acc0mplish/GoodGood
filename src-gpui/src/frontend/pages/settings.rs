@@ -12,10 +12,11 @@ use goodgood_core::thresholds::{HeatEmphasis, UsageResource};
 use gpui_kit::base::ElementExt;
 
 mod ai_access;
+mod editors;
 mod profiles;
 mod rule_affinity;
 
-pub(super) const SECTIONS: [&str; 10] = [
+pub(super) const SECTIONS: [&str; 11] = [
     "language",
     "profiles",
     "startup",
@@ -23,6 +24,7 @@ pub(super) const SECTIONS: [&str; 10] = [
     "privilege",
     "motion",
     "data",
+    "editors",
     "rules",
     "update",
     "aiAccess",
@@ -36,6 +38,7 @@ fn section_icon(section: &str) -> &'static str {
         "privilege" => "ShieldIcon",
         "motion" => "SparkleIcon",
         "data" => "HistoryIcon",
+        "editors" => "DocumentIcon",
         "rules" => "BoltIcon",
         "update" => "UpdateIcon",
         "aiAccess" => "ChatIcon",
@@ -46,6 +49,7 @@ fn section_icon(section: &str) -> &'static str {
 fn section_title(section: &str) -> String {
     match section {
         "aiAccess" => label("aiAccess.section.title"),
+        "editors" => label("editors.section.title"),
         _ => label(&format!("settings.sections.{section}")),
     }
 }
@@ -2000,6 +2004,7 @@ impl Desktop {
                 ));
             }
             "data" => self.data_cards(settings, &mut cards, window, cx),
+            "editors" => self.editors_cards(&mut cards, cx),
             "rules" => {
                 self.rule_cards(settings, &mut cards, window, cx);
                 self.threshold_cards(&mut cards, cx);

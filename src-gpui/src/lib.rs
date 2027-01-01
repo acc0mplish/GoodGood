@@ -160,6 +160,7 @@ pub fn run() -> anyhow::Result<()> {
         installer::run_mode,
         explorer::run_mode,
         tasks::run_mode,
+        commands::editors::run_mode,
     ] {
         if let Some(code) = mode() {
             std::process::exit(code);

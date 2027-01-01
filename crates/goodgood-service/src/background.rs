@@ -818,6 +818,86 @@ mod tests {
     use goodgood_core::actions::Priority;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+    /// Give a test directory the same protected ACL as the app's local data
+    /// folder: only SYSTEM, Administrators and the current user may write it.
+    /// The machine's shared temp folder can grant other accounts write access.
+    pub(super) fn private_dir(dir: &std::path::Path) {
+        use std::fs::OpenOptions;
+        use std::os::windows::fs::OpenOptionsExt as _;
+        use std::os::windows::io::AsRawHandle as _;
+        use windows::Win32::Foundation::{HANDLE, HLOCAL, LocalFree};
+        use windows::Win32::Security::Authorization::{
+            ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+            SE_FILE_OBJECT, SetSecurityInfo,
+        };
+        use windows::Win32::Security::{
+            DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl, GetTokenInformation,
+            PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, TOKEN_QUERY,
+            TOKEN_USER, TokenUser,
+        };
+        use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+        std::fs::create_dir_all(dir).unwrap();
+        let mut token = HANDLE::default();
+        unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }.unwrap();
+        let mut buffer = [0u64; 32];
+        let mut size = 0u32;
+        unsafe {
+            GetTokenInformation(
+                token,
+                TokenUser,
+                Some(buffer.as_mut_ptr().cast()),
+                size_of_val(&buffer) as u32,
+                &mut size,
+            )
+        }
+        .unwrap();
+        let user = unsafe { &*buffer.as_ptr().cast::<TOKEN_USER>() };
+        let mut text = windows::core::PWSTR::null();
+        unsafe { ConvertSidToStringSidW(user.User.Sid, &mut text) }.unwrap();
+        let sid = unsafe { text.to_string() }.unwrap();
+        unsafe {
+            let _ = LocalFree(Some(HLOCAL(text.0.cast())));
+        }
+        let sddl = format!("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{sid})");
+        let wide: Vec<u16> = sddl.encode_utf16().chain([0]).collect();
+        let mut descriptor = PSECURITY_DESCRIPTOR::default();
+        unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                windows::core::PCWSTR(wide.as_ptr()),
+                1,
+                &mut descriptor,
+                None,
+            )
+        }
+        .unwrap();
+        let (mut present, mut defaulted) = (false.into(), false.into());
+        let mut dacl = std::ptr::null_mut();
+        unsafe { GetSecurityDescriptorDacl(descriptor, &mut present, &mut dacl, &mut defaulted) }
+            .unwrap();
+        let file = OpenOptions::new()
+            .access_mode(0x0004_0000 | 0x0002_0000)
+            .custom_flags(0x0200_0000 | 0x0020_0000)
+            .open(dir)
+            .unwrap();
+        unsafe {
+            SetSecurityInfo(
+                HANDLE(file.as_raw_handle()),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                None,
+                None,
+                Some(dacl),
+                None,
+            )
+        }
+        .ok()
+        .unwrap();
+        unsafe {
+            let _ = LocalFree(Some(HLOCAL(descriptor.0)));
+        }
+    }
+
     fn rule(id: &str) -> ProcessRule {
         ProcessRule {
             id: id.into(),
@@ -1400,6 +1480,7 @@ mod power_tests {
         let dir =
             std::env::temp_dir().join(format!("goodgood-service-awake-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
+        tests::private_dir(&dir);
         let marker = dir.join(power::MARKER_FILE);
         let runner = RuleRunner::with_executor(Blocking {
             entered: Arc::new(AtomicBool::new(false)),
@@ -1431,6 +1512,7 @@ mod power_tests {
         let dir =
             std::env::temp_dir().join(format!("goodgood-service-power-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
+        tests::private_dir(&dir);
         let marker = dir.join(power::MARKER_FILE);
 
         let runner = RuleRunner::with_executor(Blocking {
@@ -1512,7 +1594,7 @@ mod event_tests {
                 NEXT.fetch_add(1, Ordering::Relaxed)
             ));
             let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir).unwrap();
+            super::tests::private_dir(&dir);
             Self(dir)
         }
         fn file(&self) -> PathBuf {

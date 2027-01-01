@@ -6,7 +6,7 @@ Cambios visibles para el usuario en cada versión de GoodGood. La numeración si
 
 ## [2027.1.2-2](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-1...v2027.1.2-2) - 2027-01-02
 
-### Novedades
+### Nuevas funciones
 
 - **Menú de archivos del Explorador**: Solo en PC cliente con Windows 10 y 11, añade «Buscar procesos que usan este archivo» al menú contextual del Explorador para archivos y carpetas y abre la ruta seleccionada en el diálogo de archivos en uso de GoodGood. Windows Server no recibe la entrada de menú, y al desactivar la opción o desinstalar se elimina solo lo añadido para el usuario actual. ([#136](https://github.com/acc0mplish/GoodGood/issues/136))
 - **Ajustes modificados**: La vista de ajustes modificados de la página de configuración muestra solo los ajustes que difieren de sus valores predeterminados, con el valor actual, el predeterminado y la categoría; permite abrir el ajuste correspondiente o restablecer un elemento o todos. ([#137](https://github.com/acc0mplish/GoodGood/issues/137))

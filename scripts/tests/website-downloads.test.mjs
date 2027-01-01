@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
@@ -38,7 +38,7 @@ function response(body, url, status = 200) {
 }
 const quiet = { wait: async () => {}, report() {} };
 
-test("release building retains both channels through serialization and verifies each unique version", async t => {
+async function signedProject(t) {
   const root = await temporary(t);
   await mkdir(join(root, "scripts/lib"), { recursive: true });
   await mkdir(join(root, "resources"));
@@ -59,6 +59,26 @@ test("release building retains both channels through serialization and verifies 
     const comment = `timestamp:0\tversion:${version}`;
     return Buffer.from(`untrusted comment: fixture\n${Buffer.concat([prefix, signed]).toString("base64")}\ntrusted comment: ${comment}\n${sign(null, Buffer.concat([signed, Buffer.from(comment)]), privateKey).toString("base64")}\n`).toString("base64");
   }
+  return { root, signature };
+}
+
+function platformsFor(f, version, signature) {
+  const files = f.release.downloads.find(item => item.version === version).files;
+  const asset = (kind, sign) => ({
+    url: files[kind].upstream,
+    signature: sign(f.bodies.get(files[kind].url), version),
+  });
+  const installer = asset("installer", signature);
+  return {
+    "windows-x86_64": installer,
+    "windows-x86_64-nsis": installer,
+    "windows-x86_64-portable": asset("portable", signature),
+  };
+}
+
+test("release building retains both channels through serialization and verifies each unique version", async t => {
+  const { root, signature } = await signedProject(t);
+  const repoRoot = resolve(import.meta.dirname, "../..");
   for (const beta of ["1.1.0-beta.1", "1.0.0"]) {
     const f = fixture(beta), upstream = new Map();
     upstream.set("https://api.github.com/repos/acc0mplish/GoodGood/releases/latest", JSON.stringify({ tag_name: "v1.0.0", published_at: "2026-01-01T00:00:00Z" }));
@@ -67,9 +87,7 @@ test("release building retains both channels through serialization and verifies 
       upstream.set(`${repo}/releases/download/v${version}/SHA256SUMS.txt`, Object.values(files).map(file => `${file.sha256}  ${file.name}\n`).join(""));
     }
     for (const [channel, version] of [["latest", "1.0.0"], ["beta", beta]]) {
-      const file = f.release.downloads.find(item => item.version === version).files.installer;
-      const platform = { url: file.upstream, signature: signature(f.bodies.get(file.url), version) };
-      upstream.set(`${repo}/releases/download/v1.0.0/${channel}.json`, JSON.stringify({ version, platforms: { "windows-x86_64": platform, "windows-x86_64-nsis": platform } }));
+      upstream.set(`${repo}/releases/download/v1.0.0/${channel}.json`, JSON.stringify({ version, platforms: platformsFor(f, version, signature) }));
     }
     const upstreamCalls = [];
     t.mock.method(globalThis, "fetch", async url => {
@@ -96,6 +114,36 @@ test("release building retains both channels through serialization and verifies 
     assert.equal(checked.length, f.bodies.size);
   }
 });
+
+for (const failure of ["missing", "url", "signature", "version"]) {
+  test(`portable metadata and signature (${failure}) are required before mirroring`, async t => {
+    const { root, signature } = await signedProject(t);
+    const f = fixture(), upstream = new Map();
+    upstream.set("https://api.github.com/repos/acc0mplish/GoodGood/releases/latest", JSON.stringify({ tag_name: "v1.0.0", published_at: "2026-01-01T00:00:00Z" }));
+    for (const { version, files } of f.release.downloads) {
+      for (const file of Object.values(files)) upstream.set(file.upstream, f.bodies.get(file.url));
+      upstream.set(`${repo}/releases/download/v${version}/SHA256SUMS.txt`, Object.values(files).map(file => `${file.sha256}  ${file.name}\n`).join(""));
+    }
+    for (const [channel, version] of [["latest", "1.0.0"], ["beta", "1.0.0"]]) {
+      const platforms = platformsFor(f, version, signature);
+      if (failure === "missing") delete platforms["windows-x86_64-portable"];
+      else if (failure === "url") platforms["windows-x86_64-portable"].url = platforms["windows-x86_64"].url;
+      else if (failure === "signature") platforms["windows-x86_64-portable"].signature = platforms["windows-x86_64"].signature;
+      else platforms["windows-x86_64-portable"].signature = signature(f.bodies.get(f.release.downloads[0].files.portable.url), "9.9.9");
+      upstream.set(`${repo}/releases/download/v1.0.0/${channel}.json`, JSON.stringify({ version, platforms }));
+    }
+    t.mock.method(globalThis, "fetch", async url => {
+      assert(upstream.has(url), `Unexpected upstream request: ${url}`);
+      return response(upstream.get(url), url);
+    });
+    const dist = join(root, "dist");
+    const downloads = join(dist, "downloads"), updates = join(dist, "updates");
+    await mkdir(updates, { recursive: true });
+    await assert.rejects(buildRelease(root, join(dist, "cache"), downloads, updates), /(Command failed|portable)/);
+    const files = f.release.downloads[0].files;
+    await assert.rejects(stat(join(downloads, "v1.0.0", files.portable.name)), { code: "ENOENT" });
+  });
+}
 
 test("healthy stable downloads do not hide beta 404 or checksum failures", async () => {
   for (const failure of ["missing", "corrupt"]) {

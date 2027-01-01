@@ -19,9 +19,18 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fs;
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Storage::FileSystem::{
+    BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    FILE_TYPE_DISK, GetFileInformationByHandle, GetFileType,
+};
 
 use crate::native_runtime::{Host, Url};
 use crate::update_transport::{Error, Update};
@@ -1235,37 +1244,115 @@ impl Failure {
     }
 }
 
+fn windows_io_error(error: windows::core::Error) -> std::io::Error {
+    let code = error.code().0 as u32;
+    let code = if code & 0xffff_0000 == 0x8007_0000 {
+        code & 0xffff
+    } else {
+        code
+    };
+    std::io::Error::from_raw_os_error(code as i32)
+}
+
+fn open_plain_directory(dir: &Path) -> std::io::Result<fs::File> {
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0)
+        .custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).0)
+        .open(dir)?;
+    let handle = HANDLE(file.as_raw_handle());
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(handle, &mut info) }.map_err(windows_io_error)?;
+    if info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY.0 == 0
+        || info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "installer directory is a reparse point",
+        ));
+    }
+    Ok(file)
+}
+
+/// The verified installer and every directory above it, held open so none of
+/// them can be renamed or replaced with a reparse point while the installer
+/// starts.
+struct PinnedInstaller {
+    file: fs::File,
+    _parents: Vec<fs::File>,
+}
+
+impl PinnedInstaller {
+    fn open(path: &Path) -> std::io::Result<Self> {
+        let mut ancestors: Vec<&Path> = Vec::new();
+        let mut current = path.parent();
+        while let Some(dir) = current {
+            if dir.as_os_str().is_empty() {
+                break;
+            }
+            ancestors.push(dir);
+            current = dir.parent();
+        }
+        let mut parents = Vec::with_capacity(ancestors.len());
+        for dir in ancestors.into_iter().rev() {
+            parents.push(open_plain_directory(dir)?);
+        }
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ.0)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+            .open(path)?;
+        let handle = HANDLE(file.as_raw_handle());
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        unsafe { GetFileInformationByHandle(handle, &mut info) }.map_err(windows_io_error)?;
+        if info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT.0 | FILE_ATTRIBUTE_DIRECTORY.0)
+            != 0
+            || (unsafe { GetFileType(handle) }) != FILE_TYPE_DISK
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "installer is not a plain disk file",
+            ));
+        }
+        Ok(Self {
+            file,
+            _parents: parents,
+        })
+    }
+}
+
 /// Checks the kept installer once more and runs it as earlier releases did:
 /// passive, in update mode, relaunching GoodGood as the user with our own
 /// arguments (the current ones may carry a one-time task manager handshake).
 /// Exits the process when the installer started.
 fn launch(app: &Host, ready: &Ready) -> Failure {
     use std::io::Read;
-    use std::os::windows::fs::OpenOptionsExt;
     use windows::Win32::Foundation::ERROR_CANCELLED;
-    use windows::Win32::Storage::FileSystem::FILE_SHARE_READ;
     use windows::Win32::UI::Shell::{
         SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW,
     };
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows::core::{HSTRING, PCWSTR, w};
 
-    // The folder belongs to the user: hold the file against changes from the
-    // check until the installer has started.
-    let mut file = match fs::OpenOptions::new()
-        .read(true)
-        .share_mode(FILE_SHARE_READ.0)
-        .open(&ready.path)
-    {
-        Ok(file) => file,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Failure::Changed,
+    // The folder belongs to the user: hold the file and its directories
+    // against changes from the check until the installer has started.
+    let mut pinned = match PinnedInstaller::open(&ready.path) {
+        Ok(pinned) => pinned,
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidData
+            ) =>
+        {
+            return Failure::Changed;
+        }
         Err(e) => {
             goodgood_core::diagnostics::file_failure("update installer open", &ready.path, &e);
             return Failure::io(&e);
         }
     };
     let mut bytes = Vec::new();
-    if let Err(e) = file.read_to_end(&mut bytes) {
+    if let Err(e) = pinned.file.read_to_end(&mut bytes) {
         goodgood_core::diagnostics::file_failure("update installer read", &ready.path, &e);
         return Failure::io(&e);
     }
@@ -1300,7 +1387,7 @@ fn launch(app: &Host, ready: &Ready) -> Failure {
             Failure::system(&e)
         };
     }
-    drop(file);
+    drop(pinned);
     // std::process::exit skips RunEvent::Exit.
     crate::commands::shutdown_dump(app.state::<crate::AppState>());
     crate::window_state::flush();
@@ -1454,6 +1541,36 @@ pub fn open_release_page(version: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_installer_and_its_folders_are_pinned_and_reparse_points_refused() {
+        let root =
+            std::env::temp_dir().join(format!("goodgood-updater-pin-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let updates = root.join("updates");
+        fs::create_dir_all(&updates).unwrap();
+        let installer = updates.join("setup.exe");
+        fs::write(&installer, b"installer").unwrap();
+        let pinned = PinnedInstaller::open(&installer).unwrap();
+        assert!(fs::rename(&installer, updates.join("moved.exe")).is_err());
+        assert!(fs::rename(&updates, root.join("moved")).is_err());
+        drop(pinned);
+
+        let target = root.join("target.exe");
+        fs::write(&target, b"installer").unwrap();
+        let link = root.join("link.exe");
+        if std::os::windows::fs::symlink_file(&target, &link).is_ok() {
+            assert!(PinnedInstaller::open(&link).is_err());
+        }
+        let real = root.join("real");
+        fs::create_dir(&real).unwrap();
+        fs::write(real.join("setup.exe"), b"installer").unwrap();
+        let junction = root.join("junction");
+        if std::os::windows::fs::symlink_dir(&real, &junction).is_ok() {
+            assert!(PinnedInstaller::open(&junction.join("setup.exe")).is_err());
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn the_update_dot_follows_pending_states_and_skipped_versions() {

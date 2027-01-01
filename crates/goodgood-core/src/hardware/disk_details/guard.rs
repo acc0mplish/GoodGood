@@ -14,11 +14,21 @@
 //! order the reads finish in. Only a new cycle that ends fully definitive
 //! clears the marker, so a manual read is the way out of a kept marker.
 
-use std::io::Write;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Seek, SeekFrom, Write};
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Storage::FileSystem::{
+    BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_TYPE_DISK,
+    GetFileInformationByHandle, GetFileType,
+};
 
 /// File name callers should use for the marker.
 pub const MARKER_FILE: &str = "disk-details-guard.json";
@@ -176,7 +186,9 @@ impl Ticket {
                 if inner.generation == generation && inner.in_flight == 0 && !inner.tainted {
                     // A failed removal keeps the marker and the hold, which is
                     // the safe side; a removed marker lets the sampler resume.
-                    if std::fs::remove_file(&shared.path).is_ok() {
+                    if verify_marker_directory(marker_directory(&shared.path)).is_ok()
+                        && std::fs::remove_file(&shared.path).is_ok()
+                    {
                         hold_sampler(false);
                     }
                 }
@@ -195,13 +207,71 @@ impl Drop for Ticket {
 
 /// Fail-closed existence check: any error counts as present.
 fn marker_blocks(path: &Path) -> bool {
-    path.try_exists().unwrap_or(true)
+    match fs::symlink_metadata(path) {
+        Ok(_) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(_) => true,
+    }
+}
+
+fn marker_directory(path: &Path) -> &Path {
+    path.parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+}
+
+fn windows_error(error: windows::core::Error) -> std::io::Error {
+    let code = error.code().0 as u32;
+    let code = if code & 0xffff_0000 == 0x8007_0000 {
+        code & 0xffff
+    } else {
+        code
+    };
+    std::io::Error::from_raw_os_error(code as i32)
+}
+
+fn invalid_marker(message: &'static str) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidData, message)
+}
+
+/// The marker's directory is under the user's local data. Open it without
+/// following links and require a plain directory, so a planted junction
+/// cannot redirect the marker write.
+fn verify_marker_directory(dir: &Path) -> std::io::Result<()> {
+    let folder = OpenOptions::new()
+        .read(true)
+        .custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).0)
+        .open(dir)?;
+    let handle = HANDLE(folder.as_raw_handle());
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(handle, &mut info) }.map_err(windows_error)?;
+    let attributes = info.dwFileAttributes;
+    if attributes & FILE_ATTRIBUTE_DIRECTORY.0 == 0
+        || attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
+        || unsafe { GetFileType(handle) } != FILE_TYPE_DISK
+    {
+        return Err(invalid_marker("marker directory is not a plain directory"));
+    }
+    Ok(())
+}
+
+fn ensure_plain_file(file: &File) -> std::io::Result<()> {
+    let handle = HANDLE(file.as_raw_handle());
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(handle, &mut info) }.map_err(windows_error)?;
+    if info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT.0 | FILE_ATTRIBUTE_DIRECTORY.0) != 0
+        || info.nNumberOfLinks != 1
+        || unsafe { GetFileType(handle) } != FILE_TYPE_DISK
+    {
+        return Err(invalid_marker("marker is a link or reparse point"));
+    }
+    Ok(())
 }
 
 fn write_marker(path: &Path, manual: bool, index: u32) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
+    let dir = marker_directory(path);
+    fs::create_dir_all(dir)?;
+    verify_marker_directory(dir)?;
     let started_at_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -214,14 +284,28 @@ fn write_marker(path: &Path, manual: bool, index: u32) -> std::io::Result<()> {
     });
     let bytes = serde_json::to_vec(&body)?;
     // Fail-closed: an error while checking counts as "existed before".
-    let existed = path.try_exists().unwrap_or(true);
+    let existed = match fs::symlink_metadata(path) {
+        Ok(_) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(_) => true,
+    };
     // Written in place: presence alone blocks, so an atomic rename gains
-    // nothing. A failure removes the half-written file only when this call
-    // created it, so it cannot block the next start although no read happened.
-    // A marker left by an earlier session is never removed here: even if
-    // `File::create` emptied it, an empty marker still blocks by presence, so
-    // the safe side holds.
-    let result = std::fs::File::create(path).and_then(|mut file| {
+    // nothing. Open the path itself without following a reparse point and
+    // check its identity before truncating, so a planted link leaves its
+    // target untouched. A failure removes the half-written file only when
+    // this call created it, so it cannot block the next start although no
+    // read happened. A marker left by an earlier session is never removed
+    // here: even if it was emptied, an empty marker still blocks by presence,
+    // so the safe side holds.
+    let result = (|| {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+            .open(path)?;
+        ensure_plain_file(&file)?;
+        file.set_len(0)?;
+        file.seek(SeekFrom::Start(0))?;
         #[cfg(test)]
         if tests::write_failure_injected() {
             file.write_all(b"{\"half")?;
@@ -229,9 +313,9 @@ fn write_marker(path: &Path, manual: bool, index: u32) -> std::io::Result<()> {
         }
         file.write_all(&bytes)?;
         file.sync_all()
-    });
+    })();
     if result.is_err() && !existed {
-        let _ = std::fs::remove_file(path);
+        let _ = fs::remove_file(path);
     }
     result
 }
@@ -399,6 +483,94 @@ mod tests {
         let _fail = FailWrites::on();
         assert!(matches!(guard.begin(true, 1), Begin::Unwritable(_)));
         assert!(!marker(&dir).exists(), "half-written marker was left");
+    }
+
+    #[test]
+    fn marker_write_rejects_a_hard_linked_marker_without_touching_its_target() {
+        let dir = scratch("linked-marker");
+        let victim = dir.0.join("victim");
+        fs::write(&victim, b"victim").unwrap();
+        let path = marker(&dir);
+        fs::hard_link(&victim, &path).unwrap();
+        let guard = Guard::with_settle(path.clone(), Duration::from_millis(20));
+        assert!(matches!(guard.begin(true, 1), Begin::Unwritable(_)));
+        assert_eq!(fs::read(&victim).unwrap(), b"victim");
+        assert_eq!(fs::read(&path).unwrap(), b"victim");
+    }
+
+    #[test]
+    fn marker_write_rejects_a_symlinked_marker_without_touching_its_target() {
+        let dir = scratch("symlink-marker");
+        let victim = dir.0.join("victim");
+        fs::write(&victim, b"victim").unwrap();
+        let path = marker(&dir);
+        if std::os::windows::fs::symlink_file(&victim, &path).is_err() {
+            return;
+        }
+        let guard = Guard::with_settle(path.clone(), Duration::from_millis(20));
+        assert!(matches!(guard.begin(true, 1), Begin::Unwritable(_)));
+        assert_eq!(fs::read(&victim).unwrap(), b"victim");
+        let metadata = fs::symlink_metadata(&path).unwrap();
+        assert!(metadata.file_type().is_symlink());
+    }
+
+    #[test]
+    fn marker_write_rejects_a_directory_in_place_of_the_marker() {
+        let dir = scratch("dir-marker");
+        let path = marker(&dir);
+        fs::create_dir(&path).unwrap();
+        let guard = Guard::with_settle(path.clone(), Duration::from_millis(20));
+        assert!(matches!(guard.begin(true, 1), Begin::Unwritable(_)));
+        assert!(path.is_dir());
+    }
+
+    fn make_junction(link: &Path, target: &Path) {
+        use std::os::windows::io::AsRawHandle as _;
+        use windows::Win32::System::IO::DeviceIoControl;
+
+        let substitute: Vec<u16> = format!(r"\??\{}", target.display())
+            .encode_utf16()
+            .collect();
+        let length = (substitute.len() * 2) as u16;
+        let mut data = 0xa000_0003u32.to_le_bytes().to_vec();
+        for value in [length + 12, 0, 0, length, length + 2, 0] {
+            data.extend_from_slice(&value.to_le_bytes());
+        }
+        for value in substitute.into_iter().chain([0, 0]) {
+            data.extend_from_slice(&value.to_le_bytes());
+        }
+        let file = OpenOptions::new()
+            .access_mode(0x100)
+            .custom_flags(0x0220_0000)
+            .open(link)
+            .unwrap();
+        let mut returned = 0;
+        unsafe {
+            DeviceIoControl(
+                HANDLE(file.as_raw_handle()),
+                0x0009_00a4,
+                Some(data.as_ptr().cast()),
+                data.len() as u32,
+                None,
+                0,
+                Some(&mut returned),
+                None,
+            )
+        }
+        .unwrap();
+    }
+
+    #[test]
+    fn marker_directory_that_is_a_junction_is_rejected() {
+        let root = scratch("junction");
+        let target = root.0.join("target");
+        fs::create_dir(&target).unwrap();
+        let link = root.0.join("link");
+        fs::create_dir(&link).unwrap();
+        make_junction(&link, &target);
+        let guard = Guard::with_settle(link.join(MARKER_FILE), Duration::from_millis(20));
+        assert!(matches!(guard.begin(true, 1), Begin::Unwritable(_)));
+        assert!(!target.join(MARKER_FILE).exists());
     }
 
     #[test]

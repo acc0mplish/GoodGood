@@ -81,7 +81,7 @@ GoodGood is a native Windows task manager and security-audit desktop application
 - input: GitHub manifest/update artifact/signature bytes, update notes, installer arguments, local executable and installation paths.
 - invariants:
   - I1 Update manifest and artifacts are verified against the pinned public key in `resources/app.json`; the signature binds the version, and channel/asset selection rejects missing or mismatched artifacts. Enforced: `src-gpui/src/updater.rs` `verify_signed`, `pubkey`; `update_transport.rs`.
-  - I2 Downloads use managed names/directories, verified artifacts only replace the executable, and elevated install runs through the installer with explicit UAC. Enforced: `updater.rs` `install`, `install_portable`, `installed_image`; `crates/goodgood-app/src/installer.rs`.
+  - I2 Downloads use managed names/directories, verified artifacts only replace the executable, and elevated install runs through the installer with explicit UAC. Installer helpers run from a plugin directory writable only by Administrators and SYSTEM, and the elevated copy helper accepts only a local drive path under the intended install location, never a UNC or device path. Enforced: `updater.rs` `install`, `install_portable`, `installed_image`; `crates/goodgood-app/src/installer.rs` `local_drive_target`; `packaging/windows/installer-template.nsi`.
   - I3 Installer rendering and file placement use repository templates and fixed build metadata, not imported/untrusted release content. Enforced: `scripts/bundle.mjs`, `packaging/`.
 - sinks: network downloads, installer/update file writes and executable replacement, UAC elevation, service refresh, registry and shortcut writes.
 

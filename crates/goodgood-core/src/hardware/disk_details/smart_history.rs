@@ -1,8 +1,18 @@
 //! Lightweight daily SMART snapshots kept while history recording is on.
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read as _, Write as _};
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::AsRawHandle;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
+use windows::Win32::Storage::FileSystem::{
+    BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_TYPE_DISK, GetFileInformationByHandle, GetFileType,
+};
 
 use super::DiskDetails;
 
@@ -211,21 +221,114 @@ fn disk_key(details: &DiskDetails) -> String {
     }
 }
 
+fn windows_error(error: windows::core::Error) -> io::Error {
+    let code = error.code().0 as u32;
+    let code = if code & 0xffff_0000 == 0x8007_0000 {
+        code & 0xffff
+    } else {
+        code
+    };
+    io::Error::from_raw_os_error(code as i32)
+}
+
+fn invalid_history(message: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+fn ensure_plain_file(file: &File) -> io::Result<()> {
+    let handle = HANDLE(file.as_raw_handle());
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(handle, &mut info) }.map_err(windows_error)?;
+    if info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT.0 | FILE_ATTRIBUTE_DIRECTORY.0) != 0
+        || info.nNumberOfLinks != 1
+        || unsafe { GetFileType(handle) } != FILE_TYPE_DISK
+    {
+        return Err(invalid_history("smart history is a link or reparse point"));
+    }
+    Ok(())
+}
+
+fn verify_plain_or_missing(path: &Path) -> io::Result<()> {
+    match OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(path)
+    {
+        Ok(file) => ensure_plain_file(&file),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+fn temporary_path(dir: &Path) -> io::Result<PathBuf> {
+    let mut random = [0u8; 16];
+    let status = unsafe { BCryptGenRandom(None, &mut random, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
+    if status.is_err() {
+        return Err(io::Error::other("random smart history name unavailable"));
+    }
+    let token: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok(dir.join(format!(".{FILE_NAME}.{token}.tmp")))
+}
+
+fn create_temporary(dir: &Path) -> io::Result<(PathBuf, File)> {
+    for _ in 0..8 {
+        let temporary = temporary_path(dir)?;
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+            .open(&temporary)
+        {
+            Ok(file) => return Ok((temporary, file)),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "temporary smart history name is in use",
+    ))
+}
+
 fn load(dir: &Path) -> Store {
     let path = dir.join(FILE_NAME);
-    let Ok(bytes) = std::fs::read(path) else {
-        return Store::default();
+    let mut file = match OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(&path)
+    {
+        Ok(file) => file,
+        Err(_) => return Store::default(),
     };
+    if ensure_plain_file(&file).is_err() {
+        return Store::default();
+    }
+    let mut bytes = Vec::new();
+    if file.read_to_end(&mut bytes).is_err() {
+        return Store::default();
+    }
     serde_json::from_slice(&bytes).unwrap_or_default()
 }
 
 fn save(dir: &Path, store: &Store) -> std::io::Result<()> {
-    std::fs::create_dir_all(dir)?;
+    fs::create_dir_all(dir)?;
     let path = dir.join(FILE_NAME);
-    let temporary = dir.join(format!("{FILE_NAME}.tmp"));
     let bytes = serde_json::to_vec(store).map_err(std::io::Error::other)?;
-    std::fs::write(&temporary, bytes)?;
-    std::fs::rename(temporary, path)
+    let (temporary, mut file) = create_temporary(dir)?;
+    let written = (|| {
+        ensure_plain_file(&file)?;
+        file.write_all(&bytes)?;
+        file.sync_all()
+    })();
+    drop(file);
+    let result = written.and_then(|()| {
+        verify_plain_or_missing(&path)?;
+        fs::rename(&temporary, &path)
+    });
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
 }
 
 /// Records `details` for the current UTC day and returns the kept history for
@@ -390,6 +493,59 @@ mod tests {
         assert_eq!(delta.pending_delta, Some(1));
         assert_eq!(delta.media_errors_delta, None);
         assert!(changes(&current, &current).is_none());
+    }
+
+    fn scratch(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "goodgood-smart-history-{label}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn save_does_not_follow_a_planted_temporary_link() {
+        let dir = scratch("temp-link");
+        let victim = dir.join("victim");
+        fs::write(&victim, b"victim").unwrap();
+        let legacy = dir.join(format!("{FILE_NAME}.tmp"));
+        fs::hard_link(&victim, &legacy).unwrap();
+        save(&dir, &Store::default()).unwrap();
+        assert_eq!(fs::read(&victim).unwrap(), b"victim");
+        assert_eq!(fs::read(&legacy).unwrap(), b"victim");
+        let mut names: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                FILE_NAME.to_owned(),
+                format!("{FILE_NAME}.tmp"),
+                "victim".to_owned()
+            ]
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_rejects_a_linked_history_file_without_modifying_its_target() {
+        let dir = scratch("linked-file");
+        let victim = dir.join("victim");
+        fs::write(&victim, b"victim").unwrap();
+        let path = dir.join(FILE_NAME);
+        fs::hard_link(&victim, &path).unwrap();
+        assert!(save(&dir, &Store::default()).is_err());
+        assert_eq!(fs::read(&victim).unwrap(), b"victim");
+        assert_eq!(fs::read(&path).unwrap(), b"victim");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

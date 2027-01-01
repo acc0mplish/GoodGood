@@ -37,13 +37,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::{
-    ERROR_COMPRESSION_NOT_BENEFICIAL, ERROR_FILE_NOT_FOUND, ERROR_INVALID_FUNCTION,
-    ERROR_NOT_SUPPORTED, ERROR_SHARING_VIOLATION, HANDLE, WIN32_ERROR,
+    ERROR_COMPRESSION_NOT_BENEFICIAL, ERROR_FILE_NOT_FOUND, ERROR_INVALID_DATA,
+    ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED, ERROR_SHARING_VIOLATION, HANDLE, WIN32_ERROR,
 };
 use windows::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
-    FILE_ATTRIBUTE_TAG_INFO, FILE_FLAG_OPEN_REPARSE_POINT, FILE_TYPE_DISK, FileAttributeTagInfo,
-    GetCompressedFileSizeW, GetFileInformationByHandle, GetFileInformationByHandleEx, GetFileType,
+    FILE_ATTRIBUTE_TAG_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+    FILE_TYPE_DISK, FileAttributeTagInfo, GetCompressedFileSizeW, GetFileInformationByHandle,
+    GetFileInformationByHandleEx, GetFileType,
 };
 use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::System::Ioctl::{
@@ -417,19 +418,40 @@ struct BackingInput {
     file: FILE_PROVIDER_EXTERNAL_INFO_V1,
 }
 
+fn compression_error(error: io::Error) -> Compression {
+    match error.kind() {
+        io::ErrorKind::NotFound => Compression::Missing,
+        _ => {
+            let code = error.raw_os_error().unwrap_or(ERROR_INVALID_DATA.0 as i32);
+            Compression::Failed(code as u32)
+        }
+    }
+}
+
 /// Compresses one closed day file with Windows file compression (WOF LZX).
 /// Must be called under the file's write lock.
 fn compress_file(path: &Path) -> Compression {
-    let file = match OpenOptions::new().read(true).write(true).open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Compression::Missing,
-        Err(error) => {
-            return match error.raw_os_error() {
-                Some(code) => Compression::Failed(code as u32),
-                None => Compression::Failed(0),
-            };
-        }
+    let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) else {
+        return Compression::Failed(ERROR_INVALID_DATA.0);
     };
+    if !path.file_name().is_some_and(|name| day_of(name).is_some()) {
+        return Compression::Failed(ERROR_INVALID_DATA.0);
+    }
+    if let Err(error) = verify_history_directory(dir) {
+        return compression_error(error);
+    }
+    let file = match OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(path)
+    {
+        Ok(file) => file,
+        Err(error) => return compression_error(error),
+    };
+    if let Err(error) = verify_day_file(&file) {
+        return compression_error(error);
+    }
     let handle = HANDLE(file.as_raw_handle());
     let mut probe = [0u32; 16];
     let mut returned = 0u32;
@@ -1242,6 +1264,28 @@ fn plain_check(handle: HANDLE, reparse_tag: u32) -> io::Result<()> {
     Ok(())
 }
 
+fn verify_history_directory(dir: &Path) -> io::Result<()> {
+    let folder = OpenOptions::new()
+        .read(true)
+        .custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).0)
+        .open(dir)?;
+    let handle = HANDLE(folder.as_raw_handle());
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(handle, &mut info) }
+        .map_err(|error| io::Error::from_raw_os_error(win32_code(error) as i32))?;
+    let attributes = info.dwFileAttributes;
+    if attributes & FILE_ATTRIBUTE_DIRECTORY.0 == 0
+        || attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
+        || unsafe { GetFileType(handle) } != FILE_TYPE_DISK
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "history directory is not a plain directory",
+        ));
+    }
+    Ok(())
+}
+
 fn verify_day_file(file: &File) -> io::Result<()> {
     let handle = HANDLE(file.as_raw_handle());
     let mut tag = FILE_ATTRIBUTE_TAG_INFO::default();
@@ -1262,6 +1306,7 @@ fn verify_day_file(file: &File) -> io::Result<()> {
 /// path's write lock. A file still pending deletion was cleared, so recording
 /// restarts it empty and cancels the scheduled deletion.
 fn open_day(dir: &Path, day: i64) -> io::Result<DayFile> {
+    verify_history_directory(dir)?;
     let path = day_path(dir, day);
     let was_pending = take_pending_delete(&path);
     // Open the path once with reparse points visible, then do every read,
@@ -4131,6 +4176,47 @@ mod tests {
             "compressed size {on_disk} did not shrink from {logical}"
         );
         assert_eq!(usage(&dir).bytes, on_disk);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn compression_rejects_linked_day_files_without_compressing_the_target() {
+        let dir = temp_dir("compress-links");
+        fs::create_dir_all(&dir).unwrap();
+        let day = 20_737;
+        let path = day_path(&dir, day);
+        let victim = dir.join("victim.bin");
+        fs::write(&victim, b"untouched victim").unwrap();
+
+        fs::hard_link(&victim, &path).unwrap();
+        assert!(matches!(
+            compress_file(&path),
+            Compression::Failed(code) if code == ERROR_INVALID_DATA.0
+        ));
+        assert!(!external_backing(&victim));
+        assert_eq!(fs::read(&victim).unwrap(), b"untouched victim");
+        fs::remove_file(&path).unwrap();
+
+        if std::os::windows::fs::symlink_file(&victim, &path).is_ok() {
+            assert!(matches!(
+                compress_file(&path),
+                Compression::Failed(code) if code == ERROR_INVALID_DATA.0
+            ));
+            assert!(!external_backing(&victim));
+            assert_eq!(fs::read(&victim).unwrap(), b"untouched victim");
+            fs::remove_file(&path).unwrap();
+        }
+
+        let other = dir.join("other.bin");
+        fs::write(&other, b"not a day file").unwrap();
+        assert!(matches!(
+            compress_file(&other),
+            Compression::Failed(code) if code == ERROR_INVALID_DATA.0
+        ));
+        assert!(!external_backing(&other));
+
+        fs::remove_file(&other).unwrap();
+        fs::remove_file(&victim).unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
 

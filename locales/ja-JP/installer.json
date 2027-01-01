@@ -38,5 +38,7 @@
   "GoodGoodRecoveryFailed": "タスク マネージャーの復旧確認を実行できませんでした。先に緊急復旧を完了してからアンインストールしてください。",
   "GoodGoodRestoreTaskManager": "先に GoodGood の設定で Windows タスク マネージャーを復元してからアンインストールしてください。",
   "GoodGoodPreparing": "プログラムファイルを準備中…",
-  "GoodGoodCopyFailed": "プログラム ファイルの更新が完了しませんでした。エラー コード：{code}。再試行するか、インストーラーを終了してください。"
+  "GoodGoodCopyFailed": "プログラム ファイルの更新が完了しませんでした。エラー コード：{code}。再試行するか、インストーラーを終了してください。",
+  "GoodGoodHelperProtectionFailed": "インストーラー ヘルパーのアクセス許可を制限できなかったため、インストールを続行しません。",
+  "GoodGoodLocalDriveOnly": "GoodGood はローカル ドライブにインストールする必要があります: {installDir}"
 }

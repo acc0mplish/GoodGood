@@ -54,6 +54,35 @@ ManifestDPIAwareness PerMonitorV2
 !define ESTIMATEDSIZE "{{estimated_size}}"
 !define STARTMENUFOLDER "{{start_menu_folder}}"
 
+; Restricts a helper directory or file under %TEMP% so only Administrators
+; and SYSTEM can write it; authenticated users keep read and execute access.
+; Sets OUT to 1 on success and 0 on failure. Clobbers $R5-$R9.
+!macro GoodGoodProtectPath PATH OUT
+  StrCpy ${OUT} 0
+  StrCpy $R9 0
+  System::Call 'advapi32::ConvertStringSecurityDescriptorToSecurityDescriptorW(w "D:P(A;OICI;GA;;;BA)(A;OICI;GA;;;SY)(A;OICI;0x1200a9;;;AU)", i 1, *p .R9, p 0) i .R8'
+  ${If} $R8 <> 0
+  ${AndIf} $R9 P<> 0
+    System::Call 'advapi32::GetSecurityDescriptorDacl(p R9, *i .R6, *p .R7, *i .R5) i .R8'
+    ${If} $R8 <> 0
+    ${AndIf} $R7 P<> 0
+      System::Call 'advapi32::SetNamedSecurityInfoW(w "${PATH}", i 1, i 0x80000004, p 0, p 0, p R7, p 0) i .R8'
+      ${If} $R8 = 0
+        StrCpy ${OUT} 1
+      ${EndIf}
+    ${EndIf}
+    System::Call 'kernel32::LocalFree(p R9) p .R8'
+  ${EndIf}
+!macroend
+
+; Fails closed when an extracted helper cannot be protected.
+!macro GoodGoodRequireProtected PATH
+  !insertmacro GoodGoodProtectPath "${PATH}" $R0
+  ${If} $R0 <> 1
+    Call GoodGoodProtectionFailed
+  ${EndIf}
+!macroend
+
 Var PassiveMode
 Var UpdateMode
 Var NoShortcutMode
@@ -206,9 +235,34 @@ UninstPage custom un.GoodGoodPageDone
 ; GoodGood: the pages; GOODGOOD_DIR is defined by installer-hooks.nsh.
 !include "${GOODGOOD_DIR}\installer-ui.nsh"
 
+Function GoodGoodProtectionFailed
+  !insertmacro GOODGOOD_TEXT $R1 GoodGoodHelperProtectionFailed
+  IfSilent goodgood_protect_failed_silent 0
+  MessageBox MB_OK|MB_ICONSTOP "$R1"
+  Goto goodgood_protect_failed_abort
+goodgood_protect_failed_silent:
+  System::Call 'kernel32::AttachConsole(i -1)i.r0'
+  ${If} $0 <> 0
+    System::Call 'kernel32::GetStdHandle(i -11)i.r0'
+    System::Call 'kernel32::SetConsoleTextAttribute(i r0, i 0x0004)'
+    FileWrite $0 "$R1$\n"
+  ${EndIf}
+goodgood_protect_failed_abort:
+  SetErrorLevel 5
+  Abort
+FunctionEnd
+
 Function .onInit
   InitPluginsDir
+!if "${INSTALLMODE}" != "currentUser"
+  ; Protect the plugin directory before extracting so the helper inherits it.
+  !insertmacro GoodGoodRequireProtected "$PLUGINSDIR"
+!endif
   File "/oname=$PLUGINSDIR\goodgood-version.exe" "${MAINBINARYSRCPATH}"
+!if "${INSTALLMODE}" == "currentUser"
+  !insertmacro GoodGoodRequireProtected "$PLUGINSDIR"
+!endif
+  !insertmacro GoodGoodRequireProtected "$PLUGINSDIR\goodgood-version.exe"
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   ${IfNot} ${Errors}
     StrCpy $PassiveMode 1
@@ -256,6 +310,27 @@ Function .onInit
     !insertmacro MULTIUSER_INIT
   !endif
 
+  ; The elevated helper only replaces a program file on a local drive; reject
+  ; UNC and device paths passed with /D or restored from the registry.
+  StrCpy $R0 $INSTDIR 2
+  ${If} $R0 == "\\"
+  ${OrIf} $R0 == "//"
+    !insertmacro GOODGOOD_TEXT $R1 GoodGoodLocalDriveOnly
+    IfSilent goodgood_init_location_silent 0
+    MessageBox MB_OK|MB_ICONSTOP "$R1"
+    Goto goodgood_init_location_abort
+  goodgood_init_location_silent:
+    System::Call 'kernel32::AttachConsole(i -1)i.r0'
+    ${If} $0 <> 0
+      System::Call 'kernel32::GetStdHandle(i -11)i.r0'
+      System::Call 'kernel32::SetConsoleTextAttribute(i r0, i 0x0004)'
+      FileWrite $0 "$R1$\n"
+    ${EndIf}
+  goodgood_init_location_abort:
+    SetErrorLevel 87
+    Abort
+  ${EndIf}
+
   ; Abort downgrades if they are disabled, in the modes that skip the reinstall page choice:
   ; silent, passive and update
   !if "${ALLOWDOWNGRADES}" == "false"
@@ -298,8 +373,15 @@ Section Install
   DetailPrint "$2"
   SetDetailsPrint none
   InitPluginsDir
+!if "${INSTALLMODE}" != "currentUser"
+  !insertmacro GoodGoodRequireProtected "$PLUGINSDIR"
+!endif
   SetOutPath "$PLUGINSDIR"
   File "/oname=goodgood-installer.exe" "${MAINBINARYSRCPATH}"
+!if "${INSTALLMODE}" == "currentUser"
+  !insertmacro GoodGoodRequireProtected "$PLUGINSDIR"
+!endif
+  !insertmacro GoodGoodRequireProtected "$PLUGINSDIR\goodgood-installer.exe"
   SetOutPath "$INSTDIR"
   StrCpy $1 "interactive"
   IfSilent 0 +2

@@ -104,6 +104,12 @@ impl Format {
     }
 }
 const DAY_MS: i64 = 86_400_000;
+/// The largest day file read into memory, in bytes.
+const DAY_FILE_LIMIT: usize = 64 * 1024 * 1024;
+/// The most frames a day file can hold (one per FRAME_MS slot).
+const MAX_DAY_FRAMES: usize = (DAY_MS / FRAME_MS) as usize;
+/// The most process entries the writer stores in one frame.
+const MAX_FRAME_ENTRIES: usize = 21;
 
 /// Background compression starts after the app has settled.
 const COMPRESS_START_DELAY: Duration = Duration::from_secs(60);
@@ -1212,8 +1218,9 @@ fn open_day(dir: &Path, day: i64) -> io::Result<DayFile> {
     let existing = if was_pending {
         None
     } else {
-        match fs::read(&path) {
-            Ok(bytes) => Some(bytes),
+        match read_day_file(&path) {
+            Ok(Some(bytes)) => Some(bytes),
+            Ok(None) => None,
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
             Err(e) => return Err(e),
         }
@@ -1489,7 +1496,11 @@ fn parse(
     let format = Format::of(bytes).unwrap_or(Format::V4);
     let entry_size = format.entry_size();
     let mut at = MAGIC.len();
+    if at > bytes.len() {
+        return 0;
+    }
     let mut valid = at;
+    let mut frames = 0usize;
     let u16_at = |b: &[u8], i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
     while at < bytes.len() {
         match bytes[at] {
@@ -1510,18 +1521,22 @@ fn parse(
                 at = end;
             }
             TAG_FRAME => {
-                if at + 1 + FRAME_HEAD > bytes.len() {
+                if frames >= MAX_DAY_FRAMES || at + 1 + FRAME_HEAD > bytes.len() {
                     break;
                 }
                 let b = &bytes[at + 1..];
                 let point = frame_point(b);
                 let count = b[60] as usize;
+                if count > MAX_FRAME_ENTRIES {
+                    break;
+                }
                 let end = at + 1 + FRAME_HEAD + count * entry_size;
                 if end > bytes.len() {
                     break;
                 }
                 at = end;
                 valid = at;
+                frames += 1;
                 if !frame(&point, &bytes[end - count * entry_size..end], names, format) {
                     return valid;
                 }
@@ -1588,18 +1603,46 @@ fn days(dir: &Path) -> Vec<i64> {
     days
 }
 
+fn read_limited(mut reader: impl Read, limit: usize) -> io::Result<Option<Vec<u8>>> {
+    let mut bytes = Vec::new();
+    let mut chunk = [0u8; 16 * 1024];
+    loop {
+        let room = limit.saturating_add(1).saturating_sub(bytes.len());
+        if room == 0 {
+            return Ok(None);
+        }
+        let want = room.min(chunk.len());
+        let read = reader.read(&mut chunk[..want])?;
+        if read == 0 {
+            return Ok(Some(bytes));
+        }
+        bytes.extend_from_slice(&chunk[..read]);
+        if bytes.len() > limit {
+            return Ok(None);
+        }
+    }
+}
+
+fn read_day_file(path: &Path) -> io::Result<Option<Vec<u8>>> {
+    let mut file = File::open(path)?;
+    if file.metadata()?.len() > DAY_FILE_LIMIT as u64 {
+        return Ok(None);
+    }
+    read_limited(&mut file, DAY_FILE_LIMIT)
+}
+
 fn read_day(dir: &Path, day: i64) -> Option<Vec<u8>> {
     let path = day_path(dir, day);
     if is_pending_delete(&path) {
         return None;
     }
-    let bytes = read_locked(&path, || fs::read(&path))
+    let bytes = read_locked(&path, || read_day_file(&path))
         .inspect_err(|error| {
             if error.kind() != io::ErrorKind::NotFound {
                 crate::diagnostics::file_failure("history read", &path, error);
             }
         })
-        .ok()?;
+        .ok()??;
     Format::of(&bytes).is_some().then_some(bytes)
 }
 
@@ -2807,7 +2850,11 @@ fn stream_day(
     let mut names = Vec::new();
     let mut head = [0u8; FRAME_HEAD];
     let mut raw = Vec::new();
+    let mut frames = 0usize;
     loop {
+        if frames >= MAX_DAY_FRAMES {
+            return Ok(());
+        }
         let mut tag = [0u8; 1];
         match reader.read_exact(&mut tag) {
             Ok(()) => {}
@@ -2842,6 +2889,10 @@ fn stream_day(
                 }
                 let point = frame_point(&head);
                 let count = head[60] as usize;
+                if count > MAX_FRAME_ENTRIES {
+                    return Ok(());
+                }
+                frames += 1;
                 raw.resize(count * entry_size, 0);
                 match reader.read_exact(&mut raw) {
                     Ok(()) => {}
@@ -2966,11 +3017,15 @@ pub fn export_csv(
         if is_pending_delete(&path) {
             continue;
         }
-        let bytes = match read_locked(&path, || fs::read(&path)) {
-            Ok(bytes) => bytes,
+        let bytes = match read_locked(&path, || read_day_file(&path)) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => continue,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(error),
         };
+        if Format::of(&bytes).is_none() {
+            continue;
+        }
         stream_day(&bytes, from, to, |point, entries| {
             system_export_row(&mut system_row, point);
             systems.write_all(system_row.as_bytes())?;
@@ -3735,6 +3790,102 @@ mod tests {
         assert_eq!(
             points.iter().map(|p| p.ts).collect::<Vec<_>>(),
             vec![base, base + 5_000, base + 20_000]
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parsing_rejects_oversized_entries_and_caps_frames() {
+        let mut over_entries = MAGIC.to_vec();
+        over_entries.push(TAG_FRAME);
+        let mut head = [0u8; FRAME_HEAD];
+        head[60] = (MAX_FRAME_ENTRIES + 1) as u8;
+        over_entries.extend_from_slice(&head);
+        over_entries.extend_from_slice(&vec![0u8; (MAX_FRAME_ENTRIES + 1) * ENTRY_V4]);
+        let mut names = Vec::new();
+        let mut seen = 0usize;
+        let valid = parse(&over_entries, &mut names, |_, _, _, _| {
+            seen += 1;
+            true
+        });
+        assert_eq!(seen, 0);
+        assert_eq!(valid, MAGIC.len());
+        let mut exported = 0usize;
+        stream_day(&over_entries, i64::MIN, i64::MAX, |_, _| {
+            exported += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(exported, 0);
+
+        let mut accepted = MAGIC.to_vec();
+        accepted.push(TAG_FRAME);
+        let mut head = [0u8; FRAME_HEAD];
+        head[60] = MAX_FRAME_ENTRIES as u8;
+        accepted.extend_from_slice(&head);
+        accepted.extend_from_slice(&vec![0u8; MAX_FRAME_ENTRIES * ENTRY_V4]);
+        let mut seen = 0usize;
+        let valid = parse(&accepted, &mut Vec::new(), |_, _, _, _| {
+            seen += 1;
+            true
+        });
+        assert_eq!(seen, 1);
+        assert_eq!(valid, accepted.len());
+
+        let frame = {
+            let mut frame = vec![TAG_FRAME];
+            frame.extend_from_slice(&[0u8; FRAME_HEAD]);
+            frame
+        };
+        let mut bytes = MAGIC.to_vec();
+        for _ in 0..MAX_DAY_FRAMES + 3 {
+            bytes.extend_from_slice(&frame);
+        }
+        let mut seen = 0usize;
+        let valid = parse(&bytes, &mut Vec::new(), |_, _, _, _| {
+            seen += 1;
+            true
+        });
+        assert_eq!(seen, MAX_DAY_FRAMES);
+        assert_eq!(valid, MAGIC.len() + MAX_DAY_FRAMES * frame.len());
+        let mut exported = 0usize;
+        stream_day(&bytes, i64::MIN, i64::MAX, |_, _| {
+            exported += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(exported, MAX_DAY_FRAMES);
+    }
+
+    #[test]
+    fn oversized_day_files_are_skipped_without_reading_them() {
+        assert!(read_limited(&b"abc"[..], 2).unwrap().is_none());
+        assert_eq!(read_limited(&b"abc"[..], 3).unwrap().unwrap(), b"abc");
+        let dir = temp_dir("oversize");
+        fs::create_dir_all(&dir).unwrap();
+        let path = day_path(&dir, 20_737);
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&path)
+            .unwrap();
+        file.write_all(MAGIC).unwrap();
+        file.set_len(DAY_FILE_LIMIT as u64 + 1).unwrap();
+        drop(file);
+        assert!(read_day(&dir, 20_737).is_none());
+        let (mut systems, mut processes) = (Vec::new(), Vec::new());
+        export_csv(&dir, i64::MIN, i64::MAX, &mut systems, &mut processes).unwrap();
+        assert_eq!(
+            String::from_utf8(systems).unwrap().matches("\r\n").count(),
+            1
+        );
+        assert_eq!(
+            String::from_utf8(processes)
+                .unwrap()
+                .matches("\r\n")
+                .count(),
+            1
         );
         let _ = fs::remove_dir_all(&dir);
     }

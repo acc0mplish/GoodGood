@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use windows::Win32::Foundation::{
-    ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, GetLastError, HANDLE, WAIT_OBJECT_0,
+    ERROR_ACCESS_DENIED, ERROR_IO_PENDING, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GetLastError,
+    HANDLE, WAIT_OBJECT_0,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, FILE_READ_DATA,
@@ -37,6 +38,13 @@ const CLIENTS: usize = 8;
 /// Upper bound to wait for in-flight IPC workers during service stop so a
 /// stuck kernel IOCTL cannot exceed SCM's 30 s stop timeout.
 const STOP_WORKER_WAIT: Duration = Duration::from_secs(8);
+/// A normal process can claim the privileged pipe name first, making
+/// `CreateNamedPipeW` with `FILE_FLAG_FIRST_PIPE_INSTANCE` fail with access
+/// denied or pipe busy. Retry the first instance with bounded backoff so a
+/// short-lived preemptor does not fail service start.
+const FIRST_INSTANCE_ATTEMPTS: u32 = 8;
+const FIRST_INSTANCE_DELAY: Duration = Duration::from_millis(50);
+const FIRST_INSTANCE_MAX_DELAY: Duration = Duration::from_millis(1000);
 
 trait Frame: Serialize + DeserializeOwned {
     const LIMIT: usize;
@@ -338,6 +346,39 @@ fn create(name: &str, sd: &security::Descriptor, first: bool) -> Result<Handle> 
     Ok(Handle(handle))
 }
 
+fn retryable_first_error(code: u32) -> bool {
+    code == ERROR_ACCESS_DENIED.0 || code == ERROR_PIPE_BUSY.0
+}
+
+fn first_instance_delay(attempt: u32) -> Duration {
+    FIRST_INSTANCE_DELAY
+        .saturating_mul(1u32 << attempt.min(10))
+        .min(FIRST_INSTANCE_MAX_DELAY)
+}
+
+/// Creates the first instance, waiting for a preempting pipe name to be
+/// released within the bounded backoff. A stop signal ends the wait early.
+fn create_first(name: &str, sd: &security::Descriptor, stop: &Handle) -> Result<Handle> {
+    let mut attempt = 0;
+    loop {
+        match create(name, sd, true) {
+            Ok(handle) => return Ok(handle),
+            Err(code) => {
+                if attempt + 1 >= FIRST_INSTANCE_ATTEMPTS || !retryable_first_error(code) {
+                    return Err(code);
+                }
+                let wait = first_instance_delay(attempt)
+                    .as_millis()
+                    .min(u32::MAX as u128) as u32;
+                if unsafe { WaitForSingleObject(stop.0, wait) } == WAIT_OBJECT_0 {
+                    return Err(code);
+                }
+                attempt += 1;
+            }
+        }
+    }
+}
+
 fn disconnect(pipe: HANDLE) -> Result<()> {
     match unsafe { DisconnectNamedPipe(pipe) }.map_err(win) {
         // A peer may already have closed an aborted or refused connection.
@@ -367,7 +408,7 @@ fn serve_with_descriptor(
     ready: impl FnOnce(),
 ) -> Result<()> {
     let clients = crate::client_image::Clients::new()?;
-    let mut listener = create(name, descriptor, true)?;
+    let mut listener = create_first(name, descriptor, &stop)?;
     let active = Arc::new(AtomicUsize::new(0));
     let (tx, rx) = mpsc::sync_channel::<ActiveClient>(CLIENTS);
     let remaining = Arc::new((Mutex::new(CLIENTS), Condvar::new()));
@@ -783,6 +824,95 @@ pub(crate) mod tests {
             client.join().unwrap().unwrap(),
             Reply::Pong { .. }
         ));
+    }
+
+    #[test]
+    fn first_instance_retries_are_bounded_and_only_for_preemption_errors() {
+        assert!(retryable_first_error(ERROR_ACCESS_DENIED.0));
+        assert!(retryable_first_error(ERROR_PIPE_BUSY.0));
+        assert!(!retryable_first_error(2));
+        assert!(!retryable_first_error(87));
+        let delays: Vec<_> = (0..FIRST_INSTANCE_ATTEMPTS - 1)
+            .map(|attempt| first_instance_delay(attempt).as_millis())
+            .collect();
+        assert_eq!(delays, [50, 100, 200, 400, 800, 1000, 1000]);
+    }
+
+    #[test]
+    fn a_preempted_pipe_name_is_retried_until_released() {
+        let name = name();
+        let owner = security::current_sid().unwrap();
+        let sddl = format!("D:P(A;;GA;;;{owner})");
+        let sd = security::Descriptor::new(&sddl).unwrap();
+        // A normal process created an ordinary instance before the service.
+        let squatter = create(&name, &sd, false).unwrap();
+        let stop = Arc::new(event().unwrap());
+        let (ready, listening) = std::sync::mpsc::channel();
+        let thread = {
+            let name = name.clone();
+            let owner = owner.clone();
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                let sd = security::Descriptor::new(&sddl).unwrap();
+                serve_with_descriptor(
+                    &name,
+                    owner,
+                    stop,
+                    &sd,
+                    Arc::new(Context::testing()),
+                    || ready.send(()).unwrap(),
+                )
+            })
+        };
+        assert!(listening.recv_timeout(Duration::from_millis(100)).is_err());
+        drop(squatter);
+        listening.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(matches!(
+            request(&name, std::process::id(), Operation::Ping).unwrap(),
+            Reply::Pong { .. }
+        ));
+        unsafe {
+            SetEvent(stop.0).unwrap();
+        }
+        thread.join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn stop_interrupts_first_instance_retries() {
+        let name = name();
+        let owner = security::current_sid().unwrap();
+        let sddl = format!("D:P(A;;GA;;;{owner})");
+        let sd = security::Descriptor::new(&sddl).unwrap();
+        let _squatter = create(&name, &sd, false).unwrap();
+        let stop = Arc::new(event().unwrap());
+        let (ready, listening) = std::sync::mpsc::channel::<()>();
+        let thread = {
+            let name = name.clone();
+            let owner = owner.clone();
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                let sd = security::Descriptor::new(&sddl).unwrap();
+                serve_with_descriptor(
+                    &name,
+                    owner,
+                    stop,
+                    &sd,
+                    Arc::new(Context::testing()),
+                    || {
+                        let _ = ready.send(());
+                    },
+                )
+            })
+        };
+        std::thread::sleep(Duration::from_millis(80));
+        unsafe {
+            SetEvent(stop.0).unwrap();
+        }
+        let started = Instant::now();
+        let result = thread.join().unwrap();
+        assert!(result.is_err());
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(listening.try_recv().is_err());
     }
 
     #[test]

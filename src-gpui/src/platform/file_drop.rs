@@ -67,10 +67,17 @@ fn valid_drop_data(bytes: &[u8]) -> bool {
         }
         if index == start {
             // The terminating NUL; only zero padding may follow.
-            return named
-                && bytes[index..]
-                    .chunks_exact(2)
-                    .all(|unit| unit[0] == 0 && unit[1] == 0);
+            if !named {
+                return false;
+            }
+            let mut rest = index;
+            while rest + 2 <= bytes.len() {
+                if bytes[rest] != 0 || bytes[rest + 1] != 0 {
+                    return false;
+                }
+                rest += 2;
+            }
+            return true;
         }
         named = true;
         index += 2;

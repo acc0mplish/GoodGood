@@ -881,7 +881,7 @@ fn powershell_binder_safe(escaped: &str) -> bool {
             quotes += 1;
         } else if ch.is_whitespace() {
             whitespace = true;
-            if quotes % 2 == 0 {
+            if quotes.is_multiple_of(2) {
                 wraps = true;
             }
         }

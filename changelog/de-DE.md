@@ -4,6 +4,25 @@
 
 Für Benutzer sichtbare Änderungen der einzelnen GoodGood-Versionen. Die Versionsnummern folgen dem Format 2027.1.2-1: das Datum und die Ordnungszahl der Veröffentlichung an diesem Tag. Diese Datei ist eine Übersetzung des [koreanischen Änderungsprotokolls](ko-KR.md) und entspricht ihm Eintrag für Eintrag.
 
+## [2027.1.2-2](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-1...v2027.1.2-2) - 2027-01-02
+
+### Neue Funktionen
+
+- **Explorer-Dateimenü**: Nur auf Client-PCs mit Windows 10 und 11 fügt das Kontextmenü des Explorers für Dateien und Ordner „Prozesse suchen, die diese Datei verwenden“ hinzu und öffnet den gewählten Pfad im Dateisperren-Dialog von GoodGood. Windows Server erhält keinen Menüeintrag; beim Ausschalten der Einstellung oder beim Entfernen wird nur das für den aktuellen Benutzer Hinzugefügte gelöscht. ([#136](https://github.com/acc0mplish/GoodGood/issues/136))
+- **Geänderte Einstellungen**: Die Ansicht „Vom Standard abweichende Einstellungen“ zeigt nur Einstellungen mit aktuellem Wert, Standardwert und Kategorie; ein Klick öffnet die Einstellung, und einzelne oder alle Einträge lassen sich zurücksetzen. ([#137](https://github.com/acc0mplish/GoodGood/issues/137))
+- **Audio-Tastenkürzel**: Optionale globale Tastenkürzel schalten alle Mikrofone gleichzeitig stumm und stellen den vorherigen Zustand jedes Geräts wieder her oder wechseln das Standard-Wiedergabe- und -Aufnahmegerät. Das Ergebnis erscheint in einem Hinweis, der den Fokus nicht stiehlt. ([#138](https://github.com/acc0mplish/GoodGood/issues/138))
+- **Umgebungsvariablen-Editor**: Bearbeitet Benutzer- und System-Umgebungsvariablen sowie PATH mit Prüfung, automatischer Sicherung vor dem Speichern und Wiederherstellung aus Sicherungen. Systemvariablen verlangen UAC nur beim Speichern; neue Prozesse erhalten die Änderung. ([#139](https://github.com/acc0mplish/GoodGood/issues/139))
+- **Hosts-Editor**: Bearbeitet die hosts-Datei unter Beibehaltung von Kommentaren, Kodierung und Zeilenenden, prüft jede Zeile und legt vor dem Speichern automatische Sicherungen an. Schreiben verlangt UAC und meldet externe Änderungen vor dem Überschreiben. ([#140](https://github.com/acc0mplish/GoodGood/issues/140))
+- **Benachrichtigungsverhalten**: Der Abschnitt Benachrichtigungen steuert Benachrichtigungstöne, das Zurückhalten während einer Vollbild-App und die Anzeigedauer von Hinweisen. ([#141](https://github.com/acc0mplish/GoodGood/issues/141))
+- **Automatische Einstellungssicherungen**: Einstellungen werden vor Profilwechsel, Import oder Update automatisch gesichert; die Einstellungsseite listet Sicherungen mit Zeit, Grund und Version zur Wiederherstellung. ([#142](https://github.com/acc0mplish/GoodGood/issues/142))
+- **Update-Anzeige**: Solange ein Update verfügbar ist, heruntergeladen wird oder bereitsteht, erscheint ein runder Punkt am Taskleisten- und Einstellungssymbol; übersprungene Versionen zeigen keinen Punkt. ([#143](https://github.com/acc0mplish/GoodGood/issues/143))
+
+### Fehlerbehebungen
+
+- **Port des Traffic-Proxys**: Ist der Port des Traffic-Proxys bereits belegt, startet er automatisch auf dem nächsten freien Port und meldet den tatsächlichen Port.
+- **Prozessbaum**: Die Baumansicht öffnet standardmäßig vollständig ausgeklappt, damit Unterprozesse nicht verborgen bleiben.
+- **Host-Zustand im Traffic**: Die Zustandsliste der Hosts erscheint als ausgerichtete Tabelle und bietet eine Schaltfläche, um von einem ausgewählten Host zu allen Hosts zurückzukehren.
+
 ## [2027.1.2-1](https://github.com/acc0mplish/GoodGood/compare/v2027.1.1...v2027.1.2-1) - 2027-01-01
 
 ### Fehlerbehebungen

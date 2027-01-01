@@ -4,6 +4,25 @@
 
 Cambios visibles para el usuario en cada versión de GoodGood. La numeración sigue el formato 2027.1.2-1: la fecha y el orden de la versión de ese día. Este archivo es una traducción del [registro de cambios en coreano](ko-KR.md), con correspondencia entrada por entrada.
 
+## [2027.1.2-2](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-1...v2027.1.2-2) - 2027-01-02
+
+### Novedades
+
+- **Menú de archivos del Explorador**: Solo en PC cliente con Windows 10 y 11, añade «Buscar procesos que usan este archivo» al menú contextual del Explorador para archivos y carpetas y abre la ruta seleccionada en el diálogo de archivos en uso de GoodGood. Windows Server no recibe la entrada de menú, y al desactivar la opción o desinstalar se elimina solo lo añadido para el usuario actual. ([#136](https://github.com/acc0mplish/GoodGood/issues/136))
+- **Ajustes modificados**: La vista de ajustes modificados de la página de configuración muestra solo los ajustes que difieren de sus valores predeterminados, con el valor actual, el predeterminado y la categoría; permite abrir el ajuste correspondiente o restablecer un elemento o todos. ([#137](https://github.com/acc0mplish/GoodGood/issues/137))
+- **Atajos de audio**: Atajos globales opcionales silencian todos los micrófonos a la vez y restauran el estado anterior de cada dispositivo, o recorren los dispositivos de reproducción y grabación predeterminados. El resultado se muestra en un aviso que no quita el foco. ([#138](https://github.com/acc0mplish/GoodGood/issues/138))
+- **Editor de variables de entorno**: Edita variables de entorno de usuario y sistema y PATH con validación, copias automáticas antes de guardar y restauración desde copias. Las variables de sistema piden UAC solo al guardar y los procesos nuevos reciben el cambio. ([#139](https://github.com/acc0mplish/GoodGood/issues/139))
+- **Editor de hosts**: Edita el archivo hosts conservando comentarios, codificación y finales de línea, valida cada línea y guarda copias automáticas antes de escribir. La escritura pide UAC y avisa si el archivo cambió fuera de GoodGood. ([#140](https://github.com/acc0mplish/GoodGood/issues/140))
+- **Comportamiento de notificaciones**: La sección Notificaciones de la configuración controla el sonido de las notificaciones, si se retienen mientras otra aplicación está en pantalla completa y cuánto tiempo permanecen visibles los avisos. ([#141](https://github.com/acc0mplish/GoodGood/issues/141))
+- **Copias automáticas de ajustes**: Los ajustes se copian automáticamente antes de cambiar de perfil, importar ajustes o actualizar, y la página de configuración muestra las copias con fecha, motivo y versión para restaurarlas. ([#142](https://github.com/acc0mplish/GoodGood/issues/142))
+- **Indicador de actualización**: Mientras hay una actualización disponible, descargándose o lista, aparece un punto circular en el icono de la bandeja y en el de configuración; las versiones omitidas no muestran el punto. ([#143](https://github.com/acc0mplish/GoodGood/issues/143))
+
+### Correcciones
+
+- **Puerto del proxy de tráfico**: Si el puerto del proxy de tráfico ya está en uso, se inicia automáticamente en el siguiente puerto libre y se muestra el puerto real.
+- **Árbol de procesos**: La vista de árbol se abre completamente expandida por defecto para que los procesos hijos no queden ocultos.
+- **Salud de hosts de tráfico**: La lista de salud de hosts se muestra como tabla alineada y ofrece un botón para volver de un host seleccionado a todos los hosts.
+
 ## [2027.1.2-1](https://github.com/acc0mplish/GoodGood/compare/v2027.1.1...v2027.1.2-1) - 2027-01-01
 
 ### Correcciones

@@ -4,6 +4,25 @@
 
 User-visible changes in each GoodGood release. Version numbers follow the 2027.1.2-1 format: the date and the order of the release on that day. This file is translated from the [Korean changelog](ko-KR.md), entry for entry.
 
+## [2027.1.2-2](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-1...v2027.1.2-2) - 2027-01-02
+
+### Features
+
+- **Explorer file menu**: On Windows 10 and 11 client PCs only, add “Find processes using this file” to the Explorer context menu for files and folders and open the selected path in GoodGood's file-in-use dialog. Windows Server gets no menu entry, and turning the setting off or uninstalling removes only what was added for the current user. ([#136](https://github.com/acc0mplish/GoodGood/issues/136))
+- **Changed settings**: The settings page's changed-from-default view lists only settings that differ from their defaults, with the current value, default value and category; open the matching setting or reset one item or all items. ([#137](https://github.com/acc0mplish/GoodGood/issues/137))
+- **Audio shortcuts**: Optional global shortcuts mute every microphone at once and restore each device's previous state, or cycle the default playback and recording devices. The result appears in a notice that does not take focus. ([#138](https://github.com/acc0mplish/GoodGood/issues/138))
+- **Environment variable editor**: Edit user and system environment variables and PATH with validation, automatic backups before saving and restore from backups. System variables require UAC only when saving, and new processes receive the change. ([#139](https://github.com/acc0mplish/GoodGood/issues/139))
+- **Hosts editor**: Edit the hosts file while preserving comments, encoding and line endings, validate each line, and create automatic backups before saving. Writes require UAC, and external changes are reported before overwriting. ([#140](https://github.com/acc0mplish/GoodGood/issues/140))
+- **Notification behavior**: The Notifications section of settings controls notification sound, holding notifications while a full-screen app is active, and how long toasts and balloons stay visible. ([#141](https://github.com/acc0mplish/GoodGood/issues/141))
+- **Automatic settings backups**: Settings are backed up automatically before a profile switch, settings import or update, and the settings page lists snapshots with time, reason and version for restore. ([#142](https://github.com/acc0mplish/GoodGood/issues/142))
+- **Update indicator**: While an update is available, downloading or ready, a circular dot appears on the tray icon and settings icon; skipped versions do not show a dot. ([#143](https://github.com/acc0mplish/GoodGood/issues/143))
+
+### Fixes
+
+- **Traffic proxy port**: When the traffic proxy's port is already in use, start it on the next free port automatically and report the actual port.
+- **Process tree**: Open the tree view fully expanded by default so child processes are not hidden.
+- **Traffic host health**: Show host health as an aligned table and add a button to return from a selected host to all hosts.
+
 ## [2027.1.2-1](https://github.com/acc0mplish/GoodGood/compare/v2027.1.1...v2027.1.2-1) - 2027-01-01
 
 ### Fixes

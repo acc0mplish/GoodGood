@@ -319,13 +319,13 @@ fn record_columns_follow_the_order_of_builder_calls() {
     let names: Vec<&str> = ordered.iter().map(|(_, value)| *value).collect();
     assert_eq!(
         names,
-        ["항목", "첫째", "목록", "마지막", "예외"],
-        "{names:?}"
+        ["항목", "첫째", "목록", "마지막"],
+        "a blank-only column is left out: {names:?}"
     );
 }
 
 #[test]
-fn record_pictures_go_into_the_evidence_column_and_extra_rows() {
+fn records_are_text_only_and_rows_stay_contiguous() {
     use goodgood_document::{Document, Record, Text};
     let mut document = Document::new("그림", "ko-KR", "2026-12-28T00:00:00Z", Font::System);
     let sheet = document.sheet("항목별 결과");
@@ -339,6 +339,7 @@ fn record_pictures_go_into_the_evidence_column_and_extra_rows() {
             Record::new("W-02")
                 .field("상태", "취약")
                 .picture(support::picture(2, 6), Some(Text::plain("증적"))),
+            Record::new("W-03"),
         ],
     );
     let bytes = encode(Format::Xlsx, &document).expect("encode xlsx");
@@ -353,11 +354,12 @@ fn record_pictures_go_into_the_evidence_column_and_extra_rows() {
                 .into_owned()
         })
         .collect();
-    let media: Vec<&String> = names
-        .iter()
-        .filter(|name| name.starts_with("xl/media/"))
-        .collect();
-    assert_eq!(media.len(), 3, "{names:?}");
+    assert!(
+        !names
+            .iter()
+            .any(|name| name.starts_with("xl/media/") || name.contains("drawing")),
+        "XLSX keeps only text: {names:?}"
+    );
     let parsed = parse(&bytes);
     let cells = &parsed.sheets[0];
     let (header_row, _) = cells
@@ -370,7 +372,10 @@ fn record_pictures_go_into_the_evidence_column_and_extra_rows() {
         .filter(|((row, _), _)| *row == header_row)
         .map(|((_, column), value)| (*column, value.as_str()))
         .collect();
-    assert_eq!(header_columns.values().last(), Some(&"증적"));
+    assert_eq!(
+        header_columns.values().copied().collect::<Vec<_>>(),
+        vec!["점검 항목", "상태"]
+    );
     let row_of = |title: &str| {
         cells
             .iter()
@@ -380,59 +385,10 @@ fn record_pictures_go_into_the_evidence_column_and_extra_rows() {
     };
     let first = row_of("W-01");
     let second = row_of("W-02");
-    assert_eq!(
-        second,
-        first + 2,
-        "W-01's second picture takes the row below it"
-    );
-    let sheet_xml = entry(&mut archive, "xl/worksheets/sheet1.xml");
-    for row in [first, first + 1, second] {
-        let marker = format!(r#"<row r="{}""#, row + 1);
-        let at = sheet_xml
-            .find(&marker)
-            .unwrap_or_else(|| panic!("missing row {}: {sheet_xml}", row + 1));
-        let tag = &sheet_xml[at..];
-        let tag = &tag[..tag.find('>').expect("row tag end")];
-        assert!(tag.contains("ht=\""), "picture row has no height: {tag}");
-    }
-    let drawing = entry(&mut archive, "xl/drawings/drawing1.xml");
-    assert_eq!(drawing.matches("<xdr:from>").count(), 3, "{drawing}");
-    assert!(
-        drawing.contains(&format!("<xdr:row>{}</xdr:row>", first + 1)),
-        "{drawing}"
-    );
-
-    // A record with no picture keeps the columns it had before.
-    let mut plain = Document::new("빈 그림", "ko-KR", "2026-12-28T00:00:00Z", Font::System);
-    plain.sheet("항목별 결과").records(
-        "점검 항목",
-        vec![
-            Record::new("W-01")
-                .field("상태", "양호")
-                .picture(Vec::new(), Some(Text::plain("증적"))),
-        ],
-    );
-    let bytes = encode(Format::Xlsx, &plain).expect("encode xlsx");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.as_slice())).expect("zip");
-    let names: Vec<String> = (0..archive.len())
-        .map(|index| {
-            archive
-                .by_index(index)
-                .expect("entry")
-                .name()
-                .expect("name")
-                .into_owned()
-        })
-        .collect();
-    assert!(
-        !names.iter().any(|name| name.starts_with("xl/media/")),
-        "{names:?}"
-    );
-    let parsed = parse(&bytes);
-    assert!(
-        !parsed.sheets[0].values().any(|value| value == "증적"),
-        "empty picture added an evidence column"
-    );
+    let third = row_of("W-03");
+    assert_eq!(second, first + 1, "pictures no longer add extra rows");
+    assert_eq!(third, second + 1);
+    assert_eq!(cells.get(&(third, 1)).map(String::as_str), Some("-"));
 }
 
 #[test]
@@ -525,7 +481,7 @@ fn a_table_that_heads_the_sheet_is_frozen_filtered_and_printed_landscape() {
 }
 
 #[test]
-fn only_sheets_with_item_records_are_written() {
+fn every_sheet_with_content_is_written_in_order() {
     use goodgood_document::{Document, Record};
     let mut document = Document::new("제목", "ko-KR", "2026-12-28T00:00:00Z", Font::System);
     document.sheet("요약").paragraph("요약 내용");
@@ -535,13 +491,16 @@ fn only_sheets_with_item_records_are_written() {
         vec![Record::new("W-01 계정 정책").field("상태", "양호")],
     );
     document.sheet("조치 내역").paragraph("조치 내용");
+    document.sheet("빈 시트");
     let bytes = encode(Format::Xlsx, &document).expect("encode xlsx");
     let parsed = parse(&bytes);
-    assert_eq!(parsed.names, ["항목별 결과"]);
-    let values: Vec<&str> = parsed.sheets[0].values().map(String::as_str).collect();
-    assert!(values.contains(&"W-01 계정 정책"));
-    assert!(!values.contains(&"요약 내용"));
-    assert!(!values.contains(&"조치 내용"));
+    assert_eq!(parsed.names, ["요약", "항목별 결과", "조치 내역"]);
+    let summary: Vec<&str> = parsed.sheets[0].values().map(String::as_str).collect();
+    let records: Vec<&str> = parsed.sheets[1].values().map(String::as_str).collect();
+    let history: Vec<&str> = parsed.sheets[2].values().map(String::as_str).collect();
+    assert!(summary.contains(&"요약 내용"));
+    assert!(records.contains(&"W-01 계정 정책"));
+    assert!(history.contains(&"조치 내용"));
 }
 
 #[test]

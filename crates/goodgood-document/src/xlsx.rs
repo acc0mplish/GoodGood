@@ -6,8 +6,8 @@
 //! ones. Values are text cells, so nothing is evaluated as a formula.
 
 use rust_xlsxwriter::{
-    Color, DocProperties, ExcelDateTime, Format as CellFormat, FormatAlign, FormatBorder, Image,
-    Workbook, Worksheet,
+    Color, DocProperties, ExcelDateTime, Format as CellFormat, FormatAlign, FormatBorder, Workbook,
+    Worksheet,
 };
 
 use crate::text::{columns, instant};
@@ -24,10 +24,6 @@ const COLUMN_MAX: f64 = 60.;
 const LINE_HEIGHT: f64 = 13.5;
 const CELL_PADDING: f64 = 3.;
 const MAX_ROW_HEIGHT: f64 = 400.;
-/// Report pictures are shown this wide in pixels, keeping their ratio.
-const PICTURE_WIDTH: f64 = 240.;
-/// The width of the evidence column in characters of the default font.
-const PICTURE_COLUMN: f64 = 34.;
 
 /// The cell formats of a workbook.
 struct Styles {
@@ -134,14 +130,10 @@ pub fn encode(document: &Document) -> Result<Vec<u8>, Error> {
     let mut workbook = Workbook::new();
     workbook.set_properties(&properties(document)?);
     let styles = Styles::new(document.font);
-    // A sheet is written only when it holds item records. Summary and history
-    // sheets are for the other report formats.
+    // Every sheet with content is written as plain text: summary, item records
+    // and history. Pictures stay in the other report formats.
     for sheet in &document.sheets {
-        if !sheet
-            .blocks
-            .iter()
-            .any(|block| matches!(block, Block::Records(_)))
-        {
+        if sheet.blocks.is_empty() {
             continue;
         }
         let worksheet = workbook.add_worksheet();
@@ -180,10 +172,6 @@ struct SheetWriter<'a> {
     /// Wrapped text and where it was written, to set the row heights once
     /// the column widths are known.
     wrapped: Vec<(u32, u16, u16, String)>,
-    /// Rows that hold a picture and the height it needs, in points.
-    picture_rows: Vec<(u32, f64)>,
-    /// Minimum widths of columns that hold pictures, in characters.
-    extra_widths: Vec<(u16, f64)>,
     /// The first table of the sheet, as `(first row, last row, last column)`.
     table: Option<(u32, u32, u16)>,
 }
@@ -271,40 +259,13 @@ impl SheetWriter<'_> {
         Ok(last)
     }
 
-    /// Writes the item rows with a label column each and, when an item has a
-    /// picture, an evidence column to the right. Extra pictures of an item
-    /// continue in the same column on rows below it.
+    /// Writes the item rows as a dense text table: one row per item, one
+    /// column per field that has a value somewhere, and `-` for a missing cell
+    /// so no row has gaps.
     fn records(&mut self, records: &Records) -> Result<(u32, u16), Error> {
         let columns = record_columns(&records.items);
-        let has_pictures = records
-            .items
-            .iter()
-            .any(|record| !record_pictures(record).is_empty());
-        let picture_label = records
-            .items
-            .iter()
-            .flat_map(|record| record.items.iter())
-            .find_map(|item| match item {
-                RecordItem::Picture { png, caption } if crate::picture::size(png).is_some() => {
-                    Some(
-                        caption
-                            .as_ref()
-                            .map(|caption| caption.flat())
-                            .unwrap_or_default(),
-                    )
-                }
-                _ => None,
-            })
-            .unwrap_or_default();
         let mut header: Vec<(String, Align)> = vec![(records.title.clone(), Align::Start)];
         header.extend(columns.iter().map(|label| (label.clone(), Align::Start)));
-        let picture_column =
-            has_pictures.then(|| u16::try_from(columns.len() + 1).unwrap_or(u16::MAX));
-        if let Some(column) = picture_column {
-            header.push((picture_label, Align::Start));
-            self.note(column, "");
-            self.extra_widths.push((column, PICTURE_COLUMN));
-        }
         for (column, (text, align)) in header.iter().enumerate() {
             let column = u16::try_from(column).map_err(|error| Error::Xlsx(error.to_string()))?;
             self.write(column, column, text, self.styles.table_header(*align), true)?;
@@ -323,40 +284,11 @@ impl SheetWriter<'_> {
                 };
                 self.write(column, column, text, format, true)?;
             }
-            let pictures = record_pictures(record);
-            if let Some(column) = picture_column {
-                for (index, png) in pictures.iter().enumerate() {
-                    let row = self.row
-                        + u32::try_from(index).map_err(|error| Error::Xlsx(error.to_string()))?;
-                    self.insert_picture(row, column, png)?;
-                    last_row = last_row.max(row);
-                }
-            }
-            let span = u32::try_from(pictures.len().max(1))
-                .map_err(|error| Error::Xlsx(error.to_string()))?;
-            last_row = last_row.max(self.row + span - 1);
-            self.row += span;
+            last_row = self.row;
+            self.row += 1;
         }
         let last_column = u16::try_from(header.len().saturating_sub(1)).unwrap_or(u16::MAX);
         Ok((last_row, last_column))
-    }
-
-    fn insert_picture(&mut self, row: u32, column: u16, png: &[u8]) -> Result<(), Error> {
-        let Some((pixel_width, pixel_height)) = crate::picture::size(png) else {
-            return Ok(());
-        };
-        let scale = PICTURE_WIDTH / f64::from(pixel_width);
-        let image = Image::new_from_buffer(png)
-            .map_err(|error| Error::Xlsx(error.to_string()))?
-            .set_scale_width(scale)
-            .set_scale_height(scale);
-        self.worksheet
-            .insert_image(row, column, &image)
-            .map_err(|error| Error::Xlsx(error.to_string()))?;
-        let height =
-            PICTURE_WIDTH * f64::from(pixel_height) / f64::from(pixel_width) * 0.75 + CELL_PADDING;
-        self.picture_rows.push((row, height));
-        Ok(())
     }
 }
 
@@ -370,8 +302,6 @@ fn write_sheet(worksheet: &mut Worksheet, sheet: &Sheet, styles: &Styles) -> Res
         row: 0,
         widths: Vec::new(),
         wrapped: Vec::new(),
-        picture_rows: Vec::new(),
-        extra_widths: Vec::new(),
         table: None,
     };
     for block in &sheet.blocks {
@@ -448,35 +378,31 @@ fn last_column(header: &[(String, Align)]) -> u16 {
     u16::try_from(header.len().saturating_sub(1)).unwrap_or(u16::MAX)
 }
 
-/// The PNG pictures of a record, in reading order, that have a readable header.
-fn record_pictures(record: &Record) -> Vec<&[u8]> {
-    record
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            RecordItem::Picture { png, .. } if crate::picture::size(png).is_some() => {
-                Some(png.as_slice())
-            }
-            _ => None,
-        })
-        .collect()
-}
-
-/// The labels of a records block: every label of every item, in the order of
-/// first appearance.
+/// The labels of a records block that hold a value in at least one record, in
+/// field order. A label that no record fills is left out, and the rest are
+/// ordered by where they appear in the records.
 fn record_columns(records: &[Record]) -> Vec<String> {
-    let mut columns: Vec<String> = Vec::new();
+    let mut columns: Vec<(String, usize)> = Vec::new();
     for record in records {
-        for label in record.labels() {
-            if !columns.iter().any(|known| known == label) {
-                columns.push(label.to_owned());
+        for (position, item) in record.items.iter().enumerate() {
+            let label = match item {
+                RecordItem::Field(field) => field.label.as_str(),
+                RecordItem::List { label, items } if !items.is_empty() => label.as_str(),
+                _ => continue,
+            };
+            if let Some((_, at)) = columns.iter_mut().find(|(known, _)| known == label) {
+                *at = (*at).min(position);
+            } else {
+                columns.push((label.to_owned(), position));
             }
         }
     }
-    columns
+    columns.sort_by_key(|(_, position)| *position);
+    columns.into_iter().map(|(label, _)| label).collect()
 }
 
-/// A record on one row: the title, then a cell to every label.
+/// A record on one row: the title, then a text cell for every column. A field
+/// the record does not have, or leaves blank, is written as a dash.
 fn record_cells(record: &Record, columns: &[String]) -> Vec<(String, Align)> {
     let mut cells = Vec::with_capacity(columns.len() + 1);
     cells.push((record.title.flat(), Align::Start));
@@ -495,7 +421,8 @@ fn record_cells(record: &Record, columns: &[String]) -> Vec<(String, Align)> {
                 ),
                 _ => None,
             })
-            .unwrap_or_default();
+            .filter(|text| !text.trim().is_empty())
+            .unwrap_or_else(|| "-".to_owned());
         cells.push((text, Align::Start));
     }
     cells
@@ -504,29 +431,14 @@ fn record_cells(record: &Record, columns: &[String]) -> Vec<(String, Align)> {
 /// Sets the column widths and row heights, print settings and, when a table
 /// heads the sheet, the frozen row and column and the filter.
 fn finish(writer: &mut SheetWriter<'_>) -> Result<(), Error> {
-    let max_extra = writer
-        .extra_widths
-        .iter()
-        .map(|(column, _)| usize::from(*column) + 1)
-        .max()
-        .unwrap_or(0);
-    let columns_count = writer
-        .widths
-        .len()
-        .max(usize::from(TEXT_COLUMNS))
-        .max(max_extra);
-    let mut widths: Vec<f64> = (0..columns_count)
+    let columns_count = writer.widths.len().max(usize::from(TEXT_COLUMNS));
+    let widths: Vec<f64> = (0..columns_count)
         .map(|column| {
             let seen = writer.widths.get(column).copied().unwrap_or(0.);
             let fallback = if column == 0 { 28. } else { 22. };
             seen.max(fallback).clamp(COLUMN_MIN, COLUMN_MAX)
         })
         .collect();
-    for (column, minimum) in &writer.extra_widths {
-        if let Some(width) = widths.get_mut(usize::from(*column)) {
-            *width = width.max(*minimum).clamp(COLUMN_MIN, COLUMN_MAX);
-        }
-    }
     for (column, width) in widths.iter().enumerate() {
         let Ok(column) = u16::try_from(column) else {
             break;
@@ -554,11 +466,6 @@ fn finish(writer: &mut SheetWriter<'_>) -> Result<(), Error> {
             })
             .sum();
         let height = (LINE_HEIGHT * lines + CELL_PADDING).min(MAX_ROW_HEIGHT);
-        let known = heights.entry(*row).or_insert(0.);
-        *known = known.max(height);
-    }
-    for (row, height) in &writer.picture_rows {
-        let height = height.min(MAX_ROW_HEIGHT);
         let known = heights.entry(*row).or_insert(0.);
         *known = known.max(height);
     }

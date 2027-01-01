@@ -433,14 +433,15 @@ fn item_record(
             column("area"),
             doc_text(&core_report::area_text(item.area, text)),
         );
-        record = record.field(
-            column("severity"),
-            doc_text(&core_report::severity_text(finding.id, text)),
-        );
-        // The guide's list and its own page disagree on this one.
-        if finding.id == "W-47" {
-            record = record.field(column("note"), doc_text(&text("audit.report.severityNote")));
-        }
+        // The guide's list and its own page disagree on this one; keep the
+        // note beside the severity instead of a sparse extra column.
+        let severity = core_report::severity_text(finding.id, text);
+        let severity = if finding.id == "W-47" {
+            format!("{severity} ({})", text("audit.report.severityNote"))
+        } else {
+            severity
+        };
+        record = record.field(column("severity"), doc_text(&severity));
         record = record.field(
             column("grade"),
             doc_text(&text(&format!(
@@ -1283,13 +1284,11 @@ mod tests {
             .iter()
             .filter(|(name, _)| name.starts_with("xl/media/"))
             .count();
-        assert!(media >= 1, "no media part");
-        let drawing = parts
-            .iter()
-            .find(|(name, _)| name == "xl/drawings/drawing1.xml")
-            .map(|(_, data)| String::from_utf8_lossy(data).into_owned())
-            .expect("drawing1.xml");
-        assert_eq!(drawing.matches("<xdr:from>").count(), 3, "{drawing}");
+        assert_eq!(media, 0, "XLSX report is text only");
+        assert!(
+            !parts.iter().any(|(name, _)| name.contains("drawing")),
+            "XLSX report has no drawing part"
+        );
 
         let hwpx = encode(
             Format::Hwpx,
@@ -1583,7 +1582,7 @@ mod tests {
             .find(|(name, _)| name == "xl/workbook.xml")
             .map(|(_, data)| String::from_utf8(data).unwrap())
             .expect("workbook");
-        assert_eq!(workbook.matches("<sheet ").count(), 1);
+        assert_eq!(workbook.matches("<sheet ").count(), 3);
         let encoded = encode(
             Format::Xlsx,
             &report,
@@ -1599,7 +1598,7 @@ mod tests {
             .find(|(name, _)| name == "xl/workbook.xml")
             .map(|(_, data)| String::from_utf8(data).unwrap())
             .expect("workbook");
-        assert_eq!(workbook.matches("<sheet ").count(), 1);
+        assert_eq!(workbook.matches("<sheet ").count(), 2);
     }
 
     #[test]

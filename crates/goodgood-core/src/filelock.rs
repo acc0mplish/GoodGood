@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use windows::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS, WIN32_ERROR};
+use windows::Win32::Storage::FileSystem::QueryDosDeviceW;
 use windows::Win32::System::RestartManager::{
     CCH_RM_SESSION_KEY, RM_PROCESS_INFO, RmEndSession, RmGetList, RmRegisterResources,
     RmStartSession,
@@ -104,7 +105,37 @@ impl Drop for Session {
     }
 }
 
+/// Accepts only absolute paths on fixed local disks. UNC and device paths
+/// would make the Restart Manager open an SMB share or a device, and mapped
+/// or substituted drives can lead to one; all are refused before any file is
+/// opened.
+fn validate_paths(paths: &[String]) -> Result<(), ActionError> {
+    crate::handles::validate_paths(paths)?;
+    for path in paths {
+        let path = path
+            .strip_prefix(r"\\?\")
+            .unwrap_or(path)
+            .replace('/', "\\");
+        let drive = wide(&path[..2]);
+        let mut device = [0u16; 1024];
+        if unsafe { QueryDosDeviceW(PCWSTR(drive.as_ptr()), Some(&mut device)) } == 0 {
+            return Err(windows::core::Error::from_thread().into());
+        }
+        let device = from_wide(&device);
+        if !device
+            .strip_prefix(r"\Device\HarddiskVolume")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()))
+        {
+            return Err(ActionError::Os(tr!("core.handles.localDisksOnly")));
+        }
+    }
+    Ok(())
+}
+
 pub fn find_lockers(paths: &[String]) -> Result<LockReport, ActionError> {
+    if !paths.is_empty() {
+        validate_paths(paths)?;
+    }
     let mut files = Vec::new();
     let mut truncated = false;
     for p in paths {
@@ -304,5 +335,23 @@ mod tests {
         assert_eq!(report.lockers.len(), 1);
         assert!(report.restart_error.is_some());
         assert!(LockReport::combine(Err(ActionError::NotFound), HandleReport::default()).is_err());
+    }
+
+    #[test]
+    fn only_local_disk_paths_are_queried() {
+        for path in [
+            r"\\192.0.2.1\share\file.txt",
+            r"\\?\UNC\192.0.2.1\share\file.txt",
+            r"\\.\PhysicalDrive0",
+            r"\\.\pipe\goodgood-test",
+            r"C:relative",
+            r"C:\a\..\b",
+            r"C:\a:stream",
+        ] {
+            assert!(validate_paths(&[path.into()]).is_err(), "{path:?}");
+            assert!(find_lockers(&[path.into()]).is_err(), "{path:?}");
+        }
+        let local = std::env::current_exe().unwrap();
+        assert!(validate_paths(&[local.to_string_lossy().into_owned()]).is_ok());
     }
 }

@@ -38,5 +38,7 @@
   "GoodGoodRecoveryFailed": "Impossible de lancer la vérification de récupération du Gestionnaire des tâches. Terminez la récupération d’urgence avant de désinstaller.",
   "GoodGoodRestoreTaskManager": "Restaurez le Gestionnaire des tâches Windows dans les paramètres d’GoodGood avant de désinstaller.",
   "GoodGoodPreparing": "Préparation du fichier programme…",
-  "GoodGoodCopyFailed": "La mise à jour du fichier programme n’est pas terminée. Code d’erreur : {code}. Réessayez ou quittez l’installateur."
+  "GoodGoodCopyFailed": "La mise à jour du fichier programme n’est pas terminée. Code d’erreur : {code}. Réessayez ou quittez l’installateur.",
+  "GoodGoodHelperProtectionFailed": "Impossible de restreindre les autorisations de l’assistant d’installation ; l’installation ne continuera pas.",
+  "GoodGoodLocalDriveOnly": "GoodGood doit être installé sur un lecteur local : {installDir}"
 }

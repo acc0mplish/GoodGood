@@ -38,5 +38,7 @@
   "GoodGoodRecoveryFailed": "Die Prüfung zur Task-Manager-Wiederherstellung konnte nicht ausgeführt werden. Vor der Deinstallation die Notfallwiederherstellung abschließen.",
   "GoodGoodRestoreTaskManager": "Vor der Deinstallation den Windows-Task-Manager in den GoodGood-Einstellungen wiederherstellen.",
   "GoodGoodPreparing": "Vorbereiten der Programmdatei…",
-  "GoodGoodCopyFailed": "Die Programmdatei konnte nicht vollständig aktualisiert werden. Fehlercode: {code}. Erneut versuchen oder die Installation beenden."
+  "GoodGoodCopyFailed": "Die Programmdatei konnte nicht vollständig aktualisiert werden. Fehlercode: {code}. Erneut versuchen oder die Installation beenden.",
+  "GoodGoodHelperProtectionFailed": "Die Berechtigungen des Installationshelfers konnten nicht eingeschränkt werden, daher wird die Installation nicht fortgesetzt.",
+  "GoodGoodLocalDriveOnly": "GoodGood muss auf einem lokalen Laufwerk installiert werden: {installDir}"
 }

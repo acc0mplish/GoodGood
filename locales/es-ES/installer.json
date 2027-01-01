@@ -38,5 +38,7 @@
   "GoodGoodRecoveryFailed": "No se pudo ejecutar la comprobación de recuperación del Administrador de tareas. Complete la recuperación de emergencia antes de desinstalar.",
   "GoodGoodRestoreTaskManager": "Restaure el Administrador de tareas de Windows en la configuración de GoodGood antes de desinstalar.",
   "GoodGoodPreparing": "Preparando el archivo de programa…",
-  "GoodGoodCopyFailed": "No se completó la actualización del archivo del programa. Código de error: {code}. Vuelva a intentarlo o salga del instalador."
+  "GoodGoodCopyFailed": "No se completó la actualización del archivo del programa. Código de error: {code}. Vuelva a intentarlo o salga del instalador.",
+  "GoodGoodHelperProtectionFailed": "No se pudieron restringir los permisos del asistente de instalación, por lo que la instalación no continuará.",
+  "GoodGoodLocalDriveOnly": "GoodGood debe instalarse en una unidad local: {installDir}"
 }

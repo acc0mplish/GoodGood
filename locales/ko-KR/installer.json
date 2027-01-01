@@ -38,5 +38,7 @@
   "GoodGoodRecoveryFailed": "작업 관리자 복구 검사를 실행하지 못했습니다. 먼저 긴급 복구를 완료한 후 제거합니다.",
   "GoodGoodRestoreTaskManager": "먼저 GoodGood 설정에서 Windows 작업 관리자를 복원한 후 제거합니다.",
   "GoodGoodPreparing": "프로그램 파일을 준비하는 중…",
-  "GoodGoodCopyFailed": "프로그램 파일 업데이트를 완료하지 못했습니다. 오류 코드: {code}. 다시 시도하거나 설치를 종료합니다."
+  "GoodGoodCopyFailed": "프로그램 파일 업데이트를 완료하지 못했습니다. 오류 코드: {code}. 다시 시도하거나 설치를 종료합니다.",
+  "GoodGoodHelperProtectionFailed": "설치 도우미 파일의 권한을 제한하지 못해 설치를 계속하지 않습니다.",
+  "GoodGoodLocalDriveOnly": "설치 위치는 로컬 드라이브 경로여야 합니다: {installDir}"
 }

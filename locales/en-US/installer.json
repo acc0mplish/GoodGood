@@ -38,5 +38,7 @@
   "GoodGoodRecoveryFailed": "Couldn't run the Task Manager recovery check. Complete the emergency recovery first, then uninstall.",
   "GoodGoodRestoreTaskManager": "Restore Windows Task Manager in GoodGood settings first, then uninstall.",
   "GoodGoodPreparing": "Preparing the program file…",
-  "GoodGoodCopyFailed": "The program file update did not complete. Error code: {code}. Retry or exit setup."
+  "GoodGoodCopyFailed": "The program file update did not complete. Error code: {code}. Retry or exit setup.",
+  "GoodGoodHelperProtectionFailed": "The installer helper's permissions could not be restricted, so the installation will not continue.",
+  "GoodGoodLocalDriveOnly": "GoodGood must be installed on a local drive: {installDir}"
 }

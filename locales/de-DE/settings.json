@@ -9,7 +9,8 @@
     "data": "Daten und Verlauf",
     "rules": "Regeln",
     "update": "Updates",
-    "profiles": "Profile"
+    "profiles": "Profile",
+    "changed": "Geänderte Einstellungen"
   },
   "toggle": {
     "on": "Ein",
@@ -383,6 +384,89 @@
       "exportFailed": "Einstellungen konnten nicht exportiert werden.",
       "importFailed": "Einstellungen konnten nicht importiert werden.",
       "rollbackFailed": "Die Einstellungen konnten nicht gespeichert und die Oberflächenvoreinstellungen auch nicht wiederhergestellt werden."
+    }
+  },
+  "changed": {
+    "title": "Geänderte Einstellungen",
+    "desc": "Einstellungen, die von ihren Standardwerten abweichen. Wählen Sie einen Eintrag aus, um zur Einstellung zu springen.",
+    "empty": "Keine Einstellung weicht vom Standardwert ab.",
+    "count": "Geändert: {count}",
+    "currentValue": "Aktuell: {value}",
+    "defaultValue": "Standard: {value}",
+    "profileNote": "Wird vom aktiven Profil „{profile}“ festgelegt.",
+    "profileResetNote": "Der im aktiven Profil „{profile}“ gespeicherte Wert ändert sich ebenfalls.",
+    "reset": "Zurücksetzen",
+    "resetLabel": "{name} auf den Standardwert zurücksetzen",
+    "resetAll": "Alle zurücksetzen",
+    "resetTitle": "Auf Standardwert zurücksetzen?",
+    "resetBody": "Setzt „{name}“ auf den Standardwert zurück.",
+    "resetAllTitle": "Alle Änderungen zurücksetzen?",
+    "resetAllBody": "Setzt {count} Einstellungen, die vom Standardwert abweichen, zurück.",
+    "resetAllProfile": "Die im aktiven Profil „{profile}“ gespeicherten Werte ändern sich ebenfalls.",
+    "resetDone": "Die Einstellungen wurden auf ihre Standardwerte zurückgesetzt.",
+    "resetFailed": "Die Einstellungen konnten nicht zurückgesetzt werden: {error}",
+    "openLabel": "{name}, aktuell {current}, Standard {default}, Kategorie {category}. Auswählen, um zur Einstellung zu springen.",
+    "alertDuration": "Mindestdauer der Warnung für {name}",
+    "rulesCount": "Regeln: {count}",
+    "itemsCount": "Einträge: {count}",
+    "limits": "Warnung {caution} · Gefahr {danger}",
+    "followSystem": "Folgt Windows",
+    "none": "Keine",
+    "netUnit": {
+      "bytes": "MB/s",
+      "bits": "Mbps"
+    },
+    "diskUnit": {
+      "auto": "Automatisch",
+      "MB": "MB",
+      "MiB": "MiB",
+      "GB": "GB",
+      "GiB": "GiB"
+    }
+  },
+  "backups": {
+    "title": "Einstellungssicherungen",
+    "desc": "Legt vor Profilwechseln, Importen, Updates und auf Wunsch Sicherungen an und stellt frühere Einstellungen wieder her. Sicherungen bleiben im lokalen App-Datenordner dieses Computers.",
+    "create": "Jetzt sichern",
+    "created": "Einstellungen gesichert.",
+    "empty": "Noch keine Sicherungen.",
+    "loading": "Sicherungen werden gelesen…",
+    "count": "Sicherungen: {count}",
+    "restore": "Wiederherstellen",
+    "delete": "Löschen",
+    "restoreLabel": "Sicherung vom {date} wiederherstellen",
+    "deleteLabel": "Sicherung vom {date} löschen",
+    "version": "App-Version {version}",
+    "versionNone": "App-Version unbekannt",
+    "statusError": "Kann nicht wiederhergestellt werden: {error}",
+    "restoreTitle": "Diese Sicherung wiederherstellen?",
+    "restoreBody": "Stellt die Sicherung {reason} vom {date} wieder her (App-Version {version}). Die aktuellen Einstellungen werden zuerst gesichert.",
+    "restoreBodyNoVersion": "Stellt die Sicherung {reason} vom {date} wieder her. Die aktuellen Einstellungen werden zuerst gesichert.",
+    "restoreAccept": "Wiederherstellen",
+    "restored": "Einstellungen aus der Sicherung wiederhergestellt.",
+    "deleteTitle": "Diese Sicherung löschen?",
+    "deleteBody": "Löscht die Sicherung {reason} vom {date}. Dies kann nicht rückgängig gemacht werden.",
+    "deleteAccept": "Löschen",
+    "deleted": "Sicherung gelöscht.",
+    "reasons": {
+      "profileSwitch": "Vor Profilwechsel",
+      "import": "Vor Einstellungsimport",
+      "update": "Vor Update",
+      "manual": "Manuelle Sicherung",
+      "beforeRestore": "Vor Wiederherstellung",
+      "unknown": "Unbekannt"
+    },
+    "errors": {
+      "invalidId": "Der Dateiname der Sicherung ist ungültig.",
+      "preferences": "Die Oberflächenvoreinstellungen konnten nicht gespeichert werden, daher wurde nichts wiederhergestellt.",
+      "settings": "Die Einstellungen konnten nicht gespeichert werden, daher wurde nichts wiederhergestellt und die Oberflächenvoreinstellungen wurden zurückgesetzt.",
+      "rollback": "Die Einstellungen konnten nicht gespeichert und die Oberflächenvoreinstellungen auch nicht wiederhergestellt werden.",
+      "backupFailed": "Die aktuellen Einstellungen konnten nicht zuerst gesichert werden, daher wurde nichts wiederhergestellt.",
+      "createFailed": "Die Einstellungen konnten nicht gesichert werden.",
+      "restoreFailed": "Die Einstellungen konnten nicht aus der Sicherung wiederhergestellt werden.",
+      "deleteFailed": "Die Sicherung konnte nicht gelöscht werden.",
+      "listFailed": "Die Sicherungsliste konnte nicht gelesen werden.",
+      "hotkeyInvalid": "Die Tastenkombination ist ungültig, daher wurde nichts wiederhergestellt."
     }
   },
   "rules": {

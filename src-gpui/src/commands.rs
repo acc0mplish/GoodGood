@@ -1422,13 +1422,81 @@ fn profile_code<T>(
     result.map_err(|error| error.code().to_owned())
 }
 
+fn settings_backup_folder(app: &crate::native_runtime::Host) -> Result<std::path::PathBuf, String> {
+    let local = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|_| "io".to_owned())?;
+    Ok(goodgood_app::settings::backup::folder(&local))
+}
+
+fn current_preferences(
+    app: &crate::native_runtime::Host,
+    supplied: Option<serde_json::Value>,
+) -> goodgood_app::preferences::Preferences {
+    if let Some(value) = supplied
+        && let Ok(preferences) = serde_json::from_value(value)
+    {
+        return preferences;
+    }
+    app.path()
+        .app_config_dir()
+        .ok()
+        .and_then(|dir| goodgood_app::preferences::load(&dir.join("preferences.json")).ok())
+        .unwrap_or_default()
+}
+
+fn backup_with_preferences(
+    app: &crate::native_runtime::Host,
+    preferences: &goodgood_app::preferences::Preferences,
+    reason: goodgood_app::settings::backup::BackupReason,
+) {
+    let dir = match settings_backup_folder(app) {
+        Ok(dir) => dir,
+        Err(_) => {
+            goodgood_core::diagnostics::warn(
+                "create settings backup",
+                format!("reason={}; error=io", reason.key()),
+            );
+            return;
+        }
+    };
+    let settings = app.state::<SettingsStore>().get();
+    let now = goodgood_app::settings::transfer::now_unix_secs();
+    let _ = goodgood_app::settings::backup::automatic(
+        &dir,
+        &settings,
+        preferences,
+        env!("GOODGOOD_VERSION"),
+        reason,
+        now,
+    );
+}
+
+/// Writes an automatic snapshot before a change. Failures are logged and
+/// never block the change itself.
+fn backup_before(
+    app: &crate::native_runtime::Host,
+    preferences: Option<serde_json::Value>,
+    reason: goodgood_app::settings::backup::BackupReason,
+) {
+    let preferences = current_preferences(app, preferences);
+    backup_with_preferences(app, &preferences, reason);
+}
+
 /// Switches the active profile, saving edits to the one that was active.
 pub fn set_profile_active(
     app: crate::native_runtime::Host,
     state: State<'_, AppState>,
     dir: State<'_, HistoryDir>,
     profile: String,
+    preferences: Option<serde_json::Value>,
 ) -> Result<SettingsView, String> {
+    backup_before(
+        &app,
+        preferences,
+        goodgood_app::settings::backup::BackupReason::ProfileSwitch,
+    );
     let mut result = Ok(());
     let saved = app
         .state::<SettingsStore>()
@@ -1490,7 +1558,13 @@ pub fn set_profile_delete(
     state: State<'_, AppState>,
     dir: State<'_, HistoryDir>,
     profile: String,
+    preferences: Option<serde_json::Value>,
 ) -> Result<SettingsView, String> {
+    backup_before(
+        &app,
+        preferences,
+        goodgood_app::settings::backup::BackupReason::ProfileSwitch,
+    );
     let mut result = Ok(());
     let saved = app
         .state::<SettingsStore>()
@@ -1508,7 +1582,13 @@ pub fn set_profile_reset(
     state: State<'_, AppState>,
     dir: State<'_, HistoryDir>,
     profile: String,
+    preferences: Option<serde_json::Value>,
 ) -> Result<SettingsView, String> {
+    backup_before(
+        &app,
+        preferences,
+        goodgood_app::settings::backup::BackupReason::ProfileSwitch,
+    );
     let mut result = Ok(());
     let saved = app
         .state::<SettingsStore>()
@@ -1917,6 +1997,39 @@ pub fn pick_settings_import(
     }))
 }
 
+/// Applies each saved setting that takes effect at once. Only immediate
+/// effects: no privilege action and no network request is started here (a
+/// changed channel just forgets a saved download). Callers run it after both
+/// files are saved.
+fn apply_saved_settings(
+    app: &crate::native_runtime::Host,
+    state: &AppState,
+    dir: &HistoryDir,
+    saved: &crate::settings::Settings,
+) {
+    crate::catalog::set_locale(saved.language.resolve());
+    crate::shell::apply_language(app);
+    crate::shell::apply_theme(app, saved.theme);
+    log::info!(
+        "hardware acceleration set; enabled={}",
+        saved.hardware_acceleration
+    );
+    gpui_kit::gpui::set_windows_software_rendering(!saved.hardware_acceleration);
+    state.sampler.send(saved.background_intervals());
+    state
+        .sampler
+        .send(Control::SetHistoryDir(saved.history.then(|| dir.0.clone())));
+    state.rules.set_events_persist(saved.history);
+    state.rules.set_rules(saved.rules.clone());
+    state
+        .sampler
+        .send(Control::SetKernelSensors(saved.kernel_sensors));
+    state.sampler.send(Control::Refresh);
+    crate::shell::apply_tray(saved);
+    crate::shell::apply_taskbar_monitor(app, &saved.taskbar_monitor);
+    crate::hotkey::apply_saved(app);
+}
+
 /// Applies the settings file whose preview was confirmed over the local
 /// machine's excluded settings, saves it, and applies each setting that takes
 /// effect at once. Returns the merged settings view and preferences for the
@@ -1937,6 +2050,11 @@ pub fn apply_settings_import(
     let local = store.get();
     let mut plan = goodgood_app::settings::transfer::plan(&imported, &local, &preferences);
     crate::settings::check_imported_hotkey(&mut plan.settings).map_err(str::to_owned)?;
+    backup_with_preferences(
+        &app,
+        &preferences,
+        goodgood_app::settings::backup::BackupReason::Import,
+    );
     let preferences_path = app
         .path()
         .app_config_dir()
@@ -1953,27 +2071,7 @@ pub fn apply_settings_import(
         _ => "io",
     })?;
     let saved = plan.settings.clone();
-    // Immediate effects only: no privilege action and no network request is
-    // started here (a changed channel just forgets a saved download). They
-    // wait until both files are saved.
-    crate::catalog::set_locale(saved.language.resolve());
-    crate::shell::apply_language(&app);
-    crate::shell::apply_theme(&app, saved.theme);
-    log::info!(
-        "hardware acceleration set; enabled={}",
-        saved.hardware_acceleration
-    );
-    gpui_kit::gpui::set_windows_software_rendering(!saved.hardware_acceleration);
-    state.sampler.send(saved.background_intervals());
-    state
-        .sampler
-        .send(Control::SetHistoryDir(saved.history.then(|| dir.0.clone())));
-    state.rules.set_events_persist(saved.history);
-    state.rules.set_rules(saved.rules.clone());
-    state.sampler.send(Control::Refresh);
-    crate::shell::apply_tray(&saved);
-    crate::shell::apply_taskbar_monitor(&app, &saved.taskbar_monitor);
-    crate::hotkey::apply_saved(&app);
+    apply_saved_settings(&app, &state, &dir, &saved);
     if local.update_channel != saved.update_channel {
         updater::reset(&app);
     }
@@ -1983,6 +2081,170 @@ pub fn apply_settings_import(
         plan.changed_preferences,
         plan.rules,
         plan.unknown_keys
+    );
+    Ok(serde_json::json!({
+        "view": settings_view(&app),
+        "preferences": plan.preferences,
+        "changedSettings": plan.changed_settings,
+        "changedPreferences": plan.changed_preferences,
+        "rules": plan.rules,
+        "unknownKeys": plan.unknown_keys,
+    }))
+}
+
+/// Returns changed settings and interface preferences to their defaults,
+/// saving both files with the same rollback as an import and applying each
+/// immediate effect. `preferences` is the interface's current preference map;
+/// the returned `preferences` replaces it in memory.
+pub fn reset_settings(
+    app: crate::native_runtime::Host,
+    state: State<'_, AppState>,
+    dir: State<'_, HistoryDir>,
+    preferences: serde_json::Value,
+    keys: Vec<String>,
+    preference_keys: Vec<String>,
+) -> Result<serde_json::Value, String> {
+    let preferences: goodgood_app::preferences::Preferences =
+        serde_json::from_value(preferences).map_err(|_| "io".to_owned())?;
+    let store = app.state::<SettingsStore>();
+    let local = store.get();
+    let mut next_settings = local.clone();
+    goodgood_app::settings::changed::reset_settings(&mut next_settings, &keys)
+        .map_err(|_| tr!("app.invalidRequest"))?;
+    crate::settings::check_imported_hotkey(&mut next_settings).map_err(str::to_owned)?;
+    let mut next_preferences = preferences.clone();
+    goodgood_app::settings::changed::reset_preferences(&mut next_preferences, &preference_keys)
+        .map_err(|_| tr!("app.invalidRequest"))?;
+    let plan = goodgood_app::settings::transfer::ImportPlan {
+        app_version: None,
+        exported_at: None,
+        settings: next_settings,
+        preferences: next_preferences,
+        changed_settings: 0,
+        changed_preferences: 0,
+        rules: 0,
+        unknown_keys: 0,
+    };
+    let preferences_path = app
+        .path()
+        .app_config_dir()
+        .map_err(|_| "io".to_owned())?
+        .join("preferences.json");
+    goodgood_app::settings::transfer::save_import(
+        &preferences_path,
+        &plan,
+        &preferences,
+        |saved| store.update(|current| *current = saved.clone()).map(|_| ()),
+    )
+    .map_err(|error| match error {
+        goodgood_app::settings::transfer::ImportSaveError::Rollback => "rollbackFailed",
+        _ => "io",
+    })?;
+    let saved = plan.settings.clone();
+    apply_saved_settings(&app, &state, &dir, &saved);
+    if local.update_channel != saved.update_channel {
+        updater::reset(&app);
+    }
+    log::info!(
+        "settings reset; settings={}; preferences={}",
+        keys.len(),
+        preference_keys.len()
+    );
+    Ok(serde_json::json!({
+        "view": settings_view(&app),
+        "preferences": plan.preferences,
+    }))
+}
+
+/// Lists the local settings backups, newest first. Damaged or newer-format
+/// files are included with their error code.
+pub fn list_settings_backups(
+    app: crate::native_runtime::Host,
+) -> Result<Vec<goodgood_app::settings::backup::BackupEntry>, String> {
+    let dir = settings_backup_folder(&app)?;
+    Ok(goodgood_app::settings::backup::list(&dir))
+}
+
+/// Writes a manual backup of the current settings and interface preferences
+/// and returns the updated list.
+pub fn create_settings_backup(
+    app: crate::native_runtime::Host,
+    preferences: serde_json::Value,
+) -> Result<Vec<goodgood_app::settings::backup::BackupEntry>, String> {
+    let preferences: goodgood_app::preferences::Preferences =
+        serde_json::from_value(preferences).map_err(|_| "io".to_owned())?;
+    let dir = settings_backup_folder(&app)?;
+    let settings = app.state::<SettingsStore>().get();
+    let now = goodgood_app::settings::transfer::now_unix_secs();
+    let exported_at = goodgood_app::settings::transfer::format_exported_at(now);
+    goodgood_app::settings::backup::create(
+        &dir,
+        &settings,
+        &preferences,
+        env!("GOODGOOD_VERSION"),
+        &exported_at,
+        goodgood_app::settings::backup::BackupReason::Manual,
+        now,
+    )
+    .map_err(|error| error.code().to_owned())?;
+    log::info!("settings backup created; reason=manual");
+    Ok(goodgood_app::settings::backup::list(&dir))
+}
+
+/// Deletes a local settings backup and returns the updated list.
+pub fn delete_settings_backup(
+    app: crate::native_runtime::Host,
+    id: String,
+) -> Result<Vec<goodgood_app::settings::backup::BackupEntry>, String> {
+    let dir = settings_backup_folder(&app)?;
+    goodgood_app::settings::backup::delete(&dir, &id).map_err(|error| error.code().to_owned())?;
+    Ok(goodgood_app::settings::backup::list(&dir))
+}
+
+/// Restores a local backup: validates it and its shortcut, backs up the
+/// current settings and preferences, then saves and applies the restored
+/// configuration. Returns the same shape as an applied import.
+pub fn restore_settings_backup(
+    app: crate::native_runtime::Host,
+    state: State<'_, AppState>,
+    dir: State<'_, HistoryDir>,
+    preferences: serde_json::Value,
+    id: String,
+) -> Result<serde_json::Value, String> {
+    let preferences: goodgood_app::preferences::Preferences =
+        serde_json::from_value(preferences).map_err(|_| "io".to_owned())?;
+    let backup_dir = settings_backup_folder(&app)?;
+    let store = app.state::<SettingsStore>();
+    let local = store.get();
+    let preferences_path = app
+        .path()
+        .app_config_dir()
+        .map_err(|_| "io".to_owned())?
+        .join("preferences.json");
+    let now = goodgood_app::settings::transfer::now_unix_secs();
+    let restored = goodgood_app::settings::backup::restore(
+        &backup_dir,
+        &id,
+        &local,
+        &preferences,
+        &preferences_path,
+        env!("GOODGOOD_VERSION"),
+        now,
+        crate::settings::check_imported_hotkey,
+        |saved| store.update(|current| *current = saved.clone()).map(|_| ()),
+    )
+    .map_err(|error| error.code().to_owned())?;
+    let plan = restored.plan;
+    let saved = plan.settings.clone();
+    apply_saved_settings(&app, &state, &dir, &saved);
+    if local.update_channel != saved.update_channel {
+        updater::reset(&app);
+    }
+    log::info!(
+        "settings restored from backup; changed_settings={}; changed_preferences={}; rules={}",
+        plan.changed_settings,
+        plan.changed_preferences,
+        plan.rules
     );
     Ok(serde_json::json!({
         "view": settings_view(&app),

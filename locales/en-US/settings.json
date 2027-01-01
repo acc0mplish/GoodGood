@@ -9,7 +9,8 @@
     "data": "Data and history",
     "rules": "Rules",
     "update": "Updates",
-    "profiles": "Profiles"
+    "profiles": "Profiles",
+    "changed": "Changed settings"
   },
   "toggle": {
     "on": "On",
@@ -383,6 +384,89 @@
       "exportFailed": "Couldn't export settings.",
       "importFailed": "Couldn't import settings.",
       "rollbackFailed": "Couldn't save the settings, and the interface preferences couldn't be restored either."
+    }
+  },
+  "changed": {
+    "title": "Changed settings",
+    "desc": "Settings that differ from their defaults. Select an item to go to its setting.",
+    "empty": "No settings differ from their defaults.",
+    "count": "Changed: {count}",
+    "currentValue": "Current: {value}",
+    "defaultValue": "Default: {value}",
+    "profileNote": "Set by the active profile '{profile}'.",
+    "profileResetNote": "The value saved in the active profile '{profile}' changes too.",
+    "reset": "Reset",
+    "resetLabel": "Reset {name} to its default",
+    "resetAll": "Reset all",
+    "resetTitle": "Reset to default?",
+    "resetBody": "Resets '{name}' to its default.",
+    "resetAllTitle": "Reset every change?",
+    "resetAllBody": "Resets {count} settings that differ from their defaults.",
+    "resetAllProfile": "Values saved in the active profile '{profile}' change too.",
+    "resetDone": "Settings reset to their defaults.",
+    "resetFailed": "Couldn't reset the settings: {error}",
+    "openLabel": "{name}, current {current}, default {default}, category {category}. Select to go to the setting.",
+    "alertDuration": "{name} alert minimum duration",
+    "rulesCount": "Rules: {count}",
+    "itemsCount": "Items: {count}",
+    "limits": "Warning {caution} · Danger {danger}",
+    "followSystem": "Follows Windows",
+    "none": "None",
+    "netUnit": {
+      "bytes": "MB/s",
+      "bits": "Mbps"
+    },
+    "diskUnit": {
+      "auto": "Automatic",
+      "MB": "MB",
+      "MiB": "MiB",
+      "GB": "GB",
+      "GiB": "GiB"
+    }
+  },
+  "backups": {
+    "title": "Settings backups",
+    "desc": "Backs up settings before profile switches, imports, updates and on demand, and restores earlier settings. Backups stay in this computer's local app data folder.",
+    "create": "Back up now",
+    "created": "Settings backed up.",
+    "empty": "No backups yet.",
+    "loading": "Reading backups…",
+    "count": "Backups: {count}",
+    "restore": "Restore",
+    "delete": "Delete",
+    "restoreLabel": "Restore the {date} backup",
+    "deleteLabel": "Delete the {date} backup",
+    "version": "App version {version}",
+    "versionNone": "Unknown app version",
+    "statusError": "Can't restore: {error}",
+    "restoreTitle": "Restore this backup?",
+    "restoreBody": "Restores the {reason} backup saved on {date} (app version {version}). The current settings are backed up first.",
+    "restoreBodyNoVersion": "Restores the {reason} backup saved on {date}. The current settings are backed up first.",
+    "restoreAccept": "Restore",
+    "restored": "Settings restored from the backup.",
+    "deleteTitle": "Delete this backup?",
+    "deleteBody": "Deletes the {reason} backup saved on {date}. This can't be undone.",
+    "deleteAccept": "Delete",
+    "deleted": "Backup deleted.",
+    "reasons": {
+      "profileSwitch": "Before profile switch",
+      "import": "Before settings import",
+      "update": "Before update",
+      "manual": "Manual backup",
+      "beforeRestore": "Before restore",
+      "unknown": "Unknown"
+    },
+    "errors": {
+      "invalidId": "The backup file name isn't valid.",
+      "preferences": "Couldn't save the interface preferences, so nothing was restored.",
+      "settings": "Couldn't save the settings, so nothing was restored and the interface preferences were put back.",
+      "rollback": "Couldn't save the settings, and the interface preferences couldn't be restored either.",
+      "backupFailed": "Couldn't back up the current settings first, so nothing was restored.",
+      "createFailed": "Couldn't back up the settings.",
+      "restoreFailed": "Couldn't restore the settings from the backup.",
+      "deleteFailed": "Couldn't delete the backup.",
+      "listFailed": "Couldn't read the backup list.",
+      "hotkeyInvalid": "The shortcut isn't valid, so nothing was restored."
     }
   },
   "rules": {

@@ -12,10 +12,12 @@ use goodgood_core::thresholds::{HeatEmphasis, UsageResource};
 use gpui_kit::base::ElementExt;
 
 mod ai_access;
+mod backups;
+mod changed;
 mod profiles;
 mod rule_affinity;
 
-pub(super) const SECTIONS: [&str; 10] = [
+pub(super) const SECTIONS: [&str; 11] = [
     "language",
     "profiles",
     "startup",
@@ -26,6 +28,7 @@ pub(super) const SECTIONS: [&str; 10] = [
     "rules",
     "update",
     "aiAccess",
+    "changed",
 ];
 fn section_icon(section: &str) -> &'static str {
     match section {
@@ -39,6 +42,7 @@ fn section_icon(section: &str) -> &'static str {
         "rules" => "BoltIcon",
         "update" => "UpdateIcon",
         "aiAccess" => "ChatIcon",
+        "changed" => "ResetIcon",
         _ => "InfoIcon",
     }
 }
@@ -1062,6 +1066,13 @@ impl Desktop {
                 .insert("settingsEpoch".into(), self.page_epoch.to_string());
             self.request("history_usage", json!({}), Some("historyUsage"), window, cx);
             self.request(
+                "list_settings_backups",
+                json!({}),
+                Some("settingsBackups"),
+                window,
+                cx,
+            );
+            self.request(
                 "task_manager_status",
                 json!({}),
                 Some("taskmgr"),
@@ -2043,6 +2054,7 @@ impl Desktop {
             }
             "update" => self.update_cards(settings, &mut cards, window, cx),
             "aiAccess" => self.ai_access_cards(&mut cards, window, cx),
+            "changed" => self.changed_cards(settings, &mut cards, window, cx),
             _ => {}
         }
         let widths = cards.iter().map(|(width, _)| *width).collect::<Vec<_>>();
@@ -3289,6 +3301,7 @@ impl Desktop {
                 false,
             ),
         ));
+        self.backup_cards(cards, window, cx);
     }
 
     fn settings_preferences_json(&self) -> Value {
@@ -5550,6 +5563,71 @@ impl Desktop {
                     );
                 }
             }
+            "reset_settings" => {
+                self.ui.busy.remove("settingsReset");
+                self.data.insert("settings".into(), value["view"].clone());
+                let theme: crate::settings::Theme =
+                    serde_json::from_value(value["view"]["theme"].clone()).unwrap_or_default();
+                let preferences: goodgood_app::preferences::Preferences =
+                    serde_json::from_value(value["preferences"].clone()).unwrap_or_default();
+                let saved = self.prefs.replace(preferences).is_ok();
+                self.settings_import_applied(window, cx);
+                self.set_theme(crate::platform::is_dark(theme), window, cx);
+                if saved {
+                    self.notify_toast(ToastKind::Success, label("settings.changed.resetDone"));
+                } else {
+                    self.notify_toast(
+                        ToastKind::Error,
+                        Self::transfer_error_text(
+                            "io",
+                            "settings.importExport.errors.importFailed",
+                        ),
+                    );
+                }
+            }
+            "list_settings_backups" => {
+                self.ui.errors.remove("backups");
+            }
+            "create_settings_backup" => {
+                self.ui.busy.remove("settingsBackup");
+                self.ui.errors.remove("backups");
+                self.notify_toast(ToastKind::Success, label("settings.backups.created"));
+            }
+            "delete_settings_backup" => {
+                self.ui.busy.remove("settingsBackup");
+                self.ui.errors.remove("backups");
+                self.notify_toast(ToastKind::Success, label("settings.backups.deleted"));
+            }
+            "restore_settings_backup" => {
+                self.ui.busy.remove("settingsBackup");
+                self.ui.errors.remove("backups");
+                self.data.insert("settings".into(), value["view"].clone());
+                let theme: crate::settings::Theme =
+                    serde_json::from_value(value["view"]["theme"].clone()).unwrap_or_default();
+                let preferences: goodgood_app::preferences::Preferences =
+                    serde_json::from_value(value["preferences"].clone()).unwrap_or_default();
+                let saved = self.prefs.replace(preferences).is_ok();
+                self.settings_import_applied(window, cx);
+                self.set_theme(crate::platform::is_dark(theme), window, cx);
+                if saved {
+                    self.notify_toast(ToastKind::Success, label("settings.backups.restored"));
+                } else {
+                    self.notify_toast(
+                        ToastKind::Error,
+                        backups::backup_error_text(
+                            "preferences",
+                            "settings.backups.errors.restoreFailed",
+                        ),
+                    );
+                }
+                self.request(
+                    "list_settings_backups",
+                    json!({}),
+                    Some("settingsBackups"),
+                    window,
+                    cx,
+                );
+            }
             "manage_privileged_service" => {
                 self.ui.busy.remove("privilege");
                 self.data.insert("privilege".into(), value.clone());
@@ -5697,6 +5775,30 @@ impl Desktop {
                     "settings.importExport.errors.importFailed"
                 };
                 self.notify_toast(ToastKind::Error, Self::transfer_error_text(code, fallback));
+            }
+            "reset_settings" => {
+                self.ui.busy.remove("settingsReset");
+                self.notify_toast(
+                    ToastKind::Error,
+                    tr!("settings.changed.resetFailed", error = message),
+                );
+            }
+            "list_settings_backups" => {
+                let code = error.as_str().unwrap_or("io");
+                self.ui.errors.insert(
+                    "backups".into(),
+                    backups::backup_error_text(code, "settings.backups.errors.listFailed"),
+                );
+            }
+            "create_settings_backup" | "delete_settings_backup" | "restore_settings_backup" => {
+                self.ui.busy.remove("settingsBackup");
+                let code = error.as_str().unwrap_or("io");
+                let fallback = match command {
+                    "create_settings_backup" => "settings.backups.errors.createFailed",
+                    "delete_settings_backup" => "settings.backups.errors.deleteFailed",
+                    _ => "settings.backups.errors.restoreFailed",
+                };
+                self.notify_toast(ToastKind::Error, backups::backup_error_text(code, fallback));
             }
             "manage_privileged_service" => {
                 self.ui.busy.remove("privilege");

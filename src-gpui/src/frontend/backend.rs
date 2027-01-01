@@ -47,6 +47,11 @@ impl Desktop {
                     | "set_profile_rename"
                     | "set_profile_delete"
                     | "set_profile_reset"
+                    | "reset_settings"
+                    | "list_settings_backups"
+                    | "create_settings_backup"
+                    | "delete_settings_backup"
+                    | "restore_settings_backup"
                     | "taskbar_monitors"
                     | "taskbar_monitor_status"
             ) {
@@ -91,6 +96,8 @@ impl Desktop {
                 | "task_manager_ready"
                 | "ai_action_decide"
                 | "apply_settings_import"
+                | "reset_settings"
+                | "restore_settings_backup"
         );
         if main {
             let result = crate::dispatch::invoke(&self.host, command, args);

@@ -28,6 +28,17 @@ fn config_dir() -> Result<PathBuf, CliError> {
         .ok_or_else(|| CliError::runtime(tr!("cli.settings.noConfigDir")))
 }
 
+fn local_data_dir() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|base| PathBuf::from(base).join(identifier()))
+}
+
+/// The local app data directory that belongs to `config` (`%APPDATA%\<id>`);
+/// none for a configuration directory outside APPDATA, as in isolated tests.
+fn local_data_for(config: &Path) -> Option<PathBuf> {
+    let appdata = PathBuf::from(std::env::var_os("APPDATA")?);
+    config.starts_with(appdata).then(local_data_dir).flatten()
+}
+
 fn error_text(error: &TransferError) -> String {
     match error {
         TransferError::TooLarge => tr!("cli.settings.error.tooLarge"),
@@ -95,6 +106,16 @@ fn import_dir(config: &Path, source: &Path) -> Result<ImportSummary, CliError> {
     let local_preferences: Preferences =
         goodgood_app::preferences::load(&preferences_path).unwrap_or_default();
     let plan = transfer::plan(&imported, &local_settings, &local_preferences);
+    if let Some(local) = local_data_for(config) {
+        let _ = goodgood_app::settings::backup::automatic(
+            &goodgood_app::settings::backup::folder(&local),
+            &local_settings,
+            &local_preferences,
+            env!("GOODGOOD_VERSION"),
+            goodgood_app::settings::backup::BackupReason::Import,
+            transfer::now_unix_secs(),
+        );
+    }
     transfer::save_import(&preferences_path, &plan, &local_preferences, |settings| {
         store
             .update(|current| *current = settings.clone())

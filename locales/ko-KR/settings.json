@@ -9,7 +9,8 @@
     "data": "데이터 및 기록",
     "rules": "규칙",
     "update": "업데이트",
-    "profiles": "프로필"
+    "profiles": "프로필",
+    "changed": "변경된 항목"
   },
   "toggle": {
     "on": "켜짐",
@@ -383,6 +384,89 @@
       "exportFailed": "설정을 내보내지 못했습니다.",
       "importFailed": "설정을 가져오지 못했습니다.",
       "rollbackFailed": "설정을 저장하지 못했고 화면 기본 설정도 되돌리지 못했습니다."
+    }
+  },
+  "changed": {
+    "title": "변경된 항목",
+    "desc": "기본값과 다른 설정만 모아 보여 줍니다. 항목을 누르면 해당 설정으로 이동합니다.",
+    "empty": "기본값과 다른 설정이 없습니다.",
+    "count": "변경된 항목 {count}개",
+    "currentValue": "현재 {value}",
+    "defaultValue": "기본값 {value}",
+    "profileNote": "활성 프로필 '{profile}'의 값입니다.",
+    "profileResetNote": "활성 프로필 '{profile}'에 저장된 값도 함께 바뀝니다.",
+    "reset": "되돌리기",
+    "resetLabel": "{name}을(를) 기본값으로 되돌리기",
+    "resetAll": "모두 되돌리기",
+    "resetTitle": "기본값으로 되돌릴까요?",
+    "resetBody": "'{name}' 설정을 기본값으로 되돌립니다.",
+    "resetAllTitle": "모든 변경 사항을 되돌릴까요?",
+    "resetAllBody": "기본값과 다른 설정 {count}개를 모두 되돌립니다.",
+    "resetAllProfile": "활성 프로필 '{profile}'에 저장된 값도 함께 바뀝니다.",
+    "resetDone": "설정을 기본값으로 되돌렸습니다.",
+    "resetFailed": "설정을 되돌리지 못했습니다: {error}",
+    "openLabel": "{name}, 현재 {current}, 기본값 {default}, 분류 {category}. 누르면 해당 설정으로 이동합니다.",
+    "alertDuration": "{name} 경고 최소 지속 시간",
+    "rulesCount": "규칙 {count}개",
+    "itemsCount": "항목 {count}개",
+    "limits": "주의 {caution} · 위험 {danger}",
+    "followSystem": "Windows 설정 따름",
+    "none": "없음",
+    "netUnit": {
+      "bytes": "MB/s",
+      "bits": "Mbps"
+    },
+    "diskUnit": {
+      "auto": "자동",
+      "MB": "MB",
+      "MiB": "MiB",
+      "GB": "GB",
+      "GiB": "GiB"
+    }
+  },
+  "backups": {
+    "title": "설정 백업",
+    "desc": "프로필 전환, 가져오기, 업데이트 전과 지금 시점의 설정을 백업하고 이전 설정으로 복원합니다. 백업은 이 컴퓨터의 앱 데이터 폴더에만 저장합니다.",
+    "create": "지금 백업",
+    "created": "설정을 백업했습니다.",
+    "empty": "저장된 백업이 없습니다.",
+    "loading": "백업 목록을 읽는 중…",
+    "count": "백업 {count}개",
+    "restore": "복원",
+    "delete": "삭제",
+    "restoreLabel": "{date} 백업 복원",
+    "deleteLabel": "{date} 백업 삭제",
+    "version": "앱 버전 {version}",
+    "versionNone": "앱 버전 알 수 없음",
+    "statusError": "복원할 수 없음: {error}",
+    "restoreTitle": "백업을 복원할까요?",
+    "restoreBody": "{date}에 저장한 {reason} 백업(앱 버전 {version})을 복원합니다. 지금 설정은 먼저 백업합니다.",
+    "restoreBodyNoVersion": "{date}에 저장한 {reason} 백업을 복원합니다. 지금 설정은 먼저 백업합니다.",
+    "restoreAccept": "복원",
+    "restored": "백업에서 설정을 복원했습니다.",
+    "deleteTitle": "백업을 삭제할까요?",
+    "deleteBody": "{date}에 저장한 {reason} 백업을 삭제합니다. 되돌릴 수 없습니다.",
+    "deleteAccept": "삭제",
+    "deleted": "백업을 삭제했습니다.",
+    "reasons": {
+      "profileSwitch": "프로필 전환 전",
+      "import": "설정 가져오기 전",
+      "update": "업데이트 전",
+      "manual": "수동 백업",
+      "beforeRestore": "복원 전",
+      "unknown": "알 수 없음"
+    },
+    "errors": {
+      "invalidId": "백업 파일 이름이 올바르지 않습니다.",
+      "preferences": "화면 기본 설정을 저장하지 못해 복원하지 않았습니다.",
+      "settings": "설정을 저장하지 못해 복원하지 않았으며 화면 기본 설정도 되돌렸습니다.",
+      "rollback": "설정을 저장하지 못했고 화면 기본 설정도 되돌리지 못했습니다.",
+      "backupFailed": "현재 설정을 먼저 백업하지 못해 복원하지 않았습니다.",
+      "createFailed": "설정을 백업하지 못했습니다.",
+      "restoreFailed": "백업에서 설정을 복원하지 못했습니다.",
+      "deleteFailed": "백업을 삭제하지 못했습니다.",
+      "listFailed": "백업 목록을 읽지 못했습니다.",
+      "hotkeyInvalid": "바로 가기 조합을 사용할 수 없어 복원하지 않았습니다."
     }
   },
   "rules": {

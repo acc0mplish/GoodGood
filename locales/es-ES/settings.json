@@ -9,7 +9,8 @@
     "data": "Datos e historial",
     "rules": "Reglas",
     "update": "Actualizaciones",
-    "profiles": "Perfiles"
+    "profiles": "Perfiles",
+    "changed": "Ajustes modificados"
   },
   "toggle": {
     "on": "Activado",
@@ -383,6 +384,89 @@
       "exportFailed": "No se pudo exportar la configuración.",
       "importFailed": "No se pudo importar la configuración.",
       "rollbackFailed": "No se pudo guardar la configuración y tampoco se pudieron restaurar las preferencias de interfaz."
+    }
+  },
+  "changed": {
+    "title": "Ajustes modificados",
+    "desc": "Ajustes que difieren de sus valores predeterminados. Seleccione un elemento para ir a su ajuste.",
+    "empty": "Ningún ajuste difiere de su valor predeterminado.",
+    "count": "Modificados: {count}",
+    "currentValue": "Actual: {value}",
+    "defaultValue": "Predeterminado: {value}",
+    "profileNote": "Lo define el perfil activo «{profile}».",
+    "profileResetNote": "El valor guardado en el perfil activo «{profile}» también cambia.",
+    "reset": "Restablecer",
+    "resetLabel": "Restablecer {name} a su valor predeterminado",
+    "resetAll": "Restablecer todo",
+    "resetTitle": "¿Restablecer al valor predeterminado?",
+    "resetBody": "Restablece «{name}» a su valor predeterminado.",
+    "resetAllTitle": "¿Restablecer todos los cambios?",
+    "resetAllBody": "Restablece {count} ajustes que difieren de sus valores predeterminados.",
+    "resetAllProfile": "Los valores guardados en el perfil activo «{profile}» también cambian.",
+    "resetDone": "Se restablecieron los ajustes a sus valores predeterminados.",
+    "resetFailed": "No se pudieron restablecer los ajustes: {error}",
+    "openLabel": "{name}, actual {current}, predeterminado {default}, categoría {category}. Seleccione para ir al ajuste.",
+    "alertDuration": "Duración mínima de la alerta de {name}",
+    "rulesCount": "Reglas: {count}",
+    "itemsCount": "Elementos: {count}",
+    "limits": "Aviso {caution} · Peligro {danger}",
+    "followSystem": "Sigue Windows",
+    "none": "Ninguno",
+    "netUnit": {
+      "bytes": "MB/s",
+      "bits": "Mbps"
+    },
+    "diskUnit": {
+      "auto": "Automático",
+      "MB": "MB",
+      "MiB": "MiB",
+      "GB": "GB",
+      "GiB": "GiB"
+    }
+  },
+  "backups": {
+    "title": "Copias de seguridad de la configuración",
+    "desc": "Crea copias antes de cambiar de perfil, importar o actualizar y cuando se solicite, y restaura configuraciones anteriores. Las copias se guardan solo en la carpeta de datos locales de este equipo.",
+    "create": "Crear copia ahora",
+    "created": "Se creó la copia de seguridad.",
+    "empty": "Aún no hay copias de seguridad.",
+    "loading": "Leyendo las copias…",
+    "count": "Copias: {count}",
+    "restore": "Restaurar",
+    "delete": "Eliminar",
+    "restoreLabel": "Restaurar la copia del {date}",
+    "deleteLabel": "Eliminar la copia del {date}",
+    "version": "Versión de la aplicación {version}",
+    "versionNone": "Versión de la aplicación desconocida",
+    "statusError": "No se puede restaurar: {error}",
+    "restoreTitle": "¿Restaurar esta copia?",
+    "restoreBody": "Restaura la copia {reason} guardada el {date} (versión de la aplicación {version}). Primero se hace una copia de la configuración actual.",
+    "restoreBodyNoVersion": "Restaura la copia {reason} guardada el {date}. Primero se hace una copia de la configuración actual.",
+    "restoreAccept": "Restaurar",
+    "restored": "Se restauró la configuración desde la copia.",
+    "deleteTitle": "¿Eliminar esta copia?",
+    "deleteBody": "Elimina la copia {reason} guardada el {date}. No se puede deshacer.",
+    "deleteAccept": "Eliminar",
+    "deleted": "Se eliminó la copia de seguridad.",
+    "reasons": {
+      "profileSwitch": "Antes de cambiar de perfil",
+      "import": "Antes de importar configuración",
+      "update": "Antes de actualizar",
+      "manual": "Copia manual",
+      "beforeRestore": "Antes de restaurar",
+      "unknown": "Desconocido"
+    },
+    "errors": {
+      "invalidId": "El nombre del archivo de copia no es válido.",
+      "preferences": "No se pudieron guardar las preferencias de interfaz, así que no se restauró nada.",
+      "settings": "No se pudo guardar la configuración, así que no se restauró nada y se volvieron a poner las preferencias de interfaz.",
+      "rollback": "No se pudo guardar la configuración y tampoco se pudieron restaurar las preferencias de interfaz.",
+      "backupFailed": "No se pudo respaldar primero la configuración actual, así que no se restauró nada.",
+      "createFailed": "No se pudo crear la copia de seguridad.",
+      "restoreFailed": "No se pudo restaurar la configuración desde la copia.",
+      "deleteFailed": "No se pudo eliminar la copia de seguridad.",
+      "listFailed": "No se pudo leer la lista de copias.",
+      "hotkeyInvalid": "El atajo no es válido y no se restauró nada."
     }
   },
   "rules": {

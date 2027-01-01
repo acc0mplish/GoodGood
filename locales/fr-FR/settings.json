@@ -36,7 +36,7 @@
   },
   "treeDepth": {
     "title": "Profondeur d’expansion de l’arborescence",
-    "desc": "Ouvre la vue arborescente jusqu’au niveau choisi. Les branches plus profondes restent repliées.",
+    "desc": "À l'ouverture de l'arbre, les niveaux choisis sont dépliés. Les branches plus profondes restent repliées jusqu'à leur ouverture ; sans repli automatique, tous les niveaux sont dépliés.",
     "off": "Désactivé",
     "1": "1 niveau",
     "2": "2 niveaux",

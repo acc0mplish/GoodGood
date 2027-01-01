@@ -36,7 +36,7 @@
   },
   "treeDepth": {
     "title": "Profundidad de expansión del árbol de procesos",
-    "desc": "Abre la vista de árbol expandida hasta el nivel elegido. Las ramas más profundas permanecen plegadas.",
+    "desc": "Al abrir el árbol se despliegan los niveles elegidos. Las ramas más profundas quedan plegadas hasta expandirlas; sin plegado automático se muestra todo desplegado.",
     "off": "Desactivado",
     "1": "1 nivel",
     "2": "2 niveles",

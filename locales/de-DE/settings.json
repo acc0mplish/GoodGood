@@ -36,7 +36,7 @@
   },
   "treeDepth": {
     "title": "Automatische Tiefe des Prozesstrees",
-    "desc": "Öffnet die Baumansicht bis zur gewählten Ebene. Tiefere Zweige bleiben eingeklappt.",
+    "desc": "Beim Öffnen des Baums werden die gewählten Ebenen aufgeklappt. Tiefere Zweige bleiben bis zum Aufklappen zugeklappt; ohne automatisches Einklappen ist alles aufgeklappt.",
     "off": "Aus",
     "1": "1 Ebene",
     "2": "2 Ebenen",

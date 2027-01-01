@@ -762,7 +762,9 @@ pub fn tree_depth(value: &str) -> usize {
         "1" => 1,
         "2" => 2,
         "3" => 3,
-        _ => 0,
+        // Auto-collapse off: the tree opens fully expanded, as it did before
+        // the depth option existed.
+        _ => usize::MAX,
     }
 }
 
@@ -4186,6 +4188,11 @@ mod tests {
         assert_eq!(pids(&rows(0, &empty, &empty)), [1]);
         assert_eq!(pids(&rows(1, &empty, &empty)), [1, 2]);
         assert_eq!(pids(&rows(2, &empty, &empty)), [1, 2, 3]);
+        assert_eq!(
+            pids(&rows(tree_depth("off"), &empty, &empty)),
+            [1, 2, 3],
+            "auto-collapse off opens every level"
+        );
         let root = identity(&processes[0]);
         let child = identity(&processes[1]);
         let folded_root = HashSet::from([root.clone()]);

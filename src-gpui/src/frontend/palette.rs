@@ -164,6 +164,7 @@ impl Desktop {
             ("motion", "settings.motion.ui.title"),
             ("data", "settings.data.history.title"),
             ("rules", "settings.rules.title"),
+            ("notifications", "shell.alerts.title"),
             ("update", "settings.update.auto.title"),
             ("privilege", "settings.sections.privilege"),
         ] {

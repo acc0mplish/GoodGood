@@ -286,9 +286,26 @@
         "name": "Uso de la red"
       }
     },
+    "behavior": {
+      "sound": {
+        "title": "Sonido de las alertas",
+        "desc": "Reproduce el sonido de notificación de Windows en los globos y avisos de alerta."
+      },
+      "holdFullscreen": {
+        "title": "Retener alertas con una aplicación a pantalla completa",
+        "desc": "Guarda las alertas mientras otra aplicación está a pantalla completa y las muestra al salir."
+      },
+      "displayDuration": {
+        "title": "Tiempo de visualización de la alerta",
+        "desc": "Tiempo que los globos y avisos de alerta permanecen en pantalla.",
+        "short": "Corto (5 segundos)",
+        "default": "Predeterminado (10 segundos)",
+        "long": "Largo (20 segundos)"
+      }
+    },
     "quietHours": {
       "title": "Horario de silencio",
-      "desc": "Durante este periodo no se muestran los avisos de alerta ni los globos del área de notificación y las alertas solo quedan en el historial. Si la hora de inicio y la de fin coinciden, el periodo no se aplica.",
+      "desc": "Durante este periodo no se muestran los avisos de alerta ni los globos del área de notificación y las alertas solo quedan en el historial. Las alertas retenidas se muestran al terminar el periodo. Si la hora de inicio y la de fin coinciden, el periodo no se aplica.",
       "start": "Hora de inicio",
       "end": "Hora de fin"
     }

@@ -462,6 +462,48 @@ pub fn fullscreen_hiding(hwnd: HWND) -> bool {
     hiding_decision(true, false, same_monitor, covered)
 }
 
+/// Whether another app's foreground window covers its monitor completely or
+/// Windows reports presentation mode. A maximized window leaves the taskbar
+/// uncovered and is not counted; GoodGood's own windows and shell windows are
+/// excluded. Reuses the same `covers` test as the desktop monitor's auto-hide.
+fn foreground_fullscreen_decision(
+    presentation: bool,
+    own_process: bool,
+    shell: bool,
+    covered: bool,
+) -> bool {
+    presentation || (!own_process && !shell && covered)
+}
+
+/// Whether another app currently runs full screen in the foreground.
+pub fn foreground_fullscreen() -> bool {
+    let presentation = matches!(
+        unsafe { SHQueryUserNotificationState() },
+        Ok(state) if state == QUNS_PRESENTATION_MODE
+    );
+    if foreground_fullscreen_decision(presentation, false, false, false) {
+        return true;
+    }
+    let foreground = unsafe { GetForegroundWindow() };
+    if foreground.0.is_null() {
+        return false;
+    }
+    let root = unsafe { GetAncestor(foreground, GA_ROOT) };
+    let target = if root.0.is_null() { foreground } else { root };
+    if is_shell_window(target) {
+        return false;
+    }
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(target, Some(&mut pid)) };
+    let own_process = pid == 0 || pid == unsafe { GetCurrentProcessId() };
+    let covered = monitor_rect(target).is_some_and(|monitor| {
+        let mut rect = RECT::default();
+        unsafe { GetWindowRect(target, &mut rect) }
+            .is_ok_and(|()| covers([rect.left, rect.top, rect.right, rect.bottom], monitor))
+    });
+    foreground_fullscreen_decision(false, own_process, false, covered)
+}
+
 /// Hides or restores the desktop monitor without moving it, changing its
 /// z-order or activating it.
 pub fn set_fullscreen_hidden(hwnd: HWND, hidden: bool) {
@@ -477,7 +519,7 @@ pub fn set_fullscreen_hidden(hwnd: HWND, hidden: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{ProcessHit, covers, hiding_decision, hit_at};
+    use super::{ProcessHit, covers, foreground_fullscreen_decision, hiding_decision, hit_at};
     use windows::Win32::Foundation::POINT;
 
     #[test]
@@ -508,6 +550,16 @@ mod tests {
         // A maximized window leaves the taskbar uncovered.
         assert!(!covers([0, 0, 1920, 1040], monitor));
         assert!(!covers([100, 100, 1000, 700], monitor));
+    }
+
+    #[test]
+    fn fullscreen_alerts_ignore_own_shell_and_presentation_rules() {
+        assert!(foreground_fullscreen_decision(false, false, false, true));
+        assert!(!foreground_fullscreen_decision(false, true, false, true));
+        assert!(!foreground_fullscreen_decision(false, false, true, true));
+        assert!(!foreground_fullscreen_decision(false, false, false, false));
+        assert!(foreground_fullscreen_decision(true, false, false, false));
+        assert!(foreground_fullscreen_decision(true, true, true, false));
     }
 
     #[test]

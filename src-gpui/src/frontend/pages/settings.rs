@@ -7,7 +7,9 @@ use crate::frontend::widgets::{
     ButtonExt, HotkeyMessage, HotkeyMode, HotkeyTarget, ToastKind, Tone, service_connected,
     service_state,
 };
-use goodgood_core::alerts::{AlertMetric, AlertRule, AlertsSettings, TemperatureSource};
+use goodgood_core::alerts::{
+    AlertDuration, AlertMetric, AlertRule, AlertsSettings, TemperatureSource,
+};
 use goodgood_core::thresholds::{HeatEmphasis, UsageResource};
 use gpui_kit::base::ElementExt;
 
@@ -15,7 +17,7 @@ mod ai_access;
 mod profiles;
 mod rule_affinity;
 
-pub(super) const SECTIONS: [&str; 10] = [
+pub(super) const SECTIONS: [&str; 11] = [
     "language",
     "profiles",
     "startup",
@@ -24,6 +26,7 @@ pub(super) const SECTIONS: [&str; 10] = [
     "motion",
     "data",
     "rules",
+    "notifications",
     "update",
     "aiAccess",
 ];
@@ -37,6 +40,7 @@ fn section_icon(section: &str) -> &'static str {
         "motion" => "SparkleIcon",
         "data" => "HistoryIcon",
         "rules" => "BoltIcon",
+        "notifications" => "Volume2Icon",
         "update" => "UpdateIcon",
         "aiAccess" => "ChatIcon",
         _ => "InfoIcon",
@@ -2015,6 +2019,8 @@ impl Desktop {
             "rules" => {
                 self.rule_cards(settings, &mut cards, window, cx);
                 self.threshold_cards(&mut cards, cx);
+            }
+            "notifications" => {
                 self.alert_cards(settings, &mut cards, window, cx);
             }
             "update" => self.update_cards(settings, &mut cards, window, cx),
@@ -2866,6 +2872,115 @@ impl Desktop {
                 Some(label("shell.alerts.quietHours.desc").into_any_element()),
                 None,
                 vec![quiet_toggle, start_select, end_select],
+            ),
+        ));
+        let sound_alerts = alerts.clone();
+        let sound_toggle = self.toggle(
+            "alerts-sound",
+            label("shell.alerts.behavior.sound.title"),
+            alerts.sound,
+            false,
+            move |this, on, window, cx| {
+                let mut next = sound_alerts.clone();
+                next.sound = on;
+                this.request(
+                    "set_alerts",
+                    json!({"alerts": next}),
+                    Some("settings"),
+                    window,
+                    cx,
+                );
+            },
+            window,
+            cx,
+        );
+        cards.push((
+            CardWidth::Simple,
+            self.setting_text(
+                "alertsSound",
+                "Volume2Icon",
+                "shell.alerts.behavior.sound.title",
+                "shell.alerts.behavior.sound.desc",
+                vec![sound_toggle],
+                false,
+            ),
+        ));
+        let hold_alerts = alerts.clone();
+        let hold_toggle = self.toggle(
+            "alerts-hold-fullscreen",
+            label("shell.alerts.behavior.holdFullscreen.title"),
+            alerts.hold_fullscreen,
+            false,
+            move |this, on, window, cx| {
+                let mut next = hold_alerts.clone();
+                next.hold_fullscreen = on;
+                this.request(
+                    "set_alerts",
+                    json!({"alerts": next}),
+                    Some("settings"),
+                    window,
+                    cx,
+                );
+            },
+            window,
+            cx,
+        );
+        cards.push((
+            CardWidth::Simple,
+            self.setting_text(
+                "alertsHoldFullscreen",
+                "ComputerIcon",
+                "shell.alerts.behavior.holdFullscreen.title",
+                "shell.alerts.behavior.holdFullscreen.desc",
+                vec![hold_toggle],
+                false,
+            ),
+        ));
+        let duration_alerts = alerts.clone();
+        let durations = AlertDuration::ALL;
+        let duration_labels = durations
+            .iter()
+            .map(|duration| {
+                label(&format!(
+                    "shell.alerts.behavior.displayDuration.{}",
+                    duration.key()
+                ))
+            })
+            .collect::<Vec<_>>();
+        let selected_duration = durations
+            .iter()
+            .position(|duration| *duration == alerts.display_duration)
+            .unwrap_or(1);
+        let duration_select = self.select(
+            "alerts-display-duration",
+            label("shell.alerts.behavior.displayDuration.title"),
+            duration_labels,
+            Some(selected_duration),
+            false,
+            move |this, index, window, cx| {
+                let mut next = duration_alerts.clone();
+                if let Some(duration) = AlertDuration::ALL.get(index) {
+                    next.display_duration = *duration;
+                }
+                this.request(
+                    "set_alerts",
+                    json!({"alerts": next}),
+                    Some("settings"),
+                    window,
+                    cx,
+                );
+            },
+            cx,
+        );
+        cards.push((
+            CardWidth::Simple,
+            self.setting_text(
+                "alertsDisplayDuration",
+                "TimerIcon",
+                "shell.alerts.behavior.displayDuration.title",
+                "shell.alerts.behavior.displayDuration.desc",
+                vec![duration_select],
+                false,
             ),
         ));
         let temperature_alerts = alerts.clone();

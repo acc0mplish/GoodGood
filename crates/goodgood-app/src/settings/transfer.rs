@@ -1936,6 +1936,9 @@ mod tests {
         source.desktop_monitor.metrics = vec![Metric::Cpu.into()];
         source.taskbar_monitor.enabled = true;
         source.taskbar_monitor.style = TaskbarStyle::Capsules;
+        source.alerts.sound = false;
+        source.alerts.hold_fullscreen = false;
+        source.alerts.display_duration = goodgood_core::alerts::AlertDuration::Long;
         source.rules.push(rule("rule-1", "contoso.exe"));
         let preferences = BTreeMap::from([
             ("navPosition".to_owned(), json!("side")),
@@ -1972,6 +1975,12 @@ mod tests {
         assert_eq!(plan.settings.next_recording_hotkey, "Ctrl+Alt+F10");
         assert!(plan.settings.next_recording_hotkey_enabled);
         assert_eq!(plan.settings.rules, source.rules);
+        assert!(!plan.settings.alerts.sound);
+        assert!(!plan.settings.alerts.hold_fullscreen);
+        assert_eq!(
+            plan.settings.alerts.display_duration,
+            goodgood_core::alerts::AlertDuration::Long
+        );
         assert_eq!(
             plan.settings.desktop_monitor.metrics,
             source.desktop_monitor.metrics

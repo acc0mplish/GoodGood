@@ -194,7 +194,19 @@ impl Desktop {
                 prompt.current_affinity
             )
         );
-        crate::shell::notify_ai_proposal(&title, &body);
+        let settings = self.alerts_settings();
+        let conditions = self.notification_conditions(&settings);
+        let plan = goodgood_core::alerts::notification_plan(
+            goodgood_core::alerts::NotificationKind::AiProposal,
+            &settings,
+            conditions,
+        );
+        if plan.sound {
+            crate::shell::play_notification_sound();
+        }
+        if plan.show {
+            crate::shell::notify_ai_proposal(&title, &body, settings.display_duration.millis());
+        }
     }
 
     /// A proposal event arrived: open its confirmation dialog, and when the

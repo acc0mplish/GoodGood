@@ -286,9 +286,26 @@
         "name": "Network usage"
       }
     },
+    "behavior": {
+      "sound": {
+        "title": "Alert sound",
+        "desc": "Plays the Windows notification sound for alert balloons and toasts."
+      },
+      "holdFullscreen": {
+        "title": "Hold alerts while an app is full screen",
+        "desc": "Queues alerts while another app is full screen and delivers them when it ends."
+      },
+      "displayDuration": {
+        "title": "Alert display time",
+        "desc": "How long alert balloons and toasts stay on screen.",
+        "short": "Short (5 seconds)",
+        "default": "Default (10 seconds)",
+        "long": "Long (20 seconds)"
+      }
+    },
     "quietHours": {
       "title": "Quiet hours",
-      "desc": "During this period, alert toasts and notification area balloons are not shown and alerts stay only in the alert history. Equal start and end times disable the period.",
+      "desc": "During this period, alert toasts and notification area balloons are not shown and alerts stay in the alert history. Held alerts are delivered when the period ends. Equal start and end times disable the period.",
       "start": "Start time",
       "end": "End time"
     }

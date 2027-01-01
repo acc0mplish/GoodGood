@@ -286,9 +286,26 @@
         "name": "Utilisation du réseau"
       }
     },
+    "behavior": {
+      "sound": {
+        "title": "Son des notifications",
+        "desc": "Joue le son de notification de Windows pour les bulles et toasts d'alerte."
+      },
+      "holdFullscreen": {
+        "title": "Mettre en attente pendant une application plein écran",
+        "desc": "Met les alertes en attente tant qu'une autre application est en plein écran, puis les affiche."
+      },
+      "displayDuration": {
+        "title": "Durée d'affichage des notifications",
+        "desc": "Durée pendant laquelle les bulles et toasts d'alerte restent à l'écran.",
+        "short": "Courte (5 secondes)",
+        "default": "Par défaut (10 secondes)",
+        "long": "Longue (20 secondes)"
+      }
+    },
     "quietHours": {
       "title": "Heures calmes",
-      "desc": "Pendant cette période, les toasts d'alerte et les bulles de la zone de notification ne s'affichent pas et les alertes restent uniquement dans l'historique. Si le début et la fin sont identiques, la période est désactivée.",
+      "desc": "Pendant cette période, les toasts d'alerte et les bulles de la zone de notification ne s'affichent pas et les alertes restent uniquement dans l'historique. Les alertes mises en attente s'affichent à la fin de la période. Si le début et la fin sont identiques, la période est désactivée.",
       "start": "Heure de début",
       "end": "Heure de fin"
     }

@@ -1,4 +1,4 @@
-// Release helper: Conventional Commits lint, YYYY.MM.N version bump, changelog
+// Release helper: Conventional Commits lint, YYYY.M.D-N version bump, changelog
 // and the notes the release workflow publishes. Run `node scripts/release.mjs help`.
 
 import { execFileSync } from "node:child_process";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 // The app's own changelog parser (plain TypeScript, run by Node's type
 // stripping): the workflow publishes exactly the entries the app finds.
 import { changelogEntries, outline, strayHeadings, untranslatedLines, withTranslation } from "./lib/release-notes.ts";
-// The next YYYY.MM.N version, computed from the tags of today's month.
+// The next YYYY.M.D-N version, computed from today and the existing tags.
 import { nextRc, nextStable, parseCalver } from "./lib/version.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -89,11 +89,12 @@ const HELP = `사용법: node scripts/release.mjs <명령>
 
   bump [<버전>|rc] [--dry-run]
       다음 버전을 계산하고 버전 번호와 ${CHANGELOG}를 갱신하며 changelog/ 아래 다른 언어 파일에
-      번역 대기 항목을 씁니다. 커밋하고 태그를 만들며 푸시하지 않습니다. 버전은 YYYY.MM.N이며
-      같은 달의 릴리스마다 N이 하나씩 오르고 달이 바뀌면 0으로 돌아갑니다(2026.11.0의 다음은
-      2026.11.1, 12월의 첫 릴리스는 2026.12.0). 버전을 지정하지 않으면 오늘 달에서 이어지는 N을,
-      rc를 지정하면 다음 안정판 후보의 사전 릴리스(-rc.1부터)를 계산합니다. 0.5.0 같은 기존
-      방식의 버전도 직접 지정할 수 있습니다.
+      번역 대기 항목을 씁니다. 커밋하고 태그를 만들며 푸시하지 않습니다. 버전은 YYYY.M.D-N 날짜
+      형식이며 연.월.일에 선행 0을 쓰지 않고 N은 그날의 릴리스 순번(1부터)입니다(2027.1.2-1의
+      다음은 2027.1.2-2, 다음 날은 2027.1.3-1). 버전을 지정하지 않으면 오늘 날짜와 기존 태그에서
+      다음 버전을 계산하며, 오늘 날짜의 옛 YYYY.M.N 버전(예: 2027.1.1)과 겹쳐 새 버전이 더 낮으면
+      다음 날짜를 씁니다. rc를 지정하면 다음 안정판 직전의 후보(-0.rc.1 등)를 계산합니다. 0.5.0
+      같은 기존 방식의 버전도 직접 지정할 수 있습니다.
       --dry-run은 버전 번호와 각 언어의 릴리스 설명만 출력하고 파일을 바꾸지 않습니다.
   lint <수정 범위>         범위 안의 커밋 메시지를 검사합니다. 예: origin/main..HEAD
   lint --message <텍스트>  커밋 메시지 하나를 검사합니다(예: 끌어오기 요청 제목)
@@ -437,7 +438,7 @@ function cmdBump(args) {
   if (!target) next = parseVersion(nextStable(tags, today));
   else if (target === "rc") next = parseVersion(nextRc(tags, today));
   else next = parseCalver(target.replace(/^v/, ""));
-  if (!next) fail(`올바른 버전 번호가 아닙니다: ${target ?? "(지정 없음)"}. YYYY.MM.N(예: 2026.11.0) 또는 rc를 지정합니다`);
+  if (!next) fail(`올바른 버전 번호가 아닙니다: ${target ?? "(지정 없음)"}. YYYY.M.D-N(예: 2027.1.2-1) 또는 rc를 지정합니다`);
   // A tagless clone cannot tell which releases exist, so the next version must
   // strictly exceed the files: an equal one would duplicate a published tag.
   const order = compare(next, current);
@@ -520,7 +521,7 @@ function cmdBump(args) {
 }
 
 function cmdVerify([tag]) {
-  if (!tag?.startsWith("v") || !parseVersion(tag.slice(1))) fail(`태그가 v<버전 번호 YYYY.MM.N> 형식이 아닙니다: ${tag ?? "(지정 없음)"}`);
+  if (!tag?.startsWith("v") || !parseVersion(tag.slice(1))) fail(`태그가 v<버전 번호 YYYY.M.D-N> 형식이 아닙니다: ${tag ?? "(지정 없음)"}`);
   const version = readVersion();
   if (version !== tag.slice(1)) fail(`${tag} 태그가 버전 번호 ${version}과 일치하지 않습니다`);
   const text = readChangelog(SOURCE);

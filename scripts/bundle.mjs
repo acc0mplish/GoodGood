@@ -12,7 +12,8 @@ export function validateBuildInfo(info, version) {
   const suffix = typeof info.build === "string" && info.build.startsWith(version + "+") ? info.build.slice(version.length + 1) : null;
   if (info.build !== version && (suffix === null || !suffix.split(".").every(part => /^[0-9A-Za-z-]+$/.test(part))))
     throw Error("Invalid executable display version");
-  if (info.buildKind !== (info.build.includes("+") || version.includes("-") ? "test" : "stable"))
+  const dateRelease = /^\d{4}\.\d{1,2}\.\d{1,2}-[1-9]\d*$/.test(version);
+  if (info.buildKind !== (!info.build.includes("+") && (!version.includes("-") || dateRelease) ? "stable" : "test"))
     throw Error("Executable build type does not match its version");
   const parts = typeof info.fileVersion === "string" ? info.fileVersion.split(".") : [];
   if (parts.length !== 4 || parts.some(part => !/^\d+$/.test(part) || Number(part) > 65535)

@@ -2,7 +2,7 @@
 
 [한국어](ko-KR.md) · [English](en-US.md) · [Español](es-ES.md) · [Deutsch](de-DE.md) · [日本語](ja-JP.md) · **Français** · [Русский](ru-RU.md)
 
-Modifications visibles par les utilisateurs dans chaque version de GoodGood. Les numéros de version suivent le format 2026.11.0 : l’année, le mois et l’ordre de la version dans le mois. Ce fichier est traduit du [journal des modifications en coréen](ko-KR.md), auquel il correspond entrée par entrée.
+Modifications visibles par les utilisateurs dans chaque version de GoodGood. Les numéros de version suivent le format 2027.1.2-1 : la date et l’ordre de la version ce jour-là. Ce fichier est traduit du [journal des modifications en coréen](ko-KR.md), auquel il correspond entrée par entrée.
 
 ## [2027.1.1](https://github.com/acc0mplish/GoodGood/compare/v2027.1.0...v2027.1.1) - 2027-01-01
 

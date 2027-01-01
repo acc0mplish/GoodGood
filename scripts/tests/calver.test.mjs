@@ -5,19 +5,23 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
-import { compare, formatVersion, monthOf, nextRc, nextStable, parseCalver, parseVersion } from "../lib/version.ts";
+import { compare, dayOf, formatVersion, monthOf, nextRc, nextStable, parseCalver, parseVersion } from "../lib/version.ts";
 
-const TODAY = "2026-11-20";
+const TODAY = "2027-01-02";
 
-test("monthOf names the version's month without a leading zero and rejects other dates", () => {
+test("monthOf and dayOf name dates without leading zeros and reject other dates", () => {
   assert.equal(monthOf("2026-01-05"), "2026.1");
   assert.equal(monthOf("2026-11-20"), "2026.11");
+  assert.equal(dayOf("2027-01-02"), "2027.1.2");
+  assert.equal(dayOf("2027-12-31"), "2027.12.31");
   for (const bad of ["2026-13-01", "2026-00-10", "20261120", "2026.11.20"]) {
     assert.throws(() => monthOf(bad), bad);
   }
 });
 
-test("parseCalver takes calendar versions, rc included, and keeps old versions parsing", () => {
+test("parseCalver takes date versions and legacy calendar versions, and rejects malformed dates", () => {
+  assert.deepEqual(parseCalver("2027.1.2-1"), { major: 2027, minor: 1, patch: 2, pre: ["1"] });
+  assert.deepEqual(parseCalver("2027.12.31-12"), { major: 2027, minor: 12, patch: 31, pre: ["12"] });
   assert.deepEqual(parseCalver("2026.11.0"), { major: 2026, minor: 11, patch: 0, pre: [] });
   assert.deepEqual(parseCalver("2026.1.0"), { major: 2026, minor: 1, patch: 0, pre: [] });
   assert.deepEqual(parseCalver("2026.11.0-rc.1"), { major: 2026, minor: 11, patch: 0, pre: ["rc", "1"] });
@@ -25,44 +29,61 @@ test("parseCalver takes calendar versions, rc included, and keeps old versions p
     assert(parseVersion(good), good);
     assert(parseCalver(good), good);
   }
-  // Months beyond 1-12, a leading zero, a dropped or merged component.
-  for (const bad of ["2026.13.0", "2026.0.5", "2026.01.0", "2026.11", "2026.1120"]) {
+  // Months 1-12, days 1-31, no leading zeros, and a sequence starting at 1.
+  for (const bad of [
+    "2026.13.0",
+    "2026.0.5",
+    "2026.01.0",
+    "2026.11",
+    "2026.1120",
+    "2027.01.02-1",
+    "2027.1.2-01",
+    "2027.1.2-0",
+    "2027.1.0-1",
+    "2027.1.32-1",
+  ]) {
     assert.equal(parseCalver(bad), null, bad);
   }
 });
 
 test("formatVersion writes the version back the way it was read", () => {
-  for (const text of ["2026.11.0", "2026.1.0", "2026.11.0-rc.1", "2026.11.1-rc.2", "0.5.0"]) {
+  for (const text of ["2027.1.2-1", "2027.12.31-4", "2026.11.0", "2026.1.0", "2026.11.0-rc.1", "0.5.0"]) {
     assert.equal(formatVersion(parseVersion(text)), text);
   }
 });
 
-test("calendar versions rank by precedence, so month resets and rc ordering hold", () => {
+test("date versions rank by date and daily sequence, and still exceed legacy releases", () => {
   const v = (text) => parseVersion(text);
   assert(compare(v("0.5.0"), v("2026.11.0")) < 0);
   assert(compare(v("2026.11.0-rc.1"), v("2026.11.0")) < 0);
-  assert(compare(v("2026.11.0"), v("2026.11.1")) < 0);
-  assert(compare(v("2026.11.5"), v("2026.12.0")) < 0);
   assert(compare(v("2026.12.5"), v("2027.1.0")) < 0);
-  assert.equal(compare(v("2026.11.0"), v("2026.11.0")), 0);
+  assert(compare(v("2027.1.1"), v("2027.1.1-1")) > 0, "a legacy final ranks above its date-sequence sibling");
+  assert(compare(v("2027.1.2-1"), v("2027.1.1")) > 0);
+  assert(compare(v("2027.1.2-1"), v("2027.1.2-2")) < 0);
+  assert(compare(v("2027.1.31-9"), v("2027.2.1-1")) < 0);
+  assert(compare(v("2027.1.2-0.rc.1"), v("2027.1.2-1")) < 0);
+  assert(compare(v("2027.1.2-1.rc.1"), v("2027.1.2-1")) > 0);
+  assert(compare(v("2027.1.2-1.rc.1"), v("2027.1.2-2")) < 0);
+  assert.equal(compare(v("2027.1.2-1"), v("2027.1.2-1")), 0);
 });
 
-test("nextStable continues the month's N and starts a new month back at 0, rc tags aside", () => {
-  assert.equal(nextStable([], TODAY), "2026.11.0");
-  assert.equal(nextStable(["v0.5.0", "v2026.11.0"], TODAY), "2026.11.1");
-  assert.equal(nextStable(["v2026.11.0", "v2026.11.1", "v2026.11.0-rc.2"], TODAY), "2026.11.2");
-  assert.equal(nextStable(["v2026.11.0-rc.1"], TODAY), "2026.11.0");
-  // Tags of other months never raise N; a new month (or year) starts over.
-  assert.equal(nextStable(["v2026.12.3"], TODAY), "2026.11.0");
-  assert.equal(nextStable(["v2026.11.5"], "2026-12-01"), "2026.12.0");
-  assert.equal(nextStable(["v2026.12.3"], "2027-01-02"), "2027.1.0");
+test("nextStable uses today's date and daily sequence, skipping a legacy same-date collision", () => {
+  assert.equal(nextStable([], TODAY), "2027.1.2-1");
+  assert.equal(nextStable(["v2027.1.2-1"], TODAY), "2027.1.2-2");
+  assert.equal(nextStable(["v2027.1.2-1", "v2027.1.2-2"], TODAY), "2027.1.2-3");
+  assert.equal(nextStable(["v2027.1.2-0.rc.2"], TODAY), "2027.1.2-1");
+  assert.equal(nextStable(["v2027.1.1-4"], TODAY), "2027.1.2-1");
+  // A legacy YYYY.M.N final with today's date is higher than today's -1.
+  assert.equal(nextStable(["v2027.1.1"], "2027-01-01"), "2027.1.2-1");
+  assert.equal(nextStable(["v2027.1.1"], "2027-01-02"), "2027.1.2-1");
+  assert.equal(nextStable(["v2027.1.5"], "2027-01-02"), "2027.1.6-1");
 });
 
-test("nextRc numbers the candidates of the next stable release", () => {
-  assert.equal(nextRc([], TODAY), "2026.11.0-rc.1");
-  assert.equal(nextRc(["v2026.11.0-rc.1"], TODAY), "2026.11.0-rc.2");
-  assert.equal(nextRc(["v2026.11.0-rc.1", "v2026.11.0-rc.2"], TODAY), "2026.11.0-rc.3");
-  assert.equal(nextRc(["v2026.11.0"], TODAY), "2026.11.1-rc.1");
+test("nextRc numbers the candidates before the next stable release", () => {
+  assert.equal(nextRc([], TODAY), "2027.1.2-0.rc.1");
+  assert.equal(nextRc(["v2027.1.2-0.rc.1"], TODAY), "2027.1.2-0.rc.2");
+  assert.equal(nextRc(["v2027.1.2-0.rc.1", "v2027.1.2-0.rc.2"], TODAY), "2027.1.2-0.rc.3");
+  assert.equal(nextRc(["v2027.1.2-1"], TODAY), "2027.1.2-1.rc.1");
 });
 
 // --- The release script itself, in a scratch copy of the repository ---------
@@ -133,11 +154,11 @@ async function fixture(t, { tags = [] } = {}) {
 
 test("bump --dry-run names the migrated version and writes nothing", async (t) => {
   const f = await fixture(t);
-  const body = f.run("bump", "2026.11.0", "--dry-run");
+  const body = f.run("bump", "2027.1.2-1", "--dry-run");
   const today = new Date().toLocaleDateString("sv-SE"); // the date the heading carries
-  assert(body.includes(`버전: 0.5.0 → 2026.11.0`), body);
+  assert(body.includes(`버전: 0.5.0 → 2027.1.2-1`), body);
   // No tags in this repository: the heading has no compare link.
-  assert(body.includes(`## 2026.11.0 - ${today}`), body);
+  assert(body.includes(`## 2027.1.2-1 - ${today}`), body);
   assert(!body.includes("/compare/"), body);
   assert(body.includes("- 첫 커밋 예시"));
   for (const [file, text] of Object.entries(f.originals)) {
@@ -146,7 +167,7 @@ test("bump --dry-run names the migrated version and writes nothing", async (t) =
   assert(!existsSync(join(f.root, "changelog/ko-KR.md")), "dry-run must not write the changelog");
 });
 
-test("bump continues the month's releases from the tags and numbers rc candidates", async (t) => {
+test("bump continues daily releases from the tags and numbers rc candidates", async (t) => {
   const f = await fixture(t, { tags: ["v2026.11.0"] });
   // The wall clock picks the month, so the expectation derives from the same
   // functions the script uses instead of a date that goes stale next month.

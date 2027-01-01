@@ -172,7 +172,6 @@ export async function buildRelease(root, cache, downloads, feeds) {
   if (
     !tag?.startsWith("v") ||
     !versionPattern.test(stableVersion) ||
-    tag.includes("-") ||
     release.draft ||
     release.prerelease
   )

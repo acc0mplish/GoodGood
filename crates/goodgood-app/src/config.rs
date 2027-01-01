@@ -19,11 +19,40 @@ impl BuildKind {
     }
 }
 
+/// Whether `version` is the date-and-sequence release form `YYYY.M.D-N`.
+fn is_date_release(version: &str) -> bool {
+    let Some((core, sequence)) = version.split_once('-') else {
+        return false;
+    };
+    if version.contains('+')
+        || sequence.is_empty()
+        || sequence.starts_with('0')
+        || !sequence.bytes().all(|b| b.is_ascii_digit())
+    {
+        return false;
+    }
+    let parts: Vec<&str> = core.split('.').collect();
+    if parts.len() != 3
+        || parts.iter().any(|part| {
+            part.is_empty()
+                || (part.len() > 1 && part.starts_with('0'))
+                || !part.bytes().all(|b| b.is_ascii_digit())
+        })
+    {
+        return false;
+    }
+    let month = parts[1].parse::<u32>().unwrap_or(0);
+    let day = parts[2].parse::<u32>().unwrap_or(0);
+    (1..=12).contains(&month) && (1..=31).contains(&day)
+}
+
 /// The installed artifact's identity is independent of its update feed.
 pub fn build_kind(display_version: &str, development: bool) -> BuildKind {
     if development {
         BuildKind::Development
-    } else if display_version.contains(['-', '+']) {
+    } else if display_version.contains('+')
+        || (display_version.contains('-') && !is_date_release(display_version))
+    {
         BuildKind::Test
     } else {
         BuildKind::Stable
@@ -84,10 +113,14 @@ mod tests {
     fn build_identity_distinguishes_profiles_and_non_release_versions() {
         use super::{BuildKind, build_kind};
         assert_eq!(build_kind("0.4.0", false), BuildKind::Stable);
+        assert_eq!(build_kind("2027.1.2-1", false), BuildKind::Stable);
+        assert_eq!(build_kind("2027.12.31-12", false), BuildKind::Stable);
+        assert_eq!(build_kind("2027.1.2-0.rc.1", false), BuildKind::Test);
         for version in [
             "0.4.0+672.g1234567",
             "0.4.1-beta.2",
             "0.4.1-rc.1+673.g7654321",
+            "2027.1.2-1+673.g7654321",
         ] {
             assert_eq!(build_kind(version, false), BuildKind::Test);
             assert_eq!(build_kind(version, true), BuildKind::Development);

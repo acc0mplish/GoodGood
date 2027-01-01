@@ -248,7 +248,10 @@ pub fn run() -> anyhow::Result<()> {
         }
     };
     catalog::register();
-    let settings = SettingsStore::load(host.path().app_config_dir()?.join("settings.json"));
+    let config_dir = host.path().app_config_dir()?;
+    let settings_path = config_dir.join("settings.json");
+    let had_settings = settings_path.exists();
+    let settings = SettingsStore::load(settings_path);
     catalog::set_locale(settings.get().language.resolve());
     // Before the event loop creates the graphics device.
     let hardware_acceleration = settings.get().hardware_acceleration;
@@ -257,6 +260,30 @@ pub fn run() -> anyhow::Result<()> {
         host.path().app_log_dir()?.join("diagnostics"),
         std::env::args().any(|arg| arg == "--startup-trace"),
     )?;
+    // A new version first reading settings saved by an older one backs them up
+    // once; a failure is logged and does not delay startup.
+    if had_settings && settings.get().seen_version != env!("CARGO_PKG_VERSION") {
+        let preferences = goodgood_app::preferences::load(&config_dir.join("preferences.json"))
+            .unwrap_or_default();
+        match host.path().app_local_data_dir() {
+            Ok(local) => {
+                goodgood_app::settings::backup::ensure_update_backup(
+                    &goodgood_app::settings::backup::folder(&local),
+                    &settings.get(),
+                    &preferences,
+                    env!("GOODGOOD_VERSION"),
+                    goodgood_app::settings::transfer::now_unix_secs(),
+                );
+            }
+            Err(error) => goodgood_core::diagnostics::warn(
+                "create settings backup",
+                format!(
+                    "reason=update; error=io; detail={}",
+                    goodgood_core::diagnostics::failure(&error.to_string())
+                ),
+            ),
+        }
+    }
     log::info!(
         "GoodGood {} started; renderer=GPUI; hardware_acceleration={}; hidden={}; isolated_test={}",
         env!("GOODGOOD_VERSION"),

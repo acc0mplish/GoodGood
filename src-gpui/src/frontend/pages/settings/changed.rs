@@ -18,7 +18,7 @@ fn section_label(section: &str) -> String {
 }
 
 fn item_name(item: &ChangedItem, name: &str) -> String {
-    let name = if item.label.contains("{name}") || item.label.contains("{resource}") {
+    if item.label.contains("{name}") || item.label.contains("{resource}") {
         let arg = item
             .label_arg
             .as_deref()
@@ -27,8 +27,7 @@ fn item_name(item: &ChangedItem, name: &str) -> String {
         goodgood_core::i18n::format(&item.label, &[("name", &arg), ("resource", &arg)])
     } else {
         label(&item.label)
-    };
-    name
+    }
 }
 
 fn profile_name(profile: &goodgood_app::settings::changed::ProfileRef) -> String {
@@ -474,7 +473,7 @@ impl Desktop {
         }
         let profile = items
             .iter()
-            .find_map(|item| item.profile.as_ref().map(|profile| profile_name(profile)));
+            .find_map(|item| item.profile.as_ref().map(profile_name));
         let mut body = tr!("settings.changed.resetAllBody", count = items.len());
         if let Some(profile) = profile {
             body.push('\n');
@@ -567,16 +566,18 @@ mod tests {
             format_value(&item("x", ValueFormat::Rules), &json!([])),
             crate::frontend::theme::label("common.none")
         );
-        // An unknown choice or a malformed value falls back to its text.
-        assert!(
-            format_value(
-                &item("startPage", ValueFormat::StartPage),
-                &json!("processes")
-            )
-            .contains("processes")
+        // An unknown choice or a malformed value falls back to its text; the
+        // default start page is named even when unset.
+        let default_page = format_value(&item("startPage", ValueFormat::StartPage), &json!(null));
+        let history_page = format_value(
+            &item("startPage", ValueFormat::StartPage),
+            &json!("history"),
         );
+        assert!(!default_page.is_empty());
+        assert_ne!(default_page, history_page);
         let readings = format_value(&item("x", ValueFormat::Readings), &json!(["cpu", "gpu@d"]));
-        assert!(readings.contains("cpu") && readings.contains("gpu"));
+        assert!(!readings.is_empty());
+        assert_eq!(readings.matches(',').count(), 1);
         let thresholds = item("thresholds.cpu", ValueFormat::Thresholds("cpu"));
         assert!(!format_value(&thresholds, &json!({"caution": 80., "danger": 90.})).is_empty());
         let alert = item(

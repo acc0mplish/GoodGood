@@ -275,6 +275,9 @@ impl TransferError {
 pub struct ImportedConfig {
     pub app_version: Option<String>,
     pub exported_at: Option<String>,
+    /// Why an automatic backup was written (profile switch, import, update,
+    /// manual or before restore); none for an ordinary export.
+    pub reason: Option<String>,
     pub settings: Settings,
     pub preferences: Preferences,
     pub unknown_keys: usize,
@@ -354,6 +357,8 @@ struct ExportedFile<'a> {
     format_version: u64,
     app_version: &'a str,
     exported_at: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<&'a str>,
     settings: Value,
     preferences: Preferences,
 }
@@ -501,11 +506,24 @@ pub fn export(
     app_version: &str,
     exported_at: &str,
 ) -> serde_json::Result<Vec<u8>> {
+    export_with_reason(settings, preferences, app_version, exported_at, None)
+}
+
+/// Like [`export`], also recording why an automatic backup was written. The
+/// file stays a valid settings export and import file.
+pub fn export_with_reason(
+    settings: &Settings,
+    preferences: &Preferences,
+    app_version: &str,
+    exported_at: &str,
+    reason: Option<&str>,
+) -> serde_json::Result<Vec<u8>> {
     let payload = ExportedFile {
         format: FORMAT_NAME,
         format_version: FORMAT_VERSION,
         app_version,
         exported_at,
+        reason,
         settings: portable_settings_value(settings)?,
         preferences: portable_preferences(preferences),
     };
@@ -1028,6 +1046,14 @@ pub fn parse(bytes: &[u8]) -> Result<ImportedConfig, TransferError> {
         }
         Some(_) => return Err(TransferError::Corrupt),
     };
+    let reason = match root.get("reason") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(reason)) => {
+            let trimmed = reason.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_owned())
+        }
+        Some(_) => return Err(TransferError::Corrupt),
+    };
     let Some(settings_value) = root.get("settings") else {
         return Err(TransferError::Corrupt);
     };
@@ -1040,6 +1066,7 @@ pub fn parse(bytes: &[u8]) -> Result<ImportedConfig, TransferError> {
     Ok(ImportedConfig {
         app_version,
         exported_at,
+        reason,
         settings,
         preferences,
         unknown_keys,

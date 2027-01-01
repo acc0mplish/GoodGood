@@ -169,7 +169,10 @@ impl Desktop {
                     this.ui.errors.remove("profiles");
                     this.request(
                         "set_profile_active",
-                        json!({ "profile": switch_id }),
+                        json!({
+                            "profile": switch_id,
+                            "preferences": this.settings_preferences_json(),
+                        }),
                         Some("settings"),
                         window,
                         cx,
@@ -226,7 +229,10 @@ impl Desktop {
                         this.ui.errors.remove("profiles");
                         this.request(
                             "set_profile_reset",
-                            json!({ "profile": id }),
+                            json!({
+                                "profile": id,
+                                "preferences": this.settings_preferences_json(),
+                            }),
                             Some("settings"),
                             window,
                             cx,
@@ -264,7 +270,10 @@ impl Desktop {
                             this.ui.errors.remove("profiles");
                             this.request(
                                 "set_profile_delete",
-                                json!({ "profile": id }),
+                                json!({
+                                    "profile": id,
+                                    "preferences": this.settings_preferences_json(),
+                                }),
                                 Some("settings"),
                                 window,
                                 cx,

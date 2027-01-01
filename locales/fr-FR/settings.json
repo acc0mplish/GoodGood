@@ -417,6 +417,51 @@
       "GiB": "GiB"
     }
   },
+  "backups": {
+    "title": "Sauvegardes des paramètres",
+    "desc": "Crée une sauvegarde avant un changement de profil, une importation, une mise à jour ou à la demande, et restaure les paramètres précédents. Les sauvegardes restent dans le dossier de données locales de cet ordinateur.",
+    "create": "Sauvegarder maintenant",
+    "created": "Paramètres sauvegardés.",
+    "empty": "Aucune sauvegarde.",
+    "loading": "Lecture des sauvegardes…",
+    "count": "Sauvegardes : {count}",
+    "restore": "Restaurer",
+    "delete": "Supprimer",
+    "restoreLabel": "Restaurer la sauvegarde du {date}",
+    "deleteLabel": "Supprimer la sauvegarde du {date}",
+    "version": "Version de l’application {version}",
+    "versionNone": "Version de l’application inconnue",
+    "statusError": "Impossible de restaurer : {error}",
+    "restoreTitle": "Restaurer cette sauvegarde ?",
+    "restoreBody": "Restaure la sauvegarde {reason} enregistrée le {date} (version de l’application {version}). Les paramètres actuels sont d’abord sauvegardés.",
+    "restoreBodyNoVersion": "Restaure la sauvegarde {reason} enregistrée le {date}. Les paramètres actuels sont d’abord sauvegardés.",
+    "restoreAccept": "Restaurer",
+    "restored": "Paramètres restaurés depuis la sauvegarde.",
+    "deleteTitle": "Supprimer cette sauvegarde ?",
+    "deleteBody": "Supprime la sauvegarde {reason} enregistrée le {date}. Cette action est irréversible.",
+    "deleteAccept": "Supprimer",
+    "deleted": "Sauvegarde supprimée.",
+    "reasons": {
+      "profileSwitch": "Avant changement de profil",
+      "import": "Avant importation des paramètres",
+      "update": "Avant mise à jour",
+      "manual": "Sauvegarde manuelle",
+      "beforeRestore": "Avant restauration",
+      "unknown": "Inconnue"
+    },
+    "errors": {
+      "invalidId": "Le nom du fichier de sauvegarde n’est pas valide.",
+      "preferences": "Impossible d’enregistrer les préférences d’interface ; rien n’a été restauré.",
+      "settings": "Impossible d’enregistrer les paramètres ; rien n’a été restauré et les préférences d’interface ont été rétablies.",
+      "rollback": "Impossible d’enregistrer les paramètres, et les préférences d’interface n’ont pas pu être rétablies.",
+      "backupFailed": "Impossible de sauvegarder d’abord les paramètres actuels ; rien n’a été restauré.",
+      "createFailed": "Impossible de sauvegarder les paramètres.",
+      "restoreFailed": "Impossible de restaurer les paramètres depuis la sauvegarde.",
+      "deleteFailed": "Impossible de supprimer la sauvegarde.",
+      "listFailed": "Impossible de lire la liste des sauvegardes.",
+      "hotkeyInvalid": "Le raccourci n’est pas valide ; rien n’a été restauré."
+    }
+  },
   "rules": {
     "title": "Définir la priorité, le mode d’efficacité, l’affinité processeur, le plan d’alimentation ou la veille pendant l’exécution des programmes",
     "desc": "Les règles enregistrées s’appliquent immédiatement aux processus en cours.",

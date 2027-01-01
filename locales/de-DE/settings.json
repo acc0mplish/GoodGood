@@ -417,6 +417,51 @@
       "GiB": "GiB"
     }
   },
+  "backups": {
+    "title": "Einstellungssicherungen",
+    "desc": "Legt vor Profilwechseln, Importen, Updates und auf Wunsch Sicherungen an und stellt frühere Einstellungen wieder her. Sicherungen bleiben im lokalen App-Datenordner dieses Computers.",
+    "create": "Jetzt sichern",
+    "created": "Einstellungen gesichert.",
+    "empty": "Noch keine Sicherungen.",
+    "loading": "Sicherungen werden gelesen…",
+    "count": "Sicherungen: {count}",
+    "restore": "Wiederherstellen",
+    "delete": "Löschen",
+    "restoreLabel": "Sicherung vom {date} wiederherstellen",
+    "deleteLabel": "Sicherung vom {date} löschen",
+    "version": "App-Version {version}",
+    "versionNone": "App-Version unbekannt",
+    "statusError": "Kann nicht wiederhergestellt werden: {error}",
+    "restoreTitle": "Diese Sicherung wiederherstellen?",
+    "restoreBody": "Stellt die Sicherung {reason} vom {date} wieder her (App-Version {version}). Die aktuellen Einstellungen werden zuerst gesichert.",
+    "restoreBodyNoVersion": "Stellt die Sicherung {reason} vom {date} wieder her. Die aktuellen Einstellungen werden zuerst gesichert.",
+    "restoreAccept": "Wiederherstellen",
+    "restored": "Einstellungen aus der Sicherung wiederhergestellt.",
+    "deleteTitle": "Diese Sicherung löschen?",
+    "deleteBody": "Löscht die Sicherung {reason} vom {date}. Dies kann nicht rückgängig gemacht werden.",
+    "deleteAccept": "Löschen",
+    "deleted": "Sicherung gelöscht.",
+    "reasons": {
+      "profileSwitch": "Vor Profilwechsel",
+      "import": "Vor Einstellungsimport",
+      "update": "Vor Update",
+      "manual": "Manuelle Sicherung",
+      "beforeRestore": "Vor Wiederherstellung",
+      "unknown": "Unbekannt"
+    },
+    "errors": {
+      "invalidId": "Der Dateiname der Sicherung ist ungültig.",
+      "preferences": "Die Oberflächenvoreinstellungen konnten nicht gespeichert werden, daher wurde nichts wiederhergestellt.",
+      "settings": "Die Einstellungen konnten nicht gespeichert werden, daher wurde nichts wiederhergestellt und die Oberflächenvoreinstellungen wurden zurückgesetzt.",
+      "rollback": "Die Einstellungen konnten nicht gespeichert und die Oberflächenvoreinstellungen auch nicht wiederhergestellt werden.",
+      "backupFailed": "Die aktuellen Einstellungen konnten nicht zuerst gesichert werden, daher wurde nichts wiederhergestellt.",
+      "createFailed": "Die Einstellungen konnten nicht gesichert werden.",
+      "restoreFailed": "Die Einstellungen konnten nicht aus der Sicherung wiederhergestellt werden.",
+      "deleteFailed": "Die Sicherung konnte nicht gelöscht werden.",
+      "listFailed": "Die Sicherungsliste konnte nicht gelesen werden.",
+      "hotkeyInvalid": "Die Tastenkombination ist ungültig, daher wurde nichts wiederhergestellt."
+    }
+  },
   "rules": {
     "title": "Priorität, Effizienzmodus, Prozessoraffinität, Energieplan oder Wachhalten während der Ausführung von Programmen festlegen",
     "desc": "Gespeicherte Regeln gelten sofort für laufende Prozesse.",

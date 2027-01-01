@@ -417,6 +417,51 @@
       "GiB": "GiB"
     }
   },
+  "backups": {
+    "title": "Settings backups",
+    "desc": "Backs up settings before profile switches, imports, updates and on demand, and restores earlier settings. Backups stay in this computer's local app data folder.",
+    "create": "Back up now",
+    "created": "Settings backed up.",
+    "empty": "No backups yet.",
+    "loading": "Reading backups…",
+    "count": "Backups: {count}",
+    "restore": "Restore",
+    "delete": "Delete",
+    "restoreLabel": "Restore the {date} backup",
+    "deleteLabel": "Delete the {date} backup",
+    "version": "App version {version}",
+    "versionNone": "Unknown app version",
+    "statusError": "Can't restore: {error}",
+    "restoreTitle": "Restore this backup?",
+    "restoreBody": "Restores the {reason} backup saved on {date} (app version {version}). The current settings are backed up first.",
+    "restoreBodyNoVersion": "Restores the {reason} backup saved on {date}. The current settings are backed up first.",
+    "restoreAccept": "Restore",
+    "restored": "Settings restored from the backup.",
+    "deleteTitle": "Delete this backup?",
+    "deleteBody": "Deletes the {reason} backup saved on {date}. This can't be undone.",
+    "deleteAccept": "Delete",
+    "deleted": "Backup deleted.",
+    "reasons": {
+      "profileSwitch": "Before profile switch",
+      "import": "Before settings import",
+      "update": "Before update",
+      "manual": "Manual backup",
+      "beforeRestore": "Before restore",
+      "unknown": "Unknown"
+    },
+    "errors": {
+      "invalidId": "The backup file name isn't valid.",
+      "preferences": "Couldn't save the interface preferences, so nothing was restored.",
+      "settings": "Couldn't save the settings, so nothing was restored and the interface preferences were put back.",
+      "rollback": "Couldn't save the settings, and the interface preferences couldn't be restored either.",
+      "backupFailed": "Couldn't back up the current settings first, so nothing was restored.",
+      "createFailed": "Couldn't back up the settings.",
+      "restoreFailed": "Couldn't restore the settings from the backup.",
+      "deleteFailed": "Couldn't delete the backup.",
+      "listFailed": "Couldn't read the backup list.",
+      "hotkeyInvalid": "The shortcut isn't valid, so nothing was restored."
+    }
+  },
   "rules": {
     "title": "Set priority, efficiency mode, processor affinity, power plan or keep-awake for programs while they run",
     "desc": "Saved rules apply to running processes at once.",

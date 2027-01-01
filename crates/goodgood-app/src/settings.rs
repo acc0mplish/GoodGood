@@ -13,6 +13,7 @@ use goodgood_core::i18n::Locale;
 use goodgood_core::rules::ProcessRule;
 use serde::{Deserialize, Serialize};
 
+pub mod backup;
 pub mod changed;
 pub mod profiles;
 pub mod transfer;

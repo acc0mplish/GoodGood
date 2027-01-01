@@ -373,6 +373,7 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             host.state(),
             host.state(),
             argument::<String>(&args, "profile")?,
+            argument::<Option<serde_json::Value>>(&args, "preferences")?,
         )
         .map(|value| serde_json::to_value(value).expect("serializable command response"))
         .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
@@ -401,6 +402,7 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             host.state(),
             host.state(),
             argument::<String>(&args, "profile")?,
+            argument::<Option<serde_json::Value>>(&args, "preferences")?,
         )
         .map(|value| serde_json::to_value(value).expect("serializable command response"))
         .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
@@ -409,6 +411,7 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             host.state(),
             host.state(),
             argument::<String>(&args, "profile")?,
+            argument::<Option<serde_json::Value>>(&args, "preferences")?,
         )
         .map(|value| serde_json::to_value(value).expect("serializable command response"))
         .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
@@ -549,6 +552,29 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             argument::<serde_json::Value>(&args, "preferences")?,
             argument::<Vec<String>>(&args, "keys")?,
             argument::<Vec<String>>(&args, "preferenceKeys")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "list_settings_backups" => crate::commands::list_settings_backups(host.clone())
+            .map(|value| serde_json::to_value(value).expect("serializable command response"))
+            .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "create_settings_backup" => crate::commands::create_settings_backup(
+            host.clone(),
+            argument::<serde_json::Value>(&args, "preferences")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "delete_settings_backup" => {
+            crate::commands::delete_settings_backup(host.clone(), argument::<String>(&args, "id")?)
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
+        "restore_settings_backup" => crate::commands::restore_settings_backup(
+            host.clone(),
+            host.state(),
+            host.state(),
+            argument::<serde_json::Value>(&args, "preferences")?,
+            argument::<String>(&args, "id")?,
         )
         .map(|value| serde_json::to_value(value).expect("serializable command response"))
         .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),

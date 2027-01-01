@@ -292,6 +292,7 @@ fn defaults_json() -> Value {
 }
 
 /// Every item the changed-settings view can show, in the order of the pages.
+#[allow(clippy::vec_init_then_push)]
 fn catalog() -> Vec<Spec> {
     use ValueFormat::*;
     let mut specs = Vec::new();
@@ -1312,12 +1313,14 @@ mod tests {
 
     #[test]
     fn only_changed_settings_and_preferences_are_listed() {
-        let mut settings = Settings::default();
-        settings.theme = Theme::Dark;
-        settings.close_to_tray = false;
-        settings.tray_icon = TrayIcon::Number;
+        let mut settings = Settings {
+            theme: Theme::Dark,
+            close_to_tray: false,
+            tray_icon: TrayIcon::Number,
+            hardware_acceleration: false,
+            ..Settings::default()
+        };
         settings.thresholds.limits_mut(UsageResource::Cpu).danger = 75.;
-        settings.hardware_acceleration = false;
         let mut preferences = Preferences::new();
         preferences.insert("fontSize".into(), json!(16));
         preferences.insert("netUnit".into(), json!("bits"));
@@ -1366,22 +1369,22 @@ mod tests {
 
     #[test]
     fn resetting_restores_defaults_and_keeps_other_changes() {
-        let mut settings = Settings::default();
-        settings.theme = Theme::Dark;
-        settings.language = Language::Locale(goodgood_core::i18n::Locale::EnUs);
-        settings.close_to_tray = false;
-        settings.thresholds.limits_mut(UsageResource::Cpu).danger = 75.;
-        settings.alerts = {
-            let mut alerts = settings.alerts.clone();
-            if let Some(rule) = alerts
-                .rules
-                .iter_mut()
-                .find(|rule| rule.metric == goodgood_core::alerts::AlertMetric::CpuUsage)
-            {
-                rule.min_duration_secs = 30;
-            }
-            alerts
+        let mut alerts = goodgood_core::alerts::AlertsSettings::default();
+        if let Some(rule) = alerts
+            .rules
+            .iter_mut()
+            .find(|rule| rule.metric == goodgood_core::alerts::AlertMetric::CpuUsage)
+        {
+            rule.min_duration_secs = 30;
+        }
+        let mut settings = Settings {
+            theme: Theme::Dark,
+            language: Language::Locale(goodgood_core::i18n::Locale::EnUs),
+            close_to_tray: false,
+            alerts,
+            ..Settings::default()
         };
+        settings.thresholds.limits_mut(UsageResource::Cpu).danger = 75.;
         let mut preferences = Preferences::new();
         preferences.insert("fontSize".into(), json!(16));
         preferences.insert("netUnit".into(), json!("bits"));
@@ -1581,8 +1584,10 @@ mod tests {
                 .any(|item| item.id == "trayIcon")
         );
         // A global setting changed elsewhere is not attributed to the profile.
-        let mut global = Settings::default();
-        global.hardware_acceleration = false;
+        let global = Settings {
+            hardware_acceleration: false,
+            ..Settings::default()
+        };
         let items = changed_items(&global, &Preferences::new());
         let accel = items
             .iter()

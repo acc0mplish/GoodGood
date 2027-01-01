@@ -560,6 +560,7 @@ impl Desktop {
                 None,
             ),
             "ruleEvents" => (label("settings.rules.events.title"), String::new(), None),
+            "alertHistory" => (label("shell.alerts.historyTitle"), String::new(), None),
             "aiAction" => (label("aiAccess.action.title"), String::new(), None),
             #[cfg(feature = "remediation")]
             "auditReview" => (label("auditPage.review.title"), String::new(), None),
@@ -594,6 +595,7 @@ impl Desktop {
                 None,
             ),
             "shortcuts" => (label("settings.shortcuts.title"), String::new(), None),
+            "snapshot" => (label("shell.snapshot.title"), String::new(), None),
             "ruleAffinity" => (
                 tr!("settings.rules.dialog.title", name = name),
                 String::new(),

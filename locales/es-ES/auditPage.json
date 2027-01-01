@@ -115,6 +115,7 @@
     "confirm": "Entiendo que la selección incluye un cambio que no se puede deshacer.",
     "guidance": "Elementos orientativos que no se modifican automáticamente: {count} ({items}). Los detalles de cada elemento indican cómo corregirlo.",
     "selected": "Seleccionados: {count}",
+    "selectItems": "Seleccione un elemento de comprobación manual para aplicar.",
     "apply": "Aplicar como administrador",
     "errorCode": "{reason} ({operation}, código {code})",
     "rereading": "Volviendo a leer los valores de la selección…",

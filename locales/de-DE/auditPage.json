@@ -115,6 +115,7 @@
     "confirm": "Die Auswahl enthält eine Änderung, die nicht rückgängig gemacht werden kann; dies ist mir bewusst.",
     "guidance": "Nicht automatisch geänderte Anleitungspunkte: {count} ({items}). Die Details jedes Punktes beschreiben die Behebung.",
     "selected": "Ausgewählt: {count}",
+    "selectItems": "Wählen Sie ein manuell zu prüfendes Element zum Anwenden aus.",
     "apply": "Als Administrator anwenden",
     "errorCode": "{reason} ({operation}, Code {code})",
     "rereading": "Die Werte für die Auswahl werden erneut gelesen…",

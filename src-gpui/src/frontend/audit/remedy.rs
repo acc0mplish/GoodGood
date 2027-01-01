@@ -961,6 +961,8 @@ impl Desktop {
         let ready = !self.audit_changing() && review.is_some_and(|r| r.to_apply().is_some());
         let reading = review.is_some_and(|r| matches!(r.wanted(), Some(Some(_))));
         let unread = review.is_some_and(|r| matches!(r.current(), Some(Err(()))));
+        let has_choices =
+            review.is_some_and(|review| review.effective_steps().iter().any(selectable));
         let mut status = div()
             .flex_1()
             .min_w_0()
@@ -969,6 +971,13 @@ impl Desktop {
             .gap(px(8.))
             .text_color(p.muted)
             .child(tr!("auditPage.review.selected", count = chosen));
+        if chosen == 0 && has_choices {
+            status = status.child(
+                div()
+                    .text_color(p.caution)
+                    .child(label("auditPage.review.selectItems")),
+            );
+        }
         if reading {
             status = status
                 .child(self.spinner(12., p.accent))
@@ -1109,11 +1118,10 @@ impl Desktop {
                 .collect()
         });
         if !guidance.is_empty() {
-            list = list.child(div().pt(px(8.)).text_color(p.muted).child(tr!(
-                "auditPage.review.guidance",
-                count = guidance.len(),
-                items = guidance.join(", ")
-            )));
+            list = list.child(heading("auditPage.review.sectionManual"));
+            for id in guidance {
+                list = list.child(self.audit_left(id, label("auditPage.remedy.guide")));
+            }
         }
         if review.needs_confirmation() {
             let confirmed = review.confirmed;

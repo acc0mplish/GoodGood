@@ -115,6 +115,7 @@
     "confirm": "선택한 항목에 되돌릴 수 없는 변경이 있음을 확인했습니다.",
     "guidance": "자동으로 바꾸지 않는 안내 항목 {count}개: {items}. 조치 방법은 항목의 세부 정보에 표시합니다.",
     "selected": "{count}개 선택",
+    "selectItems": "적용할 수동 확인 항목을 선택하십시오.",
     "apply": "관리자 권한으로 조치",
     "errorCode": "{reason} ({operation}, 코드 {code})",
     "rereading": "선택한 항목의 값을 다시 읽는 중…",

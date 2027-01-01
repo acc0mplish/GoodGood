@@ -115,6 +115,7 @@
     "confirm": "I understand that the selection includes a change that cannot be undone.",
     "guidance": "Guidance items not changed automatically: {count} ({items}). Each item's details say how to remedy it.",
     "selected": "Selected: {count}",
+    "selectItems": "Select a manual check item to apply.",
     "apply": "Apply as administrator",
     "errorCode": "{reason} ({operation}, code {code})",
     "rereading": "Reading the values for the selection again…",

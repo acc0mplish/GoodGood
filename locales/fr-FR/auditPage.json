@@ -115,6 +115,7 @@
     "confirm": "La sélection comporte une modification irréversible, ce que je confirme avoir compris.",
     "guidance": "Points de conseil non modifiés automatiquement : {count} ({items}). Le détail de chaque point indique comment le corriger.",
     "selected": "Sélectionnés : {count}",
+    "selectItems": "Sélectionnez un élément à vérifier manuellement à appliquer.",
     "apply": "Appliquer en administrateur",
     "errorCode": "{reason} ({operation}, code {code})",
     "rereading": "Nouvelle lecture des valeurs de la sélection…",

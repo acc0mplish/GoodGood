@@ -115,6 +115,7 @@
     "confirm": "選択した項目に元に戻せない変更が含まれることを確認しました。",
     "guidance": "自動では変更しない案内項目 {count} 件: {items}。対処方法は各項目の詳細に表示します。",
     "selected": "{count} 件を選択",
+    "selectItems": "適用する手動確認の項目を選んでください。",
     "apply": "管理者として対処",
     "errorCode": "{reason}（{operation}、コード {code}）",
     "rereading": "選択した項目の値を読み直しています…",

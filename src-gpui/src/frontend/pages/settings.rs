@@ -3411,6 +3411,7 @@ impl Desktop {
         self.descending = saved_sort.1;
         self.sorts.clear();
         self.apply_motion(cx);
+        theme::set_disk_unit(&self.prefs.get::<String>("diskUnit", "auto".into()));
         let pages = self.optional_pages();
         if !pages.shows(&self.page) {
             self.act(Action::Page(PAGES[0].0.into()), window, cx);
@@ -3447,12 +3448,11 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let size = theme::bytes(
+        let size = theme::capacity(
             self.data
                 .get("historyUsage")
                 .map(|v| number(v, "bytes"))
                 .unwrap_or(0.),
-            false,
         );
         self.ask(
             label("settings.data.history.confirm.title"),

@@ -200,7 +200,23 @@ impl Desktop {
         if control["testTrayUpdate"].as_bool() == Some(true)
             && crate::shell::test_tray_delay().is_some()
         {
-            crate::shell::set_tray_update(&self.host, Some("test"));
+            let status = json!({"state":"ready","version":"test"});
+            crate::shell::set_tray_update_status(&self.host, "ready", Some("test"));
+            self.data.insert("updates".into(), status);
+        }
+        // Injects an update status through the same state the host publishes,
+        // without waiting for a network check (test only). An object with
+        // `state` and an optional `version`; for example `{"state":"idle"}`.
+        if let Some(status) = control
+            .get("updateStatus")
+            .or_else(|| control.get("data").and_then(|data| data.get("updates")))
+            .filter(|status| status.is_object())
+        {
+            let state = text(status, "state").to_owned();
+            let version = status["version"].as_str().map(str::to_owned);
+            self.data.insert("updates".into(), status.clone());
+            crate::shell::set_tray_update_status(&self.host, &state, version.as_deref());
+            cx.notify();
         }
         if let Some(label) = control["inspectMenu"].as_str() {
             println!(
@@ -763,6 +779,17 @@ impl Desktop {
                 "results": self.file_hash.keys().collect::<Vec<_>>(),
             });
             layout["watchAction"] = json!(self.data.get("watchLastAction"));
+            layout["update"] = json!({
+                "dot": self.update_dot_visible(),
+                "navDot": self.update_dot_visible(),
+                "settingsRailDot": self.update_dot_visible(),
+                "trayDot": crate::shell::tray_update_dot(),
+                "trayBadge": crate::shell::tray_badge_visible(),
+                "state": self.data.get("updates").map(|status| text(status, "state")).unwrap_or(""),
+                "version": self.data.get("updates").and_then(|status| status["version"].as_str()),
+                "dismissed": self.prefs.get::<String>("updateDismissed", String::new()),
+                "tooltip": crate::shell::tray_tooltip_snapshot(),
+            });
             println!("{layout}");
         }
         if self.options.fixture.is_some()

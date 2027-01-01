@@ -1300,6 +1300,13 @@ impl Desktop {
                 );
                 return;
             }
+            "updateDismissed" => {
+                let dismissed = value.as_str().unwrap_or_default().to_owned();
+                self.prefs.set(key, json!(dismissed));
+                crate::shell::set_update_dismissed(&self.host, &dismissed);
+                cx.notify();
+                return;
+            }
             "openDetails" => {
                 self.reveal_details();
                 if let Some(key) = value.as_str()

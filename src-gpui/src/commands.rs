@@ -3125,7 +3125,7 @@ pub fn set_update_settings(
     channel: UpdateChannel,
 ) -> Result<SettingsView, String> {
     let store = app.state::<SettingsStore>();
-    let previous = store.get().update_channel;
+    let previous = store.get();
     store
         .update(|s| {
             s.update_check = check;
@@ -3134,10 +3134,17 @@ pub fn set_update_settings(
         })
         .map_err(|e| e.to_string())?;
     // A downloaded update belongs to the old channel; look at the new one now.
-    if previous != channel {
+    // Turning automatic checking off drops a waiting update and its dot.
+    if previous.update_channel != channel {
         updater::reset(&app);
         let handle = app.clone();
         crate::async_runtime::spawn(async move { updater::check(&handle).await });
+    } else if previous.update_check != check {
+        updater::reset(&app);
+        if check {
+            let handle = app.clone();
+            crate::async_runtime::spawn(async move { updater::check(&handle).await });
+        }
     }
     Ok(settings_view(&app))
 }

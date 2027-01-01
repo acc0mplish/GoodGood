@@ -37,7 +37,8 @@
     "tooltipMemory": "Memoria {memory} %",
     "tooltipGpu": "GPU {gpu} %",
     "tooltipNetwork": "Red ↓ {received}  ↑ {sent}",
-    "tooltipReading": "{metric}: {value}"
+    "tooltipReading": "{metric}: {value}",
+    "updateHint": "Actualización disponible: {version}"
   },
   "startup": {
     "managed": "Esta aplicación no permite cambios manuales en esta tarea de inicio.",

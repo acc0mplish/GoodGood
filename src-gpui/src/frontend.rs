@@ -640,6 +640,18 @@ struct Desktop {
     picker_pending: bool,
 }
 impl Desktop {
+    /// Whether the update dot shows in the navigation and settings rail: an
+    /// update is pending and its version was not skipped.
+    pub(in crate::frontend) fn update_dot_visible(&self) -> bool {
+        self.data.get("updates").is_some_and(|status| {
+            crate::updater::update_dot(
+                text(status, "state"),
+                status["version"].as_str(),
+                &self.prefs.get::<String>("updateDismissed", String::new()),
+            )
+        })
+    }
+
     fn process_image(&self, id: u32) -> Option<Arc<Image>> {
         self.ui.icons.borrow_mut().get(id)
     }
@@ -668,6 +680,10 @@ impl Desktop {
             None => {}
         }
         let search = cx.new(|cx| InputState::new(window, cx));
+        crate::shell::set_update_dismissed(
+            &host,
+            &prefs.get::<String>("updateDismissed", String::new()),
+        );
         let settings =
             crate::dispatch::invoke(&host, "get_settings", json!({})).unwrap_or(Value::Null);
         let info = crate::dispatch::invoke(&host, "app_info", json!({})).unwrap_or(Value::Null);

@@ -1320,9 +1320,7 @@ impl Desktop {
             window,
             cx,
         );
-        let pending_update = self.data.get("updates").is_some_and(|s| {
-            matches!(text(s, "state"), "ready" | "available") && s["version"].is_string()
-        });
+        let pending_update = self.update_dot_visible();
         let (test, anchors) = (self.options.test, self.ui.anchors.clone());
         let rail = div()
             .absolute()
@@ -1358,6 +1356,11 @@ impl Desktop {
                 |(index, (section, name))| {
                     let current = index == selected;
                     let control = SharedString::from(format!("settings-nav-{section}"));
+                    let accessible = if section == "update" && pending_update {
+                        format!("{name}: {}", label("shell.updateDotHint"))
+                    } else {
+                        name.clone()
+                    };
                     gpui_kit::base::Button::new(control.clone())
                         .relative()
                         .h(px(36.))
@@ -1372,7 +1375,7 @@ impl Desktop {
                             b.hover(move |s| s.bg(p.hover).text_color(p.ink))
                         })
                         .role(Role::Tab)
-                        .accessibility_label(name.clone())
+                        .accessibility_label(accessible)
                         .child(self.moving_icon(&control, section_icon(section), None, None))
                         // Only an entry that changes under the pointer draws again for it.
                         .when(!current, |b| b.child(self.icon_probe(&control)))
@@ -5529,6 +5532,10 @@ impl Desktop {
                 let preferences: goodgood_app::preferences::Preferences =
                     serde_json::from_value(value["preferences"].clone()).unwrap_or_default();
                 let saved = self.prefs.replace(preferences).is_ok();
+                crate::shell::set_update_dismissed(
+                    &self.host,
+                    &self.prefs.get::<String>("updateDismissed", String::new()),
+                );
                 self.settings_import_applied(window, cx);
                 self.set_theme(crate::platform::is_dark(theme), window, cx);
                 if saved {

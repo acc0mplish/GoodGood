@@ -197,10 +197,7 @@ impl Desktop {
         let hover = p.hover;
         let press = p.press;
         let hover_strong = p.hover_strong;
-        let update_waiting = self
-            .data
-            .get("updates")
-            .is_some_and(|s| matches!(text(s, "state"), "ready" | "available"));
+        let update_waiting = self.update_dot_visible();
         // The names fade in as the pane opens (`fade-in`, 167 ms linear).
         let fade_names = !cx.reduce_motion();
         let marker_width = theme::dimension("navigationIndicatorWidth");
@@ -254,13 +251,22 @@ impl Desktop {
                 .position(|(name, _)| *name == page)
                 .unwrap_or(0);
             let has_dot = page == "settings" && update_waiting;
+            let dot_hint = has_dot.then(|| label("shell.updateDotHint"));
+            let title = match &dot_hint {
+                Some(hint) => format!("{title}\n{hint}"),
+                None => title,
+            };
+            let accessible = match &dot_hint {
+                Some(hint) => format!("{name}: {hint}"),
+                None => name.clone(),
+            };
             let dot =
                 move || has_dot.then(|| div().absolute().size(px(6.)).rounded_full().bg(p.accent));
             gpui_kit::base::Tab::new(("page", index))
                 .selected(chosen)
                 .line_height(theme::line_height())
                 .set_position(position + 1, listed.len())
-                .accessibility_label(name.clone())
+                .accessibility_label(accessible)
                 .relative()
                 .flex()
                 .flex_shrink_0()

@@ -326,7 +326,21 @@ pub fn run_mode() -> Option<i32> {
         })
 }
 
+/// States while an update is waiting for the user: found (portable),
+/// downloading, ready to install, or the installer starting.
+pub(crate) fn update_pending(state: &str) -> bool {
+    matches!(state, "available" | "downloading" | "ready" | "installing")
+}
+
+/// Whether the update dot should show for this status: an update is pending
+/// and the user did not skip this version.
+pub(crate) fn update_dot(state: &str, version: Option<&str>, dismissed: &str) -> bool {
+    update_pending(state)
+        && version.is_some_and(|version| !version.is_empty() && version != dismissed)
+}
+
 pub fn init(app: &Host) {
+    crate::shell::load_update_preferences(app);
     let portable = is_portable(&app.config().identifier);
     let disabled = if cfg!(debug_assertions) {
         Some(tr!("updater.devBuild"))
@@ -356,7 +370,9 @@ pub fn init(app: &Host) {
             if portable {
                 cleanup_portable_backup();
             }
-            restore(&app);
+            if app.state::<SettingsStore>().get().update_check {
+                restore(&app);
+            }
             std::thread::sleep(FIRST_CHECK);
             loop {
                 let due = app.state::<SettingsStore>().get().update_check
@@ -375,11 +391,7 @@ pub fn status(app: &Host) -> UpdateStatus {
 
 fn publish(app: &Host, status: &UpdateStatus) {
     let _ = app.emit("update-status", status);
-    let offered = status
-        .version
-        .as_deref()
-        .filter(|_| matches!(status.state, "ready" | "available"));
-    crate::shell::set_tray_update(app, offered);
+    crate::shell::set_tray_update_status(app, status.state, status.version.as_deref());
 }
 
 fn update_status(app: &Host, f: impl FnOnce(&mut Inner)) {
@@ -1442,6 +1454,22 @@ pub fn open_release_page(version: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_update_dot_follows_pending_states_and_skipped_versions() {
+        for state in ["available", "downloading", "ready", "installing"] {
+            assert!(update_dot(state, Some("2027.2.0"), ""), "{state}");
+            assert!(update_dot(state, Some("2027.2.0"), "2027.1.0"), "{state}");
+            assert!(!update_dot(state, Some("2027.2.0"), "2027.2.0"), "{state}");
+            assert!(!update_dot(state, None, ""), "{state} without version");
+            assert!(!update_dot(state, Some(""), ""), "{state} empty version");
+        }
+        for state in ["disabled", "idle", "checking", "upToDate", "error", ""] {
+            assert!(!update_dot(state, Some("2027.2.0"), ""), "{state}");
+        }
+        // A skipped version does not hide a different newer version.
+        assert!(update_dot("ready", Some("2027.2.0"), "2027.1.0"));
+    }
 
     #[test]
     fn copies_of_the_installation_update_through_the_installer() {

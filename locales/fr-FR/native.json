@@ -37,7 +37,8 @@
     "tooltipMemory": "Mémoire {memory} %",
     "tooltipGpu": "GPU {gpu} %",
     "tooltipNetwork": "Réseau ↓ {received}  ↑ {sent}",
-    "tooltipReading": "{metric}: {value}"
+    "tooltipReading": "{metric}: {value}",
+    "updateHint": "Mise à jour disponible : {version}"
   },
   "startup": {
     "managed": "Cette application n’autorise pas les modifications manuelles de cette tâche de démarrage.",

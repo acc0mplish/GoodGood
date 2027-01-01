@@ -36,7 +36,8 @@
     "tooltipMemory": "Memory {memory}%",
     "tooltipGpu": "GPU {gpu}%",
     "tooltipNetwork": "Network ↓ {received}  ↑ {sent}",
-    "tooltipReading": "{metric}: {value}"
+    "tooltipReading": "{metric}: {value}",
+    "updateHint": "Update available: {version}"
   },
   "startup": {
     "managed": "This app does not allow manual changes to this startup task.",

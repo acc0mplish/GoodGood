@@ -22,6 +22,7 @@
     "about": "About"
   },
   "pageTitle": "{page} (Ctrl+{key})",
+  "updateDotHint": "Update available",
   "elevation": {
     "admin": "Administrator",
     "adminHint": "GoodGood is running as administrator and can view and end almost every process",

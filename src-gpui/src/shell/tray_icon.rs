@@ -664,6 +664,29 @@ mod tests {
     }
 
     #[test]
+    fn the_badge_draws_on_every_look_size_and_theme() {
+        for look in [Look::Load, Look::Share, Look::Number] {
+            for size in [16, 20, 24, 28, 32, 40, 48] {
+                for light in [false, true] {
+                    let plain = render(spec(look, Some(50), light), size, &none);
+                    let badged = render(
+                        Spec {
+                            badge: true,
+                            ..spec(look, Some(50), light)
+                        },
+                        size,
+                        &none,
+                    );
+                    assert_ne!(
+                        plain, badged,
+                        "{look:?} {size}px light={light} badge did not draw"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn the_dots_are_apart_and_inside_the_icon() {
         for h in &HUNDREDS {
             assert!(h.pitch - h.dot >= 1., "{}px: dots touch", h.size);

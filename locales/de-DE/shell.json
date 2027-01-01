@@ -22,6 +22,7 @@
     "about": "Info"
   },
   "pageTitle": "{page} (Strg+{key})",
+  "updateDotHint": "Update verfügbar",
   "elevation": {
     "admin": "Administrator",
     "adminHint": "GoodGood wird als Administrator ausgeführt und kann fast alle Prozesse anzeigen und beenden",

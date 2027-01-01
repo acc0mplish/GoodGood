@@ -33,7 +33,8 @@
     "tooltipMemory": "메모리 {memory}%",
     "tooltipGpu": "GPU {gpu}%",
     "tooltipNetwork": "네트워크 ↓ {received}  ↑ {sent}",
-    "tooltipReading": "{metric} {value}"
+    "tooltipReading": "{metric} {value}",
+    "updateHint": "업데이트가 있습니다: {version}"
   },
   "startup": {
     "managed": "이 앱은 이 시작 작업을 수동으로 변경할 수 없습니다.",

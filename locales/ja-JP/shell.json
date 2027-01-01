@@ -22,6 +22,7 @@
     "about": "バージョン情報"
   },
   "pageTitle": "{page}（Ctrl+{key}）",
+  "updateDotHint": "更新があります",
   "elevation": {
     "admin": "管理者",
     "adminHint": "GoodGood は管理者として実行されており、ほぼすべてのプロセスを表示および終了できます",

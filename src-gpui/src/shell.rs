@@ -34,9 +34,63 @@ static HOST: OnceLock<Host> = OnceLock::new();
 static VIEW: AtomicU8 = AtomicU8::new(WindowState::Hidden as u8);
 static HAS_SHOWN: AtomicBool = AtomicBool::new(false);
 static AWAY: Mutex<Option<(bool, Option<Instant>)>> = Mutex::new(None);
-static UPDATE: Mutex<Option<String>> = Mutex::new(None);
+/// The last update status and the version the user skipped.
+static UPDATE: Mutex<UpdateNotice> = Mutex::new(UpdateNotice::empty());
+/// The tray tooltip without the update hint, so a status change can redraw it.
+static TRAY_BASE_TITLE: Mutex<Option<String>> = Mutex::new(None);
 /// A process action proposal waits for the user while the window is away.
 static PROPOSAL_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// The update dot's state, kept apart from the AI proposal dot so clearing
+/// either one leaves the other in place.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct TrayBadges {
+    update: bool,
+    proposal: bool,
+}
+
+impl TrayBadges {
+    fn visible(self) -> bool {
+        self.update || self.proposal
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct UpdateNotice {
+    state: String,
+    version: Option<String>,
+    dismissed: String,
+}
+
+impl UpdateNotice {
+    const fn empty() -> Self {
+        Self {
+            state: String::new(),
+            version: None,
+            dismissed: String::new(),
+        }
+    }
+
+    fn set_status(&mut self, state: &str, version: Option<&str>) {
+        self.state = state.to_owned();
+        self.version = version.map(str::to_owned);
+    }
+
+    fn set_dismissed(&mut self, dismissed: &str) {
+        self.dismissed = dismissed.to_owned();
+    }
+
+    fn pending_version(&self) -> Option<&str> {
+        crate::updater::update_pending(&self.state)
+            .then_some(self.version.as_deref())
+            .flatten()
+            .filter(|version| !version.is_empty())
+    }
+
+    fn dot(&self) -> bool {
+        crate::updater::update_dot(&self.state, self.version.as_deref(), &self.dismissed)
+    }
+}
 /// Where an alert balloon click should navigate, when the latest balloon was
 /// an alert rather than a proposal.
 static ALERT_NOTICE: Mutex<Option<serde_json::Value>> = Mutex::new(None);
@@ -843,8 +897,58 @@ pub fn apply_language(app: &Host) {
     set_tray_tooltip(app, &app_title());
     let _ = app.emit("goodgood-language", goodgood_core::i18n::locale().tag());
 }
-pub fn tray_tooltip(usage: &str) -> String {
+fn tray_tooltip_base(usage: &str) -> String {
     format!("{}\n{usage}", app_title())
+}
+fn update_hint_line() -> Option<String> {
+    let update = UPDATE.lock().unwrap();
+    let version = update.dot().then(|| update.version.clone()).flatten()?;
+    Some(tr!("tray.updateHint", version = version))
+}
+fn with_update_hint(base: &str) -> String {
+    match update_hint_line() {
+        Some(hint) => format!("{base}\n{hint}"),
+        None => base.to_owned(),
+    }
+}
+fn tray_badge_active() -> bool {
+    let update = UPDATE.lock().unwrap().dot();
+    TrayBadges {
+        update,
+        proposal: PROPOSAL_ACTIVE.load(Ordering::Relaxed),
+    }
+    .visible()
+}
+fn apply_tray_badge() {
+    let badge = tray_badge_active();
+    let worker = TRAY.lock().unwrap().clone();
+    if let Some(worker) = worker {
+        worker.badge(badge);
+    }
+}
+fn refresh_tray_title() {
+    let base = TRAY_BASE_TITLE.lock().unwrap().clone();
+    let Some(base) = base else {
+        return;
+    };
+    let worker = TRAY.lock().unwrap().clone();
+    if let Some(worker) = worker {
+        worker.title(&with_update_hint(&base));
+    }
+}
+pub(crate) fn tray_update_dot() -> bool {
+    UPDATE.lock().unwrap().dot()
+}
+pub(crate) fn tray_badge_visible() -> bool {
+    tray_badge_active()
+}
+pub(crate) fn tray_tooltip_snapshot() -> String {
+    let base = TRAY_BASE_TITLE
+        .lock()
+        .unwrap()
+        .clone()
+        .unwrap_or_else(app_title);
+    with_update_hint(&base)
 }
 pub fn build_tray(app: &Host) -> anyhow::Result<()> {
     if app.exit_code().is_some() {
@@ -870,8 +974,9 @@ pub fn build_tray(app: &Host) -> anyhow::Result<()> {
         notice: 0,
     };
     let settings = app.state::<SettingsStore>().get();
+    *TRAY_BASE_TITLE.lock().unwrap() = Some(app_title());
     let initial = tray::Update {
-        title: app_title(),
+        title: with_update_hint(&app_title()),
         look: settings.tray_icon,
         tip: !settings.tray_card,
         light: taskbar_light(),
@@ -884,7 +989,7 @@ pub fn build_tray(app: &Host) -> anyhow::Result<()> {
                 goodgood_core::diagnostics::io(error),
             )
         })?;
-    worker.badge(UPDATE.lock().unwrap().is_some() || PROPOSAL_ACTIVE.load(Ordering::Relaxed));
+    worker.badge(tray_badge_active());
     *slot = Some(Arc::new(worker));
     drop(slot);
     // Started in the tray: have the flyout window ready.
@@ -1027,8 +1132,10 @@ pub(crate) fn taskbar_status() -> taskbar::Status {
     taskbar::status()
 }
 pub fn set_tray_tooltip(_app: &Host, text: &str) {
-    if let Some(worker) = TRAY.lock().unwrap().clone() {
-        worker.title(text);
+    *TRAY_BASE_TITLE.lock().unwrap() = Some(text.to_owned());
+    let worker = TRAY.lock().unwrap().clone();
+    if let Some(worker) = worker {
+        worker.title(&with_update_hint(text));
     }
 }
 /// A tray flyout is open: it shows live readings, so sampling keeps the
@@ -1066,6 +1173,7 @@ pub fn sampling_state(hwnd: HWND) -> WindowState {
 pub fn set_tray_sample(app: &Host, snapshot: &goodgood_core::Snapshot) {
     let settings = app.state::<SettingsStore>().get();
     let sample = tray_sample(snapshot, &settings);
+    *TRAY_BASE_TITLE.lock().unwrap() = Some(sample.base_title.clone());
     if let Some(worker) = TRAY.lock().unwrap().clone() {
         worker.reading_with(
             &sample.title,
@@ -1081,6 +1189,9 @@ pub fn set_tray_sample(app: &Host, snapshot: &goodgood_core::Snapshot) {
 /// What the tray icon and its system tooltip show for one sample.
 pub(crate) struct TraySample {
     pub title: String,
+    /// The tooltip without the update hint, kept to refresh it when the
+    /// update status changes between samples.
+    pub base_title: String,
     pub load: u8,
     pub caution: u8,
     pub danger: u8,
@@ -1185,8 +1296,10 @@ pub(crate) fn tray_sample(snapshot: &goodgood_core::Snapshot, settings: &Setting
         };
         let limits = thresholds.limits(resource);
         let percent = |value: f64| (value * scale).round().clamp(0., 100.) as u8;
+        let base_title = tray_tooltip_base(&usage);
         return TraySample {
-            title: tray_tooltip(&usage),
+            title: with_update_hint(&base_title),
+            base_title,
             load: value.round().clamp(0., 100.) as u8,
             caution: percent(limits.caution),
             danger: percent(limits.danger),
@@ -1675,8 +1788,10 @@ pub(crate) fn tray_sample(snapshot: &goodgood_core::Snapshot, settings: &Setting
         "tray.tooltipReading",
         &[("metric", &metric_name), ("value", &display)],
     );
+    let base_title = tray_tooltip_base(&usage);
     TraySample {
-        title: tray_tooltip(&usage),
+        title: with_update_hint(&base_title),
+        base_title,
         load,
         caution,
         danger,
@@ -1696,12 +1811,45 @@ pub fn apply_tray(settings: &Settings) {
         let _ = app.emit("goodgood-tray-card", serde_json::json!({ "open": false }));
     }
 }
-pub fn set_tray_update(_app: &Host, version: Option<&str>) {
-    *UPDATE.lock().unwrap() = version.map(str::to_owned);
-    let badge = version.is_some() || PROPOSAL_ACTIVE.load(Ordering::Relaxed);
-    if let Some(worker) = TRAY.lock().unwrap().clone() {
-        worker.badge(badge);
+/// Records the updater's status and shows the update dot while an update is
+/// pending and its version was not skipped.
+pub fn set_tray_update_status(_app: &Host, state: &str, version: Option<&str>) {
+    {
+        let mut update = UPDATE.lock().unwrap();
+        update.set_status(state, version);
     }
+    apply_tray_badge();
+    refresh_tray_title();
+}
+
+/// Records the version the user skipped, hiding the dot until a newer version
+/// appears.
+pub fn set_update_dismissed(_app: &Host, dismissed: &str) {
+    {
+        let mut update = UPDATE.lock().unwrap();
+        update.set_dismissed(dismissed);
+    }
+    apply_tray_badge();
+    refresh_tray_title();
+}
+
+/// Reads the skipped version from the interface preferences at startup, so
+/// the tray dot is right before the window loads.
+pub fn load_update_preferences(app: &Host) {
+    let dismissed = app
+        .path()
+        .app_config_dir()
+        .ok()
+        .map(|dir| dir.join("preferences.json"))
+        .and_then(|path| goodgood_app::preferences::load(&path).ok())
+        .and_then(|values| {
+            values
+                .get("updateDismissed")
+                .and_then(|value| value.as_str())
+                .map(str::to_owned)
+        })
+        .unwrap_or_default();
+    set_update_dismissed(app, &dismissed);
 }
 
 /// Tells the notification area about an AI action proposal waiting while the
@@ -1712,7 +1860,7 @@ pub fn notify_ai_proposal(title: &str, body: &str) {
     let worker = TRAY.lock().unwrap().clone();
     if let Some(worker) = worker {
         *ALERT_NOTICE.lock().unwrap() = None;
-        worker.badge(true);
+        worker.badge(tray_badge_active());
         worker.notice(title.to_owned(), body.to_owned());
     }
 }
@@ -1729,16 +1877,13 @@ pub fn notify_alert(title: &str, body: &str, device: Option<String>) {
     worker.notice(title.to_owned(), body.to_owned());
 }
 
-/// Clears the tray mark once the proposal was answered or the window is back.
+/// Clears the proposal's tray mark once it was answered or the window is back,
+/// keeping an update dot if one is still pending.
 pub fn clear_ai_proposal() {
     if !PROPOSAL_ACTIVE.swap(false, Ordering::Relaxed) {
         return;
     }
-    let badge = UPDATE.lock().unwrap().is_some();
-    let worker = TRAY.lock().unwrap().clone();
-    if let Some(worker) = worker {
-        worker.badge(badge);
-    }
+    apply_tray_badge();
 }
 
 /// The icon a tray update shows.
@@ -2250,7 +2395,8 @@ fn tray_menu(app: &Host, hwnd: HWND) {
         let show = wide(&tr!("tray.show"));
         let quit = wide(&tr!("tray.quit"));
         let _ = AppendMenuW(menu, MF_STRING, 1, PCWSTR(show.as_ptr()));
-        if let Some(version) = UPDATE.lock().unwrap().as_deref() {
+        let update_version = UPDATE.lock().unwrap().pending_version().map(str::to_owned);
+        if let Some(version) = update_version {
             let text = wide(&tr!("tray.update", version = version));
             let _ = AppendMenuW(menu, MF_STRING, 2, PCWSTR(text.as_ptr()));
         }
@@ -2689,5 +2835,50 @@ mod tray_reading_tests {
         assert!(missing.number.is_some());
         assert_ne!(missing.number.as_deref(), Some("0°"));
         assert!(!missing.bar);
+    }
+}
+
+#[cfg(test)]
+mod update_badge_tests {
+    use super::{TrayBadges, UpdateNotice};
+
+    #[test]
+    fn update_and_proposal_dots_are_tracked_separately() {
+        let showing = |update, proposal| TrayBadges { update, proposal }.visible();
+        assert!(!showing(false, false));
+        assert!(showing(true, false));
+        assert!(showing(false, true));
+        assert!(showing(true, true));
+        // Releasing one leaves the other visible until both end.
+        assert!(showing(true, false) && showing(false, true));
+        assert!(!showing(false, false));
+    }
+
+    #[test]
+    fn the_update_dot_follows_the_status_and_the_skipped_version() {
+        let mut update = UpdateNotice::empty();
+        for state in ["available", "downloading", "ready", "installing"] {
+            update.set_status(state, Some("2027.2.0"));
+            update.set_dismissed("");
+            assert!(update.dot(), "{state}");
+            assert_eq!(update.pending_version(), Some("2027.2.0"));
+            update.set_dismissed("2027.2.0");
+            assert!(!update.dot(), "{state} skipped");
+            // The tray menu still offers a pending update while its dot is hid.
+            assert_eq!(update.pending_version(), Some("2027.2.0"));
+            update.set_dismissed("2027.1.0");
+            assert!(update.dot(), "{state} another version skipped");
+        }
+        for state in ["disabled", "idle", "checking", "upToDate", "error", ""] {
+            update.set_status(state, Some("2027.2.0"));
+            update.set_dismissed("");
+            assert!(!update.dot(), "{state}");
+            assert_eq!(update.pending_version(), None, "{state}");
+        }
+        update.set_status("ready", None);
+        assert!(!update.dot());
+        update.set_status("ready", Some(""));
+        assert!(!update.dot());
+        assert_eq!(update.pending_version(), None);
     }
 }

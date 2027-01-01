@@ -6,22 +6,22 @@ Modifications visibles par les utilisateurs dans chaque version de GoodGood. Les
 
 ## [2027.1.2-2](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-1...v2027.1.2-2) - 2027-01-02
 
-### Nouveautés
+### Nouvelles fonctionnalités
 
-- **Menu de fichiers de l'Explorateur** : Sur les PC clients Windows 10 et 11 uniquement, ajoute « Rechercher les processus utilisant ce fichier » au menu contextuel de l'Explorateur pour les fichiers et dossiers et ouvre le chemin sélectionné dans la fenêtre des fichiers utilisés de GoodGood. Windows Server ne reçoit aucune entrée, et désactiver l'option ou désinstaller ne supprime que ce qui a été ajouté pour l'utilisateur actuel. ([#136](https://github.com/acc0mplish/GoodGood/issues/136))
-- **Paramètres modifiés** : La vue des paramètres modifiés de la page des réglages ne montre que ceux qui diffèrent de leur valeur par défaut, avec la valeur actuelle, la valeur par défaut et la catégorie ; elle permet d'ouvrir le réglage correspondant ou de réinitialiser un élément ou tous les éléments. ([#137](https://github.com/acc0mplish/GoodGood/issues/137))
-- **Raccourcis audio** : Des raccourcis globaux en option coupent tous les microphones en même temps et restaurent l'état précédent de chaque appareil, ou font défiler les appareils de lecture et d'enregistrement par défaut. Le résultat s'affiche dans une notification qui ne vole pas le focus. ([#138](https://github.com/acc0mplish/GoodGood/issues/138))
-- **Éditeur de variables d'environnement** : Modifie les variables d'environnement utilisateur et système ainsi que PATH avec validation, sauvegardes automatiques avant l'enregistrement et restauration depuis les sauvegardes. Les variables système ne demandent l'UAC qu'à l'enregistrement, et les nouveaux processus reçoivent la modification. ([#139](https://github.com/acc0mplish/GoodGood/issues/139))
-- **Éditeur de fichier hosts** : Modifie le fichier hosts en conservant commentaires, encodage et fins de ligne, valide chaque ligne et crée une sauvegarde automatique avant l'écriture. L'écriture demande l'UAC et signale les modifications externes avant d'écraser. ([#140](https://github.com/acc0mplish/GoodGood/issues/140))
-- **Comportement des notifications** : La section Notifications des réglages contrôle le son des notifications, la mise en attente pendant une application plein écran et la durée d'affichage des toasts et bulles. ([#141](https://github.com/acc0mplish/GoodGood/issues/141))
-- **Sauvegardes automatiques des paramètres** : Les paramètres sont sauvegardés automatiquement avant un changement de profil, une importation ou une mise à jour, et la page des réglages liste les sauvegardes avec date, raison et version pour les restaurer. ([#142](https://github.com/acc0mplish/GoodGood/issues/142))
-- **Indicateur de mise à jour** : Tant qu'une mise à jour est disponible, en téléchargement ou prête, un point circulaire apparaît sur l'icône de la zone de notification et celle des réglages ; les versions ignorées n'affichent pas de point. ([#143](https://github.com/acc0mplish/GoodGood/issues/143))
+- **Menu de fichiers de l'Explorateur**: Sur les PC clients Windows 10 et 11 uniquement, ajoute « Rechercher les processus utilisant ce fichier » au menu contextuel de l'Explorateur pour les fichiers et dossiers et ouvre le chemin sélectionné dans la fenêtre des fichiers utilisés de GoodGood. Windows Server ne reçoit aucune entrée, et désactiver l'option ou désinstaller ne supprime que ce qui a été ajouté pour l'utilisateur actuel. ([#136](https://github.com/acc0mplish/GoodGood/issues/136))
+- **Paramètres modifiés**: La vue des paramètres modifiés de la page des réglages ne montre que ceux qui diffèrent de leur valeur par défaut, avec la valeur actuelle, la valeur par défaut et la catégorie ; elle permet d'ouvrir le réglage correspondant ou de réinitialiser un élément ou tous les éléments. ([#137](https://github.com/acc0mplish/GoodGood/issues/137))
+- **Raccourcis audio**: Des raccourcis globaux en option coupent tous les microphones en même temps et restaurent l'état précédent de chaque appareil, ou font défiler les appareils de lecture et d'enregistrement par défaut. Le résultat s'affiche dans une notification qui ne vole pas le focus. ([#138](https://github.com/acc0mplish/GoodGood/issues/138))
+- **Éditeur de variables d'environnement**: Modifie les variables d'environnement utilisateur et système ainsi que PATH avec validation, sauvegardes automatiques avant l'enregistrement et restauration depuis les sauvegardes. Les variables système ne demandent l'UAC qu'à l'enregistrement, et les nouveaux processus reçoivent la modification. ([#139](https://github.com/acc0mplish/GoodGood/issues/139))
+- **Éditeur de fichier hosts**: Modifie le fichier hosts en conservant commentaires, encodage et fins de ligne, valide chaque ligne et crée une sauvegarde automatique avant l'écriture. L'écriture demande l'UAC et signale les modifications externes avant d'écraser. ([#140](https://github.com/acc0mplish/GoodGood/issues/140))
+- **Comportement des notifications**: La section Notifications des réglages contrôle le son des notifications, la mise en attente pendant une application plein écran et la durée d'affichage des toasts et bulles. ([#141](https://github.com/acc0mplish/GoodGood/issues/141))
+- **Sauvegardes automatiques des paramètres**: Les paramètres sont sauvegardés automatiquement avant un changement de profil, une importation ou une mise à jour, et la page des réglages liste les sauvegardes avec date, raison et version pour les restaurer. ([#142](https://github.com/acc0mplish/GoodGood/issues/142))
+- **Indicateur de mise à jour**: Tant qu'une mise à jour est disponible, en téléchargement ou prête, un point circulaire apparaît sur l'icône de la zone de notification et celle des réglages ; les versions ignorées n'affichent pas de point. ([#143](https://github.com/acc0mplish/GoodGood/issues/143))
 
 ### Corrections
 
-- **Port du proxy de trafic** : Si le port du proxy de trafic est déjà utilisé, il démarre automatiquement sur le port libre suivant et affiche le port réel.
-- **Arbre des processus** : La vue en arbre s'ouvre entièrement déployée par défaut afin que les processus enfants ne soient pas masqués.
-- **Santé des hôtes de trafic** : La liste des hôtes s'affiche en tableau aligné et propose un bouton pour revenir d'un hôte sélectionné à tous les hôtes.
+- **Port du proxy de trafic**: Si le port du proxy de trafic est déjà utilisé, il démarre automatiquement sur le port libre suivant et affiche le port réel.
+- **Arbre des processus**: La vue en arbre s'ouvre entièrement déployée par défaut afin que les processus enfants ne soient pas masqués.
+- **Santé des hôtes de trafic**: La liste des hôtes s'affiche en tableau aligné et propose un bouton pour revenir d'un hôte sélectionné à tous les hôtes.
 
 ## [2027.1.2-1](https://github.com/acc0mplish/GoodGood/compare/v2027.1.1...v2027.1.2-1) - 2027-01-01
 

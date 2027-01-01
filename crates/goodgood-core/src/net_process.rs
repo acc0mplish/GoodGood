@@ -520,6 +520,11 @@ pub struct NetworkTracker {
     trace: PROCESSTRACE_HANDLE,
     totals: Arc<Totals>,
     consumer: Option<JoinHandle<()>>,
+    /// Passed to `OpenTraceW` and still read by the `ProcessTrace` thread. It
+    /// points into `logger_name`, so both are fields dropped after `Drop`.
+    _logfile: Box<EVENT_TRACE_LOGFILEW>,
+    /// Wide session name `logfile.LoggerName` points to.
+    _logger_name: Vec<u16>,
     rates: RateWindow,
     source: Source,
     next_health: Instant,
@@ -585,16 +590,8 @@ impl NetworkTracker {
         }
 
         let totals: Arc<Totals> = Arc::default();
-        let mut logger = name.clone();
-        let mut logfile = EVENT_TRACE_LOGFILEW {
-            LoggerName: PWSTR(logger.as_mut_ptr()),
-            Context: Arc::as_ptr(&totals) as *mut c_void,
-            ..Default::default()
-        };
-        logfile.Anonymous1.ProcessTraceMode =
-            PROCESS_TRACE_MODE_REAL_TIME | PROCESS_TRACE_MODE_EVENT_RECORD;
-        logfile.Anonymous2.EventRecordCallback = Some(on_event);
-        let trace = unsafe { OpenTraceW(&mut logfile) };
+        let (mut logfile, logger_name) = trace_logfile(session_name, &totals);
+        let trace = unsafe { OpenTraceW(&mut *logfile) };
         if trace.Value == INVALID_TRACE {
             let error = unsafe { GetLastError() };
             stop_session(session_name);
@@ -644,6 +641,8 @@ impl NetworkTracker {
             trace,
             totals,
             consumer: Some(consumer),
+            _logfile: logfile,
+            _logger_name: logger_name,
             rates: RateWindow::default(),
             source,
             next_health: Instant::now() + Duration::from_secs(5),
@@ -771,7 +770,28 @@ impl Drop for NetworkTracker {
         if let Some(consumer) = self.consumer.take() {
             let _ = consumer.join();
         }
+        // `_logfile` and `_logger_name` drop after this body, once CloseTrace
+        // has returned and the consumer thread has stopped using them.
     }
+}
+
+/// Builds the consumer structure and the wide session name it points to. Keep
+/// the name in the same owner as the boxed structure: moving either does not
+/// move the heap buffers their pointers refer to.
+fn trace_logfile(
+    session_name: &str,
+    totals: &Arc<Totals>,
+) -> (Box<EVENT_TRACE_LOGFILEW>, Vec<u16>) {
+    let mut logger_name = wide(session_name);
+    let mut logfile = Box::new(EVENT_TRACE_LOGFILEW {
+        LoggerName: PWSTR(logger_name.as_mut_ptr()),
+        Context: Arc::as_ptr(totals) as *mut c_void,
+        ..Default::default()
+    });
+    logfile.Anonymous1.ProcessTraceMode =
+        PROCESS_TRACE_MODE_REAL_TIME | PROCESS_TRACE_MODE_EVENT_RECORD;
+    logfile.Anonymous2.EventRecordCallback = Some(on_event);
+    (logfile, logger_name)
 }
 
 /// Stops the session by name, whoever started it (an earlier run, or this
@@ -1241,6 +1261,27 @@ mod tests {
             HashMap::from([(42, (5000, 10000))])
         });
         assert_eq!(rates.value(42, 10), Some((1000, 2000)));
+    }
+
+    #[test]
+    fn trace_logfile_and_session_name_keep_their_pointers_across_moves() {
+        let totals: Arc<Totals> = Arc::default();
+        let session = "GoodGood test session";
+        let moved = trace_logfile(session, &totals);
+        let (logfile, logger_name) = moved;
+        assert_eq!(logfile.LoggerName.0 as *const u16, logger_name.as_ptr());
+        assert_eq!(logfile.Context, Arc::as_ptr(&totals) as *mut c_void);
+        unsafe {
+            assert!(logfile.Anonymous2.EventRecordCallback.is_some());
+            assert_eq!(
+                logfile.Anonymous1.ProcessTraceMode,
+                PROCESS_TRACE_MODE_REAL_TIME | PROCESS_TRACE_MODE_EVENT_RECORD
+            );
+        }
+        // The pointer stored in the heap-allocated structure still names the
+        // session after both owners moved into their final place.
+        let name = unsafe { std::slice::from_raw_parts(logfile.LoggerName.0, logger_name.len()) };
+        assert_eq!(name, wide(session).as_slice());
     }
 
     #[test]

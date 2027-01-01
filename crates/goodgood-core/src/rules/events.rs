@@ -10,9 +10,17 @@
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::os::windows::fs::OpenOptionsExt as _;
+use std::os::windows::io::AsRawHandle as _;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
+use windows::Win32::Storage::FileSystem::{
+    BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+    FILE_FLAG_OPEN_REPARSE_POINT, GetFileInformationByHandle,
+};
 
 use super::{Attempted, OutcomeKind, RuleOutcome};
 use crate::power::PowerState;
@@ -313,7 +321,7 @@ fn read_lines(path: &Path) -> Loaded {
         lines: Vec::new(),
         damaged: false,
     };
-    let Ok(mut file) = fs::File::open(path) else {
+    let Ok(mut file) = open_plain_read(path) else {
         return empty;
     };
     let length = file.metadata().map(|m| m.len()).unwrap_or(0);
@@ -374,24 +382,127 @@ fn retain_recent(
     lines
 }
 
-/// Replaces the file with these lines: written beside it, flushed to disk and
-/// renamed over it, so a crash leaves the old file or the new one.
-fn write_atomic(path: &Path, lines: &[(RuleEvent, String)]) -> io::Result<()> {
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(".tmp");
-    let temporary = PathBuf::from(temporary);
-    let result = (|| {
-        let mut body = String::with_capacity(lines.iter().map(|(_, t)| t.len() + 1).sum());
-        for (_, text) in lines {
-            body.push_str(text);
-            body.push('\n');
+fn linked_file_error() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        "event file is a link or reparse point",
+    )
+}
+
+fn windows_error(error: windows::core::Error) -> io::Error {
+    let code = error.code().0 as u32;
+    let code = if code & 0xffff_0000 == 0x8007_0000 {
+        code & 0xffff
+    } else {
+        code
+    };
+    io::Error::from_raw_os_error(code as i32)
+}
+
+/// Opens a file without following a link at its final component and refuses
+/// anything that is not a single plain file: a directory, a reparse point or
+/// one of several hard links.
+fn ensure_plain_file(file: &fs::File) -> io::Result<()> {
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }
+        .map_err(windows_error)?;
+    if info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT.0 | FILE_ATTRIBUTE_DIRECTORY.0) != 0
+        || info.nNumberOfLinks != 1
+    {
+        return Err(linked_file_error());
+    }
+    Ok(())
+}
+
+fn open_plain_read(path: &Path) -> io::Result<fs::File> {
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(path)?;
+    ensure_plain_file(&file)?;
+    Ok(file)
+}
+
+fn open_plain_append(path: &Path) -> io::Result<fs::File> {
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(path)?;
+    ensure_plain_file(&file)?;
+    Ok(file)
+}
+
+fn verify_replace_target(path: &Path) -> io::Result<()> {
+    match fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(path)
+    {
+        Ok(file) => ensure_plain_file(&file),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+fn temporary_path(path: &Path) -> io::Result<PathBuf> {
+    let mut random = [0u8; 16];
+    let status = unsafe { BCryptGenRandom(None, &mut random, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
+    if status.is_err() {
+        return Err(io::Error::other("random event file name unavailable"));
+    }
+    let token: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| FILE_NAME.into());
+    Ok(parent.join(format!(".{name}.{}.{token}.tmp", std::process::id())))
+}
+
+fn create_temporary(path: &Path) -> io::Result<(PathBuf, fs::File)> {
+    for _ in 0..8 {
+        let temporary = temporary_path(path)?;
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+            .open(&temporary)
+        {
+            Ok(file) => return Ok((temporary, file)),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
         }
-        let mut file = fs::File::create(&temporary)?;
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "temporary event file name is in use",
+    ))
+}
+
+/// Replaces the file with these lines: written to a new temporary file beside
+/// it, flushed to disk and renamed over it, so a crash leaves the old file or
+/// the new one. A linked target is refused rather than followed.
+fn write_atomic(path: &Path, lines: &[(RuleEvent, String)]) -> io::Result<()> {
+    let mut body = String::with_capacity(lines.iter().map(|(_, t)| t.len() + 1).sum());
+    for (_, text) in lines {
+        body.push_str(text);
+        body.push('\n');
+    }
+    let (temporary, mut file) = create_temporary(path)?;
+    let written = (|| {
+        ensure_plain_file(&file)?;
         file.write_all(body.as_bytes())?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&temporary, path)
+        file.sync_all()
     })();
+    drop(file);
+    let result = written.and_then(|()| {
+        verify_replace_target(path)?;
+        fs::rename(&temporary, path)
+    });
     if result.is_err() {
         let _ = fs::remove_file(&temporary);
     }
@@ -465,11 +576,8 @@ impl EventStore {
         if let Some(parent) = self.path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let written = fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.path)
-            .and_then(|mut file| file.write_all(body.as_bytes()));
+        let written =
+            open_plain_append(&self.path).and_then(|mut file| file.write_all(body.as_bytes()));
         if let Err(error) = written {
             self.damaged = true;
             return Err(error);
@@ -513,7 +621,7 @@ impl EventStore {
 mod tests {
     use std::collections::HashMap;
     use std::fs;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::{
@@ -921,5 +1029,124 @@ mod tests {
             [1, 2]
         );
         assert_eq!(view.latest_seq, 2);
+    }
+
+    /// Makes `path` a file reparse point: a symbolic link when the account may
+    /// create one, otherwise a third-party reparse tag on an empty file.
+    fn reparse_file(path: &Path, target: &Path) -> std::io::Result<()> {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        use std::os::windows::io::AsRawHandle as _;
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::System::IO::DeviceIoControl;
+
+        if std::os::windows::fs::symlink_file(target, path).is_ok() {
+            return Ok(());
+        }
+        fs::write(path, b"")?;
+        let file = fs::OpenOptions::new()
+            .access_mode(0x4000_0000)
+            .custom_flags(0x0020_0000)
+            .open(path)?;
+        let mut data = 0x0000_1234u32.to_le_bytes().to_vec();
+        data.extend_from_slice(&4u16.to_le_bytes());
+        data.extend_from_slice(&0u16.to_le_bytes());
+        data.extend_from_slice(&[0x41; 16]);
+        data.extend_from_slice(b"test");
+        let mut returned = 0;
+        let result = unsafe {
+            DeviceIoControl(
+                HANDLE(file.as_raw_handle()),
+                0x0009_00a4,
+                Some(data.as_ptr().cast()),
+                data.len() as u32,
+                None,
+                0,
+                Some(&mut returned),
+                None,
+            )
+        };
+        drop(file);
+        if let Err(error) = result {
+            fs::remove_file(path)?;
+            let code = (error.code().0 as u32) & 0xffff;
+            return Err(std::io::Error::from_raw_os_error(code as i32));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_linked_event_file_is_neither_read_nor_written() {
+        let dir = Dir::new();
+        let path = dir.file();
+        let victim = dir.0.join("victim");
+        let line = super::encode(&event(NOW, "victim.exe", EventKind::Applied)).unwrap();
+        let text = format!("{line}\n");
+        fs::write(&victim, &text).unwrap();
+        fs::hard_link(&victim, &path).unwrap();
+        let (mut store, loaded) = EventStore::open(path.clone(), true, NOW);
+        assert!(loaded.is_empty());
+        let error = store
+            .append(&[event(NOW, "new.exe", EventKind::Applied)], NOW)
+            .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        assert_eq!(fs::read_to_string(&victim).unwrap(), text);
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    }
+
+    #[test]
+    fn replacing_a_linked_event_file_is_rejected() {
+        let dir = Dir::new();
+        let path = dir.file();
+        let victim = dir.0.join("victim");
+        fs::write(&victim, b"victim").unwrap();
+        fs::hard_link(&victim, &path).unwrap();
+        let line = super::encode(&event(NOW, "a.exe", EventKind::Applied)).unwrap();
+        let result = super::write_atomic(&path, &[(event(NOW, "a.exe", EventKind::Applied), line)]);
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::InvalidData);
+        assert_eq!(fs::read(&victim).unwrap(), b"victim");
+        assert_eq!(fs::read(&path).unwrap(), b"victim");
+        let mut names: Vec<_> = fs::read_dir(&dir.0)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            ["rule-events.jsonl".to_string(), "victim".to_string()]
+        );
+    }
+
+    #[test]
+    fn atomic_rewrite_ignores_a_planted_fixed_temporary_link() {
+        let dir = Dir::new();
+        let path = dir.file();
+        let victim = dir.0.join("victim");
+        fs::write(&victim, b"victim").unwrap();
+        // The fixed name the earlier implementation wrote through.
+        let legacy = path.with_extension("json.tmp");
+        fs::hard_link(&victim, &legacy).unwrap();
+        let line = super::encode(&event(NOW, "a.exe", EventKind::Applied)).unwrap();
+        super::write_atomic(&path, &[(event(NOW, "a.exe", EventKind::Applied), line)]).unwrap();
+        assert_eq!(fs::read(&victim).unwrap(), b"victim");
+        assert_eq!(fs::read(&legacy).unwrap(), b"victim");
+        assert!(fs::read_to_string(&path).unwrap().contains("a.exe"));
+    }
+
+    #[test]
+    fn a_reparse_point_event_file_is_neither_read_nor_written() {
+        let dir = Dir::new();
+        let path = dir.file();
+        let target = dir.0.join("target");
+        let line = super::encode(&event(NOW, "target.exe", EventKind::Applied)).unwrap();
+        fs::write(&target, format!("{line}\n")).unwrap();
+        reparse_file(&path, &target).unwrap();
+        let (mut store, loaded) = EventStore::open(path.clone(), true, NOW);
+        assert!(loaded.is_empty());
+        assert!(
+            store
+                .append(&[event(NOW, "new.exe", EventKind::Applied)], NOW)
+                .is_err()
+        );
+        assert_eq!(fs::read_to_string(&target).unwrap(), format!("{line}\n"));
     }
 }

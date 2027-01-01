@@ -12,21 +12,38 @@
 //! user-editable text and never leave the enumeration.
 
 use std::collections::HashSet;
-use std::fs::{self, File};
-use std::io::Write;
+use std::ffi::c_void;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read as _, Write as _};
+use std::os::windows::fs::OpenOptionsExt as _;
+use std::os::windows::io::AsRawHandle as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::{
-    ERROR_INVALID_DATA, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, GetLastError, HLOCAL, LocalFree,
+    ERROR_INVALID_DATA, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, GetLastError, HANDLE,
+    HLOCAL, LocalFree,
+};
+use windows::Win32::Security::Authorization::{
+    ConvertSidToStringSidW, GetSecurityInfo, SE_FILE_OBJECT,
+};
+use windows::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
+use windows::Win32::Security::{
+    ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, GetAce, GetTokenInformation,
+    OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, TOKEN_QUERY, TOKEN_USER, TokenUser,
+};
+use windows::Win32::Storage::FileSystem::{
+    BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, GetFileInformationByHandle,
 };
 use windows::Win32::System::Power::{
     ACCESS_SCHEME, ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, EXECUTION_STATE,
     PowerEnumerate, PowerGetActiveScheme, PowerReadFriendlyName, PowerSetActiveScheme,
     SetThreadExecutionState,
 };
-use windows::core::GUID;
+use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows::core::{GUID, PWSTR};
 
 use crate::diagnostics;
 
@@ -694,7 +711,7 @@ pub fn plan_list() -> PlanList {
 /// reports what is left for [`PowerArbiter::resume`]. Runs before any rule and
 /// regardless of rules, outside `--test` runs.
 pub fn recover(marker: &Path, backend: &dyn PowerBackend) -> Recovery {
-    let bytes = match fs::read(marker) {
+    let bytes = match read_marker(marker) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Recovery::Clear,
         Err(error) => {
@@ -765,7 +782,242 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Writes the marker atomically (temporary file, flush, rename).
+/// A marker body is a few hundred bytes; anything larger is not ours.
+const MAX_MARKER_BYTES: u64 = 64 * 1024;
+/// Access bits through which another account could add, replace or delete the
+/// marker inside its directory.
+const WRITE_ACCESS: u32 = 0x0000_0002
+    | 0x0000_0004
+    | 0x0000_0010
+    | 0x0000_0040
+    | 0x0000_0100
+    | 0x0001_0000
+    | 0x0004_0000
+    | 0x0008_0000
+    | 0x1000_0000
+    | 0x4000_0000;
+
+fn invalid_marker(message: &'static str) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidData, message)
+}
+
+fn windows_error(error: windows::core::Error) -> std::io::Error {
+    let code = error.code().0 as u32;
+    let code = if code & 0xffff_0000 == 0x8007_0000 {
+        code & 0xffff
+    } else {
+        code
+    };
+    std::io::Error::from_raw_os_error(code as i32)
+}
+
+fn sid_string(sid: PSID) -> Option<String> {
+    let mut text = PWSTR::null();
+    unsafe { ConvertSidToStringSidW(sid, &mut text) }.ok()?;
+    let value = unsafe { text.to_string() }.ok();
+    unsafe {
+        let _ = LocalFree(Some(HLOCAL(text.0.cast())));
+    }
+    value
+}
+
+fn trusted_sid(sid: &str) -> bool {
+    matches!(sid, "S-1-5-18" | "S-1-5-32-544")
+}
+
+fn current_user_sid() -> std::io::Result<String> {
+    let mut token = HANDLE::default();
+    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }
+        .map_err(windows_error)?;
+    let token = crate::util::OwnedHandle(token);
+    let mut buffer = [0u64; 32];
+    let mut size = 0u32;
+    unsafe {
+        GetTokenInformation(
+            token.0,
+            TokenUser,
+            Some(buffer.as_mut_ptr().cast()),
+            size_of_val(&buffer) as u32,
+            &mut size,
+        )
+    }
+    .map_err(windows_error)?;
+    let user = unsafe { &*buffer.as_ptr().cast::<TOKEN_USER>() };
+    sid_string(user.User.Sid).ok_or_else(|| invalid_marker("current user SID unavailable"))
+}
+
+fn marker_directory(path: &Path) -> &Path {
+    match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => Path::new("."),
+    }
+}
+
+fn check_marker_directory_security(
+    owner: PSID,
+    dacl: *const ACL,
+    user: &str,
+) -> std::io::Result<()> {
+    let owner = sid_string(owner).ok_or_else(|| invalid_marker("marker directory owner"))?;
+    if owner != user && !trusted_sid(&owner) {
+        return Err(invalid_marker(
+            "marker directory owner is not the current user",
+        ));
+    }
+    let count = unsafe { (*dacl).AceCount };
+    for index in 0..u32::from(count) {
+        let mut ace = std::ptr::null_mut::<c_void>();
+        unsafe { GetAce(dacl, index, &mut ace) }.map_err(windows_error)?;
+        let header = unsafe { &*ace.cast::<ACE_HEADER>() };
+        match header.AceType {
+            0 | 9 if usize::from(header.AceSize) >= size_of::<ACCESS_ALLOWED_ACE>() => {
+                let allow = unsafe { &*ace.cast::<ACCESS_ALLOWED_ACE>() };
+                if allow.Mask & WRITE_ACCESS == 0 {
+                    continue;
+                }
+                let sid = PSID((&raw const allow.SidStart).cast_mut().cast());
+                let sid =
+                    sid_string(sid).ok_or_else(|| invalid_marker("marker directory ACL SID"))?;
+                // CREATOR OWNER applies to children created by trusted writers.
+                if sid != user && !trusted_sid(&sid) && sid != "S-1-3-0" {
+                    return Err(invalid_marker(
+                        "marker directory is writable by another account",
+                    ));
+                }
+            }
+            0 | 9 => return Err(invalid_marker("malformed marker directory ACL entry")),
+            // Access-denied entries only narrow access; deny-object and
+            // callback variants share their layouts in this position.
+            1 | 6 | 10 | 12 => {}
+            _ => return Err(invalid_marker("unsupported marker directory ACL entry")),
+        }
+    }
+    Ok(())
+}
+
+/// The marker lives under the user's local data, which the same user can write.
+/// Before using it, require the directory itself to be a real directory owned
+/// by the current user (or a trusted system account) and not writable by any
+/// other account, so a planted junction or permissive ACL is rejected.
+fn verify_marker_directory(dir: &Path) -> std::io::Result<()> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).0)
+        .open(dir)?;
+    let handle = HANDLE(file.as_raw_handle());
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(handle, &mut info) }.map_err(windows_error)?;
+    if info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY.0 == 0
+        || info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
+    {
+        return Err(invalid_marker("marker directory is not a plain directory"));
+    }
+    let user = current_user_sid()?;
+    let mut owner = PSID::default();
+    let mut dacl = std::ptr::null_mut::<ACL>();
+    let mut descriptor = PSECURITY_DESCRIPTOR::default();
+    let status = unsafe {
+        GetSecurityInfo(
+            handle,
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            Some(&mut owner),
+            None,
+            Some(&mut dacl),
+            None,
+            Some(&mut descriptor),
+        )
+    };
+    let result = if status != ERROR_SUCCESS {
+        Err(std::io::Error::from_raw_os_error(status.0 as i32))
+    } else if owner.is_invalid() || dacl.is_null() {
+        Err(invalid_marker("marker directory security is missing"))
+    } else {
+        check_marker_directory_security(owner, dacl, &user)
+    };
+    if !descriptor.0.is_null() {
+        unsafe {
+            let _ = LocalFree(Some(HLOCAL(descriptor.0)));
+        }
+    }
+    result
+}
+
+fn ensure_plain_file(file: &File) -> std::io::Result<()> {
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }
+        .map_err(windows_error)?;
+    if info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT.0 | FILE_ATTRIBUTE_DIRECTORY.0) != 0
+        || info.nNumberOfLinks != 1
+    {
+        return Err(invalid_marker("marker is a link or reparse point"));
+    }
+    Ok(())
+}
+
+fn verify_plain_or_missing(path: &Path) -> std::io::Result<()> {
+    match OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(path)
+    {
+        Ok(file) => ensure_plain_file(&file),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+fn read_marker(path: &Path) -> std::io::Result<Vec<u8>> {
+    verify_marker_directory(marker_directory(path))?;
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(path)?;
+    ensure_plain_file(&file)?;
+    let mut reader = file.take(MAX_MARKER_BYTES + 1);
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_MARKER_BYTES {
+        return Err(invalid_marker("marker is too large"));
+    }
+    Ok(bytes)
+}
+
+fn temporary_marker_path(dir: &Path, path: &Path) -> std::io::Result<PathBuf> {
+    let mut random = [0u8; 16];
+    let status = unsafe { BCryptGenRandom(None, &mut random, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
+    if status.is_err() {
+        return Err(std::io::Error::other("random marker name unavailable"));
+    }
+    let token: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+    let stem = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "power-marker".into());
+    Ok(dir.join(format!(".{stem}.{token}.tmp")))
+}
+
+fn create_temporary_marker(dir: &Path, path: &Path) -> std::io::Result<(PathBuf, File)> {
+    for _ in 0..8 {
+        let temporary = temporary_marker_path(dir, path)?;
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+            .open(&temporary)
+        {
+            Ok(file) => return Ok((temporary, file)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "temporary marker name is in use",
+    ))
+}
+
+/// Writes the marker atomically (new temporary file, flush, rename).
 fn write_marker(path: &Path, baseline: PlanId, applied: PlanId) -> std::io::Result<()> {
     let body = Marker {
         version: MARKER_VERSION,
@@ -775,16 +1027,20 @@ fn write_marker(path: &Path, baseline: PlanId, applied: PlanId) -> std::io::Resu
         written_at_ms: now_ms(),
     };
     let bytes = serde_json::to_vec(&body).map_err(std::io::Error::other)?;
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    let temp = path.with_extension("json.tmp");
-    let result = File::create(&temp)
-        .and_then(|mut file| {
-            file.write_all(&bytes)?;
-            file.sync_all()
-        })
-        .and_then(|()| fs::rename(&temp, path));
+    let dir = marker_directory(path);
+    fs::create_dir_all(dir)?;
+    verify_marker_directory(dir)?;
+    let (temp, mut file) = create_temporary_marker(dir, path)?;
+    let written = (|| {
+        ensure_plain_file(&file)?;
+        file.write_all(&bytes)?;
+        file.sync_all()
+    })();
+    drop(file);
+    let result = written.and_then(|()| {
+        verify_plain_or_missing(path)?;
+        fs::rename(&temp, path)
+    });
     if result.is_err() {
         let _ = fs::remove_file(&temp);
     }
@@ -792,6 +1048,14 @@ fn write_marker(path: &Path, baseline: PlanId, applied: PlanId) -> std::io::Resu
 }
 
 fn remove_marker_file(path: &Path) {
+    match verify_marker_directory(marker_directory(path)) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+        Err(error) => {
+            diagnostics::file_failure("power.marker_remove_failed", path, &error);
+            return;
+        }
+    }
     match fs::remove_file(path) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -882,6 +1146,13 @@ mod tests {
             std::env::temp_dir().join(format!("goodgood-power-{label}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
+        // The machine's temp folder may grant another account access; give the
+        // scratch folder the current user's private folder ACL instead.
+        let user = current_user_sid().unwrap();
+        set_directory_dacl(
+            &root,
+            &format!("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{user})"),
+        );
         Scratch(root)
     }
 
@@ -1447,6 +1718,160 @@ mod tests {
             keys,
             HashSet::from(["version", "baseline", "applied", "pid", "writtenAtMs"])
         );
+    }
+
+    fn set_directory_dacl(dir: &Path, sddl: &str) {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        use std::os::windows::io::AsRawHandle as _;
+        use windows::Win32::Security::Authorization::{
+            ConvertStringSecurityDescriptorToSecurityDescriptorW, SetSecurityInfo,
+        };
+        use windows::Win32::Security::{
+            GetSecurityDescriptorDacl, PROTECTED_DACL_SECURITY_INFORMATION,
+        };
+
+        let file = OpenOptions::new()
+            .access_mode(0x0004_0000 | 0x0002_0000)
+            .custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).0)
+            .open(dir)
+            .unwrap();
+        let mut descriptor = PSECURITY_DESCRIPTOR::default();
+        let text = crate::util::wide(sddl);
+        unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                windows::core::PCWSTR(text.as_ptr()),
+                1,
+                &mut descriptor,
+                None,
+            )
+        }
+        .unwrap();
+        let (mut present, mut defaulted) = (false.into(), false.into());
+        let mut dacl = std::ptr::null_mut();
+        unsafe { GetSecurityDescriptorDacl(descriptor, &mut present, &mut dacl, &mut defaulted) }
+            .unwrap();
+        unsafe {
+            SetSecurityInfo(
+                HANDLE(file.as_raw_handle()),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                None,
+                None,
+                Some(dacl),
+                None,
+            )
+        }
+        .ok()
+        .unwrap();
+        unsafe {
+            let _ = LocalFree(Some(HLOCAL(descriptor.0)));
+        }
+    }
+
+    fn make_junction(link: &Path, target: &Path) {
+        use std::os::windows::io::AsRawHandle as _;
+        use windows::Win32::System::IO::DeviceIoControl;
+
+        let substitute: Vec<u16> = format!(r"\??\{}", target.display())
+            .encode_utf16()
+            .collect();
+        let length = (substitute.len() * 2) as u16;
+        let mut data = 0xa000_0003u32.to_le_bytes().to_vec();
+        for value in [length + 12, 0, 0, length, length + 2, 0] {
+            data.extend_from_slice(&value.to_le_bytes());
+        }
+        for value in substitute.into_iter().chain([0, 0]) {
+            data.extend_from_slice(&value.to_le_bytes());
+        }
+        let file = OpenOptions::new()
+            .access_mode(0x100)
+            .custom_flags(0x0220_0000)
+            .open(link)
+            .unwrap();
+        let mut returned = 0;
+        unsafe {
+            DeviceIoControl(
+                HANDLE(file.as_raw_handle()),
+                0x0009_00a4,
+                Some(data.as_ptr().cast()),
+                data.len() as u32,
+                None,
+                0,
+                Some(&mut returned),
+                None,
+            )
+        }
+        .unwrap();
+    }
+
+    #[test]
+    fn marker_directory_that_is_a_junction_is_rejected() {
+        let root = scratch("junction");
+        let target = root.0.join("target");
+        fs::create_dir(&target).unwrap();
+        let link = root.0.join("link");
+        fs::create_dir(&link).unwrap();
+        make_junction(&link, &target);
+        let path = link.join(MARKER_FILE);
+        assert!(write_marker(&path, plan(1), plan(2)).is_err());
+        assert!(!target.join(MARKER_FILE).exists());
+        // Recovery refuses the junction as well instead of following it.
+        write_marker(&target.join(MARKER_FILE), plan(1), plan(2)).unwrap();
+        let fake = Fake::with(plan(2), &[plan(1), plan(2)]);
+        assert_eq!(recover(&path, &fake), Recovery::Unknown);
+        assert!(fake.state().set_calls.is_empty());
+        assert!(target.join(MARKER_FILE).exists());
+    }
+
+    #[test]
+    fn marker_directory_writable_by_others_is_rejected() {
+        let dir = scratch("acl");
+        set_directory_dacl(&dir.0, "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;WD)");
+        let path = marker_path(&dir);
+        assert!(write_marker(&path, plan(1), plan(2)).is_err());
+        assert!(!path.exists());
+        let fake = Fake::with(plan(2), &[plan(1), plan(2)]);
+        assert_eq!(recover(&path, &fake), Recovery::Unknown);
+    }
+
+    #[test]
+    fn marker_write_does_not_follow_a_planted_temporary_link() {
+        let dir = scratch("temp-link");
+        let path = marker_path(&dir);
+        let victim = dir.0.join("victim");
+        fs::write(&victim, b"victim").unwrap();
+        let legacy = path.with_extension("json.tmp");
+        fs::hard_link(&victim, &legacy).unwrap();
+        write_marker(&path, plan(1), plan(2)).unwrap();
+        assert_eq!(fs::read(&victim).unwrap(), b"victim");
+        let mut names: Vec<_> = fs::read_dir(&dir.0)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                "power-rules-guard.json",
+                "power-rules-guard.json.tmp",
+                "victim"
+            ]
+        );
+    }
+
+    #[test]
+    fn recovery_does_not_read_a_linked_marker() {
+        let (base, x) = (plan(1), plan(2));
+        let dir = scratch("linked-marker");
+        let path = marker_path(&dir);
+        let victim = dir.0.join("victim");
+        write_marker(&victim, base, x).unwrap();
+        fs::hard_link(&victim, &path).unwrap();
+        let fake = Fake::with(x, &[base, x]);
+        assert_eq!(recover(&path, &fake), Recovery::Unknown);
+        assert!(fake.state().set_calls.is_empty());
+        assert!(path.exists());
+        assert!(victim.exists());
     }
 
     /// Changes the real active plan for a moment; run by hand only.

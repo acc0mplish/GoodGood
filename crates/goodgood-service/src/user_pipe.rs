@@ -3,7 +3,8 @@
 //! connection, each framed as a 32-bit little-endian length followed by the
 //! bytes. The listening end answers only the owner's processes in the same
 //! logon session that are not sandboxed and run at medium integrity or above;
-//! the asking end checks the listening process the same way.
+//! the asking end checks the listening process the same way and requires its
+//! image to be the same executable as the asking process.
 //!
 //! One instance, reused: the name stays claimed between connections, and a
 //! second client waits while the first is answered.
@@ -26,10 +27,11 @@ use windows::Win32::System::Pipes::{
     PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT, WaitNamedPipeW,
 };
 use windows::Win32::System::Threading::{
-    CreateEventW, GetProcessTimes, OpenProcess, OpenProcessToken,
-    PROCESS_QUERY_LIMITED_INFORMATION, SetEvent, WaitForMultipleObjects, WaitForSingleObject,
+    CreateEventW, GetProcessTimes, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW, SetEvent,
+    WaitForMultipleObjects, WaitForSingleObject,
 };
-use windows::core::PCWSTR;
+use windows::core::{PCWSTR, PWSTR};
 
 use crate::security;
 use crate::util::{Handle, Result, wide, win};
@@ -323,6 +325,53 @@ fn disconnect(pipe: HANDLE) -> Result<()> {
     }
 }
 
+/// The listening process of a verified connection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Server {
+    pub pid: u32,
+    /// The executable path Windows reported for the process.
+    pub image: String,
+}
+
+impl Server {
+    /// Whether the server runs the executable this process runs.
+    pub fn is_this_program(&self) -> bool {
+        std::env::current_exe()
+            .is_ok_and(|path| same_program_path(&self.image, &path.to_string_lossy()))
+    }
+}
+
+/// Whether two reported program paths name the same file: the extended-length
+/// prefix is not part of the name and drive paths compare case-insensitively.
+pub fn same_program_path(a: &str, b: &str) -> bool {
+    fn normalize(path: &str) -> String {
+        path.strip_prefix(r"\\?\").unwrap_or(path).to_lowercase()
+    }
+    normalize(a) == normalize(b)
+}
+
+/// The executable path of `process`, in the Win32 form `current_exe` uses.
+fn process_image(process: HANDLE) -> Result<String> {
+    let mut buffer = vec![0u16; 32768];
+    let mut length = buffer.len() as u32;
+    unsafe {
+        QueryFullProcessImageNameW(
+            process,
+            PROCESS_NAME_WIN32,
+            PWSTR(buffer.as_mut_ptr()),
+            &mut length,
+        )
+    }
+    .map_err(win)?;
+    String::from_utf16(&buffer[..length as usize]).map_err(|_| 5u32)
+}
+
+/// A reply and the verified listening process that sent it.
+pub struct Response {
+    pub reply: Vec<u8>,
+    pub server: Server,
+}
+
 /// Asks the GoodGood listening on `name`, waiting up to `wait` while it
 /// answers another client and up to `timeout` for the reply. Fails with the
 /// system's error code: 2 when nothing listens, 121, 231 or 1460 when it stays
@@ -335,11 +384,23 @@ pub fn ask(
     wait: Duration,
     timeout: Duration,
 ) -> Result<Vec<u8>> {
+    ask_with_server(name, request, max_reply, wait, timeout).map(|response| response.reply)
+}
+
+/// Asks like `ask` and also returns the verified listening process.
+pub fn ask_with_server(
+    name: &str,
+    request: &[u8],
+    max_reply: usize,
+    wait: Duration,
+    timeout: Duration,
+) -> Result<Response> {
     let pipe = connect_within(name, wait)?;
-    verify_server(pipe.0)?;
+    let server = verify_server(pipe.0)?;
     let deadline = Instant::now() + timeout;
     write_frame(pipe.0, request, None, deadline)?;
-    read_frame(pipe.0, max_reply, None, deadline)
+    let reply = read_frame(pipe.0, max_reply, None, deadline)?;
+    Ok(Response { reply, server })
 }
 
 fn connect_within(name: &str, wait: Duration) -> Result<Handle> {
@@ -377,10 +438,12 @@ fn connect_within(name: &str, wait: Duration) -> Result<Handle> {
 }
 
 /// Whether the listening process is the user's own GoodGood in this session:
-/// the same user, not sandboxed, at medium integrity or above. A process at
-/// medium integrity reads the token of the user's elevated processes too; a
-/// token it cannot read is refused, as nothing else tells who listens.
-fn verify_server(pipe: HANDLE) -> Result<()> {
+/// the same user, not sandboxed, at medium integrity or above, and running
+/// the same executable as this process. A process at medium integrity reads
+/// the token of the user's elevated processes too; a token it cannot read,
+/// or an image that is not this program's, is refused, as nothing else tells
+/// who listens.
+fn verify_server(pipe: HANDLE) -> Result<Server> {
     let mut pid = 0;
     unsafe { GetNamedPipeServerProcessId(pipe, &mut pid) }.map_err(win)?;
     if session_of(pid)? != session_of(std::process::id())? {
@@ -391,8 +454,15 @@ fn verify_server(pipe: HANDLE) -> Result<()> {
     let mut token = HANDLE::default();
     unsafe { OpenProcessToken(process.0, TOKEN_QUERY, &mut token) }.map_err(win)?;
     let token = Handle(token);
-    if security::owners_peer(token.0, &security::current_sid()?)? {
-        Ok(())
+    if !security::owners_peer(token.0, &security::current_sid()?)? {
+        return Err(5);
+    }
+    let server = Server {
+        pid,
+        image: process_image(process.0)?,
+    };
+    if server.is_this_program() {
+        Ok(server)
     } else {
         Err(5)
     }
@@ -428,6 +498,7 @@ fn write_frame(pipe: HANDLE, data: &[u8], stop: Option<HANDLE>, deadline: Instan
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::windows::process::CommandExt;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -638,6 +709,151 @@ mod tests {
         assert!(name.ends_with(&security::current_sid().unwrap()));
         assert!(name.contains(&format!(".{}.", session_of(std::process::id()).unwrap())));
         assert_ne!(name, super::name("other").unwrap());
+    }
+
+    struct Child(std::process::Child);
+
+    impl Child {
+        fn spawn() -> Self {
+            Self(
+                std::process::Command::new("cmd.exe")
+                    .args(["/d", "/c", "pause"])
+                    .stdin(std::process::Stdio::piped())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .creation_flags(0x08000000)
+                    .spawn()
+                    .unwrap(),
+            )
+        }
+    }
+
+    impl Drop for Child {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    #[test]
+    fn the_server_must_run_the_executable_this_process_runs() {
+        assert!(same_program_path(
+            r"C:\Apps\GoodGood.EXE",
+            r"c:\apps\goodgood.exe"
+        ));
+        assert!(same_program_path(
+            r"\\?\C:\Apps\goodgood.exe",
+            r"C:\Apps\goodgood.exe"
+        ));
+        assert!(!same_program_path(
+            r"C:\Apps\goodgood.exe",
+            r"C:\Apps\other.exe"
+        ));
+
+        let current = std::env::current_exe().unwrap();
+        let process = Handle(
+            unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, std::process::id()) }
+                .unwrap(),
+        );
+        let image = process_image(process.0).unwrap();
+        assert!(same_program_path(&image, &current.to_string_lossy()));
+        assert!(
+            Server {
+                pid: std::process::id(),
+                image,
+            }
+            .is_this_program()
+        );
+        assert!(
+            !Server {
+                pid: 0,
+                image: r"C:\Other\goodgood.exe".into(),
+            }
+            .is_this_program()
+        );
+
+        let child = Child::spawn();
+        let other = Handle(
+            unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, child.0.id()) }.unwrap(),
+        );
+        let image = process_image(other.0).unwrap();
+        assert!(!same_program_path(&image, &current.to_string_lossy()));
+        assert!(
+            !Server {
+                pid: child.0.id(),
+                image,
+            }
+            .is_this_program()
+        );
+    }
+
+    #[test]
+    fn a_server_running_another_executable_is_refused() {
+        const ENV: &str = "GOODGOOD_TEST_USER_PIPE_OTHER_SERVER";
+        if let Ok(name) = std::env::var(ENV) {
+            let listener = Listener::open(&name).unwrap();
+            println!("READY");
+            let _ = listener.serve(1024, |request, _| request.to_vec());
+            return;
+        }
+        let current = std::env::current_exe().unwrap();
+        let copied = std::env::temp_dir().join(format!(
+            "goodgood-user-pipe-other-{}-{}.exe",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::copy(&current, &copied).unwrap();
+        let name = test_name("other-image");
+        let mut child = match std::process::Command::new(&copied)
+            .args([
+                "--exact",
+                "user_pipe::tests::a_server_running_another_executable_is_refused",
+                "--nocapture",
+            ])
+            .env(ENV, &name)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(0x08000000)
+            .spawn()
+        {
+            Ok(child) => child,
+            Err(error) => {
+                let _ = std::fs::remove_file(&copied);
+                panic!("helper server could not start: {error}");
+            }
+        };
+        let stdout = child.stdout.take().unwrap();
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            use std::io::BufRead;
+            for line in std::io::BufReader::new(stdout)
+                .lines()
+                .map_while(|line| line.ok())
+            {
+                if line.trim() == "READY" {
+                    let _ = ready_tx.send(());
+                    break;
+                }
+            }
+        });
+        let ready = ready_rx.recv_timeout(Duration::from_secs(15)).is_ok();
+        let result = if ready {
+            ask(
+                &name,
+                b"ping",
+                1024,
+                Duration::from_secs(5),
+                Duration::from_secs(5),
+            )
+        } else {
+            Err(0)
+        };
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = reader.join();
+        let _ = std::fs::remove_file(&copied);
+        assert!(ready, "helper server from another executable did not start");
+        assert_eq!(result, Err(5));
     }
 
     #[test]

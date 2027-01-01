@@ -34,7 +34,8 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+    CoUninitialize,
 };
 use windows::Win32::System::Console::{
     ATTACH_PARENT_PROCESS, AttachConsole, CONSOLE_MODE, CONSOLE_SCREEN_BUFFER_INFO, COORD,
@@ -76,6 +77,7 @@ use windows::Win32::UI::HiDpi::{
     SetThreadDpiAwarenessContext,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
+use windows::Win32::UI::Shell::{FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GetClassNameW, GetWindowRect, GetWindowThreadProcessId,
     IsWindowVisible, LoadStringW, PostMessageW, SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_NOMOVE,
@@ -1034,6 +1036,25 @@ impl Drop for Process {
     }
 }
 
+fn system_powershell_module_path() -> OsString {
+    let system = system_file(r"WindowsPowerShell\v1.0\Modules");
+    let mut path = system.to_string_lossy().into_owned();
+    if let Ok(raw) = unsafe { SHGetKnownFolderPath(&FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, None) }
+    {
+        let program_files = unsafe { raw.to_string() };
+        unsafe { CoTaskMemFree(Some(raw.0.cast())) };
+        if let Ok(program_files) = program_files {
+            path.push(';');
+            path.push_str(
+                &Path::new(&program_files)
+                    .join(r"WindowsPowerShell\Modules")
+                    .to_string_lossy(),
+            );
+        }
+    }
+    OsString::from(path)
+}
+
 fn shell_environment(vars: impl IntoIterator<Item = (OsString, OsString)>) -> Vec<u16> {
     let mut vars: Vec<(OsString, OsString)> = vars
         .into_iter()
@@ -1043,7 +1064,12 @@ fn shell_environment(vars: impl IntoIterator<Item = (OsString, OsString)>) -> Ve
                 .to_string_lossy()
                 .eq_ignore_ascii_case("__COMPAT_LAYER")
         })
+        .filter(|(name, _)| !name.to_string_lossy().eq_ignore_ascii_case("PSModulePath"))
         .collect();
+    vars.push((
+        OsString::from("PSModulePath"),
+        system_powershell_module_path(),
+    ));
     vars.push((
         OsString::from("__COMPAT_LAYER"),
         OsString::from("RunAsInvoker"),
@@ -2433,11 +2459,14 @@ mod tests {
 
     #[test]
     fn shell_environment_drops_code_loading_variables() {
+        let user_modules = r"C:\Users\attacker\Documents\WindowsPowerShell\Modules";
         let vars = [
             (OsString::from("COR_PROFILER"), OsString::from("x")),
             (OsString::from("DOTNET_STARTUP_HOOKS"), OsString::from("y")),
             (OsString::from("__COMPAT_LAYER"), OsString::from("old")),
             (OsString::from("KEEP"), OsString::from("1")),
+            (OsString::from("PSModulePath"), OsString::from(user_modules)),
+            (OsString::from("psmodulepath"), OsString::from("ignored")),
         ];
         let block = shell_environment(vars);
         let text = String::from_utf16_lossy(&block);
@@ -2446,6 +2475,38 @@ mod tests {
         assert!(text.contains("KEEP=1"));
         assert!(text.contains("__COMPAT_LAYER=RunAsInvoker"));
         assert!(!text.contains("old"));
+        assert!(!text.contains(user_modules));
+        assert!(!text.contains("ignored"));
+        let modules: Vec<&str> = text
+            .split('\0')
+            .filter(|entry| {
+                entry
+                    .get(..13)
+                    .is_some_and(|name| name.eq_ignore_ascii_case("PSModulePath="))
+            })
+            .collect();
+        assert_eq!(modules.len(), 1);
+        assert_eq!(
+            &modules[0][13..],
+            system_powershell_module_path().to_string_lossy()
+        );
+        let system_modules = system_file(r"WindowsPowerShell\v1.0\Modules")
+            .to_string_lossy()
+            .into_owned();
+        assert!(modules[0][13..].contains(&system_modules));
+        if let Ok(raw) =
+            unsafe { SHGetKnownFolderPath(&FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, None) }
+        {
+            let program_files = unsafe { raw.to_string() };
+            unsafe { CoTaskMemFree(Some(raw.0.cast())) };
+            if let Ok(program_files) = program_files {
+                let expected = Path::new(&program_files)
+                    .join(r"WindowsPowerShell\Modules")
+                    .to_string_lossy()
+                    .into_owned();
+                assert!(modules[0].contains(&expected));
+            }
+        }
         assert!(block.ends_with(&[0, 0]));
     }
 }

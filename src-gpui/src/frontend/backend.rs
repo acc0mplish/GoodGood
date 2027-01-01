@@ -245,12 +245,6 @@ impl Desktop {
         if pending.command == "audit_forget" {
             return;
         }
-        // The print result and where the report went are not kept with the
-        // other data.
-        if pending.command == "audit_print" {
-            self.audit_report_arrived(&pending.command, &pending.args, result, window, cx);
-            return;
-        }
         // Chosen paths and where the evidence went are not kept with the other
         // data.
         if matches!(
@@ -2370,7 +2364,8 @@ impl Desktop {
                             .get("trafficPort")
                             .map(|input| input.read(cx).value().trim().to_owned())
                             .unwrap_or_default();
-                        let Some(port) = traffic_start_port(&typed) else {
+                        let saved = self.prefs.get::<Value>("trafficPort", Value::Null);
+                        let Some(port) = traffic_start_port_or(&typed, &saved) else {
                             self.traffic_busy = false;
                             self.traffic_error = Some("invalidPort".into());
                             return;
@@ -3195,11 +3190,24 @@ fn startup_failure_kind(scheduled_task: bool, elevated: bool, kind: &str) -> &st
 fn traffic_start_port(typed: &str) -> Option<u16> {
     goodgood_app::traffic::parse_port(typed)
 }
+
+/// A start request with an empty or missing field falls back to the saved
+/// port, then to the default port, instead of failing validation.
+fn traffic_start_port_or(typed: &str, saved: &Value) -> Option<u16> {
+    if typed.is_empty() {
+        Some(
+            goodgood_app::traffic::port_from_value(saved)
+                .unwrap_or(goodgood_app::traffic::DEFAULT_PORT),
+        )
+    } else {
+        traffic_start_port(typed)
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::{
         LogsDialogKey, SearchPlace, logs_dialog_key, search_place, startup_failure_kind,
-        traffic_start_port,
+        traffic_start_port, traffic_start_port_or,
     };
 
     #[test]
@@ -3211,6 +3219,17 @@ mod tests {
         for bad in ["", "0", "65536", "-1", "abc", "127.0.0.1:0", "127.0.0.1:"] {
             assert_eq!(traffic_start_port(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn a_traffic_start_with_an_empty_field_falls_back_to_saved_or_default_port() {
+        use serde_json::{Value, json};
+        let default = goodgood_app::traffic::DEFAULT_PORT;
+        assert_eq!(traffic_start_port_or("", &json!(8080)), Some(8080));
+        assert_eq!(traffic_start_port_or("", &json!("9001")), Some(9001));
+        assert_eq!(traffic_start_port_or("", &Value::Null), Some(default));
+        assert_eq!(traffic_start_port_or("abc", &json!(8080)), None);
+        assert_eq!(traffic_start_port_or("7000", &json!(8080)), Some(7000));
     }
 
     #[test]

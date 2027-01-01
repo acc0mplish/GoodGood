@@ -2,6 +2,7 @@
 use super::*;
 use gpui_kit::base::ElementExt;
 use gpui_kit::base::SelectableText;
+use gpui_kit::component::scroll::ScrollableElement;
 use std::hash::{Hash, Hasher};
 
 impl Desktop {
@@ -290,6 +291,9 @@ impl Desktop {
         let Some(key) = self.selected.get("processes").cloned() else {
             return;
         };
+        if !self.threads_open.borrow().contains(&key) {
+            return;
+        }
         let Some(picked) = self.details_pick(&key) else {
             return;
         };
@@ -415,19 +419,55 @@ impl Desktop {
         cx.notify();
     }
 
-    fn details_threads_section(&self, key: &str) -> AnyElement {
+    fn details_threads_section(&self, key: &str, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
+        let open = self.threads_open.borrow().contains(key);
+        let toggle_id = SharedString::from(format!("threads-{key}"));
+        let toggle_key = key.to_owned();
+        let heading = Button::new(toggle_id.clone())
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .mt(px(20.))
+            .mb(px(6.))
+            .text_size(theme::font(12.))
+            .font_weight(theme::LABEL_WEIGHT)
+            .text_color(p.muted)
+            .accessibility_label(label("details.inspect.tab.threads"))
+            .child(label("details.inspect.tab.threads"))
+            .child(self.moving_icon(
+                &toggle_id,
+                if open { "ChevronUp" } else { "ChevronDown" },
+                Some(p.muted),
+                Some(px(12.)),
+            ))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let mut open = this.threads_open.borrow_mut();
+                if !open.remove(&toggle_key) {
+                    open.insert(toggle_key.clone());
+                }
+                drop(open);
+                cx.notify();
+            }))
+            .into_any_element();
+        let column = div().flex().flex_col().child(heading);
+        if !open {
+            return column.into_any_element();
+        }
         let Some(state) = self
             .data
             .get("detailsThreads")
             .filter(|value| text(value, "key") == key)
         else {
-            return div()
-                .px(px(16.))
-                .py(px(6.))
-                .text_size(theme::font(12.))
-                .text_color(p.muted)
-                .child(label("details.threadSection.loading"))
+            return column
+                .child(
+                    div()
+                        .px(px(16.))
+                        .py(px(6.))
+                        .text_size(theme::font(12.))
+                        .text_color(p.muted)
+                        .child(label("details.threadSection.loading")),
+                )
                 .into_any_element();
         };
         let note = |text_key: &str| {
@@ -441,17 +481,25 @@ impl Desktop {
         };
         let access = text(state, "access");
         if access == "exited" {
-            return note("details.threadSection.exited");
+            return column
+                .child(note("details.threadSection.exited"))
+                .into_any_element();
         }
         if matches!(access, "denied" | "protected") {
-            return note("details.threadSection.denied");
+            return column
+                .child(note("details.threadSection.denied"))
+                .into_any_element();
         }
         if access != "ok" {
-            return note("details.threadSection.unreadable");
+            return column
+                .child(note("details.threadSection.unreadable"))
+                .into_any_element();
         }
         let rows = values(&state["rows"]);
         if rows.is_empty() {
-            return note("details.threadSection.empty");
+            return column
+                .child(note("details.threadSection.empty"))
+                .into_any_element();
         }
         let header = |name: &str, width: Option<Pixels>| {
             div()
@@ -463,6 +511,8 @@ impl Desktop {
         };
         let mut list = div()
             .mx(px(16.))
+            .max_h(px(280.))
+            .overflow_y_scrollbar()
             .rounded(px(6.))
             .border_1()
             .border_color(p.stroke)
@@ -478,18 +528,11 @@ impl Desktop {
                 .border_b_1()
                 .border_color(p.stroke)
                 .child(header("details.inspect.column.tid", Some(px(62.))))
-                .child(header("details.inspect.column.name", None))
-                .child(header("details.inspect.column.state", Some(px(74.))))
+                .child(header("details.inspect.column.state", None))
                 .child(header("details.inspect.column.priority", Some(px(42.))))
                 .child(header("details.inspect.column.share", Some(px(54.)))),
         );
         for row in rows {
-            let name = text(row, "name");
-            let name = if name.is_empty() {
-                label("format.missing")
-            } else {
-                name.to_owned()
-            };
             let state = text(row, "state");
             let state_label = if state.is_empty() {
                 label("format.missing")
@@ -517,8 +560,7 @@ impl Desktop {
                             .text_color(p.muted)
                             .child(row["tid"].to_string()),
                     )
-                    .child(div().flex_1().min_w_0().truncate().child(name))
-                    .child(div().w(px(74.)).flex_shrink_0().child(state_label))
+                    .child(div().flex_1().min_w_0().truncate().child(state_label))
                     .child(
                         div()
                             .w(px(42.))
@@ -528,7 +570,7 @@ impl Desktop {
                     .child(div().w(px(54.)).flex_shrink_0().child(share)),
             );
         }
-        list.into_any_element()
+        column.child(list).into_any_element()
     }
 
     pub(in crate::frontend) fn details_track(
@@ -1194,9 +1236,7 @@ impl Desktop {
             );
         let mut body = div().flex().flex_col().child(head).child(charts);
         if !picked.group {
-            body = body
-                .child(self.details_section_title(label("details.inspect.tab.threads")))
-                .child(self.details_threads_section(key));
+            body = body.child(self.details_threads_section(key, cx));
         }
 
         let pids: HashSet<u64> = picked

@@ -4,6 +4,22 @@
 
 GoodGood の各バージョンにおける、利用者向けの変更内容です。バージョン番号は、年と月、その月のリリース順を付けた 2026.11.0 形式に従います。このファイルは[韓国語の更新履歴](ko-KR.md)を翻訳したもので、各項目が原文に対応しています。
 
+## [2027.1.1](https://github.com/acc0mplish/GoodGood/compare/v2027.1.0...v2027.1.1) - 2027-01-01
+
+### 新機能
+
+- **セキュリティチェックの概要**：準拠率・脆弱・担当者確認・対処可能の数値を「チェック履歴とレポート」カードと同じ行に並べます。カードにはチェック基準、最後のチェック時刻と権限、前回からの準拠率の変化、レポート保存・対処の取り消し・履歴を見るボタンを置き、履歴では最近のチェック・対処・保存レポートを確認できます。（[#123](https://github.com/acc0mplish/GoodGood/issues/123)、[#124](https://github.com/acc0mplish/GoodGood/issues/124)）
+- **ディスク容量の単位**：データと履歴の設定で、ディスク ボリューム・履歴の保存容量・フォルダー使用量の表示単位を自動、MB、MiB、GB、GiB から選べます。（[#130](https://github.com/acc0mplish/GoodGood/issues/130)）
+- **セキュリティチェックの例外表示**：全項目一覧で例外理由が書かれた項目に「例外」バッジを表示し、理由を消すとバッジも消えます。（[#128](https://github.com/acc0mplish/GoodGood/issues/128)）
+
+### 修正
+
+- **セキュリティチェックの対処と出力**：対処の確認で自動対処の項目と手動確認の項目を分け、適用する項目が未選択のときは案内を表示します。印刷ボタンを削除し、例外理由が空の場合は HTML レポートの例外理由欄を出力しません。（[#125](https://github.com/acc0mplish/GoodGood/issues/125)、[#126](https://github.com/acc0mplish/GoodGood/issues/126)、[#127](https://github.com/acc0mplish/GoodGood/issues/127)）
+- **XLSX レポート**：概要・項目別結果・対処履歴のシートをすべて文字で保存し、値のない列は省き、空のセルは `-` で埋めて列をそろえます。証跡画像はレポートフォルダーと HTML・PDF・HWPX にのみ残します。
+- **設定とダイアログ**：スタートアップと通知領域の強制終了ショートカットの翻訳されたタイトルと説明を直し、警告履歴とシステム状態スナップショットのダイアログが開くようにします。（[#129](https://github.com/acc0mplish/GoodGood/issues/129)、[#131](https://github.com/acc0mplish/GoodGood/issues/131)、[#135](https://github.com/acc0mplish/GoodGood/issues/135)）
+- **プロセスとトラフィック**：プロセス詳細のスレッド一覧を既定で折りたたみ、名前列を削除し、展開時は高さを制限してスクロールできるようにします。停止後のトラフィック プロキシは入力欄が空でも保存済みまたは既定のポートで開始します。（[#133](https://github.com/acc0mplish/GoodGood/issues/133)、[#134](https://github.com/acc0mplish/GoodGood/issues/134)）
+- **概要ページの整理**：ナビゲーションと開始ページの選択から概要ページを外し、保存された概要の開始設定はプロセスページで開きます。（[#132](https://github.com/acc0mplish/GoodGood/issues/132)）
+
 ## [2027.1.0](https://github.com/acc0mplish/GoodGood/compare/v2026.12.5...v2027.1.0) - 2027-01-01
 
 ### 新機能

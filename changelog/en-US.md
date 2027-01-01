@@ -4,6 +4,22 @@
 
 User-visible changes in each GoodGood release. Version numbers follow the 2026.11.0 format: the year, the month and the order of the release within that month. This file is translated from the [Korean changelog](ko-KR.md), entry for entry.
 
+## [2027.1.1](https://github.com/acc0mplish/GoodGood/compare/v2027.1.0...v2027.1.1) - 2027-01-01
+
+### Features
+
+- **Security audit overview**: Place the compliance, vulnerable, reviewer check and remediable figures beside a Check history & reports card in one row. The card shows the audit standard, last check time and privilege, compliance change since the previous check, and Report save, Undo remedies and View history buttons; View history lists recent checks, remedies and saved reports. ([#123](https://github.com/acc0mplish/GoodGood/issues/123), [#124](https://github.com/acc0mplish/GoodGood/issues/124))
+- **Disk capacity units**: Choose the unit for disk volumes, saved history size and folder usage from Automatic, MB, MiB, GB and GiB in Data and history settings. ([#130](https://github.com/acc0mplish/GoodGood/issues/130))
+- **Security audit exceptions**: Show an Exception badge on items with an exception reason in the all items list, and remove the badge when the reason is cleared. ([#128](https://github.com/acc0mplish/GoodGood/issues/128))
+
+### Fixes
+
+- **Security audit remedies and output**: Separate automatic remedies from manual check items in remedy review and explain when no item is selected to apply. Remove the print button and omit the exception reason field from the HTML report when its reason is empty. ([#125](https://github.com/acc0mplish/GoodGood/issues/125), [#126](https://github.com/acc0mplish/GoodGood/issues/126), [#127](https://github.com/acc0mplish/GoodGood/issues/127))
+- **XLSX report**: Write the summary, item results and remedy history sheets as text, leave out columns with no values and fill empty cells with `-` so columns stay aligned. Evidence pictures remain in the report folder and in HTML, PDF and HWPX only.
+- **Settings and dialogs**: Fix the translated title and description of the force-quit shortcut in Startup and notification area, and make the alert history and system state snapshot dialogs open. ([#129](https://github.com/acc0mplish/GoodGood/issues/129), [#131](https://github.com/acc0mplish/GoodGood/issues/131), [#135](https://github.com/acc0mplish/GoodGood/issues/135))
+- **Processes and traffic**: Collapse the process details thread list by default, remove its name column and limit its height with scrolling when expanded. Start the traffic proxy with the saved or default port when the field is empty after stopping it. ([#133](https://github.com/acc0mplish/GoodGood/issues/133), [#134](https://github.com/acc0mplish/GoodGood/issues/134))
+- **Overview page cleanup**: Remove the Overview page from navigation and start page choices, and open a saved Overview start setting on the Processes page. ([#132](https://github.com/acc0mplish/GoodGood/issues/132))
+
 ## [2027.1.0](https://github.com/acc0mplish/GoodGood/compare/v2026.12.5...v2027.1.0) - 2027-01-01
 
 ### Features

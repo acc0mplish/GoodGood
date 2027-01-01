@@ -4,6 +4,22 @@
 
 Cambios visibles para el usuario en cada versión de GoodGood. La numeración sigue el formato 2026.11.0: el año, el mes y el orden de la versión dentro de ese mes. Este archivo es una traducción del [registro de cambios en coreano](ko-KR.md), con correspondencia entrada por entrada.
 
+## [2027.1.1](https://github.com/acc0mplish/GoodGood/compare/v2027.1.0...v2027.1.1) - 2027-01-01
+
+### Nuevas funciones
+
+- **Resumen de auditoría de seguridad**: Coloque las cifras de cumplimiento, vulnerables, comprobación manual y remediables junto a la tarjeta Historial y informes en una fila. La tarjeta muestra el criterio, la última comprobación con su privilegio, el cambio de cumplimiento respecto a la anterior y los botones Guardar informe, Deshacer acciones y Ver historial; Ver historial reúne comprobaciones, acciones e informes guardados recientes. ([#123](https://github.com/acc0mplish/GoodGood/issues/123), [#124](https://github.com/acc0mplish/GoodGood/issues/124))
+- **Unidades de capacidad de disco**: Elija en Datos e historial la unidad para volúmenes de disco, tamaño del historial guardado y uso por carpeta entre Automático, MB, MiB, GB y GiB. ([#130](https://github.com/acc0mplish/GoodGood/issues/130))
+- **Excepciones en la auditoría de seguridad**: Muestre una insignia de Excepción en los elementos con motivo de excepción de la lista completa y retírela al borrar el motivo. ([#128](https://github.com/acc0mplish/GoodGood/issues/128))
+
+### Correcciones
+
+- **Acciones y salida de la auditoría**: Separe las acciones automáticas de los elementos de comprobación manual en la revisión e indique cuándo no hay elementos seleccionados para aplicar. Quite el botón Imprimir y omita el campo de motivo de excepción en el informe HTML cuando esté vacío. ([#125](https://github.com/acc0mplish/GoodGood/issues/125), [#126](https://github.com/acc0mplish/GoodGood/issues/126), [#127](https://github.com/acc0mplish/GoodGood/issues/127))
+- **Informe XLSX**: Guarde como texto las hojas de resumen, resultados por elemento e historial de acciones, omita las columnas sin valores y rellene las celdas vacías con `-` para alinear las columnas. Las imágenes de evidencia quedan solo en la carpeta del informe y en HTML, PDF y HWPX.
+- **Configuración y diálogos**: Corrija el título y la descripción traducidos del atajo de cierre forzado en Inicio y área de notificación, y haga que se abran los diálogos de historial de alertas e instantánea del estado del sistema. ([#129](https://github.com/acc0mplish/GoodGood/issues/129), [#131](https://github.com/acc0mplish/GoodGood/issues/131), [#135](https://github.com/acc0mplish/GoodGood/issues/135))
+- **Procesos y tráfico**: Contraiga de forma predeterminada la lista de subprocesos de los detalles del proceso, elimine su columna de nombre y limite su altura con desplazamiento al expandirla. Inicie el proxy de tráfico con el puerto guardado o predeterminado cuando el campo esté vacío tras detenerlo. ([#133](https://github.com/acc0mplish/GoodGood/issues/133), [#134](https://github.com/acc0mplish/GoodGood/issues/134))
+- **Limpieza de la página Resumen**: Quite Resumen de la navegación y de las páginas de inicio, y abra en Procesos el inicio guardado como Resumen. ([#132](https://github.com/acc0mplish/GoodGood/issues/132))
+
 ## [2027.1.0](https://github.com/acc0mplish/GoodGood/compare/v2026.12.5...v2027.1.0) - 2027-01-01
 
 ### Nuevas funciones

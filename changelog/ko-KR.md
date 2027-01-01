@@ -4,6 +4,22 @@
 
 GoodGood 각 버전에서 사용자가 확인할 수 있는 변경 사항입니다. 버전 번호는 연도와 월, 그 달의 릴리즈 순서를 붙인 2026.11.0 형식을 따릅니다. 이 파일이 원문이며, 다른 언어의 변경 기록은 이 파일을 항목별로 번역한 것입니다.
 
+## [2027.1.1](https://github.com/acc0mplish/GoodGood/compare/v2027.1.0...v2027.1.1) - 2027-01-01
+
+### 새 기능
+
+- **보안 점검 개요**: 준수율·취약·담당자 확인·조치 가능 지표와 함께 점검 이력 & 리포트 카드를 한 줄에 배치합니다. 카드에 점검 기준, 마지막 점검 시각과 권한, 이전 점검 대비 준수율 변화, 리포트 저장·조치 되돌리기·이력 보기 단추를 두며, 이력 보기에서 최근 점검·조치·저장 리포트를 모두 확인합니다. ([#123](https://github.com/acc0mplish/GoodGood/issues/123), [#124](https://github.com/acc0mplish/GoodGood/issues/124))
+- **디스크 용량 단위**: 데이터 및 기록 설정에서 디스크 볼륨·기록 저장 크기·폴더 사용량에 쓸 단위를 자동, MB, MiB, GB, GiB 중에서 고릅니다. ([#130](https://github.com/acc0mplish/GoodGood/issues/130))
+- **보안 점검 예외 표시**: 전체 항목 목록에서 예외 사유가 적힌 항목에 “예외” 뱃지를 표시하고, 사유를 지우면 뱃지도 사라집니다. ([#128](https://github.com/acc0mplish/GoodGood/issues/128))
+
+### 수정
+
+- **보안 점검 조치와 출력**: 조치 검토에서 자동 조치 항목과 수동 확인 항목을 나눠 보여 주고, 적용할 항목을 선택하지 않았을 때 안내를 표시합니다. 인쇄 버튼을 제거하고, 예외 사유가 비어 있으면 HTML 리포트의 예외 사유 칸을 출력하지 않습니다. ([#125](https://github.com/acc0mplish/GoodGood/issues/125), [#126](https://github.com/acc0mplish/GoodGood/issues/126), [#127](https://github.com/acc0mplish/GoodGood/issues/127))
+- **XLSX 리포트**: 요약·항목별 결과·조치 내역 시트를 모두 글자로 저장하고, 값이 없는 열은 빼며 빈 칸은 `-`로 채워 열이 어긋나지 않게 합니다. 증적 그림은 리포트 폴더와 HTML·PDF·HWPX에만 남깁니다.
+- **설정과 대화 상자**: 시작프로그램 및 알림영역의 강제 종료 단축키 제목과 설명 번역을 고치고, 경고 이력 보기와 시스템 상태 스냅숏 대화 상자가 열리게 합니다. ([#129](https://github.com/acc0mplish/GoodGood/issues/129), [#131](https://github.com/acc0mplish/GoodGood/issues/131), [#135](https://github.com/acc0mplish/GoodGood/issues/135))
+- **프로세스와 트래픽**: 프로세스 상세 스레드 목록을 기본으로 접고 이름 열을 빼며, 펼칠 때 높이를 제한해 스크롤합니다. 트래픽 프록시가 중지된 상태에서 입력 값이 비어 있으면 저장한 포트나 기본 포트로 시작합니다. ([#133](https://github.com/acc0mplish/GoodGood/issues/133), [#134](https://github.com/acc0mplish/GoodGood/issues/134))
+- **개요 페이지 정리**: 탐색과 시작 페이지 선택에서 개요 페이지를 제거하고, 저장된 개요 시작 설정은 프로세스 페이지로 엽니다. ([#132](https://github.com/acc0mplish/GoodGood/issues/132))
+
 ## [2027.1.0](https://github.com/acc0mplish/GoodGood/compare/v2026.12.5...v2027.1.0) - 2027-01-01
 
 ### 새 기능

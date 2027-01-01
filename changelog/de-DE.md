@@ -4,6 +4,22 @@
 
 Für Benutzer sichtbare Änderungen der einzelnen GoodGood-Versionen. Die Versionsnummern folgen dem Format 2026.11.0: das Jahr, der Monat und die Ordnungszahl der Veröffentlichung in diesem Monat. Diese Datei ist eine Übersetzung des [koreanischen Änderungsprotokolls](ko-KR.md) und entspricht ihm Eintrag für Eintrag.
 
+## [2027.1.1](https://github.com/acc0mplish/GoodGood/compare/v2027.1.0...v2027.1.1) - 2027-01-01
+
+### Neue Funktionen
+
+- **Übersicht der Sicherheitsprüfung**: Stellen Sie die Kennzahlen zu Erfüllung, anfälligen, manuell zu prüfenden und behebbaren Elementen neben die Karte Prüfverlauf & Berichte in eine Zeile. Die Karte zeigt Prüfstandard, letzte Prüfung mit Berechtigung, die Änderung der Erfüllung zur vorherigen Prüfung und die Schaltflächen Bericht speichern, Maßnahmen zurücknehmen und Verlauf ansehen; im Verlauf stehen Prüfungen, Maßnahmen und gespeicherte Berichte. ([#123](https://github.com/acc0mplish/GoodGood/issues/123), [#124](https://github.com/acc0mplish/GoodGood/issues/124))
+- **Einheiten der Datenträgerkapazität**: Wählen Sie unter Daten und Verlauf die Einheit für Datenträgervolumes, gespeicherte Verlaufsgröße und Ordnernutzung aus Automatisch, MB, MiB, GB und GiB. ([#130](https://github.com/acc0mplish/GoodGood/issues/130))
+- **Ausnahmen der Sicherheitsprüfung**: Kennzeichnen Sie Elemente mit Ausnahmegrund in der Gesamtliste mit dem Abzeichen Ausnahme und entfernen Sie es beim Löschen des Grundes. ([#128](https://github.com/acc0mplish/GoodGood/issues/128))
+
+### Fehlerbehebungen
+
+- **Maßnahmen und Ausgabe der Sicherheitsprüfung**: Trennen Sie automatische Maßnahmen von manuell zu prüfenden Elementen in der Maßnahmenprüfung und zeigen Sie einen Hinweis, wenn nichts zum Anwenden ausgewählt ist. Entfernen Sie die Schaltfläche Drucken und lassen Sie das Feld Ausnahmegrund im HTML-Bericht leer weg, wenn kein Grund eingetragen ist. ([#125](https://github.com/acc0mplish/GoodGood/issues/125), [#126](https://github.com/acc0mplish/GoodGood/issues/126), [#127](https://github.com/acc0mplish/GoodGood/issues/127))
+- **XLSX-Bericht**: Schreiben Sie die Blätter Übersicht, elementweise Ergebnisse und Maßnahmenverlauf als Text, lassen Sie Spalten ohne Werte weg und füllen Sie leere Zellen mit `-`, damit die Spalten ausgerichtet bleiben. Belegbilder bleiben nur im Berichtsordner sowie in HTML, PDF und HWPX.
+- **Einstellungen und Dialoge**: Korrigieren Sie Titel und Beschreibung der übersetzten Beenden-Verknüpfung unter Start und Infobereich und öffnen Sie die Dialoge für Warnungsverlauf und Systemzustands-Snapshot. ([#129](https://github.com/acc0mplish/GoodGood/issues/129), [#131](https://github.com/acc0mplish/GoodGood/issues/131), [#135](https://github.com/acc0mplish/GoodGood/issues/135))
+- **Prozesse und Verkehr**: Klappen Sie die Thread-Liste in den Prozessdetails standardmäßig ein, entfernen Sie die Namensspalte und begrenzen Sie die Höhe beim Aufklappen mit Scrollen. Starten Sie den Verkehrsproxy mit dem gespeicherten oder Standardport, wenn das Feld nach dem Stoppen leer ist. ([#133](https://github.com/acc0mplish/GoodGood/issues/133), [#134](https://github.com/acc0mplish/GoodGood/issues/134))
+- **Aufräumen der Übersichtsseite**: Entfernen Sie die Übersichtsseite aus Navigation und Startseitenauswahl und öffnen Sie eine gespeicherte Übersichts-Startseite auf der Prozessseite. ([#132](https://github.com/acc0mplish/GoodGood/issues/132))
+
 ## [2027.1.0](https://github.com/acc0mplish/GoodGood/compare/v2026.12.5...v2027.1.0) - 2027-01-01
 
 ### Neue Funktionen

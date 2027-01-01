@@ -4,6 +4,12 @@
 
 Modifications visibles par les utilisateurs dans chaque version de GoodGood. Les numéros de version suivent le format 2027.1.2-1 : la date et l’ordre de la version ce jour-là. Ce fichier est traduit du [journal des modifications en coréen](ko-KR.md), auquel il correspond entrée par entrée.
 
+## [2027.1.2-1](https://github.com/acc0mplish/GoodGood/compare/v2027.1.1...v2027.1.2-1) - 2027-01-01
+
+### Corrections
+
+- **Affichage de la version** : Les numéros de version affichent la date et l'ordre du lancement du jour (par exemple `2027.1.2-1`), et la vérification des mises à jour ainsi que la détection des versions stables suivent le même format.
+
 ## [2027.1.1](https://github.com/acc0mplish/GoodGood/compare/v2027.1.0...v2027.1.1) - 2027-01-01
 
 ### Nouvelles fonctionnalités

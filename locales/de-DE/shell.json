@@ -292,5 +292,29 @@
       "start": "Startzeit",
       "end": "Endzeit"
     }
+  },
+  "audioAction": {
+    "micTitle": "Alle Mikrofone",
+    "micMutedTitle": "Alle Mikrofone stummgeschaltet",
+    "micRestoredTitle": "Mikrofon-Stummschaltung aufgehoben",
+    "playbackTitle": "Standard-Wiedergabegerät",
+    "recordingTitle": "Standard-Aufnahmegerät",
+    "failedTitle": "Audiogeräteaktion fehlgeschlagen",
+    "unknownDevice": "Unbekanntes Gerät",
+    "stateMuted": "Stumm",
+    "stateUnmuted": "Ton an",
+    "deviceLine": "{name}: {state}",
+    "moreDevices": "{count} weitere",
+    "noMicrophones": "Keine aktiven Aufnahmegeräte.",
+    "noPlayback": "Keine aktiven Wiedergabegeräte.",
+    "noRecording": "Keine aktiven Aufnahmegeräte.",
+    "error": {
+      "com": "Verbindung zum Windows-Audiodienst fehlgeschlagen (Fehler {code}).",
+      "unavailable": "Windows-Audiogeräte konnten nicht geöffnet werden (Fehler {code}).",
+      "enumeration": "Audiogeräteliste konnte nicht gelesen werden (Fehler {code}).",
+      "mute": "Mikrofon-Stummschaltung konnte nicht geändert werden (Fehler {code}).",
+      "setDefault": "Standardgerät konnte nicht geändert werden (Fehler {code}).",
+      "noDevices": "Keine aktiven Audiogeräte."
+    }
   }
 }

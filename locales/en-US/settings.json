@@ -165,6 +165,18 @@
       "title": "Force-quit the foreground app",
       "desc": "Ends the active window's process immediately when a full-screen app stops responding. Off by default."
     },
+    "micMute": {
+      "title": "Mute all microphones",
+      "desc": "Mutes or restores every recording device. Off by default."
+    },
+    "nextPlayback": {
+      "title": "Next playback device",
+      "desc": "Switches the default playback device. Off by default."
+    },
+    "nextRecording": {
+      "title": "Next recording device",
+      "desc": "Switches the default recording device. Off by default."
+    },
     "help": "Press and release a key combination to save it. Esc cancels; Backspace turns the shortcut off.",
     "recording": "Press a new key combination…",
     "change": "Change",

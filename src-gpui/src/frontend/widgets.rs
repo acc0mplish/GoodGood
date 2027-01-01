@@ -59,6 +59,151 @@ pub(in crate::frontend) enum HotkeyTarget {
     #[default]
     Main,
     Kill,
+    MicMute,
+    NextPlayback,
+    NextRecording,
+}
+
+impl HotkeyTarget {
+    pub fn hotkey_field(self) -> &'static str {
+        match self {
+            Self::Main => "hotkey",
+            Self::Kill => "killHotkey",
+            Self::MicMute => "micMuteHotkey",
+            Self::NextPlayback => "nextPlaybackHotkey",
+            Self::NextRecording => "nextRecordingHotkey",
+        }
+    }
+
+    pub fn enabled_field(self) -> &'static str {
+        match self {
+            Self::Main => "hotkeyEnabled",
+            Self::Kill => "killHotkeyEnabled",
+            Self::MicMute => "micMuteHotkeyEnabled",
+            Self::NextPlayback => "nextPlaybackHotkeyEnabled",
+            Self::NextRecording => "nextRecordingHotkeyEnabled",
+        }
+    }
+
+    pub fn error_field(self) -> &'static str {
+        match self {
+            Self::Main => "hotkeyError",
+            Self::Kill => "killHotkeyError",
+            Self::MicMute => "micMuteHotkeyError",
+            Self::NextPlayback => "nextPlaybackHotkeyError",
+            Self::NextRecording => "nextRecordingHotkeyError",
+        }
+    }
+
+    pub fn default_field(self) -> &'static str {
+        match self {
+            Self::Main => "defaultHotkey",
+            Self::Kill => "defaultKillHotkey",
+            Self::MicMute => "defaultMicMuteHotkey",
+            Self::NextPlayback => "defaultNextPlaybackHotkey",
+            Self::NextRecording => "defaultNextRecordingHotkey",
+        }
+    }
+
+    pub(in crate::frontend) fn title_key(self) -> &'static str {
+        match self {
+            Self::Main => "settings.hotkey.title",
+            Self::Kill => "settings.hotkey.killHotkey.title",
+            Self::MicMute => "settings.hotkey.micMute.title",
+            Self::NextPlayback => "settings.hotkey.nextPlayback.title",
+            Self::NextRecording => "settings.hotkey.nextRecording.title",
+        }
+    }
+
+    pub(in crate::frontend) fn desc_key(self) -> &'static str {
+        match self {
+            Self::Main => "settings.hotkey.desc",
+            Self::Kill => "settings.hotkey.killHotkey.desc",
+            Self::MicMute => "settings.hotkey.micMute.desc",
+            Self::NextPlayback => "settings.hotkey.nextPlayback.desc",
+            Self::NextRecording => "settings.hotkey.nextRecording.desc",
+        }
+    }
+
+    pub fn prefix(self) -> &'static str {
+        match self {
+            Self::Main => "hotkey-",
+            Self::Kill => "kill-hotkey-",
+            Self::MicMute => "mic-mute-hotkey-",
+            Self::NextPlayback => "next-playback-hotkey-",
+            Self::NextRecording => "next-recording-hotkey-",
+        }
+    }
+
+    pub(in crate::frontend) fn setting_id(self) -> &'static str {
+        match self {
+            Self::Main => "setting-hotkey",
+            Self::Kill => "setting-kill-hotkey",
+            Self::MicMute => "setting-mic-mute-hotkey",
+            Self::NextPlayback => "setting-next-playback-hotkey",
+            Self::NextRecording => "setting-next-recording-hotkey",
+        }
+    }
+
+    pub(in crate::frontend) fn tint_key(self) -> &'static str {
+        match self {
+            Self::Main => "hotkey",
+            Self::Kill => "killHotkey",
+            Self::MicMute => "micMuteHotkey",
+            Self::NextPlayback => "nextPlaybackHotkey",
+            Self::NextRecording => "nextRecordingHotkey",
+        }
+    }
+
+    pub(in crate::frontend) fn icon(self) -> &'static str {
+        match self {
+            Self::Main => "KeyboardIcon",
+            Self::Kill => "EndIcon",
+            Self::MicMute => "VolumeXIcon",
+            Self::NextPlayback => "Volume2Icon",
+            Self::NextRecording => "Volume1Icon",
+        }
+    }
+
+    pub fn suspend_command(self) -> &'static str {
+        match self {
+            Self::Main => "suspend_hotkey",
+            Self::Kill => "suspend_kill_hotkey",
+            Self::MicMute => "suspend_mic_mute_hotkey",
+            Self::NextPlayback => "suspend_next_playback_hotkey",
+            Self::NextRecording => "suspend_next_recording_hotkey",
+        }
+    }
+
+    pub fn resume_command(self) -> &'static str {
+        match self {
+            Self::Main => "resume_hotkey",
+            Self::Kill => "resume_kill_hotkey",
+            Self::MicMute => "resume_mic_mute_hotkey",
+            Self::NextPlayback => "resume_next_playback_hotkey",
+            Self::NextRecording => "resume_next_recording_hotkey",
+        }
+    }
+
+    pub fn set_command(self) -> &'static str {
+        match self {
+            Self::Main => "set_hotkey",
+            Self::Kill => "set_kill_hotkey",
+            Self::MicMute => "set_mic_mute_hotkey",
+            Self::NextPlayback => "set_next_playback_hotkey",
+            Self::NextRecording => "set_next_recording_hotkey",
+        }
+    }
+
+    pub fn set_enabled_command(self) -> &'static str {
+        match self {
+            Self::Main => "set_hotkey_enabled",
+            Self::Kill => "set_kill_hotkey_enabled",
+            Self::MicMute => "set_mic_mute_hotkey_enabled",
+            Self::NextPlayback => "set_next_playback_hotkey_enabled",
+            Self::NextRecording => "set_next_recording_hotkey_enabled",
+        }
+    }
 }
 
 /// The show/hide hotkey card's recording session.

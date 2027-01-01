@@ -165,6 +165,18 @@
       "title": "App im Vordergrund sofort beenden",
       "desc": "Beendet den Prozess des aktiven Fensters sofort, wenn eine Vollbild-App nicht mehr reagiert. Standardmäßig aus."
     },
+    "micMute": {
+      "title": "Alle Mikrofone stummschalten",
+      "desc": "Schaltet alle Aufnahmegeräte stumm oder stellt sie wieder her. Standardmäßig aus."
+    },
+    "nextPlayback": {
+      "title": "Nächstes Wiedergabegerät",
+      "desc": "Wechselt das Standard-Wiedergabegerät. Standardmäßig aus."
+    },
+    "nextRecording": {
+      "title": "Nächstes Aufnahmegerät",
+      "desc": "Wechselt das Standard-Aufnahmegerät. Standardmäßig aus."
+    },
     "help": "Drücken Sie eine Tastenkombination und lassen Sie sie wieder los, um sie zu speichern. Esc bricht ab; Mit der Rücktaste wird die Tastenkombination deaktiviert.",
     "recording": "Drücken Sie eine neue Tastenkombination…",
     "change": "Ändern",

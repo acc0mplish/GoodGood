@@ -292,5 +292,29 @@
       "start": "開始時刻",
       "end": "終了時刻"
     }
+  },
+  "audioAction": {
+    "micTitle": "すべてのマイク",
+    "micMutedTitle": "すべてのマイクをミュート",
+    "micRestoredTitle": "マイクのミュートを元に戻しました",
+    "playbackTitle": "既定の再生デバイス",
+    "recordingTitle": "既定の録音デバイス",
+    "failedTitle": "オーディオ デバイスの操作に失敗しました",
+    "unknownDevice": "不明なデバイス",
+    "stateMuted": "ミュート",
+    "stateUnmuted": "ミュート解除",
+    "deviceLine": "{name}: {state}",
+    "moreDevices": "他 {count} 件",
+    "noMicrophones": "有効な録音デバイスがありません。",
+    "noPlayback": "有効な再生デバイスがありません。",
+    "noRecording": "有効な録音デバイスがありません。",
+    "error": {
+      "com": "Windows オーディオ サービスに接続できませんでした (エラー {code})。",
+      "unavailable": "Windows オーディオ デバイスを開けませんでした (エラー {code})。",
+      "enumeration": "オーディオ デバイスの一覧を読み取れませんでした (エラー {code})。",
+      "mute": "マイクのミュート状態を変更できませんでした (エラー {code})。",
+      "setDefault": "既定のデバイスを変更できませんでした (エラー {code})。",
+      "noDevices": "有効なオーディオ デバイスがありません。"
+    }
   }
 }

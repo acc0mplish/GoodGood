@@ -292,5 +292,29 @@
       "start": "Start time",
       "end": "End time"
     }
+  },
+  "audioAction": {
+    "micTitle": "All microphones",
+    "micMutedTitle": "All microphones muted",
+    "micRestoredTitle": "Microphone mute restored",
+    "playbackTitle": "Default playback device",
+    "recordingTitle": "Default recording device",
+    "failedTitle": "Audio device action failed",
+    "unknownDevice": "Unknown device",
+    "stateMuted": "Muted",
+    "stateUnmuted": "Unmuted",
+    "deviceLine": "{name}: {state}",
+    "moreDevices": "{count} more",
+    "noMicrophones": "No active recording devices.",
+    "noPlayback": "No active playback devices.",
+    "noRecording": "No active recording devices.",
+    "error": {
+      "com": "Could not connect to the Windows audio service (error {code}).",
+      "unavailable": "Could not open the Windows audio devices (error {code}).",
+      "enumeration": "Could not read the audio device list (error {code}).",
+      "mute": "Could not change the microphone mute state (error {code}).",
+      "setDefault": "Could not change the default device (error {code}).",
+      "noDevices": "No active audio devices."
+    }
   }
 }

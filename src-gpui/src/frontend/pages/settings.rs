@@ -1845,6 +1845,18 @@ impl Desktop {
                     CardWidth::Full,
                     self.hotkey_card(settings, HotkeyTarget::Kill, window, cx),
                 ));
+                cards.push((
+                    CardWidth::Full,
+                    self.hotkey_card(settings, HotkeyTarget::MicMute, window, cx),
+                ));
+                cards.push((
+                    CardWidth::Full,
+                    self.hotkey_card(settings, HotkeyTarget::NextPlayback, window, cx),
+                ));
+                cards.push((
+                    CardWidth::Full,
+                    self.hotkey_card(settings, HotkeyTarget::NextRecording, window, cx),
+                ));
                 let view = self
                     .btn(
                         "shortcuts",
@@ -4714,40 +4726,15 @@ impl Desktop {
     ) -> AnyElement {
         let p = self.palette;
         let card = &self.ui.hotkey;
-        let (
-            hotkey_field,
-            enabled_field,
-            error_field,
-            default_field,
-            title_key,
-            desc_key,
-            prefix,
-            setting_id,
-            tint_key,
-        ) = match target {
-            HotkeyTarget::Main => (
-                "hotkey",
-                "hotkeyEnabled",
-                "hotkeyError",
-                "defaultHotkey",
-                "settings.hotkey.title",
-                "settings.hotkey.desc",
-                "hotkey-",
-                "setting-hotkey",
-                "hotkey",
-            ),
-            HotkeyTarget::Kill => (
-                "killHotkey",
-                "killHotkeyEnabled",
-                "killHotkeyError",
-                "defaultKillHotkey",
-                "settings.hotkey.killHotkey.title",
-                "settings.hotkey.killHotkey.desc",
-                "kill-hotkey-",
-                "setting-kill-hotkey",
-                "killHotkey",
-            ),
-        };
+        let hotkey_field = target.hotkey_field();
+        let enabled_field = target.enabled_field();
+        let error_field = target.error_field();
+        let default_field = target.default_field();
+        let title_key = target.title_key();
+        let desc_key = target.desc_key();
+        let prefix = target.prefix();
+        let setting_id = target.setting_id();
+        let tint_key = target.tint_key();
         let owns = card.target == target;
         let mode = if owns { card.mode } else { HotkeyMode::Idle };
         let done = owns.then(|| card.done.clone()).flatten();
@@ -4831,13 +4818,12 @@ impl Desktop {
             .gap(px(16.))
             .px(px(16.))
             .py(px(14.))
-            .child(div().w(px(20.)).flex_shrink_0().child(self.glyph(
-                if target == HotkeyTarget::Main {
-                    "KeyboardIcon"
-                } else {
-                    "EndIcon"
-                },
-            )))
+            .child(
+                div()
+                    .w(px(20.))
+                    .flex_shrink_0()
+                    .child(self.glyph(target.icon())),
+            )
             .child(
                 div()
                     .flex_1()
@@ -5027,10 +5013,7 @@ impl Desktop {
             );
         }
         if idle && failed {
-            let resume = match target {
-                HotkeyTarget::Main => "resume_hotkey",
-                HotkeyTarget::Kill => "resume_kill_hotkey",
-            };
+            let resume = target.resume_command();
             controls = controls.child(
                 self.btn(
                     format!("{prefix}retry"),
@@ -5145,10 +5128,8 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         let target = self.ui.hotkey.target;
-        let (suspend, prefix) = match target {
-            HotkeyTarget::Main => ("suspend_hotkey", "hotkey-"),
-            HotkeyTarget::Kill => ("suspend_kill_hotkey", "kill-hotkey-"),
-        };
+        let suspend = target.suspend_command();
+        let prefix = target.prefix();
         // Each start renews the host's wait for the hotkey to come back.
         self.request(suspend, json!({}), None, window, cx);
         let card = &mut self.ui.hotkey;
@@ -5181,10 +5162,8 @@ impl Desktop {
         if !keep_message {
             card.message = None;
         }
-        let (resume_command, prefix) = match target {
-            HotkeyTarget::Main => ("resume_hotkey", "hotkey-"),
-            HotkeyTarget::Kill => ("resume_kill_hotkey", "kill-hotkey-"),
-        };
+        let resume_command = target.resume_command();
+        let prefix = target.prefix();
         if resume {
             self.request(resume_command, json!({}), Some("settings"), window, cx);
         }
@@ -5212,10 +5191,7 @@ impl Desktop {
         if !off {
             card.flash = Some(Instant::now());
         }
-        let prefix = match target {
-            HotkeyTarget::Main => "hotkey-",
-            HotkeyTarget::Kill => "kill-hotkey-",
-        };
+        let prefix = target.prefix();
         self.focus_for(&format!("{prefix}change"), cx)
             .focus(window, cx);
         cx.notify();
@@ -5223,10 +5199,7 @@ impl Desktop {
 
     fn save_hotkey(&mut self, hotkey: String, window: &mut Window, cx: &mut Context<Self>) {
         let target = self.ui.hotkey.target;
-        let command = match target {
-            HotkeyTarget::Main => "set_hotkey",
-            HotkeyTarget::Kill => "set_kill_hotkey",
-        };
+        let command = target.set_command();
         let card = &mut self.ui.hotkey;
         card.candidate = hotkey.clone();
         card.mode = HotkeyMode::Saving;
@@ -5247,10 +5220,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let command = match target {
-            HotkeyTarget::Main => "set_hotkey_enabled",
-            HotkeyTarget::Kill => "set_kill_hotkey_enabled",
-        };
+        let command = target.set_enabled_command();
         self.ui.hotkey.target = target;
         self.ui.hotkey.done = None;
         self.ui.hotkey.message = None;
@@ -5270,10 +5240,8 @@ impl Desktop {
                 card.message = Some(HotkeyMessage::Warning(warnings, hotkey));
                 card.mode = HotkeyMode::Confirm;
                 card.last_key = Some(Instant::now());
-                let (suspend, prefix) = match target {
-                    HotkeyTarget::Main => ("suspend_hotkey", "hotkey-"),
-                    HotkeyTarget::Kill => ("suspend_kill_hotkey", "kill-hotkey-"),
-                };
+                let suspend = target.suspend_command();
+                let prefix = target.prefix();
                 self.request(suspend, json!({}), None, window, cx);
                 self.focus_for(&format!("{prefix}again"), cx)
                     .focus(window, cx);
@@ -5344,10 +5312,7 @@ impl Desktop {
             Effect::Cancel => self.finish_hotkey(true, false, window, cx),
             Effect::Disable => {
                 let target = self.ui.hotkey.target;
-                let command = match target {
-                    HotkeyTarget::Main => "set_hotkey_enabled",
-                    HotkeyTarget::Kill => "set_kill_hotkey_enabled",
-                };
+                let command = target.set_enabled_command();
                 self.ui.hotkey.mode = HotkeyMode::Saving;
                 self.ui.hotkey.candidate.clear();
                 self.ui.errors.insert("hotkeyOff".into(), "1".into());
@@ -5590,18 +5555,22 @@ impl Desktop {
                 self.data.remove("historyUsage");
                 self.request("history_usage", json!({}), Some("historyUsage"), window, cx);
             }
-            "set_hotkey" | "set_kill_hotkey" => {
+            "set_hotkey"
+            | "set_kill_hotkey"
+            | "set_mic_mute_hotkey"
+            | "set_next_playback_hotkey"
+            | "set_next_recording_hotkey" => {
                 if self.ui.hotkey.mode == HotkeyMode::Saving {
-                    let field = if command == "set_kill_hotkey" {
-                        "killHotkey"
-                    } else {
-                        "hotkey"
-                    };
+                    let field = self.ui.hotkey.target.hotkey_field();
                     let saved = text(value, field).to_owned();
                     self.succeed_hotkey(false, saved, window, cx);
                 }
             }
-            "set_hotkey_enabled" | "set_kill_hotkey_enabled" => {
+            "set_hotkey_enabled"
+            | "set_kill_hotkey_enabled"
+            | "set_mic_mute_hotkey_enabled"
+            | "set_next_playback_hotkey_enabled"
+            | "set_next_recording_hotkey_enabled" => {
                 self.ui.hotkey.switching = false;
                 if self.ui.errors.remove("hotkeyOff").is_some() {
                     self.succeed_hotkey(true, String::new(), window, cx);
@@ -5735,12 +5704,28 @@ impl Desktop {
                 );
                 self.request("history_usage", json!({}), Some("historyUsage"), window, cx);
             }
-            "set_hotkey" | "set_hotkey_enabled" | "set_kill_hotkey" | "set_kill_hotkey_enabled" => {
+            "set_hotkey"
+            | "set_hotkey_enabled"
+            | "set_kill_hotkey"
+            | "set_kill_hotkey_enabled"
+            | "set_mic_mute_hotkey"
+            | "set_mic_mute_hotkey_enabled"
+            | "set_next_playback_hotkey"
+            | "set_next_playback_hotkey_enabled"
+            | "set_next_recording_hotkey"
+            | "set_next_recording_hotkey_enabled" => {
                 self.ui.hotkey.switching = false;
                 let off = self.ui.errors.remove("hotkeyOff").is_some();
                 let kind = text(error, "kind").to_owned();
                 self.ui.hotkey.message = Some(HotkeyMessage::Error(error.clone()));
-                let recording_command = matches!(command, "set_hotkey" | "set_kill_hotkey");
+                let recording_command = matches!(
+                    command,
+                    "set_hotkey"
+                        | "set_kill_hotkey"
+                        | "set_mic_mute_hotkey"
+                        | "set_next_playback_hotkey"
+                        | "set_next_recording_hotkey"
+                );
                 if recording_command
                     && self.ui.hotkey.mode == HotkeyMode::Saving
                     && matches!(kind.as_str(), "taken" | "failed" | "invalid")

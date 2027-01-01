@@ -1729,6 +1729,24 @@ pub fn notify_alert(title: &str, body: &str, device: Option<String>) {
     worker.notice(title.to_owned(), body.to_owned());
 }
 
+/// Shows a short result notice for an audio action; it carries no alert
+/// destination and disappears after five seconds.
+pub fn notify_audio_action(title: &str, body: &str) {
+    if crate::osd::show(
+        title.to_owned(),
+        body.to_owned(),
+        std::time::Duration::from_secs(5),
+        None,
+    ) {
+        return;
+    }
+    let worker = TRAY.lock().unwrap().clone();
+    if let Some(worker) = worker {
+        *ALERT_NOTICE.lock().unwrap() = None;
+        worker.notice(title.to_owned(), body.to_owned());
+    }
+}
+
 /// Clears the tray mark once the proposal was answered or the window is back.
 pub fn clear_ai_proposal() {
     if !PROPOSAL_ACTIVE.swap(false, Ordering::Relaxed) {

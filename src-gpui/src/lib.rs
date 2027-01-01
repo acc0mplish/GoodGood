@@ -1,6 +1,7 @@
 mod activation;
 mod admin;
 mod async_runtime;
+mod audio_actions;
 mod automation;
 
 mod catalog;
@@ -18,6 +19,7 @@ mod leftovers;
 mod logging;
 mod memory_pressure;
 mod native_runtime;
+mod osd;
 mod packaging;
 mod platform;
 mod power;
@@ -363,6 +365,8 @@ pub fn run() -> anyhow::Result<()> {
     host.manage(settings);
     host.manage(hotkey::HotkeyState::default());
     host.manage(hotkey::KillHotkeyState::default());
+    host.manage(hotkey::ExtraHotkeysState::default());
+    host.manage(audio_actions::AudioActionState::default());
     host.manage(Latest::default());
     // Opens no pipe by itself: the containers page asks for each round.
     host.manage(goodgood_core::docker::Shared::default());

@@ -165,6 +165,18 @@
       "title": "Forcer la fermeture de l’application au premier plan",
       "desc": "Termine immédiatement le processus de la fenêtre active lorsqu’une application en plein écran ne répond plus. Désactivé par défaut."
     },
+    "micMute": {
+      "title": "Couper tous les microphones",
+      "desc": "Coupe ou restaure tous les périphériques d'enregistrement. Désactivé par défaut."
+    },
+    "nextPlayback": {
+      "title": "Périphérique de lecture suivant",
+      "desc": "Passe au périphérique de lecture par défaut suivant. Désactivé par défaut."
+    },
+    "nextRecording": {
+      "title": "Périphérique d'enregistrement suivant",
+      "desc": "Passe au périphérique d'enregistrement par défaut suivant. Désactivé par défaut."
+    },
     "help": "Appuyez et relâchez une combinaison de touches pour l’enregistrer. Esc annule ; Retour arrière désactive le raccourci.",
     "recording": "Appuyez sur une nouvelle combinaison de touches…",
     "change": "Modifier",

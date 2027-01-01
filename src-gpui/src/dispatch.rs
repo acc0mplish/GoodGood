@@ -463,6 +463,65 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             host.clone(),
         ))
         .expect("serializable command response")),
+        "set_mic_mute_hotkey" => {
+            crate::commands::set_mic_mute_hotkey(host.clone(), argument::<String>(&args, "hotkey")?)
+                .map(|value| serde_json::to_value(value).expect("serializable command response"))
+                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
+        }
+        "set_mic_mute_hotkey_enabled" => crate::commands::set_mic_mute_hotkey_enabled(
+            host.clone(),
+            argument::<bool>(&args, "enabled")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "suspend_mic_mute_hotkey" => {
+            crate::commands::suspend_mic_mute_hotkey(host.clone());
+            Ok(Value::Null)
+        }
+        "resume_mic_mute_hotkey" => Ok(serde_json::to_value(
+            crate::commands::resume_mic_mute_hotkey(host.clone()),
+        )
+        .expect("serializable command response")),
+        "set_next_playback_hotkey" => crate::commands::set_next_playback_hotkey(
+            host.clone(),
+            argument::<String>(&args, "hotkey")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "set_next_playback_hotkey_enabled" => crate::commands::set_next_playback_hotkey_enabled(
+            host.clone(),
+            argument::<bool>(&args, "enabled")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "suspend_next_playback_hotkey" => {
+            crate::commands::suspend_next_playback_hotkey(host.clone());
+            Ok(Value::Null)
+        }
+        "resume_next_playback_hotkey" => Ok(serde_json::to_value(
+            crate::commands::resume_next_playback_hotkey(host.clone()),
+        )
+        .expect("serializable command response")),
+        "set_next_recording_hotkey" => crate::commands::set_next_recording_hotkey(
+            host.clone(),
+            argument::<String>(&args, "hotkey")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "set_next_recording_hotkey_enabled" => crate::commands::set_next_recording_hotkey_enabled(
+            host.clone(),
+            argument::<bool>(&args, "enabled")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "suspend_next_recording_hotkey" => {
+            crate::commands::suspend_next_recording_hotkey(host.clone());
+            Ok(Value::Null)
+        }
+        "resume_next_recording_hotkey" => Ok(serde_json::to_value(
+            crate::commands::resume_next_recording_hotkey(host.clone()),
+        )
+        .expect("serializable command response")),
         "set_autostart" => {
             crate::commands::set_autostart(host.clone(), argument::<bool>(&args, "enabled")?)
                 .map(|value| serde_json::to_value(value).expect("serializable command response"))

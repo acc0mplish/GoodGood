@@ -449,6 +449,95 @@ pub struct HotkeyState(Mutex<Hotkey>);
 #[derive(Default)]
 pub struct KillHotkeyState(Mutex<Hotkey>);
 
+/// The additional global actions: all-microphone mute and default device
+/// cycling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExtraAction {
+    MicMute,
+    NextPlayback,
+    NextRecording,
+}
+
+impl ExtraAction {
+    pub const ALL: [Self; 3] = [Self::MicMute, Self::NextPlayback, Self::NextRecording];
+
+    fn log_name(self) -> &'static str {
+        match self {
+            Self::MicMute => "microphone mute",
+            Self::NextPlayback => "next playback device",
+            Self::NextRecording => "next recording device",
+        }
+    }
+}
+
+#[derive(Default)]
+struct ExtraHotkeys {
+    mic_mute: Hotkey,
+    next_playback: Hotkey,
+    next_recording: Hotkey,
+}
+
+impl ExtraHotkeys {
+    fn slot(&mut self, action: ExtraAction) -> &mut Hotkey {
+        match action {
+            ExtraAction::MicMute => &mut self.mic_mute,
+            ExtraAction::NextPlayback => &mut self.next_playback,
+            ExtraAction::NextRecording => &mut self.next_recording,
+        }
+    }
+
+    fn slot_ref(&self, action: ExtraAction) -> &Hotkey {
+        match action {
+            ExtraAction::MicMute => &self.mic_mute,
+            ExtraAction::NextPlayback => &self.next_playback,
+            ExtraAction::NextRecording => &self.next_recording,
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct ExtraHotkeysState(Mutex<ExtraHotkeys>);
+
+fn set_extra_field(settings: &mut crate::settings::Settings, action: ExtraAction, value: String) {
+    match action {
+        ExtraAction::MicMute => settings.mic_mute_hotkey = value,
+        ExtraAction::NextPlayback => settings.next_playback_hotkey = value,
+        ExtraAction::NextRecording => settings.next_recording_hotkey = value,
+    }
+}
+
+fn set_extra_enabled_field(
+    settings: &mut crate::settings::Settings,
+    action: ExtraAction,
+    enabled: bool,
+) {
+    match action {
+        ExtraAction::MicMute => settings.mic_mute_hotkey_enabled = enabled,
+        ExtraAction::NextPlayback => settings.next_playback_hotkey_enabled = enabled,
+        ExtraAction::NextRecording => settings.next_recording_hotkey_enabled = enabled,
+    }
+}
+
+fn extra_saved(store: &SettingsStore, action: ExtraAction) -> (String, bool) {
+    let settings = store.get();
+    match action {
+        ExtraAction::MicMute => (settings.mic_mute_hotkey, settings.mic_mute_hotkey_enabled),
+        ExtraAction::NextPlayback => (
+            settings.next_playback_hotkey,
+            settings.next_playback_hotkey_enabled,
+        ),
+        ExtraAction::NextRecording => (
+            settings.next_recording_hotkey,
+            settings.next_recording_hotkey_enabled,
+        ),
+    }
+}
+
+fn saved_extra_hotkey(store: &SettingsStore, action: ExtraAction) -> Option<String> {
+    let (hotkey, enabled) = extra_saved(store, action);
+    enabled.then_some(hotkey)
+}
+
 /// RegisterHotKey on the main window, from the thread that owns it.
 struct System;
 
@@ -514,6 +603,25 @@ pub fn init(app: &Host, window: &NativeWindow) {
     if let Some(e) = &kill.error {
         log::warn!("foreground kill hotkey not registered: {}", e.summary());
     }
+    drop(kill);
+    let extra_state = app.state::<ExtraHotkeysState>();
+    let mut extra = extra_state.0.lock().unwrap();
+    for action in ExtraAction::ALL {
+        let (text, _) = extra_saved(&store, action);
+        if let Ok(a) = parse(&text) {
+            set_extra_field(&mut store.current.lock().unwrap(), action, a.canonical());
+        }
+        let saved = saved_extra_hotkey(&store, action);
+        let slot = extra.slot(action);
+        slot.restore(&mut System, saved.as_deref());
+        if let Some(e) = &slot.error {
+            log::warn!(
+                "{} hotkey not registered: {}",
+                action.log_name(),
+                e.summary()
+            );
+        }
+    }
 }
 
 unsafe extern "system" fn hotkey_proc(
@@ -553,6 +661,22 @@ unsafe extern "system" fn hotkey_proc(
             std::thread::spawn(move || {
                 let result = goodgood_core::actions::kill_foreground_process();
                 let _ = app.emit("goodgood-foreground-kill", result);
+            });
+            return LRESULT(0);
+        }
+        let extra_action = {
+            let state = app.state::<ExtraHotkeysState>();
+            let set = state.0.lock().unwrap();
+            ExtraAction::ALL
+                .into_iter()
+                .find(|action| set.slot_ref(*action).registered.map(|a| a.id()) == Some(id))
+        };
+        if let Some(action) = extra_action {
+            let app = app.clone();
+            std::thread::spawn(move || match action {
+                ExtraAction::MicMute => crate::audio_actions::toggle_microphones(&app),
+                ExtraAction::NextPlayback => crate::audio_actions::next_playback_device(),
+                ExtraAction::NextRecording => crate::audio_actions::next_recording_device(),
             });
             return LRESULT(0);
         }
@@ -723,6 +847,110 @@ pub fn resume_kill_hotkey(app: &Host) {
     resume_kill(app);
 }
 
+pub fn extra_error(app: &Host, action: ExtraAction) -> Option<HotkeyError> {
+    app.state::<ExtraHotkeysState>()
+        .0
+        .lock()
+        .unwrap()
+        .slot_ref(action)
+        .error
+        .clone()
+}
+
+/// Replaces an additional action's hotkey and turns it on. On failure the old
+/// one stays.
+pub fn set_extra(app: &Host, action: ExtraAction, text: &str) -> Result<(), HotkeyError> {
+    let store = app.state::<SettingsStore>();
+    let state = app.state::<ExtraHotkeysState>();
+    let result = state
+        .0
+        .lock()
+        .unwrap()
+        .slot(action)
+        .change(&mut System, text, |value| {
+            store
+                .update(|s| {
+                    set_extra_field(s, action, value.into());
+                    set_extra_enabled_field(s, action, true);
+                })
+                .map(|_| ())
+        });
+    if let Err(e) = &result {
+        log::warn!("{} hotkey not changed: {}", action.log_name(), e.summary());
+    }
+    result
+}
+
+/// Turns an additional action's hotkey on or off, keeping the combination.
+pub fn set_extra_enabled(
+    app: &Host,
+    action: ExtraAction,
+    enabled: bool,
+) -> Result<(), HotkeyError> {
+    let store = app.state::<SettingsStore>();
+    let (saved, _) = extra_saved(&store, action);
+    let state = app.state::<ExtraHotkeysState>();
+    let result =
+        state
+            .0
+            .lock()
+            .unwrap()
+            .slot(action)
+            .set_enabled(&mut System, enabled, &saved, || {
+                store
+                    .update(|s| set_extra_enabled_field(s, action, enabled))
+                    .map(|_| ())
+            });
+    if let Err(e) = &result {
+        log::warn!(
+            "{} hotkey not turned on or off: {}",
+            action.log_name(),
+            e.summary()
+        );
+    }
+    result
+}
+
+/// Unregisters an additional action's hotkey while the page records a new one.
+pub fn suspend_extra(app: &Host, action: ExtraAction) {
+    let generation = {
+        let state = app.state::<ExtraHotkeysState>();
+        let mut set = state.0.lock().unwrap();
+        let slot = set.slot(action);
+        slot.suspend(&mut System);
+        slot.generation
+    };
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(SUSPEND_LIMIT);
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let stale = {
+                let state = handle.state::<ExtraHotkeysState>();
+                let set = state.0.lock().unwrap();
+                let slot = set.slot_ref(action);
+                !slot.suspended || slot.generation != generation
+            };
+            if !stale && resume_extra(&handle, action) {
+                let _ = handle.emit(CHANGED_EVENT, ());
+            }
+        });
+    });
+}
+
+/// Registers an additional action's saved hotkey again (after recording, or
+/// to retry a taken one). Returns whether anything changed.
+pub fn resume_extra(app: &Host, action: ExtraAction) -> bool {
+    let saved = saved_extra_hotkey(&app.state::<SettingsStore>(), action);
+    let state = app.state::<ExtraHotkeysState>();
+    state
+        .0
+        .lock()
+        .unwrap()
+        .slot(action)
+        .restore(&mut System, saved.as_deref())
+}
+
 /// Registers the saved hotkey as settings import left it: off when disabled,
 /// otherwise the imported combination; a taken one shows as the card's error.
 pub fn apply_saved(app: &Host) {
@@ -740,7 +968,15 @@ pub fn apply_saved(app: &Host) {
         .lock()
         .unwrap()
         .restore(&mut System, saved_kill.as_deref());
-    if changed || kill_changed {
+    let mut extra_changed = false;
+    let extra_state = app.state::<ExtraHotkeysState>();
+    let mut extra = extra_state.0.lock().unwrap();
+    for action in ExtraAction::ALL {
+        let saved = saved_extra_hotkey(&app.state::<SettingsStore>(), action);
+        extra_changed |= extra.slot(action).restore(&mut System, saved.as_deref());
+    }
+    drop(extra);
+    if changed || kill_changed || extra_changed {
         let _ = app.emit(CHANGED_EVENT, ());
     }
 }
@@ -749,6 +985,14 @@ pub fn apply_saved(app: &Host) {
 pub fn resume_if_suspended(app: &Host) {
     let suspended = app.state::<HotkeyState>().0.lock().unwrap().suspended;
     let kill_suspended = app.state::<KillHotkeyState>().0.lock().unwrap().suspended;
+    let extra_suspended: Vec<ExtraAction> = {
+        let state = app.state::<ExtraHotkeysState>();
+        let set = state.0.lock().unwrap();
+        ExtraAction::ALL
+            .into_iter()
+            .filter(|action| set.slot_ref(*action).suspended)
+            .collect()
+    };
     let mut changed = false;
     if suspended {
         changed |= resume(app);
@@ -756,25 +1000,39 @@ pub fn resume_if_suspended(app: &Host) {
     if kill_suspended {
         changed |= resume_kill(app);
     }
+    for action in extra_suspended {
+        changed |= resume_extra(app, action);
+    }
     if changed {
         let _ = app.emit(CHANGED_EVENT, ());
     }
+}
+
+fn failed_hotkey(hotkey: &Hotkey) -> bool {
+    !hotkey.suspended
+        && matches!(
+            hotkey.error,
+            Some(HotkeyError::Taken { .. } | HotkeyError::Failed { .. })
+        )
+}
+
+fn failed_extra_hotkeys(app: &Host) -> Vec<ExtraAction> {
+    let state = app.state::<ExtraHotkeysState>();
+    let set = state.0.lock().unwrap();
+    ExtraAction::ALL
+        .into_iter()
+        .filter(|action| failed_hotkey(set.slot_ref(*action)))
+        .collect()
 }
 
 /// Tries again a hotkey that was taken or failed, as the window shows or
 /// comes to the front: the program holding it may have quit. Callers may be
 /// on any thread.
 pub fn retry_failed(app: &Host) {
-    fn failed_hotkey(hotkey: &Hotkey) -> bool {
-        !hotkey.suspended
-            && matches!(
-                hotkey.error,
-                Some(HotkeyError::Taken { .. } | HotkeyError::Failed { .. })
-            )
-    }
     let failed = |app: &Host| {
         failed_hotkey(&app.state::<HotkeyState>().0.lock().unwrap())
             || failed_hotkey(&app.state::<KillHotkeyState>().0.lock().unwrap())
+            || !failed_extra_hotkeys(app).is_empty()
     };
     if failed(app) {
         let handle = app.clone();
@@ -782,12 +1040,16 @@ pub fn retry_failed(app: &Host) {
             // Again on the main thread: a recording may have started since.
             let main_failed = failed_hotkey(&handle.state::<HotkeyState>().0.lock().unwrap());
             let kill_failed = failed_hotkey(&handle.state::<KillHotkeyState>().0.lock().unwrap());
+            let extra_failed = failed_extra_hotkeys(&handle);
             let mut changed = false;
             if main_failed {
                 changed |= resume(&handle);
             }
             if kill_failed {
                 changed |= resume_kill(&handle);
+            }
+            for action in extra_failed {
+                changed |= resume_extra(&handle, action);
             }
             if changed {
                 let _ = handle.emit(CHANGED_EVENT, ());
@@ -896,6 +1158,60 @@ mod tests {
         let a = parse(crate::settings::DEFAULT_KILL_HOTKEY).unwrap();
         assert_eq!(a.canonical(), "Ctrl+Alt+F4");
         assert_eq!(check(&a), Ok(()));
+    }
+
+    #[test]
+    fn default_audio_hotkeys_follow_the_rules_without_colliding() {
+        let defaults = [
+            crate::settings::DEFAULT_HOTKEY,
+            crate::settings::DEFAULT_KILL_HOTKEY,
+            crate::settings::DEFAULT_MIC_MUTE_HOTKEY,
+            crate::settings::DEFAULT_NEXT_PLAYBACK_HOTKEY,
+            crate::settings::DEFAULT_NEXT_RECORDING_HOTKEY,
+        ];
+        let mut canonical = std::collections::HashSet::new();
+        for text in defaults {
+            let a = parse(text).unwrap_or_else(|_| panic!("{text}"));
+            assert_eq!(check(&a), Ok(()), "{text}");
+            assert!(canonical.insert(a.canonical()), "{text} repeats");
+        }
+    }
+
+    #[test]
+    fn extra_hotkeys_register_their_own_combinations_and_report_collisions() {
+        let mut extra = ExtraHotkeys::default();
+        let mut fake = Fake::default();
+        extra
+            .slot(ExtraAction::MicMute)
+            .restore(&mut fake, Some("Ctrl+Alt+KeyM"));
+        extra
+            .slot(ExtraAction::NextPlayback)
+            .restore(&mut fake, Some("Ctrl+Alt+F9"));
+        assert_eq!(fake.registered, ["Ctrl+Alt+KeyM", "Ctrl+Alt+F9"]);
+        // The settings allow it, but Windows refuses a combination already
+        // registered for another action, so the card shows a taken error.
+        extra
+            .slot(ExtraAction::NextRecording)
+            .restore(&mut fake, Some("Ctrl+Alt+KeyM"));
+        assert!(matches!(
+            extra.slot_ref(ExtraAction::NextRecording).error,
+            Some(HotkeyError::Taken { .. })
+        ));
+        assert_eq!(
+            fake.registered,
+            ["Ctrl+Alt+KeyM", "Ctrl+Alt+F9"],
+            "the failed one registers nothing"
+        );
+        // Turning the first off frees its combination for the third.
+        extra
+            .slot(ExtraAction::MicMute)
+            .set_enabled(&mut fake, false, "Ctrl+Alt+KeyM", save_nothing)
+            .unwrap();
+        extra
+            .slot(ExtraAction::NextRecording)
+            .restore(&mut fake, Some("Ctrl+Alt+KeyM"));
+        assert_eq!(fake.registered, ["Ctrl+Alt+F9", "Ctrl+Alt+KeyM"]);
+        assert!(extra.slot_ref(ExtraAction::NextRecording).error.is_none());
     }
 
     #[test]

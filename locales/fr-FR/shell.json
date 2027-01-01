@@ -292,5 +292,29 @@
       "start": "Heure de début",
       "end": "Heure de fin"
     }
+  },
+  "audioAction": {
+    "micTitle": "Tous les microphones",
+    "micMutedTitle": "Tous les microphones coupés",
+    "micRestoredTitle": "État des microphones restauré",
+    "playbackTitle": "Périphérique de lecture par défaut",
+    "recordingTitle": "Périphérique d'enregistrement par défaut",
+    "failedTitle": "Échec de l'action sur le périphérique audio",
+    "unknownDevice": "Périphérique inconnu",
+    "stateMuted": "Coupé",
+    "stateUnmuted": "Activé",
+    "deviceLine": "{name} : {state}",
+    "moreDevices": "{count} de plus",
+    "noMicrophones": "Aucun périphérique d'enregistrement actif.",
+    "noPlayback": "Aucun périphérique de lecture actif.",
+    "noRecording": "Aucun périphérique d'enregistrement actif.",
+    "error": {
+      "com": "Impossible de se connecter au service audio de Windows (erreur {code}).",
+      "unavailable": "Impossible d'ouvrir les périphériques audio de Windows (erreur {code}).",
+      "enumeration": "Impossible de lire la liste des périphériques audio (erreur {code}).",
+      "mute": "Impossible de modifier le mode muet du microphone (erreur {code}).",
+      "setDefault": "Impossible de changer le périphérique par défaut (erreur {code}).",
+      "noDevices": "Aucun périphérique audio actif."
+    }
   }
 }

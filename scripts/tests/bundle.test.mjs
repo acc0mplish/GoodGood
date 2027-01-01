@@ -57,6 +57,27 @@ test("installer protects plugin helpers with an administrator-only ACL", () => {
   assert.ok(text.indexOf('GoodGoodRequireProtected "$PLUGINSDIR"') < text.indexOf('File "/oname=$PLUGINSDIR\\goodgood-version.exe"'));
 });
 
+test("installer rejects UNC install destinations", () => {
+  const text = renderInstaller(
+    {
+      productName: "GoodGood",
+      publisher: "Test",
+      version: "1.2.3",
+      homepage: "https://example.com",
+      identifier: "dev.goodgood.test",
+      copyright: "Test",
+    },
+    {
+      binary: "C:\\build\\goodgood.exe",
+      output: "C:\\out\\setup.exe",
+      icon: "C:\\app.ico",
+      hooks: "C:\\hooks.nsh",
+      sizeKiB: 10,
+    },
+  );
+  assert.ok(text.includes("GoodGoodLocalDriveOnly"));
+});
+
 test("installer keeps artifact metadata visible and package precedence separate", () => {
   const build = { version: "1.2.3", build: "1.2.3+672.g1234567", buildKind: "test", fileVersion: "1.2.3.672" };
   assert.equal(validateBuildInfo(build, "1.2.3"), build);

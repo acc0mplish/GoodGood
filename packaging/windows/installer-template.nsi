@@ -310,6 +310,27 @@ Function .onInit
     !insertmacro MULTIUSER_INIT
   !endif
 
+  ; The elevated helper only replaces a program file on a local drive; reject
+  ; UNC and device paths passed with /D or restored from the registry.
+  StrCpy $R0 $INSTDIR 2
+  ${If} $R0 == "\\"
+  ${OrIf} $R0 == "//"
+    !insertmacro GOODGOOD_TEXT $R1 GoodGoodLocalDriveOnly
+    IfSilent goodgood_init_location_silent 0
+    MessageBox MB_OK|MB_ICONSTOP "$R1"
+    Goto goodgood_init_location_abort
+  goodgood_init_location_silent:
+    System::Call 'kernel32::AttachConsole(i -1)i.r0'
+    ${If} $0 <> 0
+      System::Call 'kernel32::GetStdHandle(i -11)i.r0'
+      System::Call 'kernel32::SetConsoleTextAttribute(i r0, i 0x0004)'
+      FileWrite $0 "$R1$\n"
+    ${EndIf}
+  goodgood_init_location_abort:
+    SetErrorLevel 87
+    Abort
+  ${EndIf}
+
   ; Abort downgrades if they are disabled, in the modes that skip the reinstall page choice:
   ; silent, passive and update
   !if "${ALLOWDOWNGRADES}" == "false"

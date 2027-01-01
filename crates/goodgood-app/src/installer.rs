@@ -819,6 +819,32 @@ fn message(blocked: &Blocked, log: &Journal) -> String {
     text
 }
 
+/// The elevated helper only replaces a local drive's executable. UNC and
+/// device paths would make it authenticate to and write on a network share.
+fn local_drive_target(target: &Path) -> bool {
+    use std::path::{Component, Prefix};
+
+    let mut components = target.components();
+    match components.next() {
+        Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::Disk(_)) => {}
+        _ => return false,
+    }
+    if components.next() != Some(Component::RootDir) {
+        return false;
+    }
+    let mut names = 0usize;
+    for component in components {
+        let Component::Normal(name) = component else {
+            return false;
+        };
+        if name.to_string_lossy().contains(':') {
+            return false;
+        }
+        names += 1;
+    }
+    names > 0
+}
+
 /// Called by the new executable extracted to NSIS's private plugin directory,
 /// before single-instance handling, native window or privileged-service setup.
 pub fn run_mode() -> Option<i32> {
@@ -852,7 +878,7 @@ pub fn run_mode() -> Option<i32> {
         Some("interactive") => false,
         _ => return Some(87),
     };
-    if !target.is_absolute()
+    if !local_drive_target(&target)
         || !target
             .file_name()
             .is_some_and(|name| name.eq_ignore_ascii_case("goodgood.exe"))
@@ -1139,6 +1165,28 @@ mod tests {
         for kind in [RmService, RmCritical, RmExplorer] {
             info.ApplicationType = kind;
             assert!(!may_close(&info, Some(target), target));
+        }
+    }
+
+    #[test]
+    fn installer_target_must_be_a_local_drive_path() {
+        for valid in [
+            Path::new(r"C:\Program Files\GoodGood\goodgood.exe"),
+            Path::new(r"D:\goodgood.exe"),
+        ] {
+            assert!(local_drive_target(valid), "{}", valid.display());
+        }
+        for invalid in [
+            Path::new(r"\\server\share\GoodGood\goodgood.exe"),
+            Path::new(r"\\?\C:\Program Files\GoodGood\goodgood.exe"),
+            Path::new(r"\\?\UNC\server\share\goodgood.exe"),
+            Path::new(r"\\.\C:\Program Files\GoodGood\goodgood.exe"),
+            Path::new(r"C:goodgood.exe"),
+            Path::new(r"\Program Files\GoodGood\goodgood.exe"),
+            Path::new(r"C:\Program Files\..\Windows\goodgood.exe"),
+            Path::new(r"C:\Program Files\GoodGood\goodgood.exe:stream"),
+        ] {
+            assert!(!local_drive_target(invalid), "{}", invalid.display());
         }
     }
 

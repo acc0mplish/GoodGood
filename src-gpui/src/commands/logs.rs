@@ -10,6 +10,7 @@ use goodgood_core::{
     tr,
 };
 use serde::Serialize;
+use windows::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
 
 const TEMPORARY_TRIES: u32 = 1000;
 
@@ -137,31 +138,86 @@ fn replace(target: &Path, content: &[u8]) -> Saved {
     }
 }
 
-/// Writes through a temporary file beside the target, because Event Log
-/// cannot write into a file that exists.
+fn random_name() -> io::Result<String> {
+    let mut bytes = [0u8; 16];
+    let status = unsafe { BCryptGenRandom(None, &mut bytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
+    if status.is_err() {
+        return Err(io::Error::other("random name unavailable"));
+    }
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut name = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        name.push(HEX[usize::from(byte >> 4)] as char);
+        name.push(HEX[usize::from(byte & 0x0f)] as char);
+    }
+    Ok(name)
+}
+
+fn unique_directory(parent: &Path) -> io::Result<PathBuf> {
+    for _ in 0..TEMPORARY_TRIES {
+        let directory = parent.join(format!("goodgood-evtx-{}", random_name()?));
+        match fs::create_dir(&directory) {
+            Ok(()) => return Ok(directory),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::from(io::ErrorKind::AlreadyExists))
+}
+
+fn unique_export_path(directory: &Path) -> io::Result<PathBuf> {
+    for _ in 0..TEMPORARY_TRIES {
+        let path = directory.join(format!("{}.evtx", random_name()?));
+        match fs::symlink_metadata(&path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(path),
+            Ok(_) => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::from(io::ErrorKind::AlreadyExists))
+}
+
+/// Exports into a new random directory and moves the result into place,
+/// because Event Log cannot write into a file that exists and the temporary
+/// path must not be predictable or raced through a pre-created link.
 fn export_to(source: &Source, target: &Path, query: &str) -> Saved {
     if let Source::File(original) = source
         && same_file(original, target)
     {
         return failed("sameFile", None);
     }
-    let Some(temporary) = (0..TEMPORARY_TRIES)
-        .filter_map(|attempt| temporary(target, attempt))
-        .find(|path| !path.exists())
-    else {
-        return failed("other", None);
+    let parent = target
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let directory = match unique_directory(parent) {
+        Ok(directory) => directory,
+        Err(error) => return io_failure(&error),
     };
-    if let Err(failure) = channels::export(source, query, &temporary) {
-        let _ = fs::remove_file(&temporary);
-        return export_failure(failure);
-    }
-    if let Err(error) = fs::rename(&temporary, target) {
-        let _ = fs::remove_file(&temporary);
-        return io_failure(&error);
-    }
-    Saved::Saved {
-        path: target.display().to_string(),
-    }
+    let temporary = match unique_export_path(&directory) {
+        Ok(path) => path,
+        Err(error) => {
+            let _ = fs::remove_dir(&directory);
+            return io_failure(&error);
+        }
+    };
+    let outcome = match channels::export(source, query, &temporary) {
+        Ok(()) => match fs::rename(&temporary, target) {
+            Ok(()) => Saved::Saved {
+                path: target.display().to_string(),
+            },
+            Err(error) => {
+                let _ = fs::remove_file(&temporary);
+                io_failure(&error)
+            }
+        },
+        Err(failure) => {
+            let _ = fs::remove_file(&temporary);
+            export_failure(failure)
+        }
+    };
+    let _ = fs::remove_dir(&directory);
+    outcome
 }
 
 /// Writes the outcome to the diagnostics: success, reason and code only.
@@ -337,6 +393,23 @@ mod tests {
             }
         );
         assert_eq!(std::fs::read(&file).unwrap(), b"original");
+    }
+
+    #[test]
+    fn export_directories_are_unpredictable_and_fresh() {
+        let dir = scratch("unique");
+        let first = super::unique_directory(&dir.0).unwrap();
+        let second = super::unique_directory(&dir.0).unwrap();
+        assert_ne!(first, second);
+        assert!(first.is_dir());
+        assert!(second.is_dir());
+        let path = super::unique_export_path(&first).unwrap();
+        assert!(matches!(
+            std::fs::symlink_metadata(&path),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound
+        ));
+        let _ = std::fs::remove_dir_all(&first);
+        let _ = std::fs::remove_dir_all(&second);
     }
 
     #[test]

@@ -3579,15 +3579,16 @@ fn row_line(row: &Row, fields: &[Field], bits: bool, indent: bool) -> String {
 
 /// One cell of copied tab-separated text: tabs and line breaks become spaces so
 /// the cell stays in its place, and a value a spreadsheet would read as a
-/// formula (a leading `=`, `+`, `@`, or `-` other than on a plain figure) gets a
-/// leading quote.
+/// formula (a leading `=`, `+`, `@`, or `-` other than on a plain figure, even
+/// after leading whitespace or control characters) gets a leading quote.
 pub(in crate::frontend) fn spreadsheet_cell(text: String) -> String {
     let text = text.replace(['\t', '\r', '\n'], " ");
-    let risky = match text.chars().next() {
+    let trimmed = text.trim_start_matches(|c: char| c.is_whitespace() || c.is_control());
+    let risky = match trimmed.chars().next() {
         Some('=' | '+' | '@') => true,
         // A leading minus is safe only on a plain figure such as `-12` or `-1.5%`.
         Some('-') => {
-            let rest = &text[1..];
+            let rest = &trimmed[1..];
             !(rest.starts_with(|c: char| c.is_ascii_digit())
                 && rest
                     .chars()
@@ -3788,5 +3789,18 @@ mod tests {
         for plain in ["-12", "-1.5%", "-3 MB/s", "12", "name", ""] {
             assert_eq!(super::spreadsheet_cell(plain.into()), plain);
         }
+        for formula in [" =1+1", "  +cmd", "\u{1}-cmd", " \u{0}=HYPERLINK(\"u\")"] {
+            assert_eq!(
+                super::spreadsheet_cell(formula.into()),
+                format!("'{formula}"),
+                "{formula:?}"
+            );
+        }
+        assert_eq!(super::spreadsheet_cell("\t@SUM(A1)".into()), "' @SUM(A1)");
+        // The exception for plain negative figures still applies after leading space.
+        for plain in [" -12", "\u{1}-3 MB/s"] {
+            assert_eq!(super::spreadsheet_cell(plain.into()), plain);
+        }
+        assert_eq!(super::spreadsheet_cell(" \t-1.5%".into()), "  -1.5%");
     }
 }

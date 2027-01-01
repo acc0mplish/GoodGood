@@ -66,6 +66,19 @@
   },
   "noMatch": "조건에 맞는 항목이 없습니다.",
   "clearFilter": "필터 지우기",
+  "exceptionBadge": "예외",
+  "history": {
+    "title": "점검이력",
+    "checks": "최근 점검",
+    "remedies": "최근 조치",
+    "outputs": "리포트 출력",
+    "empty": "아직 기록이 없습니다.",
+    "checkLine": "{time} · 취약 {vulnerable}/{total}",
+    "remedyApplied": "{time} · {count}개 항목 조치",
+    "remedyRollback": "{time} · {count}개 항목 되돌리기",
+    "outputLine": "{time} · {formats} · {path}"
+  }
+,
   "detail": {
     "heading": "{id} · 중요도 {severity} · {area}",
     "empty": "항목을 선택하면 판정 결과와 기준이 표시됩니다.",
@@ -91,6 +104,9 @@
     "failed": "바꿀 내용을 확인하지 못했습니다.",
     "empty": "검토할 취약 항목이 없습니다.",
     "columnItem": "항목",
+    "sectionAuto": "자동 조치 항목",
+    "sectionManual": "수동 확인 항목",
+    "manualHint": "확인한 항목만 선택해 적용합니다.",
     "columnBefore": "현재 값",
     "columnAfter": "바꿀 값",
     "effect": "효력 시점: {effect}",

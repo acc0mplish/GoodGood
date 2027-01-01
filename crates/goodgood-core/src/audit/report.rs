@@ -1070,18 +1070,12 @@ fn item_html(
     for field in ["criterion", "remedy", "impact"] {
         term(out, &column(field), &text(&title_key(finding.id, field)));
     }
-    // The guide lets a justified exception count as good: leave room for it.
-    if matches!(finding.status, Status::Vulnerable | Status::Manual) {
-        match exception_text(finding, options) {
-            Some(value) => term(out, &column("exception"), value),
-            None => {
-                let _ = write!(
-                    out,
-                    "<dt>{}</dt><dd class=\"blank\"></dd>",
-                    escape(&column("exception"))
-                );
-            }
-        }
+    // The guide lets a justified exception count as good. Only a written
+    // justification prints the exception field.
+    if matches!(finding.status, Status::Vulnerable | Status::Manual)
+        && let Some(value) = exception_text(finding, options)
+    {
+        term(out, &column("exception"), value);
     }
     out.push_str("</dl>");
     let caption = text("audit.evidence.picture");
@@ -1369,7 +1363,8 @@ mod tests {
         let csv = render(Format::Csv, &report, &key, &options);
         assert!(!csv.contains("audit.report.column.exception"));
         let html = render(Format::Html, &report, &key, &options);
-        assert_eq!(html.matches("class=\"blank\"").count(), 1);
+        assert_eq!(html.matches("class=\"blank\"").count(), 0);
+        assert!(!html.contains("[audit.report.column.exception]"));
     }
 
     #[test]

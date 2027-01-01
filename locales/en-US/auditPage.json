@@ -66,6 +66,19 @@
   },
   "noMatch": "No item matches.",
   "clearFilter": "Clear filters",
+  "exceptionBadge": "Exception",
+  "history": {
+    "title": "Check history",
+    "checks": "Recent checks",
+    "remedies": "Recent remedies",
+    "outputs": "Saved reports",
+    "empty": "Nothing recorded yet.",
+    "checkLine": "{time} · {vulnerable} vulnerable of {total}",
+    "remedyApplied": "{time} · {count} items remediated",
+    "remedyRollback": "{time} · {count} items rolled back",
+    "outputLine": "{time} · {formats} · {path}"
+  }
+,
   "detail": {
     "heading": "{id} · Severity: {severity} · {area}",
     "empty": "Select an item to see its result and criterion.",
@@ -91,6 +104,9 @@
     "failed": "The changes could not be worked out.",
     "empty": "There is no vulnerable item to review.",
     "columnItem": "Item",
+    "sectionAuto": "Automatic remedies",
+    "sectionManual": "Manual check items",
+    "manualHint": "Select only the items you confirm to apply.",
     "columnBefore": "Current value",
     "columnAfter": "New value",
     "effect": "Takes effect: {effect}",

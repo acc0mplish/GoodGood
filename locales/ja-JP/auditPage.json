@@ -66,6 +66,19 @@
   },
   "noMatch": "条件に一致する項目はありません。",
   "clearFilter": "フィルターを解除",
+  "exceptionBadge": "例外",
+  "history": {
+    "title": "チェック履歴",
+    "checks": "最近のチェック",
+    "remedies": "最近の対処",
+    "outputs": "保存したレポート",
+    "empty": "まだ記録がありません。",
+    "checkLine": "{time} · 脆弱 {vulnerable}/{total}",
+    "remedyApplied": "{time} · {count}項目に対処",
+    "remedyRollback": "{time} · {count}項目を元に戻す",
+    "outputLine": "{time} · {formats} · {path}"
+  }
+,
   "detail": {
     "heading": "{id} · 重要度 {severity} · {area}",
     "empty": "項目を選択すると、判定結果と基準を表示します。",
@@ -91,6 +104,9 @@
     "failed": "変更内容を確認できませんでした。",
     "empty": "確認する脆弱な項目はありません。",
     "columnItem": "項目",
+    "sectionAuto": "自動対処の項目",
+    "sectionManual": "手動確認の項目",
+    "manualHint": "確認した項目だけを選んで適用します。",
     "columnBefore": "現在の値",
     "columnAfter": "変更後の値",
     "effect": "反映時期: {effect}",

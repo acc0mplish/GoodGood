@@ -581,6 +581,13 @@ impl NativeTable {
                         .child(theme::icon(name, color).size(px(13.)))
                         .child(value),
                 );
+                if boolean(&row.raw, "exception") {
+                    element = element.child(
+                        pill(p.caution.opacity(0.35), p.caution.opacity(0.12))
+                            .text_color(p.caution)
+                            .child(label("auditPage.exceptionBadge")),
+                    );
+                }
             }
             CellKind::DeviceStatus => {
                 let below = row.raw["problemBelow"]

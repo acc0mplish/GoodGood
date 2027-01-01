@@ -66,6 +66,19 @@
   },
   "noMatch": "Aucun point ne correspond.",
   "clearFilter": "Effacer les filtres",
+  "exceptionBadge": "Exception",
+  "history": {
+    "title": "Historique des vérifications",
+    "checks": "Vérifications récentes",
+    "remedies": "Actions récentes",
+    "outputs": "Rapports enregistrés",
+    "empty": "Aucune entrée pour le moment.",
+    "checkLine": "{time} · {vulnerable} vulnérables sur {total}",
+    "remedyApplied": "{time} · {count} éléments corrigés",
+    "remedyRollback": "{time} · {count} éléments annulés",
+    "outputLine": "{time} · {formats} · {path}"
+  }
+,
   "detail": {
     "heading": "{id} · Gravité : {severity} · {area}",
     "empty": "Sélectionnez un point pour voir son résultat et son critère.",
@@ -91,6 +104,9 @@
     "failed": "Les modifications n’ont pas pu être déterminées.",
     "empty": "Aucun point vulnérable à examiner.",
     "columnItem": "Point",
+    "sectionAuto": "Actions automatiques",
+    "sectionManual": "Éléments à vérifier manuellement",
+    "manualHint": "Sélectionnez uniquement les éléments que vous confirmez pour l’appliquer.",
     "columnBefore": "Valeur actuelle",
     "columnAfter": "Nouvelle valeur",
     "effect": "Prise d’effet : {effect}",

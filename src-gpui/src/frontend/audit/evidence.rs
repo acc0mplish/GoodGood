@@ -572,7 +572,20 @@ impl Desktop {
                     )]));
                 }
             },
-            "audit_evidence" => self.audit.evidence.notice = ended(&result),
+            "audit_evidence" => {
+                let notice = ended(&result);
+                if let Some(Notice::Saved {
+                    path,
+                    files,
+                    formats,
+                    ..
+                }) = &notice
+                {
+                    let formats = formats.iter().map(|one| one.format.clone()).collect();
+                    self.record_audit_output(path, *files, formats);
+                }
+                self.audit.evidence.notice = notice;
+            }
             "pick_path" => {
                 if let Ok(Value::String(path)) = result {
                     self.audit.evidence.file = Some(path);

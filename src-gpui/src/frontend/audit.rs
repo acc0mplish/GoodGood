@@ -18,6 +18,18 @@ use std::rc::Rc;
 /// The preference that shows the page; on until turned off. No check runs
 /// before its button is pressed.
 pub(super) const AUDIT_PREFERENCE: &str = "audit.page";
+/// Local-only history shown on the audit overview: recent checks, remedy
+/// actions and saved report folders.
+pub(super) const AUDIT_CHECKS_PREF: &str = "audit.checkHistory";
+pub(super) const AUDIT_REMEDIES_PREF: &str = "audit.remedyHistory";
+pub(super) const AUDIT_OUTPUTS_PREF: &str = "audit.savedOutputs";
+const AUDIT_RECORD_LIMIT: usize = 20;
+
+fn audit_now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as i64)
+}
 
 /// Severities, areas, grades and results by their keys, each in the order the
 /// table sorts them: what needs work first.
@@ -148,8 +160,6 @@ pub(super) enum AuditAction {
     /// The dialog that saves the report folder with every format and the
     /// evidence.
     Report,
-    /// Prints the report through a chosen printer.
-    Print,
     /// Screenshots for this item.
     Attach(String),
     /// The items view (true) or the overview.
@@ -251,8 +261,6 @@ pub(super) struct AuditState {
     summary: Option<((Locale, u64), Counted)>,
     /// The evidence folder's choices and attached screenshots.
     evidence: evidence::Evidence,
-    /// The last print result.
-    report: report::ReportSave,
     /// Exception reasons written in the items view, by item number.
     pub(super) exceptions: std::collections::BTreeMap<String, String>,
     /// The item the exception box currently edits.
@@ -453,6 +461,8 @@ impl Desktop {
                         } else {
                             this.audit.exceptions.insert(item, value);
                         }
+                        this.audit.summary = None;
+                        this.rebuild_rows(false, cx);
                         window.refresh();
                     }),
                 );
@@ -460,7 +470,7 @@ impl Desktop {
     }
 
     /// Takes what is in the exception box, also while text is still composed.
-    pub(in crate::frontend) fn audit_exception_flush(&mut self, cx: &App) {
+    pub(in crate::frontend) fn audit_exception_flush(&mut self, cx: &mut Context<Self>) {
         let Some(item) = self.audit.exception_item.clone() else {
             return;
         };
@@ -468,10 +478,15 @@ impl Desktop {
             return;
         };
         let value = input.read(cx).value().to_string();
+        let before = self.audit.exceptions.clone();
         if value.trim().is_empty() {
             self.audit.exceptions.remove(&item);
         } else {
             self.audit.exceptions.insert(item, value);
+        }
+        if before != self.audit.exceptions {
+            self.audit.summary = None;
+            self.rebuild_rows(false, cx);
         }
     }
 
@@ -529,9 +544,53 @@ impl Desktop {
     pub(in crate::frontend) fn audit_report(&self) -> Option<&Value> {
         self.data.get("audit").filter(|report| report.is_object())
     }
+    pub(super) fn audit_records(&self, key: &str) -> Vec<Value> {
+        self.prefs
+            .get::<Value>(key, Value::Array(Vec::new()))
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub(super) fn push_audit_record(&mut self, key: &str, mut entry: Value, limit: usize) {
+        if let Some(object) = entry.as_object_mut() {
+            object.insert("at".into(), Value::from(audit_now_ms()));
+        }
+        let mut list = self.audit_records(key);
+        list.insert(0, entry);
+        list.truncate(limit.min(AUDIT_RECORD_LIMIT));
+        self.prefs.set(key, Value::Array(list));
+    }
+
+    pub(super) fn record_audit_output(&mut self, path: &str, files: u64, formats: Vec<String>) {
+        self.push_audit_record(
+            AUDIT_OUTPUTS_PREF,
+            json!({"path": path, "files": files, "formats": formats}),
+            AUDIT_RECORD_LIMIT,
+        );
+    }
+
+    pub(super) fn record_audit_remedy(&mut self, applied: bool, count: usize, done: bool) {
+        self.push_audit_record(
+            AUDIT_REMEDIES_PREF,
+            json!({"applied": applied, "count": count, "done": done}),
+            AUDIT_RECORD_LIMIT,
+        );
+    }
+
     pub(in crate::frontend) fn audit_rows(&self) -> Vec<Value> {
         self.audit_report().map_or_else(Vec::new, |report| {
-            item_rows(report, |id| label(&format!("audit.items.{id}.title")))
+            let mut rows = item_rows(report, |id| label(&format!("audit.items.{id}.title")));
+            for row in &mut rows {
+                let id = row["id"].as_str().unwrap_or_default();
+                let exception = self
+                    .audit
+                    .exceptions
+                    .get(id)
+                    .is_some_and(|reason| !reason.trim().is_empty());
+                row["exception"] = Value::Bool(exception);
+            }
+            rows
         })
     }
     /// The report's rows and counts, worked out once per report and language:
@@ -600,7 +659,23 @@ impl Desktop {
         }
         match result {
             Ok(report) => {
-                self.audit.evidence.saw(number(&report, "checkedAt") as i64);
+                let checked_at = number(&report, "checkedAt") as i64;
+                let findings = values(&report["findings"]);
+                let total = findings.len();
+                let vulnerable = findings
+                    .iter()
+                    .filter(|finding| text(finding, "status") == "vulnerable")
+                    .count();
+                self.push_audit_record(
+                    AUDIT_CHECKS_PREF,
+                    json!({
+                        "checkedAt": checked_at,
+                        "vulnerable": vulnerable,
+                        "total": total,
+                    }),
+                    AUDIT_RECORD_LIMIT,
+                );
+                self.audit.evidence.saw(checked_at);
                 self.audit_drop_shots(window, cx);
                 self.data.insert("audit".into(), report);
                 self.audit.summary = None;
@@ -656,10 +731,6 @@ impl Desktop {
             }
             AuditAction::Report => {
                 self.audit_evidence_open(window, cx);
-                return;
-            }
-            AuditAction::Print => {
-                self.audit_print(window, cx);
                 return;
             }
             AuditAction::Attach(item) => {

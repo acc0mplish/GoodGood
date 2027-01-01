@@ -1,8 +1,9 @@
 //! The security audit page's views: the states before and during a run, the
 //! overview, the items table with its filters and the selected item's details.
 use super::super::audit::{
-    AREAS, AuditAction, EXCEPTION_FORM, FilterKind, Filters, SEVERITIES, STATUSES, Stats,
-    area_icon, finding, first_to_fix, grade_icon, severity_icon, status_look,
+    AREAS, AUDIT_CHECKS_PREF, AUDIT_OUTPUTS_PREF, AUDIT_REMEDIES_PREF, AuditAction, EXCEPTION_FORM,
+    FilterKind, Filters, SEVERITIES, STATUSES, Stats, area_icon, finding, first_to_fix, grade_icon,
+    severity_icon, status_look,
 };
 #[cfg(feature = "remediation")]
 use super::super::audit::{RemedyOffer, remedy_state};
@@ -149,13 +150,12 @@ impl Desktop {
             .flex_col()
             .gap(px(8.))
             .children(banner)
-            .children(self.audit_evidence_banner(cx))
-            .children(self.audit_report_banner(cx));
+            .children(self.audit_evidence_banner(cx));
         #[cfg(feature = "remediation")]
         let page = page.children(self.audit_change_banner(cx));
         let mut buttons = div().ml_auto().flex().gap(px(8.));
-        if let Some((save, print)) = self.audit_save_footer(window, cx) {
-            buttons = buttons.child(save).child(print);
+        if let Some(save) = self.audit_save_footer(window, cx) {
+            buttons = buttons.child(save);
         }
         #[cfg(feature = "remediation")]
         let buttons = buttons.child(self.audit_rollback_button(cx));
@@ -360,6 +360,7 @@ impl Desktop {
                             .flex_col()
                             .gap(px(12.))
                             .child(self.audit_figures(stats))
+                            .child(self.audit_history_card())
                             .child(
                                 div()
                                     .flex()
@@ -378,6 +379,129 @@ impl Desktop {
                     )),
             )
             .into_any_element()
+    }
+
+    /// Recent checks, remedy actions and saved report folders, kept locally.
+    fn audit_history_card(&self) -> AnyElement {
+        let p = self.palette;
+        let checks = self.audit_records(AUDIT_CHECKS_PREF);
+        let remedies = self.audit_records(AUDIT_REMEDIES_PREF);
+        let outputs = self.audit_records(AUDIT_OUTPUTS_PREF);
+        let mut card = self
+            .audit_card()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .px(px(14.))
+            .py(px(12.))
+            .child(
+                div()
+                    .text_size(theme::font(12.))
+                    .font_weight(theme::LABEL_WEIGHT)
+                    .text_color(p.muted)
+                    .child(label("auditPage.history.title")),
+            );
+        if checks.is_empty() && remedies.is_empty() && outputs.is_empty() {
+            return card
+                .child(
+                    div()
+                        .text_size(theme::font(12.))
+                        .text_color(p.muted)
+                        .child(label("auditPage.history.empty")),
+                )
+                .into_any_element();
+        }
+        let line = |text: String| {
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(theme::font(12.))
+                .text_color(p.ink)
+                .child(text)
+        };
+        if !checks.is_empty() {
+            let mut section = div().flex().flex_col().gap(px(2.)).child(
+                div()
+                    .text_size(theme::font(11.))
+                    .text_color(p.muted)
+                    .child(label("auditPage.history.checks")),
+            );
+            for record in checks.iter().take(3) {
+                let checked = number(record, "checkedAt");
+                let at = if checked > 0. {
+                    checked
+                } else {
+                    number(record, "at")
+                };
+                section = section.child(line(tr!(
+                    "auditPage.history.checkLine",
+                    time = date_time(at),
+                    vulnerable = record["vulnerable"].as_u64().unwrap_or(0),
+                    total = record["total"].as_u64().unwrap_or(0)
+                )));
+            }
+            card = card.child(section);
+        }
+        if !remedies.is_empty() {
+            let mut section = div().flex().flex_col().gap(px(2.)).child(
+                div()
+                    .text_size(theme::font(11.))
+                    .text_color(p.muted)
+                    .child(label("auditPage.history.remedies")),
+            );
+            for record in remedies.iter().take(3) {
+                let time = date_time(number(record, "at"));
+                let count = record["count"].as_u64().unwrap_or(0);
+                let line_text = if boolean(record, "applied") {
+                    tr!(
+                        "auditPage.history.remedyApplied",
+                        time = time,
+                        count = count
+                    )
+                } else {
+                    tr!(
+                        "auditPage.history.remedyRollback",
+                        time = time,
+                        count = count
+                    )
+                };
+                section = section.child(line(line_text));
+            }
+            card = card.child(section);
+        }
+        if !outputs.is_empty() {
+            let mut section = div().flex().flex_col().gap(px(2.)).child(
+                div()
+                    .text_size(theme::font(11.))
+                    .text_color(p.muted)
+                    .child(label("auditPage.history.outputs")),
+            );
+            for record in outputs.iter().take(5) {
+                let formats = record["formats"]
+                    .as_array()
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    })
+                    .unwrap_or_default();
+                let formats = if formats.is_empty() {
+                    "-".to_owned()
+                } else {
+                    formats
+                };
+                section = section.child(line(tr!(
+                    "auditPage.history.outputLine",
+                    time = date_time(number(record, "at")),
+                    formats = formats,
+                    path = text(record, "path")
+                )));
+            }
+            card = card.child(section);
+        }
+        card.into_any_element()
     }
 
     /// The four figures over the overview, a card each.

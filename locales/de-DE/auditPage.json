@@ -66,6 +66,19 @@
   },
   "noMatch": "Kein Prüfpunkt passt.",
   "clearFilter": "Filter zurücksetzen",
+  "exceptionBadge": "Ausnahme",
+  "history": {
+    "title": "Prüfverlauf",
+    "checks": "Letzte Prüfungen",
+    "remedies": "Letzte Maßnahmen",
+    "outputs": "Gespeicherte Berichte",
+    "empty": "Noch nichts aufgezeichnet.",
+    "checkLine": "{time} · {vulnerable} von {total} anfällig",
+    "remedyApplied": "{time} · {count} Elemente behoben",
+    "remedyRollback": "{time} · {count} Elemente zurückgesetzt",
+    "outputLine": "{time} · {formats} · {path}"
+  }
+,
   "detail": {
     "heading": "{id} · Schweregrad: {severity} · {area}",
     "empty": "Wählen Sie einen Prüfpunkt, um Ergebnis und Kriterium zu sehen.",
@@ -91,6 +104,9 @@
     "failed": "Die Änderungen konnten nicht ermittelt werden.",
     "empty": "Es gibt keinen verwundbaren Punkt zu prüfen.",
     "columnItem": "Prüfpunkt",
+    "sectionAuto": "Automatische Maßnahmen",
+    "sectionManual": "Manuell zu prüfende Elemente",
+    "manualHint": "Wählen Sie nur die Elemente aus, die Sie zum Anwenden bestätigen.",
     "columnBefore": "Aktueller Wert",
     "columnAfter": "Neuer Wert",
     "effect": "Wirksam: {effect}",

@@ -643,11 +643,15 @@ impl Desktop {
                     .retain(|_, pending| pending.command != "run_audit");
                 self.audit_action(AuditAction::Run, window, cx);
             }
+            let applied = command == "audit_apply";
+            let count = self.audit.remedy.sent.items.len();
+            let done = matches!(end, End::Done);
             self.audit.remedy.outcome = Some(Outcome {
                 rollback: command == "audit_rollback",
                 end,
                 sent: std::mem::take(&mut self.audit.remedy.sent),
             });
+            self.record_audit_remedy(applied, count, done);
         }
         window.refresh();
         cx.notify();
@@ -1041,8 +1045,35 @@ impl Desktop {
                     .child(column("auditPage.review.columnAfter")),
             );
         }
-        for step in steps {
-            list = list.child(self.audit_step(review, step, cx));
+        let (automatic, manual): (Vec<&Value>, Vec<&Value>) =
+            steps.iter().partition(|step| !boolean(step, "manual"));
+        let heading = |key: &str| {
+            div()
+                .pt(px(6.))
+                .pb(px(2.))
+                .text_size(theme::font(12.))
+                .font_weight(theme::LABEL_WEIGHT)
+                .text_color(p.muted)
+                .child(label(key))
+        };
+        if !automatic.is_empty() {
+            list = list.child(heading("auditPage.review.sectionAuto"));
+            for step in automatic {
+                list = list.child(self.audit_step(review, step, cx));
+            }
+        }
+        if !manual.is_empty() {
+            list = list.child(heading("auditPage.review.sectionManual"));
+            list = list.child(
+                div()
+                    .pb(px(2.))
+                    .text_size(theme::font(12.))
+                    .text_color(p.muted)
+                    .child(label("auditPage.review.manualHint")),
+            );
+            for step in manual {
+                list = list.child(self.audit_step(review, step, cx));
+            }
         }
         for skip in skipped {
             list = list.child(self.audit_left(text(skip, "item"), skip_text(skip)));

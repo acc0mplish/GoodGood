@@ -66,6 +66,19 @@
   },
   "noMatch": "Подходящих пунктов нет.",
   "clearFilter": "Сбросить фильтры",
+  "exceptionBadge": "Исключение",
+  "history": {
+    "title": "История проверок",
+    "checks": "Последние проверки",
+    "remedies": "Последние действия",
+    "outputs": "Сохранённые отчёты",
+    "empty": "Записей пока нет.",
+    "checkLine": "{time} · уязвимо {vulnerable} из {total}",
+    "remedyApplied": "{time} · исправлено элементов: {count}",
+    "remedyRollback": "{time} · отменено элементов: {count}",
+    "outputLine": "{time} · {formats} · {path}"
+  }
+,
   "detail": {
     "heading": "{id} · Важность: {severity} · {area}",
     "empty": "Выберите пункт, чтобы увидеть результат и критерий.",
@@ -91,6 +104,9 @@
     "failed": "Не удалось определить изменения.",
     "empty": "Нет уязвимых пунктов для проверки.",
     "columnItem": "Пункт",
+    "sectionAuto": "Автоматические действия",
+    "sectionManual": "Элементы для ручной проверки",
+    "manualHint": "Выберите только элементы, которые подтверждаете для применения.",
     "columnBefore": "Текущее значение",
     "columnAfter": "Новое значение",
     "effect": "Вступает в силу: {effect}",

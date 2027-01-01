@@ -66,6 +66,19 @@
   },
   "noMatch": "Ningún elemento coincide.",
   "clearFilter": "Borrar filtros",
+  "exceptionBadge": "Excepción",
+  "history": {
+    "title": "Historial de comprobaciones",
+    "checks": "Comprobaciones recientes",
+    "remedies": "Acciones recientes",
+    "outputs": "Informes guardados",
+    "empty": "Aún no hay registros.",
+    "checkLine": "{time} · {vulnerable} vulnerables de {total}",
+    "remedyApplied": "{time} · {count} elementos corregidos",
+    "remedyRollback": "{time} · {count} elementos revertidos",
+    "outputLine": "{time} · {formats} · {path}"
+  }
+,
   "detail": {
     "heading": "{id} · Gravedad: {severity} · {area}",
     "empty": "Seleccione un elemento para ver su resultado y criterio.",
@@ -91,6 +104,9 @@
     "failed": "No se pudieron determinar los cambios.",
     "empty": "No hay elementos vulnerables que revisar.",
     "columnItem": "Elemento",
+    "sectionAuto": "Acciones automáticas",
+    "sectionManual": "Elementos de comprobación manual",
+    "manualHint": "Seleccione solo los elementos que confirme para aplicar.",
     "columnBefore": "Valor actual",
     "columnAfter": "Valor nuevo",
     "effect": "Se aplica: {effect}",

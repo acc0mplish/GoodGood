@@ -18,7 +18,7 @@ mod editors;
 mod profiles;
 mod rule_affinity;
 
-pub(super) const SECTIONS: [&str; 11] = [
+pub(super) const SECTIONS: [&str; 12] = [
     "language",
     "profiles",
     "startup",

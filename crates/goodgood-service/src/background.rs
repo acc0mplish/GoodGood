@@ -832,8 +832,8 @@ mod tests {
         };
         use windows::Win32::Security::{
             DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl, GetTokenInformation,
-            PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, TOKEN_QUERY,
-            TOKEN_USER, TokenUser,
+            PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, TOKEN_QUERY, TOKEN_USER,
+            TokenUser,
         };
         use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 

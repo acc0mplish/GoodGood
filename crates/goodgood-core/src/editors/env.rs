@@ -440,14 +440,11 @@ pub fn analyze_path(
         if trimmed.contains('"') || quoted {
             add("pathQuoted");
         }
-        let normalized = {
-            let stripped = target.trim_end_matches(['\\', '/']);
-            let key = if stripped.is_empty() {
-                target.to_lowercase()
-            } else {
-                stripped.to_lowercase()
-            };
-            key
+        let stripped = target.trim_end_matches(['\\', '/']);
+        let normalized = if stripped.is_empty() {
+            target.to_lowercase()
+        } else {
+            stripped.to_lowercase()
         };
         if let Some(first) = seen.get(&normalized) {
             let _ = first;
@@ -549,7 +546,7 @@ fn rollback<S: VariableStore>(
     let mut first_error = None;
     for (change, previous) in applied.iter().rev() {
         let result = match (change, previous) {
-            (Change::Set { name: _, .. }, Some(previous)) => store.set(scope, previous),
+            (Change::Set { .. }, Some(previous)) => store.set(scope, previous),
             (Change::Set { name, .. }, None) => store.delete(scope, name),
             (Change::Delete { .. }, Some(previous)) => store.set(scope, previous),
             (Change::Delete { .. }, None) => Ok(()),

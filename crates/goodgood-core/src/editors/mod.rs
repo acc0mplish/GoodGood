@@ -87,7 +87,9 @@ pub fn decode_hex(text: &str) -> Option<Vec<u8>> {
     }
     let byte = |pair: &str| u8::from_str_radix(pair, 16).ok();
     text.as_bytes()
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| std::str::from_utf8(pair).ok().and_then(byte))
         .collect()
 }

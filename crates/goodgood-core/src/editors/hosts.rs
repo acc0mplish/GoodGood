@@ -287,8 +287,10 @@ pub fn decode_bytes(bytes: &[u8]) -> Result<(String, Encoding), EditorError> {
             return Err(EditorError::new("decodeFailed"));
         }
         let units: Vec<u16> = rest
-            .chunks_exact(2)
-            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| u16::from_le_bytes(*pair))
             .collect();
         let text = String::from_utf16(&units).map_err(|_| EditorError::new("decodeFailed"))?;
         return Ok((text, Encoding::Utf16Le));
@@ -298,8 +300,10 @@ pub fn decode_bytes(bytes: &[u8]) -> Result<(String, Encoding), EditorError> {
             return Err(EditorError::new("decodeFailed"));
         }
         let units: Vec<u16> = rest
-            .chunks_exact(2)
-            .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| u16::from_be_bytes(*pair))
             .collect();
         let text = String::from_utf16(&units).map_err(|_| EditorError::new("decodeFailed"))?;
         return Ok((text, Encoding::Utf16Be));
@@ -418,10 +422,13 @@ pub fn validate(lines: &[HostsLine]) -> Vec<LineIssue> {
             add(LineIssue::error(index, "invalidHostname"));
         }
         for host in hosts {
-            if seen_hosts.contains_key(&host) {
-                add(LineIssue::warning(index, "duplicateMapping"));
-            } else {
-                seen_hosts.insert(host, index);
+            match seen_hosts.entry(host) {
+                std::collections::hash_map::Entry::Occupied(_) => {
+                    add(LineIssue::warning(index, "duplicateMapping"));
+                }
+                std::collections::hash_map::Entry::Vacant(slot) => {
+                    slot.insert(index);
+                }
             }
         }
     }

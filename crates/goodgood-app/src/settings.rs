@@ -22,7 +22,7 @@ pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Escape";
 /// Suggested combination for the optional foreground-kill hotkey; off until enabled.
 pub const DEFAULT_KILL_HOTKEY: &str = "Ctrl+Alt+F4";
 /// Suggested combinations for the optional audio actions; off until enabled.
-pub const DEFAULT_MIC_MUTE_HOTKEY: &str = "Ctrl+Alt+M";
+pub const DEFAULT_MIC_MUTE_HOTKEY: &str = "Ctrl+Alt+KeyM";
 pub const DEFAULT_NEXT_PLAYBACK_HOTKEY: &str = "Ctrl+Alt+F9";
 pub const DEFAULT_NEXT_RECORDING_HOTKEY: &str = "Ctrl+Alt+F10";
 /// The cadences on offer while minimized or in the tray, ms (Settings and the

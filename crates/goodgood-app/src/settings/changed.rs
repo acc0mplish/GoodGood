@@ -717,6 +717,33 @@ fn catalog() -> Vec<Spec> {
         Bool,
         false,
     ));
+    for (field, label, card) in [
+        (
+            "micMuteHotkey",
+            "settings.hotkey.micMute.title",
+            "micMuteHotkey",
+        ),
+        (
+            "nextPlaybackHotkey",
+            "settings.hotkey.nextPlayback.title",
+            "nextPlaybackHotkey",
+        ),
+        (
+            "nextRecordingHotkey",
+            "settings.hotkey.nextRecording.title",
+            "nextRecordingHotkey",
+        ),
+    ] {
+        specs.push(spec(field, "hotkey", card, label, Auto, false));
+        specs.push(spec(
+            &format!("{field}Enabled"),
+            "hotkey",
+            card,
+            label,
+            Bool,
+            false,
+        ));
+    }
     specs.push(pref(
         "motion.window",
         "motion",
@@ -907,6 +934,30 @@ fn catalog() -> Vec<Spec> {
         "alerts-temperature-source",
         "shell.alerts.temperatureSource.title",
         Choice("shell.alerts.temperatureSource.{}"),
+        true,
+    ));
+    specs.push(spec(
+        "alerts.sound",
+        "notifications",
+        "alertsSound",
+        "shell.alerts.behavior.sound.title",
+        Bool,
+        true,
+    ));
+    specs.push(spec(
+        "alerts.holdFullscreen",
+        "notifications",
+        "alertsHoldFullscreen",
+        "shell.alerts.behavior.holdFullscreen.title",
+        Bool,
+        true,
+    ));
+    specs.push(spec(
+        "alerts.displayDuration",
+        "notifications",
+        "alertsDisplayDuration",
+        "shell.alerts.behavior.displayDuration.title",
+        Choice("shell.alerts.behavior.displayDuration.{}"),
         true,
     ));
     for (index, metric) in goodgood_core::alerts::AlertMetric::ALL

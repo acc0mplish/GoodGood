@@ -122,6 +122,13 @@
       "error": "Die Einstellung konnte nicht gespeichert werden: {error}"
     }
   },
+  "explorerMenu": {
+    "title": "Explorer-Dateimenü",
+    "desc": "Sucht im Kontextmenü Prozesse, die eine Datei oder einen Ordner verwenden.",
+    "tip": "Fügt dem Kontextmenü von Dateien und Ordnern des aktuellen Benutzers „Prozesse suchen, die diese Datei verwenden“ hinzu. Funktioniert nur auf Windows-10/11-Clients und wird unter Windows Server ausgeblendet. Wird ohne Administratorrechte nur für den aktuellen Benutzer (HKCU) registriert; beim Ausschalten wird nur der hinzugefügte Eintrag entfernt.",
+    "error": "Die Explorer-Menüeinstellung konnte nicht geändert werden: {error}",
+    "unsupported": "Das Explorer-Dateimenü ist in dieser Windows-Version nicht verfügbar."
+  },
   "shortcuts": {
     "title": "Tastenkombinationen",
     "desc": "Alle Tastenkombinationen anzeigen.",

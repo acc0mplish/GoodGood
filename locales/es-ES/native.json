@@ -1,4 +1,7 @@
 {
+  "explorerMenu": {
+    "label": "Buscar procesos usando este archivo"
+  },
   "app": {
     "invalidRequest": "Los parámetros de solicitud no son válidos.",
     "devTitle": "GoodGood (desarrollo)",

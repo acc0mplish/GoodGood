@@ -1832,6 +1832,39 @@ impl Desktop {
                         false,
                     ),
                 ));
+                // Windows Server has no Explorer file/folder context menu to
+                // hook, so the card is hidden there.
+                if boolean(settings, "explorerMenuSupported") {
+                    let explorer = self.toggle(
+                        "explorerMenu",
+                        label("settings.explorerMenu.title"),
+                        boolean(settings, "explorerMenu"),
+                        false,
+                        |this, on, window, cx| {
+                            this.request(
+                                "set_explorer_menu",
+                                json!({"enabled": on}),
+                                Some("settings"),
+                                window,
+                                cx,
+                            );
+                        },
+                        window,
+                        cx,
+                    );
+                    cards.push((
+                        CardWidth::Simple,
+                        self.setting_text_hinted(
+                            "explorerMenu",
+                            "FolderIcon",
+                            "settings.explorerMenu.title",
+                            "settings.explorerMenu.desc",
+                            "settings.explorerMenu.tip",
+                            vec![explorer],
+                            false,
+                        ),
+                    ));
+                }
                 cards.push((CardWidth::Simple, self.start_page_setting(cx)));
                 // The tray's settings are on the Components page.
                 cards.push((CardWidth::Full, self.components_link(cx)));
@@ -5778,6 +5811,9 @@ impl Desktop {
                 ToastKind::Error,
                 wrapped("settings.startup.autostart.error"),
             ),
+            "set_explorer_menu" => {
+                self.notify_toast(ToastKind::Error, wrapped("settings.explorerMenu.error"))
+            }
             "set_close_to_tray" => self.notify_toast(
                 ToastKind::Error,
                 wrapped("settings.startup.closeToTray.error"),

@@ -83,6 +83,9 @@ pub(crate) fn attach_window(host: &Host, options: &Options, window: &mut Window,
         goodgood_service::admin::acknowledge(&args);
         if goodgood_service::taskmgr::ready::queue(&args) {
             let _ = app.emit("goodgood-taskmgr-ready", ());
+        } else if let Some(path) = crate::commands::explorer_menu::find_lockers_path(&args) {
+            crate::shell::show_main(app);
+            let _ = app.emit("goodgood-find-lockers", path);
         } else if !args.iter().any(|arg| arg == "--hidden") {
             crate::shell::show_main(app);
         }

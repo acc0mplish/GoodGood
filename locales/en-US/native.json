@@ -1,4 +1,7 @@
 {
+  "explorerMenu": {
+    "label": "Find processes using this file"
+  },
   "app": {
     "invalidRequest": "The request parameters are invalid.",
     "devTitle": "GoodGood Dev",

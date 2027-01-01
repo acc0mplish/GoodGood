@@ -122,6 +122,13 @@
       "error": "Impossible d’enregistrer le paramètre : {error}"
     }
   },
+  "explorerMenu": {
+    "title": "Menu de fichiers de l’Explorateur",
+    "desc": "Recherche les processus utilisant un fichier ou un dossier depuis le menu contextuel.",
+    "tip": "Ajoute « Rechercher les processus utilisant ce fichier » au menu contextuel des fichiers et dossiers de l’utilisateur actuel. Fonctionne uniquement sur les clients Windows 10/11 et est masqué sur Windows Server. Enregistré uniquement pour l’utilisateur actuel (HKCU) sans droits d’administrateur ; la désactivation retire uniquement l’élément ajouté.",
+    "error": "Impossible de modifier le paramètre de menu de l’Explorateur : {error}",
+    "unsupported": "Le menu de fichiers de l’Explorateur n’est pas disponible sur cette version de Windows."
+  },
   "shortcuts": {
     "title": "Raccourcis clavier",
     "desc": "Afficher tous les raccourcis clavier.",

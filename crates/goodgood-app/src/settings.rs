@@ -1239,6 +1239,10 @@ pub struct SettingsView<E> {
     #[serde(flatten)]
     pub settings: Settings,
     pub autostart: bool,
+    /// The Explorer file menu entry is registered for this user.
+    pub explorer_menu: bool,
+    /// This OS is a Windows 10/11 client where the entry can be registered.
+    pub explorer_menu_supported: bool,
     /// Why the hotkey is not active (e.g. taken by another app).
     pub hotkey_error: Option<E>,
     pub default_hotkey: &'static str,
@@ -1443,7 +1447,7 @@ mod tests {
                 110,
             ),
         ];
-        const CARD_KEYS: [&str; 43] = [
+        const CARD_KEYS: [&str; 44] = [
             "vitals.desc",
             "visibility.desc",
             "userGroups.desc",
@@ -1458,6 +1462,7 @@ mod tests {
             "startup.startPage.desc",
             "startup.trayPage.desc",
             "startup.closeToTray.desc",
+            "explorerMenu.desc",
             "shortcuts.desc",
             "hotkey.desc",
             "privilege.desc",

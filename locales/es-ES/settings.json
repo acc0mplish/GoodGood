@@ -122,6 +122,13 @@
       "error": "No se pudo guardar la configuración: {error}"
     }
   },
+  "explorerMenu": {
+    "title": "Menú de archivos del Explorador",
+    "desc": "Busca procesos que usan un archivo o carpeta desde el menú contextual.",
+    "tip": "Añade «Buscar procesos usando este archivo» al menú contextual de archivos y carpetas del usuario actual. Solo funciona en clientes Windows 10/11 y se oculta en Windows Server. Se registra solo para el usuario actual (HKCU) sin permisos de administrador; al desactivarlo se elimina únicamente el elemento añadido.",
+    "error": "No se pudo cambiar la configuración del menú del Explorador: {error}",
+    "unsupported": "El menú de archivos del Explorador no está disponible en esta versión de Windows."
+  },
   "shortcuts": {
     "title": "Atajos de teclado",
     "desc": "Consulte todos los atajos de teclado.",

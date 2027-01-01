@@ -1,4 +1,7 @@
 {
+  "explorerMenu": {
+    "label": "파일을 사용하는 프로세스 찾기"
+  },
   "app": {
     "invalidRequest": "요청 매개 변수가 올바르지 않습니다.",
     "devTitle": "GoodGood Dev",

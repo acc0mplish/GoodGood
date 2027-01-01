@@ -94,6 +94,14 @@
     ; Sensor Setup, then the empty folder. Never blocks the uninstall.
     ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --goodgood-sensor-setup-remove'
     ClearErrors
+
+    ; Remove the current user's Explorer file menu entry (HKCU only) and the
+    ; containers it created when they are empty. Other programs' entries stay.
+    DeleteRegKey HKCU "Software\Classes\*\shell\GoodGoodFindLockers"
+    DeleteRegKey HKCU "Software\Classes\Directory\shell\GoodGoodFindLockers"
+    DeleteRegKey /ifempty HKCU "Software\Classes\*\shell"
+    DeleteRegKey /ifempty HKCU "Software\Classes\*"
+    DeleteRegKey /ifempty HKCU "Software\Classes\Directory\shell"
   ${EndIf}
 !endif
 !macroend

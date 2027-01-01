@@ -1,4 +1,7 @@
 {
+  "explorerMenu": {
+    "label": "このファイルを使用しているプロセスを検索"
+  },
   "app": {
     "invalidRequest": "リクエストパラメータが不正です。",
     "devTitle": "GoodGood 開発版",

@@ -122,6 +122,13 @@
       "error": "Couldn't save the setting: {error}"
     }
   },
+  "explorerMenu": {
+    "title": "Explorer file menu",
+    "desc": "Finds processes using a file or folder from its right-click menu.",
+    "tip": "Adds “Find processes using this file” to the right-click menu of files and folders for the current user. Works only on Windows 10/11 clients and is hidden on Windows Server. Registered only for the current user (HKCU) without administrator rights; turning it off removes only the added item.",
+    "error": "Could not change the Explorer menu setting: {error}",
+    "unsupported": "The Explorer file menu is not available on this version of Windows."
+  },
   "shortcuts": {
     "title": "Keyboard shortcuts",
     "desc": "View all keyboard shortcuts.",

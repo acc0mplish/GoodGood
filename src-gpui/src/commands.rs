@@ -42,6 +42,7 @@ use crate::{AppState, HistoryDir, Latest, shell};
 pub(crate) mod autostart;
 pub(crate) mod devices;
 pub(crate) mod evidence;
+pub(crate) mod explorer_menu;
 pub(crate) mod history;
 pub(crate) mod logs;
 pub(crate) mod print;
@@ -1020,6 +1021,8 @@ fn settings_view(app: &crate::native_runtime::Host) -> SettingsView {
     SettingsView {
         settings: store.get(),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
+        explorer_menu: explorer_menu::enabled(),
+        explorer_menu_supported: explorer_menu::supported(),
         hotkey_error: crate::hotkey::error(app),
         default_hotkey: crate::settings::DEFAULT_HOTKEY,
         kill_hotkey_error: crate::hotkey::kill_error(app),
@@ -1628,6 +1631,15 @@ pub fn set_autostart(
     } else {
         launcher.enable().map_err(|e| e.to_string())?;
     }
+    Ok(settings_view(&app))
+}
+
+/// Adds or removes the current user's Explorer file and folder menu entry.
+pub fn set_explorer_menu(
+    app: crate::native_runtime::Host,
+    enabled: bool,
+) -> Result<SettingsView, String> {
+    explorer_menu::apply(&app, enabled)?;
     Ok(settings_view(&app))
 }
 

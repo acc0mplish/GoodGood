@@ -1,4 +1,7 @@
 {
+  "explorerMenu": {
+    "label": "Prozesse suchen, die diese Datei verwenden"
+  },
   "app": {
     "invalidRequest": "Die Anforderungsparameter sind ungültig.",
     "devTitle": "GoodGood (Entwicklung)",

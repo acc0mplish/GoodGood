@@ -1000,6 +1000,12 @@ impl Desktop {
                         self.accept_file_paths(paths, window, cx);
                     }
                 }
+                "goodgood-find-lockers" => {
+                    if let Some(path) = event.value.as_str() {
+                        changed = true;
+                        self.accept_file_paths(vec![path.to_owned()], window, cx);
+                    }
+                }
                 "goodgood-taskmgr-ready" => {
                     self.request("task_manager_ready", json!({}), None, window, cx)
                 }

@@ -109,6 +109,8 @@ pub struct Options {
     pub stop_after: Option<u64>,
     pub test: bool,
     pub control_stdin: bool,
+    /// A file or folder opened from Explorer's context menu.
+    pub find_lockers: Option<String>,
     /// Asked for by the GoodGood before this one.
     pub next: Option<admin::Continue>,
     pub width: f32,
@@ -136,6 +138,7 @@ impl Options {
             hidden: args.iter().any(|s| s == "--hidden"),
             test: args.iter().any(|s| s == "--test") || fixture.is_some(),
             control_stdin: args.iter().any(|s| s == "--control-stdin"),
+            find_lockers: commands::explorer_menu::find_lockers_path(&args),
             identifier,
             fixture,
             next: admin::audit_continue(&args),
@@ -266,6 +269,11 @@ pub fn run() -> anyhow::Result<()> {
     );
     let elevated = goodgood_core::privilege::is_elevated();
     diagnostics::log_environment(elevated);
+    if !options.test {
+        // Refresh the command of an Explorer menu entry the user turned on;
+        // server SKUs and machines where it was never enabled are untouched.
+        commands::explorer_menu::repair_if_registered(&host);
+    }
     if !options.test {
         diagnostics::log_privileged_state();
     }

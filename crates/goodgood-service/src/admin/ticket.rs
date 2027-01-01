@@ -3,6 +3,10 @@ use crate::util::valid_guid;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, WAIT_TIMEOUT};
 pub(super) const STANDARD: &str = "--goodgood-admin-standard";
+/// The bootstrap token holds the request as hex JSON and is passed on the
+/// command line; 16 KiB hex characters fit Windows' command-line limit while
+/// allowing long file paths from Explorer.
+const MAX_TOKEN: usize = 16 * 1024;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -12,6 +16,10 @@ struct Request {
     created: u64,
     hidden: bool,
     updated: bool,
+    /// The Explorer context menu's file or folder, passed on to the started
+    /// interface unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    find_lockers: Option<String>,
     task_manager: Option<Handshake>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -48,6 +56,12 @@ impl Request {
             created: identity(unsafe { GetCurrentProcess() })?,
             hidden: args.iter().any(|a| a == "--hidden"),
             updated: args.iter().any(|a| a == "--updated"),
+            find_lockers: args
+                .iter()
+                .position(|a| a == "--find-lockers")
+                .and_then(|at| args.get(at + 1))
+                .filter(|path| !path.is_empty())
+                .cloned(),
             task_manager,
         })
     }
@@ -59,7 +73,7 @@ impl Request {
             .collect())
     }
     fn decode(token: &str) -> Result<Self> {
-        if token.len() > 2048
+        if token.len() > MAX_TOKEN
             || !token.len().is_multiple_of(2)
             || !token.bytes().all(|c| c.is_ascii_hexdigit())
         {
@@ -89,6 +103,10 @@ impl Request {
         }
         if self.updated {
             args.push("--updated".into());
+        }
+        if let Some(path) = &self.find_lockers {
+            args.push("--find-lockers".into());
+            args.push(path.clone());
         }
         if let Some(h) = &self.task_manager {
             args.extend([
@@ -396,6 +414,7 @@ pub fn trusted_handoff(id: &str, args: &[String]) -> bool {
             created,
             hidden: false,
             updated: false,
+            find_lockers: None,
             task_manager: None,
         };
         let process = caller(&request)?;
@@ -468,6 +487,28 @@ mod tests {
         ] {
             assert!(Request::decode(invalid).is_err());
         }
+    }
+
+    #[test]
+    fn explorer_menu_paths_survive_the_bootstrap_unchanged() {
+        for path in [
+            r"C:\Users\홍길동\문서\내 파일.txt",
+            r#"C:\folder\"quoted"\file.txt"#,
+            &format!(r"C:\{}", "긴 폴더\\".repeat(200)),
+        ] {
+            let args = vec!["goodgood.exe".into(), "--find-lockers".into(), path.into()];
+            let request = Request::new(&args).unwrap();
+            let encoded = request.encode().unwrap();
+            let decoded = Request::decode(&encoded).unwrap();
+            let forwarded = decoded.args();
+            let at = forwarded
+                .iter()
+                .position(|arg| arg == "--find-lockers")
+                .expect("find-lockers flag");
+            assert_eq!(forwarded[at + 1], path);
+        }
+        // A very long token is still bounded.
+        assert!(Request::decode(&"a".repeat(MAX_TOKEN + 2)).is_err());
     }
     #[test]
     fn guid_and_handshake_validation_rejects_arguments_and_paths() {

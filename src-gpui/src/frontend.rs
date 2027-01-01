@@ -1098,6 +1098,9 @@ impl Desktop {
         if this.page == "devices" {
             this.devices_open(window, cx);
         }
+        if let Some(path) = options.find_lockers.clone() {
+            this.open_dialog("filelock", json!({"paths":[path]}), window, cx);
+        }
         this.apply_motion(cx);
         this
     }

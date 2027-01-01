@@ -15,13 +15,19 @@ mod tables;
 
 use std::borrow::Cow;
 use std::fmt::Write as _;
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Cursor, Read};
-use std::os::windows::fs::MetadataExt;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Storage::FileSystem::{
+    BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    GetFileInformationByHandle,
+};
 
 use super::digest::sha256;
 use super::report::{self, Format, HistoryEntry, Options, Text, escape};
@@ -514,6 +520,82 @@ pub fn check_folder(folder: &Path) -> io::Result<()> {
     }
 }
 
+fn windows_error(error: windows::core::Error) -> io::Error {
+    let code = error.code().0 as u32;
+    let code = if code & 0xffff_0000 == 0x8007_0000 {
+        code & 0xffff
+    } else {
+        code
+    };
+    io::Error::from_raw_os_error(code as i32)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FolderIdentity {
+    volume: u32,
+    index: u64,
+}
+
+fn folder_identity(file: &File) -> io::Result<FolderIdentity> {
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }
+        .map_err(windows_error)?;
+    Ok(FolderIdentity {
+        volume: info.dwVolumeSerialNumber,
+        index: (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
+    })
+}
+
+/// Opens a directory without following a reparse point at its final component
+/// and refuses anything that is not a plain directory. The share mode leaves
+/// out delete, so the directory cannot be renamed or replaced while the handle
+/// is kept open.
+fn open_plain_folder(path: &Path) -> io::Result<File> {
+    let file = OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0)
+        .custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).0)
+        .open(path)?;
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }
+        .map_err(windows_error)?;
+    if info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY.0 == 0
+        || info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
+    {
+        return Err(io::Error::from(io::ErrorKind::InvalidInput));
+    }
+    Ok(file)
+}
+
+/// A directory the evidence is written into, held open without delete sharing
+/// so that a junction or another directory cannot take its place meanwhile.
+struct PinnedFolder {
+    path: PathBuf,
+    _file: File,
+    identity: FolderIdentity,
+}
+
+impl PinnedFolder {
+    fn open(path: &Path) -> io::Result<Self> {
+        let file = open_plain_folder(path)?;
+        let identity = folder_identity(&file)?;
+        Ok(Self {
+            path: path.to_owned(),
+            _file: file,
+            identity,
+        })
+    }
+
+    /// Confirms that the path still names the same plain directory.
+    fn verify(&self) -> io::Result<()> {
+        let file = open_plain_folder(&self.path)?;
+        if folder_identity(&file)? != self.identity {
+            return Err(io::Error::from(io::ErrorKind::InvalidInput));
+        }
+        Ok(())
+    }
+}
+
 /// A report file the caller encoded from the pictures the folder holds, with
 /// the name it gets in the folder.
 pub struct ReportFile {
@@ -620,22 +702,53 @@ struct Writing {
     files: Vec<PathBuf>,
     /// The lines of `SHA256SUMS.txt`.
     sums: String,
+    /// The top folder and child folders, pinned while they are written into.
+    pinned: Vec<PinnedFolder>,
 }
 
 impl Writing {
+    fn verify(&self) -> io::Result<()> {
+        for folder in &self.pinned {
+            folder.verify()?;
+        }
+        Ok(())
+    }
+
     fn folder(&mut self, path: &Path) -> io::Result<()> {
+        self.verify()?;
+        let top = self.pinned.is_empty();
         match fs::create_dir(path) {
             Ok(()) => {
+                if top {
+                    match PinnedFolder::open(path) {
+                        Ok(pinned) => self.pinned.push(pinned),
+                        Err(error) => {
+                            let _ = fs::remove_dir(path);
+                            return Err(error);
+                        }
+                    }
+                }
                 self.folders.push(path.to_owned());
-                Ok(())
             }
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => check_folder(path),
-            Err(error) => Err(error),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                check_folder(path)?;
+                if top {
+                    self.pinned.push(PinnedFolder::open(path)?);
+                }
+            }
+            Err(error) => return Err(error),
         }
+        if !top {
+            self.pinned.push(PinnedFolder::open(path)?);
+            // The path still has to resolve to the pinned top folder's tree.
+            self.verify()?;
+        }
+        Ok(())
     }
 
     /// `name` is relative, with forward slashes.
     fn file(&mut self, folder: &Path, name: &str, contents: &[u8]) -> io::Result<String> {
+        self.verify()?;
         let path = folder.join(name);
         report::write_new(&path, contents)?;
         self.files.push(path);
@@ -645,7 +758,9 @@ impl Writing {
     }
 
     /// Removes all but the first `kept` files.
-    fn undo(&self, kept: usize) {
+    fn undo(&mut self, kept: usize) {
+        // The pinned handles hold the folders against deletion.
+        self.pinned.clear();
         for file in self.files.iter().skip(kept) {
             let _ = fs::remove_file(file);
         }
@@ -787,6 +902,9 @@ where
         attachments,
         pictures: drawings,
     } = drawn(request, text)?;
+    // Drawing can take a while; the folders must still be the ones that were
+    // checked and pinned before anything is written into them.
+    writing.verify()?;
     let request = &Request {
         attachments: attachments.as_ref(),
         before_checked_at: request.before_checked_at.clone(),

@@ -1852,29 +1852,96 @@ pub fn load_update_preferences(app: &Host) {
     set_update_dismissed(app, &dismissed);
 }
 
+/// Plays the Windows notification sound asynchronously.
+pub fn play_notification_sound() {
+    use windows::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT};
+    unsafe {
+        let _ = PlaySoundW(
+            w!("SystemAsterisk"),
+            None,
+            SND_ALIAS | SND_ASYNC | SND_NODEFAULT,
+        );
+    }
+}
+
+/// Shows a tray balloon and clears it when its display time ends, so a
+/// configured duration is honored even where Windows ignores it.
+fn notice_with_duration(worker: &Arc<tray::Worker>, title: String, body: String, duration_ms: u64) {
+    let seq = worker.notice(title, body);
+    if seq == 0 || duration_ms == 0 {
+        return;
+    }
+    let worker = worker.clone();
+    let duration = duration_ms.clamp(1_000, 60_000);
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(duration));
+        worker.clear_notice(seq);
+    });
+}
+
 /// Tells the notification area about an AI action proposal waiting while the
 /// main window is hidden or minimized: a badge on the icon and a balloon with
-/// the target and action. Nothing takes the foreground.
-pub fn notify_ai_proposal(title: &str, body: &str) {
+/// the target and action. Nothing takes the foreground. The balloon leaves
+/// after `duration_ms`.
+pub fn notify_ai_proposal(title: &str, body: &str, duration_ms: u64) {
     PROPOSAL_ACTIVE.store(true, Ordering::Relaxed);
     let worker = TRAY.lock().unwrap().clone();
     if let Some(worker) = worker {
         *ALERT_NOTICE.lock().unwrap() = None;
         worker.badge(tray_badge_active());
-        worker.notice(title.to_owned(), body.to_owned());
+        notice_with_duration(&worker, title.to_owned(), body.to_owned(), duration_ms);
     }
 }
 
-/// Shows an alert balloon while the main window is hidden or minimized. A
-/// click brings the window up and navigates to the alert's performance view.
-pub fn notify_alert(title: &str, body: &str, device: Option<String>) {
+/// Shows an alert while the main window is hidden or minimized: GoodGood's
+/// own panel when it can be shown (so the configured display time is exact),
+/// otherwise a tray balloon. A click brings the window up and navigates to
+/// the alert's performance view.
+pub fn notify_alert(app: &Host, title: &str, body: &str, device: Option<String>, duration_ms: u64) {
+    let destination = serde_json::json!({ "device": device });
+    let click_app = app.clone();
+    let click_destination = destination.clone();
+    let click: crate::osd::Click = Arc::new(move || {
+        let app = click_app.clone();
+        let destination = click_destination.clone();
+        let _ = click_app.run_on_main_thread(move || {
+            show_main(&app);
+            let _ = app.emit("goodgood-alert-notice", destination);
+        });
+    });
+    if crate::osd::show(
+        title.to_owned(),
+        body.to_owned(),
+        std::time::Duration::from_millis(duration_ms),
+        Some(click),
+    ) {
+        return;
+    }
     let worker = TRAY.lock().unwrap().clone();
     let Some(worker) = worker else {
         *ALERT_NOTICE.lock().unwrap() = None;
         return;
     };
-    *ALERT_NOTICE.lock().unwrap() = Some(serde_json::json!({ "device": device }));
-    worker.notice(title.to_owned(), body.to_owned());
+    *ALERT_NOTICE.lock().unwrap() = Some(destination);
+    notice_with_duration(&worker, title.to_owned(), body.to_owned(), duration_ms);
+}
+
+/// Shows a short result notice for an audio action; it carries no alert
+/// destination and disappears after five seconds.
+pub fn notify_audio_action(title: &str, body: &str) {
+    if crate::osd::show(
+        title.to_owned(),
+        body.to_owned(),
+        std::time::Duration::from_secs(5),
+        None,
+    ) {
+        return;
+    }
+    let worker = TRAY.lock().unwrap().clone();
+    if let Some(worker) = worker {
+        *ALERT_NOTICE.lock().unwrap() = None;
+        notice_with_duration(&worker, title.to_owned(), body.to_owned(), 5_000);
+    }
 }
 
 /// Clears the proposal's tray mark once it was answered or the window is back,
@@ -2002,7 +2069,7 @@ impl NativeTray {
                 {
                     let mut info = self.data();
                     info.uFlags = NIF_INFO;
-                    info.dwInfoFlags = NIIF_INFO;
+                    info.dwInfoFlags = NIIF_INFO | NIIF_NOSOUND;
                     let title = wide(&notice.title);
                     let length = title
                         .len()

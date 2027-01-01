@@ -8,6 +8,7 @@
     "motion": "Animaciones",
     "data": "Datos e historial",
     "rules": "Reglas",
+    "notifications": "Notificaciones",
     "update": "Actualizaciones",
     "profiles": "Perfiles",
     "changed": "Ajustes modificados"
@@ -172,6 +173,18 @@
     "killHotkey": {
       "title": "Forzar cierre de la aplicación en primer plano",
       "desc": "Finaliza de inmediato el proceso de la ventana activa cuando una aplicación en pantalla completa deja de responder. Desactivado de forma predeterminada."
+    },
+    "micMute": {
+      "title": "Silenciar todos los micrófonos",
+      "desc": "Silencia o restaura todos los dispositivos de grabación. Desactivado por defecto."
+    },
+    "nextPlayback": {
+      "title": "Siguiente dispositivo de reproducción",
+      "desc": "Cambia el dispositivo de reproducción predeterminado. Desactivado por defecto."
+    },
+    "nextRecording": {
+      "title": "Siguiente dispositivo de grabación",
+      "desc": "Cambia el dispositivo de grabación predeterminado. Desactivado por defecto."
     },
     "help": "Pulse y suelte una combinación de teclas para guardarla. Esc cancela; Backspace desactiva el atajo.",
     "recording": "Presione una nueva combinación de teclas…",

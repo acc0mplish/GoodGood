@@ -21,6 +21,10 @@ pub mod transfer;
 pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Escape";
 /// Suggested combination for the optional foreground-kill hotkey; off until enabled.
 pub const DEFAULT_KILL_HOTKEY: &str = "Ctrl+Alt+F4";
+/// Suggested combinations for the optional audio actions; off until enabled.
+pub const DEFAULT_MIC_MUTE_HOTKEY: &str = "Ctrl+Alt+M";
+pub const DEFAULT_NEXT_PLAYBACK_HOTKEY: &str = "Ctrl+Alt+F9";
+pub const DEFAULT_NEXT_RECORDING_HOTKEY: &str = "Ctrl+Alt+F10";
 /// The cadences on offer while minimized or in the tray, ms (Settings and the
 /// onboarding offer the same list).
 pub const BACKGROUND_INTERVALS: [u64; 6] = [500, 1000, 2000, 5000, 10_000, 30_000];
@@ -1015,6 +1019,21 @@ pub struct Settings {
     pub kill_hotkey: String,
     /// Whether `kill_hotkey` is registered; turning it off keeps the combination.
     pub kill_hotkey_enabled: bool,
+    /// Optional global shortcut that mutes or restores every microphone.
+    #[serde(deserialize_with = "lenient_mic_mute_hotkey")]
+    pub mic_mute_hotkey: String,
+    /// Whether `mic_mute_hotkey` is registered.
+    pub mic_mute_hotkey_enabled: bool,
+    /// Optional global shortcut that cycles the default playback device.
+    #[serde(deserialize_with = "lenient_next_playback_hotkey")]
+    pub next_playback_hotkey: String,
+    /// Whether `next_playback_hotkey` is registered.
+    pub next_playback_hotkey_enabled: bool,
+    /// Optional global shortcut that cycles the default recording device.
+    #[serde(deserialize_with = "lenient_next_recording_hotkey")]
+    pub next_recording_hotkey: String,
+    /// Whether `next_recording_hotkey` is registered.
+    pub next_recording_hotkey_enabled: bool,
     /// Priority and efficiency mode rules, applied as programs start.
     pub rules: Vec<ProcessRule>,
     /// Record history for the history page.
@@ -1074,6 +1093,12 @@ impl Default for Settings {
             hotkey_enabled: true,
             kill_hotkey: DEFAULT_KILL_HOTKEY.into(),
             kill_hotkey_enabled: false,
+            mic_mute_hotkey: DEFAULT_MIC_MUTE_HOTKEY.into(),
+            mic_mute_hotkey_enabled: false,
+            next_playback_hotkey: DEFAULT_NEXT_PLAYBACK_HOTKEY.into(),
+            next_playback_hotkey_enabled: false,
+            next_recording_hotkey: DEFAULT_NEXT_RECORDING_HOTKEY.into(),
+            next_recording_hotkey_enabled: false,
             rules: Vec::new(),
             history: true,
             kernel_sensors: false,
@@ -1106,6 +1131,28 @@ impl Settings {
         if self.kill_hotkey.is_empty() {
             self.kill_hotkey = DEFAULT_KILL_HOTKEY.into();
             self.kill_hotkey_enabled = false;
+        }
+        for (hotkey, default, enabled) in [
+            (
+                &mut self.mic_mute_hotkey,
+                DEFAULT_MIC_MUTE_HOTKEY,
+                &mut self.mic_mute_hotkey_enabled,
+            ),
+            (
+                &mut self.next_playback_hotkey,
+                DEFAULT_NEXT_PLAYBACK_HOTKEY,
+                &mut self.next_playback_hotkey_enabled,
+            ),
+            (
+                &mut self.next_recording_hotkey,
+                DEFAULT_NEXT_RECORDING_HOTKEY,
+                &mut self.next_recording_hotkey_enabled,
+            ),
+        ] {
+            if hotkey.is_empty() {
+                *hotkey = default.into();
+                *enabled = false;
+            }
         }
         // A hand edit to an interval on offer nowhere.
         for ms in [&mut self.minimized_interval, &mut self.tray_interval] {
@@ -1192,6 +1239,32 @@ fn lenient_kill_hotkey<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String,
     })
 }
 
+fn lenient_extra_hotkey<'de, D: serde::Deserializer<'de>>(
+    d: D,
+    default: &'static str,
+) -> Result<String, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::String(hotkey) => hotkey,
+        _ => default.into(),
+    })
+}
+
+fn lenient_mic_mute_hotkey<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    lenient_extra_hotkey(d, DEFAULT_MIC_MUTE_HOTKEY)
+}
+
+fn lenient_next_playback_hotkey<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<String, D::Error> {
+    lenient_extra_hotkey(d, DEFAULT_NEXT_PLAYBACK_HOTKEY)
+}
+
+fn lenient_next_recording_hotkey<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<String, D::Error> {
+    lenient_extra_hotkey(d, DEFAULT_NEXT_RECORDING_HOTKEY)
+}
+
 fn lenient_alerts<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> Result<goodgood_core::alerts::AlertsSettings, D::Error> {
@@ -1250,6 +1323,12 @@ pub struct SettingsView<E> {
     pub default_hotkey: &'static str,
     pub kill_hotkey_error: Option<E>,
     pub default_kill_hotkey: &'static str,
+    pub mic_mute_hotkey_error: Option<E>,
+    pub default_mic_mute_hotkey: &'static str,
+    pub next_playback_hotkey_error: Option<E>,
+    pub default_next_playback_hotkey: &'static str,
+    pub next_recording_hotkey_error: Option<E>,
+    pub default_next_recording_hotkey: &'static str,
 }
 
 pub struct SettingsStore {
@@ -1449,7 +1528,7 @@ mod tests {
                 110,
             ),
         ];
-        const CARD_KEYS: [&str; 44] = [
+        const CARD_KEYS: [&str; 47] = [
             "vitals.desc",
             "visibility.desc",
             "userGroups.desc",
@@ -1467,6 +1546,9 @@ mod tests {
             "explorerMenu.desc",
             "shortcuts.desc",
             "hotkey.desc",
+            "hotkey.micMute.desc",
+            "hotkey.nextPlayback.desc",
+            "hotkey.nextRecording.desc",
             "privilege.desc",
             "privilege.statusDesc",
             "taskManager.desc",
@@ -1865,6 +1947,53 @@ mod tests {
         cleared.migrate();
         assert_eq!(cleared.kill_hotkey, DEFAULT_KILL_HOTKEY);
         assert!(!cleared.kill_hotkey_enabled);
+    }
+
+    #[test]
+    fn audio_hotkeys_are_off_by_default_and_round_trip() {
+        let settings = Settings::default();
+        assert_eq!(settings.mic_mute_hotkey, DEFAULT_MIC_MUTE_HOTKEY);
+        assert_eq!(settings.next_playback_hotkey, DEFAULT_NEXT_PLAYBACK_HOTKEY);
+        assert_eq!(
+            settings.next_recording_hotkey,
+            DEFAULT_NEXT_RECORDING_HOTKEY
+        );
+        assert!(!settings.mic_mute_hotkey_enabled);
+        assert!(!settings.next_playback_hotkey_enabled);
+        assert!(!settings.next_recording_hotkey_enabled);
+        let old: Settings = serde_json::from_str(r#"{"closeToTray": false}"#).unwrap();
+        assert_eq!(old.mic_mute_hotkey, DEFAULT_MIC_MUTE_HOTKEY);
+        assert!(!old.next_playback_hotkey_enabled);
+        let saved = Settings {
+            mic_mute_hotkey: "Ctrl+Alt+KeyM".into(),
+            mic_mute_hotkey_enabled: true,
+            next_playback_hotkey: "Ctrl+Alt+F9".into(),
+            next_playback_hotkey_enabled: true,
+            next_recording_hotkey: "Ctrl+Alt+F10".into(),
+            next_recording_hotkey_enabled: true,
+            ..Settings::default()
+        };
+        let read: Settings = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        assert_eq!(read.mic_mute_hotkey, "Ctrl+Alt+KeyM");
+        assert!(read.mic_mute_hotkey_enabled);
+        assert_eq!(read.next_playback_hotkey, "Ctrl+Alt+F9");
+        assert!(read.next_playback_hotkey_enabled);
+        assert_eq!(read.next_recording_hotkey, "Ctrl+Alt+F10");
+        assert!(read.next_recording_hotkey_enabled);
+        let weird: Settings = serde_json::from_str(
+            r#"{"micMuteHotkey": 5, "nextPlaybackHotkey": false, "closeToTray": false}"#,
+        )
+        .unwrap();
+        assert_eq!(weird.mic_mute_hotkey, DEFAULT_MIC_MUTE_HOTKEY);
+        assert_eq!(weird.next_playback_hotkey, DEFAULT_NEXT_PLAYBACK_HOTKEY);
+        assert!(!weird.close_to_tray);
+        let mut cleared: Settings =
+            serde_json::from_str(r#"{"micMuteHotkey": "", "nextRecordingHotkey": ""}"#).unwrap();
+        cleared.migrate();
+        assert_eq!(cleared.mic_mute_hotkey, DEFAULT_MIC_MUTE_HOTKEY);
+        assert!(!cleared.mic_mute_hotkey_enabled);
+        assert_eq!(cleared.next_recording_hotkey, DEFAULT_NEXT_RECORDING_HOTKEY);
+        assert!(!cleared.next_recording_hotkey_enabled);
     }
 
     #[test]

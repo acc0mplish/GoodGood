@@ -4,12 +4,17 @@
 //! the settings page.
 use super::*;
 use goodgood_core::alerts::{
-    AlertEngine, AlertEvent, AlertMetric, AlertValues, AlertsSettings, TemperatureSource,
+    AlertEngine, AlertEvent, AlertMetric, AlertValues, AlertsSettings, NotificationConditions,
+    NotificationKind, TemperatureSource, notification_plan,
 };
 use gpui_kit::component::dialog::Dialog;
 use widgets::{Handler, Tone};
 
 const HISTORY_LIMIT: usize = 200;
+/// Deferred alerts keep at most this many merged entries; older ones give way.
+const HELD_LIMIT: usize = 8;
+/// A deferred alert older than this is dropped instead of shown late.
+const HELD_TTL: Duration = Duration::from_secs(600);
 
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::frontend) struct HistoryEntry {
@@ -26,10 +31,19 @@ enum Snooze {
     Run,
 }
 
+#[derive(Clone, Debug)]
+pub(in crate::frontend) struct HeldAlert {
+    key: String,
+    event: AlertEvent,
+    device: Option<String>,
+    queued_at: Instant,
+}
+
 pub(in crate::frontend) struct State {
     engine: AlertEngine,
     pub history: Vec<HistoryEntry>,
     snoozed: std::collections::HashMap<AlertMetric, Snooze>,
+    held: Vec<HeldAlert>,
 }
 
 impl Default for State {
@@ -38,6 +52,7 @@ impl Default for State {
             engine: AlertEngine::new(&AlertsSettings::default()),
             history: Vec::new(),
             snoozed: std::collections::HashMap::new(),
+            held: Vec::new(),
         }
     }
 }
@@ -57,31 +72,43 @@ impl State {
         });
         self.snoozed.insert(metric, until);
     }
+
+    fn retain_live(&mut self, now: Instant) {
+        self.held
+            .retain(|entry| now.duration_since(entry.queued_at) < HELD_TTL);
+    }
+
+    /// Queues an alert, merging a repeated alert for the same key into the
+    /// newest one and keeping the queue bounded.
+    fn hold(&mut self, key: String, event: AlertEvent, device: Option<String>, now: Instant) {
+        self.retain_live(now);
+        if let Some(existing) = self.held.iter_mut().find(|entry| entry.key == key) {
+            existing.event = event;
+            existing.device = device;
+            existing.queued_at = now;
+            return;
+        }
+        if self.held.len() >= HELD_LIMIT {
+            self.held.remove(0);
+        }
+        self.held.push(HeldAlert {
+            key,
+            event,
+            device,
+            queued_at: now,
+        });
+    }
+
+    fn take_ready(&mut self, now: Instant) -> Vec<HeldAlert> {
+        self.retain_live(now);
+        std::mem::take(&mut self.held)
+    }
 }
 
 fn now_unix_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis() as u64)
-}
-
-/// Where an alert is shown: a toast while the main window is visible, a tray
-/// balloon while it is hidden or minimized, or nowhere during quiet hours.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Delivery {
-    Toast,
-    Balloon,
-    Silent,
-}
-
-fn delivery(visible: bool, quiet: bool) -> Delivery {
-    if quiet {
-        Delivery::Silent
-    } else if visible {
-        Delivery::Toast
-    } else {
-        Delivery::Balloon
-    }
 }
 
 fn local_minute_of_day(at_ms: u64) -> u16 {
@@ -307,6 +334,20 @@ impl Desktop {
         alerts
     }
 
+    /// The quiet-hours and full-screen conditions applying to a notification
+    /// shown right now. Full-screen detection runs only when holding is on.
+    pub(in crate::frontend) fn notification_conditions(
+        &self,
+        settings: &AlertsSettings,
+    ) -> NotificationConditions {
+        NotificationConditions {
+            quiet: settings
+                .quiet_hours
+                .active_at_minute(local_minute_of_day(now_unix_ms())),
+            fullscreen: settings.hold_fullscreen && crate::shell::desk::foreground_fullscreen(),
+        }
+    }
+
     /// Evaluates the alert rules for the sample just accepted and shows the
     /// warnings that fired.
     pub(in crate::frontend) fn evaluate_alerts(
@@ -321,8 +362,12 @@ impl Desktop {
         self.alerts.engine.set_settings(&settings);
         if !settings.enabled {
             self.alerts.snoozed.clear();
+            self.alerts.held.clear();
             return;
         }
+        // Deliver anything queued while quiet hours or a full-screen app
+        // were active as soon as those conditions have ended.
+        self.tick_held_alerts(window, cx);
         let values = alert_values(&self.snapshot, settings.temperature_source);
         let now = Instant::now();
         let events = self
@@ -335,9 +380,10 @@ impl Desktop {
         if events.is_empty() {
             return;
         }
-        let visible = self.host.get_window("main").is_some_and(|window| {
-            window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false)
-        });
+        let visible = self.main_window_visible();
+        let conditions = self.notification_conditions(&settings);
+        let duration = settings.display_duration.millis();
+        let mut sound = false;
         for event in events {
             if settings.history {
                 self.alerts.history.push(HistoryEntry {
@@ -352,23 +398,78 @@ impl Desktop {
                     self.alerts.history.drain(..excess);
                 }
             }
-            let quiet = settings
-                .quiet_hours
-                .active_at_minute(local_minute_of_day(event.at_ms));
-            match delivery(visible, quiet) {
-                Delivery::Toast => self.alert_toast(&event, window, cx),
-                Delivery::Balloon => self.alert_balloon(&event),
-                Delivery::Silent => {}
+            let plan = notification_plan(NotificationKind::ResourceAlert, &settings, conditions);
+            let device = performance_device(event.metric, &self.snapshot);
+            if plan.hold {
+                self.alerts
+                    .hold(format!("alert:{}", event.metric.key()), event, device, now);
+                continue;
             }
+            if !plan.show {
+                continue;
+            }
+            sound |= plan.sound;
+            if visible {
+                self.alert_toast(&event, duration, window, cx);
+            } else {
+                self.alert_balloon(&event, device, duration);
+            }
+        }
+        if sound {
+            crate::shell::play_notification_sound();
         }
         let owner = cx.entity_id();
         window.defer(cx, move |_, cx| cx.notify(owner));
     }
 
-    fn alert_balloon(&self, event: &AlertEvent) {
+    /// Delivers alerts held through quiet hours or a full-screen app once
+    /// both have ended. Returns whether any notification was shown.
+    pub(in crate::frontend) fn tick_held_alerts(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.alerts.held.is_empty() {
+            return false;
+        }
+        let settings = self.alerts_settings();
+        if !settings.enabled {
+            self.alerts.held.clear();
+            return false;
+        }
+        let conditions = self.notification_conditions(&settings);
+        if conditions.quiet || (settings.hold_fullscreen && conditions.fullscreen) {
+            return false;
+        }
+        let now = Instant::now();
+        let entries = self.alerts.take_ready(now);
+        if entries.is_empty() {
+            return false;
+        }
+        let visible = self.main_window_visible();
+        let duration = settings.display_duration.millis();
+        let sound = settings.sound && !conditions.quiet;
+        let mut shown = false;
+        for entry in entries {
+            if self.alerts.is_snoozed(entry.event.metric, now) {
+                continue;
+            }
+            if visible {
+                self.alert_toast(&entry.event, duration, window, cx);
+            } else {
+                self.alert_balloon(&entry.event, entry.device, duration);
+            }
+            shown = true;
+        }
+        if shown && sound {
+            crate::shell::play_notification_sound();
+        }
+        shown
+    }
+
+    fn alert_balloon(&self, event: &AlertEvent, device: Option<String>, duration_ms: u64) {
         let (title, body) = alert_message(event);
-        let device = performance_device(event.metric, &self.snapshot);
-        crate::shell::notify_alert(&title, &body, device);
+        crate::shell::notify_alert(&self.host, &title, &body, device, duration_ms);
     }
 
     /// Navigates to the performance view that matches a clicked alert balloon.
@@ -389,7 +490,13 @@ impl Desktop {
         }
     }
 
-    fn alert_toast(&mut self, event: &AlertEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn alert_toast(
+        &mut self,
+        event: &AlertEvent,
+        duration_ms: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let metric = event.metric;
         let (title, text) = alert_message(event);
         let device = performance_device(metric, &self.snapshot);
@@ -451,7 +558,7 @@ impl Desktop {
             widgets::ToastKind::Error,
             Some(title),
             text,
-            12000,
+            duration_ms,
             actions,
             performance_handler(metric, device),
         );
@@ -604,9 +711,10 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::{
-        Delivery, State, delivery, duration_options, format_duration, format_value,
+        HELD_LIMIT, HELD_TTL, State, duration_options, format_duration, format_value,
         threshold_options, top_process,
     };
+    use goodgood_core::alerts::AlertEvent;
     use goodgood_core::alerts::AlertMetric;
     use serde_json::json;
     use std::time::{Duration, Instant};
@@ -661,12 +769,68 @@ mod tests {
         assert!(values.windows(2).all(|pair| pair[0] < pair[1]));
     }
 
+    fn event(metric: AlertMetric, at_ms: u64) -> AlertEvent {
+        AlertEvent {
+            metric,
+            threshold: 80.,
+            peak: 90.,
+            duration_secs: 10,
+            at_ms,
+        }
+    }
+
     #[test]
-    fn hidden_and_quiet_alerts_choose_their_delivery() {
-        assert_eq!(delivery(true, false), Delivery::Toast);
-        assert_eq!(delivery(false, false), Delivery::Balloon);
-        assert_eq!(delivery(true, true), Delivery::Silent);
-        assert_eq!(delivery(false, true), Delivery::Silent);
+    fn held_alerts_merge_repeated_ones_and_cap_the_queue() {
+        let mut state = State::default();
+        let now = Instant::now();
+        state.hold(
+            "alert:cpuUsage".into(),
+            event(AlertMetric::CpuUsage, 1),
+            None,
+            now,
+        );
+        state.hold(
+            "alert:cpuUsage".into(),
+            event(AlertMetric::CpuUsage, 2),
+            None,
+            now + Duration::from_secs(5),
+        );
+        assert_eq!(state.held.len(), 1);
+        assert_eq!(state.held[0].event.at_ms, 2);
+
+        for index in 0..HELD_LIMIT + 3 {
+            let metric = if index % 2 == 0 {
+                AlertMetric::CpuUsage
+            } else {
+                AlertMetric::MemoryUsage
+            };
+            state.hold(
+                format!("alert:{index}"),
+                event(metric, index as u64),
+                None,
+                now + Duration::from_secs(index as u64),
+            );
+        }
+        assert_eq!(state.held.len(), HELD_LIMIT);
+        let ready = state.take_ready(now + Duration::from_secs(20));
+        assert_eq!(ready.len(), HELD_LIMIT);
+        assert!(state.held.is_empty());
+    }
+
+    #[test]
+    fn held_alerts_expire_instead_of_arriving_late() {
+        let mut state = State::default();
+        let now = Instant::now();
+        state.hold("old".into(), event(AlertMetric::CpuUsage, 1), None, now);
+        state.hold(
+            "new".into(),
+            event(AlertMetric::GpuUsage, 2),
+            None,
+            now + HELD_TTL,
+        );
+        let ready = state.take_ready(now + HELD_TTL);
+        assert_eq!(ready.len(), 1);
+        assert_eq!(ready[0].key, "new");
     }
 
     #[test]

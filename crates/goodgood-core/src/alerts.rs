@@ -177,6 +177,120 @@ impl AlertRule {
     }
 }
 
+/// How long a notification stays on screen. Stored as its name; one this
+/// version does not know reads as the default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum AlertDuration {
+    Short,
+    #[default]
+    Default,
+    Long,
+}
+
+impl AlertDuration {
+    pub const ALL: [Self; 3] = [Self::Short, Self::Default, Self::Long];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Short => "short",
+            Self::Default => "default",
+            Self::Long => "long",
+        }
+    }
+
+    pub fn from_key(name: &str) -> Self {
+        match name {
+            "short" => Self::Short,
+            "long" => Self::Long,
+            _ => Self::Default,
+        }
+    }
+
+    /// Display time in milliseconds.
+    pub fn millis(self) -> u64 {
+        match self {
+            Self::Short => 5_000,
+            Self::Default => 10_000,
+            Self::Long => 20_000,
+        }
+    }
+}
+
+impl From<String> for AlertDuration {
+    fn from(name: String) -> Self {
+        Self::from_key(&name)
+    }
+}
+
+impl From<AlertDuration> for String {
+    fn from(duration: AlertDuration) -> Self {
+        duration.key().into()
+    }
+}
+
+/// What kind of notification is being delivered. Time-limited AI action
+/// proposals are shown immediately; alerts and device warnings follow quiet
+/// hours and the full-screen hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotificationKind {
+    ResourceAlert,
+    DeviceWarning,
+    AiProposal,
+}
+
+/// Conditions around a notification at the moment it would be shown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct NotificationConditions {
+    pub quiet: bool,
+    pub fullscreen: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotificationPlan {
+    pub show: bool,
+    pub hold: bool,
+    pub sound: bool,
+}
+
+/// Decides whether to show, queue or stay silent for a notification.
+///
+/// Quiet hours suppress display and sound for alerts and device warnings and
+/// queue them until the period ends. With `hold_fullscreen` on, an active
+/// full-screen app also queues them. A queued notification never plays its
+/// sound until it is delivered, and delivery waits until both conditions end.
+/// AI action proposals expire quickly, so they are always shown immediately;
+/// quiet hours only silence their sound.
+pub fn notification_plan(
+    kind: NotificationKind,
+    settings: &AlertsSettings,
+    conditions: NotificationConditions,
+) -> NotificationPlan {
+    match kind {
+        NotificationKind::AiProposal => NotificationPlan {
+            show: true,
+            hold: false,
+            sound: settings.sound && !conditions.quiet,
+        },
+        NotificationKind::ResourceAlert | NotificationKind::DeviceWarning => {
+            let deferred = conditions.quiet || (settings.hold_fullscreen && conditions.fullscreen);
+            if deferred {
+                NotificationPlan {
+                    show: false,
+                    hold: true,
+                    sound: false,
+                }
+            } else {
+                NotificationPlan {
+                    show: true,
+                    hold: false,
+                    sound: settings.sound,
+                }
+            }
+        }
+    }
+}
+
 /// Hours during which alerts stay in the history without showing a toast or
 /// a notification area balloon. Start is inclusive and end exclusive; a range
 /// that crosses midnight covers both ends, and equal hours mean no quiet time.
@@ -262,6 +376,12 @@ pub struct AlertsSettings {
     pub temperature_source: TemperatureSource,
     /// Suppress toasts and balloons during these local hours.
     pub quiet_hours: QuietHours,
+    /// Play the Windows notification sound with alerts and notices.
+    pub sound: bool,
+    /// Queue alerts and device warnings while another app is full screen.
+    pub hold_fullscreen: bool,
+    /// How long alert toasts and balloons stay on screen.
+    pub display_duration: AlertDuration,
     pub rules: Vec<AlertRule>,
 }
 
@@ -272,6 +392,9 @@ impl Default for AlertsSettings {
             history: false,
             temperature_source: TemperatureSource::default(),
             quiet_hours: QuietHours::default(),
+            sound: true,
+            hold_fullscreen: true,
+            display_duration: AlertDuration::default(),
             rules: AlertMetric::ALL
                 .into_iter()
                 .map(AlertRule::default_for)
@@ -326,6 +449,21 @@ impl AlertsSettings {
         }
         if let Some(quiet) = map.get("quietHours") {
             settings.quiet_hours = QuietHours::from_value(quiet);
+        }
+        if let Some(sound) = map.get("sound").and_then(serde_json::Value::as_bool) {
+            settings.sound = sound;
+        }
+        if let Some(hold) = map
+            .get("holdFullscreen")
+            .and_then(serde_json::Value::as_bool)
+        {
+            settings.hold_fullscreen = hold;
+        }
+        if let Some(duration) = map
+            .get("displayDuration")
+            .and_then(serde_json::Value::as_str)
+        {
+            settings.display_duration = AlertDuration::from_key(duration);
         }
         if let Some(serde_json::Value::Array(rules)) = map.get("rules") {
             let parsed: Vec<AlertRule> = rules
@@ -807,5 +945,160 @@ mod tests {
         let back: AlertsSettings = serde_json::from_value(round).unwrap();
         assert_eq!(back.quiet_hours.start_hour, 23);
         assert_eq!(back.quiet_hours.end_hour, 6);
+    }
+
+    #[test]
+    fn notification_preferences_default_to_sound_holding_and_a_default_duration() {
+        let settings = AlertsSettings::default();
+        assert!(settings.sound);
+        assert!(settings.hold_fullscreen);
+        assert_eq!(settings.display_duration, AlertDuration::Default);
+        assert_eq!(AlertDuration::Short.millis(), 5_000);
+        assert_eq!(AlertDuration::Default.millis(), 10_000);
+        assert_eq!(AlertDuration::Long.millis(), 20_000);
+        assert_eq!(AlertDuration::from_key("short"), AlertDuration::Short);
+        assert_eq!(AlertDuration::from_key("long"), AlertDuration::Long);
+        assert_eq!(AlertDuration::from_key("unknown"), AlertDuration::Default);
+    }
+
+    #[test]
+    fn notification_preferences_read_leniently_and_round_trip() {
+        let parsed = AlertsSettings::from_value(serde_json::json!({
+            "enabled": true,
+            "sound": false,
+            "holdFullscreen": false,
+            "displayDuration": "long"
+        }));
+        assert!(!parsed.sound);
+        assert!(!parsed.hold_fullscreen);
+        assert_eq!(parsed.display_duration, AlertDuration::Long);
+
+        let broken = AlertsSettings::from_value(serde_json::json!({
+            "sound": "yes",
+            "holdFullscreen": 3,
+            "displayDuration": "forever"
+        }));
+        assert!(broken.sound);
+        assert!(broken.hold_fullscreen);
+        assert_eq!(broken.display_duration, AlertDuration::Default);
+
+        let saved = serde_json::to_value(parsed).unwrap();
+        assert_eq!(saved["sound"], false);
+        assert_eq!(saved["holdFullscreen"], false);
+        assert_eq!(saved["displayDuration"], "long");
+        let back: AlertsSettings = serde_json::from_value(saved).unwrap();
+        assert_eq!(back.display_duration, AlertDuration::Long);
+    }
+
+    #[test]
+    fn notification_policy_prioritizes_quiet_hours_fullscreen_and_proposals() {
+        let settings = AlertsSettings::default();
+        let none = NotificationConditions::default();
+        let quiet = NotificationConditions {
+            quiet: true,
+            fullscreen: false,
+        };
+        let fullscreen = NotificationConditions {
+            quiet: false,
+            fullscreen: true,
+        };
+        let both = NotificationConditions {
+            quiet: true,
+            fullscreen: true,
+        };
+        for kind in [
+            NotificationKind::ResourceAlert,
+            NotificationKind::DeviceWarning,
+        ] {
+            assert_eq!(
+                notification_plan(kind, &settings, none),
+                NotificationPlan {
+                    show: true,
+                    hold: false,
+                    sound: true
+                }
+            );
+            // Quiet hours queue alerts without sound until the period ends.
+            for conditions in [quiet, both] {
+                assert_eq!(
+                    notification_plan(kind, &settings, conditions),
+                    NotificationPlan {
+                        show: false,
+                        hold: true,
+                        sound: false
+                    }
+                );
+            }
+            // Full-screen holding is opt-out through the setting.
+            assert_eq!(
+                notification_plan(kind, &settings, fullscreen),
+                NotificationPlan {
+                    show: false,
+                    hold: true,
+                    sound: false
+                }
+            );
+            let mut off = settings.clone();
+            off.hold_fullscreen = false;
+            assert_eq!(
+                notification_plan(kind, &off, fullscreen),
+                NotificationPlan {
+                    show: true,
+                    hold: false,
+                    sound: true
+                }
+            );
+            let mut silent = settings.clone();
+            silent.sound = false;
+            assert_eq!(
+                notification_plan(kind, &silent, none),
+                NotificationPlan {
+                    show: true,
+                    hold: false,
+                    sound: false
+                }
+            );
+        }
+        // AI proposals always show; quiet hours only silence them.
+        assert_eq!(
+            notification_plan(NotificationKind::AiProposal, &settings, quiet),
+            NotificationPlan {
+                show: true,
+                hold: false,
+                sound: false
+            }
+        );
+        assert_eq!(
+            notification_plan(NotificationKind::AiProposal, &settings, fullscreen),
+            NotificationPlan {
+                show: true,
+                hold: false,
+                sound: true
+            }
+        );
+        assert_eq!(
+            notification_plan(NotificationKind::AiProposal, &settings, both),
+            NotificationPlan {
+                show: true,
+                hold: false,
+                sound: false
+            }
+        );
+    }
+
+    #[test]
+    fn alert_settings_from_value_keeps_the_new_notification_flags() {
+        let settings = AlertsSettings::from_value(serde_json::json!({
+            "enabled": true,
+            "sound": false,
+            "holdFullscreen": false,
+            "displayDuration": "short",
+            "quietHours": {"enabled": true, "startHour": 23, "endHour": 6}
+        }))
+        .sanitized();
+        assert!(!settings.sound);
+        assert!(!settings.hold_fullscreen);
+        assert_eq!(settings.display_duration, AlertDuration::Short);
+        assert!(settings.quiet_hours.enabled);
     }
 }

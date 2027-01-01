@@ -287,11 +287,52 @@
         "name": "Uso de la red"
       }
     },
+    "behavior": {
+      "sound": {
+        "title": "Sonido de las alertas",
+        "desc": "Reproduce el sonido de notificación de Windows en los globos y avisos de alerta."
+      },
+      "holdFullscreen": {
+        "title": "Retener alertas con una aplicación a pantalla completa",
+        "desc": "Guarda las alertas mientras otra aplicación está a pantalla completa y las muestra al salir."
+      },
+      "displayDuration": {
+        "title": "Tiempo de visualización de la alerta",
+        "desc": "Tiempo que los globos y avisos de alerta permanecen en pantalla.",
+        "short": "Corto (5 segundos)",
+        "default": "Predeterminado (10 segundos)",
+        "long": "Largo (20 segundos)"
+      }
+    },
     "quietHours": {
       "title": "Horario de silencio",
-      "desc": "Durante este periodo no se muestran los avisos de alerta ni los globos del área de notificación y las alertas solo quedan en el historial. Si la hora de inicio y la de fin coinciden, el periodo no se aplica.",
+      "desc": "Durante este periodo no se muestran los avisos de alerta ni los globos del área de notificación y las alertas solo quedan en el historial. Las alertas retenidas se muestran al terminar el periodo. Si la hora de inicio y la de fin coinciden, el periodo no se aplica.",
       "start": "Hora de inicio",
       "end": "Hora de fin"
+    }
+  },
+  "audioAction": {
+    "micTitle": "Todos los micrófonos",
+    "micMutedTitle": "Todos los micrófonos silenciados",
+    "micRestoredTitle": "Silencio de micrófonos restaurado",
+    "playbackTitle": "Dispositivo de reproducción predeterminado",
+    "recordingTitle": "Dispositivo de grabación predeterminado",
+    "failedTitle": "Error en la acción de dispositivo de audio",
+    "unknownDevice": "Dispositivo desconocido",
+    "stateMuted": "Silenciado",
+    "stateUnmuted": "No silenciado",
+    "deviceLine": "{name}: {state}",
+    "moreDevices": "y {count} más",
+    "noMicrophones": "No hay dispositivos de grabación activos.",
+    "noPlayback": "No hay dispositivos de reproducción activos.",
+    "noRecording": "No hay dispositivos de grabación activos.",
+    "error": {
+      "com": "No se pudo conectar al servicio de audio de Windows (error {code}).",
+      "unavailable": "No se pudieron abrir los dispositivos de audio de Windows (error {code}).",
+      "enumeration": "No se pudo leer la lista de dispositivos de audio (error {code}).",
+      "mute": "No se pudo cambiar el silencio del micrófono (error {code}).",
+      "setDefault": "No se pudo cambiar el dispositivo predeterminado (error {code}).",
+      "noDevices": "No hay dispositivos de audio activos."
     }
   }
 }

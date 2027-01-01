@@ -2464,6 +2464,7 @@ impl Desktop {
         changed |= self.tick_settings();
         changed |= self.tick_awake(window, cx);
         changed |= self.tick_ai_action(window, cx);
+        changed |= self.tick_held_alerts(window, cx);
         self.tick_desktop_monitor_fullscreen(cx);
         if changed {
             window.refresh();

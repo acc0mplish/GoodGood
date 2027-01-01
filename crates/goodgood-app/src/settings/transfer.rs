@@ -166,7 +166,7 @@ fn excluded_preference(key: &str) -> bool {
 }
 
 /// Settings fields that travel with the configuration, in file order.
-const ALLOWED_SETTINGS: [&str; 32] = [
+const ALLOWED_SETTINGS: [&str; 38] = [
     "language",
     "theme",
     "profiles",
@@ -187,6 +187,12 @@ const ALLOWED_SETTINGS: [&str; 32] = [
     "hotkeyEnabled",
     "killHotkey",
     "killHotkeyEnabled",
+    "micMuteHotkey",
+    "micMuteHotkeyEnabled",
+    "nextPlaybackHotkey",
+    "nextPlaybackHotkeyEnabled",
+    "nextRecordingHotkey",
+    "nextRecordingHotkeyEnabled",
     "rules",
     "history",
     "updateCheck",
@@ -1940,6 +1946,12 @@ mod tests {
             tray_interval: 30_000,
             hotkey: "Ctrl+Shift+KeyM".into(),
             hotkey_enabled: false,
+            mic_mute_hotkey: "Ctrl+Alt+KeyM".into(),
+            mic_mute_hotkey_enabled: true,
+            next_playback_hotkey: "Ctrl+Alt+F9".into(),
+            next_playback_hotkey_enabled: true,
+            next_recording_hotkey: "Ctrl+Alt+F10".into(),
+            next_recording_hotkey_enabled: true,
             history: false,
             update_check: false,
             update_channel: UpdateChannel::Beta,
@@ -1951,6 +1963,9 @@ mod tests {
         source.desktop_monitor.metrics = vec![Metric::Cpu.into()];
         source.taskbar_monitor.enabled = true;
         source.taskbar_monitor.style = TaskbarStyle::Capsules;
+        source.alerts.sound = false;
+        source.alerts.hold_fullscreen = false;
+        source.alerts.display_duration = goodgood_core::alerts::AlertDuration::Long;
         source.rules.push(rule("rule-1", "contoso.exe"));
         let preferences = BTreeMap::from([
             ("navPosition".to_owned(), json!("side")),
@@ -1980,7 +1995,19 @@ mod tests {
         assert_eq!(plan.settings.minimized_interval, 10_000);
         assert_eq!(plan.settings.hotkey, "Ctrl+Shift+KeyM");
         assert!(!plan.settings.hotkey_enabled);
+        assert_eq!(plan.settings.mic_mute_hotkey, "Ctrl+Alt+KeyM");
+        assert!(plan.settings.mic_mute_hotkey_enabled);
+        assert_eq!(plan.settings.next_playback_hotkey, "Ctrl+Alt+F9");
+        assert!(plan.settings.next_playback_hotkey_enabled);
+        assert_eq!(plan.settings.next_recording_hotkey, "Ctrl+Alt+F10");
+        assert!(plan.settings.next_recording_hotkey_enabled);
         assert_eq!(plan.settings.rules, source.rules);
+        assert!(!plan.settings.alerts.sound);
+        assert!(!plan.settings.alerts.hold_fullscreen);
+        assert_eq!(
+            plan.settings.alerts.display_duration,
+            goodgood_core::alerts::AlertDuration::Long
+        );
         assert_eq!(
             plan.settings.desktop_monitor.metrics,
             source.desktop_monitor.metrics

@@ -184,17 +184,35 @@ impl Worker {
         });
     }
 
-    /// Shows a notification area balloon once.
-    pub fn notice(&self, title: String, body: String) {
+    /// Shows a notification area balloon once and returns its sequence
+    /// number, for clearing it when its display time ends.
+    pub fn notice(&self, title: String, body: String) -> u64 {
         let mut state = self.shared.0.lock().unwrap();
         if state.update.closed {
+            return 0;
+        }
+        state.notice_seq = state.notice_seq.wrapping_add(1);
+        let seq = state.notice_seq;
+        state.update.notice = Some(Notice { seq, title, body });
+        state.revision = state.revision.wrapping_add(1);
+        self.shared.1.notify_one();
+        seq
+    }
+
+    /// Removes `seq`'s balloon if it is still the latest one.
+    pub fn clear_notice(&self, seq: u64) {
+        let mut state = self.shared.0.lock().unwrap();
+        if state.update.closed
+            || seq == 0
+            || state.update.notice.as_ref().map(|notice| notice.seq) != Some(seq)
+        {
             return;
         }
         state.notice_seq = state.notice_seq.wrapping_add(1);
         state.update.notice = Some(Notice {
             seq: state.notice_seq,
-            title,
-            body,
+            title: String::new(),
+            body: String::new(),
         });
         state.revision = state.revision.wrapping_add(1);
         self.shared.1.notify_one();
@@ -318,14 +336,22 @@ mod tests {
         .unwrap();
         let wait = Duration::from_secs(2);
         let _ = rx.recv_timeout(wait).unwrap();
-        worker.notice("Title".into(), "Body".into());
+        let first_seq = worker.notice("Title".into(), "Body".into());
         let first = rx.recv_timeout(wait).unwrap().notice.expect("notice");
         assert_eq!(first.seq, 1);
+        assert_eq!(first_seq, 1);
         assert_eq!(first.title, "Title");
         assert_eq!(first.body, "Body");
         worker.notice("Next".into(), "Other".into());
         let second = rx.recv_timeout(wait).unwrap().notice.expect("notice");
         assert_eq!(second.seq, 2);
+        // Clearing by an old sequence does nothing; the current one empties it.
+        worker.clear_notice(first_seq);
+        assert!(rx.recv_timeout(Duration::from_millis(50)).is_err());
+        worker.clear_notice(second.seq);
+        let cleared = rx.recv_timeout(wait).unwrap().notice.expect("clear");
+        assert_eq!(cleared.seq, 3);
+        assert!(cleared.title.is_empty() && cleared.body.is_empty());
         worker.shutdown(wait);
     }
 

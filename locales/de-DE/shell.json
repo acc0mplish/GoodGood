@@ -287,11 +287,52 @@
         "name": "Netznutzung"
       }
     },
+    "behavior": {
+      "sound": {
+        "title": "Benachrichtigungston",
+        "desc": "Spielt bei Warnblasen und -toasts den Windows-Benachrichtigungston ab."
+      },
+      "holdFullscreen": {
+        "title": "Benachrichtigungen bei Vollbild-App zurückhalten",
+        "desc": "Sammelt Warnungen, während eine andere App im Vollbild läuft, und zeigt sie danach."
+      },
+      "displayDuration": {
+        "title": "Anzeigedauer der Benachrichtigung",
+        "desc": "Wie lange Warnblasen und -toasts auf dem Bildschirm bleiben.",
+        "short": "Kurz (5 Sekunden)",
+        "default": "Standard (10 Sekunden)",
+        "long": "Lang (20 Sekunden)"
+      }
+    },
     "quietHours": {
       "title": "Ruhezeit",
-      "desc": "In diesem Zeitraum werden Warn-Toasts und Benachrichtigungsblasen ausgeblendet; Warnungen bleiben nur im Warnverlauf. Gleiche Start- und Endzeit hebt den Zeitraum auf.",
+      "desc": "In diesem Zeitraum werden Warn-Toasts und Benachrichtigungsblasen ausgeblendet; Warnungen bleiben im Warnverlauf. Zurückgehaltene Warnungen erscheinen nach Ende des Zeitraums. Gleiche Start- und Endzeit hebt den Zeitraum auf.",
       "start": "Startzeit",
       "end": "Endzeit"
+    }
+  },
+  "audioAction": {
+    "micTitle": "Alle Mikrofone",
+    "micMutedTitle": "Alle Mikrofone stummgeschaltet",
+    "micRestoredTitle": "Mikrofon-Stummschaltung aufgehoben",
+    "playbackTitle": "Standard-Wiedergabegerät",
+    "recordingTitle": "Standard-Aufnahmegerät",
+    "failedTitle": "Audiogeräteaktion fehlgeschlagen",
+    "unknownDevice": "Unbekanntes Gerät",
+    "stateMuted": "Stumm",
+    "stateUnmuted": "Ton an",
+    "deviceLine": "{name}: {state}",
+    "moreDevices": "{count} weitere",
+    "noMicrophones": "Keine aktiven Aufnahmegeräte.",
+    "noPlayback": "Keine aktiven Wiedergabegeräte.",
+    "noRecording": "Keine aktiven Aufnahmegeräte.",
+    "error": {
+      "com": "Verbindung zum Windows-Audiodienst fehlgeschlagen (Fehler {code}).",
+      "unavailable": "Windows-Audiogeräte konnten nicht geöffnet werden (Fehler {code}).",
+      "enumeration": "Audiogeräteliste konnte nicht gelesen werden (Fehler {code}).",
+      "mute": "Mikrofon-Stummschaltung konnte nicht geändert werden (Fehler {code}).",
+      "setDefault": "Standardgerät konnte nicht geändert werden (Fehler {code}).",
+      "noDevices": "Keine aktiven Audiogeräte."
     }
   }
 }

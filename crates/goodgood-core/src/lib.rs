@@ -10,6 +10,7 @@ pub mod actions;
 pub mod alerts;
 pub mod app_windows;
 pub mod audio;
+pub mod audio_endpoints;
 pub mod audit;
 pub mod collector;
 pub mod connections;

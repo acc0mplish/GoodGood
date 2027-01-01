@@ -4,9 +4,15 @@ pub type SettingsView = goodgood_app::settings::SettingsView<crate::hotkey::Hotk
 /// Checks an imported hotkey the way loading saved settings does and stores
 /// its canonical form.
 pub fn check_imported_hotkey(settings: &mut Settings) -> Result<(), &'static str> {
-    let accelerator = crate::hotkey::parse(&settings.hotkey).map_err(|_| "hotkeyInvalid")?;
-    settings.hotkey = accelerator.canonical();
-    let kill = crate::hotkey::parse(&settings.kill_hotkey).map_err(|_| "hotkeyInvalid")?;
-    settings.kill_hotkey = kill.canonical();
+    for hotkey in [
+        &mut settings.hotkey,
+        &mut settings.kill_hotkey,
+        &mut settings.mic_mute_hotkey,
+        &mut settings.next_playback_hotkey,
+        &mut settings.next_recording_hotkey,
+    ] {
+        let accelerator = crate::hotkey::parse(hotkey).map_err(|_| "hotkeyInvalid")?;
+        *hotkey = accelerator.canonical();
+    }
     Ok(())
 }

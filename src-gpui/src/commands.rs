@@ -1117,6 +1117,18 @@ fn settings_view(app: &crate::native_runtime::Host) -> SettingsView {
         default_hotkey: crate::settings::DEFAULT_HOTKEY,
         kill_hotkey_error: crate::hotkey::kill_error(app),
         default_kill_hotkey: crate::settings::DEFAULT_KILL_HOTKEY,
+        mic_mute_hotkey_error: crate::hotkey::extra_error(app, crate::hotkey::ExtraAction::MicMute),
+        default_mic_mute_hotkey: crate::settings::DEFAULT_MIC_MUTE_HOTKEY,
+        next_playback_hotkey_error: crate::hotkey::extra_error(
+            app,
+            crate::hotkey::ExtraAction::NextPlayback,
+        ),
+        default_next_playback_hotkey: crate::settings::DEFAULT_NEXT_PLAYBACK_HOTKEY,
+        next_recording_hotkey_error: crate::hotkey::extra_error(
+            app,
+            crate::hotkey::ExtraAction::NextRecording,
+        ),
+        default_next_recording_hotkey: crate::settings::DEFAULT_NEXT_RECORDING_HOTKEY,
     }
 }
 
@@ -1784,6 +1796,120 @@ pub fn suspend_kill_hotkey(app: crate::native_runtime::Host) {
 pub fn resume_kill_hotkey(app: crate::native_runtime::Host) -> SettingsView {
     crate::hotkey::resume_kill_hotkey(&app);
     settings_view(&app)
+}
+
+fn extra_action(action: &str) -> crate::hotkey::ExtraAction {
+    match action {
+        "playback" => crate::hotkey::ExtraAction::NextPlayback,
+        "recording" => crate::hotkey::ExtraAction::NextRecording,
+        _ => crate::hotkey::ExtraAction::MicMute,
+    }
+}
+
+fn set_audio_hotkey(
+    app: crate::native_runtime::Host,
+    action: &str,
+    hotkey: String,
+) -> Result<SettingsView, HotkeyError> {
+    crate::hotkey::set_extra(&app, extra_action(action), &hotkey)?;
+    Ok(settings_view(&app))
+}
+
+fn set_audio_hotkey_enabled(
+    app: crate::native_runtime::Host,
+    action: &str,
+    enabled: bool,
+) -> Result<SettingsView, HotkeyError> {
+    crate::hotkey::set_extra_enabled(&app, extra_action(action), enabled)?;
+    Ok(settings_view(&app))
+}
+
+fn suspend_audio_hotkey(app: crate::native_runtime::Host, action: &str) {
+    crate::hotkey::suspend_extra(&app, extra_action(action));
+}
+
+fn resume_audio_hotkey(app: crate::native_runtime::Host, action: &str) -> SettingsView {
+    crate::hotkey::resume_extra(&app, extra_action(action));
+    settings_view(&app)
+}
+
+/// Replaces the all-microphones mute hotkey and turns it on. On failure the
+/// old one stays.
+pub fn set_mic_mute_hotkey(
+    app: crate::native_runtime::Host,
+    hotkey: String,
+) -> Result<SettingsView, HotkeyError> {
+    set_audio_hotkey(app, "mic", hotkey)
+}
+
+/// Turns the all-microphones mute hotkey on or off, keeping the combination.
+pub fn set_mic_mute_hotkey_enabled(
+    app: crate::native_runtime::Host,
+    enabled: bool,
+) -> Result<SettingsView, HotkeyError> {
+    set_audio_hotkey_enabled(app, "mic", enabled)
+}
+
+/// Frees the all-microphones mute hotkey while the settings page records one.
+pub fn suspend_mic_mute_hotkey(app: crate::native_runtime::Host) {
+    suspend_audio_hotkey(app, "mic");
+}
+
+/// Registers the all-microphones mute hotkey again after recording.
+pub fn resume_mic_mute_hotkey(app: crate::native_runtime::Host) -> SettingsView {
+    resume_audio_hotkey(app, "mic")
+}
+
+/// Replaces the next-playback-device hotkey and turns it on.
+pub fn set_next_playback_hotkey(
+    app: crate::native_runtime::Host,
+    hotkey: String,
+) -> Result<SettingsView, HotkeyError> {
+    set_audio_hotkey(app, "playback", hotkey)
+}
+
+/// Turns the next-playback-device hotkey on or off, keeping the combination.
+pub fn set_next_playback_hotkey_enabled(
+    app: crate::native_runtime::Host,
+    enabled: bool,
+) -> Result<SettingsView, HotkeyError> {
+    set_audio_hotkey_enabled(app, "playback", enabled)
+}
+
+/// Frees the next-playback-device hotkey while the settings page records one.
+pub fn suspend_next_playback_hotkey(app: crate::native_runtime::Host) {
+    suspend_audio_hotkey(app, "playback");
+}
+
+/// Registers the next-playback-device hotkey again after recording.
+pub fn resume_next_playback_hotkey(app: crate::native_runtime::Host) -> SettingsView {
+    resume_audio_hotkey(app, "playback")
+}
+
+/// Replaces the next-recording-device hotkey and turns it on.
+pub fn set_next_recording_hotkey(
+    app: crate::native_runtime::Host,
+    hotkey: String,
+) -> Result<SettingsView, HotkeyError> {
+    set_audio_hotkey(app, "recording", hotkey)
+}
+
+/// Turns the next-recording-device hotkey on or off, keeping the combination.
+pub fn set_next_recording_hotkey_enabled(
+    app: crate::native_runtime::Host,
+    enabled: bool,
+) -> Result<SettingsView, HotkeyError> {
+    set_audio_hotkey_enabled(app, "recording", enabled)
+}
+
+/// Frees the next-recording-device hotkey while the settings page records one.
+pub fn suspend_next_recording_hotkey(app: crate::native_runtime::Host) {
+    suspend_audio_hotkey(app, "recording");
+}
+
+/// Registers the next-recording-device hotkey again after recording.
+pub fn resume_next_recording_hotkey(app: crate::native_runtime::Host) -> SettingsView {
+    resume_audio_hotkey(app, "recording")
 }
 
 pub fn set_autostart(

@@ -834,8 +834,107 @@ fn pretty_json(text: &str) -> Option<String> {
     serde_json::to_string_pretty(&value).ok()
 }
 
+/// Escapes a value for Windows PowerShell's native argument passing: embedded
+/// double quotes are escaped and backslashes before quotes or the closing quote
+/// are doubled when PowerShell wraps an argument containing whitespace.
+fn powershell_argument(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut backslashes = 0usize;
+    for ch in value.chars() {
+        match ch {
+            '\\' => {
+                backslashes += 1;
+                out.push('\\');
+            }
+            '"' => {
+                for _ in 0..=backslashes {
+                    out.push('\\');
+                }
+                out.push('"');
+                backslashes = 0;
+            }
+            _ => {
+                backslashes = 0;
+                out.push(ch);
+            }
+        }
+    }
+    if value.chars().any(char::is_whitespace) {
+        for _ in 0..backslashes {
+            out.push('\\');
+        }
+    }
+    out
+}
+
+/// PowerShell 5.1's native binder decides to wrap an argument in double quotes
+/// only when it sees whitespace while it is not naively between quotes. When
+/// the first quotes are escaped, its state can differ from the command-line
+/// parser and the argument would be split; such commands use `Start-Process`
+/// with a raw command line instead.
+fn powershell_binder_safe(escaped: &str) -> bool {
+    let mut quotes = 0usize;
+    let mut whitespace = false;
+    let mut wraps = false;
+    for ch in escaped.chars() {
+        if ch == '"' {
+            quotes += 1;
+        } else if ch.is_whitespace() {
+            whitespace = true;
+            if quotes % 2 == 0 {
+                wraps = true;
+            }
+        }
+    }
+    !whitespace || wraps
+}
+
+fn powershell_literal(value: &str) -> String {
+    let mut quoted = String::with_capacity(value.len() + 2);
+    quoted.push('\'');
+    for ch in value.chars() {
+        if matches!(ch, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            quoted.push(ch);
+        }
+        quoted.push(ch);
+    }
+    quoted.push('\'');
+    quoted
+}
+
 fn shell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "''"))
+    powershell_literal(&powershell_argument(value))
+}
+
+/// One argument in the Windows command-line syntax parsed by curl.exe.
+fn command_line_argument(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('"');
+    let mut backslashes = 0usize;
+    for ch in value.chars() {
+        match ch {
+            '\\' => {
+                backslashes += 1;
+                out.push('\\');
+            }
+            '"' => {
+                for _ in 0..=backslashes {
+                    out.push('\\');
+                }
+                out.push('"');
+                backslashes = 0;
+            }
+            _ => {
+                backslashes = 0;
+                out.push(ch);
+            }
+        }
+    }
+    for _ in 0..backslashes {
+        out.push('\\');
+    }
+    out.push('"');
+    out
 }
 
 /// The selected exchange as a `curl.exe` command for PowerShell.
@@ -870,15 +969,47 @@ pub(in crate::frontend) fn traffic_curl(detail: &Value) -> String {
     }
     let body = text(&detail["request"], "text").to_owned();
     let has_body = !body.is_empty() && !boolean(&detail["request"], "binary");
-    let mut parts = vec![format!("curl.exe {}", shell_quote(url))];
+    let mut arguments: Vec<(Option<&'static str>, String)> = vec![(None, url.to_owned())];
     if !method.is_empty() && (method != "GET" || has_body) {
-        parts.push(format!("-X {}", shell_quote(&method)));
+        arguments.push((Some("-X"), method));
     }
     for (name, value) in headers {
-        parts.push(format!("-H {}", shell_quote(&format!("{name}: {value}"))));
+        arguments.push((Some("-H"), format!("{name}: {value}")));
     }
     if has_body {
-        parts.push(format!("--data-raw {}", shell_quote(&body)));
+        arguments.push((Some("--data-raw"), body));
+    }
+    let tokens: Vec<String> = arguments
+        .iter()
+        .flat_map(|(flag, value)| {
+            flag.map(str::to_owned)
+                .into_iter()
+                .chain(std::iter::once(value.clone()))
+        })
+        .collect();
+    if tokens
+        .iter()
+        .any(|argument| !powershell_binder_safe(&powershell_argument(argument)))
+    {
+        let line = arguments
+            .iter()
+            .map(|(flag, value)| match flag {
+                Some(flag) => format!("{flag} {}", command_line_argument(value)),
+                None => command_line_argument(value),
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        return format!(
+            "Start-Process -FilePath curl.exe -ArgumentList {} -NoNewWindow -Wait",
+            powershell_literal(&line)
+        );
+    }
+    let mut parts = vec!["curl.exe".to_owned()];
+    for (flag, value) in &arguments {
+        if let Some(flag) = flag {
+            parts.push((*flag).to_owned());
+        }
+        parts.push(shell_quote(value));
     }
     parts.join(" ")
 }
@@ -4236,10 +4367,10 @@ impl Desktop {
 mod tests {
     use super::{
         DETAIL_MIN_WIDTH, TrafficItem, UrlPart, address_port, cookies_of, duration_ms_text,
-        normalize_status_filter, pretty_json, query_pairs, traffic_curl, traffic_detail_upper,
-        traffic_filter_indices, traffic_hide_host_query, traffic_items, traffic_methods,
-        traffic_move_target, traffic_replay_preview, traffic_replay_safe, traffic_wide_at,
-        traffic_window, type_text, url_parts,
+        normalize_status_filter, pretty_json, query_pairs, shell_quote, traffic_curl,
+        traffic_detail_upper, traffic_filter_indices, traffic_hide_host_query, traffic_items,
+        traffic_methods, traffic_move_target, traffic_replay_preview, traffic_replay_safe,
+        traffic_wide_at, traffic_window, type_text, url_parts,
     };
     use serde_json::json;
     use std::collections::HashSet;
@@ -4493,13 +4624,68 @@ mod tests {
             },
         });
         let command = traffic_curl(&detail);
-        assert!(command.starts_with("curl.exe 'https://example.test/api?q=1' -X 'POST'"));
+        assert!(
+            command.starts_with("curl.exe 'https://example.test/api?q=1' -X 'POST'"),
+            "{command}"
+        );
         assert!(command.contains("-H 'Content-Type: application/json'"));
         assert!(command.contains("-H 'Cookie: sid=abc'"));
         assert!(command.contains("-H 'X-Note: it''s'"));
         assert!(!command.contains("Host:"));
         assert!(!command.contains("Accept-Encoding"));
-        assert!(command.ends_with(r#"--data-raw '{"a":1}'"#));
+        assert!(command.ends_with(r#"--data-raw '{\"a\":1}'"#));
+    }
+
+    #[::core::prelude::v1::test]
+    fn powershell_quotes_smart_single_quotes_quotes_and_trailing_backslashes() {
+        assert_eq!(shell_quote("it's"), "'it''s'");
+        assert_eq!(
+            shell_quote("don\u{2018}t \u{2019}now"),
+            "'don\u{2018}\u{2018}t \u{2019}\u{2019}now'"
+        );
+        assert_eq!(shell_quote("a\"b"), r#"'a\"b'"#);
+        assert_eq!(shell_quote("a \"b\" c"), r#"'a \"b\" c'"#);
+        assert_eq!(shell_quote(r#"a\"b"#), r#"'a\\\"b'"#);
+        assert_eq!(shell_quote(r"C:\dir\"), r#"'C:\dir\'"#);
+        assert_eq!(
+            shell_quote(r"C:\dir with space\"),
+            r#"'C:\dir with space\\'"#
+        );
+        assert_eq!(shell_quote("a\"\\"), r#"'a\"\'"#);
+
+        let detail = json!({
+            "summary": {"method": "POST", "url": "https://example.test/a"},
+            "request": {
+                "headers": [
+                    ["X-Smart", "‘it’s’"],
+                    ["X-Quote", "say \"hi\""],
+                    ["X-Path", r"C:\folder with space\"],
+                ],
+                "text": r#"{"path":"C:\dir\","q":"a\"b"}"#,
+                "binary": false,
+            },
+        });
+        let command = traffic_curl(&detail);
+        assert!(
+            command.contains("-H 'X-Smart: \u{2018}\u{2018}it\u{2019}\u{2019}s\u{2019}\u{2019}'"),
+            "{command}"
+        );
+        assert!(command.contains(r#"-H 'X-Quote: say \"hi\"'"#));
+        assert!(command.contains(r#"-H 'X-Path: C:\folder with space\\'"#));
+        assert!(command.ends_with(r#"--data-raw '{\"path\":\"C:\dir\\\",\"q\":\"a\\\"b\"}'"#));
+
+        let split = json!({
+            "summary": {"method": "POST", "url": "https://example.test/a"},
+            "request": {
+                "headers": [],
+                "text": "a\" b\\",
+                "binary": false,
+            },
+        });
+        let command = traffic_curl(&split);
+        assert!(command.starts_with("Start-Process -FilePath curl.exe -ArgumentList '"));
+        assert!(command.ends_with("' -NoNewWindow -Wait"));
+        assert!(command.contains(r#""https://example.test/a" -X "POST" --data-raw "a\" b\\""#));
     }
 
     #[::core::prelude::v1::test]

@@ -236,6 +236,29 @@ fn a_failure_leaves_nothing_behind() {
 }
 
 #[test]
+fn a_pinned_folder_refuses_replacement_and_reparse_points() {
+    let folder = Folder::new("pinned");
+    let target = folder.0.join("evidence");
+    let mut writing = Writing::default();
+    writing.folder(&target).unwrap();
+    // While the evidence folder is pinned, nothing can rename it away.
+    let moved = folder.0.join("moved");
+    assert!(fs::rename(&target, &moved).is_err());
+    writing.file(&target, "a.txt", b"x").unwrap();
+    writing.undo(0);
+    assert!(!target.exists());
+
+    let real = folder.0.join("real");
+    fs::create_dir(&real).unwrap();
+    let link = folder.0.join("link");
+    if std::os::windows::fs::symlink_dir(&real, &link).is_ok() {
+        assert!(super::open_plain_folder(&link).is_err());
+        let mut writing = Writing::default();
+        assert!(writing.folder(&link).is_err());
+    }
+}
+
+#[test]
 fn the_check_before_a_change_outlasts_a_failure() {
     let folder = Folder::new("prepared");
     let target = folder.0.join("evidence");

@@ -373,12 +373,87 @@ pub(crate) fn components(data: &[u8], info: &FontInfo, gid: u16) -> Vec<u16> {
     out
 }
 
+/// Whether `value` is an absolute path on a drive letter, not a UNC, device
+/// or relative path.
+fn local_drive_path(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/')
+        && !value.chars().any(char::is_control)
+        && !value[3..].contains([':', '"', '<', '>', '|', '?', '*'])
+        && !value[3..].split(['\\', '/']).any(|part| part == "..")
+}
+
+/// Whether `value` names a local fixed drive: the drive type is asked of
+/// Windows rather than inferred from the letter.
+#[cfg(windows)]
+fn fixed_drive_path(value: &str) -> bool {
+    if !local_drive_path(value) {
+        return false;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetDriveTypeW(root: *const u16) -> u32;
+    }
+    const DRIVE_FIXED: u32 = 3;
+    let root: Vec<u16> = value
+        .chars()
+        .take(3)
+        .collect::<String>()
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    (unsafe { GetDriveTypeW(root.as_ptr()) }) == DRIVE_FIXED
+}
+
+#[cfg(not(windows))]
+fn fixed_drive_path(value: &str) -> bool {
+    local_drive_path(value)
+}
+
+/// The Windows directory from the system, not from the inherited `WINDIR`
+/// variable that a process started by another account can carry.
+#[cfg(windows)]
+fn system_windows_dir() -> Option<PathBuf> {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetWindowsDirectoryW(buffer: *mut u16, size: u32) -> u32;
+    }
+    let mut buffer = vec![0u16; 1024];
+    let length = unsafe { GetWindowsDirectoryW(buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
+    if length == 0 || length >= buffer.len() {
+        return None;
+    }
+    let path = String::from_utf16_lossy(&buffer[..length]);
+    local_drive_path(&path).then(|| PathBuf::from(path))
+}
+
+#[cfg(not(windows))]
+fn system_windows_dir() -> Option<PathBuf> {
+    None
+}
+
+fn choose_windows_dir(system: Option<PathBuf>, env: Option<&str>) -> PathBuf {
+    if let Some(system) = system.filter(|path| path.to_str().is_some_and(local_drive_path)) {
+        return system;
+    }
+    if let Some(env) = env.filter(|value| local_drive_path(value)) {
+        return PathBuf::from(env);
+    }
+    PathBuf::from(r"C:\Windows")
+}
+
 /// The directory system fallback fonts are read from.
 pub(crate) fn fonts_dir() -> PathBuf {
-    match std::env::var_os("WINDIR") {
-        Some(windows) if !windows.is_empty() => PathBuf::from(windows).join("Fonts"),
-        _ => PathBuf::from(r"C:\Windows\Fonts"),
-    }
+    // `WINDIR` may be set by whoever started an elevated process; only a
+    // local fixed drive's absolute path is accepted as a fallback when the
+    // system call itself fails.
+    let env = std::env::var_os("WINDIR")
+        .and_then(|value| value.into_string().ok())
+        .filter(|value| fixed_drive_path(value));
+    choose_windows_dir(system_windows_dir(), env.as_deref()).join("Fonts")
 }
 
 fn is_reparse(metadata: &std::fs::Metadata) -> bool {
@@ -466,4 +541,57 @@ fn unpack(family: Family, packed: [&'static [u8]; 3]) -> Result<Faces, String> {
         medium: unpack(packed[1])?,
         bold: unpack(packed[2])?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{choose_windows_dir, fonts_dir, local_drive_path};
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn windows_directories_must_be_local_absolute_paths() {
+        for bad in [
+            r"\\attacker.example\share",
+            r"\\?\C:\Windows",
+            r"\\.\C:\Windows",
+            r"\Windows",
+            "Windows",
+            r"C:Windows",
+            r"C:\..\Windows",
+            "C:\\Win:dows",
+        ] {
+            assert!(!local_drive_path(bad), "{bad}");
+        }
+        for good in [r"C:\Windows", r"D:\Win NT", "C:/Windows"] {
+            assert!(local_drive_path(good), "{good}");
+        }
+        assert_eq!(
+            choose_windows_dir(
+                Some(PathBuf::from(r"D:\Win")),
+                Some(r"\\attacker.example\share")
+            ),
+            PathBuf::from(r"D:\Win")
+        );
+        assert_eq!(
+            choose_windows_dir(None, Some(r"\\attacker.example\share")),
+            PathBuf::from(r"C:\Windows")
+        );
+        assert_eq!(
+            choose_windows_dir(None, Some(r"relative\Windows")),
+            PathBuf::from(r"C:\Windows")
+        );
+        assert_eq!(
+            choose_windows_dir(None, Some(r"C:\Custom")),
+            PathBuf::from(r"C:\Custom")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn fallback_fonts_follow_the_windows_directory() {
+        let system = super::system_windows_dir().expect("GetWindowsDirectoryW");
+        assert_eq!(fonts_dir(), system.join("Fonts"));
+        assert!(super::fixed_drive_path(&system.to_string_lossy()));
+        assert!(fonts_dir().ends_with(Path::new("Fonts")));
+    }
 }

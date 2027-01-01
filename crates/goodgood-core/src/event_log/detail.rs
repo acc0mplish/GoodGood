@@ -188,30 +188,34 @@ impl Details {
     }
 }
 
+/// The log file whose provider metadata `EvtOpenPublisherMetadata` may use.
+///
+/// A saved `.evtx` names its own message resource file, and Windows loads and
+/// can run that resource when it reads the provider from the file. Imported
+/// files therefore use only the providers registered on this computer, like
+/// live channels do: no log path is passed.
+fn metadata_log_file(_key: &Key) -> Option<&'static std::path::Path> {
+    None
+}
+
 fn publisher(key: &Key) -> Option<Handle> {
     let name = wide(&key.provider);
-    let open = |file: Option<&[u16]>| {
-        // The strings are NUL-terminated and outlive the call; a null path
-        // means the providers registered on this computer.
-        unsafe {
-            EvtOpenPublisherMetadata(
-                None,
-                PCWSTR(name.as_ptr()),
-                file.map_or(PCWSTR::null(), |file| PCWSTR(file.as_ptr())),
-                0,
-                0,
-            )
-        }
-        .ok()
-        .map(Handle)
-    };
-    // A saved file may carry the texts of the computer it came from.
-    if let Source::File(path) = &key.source
-        && let Some(found) = open(Some(&wide(&path.to_string_lossy())))
-    {
-        return Some(found);
+    let file = metadata_log_file(key);
+    let file = file.map(|path| wide(&path.to_string_lossy()));
+    // The strings are NUL-terminated and outlive the call; a null path means
+    // the providers registered on this computer.
+    unsafe {
+        EvtOpenPublisherMetadata(
+            None,
+            PCWSTR(name.as_ptr()),
+            file.as_deref()
+                .map_or(PCWSTR::null(), |file| PCWSTR(file.as_ptr())),
+            0,
+            0,
+        )
     }
-    open(None)
+    .ok()
+    .map(Handle)
 }
 
 fn render_xml(event: &Handle) -> Result<String, Failure> {
@@ -363,6 +367,22 @@ mod tests {
             provider: "x".into(),
         };
         assert_eq!(Details::default().read(&key, false), Err(Failure::Missing));
+    }
+
+    #[test]
+    fn imported_logs_use_only_local_provider_metadata() {
+        let file = Key {
+            source: Source::File("saved.evtx".into()),
+            record: 1,
+            provider: "Provider".into(),
+        };
+        assert_eq!(super::metadata_log_file(&file), None);
+        let channel = Key {
+            source: Source::Channel("System".into()),
+            record: 1,
+            provider: "Provider".into(),
+        };
+        assert_eq!(super::metadata_log_file(&channel), None);
     }
 
     #[test]

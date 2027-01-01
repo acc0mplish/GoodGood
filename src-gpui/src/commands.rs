@@ -2743,11 +2743,25 @@ pub fn audit_open_evidence() -> Result<(), String> {
     open_folder(&folder)
 }
 
-/// Opens one of the report files written last in its default program.
-pub fn audit_open_evidence_file(format: String) -> Result<(), String> {
+fn evidence_file_command(file: &std::path::Path) -> String {
+    crate::tasks::quote(&file.to_string_lossy())
+}
+
+/// Opens one of the report files written last in its default program, with
+/// the account's standard rights: the folder is user-writable, so an elevated
+/// GoodGood must not hand its own token to the program chosen for the file.
+pub fn audit_open_evidence_file(
+    app: crate::native_runtime::Host,
+    format: String,
+) -> Result<(), String> {
     let file =
         evidence::saved_report(&format).ok_or_else(|| tr!("auditPage.evidence.openFailed"))?;
-    crate::shell::open_url(&file.to_string_lossy())
+    let owner = app
+        .get_window("main")
+        .and_then(|window| window.hwnd().ok())
+        .map_or(0, |handle| handle.0 as usize);
+    crate::tasks::launch(owner, evidence_file_command(&file), false)
+        .map_err(|_| tr!("auditPage.evidence.openFailed"))
 }
 
 /// Explorer at a folder; quoted, as it would split a path at a comma.
@@ -4492,6 +4506,12 @@ pub fn browse_program(_app: crate::native_runtime::Host, folder: bool) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_evidence_files_are_quoted_as_one_task_argument() {
+        let command = evidence_file_command(std::path::Path::new(r"C:\Reports\a b\report.html"));
+        assert_eq!(command, r#""C:\Reports\a b\report.html""#);
+    }
 
     fn denied() -> Result<(), ActionError> {
         Err(ActionError::AccessDenied)

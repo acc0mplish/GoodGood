@@ -6,6 +6,7 @@ pub mod desktop_identity;
 pub mod explorer;
 pub mod installer;
 pub mod preferences;
+pub mod proxy_app;
 pub mod report;
 pub mod sampler;
 pub mod settings;

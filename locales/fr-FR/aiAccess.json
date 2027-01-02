@@ -21,6 +21,7 @@
     "ok": "Réussie",
     "refused": "Refusée",
     "entry": "{time} · {client} · {tool} · {result}",
+    "scopes": "portées {scopes}",
     "note": "Seuls le nom de l’outil et le résultat sont conservés ; les arguments et les réponses ne le sont pas."
   },
   "setup": {
@@ -78,6 +79,24 @@
     "expired": "Le délai est écoulé, l’action a donc été rejetée.",
     "expiredAccept": "La proposition avait déjà expiré, rien n’a donc été exécuté.",
     "notifyBody": "{name} : {action}"
+  },
+  "traffic": {
+    "title": "Autoriser la lecture du trafic capturé",
+    "desc": "Permet aux clients IA de lire les métadonnées et les chemins des flux capturés par le proxy local. Seules les portées sélectionnées ci-dessous sont renvoyées, et les valeurs sensibles des en-têtes, requêtes et corps sont masquées par défaut.",
+    "scopesTitle": "Portées de lecture par défaut",
+    "scopesDesc": "Si le client IA ne précise pas de portées, celles-ci sont renvoyées. Une demande pour une portée désactivée ici est refusée.",
+    "scope": {
+      "metadata": "Métadonnées",
+      "pathQuery": "Chemin et requête",
+      "headers": "En-têtes",
+      "requestBody": "Corps de la requête",
+      "responseBody": "Corps de la réponse",
+      "sse": "Événements SSE",
+      "wsFrames": "Trames WebSocket"
+    },
+    "goToFlow": "Aller au flux",
+    "flowMissing": "Le flux a disparu ou la session de capture a changé.",
+    "aiRead": "Lu par l’IA : {scopes} · {time}"
   },
   "offHint": "Activez cette option pour afficher l’état de l’accès, les réglages d’actions et la configuration du client.",
   "copyFailed": "Impossible de copier.",

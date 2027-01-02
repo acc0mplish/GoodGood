@@ -16,7 +16,7 @@ use crate::actions::ActionError;
 use crate::tr;
 use crate::util::AlignedBuf;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Connection {
     /// `tcp` | `udp`
@@ -37,6 +37,14 @@ pub struct Connection {
     pub scope: &'static str,
     /// A well-known service at the endpoint's port, when one is known.
     pub service: Option<&'static str>,
+}
+
+impl Connection {
+    /// The connections the close action can reset: IPv4 TCP connections that
+    /// are established. Windows offers no close for IPv6 or UDP sockets.
+    pub fn closable_tcp(&self) -> bool {
+        self.protocol == "tcp" && !self.ipv6 && self.state == Some("established")
+    }
 }
 
 /// One socket a process listens on: a listening TCP socket or a bound UDP
@@ -520,6 +528,29 @@ mod tests {
         );
         assert_eq!(service_name("udp", 443), Some("HTTP/3"));
         assert_eq!(service_name("tcp", 12345), None);
+    }
+
+    #[test]
+    fn only_ipv4_established_tcp_connections_are_closable() {
+        let established = connection(
+            "tcp",
+            false,
+            "10.0.0.2",
+            50000,
+            Some(("1.1.1.1", 443)),
+            Some("established"),
+            20,
+        );
+        assert!(established.closable_tcp());
+        let mut other = established.clone();
+        other.ipv6 = true;
+        assert!(!other.closable_tcp());
+        let mut other = established.clone();
+        other.state = Some("timeWait");
+        assert!(!other.closable_tcp());
+        let mut other = established.clone();
+        other.protocol = "udp";
+        assert!(!other.closable_tcp());
     }
 
     #[test]

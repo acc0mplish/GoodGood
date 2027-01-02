@@ -251,6 +251,7 @@ impl Desktop {
                     );
                 })),
             )
+            .child(self.traffic_scope_summary(cx))
             .child(
                 div()
                     .flex()
@@ -287,6 +288,32 @@ impl Desktop {
                     .text_size(theme::font(12.))
                     .text_color(p.io)
                     .child(label("connections.traffic.captureStatus.paused")),
+            );
+        }
+        let clients = status["clients"].as_array().cloned().unwrap_or_default();
+        if running && !clients.is_empty() {
+            let listed: Vec<String> = clients
+                .iter()
+                .map(|client| {
+                    let pid = client["pid"].as_u64().unwrap_or(0);
+                    let name = text(client, "name");
+                    let shown = if name.is_empty() {
+                        tr!("connections.traffic.clientPid", pid = pid)
+                    } else {
+                        name.to_owned()
+                    };
+                    format!("{shown} ({})", client["connections"].as_u64().unwrap_or(1))
+                })
+                .collect();
+            strip = strip.child(
+                div()
+                    .text_size(theme::font(11.))
+                    .text_color(p.muted)
+                    .truncate()
+                    .child(tr!(
+                        "connections.traffic.clients",
+                        clients = listed.join(", ")
+                    )),
             );
         }
         if pending > 0 {
@@ -924,16 +951,39 @@ impl Desktop {
                 })),
             ),
         );
-        let scope = self
-            .debug_card(label("connections.traffic.debug.environment.scopeTitle"))
-            .child(
-                div()
-                    .text_size(theme::font(12.))
-                    .text_color(p.muted)
-                    .child(label(
-                        "connections.traffic.debug.environment.scopePlaceholder",
-                    )),
-            );
+        let scope =
+            self.debug_card(label("connections.traffic.debug.environment.scopeTitle"))
+                .child(match self.traffic_scope_editor(window, cx) {
+                    Some(editor) => editor,
+                    None => {
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .child(div().text_size(theme::font(12.)).text_color(p.muted).child(
+                                label("connections.traffic.debug.environment.scopePlaceholder"),
+                            ))
+                            .child(
+                                self.btn_small(
+                                    "debug-scope-edit",
+                                    label("connections.traffic.scope.title"),
+                                    None,
+                                    widgets::Tone::Plain,
+                                )
+                                .on_click(cx.listener(
+                                    |this, _, window, cx| {
+                                        this.act(
+                                            Action::Traffic("scopeToggle".into(), Value::Null),
+                                            window,
+                                            cx,
+                                        );
+                                    },
+                                )),
+                            )
+                            .into_any_element()
+                    }
+                });
         let limits = self
             .debug_card(label("connections.traffic.debug.environment.limitsTitle"))
             .child(
@@ -945,7 +995,13 @@ impl Desktop {
                     )),
             );
         let guide = self.traffic_guide.then(|| {
-            self.traffic_guide_panel(&address, running, boolean(&status, "caTrusted"), cx)
+            self.traffic_guide_panel(
+                &address,
+                &status,
+                running,
+                boolean(&status, "caTrusted"),
+                cx,
+            )
         });
         let ca_panel = self.debug_ca_panel(&status, cx);
         let checklist = self.debug_checklist_panel(&status, &address, cx);

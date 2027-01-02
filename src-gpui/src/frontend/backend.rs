@@ -126,6 +126,35 @@ impl Desktop {
             });
         }
     }
+    /// Seeds the capture scope editor fields from the saved settings.
+    fn sync_scope_forms(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self.data.get("settings").cloned().unwrap_or(Value::Null);
+        let scope = super::traffic_scope::saved_scope(Some(&settings));
+        self.traffic_scope_mode = scope.mode.key().to_owned();
+        for (key, value) in [
+            (
+                "trafficTargetHosts",
+                super::traffic_scope::join_hosts(&scope.target_hosts),
+            ),
+            (
+                "trafficBypassHosts",
+                super::traffic_scope::join_hosts(&scope.bypass_hosts),
+            ),
+        ] {
+            if let Some(input) = self.forms.get(key) {
+                input.update(cx, |state, cx| state.set_value(value, window, cx));
+            } else {
+                let text = value.clone();
+                let input = cx.new(|cx| {
+                    let mut state = InputState::new(window, cx);
+                    state.set_value(text, window, cx);
+                    state
+                });
+                self.forms.insert(key.into(), input);
+            }
+        }
+    }
+
     pub(in crate::frontend) fn complete(
         &mut self,
         id: u64,
@@ -420,9 +449,32 @@ impl Desktop {
                 && id == self.traffic_selected
                 && let Ok(value) = result
             {
+                let focus = self
+                    .traffic_focus
+                    .filter(|(focus_id, _)| Some(*focus_id) == id);
                 if value.is_null() {
                     self.traffic_detail = None;
                     self.traffic_detail_id = None;
+                    if focus.is_some() {
+                        self.traffic_focus = None;
+                        self.traffic_selected = None;
+                        self.notify_toast(
+                            widgets::ToastKind::Error,
+                            label("aiAccess.traffic.flowMissing"),
+                        );
+                    }
+                } else if focus
+                    .and_then(|(_, time)| time)
+                    .is_some_and(|time| value["summary"]["time"].as_u64() != Some(time))
+                {
+                    self.traffic_detail = None;
+                    self.traffic_detail_id = None;
+                    self.traffic_focus = None;
+                    self.traffic_selected = None;
+                    self.notify_toast(
+                        widgets::ToastKind::Error,
+                        label("aiAccess.traffic.flowMissing"),
+                    );
                 } else {
                     if self.traffic_tab == "frames"
                         && value["frames"]
@@ -543,6 +595,27 @@ impl Desktop {
                             cx,
                         );
                     }
+                }
+                Err(error) => {
+                    self.traffic_error = Some(error.as_str().unwrap_or("failed").to_owned());
+                }
+            }
+            cx.notify();
+            return;
+        }
+        if pending.command == "set_traffic_capture_scope" {
+            match result {
+                Ok(value) => {
+                    self.traffic_error = None;
+                    self.traffic_scope_open = false;
+                    if let Some(settings) =
+                        self.data.get_mut("settings").and_then(Value::as_object_mut)
+                    {
+                        settings.insert("trafficScopeMode".into(), value["mode"].clone());
+                        settings.insert("trafficTargetHosts".into(), value["targetHosts"].clone());
+                        settings.insert("trafficBypassHosts".into(), value["bypassHosts"].clone());
+                    }
+                    self.sync_scope_forms(window, cx);
                 }
                 Err(error) => {
                     self.traffic_error = Some(error.as_str().unwrap_or("failed").to_owned());
@@ -2158,6 +2231,71 @@ impl Desktop {
                     cx.notify();
                 }
             }
+            Action::Connections(key) => match key.as_str() {
+                "active" | "closed" => {
+                    if self.connection_tab != key {
+                        self.connection_tab = key.clone();
+                        self.selected.remove("network");
+                        self.connections_read = self.connections_read.wrapping_add(1);
+                        if key == "closed" {
+                            self.sort = "endedAt".into();
+                            self.descending = true;
+                        } else {
+                            let (sort, descending) =
+                                super::tables::saved_sort("network", &self.prefs);
+                            self.sort = sort;
+                            self.descending = descending;
+                        }
+                        self.refresh_connections(cx);
+                    }
+                }
+                "clearClosed" => {
+                    self.connection_history.clear();
+                    self.connections_read = self.connections_read.wrapping_add(1);
+                    self.refresh_connections(cx);
+                }
+                "closeAll" => {
+                    let rows = self
+                        .connections
+                        .as_deref()
+                        .and_then(Value::as_array)
+                        .map(Vec::as_slice)
+                        .unwrap_or(&[]);
+                    let (targets, protected) = super::connection_actions::close_all_targets(rows);
+                    if targets.is_empty() {
+                        self.notify_toast(
+                            widgets::ToastKind::Info,
+                            label("connections.closeAll.none"),
+                        );
+                    } else {
+                        let title = label("connections.menu.closeAll");
+                        let body = tr!(
+                            "connections.closeAll.body",
+                            count = targets.len(),
+                            protected = protected
+                        );
+                        let confirm = label("connections.menu.closeAll");
+                        self.ask(
+                            title,
+                            body,
+                            confirm,
+                            true,
+                            move |desktop, window, cx| {
+                                desktop.request(
+                                    "close_connections",
+                                    json!({"targets": targets.clone()}),
+                                    None,
+                                    window,
+                                    cx,
+                                );
+                            },
+                            window,
+                            cx,
+                        );
+                    }
+                }
+                _ => {}
+            },
             Action::ContainerGrouped(grouped) => {
                 if self.containers_grouped != grouped {
                     self.containers_grouped = grouped;
@@ -2295,6 +2433,52 @@ impl Desktop {
                 }
                 "knownToggle" => {
                     self.traffic_known_open = !self.traffic_known_open;
+                }
+                "scopeToggle" => {
+                    self.traffic_scope_open = !self.traffic_scope_open;
+                    self.traffic_error = None;
+                    if self.traffic_scope_open {
+                        self.sync_scope_forms(window, cx);
+                    }
+                }
+                "scopeMode" => {
+                    self.traffic_scope_mode = if value.as_str() == Some("targeted") {
+                        "targeted".into()
+                    } else {
+                        "all".into()
+                    };
+                }
+                "scopeApply" => {
+                    let target = self
+                        .forms
+                        .get("trafficTargetHosts")
+                        .map(|input| input.read(cx).value().trim().to_owned())
+                        .unwrap_or_default();
+                    let bypass = self
+                        .forms
+                        .get("trafficBypassHosts")
+                        .map(|input| input.read(cx).value().trim().to_owned())
+                        .unwrap_or_default();
+                    let scope = super::traffic_scope::draft_scope(
+                        &self.traffic_scope_mode,
+                        &target,
+                        &bypass,
+                    );
+                    self.traffic_error = None;
+                    self.request(
+                        "set_traffic_capture_scope",
+                        json!({
+                            "mode": scope.mode.key(),
+                            "targetHosts": scope.target_hosts,
+                            "bypassHosts": scope.bypass_hosts,
+                        }),
+                        None,
+                        window,
+                        cx,
+                    );
+                }
+                "scopeClose" => {
+                    self.traffic_scope_open = false;
                 }
                 "findingFilter" => {
                     if let Some(query) = value["query"].as_str() {
@@ -2562,6 +2746,35 @@ impl Desktop {
                     if self.traffic_selected == Some(id) {
                         return;
                     }
+                    self.traffic_focus = None;
+                    self.traffic_selected = Some(id);
+                    self.traffic_detail = None;
+                    self.traffic_detail_id = None;
+                    self.traffic_detail_loading = true;
+                    self.traffic_diff = None;
+                    self.traffic_detail_scroll = ScrollHandle::new();
+                    self.traffic_request_scroll = ScrollHandle::new();
+                    self.traffic_response_scroll = ScrollHandle::new();
+                    self.request(
+                        "traffic_detail",
+                        json!({"id": id}),
+                        Some(&format!("trafficDetail.{id}")),
+                        window,
+                        cx,
+                    );
+                }
+                "goFlow" => {
+                    let Some(id) = value["id"].as_u64() else {
+                        return;
+                    };
+                    let flow_time = value["time"].as_u64();
+                    if self.page != "network" {
+                        self.act(Action::Page("network".into()), window, cx);
+                    }
+                    if self.network_view != "traffic" {
+                        self.act(Action::NetworkView("traffic".into()), window, cx);
+                    }
+                    self.traffic_focus = Some((id, flow_time));
                     self.traffic_selected = Some(id);
                     self.traffic_detail = None;
                     self.traffic_detail_id = None;

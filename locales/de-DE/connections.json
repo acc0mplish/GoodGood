@@ -64,7 +64,32 @@
     "timeWait": "Wartet auf Zeitablauf",
     "closed": "Geschlossen"
   },
+  "tab": {
+    "active": "Aktiv",
+    "closed": "Geschlossen"
+  },
+  "closedSummary": "Geschlossene Verbindungen: {count} · letzte 10 Minuten",
+  "closedEmpty": "Keine kürzlich geschlossenen Verbindungen",
+  "closedNote": "Geschlossene Verbindungen der letzten 10 Minuten werden bis zu 500 gespeichert. Beim Neustart der App verschwinden sie.",
+  "clearClosed": "Verlauf löschen",
+  "closeReason": {
+    "normal": "Normal geschlossen",
+    "reset": "Zurückgesetzt",
+    "timeout": "Zeitüberschreitung",
+    "unknown": "Grund unbekannt"
+  },
+  "closeGroup": {
+    "body": "{count} IPv4-TCP-Verbindungen von {name} werden geschlossen. Laufende Anfragen können fehlschlagen; ohne Administratorrechte können einige Verbindungen nicht geschlossen werden.",
+    "done": "{closed} Verbindungen geschlossen.",
+    "partial": "{closed} Verbindungen geschlossen; {failed} fehlgeschlagen."
+  },
+  "closeAll": {
+    "body": "Alle {count} IPv4-TCP-Verbindungen werden geschlossen. Laufende Verbindungen können fehlschlagen. {protected} Systemprozess- und Loopback-Verbindungen bleiben unberührt.",
+    "none": "Es gibt keine IPv4-TCP-Verbindungen zum Schließen."
+  },
   "menu": {
+    "closeGroup": "Alle Verbindungen der Gruppe schließen",
+    "closeAll": "Alle Verbindungen schließen",
     "end": "{name} beenden",
     "close": "Diese Verbindung schließen",
     "copyLocal": "Lokale Adresse kopieren",
@@ -94,7 +119,8 @@
     "path": "CA-Zertifikatspfad",
     "folder": "CA-Ordner",
     "fingerprint": "CA-Fingerabdruck",
-    "frames": "WebSocket-Frames"
+    "frames": "WebSocket-Frames",
+    "env": "Umgebungsbefehl"
   },
   "view": {
     "connections": "Verbindungen",
@@ -204,7 +230,27 @@
     "noMatch": "Kein passender Verkehr",
     "selectHint": "Wählen Sie eine Anfrage in der Liste aus, um Kopfzeilen und Inhalt anzuzeigen",
     "loading": "Verkehr wird gelesen…",
+    "scope": {
+      "title": "Erfassungsbereich und TLS-Ausnahme",
+      "modeAll": "Alle Hosts",
+      "modeTargeted": "Nur ausgewählte Hosts",
+      "hint": "Geben Sie exakte Hosts und Platzhalter *.example.com durch Kommas getrennt ein. Ausgenommene Hosts werden ohne TLS-Entschlüsselung getunnelt; nur Host, Zeit und Ende werden erfasst. Steht ein Host in beiden Listen, hat die Ausnahme Vorrang. Beim Anwenden läuft der Proxy weiter; neue Verbindungen und Anfragen verwenden die gespeicherten Listen, bereits offene Tunnel behalten ihre Behandlung.",
+      "targetHosts": "Erfassungsziel-Hosts",
+      "bypassHosts": "TLS-Ausnahme-Hosts",
+      "overlapWarning": "Hosts in beiden Listen werden ausgenommen: {hosts}",
+      "summaryAll": "Bereich: alle Hosts",
+      "summaryTargeted": "Bereich: {count} ausgewählte Hosts",
+      "summaryBypass": "{count} ausgenommen",
+      "apply": "Anwenden",
+      "close": "Schließen"
+    },
+    "clients": "Proxy-Clients: {clients}",
+    "clientPid": "PID {pid}",
     "guide": {
+      "envTitle": "In einer Shell ausführen",
+      "envHint": "Fügen Sie den folgenden Befehl in PowerShell oder cmd ein, um die Proxy-Umgebungsvariablen nur auf Programme anzuwenden, die aus dieser Shell gestartet werden. Systemproxy- und WinHTTP-Einstellungen von Windows werden nicht geändert.",
+      "copyPowerShell": "PowerShell-Befehl kopieren",
+      "copyCmd": "cmd-Befehl kopieren",
       "open": "Verbindungsleitfaden",
       "title": "Browser oder App mit dem Proxy verbinden",
       "intro": "GoodGood ändert die System-Proxyeinstellungen nicht. Nur Anfragen über diesen Proxy erscheinen in der Liste.",
@@ -214,7 +260,7 @@
       "step2": "Öffnen Sie Chrome über den Proxy oder stellen Sie den HTTP-Proxy des Browsers oder der App auf {address} ein.",
       "openChrome": "Chrome über den Proxy öffnen",
       "openApp": "Andere App über den Proxy öffnen…",
-      "appWarning": "Systemproxy- und WinHTTP-Einstellungen von Windows werden nicht geändert; nur die gewählte App erhält die Proxy-Umgebungsvariablen (bei Chromium/Electron-Apps zusätzlich --proxy-server). Schließen Sie eine bereits laufende App vor dem Start. Apps, die Proxys ignorieren, Zertifikate pinnen, sowie Dienste ohne geerbte Umgebungsvariablen brauchen eigene Einstellungen. Läuft GoodGood erhöht, startet die App ebenfalls erhöht.",
+      "appWarning": "Systemproxy- und WinHTTP-Einstellungen von Windows werden nicht geändert; nur die gewählte App erhält die Proxy-Umgebungsvariablen (bei Chromium/Electron-Apps zusätzlich --proxy-server). Schließen Sie eine bereits laufende App vor dem Start; eine vorhandene Instanz kann die neuen Einstellungen ignorieren. Apps, die Proxys ignorieren oder eigene Proxy-Einstellungen bevorzugen, sowie Serverdienste ohne geerbte Umgebungsvariablen brauchen eigene App- oder Diensteinstellungen; GoodGood ändert die Einstellungen von Serverdiensten nicht. Apps, die Zertifikate pinnen oder einen eigenen CA-Speicher nutzen, können bei der TLS-Entschlüsselung fehlschlagen; nehmen Sie solche Hosts in die TLS-Ausnahmeliste auf. Läuft GoodGood erhöht, startet die App ebenfalls erhöht.",
       "step3Title": "HTTPS-Zertifikat vertrauen",
       "step3": "Um HTTPS zu lesen, installieren Sie das CA-Zertifikat und starten Sie den Browser neu. Für Firefox das CA-Zertifikat importieren oder security.enterprise_roots.enabled aktivieren.",
       "installed": "CA-Zertifikat installiert"
@@ -711,6 +757,9 @@
   "search": "Port, Adresse, Prozess oder Dienst, z. B. 8080 oder https",
   "column": {
     "process": "Prozess",
+    "startedAt": "Beginn",
+    "endedAt": "Ende",
+    "closeReason": "Schließgrund",
     "protocol": "Protokoll",
     "direction": "Richtung",
     "scope": "Bereich",

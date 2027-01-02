@@ -1054,6 +1054,15 @@ pub struct Settings {
     /// Hosts the traffic diagnosis groups as known services.
     #[serde(deserialize_with = "lenient_string_list")]
     pub traffic_known_services: Vec<String>,
+    /// Capture scope: `all` hosts or only the target host list.
+    pub traffic_scope_mode: crate::traffic::ScopeMode,
+    /// Hosts captured when `traffic_scope_mode` is `targeted`.
+    #[serde(deserialize_with = "lenient_string_list")]
+    pub traffic_target_hosts: Vec<String>,
+    /// Hosts whose TLS is tunneled without decryption (takes precedence over
+    /// the target list).
+    #[serde(deserialize_with = "lenient_string_list")]
+    pub traffic_bypass_hosts: Vec<String>,
     /// Raw traffic diagnosis rules, parsed leniently when a capture is diagnosed.
     #[serde(deserialize_with = "lenient_object_list")]
     pub traffic_rules: Vec<serde_json::Value>,
@@ -1114,6 +1123,9 @@ impl Default for Settings {
             whats_new: true,
             hardware_acceleration: true,
             traffic_known_services: Vec::new(),
+            traffic_scope_mode: crate::traffic::ScopeMode::All,
+            traffic_target_hosts: Vec::new(),
+            traffic_bypass_hosts: Vec::new(),
             traffic_rules: Vec::new(),
             traffic_breakpoints: Vec::new(),
             traffic_rewrites: Vec::new(),
@@ -1214,6 +1226,10 @@ impl Settings {
             })
             .take(200)
             .collect();
+        self.traffic_target_hosts =
+            crate::traffic::scope::normalize_hosts(self.traffic_target_hosts.drain(..));
+        self.traffic_bypass_hosts =
+            crate::traffic::scope::normalize_hosts(self.traffic_bypass_hosts.drain(..));
         self.traffic_rules.truncate(crate::traffic::MAX_RULES);
         self.traffic_breakpoints
             .truncate(crate::traffic::MAX_BREAKPOINT_RULES);
@@ -2321,5 +2337,37 @@ mod tests {
         for metric in TopProcessMetric::ALL {
             assert_eq!(TopProcessMetric::from_key(metric.key()), Some(metric));
         }
+    }
+
+    #[test]
+    fn capture_scope_settings_round_trip_and_normalize_hosts() {
+        let saved = Settings {
+            traffic_scope_mode: crate::traffic::ScopeMode::Targeted,
+            traffic_target_hosts: vec!["API.Example.com".into(), "*.app.test".into()],
+            traffic_bypass_hosts: vec!["Auth.App.Test".into()],
+            ..Settings::default()
+        };
+        let text = serde_json::to_string(&saved).unwrap();
+        assert!(text.contains("\"trafficScopeMode\":\"targeted\""));
+        let mut read: Settings = serde_json::from_str(&text).unwrap();
+        read.migrate();
+        assert_eq!(read.traffic_scope_mode, crate::traffic::ScopeMode::Targeted);
+        assert_eq!(
+            read.traffic_target_hosts,
+            vec!["api.example.com", "*.app.test"]
+        );
+        assert_eq!(read.traffic_bypass_hosts, vec!["auth.app.test"]);
+        let dirty: Settings = serde_json::from_str(
+            r#"{"trafficScopeMode":"targeted","trafficTargetHosts":["Bad Host","a.test","A.TEST"],"trafficBypassHosts":["https://b.test","*.c.test"]}"#,
+        )
+        .unwrap();
+        let mut dirty = dirty;
+        dirty.migrate();
+        assert_eq!(dirty.traffic_target_hosts, vec!["a.test"]);
+        assert_eq!(dirty.traffic_bypass_hosts, vec!["*.c.test"]);
+        let older: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(older.traffic_scope_mode, crate::traffic::ScopeMode::All);
+        assert!(older.traffic_target_hosts.is_empty());
+        assert!(older.traffic_bypass_hosts.is_empty());
     }
 }

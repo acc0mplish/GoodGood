@@ -27,7 +27,7 @@ use goodgood_core::services::{ServiceAction, ServiceDependencies, ServiceInfo, S
 use goodgood_core::startup::{self, StartupItem};
 use goodgood_core::tr;
 use goodgood_service::{Operation, OutdatedReason, Reply, Routed, ServiceStatus};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::hotkey::HotkeyError;
 use crate::sampler::Control;
@@ -3890,7 +3890,48 @@ fn traffic_status(
     status.ca_trust = trust.state.key().to_owned();
     status.ca_trust_reason = trust.reason;
     status.ca_fingerprint = trust.fingerprint;
+    status.no_proxy = std::env::var("NO_PROXY").unwrap_or_default();
     status
+}
+
+/// Resolves the proxy's active or recent client ports to their owning
+/// processes using the existing socket table and the latest process sample.
+/// No extra sampling is started here.
+fn traffic_clients(
+    app: &crate::native_runtime::Host,
+    state: &AppState,
+    status: &goodgood_app::traffic::Status,
+) -> Vec<goodgood_app::proxy_app::ClientProcess> {
+    if !status.running {
+        return Vec::new();
+    }
+    let ports = state
+        .traffic
+        .client_ports(std::time::Duration::from_secs(60));
+    if ports.is_empty() {
+        return Vec::new();
+    }
+    let Some(latest) = app.try_state::<Latest>() else {
+        return Vec::new();
+    };
+    let snapshot = latest.0.read().unwrap_or_else(|e| e.into_inner()).clone();
+    let processes: Vec<(u32, String, String)> = snapshot
+        .map(|snapshot| {
+            snapshot
+                .processes
+                .iter()
+                .map(|process| {
+                    (
+                        process.pid,
+                        process.name.to_string(),
+                        process.description.as_deref().unwrap_or("").to_owned(),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let connections = goodgood_core::connections::list();
+    goodgood_app::proxy_app::client_processes(&ports, status.port, &connections, &processes)
 }
 
 fn traffic_ca_trust(state: &AppState) -> goodgood_app::traffic::CaTrust {
@@ -3924,6 +3965,24 @@ fn traffic_limits(
         error_rate: settings.traffic_baseline_error_rate_percent as f64 / 100.,
     }
     .sanitized()
+}
+
+fn traffic_scope_from_settings(
+    settings: &goodgood_app::settings::Settings,
+) -> goodgood_app::traffic::CaptureScope {
+    goodgood_app::traffic::CaptureScope {
+        mode: settings.traffic_scope_mode,
+        target_hosts: settings.traffic_target_hosts.clone(),
+        bypass_hosts: settings.traffic_bypass_hosts.clone(),
+    }
+}
+
+/// Applies the saved capture scope to the running or stopped proxy. Scope is
+/// read by each new connection and request, so the proxy is not restarted.
+fn sync_traffic_scope(state: &AppState, settings: &goodgood_app::settings::Settings) {
+    state
+        .traffic
+        .set_scope(traffic_scope_from_settings(settings));
 }
 
 #[cfg(windows)]
@@ -3984,15 +4043,19 @@ fn trusted_root_certificates() -> Result<Vec<Vec<u8>>, &'static str> {
 /// The traffic history as of `revision`: the rows and diagnosis come only when
 /// it changed.
 pub fn traffic_snapshot(
+    app: crate::native_runtime::Host,
     state: State<'_, AppState>,
     settings: State<'_, SettingsStore>,
     revision: u64,
 ) -> goodgood_app::traffic::Snapshot {
-    let options = traffic_options(&settings.get());
+    let saved = settings.get();
+    sync_traffic_scope(&state, &saved);
+    let options = traffic_options(&saved);
     let mut snapshot = state
         .traffic
         .snapshot_with(revision, &options, traffic_now_ms());
     snapshot.status = traffic_status(&state, snapshot.status);
+    snapshot.status.clients = traffic_clients(&app, &state, &snapshot.status);
     snapshot
 }
 
@@ -4009,6 +4072,7 @@ pub fn start_traffic(
     port: u16,
 ) -> Result<goodgood_app::traffic::Status, String> {
     let current = settings.get();
+    sync_traffic_scope(&state, &current);
     state
         .traffic
         .configure_breakpoints(&current.traffic_breakpoints);
@@ -4250,6 +4314,33 @@ pub fn set_traffic_known_services(
     Ok(saved)
 }
 
+/// Replaces the capture scope and TLS bypass hosts. The running proxy keeps
+/// listening; new connections and requests use the updated lists at once.
+/// Connections already tunneled keep their current handling.
+pub fn set_traffic_capture_scope(
+    state: State<'_, AppState>,
+    settings: State<'_, SettingsStore>,
+    mode: String,
+    target_hosts: Vec<String>,
+    bypass_hosts: Vec<String>,
+) -> Result<goodgood_app::traffic::CaptureScope, String> {
+    let scope = goodgood_app::traffic::CaptureScope {
+        mode: goodgood_app::traffic::ScopeMode::from(mode),
+        target_hosts: goodgood_app::traffic::scope::normalize_hosts(target_hosts),
+        bypass_hosts: goodgood_app::traffic::scope::normalize_hosts(bypass_hosts),
+    };
+    let saved = scope.clone();
+    settings
+        .update(|s| {
+            s.traffic_scope_mode = scope.mode;
+            s.traffic_target_hosts = scope.target_hosts;
+            s.traffic_bypass_hosts = scope.bypass_hosts;
+        })
+        .map_err(|e| e.to_string())?;
+    state.traffic.set_scope(saved.clone());
+    Ok(saved)
+}
+
 /// Stores raw user diagnosis rules after basic shape checks. Returns the
 /// errors for rules that will be skipped when diagnosing.
 pub fn set_traffic_rules(
@@ -4422,45 +4513,10 @@ fn proxy_app_plan(
         return Err("notProgram");
     }
     let parent = program.parent().ok_or("notProgram")?;
-    let chromium = [
-        "icudtl.dat",
-        "v8_context_snapshot.bin",
-        "chrome_elf.dll",
-        "resources.pak",
-    ]
-    .iter()
-    .any(|name| parent.join(name).is_file());
-    let proxy = format!("http://{address}");
-    let mut env = vec![
-        ("HTTP_PROXY".to_owned(), proxy.clone()),
-        ("HTTPS_PROXY".to_owned(), proxy.clone()),
-        ("ALL_PROXY".to_owned(), proxy.clone()),
-    ];
-    let mut no_proxy = existing_no_proxy.unwrap_or_default().trim().to_owned();
-    for entry in ["localhost", "127.0.0.1", "::1"] {
-        if !no_proxy
-            .split(',')
-            .any(|part| part.trim().eq_ignore_ascii_case(entry))
-        {
-            if !no_proxy.is_empty() {
-                no_proxy.push(',');
-            }
-            no_proxy.push_str(entry);
-        }
-    }
-    env.push(("NO_PROXY".to_owned(), no_proxy));
-    if !ca_path.is_empty() && std::path::Path::new(ca_path).is_file() {
-        for key in [
-            "SSL_CERT_FILE",
-            "NODE_EXTRA_CA_CERTS",
-            "REQUESTS_CA_BUNDLE",
-            "CURL_CA_BUNDLE",
-        ] {
-            env.push((key.to_owned(), ca_path.to_owned()));
-        }
-    }
+    let chromium = goodgood_app::proxy_app::is_chromium_layout(parent);
+    let env = goodgood_app::proxy_app::proxy_environment(address, ca_path, existing_no_proxy);
     let args = if chromium {
-        vec![format!("--proxy-server={proxy}")]
+        goodgood_app::proxy_app::chromium_args(address)
     } else {
         Vec::new()
     };
@@ -4656,6 +4712,78 @@ pub fn close_connection(
         done,
         || connections::close_tcp(&local_address, local_port, &remote_address, remote_port),
     )
+}
+
+/// One IPv4 TCP connection to close. The UI sends only established IPv4 TCP
+/// connections; the host validates them again.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloseTarget {
+    pub local_address: String,
+    pub local_port: u16,
+    pub remote_address: String,
+    pub remote_port: u16,
+}
+
+/// What a group or bulk close came to. Each connection is attempted on its
+/// own: one failure does not stop the rest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloseReport {
+    pub attempted: usize,
+    pub closed: usize,
+    pub failed: usize,
+}
+
+/// Closes several IPv4 TCP connections, each through the same privileged
+/// route as a single close. Only connection counts are logged, never
+/// endpoints.
+pub fn close_connections(
+    state: State<'_, AppState>,
+    targets: Vec<CloseTarget>,
+) -> Result<CloseReport, ActionError> {
+    let mut attempted = 0;
+    let mut closed = 0;
+    let mut failed = 0;
+    for target in targets.into_iter().take(500) {
+        attempted += 1;
+        if target.local_address.parse::<std::net::Ipv4Addr>().is_err()
+            || target.remote_address.parse::<std::net::Ipv4Addr>().is_err()
+        {
+            failed += 1;
+            continue;
+        }
+        let local_address = target.local_address.clone();
+        let remote_address = target.remote_address.clone();
+        let result = privileged(
+            &state,
+            Operation::CloseConnection {
+                local_address: local_address.clone(),
+                local_port: target.local_port,
+                remote_address: remote_address.clone(),
+                remote_port: target.remote_port,
+            },
+            done,
+            || {
+                connections::close_tcp(
+                    &local_address,
+                    target.local_port,
+                    &remote_address,
+                    target.remote_port,
+                )
+            },
+        );
+        match result {
+            Ok(()) => closed += 1,
+            Err(_) => failed += 1,
+        }
+    }
+    log::info!("connections closed; attempted={attempted}; closed={closed}; failed={failed}");
+    Ok(CloseReport {
+        attempted,
+        closed,
+        failed,
+    })
 }
 
 // ---- File locks -----------------------------------------------------------------

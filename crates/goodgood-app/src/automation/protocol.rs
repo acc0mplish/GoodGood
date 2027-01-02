@@ -17,7 +17,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const PROTOCOL: u32 = 3;
+use crate::traffic::ai::TrafficScope;
+
+pub const PROTOCOL: u32 = 4;
 /// The longest request the instance reads.
 pub const MAX_REQUEST: usize = 64 * 1024;
 /// The longest reply the bridge reads.
@@ -124,6 +126,16 @@ pub enum Query {
         only_errors: bool,
         limit: usize,
         offset: usize,
+    },
+    /// One captured flow read with explicit scopes, masking and paging.
+    TrafficFlow {
+        id: u64,
+        /// Empty asks the host for its configured default scopes.
+        scopes: Vec<TrafficScope>,
+        include_sensitive: bool,
+        offset: usize,
+        limit: usize,
+        max_chars: usize,
     },
     /// Ask the user to approve a change to one process. Answered with a
     /// [`ProposalCreated`].
@@ -409,7 +421,8 @@ pub struct LastAccess {
 }
 
 /// One recent query as the settings page lists it, without its arguments or
-/// answer.
+/// answer. A traffic flow read also records the flow and scopes read so the
+/// audit list can jump back to that flow.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct RecentAccess {
@@ -422,6 +435,15 @@ pub struct RecentAccess {
     pub tool: String,
     /// False when the query was refused.
     pub ok: bool,
+    /// Captured flow read by this query, when it asked for one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flow_id: Option<u64>,
+    /// Capture time of that flow, to tell when a later capture reused its ID.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flow_time: Option<u64>,
+    /// The scopes the AI client read from that flow.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub scopes: Vec<String>,
 }
 
 impl Query {
@@ -443,9 +465,19 @@ impl Query {
             Query::Startup => "list_startup_items",
             Query::TrafficDiagnosis => "get_traffic_diagnosis",
             Query::TrafficRequests { .. } => "list_traffic_requests",
+            Query::TrafficFlow { .. } => "get_traffic_flow",
             Query::ProposeAction { .. } => "propose_process_action",
             Query::ActionStatus { .. } => return None,
         })
+    }
+
+    /// Whether the query reads captured traffic, which the traffic access
+    /// switch and scope defaults govern.
+    pub fn reads_traffic(&self) -> bool {
+        matches!(
+            self,
+            Query::TrafficDiagnosis | Query::TrafficRequests { .. } | Query::TrafficFlow { .. }
+        )
     }
 }
 
@@ -532,6 +564,14 @@ mod tests {
                 limit: 50,
             },
             Query::Startup,
+            Query::TrafficFlow {
+                id: 7,
+                scopes: vec![TrafficScope::Metadata, TrafficScope::ResponseBody],
+                include_sensitive: false,
+                offset: 0,
+                limit: 50,
+                max_chars: 4096,
+            },
             Query::ProposeAction {
                 pid: 1234,
                 action: ProcessAction::EfficiencyMode { enabled: true },
@@ -647,6 +687,7 @@ mod tests {
                 client: Some("Example Client".into()),
                 tool: "get_overview".into(),
                 ok: true,
+                ..Default::default()
             }],
             ..Default::default()
         };

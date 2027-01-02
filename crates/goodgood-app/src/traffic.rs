@@ -14,7 +14,10 @@ use std::{
     io::{self, Read, Write},
     net::{IpAddr, Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
@@ -34,12 +37,14 @@ use tokio_rustls::{
     },
 };
 
-pub mod ca_trust;
+pub mod ai;
 mod breakpoint;
+pub mod ca_trust;
 mod compose;
 mod diagnosis;
 pub mod kind;
 mod rewrite;
+pub mod scope;
 pub use breakpoint::{
     BREAKPOINT_BODY_LIMIT, BreakpointRule, DEFAULT_BREAKPOINT_TIMEOUT_MS, HeaderCondition,
     MAX_ABORT_BODY_BYTES, MAX_BREAKPOINT_RULES, MAX_BREAKPOINT_TIMEOUT_MS, MAX_PENDING_BREAKPOINTS,
@@ -64,6 +69,7 @@ pub use rewrite::{
     RewriteChange, RewriteError, RewriteGroup, RewriteRule, RewriteSet, RewriteTrace,
     apply_header_ops, parse_rewrites, record_change, record_header_changes, set_header,
 };
+pub use scope::{CaptureScope, HostAction, ScopeMode};
 
 /// The longest body preview kept for a request or response.
 const PREVIEW_LIMIT: usize = 64 * 1024;
@@ -151,6 +157,10 @@ pub struct Status {
     /// Requested port when the proxy moved to another free port.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fallback_from: Option<u16>,
+    /// The existing `NO_PROXY` value, kept for copyable environment guidance.
+    pub no_proxy: String,
+    /// Active or recently connected processes, resolved by the host.
+    pub clients: Vec<crate::proxy_app::ClientProcess>,
 }
 
 #[derive(Clone, Serialize)]
@@ -230,6 +240,13 @@ pub struct BreakpointTrace {
     pub abort_status: Option<u16>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiRead {
+    pub at: u64,
+    pub scopes: Vec<String>,
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Summary {
@@ -253,6 +270,13 @@ pub struct Summary {
     pub response_size: usize,
     pub frames: usize,
     pub timings: Timings,
+    /// Set when the connection was tunneled without TLS interception:
+    /// `bypass` (bypass host list) or `outOfScope` (outside the target list).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tunneled: Option<String>,
+    /// The latest AI read of this flow, when one has happened.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai_read: Option<AiRead>,
     pub end_reason: Option<EndReason>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub breakpoint: Option<BreakpointTrace>,
@@ -407,6 +431,8 @@ struct Exchange {
     response_start: Option<Instant>,
     timings: Timings,
     certificate_expires_at: Option<u64>,
+    tunneled: Option<String>,
+    ai_read: Option<AiRead>,
     request: Payload,
     response: Payload,
     frames: Vec<Frame>,
@@ -438,6 +464,8 @@ impl Exchange {
             response_size: self.response.size,
             frames: self.frames.len(),
             timings: self.timings.clone(),
+            tunneled: self.tunneled.clone(),
+            ai_read: self.ai_read.clone(),
             end_reason: diagnosis::end_reason(self.error.as_deref(), self.finished, self.status),
             breakpoint: self.breakpoint.clone(),
             rewrite: self.rewrite.clone(),
@@ -502,6 +530,7 @@ fn request_metadata(row: &Exchange) -> serde_json::Value {
         "requestSize": row.request.size,
         "responseSize": row.response.size,
         "timings": row.timings,
+        "tunneled": row.tunneled.as_deref(),
         "endReason": diagnosis::end_reason(row.error.as_deref(), row.finished, row.status)
             .map(EndReason::key),
     })
@@ -639,6 +668,13 @@ struct Inner {
     ca_error: Option<String>,
     client: Option<Arc<ClientConfig>>,
     live: Mutex<Option<Live>>,
+    /// Capture scope and bypass hosts, read for each new connection so that
+    /// a settings change applies without stopping the proxy.
+    scope: Mutex<CaptureScope>,
+    /// Client ephemeral ports seen on the proxy, with a generation token,
+    /// last activity and whether the connection is still open.
+    client_ports: Mutex<HashMap<u16, (u64, Instant, bool)>>,
+    next_client: AtomicU64,
     breakpoints: Mutex<BreakpointState>,
     rewrites: Mutex<RewriteSet>,
     replay_timeout_ms: Mutex<u64>,
@@ -722,11 +758,37 @@ impl Traffic {
                 ca_error,
                 client,
                 live: Mutex::new(None),
+                scope: Mutex::new(CaptureScope::default()),
+                client_ports: Mutex::new(HashMap::new()),
+                next_client: AtomicU64::new(1),
                 breakpoints: Mutex::new(BreakpointState::default()),
                 rewrites: Mutex::new(RewriteSet::default()),
                 replay_timeout_ms: Mutex::new(CONNECT_TIMEOUT.as_millis() as u64),
             }),
         }
+    }
+
+    /// Client ports that are still connected or were seen within
+    /// `retention`, for resolving to owning processes.
+    pub fn client_ports(&self, retention: Duration) -> Vec<u16> {
+        let now = Instant::now();
+        let mut ports = self.inner.client_ports.lock().unwrap();
+        ports.retain(|_, (_, seen, active)| {
+            *active || now.saturating_duration_since(*seen) <= retention
+        });
+        ports.keys().copied().collect()
+    }
+
+    /// Replaces the capture scope. The proxy keeps running; connections
+    /// already in progress keep their current handling and every new
+    /// connection or request reads the updated configuration.
+    pub fn set_scope(&self, scope: CaptureScope) {
+        *self.inner.scope.lock().unwrap() = scope;
+    }
+
+    /// The capture scope currently in effect.
+    pub fn scope(&self) -> CaptureScope {
+        self.inner.scope.lock().unwrap().clone()
     }
 
     /// Starts the proxy on `127.0.0.1:port`.
@@ -1018,6 +1080,39 @@ impl Traffic {
             .map(Exchange::detail)
     }
 
+    /// One captured flow with the scopes, masking and paging the AI client
+    /// asked for. Returns `notFound` when the flow is no longer in memory.
+    pub fn ai_flow(
+        &self,
+        id: u64,
+        request: &ai::FlowRequest,
+    ) -> Result<serde_json::Value, &'static str> {
+        let history = self.inner.history.lock().unwrap();
+        let at = history.rows.partition_point(|row| row.id < id);
+        let row = history
+            .rows
+            .get(at)
+            .filter(|row| row.id == id)
+            .ok_or("notFound")?;
+        Ok(ai::flow_document(&row.detail(), request))
+    }
+
+    /// Marks a flow as read by AI clients so the interface can show which
+    /// scopes were read and when. Unknown flows are ignored.
+    pub fn record_ai_read(&self, id: u64, scopes: &[String], at: u64) -> bool {
+        let mut history = self.inner.history.lock().unwrap();
+        let index = history.rows.partition_point(|row| row.id < id);
+        let Some(row) = history.rows.get_mut(index).filter(|row| row.id == id) else {
+            return false;
+        };
+        row.ai_read = Some(AiRead {
+            at,
+            scopes: scopes.to_vec(),
+        });
+        history.revision = history.revision.wrapping_add(1);
+        true
+    }
+
     /// The captured request or response body decoded from its content
     /// encoding, with a filename suggested for the save dialog.
     pub fn body_file(&self, id: u64, side: &str) -> Result<BodyFile, &'static str> {
@@ -1162,6 +1257,8 @@ impl Traffic {
                     response_start: None,
                     timings: Timings::default(),
                     certificate_expires_at: None,
+                    tunneled: None,
+                    ai_read: None,
                     request,
                     response: payload,
                     frames: Vec::new(),
@@ -1192,6 +1289,8 @@ impl Traffic {
                     response_start: None,
                     timings: Timings::default(),
                     certificate_expires_at: None,
+                    tunneled: None,
+                    ai_read: None,
                     request,
                     response: Payload::default(),
                     frames: Vec::new(),
@@ -1619,6 +1718,8 @@ impl Inner {
             max_rows,
             dropped,
             fallback_from,
+            no_proxy: String::new(),
+            clients: Vec::new(),
         }
     }
     fn begin(&self, head: &RequestHead, url: &str, scheme: &str, peer: SocketAddr) -> u64 {
@@ -1653,6 +1754,8 @@ impl Inner {
             response_start: None,
             timings: Timings::default(),
             certificate_expires_at: None,
+            tunneled: None,
+            ai_read: None,
             request: Payload {
                 headers: head.headers.clone(),
                 ..Payload::default()
@@ -1670,6 +1773,54 @@ impl Inner {
         history.limit = MAX_ROWS;
         history.revision = history.revision.wrapping_add(1);
         let _ = scheme;
+        let _ = peer;
+        id
+    }
+    /// Records a tunneled CONNECT with only its host, time and outcome.
+    fn begin_tunnel(&self, host: &str, port: u16, peer: SocketAddr, reason: &str) -> u64 {
+        let mut history = self.inner_history();
+        history.next_id += 1;
+        let id = history.next_id;
+        let authority = header_host(host, port, 443);
+        let url = format!("https://{authority}/");
+        history.rows.push_back(Exchange {
+            id,
+            time: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as u64,
+            method: "CONNECT".into(),
+            url,
+            host: host.to_owned(),
+            path: "/".into(),
+            version: "HTTP/1.1".into(),
+            content_type: String::new(),
+            status: None,
+            reason: String::new(),
+            response_version: String::new(),
+            elapsed_ms: None,
+            error: None,
+            websocket: false,
+            finished: false,
+            started: Instant::now(),
+            response_start: None,
+            timings: Timings::default(),
+            certificate_expires_at: None,
+            tunneled: Some(reason.to_owned()),
+            ai_read: None,
+            request: Payload::default(),
+            response: Payload::default(),
+            frames: Vec::new(),
+            breakpoint: None,
+            rewrite: None,
+            origin: None,
+        });
+        while history.rows.len() > MAX_ROWS {
+            history.rows.pop_front();
+            history.dropped = history.dropped.saturating_add(1);
+        }
+        history.limit = MAX_ROWS;
+        history.revision = history.revision.wrapping_add(1);
         let _ = peer;
         id
     }
@@ -2456,6 +2607,8 @@ fn har_exchange(entry: &serde_json::Value, id: u64) -> Option<Exchange> {
         response_start: None,
         timings: har_timings(entry),
         certificate_expires_at: None,
+        tunneled: None,
+        ai_read: None,
         request: request_payload,
         response: Payload {
             headers: response_headers,
@@ -3352,7 +3505,40 @@ struct Upstream {
     certificate_expires_at: Option<u64>,
 }
 
+/// Tracks one proxy client connection until it ends so the interface can
+/// show which programs are using the proxy.
+struct ClientMark {
+    inner: Arc<Inner>,
+    port: u16,
+    token: u64,
+}
+
+impl ClientMark {
+    fn open(inner: Arc<Inner>, port: u16) -> Self {
+        let token = inner.next_client.fetch_add(1, Ordering::Relaxed);
+        inner
+            .client_ports
+            .lock()
+            .unwrap()
+            .insert(port, (token, Instant::now(), true));
+        Self { inner, port, token }
+    }
+}
+
+impl Drop for ClientMark {
+    fn drop(&mut self) {
+        let mut ports = self.inner.client_ports.lock().unwrap();
+        if let Some(entry) = ports.get_mut(&self.port)
+            && entry.0 == self.token
+        {
+            entry.1 = Instant::now();
+            entry.2 = false;
+        }
+    }
+}
+
 async fn serve_connection(stream: TcpStream, peer: SocketAddr, inner: Arc<Inner>) {
+    let _client = ClientMark::open(inner.clone(), peer.port());
     let _ = stream.set_nodelay(true);
     let reader = BufReader::new(stream);
     let (read, mut write) = tokio::io::split(reader);
@@ -3378,6 +3564,44 @@ async fn serve_connection(stream: TcpStream, peer: SocketAddr, inner: Arc<Inner>
                 .await;
             return;
         };
+        let action = scope::classify(&inner.scope.lock().unwrap().clone(), &host);
+        if action != HostAction::Capture {
+            let reason = match action {
+                HostAction::Bypass => "bypass",
+                HostAction::OutOfScope => "outOfScope",
+                HostAction::Capture => unreachable!(),
+            };
+            let id = inner.begin_tunnel(&host, port, peer, reason);
+            let upstream = match connect_plain(&host, port).await {
+                Ok(upstream) => upstream,
+                Err(error) => {
+                    finish(&inner, id, Some(error));
+                    let _ = write
+                        .write_all(
+                            b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+                        )
+                        .await;
+                    return;
+                }
+            };
+            if write
+                .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                .await
+                .is_err()
+            {
+                finish(&inner, id, Some("clientWriteFailed"));
+                return;
+            }
+            let buffered = read.into_inner().unsplit(write);
+            let mut stream = buffered.into_inner();
+            let mut upstream = upstream;
+            let error = match tokio::io::copy_bidirectional(&mut stream, &mut upstream).await {
+                Ok(_) => None,
+                Err(_) => Some("upstreamClosed"),
+            };
+            finish(&inner, id, error);
+            return;
+        }
         if inner.server_config(&host).is_none() {
             record_tunnel_failure(
                 &inner,
@@ -3543,6 +3767,39 @@ async fn accept_tunnel(
     };
     serve_https(BufReader::new(tls), authority, peer, inner, tunnel_ms).await;
     Ok(())
+}
+
+/// Opens a plain TCP connection to the tunneled target without intercepting
+/// TLS. Used for bypassed and out-of-scope CONNECT requests.
+async fn connect_plain(host: &str, port: u16) -> Result<TcpStream, &'static str> {
+    let addresses =
+        match tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::lookup_host((host, port))).await {
+            Ok(Ok(addresses)) => addresses.collect::<Vec<_>>(),
+            Ok(Err(_)) => return Err("upstreamUnavailable"),
+            Err(_) => return Err("upstreamTimeout"),
+        };
+    if addresses.is_empty() {
+        return Err("upstreamUnavailable");
+    }
+    let deadline = Instant::now() + CONNECT_TIMEOUT;
+    let mut connected = None;
+    for address in addresses {
+        let left = CONNECT_TIMEOUT.saturating_sub(deadline.elapsed());
+        if left.is_zero() {
+            break;
+        }
+        match tokio::time::timeout(left, TcpStream::connect(address)).await {
+            Ok(Ok(stream)) => {
+                connected = Some(stream);
+                break;
+            }
+            Ok(Err(_)) => {}
+            Err(_) => break,
+        }
+    }
+    let stream = connected.ok_or("upstreamUnavailable")?;
+    let _ = stream.set_nodelay(true);
+    Ok(stream)
 }
 
 struct RequestHead {
@@ -4950,12 +5207,19 @@ where
         if request_scheme == "https" { 443 } else { 80 },
     );
     let url = format!("{request_scheme}://{authority}{path}");
-    let id = inner.begin(&head, &url, &request_scheme, target.peer);
-    if let Some(tunnel_ms) = target.tunnel_ms {
-        let _ = inner.row_mut(id, |row| {
-            row.timings.connect_tunnel_ms = Some(tunnel_ms);
-        });
-    }
+    let capture = target.fixed.is_some()
+        || scope::classify(&inner.scope.lock().unwrap().clone(), &host) == HostAction::Capture;
+    let id = if capture {
+        let id = inner.begin(&head, &url, &request_scheme, target.peer);
+        if let Some(tunnel_ms) = target.tunnel_ms {
+            let _ = inner.row_mut(id, |row| {
+                row.timings.connect_tunnel_ms = Some(tunnel_ms);
+            });
+        }
+        id
+    } else {
+        0
+    };
     let client_close = has_token(&head.headers, "connection", "close")
         || (head.version == "HTTP/1.0" && !has_token(&head.headers, "connection", "keep-alive"));
     let websocket = has_token(&head.headers, "upgrade", "websocket");
@@ -4969,7 +5233,7 @@ where
         finish(inner, id, Some("clientWriteFailed"));
         return false;
     }
-    if !websocket {
+    if !websocket && capture {
         let path_only = path.split('?').next().unwrap_or("/");
         let context = MatchContext {
             host: &host,
@@ -6606,6 +6870,8 @@ mod tests {
             response_start: Some(Instant::now()),
             timings: Timings::default(),
             certificate_expires_at: None,
+            tunneled: None,
+            ai_read: None,
             request: Payload::default(),
             response: Payload::default(),
             frames: Vec::new(),
@@ -6652,6 +6918,8 @@ mod tests {
             response_start: None,
             timings: Timings::default(),
             certificate_expires_at: None,
+            tunneled: None,
+            ai_read: None,
             request: Payload {
                 headers: vec![
                     ("Content-Type".into(), "application/json".into()),
@@ -8669,6 +8937,195 @@ mod tests {
         assert_eq!(detail.summary.error.as_deref(), Some("replayTimeout"));
         assert_eq!(detail.summary.origin.as_ref().unwrap().kind, "compose");
         let _ = server.join();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn raw_tunnel_echo(proxy_port: u16) -> (u16, Vec<u8>, Vec<u8>) {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async move {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            let origin = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 5];
+                stream.read_exact(&mut buf).await.unwrap();
+                stream.write_all(&buf).await.unwrap();
+                let _ = stream.shutdown().await;
+                buf.to_vec()
+            });
+            let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, proxy_port))
+                .await
+                .unwrap();
+            let connect = format!(
+                "CONNECT 127.0.0.1:{origin_port} HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\n\r\n"
+            );
+            client.write_all(connect.as_bytes()).await.unwrap();
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            loop {
+                client.read_exact(&mut byte).await.unwrap();
+                head.push(byte[0]);
+                if head.ends_with(b"\r\n\r\n") {
+                    break;
+                }
+            }
+            assert!(head.starts_with(b"HTTP/1.1 200"));
+            client.write_all(b"hello").await.unwrap();
+            let mut echoed = [0u8; 5];
+            client.read_exact(&mut echoed).await.unwrap();
+            assert_eq!(&echoed, b"hello");
+            (origin_port, origin.await.unwrap(), echoed.to_vec())
+        })
+    }
+
+    fn wait_for_tunnel(traffic: &Traffic, tunneled: &str) -> Summary {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let snapshot = traffic.snapshot(0);
+            if let Some(row) = snapshot
+                .rows
+                .as_ref()
+                .and_then(|rows| rows.first())
+                .filter(|row| row.finished)
+            {
+                assert_eq!(row.method, "CONNECT");
+                assert_eq!(row.tunneled.as_deref(), Some(tunneled));
+                return row.clone();
+            }
+            assert!(Instant::now() < deadline, "tunnel was not recorded");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn bypass_hosts_tunnel_without_tls_interception() {
+        let dir = temp_dir("bypass");
+        let traffic = Traffic::new(&dir);
+        let status = traffic.start(0).expect("proxy starts");
+        // Changing the scope while running applies to the next connection.
+        traffic.set_scope(CaptureScope {
+            mode: scope::ScopeMode::All,
+            target_hosts: Vec::new(),
+            bypass_hosts: vec!["127.0.0.1".into()],
+        });
+        let (origin_port, origin_seen, echoed) = raw_tunnel_echo(status.port);
+        assert_eq!(origin_seen, b"hello");
+        assert_eq!(echoed, b"hello");
+        let row = wait_for_tunnel(&traffic, "bypass");
+        assert_eq!(row.host, "127.0.0.1");
+        assert!(row.url.contains(&format!("127.0.0.1:{origin_port}")));
+        let detail = traffic.detail(row.id).unwrap();
+        assert!(detail.request.headers.is_empty());
+        assert!(detail.response.headers.is_empty());
+        assert!(detail.request.text.is_empty());
+        assert!(detail.response.text.is_empty());
+        assert!(detail.response.complete);
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn targeted_scope_tunnels_hosts_outside_the_target_list() {
+        let dir = temp_dir("out-of-scope");
+        let traffic = Traffic::new(&dir);
+        let status = traffic.start(0).expect("proxy starts");
+        traffic.set_scope(CaptureScope {
+            mode: scope::ScopeMode::Targeted,
+            target_hosts: vec!["api.test".into(), "127.0.0.1".into()],
+            bypass_hosts: vec!["127.0.0.1".into()],
+        });
+        // A host in both lists is bypassed because bypass wins.
+        let (_, origin_seen, _) = raw_tunnel_echo(status.port);
+        assert_eq!(origin_seen, b"hello");
+        let row = wait_for_tunnel(&traffic, "bypass");
+        assert_eq!(row.host, "127.0.0.1");
+        traffic.clear();
+        traffic.set_scope(CaptureScope {
+            mode: scope::ScopeMode::Targeted,
+            target_hosts: vec!["api.test".into()],
+            bypass_hosts: Vec::new(),
+        });
+        let (_, origin_seen, _) = raw_tunnel_echo(status.port);
+        assert_eq!(origin_seen, b"hello");
+        let row = wait_for_tunnel(&traffic, "outOfScope");
+        assert_eq!(row.host, "127.0.0.1");
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn client_ports_show_active_connections_and_fade_after_close() {
+        let dir = temp_dir("clients");
+        let traffic = Traffic::new(&dir);
+        let status = traffic.start(0).expect("proxy starts");
+        let stream =
+            std::net::TcpStream::connect((Ipv4Addr::LOCALHOST, status.port)).expect("connect");
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while traffic.client_ports(Duration::ZERO).is_empty() {
+            assert!(
+                Instant::now() < deadline,
+                "client connection was not tracked"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        drop(stream);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !traffic.client_ports(Duration::ZERO).is_empty() {
+            assert!(Instant::now() < deadline, "closed client was not released");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ai_flow_reads_are_scoped_masked_and_recorded() {
+        let dir = temp_dir("ai-flow");
+        let traffic = Traffic::new(&dir);
+        let har = sample_har(json!([{
+            "startedDateTime": "2026-01-02T03:04:05.000Z",
+            "request": {
+                "method": "POST",
+                "url": "https://api.test/x?token=secret",
+                "httpVersion": "HTTP/1.1",
+                "headers": [{"name": "Authorization", "value": "Bearer x"}],
+                "postData": {"text": "{\"password\":\"p\"}", "mimeType": "application/json"}
+            },
+            "response": {
+                "status": 200,
+                "statusText": "OK",
+                "httpVersion": "HTTP/1.1",
+                "headers": [{"name": "Content-Type", "value": "application/json"}],
+                "content": {"size": 2, "mimeType": "application/json", "text": "{}"}
+            }
+        }]));
+        assert_eq!(traffic.import_har(&har), Ok(1));
+        let default = traffic.ai_flow(1, &ai::FlowRequest::default()).unwrap();
+        assert_eq!(default["scopes"], json!(["metadata", "pathQuery"]));
+        assert!(
+            default["pathQuery"]["path"]
+                .as_str()
+                .unwrap()
+                .contains("token=•••")
+        );
+        assert!(default.get("headers").is_none());
+        assert_eq!(
+            traffic.ai_flow(99, &ai::FlowRequest::default()),
+            Err("notFound")
+        );
+        assert!(traffic.detail(1).unwrap().summary.ai_read.is_none());
+        let scopes = vec!["metadata".to_owned(), "pathQuery".to_owned()];
+        assert!(traffic.record_ai_read(1, &scopes, 1_234));
+        assert!(!traffic.record_ai_read(99, &scopes, 1_234));
+        let detail = traffic.detail(1).unwrap();
+        let read = detail.summary.ai_read.expect("AI read mark");
+        assert_eq!(read.at, 1_234);
+        assert_eq!(read.scopes, scopes);
+        let snapshot = traffic.snapshot(0);
+        assert!(snapshot.rows.unwrap()[0].ai_read.is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

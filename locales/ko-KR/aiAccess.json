@@ -21,6 +21,7 @@
     "ok": "성공",
     "refused": "거절",
     "entry": "{time} · {client} · {tool} · {result}",
+    "scopes": "범위 {scopes}",
     "note": "도구 이름과 결과만 표시하며 인자와 응답 내용은 남기지 않습니다."
   },
   "setup": {
@@ -78,6 +79,24 @@
     "expired": "시간이 지나 거절되었습니다.",
     "expiredAccept": "이미 만료된 제안이라 실행되지 않았습니다.",
     "notifyBody": "{name}: {action}"
+  },
+  "traffic": {
+    "title": "캡처된 트래픽 읽기 허용",
+    "desc": "AI 클라이언트가 로컬 프록시가 잡은 흐름의 메타데이터와 경로를 읽도록 허용합니다. 아래에서 켠 범위만 반환하며 민감한 헤더·쿼리·본문 값은 기본으로 가립니다.",
+    "scopesTitle": "기본 읽기 범위",
+    "scopesDesc": "AI가 범위를 지정하지 않으면 여기서 켠 범위를 반환합니다. 끈 범위를 요청하면 거절합니다.",
+    "scope": {
+      "metadata": "메타데이터",
+      "pathQuery": "경로·질의",
+      "headers": "헤더",
+      "requestBody": "요청 본문",
+      "responseBody": "응답 본문",
+      "sse": "SSE 이벤트",
+      "wsFrames": "WebSocket 프레임"
+    },
+    "goToFlow": "흐름으로 이동",
+    "flowMissing": "흐름이 사라졌거나 캡처 세션이 바뀌었습니다.",
+    "aiRead": "AI 읽음: {scopes} · {time}"
   },
   "offHint": "허용하면 접근 상태, 조치 설정과 클라이언트 설정이 나타납니다.",
   "copyFailed": "복사하지 못했습니다.",

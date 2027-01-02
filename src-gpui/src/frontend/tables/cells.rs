@@ -223,6 +223,8 @@ impl CellSpec {
             | CellKind::StartupLocation
             | CellKind::StartupTrigger
             | CellKind::ProcessText
+            | CellKind::ConnectionTime
+            | CellKind::ConnectionCloseReason
             | CellKind::Pid
             | CellKind::Identifier => {
                 spec.color = Some(p.faint);

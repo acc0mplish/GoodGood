@@ -15,6 +15,7 @@ use super::protocol::{
     ACTION_REASON_MAX, ActionPriority, HardwareSection, HistorySort, ProcessAction, ProcessMetric,
     ProcessSort, Query, SeriesMetrics,
 };
+use crate::traffic::ai::{MAX_CHARS, MAX_LIMIT, TrafficScope};
 
 const DAY_MS: i64 = 24 * 3600 * 1000;
 
@@ -273,6 +274,39 @@ const TOOLS: &[Tool] = &[
         required: &[],
     },
     Tool {
+        name: "get_traffic_flow",
+        description: "One flow captured by GoodGood's local HTTP(S) capture proxy, read with explicit scopes: metadata (time, method, host, status, elapsed milliseconds, error code, sizes and timings), pathQuery (masked URL and path), headers, requestBody, responseBody, sse (server-sent events) and wsFrames (WebSocket frames). The default scopes are metadata and pathQuery. Sensitive header values, sensitive query parameters and sensitive body fields are masked; raw values are returned only with includeSensitive true. Every page has an item limit and a character limit; truncated scopes carry truncated true and nextOffset for the next page. Bodies and headers are never written to logs. Read-only; does not sample again.",
+        arguments: || {
+            vec![
+                (
+                    "id",
+                    json!({"type": "integer", "minimum": 0, "description": "Flow ID from list_traffic_requests."}),
+                ),
+                (
+                    "scopes",
+                    json!({"type": "array", "items": {"type": "string", "enum": ["metadata", "pathQuery", "headers", "requestBody", "responseBody", "sse", "wsFrames"]}, "maxItems": 7, "description": "Parts to return; metadata and pathQuery when left out."}),
+                ),
+                (
+                    "includeSensitive",
+                    json!({"type": "boolean", "description": "Return raw sensitive header, query and body values instead of masked ones; false when left out."}),
+                ),
+                (
+                    "offset",
+                    json!({"type": "integer", "minimum": 0, "description": "How many items or characters to skip before this page; 0 when left out."}),
+                ),
+                (
+                    "limit",
+                    json!({"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "description": "Most list items to return per scope; 50 when left out."}),
+                ),
+                (
+                    "maxChars",
+                    json!({"type": "integer", "minimum": 1, "maximum": MAX_CHARS, "description": "Most characters of text to return per scope; 4096 when left out."}),
+                ),
+            ]
+        },
+        required: &["id"],
+    },
+    Tool {
         name: "propose_process_action",
         description: "Ask the user to approve one change to a running process in a confirmation dialog in GoodGood; nothing changes unless the user accepts. The call waits for the user's answer and returns a compact JSON result with status done, failed, declined, expired or refused. Actions: efficiencyMode (with enabled), priority (with priority; realtime is not allowed), affinity (with group and a 64-bit mask of processors in that group), or terminate (ends that one process, not its children or a process tree). Administrator processes, Windows core processes, services, security software, GoodGood itself and the requesting AI client are refused. Process settings and termination each also need to be allowed in GoodGood's settings.",
         arguments: || {
@@ -377,6 +411,16 @@ const HISTORY_RANKINGS: &[(&str, HistorySort)] = &[
     ("disk", HistorySort::Disk),
     ("network", HistorySort::Network),
     ("gpu", HistorySort::Gpu),
+];
+
+const TRAFFIC_SCOPES: &[(&str, TrafficScope)] = &[
+    ("metadata", TrafficScope::Metadata),
+    ("pathQuery", TrafficScope::PathQuery),
+    ("headers", TrafficScope::Headers),
+    ("requestBody", TrafficScope::RequestBody),
+    ("responseBody", TrafficScope::ResponseBody),
+    ("sse", TrafficScope::Sse),
+    ("wsFrames", TrafficScope::WsFrames),
 ];
 
 const ACTION_PRIORITIES: &[(&str, ActionPriority)] = &[
@@ -530,6 +574,20 @@ pub fn query(
             limit: args.limit(50, 200)?,
             offset: args.offset("offset")?,
         },
+        "get_traffic_flow" => {
+            let id = args
+                .get("id")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| bad("`id` is a flow ID from list_traffic_requests."))?;
+            Query::TrafficFlow {
+                id,
+                scopes: args.choices("scopes", &[], TRAFFIC_SCOPES)?,
+                include_sensitive: args.flag("includeSensitive")?,
+                offset: args.offset("offset")?,
+                limit: args.limit(50, MAX_LIMIT)?,
+                max_chars: args.count("maxChars", 4096, MAX_CHARS)?,
+            }
+        }
         "propose_process_action" => {
             let pid = args.pid()?;
             let action_name = args.text("action")?.unwrap_or_default();
@@ -801,7 +859,7 @@ mod tests {
     fn every_tool_is_listed_and_read_only() {
         let listed = list();
         let tools = listed["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 15);
+        assert_eq!(tools.len(), 16);
         assert_eq!(tools.len(), TOOLS.len());
         let mut names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
         names.sort_unstable();
@@ -817,6 +875,7 @@ mod tests {
                 "get_process",
                 "get_process_history",
                 "get_traffic_diagnosis",
+                "get_traffic_flow",
                 "list_history_metrics",
                 "list_processes",
                 "list_services",
@@ -850,6 +909,7 @@ mod tests {
         for tool in TOOLS {
             let arguments = match tool.name {
                 "get_process" | "get_process_history" => json!({"pid": 4}),
+                "get_traffic_flow" => json!({"id": 1}),
                 "get_history_series" => json!({"keys": ["cpu"]}),
                 "get_history_moment" => json!({"at": "now"}),
                 "propose_process_action" => {

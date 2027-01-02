@@ -113,13 +113,14 @@ impl DialogFrame {
 }
 
 /// Dialogs that open over whatever is open.
-const STACKING: [&str; 9] = [
+const STACKING: [&str; 10] = [
     "confirm",
     "end",
     "endTree",
     "restartExplorer",
     "signOut",
     "closeConnection",
+    "closeConnections",
     "stopService",
     "priority",
     "aiAction",
@@ -425,6 +426,14 @@ impl Desktop {
                 ),
                 Some((label("connections.menu.close"), true)),
             ),
+            "closeConnections" => {
+                let targets = args["targets"].as_array().map_or(0, Vec::len);
+                (
+                    label("connections.menu.closeGroup"),
+                    tr!("connections.closeGroup.body", name = name, count = targets),
+                    Some((label("connections.menu.closeGroup"), true)),
+                )
+            }
             "stopService" => {
                 let dependents: Vec<String> = values(&args["dependents"])
                     .iter()
@@ -1640,6 +1649,16 @@ impl Desktop {
                 return;
             }
             "closeConnection" => self.request("close_connection", args.clone(), None, window, cx),
+            "closeConnections" => {
+                self.close_overlay(window, cx);
+                self.request(
+                    "close_connections",
+                    json!({"targets": args["targets"]}),
+                    None,
+                    window,
+                    cx,
+                );
+            }
             "stopService" => {
                 self.close_overlay(window, cx);
                 if boolean(args, "together") {
@@ -2052,6 +2071,26 @@ impl Desktop {
             | "set_startup_enabled"
             | "delete_startup_item"
             | "close_connection" => self.poll_page(window, cx),
+            "close_connections" => {
+                let closed = value["closed"].as_u64().unwrap_or(0);
+                let failed = value["failed"].as_u64().unwrap_or(0);
+                if failed > 0 {
+                    self.notify_toast(
+                        ToastKind::Error,
+                        tr!(
+                            "connections.closeGroup.partial",
+                            closed = closed,
+                            failed = failed
+                        ),
+                    );
+                } else {
+                    self.notify_toast(
+                        ToastKind::Success,
+                        tr!("connections.closeGroup.done", closed = closed),
+                    );
+                }
+                self.poll_page(window, cx);
+            }
             _ => self.settings_completed(command, value, window, cx),
         }
     }

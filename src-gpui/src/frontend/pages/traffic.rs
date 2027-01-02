@@ -4,6 +4,7 @@ use super::*;
 use crate::frontend::widgets::ButtonExt;
 use gpui_kit::component::scroll::ScrollableElement;
 use std::ops::Range;
+mod scope;
 
 mod compose;
 mod debug;
@@ -2381,6 +2382,7 @@ impl Desktop {
             let collapsed = collapsed.clone();
             let matched_ids = Arc::new(matched_ids.clone());
             let selected = self.traffic_selected;
+            let focused = self.traffic_focus.as_ref().map(|(id, _)| *id);
             let compare = self.traffic_compare;
             let owner = cx.entity().downgrade();
             let base = self.traffic_scroll.0.borrow().base_handle.clone();
@@ -2576,6 +2578,7 @@ impl Desktop {
                                     let row = rows.get(*at)?;
                                     let id = row["id"].as_u64().unwrap_or(0);
                                     let selected = selected == Some(id);
+                                    let highlighted = focused == Some(id);
                                     let color = status_color(row, &p);
                                     let method = text(row, "method").to_owned();
                                     let display = if grouped {
@@ -2619,7 +2622,10 @@ impl Desktop {
                                         .text_size(theme::font(12.))
                                         .text_color(p.ink)
                                         .when(selected, |row| row.bg(p.hover_strong))
-                                        .when(!selected, |row| row.hover(move |s| s.bg(p.hover)))
+                                        .when(highlighted, |row| row.bg(p.accent.opacity(0.18)))
+                                        .when(!selected && !highlighted, |row| {
+                                            row.hover(move |s| s.bg(p.hover))
+                                        })
                                         .cursor_pointer()
                                         .on_click(move |_, window, cx| {
                                             if let Some(view) = view.upgrade() {
@@ -2942,7 +2948,7 @@ impl Desktop {
         let splitter = self.traffic_detail_splitter(window, cx);
         let guide = self
             .traffic_guide
-            .then(|| self.traffic_guide_panel(&address, running, ca_trusted, cx));
+            .then(|| self.traffic_guide_panel(&address, &status, running, ca_trusted, cx));
         let debug_bar = self.traffic_debug_bar(cx);
         let mut panel = div()
             .flex_1()
@@ -3010,11 +3016,52 @@ impl Desktop {
             .into_any_element()
     }
 
+    /// The page strip's capture scope summary, which opens the scope and TLS
+    /// bypass editor. An overlap between the two lists is shown as a caution.
+    pub(super) fn traffic_scope_summary(&self, cx: &mut Context<Self>) -> AnyElement {
+        let scope = crate::frontend::traffic_scope::saved_scope(self.data.get("settings"));
+        let mode = if scope.mode == goodgood_app::traffic::ScopeMode::Targeted {
+            tr!(
+                "connections.traffic.scope.summaryTargeted",
+                count = scope.target_hosts.len()
+            )
+        } else {
+            label("connections.traffic.scope.summaryAll")
+        };
+        let bypass = tr!(
+            "connections.traffic.scope.summaryBypass",
+            count = scope.bypass_hosts.len()
+        );
+        let overlaps = crate::frontend::traffic_scope::overlap(&scope);
+        let tone = if !overlaps.is_empty() {
+            widgets::Tone::Plain
+        } else if self.traffic_scope_open {
+            widgets::Tone::Accent
+        } else {
+            widgets::Tone::Ghost
+        };
+        let text = if overlaps.is_empty() {
+            format!("{mode} · {bypass}")
+        } else {
+            format!("{mode} · {bypass} ⚠")
+        };
+        self.btn_small("traffic-scope-open", text, None, tone)
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.act(
+                    Action::Traffic("scopeToggle".into(), Value::Null),
+                    window,
+                    cx,
+                );
+            }))
+            .into_any_element()
+    }
+
     /// How a browser or app reaches the capture proxy, shown above the list
     /// until the user hides it from the page bar.
     pub(in crate::frontend) fn traffic_guide_panel(
         &self,
         address: &str,
+        status: &Value,
         running: bool,
         ca_trusted: bool,
         cx: &mut Context<Self>,
@@ -3139,6 +3186,79 @@ impl Desktop {
             label("connections.traffic.guide.step3"),
         )
         .child(certificate);
+        let ca_path = text(status, "caPath");
+        let no_proxy = text(status, "noProxy");
+        let existing_no_proxy = (!no_proxy.is_empty()).then_some(no_proxy);
+        let powershell =
+            goodgood_app::proxy_app::powershell_environment(address, ca_path, existing_no_proxy);
+        let cmd = goodgood_app::proxy_app::cmd_environment(address, ca_path, existing_no_proxy);
+        let powershell_copy = powershell.clone();
+        let cmd_copy = cmd.clone();
+        let copy_powershell = self
+            .btn_small(
+                "traffic-copy-powershell",
+                label("connections.traffic.guide.copyPowerShell"),
+                Some("CopyIcon"),
+                widgets::Tone::Plain,
+            )
+            .inert_dimmed(!running)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.act(
+                    Action::Copy(powershell_copy.clone(), "connections.copied.env"),
+                    window,
+                    cx,
+                );
+            }));
+        let copy_cmd = self
+            .btn_small(
+                "traffic-copy-cmd",
+                label("connections.traffic.guide.copyCmd"),
+                Some("CopyIcon"),
+                widgets::Tone::Plain,
+            )
+            .inert_dimmed(!running)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.act(
+                    Action::Copy(cmd_copy.clone(), "connections.copied.env"),
+                    window,
+                    cx,
+                );
+            }));
+        let env_section = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(
+                div()
+                    .font_weight(theme::LABEL_WEIGHT)
+                    .text_size(theme::font(12.))
+                    .text_color(p.ink)
+                    .child(label("connections.traffic.guide.envTitle")),
+            )
+            .child(
+                div()
+                    .text_size(theme::font(12.))
+                    .text_color(p.muted)
+                    .whitespace_normal()
+                    .child(label("connections.traffic.guide.envHint")),
+            )
+            .child(
+                div()
+                    .font_family(mono.clone())
+                    .text_size(theme::font(11.))
+                    .text_color(p.ink)
+                    .whitespace_normal()
+                    .child(powershell),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(copy_powershell)
+                    .child(copy_cmd),
+            );
         div()
             .flex_shrink_0()
             .flex()
@@ -3204,8 +3324,15 @@ impl Desktop {
                     .text_size(theme::font(11.))
                     .text_color(p.caution)
                     .child(theme::icon("WarningIcon", p.caution).size(px(13.)))
-                    .child(label("connections.traffic.guide.appWarning")),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .whitespace_normal()
+                            .child(label("connections.traffic.guide.appWarning")),
+                    ),
             )
+            .child(env_section)
             .into_any_element()
     }
 
@@ -3805,6 +3932,33 @@ impl Desktop {
                     .text_size(theme::font(12.))
                     .text_color(p.danger)
                     .child(message),
+            );
+        }
+        if let Some(read) = summary.get("aiRead").filter(|read| !read.is_null()) {
+            let scopes: Vec<String> = read["scopes"]
+                .as_array()
+                .map(|scopes| {
+                    scopes
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(|scope| label(&format!("aiAccess.traffic.scope.{scope}")))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let at = read["at"].as_u64().unwrap_or(0);
+            head = head.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .text_size(theme::font(11.))
+                    .text_color(p.accent)
+                    .child(theme::icon("InfoIcon", p.accent).size(px(12.)))
+                    .child(tr!(
+                        "aiAccess.traffic.aiRead",
+                        scopes = scopes.join(", "),
+                        time = clock(at)
+                    )),
             );
         }
         if let Some(info) = self.traffic_debug_detail_info(summary, cx) {

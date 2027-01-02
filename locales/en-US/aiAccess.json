@@ -21,6 +21,7 @@
     "ok": "Succeeded",
     "refused": "Refused",
     "entry": "{time} · {client} · {tool} · {result}",
+    "scopes": "scopes {scopes}",
     "note": "Only tool names and outcomes are kept; arguments and responses are not stored."
   },
   "setup": {
@@ -78,6 +79,24 @@
     "expired": "Time ran out, so the action was rejected.",
     "expiredAccept": "The proposal had already expired, so nothing was run.",
     "notifyBody": "{name}: {action}"
+  },
+  "traffic": {
+    "title": "Allow reading captured traffic",
+    "desc": "Let AI clients read metadata and paths of flows captured by the local proxy. Only the scopes selected below are returned, and sensitive header, query and body values are masked by default.",
+    "scopesTitle": "Default read scopes",
+    "scopesDesc": "When the AI client does not name scopes, these are returned. Requests for a scope turned off here are refused.",
+    "scope": {
+      "metadata": "Metadata",
+      "pathQuery": "Path and query",
+      "headers": "Headers",
+      "requestBody": "Request body",
+      "responseBody": "Response body",
+      "sse": "SSE events",
+      "wsFrames": "WebSocket frames"
+    },
+    "goToFlow": "Go to flow",
+    "flowMissing": "The flow is gone or the capture session changed.",
+    "aiRead": "Read by AI: {scopes} · {time}"
   },
   "offHint": "Turn this on to see access status, action settings and client setup.",
   "copyFailed": "Could not copy.",

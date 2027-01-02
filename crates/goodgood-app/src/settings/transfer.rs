@@ -82,6 +82,8 @@ pub const ALLOWED_PREFERENCES: &[&str] = &[
     "aiAccessProcessSettings",
     "aiAccessTerminate",
     "aiAccessProtectedProcesses",
+    "aiAccessTraffic",
+    "aiAccessTrafficScopes",
     "containers.grouped",
     "audit.page",
     "logs.page",
@@ -167,7 +169,7 @@ fn excluded_preference(key: &str) -> bool {
 }
 
 /// Settings fields that travel with the configuration, in file order.
-const ALLOWED_SETTINGS: [&str; 40] = [
+const ALLOWED_SETTINGS: [&str; 43] = [
     "language",
     "theme",
     "profiles",
@@ -202,6 +204,9 @@ const ALLOWED_SETTINGS: [&str; 40] = [
     "whatsNew",
     "hardwareAcceleration",
     "trafficKnownServices",
+    "trafficScopeMode",
+    "trafficTargetHosts",
+    "trafficBypassHosts",
     "trafficRules",
     "trafficBreakpoints",
     "trafficRewrites",
@@ -923,8 +928,21 @@ fn validate_preference(key: &str, value: &Value) -> Option<Value> {
         | "devices.page"
         | "aiAccess"
         | "aiAccessProcessSettings"
-        | "aiAccessTerminate" => boolean(value),
+        | "aiAccessTerminate"
+        | "aiAccessTraffic" => boolean(value),
         "aiAccessProtectedProcesses" => process_name_list(value),
+        "aiAccessTrafficScopes" => string_list(
+            value,
+            &[
+                "metadata",
+                "pathQuery",
+                "headers",
+                "requestBody",
+                "responseBody",
+                "sse",
+                "wsFrames",
+            ],
+        ),
         "logPresets" => match value {
             Value::Array(items)
                 if items.len() <= 20
@@ -1791,6 +1809,8 @@ mod tests {
                 "aiAccessProtectedProcesses",
                 json!(["game.exe", "recorder.exe"]),
             ),
+            ("aiAccessTraffic", json!(true)),
+            ("aiAccessTrafficScopes", json!(["metadata", "pathQuery"])),
             ("containers.grouped", json!(true)),
             ("audit.page", json!(false)),
             ("logs.page", json!(true)),

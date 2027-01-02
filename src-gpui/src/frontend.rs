@@ -11,6 +11,8 @@ mod charts;
 mod collation;
 mod columns;
 mod conditions;
+mod connection_actions;
+mod connection_history;
 mod containers;
 mod devices;
 mod diagnostic_summary;
@@ -55,6 +57,7 @@ mod test_control;
 mod theme;
 mod thresholds;
 mod tips;
+mod traffic_scope;
 mod tray;
 mod type_search;
 mod users;
@@ -209,6 +212,8 @@ enum Action {
     NetworkView(String),
     /// Switches the connections list between flat and grouped by app.
     NetworkGrouped(bool),
+    /// The connections page tabs, clear-closed and bulk close controls.
+    Connections(String),
     /// Switches the containers list between flat and grouped by Compose project.
     ContainerGrouped(bool),
     /// The security audit page's controls.
@@ -475,6 +480,10 @@ struct Desktop {
     debug_section: String,
     /// The connections list is grouped by owning program instead of flat.
     network_grouped: bool,
+    /// Whether the connections page shows active or recently closed rows.
+    connection_tab: String,
+    /// Recently closed connections derived from the socket snapshots.
+    connection_history: connection_history::History,
     /// Owning-program groups folded in the grouped connections view.
     network_collapsed: HashSet<String>,
     /// The containers list is grouped by Compose project instead of flat.
@@ -494,6 +503,9 @@ struct Desktop {
     /// The history revision `traffic_rows` was read at.
     traffic_revision: u64,
     traffic_selected: Option<u64>,
+    /// The flow an AI read audit entry asked to show, with its capture time
+    /// when the audit recorded one, so a reused id can be told apart.
+    traffic_focus: Option<(u64, Option<u64>)>,
     traffic_detail: Option<Value>,
     traffic_detail_id: Option<u64>,
     traffic_detail_loading: bool,
@@ -537,6 +549,10 @@ struct Desktop {
     traffic_rules_error: Option<String>,
     /// The baseline limits editor is open.
     traffic_limits_open: bool,
+    /// The capture scope and TLS bypass editor is open.
+    traffic_scope_open: bool,
+    /// The scope mode chosen in the editor (`all` or `targeted`).
+    traffic_scope_mode: String,
     /// API debugging controls: breakpoints, rewrite rules and request compose.
     traffic_debug: pages::traffic::TrafficDebugUi,
     /// Requests are grouped by domain with a waterfall bar when true.
@@ -831,6 +847,8 @@ impl Desktop {
             )
             .into(),
             network_grouped: prefs.get("networkGrouped", false),
+            connection_tab: "active".into(),
+            connection_history: connection_history::History::default(),
             network_collapsed: HashSet::new(),
             containers_grouped: prefs.get("containers.grouped", false),
             containers_collapsed: HashSet::new(),
@@ -841,6 +859,7 @@ impl Desktop {
             traffic_rows: Arc::new(Vec::new()),
             traffic_revision: 0,
             traffic_selected: None,
+            traffic_focus: None,
             traffic_detail: None,
             traffic_detail_id: None,
             traffic_detail_loading: false,
@@ -864,6 +883,8 @@ impl Desktop {
             traffic_rules_errors: Vec::new(),
             traffic_rules_error: None,
             traffic_limits_open: false,
+            traffic_scope_open: false,
+            traffic_scope_mode: "all".into(),
             traffic_debug: Default::default(),
             traffic_grouped: prefs.get("trafficGrouped", true),
             traffic_collapsed: HashSet::new(),

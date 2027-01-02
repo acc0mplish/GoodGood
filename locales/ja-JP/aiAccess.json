@@ -21,6 +21,7 @@
     "ok": "成功",
     "refused": "拒否",
     "entry": "{time} · {client} · {tool} · {result}",
+    "scopes": "範囲 {scopes}",
     "note": "ツール名と結果のみを表示し、引数と応答の内容は残しません。"
   },
   "setup": {
@@ -78,6 +79,24 @@
     "expired": "時間が経過したため拒否されました。",
     "expiredAccept": "提案はすでに期限切れのため実行されませんでした。",
     "notifyBody": "{name}: {action}"
+  },
+  "traffic": {
+    "title": "キャプチャしたトラフィックの読み取りを許可",
+    "desc": "AI クライアントがローカルプロキシーが取り込んだフローのメタデータとパスを読めるようにします。下で選んだ範囲だけを返し、機密のヘッダー・クエリ・本文の値は既定でマスクします。",
+    "scopesTitle": "既定の読み取り範囲",
+    "scopesDesc": "AI クライアントが範囲を指定しない場合はここで選んだ範囲を返します。ここで無効にした範囲を要求すると拒否します。",
+    "scope": {
+      "metadata": "メタデータ",
+      "pathQuery": "パスとクエリ",
+      "headers": "ヘッダー",
+      "requestBody": "リクエスト本文",
+      "responseBody": "レスポンス本文",
+      "sse": "SSE イベント",
+      "wsFrames": "WebSocket フレーム"
+    },
+    "goToFlow": "フローへ移動",
+    "flowMissing": "フローが消えたか、キャプチャセッションが変わりました。",
+    "aiRead": "AI 読み取り: {scopes} · {time}"
   },
   "offHint": "許可するとアクセス状態、操作設定、クライアントのセットアップが表示されます。",
   "copyFailed": "コピーできませんでした。",

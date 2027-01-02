@@ -64,7 +64,32 @@
     "timeWait": "Tiempo de espera",
     "closed": "Cerrada"
   },
+  "tab": {
+    "active": "Activas",
+    "closed": "Cerradas"
+  },
+  "closedSummary": "Conexiones cerradas: {count} · últimos 10 minutos",
+  "closedEmpty": "No hay conexiones cerradas recientemente",
+  "closedNote": "Se conservan las conexiones cerradas de los últimos 10 minutos, hasta 500. Desaparecen al reiniciar la aplicación.",
+  "clearClosed": "Borrar historial de cerradas",
+  "closeReason": {
+    "normal": "Cierre normal",
+    "reset": "Restablecimiento",
+    "timeout": "Tiempo agotado",
+    "unknown": "Motivo desconocido"
+  },
+  "closeGroup": {
+    "body": "Se cerrarán {count} conexiones TCP IPv4 del grupo {name}. Las solicitudes en curso pueden fallar y algunas conexiones pueden fallar sin permisos de administrador.",
+    "done": "Se cerraron {closed} conexiones.",
+    "partial": "Se cerraron {closed} conexiones; {failed} fallaron."
+  },
+  "closeAll": {
+    "body": "Se cerrarán todas las conexiones TCP IPv4: {count}. Las conexiones en curso pueden fallar. Se conservan {protected} conexiones de procesos del sistema y de bucle local.",
+    "none": "No hay conexiones TCP IPv4 que cerrar."
+  },
   "menu": {
+    "closeGroup": "Cerrar todas las conexiones del grupo",
+    "closeAll": "Cerrar todas las conexiones",
     "end": "Finalizar {name}",
     "close": "Cerrar esta conexión",
     "copyLocal": "Copiar dirección local",
@@ -94,7 +119,8 @@
     "path": "ruta del certificado CA",
     "folder": "carpeta de CA",
     "fingerprint": "huella de la CA",
-    "frames": "frames de WebSocket"
+    "frames": "frames de WebSocket",
+    "env": "comando de entorno"
   },
   "view": {
     "connections": "Conexiones",
@@ -204,7 +230,27 @@
     "noMatch": "No hay tráfico coincidente",
     "selectHint": "Seleccione una solicitud de la lista para ver sus encabezados y su cuerpo",
     "loading": "Leyendo tráfico…",
+    "scope": {
+      "title": "Alcance de captura y omisión de TLS",
+      "modeAll": "Todos los hosts",
+      "modeTargeted": "Solo los hosts seleccionados",
+      "hint": "Introduzca hosts exactos y comodines *.example.com separados por comas. Los hosts omitidos se tunelan sin descifrar TLS y solo se registran el host, la hora y el final. Si ambos listados contienen un host, gana la omisión. Aplicar la configuración mantiene el proxy en ejecución; las conexiones y solicitudes nuevas usan las listas guardadas y los túneles ya abiertos conservan su tratamiento.",
+      "targetHosts": "Hosts de destino de captura",
+      "bypassHosts": "Hosts omitidos para TLS",
+      "overlapWarning": "Los hosts que están en ambas listas usan la omisión: {hosts}",
+      "summaryAll": "Alcance: todos los hosts",
+      "summaryTargeted": "Alcance: {count} hosts seleccionados",
+      "summaryBypass": "{count} omitidos",
+      "apply": "Aplicar",
+      "close": "Cerrar"
+    },
+    "clients": "Clientes del proxy: {clients}",
+    "clientPid": "PID {pid}",
     "guide": {
+      "envTitle": "Ejecutar en un shell",
+      "envHint": "Pegue el comando siguiente en PowerShell o cmd para aplicar las variables de entorno del proxy solo a los programas iniciados desde ese shell. No se cambian el proxy del sistema de Windows ni WinHTTP.",
+      "copyPowerShell": "Copiar comando de PowerShell",
+      "copyCmd": "Copiar comando de cmd",
       "open": "Guía de conexión",
       "title": "Conecte un navegador o una aplicación al proxy",
       "intro": "GoodGood no cambia la configuración del proxy del sistema. Solo las solicitudes que pasan por este proxy aparecen en la lista.",
@@ -214,7 +260,7 @@
       "step2": "Abra Chrome a través del proxy o configure el proxy HTTP del navegador o la aplicación en {address}.",
       "openChrome": "Abrir Chrome a través del proxy",
       "openApp": "Abrir otra aplicación a través del proxy…",
-      "appWarning": "No se cambian el proxy del sistema de Windows ni WinHTTP; solo la aplicación elegida recibe las variables de entorno del proxy (y --proxy-server en aplicaciones Chromium/Electron). Cierre una aplicación ya en ejecución antes de abrirla. Las aplicaciones que ignoran el proxy, fijan certificados o los servicios que no heredan variables de entorno necesitan su propia configuración. Si GoodGood se ejecuta como administrador, la aplicación también se inicia como administrador.",
+      "appWarning": "No se cambian el proxy del sistema de Windows ni WinHTTP; solo la aplicación elegida recibe las variables de entorno del proxy (y --proxy-server en aplicaciones Chromium/Electron). Cierre una aplicación ya en ejecución antes de abrirla; una instancia existente puede ignorar la nueva configuración. Las aplicaciones que ignoran el proxy o prefieren su propia configuración, y los servicios de servidor que no heredan variables de entorno, necesitan su propia configuración de aplicación o servicio; GoodGood no cambia la configuración de los servicios de servidor. Las aplicaciones que fijan certificados o usan su propio almacén de CA pueden fallar en el descifrado TLS; añada esos hosts a la lista de omisión de TLS. Si GoodGood se ejecuta como administrador, la aplicación también se inicia como administrador.",
       "step3Title": "Confiar en el certificado HTTPS",
       "step3": "Para leer HTTPS, instale el certificado CA y reinicie el navegador. En Firefox, importe el certificado CA o active security.enterprise_roots.enabled.",
       "installed": "Certificado CA instalado"
@@ -711,6 +757,9 @@
   "search": "Puerto, dirección, proceso o servicio, p. ej., 8080 o https",
   "column": {
     "process": "Proceso",
+    "startedAt": "Inicio",
+    "endedAt": "Fin",
+    "closeReason": "Motivo del cierre",
     "protocol": "Protocolo",
     "direction": "Dirección",
     "scope": "Ámbito",

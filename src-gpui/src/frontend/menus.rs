@@ -1094,7 +1094,7 @@ impl Desktop {
             if select_right_clicked(&mut self.selected, &self.page, &row.key) {
                 self.audit.revealed = None;
             }
-        } else if row.user.is_none() {
+        } else if row.user.is_none() && !(self.page == "network" && row.section.is_some()) {
             return;
         }
         let items = self.row_menu(&row);
@@ -1118,6 +1118,26 @@ impl Desktop {
                 // Every match shows while searching: headings cannot fold.
                 .disabled(!self.query.trim().is_empty()),
             ];
+            if self.page == "network" && self.connection_tab == "active" {
+                let targets = super::connection_actions::member_targets(&row.members);
+                if !targets.is_empty() {
+                    items.push(MenuItem::separator());
+                    items.push(
+                        MenuItem::new(
+                            label("connections.menu.closeGroup"),
+                            Action::Dialog(
+                                "closeConnections".into(),
+                                json!({
+                                    "targets": targets,
+                                    "name": row.title.clone(),
+                                }),
+                            ),
+                        )
+                        .icon("DismissIcon")
+                        .danger(),
+                    );
+                }
+            }
             items.extend(self.user_menu(row));
             return items;
         }
@@ -1812,6 +1832,17 @@ impl Desktop {
         };
         let closable = text(raw, "protocol") == "tcp" && !v6 && text(raw, "state") == "established";
         let remote = raw["remoteAddress"].as_str();
+        let group_targets = if self.connection_tab == "active" {
+            let rows = self
+                .connections
+                .as_deref()
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            super::connection_actions::group_targets(rows, raw, &self.owners)
+        } else {
+            Vec::new()
+        };
         vec![
             MenuItem::new(
                 label("common.goToProcess"),
@@ -1835,6 +1866,16 @@ impl Desktop {
             )
             .icon("DismissIcon")
             .disabled(!closable),
+            MenuItem::new(
+                label("connections.menu.closeGroup"),
+                Action::Dialog(
+                    "closeConnections".into(),
+                    json!({"targets": group_targets, "name": name.clone()}),
+                ),
+            )
+            .icon("DismissIcon")
+            .danger()
+            .disabled(group_targets.is_empty()),
             MenuItem::separator(),
             MenuItem::new(
                 label("connections.menu.onlyProcess"),

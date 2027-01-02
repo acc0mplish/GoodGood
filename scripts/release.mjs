@@ -37,6 +37,12 @@ const changelogFile = (locale) => `changelog/${locale}.md`;
 const CHANGELOG = changelogFile(SOURCE);
 const CHANGELOGS = LANGUAGES.map((language) => changelogFile(language.locale));
 
+/// Today's date (YYYY-MM-DD) on the Korean release calendar. GitHub runners
+/// use UTC, so the runner's local date can still be yesterday in Korea.
+function releaseDate(now = new Date()) {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(now);
+}
+
 // Changelog sections in order, by commit type, with the kind of their heading
 // in resources/changelog.json. Other types (refactor, docs, ci, ...) are
 // internal and stay out of the release notes.
@@ -308,7 +314,7 @@ function renderSection(version, prevTag, commits) {
 /** "## [1.2.0](compare link) - 2026-10-12"; the first release has no link. */
 function sectionHeading(version, prevTag) {
   const repo = repoUrl();
-  const date = new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD, local time
+  const date = releaseDate();
   const title = repo && prevTag ? `[${version}](${repo}/compare/${prevTag}...v${version})` : version;
   return `## ${title} - ${date}`;
 }
@@ -433,7 +439,7 @@ function cmdBump(args) {
   if (prevTag && !commits.length) fail(`${prevTag} 이후에 새 커밋이 없습니다`);
 
   let next;
-  const today = new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD, local time
+  const today = releaseDate();
   const tags = git("tag", "--list", "v*").split("\n").filter(Boolean);
   if (!target) next = parseVersion(nextStable(tags, today));
   else if (target === "rc") next = parseVersion(nextRc(tags, today));

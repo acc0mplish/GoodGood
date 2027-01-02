@@ -39,10 +39,11 @@ pub mod kind;
 pub use diagnosis::{
     BASELINE_FORMAT, BASELINE_VERSION, Baseline, Certainty, CompareCounts, CompareLimits,
     CompareReport, Coverage, DEFAULT_ERROR_RATE, DEFAULT_LATENCY_MS, DEFAULT_LATENCY_PERCENT,
-    DIAGNOSIS_SCHEMA_VERSION, DiagnosisOptions, DiagnosisThresholds, Finding, FindingKind,
-    HostHealth, MAX_RULES, MIN_LATENCY_SAMPLES, RouteHealth, RouteVerdict, RuleError, Severity,
-    Timings, TrafficDiagnosis, TrafficRule, Verdict, baseline_from, compare_baseline, diagnose,
-    host_health, mask_headers, mask_query, mask_url, parse_rules, route_health,
+    DIAGNOSIS_SCHEMA_VERSION, DiagnosisOptions, DiagnosisThresholds, EndReason, Finding,
+    FindingKind, HostHealth, MAX_RULES, MIN_LATENCY_SAMPLES, RouteHealth, RouteVerdict, RuleError,
+    Severity, Timings, TrafficDiagnosis, TrafficRule, Verdict, baseline_from, compare_baseline,
+    diagnose, end_reason, host_health, mask_headers, mask_query, mask_url, parse_rules,
+    route_health,
 };
 pub use kind::{FlowKind, KindInput, classify};
 
@@ -163,6 +164,7 @@ pub struct Summary {
     pub response_size: usize,
     pub frames: usize,
     pub timings: Timings,
+    pub end_reason: Option<EndReason>,
 }
 
 #[derive(Clone, Serialize)]
@@ -307,6 +309,7 @@ struct Exchange {
     websocket: bool,
     finished: bool,
     started: Instant,
+    response_start: Option<Instant>,
     timings: Timings,
     certificate_expires_at: Option<u64>,
     request: Payload,
@@ -337,6 +340,7 @@ impl Exchange {
             response_size: self.response.size,
             frames: self.frames.len(),
             timings: self.timings.clone(),
+            end_reason: diagnosis::end_reason(self.error.as_deref(), self.finished, self.status),
         }
     }
     fn detail(&self) -> Detail {
@@ -362,6 +366,7 @@ impl Exchange {
             finished: self.finished,
             websocket: self.websocket,
             timings: self.timings.clone(),
+            end_reason: diagnosis::end_reason(self.error.as_deref(), self.finished, self.status),
             certificate_expires_at: self.certificate_expires_at,
         }
     }
@@ -396,6 +401,8 @@ fn request_metadata(row: &Exchange) -> serde_json::Value {
         "requestSize": row.request.size,
         "responseSize": row.response.size,
         "timings": row.timings,
+        "endReason": diagnosis::end_reason(row.error.as_deref(), row.finished, row.status)
+            .map(EndReason::key),
     })
 }
 
@@ -954,6 +961,7 @@ impl Traffic {
                     websocket: false,
                     finished: true,
                     started: Instant::now(),
+                    response_start: None,
                     timings: Timings::default(),
                     certificate_expires_at: None,
                     request,
@@ -980,6 +988,7 @@ impl Traffic {
                     websocket: false,
                     finished: true,
                     started: Instant::now(),
+                    response_start: None,
                     timings: Timings::default(),
                     certificate_expires_at: None,
                     request,
@@ -1096,6 +1105,7 @@ impl Inner {
             websocket: false,
             finished: false,
             started: Instant::now(),
+            response_start: None,
             timings: Timings::default(),
             certificate_expires_at: None,
             request: Payload {
@@ -1646,6 +1656,7 @@ fn har_timings(entry: &serde_json::Value) -> Timings {
             .get("_reusedConnection")
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false),
+        ..Timings::default()
     }
 }
 
@@ -1855,6 +1866,7 @@ fn har_exchange(entry: &serde_json::Value, id: u64) -> Option<Exchange> {
         websocket,
         finished,
         started: Instant::now(),
+        response_start: None,
         timings: har_timings(entry),
         certificate_expires_at: None,
         request: request_payload,
@@ -2767,6 +2779,7 @@ async fn serve_connection(stream: TcpStream, peer: SocketAddr, inner: Arc<Inner>
         return;
     };
     if head.method == "CONNECT" {
+        let tunnel_start = Instant::now();
         let Some((host, port)) = split_host_port(&head.target, 443) else {
             let _ = write
                 .write_all(
@@ -2776,7 +2789,15 @@ async fn serve_connection(stream: TcpStream, peer: SocketAddr, inner: Arc<Inner>
             return;
         };
         if inner.server_config(&host).is_none() {
-            record_tunnel_failure(&inner, &head, &host, port, peer, "tlsUnavailable");
+            record_tunnel_failure(
+                &inner,
+                &head,
+                &host,
+                port,
+                peer,
+                "tlsUnavailable",
+                Some(tunnel_start.elapsed().as_millis() as u64),
+            );
             let _ = write
                 .write_all(
                     b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
@@ -2791,13 +2812,21 @@ async fn serve_connection(stream: TcpStream, peer: SocketAddr, inner: Arc<Inner>
         {
             return;
         }
+        let tunnel_ms = tunnel_start.elapsed().as_millis() as u64;
         let authority = header_host(&host, port, 443);
         let buffered = read.into_inner().unsplit(write);
         let stream = buffered.into_inner();
-        if let Err(error) =
-            accept_tunnel(stream, host.clone(), authority, peer, inner.clone()).await
+        if let Err(error) = accept_tunnel(
+            stream,
+            host.clone(),
+            authority,
+            peer,
+            inner.clone(),
+            Some(tunnel_ms),
+        )
+        .await
         {
-            record_tunnel_failure(&inner, &head, &host, port, peer, error);
+            record_tunnel_failure(&inner, &head, &host, port, peer, error, Some(tunnel_ms));
         }
         return;
     }
@@ -2811,6 +2840,7 @@ async fn serve_connection(stream: TcpStream, peer: SocketAddr, inner: Arc<Inner>
             fixed: None,
             scheme: "http",
             tls: false,
+            tunnel_ms: None,
         },
     )
     .await;
@@ -2821,6 +2851,7 @@ async fn serve_https(
     authority: String,
     peer: SocketAddr,
     inner: Arc<Inner>,
+    tunnel_ms: Option<u64>,
 ) {
     let (read, write) = tokio::io::split(stream);
     let read = BufReader::new(read);
@@ -2834,6 +2865,7 @@ async fn serve_https(
             fixed: Some(authority),
             scheme: "https",
             tls: true,
+            tunnel_ms,
         },
     )
     .await;
@@ -2844,6 +2876,7 @@ struct Target {
     fixed: Option<String>,
     scheme: &'static str,
     tls: bool,
+    tunnel_ms: Option<u64>,
 }
 
 async fn serve_loop<S>(
@@ -2889,10 +2922,14 @@ fn record_tunnel_failure(
     port: u16,
     peer: SocketAddr,
     error: &str,
+    tunnel_ms: Option<u64>,
 ) {
     let authority = header_host(host, port, 443);
     let url = format!("https://{authority}/");
     let id = inner.begin(head, &url, "https", peer);
+    let _ = inner.row_mut(id, |row| {
+        row.timings.connect_tunnel_ms = tunnel_ms;
+    });
     finish(inner, id, Some(error));
 }
 
@@ -2902,6 +2939,7 @@ async fn accept_tunnel(
     authority: String,
     peer: SocketAddr,
     inner: Arc<Inner>,
+    tunnel_ms: Option<u64>,
 ) -> Result<(), &'static str> {
     let Some(config) = inner.server_config(&host) else {
         return Err("tlsUnavailable");
@@ -2913,7 +2951,7 @@ async fn accept_tunnel(
     let Ok(tls) = tls else {
         return Err("tlsHandshakeFailed");
     };
-    serve_https(BufReader::new(tls), authority, peer, inner).await;
+    serve_https(BufReader::new(tls), authority, peer, inner, tunnel_ms).await;
     Ok(())
 }
 
@@ -3131,6 +3169,7 @@ where
     R: AsyncBufRead + AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
 {
+    let local_start = Instant::now();
     let Some((request_scheme, host, port, path)) =
         target_url(&head.target, target.fixed.as_deref(), target.scheme)
     else {
@@ -3143,6 +3182,11 @@ where
     );
     let url = format!("{request_scheme}://{authority}{path}");
     let id = inner.begin(&head, &url, &request_scheme, target.peer);
+    if let Some(tunnel_ms) = target.tunnel_ms {
+        let _ = inner.row_mut(id, |row| {
+            row.timings.connect_tunnel_ms = Some(tunnel_ms);
+        });
+    }
     let client_close = has_token(&head.headers, "connection", "close")
         || (head.version == "HTTP/1.0" && !has_token(&head.headers, "connection", "keep-alive"));
     let websocket = has_token(&head.headers, "upgrade", "websocket");
@@ -3177,6 +3221,9 @@ where
     let length: Option<u64> =
         header_value(&head.headers, "content-length").and_then(|value| value.trim().parse().ok());
     let has_body = chunked || length.is_some_and(|n| n > 0);
+    let _ = inner.row_mut(id, |row| {
+        row.timings.local_ms = Some(local_start.elapsed().as_millis() as u64);
+    });
     let mut reused = false;
     if websocket && !has_body {
         // Nothing to forward before the handshake: the request goes to the
@@ -3197,12 +3244,12 @@ where
                     let expires = up.certificate_expires_at;
                     *upstream = Some(up);
                     let _ = inner.row_mut(id, |row| {
-                        row.timings = phases;
+                        apply_connection_timings(row, &phases);
                         row.certificate_expires_at = expires;
                     });
                 }
                 Err((code, phases)) => {
-                    let _ = inner.row_mut(id, |row| row.timings = phases);
+                    let _ = inner.row_mut(id, |row| apply_connection_timings(row, &phases));
                     finish(inner, id, Some(code));
                     return write_simple_error(write, 502, "Bad Gateway").await;
                 }
@@ -3237,14 +3284,19 @@ where
         } else {
             Ok(())
         };
+        let send_ms = send_start.elapsed().as_millis() as u64;
         let _ = inner.row_mut(id, |row| {
-            row.timings.send_ms = Some(send_start.elapsed().as_millis() as u64);
+            row.timings.send_ms = Some(send_ms);
+            if has_body {
+                row.timings.request_body_done_ms = Some(send_ms);
+            }
             row.request.complete = true;
             row.request.ended = true;
         });
-        if body_result.is_err() {
+        if let Err(error) = body_result {
+            let code = relay_error_code(&error).unwrap_or("bodyRelayFailed");
             *upstream = None;
-            finish(inner, id, Some("bodyRelayFailed"));
+            finish(inner, id, Some(code));
             return false;
         }
     }
@@ -3255,7 +3307,7 @@ where
             Ok((mut up, phases)) => {
                 let expires = up.certificate_expires_at;
                 let _ = inner.row_mut(id, |row| {
-                    row.timings = phases;
+                    apply_connection_timings(row, &phases);
                     row.certificate_expires_at = expires;
                 });
                 let send_start = Instant::now();
@@ -3283,7 +3335,7 @@ where
                 Some(up)
             }
             Err((code, phases)) => {
-                let _ = inner.row_mut(id, |row| row.timings = phases);
+                let _ = inner.row_mut(id, |row| apply_connection_timings(row, &phases));
                 finish(inner, id, Some(code));
                 return write_simple_error(write, 502, "Bad Gateway").await;
             }
@@ -3309,13 +3361,13 @@ where
                         let expires = fresh.certificate_expires_at;
                         up = fresh;
                         let _ = inner.row_mut(id, |row| {
-                            row.timings = phases;
+                            apply_connection_timings(row, &phases);
                             row.certificate_expires_at = expires;
                         });
                     }
                     Err((code, phases)) => {
                         let _ = inner.row_mut(id, |row| {
-                            row.timings = phases;
+                            apply_connection_timings(row, &phases);
                             row.timings.wait_ms = Some(wait_start.elapsed().as_millis() as u64);
                         });
                         finish(inner, id, Some(code));
@@ -3362,7 +3414,9 @@ where
             return write_simple_error(write, 502, "Bad Gateway").await;
         };
         if response.status == 101 {
+            let receive_start = Instant::now();
             let _ = inner.row_mut(id, |row| {
+                row.response_start = Some(receive_start);
                 row.timings.wait_ms = Some(wait_start.elapsed().as_millis() as u64);
             });
             if websocket {
@@ -3391,6 +3445,7 @@ where
         row.response_version = response.version.clone();
         row.content_type = content_type.clone();
         row.response.headers = response.headers.clone();
+        row.response_start = Some(receive_start);
         row.timings.wait_ms = Some(wait_start.elapsed().as_millis() as u64);
         row.elapsed_ms = Some(row.started.elapsed().as_millis() as u64);
     });
@@ -3410,6 +3465,7 @@ where
         || until_eof;
     let keep = !client_close && !server_close;
     let mut downstream_headers = response.headers.clone();
+    let write_start = Instant::now();
     let written = write_response_head(
         write,
         &response.version,
@@ -3423,6 +3479,17 @@ where
         finish(inner, id, Some("clientWriteFailed"));
         return false;
     }
+    let first_write_ms = write_start.elapsed().as_millis() as u64;
+    let flush_start = Instant::now();
+    if write.flush().await.is_err() {
+        finish(inner, id, Some("clientWriteFailed"));
+        return false;
+    }
+    let flush_ms = flush_start.elapsed().as_millis() as u64;
+    let _ = inner.row_mut(id, |row| {
+        row.timings.first_write_ms = Some(first_write_ms);
+        row.timings.flush_ms = Some(flush_ms);
+    });
     let body_result = if no_body {
         Ok(())
     } else if response_chunked {
@@ -3432,7 +3499,9 @@ where
     } else {
         relay_to_end(&mut up.reader, write, inner, id).await
     };
-    let error = body_result.err().map(|_| "responseRelayFailed");
+    let error = body_result
+        .err()
+        .map(|error| relay_error_code(&error).unwrap_or("responseRelayFailed"));
     let _ = inner.row_mut(id, |row| {
         row.timings.receive_ms = Some(receive_start.elapsed().as_millis() as u64);
     });
@@ -3627,6 +3696,63 @@ async fn connect_upstream(
     ))
 }
 
+fn apply_connection_timings(row: &mut Exchange, phases: &Timings) {
+    row.timings.dns_ms = phases.dns_ms;
+    row.timings.tcp_ms = phases.tcp_ms;
+    row.timings.tls_ms = phases.tls_ms;
+}
+
+#[derive(Debug)]
+struct RelayCode(&'static str);
+
+impl std::fmt::Display for RelayCode {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.0)
+    }
+}
+
+impl std::error::Error for RelayCode {}
+
+fn relay_io_error(code: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::Other, RelayCode(code))
+}
+
+fn relay_error_code(error: &io::Error) -> Option<&'static str> {
+    error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<RelayCode>())
+        .map(|code| code.0)
+}
+
+fn record_response_chunk(row: &mut Exchange, data: &[u8]) {
+    if data.is_empty() {
+        return;
+    }
+    let elapsed = row
+        .response_start
+        .map(|start| Instant::now().duration_since(start).as_millis() as u64);
+    if row.timings.first_body_ms.is_none() {
+        row.timings.first_body_ms = elapsed;
+    }
+    if row
+        .content_type
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .eq_ignore_ascii_case("text/event-stream")
+    {
+        let text = String::from_utf8_lossy(data);
+        for line in text.lines() {
+            if line.starts_with("data:") && row.timings.sse_first_event_ms.is_none() {
+                row.timings.sse_first_event_ms = elapsed;
+            } else if line.starts_with(':') {
+                row.timings.sse_last_comment_ms = elapsed;
+            }
+        }
+    }
+}
+
 async fn relay_exact<R, W>(
     read: &mut R,
     write: &mut W,
@@ -3638,19 +3764,37 @@ where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
 {
+    let response_side = target.map(|(_, response)| response).unwrap_or(false);
+    let read_code = if response_side {
+        "upstreamReadFailed"
+    } else {
+        "clientCancelled"
+    };
+    let write_code = if response_side {
+        "clientWriteFailed"
+    } else {
+        "upstreamWriteFailed"
+    };
     let mut buf = vec![0u8; CHUNK];
     let mut remaining = length;
     while remaining > 0 {
         let want = remaining.min(CHUNK as u64) as usize;
-        let n = read.read(&mut buf[..want]).await?;
+        let n = read
+            .read(&mut buf[..want])
+            .await
+            .map_err(|_| relay_io_error(read_code))?;
         if n == 0 {
-            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "short body"));
+            return Err(relay_io_error(read_code));
         }
-        write.write_all(&buf[..n]).await?;
+        write
+            .write_all(&buf[..n])
+            .await
+            .map_err(|_| relay_io_error(write_code))?;
         if let (Some(inner), Some((id, response))) = (inner, target) {
             let _ = inner.row_mut(id, |row| {
                 if response {
                     row.response.append(&buf[..n]);
+                    record_response_chunk(row, &buf[..n]);
                 } else {
                     row.request.append(&buf[..n]);
                 }
@@ -3686,29 +3830,47 @@ where
     R: AsyncBufRead + Unpin,
     W: AsyncWrite + Unpin,
 {
+    let response_side = target.map(|(_, response)| response).unwrap_or(false);
+    let read_code = if response_side {
+        "upstreamReadFailed"
+    } else {
+        "clientCancelled"
+    };
+    let write_code = if response_side {
+        "clientWriteFailed"
+    } else {
+        "upstreamWriteFailed"
+    };
     let mut line = Vec::new();
     loop {
-        let n = read_line_limited(read, &mut line, HEAD_LIMIT).await?;
+        let n = read_line_limited(read, &mut line, HEAD_LIMIT)
+            .await
+            .map_err(|_| relay_io_error(read_code))?;
         if n == 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "chunk missing",
-            ));
+            return Err(relay_io_error(read_code));
         }
-        write.write_all(&line).await?;
-        let size = parse_chunk_size(&line)?;
+        write
+            .write_all(&line)
+            .await
+            .map_err(|_| relay_io_error(write_code))?;
+        let size = parse_chunk_size(&line).map_err(|_| relay_io_error(read_code))?;
         if size == 0 {
             let mut trailer = 0usize;
             loop {
-                let remaining = HEAD_LIMIT.checked_sub(trailer).ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::InvalidData, "trailer too long")
-                })?;
-                let n = read_line_limited(read, &mut line, remaining).await?;
+                let Some(remaining) = HEAD_LIMIT.checked_sub(trailer) else {
+                    return Err(relay_io_error(read_code));
+                };
+                let n = read_line_limited(read, &mut line, remaining)
+                    .await
+                    .map_err(|_| relay_io_error(read_code))?;
                 if n == 0 {
                     break;
                 }
                 trailer += n;
-                write.write_all(&line).await?;
+                write
+                    .write_all(&line)
+                    .await
+                    .map_err(|_| relay_io_error(write_code))?;
                 if line.ends_with(b"\r\n") && line.len() <= 2
                     || line.ends_with(b"\n") && line.len() <= 1
                 {
@@ -3719,8 +3881,13 @@ where
         }
         relay_exact(read, write, size as u64, inner, target).await?;
         let mut ending = [0u8; 2];
-        read.read_exact(&mut ending).await?;
-        write.write_all(&ending).await?;
+        read.read_exact(&mut ending)
+            .await
+            .map_err(|_| relay_io_error(read_code))?;
+        write
+            .write_all(&ending)
+            .await
+            .map_err(|_| relay_io_error(write_code))?;
     }
 }
 
@@ -3750,12 +3917,21 @@ where
 {
     let mut buf = vec![0u8; CHUNK];
     loop {
-        let n = read.read(&mut buf).await?;
+        let n = read
+            .read(&mut buf)
+            .await
+            .map_err(|_| relay_io_error("upstreamReadFailed"))?;
         if n == 0 {
             break;
         }
-        write.write_all(&buf[..n]).await?;
-        let _ = inner.row_mut(id, |row| row.response.append(&buf[..n]));
+        write
+            .write_all(&buf[..n])
+            .await
+            .map_err(|_| relay_io_error("clientWriteFailed"))?;
+        let _ = inner.row_mut(id, |row| {
+            row.response.append(&buf[..n]);
+            record_response_chunk(row, &buf[..n]);
+        });
     }
     Ok(())
 }
@@ -3778,6 +3954,14 @@ fn finish(inner: &Arc<Inner>, id: u64, error: Option<&str>) {
         row.finished = true;
         if let Some(error) = error {
             row.error.get_or_insert_with(|| error.to_owned());
+        }
+        if row.websocket && row.timings.websocket_closed_at.is_none() {
+            row.timings.websocket_closed_at = Some(
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis() as u64,
+            );
         }
         row.elapsed_ms = Some(row.started.elapsed().as_millis() as u64);
     });
@@ -3844,19 +4028,18 @@ where
     W: AsyncWrite + Unpin,
 {
     let mut parser = WsParser::new(direction);
+    let (read_code, write_code) = if direction == "sent" {
+        ("clientCancelled", "upstreamWriteFailed")
+    } else {
+        ("upstreamReadFailed", "clientWriteFailed")
+    };
     let mut buf = vec![0u8; CHUNK];
     loop {
-        let n = read
-            .read(&mut buf)
-            .await
-            .map_err(|_| "websocketRelayFailed")?;
+        let n = read.read(&mut buf).await.map_err(|_| read_code)?;
         if n == 0 {
             return Ok(());
         }
-        write
-            .write_all(&buf[..n])
-            .await
-            .map_err(|_| "websocketRelayFailed")?;
+        write.write_all(&buf[..n]).await.map_err(|_| write_code)?;
         parser.feed(&buf[..n], |frame| {
             let _ = inner.row_mut(id, |row| {
                 if row.frames.len() < MAX_FRAMES {
@@ -4601,6 +4784,49 @@ mod tests {
     }
 
     #[test]
+    fn response_chunks_record_first_body_and_sse_points_only_when_observed() {
+        let mut row = Exchange {
+            id: 1,
+            time: 0,
+            method: "GET".into(),
+            url: "https://example.test/events".into(),
+            host: "example.test".into(),
+            path: "/events".into(),
+            version: "HTTP/1.1".into(),
+            content_type: "text/event-stream".into(),
+            status: Some(200),
+            reason: "OK".into(),
+            response_version: "HTTP/1.1".into(),
+            elapsed_ms: None,
+            error: None,
+            websocket: false,
+            finished: false,
+            started: Instant::now(),
+            response_start: Some(Instant::now()),
+            timings: Timings::default(),
+            certificate_expires_at: None,
+            request: Payload::default(),
+            response: Payload::default(),
+            frames: Vec::new(),
+        };
+        record_response_chunk(&mut row, b": keepalive\n");
+        assert_eq!(row.timings.sse_first_event_ms, None);
+        assert!(row.timings.sse_last_comment_ms.is_some());
+        assert!(row.timings.first_body_ms.is_some());
+        record_response_chunk(&mut row, b"data: hello\n\n");
+        assert!(row.timings.sse_first_event_ms.is_some());
+        let first = row.timings.sse_first_event_ms;
+        record_response_chunk(&mut row, b"data: again\n\n");
+        assert_eq!(row.timings.sse_first_event_ms, first);
+        let error = relay_io_error("upstreamReadFailed");
+        assert_eq!(relay_error_code(&error), Some("upstreamReadFailed"));
+        assert_eq!(
+            end_reason(Some("upstreamReadFailed"), true, None),
+            Some(EndReason::UpstreamReadFailed)
+        );
+    }
+
+    #[test]
     fn har_entries_include_request_response_metadata() {
         let row = Exchange {
             id: 7,
@@ -4619,6 +4845,7 @@ mod tests {
             websocket: false,
             finished: true,
             started: Instant::now(),
+            response_start: None,
             timings: Timings::default(),
             certificate_expires_at: None,
             request: Payload {
@@ -4793,6 +5020,11 @@ mod tests {
                 assert!(timings.send_ms.is_some());
                 assert!(timings.wait_ms.is_some());
                 assert!(timings.receive_ms.is_some());
+                assert!(timings.local_ms.is_some());
+                assert!(timings.first_write_ms.is_some());
+                assert!(timings.flush_ms.is_some());
+                assert!(timings.first_body_ms.is_some());
+                assert_eq!(detail.summary.end_reason, Some(EndReason::Normal));
                 assert!(!timings.reused_connection);
                 let phases = [
                     "dns_ms",
@@ -5006,6 +5238,8 @@ mod tests {
                 assert!(detail.summary.timings.tls_ms.is_some());
                 assert!(detail.summary.timings.wait_ms.is_some());
                 assert!(detail.summary.timings.receive_ms.is_some());
+                assert!(detail.summary.timings.connect_tunnel_ms.is_some());
+                assert_eq!(detail.summary.end_reason, Some(EndReason::Normal));
                 let expires = {
                     let history = traffic.inner.history.lock().unwrap();
                     history

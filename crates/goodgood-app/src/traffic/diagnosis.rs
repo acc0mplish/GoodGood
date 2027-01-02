@@ -42,6 +42,90 @@ const MAX_EVIDENCE: usize = 50;
 /// The most routes a baseline file may carry.
 const MAX_BASELINE_ROUTES: usize = 2000;
 
+/// Why a captured flow ended, kept apart from the transport error code so a
+/// timeout, an upstream TLS failure and a client cancellation stay distinct.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EndReason {
+    Normal,
+    UpstreamError,
+    UpstreamReadFailed,
+    DownstreamWriteFailed,
+    Timeout,
+    ClientCancelled,
+    Aborted,
+    LocalError,
+}
+
+impl EndReason {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::UpstreamError => "upstreamError",
+            Self::UpstreamReadFailed => "upstreamReadFailed",
+            Self::DownstreamWriteFailed => "downstreamWriteFailed",
+            Self::Timeout => "timeout",
+            Self::ClientCancelled => "clientCancelled",
+            Self::Aborted => "aborted",
+            Self::LocalError => "localError",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key.trim() {
+            "normal" => Some(Self::Normal),
+            "upstreamError" => Some(Self::UpstreamError),
+            "upstreamReadFailed" => Some(Self::UpstreamReadFailed),
+            "downstreamWriteFailed" => Some(Self::DownstreamWriteFailed),
+            "timeout" => Some(Self::Timeout),
+            "clientCancelled" => Some(Self::ClientCancelled),
+            "aborted" => Some(Self::Aborted),
+            "localError" => Some(Self::LocalError),
+            _ => None,
+        }
+    }
+}
+
+/// Classifies the observed end of a flow. A flow still in flight has no end
+/// reason; an HTTP 5xx response is an upstream error even though the relay
+/// itself completed.
+pub fn end_reason(error: Option<&str>, finished: bool, status: Option<u16>) -> Option<EndReason> {
+    if let Some(code) = error.map(str::trim).filter(|code| !code.is_empty()) {
+        return Some(match code {
+            "upstreamTimeout" | "tlsTimeout" | "replayTimeout" => EndReason::Timeout,
+            "upstreamReadFailed" | "upstreamClosed" | "responseRelayFailed" => {
+                EndReason::UpstreamReadFailed
+            }
+            "downstreamWriteFailed" | "clientWriteFailed" => EndReason::DownstreamWriteFailed,
+            "clientCancelled" => EndReason::ClientCancelled,
+            "aborted" => EndReason::Aborted,
+            "tlsUnavailable" | "caUnavailable" | "runtimeUnavailable" | "storeUnavailable"
+            | "installFailed" | "invalidPort" | "localError" => EndReason::LocalError,
+            "upstreamTls"
+            | "upstreamName"
+            | "rootsUnavailable"
+            | "tlsHandshakeFailed"
+            | "upstreamUnavailable"
+            | "upstreamWriteFailed"
+            | "upstreamProtocol"
+            | "bodyRelayFailed"
+            | "replayConnectFailed"
+            | "replayTlsFailed"
+            | "replayResponseFailed"
+            | "replayUnsupported"
+            | "websocketRelayFailed" => EndReason::UpstreamError,
+            _ => EndReason::LocalError,
+        });
+    }
+    if !finished {
+        return None;
+    }
+    if status.is_some_and(|status| (500..=599).contains(&status)) {
+        return Some(EndReason::UpstreamError);
+    }
+    Some(EndReason::Normal)
+}
+
 /// Time spent in each measurable stage of one request, in milliseconds.
 ///
 /// A stage that was not measured is `None`, never 0. A reused upstream
@@ -56,6 +140,28 @@ pub struct Timings {
     pub wait_ms: Option<u64>,
     pub receive_ms: Option<u64>,
     pub reused_connection: bool,
+    /// Time until the local CONNECT tunnel answered 200.
+    pub connect_tunnel_ms: Option<u64>,
+    /// Time from response headers until the first upstream body byte.
+    pub first_body_ms: Option<u64>,
+    /// Time to write the response head downstream.
+    pub first_write_ms: Option<u64>,
+    /// Time to flush the first downstream write.
+    pub flush_ms: Option<u64>,
+    /// Local proxy processing before upstream I/O.
+    pub local_ms: Option<u64>,
+    /// Time rewriting rules took, when a rule engine is present.
+    pub rule_ms: Option<u64>,
+    /// Time a request waited at a breakpoint, when breakpoints are present.
+    pub breakpoint_ms: Option<u64>,
+    /// Time the request body finished sending upstream.
+    pub request_body_done_ms: Option<u64>,
+    /// Time from response headers until the first SSE event.
+    pub sse_first_event_ms: Option<u64>,
+    /// Time from response headers until the last SSE comment.
+    pub sse_last_comment_ms: Option<u64>,
+    /// Unix milliseconds when a WebSocket closed.
+    pub websocket_closed_at: Option<u64>,
 }
 
 impl Timings {
@@ -68,6 +174,17 @@ impl Timings {
             && self.send_ms.is_none()
             && self.wait_ms.is_none()
             && self.receive_ms.is_none()
+            && self.connect_tunnel_ms.is_none()
+            && self.first_body_ms.is_none()
+            && self.first_write_ms.is_none()
+            && self.flush_ms.is_none()
+            && self.local_ms.is_none()
+            && self.rule_ms.is_none()
+            && self.breakpoint_ms.is_none()
+            && self.request_body_done_ms.is_none()
+            && self.sse_first_event_ms.is_none()
+            && self.sse_last_comment_ms.is_none()
+            && self.websocket_closed_at.is_none()
     }
 }
 
@@ -443,6 +560,7 @@ pub enum RuleField {
     Status,
     Error,
     ErrorKind,
+    EndReason,
     ElapsedMs,
     DnsMs,
     TcpMs,
@@ -450,6 +568,17 @@ pub enum RuleField {
     SendMs,
     WaitMs,
     ReceiveMs,
+    ConnectTunnelMs,
+    FirstBodyMs,
+    FirstWriteMs,
+    FlushMs,
+    LocalMs,
+    RuleMs,
+    BreakpointMs,
+    RequestBodyDoneMs,
+    SseFirstEventMs,
+    SseLastCommentMs,
+    WebsocketClosedAt,
     RequestSize,
     ResponseSize,
 }
@@ -463,6 +592,7 @@ impl RuleField {
             "status" => Some(Self::Status),
             "error" => Some(Self::Error),
             "errorKind" => Some(Self::ErrorKind),
+            "endReason" => Some(Self::EndReason),
             "elapsedMs" => Some(Self::ElapsedMs),
             "dnsMs" => Some(Self::DnsMs),
             "tcpMs" => Some(Self::TcpMs),
@@ -470,6 +600,17 @@ impl RuleField {
             "sendMs" => Some(Self::SendMs),
             "waitMs" => Some(Self::WaitMs),
             "receiveMs" => Some(Self::ReceiveMs),
+            "connectTunnelMs" => Some(Self::ConnectTunnelMs),
+            "firstBodyMs" => Some(Self::FirstBodyMs),
+            "firstWriteMs" => Some(Self::FirstWriteMs),
+            "flushMs" => Some(Self::FlushMs),
+            "localMs" => Some(Self::LocalMs),
+            "ruleMs" => Some(Self::RuleMs),
+            "breakpointMs" => Some(Self::BreakpointMs),
+            "requestBodyDoneMs" => Some(Self::RequestBodyDoneMs),
+            "sseFirstEventMs" => Some(Self::SseFirstEventMs),
+            "sseLastCommentMs" => Some(Self::SseLastCommentMs),
+            "websocketClosedAt" => Some(Self::WebsocketClosedAt),
             "requestSize" => Some(Self::RequestSize),
             "responseSize" => Some(Self::ResponseSize),
             _ => None,
@@ -479,7 +620,12 @@ impl RuleField {
     fn numeric(self) -> bool {
         !matches!(
             self,
-            Self::Host | Self::Method | Self::Path | Self::Error | Self::ErrorKind
+            Self::Host
+                | Self::Method
+                | Self::Path
+                | Self::Error
+                | Self::ErrorKind
+                | Self::EndReason
         )
     }
 }
@@ -539,6 +685,8 @@ pub struct RowFacts {
     pub finished: bool,
     pub websocket: bool,
     pub timings: Timings,
+    /// Classified end of the flow, if it finished or failed.
+    pub end_reason: Option<EndReason>,
     /// Upstream TLS certificate notAfter, Unix milliseconds.
     pub certificate_expires_at: Option<u64>,
 }
@@ -586,6 +734,10 @@ fn is_connection_error(code: &str) -> bool {
             | "upstreamWriteFailed"
             | "bodyRelayFailed"
             | "responseRelayFailed"
+            | "upstreamReadFailed"
+            | "downstreamWriteFailed"
+            | "clientCancelled"
+            | "websocketRelayFailed"
     ) || matches!(code, "replayConnectFailed" | "replayTimeout")
 }
 
@@ -855,6 +1007,10 @@ pub fn diagnose(
         } else {
             FindingKind::ConnectionFailed
         };
+        let mut params = BTreeMap::new();
+        if let Some(reason) = end_reason(Some(&code), true, None) {
+            params.insert("endReason".into(), json!(reason.key()));
+        }
         findings.push(Finding {
             id: format!("{}:{}:{}", kind.key(), host, code),
             kind,
@@ -864,7 +1020,7 @@ pub fn diagnose(
             count: ids.len(),
             evidence_ids: evidence(ids),
             error: Some(code),
-            params: BTreeMap::new(),
+            params,
             known_service: false,
             rule_name: None,
             rule_category: None,
@@ -1173,6 +1329,17 @@ fn validate_scalar(field: RuleField, value: &Value) -> Result<(), &'static str> 
                 | RuleField::SendMs
                 | RuleField::WaitMs
                 | RuleField::ReceiveMs
+                | RuleField::ConnectTunnelMs
+                | RuleField::FirstBodyMs
+                | RuleField::FirstWriteMs
+                | RuleField::FlushMs
+                | RuleField::LocalMs
+                | RuleField::RuleMs
+                | RuleField::BreakpointMs
+                | RuleField::RequestBodyDoneMs
+                | RuleField::SseFirstEventMs
+                | RuleField::SseLastCommentMs
+                | RuleField::WebsocketClosedAt
                 | RuleField::RequestSize
                 | RuleField::ResponseSize
         ) && number < 0.
@@ -1321,6 +1488,17 @@ fn numeric_field(field: RuleField, row: &RowFacts) -> Option<f64> {
         RuleField::SendMs => row.timings.send_ms.map(|value| value as f64),
         RuleField::WaitMs => row.timings.wait_ms.map(|value| value as f64),
         RuleField::ReceiveMs => row.timings.receive_ms.map(|value| value as f64),
+        RuleField::ConnectTunnelMs => row.timings.connect_tunnel_ms.map(|value| value as f64),
+        RuleField::FirstBodyMs => row.timings.first_body_ms.map(|value| value as f64),
+        RuleField::FirstWriteMs => row.timings.first_write_ms.map(|value| value as f64),
+        RuleField::FlushMs => row.timings.flush_ms.map(|value| value as f64),
+        RuleField::LocalMs => row.timings.local_ms.map(|value| value as f64),
+        RuleField::RuleMs => row.timings.rule_ms.map(|value| value as f64),
+        RuleField::BreakpointMs => row.timings.breakpoint_ms.map(|value| value as f64),
+        RuleField::RequestBodyDoneMs => row.timings.request_body_done_ms.map(|value| value as f64),
+        RuleField::SseFirstEventMs => row.timings.sse_first_event_ms.map(|value| value as f64),
+        RuleField::SseLastCommentMs => row.timings.sse_last_comment_ms.map(|value| value as f64),
+        RuleField::WebsocketClosedAt => row.timings.websocket_closed_at.map(|value| value as f64),
         RuleField::RequestSize => Some(row.request_size as f64),
         RuleField::ResponseSize => Some(row.size as f64),
         _ => None,
@@ -1335,6 +1513,10 @@ fn text_field(field: RuleField, row: &RowFacts) -> String {
         RuleField::Path => path_without_query(&row.path).to_owned(),
         RuleField::Error => row.error.clone().unwrap_or_default(),
         RuleField::ErrorKind => row.error_kind().to_owned(),
+        RuleField::EndReason => row
+            .end_reason
+            .map(|reason| reason.key().to_owned())
+            .unwrap_or_default(),
         _ => String::new(),
     }
 }
@@ -1649,6 +1831,7 @@ mod tests {
             finished: true,
             websocket: false,
             timings: Timings::default(),
+            end_reason: None,
             certificate_expires_at: None,
         }
     }
@@ -2018,6 +2201,106 @@ mod tests {
         assert_eq!(finding.evidence_ids, vec![1]);
         assert_eq!(finding.params["daysLeft"], json!(2));
         assert!(diagnosis.findings.iter().all(|f| f.host != "far.test"));
+    }
+
+    #[test]
+    fn end_reason_keeps_timeout_tls_and_client_cancellation_distinct() {
+        assert_eq!(
+            end_reason(Some("upstreamTimeout"), true, None),
+            Some(EndReason::Timeout)
+        );
+        assert_eq!(
+            end_reason(Some("upstreamTls"), true, None),
+            Some(EndReason::UpstreamError)
+        );
+        assert_eq!(
+            end_reason(Some("clientCancelled"), true, None),
+            Some(EndReason::ClientCancelled)
+        );
+        assert_eq!(
+            end_reason(Some("clientWriteFailed"), true, None),
+            Some(EndReason::DownstreamWriteFailed)
+        );
+        assert_eq!(
+            end_reason(Some("upstreamReadFailed"), true, None),
+            Some(EndReason::UpstreamReadFailed)
+        );
+        assert_eq!(
+            end_reason(None, true, Some(502)),
+            Some(EndReason::UpstreamError)
+        );
+        assert_eq!(end_reason(None, true, Some(200)), Some(EndReason::Normal));
+        assert_eq!(end_reason(None, false, None), None);
+        let rows = vec![RowFacts {
+            error: Some("upstreamTimeout".into()),
+            status: None,
+            ..row(1, "api.test", "/a", None, Some(1500))
+        }];
+        let diagnosis = diagnose(&rows, &DiagnosisOptions::default(), 0, true, 400, 0);
+        let finding = diagnosis
+            .findings
+            .iter()
+            .find(|finding| finding.kind == FindingKind::ConnectionFailed)
+            .expect("timeout finding");
+        assert_eq!(finding.params["endReason"], json!("timeout"));
+    }
+
+    #[test]
+    fn rule_fields_cover_end_reason_and_extended_timing_stages() {
+        let mut facts = row(1, "api.test", "/slow", Some(200), Some(500));
+        facts.timings.connect_tunnel_ms = Some(12);
+        facts.timings.first_body_ms = Some(40);
+        facts.timings.first_write_ms = Some(5);
+        facts.timings.flush_ms = Some(2);
+        facts.timings.sse_first_event_ms = Some(60);
+        facts.timings.sse_last_comment_ms = Some(70);
+        facts.timings.websocket_closed_at = Some(1_700_000_000_000);
+        facts.end_reason = Some(EndReason::Timeout);
+        let raw = vec![
+            json!({
+                "name": "Timeout with first body",
+                "conditions": [
+                    {"field": "endReason", "op": "eq", "value": "timeout"},
+                    {"field": "firstBodyMs", "op": "gte", "value": 20},
+                    {"field": "connectTunnelMs", "op": "lte", "value": 20},
+                    {"field": "websocketClosedAt", "op": "gte", "value": 1}
+                ],
+                "match": "all"
+            }),
+            json!({
+                "name": "Bad timing value",
+                "conditions": [{"field": "firstWriteMs", "op": "gte", "value": -1}]
+            }),
+            json!({
+                "name": "Bad end reason op",
+                "conditions": [{"field": "endReason", "op": "gte", "value": 1}]
+            }),
+        ];
+        let (rules, errors) = parse_rules(&raw);
+        assert_eq!(rules.len(), 1);
+        assert_eq!(errors.len(), 2);
+        assert_eq!(errors[0].reason, "invalidValue");
+        assert_eq!(errors[1].reason, "operatorForField");
+        let diagnosis = diagnose(
+            &[facts],
+            &DiagnosisOptions {
+                rules: raw,
+                ..Default::default()
+            },
+            0,
+            true,
+            400,
+            0,
+        );
+        let finding = diagnosis
+            .findings
+            .iter()
+            .find(|finding| finding.kind == FindingKind::UserRule)
+            .expect("rule finding");
+        assert_eq!(
+            finding.rule_name.as_deref(),
+            Some("Timeout with first body")
+        );
     }
 
     #[test]

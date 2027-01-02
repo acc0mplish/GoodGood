@@ -265,6 +265,18 @@ pub(in crate::frontend) fn traffic_badges(
             label("connections.traffic.kindTooltip.error"),
         ));
     }
+    if let Some(reason) = super::traffic_timing::end_reason_key(row)
+        && super::traffic_timing::end_reason_is_failure(&reason)
+    {
+        let label_text = label(&format!("connections.traffic.endReason.{reason}"));
+        badges = badges.child(badge(
+            "traffic-end-badge",
+            row_id,
+            label_text.clone(),
+            p.danger,
+            tr!("connections.traffic.endReason.detail", reason = label_text),
+        ));
+    }
     if row_is_matched(row, matched_ids) {
         badges = badges.child(badge(
             "traffic-matched-badge",

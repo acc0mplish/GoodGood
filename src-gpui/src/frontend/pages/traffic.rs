@@ -177,6 +177,35 @@ pub(in crate::frontend) fn traffic_matches_with(
                 "url" => contains(text(row, "url"), value),
                 "type" => contains(text(row, "contentType"), value),
                 "kind" => super::traffic_kind::kind_matches_value(row, value, matched_ids),
+                "dnsms" => compare_number(row["timings"]["dnsMs"].as_u64(), value),
+                "tcpms" => compare_number(row["timings"]["tcpMs"].as_u64(), value),
+                "tlsms" => compare_number(row["timings"]["tlsMs"].as_u64(), value),
+                "sendms" => compare_number(row["timings"]["sendMs"].as_u64(), value),
+                "waitms" => compare_number(row["timings"]["waitMs"].as_u64(), value),
+                "receivems" => compare_number(row["timings"]["receiveMs"].as_u64(), value),
+                "connecttunnelms" => {
+                    compare_number(row["timings"]["connectTunnelMs"].as_u64(), value)
+                }
+                "firstbodyms" => compare_number(row["timings"]["firstBodyMs"].as_u64(), value),
+                "firstwritems" => compare_number(row["timings"]["firstWriteMs"].as_u64(), value),
+                "flushms" => compare_number(row["timings"]["flushMs"].as_u64(), value),
+                "localms" => compare_number(row["timings"]["localMs"].as_u64(), value),
+                "rulems" => compare_number(row["timings"]["ruleMs"].as_u64(), value),
+                "breakpointms" => compare_number(row["timings"]["breakpointMs"].as_u64(), value),
+                "requestbodydonems" => {
+                    compare_number(row["timings"]["requestBodyDoneMs"].as_u64(), value)
+                }
+                "ssefirsteventms" => {
+                    compare_number(row["timings"]["sseFirstEventMs"].as_u64(), value)
+                }
+                "sselastcommentms" => {
+                    compare_number(row["timings"]["sseLastCommentMs"].as_u64(), value)
+                }
+                "websocketclosedat" => {
+                    compare_number(row["timings"]["websocketClosedAt"].as_u64(), value)
+                }
+                "endreason" => super::traffic_timing::end_reason_key(row)
+                    .is_some_and(|reason| reason.eq_ignore_ascii_case(value.trim())),
                 "id" => row["id"]
                     .as_u64()
                     .is_some_and(|id| value.parse::<u64>().is_ok_and(|expected| id == expected)),
@@ -580,48 +609,44 @@ pub(in crate::frontend) fn error_key(code: &str) -> &'static str {
 
 /// One-line stage summary for a request row, with its largest measured stage.
 fn timings_line(row: &Value) -> Option<String> {
-    let timings = row.get("timings")?;
-    if !timings.is_object() {
-        return None;
+    super::traffic_timing::timings_line(row)
+}
+
+fn compare_number(actual: Option<u64>, condition: &str) -> bool {
+    let condition = condition.trim();
+    if condition.is_empty() {
+        return true;
     }
-    let phases = [
-        ("dnsMs", "dns"),
-        ("tcpMs", "connect"),
-        ("tlsMs", "tls"),
-        ("sendMs", "send"),
-        ("waitMs", "wait"),
-        ("receiveMs", "receive"),
-    ];
-    let mut parts = Vec::new();
-    let mut largest: Option<(&str, u64)> = None;
-    for (field, key) in phases {
-        if let Some(ms) = timings.get(field).and_then(Value::as_u64) {
-            parts.push(format!(
-                "{} {}",
-                label(&format!("connections.traffic.timings.{key}")),
-                duration_ms_text(ms)
-            ));
-            if largest.is_none_or(|(_, best)| ms > best) {
-                largest = Some((key, ms));
-            }
-        }
+    let (op, value) = if let Some(rest) = condition.strip_prefix("!=") {
+        ("!=", rest)
+    } else if let Some(rest) = condition.strip_prefix(">=") {
+        (">=", rest)
+    } else if let Some(rest) = condition.strip_prefix("<=") {
+        ("<=", rest)
+    } else if let Some(rest) = condition.strip_prefix('>') {
+        (">", rest)
+    } else if let Some(rest) = condition.strip_prefix('<') {
+        ("<", rest)
+    } else if let Some(rest) = condition.strip_prefix('=') {
+        ("=", rest)
+    } else {
+        ("=", condition)
+    };
+    let Ok(expected) = value.trim().parse::<u64>() else {
+        return false;
+    };
+    match actual {
+        Some(actual) => match op {
+            "=" => actual == expected,
+            "!=" => actual != expected,
+            ">=" => actual >= expected,
+            "<=" => actual <= expected,
+            ">" => actual > expected,
+            "<" => actual < expected,
+            _ => false,
+        },
+        None => op == "!=",
     }
-    if timings["reusedConnection"].as_bool() == Some(true) {
-        parts.push(label("connections.traffic.timings.reused"));
-    }
-    if parts.is_empty() {
-        return None;
-    }
-    let mut line = parts.join(" · ");
-    if let Some((key, ms)) = largest {
-        line.push_str(" · ");
-        line.push_str(&tr!(
-            "connections.traffic.timings.bottleneck",
-            phase = label(&format!("connections.traffic.timings.{key}")),
-            value = duration_ms_text(ms)
-        ));
-    }
-    Some(line)
 }
 
 fn finding_detail(finding: &Value) -> String {
@@ -629,14 +654,29 @@ fn finding_detail(finding: &Value) -> String {
     let count = finding["count"].as_u64().unwrap_or(0);
     let params = &finding["params"];
     match kind {
-        "connectionFailed" | "tlsFailed" => finding["error"]
-            .as_str()
-            .map(|code| {
-                row_error_key(code)
-                    .map(label)
-                    .unwrap_or_else(|| code.to_owned())
-            })
-            .unwrap_or_else(|| label("connections.traffic.error.failed")),
+        "connectionFailed" | "tlsFailed" => {
+            let message = finding["error"]
+                .as_str()
+                .map(|code| {
+                    row_error_key(code)
+                        .map(label)
+                        .unwrap_or_else(|| code.to_owned())
+                })
+                .unwrap_or_else(|| label("connections.traffic.error.failed"));
+            match finding["params"]["endReason"]
+                .as_str()
+                .filter(|reason| !reason.is_empty())
+            {
+                Some(reason) => format!(
+                    "{message} · {}",
+                    tr!(
+                        "connections.traffic.endReason.detail",
+                        reason = label(&format!("connections.traffic.endReason.{reason}"))
+                    )
+                ),
+                None => message,
+            }
+        }
         "serverError" => tr!(
             "connections.traffic.diagnosis.detail.serverError",
             count = count
@@ -789,7 +829,7 @@ fn status_label(row: &Value) -> String {
     }
 }
 
-fn duration_ms_text(milliseconds: u64) -> String {
+pub(in crate::frontend) fn duration_ms_text(milliseconds: u64) -> String {
     if milliseconds < 1000 {
         format!("{milliseconds} ms")
     } else if milliseconds < 60_000 {
@@ -3698,13 +3738,22 @@ impl Desktop {
                         .whitespace_normal()
                         .child(StyledText::new(url).with_highlights(highlights)),
                 );
-        if let Some(line) = timings_line(summary) {
+        if let Some(block) = super::traffic_timing::timing_detail_block(summary, &p, cx) {
+            head = head.child(block);
+        }
+        if let Some(reason) = super::traffic_timing::end_reason_key(summary) {
             head = head.child(
                 div()
                     .text_size(theme::font(11.))
-                    .font_family(theme::mono_font(cx))
-                    .text_color(p.muted)
-                    .child(line),
+                    .text_color(if super::traffic_timing::end_reason_is_failure(&reason) {
+                        p.danger
+                    } else {
+                        p.muted
+                    })
+                    .child(tr!(
+                        "connections.traffic.endReason.detail",
+                        reason = label(&format!("connections.traffic.endReason.{reason}"))
+                    )),
             );
         }
         if let Some(error) = summary["error"].as_str().filter(|e| !e.is_empty()) {

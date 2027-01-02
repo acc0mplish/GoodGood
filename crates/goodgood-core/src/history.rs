@@ -2208,7 +2208,7 @@ pub fn series_keys(dir: &Path, from: i64, to: i64, buckets: usize, keys: &[&str]
             .iter()
             .map(|&index| {
                 let a = &acc[index][column];
-                (a.count > 0).then(|| a.sum / a.count as f64)
+                (a.count > 0).then_some(a.sum / a.count as f64)
             })
             .collect();
         let max = present

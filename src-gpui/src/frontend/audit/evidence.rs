@@ -175,7 +175,7 @@ fn capture_status() -> String {
 fn height_to_width(png: &[u8]) -> Option<f32> {
     let number = |at: usize| Some(u32::from_be_bytes(png.get(at..at + 4)?.try_into().ok()?));
     let (width, height) = (number(16)?, number(20)?);
-    (width > 0).then(|| height as f32 / width as f32)
+    (width > 0).then_some(height as f32 / width as f32)
 }
 
 impl Evidence {

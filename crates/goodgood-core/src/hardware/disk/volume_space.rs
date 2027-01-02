@@ -36,7 +36,7 @@ impl VolumeSpace {
         let free_bytes = free_bytes.min(total_bytes);
         let used_bytes = total_bytes.saturating_sub(free_bytes);
         let usage_percent =
-            (total_bytes > 0).then(|| (used_bytes as f64 / total_bytes as f64 * 100.) as f32);
+            (total_bytes > 0).then_some((used_bytes as f64 / total_bytes as f64 * 100.) as f32);
         let low_space = total_bytes > 0
             && (usage_percent.is_some_and(|percent| percent >= LOW_SPACE_PERCENT)
                 || free_bytes < LOW_SPACE_BYTES);

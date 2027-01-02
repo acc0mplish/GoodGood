@@ -585,40 +585,6 @@ fn logo_source(pixels: i32) -> (i32, &'static [u8], i32) {
     (*size, source, *size)
 }
 
-#[cfg(test)]
-mod logo_tests {
-    use super::{LOGO_LARGE, LOGO_MASTERS, logo_source};
-
-    /// The width and height a PNG declares in its IHDR chunk.
-    fn png_size(bytes: &[u8]) -> (u32, u32) {
-        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
-        let at = |i: usize| u32::from_be_bytes(bytes[i..i + 4].try_into().unwrap());
-        (at(16), at(20))
-    }
-
-    #[test]
-    fn logo_masters_are_pngs_of_their_size() {
-        for (size, bytes) in LOGO_MASTERS.iter().copied().chain([(256, LOGO_LARGE)]) {
-            assert_eq!(png_size(bytes), (size as u32, size as u32));
-        }
-    }
-
-    #[test]
-    fn logo_draws_whole_pixel_masters_and_scales_only_above_64() {
-        let drawn = |pixels| {
-            let (master, _, drawn) = logo_source(pixels);
-            (master, drawn)
-        };
-        assert_eq!(drawn(16), (16, 16));
-        assert_eq!(drawn(28), (24, 24));
-        assert_eq!(drawn(40), (40, 40));
-        assert_eq!(drawn(60), (48, 48));
-        assert_eq!(drawn(64), (64, 64));
-        assert_eq!(drawn(80), (256, 80));
-        assert_eq!(drawn(300), (256, 300));
-    }
-}
-
 pub(in crate::frontend) fn solid(color: Hsla) -> Hsla {
     Hsla { a: 1., ..color }
 }
@@ -2025,4 +1991,38 @@ pub(in crate::frontend) fn flyout_shadow(dark: bool) -> Vec<BoxShadow> {
             inset: false,
         },
     ]
+}
+
+#[cfg(test)]
+mod logo_tests {
+    use super::{LOGO_LARGE, LOGO_MASTERS, logo_source};
+
+    /// The width and height a PNG declares in its IHDR chunk.
+    fn png_size(bytes: &[u8]) -> (u32, u32) {
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+        let at = |i: usize| u32::from_be_bytes(bytes[i..i + 4].try_into().unwrap());
+        (at(16), at(20))
+    }
+
+    #[test]
+    fn logo_masters_are_pngs_of_their_size() {
+        for (size, bytes) in LOGO_MASTERS.iter().copied().chain([(256, LOGO_LARGE)]) {
+            assert_eq!(png_size(bytes), (size as u32, size as u32));
+        }
+    }
+
+    #[test]
+    fn logo_draws_whole_pixel_masters_and_scales_only_above_64() {
+        let drawn = |pixels| {
+            let (master, _, drawn) = logo_source(pixels);
+            (master, drawn)
+        };
+        assert_eq!(drawn(16), (16, 16));
+        assert_eq!(drawn(28), (24, 24));
+        assert_eq!(drawn(40), (40, 40));
+        assert_eq!(drawn(60), (48, 48));
+        assert_eq!(drawn(64), (64, 64));
+        assert_eq!(drawn(80), (256, 80));
+        assert_eq!(drawn(300), (256, 300));
+    }
 }

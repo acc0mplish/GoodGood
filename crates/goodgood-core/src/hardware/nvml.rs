@@ -188,7 +188,7 @@ impl Nvml {
             }) == SUCCESS
                 && (allow_zero || milliwatts > 0)
                 && milliwatts <= 2_000_000)
-                .then(|| milliwatts as f32 / 1000.0)
+                .then_some(milliwatts as f32 / 1000.0)
         };
         (
             read("nvml.power", self.power_usage, true),

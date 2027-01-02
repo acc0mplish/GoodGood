@@ -348,9 +348,9 @@ impl GpuTracker {
                     query_info(a.handle, KMTQAITYPE_ADAPTERPERFDATA, &mut perf).then_some(perf)
                 }) {
                     stats.temperature =
-                        (perf.Temperature > 0).then(|| perf.Temperature as f32 / 10.0);
+                        (perf.Temperature > 0).then_some(perf.Temperature as f32 / 10.0);
                     rpm = Some(perf.FanRPM);
-                    stats.power = (perf.Power > 0).then(|| perf.Power as f32 / 10.0);
+                    stats.power = (perf.Power > 0).then_some(perf.Power as f32 / 10.0);
                     stats.memory_clock_mhz = mhz(perf.MemoryFrequency);
                 }
                 if let (Some(nvml), Some((bus, device, function))) = (&self.nvml, a.pci) {
@@ -627,7 +627,7 @@ fn describe(a: &D3DKMT_ADAPTERINFO, metadata: &mut metadata::Metadata) -> Option
             shared_total: sizes.SharedSystemMemorySize,
             engines,
             temperature_max: (has_caps && caps.TemperatureMax > 0)
-                .then(|| caps.TemperatureMax as f32 / 10.0),
+                .then_some(caps.TemperatureMax as f32 / 10.0),
             intel_integrated: processor_graphics(vendor, pci),
             driver_version: driver.version,
             driver_date: driver.date,

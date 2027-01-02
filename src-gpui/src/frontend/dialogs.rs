@@ -18,102 +18,6 @@ pub(super) struct Ask {
     pub then: Handler,
 }
 
-#[cfg(test)]
-mod frame_tests {
-    use super::{DialogFrame, DialogLayout, part_height_changed};
-    use gpui_kit::gpui::{ScrollHandle, px};
-    use std::time::{Duration, Instant};
-
-    fn frame(now: Instant) -> DialogFrame {
-        DialogFrame {
-            top: px(0.),
-            viewport: px(-1.),
-            from: px(0.),
-            to: px(0.),
-            since: now,
-            clip: None,
-            body_height: px(0.),
-            scroll: ScrollHandle::new(),
-        }
-    }
-
-    #[test]
-    fn fractional_scale_roundoff_does_not_restart_dialog_layout() {
-        for scale in [1., 1.25, 1.5, 1.75, 2.25, 3.] {
-            let before = px(435.7143);
-            let after = px(f32::from(before) + 0.000_06);
-            assert!(!part_height_changed(before, after, scale));
-            assert!(!part_height_changed(after, before, scale));
-            assert!(part_height_changed(
-                before,
-                before + px(0.25 / scale),
-                scale
-            ));
-            assert!(part_height_changed(
-                before,
-                before - px(0.25 / scale),
-                scale
-            ));
-        }
-    }
-
-    #[test]
-    fn asynchronous_release_content_stays_centered_while_growing_and_shrinking() {
-        let now = Instant::now();
-        let motion = Duration::from_millis(200);
-        let layout = DialogLayout {
-            viewport: px(900.),
-            edge: px(32.),
-            limit: px(868.),
-            centered: true,
-        };
-        let mut frame = frame(now);
-        frame.place(px(240.), layout, now, motion);
-        assert_eq!(frame.top, px(330.));
-        frame.place(px(1800.), layout, now, motion);
-        for ms in [0, 50, 100, 200] {
-            let (height, _) =
-                frame.place(px(1800.), layout, now + Duration::from_millis(ms), motion);
-            assert!((f32::from(frame.top + height / 2.) - 450.).abs() < 0.01);
-        }
-        assert_eq!(frame.top, px(32.));
-        assert_eq!(frame.to, px(836.));
-        let (height, _) = frame.place(
-            px(240.),
-            layout,
-            now + Duration::from_secs(1),
-            Duration::ZERO,
-        );
-        assert_eq!(frame.top + height / 2., px(450.));
-    }
-
-    #[test]
-    fn forms_keep_their_top_anchor_and_resize_recenters_them() {
-        let now = Instant::now();
-        let layout = DialogLayout {
-            viewport: px(900.),
-            edge: px(32.),
-            limit: px(868.),
-            centered: false,
-        };
-        let mut frame = frame(now);
-        frame.place(px(240.), layout, now, Duration::ZERO);
-        frame.place(px(1800.), layout, now, Duration::ZERO);
-        assert_eq!(frame.top, px(330.));
-        assert_eq!(frame.to, px(538.));
-        frame.place(
-            px(240.),
-            DialogLayout {
-                viewport: px(800.),
-                ..layout
-            },
-            now,
-            Duration::ZERO,
-        );
-        assert_eq!(frame.top, px(280.));
-    }
-}
-
 #[derive(Clone)]
 pub(super) struct Modal {
     pub id: u64,
@@ -2803,4 +2707,100 @@ impl Render for Scrim {
 /// The width of the three caption buttons at the end of the title row.
 pub(super) fn captions_width() -> Pixels {
     gpui_kit::component::TITLE_BAR_HEIGHT * 3.
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::{DialogFrame, DialogLayout, part_height_changed};
+    use gpui_kit::gpui::{ScrollHandle, px};
+    use std::time::{Duration, Instant};
+
+    fn frame(now: Instant) -> DialogFrame {
+        DialogFrame {
+            top: px(0.),
+            viewport: px(-1.),
+            from: px(0.),
+            to: px(0.),
+            since: now,
+            clip: None,
+            body_height: px(0.),
+            scroll: ScrollHandle::new(),
+        }
+    }
+
+    #[test]
+    fn fractional_scale_roundoff_does_not_restart_dialog_layout() {
+        for scale in [1., 1.25, 1.5, 1.75, 2.25, 3.] {
+            let before = px(435.7143);
+            let after = px(f32::from(before) + 0.000_06);
+            assert!(!part_height_changed(before, after, scale));
+            assert!(!part_height_changed(after, before, scale));
+            assert!(part_height_changed(
+                before,
+                before + px(0.25 / scale),
+                scale
+            ));
+            assert!(part_height_changed(
+                before,
+                before - px(0.25 / scale),
+                scale
+            ));
+        }
+    }
+
+    #[test]
+    fn asynchronous_release_content_stays_centered_while_growing_and_shrinking() {
+        let now = Instant::now();
+        let motion = Duration::from_millis(200);
+        let layout = DialogLayout {
+            viewport: px(900.),
+            edge: px(32.),
+            limit: px(868.),
+            centered: true,
+        };
+        let mut frame = frame(now);
+        frame.place(px(240.), layout, now, motion);
+        assert_eq!(frame.top, px(330.));
+        frame.place(px(1800.), layout, now, motion);
+        for ms in [0, 50, 100, 200] {
+            let (height, _) =
+                frame.place(px(1800.), layout, now + Duration::from_millis(ms), motion);
+            assert!((f32::from(frame.top + height / 2.) - 450.).abs() < 0.01);
+        }
+        assert_eq!(frame.top, px(32.));
+        assert_eq!(frame.to, px(836.));
+        let (height, _) = frame.place(
+            px(240.),
+            layout,
+            now + Duration::from_secs(1),
+            Duration::ZERO,
+        );
+        assert_eq!(frame.top + height / 2., px(450.));
+    }
+
+    #[test]
+    fn forms_keep_their_top_anchor_and_resize_recenters_them() {
+        let now = Instant::now();
+        let layout = DialogLayout {
+            viewport: px(900.),
+            edge: px(32.),
+            limit: px(868.),
+            centered: false,
+        };
+        let mut frame = frame(now);
+        frame.place(px(240.), layout, now, Duration::ZERO);
+        frame.place(px(1800.), layout, now, Duration::ZERO);
+        assert_eq!(frame.top, px(330.));
+        assert_eq!(frame.to, px(538.));
+        frame.place(
+            px(240.),
+            DialogLayout {
+                viewport: px(800.),
+                ..layout
+            },
+            now,
+            Duration::ZERO,
+        );
+        assert_eq!(frame.top, px(280.));
+    }
 }

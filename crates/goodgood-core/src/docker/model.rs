@@ -518,11 +518,11 @@ pub fn cpu_percent(
     if windows {
         let intervals = interval(previous, current, wall).as_nanos() as f64 / 100.0;
         let possible = intervals * current.cpus.filter(|cpus| *cpus > 0)? as f64;
-        return (possible > 0.0).then(|| used / possible * 100.0);
+        return (possible > 0.0).then_some(used / possible * 100.0);
     }
     let system = current.cpu_system?.checked_sub(previous.cpu_system?)? as f64;
     let cpus = current.cpus? as f64;
-    (system > 0.0).then(|| used / system * cpus * 100.0)
+    (system > 0.0).then_some(used / system * cpus * 100.0)
 }
 
 /// Bytes per second between two counters; empty when the counter went back

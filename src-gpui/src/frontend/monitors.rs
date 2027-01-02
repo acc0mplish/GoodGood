@@ -805,7 +805,7 @@ pub(in crate::frontend) fn gauges_styled(
                 Metric::Memory => percent(
                     system["memUsed"].as_f64().and_then(|used| {
                         let total = number(system, "memTotal");
-                        (total > 0.).then(|| used / total * 100.)
+                        (total > 0.).then_some(used / total * 100.)
                     }),
                     decimals,
                 ),
@@ -850,7 +850,7 @@ pub(in crate::frontend) fn gauges_styled(
                         )
                     } else {
                         percent(
-                            (total > 0. && gpu.is_some()).then(|| used / total * 100.),
+                            (total > 0. && gpu.is_some()).then_some(used / total * 100.),
                             decimals,
                         )
                     }
@@ -931,7 +931,7 @@ pub(in crate::frontend) fn gauges_styled(
                                 .filter(|_| total > 0.)
                                 .map(|_| used_total(used, total, decimals)),
                             used_total_widest(total.max(1073741824. * 8.88), decimals),
-                            (total > 0.).then(|| used / total),
+                            (total > 0.).then_some(used / total),
                             true,
                             usage.is_some_and(|v| v.round() >= HIGH),
                         )

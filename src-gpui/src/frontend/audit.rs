@@ -675,7 +675,7 @@ impl Desktop {
                     .filter(|finding| text(finding, "status") == "good")
                     .count();
                 let applicable = total.saturating_sub(not_applicable);
-                let compliance = (applicable > 0).then(|| good as f64 * 100. / applicable as f64);
+                let compliance = (applicable > 0).then_some(good as f64 * 100. / applicable as f64);
                 self.push_audit_record(
                     AUDIT_CHECKS_PREF,
                     json!({

@@ -189,7 +189,7 @@ impl Summary {
     /// unreadable items count as not good.
     pub fn compliance(&self) -> Option<f64> {
         let applicable = self.total - self.not_applicable;
-        (applicable > 0).then(|| self.good as f64 * 100. / applicable as f64)
+        (applicable > 0).then_some(self.good as f64 * 100. / applicable as f64)
     }
 }
 

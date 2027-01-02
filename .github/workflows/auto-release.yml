@@ -1,0 +1,102 @@
+name: Auto release
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+  models: read
+
+concurrency:
+  group: release-publication
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: Bump version and translate changelog
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      TZ: Asia/Seoul
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+      - name: Install Rust stable
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target/rust-analyzer"
+          shared-key: rust
+          cache-targets: false
+      - name: Prepare repository
+        shell: bash
+        run: |
+          git checkout -B main origin/main
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Check for releasable changes
+        id: changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          PREV=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
+          if [ -z "$PREV" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          SUBJECTS=$(git log --no-merges --format='%s' "$PREV..HEAD")
+          if ! printf '%s\n' "$SUBJECTS" | grep -Eq '^(feat|fix|perf|revert)(\([^)]*\))?!?:|^[a-z]+(\([^)]*\))?!?:'; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+      - name: Bump version and translate changelog
+        id: bump
+        if: steps.changes.outputs.skip != 'true'
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cargo fetch --locked
+          bun install --frozen-lockfile
+          node scripts/release.mjs bump
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v$VERSION"
+          node scripts/translate-changelog.mjs "$VERSION"
+          git add changelog
+          git commit --amend --no-edit
+          git tag -fa "$TAG" -m "GoodGood $TAG"
+          node scripts/release.mjs verify "$TAG"
+          git push --atomic origin main "$TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      - name: Dispatch release build
+        if: steps.bump.outputs.tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run release.yml --ref main -f "tag=${{ steps.bump.outputs.tag }}"

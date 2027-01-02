@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (for example v2027.1.2-4)"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -19,12 +25,14 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 120
     env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
       GOODGOOD_BUILD_METADATA: ""
       GOODGOOD_SIGNING_PRIVATE_KEY: ${{ secrets.GOODGOOD_SIGNING_PRIVATE_KEY }}
       GOODGOOD_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.GOODGOOD_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref_name }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -58,11 +66,11 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --no-tags origin main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::Tag $GITHUB_REF_NAME is not on main"
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::Tag $RELEASE_TAG is not on main"
             exit 1
           fi
-          node scripts/release.mjs verify "$GITHUB_REF_NAME"
+          node scripts/release.mjs verify "$RELEASE_TAG"
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Check locales
@@ -102,7 +110,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${RELEASE_TAG#v}"
           STAGE="$RUNNER_TEMP/release-assets"
           rm -rf "$STAGE"
           mkdir -p "$STAGE"
@@ -128,7 +136,7 @@ jobs:
       - name: Smoke test installer and portable
         shell: pwsh
         run: |
-          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $version = $env:RELEASE_TAG.Substring(1)
           $portable = Join-Path $PWD "target/release/goodgood.exe"
           $portableInfo = & $portable --goodgood-build-info | ConvertFrom-Json
           if ($portableInfo.version -ne $version) { throw "Portable version $($portableInfo.version) != $version" }
@@ -148,8 +156,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#v}"
-          TAG="$GITHUB_REF_NAME"
+          VERSION="${RELEASE_TAG#v}"
+          TAG="$RELEASE_TAG"
           STAGE="$RUNNER_TEMP/release-assets"
           if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[1-9][0-9]*$ || "$VERSION" != *-* ]]; then
             STABLE=1

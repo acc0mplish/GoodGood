@@ -516,6 +516,9 @@ struct Desktop {
     traffic_pretty: bool,
     /// Empty for every method, otherwise the selected method filter.
     traffic_method: String,
+    /// Empty for every flow kind, otherwise `api`, `sse`, `ws`, `error`,
+    /// `matched`, `static`, `document` or `other`.
+    traffic_kind: String,
     /// Empty for every status class, otherwise `2xx`, `3xx`, `4xx`, `5xx` or `err`.
     traffic_status_class: String,
     /// Latest traffic diagnosis document: findings, host health and coverage.
@@ -849,6 +852,7 @@ impl Desktop {
             traffic_tab: "request".into(),
             traffic_pretty: true,
             traffic_method: String::new(),
+            traffic_kind: String::new(),
             traffic_status_class: String::new(),
             traffic_diagnosis: Value::Null,
             traffic_diagnosis_open: prefs.get("trafficDiagnosis", true),

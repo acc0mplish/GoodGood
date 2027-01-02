@@ -35,6 +35,7 @@ use tokio_rustls::{
 };
 
 mod diagnosis;
+pub mod kind;
 pub use diagnosis::{
     BASELINE_FORMAT, BASELINE_VERSION, Baseline, Certainty, CompareCounts, CompareLimits,
     CompareReport, Coverage, DEFAULT_ERROR_RATE, DEFAULT_LATENCY_MS, DEFAULT_LATENCY_PERCENT,
@@ -43,6 +44,7 @@ pub use diagnosis::{
     Timings, TrafficDiagnosis, TrafficRule, Verdict, baseline_from, compare_baseline, diagnose,
     host_health, mask_headers, mask_query, mask_url, parse_rules, route_health,
 };
+pub use kind::{FlowKind, KindInput, classify};
 
 /// The longest body preview kept for a request or response.
 const PREVIEW_LIMIT: usize = 64 * 1024;

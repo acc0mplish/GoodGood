@@ -154,6 +154,33 @@
         "placeholder": "La composition d’une nouvelle requête et la modification d’une requête capturée avant son renvoi seront ajoutées ici dans une mise à jour ultérieure."
       }
     },
+    "kindFilter": {
+      "label": "Type",
+      "all": "Tous",
+      "api": "API",
+      "sse": "SSE",
+      "ws": "WS",
+      "error": "Erreur",
+      "matched": "Règle correspondante",
+      "static": "Ressource statique",
+      "document": "Document",
+      "other": "Autre"
+    },
+    "kindTooltip": {
+      "api": "Classé comme API car la réponse est JSON ou XML, ou la requête utilise POST, PUT ou des méthodes similaires.",
+      "sse": "Le Content-Type de la réponse est text/event-stream.",
+      "ws": "La requête contient Upgrade: websocket ou la réponse a le statut 101.",
+      "static": "Une réponse de ressource statique comme une image, une feuille de style, un script ou une police.",
+      "document": "Une réponse de document HTML.",
+      "other": "Le type n’a pas pu être classé à partir des informations observées.",
+      "error": "Le flux présente une erreur réseau ou un statut HTTP de 400 ou plus.",
+      "matched": "Une règle de diagnostic, rewrite ou un point d’arrêt s’applique à ce flux."
+    },
+    "filter": {
+      "count": "{shown} sur {total} affichés",
+      "hidden": "{hidden} masqués par les filtres",
+      "clear": "Effacer les filtres"
+    },
     "installCa": "Installer le certificat CA",
     "clear": "Effacer l'historique",
     "allMethods": "Tous",
@@ -168,7 +195,7 @@
     "caUnavailable": "Impossible de créer le certificat CA",
     "caPath": "Certificat CA : {path}",
     "count": "{count} sur {total}",
-    "search": "Méthode, adresse ou état (par ex. status:4xx method:post)",
+    "search": "Méthode, adresse, état ou type (par ex. status:4xx method:post kind:api)",
     "startHint": "Démarrer ouvre le proxy sur {address}. Configurez le proxy HTTP du navigateur ou de l’application avec cette adresse.",
     "empty": "Aucun trafic capturé pour l’instant. Configurez le proxy HTTP du navigateur ou de l’application avec {address}.",
     "noMatch": "Aucun trafic correspondant",

@@ -154,6 +154,33 @@
         "placeholder": "새 요청 작성과 캡처 요청을 편집한 뒤 재전송하는 기능은 이후 업데이트에서 이 자리에 추가됩니다."
       }
     },
+    "kindFilter": {
+      "label": "종류",
+      "all": "전체",
+      "api": "API",
+      "sse": "SSE",
+      "ws": "WS",
+      "error": "오류",
+      "matched": "규칙 일치",
+      "static": "정적 자원",
+      "document": "문서",
+      "other": "기타"
+    },
+    "kindTooltip": {
+      "api": "JSON·XML 응답이나 POST·PUT 같은 요청을 API로 분류했습니다.",
+      "sse": "응답 Content-Type이 text/event-stream입니다.",
+      "ws": "Upgrade: websocket 또는 101 응답입니다.",
+      "static": "이미지·스타일시트·스크립트·글꼴 같은 정적 자원 응답입니다.",
+      "document": "HTML 문서 응답입니다.",
+      "other": "관측한 정보로 종류를 분류하지 못했습니다.",
+      "error": "네트워크 오류가 있거나 HTTP 상태가 400 이상입니다.",
+      "matched": "진단 규칙, rewrite 또는 브레이크포인트가 적용된 흐름입니다."
+    },
+    "filter": {
+      "count": "전체 {total}건 중 {shown}건 표시",
+      "hidden": "필터로 {hidden}건이 숨겨졌습니다",
+      "clear": "필터 해제"
+    },
     "installCa": "CA 인증서 설치",
     "clear": "기록 지우기",
     "allMethods": "모두",
@@ -168,7 +195,7 @@
     "caUnavailable": "CA 인증서를 만들지 못했습니다",
     "caPath": "CA 인증서: {path}",
     "count": "{total}개 중 {count}개",
-    "search": "메서드, 주소 또는 상태(예: status:4xx method:post)",
+    "search": "메서드, 주소, 상태 또는 종류(예: status:4xx method:post kind:api)",
     "startHint": "시작을 누르면 {address}에서 프록시를 엽니다. 브라우저나 앱의 HTTP 프록시를 이 주소로 설정합니다.",
     "empty": "아직 캡처한 트래픽이 없습니다. 브라우저나 앱의 HTTP 프록시를 {address}로 설정합니다.",
     "noMatch": "일치하는 트래픽이 없습니다",

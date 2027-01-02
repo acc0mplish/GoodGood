@@ -11,6 +11,7 @@ pub(in crate::frontend) mod performance;
 mod process_watch;
 mod settings;
 pub(in crate::frontend) mod traffic;
+pub(in crate::frontend) mod traffic_kind;
 mod vitals;
 use super::*;
 pub(super) use details::{cpu_time, date_time, date_time_samples};

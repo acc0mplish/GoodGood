@@ -154,6 +154,33 @@
         "placeholder": "La redacción de una solicitud nueva y la edición de una solicitud capturada antes de reenviarla se agregarán aquí en una actualización posterior."
       }
     },
+    "kindFilter": {
+      "label": "Tipo",
+      "all": "Todos",
+      "api": "API",
+      "sse": "SSE",
+      "ws": "WS",
+      "error": "Error",
+      "matched": "Coincide con regla",
+      "static": "Recurso estático",
+      "document": "Documento",
+      "other": "Otro"
+    },
+    "kindTooltip": {
+      "api": "Se clasifica como API porque la respuesta es JSON o XML, o la solicitud usa POST, PUT u otros métodos similares.",
+      "sse": "El Content-Type de la respuesta es text/event-stream.",
+      "ws": "La solicitud tiene Upgrade: websocket o la respuesta tiene estado 101.",
+      "static": "Una respuesta de recurso estático como una imagen, hoja de estilo, script o fuente.",
+      "document": "Una respuesta de documento HTML.",
+      "other": "No se pudo clasificar el tipo con la información observada.",
+      "error": "El flujo tiene un error de red o un estado HTTP de 400 o superior.",
+      "matched": "Se aplicó una regla de diagnóstico, rewrite o punto de interrupción a este flujo."
+    },
+    "filter": {
+      "count": "Mostrando {shown} de {total}",
+      "hidden": "{hidden} ocultos por filtros",
+      "clear": "Quitar filtros"
+    },
     "installCa": "Instalar certificado CA",
     "clear": "Borrar historial",
     "allMethods": "Todos",
@@ -168,7 +195,7 @@
     "caUnavailable": "No se pudo crear el certificado CA",
     "caPath": "Certificado CA: {path}",
     "count": "{count} de {total}",
-    "search": "Método, dirección o estado (p. ej., status:4xx method:post)",
+    "search": "Método, dirección, estado o tipo (p. ej., status:4xx method:post kind:api)",
     "startHint": "Inicio abre el proxy en {address}. Configure el proxy HTTP del navegador o la aplicación con esta dirección.",
     "empty": "Todavía no se ha capturado tráfico. Configure el proxy HTTP del navegador o la aplicación con {address}.",
     "noMatch": "No hay tráfico coincidente",

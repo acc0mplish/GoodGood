@@ -154,6 +154,33 @@
         "placeholder": "Das Verfassen einer neuen Anfrage und die Bearbeitung einer erfassten Anfrage vor dem erneuten Senden werden in einer späteren Aktualisierung hier ergänzt."
       }
     },
+    "kindFilter": {
+      "label": "Art",
+      "all": "Alle",
+      "api": "API",
+      "sse": "SSE",
+      "ws": "WS",
+      "error": "Fehler",
+      "matched": "Regeltreffer",
+      "static": "Statische Ressource",
+      "document": "Dokument",
+      "other": "Andere"
+    },
+    "kindTooltip": {
+      "api": "Als API eingestuft, weil die Antwort JSON oder XML ist oder die Anfrage POST, PUT oder ähnliche Methoden nutzt.",
+      "sse": "Der Content-Type der Antwort ist text/event-stream.",
+      "ws": "Die Anfrage hat Upgrade: websocket oder die Antwort hat den Status 101.",
+      "static": "Eine statische Ressourcenantwort wie Bild, Stylesheet, Skript oder Schriftart.",
+      "document": "Eine HTML-Dokumentantwort.",
+      "other": "Der Art konnte anhand der beobachteten Informationen nicht eingestuft werden.",
+      "error": "Der Ablauf hat einen Netzwerkfehler oder einen HTTP-Status ab 400.",
+      "matched": "Eine Diagnoseregel, rewrite oder ein Haltepunkt wurde auf diesen Ablauf angewendet."
+    },
+    "filter": {
+      "count": "{shown} von {total} angezeigt",
+      "hidden": "{hidden} durch Filter ausgeblendet",
+      "clear": "Filter zurücksetzen"
+    },
     "installCa": "CA-Zertifikat installieren",
     "clear": "Verlauf löschen",
     "allMethods": "Alle",
@@ -168,7 +195,7 @@
     "caUnavailable": "CA-Zertifikat konnte nicht erstellt werden",
     "caPath": "CA-Zertifikat: {path}",
     "count": "{count} von {total}",
-    "search": "Methode, Adresse oder Status (z. B. status:4xx method:post)",
+    "search": "Methode, Adresse, Status oder Art (z. B. status:4xx method:post kind:api)",
     "startHint": "Starten öffnet den Proxy auf {address}. Stellen Sie den HTTP-Proxy des Browsers oder der App auf diese Adresse ein.",
     "empty": "Noch kein Verkehr aufgezeichnet. Stellen Sie den HTTP-Proxy des Browsers oder der App auf {address} ein.",
     "noMatch": "Kein passender Verkehr",

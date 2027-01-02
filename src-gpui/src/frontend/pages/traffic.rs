@@ -149,7 +149,16 @@ fn compare_status(actual: Option<u64>, condition: &str) -> bool {
     }
 }
 
+#[cfg(test)]
 pub(in crate::frontend) fn traffic_matches(row: &Value, query: &str) -> bool {
+    traffic_matches_with(row, query, &std::collections::HashSet::new())
+}
+
+pub(in crate::frontend) fn traffic_matches_with(
+    row: &Value,
+    query: &str,
+    matched_ids: &std::collections::HashSet<u64>,
+) -> bool {
     let query = query.trim();
     if query.is_empty() {
         return true;
@@ -167,6 +176,7 @@ pub(in crate::frontend) fn traffic_matches(row: &Value, query: &str) -> bool {
                 "path" => contains(text(row, "path"), value),
                 "url" => contains(text(row, "url"), value),
                 "type" => contains(text(row, "contentType"), value),
+                "kind" => super::traffic_kind::kind_matches_value(row, value, matched_ids),
                 "id" => row["id"]
                     .as_u64()
                     .is_some_and(|id| value.parse::<u64>().is_ok_and(|expected| id == expected)),
@@ -199,7 +209,7 @@ pub(in crate::frontend) fn traffic_matches(row: &Value, query: &str) -> bool {
     true
 }
 
-fn traffic_matches_method(row: &Value, method: &str) -> bool {
+pub(in crate::frontend) fn traffic_matches_method(row: &Value, method: &str) -> bool {
     method.is_empty() || text(row, "method").eq_ignore_ascii_case(method)
 }
 
@@ -217,7 +227,7 @@ pub(in crate::frontend) fn normalize_status_filter(value: &str) -> String {
     }
 }
 
-fn traffic_matches_status(row: &Value, status: &str) -> bool {
+pub(in crate::frontend) fn traffic_matches_status(row: &Value, status: &str) -> bool {
     let status = normalize_status_filter(status);
     if status.is_empty() {
         return true;
@@ -233,6 +243,7 @@ fn traffic_matches_status(row: &Value, status: &str) -> bool {
         .is_some_and(|code| code / 100 == u64::from(class))
 }
 
+#[cfg(test)]
 pub(in crate::frontend) fn traffic_filter_indices(
     rows: &[Value],
     query: &str,
@@ -320,14 +331,40 @@ fn waterfall_track(
 
 /// The capture time range covered by the filtered requests, in epoch
 /// milliseconds, used to place every waterfall bar on one scale.
+#[cfg(test)]
 pub(in crate::frontend) fn traffic_window(
     rows: &[Value],
     query: &str,
     method: &str,
     status: &str,
 ) -> Option<(u64, u64)> {
+    traffic_window_with(
+        rows,
+        query,
+        method,
+        status,
+        "",
+        &std::collections::HashSet::new(),
+    )
+}
+
+pub(in crate::frontend) fn traffic_window_with(
+    rows: &[Value],
+    query: &str,
+    method: &str,
+    status: &str,
+    kind: &str,
+    matched_ids: &std::collections::HashSet<u64>,
+) -> Option<(u64, u64)> {
     let mut range: Option<(u64, u64)> = None;
-    for index in traffic_filter_indices(rows, query, method, status) {
+    for index in super::traffic_kind::traffic_filter_indices_with(
+        rows,
+        query,
+        method,
+        status,
+        kind,
+        matched_ids,
+    ) {
         let (start, end) = row_span(&rows[index]);
         range = Some(match range {
             Some((low, high)) => (low.min(start), high.max(end)),
@@ -377,6 +414,7 @@ pub(in crate::frontend) fn traffic_move_target(
 
 /// Builds the visible list: flat requests, or a domain tree whose collapsed
 /// groups keep only their summary line.
+#[cfg(test)]
 pub(in crate::frontend) fn traffic_items(
     rows: &[Value],
     query: &str,
@@ -385,7 +423,38 @@ pub(in crate::frontend) fn traffic_items(
     grouped: bool,
     collapsed: &std::collections::HashSet<String>,
 ) -> Vec<TrafficItem> {
-    let shown = traffic_filter_indices(rows, query, method, status);
+    traffic_items_with(
+        rows,
+        query,
+        method,
+        status,
+        "",
+        &std::collections::HashSet::new(),
+        grouped,
+        collapsed,
+    )
+}
+
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+pub(in crate::frontend) fn traffic_items_with(
+    rows: &[Value],
+    query: &str,
+    method: &str,
+    status: &str,
+    kind: &str,
+    matched_ids: &std::collections::HashSet<u64>,
+    grouped: bool,
+    collapsed: &std::collections::HashSet<String>,
+) -> Vec<TrafficItem> {
+    let shown = super::traffic_kind::traffic_filter_indices_with(
+        rows,
+        query,
+        method,
+        status,
+        kind,
+        matched_ids,
+    );
     if !grouped {
         return shown
             .into_iter()
@@ -1169,6 +1238,7 @@ impl Desktop {
         methods: &[String],
         method: &str,
         status: &str,
+        kind: &str,
         grouped: bool,
         all_collapsed: bool,
         cx: &mut Context<Self>,
@@ -1257,6 +1327,30 @@ impl Desktop {
                 None,
             ));
         }
+        let mut kind_row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(4.))
+            .child(group_label(label("connections.traffic.kindFilter.label")))
+            .child(chip(
+                "traffic-kind-filter-all".into(),
+                label("connections.traffic.kindFilter.all"),
+                kind.is_empty(),
+                "kind",
+                json!(""),
+                None,
+            ));
+        for item in ["api", "sse", "ws", "error", "matched", "static", "document"] {
+            kind_row = kind_row.child(chip(
+                format!("traffic-kind-filter-{item}"),
+                label(&format!("connections.traffic.kindFilter.{item}")),
+                kind.eq_ignore_ascii_case(item),
+                "kind",
+                json!(item),
+                None,
+            ));
+        }
         let mut status_row = div()
             .flex()
             .flex_wrap()
@@ -1336,6 +1430,7 @@ impl Desktop {
             .border_b_1()
             .border_color(p.stroke)
             .child(methods_row)
+            .child(kind_row)
             .child(status_row)
             .into_any_element()
     }
@@ -2126,23 +2221,42 @@ impl Desktop {
         let ca_path = text(&status, "caPath");
         let method_filter = self.traffic_method.clone();
         let status_filter = self.traffic_status_class.clone();
+        let kind_filter = self.traffic_kind.clone();
         let grouped = self.traffic_grouped;
         let collapsed = self.traffic_collapsed.clone();
-        let filtered =
-            !self.query.trim().is_empty() || !method_filter.is_empty() || !status_filter.is_empty();
-        let shown = traffic_items(
+        let matched_ids = super::traffic_kind::diagnosis_matched_ids(&self.traffic_diagnosis);
+        let filtered = !self.query.trim().is_empty()
+            || !method_filter.is_empty()
+            || !status_filter.is_empty()
+            || !kind_filter.is_empty();
+        let shown = super::traffic_kind::traffic_items_with(
             &self.traffic_rows,
             &self.query,
             &method_filter,
             &status_filter,
+            &kind_filter,
+            &matched_ids,
             grouped,
             &collapsed,
         );
-        let window_range = traffic_window(
+        let shown_count = super::traffic_kind::traffic_filter_indices_with(
             &self.traffic_rows,
             &self.query,
             &method_filter,
             &status_filter,
+            &kind_filter,
+            &matched_ids,
+        )
+        .len();
+        let total_rows = self.traffic_rows.len();
+        let hidden_count = total_rows.saturating_sub(shown_count);
+        let window_range = traffic_window_with(
+            &self.traffic_rows,
+            &self.query,
+            &method_filter,
+            &status_filter,
+            &kind_filter,
+            &matched_ids,
         )
         .unwrap_or((0, 1));
         let methods = traffic_methods(&self.traffic_rows, &method_filter);
@@ -2165,6 +2279,7 @@ impl Desktop {
             &methods,
             &method_filter,
             &status_filter,
+            &kind_filter,
             grouped,
             all_collapsed,
             cx,
@@ -2192,6 +2307,7 @@ impl Desktop {
             let rows = self.traffic_rows.clone();
             let entries = Arc::new(shown.clone());
             let collapsed = collapsed.clone();
+            let matched_ids = Arc::new(matched_ids.clone());
             let selected = self.traffic_selected;
             let compare = self.traffic_compare;
             let owner = cx.entity().downgrade();
@@ -2544,6 +2660,12 @@ impl Desktop {
                                                             .with_highlights(highlights),
                                                     ),
                                                 )
+                                                .child(super::traffic_kind::traffic_badges(
+                                                    row,
+                                                    &matched_ids,
+                                                    id,
+                                                    &p,
+                                                ))
                                                 .child(
                                                     gpui_kit::base::Button::new((
                                                         "traffic-row-copy",
@@ -2682,6 +2804,48 @@ impl Desktop {
                 )
                 .into_any_element()
         };
+        let count_notice = filtered.then(|| {
+            div()
+                .flex_shrink_0()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .px_2()
+                .py_1()
+                .border_b_1()
+                .border_color(p.stroke)
+                .bg(p.accent.opacity(0.08))
+                .text_size(theme::font(11.))
+                .text_color(p.muted)
+                .child(tr!(
+                    "connections.traffic.filter.count",
+                    total = total_rows,
+                    shown = shown_count
+                ))
+                .when(hidden_count > 0, |d| {
+                    d.child(tr!(
+                        "connections.traffic.filter.hidden",
+                        hidden = hidden_count
+                    ))
+                })
+                .child(
+                    self.btn_small(
+                        "traffic-clear-filters",
+                        label("connections.traffic.filter.clear"),
+                        Some("CloseIcon"),
+                        widgets::Tone::Ghost,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.act(
+                            Action::Traffic("clearFilters".into(), Value::Null),
+                            window,
+                            cx,
+                        );
+                    })),
+                )
+                .into_any_element()
+        });
         let left = div()
             .flex_1()
             .min_w_0()
@@ -2689,6 +2853,7 @@ impl Desktop {
             .flex()
             .flex_col()
             .child(toolbar)
+            .when_some(count_notice, |d, notice| d.child(notice))
             .child(list);
 
         let wide = self.traffic_wide(window);
@@ -3479,6 +3644,8 @@ impl Desktop {
                     );
                 })),
             );
+        let matched_ids = super::traffic_kind::diagnosis_matched_ids(&self.traffic_diagnosis);
+        let row_id = summary["id"].as_u64().unwrap_or(0);
         let mut head =
             div()
                 .flex_shrink_0()
@@ -3508,6 +3675,12 @@ impl Desktop {
                                 .text_color(color)
                                 .child(status_label(summary)),
                         )
+                        .child(super::traffic_kind::traffic_badges(
+                            summary,
+                            &matched_ids,
+                            row_id,
+                            &p,
+                        ))
                         .child(div().text_size(theme::font(12.)).text_color(p.muted).child(
                             format!(
                                 "{} · {} · {}",

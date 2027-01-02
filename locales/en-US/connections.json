@@ -154,6 +154,33 @@
         "placeholder": "Composing a new request and editing a captured request before resending will be added here in a later update."
       }
     },
+    "kindFilter": {
+      "label": "Kind",
+      "all": "All",
+      "api": "API",
+      "sse": "SSE",
+      "ws": "WS",
+      "error": "Error",
+      "matched": "Rule match",
+      "static": "Static asset",
+      "document": "Document",
+      "other": "Other"
+    },
+    "kindTooltip": {
+      "api": "Classified as API because the response is JSON or XML, or the request uses POST, PUT and similar methods.",
+      "sse": "The response Content-Type is text/event-stream.",
+      "ws": "The request has Upgrade: websocket or the response status is 101.",
+      "static": "A static asset response such as an image, stylesheet, script or font.",
+      "document": "An HTML document response.",
+      "other": "The kind could not be classified from the observed information.",
+      "error": "The flow has a network error or an HTTP status of 400 or higher.",
+      "matched": "A diagnosis rule, rewrite or breakpoint applied to this flow."
+    },
+    "filter": {
+      "count": "Showing {shown} of {total}",
+      "hidden": "{hidden} hidden by filters",
+      "clear": "Clear filters"
+    },
     "installCa": "Install CA certificate",
     "clear": "Clear history",
     "allMethods": "All",
@@ -168,7 +195,7 @@
     "caUnavailable": "Could not create the CA certificate",
     "caPath": "CA certificate: {path}",
     "count": "{count} of {total}",
-    "search": "Method, address or status (e.g. status:4xx method:post)",
+    "search": "Method, address, status or kind (e.g. status:4xx method:post kind:api)",
     "startHint": "Start opens the proxy on {address}. Set the HTTP proxy of a browser or app to this address.",
     "empty": "No traffic captured yet. Set the HTTP proxy of a browser or app to {address}.",
     "noMatch": "No matching traffic",

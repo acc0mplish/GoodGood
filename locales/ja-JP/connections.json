@@ -154,6 +154,33 @@
         "placeholder": "新しいリクエストの作成とキャプチャしたリクエストの編集後の再送信は今後の更新でここに追加されます。"
       }
     },
+    "kindFilter": {
+      "label": "種類",
+      "all": "すべて",
+      "api": "API",
+      "sse": "SSE",
+      "ws": "WS",
+      "error": "エラー",
+      "matched": "ルール一致",
+      "static": "静的リソース",
+      "document": "ドキュメント",
+      "other": "その他"
+    },
+    "kindTooltip": {
+      "api": "応答が JSON または XML、またはリクエストが POST・PUT などのメソッドのため API に分類しました。",
+      "sse": "応答の Content-Type が text/event-stream です。",
+      "ws": "リクエストに Upgrade: websocket があるか、応答のステータスが 101 です。",
+      "static": "画像、スタイルシート、スクリプト、フォントなどの静的なリソース応答です。",
+      "document": "HTML ドキュメントの応答です。",
+      "other": "観測した情報では種類を分類できませんでした。",
+      "error": "ネットワークエラーがあるか、HTTP ステータスが 400 以上です。",
+      "matched": "診断ルール、rewrite、またはブレークポイントがこのフローに適用されました。"
+    },
+    "filter": {
+      "count": "全体 {total} 件中 {shown} 件を表示",
+      "hidden": "フィルターで {hidden} 件が非表示",
+      "clear": "フィルター解除"
+    },
     "installCa": "CA 証明書をインストール",
     "clear": "履歴を消去",
     "allMethods": "すべて",
@@ -168,7 +195,7 @@
     "caUnavailable": "CA 証明書を作成できませんでした",
     "caPath": "CA 証明書：{path}",
     "count": "{total} 件中 {count} 件",
-    "search": "メソッド、アドレス、状態（例：status:4xx method:post）",
+    "search": "メソッド、アドレス、状態、種類（例：status:4xx method:post kind:api）",
     "startHint": "開始すると {address} でプロキシを開きます。ブラウザーまたはアプリの HTTP プロキシをこのアドレスに設定します。",
     "empty": "まだトラフィックを記録していません。ブラウザーまたはアプリの HTTP プロキシを {address} に設定します。",
     "noMatch": "一致するトラフィックがありません",

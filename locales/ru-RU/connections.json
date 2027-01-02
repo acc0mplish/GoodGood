@@ -120,7 +120,8 @@
     "folder": "папка CA",
     "fingerprint": "отпечаток CA",
     "frames": "кадры WebSocket",
-    "env": "команда окружения"
+    "env": "команда окружения",
+    "sse": "события SSE"
   },
   "view": {
     "connections": "Подключения",
@@ -214,6 +215,21 @@
     "clear": "Очистить историю",
     "allMethods": "Все",
     "filterError": "Ошибка",
+    "paused": "Пауза",
+    "pause": "Пауза",
+    "resume": "Продолжить",
+    "lastRecorded": "Последняя запись {time}",
+    "noRecorded": "Записей пока нет",
+    "trimmed": "Старые записи удалены ({dropped}) после достижения лимита {limit} записей",
+    "capture": {
+      "title": "Настройки захвата",
+      "limit": "Хранить записей",
+      "limitHint": "100–10 000",
+      "clearOnStart": "Очищать предыдущие записи при запуске прокси",
+      "apply": "Применить",
+      "close": "Закрыть",
+      "pausedHint": "Очистка на паузе сразу очищает текущий список; новые записи не добавляются до продолжения."
+    },
     "viewList": "Список",
     "viewTree": "Дерево водопада",
     "groupCount": "{count} запросов",
@@ -284,7 +300,48 @@
     "tab": {
       "request": "Запрос",
       "response": "Ответ",
-      "frames": "WebSocket {count}"
+      "frames": "WebSocket {count}",
+      "sse": "SSE {count}"
+    },
+    "filterKind": "Тип",
+    "kind": {
+      "all": "Все",
+      "sse": "SSE",
+      "websocket": "WebSocket"
+    },
+    "sse": {
+      "title": "Поток SSE",
+      "streaming": "Идёт",
+      "ended": "Завершён",
+      "events": "Событий: {count}",
+      "comments": "Комментариев: {count}",
+      "firstEvent": "Первое событие {time}",
+      "lastActivity": "Последняя активность {time}",
+      "noActivity": "Нет активности",
+      "truncated": "Часть событий отброшена. Показаны последние {remaining} (отброшено {dropped}).",
+      "itemTruncated": "Тело события слишком длинное; показано начало",
+      "comment": "Комментарий",
+      "id": "id",
+      "retry": "retry",
+      "end": {
+        "completed": "Завершено",
+        "upstreamError": "Ошибка вышестоящего сервера",
+        "clientClosed": "Клиент закрыл соединение",
+        "timeout": "Тайм-аут",
+        "error": "Ошибка"
+      }
+    },
+    "ws": {
+      "all": "Все",
+      "sent": "Отправлено",
+      "received": "Получено",
+      "summary": "Отправлено {sent} · {sentBytes} / Получено {received} · {receivedBytes}",
+      "loadMore": "Загрузить более ранние кадры",
+      "truncated": "Часть ранних кадров отброшена. Показаны последние {kept} (отброшено {dropped}).",
+      "previewTruncated": "Показано только начало кадра",
+      "binaryPreview": "Предпросмотр двоичного кадра (hex)",
+      "save": "Сохранить кадр",
+      "noFramesInDirection": "В этом направлении нет кадров"
     },
     "copyCurl": "Копировать как curl",
     "download": "Скачать",
@@ -375,6 +432,7 @@
       "baselineTooLarge": "Файл эталона слишком велик",
       "invalidRules": "Правила не являются массивом JSON",
       "invalidLimit": "Неверное значение допуска",
+      "invalidCaptureLimit": "Число хранимых записей должно быть от 100 до 10 000.",
       "exportFailed": "Не удалось сохранить сертификат CA",
       "folderFailed": "Не удалось открыть папку CA",
       "checkFailed": "Не удалось проверить доверие CA",

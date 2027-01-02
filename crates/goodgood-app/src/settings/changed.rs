@@ -40,6 +40,8 @@ pub const EXCLUDED_SETTINGS: &[&str] = &[
     "trafficBaselineLatencyMs",
     "trafficBaselineLatencyPercent",
     "trafficBaselineErrorRatePercent",
+    "trafficCaptureLimit",
+    "trafficClearOnStart",
     // Rule fields the settings page does not edit; the usage thresholds are
     // edited through the shared usage thresholds instead.
     "alerts.rules.0.enabled",

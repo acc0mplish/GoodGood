@@ -281,14 +281,47 @@ impl Desktop {
                         "connections.traffic.captureStatus.records",
                         count = count
                     )),
+            )
+            .child(
+                self.btn_small(
+                    "traffic-capture-settings",
+                    label("connections.traffic.capture.title"),
+                    Some("SettingsIcon"),
+                    if self.traffic_capture_open {
+                        widgets::Tone::Accent
+                    } else {
+                        widgets::Tone::Ghost
+                    },
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.act(
+                        Action::Traffic("captureToggle".into(), Value::Null),
+                        window,
+                        cx,
+                    );
+                })),
             );
         if paused {
-            strip = strip.child(
-                div()
-                    .text_size(theme::font(12.))
-                    .text_color(p.io)
-                    .child(label("connections.traffic.captureStatus.paused")),
-            );
+            let last = status["lastRecordedAt"].as_u64();
+            strip = strip
+                .child(
+                    div()
+                        .text_size(theme::font(12.))
+                        .text_color(p.io)
+                        .child(label("connections.traffic.captureStatus.paused")),
+                )
+                .child(
+                    div()
+                        .text_size(theme::font(12.))
+                        .text_color(p.io)
+                        .child(match last {
+                            Some(time) => tr!(
+                                "connections.traffic.lastRecorded",
+                                time = crate::frontend::pages::traffic::clock(time)
+                            ),
+                            None => label("connections.traffic.noRecorded"),
+                        }),
+                );
         }
         let clients = status["clients"].as_array().cloned().unwrap_or_default();
         if running && !clients.is_empty() {
@@ -333,7 +366,7 @@ impl Desktop {
                     .text_size(theme::font(12.))
                     .text_color(p.io)
                     .child(tr!(
-                        "connections.traffic.diagnosis.coverageLimit",
+                        "connections.traffic.trimmed",
                         limit = status["max_rows"].as_u64().unwrap_or(400),
                         dropped = status["dropped"].as_u64().unwrap_or(0)
                     )),
@@ -984,16 +1017,18 @@ impl Desktop {
                             .into_any_element()
                     }
                 });
-        let limits = self
-            .debug_card(label("connections.traffic.debug.environment.limitsTitle"))
-            .child(
+        let mut limits =
+            self.debug_card(label("connections.traffic.debug.environment.limitsTitle"));
+        if self.traffic_capture_open {
+            limits = limits.child(self.traffic_capture_panel(&status, window, cx));
+        } else {
+            limits = limits.child(
                 div()
                     .text_size(theme::font(12.))
                     .text_color(p.muted)
-                    .child(label(
-                        "connections.traffic.debug.environment.limitsPlaceholder",
-                    )),
+                    .child(label("connections.traffic.debug.environment.limitsPlaceholder")),
             );
+        }
         let guide = self.traffic_guide.then(|| {
             self.traffic_guide_panel(
                 &address,

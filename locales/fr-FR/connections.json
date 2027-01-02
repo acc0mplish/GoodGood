@@ -120,7 +120,8 @@
     "folder": "dossier de la CA",
     "fingerprint": "empreinte de la CA",
     "frames": "frames WebSocket",
-    "env": "commande d’environnement"
+    "env": "commande d’environnement",
+    "sse": "événements SSE"
   },
   "view": {
     "connections": "Connexions",
@@ -214,6 +215,21 @@
     "clear": "Effacer l'historique",
     "allMethods": "Tous",
     "filterError": "Erreur",
+    "paused": "En pause",
+    "pause": "Pause",
+    "resume": "Reprendre",
+    "lastRecorded": "Dernier enregistrement {time}",
+    "noRecorded": "Aucun enregistrement",
+    "trimmed": "Des enregistrements anciens ont été supprimés ({dropped}) après avoir atteint la limite de {limit} enregistrements",
+    "capture": {
+      "title": "Paramètres de capture",
+      "limit": "Enregistrements à conserver",
+      "limitHint": "100–10 000",
+      "clearOnStart": "Effacer les enregistrements précédents au démarrage du proxy",
+      "apply": "Appliquer",
+      "close": "Fermer",
+      "pausedHint": "Effacer pendant la pause vide immédiatement la liste actuelle ; aucun nouvel enregistrement n’est ajouté avant la reprise."
+    },
     "viewList": "Liste",
     "viewTree": "Arbre en cascade",
     "groupCount": "{count} requêtes",
@@ -284,7 +300,48 @@
     "tab": {
       "request": "Requête",
       "response": "Réponse",
-      "frames": "WebSocket {count}"
+      "frames": "WebSocket {count}",
+      "sse": "SSE {count}"
+    },
+    "filterKind": "Type",
+    "kind": {
+      "all": "Tous",
+      "sse": "SSE",
+      "websocket": "WebSocket"
+    },
+    "sse": {
+      "title": "Flux SSE",
+      "streaming": "En cours",
+      "ended": "Terminé",
+      "events": "{count} événements",
+      "comments": "{count} commentaires",
+      "firstEvent": "Premier événement {time}",
+      "lastActivity": "Dernière activité {time}",
+      "noActivity": "Aucune activité",
+      "truncated": "Certains événements ont été supprimés. Les {remaining} derniers sont affichés ({dropped} supprimés).",
+      "itemTruncated": "Le corps de l’événement est long ; seul le début est affiché",
+      "comment": "Commentaire",
+      "id": "id",
+      "retry": "retry",
+      "end": {
+        "completed": "Terminé normalement",
+        "upstreamError": "Erreur amont",
+        "clientClosed": "Client fermé",
+        "timeout": "Expiration",
+        "error": "Erreur"
+      }
+    },
+    "ws": {
+      "all": "Tous",
+      "sent": "Envoyés",
+      "received": "Reçus",
+      "summary": "Envoyés {sent} · {sentBytes} / Reçus {received} · {receivedBytes}",
+      "loadMore": "Charger les frames précédents",
+      "truncated": "Certaines frames précédentes ont été supprimées. Les {kept} dernières sont affichées ({dropped} supprimées).",
+      "previewTruncated": "Seul le début de la frame est affiché",
+      "binaryPreview": "Aperçu de la frame binaire (hex)",
+      "save": "Enregistrer la frame",
+      "noFramesInDirection": "Aucune frame dans cette direction"
     },
     "copyCurl": "Copier en curl",
     "download": "Télécharger",
@@ -375,6 +432,7 @@
       "baselineTooLarge": "Le fichier de référence est trop volumineux",
       "invalidRules": "Les règles ne sont pas un tableau JSON",
       "invalidLimit": "Valeur de limite invalide",
+      "invalidCaptureLimit": "Le nombre d’enregistrements à conserver doit être compris entre 100 et 10 000.",
       "exportFailed": "Le certificat CA n’a pas pu être enregistré",
       "folderFailed": "Le dossier de la CA n’a pas pu être ouvert",
       "checkFailed": "La confiance de la CA n’a pas pu être vérifiée",

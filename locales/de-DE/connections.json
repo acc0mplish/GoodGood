@@ -120,7 +120,8 @@
     "folder": "CA-Ordner",
     "fingerprint": "CA-Fingerabdruck",
     "frames": "WebSocket-Frames",
-    "env": "Umgebungsbefehl"
+    "env": "Umgebungsbefehl",
+    "sse": "SSE-Ereignisse"
   },
   "view": {
     "connections": "Verbindungen",
@@ -214,6 +215,21 @@
     "clear": "Verlauf löschen",
     "allMethods": "Alle",
     "filterError": "Fehler",
+    "paused": "Pausiert",
+    "pause": "Pausieren",
+    "resume": "Fortsetzen",
+    "lastRecorded": "Zuletzt aufgezeichnet {time}",
+    "noRecorded": "Noch nichts aufgezeichnet",
+    "trimmed": "Ältere Einträge wurden bei Erreichen des Limits von {limit} Einträgen verworfen ({dropped} verworfen)",
+    "capture": {
+      "title": "Aufzeichnungseinstellungen",
+      "limit": "Aufzubewahrende Einträge",
+      "limitHint": "100–10.000",
+      "clearOnStart": "Vorherige Einträge beim Starten des Proxys löschen",
+      "apply": "Anwenden",
+      "close": "Schließen",
+      "pausedHint": "Beim Löschen in der Pause wird die aktuelle Liste sofort geleert; neue Einträge werden erst nach dem Fortsetzen hinzugefügt."
+    },
     "viewList": "Liste",
     "viewTree": "Wasserfallbaum",
     "groupCount": "{count} Anfragen",
@@ -284,7 +300,48 @@
     "tab": {
       "request": "Anfrage",
       "response": "Antwort",
-      "frames": "WebSocket {count}"
+      "frames": "WebSocket {count}",
+      "sse": "SSE {count}"
+    },
+    "filterKind": "Art",
+    "kind": {
+      "all": "Alle",
+      "sse": "SSE",
+      "websocket": "WebSocket"
+    },
+    "sse": {
+      "title": "SSE-Stream",
+      "streaming": "Läuft",
+      "ended": "Beendet",
+      "events": "{count} Ereignisse",
+      "comments": "{count} Kommentare",
+      "firstEvent": "Erstes Ereignis {time}",
+      "lastActivity": "Letzte Aktivität {time}",
+      "noActivity": "Keine Aktivität",
+      "truncated": "Einige Ereignisse wurden verworfen. Die letzten {remaining} werden angezeigt ({dropped} verworfen).",
+      "itemTruncated": "Der Ereignisinhalt ist lang; nur der Anfang wird angezeigt",
+      "comment": "Kommentar",
+      "id": "id",
+      "retry": "retry",
+      "end": {
+        "completed": "Abgeschlossen",
+        "upstreamError": "Upstream-Fehler",
+        "clientClosed": "Client getrennt",
+        "timeout": "Zeitüberschreitung",
+        "error": "Fehler"
+      }
+    },
+    "ws": {
+      "all": "Alle",
+      "sent": "Gesendet",
+      "received": "Empfangen",
+      "summary": "Gesendet {sent} · {sentBytes} / Empfangen {received} · {receivedBytes}",
+      "loadMore": "Frühere Frames laden",
+      "truncated": "Einige frühere Frames wurden verworfen. Die letzten {kept} werden angezeigt ({dropped} verworfen).",
+      "previewTruncated": "Nur der Anfang des Frames wird angezeigt",
+      "binaryPreview": "Binär-Frame-Vorschau (hex)",
+      "save": "Frame speichern",
+      "noFramesInDirection": "Keine Frames in dieser Richtung"
     },
     "copyCurl": "Als curl kopieren",
     "download": "Herunterladen",
@@ -375,6 +432,7 @@
       "baselineTooLarge": "Die Referenzdatei ist zu groß",
       "invalidRules": "Regeln sind kein JSON-Array",
       "invalidLimit": "Ungültiger Grenzwert",
+      "invalidCaptureLimit": "Aufzubewahrende Einträge müssen zwischen 100 und 10.000 liegen.",
       "exportFailed": "CA-Zertifikat konnte nicht gespeichert werden",
       "folderFailed": "CA-Ordner konnte nicht geöffnet werden",
       "checkFailed": "CA-Vertrauen konnte nicht geprüft werden",

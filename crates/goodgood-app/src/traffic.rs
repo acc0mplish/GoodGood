@@ -40,11 +40,14 @@ use tokio_rustls::{
 pub mod ai;
 mod breakpoint;
 pub mod ca_trust;
+mod capture;
 mod compose;
 mod diagnosis;
+mod frames;
 pub mod kind;
 mod rewrite;
 pub mod scope;
+mod sse;
 pub use breakpoint::{
     BREAKPOINT_BODY_LIMIT, BreakpointRule, DEFAULT_BREAKPOINT_TIMEOUT_MS, HeaderCondition,
     MAX_ABORT_BODY_BYTES, MAX_BREAKPOINT_RULES, MAX_BREAKPOINT_TIMEOUT_MS, MAX_PENDING_BREAKPOINTS,
@@ -52,6 +55,7 @@ pub use breakpoint::{
     parse_match_rule, valid_token, wildcard_match,
 };
 pub use ca_trust::{CaTrust, TrustState};
+pub use capture::{CAPTURE_DEFAULT, CAPTURE_MAX, CAPTURE_MIN};
 pub use compose::{MAX_REPLAY_HEADERS, ReplayRequest, RequestOrigin};
 pub use diagnosis::{
     BASELINE_FORMAT, BASELINE_VERSION, Baseline, Certainty, CompareCounts, CompareLimits,
@@ -62,6 +66,7 @@ pub use diagnosis::{
     diagnose, end_reason, host_health, mask_headers, mask_query, mask_url, parse_rules,
     route_health,
 };
+pub use frames::{Frame, FrameStats};
 pub use kind::{FlowKind, KindInput, classify};
 pub use rewrite::{
     AppliedRule, HeaderOp, MAX_REWRITE_CHANGES, MAX_REWRITE_DELAY_MS, MAX_REWRITE_GROUPS,
@@ -70,6 +75,7 @@ pub use rewrite::{
     apply_header_ops, parse_rewrites, record_change, record_header_changes, set_header,
 };
 pub use scope::{CaptureScope, HostAction, ScopeMode};
+pub use sse::{SseItem, SseView};
 
 /// The longest body preview kept for a request or response.
 const PREVIEW_LIMIT: usize = 64 * 1024;
@@ -77,11 +83,12 @@ const PREVIEW_LIMIT: usize = 64 * 1024;
 const BODY_LIMIT: usize = 32 * 1024 * 1024;
 /// The largest decoded body written to a file.
 const DOWNLOAD_LIMIT: usize = 64 * 1024 * 1024;
-/// The longest WebSocket frame kept, and how many frames one exchange keeps.
+/// The longest WebSocket frame preview kept, and how many frames one exchange
+/// imports from a HAR document.
 const FRAME_LIMIT: usize = 64 * 1024;
-const MAX_FRAMES: usize = 200;
-/// The number of exchanges kept in memory; older ones are dropped.
-const MAX_ROWS: usize = 400;
+const MAX_FRAMES: usize = frames::MAX_FRAMES;
+/// The default number of exchanges kept in memory; older ones are dropped.
+const MAX_ROWS: usize = capture::CAPTURE_DEFAULT;
 /// A request or response header block larger than this is refused.
 const HEAD_LIMIT: usize = 64 * 1024;
 /// Bodies are relayed in chunks of this size.
@@ -154,6 +161,11 @@ pub struct Status {
     pub max_rows: usize,
     /// Oldest exchanges dropped after the capture reached `max_rows`.
     pub dropped: u64,
+    /// Whether new exchanges are currently kept out of the history; traffic
+    /// is still relayed while paused.
+    pub paused: bool,
+    /// Arrival time of the last recorded exchange, Unix ms.
+    pub last_recorded_at: Option<u64>,
     /// Requested port when the proxy moved to another free port.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fallback_from: Option<u16>,
@@ -269,6 +281,14 @@ pub struct Summary {
     pub request_size: usize,
     pub response_size: usize,
     pub frames: usize,
+    /// Frames seen in both directions, including dropped ones.
+    pub frame_total: u64,
+    /// Whether the response is a `text/event-stream` stream.
+    pub sse: bool,
+    /// Data events seen in an SSE stream, including dropped items.
+    pub sse_events: u64,
+    /// Comment lines seen in an SSE stream, including dropped items.
+    pub sse_comments: u64,
     pub timings: Timings,
     /// Set when the connection was tunneled without TLS interception:
     /// `bypass` (bypass host list) or `outOfScope` (outside the target list).
@@ -302,22 +322,16 @@ pub struct PayloadView {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Frame {
-    pub time: u64,
-    pub direction: String,
-    pub kind: String,
-    pub text: String,
-    pub size: usize,
-    pub truncated: bool,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct Detail {
     pub summary: Summary,
     pub request: PayloadView,
     pub response: PayloadView,
     pub frames: Vec<Frame>,
+    /// Direction counts and truncation state for the WebSocket frames.
+    pub frame_stats: FrameStats,
+    /// Parsed server-sent events when the response is `text/event-stream`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sse: Option<SseView>,
 }
 
 /// One aligned line of a side-by-side comparison. `kind` is `same`, `changed`,
@@ -435,7 +449,8 @@ struct Exchange {
     ai_read: Option<AiRead>,
     request: Payload,
     response: Payload,
-    frames: Vec<Frame>,
+    frames: frames::FrameStore,
+    sse: Option<sse::SseStream>,
     breakpoint: Option<BreakpointTrace>,
     rewrite: Option<RewriteTrace>,
     origin: Option<RequestOrigin>,
@@ -463,6 +478,10 @@ impl Exchange {
             request_size: self.request.size,
             response_size: self.response.size,
             frames: self.frames.len(),
+            frame_total: self.frames.stats().total,
+            sse: self.is_sse(),
+            sse_events: self.sse.as_ref().map_or(0, sse::SseStream::events),
+            sse_comments: self.sse.as_ref().map_or(0, sse::SseStream::comments),
             timings: self.timings.clone(),
             tunneled: self.tunneled.clone(),
             ai_read: self.ai_read.clone(),
@@ -472,12 +491,24 @@ impl Exchange {
             origin: self.origin.clone(),
         }
     }
+    fn is_sse(&self) -> bool {
+        self.sse.is_some() || self.content_type.eq_ignore_ascii_case("text/event-stream")
+    }
+    /// Appends relayed response bytes and feeds the SSE parser when active.
+    fn append_response(&mut self, data: &[u8]) {
+        self.response.append(data);
+        if let Some(sse) = self.sse.as_mut() {
+            sse.feed(data, now_ms());
+        }
+    }
     fn detail(&self) -> Detail {
         Detail {
             summary: self.summary(),
             request: self.request.view(),
             response: self.response.view(),
-            frames: self.frames.clone(),
+            frames: self.frames.frames().to_vec(),
+            frame_stats: self.frames.stats(),
+            sse: self.sse.as_ref().map(sse::SseStream::view),
         }
     }
     fn facts(&self) -> diagnosis::RowFacts {
@@ -503,6 +534,13 @@ impl Exchange {
 
 fn facts_of(rows: &VecDeque<Exchange>) -> Vec<diagnosis::RowFacts> {
     rows.iter().map(Exchange::facts).collect()
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
 }
 
 fn clip_text(text: &str, max: usize) -> String {
@@ -541,11 +579,14 @@ struct History {
     next_id: u64,
     revision: u64,
     error: Option<String>,
-    /// How many rows the list holds; 400 while capturing, the imported count
-    /// for an offline HAR view.
+    /// How many rows the list holds; the capture limit while capturing, the
+    /// imported count for an offline HAR view.
     limit: usize,
     /// Oldest rows dropped since the capture started or was last cleared.
     dropped: u64,
+    /// True while the rows came from an imported HAR document.
+    imported: bool,
+    capture: capture::CaptureState,
 }
 
 impl Default for History {
@@ -557,6 +598,8 @@ impl Default for History {
             error: None,
             limit: MAX_ROWS,
             dropped: 0,
+            imported: false,
+            capture: capture::CaptureState::default(),
         }
     }
 }
@@ -911,6 +954,23 @@ impl Traffic {
                 "runtimeUnavailable"
             });
         }
+        {
+            let mut history = self.inner.history.lock().unwrap();
+            let resumed = history.capture.resumed();
+            let cleared = if history.capture.clear_on_start {
+                history.rows.clear();
+                history.dropped = 0;
+                history.limit = history.capture.limit;
+                history.imported = false;
+                history.capture.cleared();
+                true
+            } else {
+                false
+            };
+            if resumed || cleared {
+                history.revision = history.revision.wrapping_add(1);
+            }
+        }
         log::info!("traffic proxy started; address=127.0.0.1:{bound}");
         Ok(self.status())
     }
@@ -928,6 +988,12 @@ impl Traffic {
             }
             log::info!("traffic proxy stopped; port={port}");
         }
+        {
+            let mut history = self.inner.history.lock().unwrap();
+            if history.capture.resumed() {
+                history.revision = history.revision.wrapping_add(1);
+            }
+        }
         self.status()
     }
 
@@ -935,29 +1001,65 @@ impl Traffic {
         {
             let mut history = self.inner.history.lock().unwrap();
             history.rows.clear();
-            history.limit = MAX_ROWS;
+            history.limit = history.capture.limit;
             history.dropped = 0;
+            history.imported = false;
+            history.capture.cleared();
             history.revision = history.revision.wrapping_add(1);
         }
         self.status()
     }
 
+    /// Pauses or resumes recording new exchanges without touching the proxy
+    /// listener or the connections already being relayed.
+    pub fn set_paused(&self, paused: bool) -> Status {
+        {
+            let mut history = self.inner.history.lock().unwrap();
+            if history.capture.set_paused(paused) {
+                history.revision = history.revision.wrapping_add(1);
+            }
+        }
+        self.status()
+    }
+
+    /// Applies the configured history limit and clear-on-start option. The
+    /// limit is clamped to the offered range; clearing on start takes effect
+    /// the next time the proxy starts.
+    pub fn configure_capture(&self, limit: usize, clear_on_start: bool) -> Status {
+        {
+            let mut history = self.inner.history.lock().unwrap();
+            let limit = history.capture.configure(limit, clear_on_start);
+            if !history.imported {
+                history.limit = limit;
+                while history.rows.len() > limit {
+                    history.rows.pop_front();
+                    history.dropped = history.dropped.saturating_add(1);
+                }
+                history.revision = history.revision.wrapping_add(1);
+            }
+        }
+        self.status()
+    }
+
     pub fn status(&self) -> Status {
-        let (count, revision, limit, dropped) = {
+        let (count, revision, limit, dropped, paused, last_recorded_at) = {
             let history = self.inner.history.lock().unwrap();
             (
                 history.rows.len(),
                 history.revision,
                 history.limit,
                 history.dropped,
+                history.capture.paused,
+                history.capture.last_recorded_at,
             )
         };
-        self.inner.status_at(count, revision, limit, dropped)
+        self.inner
+            .status_at(count, revision, limit, dropped, paused, last_recorded_at)
     }
 
     /// The history as of `since`; rows are sent only when it changed.
     pub fn snapshot(&self, since: u64) -> Snapshot {
-        let (rows, count, revision, limit, dropped) = {
+        let (rows, count, revision, limit, dropped, paused, last_recorded_at) = {
             let history = self.inner.history.lock().unwrap();
             let revision = history.revision;
             let rows = (revision != since || since == 0 && !history.rows.is_empty())
@@ -968,10 +1070,14 @@ impl Traffic {
                 revision,
                 history.limit,
                 history.dropped,
+                history.capture.paused,
+                history.capture.last_recorded_at,
             )
         };
         Snapshot {
-            status: self.inner.status_at(count, revision, limit, dropped),
+            status: self
+                .inner
+                .status_at(count, revision, limit, dropped, paused, last_recorded_at),
             rows,
             diagnosis: None,
             pending: self.pending_breakpoints(),
@@ -982,7 +1088,7 @@ impl Traffic {
     /// lock so the findings and rows describe the same snapshot.
     pub fn snapshot_with(&self, since: u64, options: &DiagnosisOptions, now: u64) -> Snapshot {
         let running = self.inner.live.lock().unwrap().is_some();
-        let (rows, diagnosis, count, revision, limit, dropped) = {
+        let (rows, diagnosis, count, revision, limit, dropped, paused, last_recorded_at) = {
             let history = self.inner.history.lock().unwrap();
             let revision = history.revision;
             let send = revision != since || since == 0 && !history.rows.is_empty();
@@ -1002,10 +1108,14 @@ impl Traffic {
                 revision,
                 history.limit,
                 history.dropped,
+                history.capture.paused,
+                history.capture.last_recorded_at,
             )
         };
         Snapshot {
-            status: self.inner.status_at(count, revision, limit, dropped),
+            status: self
+                .inner
+                .status_at(count, revision, limit, dropped, paused, last_recorded_at),
             rows,
             diagnosis,
             pending: self.pending_breakpoints(),
@@ -1153,6 +1263,31 @@ impl Traffic {
         Ok(BodyFile { bytes, filename })
     }
 
+    /// One WebSocket frame as a file: binary frames keep their preview bytes,
+    /// text frames are UTF-8 encoded.
+    pub fn frame_file(&self, id: u64, index: usize) -> Result<BodyFile, &'static str> {
+        let history = self.inner.history.lock().unwrap();
+        let at = history.rows.partition_point(|row| row.id < id);
+        let row = history
+            .rows
+            .get(at)
+            .filter(|row| row.id == id)
+            .ok_or("notFound")?;
+        let frame = row.frames.frame(index).ok_or("notFound")?;
+        let (bytes, extension) = if frame.binary || frame.kind.eq_ignore_ascii_case("BINARY") {
+            (frame.bytes.clone(), "bin")
+        } else {
+            (frame.text.as_bytes().to_vec(), "txt")
+        };
+        if bytes.is_empty() {
+            return Err("emptyBody");
+        }
+        Ok(BodyFile {
+            bytes,
+            filename: format!("frame-{index}.{extension}"),
+        })
+    }
+
     /// The captured history as a HAR 1.2 document, oldest first.
     pub fn har(&self) -> serde_json::Value {
         self.har_with(false)
@@ -1196,6 +1331,7 @@ impl Traffic {
         history.rows = rows.into_iter().collect();
         history.limit = count;
         history.dropped = 0;
+        history.imported = true;
         history.revision = history.revision.wrapping_add(1);
         log::info!("traffic HAR loaded; entries={count}");
         Ok(count)
@@ -1261,7 +1397,8 @@ impl Traffic {
                     ai_read: None,
                     request,
                     response: payload,
-                    frames: Vec::new(),
+                    frames: frames::FrameStore::default(),
+                    sse: None,
                     breakpoint: None,
                     rewrite: None,
                     origin: Some(plan.origin.clone()),
@@ -1293,7 +1430,8 @@ impl Traffic {
                     ai_read: None,
                     request,
                     response: Payload::default(),
-                    frames: Vec::new(),
+                    frames: frames::FrameStore::default(),
+                    sse: None,
                     breakpoint: None,
                     rewrite: None,
                     origin: Some(plan.origin.clone()),
@@ -1301,12 +1439,13 @@ impl Traffic {
             }
         };
         history.rows.push_back(exchange);
-        let cap = MAX_ROWS + HAR_ENTRY_LIMIT;
+        let cap = history.capture.limit.saturating_add(HAR_ENTRY_LIMIT);
         while history.rows.len() > cap {
             history.rows.pop_front();
             history.dropped = history.dropped.saturating_add(1);
         }
         history.limit = history.limit.max(history.rows.len()).min(cap);
+        history.capture.recorded(time);
         history.revision = history.revision.wrapping_add(1);
         new_id
     }
@@ -1676,7 +1815,16 @@ impl Inner {
         drop(live);
         live_error.or_else(|| self.history.lock().unwrap().error.clone())
     }
-    fn status_at(&self, count: usize, revision: u64, max_rows: usize, dropped: u64) -> Status {
+    #[allow(clippy::too_many_arguments)]
+    fn status_at(
+        &self,
+        count: usize,
+        revision: u64,
+        max_rows: usize,
+        dropped: u64,
+        paused: bool,
+        last_recorded_at: Option<u64>,
+    ) -> Status {
         let (running, port, fallback_from) = {
             let live = self.live.lock().unwrap();
             live.as_ref().map_or((false, DEFAULT_PORT, None), |live| {
@@ -1717,6 +1865,8 @@ impl Inner {
             revision,
             max_rows,
             dropped,
+            paused,
+            last_recorded_at,
             fallback_from,
             no_proxy: String::new(),
             clients: Vec::new(),
@@ -1724,15 +1874,18 @@ impl Inner {
     }
     fn begin(&self, head: &RequestHead, url: &str, scheme: &str, peer: SocketAddr) -> u64 {
         let mut history = self.inner_history();
+        let time = now_ms();
+        if !history.capture.recording() {
+            let _ = scheme;
+            let _ = peer;
+            return 0;
+        }
         history.next_id += 1;
         let id = history.next_id;
         let (host, path) = split_url(url);
         history.rows.push_back(Exchange {
             id,
-            time: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis() as u64,
+            time,
             method: head.method.clone(),
             url: url.into(),
             host,
@@ -1761,16 +1914,20 @@ impl Inner {
                 ..Payload::default()
             },
             response: Payload::default(),
-            frames: Vec::new(),
+            frames: frames::FrameStore::default(),
+            sse: None,
             breakpoint: None,
             rewrite: None,
             origin: None,
         });
-        while history.rows.len() > MAX_ROWS {
+        let limit = history.capture.limit;
+        while history.rows.len() > limit {
             history.rows.pop_front();
             history.dropped = history.dropped.saturating_add(1);
         }
-        history.limit = MAX_ROWS;
+        history.limit = limit;
+        history.imported = false;
+        history.capture.recorded(time);
         history.revision = history.revision.wrapping_add(1);
         let _ = scheme;
         let _ = peer;
@@ -1810,7 +1967,8 @@ impl Inner {
             ai_read: None,
             request: Payload::default(),
             response: Payload::default(),
-            frames: Vec::new(),
+            frames: frames::FrameStore::default(),
+            sse: None,
             breakpoint: None,
             rewrite: None,
             origin: None,
@@ -2510,7 +2668,7 @@ fn har_exchange(entry: &serde_json::Value, id: u64) -> Option<Exchange> {
     let response_size = declared_size
         .max(response_bytes.len())
         .max(response_body_size);
-    let mut frames = Vec::new();
+    let mut frames = frames::FrameStore::default();
     if let Some(messages) = entry
         .get("_webSocketMessages")
         .and_then(serde_json::Value::as_array)
@@ -2533,24 +2691,30 @@ fn har_exchange(entry: &serde_json::Value, id: u64) -> Option<Exchange> {
             } else {
                 text
             };
-            frames.push(Frame {
-                time: message
-                    .get("time")
-                    .and_then(serde_json::Value::as_f64)
-                    .map(|value| value.max(0.) as u64)
-                    .unwrap_or(0),
-                direction: if message.get("type").and_then(serde_json::Value::as_str)
-                    == Some("send")
-                {
-                    "sent".into()
+            let time = message
+                .get("time")
+                .and_then(serde_json::Value::as_f64)
+                .map(|value| value.max(0.) as u64)
+                .unwrap_or(0);
+            let direction =
+                if message.get("type").and_then(serde_json::Value::as_str) == Some("send") {
+                    "sent"
                 } else {
-                    "received".into()
-                },
-                kind,
-                text: shown,
-                size,
-                truncated,
-            });
+                    "received"
+                };
+            let frame = if kind.eq_ignore_ascii_case("BINARY") {
+                Frame::binary(
+                    time,
+                    direction,
+                    &kind,
+                    shown.as_bytes().to_vec(),
+                    size,
+                    truncated,
+                )
+            } else {
+                Frame::text(time, direction, &kind, shown, size, truncated)
+            };
+            frames.push(frame);
         }
     }
     let websocket = !frames.is_empty() || matches!(parsed.scheme(), "ws" | "wss");
@@ -2618,6 +2782,7 @@ fn har_exchange(entry: &serde_json::Value, id: u64) -> Option<Exchange> {
             ended: true,
         },
         frames,
+        sse: None,
         breakpoint: None,
         rewrite: None,
         origin: None,
@@ -3072,7 +3237,7 @@ fn har_entry(row: &Exchange, redact: bool) -> serde_json::Value {
                     "type": if frame.direction == "sent" { "send" } else { "receive" },
                     "time": frame.time as f64,
                     "opcode": frame.kind,
-                    "data": frame.text,
+                    "data": if frame.binary { frame.hex.clone() } else { frame.text.clone() },
                 })
             })
             .collect();
@@ -5512,6 +5677,9 @@ where
         row.response_start = Some(receive_start);
         row.timings.wait_ms = Some(wait_start.elapsed().as_millis() as u64);
         row.elapsed_ms = Some(row.started.elapsed().as_millis() as u64);
+        if content_type.eq_ignore_ascii_case("text/event-stream") {
+            row.sse = Some(sse::SseStream::new());
+        }
     });
     let response_chunked =
         header_value(&response.headers, "transfer-encoding").is_some_and(|value| {
@@ -5858,7 +6026,7 @@ where
         if let (Some(inner), Some((id, response))) = (inner, target) {
             let _ = inner.row_mut(id, |row| {
                 if response {
-                    row.response.append(&buf[..n]);
+                    row.append_response(&buf[..n]);
                     record_response_chunk(row, &buf[..n]);
                 } else {
                     row.request.append(&buf[..n]);
@@ -5994,7 +6162,7 @@ where
             .await
             .map_err(|_| relay_io_error("clientWriteFailed"))?;
         let _ = inner.row_mut(id, |row| {
-            row.response.append(&buf[..n]);
+            row.append_response(&buf[..n]);
             record_response_chunk(row, &buf[..n]);
         });
     }
@@ -6011,6 +6179,8 @@ fn parse_chunk_size(line: &[u8]) -> io::Result<usize> {
 }
 
 fn finish(inner: &Inner, id: u64, error: Option<&str>) {
+    let reason = sse::end_reason(error);
+    let now = now_ms();
     let _ = inner.row_mut(id, |row| {
         row.request.ended = true;
         row.response.ended = true;
@@ -6029,6 +6199,9 @@ fn finish(inner: &Inner, id: u64, error: Option<&str>) {
             );
         }
         row.elapsed_ms = Some(row.started.elapsed().as_millis() as u64);
+        if let Some(sse) = row.sse.as_mut() {
+            sse.finish(now, reason);
+        }
     });
 }
 
@@ -6106,11 +6279,7 @@ where
         }
         write.write_all(&buf[..n]).await.map_err(|_| write_code)?;
         parser.feed(&buf[..n], |frame| {
-            let _ = inner.row_mut(id, |row| {
-                if row.frames.len() < MAX_FRAMES {
-                    row.frames.push(frame);
-                }
-            });
+            let _ = inner.row_mut(id, |row| row.frames.push(frame));
         });
     }
 }
@@ -6283,17 +6452,27 @@ impl WsParser {
                 frag_data.extend_from_slice(&preview[..take]);
             }
             let total = total_size.saturating_add(length);
-            let mut frame = Frame {
-                time,
-                direction: self.direction.into(),
-                kind: frag_kind.clone(),
-                text: String::new(),
-                size: usize::try_from(total).unwrap_or(usize::MAX),
-                truncated: total > FRAME_LIMIT as u64,
+            let truncated = total > FRAME_LIMIT as u64;
+            let total_size = usize::try_from(total).unwrap_or(usize::MAX);
+            let frame = if frag_kind == "TEXT" {
+                Frame::text(
+                    time,
+                    self.direction,
+                    &frag_kind,
+                    String::from_utf8_lossy(&frag_data).into_owned(),
+                    total_size,
+                    truncated,
+                )
+            } else {
+                Frame::binary(
+                    time,
+                    self.direction,
+                    &frag_kind,
+                    frag_data.clone(),
+                    total_size,
+                    truncated,
+                )
             };
-            if frag_kind == "TEXT" {
-                frame.text = String::from_utf8_lossy(&frag_data).into_owned();
-            }
             if !header.fin {
                 self.fragmented = Some((frag_kind, frag_data, total));
             }
@@ -6310,19 +6489,20 @@ impl WsParser {
                 self.fragmented = Some((kind.to_owned(), preview, length));
                 return;
             }
-            let text = if header.opcode == 0x1 {
-                String::from_utf8_lossy(&preview).into_owned()
+            let truncated = length > FRAME_LIMIT as u64;
+            let frame = if header.opcode == 0x1 {
+                Frame::text(
+                    time,
+                    self.direction,
+                    kind,
+                    String::from_utf8_lossy(&preview).into_owned(),
+                    size,
+                    truncated,
+                )
             } else {
-                String::new()
+                Frame::binary(time, self.direction, kind, preview, size, truncated)
             };
-            emit(Frame {
-                time,
-                direction: self.direction.into(),
-                kind: kind.into(),
-                text,
-                size,
-                truncated: length > FRAME_LIMIT as u64,
-            });
+            emit(frame);
             return;
         }
         let kind = match header.opcode {
@@ -6344,14 +6524,7 @@ impl WsParser {
             "PING" | "PONG" => String::new(),
             _ => String::new(),
         };
-        emit(Frame {
-            time,
-            direction: self.direction.into(),
-            kind: kind.into(),
-            text,
-            size,
-            truncated: false,
-        });
+        emit(Frame::text(time, self.direction, kind, text, size, false));
     }
 }
 
@@ -6874,7 +7047,8 @@ mod tests {
             ai_read: None,
             request: Payload::default(),
             response: Payload::default(),
-            frames: Vec::new(),
+            frames: frames::FrameStore::default(),
+            sse: None,
             breakpoint: None,
             rewrite: None,
             origin: None,
@@ -6940,14 +7114,19 @@ mod tests {
                 complete: true,
                 ended: true,
             },
-            frames: vec![Frame {
-                time: 1_700_000_000_000,
-                direction: "sent".into(),
-                kind: "TEXT".into(),
-                text: "hi".into(),
-                size: 2,
-                truncated: false,
-            }],
+            frames: {
+                let mut frames = frames::FrameStore::default();
+                frames.push(Frame::text(
+                    1_700_000_000_000,
+                    "sent",
+                    "TEXT",
+                    "hi".into(),
+                    2,
+                    false,
+                ));
+                frames
+            },
+            sse: None,
             breakpoint: None,
             rewrite: None,
             origin: None,
@@ -7157,6 +7336,265 @@ mod tests {
         }
         traffic.stop();
         assert!(!traffic.status().running);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sse_response_is_parsed_and_relayed_byte_for_byte() {
+        let dir = temp_dir("sse");
+        let traffic = Traffic::new(&dir);
+        let status = traffic.start(0).expect("proxy starts");
+        let port = status.port;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (received, wire) = runtime.block_on(async move {
+            let body = ": comment\n\ndata: {\"a\":1}\n\nevent: token\nid: 9\nretry: 2000\ndata: one\ndata: two\n\n";
+            let split = body.len() / 2;
+            let mut wire = Vec::new();
+            for part in [&body.as_bytes()[..split], &body.as_bytes()[split..]] {
+                wire.extend_from_slice(format!("{:x}\r\n", part.len()).as_bytes());
+                wire.extend_from_slice(part);
+                wire.extend_from_slice(b"\r\n");
+            }
+            wire.extend_from_slice(b"0\r\n\r\n");
+            let expected_wire = wire.clone();
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            let origin = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                let mut byte = [0u8; 1];
+                loop {
+                    stream.read_exact(&mut byte).await.unwrap();
+                    request.push(byte[0]);
+                    if request.ends_with(b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                let head = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+                stream.write_all(head).await.unwrap();
+                stream.write_all(&wire).await.unwrap();
+                stream.shutdown().await.unwrap();
+                String::from_utf8_lossy(&request).into_owned()
+            });
+            let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.unwrap();
+            let request = format!(
+                "GET http://127.0.0.1:{origin_port}/events HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: close\r\n\r\n"
+            );
+            client.write_all(request.as_bytes()).await.unwrap();
+            let mut response = Vec::new();
+            client.read_to_end(&mut response).await.unwrap();
+            let _ = origin.await.unwrap();
+            (response, expected_wire)
+        });
+        assert!(received.ends_with(&wire));
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let snapshot = traffic.snapshot(0);
+            if snapshot.rows.as_ref().is_some_and(|rows| {
+                rows.first()
+                    .is_some_and(|row| row.finished && row.sse && row.sse_events == 2)
+            }) {
+                let row = snapshot.rows.unwrap()[0].clone();
+                assert_eq!(row.sse_comments, 1);
+                let id = row.id;
+                let detail = traffic.detail(id).unwrap();
+                let sse = detail.sse.expect("SSE view");
+                assert!(sse.ended);
+                assert!(!sse.streaming);
+                assert_eq!(sse.end_reason, "completed");
+                assert_eq!(sse.events, 2);
+                assert_eq!(sse.comments, 1);
+                assert_eq!(sse.dropped, 0);
+                assert!(!sse.truncated);
+                assert_eq!(sse.items.len(), 3);
+                assert_eq!(sse.items[0].kind, "comment");
+                assert_eq!(sse.items[0].data, " comment");
+                assert_eq!(sse.items[1].kind, "event");
+                assert_eq!(sse.items[1].data, "{\"a\":1}");
+                assert_eq!(sse.items[2].event, "token");
+                assert_eq!(sse.items[2].data, "one\ntwo");
+                assert_eq!(sse.items[2].id, "9");
+                assert_eq!(sse.items[2].retry, Some(2000));
+                assert!(sse.first_event_at.is_some());
+                assert!(sse.last_activity_at.is_some());
+                assert!(detail.response.text.contains("event: token"));
+                break;
+            }
+            assert!(Instant::now() < deadline, "SSE response was not captured");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn capture_limit_pause_clear_and_clear_on_start_control_history() {
+        let dir = temp_dir("capture-settings");
+        let traffic = Traffic::new(&dir);
+        let head = RequestHead {
+            method: "GET".into(),
+            target: "/".into(),
+            version: "HTTP/1.1".into(),
+            headers: Vec::new(),
+        };
+        let peer = SocketAddr::from(([127, 0, 0, 1], 4_000));
+        let status = traffic.configure_capture(5, false);
+        assert_eq!(status.max_rows, capture::CAPTURE_MIN);
+        for _ in 0..105 {
+            traffic
+                .inner
+                .begin(&head, "http://example.test/", "http", peer);
+        }
+        let status = traffic.status();
+        assert_eq!(status.count, 100);
+        assert_eq!(status.max_rows, 100);
+        assert_eq!(status.dropped, 5);
+        assert!(status.last_recorded_at.is_some());
+        assert!(!status.paused);
+
+        let status = traffic.configure_capture(200, false);
+        assert_eq!(status.count, 100);
+        assert_eq!(status.max_rows, 200);
+        traffic.set_paused(true);
+        let recorded = traffic.status().last_recorded_at;
+        assert_eq!(
+            traffic
+                .inner
+                .begin(&head, "http://example.test/", "http", peer),
+            0
+        );
+        let status = traffic.status();
+        assert!(status.paused);
+        assert_eq!(status.count, 100);
+        assert_eq!(status.last_recorded_at, recorded);
+
+        let status = traffic.clear();
+        assert_eq!(status.count, 0);
+        assert_eq!(status.dropped, 0);
+        assert!(status.paused);
+        assert_eq!(status.last_recorded_at, None);
+        assert_eq!(status.max_rows, 200);
+        traffic.set_paused(false);
+        assert!(
+            traffic
+                .inner
+                .begin(&head, "http://example.test/", "http", peer)
+                > 0
+        );
+
+        traffic.configure_capture(100, true);
+        assert_eq!(traffic.status().count, 1);
+        let started = traffic.start(0).expect("proxy starts");
+        assert!(started.running);
+        assert_eq!(started.count, 0);
+        assert_eq!(started.dropped, 0);
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn paused_capture_forwards_traffic_and_resumes_on_the_same_connection() {
+        let dir = temp_dir("pause");
+        let traffic = Traffic::new(&dir);
+        let status = traffic.start(0).expect("proxy starts");
+        let port = status.port;
+        let paused = traffic.set_paused(true);
+        assert!(paused.paused);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let forwarded = runtime.block_on(async move {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            let _origin = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                for _ in 0..2 {
+                    let mut head = Vec::new();
+                    let mut byte = [0u8; 1];
+                    loop {
+                        stream.read_exact(&mut byte).await.unwrap();
+                        head.push(byte[0]);
+                        if head.ends_with(b"\r\n\r\n") {
+                            break;
+                        }
+                    }
+                    let response = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\nok";
+                    stream.write_all(response).await.unwrap();
+                }
+            });
+            async fn read_response(stream: &mut TcpStream) -> Vec<u8> {
+                let mut body = Vec::new();
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                loop {
+                    stream.read_exact(&mut byte).await.unwrap();
+                    head.push(byte[0]);
+                    if head.ends_with(b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                body.extend_from_slice(&head);
+                let mut tail = [0u8; 2];
+                stream.read_exact(&mut tail).await.unwrap();
+                body.extend_from_slice(&tail);
+                body
+            }
+            let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.unwrap();
+            let first = format!(
+                "GET http://127.0.0.1:{origin_port}/paused HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: keep-alive\r\n\r\n"
+            );
+            client.write_all(first.as_bytes()).await.unwrap();
+            let response = read_response(&mut client).await;
+            assert!(String::from_utf8_lossy(&response).ends_with("ok"));
+            (client, origin_port)
+        });
+        let (mut client, origin_port) = forwarded;
+        let deadline = Instant::now() + Duration::from_secs(1);
+        loop {
+            if traffic.status().count == 0 && traffic.status().running {
+                break;
+            }
+            assert!(Instant::now() < deadline, "paused capture recorded a row");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(traffic.status().count, 0);
+        assert!(traffic.status().paused);
+        let resumed = traffic.set_paused(false);
+        assert!(!resumed.paused);
+        runtime.block_on(async move {
+            let second = format!(
+                "GET http://127.0.0.1:{origin_port}/resumed HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: close\r\n\r\n"
+            );
+            client.write_all(second.as_bytes()).await.unwrap();
+            let mut response = Vec::new();
+            client.read_to_end(&mut response).await.unwrap();
+            assert!(String::from_utf8_lossy(&response).ends_with("ok"));
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let snapshot = traffic.snapshot(0);
+            if snapshot.rows.as_ref().is_some_and(|rows| {
+                rows.len() == 1
+                    && rows[0].finished
+                    && rows[0].path == "/resumed"
+                    && rows[0].status == Some(200)
+            }) {
+                let status = snapshot.status;
+                assert!(status.last_recorded_at.is_some());
+                assert_eq!(status.paused, false);
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "resumed request was not recorded"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        traffic.stop();
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -7418,6 +7856,100 @@ mod tests {
             assert!(
                 Instant::now() < deadline,
                 "WebSocket frames were not captured"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn websocket_binary_frames_are_relayed_unchanged_and_previewed_as_hex() {
+        let dir = temp_dir("ws-binary");
+        let traffic = Traffic::new(&dir);
+        let status = traffic.start(0).expect("proxy starts");
+        let port = status.port;
+        let payload = vec![0x00u8, 0x01, 0xff, b'a'];
+        let frame_bytes = unmasked_frame(true, 0x2, &payload);
+        let expected = frame_bytes.clone();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let received = runtime.block_on(async move {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            let origin = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                loop {
+                    stream.read_exact(&mut byte).await.unwrap();
+                    head.push(byte[0]);
+                    if head.ends_with(b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                let response = b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: test\r\n\r\n";
+                stream.write_all(response).await.unwrap();
+                stream.write_all(&frame_bytes).await.unwrap();
+                stream.shutdown().await.unwrap();
+            });
+            let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.unwrap();
+            let request = format!(
+                "GET http://127.0.0.1:{origin_port}/ws HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+            );
+            client.write_all(request.as_bytes()).await.unwrap();
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            loop {
+                client.read_exact(&mut byte).await.unwrap();
+                head.push(byte[0]);
+                if head.ends_with(b"\r\n\r\n") {
+                    break;
+                }
+            }
+            assert!(head.starts_with(b"HTTP/1.1 101"));
+            client.shutdown().await.unwrap();
+            let mut received = Vec::new();
+            client.read_to_end(&mut received).await.unwrap();
+            origin.await.unwrap();
+            received
+        });
+        assert_eq!(received, expected);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let snapshot = traffic.snapshot(0);
+            if snapshot.rows.as_ref().is_some_and(|rows| {
+                rows.first()
+                    .is_some_and(|row| row.finished && row.websocket && row.frame_total == 1)
+            }) {
+                let id = snapshot.rows.unwrap()[0].id;
+                let detail = traffic.detail(id).unwrap();
+                assert_eq!(detail.frames.len(), 1);
+                let frame = &detail.frames[0];
+                assert_eq!(frame.direction, "received");
+                assert_eq!(frame.kind, "BINARY");
+                assert!(frame.binary);
+                assert!(frame.text.is_empty());
+                assert_eq!(frame.hex, "0001ff61");
+                assert_eq!(frame.size, payload.len());
+                assert!(!frame.truncated);
+                assert_eq!(frame.bytes, payload);
+                let stats = &detail.frame_stats;
+                assert_eq!(stats.total, 1);
+                assert_eq!(stats.received, 1);
+                assert_eq!(stats.received_bytes, payload.len() as u64);
+                assert_eq!(stats.sent, 0);
+                assert!(!stats.truncated);
+                let file = traffic.frame_file(id, 0).unwrap();
+                assert_eq!(file.bytes, payload);
+                assert_eq!(file.filename, "frame-0.bin");
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "binary WebSocket frame was not captured"
             );
             std::thread::sleep(Duration::from_millis(10));
         }

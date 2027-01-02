@@ -58,6 +58,7 @@
     "exportCa": "CA 証明書を書き出す",
     "caFilter": "CA 証明書",
     "saveTrafficBody": "トラフィックの本文を保存",
+    "saveTrafficFrame": "トラフィックのフレームを保存",
     "harFilter": "HTTP アーカイブ",
     "importHar": "トラフィック HAR を読み込む",
     "pickProgramFolder": "プログラムが入っているフォルダーを選択してください",

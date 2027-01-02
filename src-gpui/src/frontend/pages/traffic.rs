@@ -5,6 +5,9 @@ use crate::frontend::widgets::ButtonExt;
 use gpui_kit::component::scroll::ScrollableElement;
 use std::ops::Range;
 mod scope;
+pub(in crate::frontend) mod capture;
+pub(in crate::frontend) mod sse;
+pub(in crate::frontend) mod ws;
 
 mod compose;
 mod debug;
@@ -62,7 +65,7 @@ pub(in crate::frontend) enum TrafficItem {
     },
 }
 
-fn clock(unix_ms: u64) -> String {
+pub(in crate::frontend) fn clock(unix_ms: u64) -> String {
     let Ok(value) = time::OffsetDateTime::from_unix_timestamp((unix_ms / 1000) as i64) else {
         return String::new();
     };
@@ -613,6 +616,7 @@ pub(in crate::frontend) fn error_key(code: &str) -> &'static str {
         "noTraffic" => "connections.traffic.error.noTraffic",
         "invalidRules" => "connections.traffic.error.invalidRules",
         "invalidLimit" => "connections.traffic.error.invalidLimit",
+        "invalidCaptureLimit" => "connections.traffic.error.invalidCaptureLimit",
         "exportFailed" => "connections.traffic.error.exportFailed",
         "folderFailed" => "connections.traffic.error.folderFailed",
         "checkFailed" => "connections.traffic.error.checkFailed",
@@ -885,6 +889,9 @@ fn duration_text(row: &Value) -> String {
 fn type_text(row: &Value) -> String {
     if boolean(row, "websocket") {
         return "WS".into();
+    }
+    if boolean(row, "sse") {
+        return "SSE".into();
     }
     let content_type = text(row, "contentType");
     if content_type.is_empty() {
@@ -1276,6 +1283,7 @@ impl Desktop {
                 self.traffic_selected = None;
                 self.traffic_detail = None;
                 self.traffic_detail_id = None;
+                self.traffic_ws_anchor = None;
                 self.traffic_request_scroll = ScrollHandle::new();
                 self.traffic_response_scroll = ScrollHandle::new();
             }
@@ -2967,6 +2975,9 @@ impl Desktop {
             .bg(p.layer)
             .child(strip)
             .child(debug_bar);
+        if self.traffic_capture_open {
+            panel = panel.child(self.traffic_capture_panel(&status, window, cx));
+        }
         if let Some(debug_view) = self.traffic_debug_view(window, cx) {
             panel = panel.child(debug_view);
         }
@@ -3961,6 +3972,15 @@ impl Desktop {
                     )),
             );
         }
+        if boolean(summary, "sse")
+            && let Some(sse) = self
+                .traffic_detail
+                .as_ref()
+                .and_then(|detail| detail.get("sse"))
+                .filter(|value| value.is_object())
+        {
+            head = head.child(self.traffic_sse_summary_line(sse, cx));
+        }
         if let Some(info) = self.traffic_debug_detail_info(summary, cx) {
             head = head.child(info);
         }
@@ -3984,7 +4004,10 @@ impl Desktop {
             .map(Vec::as_slice)
             .unwrap_or(&[]);
         let has_frames = !frames.is_empty();
-        let active = if self.traffic_tab == "frames" && !has_frames {
+        let has_sse = sse::has_sse(detail);
+        let active = if (self.traffic_tab == "frames" && !has_frames)
+            || (self.traffic_tab == "sse" && !has_sse)
+        {
             "request"
         } else {
             self.traffic_tab.as_str()
@@ -4012,10 +4035,20 @@ impl Desktop {
                 active == "frames",
             ));
         }
+        if has_sse {
+            let count = detail["sse"]["items"].as_array().map_or(0, Vec::len);
+            choices.push((
+                tr!("connections.traffic.tab.sse", count = count),
+                Some("BoltIcon"),
+                Action::Traffic("tab".into(), json!("sse")),
+                active == "sse",
+            ));
+        }
         let tabs = self.segments("traffic-detail-tabs", choices, cx);
         let content = match active {
             "response" => self.traffic_response_tab(detail, summary, cx),
-            "frames" => self.traffic_frames_tab(frames, cx),
+            "frames" => self.traffic_frames_tab(frames, &detail["frameStats"], cx),
+            "sse" => self.traffic_sse_tab(detail, cx),
             _ => self.traffic_request_tab(detail, cx),
         };
         let body = div()
@@ -4309,12 +4342,17 @@ impl Desktop {
             );
         }
         if !frames.is_empty() {
-            body = body.child(self.traffic_frames_tab(frames, cx));
+            body = body.child(self.traffic_frames_tab(frames, &detail["frameStats"], cx));
         }
-        let show_body = frames.is_empty()
-            || !text(response, "text").is_empty()
-            || boolean(response, "binary")
-            || boolean(response, "decodeError");
+        let is_sse = boolean(summary, "sse");
+        if is_sse {
+            body = body.child(self.traffic_sse_tab(detail, cx));
+        }
+        let show_body = !is_sse
+            && (frames.is_empty()
+                || !text(response, "text").is_empty()
+                || boolean(response, "binary")
+                || boolean(response, "decodeError"));
         if show_body {
             body = body.child(self.traffic_body_section(
                 label("connections.traffic.responseBody"),
@@ -4541,121 +4579,13 @@ impl Desktop {
         section.into_any_element()
     }
 
-    fn traffic_frames_tab(&self, frames: &[Value], cx: &mut Context<Self>) -> AnyElement {
-        let p = self.palette;
-        let mono = theme::mono_font(cx);
-        let copied = frames
-            .iter()
-            .map(|frame| {
-                let sent = text(frame, "direction") == "sent";
-                let kind = text(frame, "kind");
-                let preview = text(frame, "text");
-                let size = frame["size"].as_u64().unwrap_or(0);
-                let mut line = format!(
-                    "{} {} {} {}",
-                    if sent { "→" } else { "←" },
-                    kind,
-                    theme::bytes(size as f64, false),
-                    preview,
-                );
-                if boolean(frame, "truncated") {
-                    line.push('…');
-                }
-                line
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        let header = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(
-                div()
-                    .font_weight(theme::LABEL_WEIGHT)
-                    .text_color(p.muted)
-                    .child(tr!("connections.traffic.frames", count = frames.len())),
-            )
-            .child(
-                div().ml_auto().child(
-                    self.btn_small(
-                        "traffic-copy-frames",
-                        label("common.edit.copy"),
-                        Some("CopyIcon"),
-                        widgets::Tone::Ghost,
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.act(
-                            Action::Copy(copied.clone(), "connections.copied.frames"),
-                            window,
-                            cx,
-                        );
-                    })),
-                ),
-            );
-        let mut section = div().flex().flex_col().gap(px(6.)).child(header);
-        for (index, frame) in frames.iter().enumerate() {
-            let sent = text(frame, "direction") == "sent";
-            let kind = text(frame, "kind").to_owned();
-            let preview = text(frame, "text").to_owned();
-            let size = frame["size"].as_u64().unwrap_or(0);
-            let time = clock(frame["time"].as_u64().unwrap_or(0));
-            let mut block = div()
-                .id(("traffic-frame", index))
-                .flex()
-                .flex_col()
-                .gap(px(4.))
-                .p_2()
-                .rounded(px(4.))
-                .bg(p.control_face)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .font_family(mono.clone())
-                        .text_size(theme::font(11.))
-                        .child(
-                            div()
-                                .text_color(if sent { p.accent } else { p.network })
-                                .child(if sent { "→" } else { "←" }),
-                        )
-                        .child(
-                            div()
-                                .font_weight(theme::LABEL_WEIGHT)
-                                .text_color(if sent { p.io } else { p.ink })
-                                .child(kind.clone()),
-                        )
-                        .child(div().text_color(p.faint).child(time))
-                        .child(
-                            div()
-                                .ml_auto()
-                                .text_color(p.muted)
-                                .child(theme::bytes(size as f64, false)),
-                        ),
-                );
-            if !preview.is_empty() {
-                let mut shown = preview;
-                if boolean(frame, "truncated") {
-                    shown.push('…');
-                }
-                block = block.child(
-                    div()
-                        .font_family(mono.clone())
-                        .min_w_0()
-                        .whitespace_normal()
-                        .text_color(if sent { p.muted } else { p.ink })
-                        .child(shown),
-                );
-            } else if !matches!(kind.as_str(), "PING" | "PONG" | "CLOSE") {
-                block = block.child(
-                    div()
-                        .text_color(p.faint)
-                        .child(label("connections.traffic.binary")),
-                );
-            }
-            section = section.child(block);
-        }
-        section.into_any_element()
+    fn traffic_frames_tab(
+        &self,
+        frames: &[Value],
+        stats: &Value,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.traffic_ws_frames_view(frames, stats, cx)
     }
 }
 
@@ -4668,6 +4598,7 @@ mod tests {
         traffic_methods, traffic_move_target, traffic_replay_preview, traffic_replay_safe,
         traffic_wide_at, traffic_window, type_text, url_parts,
     };
+    use crate::frontend::pages::traffic_kind;
     use serde_json::json;
     use std::collections::HashSet;
 
@@ -5088,5 +5019,49 @@ mod tests {
         let rows = tree_rows();
         let query = traffic_hide_host_query("", "api.test");
         assert_eq!(traffic_filter_indices(&rows, &query, "", ""), vec![1]);
+    }
+
+    #[::core::prelude::v1::test]
+    fn kind_filter_selects_sse_and_websocket_rows() {
+        let rows = vec![
+            json!({"id": 1, "method": "GET", "host": "a.test", "path": "/", "time": 1, "status": 200}),
+            json!({"id": 2, "method": "GET", "host": "a.test", "path": "/events", "time": 2, "status": 200, "sse": true, "contentType": "text/event-stream"}),
+            json!({"id": 3, "method": "GET", "host": "a.test", "path": "/ws", "time": 3, "status": 101, "websocket": true}),
+        ];
+        assert_eq!(traffic_kind::normalize_kind_filter(" SSE "), "sse");
+        assert_eq!(traffic_kind::normalize_kind_filter("ws"), "ws");
+        assert_eq!(traffic_kind::normalize_kind_filter("all"), "");
+        let matched = HashSet::new();
+        assert_eq!(
+            traffic_kind::traffic_filter_indices_with(&rows, "", "", "", "sse", &matched),
+            vec![1]
+        );
+        assert_eq!(
+            traffic_kind::traffic_filter_indices_with(&rows, "", "", "", "ws", &matched),
+            vec![2]
+        );
+        assert_eq!(
+            traffic_kind::traffic_filter_indices_with(&rows, "", "", "", "", &matched),
+            vec![0, 1, 2]
+        );
+        assert_eq!(type_text(&rows[1]), "SSE");
+        assert_eq!(type_text(&rows[2]), "WS");
+        let items = traffic_kind::traffic_items_with(
+            &rows,
+            "",
+            "",
+            "",
+            "sse",
+            &matched,
+            false,
+            &HashSet::new(),
+        );
+        assert_eq!(
+            items,
+            vec![TrafficItem::Row {
+                index: 1,
+                nested: false
+            }]
+        );
     }
 }

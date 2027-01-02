@@ -60,6 +60,7 @@
     "exportCa": "Exporter le certificat CA",
     "caFilter": "Certificat CA",
     "saveTrafficBody": "Enregistrer le corps du trafic",
+    "saveTrafficFrame": "Enregistrer la trame du trafic",
     "harFilter": "Archive HTTP",
     "importHar": "Importer le HAR du trafic",
     "pickProgramFolder": "Choisissez un dossier contenant des programmes",

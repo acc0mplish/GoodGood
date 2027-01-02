@@ -533,6 +533,14 @@ struct Desktop {
     traffic_kind: String,
     /// Empty for every status class, otherwise `2xx`, `3xx`, `4xx`, `5xx` or `err`.
     traffic_status_class: String,
+    /// WebSocket frame list direction filter: empty, `sent` or `received`.
+    traffic_ws_direction: String,
+    /// Oldest absolute frame ordinal kept visible in the frame list.
+    traffic_ws_anchor: Option<u64>,
+    /// The capture settings editor under the traffic strip is open.
+    traffic_capture_open: bool,
+    /// Pending clear-on-start choice in the capture settings editor.
+    traffic_clear_on_start_draft: bool,
     /// Latest traffic diagnosis document: findings, host health and coverage.
     traffic_diagnosis: Value,
     /// The diagnosis panel is expanded.
@@ -875,6 +883,10 @@ impl Desktop {
             traffic_method: String::new(),
             traffic_kind: String::new(),
             traffic_status_class: String::new(),
+            traffic_ws_direction: String::new(),
+            traffic_ws_anchor: None,
+            traffic_capture_open: false,
+            traffic_clear_on_start_draft: false,
             traffic_diagnosis: Value::Null,
             traffic_diagnosis_open: prefs.get("trafficDiagnosis", true),
             traffic_known_open: false,

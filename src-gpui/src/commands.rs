@@ -4073,6 +4073,10 @@ pub fn start_traffic(
 ) -> Result<goodgood_app::traffic::Status, String> {
     let current = settings.get();
     sync_traffic_scope(&state, &current);
+    state.traffic.configure_capture(
+        current.traffic_capture_limit as usize,
+        current.traffic_clear_on_start,
+    );
     state
         .traffic
         .configure_breakpoints(&current.traffic_breakpoints);
@@ -4160,6 +4164,39 @@ pub fn stop_traffic(state: State<'_, AppState>) -> goodgood_app::traffic::Status
 pub fn clear_traffic(state: State<'_, AppState>) -> goodgood_app::traffic::Status {
     let status = state.traffic.clear();
     traffic_status(&state, status)
+}
+
+/// Pauses or resumes recording new exchanges; the proxy keeps relaying.
+pub fn set_traffic_paused(
+    state: State<'_, AppState>,
+    paused: bool,
+) -> goodgood_app::traffic::Status {
+    let status = state.traffic.set_paused(paused);
+    traffic_status(&state, status)
+}
+
+/// Saves the history limit and clear-on-start option and applies them.
+pub fn set_traffic_capture(
+    state: State<'_, AppState>,
+    settings: State<'_, SettingsStore>,
+    limit: u64,
+    clear_on_start: bool,
+) -> Result<goodgood_app::traffic::Status, String> {
+    let low = goodgood_app::traffic::CAPTURE_MIN as u64;
+    let high = goodgood_app::traffic::CAPTURE_MAX as u64;
+    if !(low..=high).contains(&limit) {
+        return Err("invalidCaptureLimit".into());
+    }
+    settings
+        .update(|s| {
+            s.traffic_capture_limit = limit;
+            s.traffic_clear_on_start = clear_on_start;
+        })
+        .map_err(|error| error.to_string())?;
+    let status = state
+        .traffic
+        .configure_capture(limit as usize, clear_on_start);
+    Ok(traffic_status(&state, status))
 }
 
 /// Writes the captured traffic as a HAR 1.2 document chosen with the native
@@ -4460,6 +4497,27 @@ pub fn save_traffic_body(
     let bytes = file.bytes.len();
     std::fs::write(&path, file.bytes).map_err(|_| "bodyWriteFailed".to_owned())?;
     log::info!("traffic body saved; side={side}; bytes={bytes}");
+    Ok(true)
+}
+
+/// Writes one captured WebSocket frame to a file chosen with the native save
+/// dialog. Returns `Ok(false)` when the dialog was cancelled.
+pub fn save_traffic_frame(
+    state: State<'_, AppState>,
+    id: u64,
+    index: usize,
+) -> Result<bool, String> {
+    let file = state.traffic.frame_file(id, index).map_err(str::to_owned)?;
+    let Some(path) = rfd::FileDialog::new()
+        .set_title(tr!("host.saveTrafficFrame"))
+        .set_file_name(&file.filename)
+        .save_file()
+    else {
+        return Ok(false);
+    };
+    let bytes = file.bytes.len();
+    std::fs::write(&path, file.bytes).map_err(|_| "bodyWriteFailed".to_owned())?;
+    log::info!("traffic frame saved; index={index}; bytes={bytes}");
     Ok(true)
 }
 

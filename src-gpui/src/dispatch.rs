@@ -1071,6 +1071,19 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             serde_json::to_value(crate::commands::clear_traffic(host.state()))
                 .expect("serializable command response"),
         ),
+        "set_traffic_paused" => Ok(serde_json::to_value(crate::commands::set_traffic_paused(
+            host.state(),
+            argument::<bool>(&args, "paused")?,
+        ))
+        .expect("serializable command response")),
+        "set_traffic_capture" => crate::commands::set_traffic_capture(
+            host.state(),
+            host.state(),
+            argument::<u64>(&args, "limit")?,
+            argument::<bool>(&args, "clearOnStart")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "export_traffic_har" => crate::commands::export_traffic_har(host.state())
             .map(|value| serde_json::to_value(value).expect("serializable command response"))
             .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
@@ -1150,6 +1163,13 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             host.state(),
             argument::<u64>(&args, "id")?,
             argument::<String>(&args, "side")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "save_traffic_frame" => crate::commands::save_traffic_frame(
+            host.state(),
+            argument::<u64>(&args, "id")?,
+            argument::<usize>(&args, "index")?,
         )
         .map(|value| serde_json::to_value(value).expect("serializable command response"))
         .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),

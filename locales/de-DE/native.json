@@ -59,6 +59,7 @@
     "exportCa": "CA-Zertifikat exportieren",
     "caFilter": "CA-Zertifikat",
     "saveTrafficBody": "Verkehrsinhalt speichern",
+    "saveTrafficFrame": "Verkehrs-Frame speichern",
     "harFilter": "HTTP-Archiv",
     "importHar": "Traffic-HAR importieren",
     "pickProgramFolder": "Ordner mit Programmen auswählen",

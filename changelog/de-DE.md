@@ -4,6 +4,12 @@
 
 Für Benutzer sichtbare Änderungen der einzelnen GoodGood-Versionen. Die Versionsnummern folgen dem Format 2027.1.2-1: das Datum und die Ordnungszahl der Veröffentlichung an diesem Tag. Diese Datei ist eine Übersetzung des [koreanischen Änderungsprotokolls](ko-KR.md) und entspricht ihm Eintrag für Eintrag.
 
+## [2027.1.2-5](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-4...v2027.1.2-5) - 2027-01-02
+
+### Fehlerbehebungen
+
+- **ui:** Vom Windows-Explorer gestartete Programme werden an die oberste Ebene des Baums verschoben ([2c5d7c9](https://github.com/acc0mplish/GoodGood/commit/2c5d7c9477291165047cb4ece11087104771a965))
+
 ## [2027.1.2-4](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-3...v2027.1.2-4) - 2027-01-02
 
 ### Neue Funktionen

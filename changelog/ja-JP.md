@@ -4,6 +4,12 @@
 
 GoodGood の各バージョンにおける、利用者向けの変更内容です。バージョン番号は、日付とその日のリリース順を付けた 2027.1.2-1 形式に従います。このファイルは[韓国語の更新履歴](ko-KR.md)を翻訳したもので、各項目が原文に対応しています。
 
+## [2027.1.2-5](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-4...v2027.1.2-5) - 2027-01-02
+
+### 修正
+
+- **ui:** Windows エクスプローラーが起動したプログラムをツリーの最上位に分離する ([2c5d7c9](https://github.com/acc0mplish/GoodGood/commit/2c5d7c9477291165047cb4ece11087104771a965))
+
 ## [2027.1.2-4](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-3...v2027.1.2-4) - 2027-01-02
 
 ### 新機能

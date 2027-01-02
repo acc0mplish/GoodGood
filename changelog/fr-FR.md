@@ -4,6 +4,12 @@
 
 Modifications visibles par les utilisateurs dans chaque version de GoodGood. Les numéros de version suivent le format 2027.1.2-1 : la date et l’ordre de la version ce jour-là. Ce fichier est traduit du [journal des modifications en coréen](ko-KR.md), auquel il correspond entrée par entrée.
 
+## [2027.1.2-5](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-4...v2027.1.2-5) - 2027-01-02
+
+### Corrections
+
+- **ui:** Détacher les programmes lancés par l’Explorateur Windows au sommet de l’arborescence ([2c5d7c9](https://github.com/acc0mplish/GoodGood/commit/2c5d7c9477291165047cb4ece11087104771a965))
+
 ## [2027.1.2-4](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-3...v2027.1.2-4) - 2027-01-02
 
 ### Nouvelles fonctionnalités

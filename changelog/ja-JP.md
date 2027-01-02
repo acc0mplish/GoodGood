@@ -4,6 +4,33 @@
 
 GoodGood の各バージョンにおける、利用者向けの変更内容です。バージョン番号は、日付とその日のリリース順を付けた 2027.1.2-1 形式に従います。このファイルは[韓国語の更新履歴](ko-KR.md)を翻訳したもので、各項目が原文に対応しています。
 
+## [2027.1.3-1](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-6...v2027.1.3-1) - 2027-01-03
+
+### 新機能
+
+- トラフィックキャプチャ範囲とTLS復号化バイパスホストを設定する（[10ad6c0](https://github.com/acc0mplish/GoodGood/commit/10ad6c00f1d0948c4ffff8af030fad201cfc1f3e))
+- **ui:** 連携ページを連携・トラフィック・APIデバッグの3つのタブに再配置します（[b18ea41](https://github.com/acc0mplish/GoodGood/commit/b18ea41b755bbef41eeaf9159f677fb885652336))
+- **ui:** トラフィックリストにフロータイプのフィルターとバッジを追加します（[4fc6534](https://github.com/acc0mplish/GoodGood/commit/4fc6534967f1c4e56c7c382aa80c62cf52f9bc21))
+- **ui:** トラフィックの詳細にSSEストリーム表示とリアルタイムイベント表示を追加する（[c745143](https://github.com/acc0mplish/GoodGood/commit/c745143705f742ce14b576dfc9c52df99d3bc528))
+- 接続ページに最近終了した接続履歴とグループ接続の終了を追加する（[8ca3e0b](https://github.com/acc0mplish/GoodGood/commit/8ca3e0bce79e04ee7dcef6978e64e99d9e9d4684))
+- **ui:** トラフィックブレークポイントでリクエストとレスポンスを編集して続行または中断する（[35491f4](https://github.com/acc0mplish/GoodGood/commit/35491f41a04fbf2f647b2db34db3fdadf3d3bdfc))
+- **ui:** トラフィックのタイミングをプロキシ・ストリーム段階と終了理由に細分化する（[ad1a204](https://github.com/acc0mplish/GoodGood/commit/ad1a20486cd1ce46267d640fec816617a9aaa1d8))
+- **ui:** WebSocketフレームリストに方向フィルターとページ読み込み・切り取り案内を追加する（[2af844f](https://github.com/acc0mplish/GoodGood/commit/2af844fb018b7065577f98e0b0c4f122be451665))
+- **ui:** トラフィック CA の信頼状態の確認とキャプチャ点検の案内を追加する（[464b18e](https://github.com/acc0mplish/GoodGood/commit/464b18e947c511005dcdc10d07c0b31f849c7513))
+- AIアクセスにトラフィックフロー範囲別の読み取りと監査記録を追加する（[1d100b8](https://github.com/acc0mplish/GoodGood/commit/1d100b872947dde9e8e2d7e85ac874aaebb6eb0a))
+- プロキシ接続の案内文にコピー用コマンドとクライアントプロセスの表示を追加する（[52935b8](https://github.com/acc0mplish/GoodGood/commit/52935b86677f38313e5233c61b246ea6d40a0e8b))
+- **ui:** トラフィックプロキシに一時停止と記録保管の上限設定を追加する ([5bcbdb5](https://github.com/acc0mplish/GoodGood/commit/5bcbdb5a637f5d2c4b14aefe63ff2508ccde979f))
+- **ui:** トラフィック書き換えルールとローカルmock応答をサポートします（[fea822a](https://github.com/acc0mplish/GoodGood/commit/fea822af0f63a0665ef9a2d622e060dc029ef5bd))
+- **ui:** トラフィックリクエストを編集して再送信し、新しいリクエストを作成します（[3ba2a6c](https://github.com/acc0mplish/GoodGood/commit/3ba2a6c511b4cfb97de744655fa5bd18b95551c3))
+
+### 修正
+
+- マージしたトラフィック試験の初期化に新しいフィールドを入力する（[6a49764](https://github.com/acc0mplish/GoodGood/commit/6a497649f8dbd8c69d694926828a3e5fb14e6d17))
+- マージしたAIトラフィック試験の初期化に新しいフィールドを入力する（[2421c07](https://github.com/acc0mplish/GoodGood/commit/2421c0764d0ca3f1b3233781dfaa64cc8b65158d))
+- マージされたトラフィック機能のClippy指摘とテストを整理する（[13b7fdf](https://github.com/acc0mplish/GoodGood/commit/13b7fdfdaa353b73028d2d7d3534bc40fec42add))
+- 翻訳の代替パスがリンクのプレースホルダーを失わないようにする ([76c921e](https://github.com/acc0mplish/GoodGood/commit/76c921ea518c9d20a1a6ae9983964c2621b20c62))
+- リリース日は韓国標準時を基準に計算する（[10101d1](https://github.com/acc0mplish/GoodGood/commit/10101d15cba2afabc52ab3cf2d6323a8a70d8a27))
+
 ## [2027.1.2-6](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-5...v2027.1.2-6) - 2027-01-02
 
 ### 新機能

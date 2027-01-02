@@ -4,6 +4,33 @@
 
 GoodGood 각 버전에서 사용자가 확인할 수 있는 변경 사항입니다. 버전 번호는 날짜와 그날의 릴리즈 순서를 붙인 2027.1.2-1 형식을 따릅니다. 이 파일이 원문이며, 다른 언어의 변경 기록은 이 파일을 항목별로 번역한 것입니다.
 
+## [2027.1.3-1](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-6...v2027.1.3-1) - 2027-01-03
+
+### 새 기능
+
+- 트래픽 캡처 범위와 TLS 복호화 우회 호스트를 설정한다 ([10ad6c0](https://github.com/acc0mplish/GoodGood/commit/10ad6c00f1d0948c4ffff8af030fad201cfc1f3e))
+- **ui:** 연결 페이지를 연결·트래픽·API 디버그 3탭으로 재배치한다 ([b18ea41](https://github.com/acc0mplish/GoodGood/commit/b18ea41b755bbef41eeaf9159f677fb885652336))
+- **ui:** 트래픽 목록에 흐름 종류 필터와 배지를 추가한다 ([4fc6534](https://github.com/acc0mplish/GoodGood/commit/4fc6534967f1c4e56c7c382aa80c62cf52f9bc21))
+- **ui:** 트래픽 상세에 SSE 스트림 보기와 실시간 이벤트 표시를 추가한다 ([c745143](https://github.com/acc0mplish/GoodGood/commit/c745143705f742ce14b576dfc9c52df99d3bc528))
+- 연결 페이지에 최근 종료된 연결 이력과 그룹 연결 종료를 추가한다 ([8ca3e0b](https://github.com/acc0mplish/GoodGood/commit/8ca3e0bce79e04ee7dcef6978e64e99d9e9d4684))
+- **ui:** 트래픽 브레이크포인트로 요청과 응답을 편집하고 계속하거나 중단한다 ([35491f4](https://github.com/acc0mplish/GoodGood/commit/35491f41a04fbf2f647b2db34db3fdadf3d3bdfc))
+- **ui:** 트래픽 타이밍을 프록시·스트림 단계와 종료 사유로 세분화한다 ([ad1a204](https://github.com/acc0mplish/GoodGood/commit/ad1a20486cd1ce46267d640fec816617a9aaa1d8))
+- **ui:** WebSocket 프레임 목록에 방향 필터와 페이지 로딩·잘림 안내를 추가한다 ([2af844f](https://github.com/acc0mplish/GoodGood/commit/2af844fb018b7065577f98e0b0c4f122be451665))
+- **ui:** 트래픽 CA 신뢰 상태 확인과 캡처 점검 안내를 추가한다 ([464b18e](https://github.com/acc0mplish/GoodGood/commit/464b18e947c511005dcdc10d07c0b31f849c7513))
+- AI 접근에 트래픽 흐름 범위별 읽기와 감사 기록을 추가한다 ([1d100b8](https://github.com/acc0mplish/GoodGood/commit/1d100b872947dde9e8e2d7e85ac874aaebb6eb0a))
+- 프록시 연결 안내에 복사용 명령과 클라이언트 프로세스 표시를 추가한다 ([52935b8](https://github.com/acc0mplish/GoodGood/commit/52935b86677f38313e5233c61b246ea6d40a0e8b))
+- **ui:** 트래픽 프록시에 일시정지와 기록 보관 상한 설정을 추가한다 ([5bcbdb5](https://github.com/acc0mplish/GoodGood/commit/5bcbdb5a637f5d2c4b14aefe63ff2508ccde979f))
+- **ui:** 트래픽 재작성 규칙과 로컬 mock 응답을 지원한다 ([fea822a](https://github.com/acc0mplish/GoodGood/commit/fea822af0f63a0665ef9a2d622e060dc029ef5bd))
+- **ui:** 트래픽 요청을 편집해 다시 보내고 새 요청을 작성한다 ([3ba2a6c](https://github.com/acc0mplish/GoodGood/commit/3ba2a6c511b4cfb97de744655fa5bd18b95551c3))
+
+### 수정
+
+- 병합한 트래픽 시험 초기화에 새 필드를 채운다 ([6a49764](https://github.com/acc0mplish/GoodGood/commit/6a497649f8dbd8c69d694926828a3e5fb14e6d17))
+- 병합한 AI 트래픽 시험 초기화에 새 필드를 채운다 ([2421c07](https://github.com/acc0mplish/GoodGood/commit/2421c0764d0ca3f1b3233781dfaa64cc8b65158d))
+- 병합한 트래픽 기능의 Clippy 지적과 시험을 정리한다 ([13b7fdf](https://github.com/acc0mplish/GoodGood/commit/13b7fdfdaa353b73028d2d7d3534bc40fec42add))
+- 번역 대체 경로가 링크 자리 표시자를 잃지 않게 한다 ([76c921e](https://github.com/acc0mplish/GoodGood/commit/76c921ea518c9d20a1a6ae9983964c2621b20c62))
+- 릴리스 날짜를 한국 시간 기준으로 계산한다 ([10101d1](https://github.com/acc0mplish/GoodGood/commit/10101d15cba2afabc52ab3cf2d6323a8a70d8a27))
+
 ## [2027.1.2-6](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-5...v2027.1.2-6) - 2027-01-02
 
 ### 새 기능

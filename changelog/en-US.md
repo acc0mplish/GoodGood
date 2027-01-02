@@ -4,6 +4,33 @@
 
 User-visible changes in each GoodGood release. Version numbers follow the 2027.1.2-1 format: the date and the order of the release on that day. This file is translated from the [Korean changelog](ko-KR.md), entry for entry.
 
+## [2027.1.3-1](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-6...v2027.1.3-1) - 2027-01-03
+
+### Features
+
+- Configure the traffic capture range and TLS decryption bypass hosts ([10ad6c0](https://github.com/acc0mplish/GoodGood/commit/10ad6c00f1d0948c4ffff8af030fad201cfc1f3e))
+- **ui:** Rearrange the Connection page into 3 tabs: Connection, Traffic, and API Debug ([b18ea41](https://github.com/acc0mplish/GoodGood/commit/b18ea41b755bbef41eeaf9159f677fb885652336))
+- **ui:** Add flow type filters and badges to the traffic list ([4fc6534](https://github.com/acc0mplish/GoodGood/commit/4fc6534967f1c4e56c7c382aa80c62cf52f9bc21))
+- **ui:** Add SSE stream view and real-time event display to traffic details ([c745143](https://github.com/acc0mplish/GoodGood/commit/c745143705f742ce14b576dfc9c52df99d3bc528))
+- Add recent connection termination history and group connection termination to the Connections page ([8ca3e0b](https://github.com/acc0mplish/GoodGood/commit/8ca3e0bce79e04ee7dcef6978e64e99d9e9d4684))
+- **ui:** Edit requests and responses with traffic breakpoints to continue or pause ([35491f4](https://github.com/acc0mplish/GoodGood/commit/35491f41a04fbf2f647b2db34db3fdadf3d3bdfc))
+- **ui:** Traffic timing is broken down into proxy/stream stages and reasons for termination ([ad1a204](https://github.com/acc0mplish/GoodGood/commit/ad1a20486cd1ce46267d640fec816617a9aaa1d8))
+- **ui:** Add direction filters and page loading/truncation guidance to the WebSocket frame list ([2af844f](https://github.com/acc0mplish/GoodGood/commit/2af844fb018b7065577f98e0b0c4f122be451665))
+- **ui:** Add instructions for checking the traffic CA trust status and for capture checks ([464b18e](https://github.com/acc0mplish/GoodGood/commit/464b18e947c511005dcdc10d07c0b31f849c7513))
+- Add read and audit logs by traffic flow range for AI access ([1d100b8](https://github.com/acc0mplish/GoodGood/commit/1d100b872947dde9e8e2d7e85ac874aaebb6eb0a))
+- Add a copy command and a client process indicator to the proxy connection instructions ([52935b8](https://github.com/acc0mplish/GoodGood/commit/52935b86677f38313e5233c61b246ea6d40a0e8b))
+- **ui:** Add pause and archive limit settings to the traffic proxy ([5bcbdb5](https://github.com/acc0mplish/GoodGood/commit/5bcbdb5a637f5d2c4b14aefe63ff2508ccde979f))
+- **ui:** Supports traffic rewriting rules and local mock responses ([fea822a](https://github.com/acc0mplish/GoodGood/commit/fea822af0f63a0665ef9a2d622e060dc029ef5bd))
+- **ui:** Edit the traffic request and resubmit it, and create a new request ([3ba2a6c](https://github.com/acc0mplish/GoodGood/commit/3ba2a6c511b4cfb97de744655fa5bd18b95551c3))
+
+### Fixes
+
+- Fill in the new fields to initialize the merged traffic test ([6a49764](https://github.com/acc0mplish/GoodGood/commit/6a497649f8dbd8c69d694926828a3e5fb14e6d17))
+- Fill in the new fields to initialize the merged AI traffic test ([2421c07](https://github.com/acc0mplish/GoodGood/commit/2421c0764d0ca3f1b3233781dfaa64cc8b65158d))
+- Summarize Clippy's observations and tests of the merged traffic feature ([13b7fdf](https://github.com/acc0mplish/GoodGood/commit/13b7fdfdaa353b73028d2d7d3534bc40fec42add))
+- The alternative translation path ensures that links do not lose their placeholders ([76c921e](https://github.com/acc0mplish/GoodGood/commit/76c921ea518c9d20a1a6ae9983964c2621b20c62))
+- Calculate the release date based on Korean Standard Time (KST).[10101d1](https://github.com/acc0mplish/GoodGood/commit/10101d15cba2afabc52ab3cf2d6323a8a70d8a27))
+
 ## [2027.1.2-6](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-5...v2027.1.2-6) - 2027-01-02
 
 ### Features

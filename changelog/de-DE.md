@@ -4,6 +4,33 @@
 
 Für Benutzer sichtbare Änderungen der einzelnen GoodGood-Versionen. Die Versionsnummern folgen dem Format 2027.1.2-1: das Datum und die Ordnungszahl der Veröffentlichung an diesem Tag. Diese Datei ist eine Übersetzung des [koreanischen Änderungsprotokolls](ko-KR.md) und entspricht ihm Eintrag für Eintrag.
 
+## [2027.1.3-1](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-6...v2027.1.3-1) - 2027-01-03
+
+### Neue Funktionen
+
+- Konfigurieren Sie den Bereich der Traffic-Erfassung und die Bypass-Hosts für die TLS-Entschlüsselung ([10ad6c0](https://github.com/acc0mplish/GoodGood/commit/10ad6c00f1d0948c4ffff8af030fad201cfc1f3e))
+- **ui:** Die Verbindungsseite wird in 3 Registerkarten neu angeordnet: Verbindung, Datenverkehr und API-Debugging ([b18ea41](https://github.com/acc0mplish/GoodGood/commit/b18ea41b755bbef41eeaf9159f677fb885652336))
+- **ui:** Hinzufügen eines Filters für die Art des Datenverkehrs und eines Badges zur Liste des Datenverkehrs ([4fc6534](https://github.com/acc0mplish/GoodGood/commit/4fc6534967f1c4e56c7c382aa80c62cf52f9bc21))
+- **ui:** Hinzufügen der SSE-Stream-Ansicht und der Anzeige von Echtzeit-Ereignissen zu den Traffic-Details ([c745143](https://github.com/acc0mplish/GoodGood/commit/c745143705f742ce14b576dfc9c52df99d3bc528))
+- Auf der Verbindungsseite werden der zuletzt beendete Verbindungsverlauf und die Beendigung der Gruppenverbindung hinzugefügt ([8ca3e0b](https://github.com/acc0mplish/GoodGood/commit/8ca3e0bce79e04ee7dcef6978e64e99d9e9d4684))
+- **ui:** Bearbeiten Sie Anfragen und Antworten mit Traffic-Breakpoints und fahren Sie fort oder unterbrechen Sie ([35491f4](https://github.com/acc0mplish/GoodGood/commit/35491f41a04fbf2f647b2db34db3fdadf3d3bdfc))
+- **ui:** Die Traffic-Zeiten werden in Proxy-/Stream-Phasen und Beendigungsgründe unterteilt ([ad1a204](https://github.com/acc0mplish/GoodGood/commit/ad1a20486cd1ce46267d640fec816617a9aaa1d8))
+- **ui:** Hinzufügen eines Richtungsfilters sowie von Hinweisen zum Laden und Abschneiden von Seiten zur Liste der WebSocket-Frames ([2af844f](https://github.com/acc0mplish/GoodGood/commit/2af844fb018b7065577f98e0b0c4f122be451665))
+- **ui:** Es werden Hinweise zur Überprüfung des Vertrauensstatus der Traffic-CA und zur Überprüfung der Erfassung hinzugefügt ([464b18e](https://github.com/acc0mplish/GoodGood/commit/464b18e947c511005dcdc10d07c0b31f849c7513))
+- Hinzufügen von Lese- und Prüfprotokollen nach Traffic-Flow-Bereichen für den AI-Zugriff ([1d100b8](https://github.com/acc0mplish/GoodGood/commit/1d100b872947dde9e8e2d7e85ac874aaebb6eb0a))
+- Dem Hinweis zur Proxy-Verbindung werden ein Befehl zum Kopieren und eine Anzeige des Client-Prozesses hinzugefügt ([52935b8](https://github.com/acc0mplish/GoodGood/commit/52935b86677f38313e5233c61b246ea6d40a0e8b))
+- **ui:** Dem Traffic-Proxy werden eine Pausierungsfunktion und ein Limit für die Archivierung hinzugefügt ([5bcbdb5](https://github.com/acc0mplish/GoodGood/commit/5bcbdb5a637f5d2c4b14aefe63ff2508ccde979f))
+- **ui:** Unterstützt Regeln zum Umschreiben von Datenverkehr und lokale Mock-Antworten ([fea822a](https://github.com/acc0mplish/GoodGood/commit/fea822af0f63a0665ef9a2d622e060dc029ef5bd))
+- **ui:** Bearbeiten und erneutes Senden der Verkehrsanfrage und Erstellen einer neuen Anfrage ([3ba2a6c](https://github.com/acc0mplish/GoodGood/commit/3ba2a6c511b4cfb97de744655fa5bd18b95551c3))
+
+### Fehlerbehebungen
+
+- Füllen Sie die neuen Felder für die Initialisierung des Tests des zusammengeführten Datenverkehrs aus ([6a49764](https://github.com/acc0mplish/GoodGood/commit/6a497649f8dbd8c69d694926828a3e5fb14e6d17))
+- Füllen Sie die neuen Felder für die Initialisierung des Tests des zusammengeführten KI-Verkehrs aus ([2421c07](https://github.com/acc0mplish/GoodGood/commit/2421c0764d0ca3f1b3233781dfaa64cc8b65158d))
+- Zusammenfassung der Clippy-Hinweise und -Tests für die zusammengeführte Traffic-Funktion ([13b7fdf](https://github.com/acc0mplish/GoodGood/commit/13b7fdfdaa353b73028d2d7d3534bc40fec42add))
+- Der alternative Übersetzungspfad sorgt dafür, dass die Link-Platzhalter nicht verloren gehen ([76c921e](https://github.com/acc0mplish/GoodGood/commit/76c921ea518c9d20a1a6ae9983964c2621b20c62))
+- Das Veröffentlichungsdatum wird nach koreanischer Zeit berechnet ([10101d1](https://github.com/acc0mplish/GoodGood/commit/10101d15cba2afabc52ab3cf2d6323a8a70d8a27))
+
 ## [2027.1.2-6](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-5...v2027.1.2-6) - 2027-01-02
 
 ### Neue Funktionen

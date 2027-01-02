@@ -4,6 +4,33 @@
 
 Cambios visibles para el usuario en cada versión de GoodGood. La numeración sigue el formato 2027.1.2-1: la fecha y el orden de la versión de ese día. Este archivo es una traducción del [registro de cambios en coreano](ko-KR.md), con correspondencia entrada por entrada.
 
+## [2027.1.3-1](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-6...v2027.1.3-1) - 2027-01-03
+
+### Nuevas funciones
+
+- Configurar el alcance de la captura de tráfico y los hosts de derivación de descifrado TLS ([10ad6c0](https://github.com/acc0mplish/GoodGood/commit/10ad6c00f1d0948c4ffff8af030fad201cfc1f3e))
+- **ui:** Reorganizar la página de conexión en 3 pestañas: Conexión, Tráfico y Depuración de API ([b18ea41](https://github.com/acc0mplish/GoodGood/commit/b18ea41b755bbef41eeaf9159f677fb885652336))
+- **ui:** Añadir un filtro de tipo de flujo y una insignia a la lista de tráfico ([4fc6534](https://github.com/acc0mplish/GoodGood/commit/4fc6534967f1c4e56c7c382aa80c62cf52f9bc21))
+- **ui:** Añadir la visualización del flujo SSE y la visualización de eventos en tiempo real a los detalles del tráfico ([c745143](https://github.com/acc0mplish/GoodGood/commit/c745143705f742ce14b576dfc9c52df99d3bc528))
+- Se añaden al apartado de conexiones el historial de conexiones finalizadas recientemente y las conexiones de grupo finalizadas ([8ca3e0b](https://github.com/acc0mplish/GoodGood/commit/8ca3e0bce79e04ee7dcef6978e64e99d9e9d4684))
+- **ui:** Editar solicitudes y respuestas con puntos de interrupción de tráfico y continuar o detener ([35491f4](https://github.com/acc0mplish/GoodGood/commit/35491f41a04fbf2f647b2db34db3fdadf3d3bdfc))
+- **ui:** Desglosar el tiempo del tráfico por etapas de proxy y transmisión y por motivos de finalización ([ad1a204](https://github.com/acc0mplish/GoodGood/commit/ad1a20486cd1ce46267d640fec816617a9aaa1d8))
+- **ui:** Añadir un filtro de dirección y una guía de carga y recorte de páginas a la lista de tramas WebSocket ([2af844f](https://github.com/acc0mplish/GoodGood/commit/2af844fb018b7065577f98e0b0c4f122be451665))
+- **ui:** Se añade una guía para verificar el estado de confianza de la CA de tráfico y para comprobar las capturas ([464b18e](https://github.com/acc0mplish/GoodGood/commit/464b18e947c511005dcdc10d07c0b31f849c7513))
+- Se añaden registros de lectura y auditoría por rango de flujo de tráfico para el acceso de la IA ([1d100b8](https://github.com/acc0mplish/GoodGood/commit/1d100b872947dde9e8e2d7e85ac874aaebb6eb0a))
+- Añadir el comando de copia y la visualización del proceso del cliente a las instrucciones de conexión proxy ([52935b8](https://github.com/acc0mplish/GoodGood/commit/52935b86677f38313e5233c61b246ea6d40a0e8b))
+- **ui:** Añadir la opción de pausar y establecer un límite de almacenamiento para el historial en el proxy de tráfico ([5bcbdb5](https://github.com/acc0mplish/GoodGood/commit/5bcbdb5a637f5d2c4b14aefe63ff2508ccde979f))
+- **ui:** Admite reglas de reescritura de tráfico y respuestas simuladas locales ([fea822a](https://github.com/acc0mplish/GoodGood/commit/fea822af0f63a0665ef9a2d622e060dc029ef5bd))
+- **ui:** Editar la solicitud de tráfico, enviarla de nuevo y crear una nueva solicitud ([3ba2a6c](https://github.com/acc0mplish/GoodGood/commit/3ba2a6c511b4cfb97de744655fa5bd18b95551c3))
+
+### Correcciones
+
+- Rellenar los nuevos campos para inicializar la prueba de tráfico combinado ([6a49764](https://github.com/acc0mplish/GoodGood/commit/6a497649f8dbd8c69d694926828a3e5fb14e6d17))
+- Rellenar los nuevos campos para inicializar la prueba de tráfico de IA fusionada ([2421c07](https://github.com/acc0mplish/GoodGood/commit/2421c0764d0ca3f1b3233781dfaa64cc8b65158d))
+- Resumir las observaciones y pruebas de Clippy sobre la función de tráfico fusionada ([13b7fdf](https://github.com/acc0mplish/GoodGood/commit/13b7fdfdaa353b73028d2d7d3534bc40fec42add))
+- La ruta alternativa de traducción evita que se pierdan los marcadores de posición de los enlaces ([76c921e](https://github.com/acc0mplish/GoodGood/commit/76c921ea518c9d20a1a6ae9983964c2621b20c62))
+- Calcular la fecha de lanzamiento según la hora de Corea ([10101d1](https://github.com/acc0mplish/GoodGood/commit/10101d15cba2afabc52ab3cf2d6323a8a70d8a27))
+
 ## [2027.1.2-6](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-5...v2027.1.2-6) - 2027-01-02
 
 ### Nuevas funciones

@@ -4,6 +4,33 @@
 
 Изменения в каждой версии GoodGood, заметные пользователям. Номера версий следуют формату 2027.1.2-1: дата и порядковый номер выпуска в этот день. Этот файл переведён из [истории изменений на корейском](ko-KR.md) и соответствует ей пункт за пунктом.
 
+## [2027.1.3-1](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-6...v2027.1.3-1) - 2027-01-03
+
+### Новые возможности
+
+- Настроить диапазон перехвата трафика и хост для обхода дешифрования TLS ([10ad6c0](https://github.com/acc0mplish/GoodGood/commit/10ad6c00f1d0948c4ffff8af030fad201cfc1f3e))
+- **ui:** Переместить страницу подключения в 3 вкладки: «Подключение», «Трафик» и «Отладка API» ([b18ea41](https://github.com/acc0mplish/GoodGood/commit/b18ea41b755bbef41eeaf9159f677fb885652336))
+- **ui:** Добавьте фильтр типа потока и значок в список трафика ([4fc6534](https://github.com/acc0mplish/GoodGood/commit/4fc6534967f1c4e56c7c382aa80c62cf52f9bc21))
+- **ui:** Добавить просмотр потока SSE и отображение событий в реальном времени в сведения о трафике ([c745143](https://github.com/acc0mplish/GoodGood/commit/c745143705f742ce14b576dfc9c52df99d3bc528))
+- На страницу подключения добавляются история недавно завершенных подключений и завершение подключения к группе ([8ca3e0b](https://github.com/acc0mplish/GoodGood/commit/8ca3e0bce79e04ee7dcef6978e64e99d9e9d4684))
+- **ui:** Редактирование запросов и ответов с помощью точек останова трафика, а также продолжение или приостановка их выполнения ([35491f4](https://github.com/acc0mplish/GoodGood/commit/35491f41a04fbf2f647b2db34db3fdadf3d3bdfc))
+- **ui:** Разделение времени трафика на этапы прокси-сервера и потоковой передачи, а также на причины завершения ([ad1a204](https://github.com/acc0mplish/GoodGood/commit/ad1a20486cd1ce46267d640fec816617a9aaa1d8))
+- **ui:** Добавление фильтра направления и указаний по загрузке и обрезке страниц в список фреймов WebSocket ([2af844f](https://github.com/acc0mplish/GoodGood/commit/2af844fb018b7065577f98e0b0c4f122be451665))
+- **ui:** Добавлены инструкции по проверке статуса доверия к центру сертификации трафика и проверке захвата ([464b18e](https://github.com/acc0mplish/GoodGood/commit/464b18e947c511005dcdc10d07c0b31f849c7513))
+- Добавлены функции чтения и ведения журнала аудита в зависимости от диапазона потока трафика для доступа к ИИ ([1d100b8](https://github.com/acc0mplish/GoodGood/commit/1d100b872947dde9e8e2d7e85ac874aaebb6eb0a))
+- Добавить команду копирования и отображение процесса клиента в инструкции по подключению прокси ([52935b8](https://github.com/acc0mplish/GoodGood/commit/52935b86677f38313e5233c61b246ea6d40a0e8b))
+- **ui:** Добавьте настройки паузы и лимита архивирования в прокси-сервер трафика ([5bcbdb5](https://github.com/acc0mplish/GoodGood/commit/5bcbdb5a637f5d2c4b14aefe63ff2508ccde979f))
+- **ui:** Поддерживает правила переписывания трафика и локальные имитационные ответы ([fea822a](https://github.com/acc0mplish/GoodGood/commit/fea822af0f63a0665ef9a2d622e060dc029ef5bd))
+- **ui:** Редактирование запроса на трафик, повторная отправка и создание нового запроса ([3ba2a6c](https://github.com/acc0mplish/GoodGood/commit/3ba2a6c511b4cfb97de744655fa5bd18b95551c3))
+
+### Исправления
+
+- Заполните новые поля для инициализации теста объединенного трафика ([6a49764](https://github.com/acc0mplish/GoodGood/commit/6a497649f8dbd8c69d694926828a3e5fb14e6d17))
+- Заполнить новые поля для инициализации теста объединенного трафика ИИ ([2421c07](https://github.com/acc0mplish/GoodGood/commit/2421c0764d0ca3f1b3233781dfaa64cc8b65158d))
+- Обобщение замечаний и тестов Clippy по объединенной функции трафика ([13b7fdf](https://github.com/acc0mplish/GoodGood/commit/13b7fdfdaa353b73028d2d7d3534bc40fec42add))
+- Альтернативный путь перевода не приводит к потере заполнителей ссылок ([76c921e](https://github.com/acc0mplish/GoodGood/commit/76c921ea518c9d20a1a6ae9983964c2621b20c62))
+- Дата выпуска рассчитывается по корейскому времени ([10101d1](https://github.com/acc0mplish/GoodGood/commit/10101d15cba2afabc52ab3cf2d6323a8a70d8a27))
+
 ## [2027.1.2-6](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-5...v2027.1.2-6) - 2027-01-02
 
 ### Новые возможности

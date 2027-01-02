@@ -64,7 +64,32 @@
     "timeWait": "Temps d’attente",
     "closed": "Fermée"
   },
+  "tab": {
+    "active": "Actives",
+    "closed": "Fermées"
+  },
+  "closedSummary": "Connexions fermées : {count} · 10 dernières minutes",
+  "closedEmpty": "Aucune connexion fermée récemment",
+  "closedNote": "Les connexions fermées des 10 dernières minutes sont conservées, jusqu’à 500. Elles disparaissent au redémarrage de l’application.",
+  "clearClosed": "Effacer l’historique",
+  "closeReason": {
+    "normal": "Fermeture normale",
+    "reset": "Réinitialisation",
+    "timeout": "Délai dépassé",
+    "unknown": "Raison inconnue"
+  },
+  "closeGroup": {
+    "body": "Fermer {count} connexions TCP IPv4 de {name}. Les requêtes en cours peuvent échouer et certaines connexions peuvent échouer sans droits d’administrateur.",
+    "done": "{closed} connexions fermées.",
+    "partial": "{closed} connexions fermées ; {failed} en échec."
+  },
+  "closeAll": {
+    "body": "Fermer toutes les {count} connexions TCP IPv4. Les connexions en cours peuvent échouer. {protected} connexions de processus système et de bouclage sont conservées.",
+    "none": "Aucune connexion TCP IPv4 à fermer."
+  },
   "menu": {
+    "closeGroup": "Fermer toutes les connexions du groupe",
+    "closeAll": "Fermer toutes les connexions",
     "end": "Terminer {name}",
     "close": "Fermer cette connexion",
     "copyLocal": "Copier l’adresse locale",
@@ -392,7 +417,9 @@
   },
   "search": "Port, adresse, processus ou service, par ex. 8080 ou https",
   "column": {
-    "process": "Processus",
+    "startedAt": "Début",
+    "endedAt": "Fin",
+    "closeReason": "Motif de fermeture",
     "protocol": "Protocole",
     "direction": "Direction",
     "scope": "Portée",

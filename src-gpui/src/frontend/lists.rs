@@ -30,6 +30,11 @@ pub(super) fn owners(processes: &[Value], connections: &[Value]) -> Owners {
         .iter()
         .filter_map(|c| c["pid"].as_u64())
         .collect();
+    owners_of(processes, &owning)
+}
+
+/// The owners whose process IDs are in `owning`.
+pub(super) fn owners_of(processes: &[Value], owning: &HashSet<u64>) -> Owners {
     processes
         .iter()
         .filter_map(|p| {
@@ -186,6 +191,11 @@ fn connection_group(raw: &Value, owner: Option<&Owner>) -> (String, String) {
     }
 }
 
+/// The group key used to close every connection of one app group.
+pub(super) fn connection_group_key(raw: &Value, owner: Option<&Owner>) -> String {
+    connection_group(raw, owner).0
+}
+
 /// Wraps the filtered, ordered connection rows into app groups. Pinned
 /// connections stay pinned and lead their group; groups with pinned rows come
 /// first, the rest follow by title. While searching, every group opens.
@@ -248,6 +258,7 @@ fn group_connection_rows(
         );
         heading.section = Some("network".into());
         heading.expanded = expanded;
+        heading.members = children.iter().map(|child| child.raw.clone()).collect();
         heading.detail = tr!(
             "connections.groupSummary",
             listen = listen,
@@ -864,9 +875,16 @@ impl Desktop {
             self.set_connections(list);
         }
     }
-    /// Keeps a new read of the connection list; returns whether it changed.
+    /// Keeps a new read of the connection list; returns whether it or the
+    /// recently closed history changed.
     pub(in crate::frontend) fn set_connections(&mut self, list: Value) -> bool {
-        if self.connections.as_deref() == Some(&list) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+        let current = list.as_array().map(Vec::as_slice).unwrap_or(&[]);
+        let history_changed = self.connection_history.observe(current, now);
+        if self.connections.as_deref() == Some(&list) && !history_changed {
             return false;
         }
         self.connections = Some(Arc::new(list));
@@ -994,10 +1012,28 @@ impl Desktop {
             return;
         }
         self.owners_sequence = Some(at);
-        let owners = owners(
-            values(&self.snapshot["processes"]),
-            self.connections.as_deref().map(values).unwrap_or_default(),
-        );
+        let owners = if self.connection_history.len() == 0 {
+            owners(
+                values(&self.snapshot["processes"]),
+                self.connections.as_deref().map(values).unwrap_or_default(),
+            )
+        } else {
+            let mut owning: HashSet<u64> = self
+                .connections
+                .as_deref()
+                .map(values)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|connection| connection["pid"].as_u64())
+                .collect();
+            owning.extend(
+                self.connection_history
+                    .values()
+                    .iter()
+                    .filter_map(|connection| connection["pid"].as_u64()),
+            );
+            owners_of(values(&self.snapshot["processes"]), &owning)
+        };
         if *self.owners != owners {
             self.owners = Arc::new(owners);
             self.owners_read = self.owners_read.wrapping_add(1);
@@ -1011,10 +1047,18 @@ impl Desktop {
             spec: self.list_spec("network", super::tables::first_column("network")),
         }
     }
-    /// The connections and owners for a build on the UI thread.
+    /// The connections and owners for a build on the UI thread. The closed
+    /// tab reads the bounded history instead of the live socket table.
     pub(in crate::frontend) fn connection_source(&mut self) -> (Option<Arc<Value>>, Arc<Owners>) {
         self.sync_owners();
-        (self.connections.clone(), self.owners.clone())
+        let source = if self.connection_tab == "closed" {
+            self.connections
+                .as_ref()
+                .map(|_| Arc::new(Value::Array(self.connection_history.values())))
+        } else {
+            self.connections.clone()
+        };
+        (source, self.owners.clone())
     }
     /// Records rows the UI thread built for the network page, so that the
     /// page can show them again without building them.
@@ -1046,7 +1090,8 @@ impl Desktop {
     /// or how the page shows it changed since the rows last built, and installs
     /// them if the network page is shown; after its entrance if it is entering.
     pub(in crate::frontend) fn refresh_connections(&mut self, cx: &mut Context<Self>) {
-        let Some(source) = self.connections.clone() else {
+        let (source, _) = self.connection_source();
+        let Some(source) = source else {
             return;
         };
         let inputs = self.connection_inputs();

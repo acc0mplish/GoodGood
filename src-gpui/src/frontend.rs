@@ -11,6 +11,8 @@ mod charts;
 mod collation;
 mod columns;
 mod conditions;
+mod connection_actions;
+mod connection_history;
 mod containers;
 mod devices;
 mod diagnostic_summary;
@@ -210,6 +212,8 @@ enum Action {
     NetworkView(String),
     /// Switches the connections list between flat and grouped by app.
     NetworkGrouped(bool),
+    /// The connections page tabs, clear-closed and bulk close controls.
+    Connections(String),
     /// Switches the containers list between flat and grouped by Compose project.
     ContainerGrouped(bool),
     /// The security audit page's controls.
@@ -474,6 +478,10 @@ struct Desktop {
     network_view: String,
     /// The connections list is grouped by owning program instead of flat.
     network_grouped: bool,
+    /// Whether the connections page shows active or recently closed rows.
+    connection_tab: String,
+    /// Recently closed connections derived from the socket snapshots.
+    connection_history: connection_history::History,
     /// Owning-program groups folded in the grouped connections view.
     network_collapsed: HashSet<String>,
     /// The containers list is grouped by Compose project instead of flat.
@@ -822,6 +830,8 @@ impl Desktop {
             connection_building: None,
             network_view: prefs.get::<String>("networkView", "connections".into()),
             network_grouped: prefs.get("networkGrouped", false),
+            connection_tab: "active".into(),
+            connection_history: connection_history::History::default(),
             network_collapsed: HashSet::new(),
             containers_grouped: prefs.get("containers.grouped", false),
             containers_collapsed: HashSet::new(),

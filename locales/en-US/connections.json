@@ -64,7 +64,32 @@
     "timeWait": "Time wait",
     "closed": "Closed"
   },
+  "tab": {
+    "active": "Active",
+    "closed": "Closed"
+  },
+  "closedSummary": "Closed connections: {count} · last 10 minutes",
+  "closedEmpty": "No recently closed connections",
+  "closedNote": "Closed connections from the last 10 minutes are kept, up to 500. They disappear when the app restarts.",
+  "clearClosed": "Clear closed history",
+  "closeReason": {
+    "normal": "Normal close",
+    "reset": "Reset",
+    "timeout": "Timeout",
+    "unknown": "Reason unknown"
+  },
+  "closeGroup": {
+    "body": "Close {count} IPv4 TCP connections in {name}. Requests in progress may fail, and some connections may fail without administrator rights.",
+    "done": "Closed {closed} connections.",
+    "partial": "Closed {closed} connections; {failed} failed."
+  },
+  "closeAll": {
+    "body": "Close all {count} IPv4 TCP connections. Connections in progress may fail. {protected} system-process and loopback connections are left alone.",
+    "none": "There are no IPv4 TCP connections to close."
+  },
   "menu": {
+    "closeGroup": "Close all connections in this group",
+    "closeAll": "Close all connections",
     "end": "End {name}",
     "close": "Close this connection",
     "copyLocal": "Copy local address",
@@ -392,7 +417,9 @@
   },
   "search": "Port, address, process or service, e.g. 8080 or https",
   "column": {
-    "process": "Process",
+    "startedAt": "Start",
+    "endedAt": "End",
+    "closeReason": "Close reason",
     "protocol": "Protocol",
     "direction": "Direction",
     "scope": "Scope",

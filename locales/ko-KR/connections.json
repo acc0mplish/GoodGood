@@ -64,7 +64,32 @@
     "timeWait": "종료 대기",
     "closed": "닫힘"
   },
+  "tab": {
+    "active": "활성",
+    "closed": "종료됨"
+  },
+  "closedSummary": "종료된 연결 {count}건 · 최근 10분",
+  "closedEmpty": "최근 종료된 연결이 없습니다",
+  "closedNote": "최근 10분 동안 종료된 연결을 최대 500건까지 보관합니다. 앱을 다시 시작하면 사라집니다.",
+  "clearClosed": "종료 기록 지우기",
+  "closeReason": {
+    "normal": "정상 종료",
+    "reset": "리셋",
+    "timeout": "시간 초과",
+    "unknown": "사유 알 수 없음"
+  },
+  "closeGroup": {
+    "body": "{name} 그룹의 IPv4 TCP 연결 {count}개를 끊습니다. 연결 중인 요청은 실패할 수 있으며, 관리자 권한이 없으면 일부가 실패할 수 있습니다.",
+    "done": "연결 {closed}개를 끊었습니다.",
+    "partial": "연결 {closed}개를 끊었고 {failed}개는 끊지 못했습니다."
+  },
+  "closeAll": {
+    "body": "IPv4 TCP 연결 {count}개를 모두 끊습니다. 진행 중인 연결은 실패할 수 있습니다. 시스템 프로세스와 로컬 연결 {protected}개는 그대로 둡니다.",
+    "none": "끊을 IPv4 TCP 연결이 없습니다."
+  },
   "menu": {
+    "closeGroup": "그룹 전체 연결 종료",
+    "closeAll": "모두 끊기",
     "end": "{name} 작업 끝내기",
     "close": "이 연결 닫기",
     "copyLocal": "로컬 주소 복사",
@@ -392,7 +417,9 @@
   },
   "search": "포트, 주소, 프로세스 또는 서비스(예: 8080, https)",
   "column": {
-    "process": "프로세스",
+    "startedAt": "시작",
+    "endedAt": "종료",
+    "closeReason": "종료 사유",
     "protocol": "프로토콜",
     "direction": "방향",
     "scope": "범위",

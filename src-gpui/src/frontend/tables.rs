@@ -33,6 +33,8 @@ enum CellKind {
     ConnectionState,
     ConnectionDirection,
     ConnectionScope,
+    ConnectionTime,
+    ConnectionCloseReason,
     ServiceState,
     ServiceKind,
     StartType,
@@ -213,6 +215,24 @@ fn fields(page: &str, sources: columns::Sources, _available: f32) -> Vec<Field> 
             ),
             ("service", "connections.column.service", Dim, Fixed(96.)),
             ("state", "common.status", ConnectionState, Fixed(96.)),
+            (
+                "startedAt",
+                "connections.column.startedAt",
+                ConnectionTime,
+                Fixed(150.),
+            ),
+            (
+                "endedAt",
+                "connections.column.endedAt",
+                ConnectionTime,
+                Fixed(150.),
+            ),
+            (
+                "closeReason",
+                "connections.column.closeReason",
+                ConnectionCloseReason,
+                Fixed(110.),
+            ),
         ],
         // In the order they matter when the table is wider than the window
         // (it scrolls sideways, as the other lists do, from a minimum width
@@ -649,6 +669,19 @@ fn cell(row: &Row, field: &Field) -> String {
                 label(&format!("connections.scope.{scope}"))
             }
         }
+        CellKind::ConnectionTime => raw[field.key]
+            .as_u64()
+            .filter(|at| *at > 0)
+            .map(|at| pages::date_time(at as f64))
+            .unwrap_or_default(),
+        CellKind::ConnectionCloseReason => {
+            let reason = text(raw, "closeReason");
+            if reason.is_empty() {
+                String::new()
+            } else {
+                label(&format!("connections.closeReason.{reason}"))
+            }
+        }
     }
 }
 
@@ -954,6 +987,11 @@ fn cell_labels(kind: CellKind) -> (&'static str, &'static [&'static str], f32) {
             &["any", "loopback", "private", "public"],
             0.,
         ),
+        CellKind::ConnectionCloseReason => (
+            "connections.closeReason",
+            &["normal", "reset", "timeout", "unknown"],
+            0.,
+        ),
         CellKind::ContainerState => (
             "containers.state",
             &[
@@ -985,6 +1023,7 @@ fn cell_labels(kind: CellKind) -> (&'static str, &'static [&'static str], f32) {
 fn cell_samples(page: &str, key: &str) -> Vec<String> {
     match (page, key) {
         ("containers", "created") => pages::date_time_samples(),
+        ("network", "startedAt" | "endedAt") => pages::date_time_samples(),
         ("startup", "enabled") => vec![label("startup.default"), label("startup.notDefault")],
         ("devices", "current" | "maximum") => vec![
             label("devicesPage.link.notReported"),
@@ -3233,6 +3272,9 @@ impl Desktop {
             "network" if self.connections.as_deref().is_none_or(Value::is_null) => {
                 (label("connections.loading"), None)
             }
+            "network" if self.connection_tab == "closed" && query.is_empty() => {
+                (label("connections.closedEmpty"), None)
+            }
             "network" => (
                 if !query.is_empty() && query.bytes().all(|b| b.is_ascii_digit()) {
                     tr!("connections.noMatchPort", port = query)
@@ -3322,6 +3364,8 @@ fn sort_columns(page: &str) -> Option<SortColumns> {
                 ("remotePort", "rport"),
                 ("service", "service"),
                 ("state", "state"),
+                ("startedAt", "started"),
+                ("endedAt", "ended"),
             ],
         ),
         "devices" => (

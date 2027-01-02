@@ -232,27 +232,75 @@ impl Desktop {
             "services" | "startup" | "network" => {
                 let table = self.table_view(window, cx);
                 if self.page == "network" {
+                    let closed = self.connection_tab == "closed";
                     let items = self.connections.as_deref().map(values).unwrap_or_default();
                     let count = |predicate: &dyn Fn(&Value) -> bool| {
                         items.iter().filter(|item| predicate(item)).count()
                     };
-                    let tcp = count(&|c| text(c, "protocol") == "tcp");
-                    let udp = count(&|c| text(c, "protocol") == "udp");
-                    let listen = count(&|c| text(c, "state") == "listen");
-                    let established = count(&|c| text(c, "state") == "established");
-                    let closing = count(&|c| {
-                        matches!(
-                            text(c, "state"),
-                            "finWait1" | "finWait2" | "closeWait" | "closing" | "lastAck"
+                    let summary = if closed {
+                        tr!(
+                            "connections.closedSummary",
+                            count = self.connection_history.len()
                         )
-                    });
-                    let summary = format!(
-                        "TCP {tcp} · {} {udp} · {} {listen} · {} {established} · {} {closing}",
-                        label("connections.protocolFilter.udp"),
-                        label("connections.filter.listen.label"),
-                        label("connections.filter.established.label"),
-                        label("connections.filter.closing.label"),
-                    );
+                    } else {
+                        let tcp = count(&|c| text(c, "protocol") == "tcp");
+                        let udp = count(&|c| text(c, "protocol") == "udp");
+                        let listen = count(&|c| text(c, "state") == "listen");
+                        let established = count(&|c| text(c, "state") == "established");
+                        let closing = count(&|c| {
+                            matches!(
+                                text(c, "state"),
+                                "finWait1" | "finWait2" | "closeWait" | "closing" | "lastAck"
+                            )
+                        });
+                        format!(
+                            "TCP {tcp} · {} {udp} · {} {listen} · {} {established} · {} {closing}",
+                            label("connections.protocolFilter.udp"),
+                            label("connections.filter.listen.label"),
+                            label("connections.filter.established.label"),
+                            label("connections.filter.closing.label"),
+                        )
+                    };
+                    let tab_button =
+                        |id: &'static str, key: &'static str, tab: &'static str, active: bool| {
+                            self.btn_small(
+                                id,
+                                label(key),
+                                None,
+                                if active {
+                                    widgets::Tone::Accent
+                                } else {
+                                    widgets::Tone::Ghost
+                                },
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    this.act(Action::Connections(tab.to_owned()), window, cx);
+                                },
+                            ))
+                        };
+                    let action = if closed {
+                        self.btn_small(
+                            "connections-clear-closed",
+                            label("connections.clearClosed"),
+                            None,
+                            widgets::Tone::Plain,
+                        )
+                        .disabled(self.connection_history.len() == 0)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.act(Action::Connections("clearClosed".into()), window, cx);
+                        }))
+                    } else {
+                        self.btn_small(
+                            "connections-close-all",
+                            label("connections.menu.closeAll"),
+                            None,
+                            widgets::Tone::Plain,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.act(Action::Connections("closeAll".into()), window, cx);
+                        }))
+                    };
                     let footer = div()
                         .flex_shrink_0()
                         .px_3()
@@ -265,13 +313,38 @@ impl Desktop {
                         .gap_3()
                         .text_size(theme::font(12.))
                         .text_color(self.palette.muted)
-                        .child(div().min_w_0().truncate().child(summary))
                         .child(
                             div()
-                                .flex_1()
+                                .flex()
                                 .min_w_0()
-                                .truncate()
-                                .child(label("connections.note")),
+                                .items_center()
+                                .gap_2()
+                                .child(tab_button(
+                                    "connections-tab-active",
+                                    "connections.tab.active",
+                                    "active",
+                                    !closed,
+                                ))
+                                .child(tab_button(
+                                    "connections-tab-closed",
+                                    "connections.tab.closed",
+                                    "closed",
+                                    closed,
+                                ))
+                                .child(div().min_w_0().truncate().child(summary)),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .min_w_0()
+                                .items_center()
+                                .gap_2()
+                                .child(div().min_w_0().truncate().child(label(if closed {
+                                    "connections.closedNote"
+                                } else {
+                                    "connections.note"
+                                })))
+                                .child(action),
                         )
                         .into_any_element();
                     return self.list_card(table, Some(footer), window, cx);

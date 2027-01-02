@@ -27,7 +27,7 @@ use goodgood_core::services::{ServiceAction, ServiceDependencies, ServiceInfo, S
 use goodgood_core::startup::{self, StartupItem};
 use goodgood_core::tr;
 use goodgood_service::{Operation, OutdatedReason, Reply, Routed, ServiceStatus};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::hotkey::HotkeyError;
 use crate::sampler::Control;
@@ -4587,6 +4587,78 @@ pub fn close_connection(
         done,
         || connections::close_tcp(&local_address, local_port, &remote_address, remote_port),
     )
+}
+
+/// One IPv4 TCP connection to close. The UI sends only established IPv4 TCP
+/// connections; the host validates them again.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloseTarget {
+    pub local_address: String,
+    pub local_port: u16,
+    pub remote_address: String,
+    pub remote_port: u16,
+}
+
+/// What a group or bulk close came to. Each connection is attempted on its
+/// own: one failure does not stop the rest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloseReport {
+    pub attempted: usize,
+    pub closed: usize,
+    pub failed: usize,
+}
+
+/// Closes several IPv4 TCP connections, each through the same privileged
+/// route as a single close. Only connection counts are logged, never
+/// endpoints.
+pub fn close_connections(
+    state: State<'_, AppState>,
+    targets: Vec<CloseTarget>,
+) -> Result<CloseReport, ActionError> {
+    let mut attempted = 0;
+    let mut closed = 0;
+    let mut failed = 0;
+    for target in targets.into_iter().take(500) {
+        attempted += 1;
+        if target.local_address.parse::<std::net::Ipv4Addr>().is_err()
+            || target.remote_address.parse::<std::net::Ipv4Addr>().is_err()
+        {
+            failed += 1;
+            continue;
+        }
+        let local_address = target.local_address.clone();
+        let remote_address = target.remote_address.clone();
+        let result = privileged(
+            &state,
+            Operation::CloseConnection {
+                local_address: local_address.clone(),
+                local_port: target.local_port,
+                remote_address: remote_address.clone(),
+                remote_port: target.remote_port,
+            },
+            done,
+            || {
+                connections::close_tcp(
+                    &local_address,
+                    target.local_port,
+                    &remote_address,
+                    target.remote_port,
+                )
+            },
+        );
+        match result {
+            Ok(()) => closed += 1,
+            Err(_) => failed += 1,
+        }
+    }
+    log::info!("connections closed; attempted={attempted}; closed={closed}; failed={failed}");
+    Ok(CloseReport {
+        attempted,
+        closed,
+        failed,
+    })
 }
 
 // ---- File locks -----------------------------------------------------------------

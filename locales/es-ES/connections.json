@@ -64,7 +64,32 @@
     "timeWait": "Tiempo de espera",
     "closed": "Cerrada"
   },
+  "tab": {
+    "active": "Activas",
+    "closed": "Cerradas"
+  },
+  "closedSummary": "Conexiones cerradas: {count} · últimos 10 minutos",
+  "closedEmpty": "No hay conexiones cerradas recientemente",
+  "closedNote": "Se conservan las conexiones cerradas de los últimos 10 minutos, hasta 500. Desaparecen al reiniciar la aplicación.",
+  "clearClosed": "Borrar historial de cerradas",
+  "closeReason": {
+    "normal": "Cierre normal",
+    "reset": "Restablecimiento",
+    "timeout": "Tiempo agotado",
+    "unknown": "Motivo desconocido"
+  },
+  "closeGroup": {
+    "body": "Se cerrarán {count} conexiones TCP IPv4 del grupo {name}. Las solicitudes en curso pueden fallar y algunas conexiones pueden fallar sin permisos de administrador.",
+    "done": "Se cerraron {closed} conexiones.",
+    "partial": "Se cerraron {closed} conexiones; {failed} fallaron."
+  },
+  "closeAll": {
+    "body": "Se cerrarán todas las conexiones TCP IPv4: {count}. Las conexiones en curso pueden fallar. Se conservan {protected} conexiones de procesos del sistema y de bucle local.",
+    "none": "No hay conexiones TCP IPv4 que cerrar."
+  },
   "menu": {
+    "closeGroup": "Cerrar todas las conexiones del grupo",
+    "closeAll": "Cerrar todas las conexiones",
     "end": "Finalizar {name}",
     "close": "Cerrar esta conexión",
     "copyLocal": "Copiar dirección local",
@@ -392,7 +417,9 @@
   },
   "search": "Puerto, dirección, proceso o servicio, p. ej., 8080 o https",
   "column": {
-    "process": "Proceso",
+    "startedAt": "Inicio",
+    "endedAt": "Fin",
+    "closeReason": "Motivo del cierre",
     "protocol": "Protocolo",
     "direction": "Dirección",
     "scope": "Ámbito",

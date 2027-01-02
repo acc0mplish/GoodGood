@@ -64,7 +64,32 @@
     "timeWait": "Wartet auf Zeitablauf",
     "closed": "Geschlossen"
   },
+  "tab": {
+    "active": "Aktiv",
+    "closed": "Geschlossen"
+  },
+  "closedSummary": "Geschlossene Verbindungen: {count} · letzte 10 Minuten",
+  "closedEmpty": "Keine kürzlich geschlossenen Verbindungen",
+  "closedNote": "Geschlossene Verbindungen der letzten 10 Minuten werden bis zu 500 gespeichert. Beim Neustart der App verschwinden sie.",
+  "clearClosed": "Verlauf löschen",
+  "closeReason": {
+    "normal": "Normal geschlossen",
+    "reset": "Zurückgesetzt",
+    "timeout": "Zeitüberschreitung",
+    "unknown": "Grund unbekannt"
+  },
+  "closeGroup": {
+    "body": "{count} IPv4-TCP-Verbindungen von {name} werden geschlossen. Laufende Anfragen können fehlschlagen; ohne Administratorrechte können einige Verbindungen nicht geschlossen werden.",
+    "done": "{closed} Verbindungen geschlossen.",
+    "partial": "{closed} Verbindungen geschlossen; {failed} fehlgeschlagen."
+  },
+  "closeAll": {
+    "body": "Alle {count} IPv4-TCP-Verbindungen werden geschlossen. Laufende Verbindungen können fehlschlagen. {protected} Systemprozess- und Loopback-Verbindungen bleiben unberührt.",
+    "none": "Es gibt keine IPv4-TCP-Verbindungen zum Schließen."
+  },
   "menu": {
+    "closeGroup": "Alle Verbindungen der Gruppe schließen",
+    "closeAll": "Alle Verbindungen schließen",
     "end": "{name} beenden",
     "close": "Diese Verbindung schließen",
     "copyLocal": "Lokale Adresse kopieren",
@@ -392,7 +417,9 @@
   },
   "search": "Port, Adresse, Prozess oder Dienst, z. B. 8080 oder https",
   "column": {
-    "process": "Prozess",
+    "startedAt": "Beginn",
+    "endedAt": "Ende",
+    "closeReason": "Schließgrund",
     "protocol": "Protokoll",
     "direction": "Richtung",
     "scope": "Bereich",

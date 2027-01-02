@@ -2163,6 +2163,71 @@ impl Desktop {
                     cx.notify();
                 }
             }
+            Action::Connections(key) => match key.as_str() {
+                "active" | "closed" => {
+                    if self.connection_tab != key {
+                        self.connection_tab = key.clone();
+                        self.selected.remove("network");
+                        self.connections_read = self.connections_read.wrapping_add(1);
+                        if key == "closed" {
+                            self.sort = "endedAt".into();
+                            self.descending = true;
+                        } else {
+                            let (sort, descending) =
+                                super::tables::saved_sort("network", &self.prefs);
+                            self.sort = sort;
+                            self.descending = descending;
+                        }
+                        self.refresh_connections(cx);
+                    }
+                }
+                "clearClosed" => {
+                    self.connection_history.clear();
+                    self.connections_read = self.connections_read.wrapping_add(1);
+                    self.refresh_connections(cx);
+                }
+                "closeAll" => {
+                    let rows = self
+                        .connections
+                        .as_deref()
+                        .and_then(Value::as_array)
+                        .map(Vec::as_slice)
+                        .unwrap_or(&[]);
+                    let (targets, protected) = super::connection_actions::close_all_targets(rows);
+                    if targets.is_empty() {
+                        self.notify_toast(
+                            widgets::ToastKind::Info,
+                            label("connections.closeAll.none"),
+                        );
+                    } else {
+                        let title = label("connections.menu.closeAll");
+                        let body = tr!(
+                            "connections.closeAll.body",
+                            count = targets.len(),
+                            protected = protected
+                        );
+                        let confirm = label("connections.menu.closeAll");
+                        self.ask(
+                            title,
+                            body,
+                            confirm,
+                            true,
+                            move |desktop, window, cx| {
+                                desktop.request(
+                                    "close_connections",
+                                    json!({"targets": targets.clone()}),
+                                    None,
+                                    window,
+                                    cx,
+                                );
+                            },
+                            window,
+                            cx,
+                        );
+                    }
+                }
+                _ => {}
+            },
             Action::ContainerGrouped(grouped) => {
                 if self.containers_grouped != grouped {
                     self.containers_grouped = grouped;

@@ -483,6 +483,10 @@ mod tests {
                 request_size: 10,
                 response_size: 10,
                 frames: 1,
+                frame_total: 1,
+                sse: false,
+                sse_events: 0,
+                sse_comments: 0,
                 timings: Timings::default(),
                 tunneled: None,
                 ai_read: None,
@@ -512,6 +516,9 @@ mod tests {
                     text: r#"{"token":"frame-secret","n":1}"#.into(),
                     size: 33,
                     truncated: false,
+                    binary: false,
+                    hex: String::new(),
+                    bytes: Vec::new(),
                 },
                 super::super::Frame {
                     time: 2,
@@ -520,8 +527,13 @@ mod tests {
                     text: r#"{"n":2}"#.into(),
                     size: 7,
                     truncated: false,
+                    binary: false,
+                    hex: String::new(),
+                    bytes: Vec::new(),
                 },
             ],
+            frame_stats: Default::default(),
+            sse: None,
         }
     }
 

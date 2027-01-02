@@ -268,8 +268,14 @@ mod tests {
         let workspace = Workspace::create(path.clone(), &sddl).unwrap();
         let taken_over = Workspace::create(path.clone(), &sddl).is_ok();
         let written = std::fs::write(path.join("x"), b"x").is_ok();
-        // Its owner may not list it, so it goes as an empty directory.
-        let removed = std::fs::remove_dir(&path);
+        // Its owner may not list it, so it goes as an empty directory. An
+        // elevated runner could create the file, so remove it first.
+        let empty = std::fs::remove_file(path.join("x")).or_else(|error| {
+            (error.kind() == std::io::ErrorKind::NotFound)
+                .then_some(())
+                .ok_or(error)
+        });
+        let removed = empty.and_then(|()| std::fs::remove_dir(&path));
         std::mem::forget(workspace);
         assert!(!taken_over);
         assert!(!written || crate::privilege::is_elevated());

@@ -59,6 +59,7 @@ jobs:
         with:
           workspaces: ". -> target/rust-analyzer"
           shared-key: rust
+          cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check formatting
         shell: bash

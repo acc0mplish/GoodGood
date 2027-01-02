@@ -152,10 +152,14 @@ async function fixture(t, { tags = [] } = {}) {
   return { root, originals, run };
 }
 
+// Release dates follow the Korean calendar, not the runner's UTC date.
+const releaseToday = () =>
+  new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(new Date());
+
 test("bump --dry-run names the migrated version and writes nothing", async (t) => {
   const f = await fixture(t);
   const body = f.run("bump", "2027.1.2-1", "--dry-run");
-  const today = new Date().toLocaleDateString("sv-SE"); // the date the heading carries
+  const today = releaseToday(); // the date the heading carries
   assert(body.includes(`버전: 0.5.0 → 2027.1.2-1`), body);
   // No tags in this repository: the heading has no compare link.
   assert(body.includes(`## 2027.1.2-1 - ${today}`), body);
@@ -171,7 +175,7 @@ test("bump continues daily releases from the tags and numbers rc candidates", as
   const f = await fixture(t, { tags: ["v2026.11.0"] });
   // The wall clock picks the month, so the expectation derives from the same
   // functions the script uses instead of a date that goes stale next month.
-  const today = new Date().toLocaleDateString("sv-SE");
+  const today = releaseToday();
   const tags = ["v2026.11.0"];
   assert(f.run("bump", "--dry-run").includes(`버전: 0.5.0 → ${nextStable(tags, today)}`));
   assert(f.run("bump", "rc", "--dry-run").includes(`버전: 0.5.0 → ${nextRc(tags, today)}`));

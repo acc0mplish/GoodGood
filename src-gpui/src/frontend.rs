@@ -516,6 +516,8 @@ struct Desktop {
     traffic_method: String,
     /// Empty for every status class, otherwise `2xx`, `3xx`, `4xx`, `5xx` or `err`.
     traffic_status_class: String,
+    /// Traffic kind filter: empty for every row, `sse` or `websocket`.
+    traffic_kind: String,
     /// Latest traffic diagnosis document: findings, host health and coverage.
     traffic_diagnosis: Value,
     /// The diagnosis panel is expanded.
@@ -841,6 +843,7 @@ impl Desktop {
             traffic_pretty: true,
             traffic_method: String::new(),
             traffic_status_class: String::new(),
+            traffic_kind: String::new(),
             traffic_diagnosis: Value::Null,
             traffic_diagnosis_open: prefs.get("trafficDiagnosis", true),
             traffic_known_open: false,

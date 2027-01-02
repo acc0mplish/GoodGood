@@ -91,7 +91,8 @@
     "curl": "comando curl",
     "cookies": "cookies",
     "query": "parámetros de consulta",
-    "frames": "frames de WebSocket"
+    "frames": "frames de WebSocket",
+    "sse": "eventos SSE"
   },
   "view": {
     "connections": "Conexiones",
@@ -158,7 +159,48 @@
     "tab": {
       "request": "Solicitud",
       "response": "Respuesta",
-      "frames": "WebSocket {count}"
+      "frames": "WebSocket {count}",
+      "sse": "SSE {count}"
+    },
+    "filterKind": "Tipo",
+    "kind": {
+      "all": "Todos",
+      "sse": "SSE",
+      "websocket": "WebSocket"
+    },
+    "sse": {
+      "title": "Flujo SSE",
+      "streaming": "En curso",
+      "ended": "Finalizado",
+      "events": "{count} eventos",
+      "comments": "{count} comentarios",
+      "firstEvent": "Primer evento {time}",
+      "lastActivity": "Última actividad {time}",
+      "noActivity": "Sin actividad",
+      "truncated": "Se descartaron algunos eventos. Se muestran los últimos {remaining} (descartados {dropped}).",
+      "itemTruncated": "El cuerpo del evento es largo; se muestra solo el inicio",
+      "comment": "Comentario",
+      "id": "id",
+      "retry": "retry",
+      "end": {
+        "completed": "Completado",
+        "upstreamError": "Error ascendente",
+        "clientClosed": "Cliente cerrado",
+        "timeout": "Tiempo agotado",
+        "error": "Error"
+      }
+    },
+    "ws": {
+      "all": "Todos",
+      "sent": "Enviados",
+      "received": "Recibidos",
+      "summary": "Enviados {sent} · {sentBytes} / Recibidos {received} · {receivedBytes}",
+      "loadMore": "Cargar fotogramas anteriores",
+      "truncated": "Se descartaron algunos fotogramas anteriores. Se muestran los últimos {kept} (descartados {dropped}).",
+      "previewTruncated": "Solo se muestra el principio del fotograma",
+      "binaryPreview": "Vista previa del fotograma binario (hex)",
+      "save": "Guardar fotograma",
+      "noFramesInDirection": "No hay fotogramas en esta dirección"
     },
     "copyCurl": "Copiar como curl",
     "download": "Descargar",

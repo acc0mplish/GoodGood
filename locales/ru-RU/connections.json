@@ -91,7 +91,8 @@
     "curl": "команда curl",
     "cookies": "Cookie",
     "query": "параметры запроса",
-    "frames": "кадры WebSocket"
+    "frames": "кадры WebSocket",
+    "sse": "события SSE"
   },
   "view": {
     "connections": "Подключения",
@@ -158,7 +159,48 @@
     "tab": {
       "request": "Запрос",
       "response": "Ответ",
-      "frames": "WebSocket {count}"
+      "frames": "WebSocket {count}",
+      "sse": "SSE {count}"
+    },
+    "filterKind": "Тип",
+    "kind": {
+      "all": "Все",
+      "sse": "SSE",
+      "websocket": "WebSocket"
+    },
+    "sse": {
+      "title": "Поток SSE",
+      "streaming": "Идёт",
+      "ended": "Завершён",
+      "events": "Событий: {count}",
+      "comments": "Комментариев: {count}",
+      "firstEvent": "Первое событие {time}",
+      "lastActivity": "Последняя активность {time}",
+      "noActivity": "Нет активности",
+      "truncated": "Часть событий отброшена. Показаны последние {remaining} (отброшено {dropped}).",
+      "itemTruncated": "Тело события слишком длинное; показано начало",
+      "comment": "Комментарий",
+      "id": "id",
+      "retry": "retry",
+      "end": {
+        "completed": "Завершено",
+        "upstreamError": "Ошибка вышестоящего сервера",
+        "clientClosed": "Клиент закрыл соединение",
+        "timeout": "Тайм-аут",
+        "error": "Ошибка"
+      }
+    },
+    "ws": {
+      "all": "Все",
+      "sent": "Отправлено",
+      "received": "Получено",
+      "summary": "Отправлено {sent} · {sentBytes} / Получено {received} · {receivedBytes}",
+      "loadMore": "Загрузить более ранние кадры",
+      "truncated": "Часть ранних кадров отброшена. Показаны последние {kept} (отброшено {dropped}).",
+      "previewTruncated": "Показано только начало кадра",
+      "binaryPreview": "Предпросмотр двоичного кадра (hex)",
+      "save": "Сохранить кадр",
+      "noFramesInDirection": "В этом направлении нет кадров"
     },
     "copyCurl": "Копировать как curl",
     "download": "Скачать",

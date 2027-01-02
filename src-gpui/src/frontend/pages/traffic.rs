@@ -4,6 +4,7 @@ use super::*;
 use crate::frontend::widgets::ButtonExt;
 use gpui_kit::component::scroll::ScrollableElement;
 use std::ops::Range;
+pub(in crate::frontend) mod sse;
 
 const ROW_HEIGHT: f32 = 30.;
 const HEADER_HEIGHT: f32 = 26.;
@@ -233,11 +234,29 @@ fn traffic_matches_status(row: &Value, status: &str) -> bool {
         .is_some_and(|code| code / 100 == u64::from(class))
 }
 
-pub(in crate::frontend) fn traffic_filter_indices(
+/// Normalizes the traffic kind filter to `sse`, `websocket` or empty for all.
+pub(in crate::frontend) fn normalize_kind_filter(value: &str) -> String {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "sse" => "sse".into(),
+        "websocket" | "ws" => "websocket".into(),
+        _ => String::new(),
+    }
+}
+
+pub(in crate::frontend) fn traffic_matches_kind(row: &Value, kind: &str) -> bool {
+    match normalize_kind_filter(kind).as_str() {
+        "sse" => boolean(row, "sse"),
+        "websocket" => boolean(row, "websocket"),
+        _ => true,
+    }
+}
+
+pub(in crate::frontend) fn traffic_filter_indices_kind(
     rows: &[Value],
     query: &str,
     method: &str,
     status: &str,
+    kind: &str,
 ) -> Vec<usize> {
     rows.iter()
         .enumerate()
@@ -245,9 +264,20 @@ pub(in crate::frontend) fn traffic_filter_indices(
             traffic_matches(row, query)
                 && traffic_matches_method(row, method)
                 && traffic_matches_status(row, status)
+                && traffic_matches_kind(row, kind)
         })
         .map(|(index, _)| index)
         .collect()
+}
+
+#[cfg(test)]
+pub(in crate::frontend) fn traffic_filter_indices(
+    rows: &[Value],
+    query: &str,
+    method: &str,
+    status: &str,
+) -> Vec<usize> {
+    traffic_filter_indices_kind(rows, query, method, status, "")
 }
 
 /// Methods offered by the filter bar: the usual ones in a fixed order and
@@ -320,14 +350,15 @@ fn waterfall_track(
 
 /// The capture time range covered by the filtered requests, in epoch
 /// milliseconds, used to place every waterfall bar on one scale.
-pub(in crate::frontend) fn traffic_window(
+pub(in crate::frontend) fn traffic_window_kind(
     rows: &[Value],
     query: &str,
     method: &str,
     status: &str,
+    kind: &str,
 ) -> Option<(u64, u64)> {
     let mut range: Option<(u64, u64)> = None;
-    for index in traffic_filter_indices(rows, query, method, status) {
+    for index in traffic_filter_indices_kind(rows, query, method, status, kind) {
         let (start, end) = row_span(&rows[index]);
         range = Some(match range {
             Some((low, high)) => (low.min(start), high.max(end)),
@@ -335,6 +366,16 @@ pub(in crate::frontend) fn traffic_window(
         });
     }
     range
+}
+
+#[cfg(test)]
+pub(in crate::frontend) fn traffic_window(
+    rows: &[Value],
+    query: &str,
+    method: &str,
+    status: &str,
+) -> Option<(u64, u64)> {
+    traffic_window_kind(rows, query, method, status, "")
 }
 
 /// The visible request row `key` moves to from `selected`, skipping domain
@@ -377,15 +418,16 @@ pub(in crate::frontend) fn traffic_move_target(
 
 /// Builds the visible list: flat requests, or a domain tree whose collapsed
 /// groups keep only their summary line.
-pub(in crate::frontend) fn traffic_items(
+pub(in crate::frontend) fn traffic_items_kind(
     rows: &[Value],
     query: &str,
     method: &str,
     status: &str,
+    kind: &str,
     grouped: bool,
     collapsed: &std::collections::HashSet<String>,
 ) -> Vec<TrafficItem> {
-    let shown = traffic_filter_indices(rows, query, method, status);
+    let shown = traffic_filter_indices_kind(rows, query, method, status, kind);
     if !grouped {
         return shown
             .into_iter()
@@ -437,6 +479,17 @@ pub(in crate::frontend) fn traffic_items(
         }
     }
     items
+}
+
+pub(in crate::frontend) fn traffic_items(
+    rows: &[Value],
+    query: &str,
+    method: &str,
+    status: &str,
+    grouped: bool,
+    collapsed: &std::collections::HashSet<String>,
+) -> Vec<TrafficItem> {
+    traffic_items_kind(rows, query, method, status, "", grouped, collapsed)
 }
 
 fn row_error_key(code: &str) -> Option<&'static str> {
@@ -745,6 +798,9 @@ fn duration_text(row: &Value) -> String {
 fn type_text(row: &Value) -> String {
     if boolean(row, "websocket") {
         return "WS".into();
+    }
+    if boolean(row, "sse") {
+        return "SSE".into();
     }
     let content_type = text(row, "contentType");
     if content_type.is_empty() {
@@ -1169,6 +1225,7 @@ impl Desktop {
         methods: &[String],
         method: &str,
         status: &str,
+        kind: &str,
         grouped: bool,
         all_collapsed: bool,
         cx: &mut Context<Self>,
@@ -1326,6 +1383,33 @@ impl Desktop {
                 Some(icon),
             ));
         }
+        let mut kind_row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(4.))
+            .child(group_label(label("connections.traffic.filterKind")))
+            .child(chip(
+                "traffic-kind-filter-all".into(),
+                label("connections.traffic.kind.all"),
+                kind.is_empty(),
+                "kind",
+                json!(""),
+                None,
+            ));
+        for (value, label_key) in [
+            ("sse", "connections.traffic.kind.sse"),
+            ("websocket", "connections.traffic.kind.websocket"),
+        ] {
+            kind_row = kind_row.child(chip(
+                format!("traffic-kind-filter-{value}"),
+                label(label_key),
+                kind == value,
+                "kind",
+                json!(value),
+                None,
+            ));
+        }
         div()
             .flex_shrink_0()
             .flex()
@@ -1337,6 +1421,7 @@ impl Desktop {
             .border_color(p.stroke)
             .child(methods_row)
             .child(status_row)
+            .child(kind_row)
             .into_any_element()
     }
 
@@ -2129,23 +2214,28 @@ impl Desktop {
         let max_rows = status["max_rows"].as_u64().unwrap_or(400);
         let method_filter = self.traffic_method.clone();
         let status_filter = self.traffic_status_class.clone();
+        let kind_filter = self.traffic_kind.clone();
         let grouped = self.traffic_grouped;
         let collapsed = self.traffic_collapsed.clone();
-        let filtered =
-            !self.query.trim().is_empty() || !method_filter.is_empty() || !status_filter.is_empty();
-        let shown = traffic_items(
+        let filtered = !self.query.trim().is_empty()
+            || !method_filter.is_empty()
+            || !status_filter.is_empty()
+            || !kind_filter.is_empty();
+        let shown = traffic_items_kind(
             &self.traffic_rows,
             &self.query,
             &method_filter,
             &status_filter,
+            &kind_filter,
             grouped,
             &collapsed,
         );
-        let window_range = traffic_window(
+        let window_range = traffic_window_kind(
             &self.traffic_rows,
             &self.query,
             &method_filter,
             &status_filter,
+            &kind_filter,
         )
         .unwrap_or((0, 1));
         let methods = traffic_methods(&self.traffic_rows, &method_filter);
@@ -2319,6 +2409,7 @@ impl Desktop {
             &methods,
             &method_filter,
             &status_filter,
+            &kind_filter,
             grouped,
             all_collapsed,
             cx,
@@ -3699,6 +3790,15 @@ impl Desktop {
                     .child(message),
             );
         }
+        if boolean(summary, "sse")
+            && let Some(sse) = self
+                .traffic_detail
+                .as_ref()
+                .and_then(|detail| detail.get("sse"))
+                .filter(|value| value.is_object())
+        {
+            head = head.child(self.traffic_sse_summary_line(sse, cx));
+        }
         head.into_any_element()
     }
 
@@ -3719,7 +3819,10 @@ impl Desktop {
             .map(Vec::as_slice)
             .unwrap_or(&[]);
         let has_frames = !frames.is_empty();
-        let active = if self.traffic_tab == "frames" && !has_frames {
+        let has_sse = sse::has_sse(detail);
+        let active = if (self.traffic_tab == "frames" && !has_frames)
+            || (self.traffic_tab == "sse" && !has_sse)
+        {
             "request"
         } else {
             self.traffic_tab.as_str()
@@ -3747,10 +3850,20 @@ impl Desktop {
                 active == "frames",
             ));
         }
+        if has_sse {
+            let count = detail["sse"]["items"].as_array().map_or(0, Vec::len);
+            choices.push((
+                tr!("connections.traffic.tab.sse", count = count),
+                Some("BoltIcon"),
+                Action::Traffic("tab".into(), json!("sse")),
+                active == "sse",
+            ));
+        }
         let tabs = self.segments("traffic-detail-tabs", choices, cx);
         let content = match active {
             "response" => self.traffic_response_tab(detail, summary, cx),
             "frames" => self.traffic_frames_tab(frames, cx),
+            "sse" => self.traffic_sse_tab(detail, cx),
             _ => self.traffic_request_tab(detail, cx),
         };
         let body = div()
@@ -4046,10 +4159,15 @@ impl Desktop {
         if !frames.is_empty() {
             body = body.child(self.traffic_frames_tab(frames, cx));
         }
-        let show_body = frames.is_empty()
-            || !text(response, "text").is_empty()
-            || boolean(response, "binary")
-            || boolean(response, "decodeError");
+        let is_sse = boolean(summary, "sse");
+        if is_sse {
+            body = body.child(self.traffic_sse_tab(detail, cx));
+        }
+        let show_body = !is_sse
+            && (frames.is_empty()
+                || !text(response, "text").is_empty()
+                || boolean(response, "binary")
+                || boolean(response, "decodeError"));
         if show_body {
             body = body.child(self.traffic_body_section(
                 label("connections.traffic.responseBody"),
@@ -4398,10 +4516,11 @@ impl Desktop {
 mod tests {
     use super::{
         DETAIL_MIN_WIDTH, TrafficItem, UrlPart, address_port, cookies_of, duration_ms_text,
-        normalize_status_filter, pretty_json, query_pairs, shell_quote, traffic_curl,
-        traffic_detail_upper, traffic_filter_indices, traffic_hide_host_query, traffic_items,
-        traffic_methods, traffic_move_target, traffic_replay_preview, traffic_replay_safe,
-        traffic_wide_at, traffic_window, type_text, url_parts,
+        normalize_kind_filter, normalize_status_filter, pretty_json, query_pairs, shell_quote,
+        traffic_curl, traffic_detail_upper, traffic_filter_indices, traffic_filter_indices_kind,
+        traffic_hide_host_query, traffic_items, traffic_items_kind, traffic_methods,
+        traffic_move_target, traffic_replay_preview, traffic_replay_safe, traffic_wide_at,
+        traffic_window, type_text, url_parts,
     };
     use serde_json::json;
     use std::collections::HashSet;
@@ -4823,5 +4942,39 @@ mod tests {
         let rows = tree_rows();
         let query = traffic_hide_host_query("", "api.test");
         assert_eq!(traffic_filter_indices(&rows, &query, "", ""), vec![1]);
+    }
+
+    #[::core::prelude::v1::test]
+    fn kind_filter_selects_sse_and_websocket_rows() {
+        let rows = vec![
+            json!({"id": 1, "method": "GET", "host": "a.test", "path": "/", "time": 1, "status": 200}),
+            json!({"id": 2, "method": "GET", "host": "a.test", "path": "/events", "time": 2, "status": 200, "sse": true, "contentType": "text/event-stream"}),
+            json!({"id": 3, "method": "GET", "host": "a.test", "path": "/ws", "time": 3, "status": 101, "websocket": true}),
+        ];
+        assert_eq!(normalize_kind_filter(" SSE "), "sse");
+        assert_eq!(normalize_kind_filter("ws"), "websocket");
+        assert_eq!(normalize_kind_filter("all"), "");
+        assert_eq!(
+            traffic_filter_indices_kind(&rows, "", "", "", "sse"),
+            vec![1]
+        );
+        assert_eq!(
+            traffic_filter_indices_kind(&rows, "", "", "", "websocket"),
+            vec![2]
+        );
+        assert_eq!(
+            traffic_filter_indices_kind(&rows, "", "", "", ""),
+            vec![0, 1, 2]
+        );
+        assert_eq!(type_text(&rows[1]), "SSE");
+        assert_eq!(type_text(&rows[2]), "WS");
+        let items = traffic_items_kind(&rows, "", "", "", "sse", false, &HashSet::new());
+        assert_eq!(
+            items,
+            vec![TrafficItem::Row {
+                index: 1,
+                nested: false
+            }]
+        );
     }
 }

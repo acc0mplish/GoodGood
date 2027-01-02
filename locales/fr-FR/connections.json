@@ -91,7 +91,8 @@
     "curl": "commande curl",
     "cookies": "cookies",
     "query": "paramètres de requête",
-    "frames": "frames WebSocket"
+    "frames": "frames WebSocket",
+    "sse": "événements SSE"
   },
   "view": {
     "connections": "Connexions",
@@ -158,7 +159,48 @@
     "tab": {
       "request": "Requête",
       "response": "Réponse",
-      "frames": "WebSocket {count}"
+      "frames": "WebSocket {count}",
+      "sse": "SSE {count}"
+    },
+    "filterKind": "Type",
+    "kind": {
+      "all": "Tous",
+      "sse": "SSE",
+      "websocket": "WebSocket"
+    },
+    "sse": {
+      "title": "Flux SSE",
+      "streaming": "En cours",
+      "ended": "Terminé",
+      "events": "{count} événements",
+      "comments": "{count} commentaires",
+      "firstEvent": "Premier événement {time}",
+      "lastActivity": "Dernière activité {time}",
+      "noActivity": "Aucune activité",
+      "truncated": "Certains événements ont été supprimés. Les {remaining} derniers sont affichés ({dropped} supprimés).",
+      "itemTruncated": "Le corps de l’événement est long ; seul le début est affiché",
+      "comment": "Commentaire",
+      "id": "id",
+      "retry": "retry",
+      "end": {
+        "completed": "Terminé normalement",
+        "upstreamError": "Erreur amont",
+        "clientClosed": "Client fermé",
+        "timeout": "Expiration",
+        "error": "Erreur"
+      }
+    },
+    "ws": {
+      "all": "Tous",
+      "sent": "Envoyés",
+      "received": "Reçus",
+      "summary": "Envoyés {sent} · {sentBytes} / Reçus {received} · {receivedBytes}",
+      "loadMore": "Charger les frames précédents",
+      "truncated": "Certaines frames précédentes ont été supprimées. Les {kept} dernières sont affichées ({dropped} supprimées).",
+      "previewTruncated": "Seul le début de la frame est affiché",
+      "binaryPreview": "Aperçu de la frame binaire (hex)",
+      "save": "Enregistrer la frame",
+      "noFramesInDirection": "Aucune frame dans cette direction"
     },
     "copyCurl": "Copier en curl",
     "download": "Télécharger",

@@ -91,7 +91,8 @@
     "curl": "curl 명령",
     "cookies": "쿠키",
     "query": "쿼리 매개변수",
-    "frames": "WebSocket 프레임"
+    "frames": "WebSocket 프레임",
+    "sse": "SSE 이벤트"
   },
   "view": {
     "connections": "연결",
@@ -158,7 +159,48 @@
     "tab": {
       "request": "요청",
       "response": "응답",
-      "frames": "WebSocket {count}"
+      "frames": "WebSocket {count}",
+      "sse": "SSE {count}"
+    },
+    "filterKind": "종류",
+    "kind": {
+      "all": "모두",
+      "sse": "SSE",
+      "websocket": "WebSocket"
+    },
+    "sse": {
+      "title": "SSE 스트림",
+      "streaming": "진행 중",
+      "ended": "종료됨",
+      "events": "이벤트 {count}개",
+      "comments": "주석 {count}개",
+      "firstEvent": "첫 이벤트 {time}",
+      "lastActivity": "마지막 활동 {time}",
+      "noActivity": "활동 없음",
+      "truncated": "일부 이벤트가 잘렸습니다. 최근 {remaining}개만 표시합니다(정리된 항목 {dropped}개).",
+      "itemTruncated": "이벤트 본문이 길어 앞부분만 표시합니다",
+      "comment": "주석",
+      "id": "id",
+      "retry": "retry",
+      "end": {
+        "completed": "정상 종료",
+        "upstreamError": "업스트림 오류",
+        "clientClosed": "클라이언트 종료",
+        "timeout": "시간 초과",
+        "error": "오류"
+      }
+    },
+    "ws": {
+      "all": "모두",
+      "sent": "전송",
+      "received": "수신",
+      "summary": "전송 {sent}개 · {sentBytes} / 수신 {received}개 · {receivedBytes}",
+      "loadMore": "이전 프레임 더 보기",
+      "truncated": "일부 이전 프레임이 잘렸습니다. 최근 {kept}개만 표시합니다(정리된 프레임 {dropped}개).",
+      "previewTruncated": "프레임 앞부분만 표시합니다",
+      "binaryPreview": "이진 프레임 미리보기(hex)",
+      "save": "프레임 저장",
+      "noFramesInDirection": "이 방향의 프레임이 없습니다"
     },
     "copyCurl": "curl 복사",
     "download": "다운로드",

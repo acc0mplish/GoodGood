@@ -35,6 +35,7 @@ use tokio_rustls::{
 };
 
 mod diagnosis;
+mod sse;
 pub use diagnosis::{
     BASELINE_FORMAT, BASELINE_VERSION, Baseline, Certainty, CompareCounts, CompareLimits,
     CompareReport, Coverage, DEFAULT_ERROR_RATE, DEFAULT_LATENCY_MS, DEFAULT_LATENCY_PERCENT,
@@ -43,6 +44,7 @@ pub use diagnosis::{
     Timings, TrafficDiagnosis, TrafficRule, Verdict, baseline_from, compare_baseline, diagnose,
     host_health, mask_headers, mask_query, mask_url, parse_rules, route_health,
 };
+pub use sse::{SseItem, SseView};
 
 /// The longest body preview kept for a request or response.
 const PREVIEW_LIMIT: usize = 64 * 1024;
@@ -160,6 +162,12 @@ pub struct Summary {
     pub request_size: usize,
     pub response_size: usize,
     pub frames: usize,
+    /// Whether the response is a `text/event-stream` stream.
+    pub sse: bool,
+    /// Data events seen in an SSE stream, including dropped items.
+    pub sse_events: u64,
+    /// Comment lines seen in an SSE stream, including dropped items.
+    pub sse_comments: u64,
     pub timings: Timings,
 }
 
@@ -195,6 +203,9 @@ pub struct Detail {
     pub request: PayloadView,
     pub response: PayloadView,
     pub frames: Vec<Frame>,
+    /// Parsed server-sent events when the response is `text/event-stream`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sse: Option<SseView>,
 }
 
 /// One aligned line of a side-by-side comparison. `kind` is `same`, `changed`,
@@ -310,6 +321,7 @@ struct Exchange {
     request: Payload,
     response: Payload,
     frames: Vec<Frame>,
+    sse: Option<sse::SseStream>,
 }
 
 impl Exchange {
@@ -334,7 +346,20 @@ impl Exchange {
             request_size: self.request.size,
             response_size: self.response.size,
             frames: self.frames.len(),
+            sse: self.is_sse(),
+            sse_events: self.sse.as_ref().map_or(0, sse::SseStream::events),
+            sse_comments: self.sse.as_ref().map_or(0, sse::SseStream::comments),
             timings: self.timings.clone(),
+        }
+    }
+    fn is_sse(&self) -> bool {
+        self.sse.is_some() || self.content_type.eq_ignore_ascii_case("text/event-stream")
+    }
+    /// Appends relayed response bytes and feeds the SSE parser when active.
+    fn append_response(&mut self, data: &[u8]) {
+        self.response.append(data);
+        if let Some(sse) = self.sse.as_mut() {
+            sse.feed(data, now_ms());
         }
     }
     fn detail(&self) -> Detail {
@@ -343,6 +368,7 @@ impl Exchange {
             request: self.request.view(),
             response: self.response.view(),
             frames: self.frames.clone(),
+            sse: self.sse.as_ref().map(sse::SseStream::view),
         }
     }
     fn facts(&self) -> diagnosis::RowFacts {
@@ -367,6 +393,13 @@ impl Exchange {
 
 fn facts_of(rows: &VecDeque<Exchange>) -> Vec<diagnosis::RowFacts> {
     rows.iter().map(Exchange::facts).collect()
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
 }
 
 fn clip_text(text: &str, max: usize) -> String {
@@ -957,6 +990,7 @@ impl Traffic {
                     request,
                     response: payload,
                     frames: Vec::new(),
+                    sse: None,
                 }
             }
             Err(code) => {
@@ -983,6 +1017,7 @@ impl Traffic {
                     request,
                     response: Payload::default(),
                     frames: Vec::new(),
+                    sse: None,
                 }
             }
         };
@@ -1102,6 +1137,7 @@ impl Inner {
             },
             response: Payload::default(),
             frames: Vec::new(),
+            sse: None,
         });
         while history.rows.len() > MAX_ROWS {
             history.rows.pop_front();
@@ -1864,6 +1900,7 @@ fn har_exchange(entry: &serde_json::Value, id: u64) -> Option<Exchange> {
             ended: true,
         },
         frames,
+        sse: None,
     })
 }
 
@@ -3391,6 +3428,9 @@ where
         row.response.headers = response.headers.clone();
         row.timings.wait_ms = Some(wait_start.elapsed().as_millis() as u64);
         row.elapsed_ms = Some(row.started.elapsed().as_millis() as u64);
+        if content_type.eq_ignore_ascii_case("text/event-stream") {
+            row.sse = Some(sse::SseStream::new());
+        }
     });
     let response_chunked =
         header_value(&response.headers, "transfer-encoding").is_some_and(|value| {
@@ -3648,7 +3688,7 @@ where
         if let (Some(inner), Some((id, response))) = (inner, target) {
             let _ = inner.row_mut(id, |row| {
                 if response {
-                    row.response.append(&buf[..n]);
+                    row.append_response(&buf[..n]);
                 } else {
                     row.request.append(&buf[..n]);
                 }
@@ -3753,7 +3793,7 @@ where
             break;
         }
         write.write_all(&buf[..n]).await?;
-        let _ = inner.row_mut(id, |row| row.response.append(&buf[..n]));
+        let _ = inner.row_mut(id, |row| row.append_response(&buf[..n]));
     }
     Ok(())
 }
@@ -3768,6 +3808,8 @@ fn parse_chunk_size(line: &[u8]) -> io::Result<usize> {
 }
 
 fn finish(inner: &Arc<Inner>, id: u64, error: Option<&str>) {
+    let reason = sse::end_reason(error);
+    let now = now_ms();
     let _ = inner.row_mut(id, |row| {
         row.request.ended = true;
         row.response.ended = true;
@@ -3778,6 +3820,9 @@ fn finish(inner: &Arc<Inner>, id: u64, error: Option<&str>) {
             row.error.get_or_insert_with(|| error.to_owned());
         }
         row.elapsed_ms = Some(row.started.elapsed().as_millis() as u64);
+        if let Some(sse) = row.sse.as_mut() {
+            sse.finish(now, reason);
+        }
     });
 }
 
@@ -4647,6 +4692,7 @@ mod tests {
                 size: 2,
                 truncated: false,
             }],
+            sse: None,
         };
         let value = har_entry(&row, false);
         assert_eq!(value["startedDateTime"], "2000-01-01T00:00:00.123Z");
@@ -4848,6 +4894,97 @@ mod tests {
         }
         traffic.stop();
         assert!(!traffic.status().running);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sse_response_is_parsed_and_relayed_byte_for_byte() {
+        let dir = temp_dir("sse");
+        let traffic = Traffic::new(&dir);
+        let status = traffic.start(0).expect("proxy starts");
+        let port = status.port;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (received, wire) = runtime.block_on(async move {
+            let body = ": comment\n\ndata: {\"a\":1}\n\nevent: token\nid: 9\nretry: 2000\ndata: one\ndata: two\n\n";
+            let split = body.len() / 2;
+            let mut wire = Vec::new();
+            for part in [&body.as_bytes()[..split], &body.as_bytes()[split..]] {
+                wire.extend_from_slice(format!("{:x}\r\n", part.len()).as_bytes());
+                wire.extend_from_slice(part);
+                wire.extend_from_slice(b"\r\n");
+            }
+            wire.extend_from_slice(b"0\r\n\r\n");
+            let expected_wire = wire.clone();
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            let origin = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                let mut byte = [0u8; 1];
+                loop {
+                    stream.read_exact(&mut byte).await.unwrap();
+                    request.push(byte[0]);
+                    if request.ends_with(b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                let head = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+                stream.write_all(head).await.unwrap();
+                stream.write_all(&wire).await.unwrap();
+                stream.shutdown().await.unwrap();
+                String::from_utf8_lossy(&request).into_owned()
+            });
+            let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.unwrap();
+            let request = format!(
+                "GET http://127.0.0.1:{origin_port}/events HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: close\r\n\r\n"
+            );
+            client.write_all(request.as_bytes()).await.unwrap();
+            let mut response = Vec::new();
+            client.read_to_end(&mut response).await.unwrap();
+            let _ = origin.await.unwrap();
+            (response, expected_wire)
+        });
+        assert!(received.ends_with(&wire));
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let snapshot = traffic.snapshot(0);
+            if snapshot.rows.as_ref().is_some_and(|rows| {
+                rows.first()
+                    .is_some_and(|row| row.finished && row.sse && row.sse_events == 2)
+            }) {
+                let row = snapshot.rows.unwrap()[0].clone();
+                assert_eq!(row.sse_comments, 1);
+                let id = row.id;
+                let detail = traffic.detail(id).unwrap();
+                let sse = detail.sse.expect("SSE view");
+                assert!(sse.ended);
+                assert!(!sse.streaming);
+                assert_eq!(sse.end_reason, "completed");
+                assert_eq!(sse.events, 2);
+                assert_eq!(sse.comments, 1);
+                assert_eq!(sse.dropped, 0);
+                assert!(!sse.truncated);
+                assert_eq!(sse.items.len(), 3);
+                assert_eq!(sse.items[0].kind, "comment");
+                assert_eq!(sse.items[0].data, " comment");
+                assert_eq!(sse.items[1].kind, "event");
+                assert_eq!(sse.items[1].data, "{\"a\":1}");
+                assert_eq!(sse.items[2].event, "token");
+                assert_eq!(sse.items[2].data, "one\ntwo");
+                assert_eq!(sse.items[2].id, "9");
+                assert_eq!(sse.items[2].retry, Some(2000));
+                assert!(sse.first_event_at.is_some());
+                assert!(sse.last_activity_at.is_some());
+                assert!(detail.response.text.contains("event: token"));
+                break;
+            }
+            assert!(Instant::now() < deadline, "SSE response was not captured");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        traffic.stop();
         let _ = std::fs::remove_dir_all(&dir);
     }
 

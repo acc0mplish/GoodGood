@@ -91,7 +91,8 @@
     "curl": "curl command",
     "cookies": "cookies",
     "query": "query parameters",
-    "frames": "WebSocket frames"
+    "frames": "WebSocket frames",
+    "sse": "SSE events"
   },
   "view": {
     "connections": "Connections",
@@ -158,7 +159,48 @@
     "tab": {
       "request": "Request",
       "response": "Response",
-      "frames": "WebSocket {count}"
+      "frames": "WebSocket {count}",
+      "sse": "SSE {count}"
+    },
+    "filterKind": "Kind",
+    "kind": {
+      "all": "All",
+      "sse": "SSE",
+      "websocket": "WebSocket"
+    },
+    "sse": {
+      "title": "SSE stream",
+      "streaming": "Streaming",
+      "ended": "Ended",
+      "events": "{count} events",
+      "comments": "{count} comments",
+      "firstEvent": "First event {time}",
+      "lastActivity": "Last activity {time}",
+      "noActivity": "No activity",
+      "truncated": "Some events were dropped. Showing the latest {remaining} (dropped {dropped}).",
+      "itemTruncated": "The event body is long; showing the beginning only",
+      "comment": "Comment",
+      "id": "id",
+      "retry": "retry",
+      "end": {
+        "completed": "Completed",
+        "upstreamError": "Upstream error",
+        "clientClosed": "Client closed",
+        "timeout": "Timed out",
+        "error": "Error"
+      }
+    },
+    "ws": {
+      "all": "All",
+      "sent": "Sent",
+      "received": "Received",
+      "summary": "Sent {sent} · {sentBytes} / Received {received} · {receivedBytes}",
+      "loadMore": "Load earlier frames",
+      "truncated": "Some earlier frames were dropped. Showing the latest {kept} (dropped {dropped}).",
+      "previewTruncated": "Only the beginning of the frame is shown",
+      "binaryPreview": "Binary frame preview (hex)",
+      "save": "Save frame",
+      "noFramesInDirection": "No frames in this direction"
     },
     "copyCurl": "Copy as curl",
     "download": "Download",

@@ -387,6 +387,9 @@ impl Desktop {
                     {
                         self.traffic_tab = "request".into();
                     }
+                    if self.traffic_tab == "sse" && !value["sse"].is_object() {
+                        self.traffic_tab = "request".into();
+                    }
                     self.traffic_detail = Some(value);
                     self.traffic_detail_id = id;
                 }
@@ -2149,6 +2152,12 @@ impl Desktop {
                     );
                     self.traffic_scroll = UniformListScrollHandle::new();
                 }
+                "kind" => {
+                    self.traffic_kind = super::pages::traffic::normalize_kind_filter(
+                        value.as_str().unwrap_or_default(),
+                    );
+                    self.traffic_scroll = UniformListScrollHandle::new();
+                }
                 "grouped" => {
                     self.traffic_grouped = value.as_bool().unwrap_or(!self.traffic_grouped);
                     self.prefs.set("trafficGrouped", self.traffic_grouped);
@@ -2217,6 +2226,7 @@ impl Desktop {
                         self.query = query.to_owned();
                         self.traffic_method.clear();
                         self.traffic_status_class.clear();
+                        self.traffic_kind.clear();
                         self.traffic_scroll = UniformListScrollHandle::new();
                     }
                 }
@@ -2227,6 +2237,7 @@ impl Desktop {
                         self.query = format!("host:{host}");
                         self.traffic_method.clear();
                         self.traffic_status_class.clear();
+                        self.traffic_kind.clear();
                         self.traffic_scroll = UniformListScrollHandle::new();
                     }
                 }
@@ -2466,6 +2477,9 @@ impl Desktop {
                     }
                     self.traffic_selected = Some(id);
                     self.traffic_detail = None;
+                    if self.traffic_tab == "sse" {
+                        self.traffic_tab = "request".into();
+                    }
                     self.traffic_detail_id = None;
                     self.traffic_detail_loading = true;
                     self.traffic_diff = None;
@@ -2671,11 +2685,12 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let items = super::pages::traffic::traffic_items(
+        let items = super::pages::traffic::traffic_items_kind(
             &self.traffic_rows,
             &self.query,
             &self.traffic_method,
             &self.traffic_status_class,
+            &self.traffic_kind,
             self.traffic_grouped,
             &self.traffic_collapsed,
         );

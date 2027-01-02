@@ -4,6 +4,16 @@
 
 Für Benutzer sichtbare Änderungen der einzelnen GoodGood-Versionen. Die Versionsnummern folgen dem Format 2027.1.2-1: das Datum und die Ordnungszahl der Veröffentlichung an diesem Tag. Diese Datei ist eine Übersetzung des [koreanischen Änderungsprotokolls](ko-KR.md) und entspricht ihm Eintrag für Eintrag.
 
+## [2027.1.2-3](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-2...v2027.1.2-3) - 2027-01-02
+
+### Fehlerbehebungen
+
+- **Dateipfade und Linkverfolgung**: Beim Öffnen oder Schreiben von Verlaufsdateien und ihrer Kompression, Energie- und SMART-Markierungen, Regelereignissen, Installationszielen, Nachweisordnern und dem Update-Installer werden Reparse-Punkte und harte Links geprüft, damit ein erhöhtes GoodGood oder der Installer keine andere Datei überschreibt.
+- **Temporäre Dateien und Ausgabepfade**: EVTX-Export und PDF-Druck wählen die Ausgabe in einem neu angelegten Verzeichnis mit unvorhersehbarem Namen, und Installer-Hilfsprogramme laufen aus einem Verzeichnis mit reiner Administrator-ACL.
+- **Traffic-Proxy**: Kopf- und Blockzeilen sowie WebSocket-Frames und fragmentierte Nachrichten haben Größenlimits und geprüfte Längenberechnungen, damit eine bösartige Website nicht den Speicher erschöpft oder den Proxy anhält. Sensible Abfrageparameternamen werden unabhängig von Prozentkodierung oder Groß- und Kleinschreibung maskiert, und kopierte curl-Befehle zitieren Werte sicher für PowerShell.
+- **Browser, Audit und IPC**: PowerShell-Auditbildschirme verwenden nur den Systemmodulpfad, importierte Ereignisprotokolle nur lokale Anbietermetadaten, und Nachweisberichte werden bei erhöhtem GoodGood über ein Hilfsprogramm mit Standardrechten geöffnet. KI-Brücke und Dienst prüfen, dass der antwortende Prozess dieselbe GoodGood-Executable ist, und ein belegter Dienst-Pipe-Name wird begrenzt erneut versucht.
+- **Weitere Eingabeprüfungen**: `WINDIR` und Fallback-Schriftpfade, UNC-Pfade im `/D`-Ziel des Installers und bei der Dateisperrensuche werden geprüft; abgelegte `HDROP`-Handles und Formelauslöser in kopierten Listenzellen werden kontrolliert. Der Website-Release-Build prüft die Signatur der portablen Executable.
+
 ## [2027.1.2-2](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-1...v2027.1.2-2) - 2027-01-02
 
 ### Neue Funktionen

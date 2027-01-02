@@ -4,6 +4,16 @@
 
 User-visible changes in each GoodGood release. Version numbers follow the 2027.1.2-1 format: the date and the order of the release on that day. This file is translated from the [Korean changelog](ko-KR.md), entry for entry.
 
+## [2027.1.2-3](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-2...v2027.1.2-3) - 2027-01-02
+
+### Fixes
+
+- **File paths and link following**: When opening or writing history files and compression, power and SMART markers, rule events, installer targets, evidence folders and the update installer, reparse points and hard links are verified so an elevated GoodGood or installer does not overwrite another file.
+- **Temporary files and output paths**: EVTX export and PDF printing choose output in a newly created directory with an unpredictable name, and installer helpers run from a directory with an administrator-only ACL.
+- **Traffic proxy**: Header and chunk lines and WebSocket frames and fragmented messages have size limits and checked length arithmetic so a malicious site cannot exhaust memory or stop the proxy. Sensitive query parameter names are masked regardless of percent encoding or case, and copied curl commands quote values safely for PowerShell.
+- **Browser, audit, and IPC**: PowerShell audit screens use only the system module path, imported event logs use local provider metadata only, and evidence reports open through a standard-privilege helper when elevated. The AI bridge and service verify that the responding process is the same GoodGood executable, and a squatted service pipe name is retried with a limit.
+- **Other input checks**: `WINDIR` and fallback font paths, UNC paths in the installer `/D` target and in file-lock lookups are validated; dropped `HDROP` handles and formula triggers in copied list cells are checked. The website release build verifies the portable executable's signature.
+
 ## [2027.1.2-2](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-1...v2027.1.2-2) - 2027-01-02
 
 ### Features

@@ -4,6 +4,16 @@
 
 Modifications visibles par les utilisateurs dans chaque version de GoodGood. Les numéros de version suivent le format 2027.1.2-1 : la date et l’ordre de la version ce jour-là. Ce fichier est traduit du [journal des modifications en coréen](ko-KR.md), auquel il correspond entrée par entrée.
 
+## [2027.1.2-3](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-2...v2027.1.2-3) - 2027-01-02
+
+### Corrections
+
+- **Chemins de fichiers et suivi des liens**: À l'ouverture ou à l'écriture des fichiers d'historique et de leur compression, des marqueurs d'alimentation et SMART, des événements de règles, des cibles d'installation, des dossiers de preuves et de l'installateur de mise à jour, les points de réanalyse et les liens physiques sont vérifiés afin qu'un GoodGood ou un installateur élevé n'écrase pas un autre fichier.
+- **Fichiers temporaires et chemins de sortie**: L'export EVTX et l'impression PDF choisissent la sortie dans un nouveau dossier au nom imprévisible, et les programmes auxiliaires de l'installateur s'exécutent depuis un dossier dont l'ACL est réservée aux administrateurs.
+- **Proxy de trafic**: Les lignes d'en-tête et de blocs ainsi que les trames et messages fragmentés WebSocket ont des limites de taille et des calculs de longueur vérifiés afin qu'un site malveillant n'épuise pas la mémoire ni n'arrête le proxy. Les noms de paramètres de requête sensibles sont masqués quel que soit l'encodage pour cent ou la casse, et les commandes curl copiées citent les valeurs de façon sûre pour PowerShell.
+- **Navigateur, audit et IPC**: Les écrans d'audit PowerShell n'utilisent que le chemin des modules système, les journaux d'événements importés que les métadonnées de fournisseur locales, et les rapports de preuves s'ouvrent via un auxiliaire à privilèges standard lorsque GoodGood est élevé. Le pont IA et le service vérifient que le processus qui répond est le même exécutable GoodGood, et un nom de canal de service occupé est réessayé avec une limite.
+- **Autres contrôles d'entrée**: `WINDIR` et les chemins de polices de secours, les chemins UNC de la cible `/D` de l'installateur et de la recherche de verrous de fichiers sont validés; les handles `HDROP` déposés et les déclencheurs de formules dans les cellules de liste copiées sont vérifiés. La compilation du site vérifie la signature de l'exécutable portable.
+
 ## [2027.1.2-2](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-1...v2027.1.2-2) - 2027-01-02
 
 ### Nouvelles fonctionnalités

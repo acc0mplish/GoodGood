@@ -4,6 +4,16 @@
 
 Cambios visibles para el usuario en cada versión de GoodGood. La numeración sigue el formato 2027.1.2-1: la fecha y el orden de la versión de ese día. Este archivo es una traducción del [registro de cambios en coreano](ko-KR.md), con correspondencia entrada por entrada.
 
+## [2027.1.2-3](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-2...v2027.1.2-3) - 2027-01-02
+
+### Correcciones
+
+- **Rutas de archivo y seguimiento de enlaces**: Al abrir o escribir archivos de historial y su compresión, marcadores de energía y SMART, eventos de reglas, destinos del instalador, carpetas de evidencias y el instalador de actualizaciones se comprueban puntos de reanálisis y vínculos físicos para que GoodGood o el instalador elevados no sobrescriban otro archivo.
+- **Archivos temporales y rutas de salida**: La exportación EVTX y la impresión a PDF eligen la salida en un directorio nuevo de nombre impredecible, y los ayudantes del instalador se ejecutan desde un directorio con ACL solo para administradores.
+- **Proxy de tráfico**: Las líneas de cabecera y bloques y los fotogramas y mensajes fragmentados de WebSocket tienen límites de tamaño y aritmética de longitud comprobada para que un sitio malicioso no agote la memoria ni detenga el proxy. Los nombres de parámetros de consulta sensibles se ocultan aunque usen codificación porcentual o mayúsculas distintas, y los comandos curl copiados citan los valores de forma segura para PowerShell.
+- **Navegador, auditoría e IPC**: Las pantallas de auditoría de PowerShell usan solo la ruta de módulos del sistema, los registros de eventos importados usan solo metadatos de proveedor locales y los informes de evidencias se abren mediante un ayudante con privilegios estándar cuando GoodGood está elevado. El puente de IA y el servicio comprueban que el proceso que responde es el mismo ejecutable de GoodGood, y un nombre de tubería del servicio ocupado se reintenta con límite.
+- **Otras comprobaciones de entrada**: Se validan `WINDIR` y las rutas de fuentes alternativas, las rutas UNC del destino `/D` del instalador y de la búsqueda de bloqueos de archivo; se comprueban los identificadores `HDROP` soltados y los disparadores de fórmulas en celdas de lista copiadas. La compilación del sitio web verifica la firma del ejecutable portátil.
+
 ## [2027.1.2-2](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-1...v2027.1.2-2) - 2027-01-02
 
 ### Nuevas funciones

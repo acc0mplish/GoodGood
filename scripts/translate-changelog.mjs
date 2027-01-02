@@ -161,37 +161,52 @@ function memoryChunks(text, limit = 420) {
   return chunks;
 }
 
+async function memoryText(text, target, options) {
+  const lead = text.match(/^\s*/u)?.[0] ?? "";
+  const trail = text.match(/\s*$/u)?.[0] ?? "";
+  const pieces = [];
+  for (const chunk of memoryChunks(text.trim())) {
+    let lastError;
+    let translated = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const url =
+          `${FALLBACK_ENDPOINT}?q=${encodeURIComponent(chunk)}&langpair=${encodeURIComponent(`ko|${target}`)}` +
+          (options.email ? `&de=${encodeURIComponent(options.email)}` : "");
+        const res = await options.request(url, { signal: AbortSignal.timeout(60000) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (Number(data?.responseStatus) !== 200 || typeof data?.responseData?.translatedText !== "string")
+          throw new Error(data?.responseDetails || "invalid response");
+        translated = decodeEntities(data.responseData.translatedText);
+        break;
+      } catch (error) {
+        lastError = error;
+        await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)));
+      }
+    }
+    if (translated === null) throw new Error(`MyMemory translation failed: ${lastError?.message ?? "unknown error"}`);
+    pieces.push(translated.trim());
+  }
+  return `${lead}${pieces.join(" ")}${trail}`;
+}
+
 async function translateWithMemory(items, locale, options) {
   const target = memoryTargets[locale];
   if (!target) throw new Error(`No MyMemory language code for ${locale}`);
   const results = [];
   for (const item of items) {
     const { masked, tokens } = maskItem(item);
+    // Keep every placeholder out of the translation request: the free endpoint
+    // occasionally drops or rewrites them, so translate only the text between
+    // tokens and put the original tokens back in their exact positions.
+    const parts = masked.split(/(⟦\d+⟧)/).filter(Boolean);
     const pieces = [];
-    for (const chunk of memoryChunks(masked)) {
-      let lastError;
-      let translated = null;
-      for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-          const url =
-            `${FALLBACK_ENDPOINT}?q=${encodeURIComponent(chunk)}&langpair=${encodeURIComponent(`ko|${target}`)}` +
-            (options.email ? `&de=${encodeURIComponent(options.email)}` : "");
-          const res = await options.request(url, { signal: AbortSignal.timeout(60000) });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const data = await res.json();
-          if (Number(data?.responseStatus) !== 200 || typeof data?.responseData?.translatedText !== "string")
-            throw new Error(data?.responseDetails || "invalid response");
-          translated = decodeEntities(data.responseData.translatedText);
-          break;
-        } catch (error) {
-          lastError = error;
-          await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)));
-        }
-      }
-      if (translated === null) throw new Error(`MyMemory translation failed: ${lastError?.message ?? "unknown error"}`);
-      pieces.push(translated);
+    for (const part of parts) {
+      if (/^⟦\d+⟧$/.test(part) || !/\p{L}/u.test(part)) pieces.push(part);
+      else pieces.push(await memoryText(part, target, options));
     }
-    results.push(restoreItem(normalizeItem(pieces.join(" "), locale), tokens));
+    results.push(restoreItem(normalizeItem(pieces.join(""), locale), tokens));
   }
   return results;
 }

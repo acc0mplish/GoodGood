@@ -6609,6 +6609,9 @@ mod tests {
             request: Payload::default(),
             response: Payload::default(),
             frames: Vec::new(),
+            breakpoint: None,
+            rewrite: None,
+            origin: None,
         };
         record_response_chunk(&mut row, b": keepalive\n");
         assert_eq!(row.timings.sse_first_event_ms, None);

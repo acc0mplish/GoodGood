@@ -133,6 +133,8 @@
       "step2Title": "Connecter un navigateur ou une application",
       "step2": "Ouvrez Chrome via le proxy ou définissez le proxy HTTP du navigateur ou de l'application sur {address}.",
       "openChrome": "Ouvrir Chrome via le proxy",
+      "openApp": "Ouvrir une autre application via le proxy…",
+      "appWarning": "Les paramètres du proxy système Windows et WinHTTP ne sont pas modifiés ; seule l'application choisie reçoit les variables d'environnement du proxy (et --proxy-server pour les applications Chromium/Electron). Fermez une application déjà ouverte avant de la lancer. Les applications qui ignorent le proxy, épinglent les certificats ou les services qui n'héritent pas des variables d'environnement ont besoin de leurs propres réglages. Si GoodGood est élevé, l'application lancée l'est aussi.",
       "step3Title": "Faire confiance au certificat HTTPS",
       "step3": "Pour lire HTTPS, installez le certificat CA et redémarrez le navigateur. Pour Firefox, importez le certificat CA ou activez security.enterprise_roots.enabled.",
       "installed": "Certificat CA installé"
@@ -206,6 +208,8 @@
       "invalidPort": "Numéro de port non valide",
       "proxyStopped": "Le proxy est arrêté. Démarrez d'abord le proxy.",
       "browserUnavailable": "Chrome est introuvable. Configurez directement le proxy HTTP du navigateur.",
+      "notProgram": "Choisissez un fichier exécutable (.exe).",
+      "launchFailed": "Impossible de démarrer l'application.",
       "tlsUnavailable": "Impossible de créer le certificat HTTPS",
       "tlsTimeout": "La connexion TLS a expiré",
       "tlsHandshakeFailed": "Échec de la connexion TLS. Installez le certificat CA et redémarrez le navigateur.",

@@ -358,6 +358,17 @@ impl Desktop {
             cx.notify();
             return;
         }
+        if pending.command == "open_traffic_app" {
+            self.traffic_error = result.err().and_then(|error| {
+                let code = error
+                    .as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| "launchFailed".into());
+                (code != "cancelled").then_some(code)
+            });
+            cx.notify();
+            return;
+        }
         if pending.command == "traffic_detail" {
             let id = pending.args["id"].as_u64();
             self.traffic_detail_loading = false;
@@ -2398,6 +2409,13 @@ impl Desktop {
                     }
                     self.traffic_error = None;
                     self.request("open_traffic_browser", json!({}), None, window, cx);
+                }
+                "app" => {
+                    if !boolean(&self.traffic_status, "running") || self.traffic_busy {
+                        return;
+                    }
+                    self.traffic_error = None;
+                    self.request("open_traffic_app", json!({}), None, window, cx);
                 }
                 "toggle" => {
                     if self.traffic_busy {

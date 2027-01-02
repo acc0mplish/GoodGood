@@ -476,6 +476,8 @@ fn error_key(code: &str) -> &'static str {
         "invalidPort" => "connections.traffic.error.invalidPort",
         "proxyStopped" => "connections.traffic.error.proxyStopped",
         "browserUnavailable" => "connections.traffic.error.browserUnavailable",
+        "notProgram" => "connections.traffic.error.notProgram",
+        "launchFailed" => "connections.traffic.error.launchFailed",
         "bodyTooLarge" => "connections.traffic.error.bodyTooLarge",
         "bodyIncomplete" => "connections.traffic.error.bodyIncomplete",
         "bodyDecodeFailed" => "connections.traffic.error.bodyDecodeFailed",
@@ -2985,6 +2987,17 @@ impl Desktop {
             .on_click(cx.listener(|this, _, window, cx| {
                 this.act(Action::Traffic("browser".into(), Value::Null), window, cx);
             }));
+        let other_app = self
+            .btn_small(
+                "traffic-open-app",
+                label("connections.traffic.guide.openApp"),
+                Some("PlayIcon"),
+                widgets::Tone::Plain,
+            )
+            .inert_dimmed(!running || self.traffic_busy)
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.act(Action::Traffic("app".into(), Value::Null), window, cx);
+            }));
         let certificate: AnyElement = if ca_trusted {
             div()
                 .flex()
@@ -3024,7 +3037,15 @@ impl Desktop {
                 address = address.to_owned()
             ),
         )
-        .child(browser);
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(6.))
+                .child(browser)
+                .child(other_app),
+        );
         let step_three = step(
             "3",
             label("connections.traffic.guide.step3Title"),
@@ -3087,6 +3108,16 @@ impl Desktop {
                     .gap_x(px(24.))
                     .gap_y(px(12.))
                     .children([step_one, step_two, step_three]),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(6.))
+                    .text_size(theme::font(11.))
+                    .text_color(p.caution)
+                    .child(theme::icon("WarningIcon", p.caution).size(px(13.)))
+                    .child(label("connections.traffic.guide.appWarning")),
             )
             .into_any_element()
     }

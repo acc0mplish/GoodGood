@@ -4317,6 +4317,115 @@ fn launch_proxy_browser(address: &str, profile: &std::path::Path) -> Result<(), 
         .map_err(|_| "browserUnavailable".to_owned())
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ProxyAppPlan {
+    program: std::path::PathBuf,
+    args: Vec<String>,
+    env: Vec<(String, String)>,
+    chromium: bool,
+}
+
+/// Environment and arguments for one chosen application only. No system
+/// proxy, WinHTTP or registry setting is read or changed here.
+fn proxy_app_plan(
+    program: &std::path::Path,
+    address: &str,
+    ca_path: &str,
+    existing_no_proxy: Option<&str>,
+) -> Result<ProxyAppPlan, &'static str> {
+    if !program.is_file()
+        || !program
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
+    {
+        return Err("notProgram");
+    }
+    let parent = program.parent().ok_or("notProgram")?;
+    let chromium = [
+        "icudtl.dat",
+        "v8_context_snapshot.bin",
+        "chrome_elf.dll",
+        "resources.pak",
+    ]
+    .iter()
+    .any(|name| parent.join(name).is_file());
+    let proxy = format!("http://{address}");
+    let mut env = vec![
+        ("HTTP_PROXY".to_owned(), proxy.clone()),
+        ("HTTPS_PROXY".to_owned(), proxy.clone()),
+        ("ALL_PROXY".to_owned(), proxy.clone()),
+    ];
+    let mut no_proxy = existing_no_proxy.unwrap_or_default().trim().to_owned();
+    for entry in ["localhost", "127.0.0.1", "::1"] {
+        if !no_proxy
+            .split(',')
+            .any(|part| part.trim().eq_ignore_ascii_case(entry))
+        {
+            if !no_proxy.is_empty() {
+                no_proxy.push(',');
+            }
+            no_proxy.push_str(entry);
+        }
+    }
+    env.push(("NO_PROXY".to_owned(), no_proxy));
+    if !ca_path.is_empty() && std::path::Path::new(ca_path).is_file() {
+        for key in [
+            "SSL_CERT_FILE",
+            "NODE_EXTRA_CA_CERTS",
+            "REQUESTS_CA_BUNDLE",
+            "CURL_CA_BUNDLE",
+        ] {
+            env.push((key.to_owned(), ca_path.to_owned()));
+        }
+    }
+    let args = if chromium {
+        vec![format!("--proxy-server={proxy}")]
+    } else {
+        Vec::new()
+    };
+    Ok(ProxyAppPlan {
+        program: program.to_path_buf(),
+        args,
+        env,
+        chromium,
+    })
+}
+
+/// Picks one executable and starts only that process with the capture proxy
+/// in its environment (and `--proxy-server` for Chromium/Electron layouts).
+/// System proxy and WinHTTP settings are untouched.
+pub fn open_traffic_app(state: State<'_, AppState>) -> Result<bool, String> {
+    let status = state.traffic.status();
+    if !status.running {
+        return Err("proxyStopped".into());
+    }
+    let Some(program) = rfd::FileDialog::new()
+        .set_title(tr!("host.pickProgram"))
+        .add_filter(tr!("host.programFilter"), &["exe"])
+        .pick_file()
+    else {
+        return Ok(false);
+    };
+    let plan = proxy_app_plan(
+        &program,
+        &status.address,
+        &status.ca_path,
+        std::env::var("NO_PROXY").ok().as_deref(),
+    )
+    .map_err(str::to_owned)?;
+    let mut command = std::process::Command::new(&plan.program);
+    command.args(&plan.args);
+    for (key, value) in &plan.env {
+        command.env(key, value);
+    }
+    if let Some(parent) = plan.program.parent() {
+        command.current_dir(parent);
+    }
+    command.spawn().map_err(|_| "launchFailed".to_owned())?;
+    log::info!("traffic app launched; chromium={}", plan.chromium);
+    Ok(true)
+}
+
 fn chrome_path() -> Option<std::path::PathBuf> {
     let mut roots = Vec::new();
     for key in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
@@ -4895,6 +5004,7 @@ mod dump_tests {
 #[cfg(test)]
 mod folder_usage_tests {
     use super::FolderUsage;
+    use super::proxy_app_plan;
     use std::fs;
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -4958,5 +5068,75 @@ mod folder_usage_tests {
         usage.close(3);
         assert_eq!(usage.children(3, 0).unwrap_err(), "staleScan");
         let _ = fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn proxy_app_plan_applies_only_to_the_chosen_application() {
+        let dir = std::env::temp_dir().join(format!(
+            "goodgood-proxy-app-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let app = dir.join("tool.exe");
+        std::fs::write(&app, b"").unwrap();
+        let ca = dir.join("ca.crt");
+        std::fs::write(&ca, b"").unwrap();
+        let plain = proxy_app_plan(
+            &app,
+            "127.0.0.1:4663",
+            ca.to_str().unwrap(),
+            Some("corp.local"),
+        )
+        .unwrap();
+        assert!(!plain.chromium);
+        assert!(plain.args.is_empty());
+        assert!(
+            plain
+                .env
+                .contains(&("HTTP_PROXY".to_owned(), "http://127.0.0.1:4663".to_owned()))
+        );
+        assert!(
+            plain
+                .env
+                .contains(&("HTTPS_PROXY".to_owned(), "http://127.0.0.1:4663".to_owned()))
+        );
+        assert!(plain.env.contains(&(
+            "NO_PROXY".to_owned(),
+            "corp.local,localhost,127.0.0.1,::1".to_owned()
+        )));
+        assert!(plain.env.contains(&(
+            "SSL_CERT_FILE".to_owned(),
+            ca.to_string_lossy().into_owned()
+        )));
+        assert!(plain.env.contains(&(
+            "NODE_EXTRA_CA_CERTS".to_owned(),
+            ca.to_string_lossy().into_owned()
+        )));
+        std::fs::write(dir.join("icudtl.dat"), b"").unwrap();
+        let chromium = proxy_app_plan(&app, "127.0.0.1:4663", "", None).unwrap();
+        assert!(chromium.chromium);
+        assert_eq!(
+            chromium.args,
+            vec!["--proxy-server=http://127.0.0.1:4663".to_owned()]
+        );
+        assert!(chromium.env.iter().all(|(key, _)| !key.contains("CA")));
+        assert_eq!(
+            chromium
+                .env
+                .iter()
+                .find(|(key, _)| key == "NO_PROXY")
+                .map(|(_, value)| value.as_str()),
+            Some("localhost,127.0.0.1,::1")
+        );
+        let not_program = dir.join("notes.txt");
+        std::fs::write(&not_program, b"").unwrap();
+        assert_eq!(
+            proxy_app_plan(&not_program, "127.0.0.1:4663", "", None),
+            Err("notProgram")
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

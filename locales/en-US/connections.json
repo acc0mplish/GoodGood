@@ -133,6 +133,8 @@
       "step2Title": "Connect a browser or app",
       "step2": "Open Chrome through the proxy or set the HTTP proxy of the browser or app to {address}.",
       "openChrome": "Open Chrome through the proxy",
+      "openApp": "Open another app through the proxy…",
+      "appWarning": "Windows system proxy and WinHTTP settings are not changed; only the chosen app receives the proxy environment variables (and --proxy-server for Chromium/Electron apps). Close an already-running app before launching it. Apps that ignore proxies, pin certificates, or services that do not inherit environment variables need their own app or service settings. If GoodGood is elevated, the launched app is elevated too.",
       "step3Title": "Trust the HTTPS certificate",
       "step3": "To read HTTPS, install the CA certificate and restart the browser. For Firefox, import the CA certificate or enable security.enterprise_roots.enabled.",
       "installed": "CA certificate installed"
@@ -206,6 +208,8 @@
       "invalidPort": "Invalid port number",
       "proxyStopped": "The proxy is stopped. Start the proxy first.",
       "browserUnavailable": "Chrome was not found. Set the browser's HTTP proxy directly.",
+      "notProgram": "Choose an executable file (.exe).",
+      "launchFailed": "Could not start the app.",
       "tlsUnavailable": "Could not create an HTTPS certificate",
       "tlsTimeout": "TLS connection timed out",
       "tlsHandshakeFailed": "TLS connection failed. Install the CA certificate and restart the browser.",

@@ -133,6 +133,8 @@
       "step2Title": "Browser oder App verbinden",
       "step2": "Öffnen Sie Chrome über den Proxy oder stellen Sie den HTTP-Proxy des Browsers oder der App auf {address} ein.",
       "openChrome": "Chrome über den Proxy öffnen",
+      "openApp": "Andere App über den Proxy öffnen…",
+      "appWarning": "Systemproxy- und WinHTTP-Einstellungen von Windows werden nicht geändert; nur die gewählte App erhält die Proxy-Umgebungsvariablen (bei Chromium/Electron-Apps zusätzlich --proxy-server). Schließen Sie eine bereits laufende App vor dem Start. Apps, die Proxys ignorieren, Zertifikate pinnen, sowie Dienste ohne geerbte Umgebungsvariablen brauchen eigene Einstellungen. Läuft GoodGood erhöht, startet die App ebenfalls erhöht.",
       "step3Title": "HTTPS-Zertifikat vertrauen",
       "step3": "Um HTTPS zu lesen, installieren Sie das CA-Zertifikat und starten Sie den Browser neu. Für Firefox das CA-Zertifikat importieren oder security.enterprise_roots.enabled aktivieren.",
       "installed": "CA-Zertifikat installiert"
@@ -206,6 +208,8 @@
       "invalidPort": "Ungültige Portnummer",
       "proxyStopped": "Der Proxy ist beendet. Starten Sie zuerst den Proxy.",
       "browserUnavailable": "Chrome wurde nicht gefunden. Stellen Sie den HTTP-Proxy des Browsers direkt ein.",
+      "notProgram": "Wählen Sie eine ausführbare Datei (.exe).",
+      "launchFailed": "Die App konnte nicht gestartet werden.",
       "tlsUnavailable": "HTTPS-Zertifikat konnte nicht erstellt werden",
       "tlsTimeout": "TLS-Verbindung hat das Zeitlimit überschritten",
       "tlsHandshakeFailed": "TLS-Verbindung fehlgeschlagen. CA-Zertifikat installieren und Browser neu starten.",

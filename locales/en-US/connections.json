@@ -91,11 +91,15 @@
     "curl": "curl command",
     "cookies": "cookies",
     "query": "query parameters",
+    "path": "CA certificate path",
+    "folder": "CA folder",
+    "fingerprint": "CA fingerprint",
     "frames": "WebSocket frames"
   },
   "view": {
     "connections": "Connections",
-    "traffic": "Traffic"
+    "traffic": "Traffic",
+    "debug": "API debug"
   },
   "traffic": {
     "running": "Running",
@@ -104,6 +108,82 @@
     "portFallback": "Port {requested} was in use, so the proxy started on {port}.",
     "start": "Start proxy",
     "stop": "Stop proxy",
+    "more": "More",
+    "captureStatus": {
+      "label": "Capture status",
+      "running": "Proxy running",
+      "stopped": "Proxy stopped",
+      "caTrusted": "CA trusted",
+      "caUntrusted": "CA not trusted",
+      "caUnknown": "CA unknown",
+      "records": "{count} recorded",
+      "paused": "Paused",
+      "pending": "{count} pending"
+    },
+    "debug": {
+      "title": "API debug",
+      "intro": "Capture environment and active tools are organized into sections by role.",
+      "sectionsLabel": "API debug sections",
+      "section": {
+        "environment": "Capture environment",
+        "rules": "Rules",
+        "breakpoints": "Breakpoints",
+        "compose": "Compose"
+      },
+      "environment": {
+        "title": "Capture environment",
+        "proxy": "Proxy",
+        "port": "Port",
+        "pause": "Pause",
+        "resume": "Resume",
+        "scopeTitle": "TLS bypass and capture scope",
+        "scopePlaceholder": "TLS bypass and capture scope settings will be added here in a later update.",
+        "limitsTitle": "History retention limit",
+        "limitsPlaceholder": "Pause and history retention limit settings will be added here in a later update.",
+        "guide": "Open connect guide"
+      },
+      "rules": {
+        "title": "Rules",
+        "placeholder": "Rewrite rules and local mock rule editing will be added here in a later update. For now, use the diagnosis rules on the traffic tab."
+      },
+      "breakpoints": {
+        "title": "Breakpoints",
+        "placeholder": "Breakpoint rules and pending request and response editing will be added here in a later update.",
+        "pending": "{count} requests pending",
+        "banner": "{count} requests are paused by a breakpoint. Continue or abort them on the API debug tab."
+      },
+      "compose": {
+        "title": "Compose request",
+        "placeholder": "Composing a new request and editing a captured request before resending will be added here in a later update."
+      }
+    },
+    "kindFilter": {
+      "label": "Kind",
+      "all": "All",
+      "api": "API",
+      "sse": "SSE",
+      "ws": "WS",
+      "error": "Error",
+      "matched": "Rule match",
+      "static": "Static asset",
+      "document": "Document",
+      "other": "Other"
+    },
+    "kindTooltip": {
+      "api": "Classified as API because the response is JSON or XML, or the request uses POST, PUT and similar methods.",
+      "sse": "The response Content-Type is text/event-stream.",
+      "ws": "The request has Upgrade: websocket or the response status is 101.",
+      "static": "A static asset response such as an image, stylesheet, script or font.",
+      "document": "An HTML document response.",
+      "other": "The kind could not be classified from the observed information.",
+      "error": "The flow has a network error or an HTTP status of 400 or higher.",
+      "matched": "A diagnosis rule, rewrite or breakpoint applied to this flow."
+    },
+    "filter": {
+      "count": "Showing {shown} of {total}",
+      "hidden": "{hidden} hidden by filters",
+      "clear": "Clear filters"
+    },
     "installCa": "Install CA certificate",
     "clear": "Clear history",
     "allMethods": "All",
@@ -118,7 +198,7 @@
     "caUnavailable": "Could not create the CA certificate",
     "caPath": "CA certificate: {path}",
     "count": "{count} of {total}",
-    "search": "Method, address or status (e.g. status:4xx method:post)",
+    "search": "Method, address, status or kind (e.g. status:4xx method:post kind:api)",
     "startHint": "Start opens the proxy on {address}. Set the HTTP proxy of a browser or app to this address.",
     "empty": "No traffic captured yet. Set the HTTP proxy of a browser or app to {address}.",
     "noMatch": "No matching traffic",
@@ -248,7 +328,10 @@
       "baselineVersion": "Unsupported baseline version",
       "baselineTooLarge": "The baseline file is too large",
       "invalidRules": "Rules are not a JSON array",
-      "invalidLimit": "Invalid limit value"
+      "invalidLimit": "Invalid limit value",
+      "exportFailed": "Could not save the CA certificate",
+      "folderFailed": "Could not open the CA folder",
+      "checkFailed": "Could not check CA trust"
     },
     "diagnosis": {
       "title": "Traffic diagnosis",
@@ -368,7 +451,78 @@
       "wait": "TTFB",
       "receive": "Download",
       "reused": "Reused connection",
-      "bottleneck": "Bottleneck: {phase} {value}"
+      "bottleneck": "Bottleneck: {phase} {value}",
+      "title": "Timing",
+      "note": "Only observed stages are shown in time order; stages may overlap.",
+      "wsClosed": "WebSocket closed",
+      "newConnection": "New connection",
+      "connectTunnel": "CONNECT tunnel",
+      "firstBody": "First body byte",
+      "firstWrite": "First write",
+      "flush": "Flush",
+      "local": "Local processing",
+      "rule": "Rule processing",
+      "breakpoint": "Breakpoint wait",
+      "requestBodyDone": "Request body sent",
+      "sseFirstEvent": "First SSE event",
+      "sseLastComment": "Last SSE comment"
+    },
+    "endReason": {
+      "label": "End reason",
+      "detail": "End reason: {reason}",
+      "normal": "Completed",
+      "upstreamError": "Upstream error",
+      "upstreamReadFailed": "Upstream read failed",
+      "downstreamWriteFailed": "Downstream write failed",
+      "timeout": "Timeout",
+      "clientCancelled": "Client cancelled",
+      "aborted": "Aborted",
+      "localError": "Local error"
+    },
+    "ca": {
+      "stateTitle": "CA trust state",
+      "trusted": "Trusted",
+      "untrusted": "Not trusted",
+      "unknown": "Unknown",
+      "reasonNotInstalled": "The GoodGood CA is not in the current user's trusted root store.",
+      "reasonFingerprintChanged": "The GoodGood CA in the store has a different fingerprint from the current CA. The CA may have been regenerated.",
+      "reasonStoreUnavailable": "The current user's certificate store could not be opened.",
+      "reasonUnsupported": "The trust store cannot be checked on this operating system.",
+      "reasonCaUnavailable": "The local CA certificate could not be read.",
+      "fingerprint": "Fingerprint: {fingerprint}",
+      "export": "Export CA certificate",
+      "exported": "Saved the CA certificate",
+      "openFolder": "Show in folder",
+      "recheck": "Check CA trust again",
+      "installGuide": "Install the CA, restart the browser and select Check CA trust again. HTTPS connections may be refused until trust is confirmed.",
+      "installStillUntrusted": "Trust was not confirmed after installation. Restart the browser or select Check CA trust again.",
+      "verified": "The CA certificate is in the current user's trusted root store.",
+      "privateKeyNote": "GoodGood shows only the CA certificate and does not expose the private key in the screen or logs.",
+      "path": "Path: {path}"
+    },
+    "checklist": {
+      "title": "Capture checks",
+      "proxy": "Proxy running",
+      "proxyOk": "The proxy is running on {address}.",
+      "proxyOff": "The proxy is not running.",
+      "port": "Listening port",
+      "portOk": "Listening on port {port}.",
+      "portUnknown": "The listening port can be confirmed only while the proxy is running.",
+      "recent": "Recent history",
+      "recentOk": "{count} flows were recorded recently.",
+      "recentNone": "No flows have been recorded yet. Check whether requests go through the proxy.",
+      "recentUnknown": "Recorded flows can be checked while the proxy is running.",
+      "ca": "CA trust",
+      "appProxy": "Browser and app proxy settings",
+      "appProxyUnknown": "GoodGood cannot check this because it does not change system proxy settings. Set the HTTP proxy of the browser or app to {address}.",
+      "firefox": "Firefox CA import",
+      "firefoxUnknown": "Firefox needs the GoodGood CA imported separately or security.enterprise_roots.enabled turned on in about:config.",
+      "ok": "Confirmed",
+      "fail": "Action needed",
+      "unknown": "Unknown",
+      "copyAddress": "Copy address",
+      "copyPath": "Copy CA path",
+      "copyFolder": "Copy folder"
     },
     "compareStatusChanged": "Status",
     "compareElapsedChanged": "Time",

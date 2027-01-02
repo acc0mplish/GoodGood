@@ -91,11 +91,15 @@
     "curl": "curl コマンド",
     "cookies": "Cookie",
     "query": "クエリ パラメーター",
+    "path": "CA 証明書のパス",
+    "folder": "CA フォルダー",
+    "fingerprint": "CA フィンガープリント",
     "frames": "WebSocket フレーム"
   },
   "view": {
     "connections": "接続",
-    "traffic": "トラフィック"
+    "traffic": "トラフィック",
+    "debug": "API デバッグ"
   },
   "traffic": {
     "running": "実行中",
@@ -104,6 +108,82 @@
     "portFallback": "ポート {requested} が使用中だったため、{port} でプロキシを開始しました。",
     "start": "プロキシを開始",
     "stop": "プロキシを停止",
+    "more": "その他",
+    "captureStatus": {
+      "label": "キャプチャ状態",
+      "running": "プロキシ実行中",
+      "stopped": "プロキシ停止中",
+      "caTrusted": "CA 信頼済み",
+      "caUntrusted": "CA 未信頼",
+      "caUnknown": "CA 状態不明",
+      "records": "記録 {count} 件",
+      "paused": "一時停止中",
+      "pending": "待機 {count}"
+    },
+    "debug": {
+      "title": "API デバッグ",
+      "intro": "キャプチャ環境と操作ツールを役割ごとのセクションに分けて扱います。",
+      "sectionsLabel": "API デバッグのセクション",
+      "section": {
+        "environment": "キャプチャ環境",
+        "rules": "ルール",
+        "breakpoints": "ブレークポイント",
+        "compose": "リクエスト作成"
+      },
+      "environment": {
+        "title": "キャプチャ環境",
+        "proxy": "プロキシ",
+        "port": "ポート",
+        "pause": "一時停止",
+        "resume": "再開",
+        "scopeTitle": "TLS バイパスとキャプチャ範囲",
+        "scopePlaceholder": "TLS バイパスとキャプチャ範囲の設定は今後の更新でここに追加されます。",
+        "limitsTitle": "記録保持上限",
+        "limitsPlaceholder": "一時停止と記録保持上限の設定は今後の更新でここに追加されます。",
+        "guide": "接続ガイドを開く"
+      },
+      "rules": {
+        "title": "ルール",
+        "placeholder": "rewrite ルールとローカル mock ルールの編集は今後の更新でここに追加されます。当面はトラフィックタブの診断ルールを使用します。"
+      },
+      "breakpoints": {
+        "title": "ブレークポイント",
+        "placeholder": "ブレークポイントのルールと待機中のリクエスト・レスポンスの編集は今後の更新でここに追加されます。",
+        "pending": "待機中のリクエスト {count} 件",
+        "banner": "ブレークポイントで停止したリクエストが {count} 件あります。API デバッグタブで続行または中止します。"
+      },
+      "compose": {
+        "title": "リクエスト作成",
+        "placeholder": "新しいリクエストの作成とキャプチャしたリクエストの編集後の再送信は今後の更新でここに追加されます。"
+      }
+    },
+    "kindFilter": {
+      "label": "種類",
+      "all": "すべて",
+      "api": "API",
+      "sse": "SSE",
+      "ws": "WS",
+      "error": "エラー",
+      "matched": "ルール一致",
+      "static": "静的リソース",
+      "document": "ドキュメント",
+      "other": "その他"
+    },
+    "kindTooltip": {
+      "api": "応答が JSON または XML、またはリクエストが POST・PUT などのメソッドのため API に分類しました。",
+      "sse": "応答の Content-Type が text/event-stream です。",
+      "ws": "リクエストに Upgrade: websocket があるか、応答のステータスが 101 です。",
+      "static": "画像、スタイルシート、スクリプト、フォントなどの静的なリソース応答です。",
+      "document": "HTML ドキュメントの応答です。",
+      "other": "観測した情報では種類を分類できませんでした。",
+      "error": "ネットワークエラーがあるか、HTTP ステータスが 400 以上です。",
+      "matched": "診断ルール、rewrite、またはブレークポイントがこのフローに適用されました。"
+    },
+    "filter": {
+      "count": "全体 {total} 件中 {shown} 件を表示",
+      "hidden": "フィルターで {hidden} 件が非表示",
+      "clear": "フィルター解除"
+    },
     "installCa": "CA 証明書をインストール",
     "clear": "履歴を消去",
     "allMethods": "すべて",
@@ -118,7 +198,7 @@
     "caUnavailable": "CA 証明書を作成できませんでした",
     "caPath": "CA 証明書：{path}",
     "count": "{total} 件中 {count} 件",
-    "search": "メソッド、アドレス、状態（例：status:4xx method:post）",
+    "search": "メソッド、アドレス、状態、種類（例：status:4xx method:post kind:api）",
     "startHint": "開始すると {address} でプロキシを開きます。ブラウザーまたはアプリの HTTP プロキシをこのアドレスに設定します。",
     "empty": "まだトラフィックを記録していません。ブラウザーまたはアプリの HTTP プロキシを {address} に設定します。",
     "noMatch": "一致するトラフィックがありません",
@@ -248,7 +328,10 @@
       "baselineVersion": "未対応の基準バージョンです",
       "baselineTooLarge": "基準ファイルが大きすぎます",
       "invalidRules": "ルールが JSON 配列ではありません",
-      "invalidLimit": "許容基準の値が不正です"
+      "invalidLimit": "許容基準の値が不正です",
+      "exportFailed": "CA 証明書を保存できませんでした",
+      "folderFailed": "CA フォルダーを開けませんでした",
+      "checkFailed": "CA 信頼状態を確認できませんでした"
     },
     "diagnosis": {
       "title": "トラフィック診断",
@@ -368,7 +451,78 @@
       "wait": "初回応答",
       "receive": "本文受信",
       "reused": "接続再利用",
-      "bottleneck": "ボトルネック: {phase} {value}"
+      "bottleneck": "ボトルネック: {phase} {value}",
+      "title": "タイミング",
+      "note": "観測した段階だけを時系列に表示します。段階は重なることがあります。",
+      "wsClosed": "WebSocket 終了",
+      "newConnection": "新しい接続",
+      "connectTunnel": "CONNECT トンネル",
+      "firstBody": "最初の本文バイト",
+      "firstWrite": "最初の書き込み",
+      "flush": "フラッシュ",
+      "local": "ローカル処理",
+      "rule": "ルール処理",
+      "breakpoint": "ブレークポイント待機",
+      "requestBodyDone": "リクエスト本文送信",
+      "sseFirstEvent": "SSE 最初のイベント",
+      "sseLastComment": "SSE 最後のコメント"
+    },
+    "endReason": {
+      "label": "終了理由",
+      "detail": "終了理由: {reason}",
+      "normal": "正常完了",
+      "upstreamError": "アップストリームエラー",
+      "upstreamReadFailed": "アップストリーム読み取り失敗",
+      "downstreamWriteFailed": "ダウンストリーム書き込み失敗",
+      "timeout": "タイムアウト",
+      "clientCancelled": "クライアントによるキャンセル",
+      "aborted": "中止",
+      "localError": "ローカルエラー"
+    },
+    "ca": {
+      "stateTitle": "CA 信頼状態",
+      "trusted": "信頼済み",
+      "untrusted": "未信頼",
+      "unknown": "不明",
+      "reasonNotInstalled": "現在のユーザーの信頼されたルート証明書ストアに GoodGood CA がありません。",
+      "reasonFingerprintChanged": "ストア内の GoodGood CA のフィンガープリントが現在の CA と異なります。CA が再生成された可能性があります。",
+      "reasonStoreUnavailable": "現在のユーザーの証明書ストアを開けませんでした。",
+      "reasonUnsupported": "このオペレーティング システムでは信頼ストアを確認できません。",
+      "reasonCaUnavailable": "ローカル CA 証明書を読み取れませんでした。",
+      "fingerprint": "フィンガープリント: {fingerprint}",
+      "export": "CA 証明書を書き出す",
+      "exported": "CA 証明書を保存しました",
+      "openFolder": "フォルダーで表示",
+      "recheck": "CA 信頼状態を再確認",
+      "installGuide": "CA をインストールしてブラウザーを再起動し、CA 信頼状態を再確認を押します。信頼が確認されるまで HTTPS 接続が拒否されることがあります。",
+      "installStillUntrusted": "インストール後も信頼が確認されませんでした。ブラウザーを再起動するか、CA 信頼状態を再確認を押します。",
+      "verified": "CA 証明書は現在のユーザーの信頼されたルート証明書ストアにあります。",
+      "privateKeyNote": "GoodGood は CA 証明書のみを表示し、秘密鍵を画面やログに出力しません。",
+      "path": "パス: {path}"
+    },
+    "checklist": {
+      "title": "キャプチャ点検",
+      "proxy": "プロキシの実行",
+      "proxyOk": "プロキシは {address} で実行中です。",
+      "proxyOff": "プロキシが実行されていません。",
+      "port": "受信ポート",
+      "portOk": "受信ポートは {port} です。",
+      "portUnknown": "受信ポートはプロキシの実行中のみ確認できます。",
+      "recent": "最近の記録",
+      "recentOk": "最近記録されたフローが {count} 件あります。",
+      "recentNone": "まだフローが記録されていません。リクエストがプロキシを経由しているか確認します。",
+      "recentUnknown": "記録されたフローはプロキシの実行中に確認できます。",
+      "ca": "CA 信頼",
+      "appProxy": "ブラウザーとアプリのプロキシ設定",
+      "appProxyUnknown": "GoodGood はシステム プロキシを変更しないため確認できません。ブラウザーまたはアプリの HTTP プロキシを {address} に直接設定します。",
+      "firefox": "Firefox への CA の取り込み",
+      "firefoxUnknown": "Firefox は GoodGood CA を別途取り込むか、about:config で security.enterprise_roots.enabled を有効にします。",
+      "ok": "確認済み",
+      "fail": "確認が必要",
+      "unknown": "不明",
+      "copyAddress": "アドレスをコピー",
+      "copyPath": "CA パスをコピー",
+      "copyFolder": "フォルダーをコピー"
     },
     "compareStatusChanged": "状態",
     "compareElapsedChanged": "時間",

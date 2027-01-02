@@ -91,11 +91,15 @@
     "curl": "comando curl",
     "cookies": "cookies",
     "query": "parámetros de consulta",
+    "path": "ruta del certificado CA",
+    "folder": "carpeta de CA",
+    "fingerprint": "huella de la CA",
     "frames": "frames de WebSocket"
   },
   "view": {
     "connections": "Conexiones",
-    "traffic": "Tráfico"
+    "traffic": "Tráfico",
+    "debug": "Depuración de API"
   },
   "traffic": {
     "running": "En ejecución",
@@ -104,6 +108,82 @@
     "portFallback": "El puerto {requested} estaba en uso, así que el proxy se inició en {port}.",
     "start": "Iniciar proxy",
     "stop": "Detener proxy",
+    "more": "Más",
+    "captureStatus": {
+      "label": "Estado de captura",
+      "running": "Proxy en ejecución",
+      "stopped": "Proxy detenido",
+      "caTrusted": "CA confiable",
+      "caUntrusted": "CA no confiable",
+      "caUnknown": "CA desconocida",
+      "records": "{count} registros",
+      "paused": "En pausa",
+      "pending": "{count} en espera"
+    },
+    "debug": {
+      "title": "Depuración de API",
+      "intro": "El entorno de captura y las herramientas activas se organizan en secciones por función.",
+      "sectionsLabel": "Secciones de depuración de API",
+      "section": {
+        "environment": "Entorno de captura",
+        "rules": "Reglas",
+        "breakpoints": "Puntos de interrupción",
+        "compose": "Redactar"
+      },
+      "environment": {
+        "title": "Entorno de captura",
+        "proxy": "Proxy",
+        "port": "Puerto",
+        "pause": "Pausar",
+        "resume": "Reanudar",
+        "scopeTitle": "Omisión de TLS y alcance de captura",
+        "scopePlaceholder": "La configuración de omisión de TLS y alcance de captura se agregará aquí en una actualización posterior.",
+        "limitsTitle": "Límite de retención del historial",
+        "limitsPlaceholder": "La configuración de pausa y límite de retención del historial se agregará aquí en una actualización posterior.",
+        "guide": "Abrir guía de conexión"
+      },
+      "rules": {
+        "title": "Reglas",
+        "placeholder": "La edición de reglas de rewrite y de mock local se agregará aquí en una actualización posterior. Por ahora, use las reglas de diagnóstico de la pestaña de tráfico."
+      },
+      "breakpoints": {
+        "title": "Puntos de interrupción",
+        "placeholder": "Las reglas de puntos de interrupción y la edición de solicitudes y respuestas en espera se agregarán aquí en una actualización posterior.",
+        "pending": "{count} solicitudes en espera",
+        "banner": "{count} solicitudes están en pausa por un punto de interrupción. Continúe o abórtelas en la pestaña de depuración de API."
+      },
+      "compose": {
+        "title": "Redactar solicitud",
+        "placeholder": "La redacción de una solicitud nueva y la edición de una solicitud capturada antes de reenviarla se agregarán aquí en una actualización posterior."
+      }
+    },
+    "kindFilter": {
+      "label": "Tipo",
+      "all": "Todos",
+      "api": "API",
+      "sse": "SSE",
+      "ws": "WS",
+      "error": "Error",
+      "matched": "Coincide con regla",
+      "static": "Recurso estático",
+      "document": "Documento",
+      "other": "Otro"
+    },
+    "kindTooltip": {
+      "api": "Se clasifica como API porque la respuesta es JSON o XML, o la solicitud usa POST, PUT u otros métodos similares.",
+      "sse": "El Content-Type de la respuesta es text/event-stream.",
+      "ws": "La solicitud tiene Upgrade: websocket o la respuesta tiene estado 101.",
+      "static": "Una respuesta de recurso estático como una imagen, hoja de estilo, script o fuente.",
+      "document": "Una respuesta de documento HTML.",
+      "other": "No se pudo clasificar el tipo con la información observada.",
+      "error": "El flujo tiene un error de red o un estado HTTP de 400 o superior.",
+      "matched": "Se aplicó una regla de diagnóstico, rewrite o punto de interrupción a este flujo."
+    },
+    "filter": {
+      "count": "Mostrando {shown} de {total}",
+      "hidden": "{hidden} ocultos por filtros",
+      "clear": "Quitar filtros"
+    },
     "installCa": "Instalar certificado CA",
     "clear": "Borrar historial",
     "allMethods": "Todos",
@@ -118,7 +198,7 @@
     "caUnavailable": "No se pudo crear el certificado CA",
     "caPath": "Certificado CA: {path}",
     "count": "{count} de {total}",
-    "search": "Método, dirección o estado (p. ej., status:4xx method:post)",
+    "search": "Método, dirección, estado o tipo (p. ej., status:4xx method:post kind:api)",
     "startHint": "Inicio abre el proxy en {address}. Configure el proxy HTTP del navegador o la aplicación con esta dirección.",
     "empty": "Todavía no se ha capturado tráfico. Configure el proxy HTTP del navegador o la aplicación con {address}.",
     "noMatch": "No hay tráfico coincidente",
@@ -248,7 +328,10 @@
       "baselineVersion": "Versión de línea base no admitida",
       "baselineTooLarge": "El archivo de línea base es demasiado grande",
       "invalidRules": "Las reglas no son una matriz JSON",
-      "invalidLimit": "Valor de límite no válido"
+      "invalidLimit": "Valor de límite no válido",
+      "exportFailed": "No se pudo guardar el certificado CA",
+      "folderFailed": "No se pudo abrir la carpeta de CA",
+      "checkFailed": "No se pudo comprobar la confianza de la CA"
     },
     "diagnosis": {
       "title": "Diagnóstico de tráfico",
@@ -368,7 +451,78 @@
       "wait": "TTFB",
       "receive": "Descarga",
       "reused": "Conexión reutilizada",
-      "bottleneck": "Cuello de botella: {phase} {value}"
+      "bottleneck": "Cuello de botella: {phase} {value}",
+      "title": "Tiempo",
+      "note": "Solo se muestran las etapas observadas en orden temporal; las etapas pueden solaparse.",
+      "wsClosed": "Cierre de WebSocket",
+      "newConnection": "Conexión nueva",
+      "connectTunnel": "Túnel CONNECT",
+      "firstBody": "Primer byte del cuerpo",
+      "firstWrite": "Primera escritura",
+      "flush": "Volcado",
+      "local": "Procesamiento local",
+      "rule": "Procesamiento de reglas",
+      "breakpoint": "Espera de punto de interrupción",
+      "requestBodyDone": "Cuerpo de la solicitud enviado",
+      "sseFirstEvent": "Primer evento SSE",
+      "sseLastComment": "Último comentario SSE"
+    },
+    "endReason": {
+      "label": "Motivo de fin",
+      "detail": "Motivo de fin: {reason}",
+      "normal": "Completado",
+      "upstreamError": "Error de origen",
+      "upstreamReadFailed": "Fallo de lectura de origen",
+      "downstreamWriteFailed": "Fallo de escritura al cliente",
+      "timeout": "Tiempo agotado",
+      "clientCancelled": "Cancelado por el cliente",
+      "aborted": "Abortado",
+      "localError": "Error local"
+    },
+    "ca": {
+      "stateTitle": "Estado de confianza de la CA",
+      "trusted": "Confiable",
+      "untrusted": "No confiable",
+      "unknown": "Desconocido",
+      "reasonNotInstalled": "La CA de GoodGood no está en el almacén de raíces de confianza del usuario actual.",
+      "reasonFingerprintChanged": "La CA de GoodGood del almacén tiene una huella distinta de la CA actual. Es posible que la CA se haya regenerado.",
+      "reasonStoreUnavailable": "No se pudo abrir el almacén de certificados del usuario actual.",
+      "reasonUnsupported": "El almacén de confianza no se puede comprobar en este sistema operativo.",
+      "reasonCaUnavailable": "No se pudo leer el certificado CA local.",
+      "fingerprint": "Huella: {fingerprint}",
+      "export": "Exportar certificado CA",
+      "exported": "Se guardó el certificado CA",
+      "openFolder": "Mostrar en la carpeta",
+      "recheck": "Comprobar de nuevo la confianza de la CA",
+      "installGuide": "Instale la CA, reinicie el navegador y seleccione Comprobar de nuevo la confianza de la CA. Las conexiones HTTPS pueden rechazarse hasta confirmar la confianza.",
+      "installStillUntrusted": "No se confirmó la confianza tras la instalación. Reinicie el navegador o seleccione Comprobar de nuevo la confianza de la CA.",
+      "verified": "El certificado CA está en el almacén de raíces de confianza del usuario actual.",
+      "privateKeyNote": "GoodGood muestra solo el certificado CA y no expone la clave privada en la pantalla ni en los registros.",
+      "path": "Ruta: {path}"
+    },
+    "checklist": {
+      "title": "Comprobaciones de captura",
+      "proxy": "Proxy en ejecución",
+      "proxyOk": "El proxy se ejecuta en {address}.",
+      "proxyOff": "El proxy no está en ejecución.",
+      "port": "Puerto de escucha",
+      "portOk": "Escucha en el puerto {port}.",
+      "portUnknown": "El puerto de escucha solo se puede confirmar mientras el proxy está en ejecución.",
+      "recent": "Historial reciente",
+      "recentOk": "Se registraron {count} flujos recientemente.",
+      "recentNone": "Aún no se ha registrado ningún flujo. Compruebe si las solicitudes pasan por el proxy.",
+      "recentUnknown": "Los flujos registrados se pueden comprobar mientras el proxy está en ejecución.",
+      "ca": "Confianza de la CA",
+      "appProxy": "Configuración del proxy del navegador y apps",
+      "appProxyUnknown": "GoodGood no puede comprobarlo porque no cambia la configuración del proxy del sistema. Configure el proxy HTTP del navegador o la app en {address}.",
+      "firefox": "Importación de la CA en Firefox",
+      "firefoxUnknown": "Firefox necesita importar la CA de GoodGood por separado o activar security.enterprise_roots.enabled en about:config.",
+      "ok": "Confirmado",
+      "fail": "Requiere acción",
+      "unknown": "Desconocido",
+      "copyAddress": "Copiar dirección",
+      "copyPath": "Copiar ruta de CA",
+      "copyFolder": "Copiar carpeta"
     },
     "compareStatusChanged": "Estado",
     "compareElapsedChanged": "Tiempo",

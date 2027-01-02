@@ -91,11 +91,15 @@
     "curl": "curl 명령",
     "cookies": "쿠키",
     "query": "쿼리 매개변수",
+    "path": "CA 인증서 경로",
+    "folder": "CA 폴더",
+    "fingerprint": "CA 지문",
     "frames": "WebSocket 프레임"
   },
   "view": {
     "connections": "연결",
-    "traffic": "트래픽"
+    "traffic": "트래픽",
+    "debug": "API 디버그"
   },
   "traffic": {
     "running": "실행 중",
@@ -104,6 +108,82 @@
     "portFallback": "포트 {requested}이(가) 사용 중이어서 {port}로 시작했습니다.",
     "start": "프록시 시작",
     "stop": "프록시 중지",
+    "more": "더보기",
+    "captureStatus": {
+      "label": "캡처 상태",
+      "running": "프록시 실행 중",
+      "stopped": "프록시 중지됨",
+      "caTrusted": "CA 신뢰됨",
+      "caUntrusted": "CA 신뢰되지 않음",
+      "caUnknown": "CA 알 수 없음",
+      "records": "기록 {count}건",
+      "paused": "일시정지",
+      "pending": "대기 {count}"
+    },
+    "debug": {
+      "title": "API 디버그",
+      "intro": "캡처 환경과 능동 조작 도구를 역할별 섹션에서 다룹니다.",
+      "sectionsLabel": "API 디버그 섹션",
+      "section": {
+        "environment": "캡처 환경",
+        "rules": "규칙",
+        "breakpoints": "브레이크포인트",
+        "compose": "요청 작성"
+      },
+      "environment": {
+        "title": "캡처 환경",
+        "proxy": "프록시",
+        "port": "포트",
+        "pause": "일시정지",
+        "resume": "다시 시작",
+        "scopeTitle": "TLS 우회와 캡처 범위",
+        "scopePlaceholder": "TLS 우회와 캡처 범위 설정은 이후 업데이트에서 이 자리에 추가됩니다.",
+        "limitsTitle": "기록 보관 상한",
+        "limitsPlaceholder": "일시정지와 기록 보관 상한 설정은 이후 업데이트에서 이 자리에 추가됩니다.",
+        "guide": "연결 안내 열기"
+      },
+      "rules": {
+        "title": "규칙",
+        "placeholder": "rewrite 규칙과 로컬 mock 규칙 편집은 이후 업데이트에서 이 자리에 추가됩니다. 지금은 트래픽 탭의 진단 규칙을 사용합니다."
+      },
+      "breakpoints": {
+        "title": "브레이크포인트",
+        "placeholder": "브레이크포인트 규칙과 대기 중인 요청·응답 편집은 이후 업데이트에서 이 자리에 추가됩니다.",
+        "pending": "대기 중인 요청 {count}건",
+        "banner": "브레이크포인트로 멈춘 요청이 {count}건 있습니다. API 디버그 탭에서 계속하거나 중단합니다."
+      },
+      "compose": {
+        "title": "요청 작성",
+        "placeholder": "새 요청 작성과 캡처 요청을 편집한 뒤 재전송하는 기능은 이후 업데이트에서 이 자리에 추가됩니다."
+      }
+    },
+    "kindFilter": {
+      "label": "종류",
+      "all": "전체",
+      "api": "API",
+      "sse": "SSE",
+      "ws": "WS",
+      "error": "오류",
+      "matched": "규칙 일치",
+      "static": "정적 자원",
+      "document": "문서",
+      "other": "기타"
+    },
+    "kindTooltip": {
+      "api": "JSON·XML 응답이나 POST·PUT 같은 요청을 API로 분류했습니다.",
+      "sse": "응답 Content-Type이 text/event-stream입니다.",
+      "ws": "Upgrade: websocket 또는 101 응답입니다.",
+      "static": "이미지·스타일시트·스크립트·글꼴 같은 정적 자원 응답입니다.",
+      "document": "HTML 문서 응답입니다.",
+      "other": "관측한 정보로 종류를 분류하지 못했습니다.",
+      "error": "네트워크 오류가 있거나 HTTP 상태가 400 이상입니다.",
+      "matched": "진단 규칙, rewrite 또는 브레이크포인트가 적용된 흐름입니다."
+    },
+    "filter": {
+      "count": "전체 {total}건 중 {shown}건 표시",
+      "hidden": "필터로 {hidden}건이 숨겨졌습니다",
+      "clear": "필터 해제"
+    },
     "installCa": "CA 인증서 설치",
     "clear": "기록 지우기",
     "allMethods": "모두",
@@ -118,7 +198,7 @@
     "caUnavailable": "CA 인증서를 만들지 못했습니다",
     "caPath": "CA 인증서: {path}",
     "count": "{total}개 중 {count}개",
-    "search": "메서드, 주소 또는 상태(예: status:4xx method:post)",
+    "search": "메서드, 주소, 상태 또는 종류(예: status:4xx method:post kind:api)",
     "startHint": "시작을 누르면 {address}에서 프록시를 엽니다. 브라우저나 앱의 HTTP 프록시를 이 주소로 설정합니다.",
     "empty": "아직 캡처한 트래픽이 없습니다. 브라우저나 앱의 HTTP 프록시를 {address}로 설정합니다.",
     "noMatch": "일치하는 트래픽이 없습니다",
@@ -248,7 +328,10 @@
       "baselineVersion": "지원하지 않는 기준선 버전입니다",
       "baselineTooLarge": "기준선 파일이 너무 큽니다",
       "invalidRules": "규칙이 올바른 JSON 배열이 아닙니다",
-      "invalidLimit": "허용 기준 값이 올바르지 않습니다"
+      "invalidLimit": "허용 기준 값이 올바르지 않습니다",
+      "exportFailed": "CA 인증서를 저장하지 못했습니다",
+      "folderFailed": "CA 폴더를 열지 못했습니다",
+      "checkFailed": "CA 신뢰 상태를 확인하지 못했습니다"
     },
     "diagnosis": {
       "title": "트래픽 진단",
@@ -368,7 +451,78 @@
       "wait": "첫 응답",
       "receive": "본문 수신",
       "reused": "연결 재사용",
-      "bottleneck": "병목: {phase} {value}"
+      "bottleneck": "병목: {phase} {value}",
+      "title": "타이밍",
+      "note": "관측한 단계만 시간 순서대로 표시하며 단계가 겹칠 수 있습니다.",
+      "wsClosed": "WebSocket 종료",
+      "newConnection": "새 연결",
+      "connectTunnel": "CONNECT 터널",
+      "firstBody": "첫 본문 바이트",
+      "firstWrite": "첫 쓰기",
+      "flush": "플러시",
+      "local": "로컬 처리",
+      "rule": "규칙 처리",
+      "breakpoint": "브레이크포인트 대기",
+      "requestBodyDone": "요청 본문 전송",
+      "sseFirstEvent": "SSE 첫 이벤트",
+      "sseLastComment": "SSE 마지막 주석"
+    },
+    "endReason": {
+      "label": "종료 사유",
+      "detail": "종료 사유: {reason}",
+      "normal": "정상 완료",
+      "upstreamError": "업스트림 오류",
+      "upstreamReadFailed": "업스트림 읽기 실패",
+      "downstreamWriteFailed": "다운스트림 쓰기 실패",
+      "timeout": "시간 초과",
+      "clientCancelled": "클라이언트 취소",
+      "aborted": "중단",
+      "localError": "로컬 오류"
+    },
+    "ca": {
+      "stateTitle": "CA 신뢰 상태",
+      "trusted": "신뢰됨",
+      "untrusted": "신뢰되지 않음",
+      "unknown": "알 수 없음",
+      "reasonNotInstalled": "현재 사용자 신뢰할 수 있는 루트 저장소에 GoodGood CA가 없습니다.",
+      "reasonFingerprintChanged": "저장소에 있는 GoodGood CA의 지문이 현재 CA와 다릅니다. CA가 다시 생성되었을 수 있습니다.",
+      "reasonStoreUnavailable": "현재 사용자의 인증서 저장소를 열지 못했습니다.",
+      "reasonUnsupported": "이 운영 체제에서는 신뢰 저장소를 확인할 수 없습니다.",
+      "reasonCaUnavailable": "로컬 CA 인증서를 읽지 못했습니다.",
+      "fingerprint": "지문: {fingerprint}",
+      "export": "CA 인증서 내보내기",
+      "exported": "CA 인증서를 저장했습니다",
+      "openFolder": "폴더에서 보기",
+      "recheck": "CA 신뢰 상태 다시 확인",
+      "installGuide": "CA를 설치한 뒤 브라우저를 다시 시작하고 CA 신뢰 상태 다시 확인을 누릅니다. 신뢰가 확인될 때까지 HTTPS 연결이 거부될 수 있습니다.",
+      "installStillUntrusted": "설치 후에도 신뢰가 확인되지 않았습니다. 브라우저를 다시 시작하거나 CA 신뢰 상태 다시 확인을 누릅니다.",
+      "verified": "CA 인증서가 현재 사용자의 신뢰할 수 있는 루트 저장소에 있습니다.",
+      "privateKeyNote": "GoodGood은 CA 인증서만 표시하며 개인 키는 화면과 로그에 내보내지 않습니다.",
+      "path": "경로: {path}"
+    },
+    "checklist": {
+      "title": "캡처 점검",
+      "proxy": "프록시 실행",
+      "proxyOk": "프록시가 {address}에서 실행 중입니다.",
+      "proxyOff": "프록시가 실행 중이 아닙니다.",
+      "port": "수신 포트",
+      "portOk": "수신 포트는 {port}입니다.",
+      "portUnknown": "프록시가 실행 중일 때만 수신 포트를 확인할 수 있습니다.",
+      "recent": "최근 기록",
+      "recentOk": "최근 기록된 흐름이 {count}건 있습니다.",
+      "recentNone": "아직 기록된 흐름이 없습니다. 프록시를 거치는 요청이 있는지 확인합니다.",
+      "recentUnknown": "프록시가 실행 중일 때 기록된 흐름을 확인할 수 있습니다.",
+      "ca": "CA 신뢰",
+      "appProxy": "브라우저·앱 프록시 설정",
+      "appProxyUnknown": "GoodGood은 시스템 프록시를 바꾸지 않으므로 확인할 수 없습니다. 브라우저나 앱의 HTTP 프록시를 {address}로 직접 설정합니다.",
+      "firefox": "Firefox CA 가져오기",
+      "firefoxUnknown": "Firefox는 GoodGood CA를 별도로 가져오거나 about:config에서 security.enterprise_roots.enabled를 켭니다.",
+      "ok": "확인됨",
+      "fail": "확인 필요",
+      "unknown": "알 수 없음",
+      "copyAddress": "주소 복사",
+      "copyPath": "CA 경로 복사",
+      "copyFolder": "폴더 복사"
     },
     "compareStatusChanged": "상태",
     "compareElapsedChanged": "시간",

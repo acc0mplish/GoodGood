@@ -1238,7 +1238,17 @@ impl Desktop {
                 ))
                 .child(self.details_button(cx)),
             "network" => {
-                let view = self.segments(
+                let pending = super::pages::debug::pending_breakpoints(&self.traffic_status);
+                let debug_label = if pending > 0 {
+                    format!(
+                        "{} · {}",
+                        label("connections.view.debug"),
+                        tr!("connections.traffic.captureStatus.pending", count = pending)
+                    )
+                } else {
+                    label("connections.view.debug")
+                };
+                let view = self.choice(
                     "network-view",
                     vec![
                         (
@@ -1253,66 +1263,54 @@ impl Desktop {
                             Action::NetworkView("traffic".into()),
                             self.network_view == "traffic",
                         ),
+                        (
+                            debug_label,
+                            None,
+                            Action::NetworkView("debug".into()),
+                            self.network_view == "debug",
+                        ),
                     ],
+                    compact,
                     cx,
                 );
                 let row = row.child(view);
-                if self.network_view == "traffic" {
+                if self.network_view != "connections" {
                     let running = boolean(&self.traffic_status, "running");
-                    row.child(self.tool_button(
-                        "traffic-toggle",
-                        label(if running {
-                            "connections.traffic.stop"
-                        } else {
-                            "connections.traffic.start"
-                        }),
-                        Some(if running { "StopIcon" } else { "PlayIcon" }),
-                        Action::Traffic("toggle".into(), Value::Null),
-                        running,
-                        cx,
-                    ))
-                    .child(self.tool_button(
-                        "traffic-ca",
-                        label("connections.traffic.installCa"),
-                        Some("ShieldIcon"),
-                        Action::Traffic("ca".into(), Value::Null),
-                        boolean(&self.traffic_status, "caTrusted"),
-                        cx,
-                    ))
-                    .child(self.tool_button(
-                        "traffic-clear",
-                        label("connections.traffic.clear"),
-                        Some("TrashIcon"),
-                        Action::Traffic("clear".into(), Value::Null),
-                        false,
-                        cx,
-                    ))
-                    .child(self.tool_button(
-                        "traffic-export",
-                        label("connections.traffic.exportHar"),
-                        Some("DownloadIcon"),
-                        Action::Traffic("exportHar".into(), Value::Null),
-                        false,
-                        cx,
-                    ))
-                    .child(self.tool_button(
-                        "traffic-import",
-                        label("connections.traffic.importHar"),
-                        Some("OpenFolderIcon"),
-                        Action::Traffic("importHar".into(), Value::Null),
-                        false,
-                        cx,
-                    ))
-                    .child(self.tool_button(
-                        "traffic-guide",
-                        label("connections.traffic.guide.open"),
-                        Some("InfoIcon"),
-                        Action::Traffic("guide".into(), Value::Null),
-                        self.traffic_guide,
-                        cx,
-                    ))
+                    let paused = super::pages::debug::capture_paused(&self.traffic_status);
+                    let mut row = row
+                        .child(self.tool_button(
+                            "traffic-toggle",
+                            label(if running {
+                                "connections.traffic.stop"
+                            } else {
+                                "connections.traffic.start"
+                            }),
+                            Some(if running { "StopIcon" } else { "PlayIcon" }),
+                            Action::Traffic("toggle".into(), Value::Null),
+                            running,
+                            cx,
+                        ))
+                        .child(self.capture_more_button(cx));
+                    if super::pages::debug::capture_pause_supported(&self.traffic_status) {
+                        row = row.child(self.tool_button(
+                            "traffic-pause",
+                            label(if paused {
+                                "connections.traffic.debug.environment.resume"
+                            } else {
+                                "connections.traffic.debug.environment.pause"
+                            }),
+                            Some(if paused { "PlayIcon" } else { "PauseIcon" }),
+                            Action::Traffic(
+                                if paused { "resume" } else { "pause" }.into(),
+                                Value::Null,
+                            ),
+                            paused,
+                            cx,
+                        ));
+                    }
+                    row
                 } else {
-                    row.child(self.segments(
+                    row.child(self.choice(
                         "network-grouping",
                         vec![
                             (
@@ -1328,6 +1326,7 @@ impl Desktop {
                                 self.network_grouped,
                             ),
                         ],
+                        compact,
                         cx,
                     ))
                     .child(self.visibility_controls(cx))
@@ -1391,6 +1390,55 @@ impl Desktop {
             }),
         )
         .into_any_element()
+    }
+    /// The capture tab's "More" button: CA install, history clear, HAR
+    /// export and import and the connect guide, each also offered from the
+    /// API debug capture environment.
+    fn capture_more_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let title = label("connections.traffic.more");
+        div()
+            .relative()
+            .flex_shrink_0()
+            .child(
+                self.tool_face("traffic-more", String::new(), Some("MoreIcon"), false)
+                    .accessibility_label(title.clone())
+                    .tooltip(move |window, cx| widgets::tooltip(title.clone(), window, cx))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_capture_more_menu(window, cx);
+                    })),
+            )
+            .child(anchor_probe("traffic-more", self.ui.anchors.clone()))
+            .into_any_element()
+    }
+    fn open_capture_more_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let items = vec![
+            MenuItem::new(
+                label("connections.traffic.installCa"),
+                Action::Traffic("ca".into(), Value::Null),
+            )
+            .icon("ShieldIcon"),
+            MenuItem::new(
+                label("connections.traffic.clear"),
+                Action::Traffic("clear".into(), Value::Null),
+            )
+            .icon("TrashIcon"),
+            MenuItem::new(
+                label("connections.traffic.exportHar"),
+                Action::Traffic("exportHar".into(), Value::Null),
+            )
+            .icon("DownloadIcon"),
+            MenuItem::new(
+                label("connections.traffic.importHar"),
+                Action::Traffic("importHar".into(), Value::Null),
+            )
+            .icon("OpenFolderIcon"),
+            MenuItem::new(
+                label("connections.traffic.guide.open"),
+                Action::Traffic("guide".into(), Value::Null),
+            )
+            .icon("InfoIcon"),
+        ];
+        self.open_anchored(items, "traffic-more", Side::Under, window, cx);
     }
     /// "More", at the page bar's end on every page: the tools that belong to
     /// no page.
@@ -1751,7 +1799,7 @@ impl Desktop {
     }
     /// Pages whose bar has labelled choices to fold into drop-downs (level 1).
     fn has_choices(&self) -> bool {
-        self.page == "history"
+        matches!(self.page.as_str(), "history" | "network")
     }
     /// The page bar's height below its first row: the controls' own row at
     /// the last compact level.

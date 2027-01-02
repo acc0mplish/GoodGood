@@ -56,6 +56,8 @@
     "pickTask": "Wählen Sie eine App oder Datei zum Ausführen aus",
     "pickProgram": "Programm für die Regel auswählen",
     "exportHar": "Verkehr als HAR exportieren",
+    "exportCa": "CA-Zertifikat exportieren",
+    "caFilter": "CA-Zertifikat",
     "saveTrafficBody": "Verkehrsinhalt speichern",
     "harFilter": "HTTP-Archiv",
     "importHar": "Traffic-HAR importieren",

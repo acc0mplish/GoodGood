@@ -469,8 +469,10 @@ struct Desktop {
     /// The network page's rows as last built, shown or not.
     connection_rows: Option<lists::ConnectionRows>,
     connection_build: u64,
-    /// The connections page shows captured traffic instead of the socket list.
+    /// The connections page shows sockets, captured traffic or the API debug tab.
     network_view: String,
+    /// The section selected inside the API debug tab (`apiDebugSection`).
+    debug_section: String,
     /// The connections list is grouped by owning program instead of flat.
     network_grouped: bool,
     /// Owning-program groups folded in the grouped connections view.
@@ -514,6 +516,9 @@ struct Desktop {
     traffic_pretty: bool,
     /// Empty for every method, otherwise the selected method filter.
     traffic_method: String,
+    /// Empty for every flow kind, otherwise `api`, `sse`, `ws`, `error`,
+    /// `matched`, `static`, `document` or `other`.
+    traffic_kind: String,
     /// Empty for every status class, otherwise `2xx`, `3xx`, `4xx`, `5xx` or `err`.
     traffic_status_class: String,
     /// Latest traffic diagnosis document: findings, host health and coverage.
@@ -815,7 +820,14 @@ impl Desktop {
             connection_rows: None,
             connection_build: 0,
             connection_building: None,
-            network_view: prefs.get::<String>("networkView", "connections".into()),
+            network_view: pages::debug::normalize_network_view(
+                &prefs.get::<String>("networkView", "connections".into()),
+            )
+            .into(),
+            debug_section: pages::debug::normalize_debug_section(
+                &prefs.get::<String>("apiDebugSection", "environment".into()),
+            )
+            .into(),
             network_grouped: prefs.get("networkGrouped", false),
             network_collapsed: HashSet::new(),
             containers_grouped: prefs.get("containers.grouped", false),
@@ -840,6 +852,7 @@ impl Desktop {
             traffic_tab: "request".into(),
             traffic_pretty: true,
             traffic_method: String::new(),
+            traffic_kind: String::new(),
             traffic_status_class: String::new(),
             traffic_diagnosis: Value::Null,
             traffic_diagnosis_open: prefs.get("trafficDiagnosis", true),

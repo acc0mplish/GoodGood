@@ -42,6 +42,7 @@ pub const ALLOWED_PREFERENCES: &[&str] = &[
     "trafficPort",
     "view",
     "networkView",
+    "apiDebugSection",
     "networkGrouped",
     "sort",
     "tableSort.services",
@@ -839,7 +840,8 @@ fn validate_preference(key: &str, value: &Value) -> Option<Value> {
             crate::traffic::port_from_value(value).map(|port| Value::from(u64::from(port)))
         }
         "view" => one_of(value, &["apps", "tree", "list"]),
-        "networkView" => one_of(value, &["connections", "traffic"]),
+        "networkView" => one_of(value, &["connections", "traffic", "debug"]),
+        "apiDebugSection" => one_of(value, &["environment", "rules", "breakpoints", "compose"]),
         "networkGrouped" => boolean(value),
         "sort" => sort_preference(value, "key", PROCESS_COLUMNS),
         "tableSort.services" => sort_preference(value, "id", SERVICES_SORTS),
@@ -1696,6 +1698,7 @@ mod tests {
             ("trafficPort", json!(4663)),
             ("view", json!("tree")),
             ("networkView", json!("traffic")),
+            ("apiDebugSection", json!("rules")),
             ("networkGrouped", json!(true)),
             ("sort", sort.clone()),
             ("tableSort.services", table_sort.clone()),

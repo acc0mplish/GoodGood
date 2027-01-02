@@ -256,7 +256,10 @@
       "invalidReason": "Ungültiger Begründungstext",
       "tooManyHeaders": "Zu viele Header",
       "invalidHeader": "Ungültiger Header-Name oder -Wert",
-      "headerTooLarge": "Header sind zu groß"
+      "headerTooLarge": "Header sind zu groß",
+      "invalidUrl": "Die URL benötigt ein http- oder https-Schema und einen Host",
+      "invalidMethod": "Die Methode ist ungültig",
+      "requestBodyTooLarge": "Der Anfragetextkörper überschreitet das Limit von 32 MiB"
     },
     "diagnosis": {
       "title": "Datenverkehr-Diagnose",
@@ -523,6 +526,32 @@
         "invalidDelay": "Die Verzögerung muss zwischen 0 und 30000ms liegen",
         "tooManyGroups": "Es gibt mehr als 50 Regelgruppen"
       }
+    },
+    "compose": {
+      "open": "Neue Anfrage",
+      "rowReplay": "Erneut gesendet",
+      "rowCompose": "Verfasst",
+      "originReplay": "Aus Ablauf #{id} bearbeitet und erneut gesendet",
+      "originCompose": "Neu verfasste Anfrage",
+      "title": "Anfrage verfassen",
+      "send": "Senden",
+      "copyCurl": "curl kopieren",
+      "fromSource": "Anfrage aus Ablauf #{id} wird bearbeitet",
+      "new": "Neue Anfrage wird verfasst",
+      "loading": "Ursprüngliche Anfrage wird geladen…",
+      "methodPlaceholder": "GET",
+      "url": "URL",
+      "urlPlaceholder": "http://- oder https://-Adresse",
+      "headers": "Header",
+      "headerName": "Header-Name",
+      "headerValue": "Header-Wert",
+      "remove": "Entfernen",
+      "addHeader": "Header hinzufügen",
+      "body": "Textkörper",
+      "bodyPlaceholder": "UTF-8-Textkörper",
+      "bodyNote": "Der Textkörper wird als UTF-8-Bytes gesendet und Content-Length aus der Bytelänge neu berechnet. Host, Content-Length, Connection und Accept-Encoding werden beim Senden neu erzeugt.",
+      "scope": "Weiterleitungen werden nicht verfolgt. Reihenfolge, Schreibweise und wiederholte Werte der Anfrage-Header bleiben erhalten; Textkörper und sensible Header werden nicht in Diagnoseprotokolle geschrieben. Die Antwort wird als neuer Ablauf hinzugefügt und der ursprüngliche Ablauf bleibt unverändert.",
+      "sent": "Anfrage gesendet und als neuer Ablauf hinzugefügt"
     }
   },
   "search": "Port, Adresse, Prozess oder Dienst, z. B. 8080 oder https",

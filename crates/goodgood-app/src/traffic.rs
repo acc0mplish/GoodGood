@@ -35,6 +35,7 @@ use tokio_rustls::{
 };
 
 mod breakpoint;
+mod compose;
 mod diagnosis;
 mod rewrite;
 pub use breakpoint::{
@@ -43,6 +44,7 @@ pub use breakpoint::{
     MIN_BREAKPOINT_TIMEOUT_MS, MatchContext, MatchRule, PathRegex, has_wildcard, parse_breakpoints,
     parse_match_rule, valid_token, wildcard_match,
 };
+pub use compose::{MAX_REPLAY_HEADERS, ReplayRequest, RequestOrigin};
 pub use diagnosis::{
     BASELINE_FORMAT, BASELINE_VERSION, Baseline, Certainty, CompareCounts, CompareLimits,
     CompareReport, Coverage, DEFAULT_ERROR_RATE, DEFAULT_LATENCY_MS, DEFAULT_LATENCY_PERCENT,
@@ -246,6 +248,8 @@ pub struct Summary {
     pub breakpoint: Option<BreakpointTrace>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rewrite: Option<RewriteTrace>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<RequestOrigin>,
 }
 
 #[derive(Clone, Serialize)]
@@ -397,6 +401,7 @@ struct Exchange {
     frames: Vec<Frame>,
     breakpoint: Option<BreakpointTrace>,
     rewrite: Option<RewriteTrace>,
+    origin: Option<RequestOrigin>,
 }
 
 impl Exchange {
@@ -424,6 +429,7 @@ impl Exchange {
             timings: self.timings.clone(),
             breakpoint: self.breakpoint.clone(),
             rewrite: self.rewrite.clone(),
+            origin: self.origin.clone(),
         }
     }
     fn detail(&self) -> Detail {
@@ -620,6 +626,7 @@ struct Inner {
     live: Mutex<Option<Live>>,
     breakpoints: Mutex<BreakpointState>,
     rewrites: Mutex<RewriteSet>,
+    replay_timeout_ms: Mutex<u64>,
 }
 
 struct Live {
@@ -702,6 +709,7 @@ impl Traffic {
                 live: Mutex::new(None),
                 breakpoints: Mutex::new(BreakpointState::default()),
                 rewrites: Mutex::new(RewriteSet::default()),
+                replay_timeout_ms: Mutex::new(CONNECT_TIMEOUT.as_millis() as u64),
             }),
         }
     }
@@ -1083,22 +1091,17 @@ impl Traffic {
         Ok(count)
     }
 
-    /// Sends a captured request again on the user's behalf and appends the
-    /// response as a new row. Network failures are recorded as an error row so
-    /// the attempt stays visible; only unsupported requests return an error.
-    pub fn replay(&self, id: u64) -> Result<u64, &'static str> {
-        let plan = {
-            let history = self.inner.history.lock().unwrap();
-            let at = history.rows.partition_point(|row| row.id < id);
-            let row = history
-                .rows
-                .get(at)
-                .filter(|row| row.id == id)
-                .ok_or("notFound")?;
-            replay_plan(row)?
-        };
+    /// Sets how long a replay or composed request waits for connecting, writing
+    /// and reading a response.
+    pub fn set_replay_timeout_ms(&self, ms: u64) {
+        let ms = ms.clamp(100, 120_000);
+        *self.inner.replay_timeout_ms.lock().unwrap() = ms;
+    }
+
+    fn send_plan(&self, plan: ReplayPlan) -> u64 {
+        let timeout = Duration::from_millis(*self.inner.replay_timeout_ms.lock().unwrap());
         let started = Instant::now();
-        let outcome = send_replay(&plan, self.inner.client.as_ref());
+        let outcome = send_replay(&plan, self.inner.client.as_ref(), timeout);
         let elapsed = started.elapsed().as_millis() as u64;
         let time = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -1106,9 +1109,9 @@ impl Traffic {
             .as_millis() as u64;
         let (host, path) = split_url(&plan.url);
         let request = Payload {
-            headers: plan.original_headers.clone(),
+            headers: plan.capture_headers.clone(),
             bytes: plan.body.clone(),
-            size: plan.original_size.max(plan.body.len()),
+            size: plan.body.len(),
             complete: true,
             ended: true,
         };
@@ -1148,6 +1151,7 @@ impl Traffic {
                     frames: Vec::new(),
                     breakpoint: None,
                     rewrite: None,
+                    origin: Some(plan.origin.clone()),
                 }
             }
             Err(code) => {
@@ -1176,6 +1180,7 @@ impl Traffic {
                     frames: Vec::new(),
                     breakpoint: None,
                     rewrite: None,
+                    origin: Some(plan.origin.clone()),
                 }
             }
         };
@@ -1187,7 +1192,60 @@ impl Traffic {
         }
         history.limit = history.limit.max(history.rows.len()).min(cap);
         history.revision = history.revision.wrapping_add(1);
-        Ok(new_id)
+        new_id
+    }
+
+    /// Sends a captured request again on the user's behalf and appends the
+    /// response as a new row. Network failures are recorded as an error row so
+    /// the attempt stays visible; only unsupported requests return an error.
+    pub fn replay(&self, id: u64) -> Result<u64, &'static str> {
+        let plan = {
+            let history = self.inner.history.lock().unwrap();
+            let at = history.rows.partition_point(|row| row.id < id);
+            let row = history
+                .rows
+                .get(at)
+                .filter(|row| row.id == id)
+                .ok_or("notFound")?;
+            replay_plan(row)?
+        };
+        Ok(self.send_plan(plan))
+    }
+
+    /// A draft of a captured request for the edit-and-replay screen. Transport
+    /// headers are omitted because sending regenerates them.
+    pub fn replay_request(&self, id: u64) -> Option<ReplayRequest> {
+        let history = self.inner.history.lock().unwrap();
+        let at = history.rows.partition_point(|row| row.id < id);
+        let row = history.rows.get(at).filter(|row| row.id == id)?;
+        if row.websocket || row.method.eq_ignore_ascii_case("CONNECT") {
+            return None;
+        }
+        let body = if row.request.size == row.request.bytes.len() {
+            String::from_utf8(row.request.bytes.clone()).unwrap_or_default()
+        } else {
+            String::new()
+        };
+        Some(ReplayRequest {
+            method: if row.method.trim().is_empty() {
+                "GET".into()
+            } else {
+                row.method.clone()
+            },
+            url: row.url.clone(),
+            headers: compose::replay_headers(&row.request.headers),
+            body,
+            source_id: Some(id),
+            kind: Some("replay".into()),
+        })
+    }
+
+    /// Sends an edited captured request or a newly composed request and appends
+    /// the result as a new row related to its source. Validation errors return
+    /// a stable code; network failures are recorded as an error row.
+    pub fn send_request(&self, request: ReplayRequest) -> Result<u64, &'static str> {
+        let plan = replay_plan_from_request(&request)?;
+        Ok(self.send_plan(plan))
     }
 
     /// Compares two captured exchanges side by side. Headers are ordered by
@@ -1557,6 +1615,7 @@ impl Inner {
             frames: Vec::new(),
             breakpoint: None,
             rewrite: None,
+            origin: None,
         });
         while history.rows.len() > MAX_ROWS {
             history.rows.pop_front();
@@ -1624,9 +1683,24 @@ struct ReplayPlan {
     tls: bool,
     path: String,
     headers: Vec<(String, String)>,
-    original_headers: Vec<(String, String)>,
-    original_size: usize,
+    capture_headers: Vec<(String, String)>,
     body: Vec<u8>,
+    origin: RequestOrigin,
+}
+
+fn capture_replay_headers(
+    authority: &str,
+    headers: &[(String, String)],
+    method: &str,
+    body_len: usize,
+) -> Vec<(String, String)> {
+    let mut capture = Vec::with_capacity(headers.len() + 3);
+    capture.push(("Host".into(), authority.to_owned()));
+    capture.extend(headers.iter().cloned());
+    if body_len > 0 || matches!(method, "POST" | "PUT" | "PATCH") {
+        capture.push(("Content-Length".into(), body_len.to_string()));
+    }
+    capture
 }
 
 fn replay_plan(row: &Exchange) -> Result<ReplayPlan, &'static str> {
@@ -1663,31 +1737,10 @@ fn replay_plan(row: &Exchange) -> Result<ReplayPlan, &'static str> {
     } else {
         row.method.clone()
     };
-    let skip = |name: &str| {
-        matches!(
-            name.to_ascii_lowercase().as_str(),
-            "host"
-                | "content-length"
-                | "connection"
-                | "keep-alive"
-                | "proxy-connection"
-                | "proxy-authorization"
-                | "transfer-encoding"
-                | "expect"
-                | "upgrade"
-                | "sec-websocket-key"
-                | "sec-websocket-version"
-                | "sec-websocket-extensions"
-                | "accept-encoding"
-        )
-    };
-    let headers = row
-        .request
-        .headers
-        .iter()
-        .filter(|(name, _)| !skip(name))
-        .cloned()
-        .collect();
+    let headers = compose::replay_headers(&row.request.headers);
+    let authority = header_host(&host, port, if tls { 443 } else { 80 });
+    let capture_headers =
+        capture_replay_headers(&authority, &headers, &method, row.request.bytes.len());
     Ok(ReplayPlan {
         method,
         url: row.url.clone(),
@@ -1696,9 +1749,53 @@ fn replay_plan(row: &Exchange) -> Result<ReplayPlan, &'static str> {
         tls,
         path,
         headers,
-        original_headers: row.request.headers.clone(),
-        original_size: row.request.size,
+        capture_headers,
         body: row.request.bytes.clone(),
+        origin: RequestOrigin {
+            kind: "replay".into(),
+            source_id: Some(row.id),
+        },
+    })
+}
+
+fn replay_plan_from_request(request: &ReplayRequest) -> Result<ReplayPlan, &'static str> {
+    let method = compose::replay_method(&request.method)?;
+    let trimmed_url = request.url.trim().to_owned();
+    let parsed = compose::replay_url(&trimmed_url)?;
+    let tls = parsed.scheme() == "https";
+    let host = parsed
+        .host_str()
+        .filter(|host| !host.is_empty())
+        .ok_or("invalidUrl")?
+        .to_owned();
+    let port = parsed.port_or_known_default().ok_or("invalidUrl")?;
+    validate_headers(&request.headers)?;
+    let headers = compose::replay_headers(&request.headers);
+    let body = request.body.as_bytes().to_vec();
+    if body.len() > BODY_LIMIT {
+        return Err("requestBodyTooLarge");
+    }
+    let mut path = parsed.path().to_owned();
+    if path.is_empty() {
+        path.push('/');
+    }
+    if let Some(query) = parsed.query() {
+        path.push('?');
+        path.push_str(query);
+    }
+    let authority = header_host(&host, port, if tls { 443 } else { 80 });
+    let capture_headers = capture_replay_headers(&authority, &headers, &method, body.len());
+    Ok(ReplayPlan {
+        method,
+        url: trimmed_url,
+        host,
+        port,
+        tls,
+        path,
+        headers,
+        capture_headers,
+        body,
+        origin: compose::origin_for(request),
     })
 }
 
@@ -1926,6 +2023,7 @@ fn read_sync_to_end(
 fn send_replay(
     plan: &ReplayPlan,
     client: Option<&Arc<ClientConfig>>,
+    timeout: Duration,
 ) -> Result<(ResponseHead, Payload), &'static str> {
     use std::net::ToSocketAddrs;
     let addresses = (plan.host.as_str(), plan.port)
@@ -1933,15 +2031,15 @@ fn send_replay(
         .map_err(|_| "replayConnectFailed")?;
     let mut connected = None;
     for address in addresses {
-        if let Ok(stream) = std::net::TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
+        if let Ok(stream) = std::net::TcpStream::connect_timeout(&address, timeout) {
             connected = Some(stream);
             break;
         }
     }
     let tcp = connected.ok_or("replayConnectFailed")?;
     let _ = tcp.set_nodelay(true);
-    let _ = tcp.set_read_timeout(Some(CONNECT_TIMEOUT));
-    let _ = tcp.set_write_timeout(Some(CONNECT_TIMEOUT));
+    let _ = tcp.set_read_timeout(Some(timeout));
+    let _ = tcp.set_write_timeout(Some(timeout));
     let mut stream: Box<dyn SyncStream> = if plan.tls {
         let config = client.ok_or("rootsUnavailable")?.clone();
         let name = ServerName::try_from(plan.host.clone()).map_err(|_| "replayTlsFailed")?;
@@ -2321,6 +2419,7 @@ fn har_exchange(entry: &serde_json::Value, id: u64) -> Option<Exchange> {
         frames,
         breakpoint: None,
         rewrite: None,
+        origin: None,
     })
 }
 
@@ -4049,6 +4148,7 @@ fn abort_response_headers(body: &[u8]) -> Vec<(String, String)> {
     headers
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn deliver_debug_response<W: AsyncWrite + Unpin>(
     write: &mut W,
     inner: &Inner,
@@ -6315,6 +6415,7 @@ mod tests {
             }],
             breakpoint: None,
             rewrite: None,
+            origin: None,
         };
         let value = har_entry(&row, false);
         assert_eq!(value["startedDateTime"], "2000-01-01T00:00:00.123Z");
@@ -7291,6 +7392,42 @@ mod tests {
         seen
     }
 
+    fn std_origin_reply(response: &'static [u8]) -> (u16, std::thread::JoinHandle<String>) {
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            loop {
+                stream.read_exact(&mut byte).unwrap();
+                head.push(byte[0]);
+                if head.ends_with(b"\r\n\r\n") {
+                    break;
+                }
+            }
+            let text = String::from_utf8_lossy(&head).into_owned();
+            let length = text
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse::<usize>().ok())?
+                })
+                .unwrap_or(0);
+            let mut body = vec![0u8; length];
+            if length > 0 {
+                stream.read_exact(&mut body).unwrap();
+            }
+            let seen = format!("{text}{}", String::from_utf8_lossy(&body));
+            stream.write_all(response).unwrap();
+            let _ = stream.flush();
+            seen
+        });
+        (port, handle)
+    }
+
     async fn proxy_request(proxy_port: u16, request: String) -> String {
         let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, proxy_port))
             .await
@@ -8050,6 +8187,214 @@ mod tests {
         assert!(response.contains("Content-Length: 5\r\n"));
         assert!(response.ends_with("plain"));
         traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn send_request_replays_edited_get_and_leaves_the_original_unchanged() {
+        let dir = temp_dir("compose-replay");
+        let traffic = Traffic::new(&dir);
+        let (origin_port, origin) = std_origin_reply(
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+        );
+        let har = sample_har(json!([{
+            "startedDateTime": "2000-01-01T00:00:00.000Z",
+            "time": 3,
+            "request": {
+                "method": "GET",
+                "url": format!("http://127.0.0.1:{origin_port}/original"),
+                "httpVersion": "HTTP/1.1",
+                "headers": [
+                    {"name": "Host", "value": format!("127.0.0.1:{origin_port}")},
+                    {"name": "X-Keep", "value": "original"},
+                    {"name": "X-Drop", "value": "gone"},
+                    {"name": "Accept-Encoding", "value": "gzip"}
+                ],
+                "bodySize": 0
+            },
+            "response": {"status": 200}
+        }]));
+        assert_eq!(traffic.import_har(&har), Ok(1));
+        let before = traffic.detail(1).unwrap();
+        let draft = traffic.replay_request(1).expect("replay draft");
+        assert_eq!(draft.source_id, Some(1));
+        assert_eq!(draft.kind.as_deref(), Some("replay"));
+        assert!(
+            draft
+                .headers
+                .iter()
+                .all(|(name, _)| !name.eq_ignore_ascii_case("host")
+                    && !name.eq_ignore_ascii_case("accept-encoding"))
+        );
+        let id = traffic
+            .send_request(ReplayRequest {
+                method: "get".into(),
+                url: format!("http://127.0.0.1:{origin_port}/edited?x=1"),
+                headers: vec![
+                    ("X-Keep".into(), "one".into()),
+                    ("X-New".into(), "added".into()),
+                    ("x-keep".into(), "two".into()),
+                ],
+                body: String::new(),
+                source_id: Some(1),
+                kind: Some("replay".into()),
+            })
+            .unwrap();
+        assert_eq!(id, 2);
+        let request_text = origin.join().unwrap();
+        let after = traffic.detail(1).unwrap();
+        let response_text = traffic.detail(2).unwrap();
+        assert_eq!(before.summary.url, after.summary.url);
+        assert_eq!(before.request.text, after.request.text);
+        assert_eq!(
+            serde_json::to_value(&before.request.headers).unwrap(),
+            serde_json::to_value(&after.request.headers).unwrap()
+        );
+        assert!(request_text.starts_with("GET /edited?x=1 HTTP/1.1\r\n"));
+        assert!(request_text.contains("X-Keep: one\r\nX-New: added\r\nx-keep: two\r\n"));
+        assert!(!request_text.contains("X-Drop"));
+        assert!(request_text.contains("Host: 127.0.0.1:"));
+        assert!(!request_text.contains("Accept-Encoding"));
+        assert_eq!(response_text.summary.status, Some(200));
+        assert_eq!(response_text.response.text, "ok");
+        assert_eq!(
+            response_text.summary.origin,
+            Some(RequestOrigin {
+                kind: "replay".into(),
+                source_id: Some(1)
+            })
+        );
+        let request_headers: Vec<(String, String)> = response_text
+            .request
+            .headers
+            .iter()
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        assert_eq!(
+            request_headers[0].0, "Host",
+            "captured request keeps the generated Host first"
+        );
+        assert_eq!(
+            request_headers[1..],
+            [
+                ("X-Keep".into(), "one".into()),
+                ("X-New".into(), "added".into()),
+                ("x-keep".into(), "two".into()),
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn send_request_composes_a_post_with_a_utf8_body_and_byte_content_length() {
+        let dir = temp_dir("compose-post");
+        let traffic = Traffic::new(&dir);
+        let (origin_port, origin) = std_origin_reply(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+        );
+        let id = traffic
+            .send_request(ReplayRequest {
+                method: "post".into(),
+                url: format!("http://127.0.0.1:{origin_port}/submit"),
+                headers: vec![
+                    ("Content-Type".into(), "text/plain; charset=utf-8".into()),
+                    ("X-Multi".into(), "a".into()),
+                    ("x-multi".into(), "b".into()),
+                ],
+                body: "héllo".into(),
+                source_id: None,
+                kind: Some("compose".into()),
+            })
+            .unwrap();
+        let seen = origin.join().unwrap();
+        let detail = traffic.detail(id).unwrap();
+        assert!(seen.starts_with("POST /submit HTTP/1.1\r\n"));
+        assert!(seen.contains("Content-Length: 6\r\n"));
+        assert!(seen.ends_with("héllo"));
+        assert_eq!(detail.request.text, "héllo");
+        assert_eq!(detail.summary.origin.as_ref().unwrap().kind, "compose");
+        assert_eq!(detail.summary.origin.as_ref().unwrap().source_id, None);
+        assert_eq!(detail.summary.status, Some(200));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn send_request_validates_url_method_headers_and_records_timeouts() {
+        let dir = temp_dir("compose-errors");
+        let traffic = Traffic::new(&dir);
+        for (request, code) in [
+            (
+                ReplayRequest {
+                    url: "ftp://example.test/a".into(),
+                    ..ReplayRequest::default()
+                },
+                "invalidUrl",
+            ),
+            (
+                ReplayRequest {
+                    url: "https://".into(),
+                    ..ReplayRequest::default()
+                },
+                "invalidUrl",
+            ),
+            (
+                ReplayRequest {
+                    method: "BAD METHOD".into(),
+                    url: "http://127.0.0.1:9/".into(),
+                    ..ReplayRequest::default()
+                },
+                "invalidMethod",
+            ),
+            (
+                ReplayRequest {
+                    url: "http://127.0.0.1:9/".into(),
+                    headers: vec![("Bad Header".into(), "1".into())],
+                    ..ReplayRequest::default()
+                },
+                "invalidHeader",
+            ),
+            (
+                ReplayRequest {
+                    url: "http://127.0.0.1:9/".into(),
+                    headers: vec![("X-A".into(), "1\r\nInjected: yes".into())],
+                    ..ReplayRequest::default()
+                },
+                "invalidHeader",
+            ),
+        ] {
+            assert_eq!(traffic.send_request(request).err(), Some(code), "{code}");
+        }
+        let too_many: Vec<(String, String)> = (0..201)
+            .map(|index| (format!("X-{index}"), "1".into()))
+            .collect();
+        assert_eq!(
+            traffic
+                .send_request(ReplayRequest {
+                    url: "http://127.0.0.1:9/".into(),
+                    headers: too_many,
+                    ..ReplayRequest::default()
+                })
+                .err(),
+            Some("tooManyHeaders")
+        );
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            if let Ok((_stream, _)) = listener.accept() {
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        });
+        traffic.set_replay_timeout_ms(100);
+        let id = traffic
+            .send_request(ReplayRequest {
+                url: format!("http://127.0.0.1:{port}/slow"),
+                ..ReplayRequest::default()
+            })
+            .unwrap();
+        let detail = traffic.detail(id).unwrap();
+        assert_eq!(detail.summary.error.as_deref(), Some("replayTimeout"));
+        assert_eq!(detail.summary.origin.as_ref().unwrap().kind, "compose");
+        let _ = server.join();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

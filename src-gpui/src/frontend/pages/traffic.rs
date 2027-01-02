@@ -5,6 +5,7 @@ use crate::frontend::widgets::ButtonExt;
 use gpui_kit::component::scroll::ScrollableElement;
 use std::ops::Range;
 
+mod compose;
 mod debug;
 mod rewrite;
 pub(in crate::frontend) use debug::TrafficDebugUi;
@@ -473,6 +474,9 @@ fn row_error_key(code: &str) -> Option<&'static str> {
         "tooManyHeaders" => Some("connections.traffic.error.tooManyHeaders"),
         "invalidHeader" => Some("connections.traffic.error.invalidHeader"),
         "headerTooLarge" => Some("connections.traffic.error.headerTooLarge"),
+        "invalidUrl" => Some("connections.traffic.error.invalidUrl"),
+        "invalidMethod" => Some("connections.traffic.error.invalidMethod"),
+        "requestBodyTooLarge" => Some("connections.traffic.error.requestBodyTooLarge"),
         _ => None,
     }
 }
@@ -525,6 +529,9 @@ fn error_key(code: &str) -> &'static str {
         "tooManyHeaders" => "connections.traffic.error.tooManyHeaders",
         "invalidHeader" => "connections.traffic.error.invalidHeader",
         "headerTooLarge" => "connections.traffic.error.headerTooLarge",
+        "invalidUrl" => "connections.traffic.error.invalidUrl",
+        "invalidMethod" => "connections.traffic.error.invalidMethod",
+        "requestBodyTooLarge" => "connections.traffic.error.requestBodyTooLarge",
         _ => "connections.traffic.error.failed",
     }
 }
@@ -2587,7 +2594,6 @@ impl Desktop {
                                     let menu_view = owner.clone();
                                     let menu_host = text(row, "host").to_owned();
                                     let menu_url = text(row, "url").to_owned();
-                                    let menu_method = method.clone();
                                     let compare_menu = match compare {
                                         Some(current) if current == id => {
                                             label("connections.traffic.compareClear")
@@ -2632,12 +2638,8 @@ impl Desktop {
                                                         MenuItem::new(
                                                             label("connections.traffic.replay"),
                                                             Action::Traffic(
-                                                                "replay".into(),
-                                                                json!({
-                                                                    "id": id,
-                                                                    "method": menu_method.clone(),
-                                                                    "url": menu_url.clone(),
-                                                                }),
+                                                                "composeFrom".into(),
+                                                                json!({"id": id}),
                                                             ),
                                                         )
                                                         .icon("RefreshIcon"),
@@ -3629,8 +3631,12 @@ impl Desktop {
                     widgets::Tone::Ghost,
                 )
                 .inert(self.traffic_replaying)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.act(Action::Traffic("replay".into(), Value::Null), window, cx);
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.act(
+                        Action::Traffic("composeFrom".into(), json!({"id": selected_id})),
+                        window,
+                        cx,
+                    );
                 })),
             )
             .child(

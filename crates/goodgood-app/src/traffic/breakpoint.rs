@@ -211,11 +211,13 @@ impl MatchRule {
 pub struct PathRegex(regex::Regex);
 
 impl PathRegex {
-    pub fn new(pattern: &str) -> Result<Self, ()> {
+    pub fn new(pattern: &str) -> Result<Self, &'static str> {
         if pattern.len() > 512 {
-            return Err(());
+            return Err("invalidRegex");
         }
-        regex::Regex::new(pattern).map(PathRegex).map_err(|_| ())
+        regex::Regex::new(pattern)
+            .map(PathRegex)
+            .map_err(|_| "invalidRegex")
     }
 
     pub fn is_match(&self, text: &str) -> bool {
@@ -432,7 +434,7 @@ mod tests {
     fn wildcard_matches_sequences_questions_and_literal_text() {
         assert!(wildcard_match("*", "anything", false));
         assert!(wildcard_match("*.example.com", "api.example.com", true));
-        assert!(wildcard_match("*.example.com", "example.com", true) == false);
+        assert!(!wildcard_match("*.example.com", "example.com", true));
         assert!(wildcard_match("/api/v?/items", "/api/v1/items", false));
         assert!(!wildcard_match("/api/v?/items", "/api/v10/items", false));
         assert!(wildcard_match("a*b*c", "axxbyyc", false));

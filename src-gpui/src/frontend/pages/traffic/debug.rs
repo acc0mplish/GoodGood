@@ -31,6 +31,13 @@ pub(in crate::frontend) struct TrafficDebugUi {
     pub(in crate::frontend) rewrite_draft: Vec<Value>,
     pub(in crate::frontend) rewrite_errors: Vec<Value>,
     pub(in crate::frontend) rewrite_error: Option<String>,
+    /// Request compose / edit-and-replay state.
+    pub(in crate::frontend) compose_source_id: Option<u64>,
+    pub(in crate::frontend) compose_kind: String,
+    pub(in crate::frontend) compose_headers: Vec<(String, String)>,
+    pub(in crate::frontend) compose_error: Option<String>,
+    pub(in crate::frontend) compose_sending: bool,
+    pub(in crate::frontend) compose_loading: bool,
 }
 
 fn value_text(value: &Value, key: &str) -> String {
@@ -189,6 +196,15 @@ pub(in crate::frontend) fn traffic_debug_badge(row: &Value, p: &Palette) -> Opti
             badges = badges.child(debug_badge_el(text, color));
             any = true;
         }
+    }
+    if let Some(origin) = row.get("origin").filter(|value| value.is_object()) {
+        let (text, color) = if value_text(origin, "kind") == "replay" {
+            (label("connections.traffic.compose.rowReplay"), p.io)
+        } else {
+            (label("connections.traffic.compose.rowCompose"), p.muted)
+        };
+        badges = badges.child(debug_badge_el(text, color));
+        any = true;
     }
     any.then(|| badges.into_any_element())
 }
@@ -495,7 +511,10 @@ impl Desktop {
             cx.notify();
             return true;
         }
-        self.traffic_rewrite_complete(command, args, result, window, cx)
+        if self.traffic_rewrite_complete(command, args, result, window, cx) {
+            return true;
+        }
+        self.traffic_compose_complete(command, args, result, window, cx)
     }
 
     /// Handles actions for the API debugging sections. Returns true when the
@@ -704,7 +723,12 @@ impl Desktop {
                     cx,
                 );
             }
-            _ => return self.traffic_rewrite_act(key, value, window, cx),
+            _ => {
+                if self.traffic_rewrite_act(key, value, window, cx) {
+                    return true;
+                }
+                return self.traffic_compose_act(key, value, window, cx);
+            }
         }
         cx.notify();
         true
@@ -815,6 +839,7 @@ impl Desktop {
         let pending = self.traffic_debug.pending.len();
         let active = self.traffic_debug.view == "breakpoints";
         let rewrite_active = self.traffic_debug.view == "rewrites";
+        let compose_active = self.traffic_debug.view == "compose";
         let mut row = div()
             .flex_shrink_0()
             .flex()
@@ -840,6 +865,14 @@ impl Desktop {
                 ("debugRewrites", Value::Null),
                 None,
                 cx,
+            ))
+            .child(self.debug_chip(
+                "traffic-debug-compose".into(),
+                label("connections.traffic.compose.open"),
+                compose_active,
+                ("debugCompose", Value::Null),
+                None,
+                cx,
             ));
         if pending > 0 {
             row = row.child(
@@ -858,7 +891,7 @@ impl Desktop {
                     )),
             );
         }
-        if active || rewrite_active {
+        if active || rewrite_active || compose_active {
             row = row.child(self.debug_chip(
                 "traffic-debug-close".into(),
                 label("connections.traffic.breakpoint.close"),
@@ -881,7 +914,12 @@ impl Desktop {
         let p = self.palette;
         let breakpoints_open = self.traffic_debug.view == "breakpoints";
         let rewrites_open = self.traffic_debug.view == "rewrites";
-        if !breakpoints_open && !rewrites_open && self.traffic_debug.pending.is_empty() {
+        let compose_open = self.traffic_debug.view == "compose";
+        if !breakpoints_open
+            && !rewrites_open
+            && !compose_open
+            && self.traffic_debug.pending.is_empty()
+        {
             return None;
         }
         let mut panel = div()
@@ -903,6 +941,9 @@ impl Desktop {
         }
         if rewrites_open {
             panel = panel.child(self.traffic_rewrite_panel(window, cx));
+        }
+        if compose_open {
+            panel = panel.child(self.traffic_compose_panel(window, cx));
         }
         if !self.traffic_debug.pending.is_empty() || breakpoints_open {
             panel = panel.child(self.breakpoint_pending_panel(window, cx));
@@ -1680,6 +1721,20 @@ impl Desktop {
                 }
                 any = true;
             }
+        }
+        if let Some(origin) = summary.get("origin").filter(|value| value.is_object()) {
+            let kind = value_text(origin, "kind");
+            let source = origin["sourceId"].as_u64();
+            let message = if kind == "replay" {
+                match source {
+                    Some(id) => tr!("connections.traffic.compose.originReplay", id = id),
+                    None => label("connections.traffic.compose.originCompose"),
+                }
+            } else {
+                label("connections.traffic.compose.originCompose")
+            };
+            lines = lines.child(div().text_color(p.muted).child(message));
+            any = true;
         }
         any.then(|| lines.into_any_element())
     }

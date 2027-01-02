@@ -256,7 +256,10 @@
       "invalidReason": "Invalid reason text",
       "tooManyHeaders": "Too many headers",
       "invalidHeader": "Invalid header name or value",
-      "headerTooLarge": "Headers are too large"
+      "headerTooLarge": "Headers are too large",
+      "invalidUrl": "The URL needs an http or https scheme and a host",
+      "invalidMethod": "The method is invalid",
+      "requestBodyTooLarge": "The request body exceeds the 32 MiB limit"
     },
     "diagnosis": {
       "title": "Traffic diagnosis",
@@ -523,6 +526,32 @@
         "invalidDelay": "The delay must be between 0 and 30000ms",
         "tooManyGroups": "There are more than 50 rule groups"
       }
+    },
+    "compose": {
+      "open": "New request",
+      "rowReplay": "Replay",
+      "rowCompose": "Composed",
+      "originReplay": "Edited from flow #{id} and sent again",
+      "originCompose": "Newly composed request",
+      "title": "Compose request",
+      "send": "Send",
+      "copyCurl": "Copy curl",
+      "fromSource": "Editing the request from flow #{id}",
+      "new": "Composing a new request",
+      "loading": "Loading the original request…",
+      "methodPlaceholder": "GET",
+      "url": "URL",
+      "urlPlaceholder": "http:// or https:// address",
+      "headers": "Headers",
+      "headerName": "Header name",
+      "headerValue": "Header value",
+      "remove": "Remove",
+      "addHeader": "Add header",
+      "body": "Body",
+      "bodyPlaceholder": "UTF-8 body",
+      "bodyNote": "The body is sent as UTF-8 bytes and Content-Length is recalculated from the byte length. Host, Content-Length, Connection and Accept-Encoding are regenerated when sending.",
+      "scope": "Redirects are not followed. Request header order, case and repeated header values are preserved, and bodies and sensitive headers are not written to diagnostics logs. The response is added as a new flow and the original flow is not changed.",
+      "sent": "Request sent and added as a new flow"
     }
   },
   "search": "Port, address, process or service, e.g. 8080 or https",

@@ -256,7 +256,10 @@
       "invalidReason": "理由の文言が正しくありません",
       "tooManyHeaders": "ヘッダーが多すぎます",
       "invalidHeader": "ヘッダー名または値が正しくありません",
-      "headerTooLarge": "ヘッダーが大きすぎます"
+      "headerTooLarge": "ヘッダーが大きすぎます",
+      "invalidUrl": "URL には http または https のスキームとホストが必要です",
+      "invalidMethod": "メソッドが正しくありません",
+      "requestBodyTooLarge": "リクエスト本文が上限(32 MiB)を超えています"
     },
     "diagnosis": {
       "title": "トラフィック診断",
@@ -523,6 +526,32 @@
         "invalidDelay": "遅延は 0〜30000ms である必要があります",
         "tooManyGroups": "規則グループが 50 件を超えています"
       }
+    },
+    "compose": {
+      "open": "新しいリクエスト",
+      "rowReplay": "再送信",
+      "rowCompose": "新規作成",
+      "originReplay": "元のフロー #{id} から編集して再送信",
+      "originCompose": "新しく作成したリクエスト",
+      "title": "リクエスト作成",
+      "send": "送信",
+      "copyCurl": "curl をコピー",
+      "fromSource": "元のフロー #{id} のリクエストを編集しています",
+      "new": "新しいリクエストを作成しています",
+      "loading": "元のリクエストを読み込んでいます…",
+      "methodPlaceholder": "GET",
+      "url": "URL",
+      "urlPlaceholder": "http:// または https:// のアドレス",
+      "headers": "ヘッダー",
+      "headerName": "ヘッダー名",
+      "headerValue": "ヘッダー値",
+      "remove": "削除",
+      "addHeader": "ヘッダーを追加",
+      "body": "本文",
+      "bodyPlaceholder": "UTF-8 の本文",
+      "bodyNote": "本文は UTF-8 バイトとして送信し、Content-Length はバイト長で再計算します。Host、Content-Length、Connection、Accept-Encoding は送信時に作り直します。",
+      "scope": "リダイレクトは追跡しません。リクエストヘッダーの順序・大文字小文字・重複した値を保持し、本文と機密ヘッダーは診断ログに書き込みません。応答は新しいフローとして追加され、元のフローは変わりません。",
+      "sent": "リクエストを送信して新しいフローに追加しました"
     }
   },
   "search": "ポート、アドレス、プロセス、サービス（例：8080、https）",

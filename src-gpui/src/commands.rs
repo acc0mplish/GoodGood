@@ -4330,6 +4330,23 @@ pub fn replay_traffic(state: State<'_, AppState>, id: u64) -> Result<u64, String
     state.traffic.replay(id).map_err(str::to_owned)
 }
 
+/// Sends an edited captured request or a newly composed request and returns
+/// the new row's id.
+pub fn send_traffic_request(
+    state: State<'_, AppState>,
+    request: goodgood_app::traffic::ReplayRequest,
+) -> Result<u64, String> {
+    state.traffic.send_request(request).map_err(str::to_owned)
+}
+
+/// The captured request as a draft for the edit-and-replay screen.
+pub fn traffic_replay_draft(
+    state: State<'_, AppState>,
+    id: u64,
+) -> Option<goodgood_app::traffic::ReplayRequest> {
+    state.traffic.replay_request(id)
+}
+
 /// Compares two captured exchanges side by side.
 pub fn diff_traffic(
     state: State<'_, AppState>,

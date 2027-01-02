@@ -256,7 +256,10 @@
       "invalidReason": "Texto de motivo no válido",
       "tooManyHeaders": "Demasiados encabezados",
       "invalidHeader": "Nombre o valor de encabezado no válido",
-      "headerTooLarge": "Los encabezados son demasiado grandes"
+      "headerTooLarge": "Los encabezados son demasiado grandes",
+      "invalidUrl": "La URL necesita un esquema http o https y un host",
+      "invalidMethod": "El método no es válido",
+      "requestBodyTooLarge": "El cuerpo de la solicitud supera el límite de 32 MiB"
     },
     "diagnosis": {
       "title": "Diagnóstico de tráfico",
@@ -523,6 +526,32 @@
         "invalidDelay": "El retraso debe estar entre 0 y 30000ms",
         "tooManyGroups": "Hay más de 50 grupos de reglas"
       }
+    },
+    "compose": {
+      "open": "Nueva solicitud",
+      "rowReplay": "Reenviada",
+      "rowCompose": "Redactada",
+      "originReplay": "Editada desde el flujo #{id} y reenviada",
+      "originCompose": "Solicitud redactada nueva",
+      "title": "Redactar solicitud",
+      "send": "Enviar",
+      "copyCurl": "Copiar curl",
+      "fromSource": "Editando la solicitud del flujo #{id}",
+      "new": "Redactando una solicitud nueva",
+      "loading": "Cargando la solicitud original…",
+      "methodPlaceholder": "GET",
+      "url": "URL",
+      "urlPlaceholder": "Dirección http:// o https://",
+      "headers": "Encabezados",
+      "headerName": "Nombre del encabezado",
+      "headerValue": "Valor del encabezado",
+      "remove": "Eliminar",
+      "addHeader": "Añadir encabezado",
+      "body": "Cuerpo",
+      "bodyPlaceholder": "Cuerpo UTF-8",
+      "bodyNote": "El cuerpo se envía como bytes UTF-8 y Content-Length se recalcula según la longitud en bytes. Host, Content-Length, Connection y Accept-Encoding se regeneran al enviar.",
+      "scope": "No se siguen redirecciones. Se conservan el orden, las mayúsculas y los valores repetidos de los encabezados de solicitud, y los cuerpos y encabezados sensibles no se escriben en los registros de diagnóstico. La respuesta se añade como un flujo nuevo y el flujo original no cambia.",
+      "sent": "Solicitud enviada y añadida como flujo nuevo"
     }
   },
   "search": "Puerto, dirección, proceso o servicio, p. ej., 8080 o https",

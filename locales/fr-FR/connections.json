@@ -256,7 +256,10 @@
       "invalidReason": "Texte de motif non valide",
       "tooManyHeaders": "Trop d'en-têtes",
       "invalidHeader": "Nom ou valeur d'en-tête non valide",
-      "headerTooLarge": "Les en-têtes sont trop volumineux"
+      "headerTooLarge": "Les en-têtes sont trop volumineux",
+      "invalidUrl": "L'URL nécessite un schéma http ou https et un hôte",
+      "invalidMethod": "La méthode est non valide",
+      "requestBodyTooLarge": "Le corps de la requête dépasse la limite de 32 MiB"
     },
     "diagnosis": {
       "title": "Diagnostic du trafic",
@@ -523,6 +526,32 @@
         "invalidDelay": "Le délai doit être compris entre 0 et 30000ms",
         "tooManyGroups": "Il y a plus de 50 groupes de règles"
       }
+    },
+    "compose": {
+      "open": "Nouvelle requête",
+      "rowReplay": "Rejouée",
+      "rowCompose": "Rédigée",
+      "originReplay": "Modifiée depuis le flux #{id} et renvoyée",
+      "originCompose": "Nouvelle requête rédigée",
+      "title": "Rédiger une requête",
+      "send": "Envoyer",
+      "copyCurl": "Copier curl",
+      "fromSource": "Modification de la requête du flux #{id}",
+      "new": "Rédaction d'une nouvelle requête",
+      "loading": "Chargement de la requête d'origine…",
+      "methodPlaceholder": "GET",
+      "url": "URL",
+      "urlPlaceholder": "Adresse http:// ou https://",
+      "headers": "En-têtes",
+      "headerName": "Nom de l'en-tête",
+      "headerValue": "Valeur de l'en-tête",
+      "remove": "Supprimer",
+      "addHeader": "Ajouter un en-tête",
+      "body": "Corps",
+      "bodyPlaceholder": "Corps UTF-8",
+      "bodyNote": "Le corps est envoyé en octets UTF-8 et Content-Length est recalculé à partir de la longueur en octets. Host, Content-Length, Connection et Accept-Encoding sont régénérés à l'envoi.",
+      "scope": "Les redirections ne sont pas suivies. L'ordre, la casse et les valeurs répétées des en-têtes de requête sont conservés, et les corps et en-têtes sensibles ne sont pas écrits dans les journaux de diagnostic. La réponse est ajoutée comme nouveau flux et le flux d'origine n'est pas modifié.",
+      "sent": "Requête envoyée et ajoutée comme nouveau flux"
     }
   },
   "search": "Port, adresse, processus ou service, par ex. 8080 ou https",

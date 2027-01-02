@@ -1327,10 +1327,12 @@ mod tests {
 
     #[test]
     fn traffic_rules_breakpoints_and_rewrites_round_trip_separately() {
-        let mut settings = Settings::default();
-        settings.traffic_rules = vec![json!({"name": "diagnosis"})];
-        settings.traffic_breakpoints = vec![json!({"name": "breakpoint"})];
-        settings.traffic_rewrites = vec![json!({"name": "rewrite", "rules": []})];
+        let settings = Settings {
+            traffic_rules: vec![json!({"name": "diagnosis"})],
+            traffic_breakpoints: vec![json!({"name": "breakpoint"})],
+            traffic_rewrites: vec![json!({"name": "rewrite", "rules": []})],
+            ..Settings::default()
+        };
         let bytes = export(
             &settings,
             &BTreeMap::new(),

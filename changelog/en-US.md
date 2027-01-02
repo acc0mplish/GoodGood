@@ -4,6 +4,12 @@
 
 User-visible changes in each GoodGood release. Version numbers follow the 2027.1.2-1 format: the date and the order of the release on that day. This file is translated from the [Korean changelog](ko-KR.md), entry for entry.
 
+## [2027.1.2-6](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-5...v2027.1.2-6) - 2027-01-02
+
+### Features
+
+- **ui:** Add a feature to run the selected apps with a proxy applied ([ff0fcda](https://github.com/acc0mplish/GoodGood/commit/ff0fcda84082a2eb8310724d2e32869dc3340c74))
+
 ## [2027.1.2-5](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-4...v2027.1.2-5) - 2027-01-02
 
 ### Fixes

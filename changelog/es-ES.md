@@ -4,6 +4,12 @@
 
 Cambios visibles para el usuario en cada versión de GoodGood. La numeración sigue el formato 2027.1.2-1: la fecha y el orden de la versión de ese día. Este archivo es una traducción del [registro de cambios en coreano](ko-KR.md), con correspondencia entrada por entrada.
 
+## [2027.1.2-6](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-5...v2027.1.2-6) - 2027-01-02
+
+### Nuevas funciones
+
+- **ui:** Se añade la función de ejecutar solo las aplicaciones seleccionadas con un proxy ([ff0fcda](https://github.com/acc0mplish/GoodGood/commit/ff0fcda84082a2eb8310724d2e32869dc3340c74))
+
 ## [2027.1.2-5](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-4...v2027.1.2-5) - 2027-01-02
 
 ### Correcciones

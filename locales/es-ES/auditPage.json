@@ -88,8 +88,7 @@
     "privilegeElevated": "Administrador",
     "privilegeStandard": "Estándar",
     "checkEntry": "{time} · cumplimiento {compliance}% · {vulnerable} vulnerables de {total}"
-  }
-,
+  },
   "detail": {
     "heading": "{id} · Gravedad: {severity} · {area}",
     "empty": "Seleccione un elemento para ver su resultado y criterio.",

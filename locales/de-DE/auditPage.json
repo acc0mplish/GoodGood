@@ -88,8 +88,7 @@
     "privilegeElevated": "Administrator",
     "privilegeStandard": "Standard",
     "checkEntry": "{time} · Erfüllung {compliance}% · {vulnerable} von {total} anfällig"
-  }
-,
+  },
   "detail": {
     "heading": "{id} · Schweregrad: {severity} · {area}",
     "empty": "Wählen Sie einen Prüfpunkt, um Ergebnis und Kriterium zu sehen.",

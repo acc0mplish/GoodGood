@@ -88,8 +88,7 @@
     "privilegeElevated": "Администратор",
     "privilegeStandard": "Стандарт",
     "checkEntry": "{time} · соответствие {compliance}% · уязвимо {vulnerable} из {total}"
-  }
-,
+  },
   "detail": {
     "heading": "{id} · Важность: {severity} · {area}",
     "empty": "Выберите пункт, чтобы увидеть результат и критерий.",

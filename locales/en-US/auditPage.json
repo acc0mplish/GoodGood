@@ -88,8 +88,7 @@
     "privilegeElevated": "Elevated",
     "privilegeStandard": "Standard",
     "checkEntry": "{time} · compliance {compliance}% · {vulnerable} vulnerable of {total}"
-  }
-,
+  },
   "detail": {
     "heading": "{id} · Severity: {severity} · {area}",
     "empty": "Select an item to see its result and criterion.",

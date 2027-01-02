@@ -88,8 +88,7 @@
     "privilegeElevated": "관리자",
     "privilegeStandard": "표준",
     "checkEntry": "{time} · 준수율 {compliance}% · 취약 {vulnerable}/{total}"
-  }
-,
+  },
   "detail": {
     "heading": "{id} · 중요도 {severity} · {area}",
     "empty": "항목을 선택하면 판정 결과와 기준이 표시됩니다.",

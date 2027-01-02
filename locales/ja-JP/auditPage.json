@@ -88,8 +88,7 @@
     "privilegeElevated": "管理者",
     "privilegeStandard": "標準",
     "checkEntry": "{time} · 準拠率 {compliance}% · 脆弱 {vulnerable}/{total}"
-  }
-,
+  },
   "detail": {
     "heading": "{id} · 重要度 {severity} · {area}",
     "empty": "項目を選択すると、判定結果と基準を表示します。",

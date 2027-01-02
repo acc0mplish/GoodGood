@@ -1505,12 +1505,14 @@ fn tree_rows(
     let mut roots = Vec::new();
     for p in processes.iter().filter(visible_process).copied() {
         let parent = parent_of(p, &by_pid);
-        // Task Manager keeps an app with its own window at the top level and
-        // does not nest services under the service manager. Their own
-        // children stay below them, so each group adds up as one branch.
+        // Task Manager keeps apps and the programs the shell started at the
+        // top level, and does not nest services under the service manager.
+        // Their own children stay below them, so each group adds up as one
+        // branch instead of disappearing under Windows Explorer.
         let detached = parent.is_some_and(|parent| {
             (boolean(p, "appWindow") && application_key(parent) != application_key(p))
                 || text(parent, "name").eq_ignore_ascii_case("services.exe")
+                || text(parent, "name").eq_ignore_ascii_case("explorer.exe")
         });
         match parent {
             Some(parent) if !detached => {
@@ -4310,6 +4312,7 @@ mod tests {
             json!({"pid":5,"ppid":4,"createTime":2,"name":"vmcompute.exe","description":"Hyper-V 호스트 계산 서비스","path":"C:/Windows/vmcompute.exe","cpu":4.0,"privateWs":300}),
             json!({"pid":6,"ppid":5,"createTime":3,"name":"vmwp.exe","path":"C:/Windows/vmwp.exe","cpu":5.0,"privateWs":400}),
             json!({"pid":7,"ppid":6,"createTime":4,"name":"vmmemWSL","path":"","cpu":6.0,"privateWs":500}),
+            json!({"pid":8,"ppid":1,"createTime":2,"name":"trayhelper.exe","path":"C:/Tools/trayhelper.exe","cpu":0.5,"privateWs":50}),
         ];
         let empty = HashSet::new();
         let hosted = HashMap::new();
@@ -4334,7 +4337,7 @@ mod tests {
             open: true,
         };
         let rows = process_rows(&processes, options);
-        assert_eq!(pids(&rows), [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(pids(&rows), [1, 2, 3, 4, 5, 6, 7, 8]);
         let find = |title: &str| {
             rows.iter()
                 .find(|row| row.title.starts_with(title))
@@ -4343,6 +4346,9 @@ mod tests {
         let explorer = find("explorer.exe");
         assert!(!explorer.expandable);
         assert_eq!(explorer.metric("cpu"), Some(1.));
+        let helper = find("trayhelper.exe");
+        assert_eq!(helper.depth, 0);
+        assert!(!helper.expandable);
         let edge = find("Microsoft Edge");
         assert_eq!(edge.title, "Microsoft Edge(2)");
         assert_eq!(edge.metric("cpu"), Some(5.));

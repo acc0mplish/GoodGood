@@ -23,7 +23,7 @@
 
 배포 자동화는 저장소의 `.github/`에 있던 워크플로가 맡았으나 지금은 없습니다. 같은 자동화를 다시 세울 때는 Secret `CLOUDFLARE_API_TOKEN`과 변수 `CLOUDFLARE_ACCOUNT_ID`를 씁니다. 배포 토큰은 네 개의 `goodgoodtask-*` Worker에 `Individual Workers Editor`를, `goodgoodtask.com`에 `Workers Routes Write`를 사용합니다. `GOODGOOD_WEBSITE_DEPLOY=true`이면 GitHub Release 게시가 끝난 뒤 웹사이트 배포 단계를 호출하고 `main`에 대해 수동으로 배포할 수도 있습니다. 배포는 `main`이나 버전 태그에서만 실행하며 출처가 다르거나 토큰, 계정 ID가 없으면 빌드 전에 멈춥니다.
 
-GitHub Pages에는 `.github/workflows/pages.yml`이 `main` 푸시마다 정적 사이트를 `https://acc0mplish.github.io/GoodGood/`에 배포합니다. `GOODGOOD_SITE_ORIGIN`을 그 주소로 설정해 빌드하면 사이트가 그 경로 아래에 basePath를 적용하고 다운로드 링크는 GitHub Releases 파일을 가리키며 `.nojekyll`을 함께 씁니다. 로컬에서 확인할 때는 같은 변수를 주고 `website/scripts/build.mjs`, `verify.mjs`, `preview.mjs`를 실행한 뒤 `check-navigation.mjs http://127.0.0.1:<포트>/GoodGood`로 확인합니다.
+GitHub Pages에는 `.github/workflows/pages.yml`이 `main` 푸시마다 정적 사이트를 `https://acc0mplish.github.io/GoodGood/`에 배포합니다. `GOODGOOD_SITE_ORIGIN`을 그 주소로 설정해 빌드하면 사이트가 그 경로 아래에 basePath를 적용하고 다운로드 링크는 GitHub Releases 파일을 가리키며 `.nojekyll`을 함께 씁니다. 로컬에서 확인할 때는 같은 변수를 주고 `website/scripts/build.mjs`, `verify.mjs`, `preview.mjs`를 실행한 뒤 `check-navigation.mjs http://127.0.0.1:<포트>/GoodGood`로 확인합니다. 릴리스 전 `node scripts/release.mjs verify <태그>`는 `scripts/tests/website-changelog.test.mjs`로 모든 언어의 변경 기록을 웹사이트 파서가 읽는지 검사하므로, 웹사이트가 새 릴리스 형식을 읽지 못하면 태그를 푸시하기 전에 실패합니다.
 
 ## 검색 엔진과 언어 모델
 

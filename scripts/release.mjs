@@ -99,10 +99,10 @@ const HELP = `사용법: node scripts/release.mjs <명령>
   lint <수정 범위>         범위 안의 커밋 메시지를 검사합니다. 예: origin/main..HEAD
   lint --message <텍스트>  커밋 메시지 하나를 검사합니다(예: 끌어오기 요청 제목)
   verify <태그>            태그와 각 위치의 버전 번호, ${CHANGELOG} 항목, 다른 언어에서 번역을
-                           마치고 항목별로 대응하는 항목, 업데이트 공개 키를 확인합니다. 로컬에 해당
-                           태그가 있으면 현재 커밋을 가리키는지, 버전 파일과 각 언어 변경 기록을
-                           커밋했는지도 확인합니다(릴리스 워크플로의 첫 단계이며 태그를 푸시하기 전에
-                           로컬에서 실행합니다)
+                           마치고 항목별로 대응하는 항목, 업데이트 공개 키, 웹사이트가 모든 언어의
+                           변경 기록을 읽는지 확인합니다. 로컬에 해당 태그가 있으면 현재 커밋을
+                           가리키는지, 버전 파일과 각 언어 변경 기록을 커밋했는지도 확인합니다
+                           (릴리스 워크플로의 첫 단계이며 태그를 푸시하기 전에 로컬에서 실행합니다)
   notes <버전>             GitHub Release 본문을 출력합니다. 다른 언어 변경 기록의 링크,
                            한국어와 영어 릴리스 설명, 이중 언어 다운로드 파일 안내를 담습니다
                            (릴리스 워크플로에서 사용)
@@ -537,6 +537,18 @@ function cmdVerify([tag]) {
   });
   if (translationsProblems.length)
     fail(`다른 언어의 변경 기록을 ${tag} 릴리스에 사용할 수 없습니다:\n  - ${translationsProblems.join("\n  - ")}`);
+  // The website reads the same changelogs at the release tag. Fail the
+  // release verification when its parser can no longer read them, instead of
+  // discovering a failed GitHub Pages build after the tag is pushed.
+  try {
+    execFileSync(process.execPath, ["--test", "scripts/tests/website-changelog.test.mjs"], {
+      cwd: root,
+      stdio: "pipe",
+    });
+  } catch (error) {
+    const details = `${error.stdout ?? ""}${error.stderr ?? ""}`.trim().split("\n").slice(-15).join("\n");
+    fail(`웹사이트가 ${tag}의 변경 기록을 읽지 못합니다:\n${details}`);
+  }
   requirePubkey();
   // Before pushing, the files checked above must be the ones the tag carries.
   // In the workflow the checkout is the tagged commit itself, so this holds.

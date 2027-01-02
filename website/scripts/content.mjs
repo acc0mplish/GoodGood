@@ -334,7 +334,7 @@ export function releaseNotes(text, tag) {
     .slice(1)
     .map((part) => {
       const [head, ...lines] = part.split("\n");
-      const match = /^\[?(\d+\.\d+\.\d+)\]?(?:\(([^)]*)\))?\s+-\s+(\d{4}-\d{2}-\d{2})/.exec(head);
+      const match = /^\[?(\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?)\]?(?:\(([^)]*)\))?\s+-\s+(\d{4}-\d{2}-\d{2})/.exec(head);
       if (!match) throw Error("Unreadable changelog heading: " + head);
       const intro = [],
         groups = [];

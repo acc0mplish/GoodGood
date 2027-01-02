@@ -4,6 +4,18 @@
 
 GoodGood 각 버전에서 사용자가 확인할 수 있는 변경 사항입니다. 버전 번호는 날짜와 그날의 릴리즈 순서를 붙인 2027.1.2-1 형식을 따릅니다. 이 파일이 원문이며, 다른 언어의 변경 기록은 이 파일을 항목별로 번역한 것입니다.
 
+## [2027.1.2-4](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-3...v2027.1.2-4) - 2027-01-02
+
+### 새 기능
+
+- **ui:** 프로세스 트리에서 앱과 서비스를 묶어 하위 합계와 개수를 보여 준다 ([86769a7](https://github.com/acc0mplish/GoodGood/commit/86769a73d1d8c8e79b6ce262770369a00712ecb4))
+
+### 수정
+
+- 웹사이트가 날짜와 순번이 붙은 릴리스 변경 기록을 읽게 한다 ([61cfc63](https://github.com/acc0mplish/GoodGood/commit/61cfc6324c3cc25665dd2ddf6c9657eb6f42e581))
+- Rust 1.101 Clippy 지적을 정리한다 ([9b78602](https://github.com/acc0mplish/GoodGood/commit/9b786020cb72d0d3a5ba7b6d47aa177658cb42b0))
+- CI 환경의 관리자 실행에서도 감사 템플릿 시험이 정리되게 한다 ([041d122](https://github.com/acc0mplish/GoodGood/commit/041d1220b698b339425d3ab087fa916ea727c4a4))
+
 ## [2027.1.2-3](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-2...v2027.1.2-3) - 2027-01-02
 
 ### 수정

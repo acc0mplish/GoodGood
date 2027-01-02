@@ -4,6 +4,18 @@
 
 Für Benutzer sichtbare Änderungen der einzelnen GoodGood-Versionen. Die Versionsnummern folgen dem Format 2027.1.2-1: das Datum und die Ordnungszahl der Veröffentlichung an diesem Tag. Diese Datei ist eine Übersetzung des [koreanischen Änderungsprotokolls](ko-KR.md) und entspricht ihm Eintrag für Eintrag.
 
+## [2027.1.2-4](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-3...v2027.1.2-4) - 2027-01-02
+
+### Neue Funktionen
+
+- **ui:** Gruppiert Apps und Dienste im Prozessbaum und zeigt Zwischensummen und Anzahl an ([86769a7](https://github.com/acc0mplish/GoodGood/commit/86769a73d1d8c8e79b6ce262770369a00712ecb4))
+
+### Fehlerbehebungen
+
+- Die Website ermöglicht das Lesen des Änderungsprotokolls der Releases mit Datum und fortlaufender Nummer ([61cfc63](https://github.com/acc0mplish/GoodGood/commit/61cfc6324c3cc25665dd2ddf6c9657eb6f42e581)).
+- Behebung der von Clippy beanstandeten Fehler in Rust 1.101 ([9b78602](https://github.com/acc0mplish/GoodGood/commit/9b786020cb72d0d3a5ba7b6d47aa177658cb42b0))
+- Der Audit-Template-Test sollte auch bei der Ausführung durch den Administrator in der CI-Umgebung bereinigt werden ([041d122](https://github.com/acc0mplish/GoodGood/commit/041d1220b698b339425d3ab087fa916ea727c4a4)).
+
 ## [2027.1.2-3](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-2...v2027.1.2-3) - 2027-01-02
 
 ### Fehlerbehebungen

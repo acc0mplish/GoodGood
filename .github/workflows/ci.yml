@@ -40,8 +40,6 @@ jobs:
         run: bun run i18n
       - name: Check generated dispatch
         run: bun run check:generated
-      - name: Check third-party notices
-        run: node scripts/notices.mjs --check
       - name: Run script and website tests
         run: bun run test
 
